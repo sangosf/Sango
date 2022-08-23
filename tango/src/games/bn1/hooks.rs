@@ -3,7 +3,16 @@ use rand::Rng;
 
 use crate::{battle, games, lockstep, replayer, session, shadow};
 
-use super::{munger, offsets};
+mod munger;
+mod offsets;
+
+pub static AREE_00: Hooks = Hooks {
+    offsets: &offsets::AREE_00,
+};
+
+pub static AREJ_00: Hooks = Hooks {
+    offsets: &offsets::AREJ_00,
+};
 
 #[derive(Clone)]
 pub struct Hooks {
