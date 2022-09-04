@@ -14,7 +14,7 @@ pub struct Offsets {
 }
 
 #[rustfmt::skip]
-pub static BR4J: Offsets = Offsets {
+pub static BR4J_00: Offsets = Offsets {
     chip_data:                      0x0801af0c,
     chip_icon_palette_pointer:      0x080168ec,
     chip_names_pointers:            0x0803cb98,
