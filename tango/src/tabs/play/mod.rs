@@ -515,6 +515,7 @@ impl State {
                 streamer_mode,
                 handoff_pending: band.handoff_pending,
                 frame_delay: config.frame_delay,
+                sf3_direct_input: config.sf3_direct_input,
                 downloads,
             }
             .view()

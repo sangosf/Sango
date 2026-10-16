@@ -72,6 +72,20 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
         pick(r, r.renderer, renderers, |r, v| r.renderer = v),
     )];
     if opengl {
+        rows.push(
+            row![
+                Icon::AlertTriangle
+                    .widget()
+                    .size(TEXT_BODY)
+                    .style(widgets::danger_text_style),
+                text(t!(lang, "settings-ds-renderer-experimental"))
+                    .size(TEXT_BODY)
+                    .style(widgets::danger_text_style),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        );
         rows.push(option_row::<Message>(
             t!(lang, "settings-ds-internal-resolution"),
             pick(r, r.scale, scales, |r, v| r.scale = v),

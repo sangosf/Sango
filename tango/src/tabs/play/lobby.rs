@@ -67,6 +67,9 @@ pub(super) struct Lobby<'a> {
     pub(super) streamer_mode: bool,
     pub(super) handoff_pending: bool,
     pub(super) frame_delay: u32,
+    /// Settings → Netplay's SF3 input delay removal
+    /// (`config.sf3_direct_input`).
+    pub(super) sf3_direct_input: bool,
     /// In-flight patch downloads, so a `MissingPatch` verdict can say
     /// how the fetch it triggered is actually going.
     pub(super) downloads: &'a crate::library::patch::Downloads,
@@ -151,6 +154,9 @@ impl<'a> Lobby<'a> {
         if let Some(line) = self.connection_line() {
             status_col = status_col.push(line);
         }
+        if let Some(line) = self.frame_delay_warning() {
+            status_col = status_col.push(line);
+        }
         // Leave's wrapper carries the bar's fixed content height (see
         // COMMAND_BAR_CONTENT) — a strut, not a clip: if the failure
         // text ever wraps taller, the row still grows around it. The
@@ -185,6 +191,30 @@ impl<'a> Lobby<'a> {
             .width(Fill)
             .style(pane_style)
             .into()
+    }
+
+    /// With SF3's own input delay removed, its 2 battle frames (4 frames)
+    /// are what Frame Delay has to put back to match the original
+    /// hardware; less than that gets a warning under the status.
+    fn frame_delay_warning(&self) -> Option<Element<'a, Message>> {
+        let sf3 = self.local_game.is_some_and(|g| g.family.id == "sf3");
+        if !sf3 || !self.sf3_direct_input || self.frame_delay >= 4 {
+            return None;
+        }
+        Some(
+            row![
+                Icon::AlertTriangle
+                    .widget()
+                    .size(TEXT_BODY)
+                    .style(widgets::danger_text_style),
+                text(t!(self.lang, "lobby-frame-delay-below-hardware"))
+                    .size(TEXT_BODY)
+                    .style(widgets::danger_text_style),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        )
     }
 
     /// Small line under the status, in one of two visually distinct
