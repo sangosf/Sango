@@ -557,12 +557,12 @@ impl<'a> Lobby<'a> {
             .into(),
         );
 
-        // Blind-setup checkbox — the inversion of the legacy app's
-        // `play-details-reveal-setup`: setups are visible by default,
-        // checking this hides yours. Each side picks independently.
+        // Reveal-setup checkbox, as the legacy app's
+        // `play-details-reveal-setup`: checked (the default) shows your
+        // setup, unchecked blinds it. Each side picks independently.
         // This is only YOUR toggle; what each side has picked shows
         // as the crossed-out eye on their matchup card (yours appears
-        // when you check this, which is what teaches the opponent's),
+        // when you uncheck this, which is what teaches the opponent's),
         // so the cluster carries no peer state to reflow or decode.
         // Part of the committed terms (it crosses the wire and voids
         // commits), so it locks with the picker while `inert`. Unlike
@@ -572,11 +572,11 @@ impl<'a> Lobby<'a> {
         let toggle = if inert {
             None
         } else {
-            Some(Message::SetBlindSetup as fn(bool) -> Message)
+            Some((|reveal: bool| Message::SetBlindSetup(!reveal)) as fn(bool) -> Message)
         };
         let blind_col = labeled(
-            t!(lang, "lobby-blind-mine"),
-            iced::widget::checkbox(self.state.blind_setup)
+            t!(lang, "lobby-reveal-mine"),
+            iced::widget::checkbox(!self.state.blind_setup)
                 .on_toggle_maybe(toggle)
                 .size(TEXT_HEADING)
                 .style(widgets::chunky_checkbox)
