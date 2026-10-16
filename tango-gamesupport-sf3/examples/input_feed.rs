@@ -77,8 +77,12 @@ struct Run {
     /// Per console: the sequence of (side, lane, hp) changes.
     changes: [Vec<(u8, u8, u16)>; 2],
     /// Per console: direct frames, kept frames, applied hash, own stamp, conflicts.
-    counts: [[u32; 5]; 2],
+    counts: [[u32; 6]; 2],
     rollback_ok: Option<bool>,
+    /// Presses that moved the other seat's player instead (must be 0).
+    wrong_player: u32,
+    /// Each console's (aid, battle side).
+    roles: [(u8, u8); 2],
 }
 
 fn run(
@@ -103,14 +107,22 @@ fn run(
     let mut out = Run {
         presses: Vec::new(),
         changes: [Vec::new(), Vec::new()],
-        counts: [[0; 5]; 2],
+        counts: [[0; 6]; 2],
         rollback_ok: None,
+        wrong_player: 0,
+        roles: [0, 1].map(|c| (link.console(c).read8(0x0210_c62c), sides[c])),
     };
     // A press under measurement: (seat, tick, lane before on each console).
     let mut pending: Vec<(usize, u32, [Option<u8>; 2], [Option<u32>; 2])> = Vec::new();
     let mut fighting_since = None;
     let mut inputs_log: Vec<[HostInput; 2]> = Vec::new();
     let mut snapshot = None;
+    let mut last_lane: [[Option<u8>; 2]; 2] = [[None; 2]; 2];
+    // Each console's feed counters by the frame it was about to feed.
+    let mut at_frame: [std::collections::HashMap<u32, [u32; 6]>; 2] = Default::default();
+    // Seats press 40 ticks apart, so within 10 ticks of a press the
+    // other seat isn't pressing.
+    let other_pressing = |_seat: usize, _t: u32, _at: u32| false;
 
     for t in 0..ticks {
         let open = [custom_open(link.console(0)), custom_open(link.console(1))];
@@ -169,6 +181,32 @@ fn run(
                 }
             }
         }
+        // Any move of the player the pressing seat does NOT control,
+        // right after its press, means its pad went to the other one.
+        for (seat, at, _, _) in &pending {
+            let other = sides[1 - *seat];
+            if t == *at {
+                continue;
+            }
+            for c in 0..2 {
+                let now = player(link.console(c), other).map(|p| p.0);
+                let prev = last_lane[c][other as usize];
+                if now.is_some() && prev.is_some() && now != prev && t - *at <= 10 && !other_pressing(*seat, t, *at) {
+                    out.wrong_player += 1;
+                }
+            }
+        }
+        if direct {
+            for c in 0..2 {
+                let k = pvp.feed_counts(link.console(c));
+                at_frame[c].insert(k[3], k);
+            }
+        }
+        for c in 0..2 {
+            for side in 0..2u8 {
+                last_lane[c][side as usize] = player(link.console(c), side).map(|p| p.0);
+            }
+        }
         pending.retain_mut(|(seat, at, before, moved)| {
             for c in 0..2 {
                 if moved[c].is_none() {
@@ -185,18 +223,14 @@ fn run(
             !done
         });
     }
-    // Let the trailing console catch up to the same frame, so both
-    // have applied the same decisions when they are compared.
-    for _ in 0..8 {
-        let own = [0, 1].map(|c| pvp.feed_counts(link.console(c))[3]);
-        if own[0] == own[1] {
-            break;
-        }
-        inputs_log.push([HostInput::default(); 2]);
-        link.tick([HostInput::default(); 2]);
-    }
-    for c in 0..2 {
-        out.counts[c] = pvp.feed_counts(link.console(c));
+    // Compare both consoles at the newest frame both reached.
+    let common = at_frame[0]
+        .keys()
+        .filter(|k| at_frame[1].contains_key(k))
+        .max()
+        .copied();
+    if let Some(k) = common {
+        out.counts = [at_frame[0][&k], at_frame[1][&k]];
     }
 
     // Rollback: restore the capture, re-run the same inputs, compare.
@@ -251,6 +285,12 @@ fn main() {
                 );
             }
         }
+        println!(
+            "  roles (aid, side): console 0 {:?}, console 1 {:?}",
+            r.roles[0], r.roles[1]
+        );
+        println!("  moves of the other seat's player after a press: {}", r.wrong_player);
+        ok &= r.wrong_player == 0 && lat[0].len() >= r.presses.len() / 2;
         let same = r.changes[0] == r.changes[1];
         println!(
             "  both consoles saw the same {} lane/HP changes: {same}",
@@ -263,7 +303,11 @@ fn main() {
                 "  frames fed direct / kept DataSharing pads: console 0 {}/{}, console 1 {}/{}",
                 c0[0], c0[1], c1[0], c1[1]
             );
-            let agree = c0[..4] == c1[..4] && c0[4] == 0 && c1[4] == 0;
+            println!(
+                "  direct frames from the freshest records: console 0 {}, console 1 {}",
+                c0[5], c1[5]
+            );
+            let agree = c0[..4] == c1[..4] && c0[5] == c1[5] && c0[4] == 0 && c1[4] == 0;
             println!(
                 "  both consoles applied the same decisions to the same frames: {agree} (conflicts {})",
                 c0[4] + c1[4]

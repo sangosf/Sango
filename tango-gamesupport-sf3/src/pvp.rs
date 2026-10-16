@@ -69,9 +69,9 @@ pub static US_RJ_OTHER_FEED: Pvp = Pvp {
 
 impl Pvp {
     /// The direct feed's counters on one console: direct frames, kept
-    /// frames, applied-decisions hash, own stamp, conflicts. Zero with
-    /// the feed off.
-    pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 5] {
+    /// frames, applied-decisions hash, own stamp, conflicts, direct
+    /// frames from the freshest records. Zero with the feed off.
+    pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 6] {
         self.layout.feed_counts(nds)
     }
 }
@@ -202,8 +202,10 @@ mod battle {
     /// flags at +4, u32 RNG2 word at +8. Written at the end of the
     /// frame (`0x0212ca4c`), after the pads were fed.
     pub const OUT_RECORD: u32 = 0x298;
-    /// The two sides' input slots, 12 bytes each, the same layout,
-    /// indexed by side. Filled from the comm layer at the frame's start;
+    /// The two consoles' input slots, 12 bytes each, the same layout,
+    /// indexed by wireless aid (the host's is slot 0), which is NOT the
+    /// battle side: the host may play either side. Filled from the comm
+    /// layer at the frame's start;
     /// their pads are fed to the players at its end.
     pub const SLOTS: u32 = 0x2a4;
     pub const SLOT_SIZE: u32 = 12;
@@ -330,6 +332,9 @@ pub mod priming {
         /// per-console records the game never uses (it has eight, a
         /// Wave Battle uses the first two).
         feed_stage: u32,
+        /// This console's wireless aid (0 the host), the comm layer's
+        /// first byte: the slot its record goes in.
+        comm_aid: u32,
     }
 
     /// US Red Joker (`CRRE`), where all of this was found.
@@ -370,6 +375,7 @@ pub mod priming {
             battle:             0x0218_97ac,
             players:            0x0219_5ef4,
             feed_stage:         0x0210_c6bc,
+            comm_aid:           0x0210_c62c,
         },
     };
 
@@ -764,26 +770,39 @@ pub mod priming {
     /// Tango runs both consoles in one place, so the pair can skip the
     /// ring: after every tick, each console's newest record is staged
     /// into both consoles' RAM, and at the end of a battle frame the two
-    /// slots' pads are taken from the staging instead. A press then acts
-    /// one battle frame later, the battle loop's own minimum. Everything
-    /// else in the slots (the RNG words, the flags) and every other
-    /// packet still go through DataSharing, which keeps running.
+    /// slots' pads are taken from the staging instead. Everything else
+    /// in the slots (the RNG words, the flags) and every other packet
+    /// still go through DataSharing, which keeps running.
     /// `docs/input_delay.md` in sango has the mapping.
+    ///
+    /// The slots are indexed by wireless aid (the host's is slot 0), as
+    /// DataSharing files them: not by battle side, which the host may
+    /// play either of.
     ///
     /// Frames are numbered by counting a console's own feeds since the
     /// round started (`epoch << 16 | count`), which both consoles do in
-    /// step. Frame `c` takes the records the two consoles made on their
-    /// frame `c - 1`. In a fight the two run a tick apart and both
-    /// records are always there; around a round's opening DataSharing
-    /// lets one console run up to two frames ahead or stall, and then
-    /// the other's record may not exist yet. So each frame is
-    /// **decided** once, for both consoles, before either runs it: the
-    /// between-ticks step decides frame `c` direct as soon as both
-    /// records for it are staged. A console that reaches a frame nobody
-    /// decided takes the DataSharing pads and records that, and the step
-    /// hands its decision to the other console before that one gets
-    /// there (two consoles reaching it in the same tick both keep). Both
-    /// consoles always apply the same decision to the same frame.
+    /// step; a record is stamped with the frame after the one that made
+    /// it. Frame `c` ideally takes records `c` (made on frame `c - 1`,
+    /// the battle loop's own minimum). How far apart the two consoles
+    /// run decides whether those exist in time: a tick apart (the
+    /// usual), both do; a whole frame apart (some pairs, all match
+    /// long), the leading console only ever has the other's record
+    /// `c - 1`; around a round's opening they drift up to two frames.
+    /// So each frame is **decided** once, for both consoles, per slot:
+    ///
+    /// - the between-ticks step decides frame `c` from records `c` as
+    ///   soon as both are staged;
+    /// - a console reaching a frame nobody decided decides it itself,
+    ///   each slot from its freshest staged record (`c` or `c - 1`), or
+    ///   keeps the DataSharing pads when a slot has neither, and the
+    ///   step hands that decision to the other console before it gets
+    ///   there. Two consoles reaching it in the same tick decide from
+    ///   identical staging, so they decide alike.
+    ///
+    /// A slot never goes back to an older record than the frame before
+    /// took, and when it moves on by more than one, the records it
+    /// skips are OR-ed in, so a short tap is never lost. Both consoles
+    /// always apply the same decision to the same frame.
     ///
     /// The staging lives in the consoles, so captures carry it and the
     /// between-ticks step stays a pure function of the pair's state.
@@ -797,21 +816,26 @@ pub mod priming {
         /// A running hash of every decision this console applied, so a
         /// harness can check both applied the same ones.
         pub const APPLIED: u32 = 0x0c;
-        /// Two records per side: `u32 stamp, u16 pad, u16 valid`.
+        /// Three records per aid (slot), newest first: `u32 stamp, u16
+        /// pad, u16 valid`.
         pub const RECORDS: u32 = 0x10;
         pub const RECORD_SIZE: u32 = 8;
-        /// Four decisions, by `count & 3`: `u32 stamp, u16 pad side 0,
-        /// u16 pad side 1, u32 mode`.
-        pub const DECISIONS: u32 = 0x30;
-        pub const DECISION_SIZE: u32 = 12;
+        pub const RECORD_DEPTH: u32 = 3;
+        /// Four decisions, by `count & 3`: `u32 stamp, u16 pad slot 0,
+        /// u16 pad slot 1, u32 mode, u32 slot 0's record stamp, u32 slot
+        /// 1's`.
+        pub const DECISIONS: u32 = 0x40;
+        pub const DECISION_SIZE: u32 = 20;
         pub const MODE_DIRECT: u32 = 1;
         pub const MODE_KEEP: u32 = 2;
         /// Two consoles holding different decisions for one frame (must
         /// stay 0).
-        pub const CONFLICTS: u32 = 0x60;
+        pub const CONFLICTS: u32 = 0x90;
+        /// Direct frames that took the freshest records (`c`) for both.
+        pub const FRESH: u32 = 0x94;
 
-        pub fn record(side: u32, i: u32) -> u32 {
-            RECORDS + (side * 2 + i) * RECORD_SIZE
+        pub fn record(aid: u32, i: u32) -> u32 {
+            RECORDS + (aid * RECORD_DEPTH + i) * RECORD_SIZE
         }
 
         pub fn decision(stamp: u32) -> u32 {
@@ -819,8 +843,15 @@ pub mod priming {
         }
     }
 
-    /// One frame's decision: (stamp, pads, mode).
-    type Decision = (u32, [u16; 2], u32);
+    /// One frame's decision: the frame, the pads (slot 0, slot 1), the
+    /// mode, and each slot's record stamp its pad came from.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct Decision {
+        stamp: u32,
+        pads: [u16; 2],
+        mode: u32,
+        from: [u32; 2],
+    }
 
     impl Layout {
         /// The feed's traps: the feed itself, and the round start that
@@ -848,32 +879,48 @@ pub mod priming {
                         }
                         let own = nds.read32(stage + feed::OWN);
                         if own & 0xffff != 0 {
-                            let (pads, mode) = match self.read_decision(nds, own) {
-                                Some((_, pads, mode)) => (pads, mode),
+                            let d = match self.read_decision(nds, own) {
+                                Some(d) => d,
                                 None => {
-                                    // Nobody decided this frame: keep, and
-                                    // say so for the other console.
-                                    self.write_decision(nds, (own, [0, 0], feed::MODE_KEEP));
-                                    ([0, 0], feed::MODE_KEEP)
+                                    // Nobody decided this frame: decide it
+                                    // from what is staged here, and leave it
+                                    // for the other console.
+                                    let d = self.choose(nds, own, false).unwrap_or(Decision {
+                                        stamp: own,
+                                        pads: [0, 0],
+                                        mode: feed::MODE_KEEP,
+                                        from: [0, 0],
+                                    });
+                                    self.write_decision(nds, d);
+                                    d
                                 }
                             };
-                            if mode == feed::MODE_DIRECT {
-                                for (side, pad) in pads.into_iter().enumerate() {
+                            if d.mode == feed::MODE_DIRECT {
+                                for (aid, pad) in d.pads.into_iter().enumerate() {
                                     let slot =
-                                        ram.battle + super::battle::SLOTS + super::battle::SLOT_SIZE * side as u32;
+                                        ram.battle + super::battle::SLOTS + super::battle::SLOT_SIZE * aid as u32;
                                     nds.write16(slot, pad);
                                 }
                             }
-                            let counter = stage
-                                + if mode == feed::MODE_DIRECT {
-                                    feed::DIRECT
-                                } else {
-                                    feed::KEPT
-                                };
-                            let n = nds.read32(counter);
-                            nds.write32(counter, n.wrapping_add(1));
+                            let mut bump = |field: u32| {
+                                let n = nds.read32(stage + field);
+                                nds.write32(stage + field, n.wrapping_add(1));
+                            };
+                            if d.mode == feed::MODE_DIRECT {
+                                bump(feed::DIRECT);
+                                if d.from == [own, own] {
+                                    bump(feed::FRESH);
+                                }
+                            } else {
+                                bump(feed::KEPT);
+                            }
                             let h = nds.read32(stage + feed::APPLIED);
-                            let mix = own ^ (pads[0] as u32) << 8 ^ (pads[1] as u32) << 20 ^ mode << 30;
+                            let mix = own
+                                ^ (d.pads[0] as u32) << 8
+                                ^ (d.pads[1] as u32) << 20
+                                ^ d.mode << 30
+                                ^ d.from[0]
+                                ^ d.from[1].rotate_left(16);
                             nds.write32(stage + feed::APPLIED, h.rotate_left(5) ^ mix);
                         }
                         nds.write32(stage + feed::OWN, own.wrapping_add(1));
@@ -882,23 +929,82 @@ pub mod priming {
             ]
         }
 
-        fn read_decision(&self, nds: &mut Nds, stamp: u32) -> Option<Decision> {
-            let at = self.ram.feed_stage + feed::decision(stamp);
-            let mode = nds.read32(at + 8);
-            (nds.read32(at) == stamp && mode != 0).then(|| (stamp, [nds.read16(at + 4), nds.read16(at + 6)], mode))
+        /// One slot's pad from its record `stamp`, if this console has
+        /// it staged.
+        fn staged_pad(&self, nds: &mut Nds, aid: u32, stamp: u32) -> Option<u16> {
+            let stage = self.ram.feed_stage;
+            (0..feed::RECORD_DEPTH).find_map(|i| {
+                let r = stage + feed::record(aid, i);
+                (nds.read32(r) == stamp && nds.read16(r + 6) == 1).then(|| nds.read16(r + 4))
+            })
         }
 
-        fn write_decision(&self, nds: &mut Nds, (stamp, pads, mode): Decision) {
-            let at = self.ram.feed_stage + feed::decision(stamp);
-            nds.write32(at, stamp);
-            nds.write16(at + 4, pads[0]);
-            nds.write16(at + 6, pads[1]);
-            nds.write32(at + 8, mode);
+        /// Decide frame `c` from this console's staging, each slot from
+        /// its record `c`, or (unless `fresh_only`) `c - 1`, never older
+        /// than the frame before took, OR-ing in any record skipped
+        /// since.
+        fn choose(&self, nds: &mut Nds, c: u32, fresh_only: bool) -> Option<Decision> {
+            let prev = self
+                .read_decision(nds, c.wrapping_sub(1))
+                .filter(|p| p.mode == feed::MODE_DIRECT && p.stamp >> 16 == c >> 16);
+            let backs: &[u32] = if fresh_only { &[0] } else { &[0, 1] };
+            let mut pads = [0u16; 2];
+            let mut from = [0u32; 2];
+            for aid in 0..2u32 {
+                let floor = prev.map(|p| p.from[aid as usize]);
+                let (stamp, mut pad) = backs.iter().find_map(|&back| {
+                    let stamp = c.wrapping_sub(back);
+                    if stamp & 0xffff == 0 || floor.is_some_and(|f| stamp < f) {
+                        return None;
+                    }
+                    self.staged_pad(nds, aid, stamp).map(|pad| (stamp, pad))
+                })?;
+                if let Some(f) = floor {
+                    for skipped in f + 1..stamp {
+                        pad |= self.staged_pad(nds, aid, skipped).unwrap_or(0);
+                    }
+                }
+                pads[aid as usize] = pad;
+                from[aid as usize] = stamp;
+            }
+            Some(Decision {
+                stamp: c,
+                pads,
+                mode: feed::MODE_DIRECT,
+                from,
+            })
+        }
+
+        fn read_decision(&self, nds: &mut Nds, stamp: u32) -> Option<Decision> {
+            let d = self.read_decision_slot(nds, stamp & 3)?;
+            (d.stamp == stamp).then_some(d)
+        }
+
+        fn read_decision_slot(&self, nds: &mut Nds, slot: u32) -> Option<Decision> {
+            let at = self.ram.feed_stage + feed::DECISIONS + slot * feed::DECISION_SIZE;
+            let mode = nds.read32(at + 8);
+            (mode != 0).then(|| Decision {
+                stamp: nds.read32(at),
+                pads: [nds.read16(at + 4), nds.read16(at + 6)],
+                mode,
+                from: [nds.read32(at + 12), nds.read32(at + 16)],
+            })
+        }
+
+        fn write_decision(&self, nds: &mut Nds, d: Decision) {
+            let at = self.ram.feed_stage + feed::decision(d.stamp);
+            nds.write32(at, d.stamp);
+            nds.write16(at + 4, d.pads[0]);
+            nds.write16(at + 6, d.pads[1]);
+            nds.write32(at + 8, d.mode);
+            nds.write32(at + 12, d.from[0]);
+            nds.write32(at + 16, d.from[1]);
         }
 
         /// The between-ticks step: stage each console's newest record
-        /// into both, hand decisions across, and decide the frame each
-        /// console runs next. A function of RAM alone.
+        /// into both, hand decisions across, and decide from fresh
+        /// records the frame each console runs next. A function of RAM
+        /// alone.
         fn stage_records(&'static self, link: &mut Link) {
             let ram = &self.ram;
             let stage = ram.feed_stage;
@@ -913,17 +1019,21 @@ pub mod priming {
                 let nds = link.console(from);
                 // The record was stored by the feed that last counted.
                 let pad = nds.read16(ram.battle + super::battle::OUT_RECORD);
-                let side = (nds.read8(ram.battle + super::battle::LOCAL_SIDE) & 1) as u32;
+                // Its slot is its aid, as DataSharing files it; the
+                // battle side is a different thing.
+                let aid = (nds.read8(ram.comm_aid) & 1) as u32;
                 for to in 0..2 {
                     let nds = link.console(to);
-                    let newest = stage + feed::record(side, 0);
+                    let newest = stage + feed::record(aid, 0);
                     if nds.read32(newest) == own[from] && nds.read16(newest + 6) == 1 {
                         continue;
                     }
-                    let older = stage + feed::record(side, 1);
-                    for off in (0..feed::RECORD_SIZE).step_by(4) {
-                        let w = nds.read32(newest + off);
-                        nds.write32(older + off, w);
+                    for i in (1..feed::RECORD_DEPTH).rev() {
+                        let (dst, src) = (stage + feed::record(aid, i), stage + feed::record(aid, i - 1));
+                        for off in (0..feed::RECORD_SIZE).step_by(4) {
+                            let w = nds.read32(src + off);
+                            nds.write32(dst + off, w);
+                        }
                     }
                     nds.write32(newest, own[from]);
                     nds.write16(newest + 4, pad);
@@ -933,14 +1043,12 @@ pub mod priming {
 
             // Decisions either console holds, onto the other.
             for slot in 0..4u32 {
-                let at = stage + feed::DECISIONS + slot * feed::DECISION_SIZE;
-                let read = |nds: &mut Nds| -> Option<Decision> {
-                    let mode = nds.read32(at + 8);
-                    (mode != 0).then(|| (nds.read32(at), [nds.read16(at + 4), nds.read16(at + 6)], mode))
-                };
-                let held = [read(link.console(0)), read(link.console(1))];
+                let held = [
+                    self.read_decision_slot(link.console(0), slot),
+                    self.read_decision_slot(link.console(1), slot),
+                ];
                 match held {
-                    [Some(a), Some(b)] if a.0 == b.0 => {
+                    [Some(a), Some(b)] if a.stamp == b.stamp => {
                         if a != b {
                             let nds = link.console(0);
                             let n = nds.read32(stage + feed::CONFLICTS);
@@ -948,7 +1056,7 @@ pub mod priming {
                         }
                     }
                     [Some(a), Some(b)] => {
-                        let (newer, to) = if a.0 > b.0 { (a, 1) } else { (b, 0) };
+                        let (newer, to) = if a.stamp > b.stamp { (a, 1) } else { (b, 0) };
                         self.write_decision(link.console(to), newer);
                     }
                     [Some(a), None] => self.write_decision(link.console(1), a),
@@ -957,30 +1065,21 @@ pub mod priming {
                 }
             }
 
-            // Decide the frame each console runs next, once.
+            // Decide from fresh records the frame each console runs
+            // next, once both are here. Anything less fresh is left to
+            // the console that reaches the frame: deciding early would
+            // fix the leading console's next frame a tick before the
+            // trailing one's record arrives.
             for c in 0..2 {
                 let next = own[c];
                 if !in_battle[c] || next & 0xffff == 0 || self.read_decision(link.console(c), next).is_some() {
                     continue;
                 }
-                let nds = link.console(c);
-                let mut pads = [None; 2];
-                for side in 0..2u32 {
-                    for i in 0..2 {
-                        let r = stage + feed::record(side, i);
-                        if nds.read32(r) == next && nds.read16(r + 6) == 1 {
-                            pads[side as usize] = Some(nds.read16(r + 4));
-                        }
-                    }
-                }
-                // Only ever decide direct, and only once both records are
-                // here. Deciding "keep" early would fix the leading
-                // console's next frame a tick before the trailing one's
-                // record arrives, which is every frame in a fight.
-                let [Some(p0), Some(p1)] = pads else { continue };
-                let decision = (next, [p0, p1], feed::MODE_DIRECT);
+                let Some(d) = self.choose(link.console(c), next, true) else {
+                    continue;
+                };
                 for to in 0..2 {
-                    self.write_decision(link.console(to), decision);
+                    self.write_decision(link.console(to), d);
                 }
             }
         }
@@ -995,10 +1094,19 @@ pub mod priming {
         }
 
         /// The feed's counters on one console: (direct frames, kept
-        /// frames, applied-decisions hash, own stamp, conflicts).
-        pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 5] {
+        /// frames, applied-decisions hash, own stamp, conflicts, direct
+        /// frames from the freshest records).
+        pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 6] {
             let stage = self.ram.feed_stage;
-            [feed::DIRECT, feed::KEPT, feed::APPLIED, feed::OWN, feed::CONFLICTS].map(|f| nds.read32(stage + f))
+            [
+                feed::DIRECT,
+                feed::KEPT,
+                feed::APPLIED,
+                feed::OWN,
+                feed::CONFLICTS,
+                feed::FRESH,
+            ]
+            .map(|f| nds.read32(stage + f))
         }
     }
 
