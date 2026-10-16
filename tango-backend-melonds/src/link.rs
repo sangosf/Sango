@@ -121,7 +121,14 @@ pub struct Link {
     /// says otherwise ([`set_screens`](Link::set_screens)), which is
     /// what a probe harness booting a pair of its own wants.
     screens: Screens,
+    /// The game's between-ticks step, when it installed one
+    /// ([`set_post_tick`](Link::set_post_tick)).
+    post_tick: Option<PostTick>,
 }
+
+/// A game's step between ticks: the one place both consoles are at
+/// rest at once, since a tick runs them concurrently.
+pub type PostTick = Box<dyn FnMut(&mut Link) + Send>;
 
 impl Link {
     /// Boot a pair. Both consoles run the same cart — a DS link is one
@@ -135,7 +142,22 @@ impl Link {
             live_tick: 0,
             telemetry: None,
             screens: Screens::BOTH,
+            post_tick: None,
         })
+    }
+
+    /// Run `step` after every tick, once both consoles have finished
+    /// it: a game that has to carry something from one console to the
+    /// other does it here, where nothing runs.
+    ///
+    /// **Simulation state lives in the consoles.** The step may read
+    /// and write both consoles' memory, but anything it keeps on the
+    /// host side survives a [`restore`](tango_match::Link::restore)
+    /// unrewound, so it must be a pure function of the pair's state
+    /// after the tick. The step runs before the tick's telemetry poll
+    /// and before any capture of the tick is taken.
+    pub fn set_post_tick(&mut self, step: Option<PostTick>) {
+        self.post_tick = step;
     }
 
     /// Compose only these screens from here on. The backend sets it
@@ -202,6 +224,10 @@ impl tango_match::Link for Link {
 
     fn tick(&mut self, inputs: [HostInput; 2]) {
         self.inner.tick(inputs.map(input_of));
+        if let Some(mut step) = self.post_tick.take() {
+            step(self);
+            self.post_tick = Some(step);
+        }
         // Observations are stamped with the just-simulated tick's own
         // index — the first session tick is tick 0, the mgba engine's
         // numbering and the input stream's. (They were stamped with the

@@ -25,6 +25,17 @@ pub trait GameSupport: Sync {
     /// down at the time.
     fn sim_version(&self) -> u16;
 
+    /// Set up a freshly booted pair for a link battle, before anything
+    /// runs on it: whatever the game keeps standing for the pair's whole
+    /// life ([`Link::set_post_tick`], traps). Called on every PvP pair —
+    /// the live one, a replay's display pair and its stats pair, which
+    /// lands on a capture without ever walking — so a standing
+    /// mechanism that changes the match must be installed here and not
+    /// only by [`prime`](GameSupport::prime). The default does nothing.
+    fn arm(&self, link: &mut Link) {
+        let _ = link;
+    }
+
     /// Walk a booted pair into the game's link battle. The walk must be
     /// a pure function of ROM/save/rtc/`match_type`/`rng_seed` — both
     /// peers run it on their own pairs and must reach identical state,
@@ -225,6 +236,7 @@ impl tango_match::Backend for DsBackend {
         let mut link = Link::new(config.roms[0], config.saves, config.rtc)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(config.match_type));
+        self.support.arm(&mut link);
 
         // The sink is alive across the walk, exactly as the mgba primer
         // traps' is: the walk leaves round 1's report in it at its
@@ -369,6 +381,7 @@ impl Boot {
         )
         .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(self.match_type));
+        self.support.arm(&mut link);
         Ok(link)
     }
 }

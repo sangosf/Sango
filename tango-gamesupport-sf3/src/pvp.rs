@@ -44,17 +44,55 @@ use tango_backend_melonds::{Link, Nds};
 /// The game's engine support.
 pub struct Pvp {
     layout: &'static priming::Layout,
+    /// Feed both players' pads straight into the battle instead of
+    /// through the game's DataSharing ring ([`priming::feed`]).
+    direct_input: bool,
 }
+
+/// The switch for the direct input feed: on, the battle sees a press
+/// one battle frame after it was made (the game's own minimum); off,
+/// three, as on hardware. Both peers must agree, so it is part of the
+/// sim version.
+pub const DIRECT_INPUT: bool = true;
 
 /// What US Red Joker's registration closes over.
 pub static US_RJ: Pvp = Pvp {
     layout: &priming::US_RJ,
+    direct_input: DIRECT_INPUT,
 };
+
+/// US Red Joker with the switch flipped, for comparing the two.
+pub static US_RJ_OTHER_FEED: Pvp = Pvp {
+    layout: &priming::US_RJ,
+    direct_input: !DIRECT_INPUT,
+};
+
+impl Pvp {
+    /// The direct feed's counters on one console: direct frames, kept
+    /// frames, applied-decisions hash, own stamp, conflicts. Zero with
+    /// the feed off.
+    pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 5] {
+        self.layout.feed_counts(nds)
+    }
+}
 
 impl tango_backend_melonds::GameSupport for Pvp {
     /// 1: the first shipped walk.
+    /// 2: the direct input feed (only with [`DIRECT_INPUT`]; 1 without).
     fn sim_version(&self) -> u16 {
-        1
+        if self.direct_input {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The direct feed stands for the pair's whole life, replay stats
+    /// pairs included: its between-ticks step and its traps.
+    fn arm(&self, link: &mut Link) {
+        if self.direct_input {
+            self.layout.arm_feed(link);
+        }
     }
 
     fn prime(
@@ -68,7 +106,8 @@ impl tango_backend_melonds::GameSupport for Pvp {
         // The walk installs everything (its own traps and the standing
         // lifecycle set) and runs to the first round's start on both
         // consoles; see `Layout::walk`.
-        self.layout.walk(link, match_type, rng_seed, events, cancel)
+        self.layout
+            .walk(link, match_type, rng_seed, events, cancel, self.direct_input)
     }
 
     /// Both screens: the Custom Screen is on the touch screen and takes
@@ -159,6 +198,15 @@ mod battle {
     pub const CUSTOM: u32 = 0x07;
     /// Round outcome, this console's view: 1 won, 2 lost, 3 neither.
     pub const ROUND_OUTCOME: u32 = 0x18;
+    /// The record this console sends each battle frame: u16 pad, u32
+    /// flags at +4, u32 RNG2 word at +8. Written at the end of the
+    /// frame (`0x0212ca4c`), after the pads were fed.
+    pub const OUT_RECORD: u32 = 0x298;
+    /// The two sides' input slots, 12 bytes each, the same layout,
+    /// indexed by side. Filled from the comm layer at the frame's start;
+    /// their pads are fed to the players at its end.
+    pub const SLOTS: u32 = 0x2a4;
+    pub const SLOT_SIZE: u32 = 12;
 }
 
 /// Fields of a player object (pointed to from `RAMOffsets::players`).
@@ -245,6 +293,10 @@ pub mod priming {
         /// early one a draw (the judge at the turn limit with equal HP)
         /// and the comm battle's own skip take.
         match_end: [(u32, u32); 2],
+        /// The battle frame's end (`r0` = battle): the two slots' pads
+        /// are fed to the players here, then this console's record is
+        /// stored. The direct feed's site ([`feed`]).
+        pad_feed: Gate,
     }
 
     /// The game's own variables in main RAM.
@@ -274,6 +326,10 @@ pub mod priming {
         pub(super) battle: u32,
         /// Player object table: two pointers.
         pub(super) players: u32,
+        /// The direct feed's staging ([`feed`]): one of the comm layer's
+        /// per-console records the game never uses (it has eight, a
+        /// Wave Battle uses the first two).
+        feed_stage: u32,
     }
 
     /// US Red Joker (`CRRE`), where all of this was found.
@@ -297,6 +353,7 @@ pub mod priming {
             round_start:        0x0212_d27a,
             round_outcome:      0x0212_d58c,
             match_end:          [(0x0212_d9f8, 4), (0x0212_d750, 5)],
+            pad_feed:           Gate { site: 0x0212_ca4c, guard: 0x4d25_b538, target: 0 },
         },
         ram: RAMOffsets {
             scene:              0x020f_8ca0,
@@ -312,6 +369,7 @@ pub mod priming {
             link_step:          0x0211_7b21,
             battle:             0x0218_97ac,
             players:            0x0219_5ef4,
+            feed_stage:         0x0210_c6bc,
         },
     };
 
@@ -379,6 +437,32 @@ pub mod priming {
     }
 
     type Trap = (u32, Box<dyn FnMut(&mut Nds)>);
+
+    /// One trap per address: a set keeps only the last handler given
+    /// for an address, so handlers sharing one run in turn under it.
+    fn merge(traps: Vec<Trap>) -> Vec<Trap> {
+        let mut sites: Vec<(u32, Vec<Box<dyn FnMut(&mut Nds)>>)> = Vec::new();
+        for (site, handler) in traps {
+            match sites.iter_mut().find(|(s, _)| *s == site) {
+                Some((_, handlers)) => handlers.push(handler),
+                None => sites.push((site, vec![handler])),
+            }
+        }
+        sites
+            .into_iter()
+            .map(|(site, mut handlers)| {
+                if handlers.len() == 1 {
+                    return (site, handlers.pop().unwrap());
+                }
+                let all: Box<dyn FnMut(&mut Nds)> = Box::new(move |nds: &mut Nds| {
+                    for handler in handlers.iter_mut() {
+                        handler(nds);
+                    }
+                });
+                (site, all)
+            })
+            .collect()
+    }
 
     impl Layout {
         /// One console's walk. `row` is the WaveBattle menu row both
@@ -603,7 +687,17 @@ pub mod priming {
             rng_seed: [u8; 16],
             events: &tango_match::telemetry::EventSink,
             cancel: Option<&std::sync::atomic::AtomicBool>,
+            direct_input: bool,
         ) -> Result<(), tango_match::Error> {
+            // The direct feed's traps ride along in every set the walk
+            // installs, since a set replaces whatever stood before.
+            let feed = |traps: Vec<Trap>| {
+                let mut traps = traps;
+                if direct_input {
+                    traps.extend(self.feed_traps());
+                }
+                merge(traps)
+            };
             let row = (match_type.0 as u16) * 2 + match_type.1 as u16;
             let fired = [
                 std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -613,7 +707,7 @@ pub mod priming {
                 let host = seat == 0;
                 let mut traps = self.traps(host, row, console_rng_seeds(&rng_seed, seat));
                 traps.extend(self.lifecycle_traps(host, events, fired[seat].clone()));
-                link.console(seat).set_traps(traps);
+                link.console(seat).set_traps(feed(traps));
                 link.console(seat).set_traps7(Self::traps7());
             }
 
@@ -650,7 +744,7 @@ pub mod priming {
             // the title's, field's and comm module's addresses.
             for seat in 0..2 {
                 link.console(seat)
-                    .set_traps(self.lifecycle_traps(seat == 0, events, fired[seat].clone()));
+                    .set_traps(feed(self.lifecycle_traps(seat == 0, events, fired[seat].clone())));
                 link.console(seat).set_traps7(Vec::new());
             }
             log::info!(
@@ -658,6 +752,253 @@ pub mod priming {
                 self.tag
             );
             Ok(())
+        }
+    }
+
+    /// The direct input feed.
+    ///
+    /// The game sends each battle frame's record (its pad, among other
+    /// things) through WM DataSharing, whose four-deep ring holds every
+    /// record until the whole set is committed: a press reaches the
+    /// battle three battle frames after it was made, on both consoles.
+    /// Tango runs both consoles in one place, so the pair can skip the
+    /// ring: after every tick, each console's newest record is staged
+    /// into both consoles' RAM, and at the end of a battle frame the two
+    /// slots' pads are taken from the staging instead. A press then acts
+    /// one battle frame later, the battle loop's own minimum. Everything
+    /// else in the slots (the RNG words, the flags) and every other
+    /// packet still go through DataSharing, which keeps running.
+    /// `docs/input_delay.md` in sango has the mapping.
+    ///
+    /// Frames are numbered by counting a console's own feeds since the
+    /// round started (`epoch << 16 | count`), which both consoles do in
+    /// step. Frame `c` takes the records the two consoles made on their
+    /// frame `c - 1`. In a fight the two run a tick apart and both
+    /// records are always there; around a round's opening DataSharing
+    /// lets one console run up to two frames ahead or stall, and then
+    /// the other's record may not exist yet. So each frame is
+    /// **decided** once, for both consoles, before either runs it: the
+    /// between-ticks step decides frame `c` direct as soon as both
+    /// records for it are staged. A console that reaches a frame nobody
+    /// decided takes the DataSharing pads and records that, and the step
+    /// hands its decision to the other console before that one gets
+    /// there (two consoles reaching it in the same tick both keep). Both
+    /// consoles always apply the same decision to the same frame.
+    ///
+    /// The staging lives in the consoles, so captures carry it and the
+    /// between-ticks step stays a pure function of the pair's state.
+    pub mod feed {
+        /// Staging fields, from `RAMOffsets::feed_stage`.
+        /// This console's own stamp: the frame its next feed is for.
+        pub const OWN: u32 = 0x00;
+        /// Frames fed the DataSharing pads, and the direct ones.
+        pub const KEPT: u32 = 0x04;
+        pub const DIRECT: u32 = 0x08;
+        /// A running hash of every decision this console applied, so a
+        /// harness can check both applied the same ones.
+        pub const APPLIED: u32 = 0x0c;
+        /// Two records per side: `u32 stamp, u16 pad, u16 valid`.
+        pub const RECORDS: u32 = 0x10;
+        pub const RECORD_SIZE: u32 = 8;
+        /// Four decisions, by `count & 3`: `u32 stamp, u16 pad side 0,
+        /// u16 pad side 1, u32 mode`.
+        pub const DECISIONS: u32 = 0x30;
+        pub const DECISION_SIZE: u32 = 12;
+        pub const MODE_DIRECT: u32 = 1;
+        pub const MODE_KEEP: u32 = 2;
+        /// Two consoles holding different decisions for one frame (must
+        /// stay 0).
+        pub const CONFLICTS: u32 = 0x60;
+
+        pub fn record(side: u32, i: u32) -> u32 {
+            RECORDS + (side * 2 + i) * RECORD_SIZE
+        }
+
+        pub fn decision(stamp: u32) -> u32 {
+            DECISIONS + (stamp & 3) * DECISION_SIZE
+        }
+    }
+
+    /// One frame's decision: (stamp, pads, mode).
+    type Decision = (u32, [u16; 2], u32);
+
+    impl Layout {
+        /// The feed's traps: the feed itself, and the round start that
+        /// opens a new epoch. Not merged; callers merge.
+        fn feed_traps(&'static self) -> Vec<Trap> {
+            let ram = &self.ram;
+            let stage = ram.feed_stage;
+            let g = self.code.pad_feed;
+            vec![
+                (
+                    self.code.round_start,
+                    Box::new(move |nds: &mut Nds| {
+                        if nds.reg(BATTLE_REG_ROUND_START) != ram.battle {
+                            return;
+                        }
+                        let epoch = nds.read32(stage + feed::OWN) >> 16;
+                        nds.write32(stage + feed::OWN, (epoch + 1) << 16);
+                    }),
+                ),
+                (
+                    g.site,
+                    Box::new(move |nds: &mut Nds| {
+                        if !g.resident(nds) || nds.reg(0) != ram.battle || nds.read32(ram.scene) != SCENE_BATTLE {
+                            return;
+                        }
+                        let own = nds.read32(stage + feed::OWN);
+                        if own & 0xffff != 0 {
+                            let (pads, mode) = match self.read_decision(nds, own) {
+                                Some((_, pads, mode)) => (pads, mode),
+                                None => {
+                                    // Nobody decided this frame: keep, and
+                                    // say so for the other console.
+                                    self.write_decision(nds, (own, [0, 0], feed::MODE_KEEP));
+                                    ([0, 0], feed::MODE_KEEP)
+                                }
+                            };
+                            if mode == feed::MODE_DIRECT {
+                                for (side, pad) in pads.into_iter().enumerate() {
+                                    let slot =
+                                        ram.battle + super::battle::SLOTS + super::battle::SLOT_SIZE * side as u32;
+                                    nds.write16(slot, pad);
+                                }
+                            }
+                            let counter = stage
+                                + if mode == feed::MODE_DIRECT {
+                                    feed::DIRECT
+                                } else {
+                                    feed::KEPT
+                                };
+                            let n = nds.read32(counter);
+                            nds.write32(counter, n.wrapping_add(1));
+                            let h = nds.read32(stage + feed::APPLIED);
+                            let mix = own ^ (pads[0] as u32) << 8 ^ (pads[1] as u32) << 20 ^ mode << 30;
+                            nds.write32(stage + feed::APPLIED, h.rotate_left(5) ^ mix);
+                        }
+                        nds.write32(stage + feed::OWN, own.wrapping_add(1));
+                    }),
+                ),
+            ]
+        }
+
+        fn read_decision(&self, nds: &mut Nds, stamp: u32) -> Option<Decision> {
+            let at = self.ram.feed_stage + feed::decision(stamp);
+            let mode = nds.read32(at + 8);
+            (nds.read32(at) == stamp && mode != 0).then(|| (stamp, [nds.read16(at + 4), nds.read16(at + 6)], mode))
+        }
+
+        fn write_decision(&self, nds: &mut Nds, (stamp, pads, mode): Decision) {
+            let at = self.ram.feed_stage + feed::decision(stamp);
+            nds.write32(at, stamp);
+            nds.write16(at + 4, pads[0]);
+            nds.write16(at + 6, pads[1]);
+            nds.write32(at + 8, mode);
+        }
+
+        /// The between-ticks step: stage each console's newest record
+        /// into both, hand decisions across, and decide the frame each
+        /// console runs next. A function of RAM alone.
+        fn stage_records(&'static self, link: &mut Link) {
+            let ram = &self.ram;
+            let stage = ram.feed_stage;
+            let in_battle = [0, 1].map(|c| link.console(c).read32(ram.scene) == SCENE_BATTLE);
+            let own = [0, 1].map(|c| link.console(c).read32(stage + feed::OWN));
+
+            // Records: each console's newest, into both.
+            for from in 0..2 {
+                if !in_battle[from] || own[from] & 0xffff == 0 {
+                    continue;
+                }
+                let nds = link.console(from);
+                // The record was stored by the feed that last counted.
+                let pad = nds.read16(ram.battle + super::battle::OUT_RECORD);
+                let side = (nds.read8(ram.battle + super::battle::LOCAL_SIDE) & 1) as u32;
+                for to in 0..2 {
+                    let nds = link.console(to);
+                    let newest = stage + feed::record(side, 0);
+                    if nds.read32(newest) == own[from] && nds.read16(newest + 6) == 1 {
+                        continue;
+                    }
+                    let older = stage + feed::record(side, 1);
+                    for off in (0..feed::RECORD_SIZE).step_by(4) {
+                        let w = nds.read32(newest + off);
+                        nds.write32(older + off, w);
+                    }
+                    nds.write32(newest, own[from]);
+                    nds.write16(newest + 4, pad);
+                    nds.write16(newest + 6, 1);
+                }
+            }
+
+            // Decisions either console holds, onto the other.
+            for slot in 0..4u32 {
+                let at = stage + feed::DECISIONS + slot * feed::DECISION_SIZE;
+                let read = |nds: &mut Nds| -> Option<Decision> {
+                    let mode = nds.read32(at + 8);
+                    (mode != 0).then(|| (nds.read32(at), [nds.read16(at + 4), nds.read16(at + 6)], mode))
+                };
+                let held = [read(link.console(0)), read(link.console(1))];
+                match held {
+                    [Some(a), Some(b)] if a.0 == b.0 => {
+                        if a != b {
+                            let nds = link.console(0);
+                            let n = nds.read32(stage + feed::CONFLICTS);
+                            nds.write32(stage + feed::CONFLICTS, n + 1);
+                        }
+                    }
+                    [Some(a), Some(b)] => {
+                        let (newer, to) = if a.0 > b.0 { (a, 1) } else { (b, 0) };
+                        self.write_decision(link.console(to), newer);
+                    }
+                    [Some(a), None] => self.write_decision(link.console(1), a),
+                    [None, Some(b)] => self.write_decision(link.console(0), b),
+                    [None, None] => {}
+                }
+            }
+
+            // Decide the frame each console runs next, once.
+            for c in 0..2 {
+                let next = own[c];
+                if !in_battle[c] || next & 0xffff == 0 || self.read_decision(link.console(c), next).is_some() {
+                    continue;
+                }
+                let nds = link.console(c);
+                let mut pads = [None; 2];
+                for side in 0..2u32 {
+                    for i in 0..2 {
+                        let r = stage + feed::record(side, i);
+                        if nds.read32(r) == next && nds.read16(r + 6) == 1 {
+                            pads[side as usize] = Some(nds.read16(r + 4));
+                        }
+                    }
+                }
+                // Only ever decide direct, and only once both records are
+                // here. Deciding "keep" early would fix the leading
+                // console's next frame a tick before the trailing one's
+                // record arrives, which is every frame in a fight.
+                let [Some(p0), Some(p1)] = pads else { continue };
+                let decision = (next, [p0, p1], feed::MODE_DIRECT);
+                for to in 0..2 {
+                    self.write_decision(link.console(to), decision);
+                }
+            }
+        }
+
+        /// Install the feed on a fresh pair: the between-ticks step and
+        /// the traps (which the walk re-installs with its own sets).
+        pub(super) fn arm_feed(&'static self, link: &mut Link) {
+            link.set_post_tick(Some(Box::new(move |link: &mut Link| self.stage_records(link))));
+            for seat in 0..2 {
+                link.console(seat).set_traps(merge(self.feed_traps()));
+            }
+        }
+
+        /// The feed's counters on one console: (direct frames, kept
+        /// frames, applied-decisions hash, own stamp, conflicts).
+        pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 5] {
+            let stage = self.ram.feed_stage;
+            [feed::DIRECT, feed::KEPT, feed::APPLIED, feed::OWN, feed::CONFLICTS].map(|f| nds.read32(stage + f))
         }
     }
 

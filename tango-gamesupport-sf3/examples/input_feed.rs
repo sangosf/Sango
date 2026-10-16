@@ -1,0 +1,278 @@
+//! The direct input feed, checked headless: a pair walked into a Wave
+//! Battle by the registration's own walk, then about 30 seconds of
+//! scripted presses, once with the game's own DataSharing feed and once
+//! with the direct one.
+//!
+//!     input_feed <rom.nds> <save0> <save1> [seconds 30]
+//!
+//! For each press it prints how many ticks it took to move the player
+//! on each console, then checks that both consoles saw the same moves
+//! and HP changes, the feed's own counters, and (direct feed) that a
+//! capture restored and re-run lands on the same RAM.
+
+use tango_backend_melonds::{GameSupport, Link, Nds};
+use tango_match::{keys, HostInput, Link as _};
+
+const BATTLE: u32 = 0x0218_97ac;
+const PLAYERS: u32 = 0x0219_5ef4;
+const SCENE: u32 = 0x020f_8ca0;
+const SCENE_BATTLE: u32 = 0x0201_4799;
+
+/// One console's view of one side's player: (lane, HP).
+fn player(nds: &mut Nds, side: u8) -> Option<(u8, u16)> {
+    if nds.read32(SCENE) != SCENE_BATTLE {
+        return None;
+    }
+    for slot in 0..2 {
+        let obj = nds.read32(PLAYERS + 4 * slot);
+        if !(0x0200_0000..0x0240_0000).contains(&obj) {
+            return None;
+        }
+        if nds.read8(obj + 0x28) & 1 == side {
+            return Some((nds.read8(obj + 0x54), nds.read16(obj + 0xf4)));
+        }
+    }
+    None
+}
+
+fn custom_open(nds: &mut Nds) -> bool {
+    nds.read8(BATTLE + 7) == 2
+}
+
+fn ram_hash(nds: &mut Nds) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for a in (0x0200_0000u32..0x0240_0000).step_by(4) {
+        h = (h ^ nds.read32(a) as u64).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// The scripted inputs: per tick, both seats' keys.
+struct Script {
+    /// Custom Screen confirm sequence still to send, per seat.
+    confirm: [Vec<u32>; 2],
+}
+
+impl Script {
+    fn confirm_sequence() -> Vec<u32> {
+        let mut q = Vec::new();
+        let mut tap = |k| {
+            q.extend([k; 4]);
+            q.extend([0; 6]);
+        };
+        tap(keys::A);
+        for _ in 0..3 {
+            tap(keys::RIGHT);
+        }
+        tap(keys::UP);
+        tap(keys::A);
+        q.reverse();
+        q
+    }
+}
+
+struct Run {
+    /// (seat, press tick, ticks to move on console 0, on console 1)
+    presses: Vec<(usize, u32, Option<u32>, Option<u32>)>,
+    /// Per console: the sequence of (side, lane, hp) changes.
+    changes: [Vec<(u8, u8, u16)>; 2],
+    /// Per console: direct frames, kept frames, applied hash, own stamp, conflicts.
+    counts: [[u32; 5]; 2],
+    rollback_ok: Option<bool>,
+}
+
+fn run(
+    pvp: &'static tango_gamesupport_sf3::pvp::Pvp,
+    direct: bool,
+    rom: &[u8],
+    saves: &[Vec<u8>; 2],
+    ticks: u32,
+) -> Run {
+    let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
+    let mut link = Link::new(rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("boot");
+    pvp.arm(&mut link);
+    let events = tango_match::telemetry::EventSink::new();
+    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None)
+        .expect("walk");
+
+    let mut script = Script {
+        confirm: [Vec::new(), Vec::new()],
+    };
+    let sides = [0, 1].map(|c| link.console(c).read8(BATTLE + 0xa) & 1);
+    let mut last: [[Option<(u8, u16)>; 2]; 2] = [[None; 2]; 2];
+    let mut out = Run {
+        presses: Vec::new(),
+        changes: [Vec::new(), Vec::new()],
+        counts: [[0; 5]; 2],
+        rollback_ok: None,
+    };
+    // A press under measurement: (seat, tick, lane before on each console).
+    let mut pending: Vec<(usize, u32, [Option<u8>; 2], [Option<u32>; 2])> = Vec::new();
+    let mut fighting_since = None;
+    let mut inputs_log: Vec<[HostInput; 2]> = Vec::new();
+    let mut snapshot = None;
+
+    for t in 0..ticks {
+        let open = [custom_open(link.console(0)), custom_open(link.console(1))];
+        let mut keys_now = [0u32; 2];
+        for seat in 0..2 {
+            if let Some(k) = script.confirm[seat].pop() {
+                keys_now[seat] = k;
+            } else if open[seat] {
+                script.confirm[seat] = Script::confirm_sequence();
+            }
+        }
+        if !open[0] && !open[1] && script.confirm.iter().all(|q| q.is_empty()) {
+            let since = *fighting_since.get_or_insert(t);
+            // Every 40 ticks one seat taps a direction (alternating seats
+            // and directions); every 100 ticks seat 0 taps B as well.
+            let phase = (t - since) % 40;
+            let n = (t - since) / 40;
+            let seat = (n % 2) as usize;
+            let dir = if (n / 2) % 2 == 0 { keys::LEFT } else { keys::RIGHT };
+            if t > since + 20 && phase < 4 {
+                keys_now[seat] |= dir;
+                if phase == 0 {
+                    let side = sides[seat];
+                    let before = [0, 1].map(|c| player(link.console(c), side).map(|p| p.0));
+                    pending.push((seat, t, before, [None; 2]));
+                }
+            }
+            if (t - since) % 100 >= 50 && (t - since) % 100 < 54 {
+                keys_now[0] |= keys::B;
+            }
+        } else {
+            fighting_since = None;
+        }
+
+        let inputs = keys_now.map(|k| HostInput { keys: k, touch: None });
+        if direct && t == ticks / 3 {
+            snapshot = Some((link.snapshot(None).expect("snapshot"), inputs_log.len()));
+        }
+        inputs_log.push(inputs);
+        link.tick(inputs);
+
+        if direct && std::env::var_os("FEED_SKEW").is_some() {
+            let o0 = link.console(0).read32(0x0210_c6bc) as i64;
+            let o1 = link.console(1).read32(0x0210_c6bc) as i64;
+            let custom = [custom_open(link.console(0)), custom_open(link.console(1))];
+            println!("  skew t={t} c1-c0 {} (own {o0:x}/{o1:x}) custom {custom:?}", o1 - o0);
+        }
+        for c in 0..2 {
+            for side in 0..2u8 {
+                let now = player(link.console(c), side);
+                if now.is_some() && now != last[c][side as usize] {
+                    if let Some((lane, hp)) = now {
+                        out.changes[c].push((side, lane, hp));
+                    }
+                    last[c][side as usize] = now;
+                }
+            }
+        }
+        pending.retain_mut(|(seat, at, before, moved)| {
+            for c in 0..2 {
+                if moved[c].is_none() {
+                    let lane = player(link.console(c), sides[*seat]).map(|p| p.0);
+                    if lane.is_some() && before[c].is_some() && lane != before[c] {
+                        moved[c] = Some(t - *at);
+                    }
+                }
+            }
+            let done = moved.iter().all(|m| m.is_some()) || t >= *at + 30;
+            if done {
+                out.presses.push((*seat, *at, moved[0], moved[1]));
+            }
+            !done
+        });
+    }
+    // Let the trailing console catch up to the same frame, so both
+    // have applied the same decisions when they are compared.
+    for _ in 0..8 {
+        let own = [0, 1].map(|c| pvp.feed_counts(link.console(c))[3]);
+        if own[0] == own[1] {
+            break;
+        }
+        inputs_log.push([HostInput::default(); 2]);
+        link.tick([HostInput::default(); 2]);
+    }
+    for c in 0..2 {
+        out.counts[c] = pvp.feed_counts(link.console(c));
+    }
+
+    // Rollback: restore the capture, re-run the same inputs, compare.
+    if let Some((snap, from)) = snapshot {
+        let hashes = [ram_hash(link.console(0)), ram_hash(link.console(1))];
+        link.restore(&snap).expect("restore");
+        for inputs in &inputs_log[from..] {
+            link.tick(*inputs);
+        }
+        let again = [ram_hash(link.console(0)), ram_hash(link.console(1))];
+        out.rollback_ok = Some(hashes == again);
+    }
+    out
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let rom = std::fs::read(&args[0]).expect("rom");
+    let saves = [
+        std::fs::read(&args[1]).expect("save0"),
+        std::fs::read(&args[2]).expect("save1"),
+    ];
+    let seconds: u32 = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(30);
+    let ticks = seconds * 60;
+
+    use tango_gamesupport_sf3::pvp;
+    let (on, off) = if pvp::DIRECT_INPUT {
+        (&pvp::US_RJ, &pvp::US_RJ_OTHER_FEED)
+    } else {
+        (&pvp::US_RJ_OTHER_FEED, &pvp::US_RJ)
+    };
+    let mut ok = true;
+    for (name, p, direct) in [("DataSharing feed", off, false), ("direct feed", on, true)] {
+        let t0 = std::time::Instant::now();
+        let r = run(p, direct, &rom, &saves, ticks);
+        println!("== {name} ({:.1?}, sim_version {})", t0.elapsed(), p.sim_version());
+        let mut lat = [Vec::new(), Vec::new()];
+        for &(seat, at, m0, m1) in &r.presses {
+            println!("  seat {seat} press @{at:5}: moved after {m0:?} ticks on console 0, {m1:?} on console 1");
+            if let (Some(a), Some(b)) = (m0, m1) {
+                lat[0].push(a);
+                lat[1].push(b);
+            }
+        }
+        for c in 0..2 {
+            if !lat[c].is_empty() {
+                let (min, max) = (lat[c].iter().min().unwrap(), lat[c].iter().max().unwrap());
+                let avg = lat[c].iter().sum::<u32>() as f64 / lat[c].len() as f64;
+                println!(
+                    "  console {c}: {} moves, press to move {min}..{max} ticks (avg {avg:.2})",
+                    lat[c].len()
+                );
+            }
+        }
+        let same = r.changes[0] == r.changes[1];
+        println!(
+            "  both consoles saw the same {} lane/HP changes: {same}",
+            r.changes[0].len().max(r.changes[1].len())
+        );
+        ok &= same;
+        if direct {
+            let [c0, c1] = r.counts;
+            println!(
+                "  frames fed direct / kept DataSharing pads: console 0 {}/{}, console 1 {}/{}",
+                c0[0], c0[1], c1[0], c1[1]
+            );
+            let agree = c0[..4] == c1[..4] && c0[4] == 0 && c1[4] == 0;
+            println!(
+                "  both consoles applied the same decisions to the same frames: {agree} (conflicts {})",
+                c0[4] + c1[4]
+            );
+            ok &= agree && c0[0] > 0;
+            println!("  restore + re-run lands on the same RAM: {:?}", r.rollback_ok);
+            ok &= r.rollback_ok == Some(true);
+        }
+    }
+    println!("{}", if ok { "PASS" } else { "FAIL" });
+    std::process::exit(if ok { 0 } else { 1 });
+}
