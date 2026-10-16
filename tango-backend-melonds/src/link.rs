@@ -304,6 +304,12 @@ impl tango_match::Side for DsSide<'_> {
         self.0.console().set_render(on);
     }
 
+    /// `POWCNT1` bit 15: the main engine (3D) drives the upper screen.
+    /// Reading the register has no side effect.
+    fn main_engine_upper(&mut self) -> Option<bool> {
+        Some(self.0.console().read16(0x0400_0304) & 0x8000 != 0)
+    }
+
     /// The mask arrives over the composition's order, which is this
     /// boot's [`Screens`] selection - so a touch-only mode's bit 0 is the
     /// console's *bottom* screen. Translate to the console's own order

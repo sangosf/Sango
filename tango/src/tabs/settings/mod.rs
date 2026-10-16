@@ -161,11 +161,12 @@ pub enum Message {
     TogglePatchAutoupdate(bool),
     VideoFilterChanged(String),
     ToggleFractionalScaling(bool),
-    /// New DS screen arrangement picked. Applied at draw time, so an
-    /// active session re-lays out immediately.
-    DsScreenStackingChanged(config::DsScreenStacking),
-    /// New DS primary screen picked — same draw-time application.
-    DsPrimaryScreenChanged(config::DsPrimaryScreen),
+    /// A DS screen layout setting changed (the whole set, with it).
+    /// Applied at draw time, so an active session re-lays out
+    /// immediately.
+    DsDisplayChanged(config::DsDisplay),
+    /// The DS layout's swap toggle.
+    ToggleDsSwap(bool),
     ToggleHideEmulatorBorder(bool),
     ToggleFullscreen(bool),
     /// New windowed size picked, as `(width, height)`.
@@ -227,8 +228,8 @@ pub enum ConfigChange {
     PatchAutoupdate(bool),
     VideoFilter(String),
     FractionalScaling(bool),
-    DsScreenStacking(config::DsScreenStacking),
-    DsPrimaryScreen(config::DsPrimaryScreen),
+    DsDisplay(config::DsDisplay),
+    DsSwap(bool),
     HideEmulatorBorder(bool),
     Fullscreen(bool),
     Resolution(f32, f32),
@@ -310,8 +311,8 @@ impl State {
             Message::TogglePatchAutoupdate(b) => Some(ConfigChange::PatchAutoupdate(b)),
             Message::VideoFilterChanged(s) => Some(ConfigChange::VideoFilter(s)),
             Message::ToggleFractionalScaling(b) => Some(ConfigChange::FractionalScaling(b)),
-            Message::DsScreenStackingChanged(s) => Some(ConfigChange::DsScreenStacking(s)),
-            Message::DsPrimaryScreenChanged(s) => Some(ConfigChange::DsPrimaryScreen(s)),
+            Message::DsDisplayChanged(d) => Some(ConfigChange::DsDisplay(d)),
+            Message::ToggleDsSwap(b) => Some(ConfigChange::DsSwap(b)),
             Message::ToggleHideEmulatorBorder(b) => Some(ConfigChange::HideEmulatorBorder(b)),
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),
             Message::ResolutionChanged((w, h)) => Some(ConfigChange::Resolution(w, h)),

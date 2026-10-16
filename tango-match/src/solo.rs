@@ -90,6 +90,11 @@ impl Solo {
         self.inner.lock().unwrap().console.side().frame()
     }
 
+    /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper).
+    pub fn main_engine_upper(&self) -> Option<bool> {
+        self.inner.lock().unwrap().console.side().main_engine_upper()
+    }
+
     /// The cartridge's savedata as it stands, or `None` for a game that
     /// has never written any. The host owns persisting it.
     pub fn export_save(&self) -> Option<Vec<u8>> {

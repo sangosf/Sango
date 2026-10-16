@@ -80,8 +80,8 @@ impl App {
             }
             C::VideoFilter(s) => self.config.video_filter = s,
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
-            C::DsScreenStacking(s) => self.config.ds_screen_stacking = s,
-            C::DsPrimaryScreen(s) => self.config.ds_primary_screen = s,
+            C::DsDisplay(d) => self.config.ds_display = d,
+            C::DsSwap(b) => self.config.ds_display.swap = b,
             C::HideEmulatorBorder(b) => self.config.hide_emulator_border = b,
             C::Fullscreen(b) => {
                 self.config.fullscreen = b;

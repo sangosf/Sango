@@ -423,6 +423,10 @@ impl crate::Session for PvpSession {
         self.screen.read()
     }
 
+    fn main_engine_history(&self) -> Option<[bool; 3]> {
+        self.screen.main_engine_history()
+    }
+
     fn screen_layout(&self) -> tango_match::ScreenLayout {
         self.layout.clone()
     }

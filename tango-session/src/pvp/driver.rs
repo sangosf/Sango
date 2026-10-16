@@ -466,6 +466,7 @@ impl PvpDriver {
         // the output stream pulls it straight off the pair.)
         if let Some(buf) = self.match_.frame() {
             self.ctx.screen.write(&buf);
+            self.ctx.screen.push_main_engine(self.match_.main_engine_upper());
         }
         self.ctx.tps_counter.lock().unwrap().mark();
         self.ctx.wake.notify_one();

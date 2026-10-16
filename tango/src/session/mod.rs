@@ -134,6 +134,11 @@ pub struct State {
     /// [`frame_revision`](Self::frame_revision)'s twin for the PiP
     /// surface (a separate GPU texture with its own upload dedupe).
     pub pip_revision: u64,
+    /// The DS layout each framebuffer pane (main, then opponent/inset)
+    /// was last drawn with, published by its GPU pass for the stylus and
+    /// the touch marker (see
+    /// [`DsPresent`](crate::platform::video::framebuffer::DsPresent)).
+    pub ds_published: [std::sync::Arc<std::sync::Mutex<Option<crate::platform::video::framebuffer::Published>>>; 2],
     /// Rolling window of PvP telemetry snapshots (newest at the back),
     /// sampled once per frame from the [`Message::UpdateFramebuffer`] handler
     /// and drawn as sparklines in the persistent PvP status panel. Capped at
@@ -202,6 +207,7 @@ impl Default for State {
             frame_revision: 0,
             pip_frame: None,
             pip_revision: 0,
+            ds_published: Default::default(),
             metric_history: std::collections::VecDeque::new(),
             scrub: Scrub::default(),
             last_mouse_move: std::time::Instant::now(),

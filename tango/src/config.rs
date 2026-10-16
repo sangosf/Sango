@@ -10,6 +10,7 @@
 //! the single-struct config wrote, and [`Config`] derefs to the
 //! library's, so every `config.<library field>` access reads as before.
 
+use crate::platform::video::ds_layout;
 use serde::{Deserialize, Serialize};
 
 /// The folder a fresh install keeps its data in, under the user's
@@ -122,10 +123,45 @@ pub enum AccentColor {
     BassPurple,
 }
 
-/// How a two-screen console's screens are arranged in the emulator
-/// pane. Pure presentation: the session always composes its frame the
-/// same way, and the frontend re-lays it out at draw time — which is
-/// what lets this switch take effect mid-session.
+/// How a DS's screens are laid out in the emulator pane, the way melonDS
+/// offers it (see [`crate::platform::video::ds_layout`]). Pure
+/// presentation: the session always composes its frame the same way and
+/// the frontend lays it out at draw time, so a change takes effect
+/// mid-session and never reaches a match, a replay or the wire.
+/// Integer scaling is the pane-wide [`Config::fractional_scaling`] (off).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(default)]
+pub struct DsDisplay {
+    pub layout: ds_layout::LayoutType,
+    pub rotation: ds_layout::Rotation,
+    /// Gap between the screens, in the screens' own pixels.
+    pub gap: u32,
+    pub sizing: ds_layout::Sizing,
+    /// Swap the screens' places (in Hybrid: which one is large).
+    pub swap: bool,
+    pub aspect_top: ds_layout::Aspect,
+    pub aspect_bottom: ds_layout::Aspect,
+}
+
+impl Default for DsDisplay {
+    fn default() -> Self {
+        Self {
+            layout: ds_layout::LayoutType::Natural,
+            rotation: ds_layout::Rotation::Deg0,
+            gap: 0,
+            sizing: ds_layout::Sizing::Even,
+            swap: false,
+            aspect_top: ds_layout::Aspect::Native,
+            aspect_bottom: ds_layout::Aspect::Native,
+        }
+    }
+}
+
+/// The screen gaps offered, as melonDS offers them (plus 2 px).
+pub const DS_SCREEN_GAPS: &[u32] = &[0, 1, 2, 8, 64, 90, 128];
+
+/// How a two-screen console's screens were arranged before
+/// [`DsDisplay`]. Only read, to carry an old config over.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum DsScreenStacking {
     /// The console's own arrangement, one screen above the other. The
@@ -138,9 +174,8 @@ pub enum DsScreenStacking {
     PrimaryOnly,
 }
 
-/// Which DS screen leads the arrangement — sits on the left of a
-/// horizontal pair, or on top of a vertical stack. Presentation only,
-/// like [`DsScreenStacking`].
+/// Which DS screen led the arrangement before [`DsDisplay`]. Only read,
+/// to carry an old config over.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
 pub enum DsPrimaryScreen {
     /// The console's upper screen — where these games put the battle.
@@ -217,16 +252,17 @@ pub struct Config {
     /// no bilinear shimmer at non-integer scales.
     #[serde(default)]
     pub fractional_scaling: bool,
-    /// How a DS game's two screens stack in the emulator pane.
-    /// Applied at draw time, so switching it mid-session re-lays the
-    /// pane out immediately. Ignored for single-screen consoles.
+    /// How a DS game's screens are laid out in the emulator pane.
+    /// Applied at draw time, so changing it mid-session re-lays the pane
+    /// out immediately. Ignored for single-screen consoles.
     #[serde(default)]
-    pub ds_screen_stacking: DsScreenStacking,
-    /// Which DS screen leads the arrangement (left of a horizontal
-    /// pair, top of a vertical stack). Applied at draw time like
-    /// [`ds_screen_stacking`](Self::ds_screen_stacking).
-    #[serde(default)]
-    pub ds_primary_screen: DsPrimaryScreen,
+    pub ds_display: DsDisplay,
+    /// The arrangement settings before [`ds_display`](Self::ds_display):
+    /// read from an old config once, carried over, never written.
+    #[serde(default, skip_serializing)]
+    pub ds_screen_stacking: Option<DsScreenStacking>,
+    #[serde(default, skip_serializing)]
+    pub ds_primary_screen: Option<DsPrimaryScreen>,
     /// When true, hide the BNLC per-game background art that
     /// sits behind the framebuffer — fall back to a plain black
     /// backdrop instead. Default (false) shows the BNLC border
@@ -366,8 +402,9 @@ impl Default for Config {
             enable_patch_autoupdate: true,
             video_filter: String::new(),
             fractional_scaling: false,
-            ds_screen_stacking: DsScreenStacking::default(),
-            ds_primary_screen: DsPrimaryScreen::default(),
+            ds_display: DsDisplay::default(),
+            ds_screen_stacking: None,
+            ds_primary_screen: None,
             hide_emulator_border: false,
             show_replay_inputs: false,
             opponent_view: OpponentView::Off,
@@ -420,7 +457,33 @@ impl Config {
         // Host locations aren't persisted (see `cache_dir`), so bind
         // them on every load rather than only on a fresh default.
         config.library.cache_dir = cache_dir();
+        config.carry_over_ds_arrangement();
         config
+    }
+
+    /// An old config's DS arrangement as a [`DsDisplay`]: side by side
+    /// stays side by side, "primary screen only" becomes that screen
+    /// only, and the touch screen leading becomes a swap.
+    fn carry_over_ds_arrangement(&mut self) {
+        let (stacking, primary) = (self.ds_screen_stacking.take(), self.ds_primary_screen.take());
+        if stacking.is_none() && primary.is_none() {
+            return;
+        }
+        let touch_first = primary == Some(DsPrimaryScreen::Touch);
+        let mut display = DsDisplay::default();
+        match stacking.unwrap_or_default() {
+            DsScreenStacking::Vertical => {}
+            DsScreenStacking::Horizontal => display.layout = ds_layout::LayoutType::Horizontal,
+            DsScreenStacking::PrimaryOnly => {
+                display.sizing = if touch_first {
+                    ds_layout::Sizing::BottomOnly
+                } else {
+                    ds_layout::Sizing::TopOnly
+                };
+            }
+        }
+        display.swap = touch_first && stacking != Some(DsScreenStacking::PrimaryOnly);
+        self.ds_display = display;
     }
 
     /// Defaults with this platform's directories filled in.
@@ -547,8 +610,15 @@ mod tests {
             "enable_patch_autoupdate": false,
             "video_filter": "hq3x",
             "fractional_scaling": true,
-            "ds_screen_stacking": "Horizontal",
-            "ds_primary_screen": "Touch",
+            "ds_display": {
+                "layout": "Hybrid",
+                "rotation": "Deg90",
+                "gap": 8,
+                "sizing": "EmphasizeBottom",
+                "swap": true,
+                "aspect_top": "Wide16x9",
+                "aspect_bottom": "Ds3",
+            },
             "hide_emulator_border": true,
             "show_replay_inputs": true,
             "opponent_view": "StackVertically",
@@ -649,6 +719,26 @@ mod tests {
         let json = serde_json::to_value(config).unwrap();
         assert_eq!(json.get("opponent_view"), Some(&serde_json::json!("PictureInPicture")));
         assert!(json.get("show_opponent_pip").is_none());
+    }
+
+    /// The old two DS settings carry over into the melonDS-style ones.
+    #[test]
+    fn an_old_ds_arrangement_carries_over() {
+        let carried = |raw: serde_json::Value| {
+            let mut config: Config = serde_json::from_value(raw).unwrap();
+            config.carry_over_ds_arrangement();
+            let json = serde_json::to_value(&config).unwrap();
+            assert!(json.get("ds_screen_stacking").is_none());
+            config.ds_display
+        };
+        let d = carried(serde_json::json!({ "ds_screen_stacking": "Horizontal", "ds_primary_screen": "Touch" }));
+        assert_eq!(d.layout, ds_layout::LayoutType::Horizontal);
+        assert!(d.swap);
+        let d = carried(serde_json::json!({ "ds_screen_stacking": "PrimaryOnly", "ds_primary_screen": "Touch" }));
+        assert_eq!(d.sizing, ds_layout::Sizing::BottomOnly);
+        assert!(!d.swap);
+        let d = carried(serde_json::json!({}));
+        assert_eq!(d, DsDisplay::default());
     }
 
     #[test]

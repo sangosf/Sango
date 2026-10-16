@@ -1,34 +1,108 @@
-//! Graphics pane: window, emulator display, DS screen arrangement.
+//! Graphics pane: window, emulator display, DS screen layout.
 
 use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
 use sweeten::widget::column;
 
-fn ds_screen_stacking_choice(
-    lang: &LanguageIdentifier,
-    stacking: config::DsScreenStacking,
-) -> Choice<config::DsScreenStacking> {
-    Choice::new(
-        stacking,
-        match stacking {
-            config::DsScreenStacking::Horizontal => t!(lang, "settings-ds-screen-stacking-horizontal"),
-            config::DsScreenStacking::Vertical => t!(lang, "settings-ds-screen-stacking-vertical"),
-            config::DsScreenStacking::PrimaryOnly => t!(lang, "settings-ds-screen-stacking-primary-only"),
-        },
-    )
+use crate::platform::video::ds_layout::{Aspect, LayoutType, Rotation, Sizing};
+
+/// One DS display setting's picker: `options` labeled, the current one
+/// selected, and a pick sending the whole [`config::DsDisplay`] with it
+/// changed.
+fn ds_picker<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+    display: config::DsDisplay,
+    current: T,
+    options: Vec<(T, String)>,
+    set: fn(&mut config::DsDisplay, T),
+) -> Element<'a, Message> {
+    let options: Vec<Choice<T>> = options.into_iter().map(|(v, label)| Choice::new(v, label)).collect();
+    let selected = options.iter().find(|c| c.value == current).cloned();
+    widgets::picker(options, selected, move |c: Choice<T>| {
+        let mut display = display;
+        set(&mut display, c.value);
+        Message::DsDisplayChanged(display)
+    })
+    .into()
 }
 
-fn ds_primary_screen_choice(
-    lang: &LanguageIdentifier,
-    primary: config::DsPrimaryScreen,
-) -> Choice<config::DsPrimaryScreen> {
-    Choice::new(
-        primary,
-        match primary {
-            config::DsPrimaryScreen::Upper => t!(lang, "settings-ds-primary-screen-upper"),
-            config::DsPrimaryScreen::Touch => t!(lang, "settings-ds-primary-screen-touch"),
-        },
-    )
+fn aspect_options(lang: &LanguageIdentifier) -> Vec<(Aspect, String)> {
+    vec![
+        (Aspect::Native, t!(lang, "settings-ds-aspect-native")),
+        (Aspect::Ds3, t!(lang, "settings-ds-aspect-3ds")),
+        (Aspect::Wide16x9, "16:9".into()),
+        (Aspect::Wide21x9, "21:9".into()),
+        (Aspect::Window, t!(lang, "settings-ds-aspect-window")),
+    ]
+}
+
+/// The DS screen settings, melonDS's set: layout, swap, rotation, gap,
+/// sizing and each screen's aspect.
+fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<Element<'a, Message>> {
+    let d = config.ds_display;
+    vec![
+        option_row::<Message>(
+            t!(lang, "settings-ds-layout"),
+            ds_picker(
+                d,
+                d.layout,
+                vec![
+                    (LayoutType::Natural, t!(lang, "settings-ds-layout-natural")),
+                    (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
+                    (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
+                    (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
+                ],
+                |d, v| d.layout = v,
+            ),
+        ),
+        option_row(t!(lang, "settings-ds-swap"), toggle(d.swap, Message::ToggleDsSwap)),
+        option_row::<Message>(
+            t!(lang, "settings-ds-rotation"),
+            ds_picker(
+                d,
+                d.rotation,
+                vec![
+                    (Rotation::Deg0, "0°".into()),
+                    (Rotation::Deg90, "90°".into()),
+                    (Rotation::Deg180, "180°".into()),
+                    (Rotation::Deg270, "270°".into()),
+                ],
+                |d, v| d.rotation = v,
+            ),
+        ),
+        option_row::<Message>(
+            t!(lang, "settings-ds-gap"),
+            ds_picker(
+                d,
+                d.gap,
+                config::DS_SCREEN_GAPS.iter().map(|&g| (g, format!("{g} px"))).collect(),
+                |d, v| d.gap = v,
+            ),
+        ),
+        option_row::<Message>(
+            t!(lang, "settings-ds-sizing"),
+            ds_picker(
+                d,
+                d.sizing,
+                vec![
+                    (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
+                    (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-top")),
+                    (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-bottom")),
+                    (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
+                    (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
+                    (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
+                ],
+                |d, v| d.sizing = v,
+            ),
+        ),
+        option_row::<Message>(
+            t!(lang, "settings-ds-aspect-top"),
+            ds_picker(d, d.aspect_top, aspect_options(lang), |d, v| d.aspect_top = v),
+        ),
+        option_row::<Message>(
+            t!(lang, "settings-ds-aspect-bottom"),
+            ds_picker(d, d.aspect_bottom, aspect_options(lang), |d, v| d.aspect_bottom = v),
+        ),
+    ]
 }
 
 /// A window resolution as a pick_list [`Choice`]. PartialEq is exact
@@ -121,32 +195,7 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                 ),
             ],
         ),
-        settings_group(
-            t!(lang, "settings-group-ds"),
-            vec![
-                option_row::<Message>(t!(lang, "settings-ds-screen-stacking"), {
-                    let options = vec![
-                        ds_screen_stacking_choice(lang, config::DsScreenStacking::Vertical),
-                        ds_screen_stacking_choice(lang, config::DsScreenStacking::Horizontal),
-                        ds_screen_stacking_choice(lang, config::DsScreenStacking::PrimaryOnly),
-                    ];
-                    let selected = options.iter().find(|c| c.value == config.ds_screen_stacking).cloned();
-                    widgets::picker(options, selected, |c: Choice<config::DsScreenStacking>| {
-                        Message::DsScreenStackingChanged(c.value)
-                    })
-                }),
-                option_row::<Message>(t!(lang, "settings-ds-primary-screen"), {
-                    let options = vec![
-                        ds_primary_screen_choice(lang, config::DsPrimaryScreen::Upper),
-                        ds_primary_screen_choice(lang, config::DsPrimaryScreen::Touch),
-                    ];
-                    let selected = options.iter().find(|c| c.value == config.ds_primary_screen).cloned();
-                    widgets::picker(options, selected, |c: Choice<config::DsPrimaryScreen>| {
-                        Message::DsPrimaryScreenChanged(c.value)
-                    })
-                }),
-            ],
-        ),
+        settings_group(t!(lang, "settings-group-ds"), ds_rows(lang, config)),
     ]
     .spacing(24)
     .padding(style::PANE_PADDING)

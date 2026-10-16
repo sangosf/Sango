@@ -1,0 +1,691 @@
+//! Where a DS's two screens go in a pane: rotation, gap, layout, sizing,
+//! aspect and integer scaling, exactly as melonDS lays them out.
+//!
+//! A port of melonDS 1.1's `src/frontend/ScreenLayout.cpp` (GPLv3, like
+//! Tango), kept close to the original so its behavior can be checked line
+//! by line: [`setup`] is `ScreenLayout::Setup`, [`Layout::touch`] is
+//! `GetTouchCoords`. Each screen comes out as a 2×3 affine transform from
+//! the screen's own pixels (`0..256 × 0..192`) to the pane's pixels, X
+//! right and Y down.
+//!
+//! Pure presentation: nothing here reaches the emulator, so no setting
+//! can change a match, a replay or what goes over the wire.
+
+/// How the two screens are placed relative to each other.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum LayoutType {
+    /// Top screen above the bottom one, whatever the rotation.
+    #[default]
+    Natural,
+    Vertical,
+    Horizontal,
+    /// One screen large, both small beside it.
+    Hybrid,
+}
+
+/// Clockwise rotation of both screens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Rotation {
+    #[default]
+    Deg0,
+    Deg90,
+    Deg180,
+    Deg270,
+}
+
+impl Rotation {
+    fn index(self) -> i32 {
+        self as i32
+    }
+}
+
+/// How the pane is shared between the screens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Sizing {
+    #[default]
+    Even,
+    EmphasizeTop,
+    EmphasizeBottom,
+    /// Emphasize whichever screen the game draws its 3D on (melonDS's
+    /// guess; see [`auto_sizing`]).
+    Auto,
+    TopOnly,
+    BottomOnly,
+}
+
+/// A screen's horizontal stretch, as melonDS offers it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Aspect {
+    /// 4:3, the console's own.
+    #[default]
+    Native,
+    /// 5:3, a 3DS's.
+    Ds3,
+    Wide16x9,
+    Wide21x9,
+    /// Whatever the pane's own aspect is.
+    Window,
+}
+
+impl Aspect {
+    /// The stretch factor against 4:3, for a pane of `w` × `h`.
+    pub fn ratio(self, w: f32, h: f32) -> f32 {
+        match self {
+            Aspect::Native => 1.0,
+            Aspect::Ds3 => (5.0 / 3.0) / (4.0 / 3.0),
+            Aspect::Wide16x9 => (16.0 / 9.0) / (4.0 / 3.0),
+            Aspect::Wide21x9 => (21.0 / 9.0) / (4.0 / 3.0),
+            Aspect::Window => (w / h) / (4.0 / 3.0),
+        }
+    }
+}
+
+/// Everything the layout depends on besides the pane's size.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Params {
+    pub layout: LayoutType,
+    pub rotation: Rotation,
+    /// Already resolved: never [`Sizing::Auto`].
+    pub sizing: Sizing,
+    /// Gap between the screens, in the screens' own pixels.
+    pub gap: u32,
+    pub integer: bool,
+    pub swap: bool,
+    pub aspect_top: Aspect,
+    pub aspect_bottom: Aspect,
+}
+
+/// Which DS screen a transform draws.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Top,
+    Bottom,
+}
+
+type M23 = [f32; 6];
+
+const IDENTITY: M23 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+fn scale(m: &mut M23, s: f32) {
+    m.iter_mut().for_each(|v| *v *= s);
+}
+
+fn scale_xy(m: &mut M23, x: f32, y: f32) {
+    m[0] *= x;
+    m[1] *= y;
+    m[2] *= x;
+    m[3] *= y;
+    m[4] *= x;
+    m[5] *= y;
+}
+
+fn rotate_fast(m: &mut M23, angle: i32) {
+    let t = [m[0], m[1], m[2], m[3]];
+    match angle {
+        1 => {
+            m[0] = t[2];
+            m[1] = t[3];
+            m[2] = -t[0];
+            m[3] = -t[1];
+        }
+        2 => {
+            m[0] = -t[0];
+            m[1] = -t[1];
+            m[2] = -t[2];
+            m[3] = -t[3];
+        }
+        3 => {
+            m[0] = -t[2];
+            m[1] = -t[3];
+            m[2] = t[0];
+            m[3] = t[1];
+        }
+        _ => {}
+    }
+}
+
+fn translate(m: &mut M23, tx: f32, ty: f32) {
+    m[4] += tx;
+    m[5] += ty;
+}
+
+fn multiply(a: &M23, b: &M23) -> M23 {
+    [
+        a[0] * b[0] + a[2] * b[1],
+        a[1] * b[0] + a[3] * b[1],
+        a[0] * b[2] + a[2] * b[3],
+        a[1] * b[2] + a[3] * b[3],
+        a[0] * b[4] + a[2] * b[5] + a[4],
+        a[1] * b[4] + a[3] * b[5] + a[5],
+    ]
+}
+
+/// `m` applied to a point.
+pub fn transform(m: &M23, (x, y): (f32, f32)) -> (f32, f32) {
+    (x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5])
+}
+
+/// A laid-out pane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    /// The screens to draw, in drawing order.
+    pub screens: Vec<(Screen, M23)>,
+    touch: Option<M23>,
+    /// Hybrid with the bottom screen as the large one: its own way back.
+    hybrid_touch: Option<M23>,
+}
+
+impl Layout {
+    /// A pane point back to the touch screen's pixels, if it lands on
+    /// one (`clamp` keeps a drag that leaves the screen on its edge).
+    pub fn touch(&self, (x, y): (f32, f32), clamp: bool) -> Option<(u16, u16)> {
+        let to = |p: (f32, f32)| (p.0.clamp(0.0, 255.0) as u16, p.1.clamp(0.0, 191.0) as u16);
+        let inside = |p: (f32, f32)| (0.0..256.0).contains(&p.0) && (0.0..192.0).contains(&p.1);
+        let main = self.touch.map(|m| transform(&m, (x, y)));
+        let hybrid = self.hybrid_touch.map(|m| transform(&m, (x, y)));
+        for p in [main, hybrid].into_iter().flatten() {
+            if inside(p) {
+                return Some(to(p));
+            }
+        }
+        if clamp {
+            return main.map(to);
+        }
+        None
+    }
+
+    /// Where a touch-screen pixel shows in the pane: on the bottom
+    /// screen's transform (the first, when hybrid draws it twice).
+    pub fn touch_spot(&self, (x, y): (u16, u16)) -> Option<(f32, f32)> {
+        self.screens
+            .iter()
+            .find(|(s, _)| *s == Screen::Bottom)
+            .map(|(_, m)| transform(m, (x as f32 + 0.5, y as f32 + 0.5)))
+    }
+}
+
+/// melonDS's `ScreenLayout::Setup` for a pane of `w` × `h` pixels.
+pub fn setup(w: f32, h: f32, p: Params) -> Layout {
+    let mut layout_type = p.layout;
+    let mut sizing = p.sizing;
+    let mut swap = p.swap;
+    let (mut top_aspect, mut bot_aspect) = (p.aspect_top.ratio(w, h), p.aspect_bottom.ratio(w, h));
+    let rotation = p.rotation.index();
+    let gap = p.gap as f32;
+
+    let hyb_enable = layout_type == LayoutType::Hybrid;
+    let mut hyb_screen = Screen::Top;
+    if hyb_enable {
+        layout_type = LayoutType::Natural;
+        sizing = Sizing::Even;
+        hyb_screen = if swap { Screen::Bottom } else { Screen::Top };
+        swap = false;
+        top_aspect = 1.0;
+        bot_aspect = 1.0;
+    }
+
+    let mut refpoints: [[f32; 2]; 6] = [
+        [0.0, 0.0],
+        [256.0, 192.0],
+        [0.0, 0.0],
+        [256.0, 192.0],
+        [0.0, 0.0],
+        [256.0, 192.0],
+    ];
+
+    let layout = match layout_type {
+        LayoutType::Natural => rotation % 2,
+        LayoutType::Vertical => 0,
+        LayoutType::Horizontal => 1,
+        LayoutType::Hybrid => unreachable!(),
+    };
+
+    let bot_scale: f32;
+    let mut hyb_scale = 1.0f32;
+    let mut bot_trans = [0.0f32; 4];
+    let mut hyb_trans = [0.0f32; 2];
+
+    let mut top = IDENTITY;
+    let mut bot = IDENTITY;
+    let mut hyb = IDENTITY;
+
+    translate(&mut top, -128.0, -96.0);
+    translate(&mut bot, -128.0, -96.0);
+    scale_xy(&mut top, top_aspect, 1.0);
+    scale_xy(&mut bot, bot_aspect, 1.0);
+
+    // rotation
+    {
+        let mut rot = IDENTITY;
+        rotate_fast(&mut rot, rotation);
+        top = multiply(&rot, &top);
+        bot = multiply(&rot, &bot);
+        hyb = multiply(&rot, &hyb);
+        for (i, m) in [(0, &top), (1, &top), (2, &bot), (3, &bot)] {
+            let (x, y) = transform(m, (refpoints[i][0], refpoints[i][1]));
+            refpoints[i] = [x, y];
+        }
+    }
+
+    let mut pos_offset = 0usize;
+    let mut pos_count = if hyb_enable { 6 } else { 4 };
+    let (mut top_enable, mut bot_enable) = (true, true);
+
+    if sizing == Sizing::TopOnly || sizing == Sizing::BottomOnly {
+        let top_only = sizing == Sizing::TopOnly;
+        let prim = if top_only { 0 } else { 2 };
+        let h_size = (refpoints[prim][0] - refpoints[prim + 1][0]).abs();
+        let v_size = (refpoints[prim][1] - refpoints[prim + 1][1]).abs();
+        let mut s = (w / h_size).min(h / v_size);
+        if p.integer {
+            s = s.floor();
+        }
+        top_enable = top_only;
+        bot_enable = !top_only;
+        bot_scale = s;
+        scale(if top_only { &mut top } else { &mut bot }, s);
+        for i in prim..prim + 2 {
+            refpoints[i][0] *= s;
+            refpoints[i][1] *= s;
+        }
+        pos_offset = prim;
+        pos_count = 2;
+    } else {
+        // move screens apart
+        {
+            let idx = if layout == 0 { 1 } else { 0 };
+            let move_v = rotation % 2 == layout;
+            let mut offset_bot = (if move_v { 192.0 } else { 256.0 * bot_aspect }) / 2.0 + gap / 2.0;
+            let mut offset_top = -((if move_v { 192.0 } else { 256.0 * top_aspect }) / 2.0 + gap / 2.0);
+            if (rotation == 1 || rotation == 2) ^ swap {
+                offset_top = -offset_top;
+                offset_bot = -offset_bot;
+            }
+            translate(
+                &mut top,
+                if idx == 0 { offset_top } else { 0.0 },
+                if idx == 1 { offset_top } else { 0.0 },
+            );
+            translate(
+                &mut bot,
+                if idx == 0 { offset_bot } else { 0.0 },
+                if idx == 1 { offset_bot } else { 0.0 },
+            );
+            refpoints[0][idx] += offset_top;
+            refpoints[1][idx] += offset_top;
+            refpoints[2][idx] += offset_bot;
+            refpoints[3][idx] += offset_bot;
+            bot_trans[idx] = offset_bot;
+        }
+
+        // scale
+        if sizing == Sizing::Even {
+            let (mut min_x, mut max_x) = (refpoints[0][0], refpoints[0][0]);
+            let (mut min_y, mut max_y) = (refpoints[0][1], refpoints[0][1]);
+            for r in &refpoints[1..4] {
+                min_x = min_x.min(r[0]);
+                min_y = min_y.min(r[1]);
+                max_x = max_x.max(r[0]);
+                max_y = max_y.max(r[1]);
+            }
+            let mut h_size = max_x - min_x;
+            let mut v_size = max_y - min_y;
+            if hyb_enable {
+                hyb_scale = if layout == 0 {
+                    (4.0 * v_size) / (3.0 * h_size)
+                } else {
+                    (4.0 * h_size) / (3.0 * v_size)
+                };
+                if layout == 0 {
+                    h_size += (v_size * 4.0) / 3.0;
+                } else {
+                    v_size += (h_size * 4.0) / 3.0;
+                }
+            }
+            let mut s = (w / h_size).min(h / v_size);
+            if p.integer {
+                s = s.floor();
+            }
+            hyb_scale *= s;
+            scale(&mut top, s);
+            scale(&mut bot, s);
+            scale(&mut hyb, hyb_scale);
+            for r in &mut refpoints[0..4] {
+                r[0] *= s;
+                r[1] *= s;
+            }
+            bot_scale = s;
+
+            // move screens aside
+            if hyb_enable {
+                let mut hyb_width = if layout == 0 {
+                    (s * v_size * 4.0) / 3.0
+                } else {
+                    (s * h_size * 4.0) / 3.0
+                };
+                if rotation > 1 {
+                    hyb_width = -hyb_width;
+                }
+                let (dx, dy) = if layout == 0 {
+                    (hyb_width, 0.0)
+                } else {
+                    (0.0, hyb_width)
+                };
+                translate(&mut top, dx, dy);
+                translate(&mut bot, dx, dy);
+                for r in &mut refpoints[0..4] {
+                    r[layout as usize] += hyb_width;
+                }
+                bot_trans[2 + layout as usize] += hyb_width;
+
+                hyb_trans[0] = s * if rotation == 0 || rotation == 3 { min_x } else { max_x };
+                hyb_trans[1] = s * if rotation == 0 || rotation == 1 { min_y } else { max_y };
+                translate(&mut hyb, hyb_trans[0], hyb_trans[1]);
+                for i in 4..6 {
+                    let (x, y) = transform(&hyb, (refpoints[i][0], refpoints[i][1]));
+                    refpoints[i] = [x, y];
+                }
+            }
+        } else {
+            let emph_top = sizing == Sizing::EmphasizeTop;
+            let (prim, sec) = if emph_top { (0, 2) } else { (2, 0) };
+            let bounds = |a: usize| {
+                let (x0, x1) = (refpoints[a][0], refpoints[a + 1][0]);
+                let (y0, y1) = (refpoints[a][1], refpoints[a + 1][1]);
+                (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1))
+            };
+            let (p_min_x, p_max_x, p_min_y, p_max_y) = bounds(prim);
+            let (s_min_x, s_max_x, s_min_y, s_max_y) = bounds(sec);
+            let p_h = if layout == 1 {
+                p_max_x.max(-p_min_x)
+            } else {
+                p_max_x - p_min_x
+            };
+            let p_v = if layout == 0 {
+                p_max_y.max(-p_min_y)
+            } else {
+                p_max_y - p_min_y
+            };
+            let s_h = if layout == 1 {
+                s_max_x.max(-s_min_x)
+            } else {
+                s_max_x - s_min_x
+            };
+            let s_v = if layout == 0 {
+                s_max_y.max(-s_min_y)
+            } else {
+                s_max_y - s_min_y
+            };
+
+            let mut prim_scale = (w / p_h).min(h / p_v);
+            let mut sec_scale = 1.0f32;
+            if p.integer {
+                prim_scale = prim_scale.floor();
+            }
+            if layout == 0 {
+                if h - p_v * prim_scale < s_v {
+                    prim_scale = (w / p_h).min((h - s_v) / p_v);
+                } else {
+                    sec_scale = ((h - p_v * prim_scale) / s_v).min(w / s_h);
+                }
+            } else if w - p_h * prim_scale < s_h {
+                prim_scale = ((w - s_h) / p_h).min(h / p_v);
+            } else {
+                sec_scale = ((w - p_h * prim_scale) / s_h).min(h / s_v);
+            }
+            if p.integer {
+                prim_scale = prim_scale.floor();
+                sec_scale = sec_scale.floor();
+            }
+            let (prim_m, sec_m) = if emph_top {
+                (&mut top, &mut bot)
+            } else {
+                (&mut bot, &mut top)
+            };
+            scale(prim_m, prim_scale);
+            scale(sec_m, sec_scale);
+            for i in prim..prim + 2 {
+                refpoints[i][0] *= prim_scale;
+                refpoints[i][1] *= prim_scale;
+            }
+            for i in sec..sec + 2 {
+                refpoints[i][0] *= sec_scale;
+                refpoints[i][1] *= sec_scale;
+            }
+            bot_scale = if emph_top { sec_scale } else { prim_scale };
+        }
+    }
+
+    // position
+    {
+        let pts = &refpoints[pos_offset..pos_offset + pos_count];
+        let (mut min_x, mut max_x) = (pts[0][0], pts[0][0]);
+        let (mut min_y, mut max_y) = (pts[0][1], pts[0][1]);
+        for r in &pts[1..] {
+            min_x = min_x.min(r[0]);
+            min_y = min_y.min(r[1]);
+            max_x = max_x.max(r[0]);
+            max_y = max_y.max(r[1]);
+        }
+        // melonDS halves the pane in integer arithmetic (`screenWidth/2`).
+        let tx = (w as i32 / 2) as f32 - (max_x - min_x) / 2.0 - min_x;
+        let ty = (h as i32 / 2) as f32 - (max_y - min_y) / 2.0 - min_y;
+        translate(&mut top, tx, ty);
+        translate(&mut bot, tx, ty);
+        translate(&mut hyb, tx, ty);
+        bot_trans[2] += tx;
+        bot_trans[3] += ty;
+        hyb_trans[0] += tx;
+        hyb_trans[1] += ty;
+    }
+
+    // the touch screen's way back
+    let mut touch = None;
+    let mut hybrid_touch = None;
+    if bot_enable {
+        let mut m = IDENTITY;
+        translate(&mut m, -bot_trans[2], -bot_trans[3]);
+        scale(&mut m, 1.0 / bot_scale);
+        translate(&mut m, -bot_trans[0], -bot_trans[1]);
+        let mut rot = IDENTITY;
+        rotate_fast(&mut rot, (4 - rotation) & 3);
+        m = multiply(&rot, &m);
+        scale_xy(&mut m, 1.0 / bot_aspect, 1.0);
+        translate(&mut m, 128.0, 96.0);
+        touch = Some(m);
+
+        if hyb_enable && hyb_screen == Screen::Bottom {
+            let mut hm = IDENTITY;
+            translate(&mut hm, -hyb_trans[0], -hyb_trans[1]);
+            scale(&mut hm, 1.0 / hyb_scale);
+            hybrid_touch = Some(multiply(&rot, &hm));
+        }
+    }
+
+    let mut screens = Vec::with_capacity(3);
+    if top_enable {
+        screens.push((Screen::Top, top));
+    }
+    if bot_enable {
+        screens.push((Screen::Bottom, bot));
+    }
+    if hyb_enable {
+        screens.push((hyb_screen, hyb));
+    }
+    Layout {
+        screens,
+        touch,
+        hybrid_touch,
+    }
+}
+
+/// melonDS's "Auto" sizing guess from the last three frames' main-engine
+/// screen (`POWCNT1` bit 15: the 3D engine draws on the top screen),
+/// newest first: flickering between the two means 3D on both, so even.
+pub fn auto_sizing(history: [bool; 3]) -> Sizing {
+    if history[0] == history[2] && history[0] != history[1] {
+        Sizing::Even
+    } else if history[0] {
+        Sizing::EmphasizeTop
+    } else {
+        Sizing::EmphasizeBottom
+    }
+}
+
+/// The bounding box of a layout's screens, for sizing a box around it.
+pub fn bounds(layout: &Layout) -> (f32, f32, f32, f32) {
+    let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (_, m) in &layout.screens {
+        for c in [(0.0, 0.0), (256.0, 0.0), (0.0, 192.0), (256.0, 192.0)] {
+            let (x, y) = transform(m, c);
+            b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+        }
+    }
+    b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn params() -> Params {
+        Params {
+            layout: LayoutType::Natural,
+            rotation: Rotation::Deg0,
+            sizing: Sizing::Even,
+            gap: 0,
+            integer: false,
+            swap: false,
+            aspect_top: Aspect::Native,
+            aspect_bottom: Aspect::Native,
+        }
+    }
+
+    fn rect(layout: &Layout, i: usize) -> (f32, f32, f32, f32) {
+        let m = layout.screens[i].1;
+        let (x0, y0) = transform(&m, (0.0, 0.0));
+        let (x1, y1) = transform(&m, (256.0, 192.0));
+        (x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1))
+    }
+
+    #[test]
+    fn natural_stacks_top_over_bottom_at_native_size() {
+        let l = setup(256.0, 384.0, params());
+        assert_eq!(l.screens[0].0, Screen::Top);
+        assert_eq!(rect(&l, 0), (0.0, 0.0, 256.0, 192.0));
+        assert_eq!(rect(&l, 1), (0.0, 192.0, 256.0, 384.0));
+        assert_eq!(l.touch((10.0, 200.0), false), Some((10, 8)));
+        assert_eq!(l.touch((10.0, 100.0), false), None);
+    }
+
+    #[test]
+    fn integer_scaling_floors_the_scale_and_centers() {
+        let l = setup(
+            700.0,
+            900.0,
+            Params {
+                integer: true,
+                ..params()
+            },
+        );
+        // min(700/256, 900/384) = 2.34 -> 2: 512 x 768, centered.
+        assert_eq!(rect(&l, 0), (94.0, 66.0, 606.0, 450.0));
+        assert_eq!(rect(&l, 1), (94.0, 450.0, 606.0, 834.0));
+    }
+
+    #[test]
+    fn a_gap_and_a_swap_move_the_screens() {
+        let l = setup(
+            256.0,
+            400.0,
+            Params {
+                gap: 16,
+                swap: true,
+                ..params()
+            },
+        );
+        assert_eq!(rect(&l, 0), (0.0, 208.0, 256.0, 400.0));
+        assert_eq!(rect(&l, 1), (0.0, 0.0, 256.0, 192.0));
+    }
+
+    #[test]
+    fn rotation_by_90_puts_the_screens_side_by_side() {
+        let l = setup(
+            384.0,
+            256.0,
+            Params {
+                rotation: Rotation::Deg90,
+                ..params()
+            },
+        );
+        // Natural at 90°: the top screen is on the right.
+        assert_eq!(rect(&l, 0), (192.0, 0.0, 384.0, 256.0));
+        assert_eq!(rect(&l, 1), (0.0, 0.0, 192.0, 256.0));
+        // The touch screen's own (0, 0) is at its top-right corner.
+        let p = l.touch((191.5, 0.5), false).unwrap();
+        assert_eq!(p, (0, 0));
+    }
+
+    #[test]
+    fn only_one_screen_and_aspect_stretch() {
+        let l = setup(
+            1000.0,
+            400.0,
+            Params {
+                sizing: Sizing::TopOnly,
+                aspect_top: Aspect::Wide16x9,
+                ..params()
+            },
+        );
+        assert_eq!(l.screens.len(), 1);
+        let (x0, y0, x1, y1) = rect(&l, 0);
+        assert!((y1 - y0 - 400.0).abs() < 0.01);
+        assert!(((x1 - x0) / (y1 - y0) - 16.0 / 9.0).abs() < 0.01);
+        assert_eq!(l.touch((500.0, 200.0), false), None);
+    }
+
+    #[test]
+    fn emphasize_top_gives_the_top_screen_the_room() {
+        let l = setup(
+            512.0,
+            600.0,
+            Params {
+                sizing: Sizing::EmphasizeTop,
+                ..params()
+            },
+        );
+        let (_, _, tw, _) = {
+            let r = rect(&l, 0);
+            (r.0, r.1, r.2 - r.0, r.3 - r.1)
+        };
+        let r = rect(&l, 1);
+        assert!(tw > r.2 - r.0);
+    }
+
+    #[test]
+    fn hybrid_draws_three_screens_and_touch_hits_both_bottoms() {
+        let l = setup(
+            1200.0,
+            600.0,
+            Params {
+                layout: LayoutType::Hybrid,
+                swap: true,
+                ..params()
+            },
+        );
+        assert_eq!(l.screens.len(), 3);
+        assert_eq!(l.screens[2].0, Screen::Bottom);
+        let small = rect(&l, 1);
+        let big = rect(&l, 2);
+        let center = |r: (f32, f32, f32, f32)| ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
+        assert_eq!(l.touch(center(small), false), Some((128, 96)));
+        assert_eq!(l.touch(center(big), false), Some((128, 96)));
+    }
+
+    #[test]
+    fn auto_follows_the_3d_screen() {
+        assert_eq!(auto_sizing([true, true, true]), Sizing::EmphasizeTop);
+        assert_eq!(auto_sizing([false, false, false]), Sizing::EmphasizeBottom);
+        assert_eq!(auto_sizing([true, false, true]), Sizing::Even);
+    }
+}

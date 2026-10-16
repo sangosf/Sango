@@ -185,6 +185,10 @@ impl crate::Session for SinglePlayerSession {
         self.screen.read()
     }
 
+    fn main_engine_history(&self) -> Option<[bool; 3]> {
+        self.screen.main_engine_history()
+    }
+
     fn screen_layout(&self) -> tango_match::ScreenLayout {
         self.layout.clone()
     }
@@ -248,6 +252,7 @@ impl Driver {
         }
         if let Some(frame) = self.console.frame() {
             self.screen.write(&frame);
+            self.screen.push_main_engine(self.console.main_engine_upper());
         }
         // Wake the host's frame subscription so the UI rebuilds the
         // texture for this frame. Notify coalesces — a slow UI doesn't

@@ -93,6 +93,14 @@ pub trait Side {
     /// before its first frame.
     fn frame(&mut self) -> Option<Vec<u8>>;
 
+    /// On a two-screen console, whether the main display engine (the
+    /// one with 3D) draws on the upper screen: what a host's "auto"
+    /// screen sizing follows. A read of display state that changes
+    /// nothing; `None` where it doesn't apply.
+    fn main_engine_upper(&mut self) -> Option<bool> {
+        None
+    }
+
     /// Turn rasterization on or off for this console.
     ///
     /// A netplay match renders only the local side — skipping the

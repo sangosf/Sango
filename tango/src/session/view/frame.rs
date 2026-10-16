@@ -1,86 +1,75 @@
 //! Putting the emulator's frames on screen: the main pane, the opponent's
-//! pane or picture-in-picture inset, and the multi-screen arrangement
-//! all of them share.
+//! pane or picture-in-picture inset, and the DS screen layout all of them
+//! share.
 
 use super::priming::{priming_copy, priming_notice};
 use super::*;
 // Explicit so these win over iced's prelude macros; see the parent module.
 use sweeten::widget::{column, row};
-use tango_match::screens::{Arrangement, Stacking};
 
-/// How the active session's frames present in this view: the multi-screen
-/// arrangement the settings ask for, the native size of a frame laid out
-/// that way, and where its touch screen lands. Taken live from config, like
-/// the effect, so flipping a setting re-lays out an active session
-/// immediately. Every pane showing a perspective of the session — the main
-/// one, the opponent's, the inset — presents through the same one, since
+use crate::platform::video::ds_layout;
+use crate::platform::video::framebuffer::{DsPresent, Published, DS_COMPOSITE};
+
+/// How the active session's frames present in this view. A two-screen
+/// console is laid out by [`ds_layout`] (melonDS's layouts) in the GPU
+/// pass, over the whole pane; anything else is the session's frame,
+/// scaled whole. Taken live from config, like the effect, so changing a
+/// setting re-lays out an active session immediately. Every pane showing
+/// a perspective of the session presents through the same one, since
 /// they are the same console shape.
 struct Presentation {
-    layout: Option<tango_match::ScreenLayout>,
-    /// More than one screen: the arrangement applies at all.
-    multi: bool,
-    arrangement: Arrangement,
-    /// Native size of a presented frame. A DS puts two 256-wide screens
-    /// where a GBA has one, and the session knows its console's screens
-    /// from boot, so the pane holds the right shape before the first
-    /// frame lands.
+    /// The DS layout, for a two-screen console.
+    ds: Option<ds_layout::Params>,
+    /// Native size of a presented single-screen frame.
     native: (u32, u32),
-    /// Where the touch screen starts in a presented frame, and its size.
-    touch_screen: Option<((f32, f32), tango_match::Screen)>,
 }
 
 impl Presentation {
     fn of(ctx: Ctx<'_>) -> Self {
         let active = ctx.state.active.as_ref();
         let layout = active.map(|s| s.screen_layout());
-        // The session always composes multiple screens side by side, upper
-        // screen first; the arrangement is this view's re-layout of that
-        // frame (see `present_frame`).
-        let multi = layout.as_ref().is_some_and(|layout| layout.screens.len() > 1);
-        let touch_first = multi && ctx.ds_primary_screen == crate::config::DsPrimaryScreen::Touch;
-        let arrangement = ds_arrangement(ctx.ds_screen_stacking, touch_first);
-        let native = match &layout {
-            Some(layout) if multi && arrangement.stacking != Stacking::Horizontal => arrangement.size(layout),
-            // Horizontal keeps the session's own composition, so its size
-            // is the frame's.
-            _ => active
-                .map(|s| s.frame_size())
-                // Unreachable in practice — the app only renders this view
-                // over an active session — and an absent one draws only
-                // the black placeholder, where shape doesn't matter.
-                .unwrap_or((1, 1)),
-        };
-        let touch_screen = layout
+        let two_screens = layout
             .as_ref()
-            .and_then(|layout| arrangement.touch_screen_placement(layout));
-        Self {
-            layout,
-            multi,
-            arrangement,
-            native,
-            touch_screen,
-        }
+            .is_some_and(|layout| layout.screens.len() == 2 && layout.composite_size() == DS_COMPOSITE);
+        let ds = two_screens.then(|| {
+            let d = ctx.ds_display;
+            let sizing = match d.sizing {
+                // melonDS's guess, from which screen the 3D engine is on;
+                // even until the session has said.
+                ds_layout::Sizing::Auto => active
+                    .and_then(|s| s.main_engine_history())
+                    .map(ds_layout::auto_sizing)
+                    .unwrap_or(ds_layout::Sizing::Even),
+                s => s,
+            };
+            ds_layout::Params {
+                layout: d.layout,
+                rotation: d.rotation,
+                sizing,
+                gap: d.gap,
+                integer: !ctx.fractional_scaling,
+                swap: d.swap,
+                aspect_top: d.aspect_top,
+                aspect_bottom: d.aspect_bottom,
+            }
+        });
+        let native = active
+            .map(|s| s.frame_size())
+            // Unreachable in practice — the app only renders this view
+            // over an active session — and an absent one draws only the
+            // black placeholder, where shape doesn't matter.
+            .unwrap_or((1, 1));
+        Self { ds, native }
     }
 
-    /// `frame` laid out as this presentation shows it.
-    fn present(&self, frame: crate::platform::video::framebuffer::Frame) -> crate::platform::video::framebuffer::Frame {
-        match (&self.layout, self.multi) {
-            (Some(layout), true) => present_frame(frame, layout, self.arrangement),
-            _ => frame,
+    /// The screens worth composing, as a mask over the session's own
+    /// order (upper, touch): one alone is all a one-screen sizing shows.
+    fn presented_mask(&self) -> u8 {
+        match self.ds.map(|p| p.sizing) {
+            Some(ds_layout::Sizing::TopOnly) => 0b01,
+            Some(ds_layout::Sizing::BottomOnly) => 0b10,
+            _ => u8::MAX,
         }
-    }
-
-    /// A recorded touch as a fraction of the presented frame: through the
-    /// same origin as the stylus mapping, so the spot lands on the touch
-    /// screen wherever the arrangement puts it.
-    fn spot(&self, touch: Option<(u16, u16)>) -> Option<(f32, f32)> {
-        let (tx, ty) = touch?;
-        let ((origin_x, origin_y), _) = self.touch_screen?;
-        let (native_w, native_h) = self.native;
-        Some((
-            (origin_x + tx as f32 + 0.5) / native_w as f32,
-            (origin_y + ty as f32 + 0.5) / native_h as f32,
-        ))
     }
 }
 
@@ -99,21 +88,9 @@ fn fit(size: iced::Size, (img_w, img_h): (f32, f32), fractional_scaling: bool) -
 
 /// `fb` (drawn at `w` × `h`) with a recorded touch over it at `spot`: an
 /// event-less canvas, so the pointer passes straight through it.
-fn with_touch_spot<'a>(
-    fb: Element<'a, Message>,
-    spot: Option<(f32, f32)>,
-    native_w: u32,
-    w: f32,
-    h: f32,
-) -> Element<'a, Message> {
-    let Some((fx, fy)) = spot else { return fb };
-    let overlay = Canvas::new(TouchSpot {
-        fx,
-        fy,
-        rf: TOUCH_SPOT_R / native_w as f32,
-    })
-    .width(Length::Fixed(w))
-    .height(Length::Fixed(h));
+fn with_touch_spot<'a>(fb: Element<'a, Message>, spot: Option<SpotAt>, w: Length, h: Length) -> Element<'a, Message> {
+    let Some(at) = spot else { return fb };
+    let overlay = Canvas::new(TouchSpot { at }).width(w).height(h);
     stack![fb, overlay].into()
 }
 
@@ -152,13 +129,44 @@ fn place<'a>(
         .into()
 }
 
+/// The stylus over a DS pane: pointer events over the whole widget,
+/// handed to the session mapped through the layout the pane was last
+/// drawn with into the touch screen's own pixels. The whole surface
+/// reports (so a drag can scrape along the screen's edges); whether a
+/// *press* lands on the touch screen travels with each move as `inside`.
+fn ds_stylus<'a>(
+    fb: Element<'a, Message>,
+    published: std::sync::Arc<std::sync::Mutex<Option<Published>>>,
+) -> Element<'a, Message> {
+    iced::widget::mouse_area(fb)
+        .on_move(move |p| {
+            let guard = published.lock().unwrap();
+            let Some(drawn) = guard.as_ref() else {
+                return Message::Stylus(StylusEvent::Released);
+            };
+            let at = drawn.to_layout((p.x, p.y));
+            match drawn.layout.touch(at, true) {
+                Some(pos) => Message::Stylus(StylusEvent::Moved {
+                    pos,
+                    inside: drawn.layout.touch(at, false).is_some(),
+                }),
+                // No touch screen shown (top screen only).
+                None => Message::Stylus(StylusEvent::Released),
+            }
+        })
+        .on_press(Message::Stylus(StylusEvent::Pressed))
+        .on_release(Message::Stylus(StylusEvent::Released))
+        .on_exit(Message::Stylus(StylusEvent::Released))
+        .into()
+}
+
 /// The live framebuffer, rendered through a custom wgpu shader widget
 /// (one persistent GPU texture, written in place each vblank) instead
-/// of a per-frame `image` handle. The shader fills the widget's
-/// bounds, so the widget is sized to the framebuffer rect — an exact
-/// integer multiple (crisp, the default) or a smooth aspect-fit —
-/// using `responsive` for the pane size both need. Before the first
-/// frame, a 1×1 black placeholder keeps the pane opaque.
+/// of a per-frame `image` handle. A DS frame fills the pane and the GPU
+/// pass lays its screens out; any other frame is sized here, to an exact
+/// integer multiple (crisp, the default) or a smooth aspect-fit, using
+/// `responsive` for the pane size. Before the first frame, a 1×1 black
+/// placeholder keeps the pane opaque.
 pub(super) fn framebuffer_view<'a>(
     ctx: Ctx<'a>,
     // A recorded touch to draw at its spot on the touch screen (the
@@ -175,74 +183,74 @@ pub(super) fn framebuffer_view<'a>(
     // closure below only lays it out (see `priming_notice`).
     let priming = priming_copy(ctx.lang, state);
     let presentation = Presentation::of(ctx);
+    let mut base_frame = state
+        .current_frame
+        .clone()
+        .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
+    // The uploaded texture is always the native frame; the effect is just
+    // the draw-time pipeline pick. Taken live from config here (not from
+    // whatever was current when the frame was produced) so switching the
+    // video filter re-renders immediately — even on a paused replay that
+    // isn't producing new frames.
+    base_frame.effect = effect;
+
+    // The layout is settled here, so this is where the session learns
+    // which screens are worth composing. Cheap enough to repeat every
+    // repaint (one atomic store), which is also what makes a setting
+    // flipped mid-session take effect straight away.
+    if let Some(active) = state.active.as_ref() {
+        if presentation.ds.is_some() {
+            active.set_displayed_screens(presentation.presented_mask());
+        }
+    }
+
+    if let Some(params) = presentation.ds {
+        let published = state.ds_published[0].clone();
+        return iced::widget::responsive(move |size| {
+            let ds = DsPresent {
+                params,
+                smooth: fractional_scaling,
+                published: published.clone(),
+            };
+            let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(
+                base_frame.clone(),
+                ds,
+            ))
+            .width(Fill)
+            .height(Fill);
+            let spot = touch_spot.map(|touch| SpotAt::Ds {
+                touch,
+                published: published.clone(),
+            });
+            let fb = with_touch_spot(fb.into(), spot, Fill, Fill);
+            let mut fb = ds_stylus(fb, published.clone());
+            // The priming notice over the pane, last in, so it sits over
+            // the stylus area: while it's up there is no battle to point
+            // at, and its own dismissal (the failure case) has to be the
+            // thing a press lands on.
+            if let Some(copy) = priming.as_ref() {
+                fb = stack![fb, priming_notice(copy, size.width, size.height)].into();
+            }
+            fb
+        })
+        .into();
+    }
+
     // The widget is sized to native·scale — the same rectangle the old CPU
     // upscalers produced — and the effect's fragment shader magnifies the
     // native texture to fill it.
     let (native_w, native_h) = presentation.native;
     let img = ((native_w * effect.scale) as f32, (native_h * effect.scale) as f32);
-    let base_frame = presentation.present(
-        state
-            .current_frame
-            .clone()
-            .unwrap_or_else(crate::platform::video::framebuffer::Frame::black),
-    );
-
-    // The arrangement is settled here, so this is where the session
-    // learns which screens are worth composing. Cheap enough to repeat
-    // every repaint (one atomic store), which is also what makes a
-    // setting flipped mid-session take effect straight away.
-    if let (Some(layout), Some(active)) = (&presentation.layout, state.active.as_ref()) {
-        active.set_displayed_screens(presentation.arrangement.presented_mask(layout));
-    }
-
-    let spot = presentation.spot(touch_spot);
-    let touch_screen = presentation.touch_screen;
     iced::widget::responsive(move |size| {
         let (w, h) = fit(size, img, fractional_scaling);
-        let mut frame = base_frame.clone();
-        // The uploaded texture is always the native frame; the effect is just
-        // the draw-time pipeline pick. Take it live from config here (not from
-        // whatever was current when the frame was produced) so switching the
-        // video filter re-renders immediately — even on a paused replay that
-        // isn't producing new frames.
-        frame.effect = effect;
-        let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::new(frame))
-            .width(Length::Fixed(w))
-            .height(Length::Fixed(h));
-        // The recorded touch, over the frame and under the stylus area.
-        let mut fb = with_touch_spot(fb.into(), spot, native_w, w, h);
-        // The stylus: pointer events over the widget, handed to the
-        // session mapped into the touch screen's own pixels. The whole
-        // surface reports (so a drag can scrape along the screen's
-        // edges); whether a *press* lands on the touch screen travels
-        // with each move as `inside`.
-        if let Some(((origin_x, origin_y), screen)) = touch_screen {
-            fb = iced::widget::mouse_area(fb)
-                .on_move(move |p| {
-                    let nx = p.x / w * native_w as f32 - origin_x;
-                    let ny = p.y / h * native_h as f32 - origin_y;
-                    let inside = (0.0..screen.width as f32).contains(&nx) && (0.0..screen.height as f32).contains(&ny);
-                    let pos = (
-                        nx.clamp(0.0, (screen.width - 1) as f32) as u16,
-                        ny.clamp(0.0, (screen.height - 1) as f32) as u16,
-                    );
-                    Message::Stylus(StylusEvent::Moved { pos, inside })
-                })
-                .on_press(Message::Stylus(StylusEvent::Pressed))
-                .on_release(Message::Stylus(StylusEvent::Released))
-                .on_exit(Message::Stylus(StylusEvent::Released))
-                .into();
-        }
-
-        // The priming notice, bounded to the frame rect itself so it
-        // reads as part of the screen rather than of the window. Last
-        // in, so it sits over the stylus area: while it's up there is
-        // no battle to point at, and its own dismissal (the failure
-        // case) has to be the thing a press lands on.
+        let fb =
+            iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::new(base_frame.clone()))
+                .width(Length::Fixed(w))
+                .height(Length::Fixed(h));
+        let mut fb: Element<'_, Message> = fb.into();
         if let Some(copy) = priming.as_ref() {
             fb = stack![fb, priming_notice(copy, w, h)].into();
         }
-
         place(fb, (w, h), fractional_scaling, horizontal_alignment, vertical_alignment)
     })
     .into()
@@ -250,8 +258,8 @@ pub(super) fn framebuffer_view<'a>(
 
 /// The auxiliary opponent framebuffer as a full pane. This uses the PiP
 /// primitive type so iced gives it an independent resident GPU texture, but
-/// otherwise mirrors the main framebuffer's arrangement, scaling, filter,
-/// touch marker, and shadow treatment.
+/// otherwise mirrors the main framebuffer's layout, scaling, filter, touch
+/// marker, and shadow treatment.
 fn opponent_framebuffer_view<'a>(
     ctx: Ctx<'a>,
     touch_spot: Option<(u16, u16)>,
@@ -260,28 +268,45 @@ fn opponent_framebuffer_view<'a>(
 ) -> Element<'a, Message> {
     let (fractional_scaling, effect) = (ctx.fractional_scaling, ctx.effect);
     let presentation = Presentation::of(ctx);
-    let (native_w, native_h) = presentation.native;
-    let img = ((native_w * effect.scale) as f32, (native_h * effect.scale) as f32);
     // Keep the equal pane mounted while its first frame is being captured.
     // The black pixel stretches into the same aspect-sized widget, avoiding a
     // one-frame layout jump when the session publishes the auxiliary surface.
-    let base_frame = presentation.present(
-        ctx.state
-            .pip_frame
-            .clone()
-            .unwrap_or_else(crate::platform::video::framebuffer::Frame::black),
-    );
-    let spot = presentation.spot(touch_spot);
+    let mut base_frame = ctx
+        .state
+        .pip_frame
+        .clone()
+        .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
+    base_frame.effect = effect;
 
+    if let Some(params) = presentation.ds {
+        let published = ctx.state.ds_published[1].clone();
+        let ds = DsPresent {
+            params,
+            smooth: fractional_scaling,
+            published: published.clone(),
+        };
+        let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(base_frame, ds))
+            .width(Fill)
+            .height(Fill);
+        let spot = touch_spot.map(|touch| SpotAt::Ds { touch, published });
+        return with_touch_spot(fb.into(), spot, Fill, Fill);
+    }
+
+    let (native_w, native_h) = presentation.native;
+    let img = ((native_w * effect.scale) as f32, (native_h * effect.scale) as f32);
     iced::widget::responsive(move |size| {
         let (w, h) = fit(size, img, fractional_scaling);
-        let mut frame = base_frame.clone();
-        frame.effect = effect;
-        let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::new(frame))
-            .width(Length::Fixed(w))
-            .height(Length::Fixed(h));
-        let fb = with_touch_spot(fb.into(), spot, native_w, w, h);
-        place(fb, (w, h), fractional_scaling, horizontal_alignment, vertical_alignment)
+        let fb =
+            iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::new(base_frame.clone()))
+                .width(Length::Fixed(w))
+                .height(Length::Fixed(h));
+        place(
+            fb.into(),
+            (w, h),
+            fractional_scaling,
+            horizontal_alignment,
+            vertical_alignment,
+        )
     })
     .into()
 }
@@ -348,18 +373,39 @@ pub(crate) fn pip_overlay<'a>(
     // replay input display); `None` everywhere else.
     touch_spot: Option<(u16, u16)>,
 ) -> Option<Element<'a, Message>> {
-    // The PiP mirrors the main pane's arrangement — it's the same
-    // console shape, just the other side's screens.
+    // The PiP mirrors the main pane's layout — it's the same console
+    // shape, just the other side's screens.
     let presentation = Presentation::of(ctx);
-    let frame = presentation.present(ctx.state.pip_frame.clone()?);
-    // 1.5x native: readable without dominating the main view.
-    let (w, h) = (frame.width as f32 * 1.5, frame.height as f32 * 1.5);
-    let native_w = frame.width;
-    let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::new(frame))
-        .width(Length::Fixed(w))
-        .height(Length::Fixed(h));
-    // The touch over the inset, same treatment as the main pane's.
-    let fb = with_touch_spot(fb.into(), presentation.spot(touch_spot), native_w, w, h);
+    let mut frame = ctx.state.pip_frame.clone()?;
+    frame.effect = ctx.effect;
+    let fb: Element<'a, Message> = match presentation.ds {
+        Some(params) => {
+            // The layout's own shape, at about 1.5x native area.
+            let (w, h) = ds_box(params, 1.5);
+            let published = ctx.state.ds_published[1].clone();
+            let ds = DsPresent {
+                params: ds_layout::Params {
+                    integer: false,
+                    ..params
+                },
+                smooth: ctx.fractional_scaling,
+                published: published.clone(),
+            };
+            let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(frame, ds))
+                .width(Length::Fixed(w))
+                .height(Length::Fixed(h));
+            let spot = touch_spot.map(|touch| SpotAt::Ds { touch, published });
+            with_touch_spot(fb.into(), spot, Length::Fixed(w), Length::Fixed(h))
+        }
+        None => {
+            // 1.5x native: readable without dominating the main view.
+            let (w, h) = (frame.width as f32 * 1.5, frame.height as f32 * 1.5);
+            iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::new(frame))
+                .width(Length::Fixed(w))
+                .height(Length::Fixed(h))
+                .into()
+        }
+    };
     let plate = container(fb).padding(3).style(hud_chip_plate);
     Some(
         container(plate)
@@ -378,73 +424,43 @@ pub(crate) fn pip_overlay<'a>(
     )
 }
 
-/// The arrangement settings in the shared geometry's terms.
-fn ds_arrangement(stacking: crate::config::DsScreenStacking, touch_first: bool) -> Arrangement {
-    let stacking = match stacking {
-        crate::config::DsScreenStacking::Vertical => Stacking::Vertical,
-        crate::config::DsScreenStacking::Horizontal => Stacking::Horizontal,
-        crate::config::DsScreenStacking::PrimaryOnly => Stacking::PrimaryOnly,
-    };
-    Arrangement { stacking, touch_first }
-}
-
-/// A multi-screen frame as the arrangement settings present it:
-/// screens reordered so the primary one leads, then packed side by
-/// side, as a vertical stack, or cut down to the primary screen
-/// alone. Pure presentation: the session's composition stays
-/// canonical, so replays, exports and the wire never see this.
-///
-/// The revision is always remapped into a per-arrangement space, even
-/// when the pixels pass through untouched: dimensions don't
-/// distinguish every pair of arrangements (a horizontal swap keeps
-/// them), and the GPU pipeline skips uploads on revision equality
-/// alone — so two arrangements of one source revision must never
-/// share a presented revision.
-fn present_frame(
-    frame: crate::platform::video::framebuffer::Frame,
-    layout: &tango_match::ScreenLayout,
-    arrangement: Arrangement,
-) -> crate::platform::video::framebuffer::Frame {
-    // Also guards the 1×1 black placeholder before the first frame,
-    // which has no screens to rearrange.
-    let canonical = (frame.width, frame.height) == layout.composite_size();
-    let mut frame = if canonical && arrangement.rearranges() {
-        let (width, height, pixels) = arrangement.rearrange(&frame.pixels, layout);
-        crate::platform::video::framebuffer::Frame {
-            pixels: std::sync::Arc::new(pixels),
-            width,
-            height,
-            revision: frame.revision,
-            effect: frame.effect,
-        }
-    } else {
-        frame
-    };
-    let stacking = match arrangement.stacking {
-        Stacking::Vertical => 0u64,
-        Stacking::Horizontal => 1,
-        Stacking::PrimaryOnly => 2,
-    };
-    frame.revision = frame
-        .revision
-        .wrapping_mul(8)
-        .wrapping_add(stacking << 1 | arrangement.touch_first as u64);
-    frame
+/// A box shaped like `params`' layout with `factor`² times a DS's native
+/// two-screen area: the layout in a big square pane, measured.
+fn ds_box(params: ds_layout::Params, factor: f32) -> (f32, f32) {
+    let layout = ds_layout::setup(
+        4096.0,
+        4096.0,
+        ds_layout::Params {
+            integer: false,
+            ..params
+        },
+    );
+    let (x0, y0, x1, y1) = ds_layout::bounds(&layout);
+    let aspect = ((x1 - x0) / (y1 - y0)).max(0.05);
+    let area = factor * factor * 256.0 * 192.0 * layout.screens.len().min(2) as f32;
+    let w = (area * aspect).sqrt();
+    (w, w / aspect)
 }
 
 /// Radius of a displayed touch, in native touch-screen pixels — about
 /// a stylus tip. Scales with the pane like everything else drawn in it.
 const TOUCH_SPOT_R: f32 = 6.0;
 
+/// Where a recorded touch is drawn: through the layout a DS pane was
+/// last drawn with.
+#[derive(Clone)]
+enum SpotAt {
+    Ds {
+        touch: (u16, u16),
+        published: std::sync::Arc<std::sync::Mutex<Option<Published>>>,
+    },
+}
+
 /// A recorded stylus touch, drawn over the framebuffer at the spot the
 /// touch landed: a translucent accent fill under a solid ring, so it
-/// reads over any game art without hiding what it points at. Position
-/// and radius are fractions of the pane so the canvas needs no resize
-/// handling of its own.
+/// reads over any game art without hiding what it points at.
 struct TouchSpot {
-    fx: f32,
-    fy: f32,
-    rf: f32,
+    at: SpotAt,
 }
 
 impl<M> canvas::Program<M> for TouchSpot {
@@ -458,11 +474,28 @@ impl<M> canvas::Program<M> for TouchSpot {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        let SpotAt::Ds { touch, published } = &self.at;
+        let guard = published.lock().unwrap();
+        let Some(drawn) = guard.as_ref() else {
+            return Vec::new();
+        };
+        let Some(at) = drawn.layout.touch_spot(*touch) else {
+            return Vec::new();
+        };
+        let (x, y) = drawn.to_widget(at);
+        // The touch screen's scale, from its transform's first column.
+        let screen_scale = drawn
+            .layout
+            .screens
+            .iter()
+            .find(|(s, _)| *s == ds_layout::Screen::Bottom)
+            .map(|(_, m)| m[0].hypot(m[1]))
+            .unwrap_or(1.0);
         let mut frame = Frame::new(renderer, bounds.size());
-        let center = Point::new(self.fx * bounds.width, self.fy * bounds.height);
+        let center = Point::new(x, y);
         // Floor of 4px so the spot stays visible however small the
         // pane gets.
-        let radius = (self.rf * bounds.width).max(4.0);
+        let radius = (TOUCH_SPOT_R * screen_scale / drawn.scale).max(4.0);
         let accent = theme.palette().primary;
         frame.fill(&Path::circle(center, radius), iced::Color { a: 0.35, ..accent });
         frame.stroke(

@@ -44,7 +44,12 @@
 //! (DX12/Vulkan/Metal, or ANGLE/GLES via the `main.rs` fallback probe), so
 //! in practice there is always a GPU backend behind this.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+use crate::platform::video::ds_layout;
 
 use iced::advanced::mouse;
 use iced::widget::shader::{self, Viewport};
@@ -299,16 +304,61 @@ impl Frame {
     }
 }
 
+/// A DS frame laid out screen by screen ([`ds_layout`]) over the whole
+/// widget, instead of stretched over it whole.
+///
+/// The layout is worked out where the drawing happens, in the window's
+/// physical pixels (so integer scaling is integer on the screen, whatever
+/// the OS and UI scale), and published back for the stylus and the touch
+/// marker, so pointing and drawing always agree.
+#[derive(Debug, Clone)]
+pub struct DsPresent {
+    pub params: ds_layout::Params,
+    /// Sample smoothly where a screen's scale isn't whole.
+    pub smooth: bool,
+    pub published: Arc<Mutex<Option<Published>>>,
+}
+
+/// The layout a [`DsPresent`] widget was last drawn with.
+#[derive(Debug, Clone)]
+pub struct Published {
+    /// In physical pixels from the drawn area's top-left.
+    pub layout: ds_layout::Layout,
+    /// Physical pixels per logical one.
+    pub scale: f32,
+    /// Where the drawn area starts inside the widget, in physical pixels
+    /// (the widget's own edge rounded inward to whole pixels).
+    pub origin: (f32, f32),
+}
+
+impl Published {
+    /// A point in the widget's logical coordinates, in the layout's.
+    pub fn to_layout(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (x * self.scale - self.origin.0, y * self.scale - self.origin.1)
+    }
+
+    /// A point in the layout's coordinates, in the widget's logical ones.
+    pub fn to_widget(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        ((x + self.origin.0) / self.scale, (y + self.origin.1) / self.scale)
+    }
+}
+
 /// The iced [`shader::Program`] stored in the widget tree. Holds the frame
 /// to present this redraw and hands it to a [`Primitive`] in `draw`.
 #[derive(Debug)]
 pub struct Program {
     frame: Frame,
+    ds: Option<DsPresent>,
 }
 
 impl Program {
     pub fn new(frame: Frame) -> Self {
-        Self { frame }
+        Self { frame, ds: None }
+    }
+
+    /// A DS frame, laid out per [`DsPresent`].
+    pub fn ds(frame: Frame, ds: DsPresent) -> Self {
+        Self { frame, ds: Some(ds) }
     }
 }
 
@@ -319,6 +369,7 @@ impl<Message> shader::Program<Message> for Program {
     fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Primitive {
         Primitive {
             frame: self.frame.clone(),
+            ds: self.ds.clone(),
         }
     }
 }
@@ -339,6 +390,10 @@ pub struct PipProgram(Program);
 impl PipProgram {
     pub fn new(frame: Frame) -> Self {
         Self(Program::new(frame))
+    }
+
+    pub fn ds(frame: Frame, ds: DsPresent) -> Self {
+        Self(Program::ds(frame, ds))
     }
 }
 
@@ -391,7 +446,22 @@ impl shader::Pipeline for PipPipeline {
 #[derive(Debug)]
 pub struct Primitive {
     frame: Frame,
+    ds: Option<DsPresent>,
 }
+
+impl Primitive {
+    /// The DS layout applies: asked for, and the frame is the two-screen
+    /// composite (not the placeholder before the first frame).
+    fn ds(&self) -> Option<&DsPresent> {
+        self.ds
+            .as_ref()
+            .filter(|_| (self.frame.width, self.frame.height) == DS_COMPOSITE)
+    }
+}
+
+/// A DS's two screens side by side, top screen first: the composite
+/// every DS session publishes.
+pub const DS_COMPOSITE: (u32, u32) = (512, 192);
 
 impl shader::Primitive for Primitive {
     type Pipeline = Pipeline;
@@ -401,16 +471,24 @@ impl shader::Primitive for Primitive {
         pipeline: &mut Pipeline,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        _bounds: &Rectangle,
-        _viewport: &Viewport,
+        bounds: &Rectangle,
+        viewport: &Viewport,
     ) {
         pipeline.upload(device, queue, &self.frame);
         pipeline.ensure(device, queue, self.frame.effect);
         pipeline.prepare_effect(device, queue, self.frame.effect);
+        pipeline.ds_active = false;
+        if let Some(ds) = self.ds() {
+            pipeline.prepare_ds(device, queue, &self.frame, ds, bounds, viewport.scale_factor());
+        }
     }
 
     fn draw(&self, pipeline: &Pipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
-        pipeline.draw(render_pass, self.frame.effect);
+        if pipeline.ds_active {
+            pipeline.draw_ds(render_pass);
+        } else {
+            pipeline.draw(render_pass, self.frame.effect);
+        }
         // We drew into the existing pass; tell iced not to call `render`.
         true
     }
@@ -427,6 +505,36 @@ pub struct Pipeline {
     target_format: wgpu::TextureFormat,
     texture_generation: u64,
     texture: Option<FrameTexture>,
+    /// The DS layout's resources, built on first use.
+    ds: Option<DsGpu>,
+    /// The last `prepare` laid out a DS frame (so `draw` places it).
+    ds_active: bool,
+}
+
+/// GPU state for a DS frame laid out per screen: the filtered composite,
+/// and the pass that places its screens.
+#[derive(Debug)]
+struct DsGpu {
+    pipeline: wgpu::RenderPipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+    nearest: wgpu::Sampler,
+    smooth: wgpu::Sampler,
+    uniforms: wgpu::Buffer,
+    /// The composite after the effect, at the effect's scale.
+    filtered: Option<Filtered>,
+    /// Where `draw` puts the layout, in physical pixels, and how many
+    /// screens it draws.
+    viewport: (f32, f32, f32, f32),
+    count: u32,
+}
+
+#[derive(Debug)]
+struct Filtered {
+    view: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+    size: (u32, u32),
+    /// What it holds: (frame revision, effect, source texture generation).
+    holds: Option<(u64, &'static str, u64)>,
 }
 
 /// The current framebuffer texture and view, sized to the frame.
@@ -451,6 +559,8 @@ impl shader::Pipeline for Pipeline {
             target_format: format,
             texture_generation: 0,
             texture: None,
+            ds: None,
+            ds_active: false,
         }
     }
 }
@@ -555,6 +665,102 @@ impl Pipeline {
         compiled.prepare(device, queue, &texture.view, texture.generation);
     }
 
+    /// Lay out a DS frame for `bounds`: filter the composite into its own
+    /// texture (once per frame and effect), place the screens per the
+    /// layout in physical pixels, and publish the layout.
+    fn prepare_ds(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &Frame,
+        ds: &DsPresent,
+        bounds: &Rectangle,
+        scale: f32,
+    ) {
+        let Some(texture_generation) = self.texture.as_ref().map(|t| t.generation) else {
+            return;
+        };
+        let target_format = self.target_format;
+        let gpu = self.ds.get_or_insert_with(|| DsGpu::new(device, target_format));
+
+        // The filtered composite: the effect's own pass, into a texture
+        // of the size the effect magnifies to.
+        let size = (frame.width * frame.effect.scale, frame.height * frame.effect.scale);
+        if gpu.filtered.as_ref().is_none_or(|f| f.size != size) {
+            gpu.filtered = Some(gpu.filtered_texture(device, target_format, size));
+        }
+        let filtered = gpu.filtered.as_mut().expect("just ensured");
+        let holds = (frame.revision, frame.effect.id, texture_generation);
+        if filtered.holds != Some(holds) {
+            let Some(compiled) = self.compiled.get(frame.effect.id) else {
+                return;
+            };
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("ds filter pass"),
+            });
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("ds filter pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &filtered.view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                compiled.draw(&mut pass);
+            }
+            queue.submit([encoder.finish()]);
+            filtered.holds = Some(holds);
+        }
+
+        // The drawn area: the widget's physical rectangle, edges rounded
+        // inward to whole pixels so an integer scale lands on the grid.
+        let (x0, y0) = ((bounds.x * scale).ceil(), (bounds.y * scale).ceil());
+        let (x1, y1) = (
+            ((bounds.x + bounds.width) * scale).floor(),
+            ((bounds.y + bounds.height) * scale).floor(),
+        );
+        let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+        let layout = ds_layout::setup(w, h, ds.params);
+
+        let mut data = [0f32; 3 * 8 + 4];
+        for (i, (screen, m)) in layout.screens.iter().enumerate() {
+            let (u0, u1) = match screen {
+                ds_layout::Screen::Top => (0.0, 0.5),
+                ds_layout::Screen::Bottom => (0.5, 1.0),
+            };
+            data[i * 8..i * 8 + 8].copy_from_slice(&[m[0], m[1], m[2], m[3], m[4], m[5], u0, u1]);
+        }
+        data[24..28].copy_from_slice(&[w, h, if ds.smooth { 1.0 } else { 0.0 }, 0.0]);
+        queue.write_buffer(&gpu.uniforms, 0, bytemuck::cast_slice(&data));
+        gpu.viewport = (x0, y0, w, h);
+        gpu.count = layout.screens.len() as u32;
+
+        *ds.published.lock().unwrap() = Some(Published {
+            layout,
+            scale,
+            origin: (x0 - bounds.x * scale, y0 - bounds.y * scale),
+        });
+        self.ds_active = true;
+    }
+
+    fn draw_ds(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        let Some(gpu) = &self.ds else { return };
+        let Some(filtered) = &gpu.filtered else { return };
+        let (x, y, w, h) = gpu.viewport;
+        render_pass.set_viewport(x, y, w, h, 0.0, 1.0);
+        render_pass.set_pipeline(&gpu.pipeline);
+        render_pass.set_bind_group(0, &filtered.bind_group, &[]);
+        render_pass.draw(0..6, 0..gpu.count);
+    }
+
     /// Draw the framebuffer as a fullscreen triangle into iced's render
     /// pass, using the pipeline for `effect`. The pass viewport is already
     /// set to the widget bounds, so NDC maps onto the widget.
@@ -564,5 +770,376 @@ impl Pipeline {
             return;
         };
         pipeline.draw(render_pass);
+    }
+}
+
+impl DsGpu {
+    fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
+        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ds placement bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ds placement shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("ds_place.wgsl").into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ds placement pipeline layout"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ds placement pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let sampler = |filter| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("ds placement sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                mag_filter: filter,
+                min_filter: filter,
+                ..Default::default()
+            })
+        };
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ds placement uniforms"),
+            size: (3 * 8 + 4) * 4,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            pipeline,
+            bind_group_layout,
+            nearest: sampler(wgpu::FilterMode::Nearest),
+            smooth: sampler(wgpu::FilterMode::Linear),
+            uniforms,
+            filtered: None,
+            viewport: (0.0, 0.0, 1.0, 1.0),
+            count: 0,
+        }
+    }
+
+    /// A render target for the effect's pass, bound for the placement.
+    fn filtered_texture(&self, device: &wgpu::Device, format: wgpu::TextureFormat, size: (u32, u32)) -> Filtered {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ds filtered composite"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // The effects' pipelines are built for the window's format.
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ds placement bind group"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.nearest),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.smooth),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.uniforms.as_entire_binding(),
+                },
+            ],
+        });
+        Filtered {
+            view,
+            bind_group,
+            size,
+            holds: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::widget::shader::{Pipeline as _, Primitive as _};
+
+    use super::*;
+
+    /// A GPU for the test, or `None` on a machine without one.
+    fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let instance = wgpu::Instance::default();
+        let adapter =
+            futures::executor::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+        futures::executor::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+    }
+
+    /// Draw a DS composite (top screen red, touch screen blue) through
+    /// the DS layout pass into an offscreen target and read it back.
+    fn draw(params: ds_layout::Params, target: (u32, u32), scale: f32) -> Option<(Vec<[u8; 4]>, Published)> {
+        draw_with(params, target, scale, &crate::platform::video::effects::PASSTHROUGH)
+    }
+
+    fn draw_with(
+        params: ds_layout::Params,
+        target: (u32, u32),
+        scale: f32,
+        effect: &'static Effect,
+    ) -> Option<(Vec<[u8; 4]>, Published)> {
+        let (device, queue) = gpu()?;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut pixels = Vec::with_capacity(512 * 192 * 4);
+        for _y in 0..192 {
+            for x in 0..512 {
+                pixels.extend_from_slice(if x < 256 { &[255, 0, 0, 255] } else { &[0, 0, 255, 255] });
+            }
+        }
+        let frame = Frame {
+            pixels: Arc::new(pixels),
+            width: 512,
+            height: 192,
+            revision: 1,
+            effect,
+        };
+        let published = Arc::new(Mutex::new(None));
+        let primitive = Primitive {
+            frame,
+            ds: Some(DsPresent {
+                params,
+                smooth: false,
+                published: published.clone(),
+            }),
+        };
+        let mut pipeline = Pipeline::new(&device, &queue, format);
+        // The widget covers the whole target, in logical pixels.
+        let bounds = Rectangle::new(
+            iced::Point::ORIGIN,
+            iced::Size::new(target.0 as f32 / scale, target.1 as f32 / scale),
+        );
+        let viewport = Viewport::with_physical_size(iced::Size::new(target.0, target.1), scale);
+        primitive.prepare(&mut pipeline, &device, &queue, &bounds, &viewport);
+        assert!(pipeline.ds_active);
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: target.0,
+                height: target.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let row = (target.0 * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: (row * target.1) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            assert!(primitive.draw(&pipeline, &mut pass));
+        }
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(target.1),
+                },
+            },
+            wgpu::Extent3d {
+                width: target.0,
+                height: target.1,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            })
+            .unwrap();
+        let data = buffer.slice(..).get_mapped_range();
+        let mut out = Vec::new();
+        for y in 0..target.1 {
+            for x in 0..target.0 {
+                let o = (y * row + x * 4) as usize;
+                out.push([data[o], data[o + 1], data[o + 2], data[o + 3]]);
+            }
+        }
+        let published = published.lock().unwrap().clone().unwrap();
+        Some((out, published))
+    }
+
+    fn params() -> ds_layout::Params {
+        ds_layout::Params {
+            layout: ds_layout::LayoutType::Natural,
+            rotation: ds_layout::Rotation::Deg0,
+            sizing: ds_layout::Sizing::Even,
+            gap: 0,
+            integer: true,
+            swap: false,
+            aspect_top: ds_layout::Aspect::Native,
+            aspect_bottom: ds_layout::Aspect::Native,
+        }
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+
+    /// Integer scaling at a 125% display scale: the screens land on whole
+    /// physical pixels at a whole multiple (2x of 256x192 in 600x900).
+    #[test]
+    fn integer_scaling_is_whole_physical_pixels() {
+        let Some((px, published)) = draw(params(), (600, 900), 1.25) else {
+            eprintln!("no GPU; skipped");
+            return;
+        };
+        let at = |x: u32, y: u32| px[(y * 600 + x) as usize];
+        // 512 wide centered: x 44..556; 768 tall: y 66..834, top half red.
+        assert_eq!(at(43, 200), BLACK);
+        assert_eq!(at(44, 66), RED);
+        assert_eq!(at(555, 449), RED);
+        assert_eq!(at(555, 450), BLUE);
+        assert_eq!(at(556, 450), BLACK);
+        assert_eq!(at(300, 833), BLUE);
+        assert_eq!(at(300, 834), BLACK);
+        // The stylus: a logical point on the touch screen's top-left.
+        let p = published.to_layout((45.0 / 1.25, 451.0 / 1.25));
+        assert_eq!(published.layout.touch(p, false), Some((0, 0)));
+    }
+
+    /// A 2x filter renders into its own texture first; the layout places
+    /// that the same way.
+    #[test]
+    fn a_magnifying_filter_goes_through_its_own_pass() {
+        let Some((px, _)) = draw_with(params(), (600, 900), 1.0, &crate::platform::video::effects::hqx::HQ2X) else {
+            eprintln!("no GPU; skipped");
+            return;
+        };
+        let at = |x: u32, y: u32| px[(y * 600 + x) as usize];
+        assert_eq!(at(300, 200), RED);
+        assert_eq!(at(300, 700), BLUE);
+        assert_eq!(at(10, 450), BLACK);
+    }
+
+    /// 90° with a gap: the touch screen on the left, rotated.
+    #[test]
+    fn rotation_and_gap_place_the_screens() {
+        let Some((px, _)) = draw(
+            ds_layout::Params {
+                rotation: ds_layout::Rotation::Deg90,
+                gap: 8,
+                ..params()
+            },
+            (400, 256),
+            1.0,
+        ) else {
+            eprintln!("no GPU; skipped");
+            return;
+        };
+        let at = |x: u32, y: u32| px[(y * 400 + x) as usize];
+        // 192 + 8 + 192 = 392 wide, centered: x 4..196 blue, 204..396 red.
+        assert_eq!(at(10, 128), BLUE);
+        assert_eq!(at(200, 128), BLACK);
+        assert_eq!(at(390, 128), RED);
     }
 }

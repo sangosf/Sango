@@ -335,6 +335,13 @@ impl Match {
         self.with_link(|link| link.side(player).frame())
     }
 
+    /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper),
+    /// for the local console.
+    pub fn main_engine_upper(&mut self) -> Option<bool> {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).main_engine_upper())
+    }
+
     /// One seat's display, RGBA8, for a host showing more than the
     /// local side. `None` unless [`render_seats`](Self::render_seats)
     /// asked for that seat to be drawn.

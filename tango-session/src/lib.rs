@@ -174,12 +174,15 @@ impl PauseGate {
 /// write several screens for one tick (the replay PiP), and it has
 /// state worth a repaint that isn't a frame at all, so the wake is the
 /// session's ([`Session::wake`]) rather than the surface's.
-pub struct Framebuffer(std::sync::Mutex<Vec<u8>>);
+pub struct Framebuffer(std::sync::Mutex<Vec<u8>>, std::sync::atomic::AtomicU8);
 
 impl Framebuffer {
     /// A surface for `layout`'s screens, black until the first frame.
     pub fn new(layout: &tango_match::ScreenLayout) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self(std::sync::Mutex::new(vec![0u8; layout.buffer_len()])))
+        std::sync::Arc::new(Self(
+            std::sync::Mutex::new(vec![0u8; layout.buffer_len()]),
+            std::sync::atomic::AtomicU8::new(0),
+        ))
     }
 
     /// Emu side: put this frame up. A wrong-sized `pixels` is ignored
@@ -195,6 +198,24 @@ impl Framebuffer {
     /// [`Session::frame`] hands out.
     pub fn read(&self) -> Vec<u8> {
         self.0.lock().unwrap().clone()
+    }
+
+    /// Emu side: the frame just written's
+    /// [`main_engine_upper`](tango_match::Side::main_engine_upper),
+    /// kept for the last three frames.
+    pub fn push_main_engine(&self, upper: Option<bool>) {
+        use std::sync::atomic::Ordering;
+        let Some(upper) = upper else { return };
+        let old = self.1.load(Ordering::Relaxed);
+        self.1
+            .store(0x80 | ((old << 1) & 0b110) | upper as u8, Ordering::Relaxed);
+    }
+
+    /// Host side: the last three frames' main-engine screens, newest
+    /// first, once any was reported.
+    pub fn main_engine_history(&self) -> Option<[bool; 3]> {
+        let h = self.1.load(std::sync::atomic::Ordering::Relaxed);
+        (h & 0x80 != 0).then(|| [h & 1 != 0, h & 2 != 0, h & 4 != 0])
     }
 }
 
@@ -282,6 +303,13 @@ pub trait Session: std::any::Any {
     /// it hands back a copy rather than the live surface the emu
     /// thread is writing.
     fn frame(&self) -> Vec<u8>;
+
+    /// The last three frames' main-engine screens, newest first (see
+    /// [`Framebuffer::main_engine_history`]): what a host's "auto" DS
+    /// screen sizing follows. `None` for a session that doesn't report it.
+    fn main_engine_history(&self) -> Option<[bool; 3]> {
+        None
+    }
 
     /// Signalled whenever the host should take another look: a new
     /// frame landed, or state it re-checks on the same beat moved

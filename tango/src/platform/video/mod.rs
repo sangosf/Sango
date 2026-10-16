@@ -5,5 +5,6 @@
 //! WGSL [`framebuffer::Effect`] that does any upscaling (hqx/mmpx) on the
 //! GPU.
 
+pub mod ds_layout;
 pub mod effects;
 pub mod framebuffer;
