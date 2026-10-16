@@ -133,6 +133,12 @@ impl App {
             // Sampled when the next PvP session is installed
             // (Message::PvpSessionBuilt); nothing live to poke.
             C::ShowOpponentSetup(b) => self.config.show_opponent_setup = b,
+            // Sampled when the next match starts (and by the lobby's
+            // sim-version check); nothing live to poke.
+            C::Sf3DirectInput(b) => {
+                self.config.sf3_direct_input = b;
+                tango_library::game::set_sf3_direct_input(b);
+            }
             C::Theme(t) => self.config.theme = t,
             C::Accent(a) => self.config.accent = a,
             C::AddInputBinding(slot, binding) => {

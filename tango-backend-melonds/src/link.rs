@@ -160,6 +160,11 @@ impl Link {
         self.post_tick = step;
     }
 
+    /// Whether a between-ticks step is installed.
+    pub fn has_post_tick(&self) -> bool {
+        self.post_tick.is_some()
+    }
+
     /// Compose only these screens from here on. The backend sets it
     /// from the game's own selection before the session starts, so
     /// every frame this pair publishes matches the

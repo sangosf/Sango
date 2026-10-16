@@ -394,6 +394,7 @@ settings-use-relay-auto = Auto
 settings-use-relay-always = Always
 settings-use-relay-never = Never
 settings-show-opponent-setup = Show opponent's setup at match start
+settings-sf3-direct-input = Star Force 3: skip the game's input delay (both players need the same setting)
 settings-window-size = Window size
 settings-fullscreen = Fullscreen
 settings-ui-scale = UI scale

@@ -177,6 +177,7 @@ enum ScreenKey {
 impl App {
     pub fn new() -> (Self, iced::Task<Message>) {
         let config = config::Config::load_or_create();
+        tango_library::game::set_sf3_direct_input(config.sf3_direct_input);
 
         let scanners = Catalog::new();
         // The scan itself runs off-thread from the task below: reading

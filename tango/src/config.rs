@@ -337,6 +337,13 @@ pub struct Config {
     #[serde(default)]
     pub show_opponent_setup: bool,
 
+    /// Star Force 3: feed both players' buttons straight into the
+    /// battle, skipping the game's own two-frame wireless input delay.
+    /// Both players must have the same setting. Applied at launch and
+    /// on change, for matches started afterwards.
+    #[serde(default = "default_true")]
+    pub sf3_direct_input: bool,
+
     /// User-editable input bindings (keyboard + gamepad). See
     /// [`crate::platform::input::Mapping::default`] for the
     /// out-of-the-box layout. Each GBA key can have multiple bindings.
@@ -378,6 +385,7 @@ impl Default for Config {
             relay_mode: RelayMode::default(),
             last_blind_setup: false,
             show_opponent_setup: false,
+            sf3_direct_input: true,
             input_mapping: crate::platform::input::Mapping::default(),
             replay_custom_screen_speedup: false,
         }
@@ -567,6 +575,7 @@ mod tests {
             "relay_mode": "Never",
             "last_blind_setup": true,
             "show_opponent_setup": true,
+            "sf3_direct_input": false,
             "input_mapping": serde_json::to_value(crate::platform::input::Mapping::default()).unwrap(),
             "replay_custom_screen_speedup": true,
         })

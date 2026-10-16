@@ -41,33 +41,58 @@
 
 use tango_backend_melonds::{Link, Nds};
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 /// The game's engine support.
 pub struct Pvp {
     layout: &'static priming::Layout,
     /// Feed both players' pads straight into the battle instead of
-    /// through the game's DataSharing ring ([`priming::feed`]).
-    direct_input: bool,
+    /// through the game's DataSharing ring ([`priming::feed`]): fixed,
+    /// or `None` to follow [`set_direct_input`].
+    direct_input: Option<bool>,
 }
 
-/// The switch for the direct input feed: on, the battle sees a press
-/// one battle frame after it was made (the game's own minimum); off,
-/// three, as on hardware. Both peers must agree, so it is part of the
-/// sim version.
-pub const DIRECT_INPUT: bool = true;
+/// The direct input feed's setting, which the registration follows:
+/// on, the battle sees a press one battle frame after it was made (the
+/// game's own minimum); off, three, as on hardware. Both peers must
+/// agree, so it is part of the sim version, and the lobby turns away a
+/// peer on the other setting. On by default.
+static DIRECT_INPUT: AtomicBool = AtomicBool::new(true);
 
-/// What US Red Joker's registration closes over.
+/// Flip the direct input feed for every match started from here on.
+/// A host's settings toggle.
+pub fn set_direct_input(on: bool) {
+    DIRECT_INPUT.store(on, Ordering::Relaxed);
+}
+
+/// Whether matches started now use the direct input feed.
+pub fn direct_input() -> bool {
+    DIRECT_INPUT.load(Ordering::Relaxed)
+}
+
+/// What US Red Joker's registration closes over: the feed follows the
+/// setting.
 pub static US_RJ: Pvp = Pvp {
     layout: &priming::US_RJ,
-    direct_input: DIRECT_INPUT,
+    direct_input: None,
 };
 
-/// US Red Joker with the switch flipped, for comparing the two.
-pub static US_RJ_OTHER_FEED: Pvp = Pvp {
+/// US Red Joker with the feed fixed on, and fixed off, for comparing
+/// the two.
+pub static US_RJ_DIRECT: Pvp = Pvp {
     layout: &priming::US_RJ,
-    direct_input: !DIRECT_INPUT,
+    direct_input: Some(true),
+};
+pub static US_RJ_DATASHARING: Pvp = Pvp {
+    layout: &priming::US_RJ,
+    direct_input: Some(false),
 };
 
 impl Pvp {
+    fn direct(&self) -> bool {
+        self.direct_input.unwrap_or_else(direct_input)
+    }
+
     /// The direct feed's counters on one console: direct frames, kept
     /// frames, applied-decisions hash, own stamp, conflicts, direct
     /// frames from the freshest records. Zero with the feed off.
@@ -78,9 +103,9 @@ impl Pvp {
 
 impl tango_backend_melonds::GameSupport for Pvp {
     /// 1: the first shipped walk.
-    /// 2: the direct input feed (only with [`DIRECT_INPUT`]; 1 without).
+    /// 2: the direct input feed (only with it on; 1 with it off).
     fn sim_version(&self) -> u16 {
-        if self.direct_input {
+        if self.direct() {
             2
         } else {
             1
@@ -90,7 +115,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// The direct feed stands for the pair's whole life, replay stats
     /// pairs included: its between-ticks step and its traps.
     fn arm(&self, link: &mut Link) {
-        if self.direct_input {
+        if self.direct() {
             self.layout.arm_feed(link);
         }
     }
@@ -105,9 +130,11 @@ impl tango_backend_melonds::GameSupport for Pvp {
     ) -> Result<(), tango_match::Error> {
         // The walk installs everything (its own traps and the standing
         // lifecycle set) and runs to the first round's start on both
-        // consoles; see `Layout::walk`.
-        self.layout
-            .walk(link, match_type, rng_seed, events, cancel, self.direct_input)
+        // consoles; see `Layout::walk`. The feed rides along exactly when
+        // `arm` installed it, so a setting flipped in between can't split
+        // the pair's own setup.
+        let direct = link.has_post_tick();
+        self.layout.walk(link, match_type, rng_seed, events, cancel, direct)
     }
 
     /// Both screens: the Custom Screen is on the touch screen and takes
@@ -1129,5 +1156,23 @@ pub mod priming {
                 assert_ne!(*s, [0; 4]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tango_backend_melonds::GameSupport;
+
+    /// The registration follows the setting, and its sim version with it,
+    /// so the lobby keeps players on different settings apart; the fixed
+    /// ones don't move.
+    #[test]
+    fn the_sim_version_follows_the_direct_input_setting() {
+        super::set_direct_input(false);
+        assert_eq!(super::US_RJ.sim_version(), 1);
+        super::set_direct_input(true);
+        assert_eq!(super::US_RJ.sim_version(), 2);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 2);
+        assert_eq!(super::US_RJ_DATASHARING.sim_version(), 1);
     }
 }

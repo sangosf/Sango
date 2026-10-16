@@ -147,6 +147,9 @@ pub enum Message {
     /// Persisted to `config.show_opponent_setup`; sampled when the
     /// next PvP session is installed.
     ToggleShowOpponentSetup(bool),
+    /// "Star Force 3: direct input" toggled. Persisted to
+    /// `config.sf3_direct_input`; applies to matches started afterwards.
+    ToggleSf3DirectInput(bool),
     PatchRepoChanged(String),
     /// "Change…" clicked next to the data folder. The App intercepts this
     /// (before `State::update`) to open an async folder picker, which comes
@@ -215,6 +218,7 @@ pub enum ConfigChange {
     MatchmakingEndpoint(String),
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
+    Sf3DirectInput(bool),
     PatchRepo(String),
     /// New root data folder picked. The App points `config.data_path` at it,
     /// creates the standard subfolders, re-scans, and re-points the patch
@@ -296,6 +300,7 @@ impl State {
             Message::MatchmakingEndpointChanged(s) => Some(ConfigChange::MatchmakingEndpoint(s)),
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
+            Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
             Message::PatchRepoChanged(s) => Some(ConfigChange::PatchRepo(s)),
             // Effects, taken by `update` before this.
             Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) => None,

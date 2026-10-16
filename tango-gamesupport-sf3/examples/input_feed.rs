@@ -257,11 +257,7 @@ fn main() {
     let ticks = seconds * 60;
 
     use tango_gamesupport_sf3::pvp;
-    let (on, off) = if pvp::DIRECT_INPUT {
-        (&pvp::US_RJ, &pvp::US_RJ_OTHER_FEED)
-    } else {
-        (&pvp::US_RJ_OTHER_FEED, &pvp::US_RJ)
-    };
+    let (on, off) = (&pvp::US_RJ_DIRECT, &pvp::US_RJ_DATASHARING);
     let mut ok = true;
     for (name, p, direct) in [("DataSharing feed", off, false), ("direct feed", on, true)] {
         let t0 = std::time::Instant::now();

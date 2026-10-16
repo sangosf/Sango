@@ -22,7 +22,7 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
     // (next to the latency it's tuned against, with the Suggest
     // button) and in the in-match settings; both persist to the
     // same `config.frame_delay`.
-    column![
+    let col = column![
         option_row::<Message>(
             t!(lang, "settings-matchmaking-endpoint"),
             text_input("", &config.matchmaking_endpoint)
@@ -46,8 +46,12 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
             t!(lang, "settings-show-opponent-setup"),
             toggle(config.show_opponent_setup, Message::ToggleShowOpponentSetup),
         ),
-    ]
-    .spacing(2)
-    .padding(style::PANE_PADDING)
-    .into()
+    ];
+    // Only in builds that carry Star Force 3.
+    #[cfg(feature = "gamesupport-sf3")]
+    let col = col.push(option_row(
+        t!(lang, "settings-sf3-direct-input"),
+        toggle(config.sf3_direct_input, Message::ToggleSf3DirectInput),
+    ));
+    col.spacing(2).padding(style::PANE_PADDING).into()
 }

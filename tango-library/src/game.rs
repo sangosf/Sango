@@ -68,6 +68,17 @@ register_games! {
     "gamesupport-sf3" => tango_gamesupport_sf3,
 }
 
+/// Star Force 3's direct input feed (skipping the game's own two-frame
+/// wireless input delay), for every match started from here on. Peers
+/// must agree; the game's sim version follows it, so the lobby turns
+/// away a peer on the other setting. A no-op without SF3 support.
+pub fn set_sf3_direct_input(on: bool) {
+    #[cfg(feature = "gamesupport-sf3")]
+    tango_gamesupport_sf3::pvp::set_direct_input(on);
+    #[cfg(not(feature = "gamesupport-sf3"))]
+    let _ = on;
+}
+
 /// Every enabled family, in registration order.
 pub static FAMILIES: LazyLock<Vec<&'static Family>> = LazyLock::new(|| {
     SUPPORT
