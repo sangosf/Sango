@@ -43,30 +43,34 @@ impl Bot {
         }
     }
 
-    fn next(&mut self, custom_open: bool) -> u32 {
+    /// A fixed cycle that doesn't depend on reading the Custom Screen:
+    /// ask for it (L), confirm it (first card, then over to OK), then
+    /// fight for a while. Outside the Custom Screen the confirm keys are
+    /// just a card use and a step; inside it, they close it.
+    fn next(&mut self, _custom_open: bool) -> u32 {
         self.t += 1;
         if let Some(k) = self.queue.pop_front() {
             return k;
         }
-        if custom_open {
-            // First card, then right to the OK column and up onto OK.
-            self.tap(keys::A);
-            for _ in 0..3 {
-                self.tap(keys::RIGHT);
+        self.tap(keys::L);
+        for _ in 0..20 {
+            self.queue.push_back(0);
+        }
+        self.tap(keys::A);
+        for _ in 0..3 {
+            self.tap(keys::RIGHT);
+        }
+        self.tap(keys::UP);
+        self.tap(keys::A);
+        for _ in 0..12 {
+            if self.passive {
+                self.tap(0);
+            } else if self.t % 2 == 0 {
+                self.tap(keys::B);
+            } else {
+                self.tap(keys::A);
             }
-            self.tap(keys::UP);
-            self.tap(keys::A);
-            for _ in 0..30 {
-                self.queue.push_back(0);
-            }
-        } else if self.passive {
-            self.tap(keys::L);
-        } else {
-            match (self.t / 10) % 4 {
-                0 => self.tap(keys::A),
-                1 | 2 => self.tap(keys::B),
-                _ => self.tap(keys::L),
-            }
+            self.t += 1;
         }
         self.queue.pop_front().unwrap_or(0)
     }
