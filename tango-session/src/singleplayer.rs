@@ -40,6 +40,8 @@ pub struct SinglePlayerSession {
     stop: Arc<AtomicBool>,
     screen: Arc<crate::Framebuffer>,
     wake: Arc<tokio::sync::Notify>,
+    /// The display renderer last handed to the console (packed).
+    display_applied: std::sync::Mutex<Option<u32>>,
 }
 
 impl SinglePlayerSession {
@@ -100,6 +102,7 @@ impl SinglePlayerSession {
                 stop,
                 screen,
                 wake,
+                display_applied: std::sync::Mutex::new(None),
             },
             driver,
             audio,
@@ -189,6 +192,18 @@ impl crate::Session for SinglePlayerSession {
         self.screen.main_engine_history()
     }
 
+    fn frame_scaled(&self) -> (u32, Vec<u8>) {
+        self.screen.read_scaled()
+    }
+
+    fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
+        let mut applied = self.display_applied.lock().unwrap();
+        if *applied != Some(renderer.to_bits()) {
+            self.console.set_display_renderer(renderer);
+            *applied = Some(renderer.to_bits());
+        }
+    }
+
     fn screen_layout(&self) -> tango_match::ScreenLayout {
         self.layout.clone()
     }
@@ -250,8 +265,8 @@ impl Driver {
             self.stop.store(true, Ordering::Relaxed);
             return false;
         }
-        if let Some(frame) = self.console.frame() {
-            self.screen.write(&frame);
+        if let Some((scale, frame)) = self.console.frame_scaled() {
+            self.screen.write_scaled(scale, &frame);
             self.screen.push_main_engine(self.console.main_engine_upper());
         }
         // Wake the host's frame subscription so the UI rebuilds the

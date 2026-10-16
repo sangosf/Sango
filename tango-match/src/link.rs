@@ -87,6 +87,69 @@ pub trait Link: Send + 'static {
 ///
 /// Borrowed, not owned: a side is a view into wherever the engine
 /// keeps the console, alive for one call chain.
+/// Which renderer draws a console's picture for display, as melonDS
+/// offers them: presentation only (see [`Side::set_display_renderer`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DisplayRendererKind {
+    /// The console's own frames, at native resolution.
+    #[default]
+    Native,
+    /// OpenGL (classic).
+    OpenGl,
+    /// OpenGL (compute shader).
+    OpenGlCompute,
+}
+
+/// A display renderer and its settings.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DisplayRenderer {
+    pub kind: DisplayRendererKind,
+    /// Internal resolution, 1 to 16 times native.
+    pub scale: u8,
+    /// Compute renderer: "use high resolution coordinates".
+    pub hires_coordinates: bool,
+    /// Classic renderer: "improved polygon splitting".
+    pub better_polygons: bool,
+}
+
+impl Default for DisplayRenderer {
+    fn default() -> Self {
+        Self {
+            kind: DisplayRendererKind::Native,
+            scale: 1,
+            hires_coordinates: true,
+            better_polygons: false,
+        }
+    }
+}
+
+impl DisplayRenderer {
+    /// Packed into one word, for handing across threads in an atomic.
+    pub fn to_bits(self) -> u32 {
+        let kind = match self.kind {
+            DisplayRendererKind::Native => 0,
+            DisplayRendererKind::OpenGl => 1,
+            DisplayRendererKind::OpenGlCompute => 2,
+        };
+        kind | (self.scale.clamp(1, 16) as u32) << 2
+            | (self.hires_coordinates as u32) << 7
+            | (self.better_polygons as u32) << 8
+    }
+
+    pub fn from_bits(bits: u32) -> Self {
+        Self {
+            kind: match bits & 3 {
+                1 => DisplayRendererKind::OpenGl,
+                2 => DisplayRendererKind::OpenGlCompute,
+                _ => DisplayRendererKind::Native,
+            },
+            scale: ((bits >> 2) & 0x1f).clamp(1, 16) as u8,
+            hires_coordinates: bits & (1 << 7) != 0,
+            better_polygons: bits & (1 << 8) != 0,
+        }
+    }
+}
+
 pub trait Side {
     /// The console's current display as RGBA8, in the layout order the
     /// engine's [`Backend::screen_layout`] declares. `None`
@@ -99,6 +162,21 @@ pub trait Side {
     /// nothing; `None` where it doesn't apply.
     fn main_engine_upper(&mut self) -> Option<bool> {
         None
+    }
+
+    /// Draw this console's picture with `renderer` from here on, for
+    /// display only: nothing it does reaches the simulation, so it is a
+    /// host's choice like the screen arrangement, never part of a match.
+    /// `false` where the engine can't (the setting then reads as
+    /// native). The default can only do native.
+    fn set_display_renderer(&mut self, renderer: DisplayRenderer) -> bool {
+        renderer.kind == DisplayRendererKind::Native
+    }
+
+    /// [`frame`](Self::frame) at the display renderer's resolution:
+    /// `(scale, pixels)`, the same layout `scale` times larger each way.
+    fn frame_scaled(&mut self) -> Option<(u32, Vec<u8>)> {
+        self.frame().map(|f| (1, f))
     }
 
     /// Turn rasterization on or off for this console.

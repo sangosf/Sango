@@ -78,6 +78,7 @@ impl App {
                 show_replay_inputs: self.config.show_replay_inputs,
                 opponent_view: self.config.opponent_view,
                 ds_display: self.config.ds_display,
+                ds_renderer: self.config.ds_rendering.display_renderer(),
                 clip_export_scale: self.replays.export_settings.scale,
                 clip_job,
                 queued: self.replays.queue.len(),

@@ -107,6 +107,7 @@ impl PvpSession {
         let completed = Arc::new(AtomicBool::new(false));
         // All screens until the host says which it is arranging to show.
         let displayed_screens = Arc::new(std::sync::atomic::AtomicU8::new(u8::MAX));
+        let display_renderer = Arc::new(AtomicU32::new(tango_match::DisplayRenderer::default().to_bits()));
         let frame_delay = Arc::new(AtomicU32::new(frame_delay));
         let metrics = Arc::new(Metrics::default());
         // Seeded rather than left at zero: the host paces the boot
@@ -186,6 +187,7 @@ impl PvpSession {
             cancel: cancellation_token.clone(),
             completed: completed.clone(),
             displayed_screens: displayed_screens.clone(),
+            display_renderer: display_renderer.clone(),
             end: end.clone(),
             event_rx,
             sender,
@@ -266,6 +268,7 @@ impl PvpSession {
             local_input,
             completed,
             displayed_screens: displayed_screens.clone(),
+            display_renderer,
             end,
             tps_counter,
             cancellation_token,

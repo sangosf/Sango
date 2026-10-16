@@ -138,6 +138,10 @@ pub struct PvpSession {
     /// Which of the console's screens the host is actually showing,
     /// shared with the drive loop so the setting can move mid-match.
     displayed_screens: Arc<std::sync::atomic::AtomicU8>,
+    /// The host's display renderer, packed
+    /// ([`DisplayRenderer::to_bits`](tango_match::DisplayRenderer::to_bits)),
+    /// shared with the drive loop, which applies changes.
+    display_renderer: Arc<AtomicU32>,
     /// Latching end-of-match signals (remote-ended / remote-disconnected /
     /// local-ended). Grouped in [`EndState`]; `is_ended` reads them
     /// alongside `completed` and `cancellation_token`.
@@ -425,6 +429,14 @@ impl crate::Session for PvpSession {
 
     fn main_engine_history(&self) -> Option<[bool; 3]> {
         self.screen.main_engine_history()
+    }
+
+    fn frame_scaled(&self) -> (u32, Vec<u8>) {
+        self.screen.read_scaled()
+    }
+
+    fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
+        self.display_renderer.store(renderer.to_bits(), Ordering::Relaxed);
     }
 
     fn screen_layout(&self) -> tango_match::ScreenLayout {

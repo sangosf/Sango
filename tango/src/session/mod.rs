@@ -561,15 +561,17 @@ impl State {
                         // Frames arrive already expanded to RGBA8; the
                         // selected effect magnifies them on the GPU at
                         // draw time.
-                        let pixels = session.frame();
+                        // At a display renderer's resolution when one is
+                        // on (a whole multiple of the native frame).
+                        let (scale, pixels) = session.frame_scaled();
                         // Sized by the session: a DS lays out two screens
                         // where a GBA has one.
                         let (width, height) = session.frame_size();
                         self.frame_revision = self.frame_revision.wrapping_add(1);
                         self.current_frame = Some(crate::platform::video::framebuffer::Frame {
                             pixels: std::sync::Arc::new(pixels),
-                            width,
-                            height,
+                            width: width * scale,
+                            height: height * scale,
                             revision: self.frame_revision,
                             // Neutral placeholder — the view picks the live
                             // effect from config at draw time (see

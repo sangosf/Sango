@@ -167,6 +167,14 @@ pub enum Message {
     DsDisplayChanged(config::DsDisplay),
     /// The DS layout's swap toggle.
     ToggleDsSwap(bool),
+    /// "Screen filtering".
+    ToggleDsFilter(bool),
+    /// A DS rendering setting changed (the whole set, with it).
+    DsRenderingChanged(config::DsRendering),
+    ToggleDsHiresCoordinates(bool),
+    ToggleDsBetterPolygons(bool),
+    /// VSync, applied at the next start.
+    ToggleVsync(bool),
     ToggleHideEmulatorBorder(bool),
     ToggleFullscreen(bool),
     /// New windowed size picked, as `(width, height)`.
@@ -230,6 +238,11 @@ pub enum ConfigChange {
     FractionalScaling(bool),
     DsDisplay(config::DsDisplay),
     DsSwap(bool),
+    DsFilter(bool),
+    DsRendering(config::DsRendering),
+    DsHiresCoordinates(bool),
+    DsBetterPolygons(bool),
+    Vsync(bool),
     HideEmulatorBorder(bool),
     Fullscreen(bool),
     Resolution(f32, f32),
@@ -313,6 +326,11 @@ impl State {
             Message::ToggleFractionalScaling(b) => Some(ConfigChange::FractionalScaling(b)),
             Message::DsDisplayChanged(d) => Some(ConfigChange::DsDisplay(d)),
             Message::ToggleDsSwap(b) => Some(ConfigChange::DsSwap(b)),
+            Message::ToggleDsFilter(b) => Some(ConfigChange::DsFilter(b)),
+            Message::DsRenderingChanged(r) => Some(ConfigChange::DsRendering(r)),
+            Message::ToggleDsHiresCoordinates(b) => Some(ConfigChange::DsHiresCoordinates(b)),
+            Message::ToggleDsBetterPolygons(b) => Some(ConfigChange::DsBetterPolygons(b)),
+            Message::ToggleVsync(b) => Some(ConfigChange::Vsync(b)),
             Message::ToggleHideEmulatorBorder(b) => Some(ConfigChange::HideEmulatorBorder(b)),
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),
             Message::ResolutionChanged((w, h)) => Some(ConfigChange::Resolution(w, h)),

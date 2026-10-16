@@ -262,12 +262,14 @@ fn run_app() -> iced::Result {
     // present-queue depth that `Fifo` insists on. On the GBA's
     // mostly-static framebuffer the residual tearing risk on
     // Linux/Win is barely perceptible.
+    // The VSync setting: taken here, when the window is made.
+    let vsync = config::Config::load_or_create().vsync;
     let settings = iced::Settings {
         // Same constant the typographic scale + every markdown
         // Settings::with_text_size call uses, so the body text
         // size is in one place.
         default_text_size: iced::Pixels(ui::style::TEXT_BODY),
-        vsync: false,
+        vsync,
         ..iced::Settings::default()
     };
     // Load config once here just for window geometry. App::new

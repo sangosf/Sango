@@ -90,6 +90,16 @@ impl Solo {
         self.inner.lock().unwrap().console.side().frame()
     }
 
+    /// See [`Side::set_display_renderer`](crate::Side::set_display_renderer).
+    pub fn set_display_renderer(&self, renderer: crate::DisplayRenderer) -> bool {
+        self.inner.lock().unwrap().console.side().set_display_renderer(renderer)
+    }
+
+    /// [`frame`](Self::frame) at the display renderer's resolution.
+    pub fn frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
+        self.inner.lock().unwrap().console.side().frame_scaled()
+    }
+
     /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper).
     pub fn main_engine_upper(&self) -> Option<bool> {
         self.inner.lock().unwrap().console.side().main_engine_upper()

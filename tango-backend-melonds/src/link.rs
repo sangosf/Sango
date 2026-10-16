@@ -304,6 +304,35 @@ impl tango_match::Side for DsSide<'_> {
         self.0.console().set_render(on);
     }
 
+    /// melonDS's OpenGL renderer as the console's display-only second
+    /// renderer (melonds-rs `set_display_renderer`): the software one
+    /// stays the console's own.
+    fn set_display_renderer(&mut self, renderer: tango_match::DisplayRenderer) -> bool {
+        use tango_match::DisplayRendererKind as K;
+        self.0.console().set_display_renderer(melonds::DisplayRenderer {
+            kind: match renderer.kind {
+                K::Native => melonds::DisplayRendererKind::Software,
+                K::OpenGl => melonds::DisplayRendererKind::OpenGl,
+                K::OpenGlCompute => melonds::DisplayRendererKind::OpenGlCompute,
+            },
+            scale: renderer.scale,
+            hires_coordinates: renderer.hires_coordinates,
+            better_polygons: renderer.better_polygons,
+        })
+    }
+
+    /// The display renderer's frame when it has one (both screens side
+    /// by side, which is this side's composition for both screens),
+    /// else the native one.
+    fn frame_scaled(&mut self) -> Option<(u32, Vec<u8>)> {
+        if self.1 == Screens::BOTH {
+            if let Some((w, _, pixels)) = self.0.console().display_frame() {
+                return Some((w / 512, pixels.to_vec()));
+            }
+        }
+        self.frame().map(|f| (1, f))
+    }
+
     /// `POWCNT1` bit 15: the main engine (3D) drives the upper screen.
     /// Reading the register has no side effect.
     fn main_engine_upper(&mut self) -> Option<bool> {

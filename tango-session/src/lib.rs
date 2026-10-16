@@ -174,29 +174,56 @@ impl PauseGate {
 /// write several screens for one tick (the replay PiP), and it has
 /// state worth a repaint that isn't a frame at all, so the wake is the
 /// session's ([`Session::wake`]) rather than the surface's.
-pub struct Framebuffer(std::sync::Mutex<Vec<u8>>, std::sync::atomic::AtomicU8);
+pub struct Framebuffer(
+    std::sync::Mutex<(u32, Vec<u8>)>,
+    std::sync::atomic::AtomicU8,
+    /// The frame's size at native resolution.
+    usize,
+);
 
 impl Framebuffer {
     /// A surface for `layout`'s screens, black until the first frame.
     pub fn new(layout: &tango_match::ScreenLayout) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self(
-            std::sync::Mutex::new(vec![0u8; layout.buffer_len()]),
+            std::sync::Mutex::new((1, vec![0u8; layout.buffer_len()])),
             std::sync::atomic::AtomicU8::new(0),
+            layout.buffer_len(),
         ))
     }
 
     /// Emu side: put this frame up. A wrong-sized `pixels` is ignored
     /// — the last good frame stays up rather than tearing the surface.
     pub fn write(&self, pixels: &[u8]) {
+        self.write_scaled(1, pixels);
+    }
+
+    /// Emu side: put up a frame `scale` times the native size each way
+    /// (a display renderer's). Wrong-sized frames are ignored as above.
+    pub fn write_scaled(&self, scale: u32, pixels: &[u8]) {
+        if scale == 0 || pixels.len() != self.2 * (scale * scale) as usize {
+            return;
+        }
         let mut vbuf = self.0.lock().unwrap();
-        if vbuf.len() == pixels.len() {
-            vbuf.copy_from_slice(pixels);
+        if vbuf.0 == scale {
+            vbuf.1.copy_from_slice(pixels);
+        } else {
+            *vbuf = (scale, pixels.to_vec());
         }
     }
 
     /// Host side: a copy of the frame currently up — what
-    /// [`Session::frame`] hands out.
+    /// [`Session::frame`] hands out — at native size only.
     pub fn read(&self) -> Vec<u8> {
+        let vbuf = self.0.lock().unwrap();
+        if vbuf.0 == 1 {
+            vbuf.1.clone()
+        } else {
+            vec![0; self.2]
+        }
+    }
+
+    /// Host side: a copy of the frame currently up, with its scale.
+    pub fn read_scaled(&self) -> (u32, Vec<u8>) {
         self.0.lock().unwrap().clone()
     }
 
@@ -309,6 +336,19 @@ pub trait Session: std::any::Any {
     /// screen sizing follows. `None` for a session that doesn't report it.
     fn main_engine_history(&self) -> Option<[bool; 3]> {
         None
+    }
+
+    /// [`frame`](Self::frame) at the display renderer's resolution, with
+    /// its scale (`1` at native).
+    fn frame_scaled(&self) -> (u32, Vec<u8>) {
+        (1, self.frame())
+    }
+
+    /// Draw the presented console with this display renderer: the host's
+    /// setting, presentation only, handed over every repaint (cheap; a
+    /// session applies changes only). The default does nothing.
+    fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
+        let _ = renderer;
     }
 
     /// Signalled whenever the host should take another look: a new

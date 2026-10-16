@@ -33,6 +33,8 @@ pub(super) struct DriveContext {
     pub(super) completed: Arc<AtomicBool>,
     /// See the session's copy.
     pub(super) displayed_screens: Arc<std::sync::atomic::AtomicU8>,
+    /// See the session's copy.
+    pub(super) display_renderer: Arc<std::sync::atomic::AtomicU32>,
     pub(super) end: EndState,
     pub(super) event_rx: std::sync::mpsc::Receiver<tango_net::data::Input>,
     pub(super) sender: tango_net::PvpSender,
@@ -106,6 +108,7 @@ impl DriveContext {
             throttler: tango_match::Throttler::new(),
             fired_end_of_match: false,
             confirmed_through: 0,
+            display_applied: None,
         })
     }
 
@@ -252,6 +255,8 @@ pub struct PvpDriver {
     /// Number of authoritative input rows consumed so far: the tick boundary
     /// shared by the replay stream and confirmed telemetry.
     confirmed_through: u32,
+    /// The display renderer last applied to the match (packed).
+    display_applied: Option<u32>,
 }
 
 impl PvpDriver {
@@ -464,8 +469,15 @@ impl PvpDriver {
 
         // Present the local screen to the UI. (Audio needs no push —
         // the output stream pulls it straight off the pair.)
-        if let Some(buf) = self.match_.frame() {
-            self.ctx.screen.write(&buf);
+        // The host's display renderer, applied when it changes.
+        let renderer = self.ctx.display_renderer.load(Ordering::Relaxed);
+        if self.display_applied != Some(renderer) {
+            self.match_
+                .set_display_renderer(tango_match::DisplayRenderer::from_bits(renderer));
+            self.display_applied = Some(renderer);
+        }
+        if let Some((scale, buf)) = self.match_.frame_scaled() {
+            self.ctx.screen.write_scaled(scale, &buf);
             self.ctx.screen.push_main_engine(self.match_.main_engine_upper());
         }
         self.ctx.tps_counter.lock().unwrap().mark();

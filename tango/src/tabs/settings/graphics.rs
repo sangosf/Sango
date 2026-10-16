@@ -35,11 +35,72 @@ fn aspect_options(lang: &LanguageIdentifier) -> Vec<(Aspect, String)> {
     ]
 }
 
+/// melonDS's video settings: the 3D renderer and its OpenGL options.
+fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<Element<'a, Message>> {
+    let r = config.ds_rendering;
+    fn pick<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+        r: config::DsRendering,
+        current: T,
+        options: Vec<Choice<T>>,
+        set: fn(&mut config::DsRendering, T),
+    ) -> Element<'a, Message> {
+        let selected = options.iter().find(|c| c.value == current).cloned();
+        widgets::picker(options, selected, move |c: Choice<T>| {
+            let mut r = r;
+            set(&mut r, c.value);
+            Message::DsRenderingChanged(r)
+        })
+        .into()
+    }
+    let renderers = vec![
+        Choice::new(
+            config::DsRenderer3d::Software,
+            t!(lang, "settings-ds-renderer-software"),
+        ),
+        Choice::new(config::DsRenderer3d::OpenGl, t!(lang, "settings-ds-renderer-opengl")),
+        Choice::new(
+            config::DsRenderer3d::OpenGlCompute,
+            t!(lang, "settings-ds-renderer-opengl-compute"),
+        ),
+    ];
+    let scales: Vec<Choice<u8>> = (1..=16u8)
+        .map(|s| Choice::new(s, format!("{s}x native ({}x{})", 256 * s as u32, 192 * s as u32)))
+        .collect();
+    let opengl = r.renderer != config::DsRenderer3d::Software;
+    let mut rows = vec![option_row::<Message>(
+        t!(lang, "settings-ds-renderer"),
+        pick(r, r.renderer, renderers, |r, v| r.renderer = v),
+    )];
+    if opengl {
+        rows.push(option_row::<Message>(
+            t!(lang, "settings-ds-internal-resolution"),
+            pick(r, r.scale, scales, |r, v| r.scale = v),
+        ));
+    }
+    if r.renderer == config::DsRenderer3d::OpenGl {
+        rows.push(option_row(
+            t!(lang, "settings-ds-better-polygons"),
+            toggle(r.better_polygons, Message::ToggleDsBetterPolygons),
+        ));
+    }
+    if r.renderer == config::DsRenderer3d::OpenGlCompute {
+        rows.push(option_row(
+            t!(lang, "settings-ds-hires-coordinates"),
+            toggle(r.hires_coordinates, Message::ToggleDsHiresCoordinates),
+        ));
+    }
+    rows
+}
+
 /// The DS screen settings, melonDS's set: layout, swap, rotation, gap,
-/// sizing and each screen's aspect.
+/// sizing, each screen's aspect and screen filtering.
 fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<Element<'a, Message>> {
     let d = config.ds_display;
     vec![
+        option_row(
+            t!(lang, "settings-ds-filter"),
+            toggle(d.filter, Message::ToggleDsFilter),
+        ),
         option_row::<Message>(
             t!(lang, "settings-ds-layout"),
             ds_picker(
@@ -163,6 +224,7 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-fullscreen"),
                     toggle(config.fullscreen, Message::ToggleFullscreen),
                 ),
+                option_row(t!(lang, "settings-vsync"), toggle(config.vsync, Message::ToggleVsync)),
                 option_row::<Message>(
                     t!(lang, "settings-ui-scale"),
                     widgets::picker(ui_scale_options, selected_ui_scale, |c: Choice<f32>| {
@@ -196,6 +258,7 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
             ],
         ),
         settings_group(t!(lang, "settings-group-ds"), ds_rows(lang, config)),
+        settings_group(t!(lang, "settings-group-ds-rendering"), ds_rendering_rows(lang, config)),
     ]
     .spacing(24)
     .padding(style::PANE_PADDING)

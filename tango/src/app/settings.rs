@@ -82,6 +82,14 @@ impl App {
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
             C::DsDisplay(d) => self.config.ds_display = d,
             C::DsSwap(b) => self.config.ds_display.swap = b,
+            C::DsFilter(b) => self.config.ds_display.filter = b,
+            // Live: the view hands the renderer to the session every
+            // repaint.
+            C::DsRendering(r) => self.config.ds_rendering = r,
+            C::DsHiresCoordinates(b) => self.config.ds_rendering.hires_coordinates = b,
+            C::DsBetterPolygons(b) => self.config.ds_rendering.better_polygons = b,
+            // Taken when the window is made: applies after a restart.
+            C::Vsync(b) => self.config.vsync = b,
             C::HideEmulatorBorder(b) => self.config.hide_emulator_border = b,
             C::Fullscreen(b) => {
                 self.config.fullscreen = b;

@@ -141,6 +141,9 @@ pub struct DsDisplay {
     pub swap: bool,
     pub aspect_top: ds_layout::Aspect,
     pub aspect_bottom: ds_layout::Aspect,
+    /// melonDS's "Screen filtering": sample the screens smoothly where
+    /// they aren't drawn at a whole multiple.
+    pub filter: bool,
 }
 
 impl Default for DsDisplay {
@@ -153,6 +156,61 @@ impl Default for DsDisplay {
             swap: false,
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
+            filter: false,
+        }
+    }
+}
+
+/// How a DS's picture is rendered for display, melonDS's video settings:
+/// the renderer, and its OpenGL options. Presentation only: the console
+/// always runs melonDS's software renderer for the match itself, and an
+/// OpenGL renderer here only draws the picture shown (see melonds-rs
+/// `set_display_renderer`), so this never reaches a match, a replay or
+/// the opponent.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(default)]
+pub struct DsRendering {
+    pub renderer: DsRenderer3d,
+    /// Internal resolution, 1 to 16 times native.
+    pub scale: u8,
+    /// OpenGL (Compute shader): "Use high resolution coordinates".
+    pub hires_coordinates: bool,
+    /// OpenGL (Classic): "Improved polygon splitting".
+    pub better_polygons: bool,
+}
+
+impl Default for DsRendering {
+    fn default() -> Self {
+        Self {
+            renderer: DsRenderer3d::Software,
+            scale: 1,
+            hires_coordinates: true,
+            better_polygons: false,
+        }
+    }
+}
+
+/// melonDS's "3D renderer" choice.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum DsRenderer3d {
+    #[default]
+    Software,
+    OpenGl,
+    OpenGlCompute,
+}
+
+impl DsRendering {
+    /// The setting as the engine takes it.
+    pub fn display_renderer(self) -> tango_match::DisplayRenderer {
+        tango_match::DisplayRenderer {
+            kind: match self.renderer {
+                DsRenderer3d::Software => tango_match::DisplayRendererKind::Native,
+                DsRenderer3d::OpenGl => tango_match::DisplayRendererKind::OpenGl,
+                DsRenderer3d::OpenGlCompute => tango_match::DisplayRendererKind::OpenGlCompute,
+            },
+            scale: self.scale.clamp(1, 16),
+            hires_coordinates: self.hires_coordinates,
+            better_polygons: self.better_polygons,
         }
     }
 }
@@ -257,6 +315,14 @@ pub struct Config {
     /// out immediately. Ignored for single-screen consoles.
     #[serde(default)]
     pub ds_display: DsDisplay,
+    /// How a DS's picture is rendered for display (melonDS's video
+    /// settings). Applied live to the presented console.
+    #[serde(default)]
+    pub ds_rendering: DsRendering,
+    /// Present in step with the display's refresh. Taken when the window
+    /// is created, so a change applies after a restart.
+    #[serde(default)]
+    pub vsync: bool,
     /// The arrangement settings before [`ds_display`](Self::ds_display):
     /// read from an old config once, carried over, never written.
     #[serde(default, skip_serializing)]
@@ -403,6 +469,8 @@ impl Default for Config {
             video_filter: String::new(),
             fractional_scaling: false,
             ds_display: DsDisplay::default(),
+            ds_rendering: DsRendering::default(),
+            vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
             hide_emulator_border: false,
@@ -618,7 +686,15 @@ mod tests {
                 "swap": true,
                 "aspect_top": "Wide16x9",
                 "aspect_bottom": "Ds3",
+                "filter": true,
             },
+            "ds_rendering": {
+                "renderer": "OpenGlCompute",
+                "scale": 5,
+                "hires_coordinates": false,
+                "better_polygons": true,
+            },
+            "vsync": true,
             "hide_emulator_border": true,
             "show_replay_inputs": true,
             "opponent_view": "StackVertically",

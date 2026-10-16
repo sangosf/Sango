@@ -335,6 +335,19 @@ impl Match {
         self.with_link(|link| link.side(player).frame())
     }
 
+    /// See [`Side::set_display_renderer`](crate::Side::set_display_renderer),
+    /// for the local console (the one presented).
+    pub fn set_display_renderer(&mut self, renderer: crate::DisplayRenderer) -> bool {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).set_display_renderer(renderer))
+    }
+
+    /// [`frame`](Self::frame) at the display renderer's resolution.
+    pub fn frame_scaled(&mut self) -> Option<(u32, Vec<u8>)> {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).frame_scaled())
+    }
+
     /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper),
     /// for the local console.
     pub fn main_engine_upper(&mut self) -> Option<bool> {

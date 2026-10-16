@@ -99,6 +99,18 @@ fn run(
     pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None)
         .expect("walk");
 
+    // FEED_GL: console 0 drawn by the OpenGL compute renderer at 4x as
+    // well (display only: the match must come out the same).
+    if std::env::var_os("FEED_GL").is_some() {
+        let ok = link.side(0).set_display_renderer(tango_match::DisplayRenderer {
+            kind: tango_match::DisplayRendererKind::OpenGlCompute,
+            scale: 4,
+            hires_coordinates: true,
+            better_polygons: false,
+        });
+        println!("  display renderer on console 0: {ok}");
+    }
+
     let mut script = Script {
         confirm: [Vec::new(), Vec::new()],
     };
@@ -231,6 +243,17 @@ fn run(
         .copied();
     if let Some(k) = common {
         out.counts = [at_frame[0][&k], at_frame[1][&k]];
+    }
+
+    if direct {
+        println!(
+            "  final RAM hashes: console 0 {:016x}, console 1 {:016x}",
+            ram_hash(link.console(0)),
+            ram_hash(link.console(1))
+        );
+        if let Some((scale, px)) = link.side(0).frame_scaled() {
+            println!("  console 0 frame: {scale}x, {} bytes", px.len());
+        }
     }
 
     // Rollback: restore the capture, re-run the same inputs, compare.

@@ -201,15 +201,24 @@ pub(super) fn framebuffer_view<'a>(
     if let Some(active) = state.active.as_ref() {
         if presentation.ds.is_some() {
             active.set_displayed_screens(presentation.presented_mask());
+            // The display renderer, the same way: the session applies
+            // a change and ignores the rest.
+            active.set_display_renderer(ctx.ds_renderer);
         }
     }
+    // A display renderer's frame is already high resolution: the pixel
+    // art filters are for native frames.
+    if base_frame.width > DS_COMPOSITE.0 {
+        base_frame.effect = &crate::platform::video::effects::PASSTHROUGH;
+    }
 
+    let filter = ctx.ds_display.filter;
     if let Some(params) = presentation.ds {
         let published = state.ds_published[0].clone();
         return iced::widget::responsive(move |size| {
             let ds = DsPresent {
                 params,
-                smooth: fractional_scaling,
+                smooth: filter,
                 published: published.clone(),
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(
@@ -282,7 +291,7 @@ fn opponent_framebuffer_view<'a>(
         let published = ctx.state.ds_published[1].clone();
         let ds = DsPresent {
             params,
-            smooth: fractional_scaling,
+            smooth: ctx.ds_display.filter,
             published: published.clone(),
         };
         let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(base_frame, ds))
@@ -388,7 +397,7 @@ pub(crate) fn pip_overlay<'a>(
                     integer: false,
                     ..params
                 },
-                smooth: ctx.fractional_scaling,
+                smooth: ctx.ds_display.filter,
                 published: published.clone(),
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(frame, ds))

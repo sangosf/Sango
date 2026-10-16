@@ -453,9 +453,9 @@ impl Primitive {
     /// The DS layout applies: asked for, and the frame is the two-screen
     /// composite (not the placeholder before the first frame).
     fn ds(&self) -> Option<&DsPresent> {
-        self.ds
-            .as_ref()
-            .filter(|_| (self.frame.width, self.frame.height) == DS_COMPOSITE)
+        let (w, h) = (self.frame.width, self.frame.height);
+        let scaled = w % DS_COMPOSITE.0 == 0 && w > 0 && h * DS_COMPOSITE.0 == w * DS_COMPOSITE.1;
+        self.ds.as_ref().filter(|_| scaled)
     }
 }
 
