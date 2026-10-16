@@ -131,6 +131,7 @@ gamesupport-bn5ds = ["tango-library/gamesupport-bn5ds"]
 gamesupport-bn6 = ["tango-library/gamesupport-bn6"]
 gamesupport-exe45 = ["tango-library/gamesupport-exe45"]
 gamesupport-exeoss = ["tango-library/gamesupport-exeoss"]
+gamesupport-sf3 = ["tango-library/gamesupport-sf3"]
 gamesupport-all = [
     "gamesupport-bcc",
     "gamesupport-bn1",
@@ -142,6 +143,7 @@ gamesupport-all = [
     "gamesupport-bn6",
     "gamesupport-exe45",
     "gamesupport-exeoss",
+    "gamesupport-sf3",
 ]
 
 [lints]

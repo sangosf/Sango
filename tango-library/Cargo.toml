@@ -43,6 +43,7 @@ tango-gamesupport-bn5ds = { path = "../tango-gamesupport-bn5ds", optional = true
 tango-gamesupport-bn6 = { path = "../tango-gamesupport-bn6", optional = true }
 tango-gamesupport-exe45 = { path = "../tango-gamesupport-exe45", optional = true }
 tango-gamesupport-exeoss = { path = "../tango-gamesupport-exeoss", optional = true }
+tango-gamesupport-sf3 = { path = "../tango-gamesupport-sf3", optional = true }
 
 # The `native` feature's std implementations only. Nothing outside
 # `storage::std_impl` / `http::reqwest_impl` / `bnlc` may reference these,
@@ -78,6 +79,7 @@ ui = [
     "tango-gamesupport-bn6?/ui",
     "tango-gamesupport-exe45?/ui",
     "tango-gamesupport-exeoss?/ui",
+    "tango-gamesupport-sf3?/ui",
 ]
 # std filesystem + reqwest HTTP + Steam (BNLC) discovery. A wasm build
 # turns this off and supplies its own IndexedDB / fetch implementations.
@@ -92,6 +94,7 @@ gamesupport-bn5ds = ["dep:tango-gamesupport-bn5ds"]
 gamesupport-bn6 = ["dep:tango-gamesupport-bn6"]
 gamesupport-exe45 = ["dep:tango-gamesupport-exe45"]
 gamesupport-exeoss = ["dep:tango-gamesupport-exeoss"]
+gamesupport-sf3 = ["dep:tango-gamesupport-sf3"]
 gamesupport-all = [
     "gamesupport-bcc",
     "gamesupport-bn1",
@@ -103,6 +106,7 @@ gamesupport-all = [
     "gamesupport-bn6",
     "gamesupport-exe45",
     "gamesupport-exeoss",
+    "gamesupport-sf3",
 ]
 
 [lints]
@@ -120,4 +124,5 @@ ignored = [
     "tango-gamesupport-bn6",
     "tango-gamesupport-exe45",
     "tango-gamesupport-exeoss",
+    "tango-gamesupport-sf3",
 ]

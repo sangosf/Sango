@@ -65,6 +65,7 @@ register_games! {
     "gamesupport-bn5ds" => tango_gamesupport_bn5ds,
     "gamesupport-bn6" => tango_gamesupport_bn6,
     "gamesupport-bcc" => tango_gamesupport_bcc,
+    "gamesupport-sf3" => tango_gamesupport_sf3,
 }
 
 /// Every enabled family, in registration order.

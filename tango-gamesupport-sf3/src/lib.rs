@@ -1,0 +1,70 @@
+//! Mega Man Star Force 3.
+//!
+//! Two versions, Red Joker and Black Ace, in the US and in Japan
+//! (Ryuusei no Rockman 3). Only US Red Joker is registered so far; its
+//! route from power-on to a Wave Battle was mapped first, and the other
+//! three builds are ports of the same walk.
+//!
+//! Netplay runs on melonDS the way BN5DS's and EXE OSS's does: two
+//! emulated DSes talking over emulated local wireless, with the pair as
+//! the rollback unit. The game runs its real DS Wireless Play protocol,
+//! so a Wave Battle behaves exactly as it does on hardware.
+
+pub use tango_gamesupport_sf3_dataview as dataview;
+#[cfg(feature = "ui")]
+pub use tango_gamesupport_sf3_ui as ui;
+
+pub mod pvp;
+
+use tango_gamesupport::{Family, Game, Region};
+
+/// What the WaveBattle menu offers, as two modes of two subtypes each:
+/// mode 0 Practice, mode 1 Battle; subtype 0 one match, subtype 1 best
+/// of three. That is the menu's own row order, row = mode * 2 + subtype
+/// (see [`pvp::priming`]).
+const MATCH_TYPES: &[usize] = &[2, 2];
+
+/// The melonDS engine over the cart's priming walk.
+static ENGINE_PVP_CRRE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_RJ);
+
+/// A dump is recognized by the build tag at the head of the flash. The
+/// tag names the version, not the region, so a Black Ace dump is turned
+/// away here and either region's Red Joker dump is accepted.
+fn parse_save(data: &[u8]) -> Result<tango_gamesupport::BoxedSave, tango_gamesupport::Error> {
+    let save = dataview::save::Save::new(data)?;
+    if save.version() != dataview::save::Version::RedJoker {
+        return Err(tango_gamesupport::Error::IncompatibleSave);
+    }
+    Ok(tango_gamesupport_common_dataview::wrap_save(Box::new(save)))
+}
+
+/// Mega Man Star Force 3: Red Joker, US.
+pub static SF3_RJ_US: Game = Game {
+    family: &SF3_FAMILY,
+    variant: 0,
+    rom_code: b"CRRE",
+    revision: 0x00,
+    crc32: 0x35b3_d11c,
+    rom_size: 0x0200_0000,
+    region: Region::US,
+
+    parse_save_fn: parse_save,
+    // Nothing on the cart is mapped for the editor yet.
+    load_rom_assets_fn: None,
+
+    pvp: &ENGINE_PVP_CRRE_00,
+    save_templates: None,
+    logo_image: None,
+    background: None,
+};
+
+pub static SF3_FAMILY: Family = Family {
+    id: "sf3",
+    games: &[&SF3_RJ_US],
+    match_types: MATCH_TYPES,
+    players_colored_by_seat: false,
+    translations: &[("en-US", include_str!("../locales/en-US/sf3.ftl"))],
+};
+
+/// Every game family this crate provides.
+pub static FAMILIES: &[&Family] = &[&SF3_FAMILY];

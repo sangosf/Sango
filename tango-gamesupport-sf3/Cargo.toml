@@ -1,0 +1,30 @@
+[package]
+name = "tango-gamesupport-sf3"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Mega Man Star Force 3 (Red Joker / Black Ace).
+#
+# The first Star Force cart, and the third DS cart on melonDS: netplay is
+# a pair of emulated DSes on emulated local wireless, primed into the
+# game's own Wave Battle by PC redirects, as `tango-gamesupport-bn5ds`
+# and `tango-gamesupport-exeoss` do it.
+
+[features]
+# Pairs with the app's UI build. There is no editor yet: the save isn't
+# mapped, so this switches on the shared empty one.
+ui = ["tango-gamesupport/ui", "dep:tango-gamesupport-sf3-ui"]
+
+[dependencies]
+tango-gamesupport = { path = "../tango-gamesupport" }
+tango-gamesupport-sf3-dataview = { path = "../tango-gamesupport-sf3-dataview" }
+tango-gamesupport-common-dataview = { path = "../tango-gamesupport-common-dataview" }
+tango-match = { path = "../tango-match" }
+tango-backend-melonds = { path = "../tango-backend-melonds" }
+log.workspace = true
+
+tango-gamesupport-sf3-ui = { path = "../tango-gamesupport-sf3-ui", optional = true }
+
+[lints]
+workspace = true

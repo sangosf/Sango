@@ -8007,6 +8007,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "tango-gamesupport-sf3"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "tango-backend-melonds",
+ "tango-gamesupport",
+ "tango-gamesupport-common-dataview",
+ "tango-gamesupport-sf3-dataview",
+ "tango-gamesupport-sf3-ui",
+ "tango-match",
+]
+
+[[package]]
+name = "tango-gamesupport-sf3-dataview"
+version = "0.1.0"
+dependencies = [
+ "tango-gamesupport-common-dataview",
+]
+
+[[package]]
+name = "tango-gamesupport-sf3-ui"
+version = "0.1.0"
+dependencies = [
+ "tango-gamesupport-common-ui",
+]
+
+[[package]]
 name = "tango-library"
 version = "0.1.0"
 dependencies = [
@@ -8033,6 +8060,7 @@ dependencies = [
  "tango-gamesupport-common-dataview",
  "tango-gamesupport-exe45",
  "tango-gamesupport-exeoss",
+ "tango-gamesupport-sf3",
  "tango-match",
  "tango-net-protocol",
  "tango-patch",

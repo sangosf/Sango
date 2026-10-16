@@ -1,0 +1,15 @@
+[package]
+name = "tango-gamesupport-sf3-dataview"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+# Mega Man Star Force 3's save/ROM dataview. For now only recognition:
+# enough to tell a Star Force 3 dump from anything else so it can be
+# picked before a match. Headless-safe.
+
+[dependencies]
+tango-gamesupport-common-dataview = { path = "../tango-gamesupport-common-dataview" }
+
+[lints]
+workspace = true

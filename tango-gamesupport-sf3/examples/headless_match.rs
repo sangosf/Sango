@@ -1,0 +1,220 @@
+//! Two peers, one process: each starts the match through the
+//! registration's own engine (`Game::pvp.start`, i.e. boot a pair, run
+//! the priming walk, arm telemetry, wrap it in the rollback `Match`),
+//! and the two exchange inputs every tick as a lossless network would.
+//! A simple bot plays both seats until the game reports the match over.
+//!
+//!     headless_match <rom.nds> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR]
+//!
+//! mode 0 Practice / 1 Battle, subtype 0 one match / 1 best of three.
+//! Prints the walk's outcome, the lifecycle events Tango records, HP
+//! samples, and whether the two peers' records agree.
+
+use tango_match::telemetry::Event;
+use tango_match::{keys, HostInput};
+
+/// A tiny per-seat bot: confirms its Custom Screen (take the first card,
+/// then OK), then alternates using a card and the buster, and keeps
+/// asking for the Custom Screen (L) so turns keep coming, which is
+/// what ends a match that nobody wins by KO.
+struct Bot {
+    queue: std::collections::VecDeque<u32>,
+    t: u32,
+    /// Only confirm the Custom Screen and ask for the next one: never
+    /// attack, so the other seat wins on HP at the turn limit.
+    passive: bool,
+}
+
+impl Bot {
+    fn new(passive: bool) -> Self {
+        Bot {
+            queue: Default::default(),
+            t: 0,
+            passive,
+        }
+    }
+
+    fn tap(&mut self, k: u32) {
+        for _ in 0..4 {
+            self.queue.push_back(k);
+        }
+        for _ in 0..6 {
+            self.queue.push_back(0);
+        }
+    }
+
+    fn next(&mut self, custom_open: bool) -> u32 {
+        self.t += 1;
+        if let Some(k) = self.queue.pop_front() {
+            return k;
+        }
+        if custom_open {
+            // First card, then right to the OK column and up onto OK.
+            self.tap(keys::A);
+            for _ in 0..3 {
+                self.tap(keys::RIGHT);
+            }
+            self.tap(keys::UP);
+            self.tap(keys::A);
+            for _ in 0..30 {
+                self.queue.push_back(0);
+            }
+        } else if self.passive {
+            self.tap(keys::L);
+        } else {
+            match (self.t / 10) % 4 {
+                0 => self.tap(keys::A),
+                1 | 2 => self.tap(keys::B),
+                _ => self.tap(keys::L),
+            }
+        }
+        self.queue.pop_front().unwrap_or(0)
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let shots = args.iter().position(|a| a == "--shots").map(|i| args[i + 1].clone());
+    let args: Vec<String> = match args.iter().position(|a| a == "--shots") {
+        Some(i) => args[..i].to_vec(),
+        None => args,
+    };
+    let args: Vec<String> = args.into_iter().filter(|a| a != "--passive1").collect();
+    let rom = std::fs::read(&args[0]).expect("rom");
+    let saves = [
+        std::fs::read(&args[1]).expect("save0"),
+        std::fs::read(&args[2]).expect("save1"),
+    ];
+    let match_type = (
+        args.get(3).map(|s| s.parse().unwrap()).unwrap_or(0u8),
+        args.get(4).map(|s| s.parse().unwrap()).unwrap_or(0u8),
+    );
+    let max_ticks: u32 = args.get(5).map(|s| s.parse().unwrap()).unwrap_or(30000);
+
+    let game = &tango_gamesupport_sf3::SF3_RJ_US;
+    // Recognition: the dumps must parse as this game's saves.
+    for (i, s) in saves.iter().enumerate() {
+        match (game.parse_save_fn)(s) {
+            Ok(_) => println!("save {i}: recognized"),
+            Err(e) => println!("save {i}: NOT recognized: {e}"),
+        }
+    }
+
+    let rng_seed: [u8; 16] = *b"sango-sf3-test01";
+    let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
+    let start = std::time::Instant::now();
+    let mut matches: Vec<tango_match::Match> = (0..2)
+        .map(|local_player| {
+            let t = std::time::Instant::now();
+            let m = game
+                .pvp
+                .start(tango_match::StartConfig {
+                    roms: [&rom, &rom],
+                    saves: [Some(&saves[0]), Some(&saves[1])],
+                    rng_seed,
+                    rtc,
+                    match_type,
+                    peer_rom: tango_match::PeerRom {
+                        code: *game.rom_code,
+                        revision: game.revision,
+                    },
+                    local_player,
+                    present_delay: 0,
+                    audio: None,
+                    cancel: None,
+                })
+                .unwrap_or_else(|e| panic!("peer {local_player}: start failed: {e}"));
+            println!("peer {local_player}: primed in {:.1?}", t.elapsed());
+            m
+        })
+        .collect();
+    if shots.is_some() {
+        for m in &mut matches {
+            m.render_seats();
+        }
+    }
+
+    let passive1 = std::env::args().any(|a| a == "--passive1");
+    let mut bots = [Bot::new(false), Bot::new(passive1)];
+    let mut seen = [0usize; 2];
+    let mut ended_at = None;
+    let loop_start = std::time::Instant::now();
+    let mut advance_time = std::time::Duration::ZERO;
+    let mut rollback_max = 0;
+    for tick in 0..max_ticks {
+        // Each seat's bot reads the Custom Screen flags off peer 0's
+        // latest sample (both peers hold the same ones).
+        let custom = matches[0]
+            .telemetry()
+            .and_then(|h| h.lock().unwrap().samples().last().map(|(_, s)| s.custom))
+            .unwrap_or([false; 2]);
+        let inputs = [0, 1].map(|p| HostInput {
+            keys: bots[p].next(custom[p]),
+            touch: None,
+        });
+        let prepared: Vec<_> = (0..2).map(|p| matches[p].prepare(inputs[p])).collect();
+        matches[0].add_remote_input(prepared[1].input(), prepared[1].tick_advantage());
+        matches[1].add_remote_input(prepared[0].input(), prepared[0].tick_advantage());
+        let t0 = std::time::Instant::now();
+        for (m, t) in matches.iter_mut().zip(prepared) {
+            m.advance(t).expect("advance");
+        }
+        advance_time += t0.elapsed();
+        rollback_max = rollback_max.max(matches[0].last_rollback_depth().max(matches[1].last_rollback_depth()));
+        if tick % 300 == 299 {
+            println!(
+                "tick {tick:6}: {:.1} ticks/s overall, advance {:.2} ms/tick, max rollback depth {rollback_max}",
+                (tick + 1) as f64 / loop_start.elapsed().as_secs_f64(),
+                advance_time.as_secs_f64() * 1000.0 / (tick + 1) as f64
+            );
+        }
+
+        for (p, m) in matches.iter().enumerate() {
+            let Some(h) = m.telemetry() else { continue };
+            let store = h.lock().unwrap();
+            for (at, e) in &store.events()[seen[p]..] {
+                println!("peer {p} tick {at:6}: {e:?}");
+                if *e == Event::MatchEnded && p == 0 {
+                    ended_at.get_or_insert(tick);
+                }
+            }
+            seen[p] = store.events().len();
+        }
+        if tick % 600 == 0 {
+            if let Some((at, s)) = matches[0]
+                .telemetry()
+                .and_then(|h| h.lock().unwrap().samples().last().cloned())
+            {
+                println!(
+                    "tick {tick:6}: sample @{at}: hp {}/{} tiles {:?}/{:?} custom {:?}",
+                    s.units[0].hp, s.units[1].hp, s.units[0].tile, s.units[1].tile, s.custom
+                );
+            }
+            if let Some(dir) = &shots {
+                for (p, m) in matches.iter_mut().enumerate() {
+                    if let Some(rgba) = m.frame() {
+                        let _ = std::fs::create_dir_all(dir);
+                        std::fs::write(format!("{dir}/peer{p}_{tick:06}.rgba"), rgba).unwrap();
+                    }
+                }
+            }
+        }
+        if ended_at.is_some_and(|e| tick >= e + 120) {
+            break;
+        }
+    }
+
+    let records: Vec<Vec<(u32, Event)>> = matches
+        .iter()
+        .map(|m| {
+            m.telemetry()
+                .map(|h| h.lock().unwrap().events().to_vec())
+                .unwrap_or_default()
+        })
+        .collect();
+    println!(
+        "done in {:.1?}: match ended at tick {ended_at:?}; peers' event records agree: {}",
+        start.elapsed(),
+        records[0] == records[1]
+    );
+}
