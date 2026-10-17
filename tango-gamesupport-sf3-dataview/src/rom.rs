@@ -9,7 +9,11 @@
 //! tables, LZ11-compressed where an entry's size says so, whose 16-bit
 //! character codes are XORed with 0x5555.
 //!
-//! Card icons and artwork aren't mapped yet, so cards draw blank.
+//! The pictures are in `card.bin`, an archive of the same shape: a
+//! card's table entry names the picture (shared by a card family) and
+//! its palette (one per card). See [`picture`] and the RE notes'
+//! `docs/card_art.md`. The small list icons the game draws aren't
+//! mapped, so a card's icon is its picture, scaled down.
 
 use tango_gamesupport_common_dataview::nds;
 use tango_gamesupport_common_dataview::rom::ChipClass;
@@ -30,6 +34,8 @@ pub struct Offsets {
     /// cards' names and descriptions (from card 0).
     names: (&'static str, usize),
     descriptions: (&'static str, usize),
+    /// The picture archive.
+    pictures: &'static str,
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -38,6 +44,7 @@ pub static CRRE_00: Offsets = Offsets {
     version: 1,
     names: ("/datbin/eng/mess_static.bin", 15),
     descriptions: ("/datbin/eng/mess_sub.bin", 1),
+    pictures: "/datbin/com/card.bin",
 };
 
 /// The cart image's ARM9 static binary, by RAM address.
@@ -115,26 +122,31 @@ fn unlz11(src: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// One message table out of a message archive: the archive is a table
-/// of (offset, size) words, a size with bit 31 set being LZ11 that runs
-/// to the next entry's offset.
-fn message_table(archive: &[u8], index: usize) -> Option<Vec<Vec<u16>>> {
+/// One entry of one of the game's archives: a table of (offset, size)
+/// words, a size with bit 31 set being LZ11 that runs to the next
+/// entry's offset.
+fn archive_entry(archive: &[u8], index: usize) -> Option<Vec<u8>> {
     let word = |at: usize| archive.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
     let count = word(0)? as usize / 8;
     if index >= count {
         return None;
     }
     let (offset, size) = (word(8 * index)? as usize, word(8 * index + 4)?);
-    let block = if size & 0x8000_0000 != 0 {
+    if size & 0x8000_0000 != 0 {
         let end = (index + 1..count)
             .filter_map(|i| Some((word(8 * i)? as usize, word(8 * i + 4)?)))
             .find(|(_, s)| *s != 0)
             .map(|(o, _)| o)
             .unwrap_or(archive.len());
-        unlz11(archive.get(offset..end)?)?
+        unlz11(archive.get(offset..end)?)
     } else {
-        archive.get(offset..offset + size as usize)?.to_vec()
-    };
+        Some(archive.get(offset..offset + size as usize)?.to_vec())
+    }
+}
+
+/// A message archive's message table.
+fn message_table(archive: &[u8], index: usize) -> Option<Vec<Vec<u16>>> {
+    let block = archive_entry(archive, index)?;
     // A message table: " GSM", u16 0x100, the message count at +6, then
     // (offset, length) u16 pairs from +0xc.
     let half = |at: usize| block.get(at..at + 2).map(|b| u16::from_le_bytes(b.try_into().unwrap()));
@@ -170,11 +182,115 @@ fn decode(codes: &[u16]) -> String {
     text.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n")
 }
 
+/// Split a picture's side into sprite-sized runs, largest first.
+fn split(mut n: u32) -> Vec<u32> {
+    let mut out = vec![];
+    for size in [64, 32, 16, 8] {
+        while n >= size {
+            out.push(size);
+            n -= size;
+        }
+    }
+    out
+}
+
+/// The sprites a picture's tiles fill, in tile order: rows of pieces,
+/// each `split` both ways. The DS draws neither 64x16 nor 64x8, so those
+/// pieces are two 32-wide sprites; a 16x64 piece is two 32-tall ones.
+fn sprites(width: u32, height: u32) -> Vec<(u32, u32, u32, u32)> {
+    const DRAWABLE: [(u32, u32); 12] = [
+        (8, 8),
+        (16, 16),
+        (32, 32),
+        (64, 64),
+        (16, 8),
+        (32, 8),
+        (32, 16),
+        (64, 32),
+        (8, 16),
+        (8, 32),
+        (16, 32),
+        (32, 64),
+    ];
+    let mut out = vec![];
+    let mut y = 0;
+    for h in split(height) {
+        let mut x = 0;
+        for w in split(width) {
+            if DRAWABLE.contains(&(w, h)) {
+                out.push((x, y, w, h));
+            } else if w == 64 {
+                out.extend([(x, y, 32, h), (x + 32, y, 32, h)]);
+            } else {
+                out.extend([(x, y, w, 32), (x, y + 32, w, 32)]);
+            }
+            x += w;
+        }
+        y += h;
+    }
+    out
+}
+
+/// A card picture: a 12-byte header, then 4-bit 8x8 tiles (low nibble
+/// left) filling [`sprites`] of a size the tile count gives, coloured
+/// by a 16-colour BGR555 palette. A count of twice a size's is two
+/// frames, of which the first is the picture. Cropped to the part the
+/// game shows (as the RE notes' reference shots have it).
+fn picture(tiles: &[u8], palette: &[u8]) -> Option<image::RgbaImage> {
+    let tiles = tiles.get(12..)?;
+    let count = tiles.len() / 32;
+    // (picture, shown part: x, y, width, height)
+    let sizes = [
+        (64, (72, 56), (0, 0, 72, 54)),
+        (108, (96, 72), (3, 2, 90, 68)),
+        (154, (112, 88), (2, 2, 108, 84)),
+    ];
+    let &(_, (width, height), (cx, cy, cw, ch)) = sizes.iter().find(|(n, ..)| count == *n || count == 2 * *n)?;
+    let colours: Vec<image::Rgba<u8>> = (0..16)
+        .map(|i| {
+            let c = u16::from_le_bytes(palette.get(2 * i..2 * i + 2)?.try_into().unwrap()) as u32;
+            let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
+            Some(image::Rgba([channel(0), channel(5), channel(10), 0xff]))
+        })
+        .collect::<Option<_>>()?;
+    let mut img = image::RgbaImage::new(width, height);
+    let mut tile = 0;
+    for (x0, y0, w, h) in sprites(width, height) {
+        for ty in 0..h / 8 {
+            for tx in 0..w / 8 {
+                let data = tiles.get(tile * 32..tile * 32 + 32)?;
+                for y in 0..8 {
+                    for x in 0..8 {
+                        let byte = data[(y * 4 + x / 2) as usize];
+                        let v = if x & 1 == 1 { byte >> 4 } else { byte & 0xf };
+                        img.put_pixel(x0 + tx * 8 + x, y0 + ty * 8 + y, colours[v as usize]);
+                    }
+                }
+                tile += 1;
+            }
+        }
+    }
+    Some(image::imageops::crop_imm(&img, cx, cy, cw, ch).to_image())
+}
+
+/// The list icon: the picture fitted into 28x28, the size the folder
+/// rows draw an icon at, so it is drawn one pixel for one.
+fn icon(picture: &image::RgbaImage) -> image::RgbaImage {
+    let scale = 28.0 / picture.width().max(picture.height()) as f32;
+    let (w, h) = (
+        (picture.width() as f32 * scale).round() as u32,
+        (picture.height() as f32 * scale).round() as u32,
+    );
+    image::imageops::resize(picture, w, h, image::imageops::FilterType::Lanczos3)
+}
+
 pub struct Assets {
     offsets: &'static Offsets,
     cards: Vec<[u8; 16]>,
     names: Vec<String>,
     descriptions: Vec<String>,
+    /// Each card's picture and icon, by card ID - 1.
+    pictures: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
 }
 
 impl Assets {
@@ -182,10 +298,24 @@ impl Assets {
         let cart = nds::Cart::new(rom);
         let arm9 = Arm9 { rom: cart.rom() };
         let table = arm9.get(offsets.cards);
-        let cards = table
+        let cards: Vec<[u8; 16]> = table
             .chunks_exact(16)
             .take(NUM_CARDS)
             .map(|c| c.try_into().unwrap())
+            .collect();
+        let archive = cart.file(offsets.pictures);
+        let pictures = cards
+            .iter()
+            .map(|card: &[u8; 16]| {
+                let family = u16::from_le_bytes([card[4], card[5]]) as usize;
+                let palette = u16::from_le_bytes([card[6], card[7]]) as usize;
+                if family == 0 || palette == 0 {
+                    return None;
+                }
+                let picture = picture(&archive_entry(archive, family)?, &archive_entry(archive, palette)?)?;
+                let icon = icon(&picture);
+                Some((picture, icon))
+            })
             .collect();
         let text = |(file, index): (&str, usize)| {
             message_table(cart.file(file), index)
@@ -199,11 +329,16 @@ impl Assets {
             cards,
             names: text(offsets.names),
             descriptions: text(offsets.descriptions),
+            pictures,
         }
     }
 
     fn raw(&self, id: usize) -> Option<&[u8; 16]> {
         self.cards.get(id.checked_sub(1)?)
+    }
+
+    fn pictures(&self, id: usize) -> Option<&(image::RgbaImage, image::RgbaImage)> {
+        self.pictures.get(id.checked_sub(1)?)?.as_ref()
     }
 }
 
@@ -261,11 +396,17 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
     }
 
     fn icon(&self) -> image::RgbaImage {
-        image::RgbaImage::new(16, 16)
+        self.assets
+            .pictures(self.id)
+            .map(|(_, icon)| icon.clone())
+            .unwrap_or_else(|| image::RgbaImage::new(28, 21))
     }
 
     fn image(&self) -> image::RgbaImage {
-        image::RgbaImage::new(56, 48)
+        self.assets
+            .pictures(self.id)
+            .map(|(picture, _)| picture.clone())
+            .unwrap_or_else(|| image::RgbaImage::new(72, 54))
     }
 
     fn codes(&self) -> Vec<char> {
@@ -338,5 +479,16 @@ mod tests {
             );
         }
         eprintln!("{legal} cards a Red Joker folder can hold");
+        // Standard, Mega, Giga: the shown sizes.
+        assert_eq!(card(0x001).image().dimensions(), (72, 54));
+        assert_eq!(card(0x0c4).image().dimensions(), (108, 84), "WingBlade, a Giga card");
+        let with_pictures = (1..=LAST_CARD).filter(|&id| assets.pictures(id).is_some()).count();
+        eprintln!("{with_pictures} cards with a picture");
+        if let Ok(dir) = std::env::var("SF3_ART_OUT") {
+            for id in [0x001, 0x089, 0x0c4, 0x0d0, 0x112, 0x18d] {
+                card(id).image().save(format!("{dir}/{id:03x}.png")).unwrap();
+                card(id).icon().save(format!("{dir}/{id:03x}_icon.png")).unwrap();
+            }
+        }
     }
 }

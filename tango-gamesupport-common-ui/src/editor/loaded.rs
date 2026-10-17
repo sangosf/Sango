@@ -110,13 +110,23 @@ pub fn chip_display_table(open: &OpenSave) -> Vec<tango_gamesupport::ChipDisplay
 pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crate::editor::GameSaveEditor) -> OpenSave {
     let assets = model.assets.as_ref();
 
-    // Chip icons (14x14 cropped from 16x16) + full chip images for
-    // hover previews. Both lazy per id; pre-pass once at load time.
+    // Chip icons (14x14 cropped from 16x16; an icon of any other size,
+    // like Star Force's scaled-down card pictures, is used whole) + full
+    // chip images for hover previews. Both lazy per id; pre-pass once at
+    // load time.
     let mut chip_icons: Vec<Option<iced_image::Handle>> = Vec::with_capacity(assets.num_chips());
     let mut chip_images: Vec<Option<(u32, u32, iced_image::Handle)>> = Vec::with_capacity(assets.num_chips());
     for id in 0..assets.num_chips() {
         let chip = assets.chip(id);
-        chip_icons.push(chip.as_ref().map(|c| cropped_handle(&c.icon(), 1, 1, 14, 14)));
+        chip_icons.push(chip.as_ref().map(|c| {
+            let icon = c.icon();
+            if icon.dimensions() == (16, 16) {
+                cropped_handle(&icon, 1, 1, 14, 14)
+            } else {
+                let (w, h) = icon.dimensions();
+                iced_image::Handle::from_rgba(w, h, icon.into_raw())
+            }
+        }));
         chip_images.push(chip.as_ref().map(|c| {
             let img = c.image();
             let (w, h) = (img.width(), img.height());
