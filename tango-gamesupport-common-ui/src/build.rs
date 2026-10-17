@@ -44,13 +44,21 @@ impl Names {
 struct Warnings {
     violations: Vec<RawBuildViolation>,
     names: Names,
+    /// The chips are Star Force cards (see `Assets::chips_are_cards`).
+    cards: bool,
 }
 
-fn chip_label(lang: &unic_langid::LanguageIdentifier, id: usize, code: &str, name: Option<&str>) -> String {
-    let name = name
-        .map(str::to_owned)
-        .unwrap_or_else(|| t!(lang, "build-chip-unknown", id = id as i64));
-    if code.is_empty() {
+/// A chip as a warning names it: its name and code, or for Star Force's
+/// cards (which have no codes) its name alone.
+fn chip_label(lang: &unic_langid::LanguageIdentifier, id: usize, code: &str, name: Option<&str>, cards: bool) -> String {
+    let name = name.map(str::to_owned).unwrap_or_else(|| {
+        if cards {
+            t!(lang, "build-card-unknown", id = id as i64)
+        } else {
+            t!(lang, "build-chip-unknown", id = id as i64)
+        }
+    });
+    if code.is_empty() || cards {
         name
     } else {
         format!("{name} {code}")
@@ -58,7 +66,24 @@ fn chip_label(lang: &unic_langid::LanguageIdentifier, id: usize, code: &str, nam
 }
 
 pub fn violation_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind) -> String {
+    violation_reason_for(lang, kind, false)
+}
+
+/// [`violation_reason`], worded for Star Force's cards when `cards`.
+pub fn violation_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind, cards: bool) -> String {
     match kind {
+        BuildViolationKind::TooManyMegaChips { used, limit } if cards => t!(
+            lang,
+            "build-violation-too-many-mega-cards",
+            used = used as i64,
+            limit = limit as i64
+        ),
+        BuildViolationKind::TooManyGigaChips { used, limit } if cards => t!(
+            lang,
+            "build-violation-too-many-giga-cards",
+            used = used as i64,
+            limit = limit as i64
+        ),
         BuildViolationKind::ChipIllegalForGame => t!(lang, "build-violation-chip-illegal-for-game"),
         BuildViolationKind::ChipCodeUnavailable => t!(lang, "build-violation-chip-code-unavailable"),
         BuildViolationKind::TooManyCopiesOfChip { used, limit } => t!(
@@ -118,7 +143,12 @@ pub fn format_violation(lang: &unic_langid::LanguageIdentifier, subject: Option<
 /// The reason attached directly to one editor slot. It preserves useful
 /// limit details while leaving the already-visible item label out.
 pub fn slot_violation_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind) -> String {
-    format_violation(lang, None, violation_reason(lang, kind))
+    slot_violation_reason_for(lang, kind, false)
+}
+
+/// [`slot_violation_reason`], worded for Star Force's cards when `cards`.
+pub fn slot_violation_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind, cards: bool) -> String {
+    format_violation(lang, None, violation_reason_for(lang, kind, cards))
 }
 
 pub fn navicust_slot_warning(lang: &unic_langid::LanguageIdentifier) -> String {
@@ -162,12 +192,26 @@ fn patch_card_violation_reason(
 }
 
 pub fn folder_not_full(lang: &unic_langid::LanguageIdentifier, used: usize, required: usize) -> String {
-    t!(
-        lang,
-        "build-violation-folder-not-full",
-        used = used as i64,
-        required = required as i64
-    )
+    folder_not_full_for(lang, used, required, false)
+}
+
+/// [`folder_not_full`], worded for Star Force's cards when `cards`.
+pub fn folder_not_full_for(lang: &unic_langid::LanguageIdentifier, used: usize, required: usize, cards: bool) -> String {
+    if cards {
+        t!(
+            lang,
+            "build-violation-folder-not-full-cards",
+            used = used as i64,
+            required = required as i64
+        )
+    } else {
+        t!(
+            lang,
+            "build-violation-folder-not-full",
+            used = used as i64,
+            required = required as i64
+        )
+    }
 }
 
 fn navicust_part_label(lang: &unic_langid::LanguageIdentifier, id: usize, name: Option<&str>) -> String {
@@ -202,7 +246,11 @@ fn group_by_kind<'a, K: Copy + PartialEq>(
 impl Warnings {
     fn new(violations: Vec<RawBuildViolation>, assets: &dyn crate::dataview::rom::Assets) -> Self {
         let names = Names::from_violations(&violations, assets);
-        Self { violations, names }
+        Self {
+            violations,
+            names,
+            cards: assets.chips_are_cards(),
+        }
     }
 
     fn chip_warnings(&self, lang: &unic_langid::LanguageIdentifier) -> Vec<String> {
@@ -236,12 +284,13 @@ impl Warnings {
                             *id,
                             &code.to_string(),
                             self.names.chips.get(id).map(String::as_str),
+                            self.cards,
                         )
                     })
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            format_violation(lang, Some(&subject), violation_reason(lang, kind))
+            format_violation(lang, Some(&subject), violation_reason_for(lang, kind, self.cards))
         })
         .collect()
     }
@@ -327,7 +376,9 @@ impl tango_gamesupport::BuildWarnings for Warnings {
             .violations
             .iter()
             .filter_map(|violation| match violation {
-                RawBuildViolation::FolderNotFull { used, required } => Some(folder_not_full(lang, *used, *required)),
+                RawBuildViolation::FolderNotFull { used, required } => {
+                    Some(folder_not_full_for(lang, *used, *required, self.cards))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -558,6 +609,7 @@ mod tests {
         ];
         let english_reasons = kinds.map(|kind| violation_reason(&english, kind));
         let warnings = Warnings {
+            cards: false,
             violations: vec![
                 RawBuildViolation::PatchCard {
                     slot: 0,
@@ -616,6 +668,7 @@ mod tests {
     #[test]
     fn chip_warnings_are_grouped_and_ordered_by_id() {
         let warnings = Warnings {
+            cards: false,
             violations: vec![
                 RawBuildViolation::Chip {
                     slot: 0,
@@ -657,6 +710,7 @@ mod tests {
     fn navicust_shape_warning_omits_grid_coordinates() {
         let english = "en-US".parse().unwrap();
         let warnings = Warnings {
+            cards: false,
             violations: vec![RawBuildViolation::NavicustPart {
                 slot: 0,
                 id: 1,

@@ -26,6 +26,7 @@ folder-edit-dark = Dark { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB
 build-chip-unknown = Chip #{ $id }
+build-card-unknown = Card #{ $id }
 build-patch-card-unknown = Patch Card #{ $id }
 build-navicust-part-unknown = NaviCust part #{ $id }
 build-violation-navicust-materialization = The materialized NaviCust grid does not match its installed pieces.
@@ -40,6 +41,10 @@ build-violation-patch-card4-not-in-catalog-reason = Mod Card slot { $actual_slot
 build-violation-folder-not-full = { $required ->
     [one] Folder contains { $used } of the required 1 chip.
    *[other] Folder contains { $used } of the required { $required } chips.
+}
+build-violation-folder-not-full-cards = { $required ->
+    [one] Folder contains { $used } of the required 1 card.
+   *[other] Folder contains { $used } of the required { $required } cards.
 }
 build-violation-chip-illegal-for-game = Not legal for this game or version.
 build-violation-chip-code-unavailable = This code is not available for this chip.
@@ -58,6 +63,14 @@ build-violation-too-many-mega-chips = { $used ->
 build-violation-too-many-giga-chips = { $used ->
     [one] The folder contains 1 Giga chip; the limit is { $limit }.
    *[other] The folder contains { $used } Giga chips; the limit is { $limit }.
+}
+build-violation-too-many-mega-cards = { $used ->
+    [one] The folder contains 1 Mega card; the limit is { $limit }.
+   *[other] The folder contains { $used } Mega cards; the limit is { $limit }.
+}
+build-violation-too-many-giga-cards = { $used ->
+    [one] The folder contains 1 Giga card; the limit is { $limit }.
+   *[other] The folder contains { $used } Giga cards; the limit is { $limit }.
 }
 build-violation-too-many-dark-chips = { $used ->
     [one] The folder contains 1 Dark chip; the limit is { $limit }.

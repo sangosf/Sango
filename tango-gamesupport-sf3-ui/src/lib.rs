@@ -16,6 +16,22 @@ pub struct Ui;
 pub static SAVE_EDITOR: SaveEditorShell<Ui> = SaveEditorShell(Ui);
 
 impl GameSaveEditor for Ui {
+    /// The save's navi view is there for the folder rules; Mega Man isn't
+    /// a pick, so the strip carries no navi card.
+    fn identity_strip<'a>(
+        &self,
+        _lang: &'a LanguageIdentifier,
+        _loaded: &'a OpenSave,
+        _edit: Option<Action>,
+        _editing: bool,
+        actions: iced::Element<'a, Action>,
+    ) -> iced::Element<'a, Action> {
+        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(
+            iced::widget::Space::new().into(),
+            actions,
+        )
+    }
+
     /// The card list's anti-cheat flag, as a tick: ticked when the game
     /// would take the list as clean. Ticking it cleans a list an earlier
     /// cheat left tampered; unticking puts back what that overwrote. A

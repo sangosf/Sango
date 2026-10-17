@@ -461,7 +461,7 @@ fn folder_slot_row<'a>(
     // Tooltip wraps only the chip content — not the leading grip gutter — so
     // hovering the drag handle doesn't pop the chip card.
     let illegal = !issues.is_empty();
-    let issue = render_build_violation_reasons(lang, &issues);
+    let issue = render_build_violation_reasons(lang, loaded, &issues);
     let tipped = with_chip_tooltip_issue(loaded, chip_id, accent, issue, inner.padding([3, 12]).into());
     edit_row_wrap_maybe_danger_text(tipped, accent, slot, leading, illegal)
 }
@@ -490,7 +490,7 @@ fn library_entry_row<'a>(
     );
     let [element, atk, mb] = chip_stat_cells(loaded, chip_id, chips_have_mb);
     let issue = if !issues.is_empty() {
-        render_build_violation_reasons(lang, &issues)
+        render_build_violation_reasons(lang, loaded, &issues)
     } else if !addable {
         Some(t!(lang, "folder-cannot-add-full"))
     } else {
@@ -561,12 +561,17 @@ fn library_entry_row<'a>(
     with_chip_tooltip_issue(loaded, Some(chip_id), accent, issue, row_el)
 }
 
-fn render_build_violation_reasons(lang: &LanguageIdentifier, issues: &[BuildViolationKind]) -> Option<String> {
+fn render_build_violation_reasons(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    issues: &[BuildViolationKind],
+) -> Option<String> {
+    let cards = loaded.assets.chips_are_cards();
     (!issues.is_empty()).then(|| {
         issues
             .iter()
             .copied()
-            .map(|issue| crate::build::slot_violation_reason(lang, issue))
+            .map(|issue| crate::build::slot_violation_reason_for(lang, issue, cards))
             .collect::<Vec<_>>()
             .join("\n")
     })
@@ -831,7 +836,7 @@ pub fn chip_row<M: 'static>(
     } else {
         loaded.chip_images.get(id).cloned().flatten()
     };
-    let issue = render_build_violation_reasons(lang, &issues);
+    let issue = render_build_violation_reasons(lang, loaded, &issues);
     chip_popover_with_issue(card, image_handle, description, accent, issue)
 }
 

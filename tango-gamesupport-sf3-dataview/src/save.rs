@@ -241,6 +241,22 @@ pub const FOLDER_SIZE: usize = 30;
 /// Zenny, a u32.
 const ZENNY: usize = 0x6d4;
 
+/// Mega Man's max HP (u16) and the equipped folder (u8, 0-3).
+const MAX_HP: usize = 0x00c;
+const EQUIPPED_FOLDER: usize = 0x00e;
+
+/// The 20 equipped abilities (u16 ability IDs, 0 empty).
+const ABILITIES: usize = 0x02e;
+const NUM_ABILITIES: usize = 20;
+/// The MegaClass+1 and GigaClass+1 abilities (each capacity cost has an
+/// ID of its own): one more Mega, or Giga, card in the folder apiece.
+const MEGA_CLASS_ABILITIES: [u16; 5] = [0x386f, 0x38ae, 0x38c4, 0x38da, 0x38e6];
+const GIGA_CLASS_ABILITIES: [u16; 4] = [0x3871, 0x38af, 0x38c5, 0x38db];
+
+/// A folder entry's uneditable flag (+2 of the entry, before the
+/// folders): a folder with it set isn't held to the folder rules.
+const FOLDER_ENTRIES: usize = 0xb24;
+
 #[derive(Clone)]
 pub struct Save {
     /// The whole flash, as loaded; a file that is edited is written back
@@ -304,6 +320,35 @@ impl Save {
     /// The decoded file (`gSaveData`).
     pub fn data(&self) -> &[u8] {
         &self.data
+    }
+
+    pub fn equipped_folder(&self) -> usize {
+        match self.data[EQUIPPED_FOLDER] as usize {
+            folder if folder < NUM_FOLDERS => folder,
+            _ => 0,
+        }
+    }
+
+    pub fn set_equipped_folder(&mut self, folder: usize) {
+        self.data[EQUIPPED_FOLDER] = folder as u8;
+        self.edited = true;
+    }
+
+    pub fn max_hp(&self) -> u16 {
+        u16_at(&self.data, MAX_HP)
+    }
+
+    /// Whether the game holds the folder to its rules (copies, Mega and
+    /// Giga counts): not when its entry's uneditable flag is set.
+    pub fn folder_checked(&self, folder: usize) -> bool {
+        u16_at(&self.data, FOLDER_ENTRIES + folder * 4 + 2) == 0
+    }
+
+    /// How many of the equipped abilities are among `ids`.
+    fn abilities_among(&self, ids: &[u16]) -> usize {
+        (0..NUM_ABILITIES)
+            .filter(|i| ids.contains(&u16_at(&self.data, ABILITIES + i * 2)))
+            .count()
     }
 
     pub fn zenny(&self) -> u32 {
@@ -456,6 +501,47 @@ impl save::Save for Save {
     fn view_chips_mut(&mut self) -> Option<Box<dyn save::ChipsViewMut + '_>> {
         Some(Box::new(ChipsView { save: self }))
     }
+
+    /// Mega Man, for his max HP and the folder rules the shared editor
+    /// checks folders against.
+    fn view_navi(&self) -> Option<Box<dyn save::NaviView + '_>> {
+        Some(Box::new(NaviView { save: self }))
+    }
+}
+
+struct NaviView<'a> {
+    save: &'a Save,
+}
+
+impl save::NaviView for NaviView<'_> {
+    fn navi(&self) -> usize {
+        0
+    }
+
+    fn max_hp(&self, _assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> u16 {
+        self.save.max_hp()
+    }
+
+    /// The game's folder rules (RE notes `docs/save.md`, `Folder_CheckSlot`):
+    /// five copies of a Standard card, one of each Mega and Giga card, five
+    /// Megas and one Giga, plus one apiece per MegaClass+1 / GigaClass+1
+    /// equipped. Items can raise the Mega and Giga counts too in the game;
+    /// which ones isn't mapped. An uneditable folder isn't checked.
+    fn folder_limits(&self, _assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> save::FolderLimits {
+        if !self.save.folder_checked(self.save.equipped_folder()) {
+            return save::FolderLimits::default();
+        }
+        save::FolderLimits {
+            mega_limit: Some(5 + self.save.abilities_among(&MEGA_CLASS_ABILITIES)),
+            giga_limit: Some(1 + self.save.abilities_among(&GIGA_CLASS_ABILITIES)),
+            max_copies: |card| match card.class() {
+                tango_gamesupport_common_dataview::rom::ChipClass::Mega
+                | tango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
+                _ => 5,
+            },
+            ..Default::default()
+        }
+    }
 }
 
 struct ChipsView<S> {
@@ -471,10 +557,8 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         FOLDER_SIZE
     }
 
-    /// Where the game keeps which folder is equipped isn't mapped yet;
-    /// every save looked at battles with the first.
     fn equipped_folder_index(&self) -> usize {
-        0
+        self.save.equipped_folder()
     }
 
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
@@ -497,6 +581,14 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
 }
 
 impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
+    fn set_equipped_folder(&mut self, folder_index: usize) -> bool {
+        if folder_index >= NUM_FOLDERS {
+            return false;
+        }
+        self.save.set_equipped_folder(folder_index);
+        true
+    }
+
     fn set_chip(&mut self, folder_index: usize, chip_index: usize, chip: save::Chip) -> bool {
         if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE || chip.id > u16::MAX as usize {
             return false;
@@ -584,6 +676,28 @@ mod tests {
         expected[CARD_LIST_ENTRIES + 5 * 4] = 3;
         expected[CARD_LIST_ENTRIES + 5 * 4 + 1] = CARD_LIST_KEYS[5] ^ 3;
         assert_eq!(save.data(), &expected[..], "all but the edited entry as before");
+    }
+
+    #[test]
+    fn folder_limits_follow_the_class_abilities_and_the_uneditable_flag() {
+        use tango_gamesupport_common_dataview::save::NaviView as _;
+        struct NoAssets;
+        impl tango_gamesupport_common_dataview::rom::Assets for NoAssets {}
+
+        let mut data = vec![0u8; DATA_SIZE];
+        data[EQUIPPED_FOLDER] = 2;
+        put_u16(&mut data, ABILITIES, 0x38ae); // MegaClass+1
+        put_u16(&mut data, ABILITIES + 2, 0x386f); // MegaClass+1, another cost
+        put_u16(&mut data, ABILITIES + 4, 0x38c5); // GigaClass+1
+        let save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.equipped_folder(), 2);
+        let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
+        assert_eq!((limits.mega_limit, limits.giga_limit), (Some(7), Some(2)));
+
+        put_u16(&mut data, FOLDER_ENTRIES + 2 * 4 + 2, 1);
+        let save = Save::new(&flash_with(&data)).unwrap();
+        let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
+        assert_eq!((limits.mega_limit, limits.giga_limit), (None, None), "uneditable: unchecked");
     }
 
     #[test]
