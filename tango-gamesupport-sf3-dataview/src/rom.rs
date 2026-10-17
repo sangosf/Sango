@@ -208,13 +208,15 @@ impl Assets {
 }
 
 impl tango_gamesupport_common_dataview::rom::Assets for Assets {
-    /// A card a folder of this cart can hold: in the card range, not a
-    /// White Card, and for this version (or both).
+    /// A card a folder of this cart can hold: in the card range and for
+    /// this version (or both). Class 0 isn't only the White Card's: the
+    /// support cards (Invisible, Attack+10, the panel and gauge cards)
+    /// carry it too, and go in folders like any other.
     fn chip_is_legal(&self, id: usize) -> bool {
         (1..=LAST_CARD).contains(&id)
             && self
                 .raw(id)
-                .is_some_and(|c| c[0] & 0x3 != 0 && (c[1] == self.offsets.version || c[1] == 0xff))
+                .is_some_and(|c| c[1] == self.offsets.version || c[1] == 0xff)
             && self.names.get(id).is_some_and(|n| !n.is_empty())
     }
 
@@ -230,6 +232,11 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
     /// Star Force cards have no MB.
     fn chips_have_mb(&self) -> bool {
         false
+    }
+
+    /// Battle Cards, without codes.
+    fn chips_are_cards(&self) -> bool {
+        true
     }
 }
 
@@ -272,10 +279,10 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
 
     fn class(&self) -> ChipClass {
         match self.raw()[0] & 0x3 {
-            1 => ChipClass::Standard,
+            0 | 1 => ChipClass::Standard,
             2 => ChipClass::Mega,
             3 => ChipClass::Giga,
-            _ => ChipClass::None,
+            _ => unreachable!(),
         }
     }
 
@@ -312,6 +319,11 @@ mod tests {
         assert!(matches!(card(0x001).class(), ChipClass::Standard));
         assert_eq!(card(0x005).name().as_deref(), Some("AirSpread1"));
         assert!(assets.chip_is_legal(0x001));
+        // Support cards carry class 0 and go in folders too.
+        assert_eq!(card(0x089).name().as_deref(), Some("Invisible"));
+        assert!(assets.chip_is_legal(0x089));
+        // Black Ace's own cards don't, on Red Joker.
+        assert!(!assets.chip_is_legal(0x0c4));
         assert!(!assets.chip_is_legal(0x000));
         let legal = (0..assets.num_chips()).filter(|&id| assets.chip_is_legal(id)).count();
         for id in [0x001, 0x005, 0x0ce, 0x112, 0x18d] {

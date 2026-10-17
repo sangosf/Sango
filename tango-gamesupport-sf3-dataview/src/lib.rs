@@ -5,5 +5,6 @@
 //! `gSaveData`, with its folders, card list and Zenny mapped. The cart:
 //! the Battle Cards' stats, names and descriptions.
 
+pub mod edit;
 pub mod rom;
 pub mod save;

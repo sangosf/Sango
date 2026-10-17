@@ -8032,7 +8032,10 @@ dependencies = [
 name = "tango-gamesupport-sf3-ui"
 version = "0.1.0"
 dependencies = [
+ "iced",
  "tango-gamesupport-common-ui",
+ "tango-gamesupport-sf3-dataview",
+ "unic-langid",
 ]
 
 [[package]]

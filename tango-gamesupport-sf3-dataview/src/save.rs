@@ -254,6 +254,10 @@ pub struct Save {
     /// Whether `data` changed since it was read: an untouched save goes
     /// back out as the same bytes it came in as.
     edited: bool,
+    /// What [`Save::set_card_list_fixed`] overwrote, so unticking it puts
+    /// the list back: the clean flag, and each entry's count and check
+    /// byte as they were.
+    card_list_before_fix: Option<(u16, Vec<(u8, u8)>)>,
 }
 
 impl Save {
@@ -289,6 +293,7 @@ impl Save {
             file,
             data,
             edited: false,
+            card_list_before_fix: None,
         })
     }
 
@@ -373,14 +378,54 @@ impl Save {
         self.edited = true;
     }
 
-    /// Re-sign every card list entry and mark the list clean again, the
-    /// way it reads after a game that never saw a cheat.
-    pub fn rebuild_card_list(&mut self) {
-        for card in 0..NUM_LISTED_CARDS {
-            let entry = CARD_LIST_ENTRIES + card * 4;
-            self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+    /// Whether the game would take the card list for tampered: its clean
+    /// flag is down, or an entry's check byte doesn't match its count
+    /// (which the game catches, and then lowers the flag).
+    pub fn card_list_tampered(&self) -> bool {
+        !self.card_list_clean() || (0..NUM_LISTED_CARDS).any(|card| !self.card_count_valid(card))
+    }
+
+    /// Whether [`Save::set_card_list_fixed`] has cleaned the list and can
+    /// put it back.
+    pub fn card_list_fix_undoable(&self) -> bool {
+        self.card_list_before_fix.is_some()
+    }
+
+    /// Clean the card list's anti-cheat state, or put back what cleaning
+    /// it overwrote. Cleaning re-signs every entry for the count it holds
+    /// and raises the clean flag, the way the list reads in a game that
+    /// never saw a cheat. Putting it back restores the old check bytes of
+    /// the entries whose count hasn't changed since (one that has keeps
+    /// its valid byte) and the old flag.
+    pub fn set_card_list_fixed(&mut self, fixed: bool) {
+        if fixed {
+            if !self.card_list_tampered() {
+                return;
+            }
+            let entries = (0..NUM_LISTED_CARDS)
+                .map(|card| {
+                    let entry = CARD_LIST_ENTRIES + card * 4;
+                    (self.data[entry], self.data[entry + 1])
+                })
+                .collect();
+            self.card_list_before_fix = Some((u16_at(&self.data, CARD_LIST_CLEAN), entries));
+            for card in 0..NUM_LISTED_CARDS {
+                let entry = CARD_LIST_ENTRIES + card * 4;
+                self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+            }
+            put_u16(&mut self.data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
+        } else {
+            let Some((clean, entries)) = self.card_list_before_fix.take() else {
+                return;
+            };
+            for (card, (count, check)) in entries.into_iter().enumerate() {
+                let entry = CARD_LIST_ENTRIES + card * 4;
+                if self.data[entry] == count {
+                    self.data[entry + 1] = check;
+                }
+            }
+            put_u16(&mut self.data, CARD_LIST_CLEAN, clean);
         }
-        put_u16(&mut self.data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
         self.edited = true;
     }
 }
@@ -468,12 +513,11 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
         true
     }
 
-    /// The card list's check bytes are kept per entry as counts change;
-    /// this re-signs the whole list (which also clears a tampered mark
-    /// left by an earlier cheat).
-    fn rebuild_anticheat(&mut self) {
-        self.save.rebuild_card_list();
-    }
+    /// Nothing to do: a count changed through [`Save::set_card_count`]
+    /// gets its check byte with it. Cleaning up a list an earlier cheat
+    /// left tampered is its own edit ([`Save::set_card_list_fixed`]), not
+    /// a side effect of editing a folder.
+    fn rebuild_anticheat(&mut self) {}
 }
 
 #[cfg(test)]
@@ -514,6 +558,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fixing_the_card_list_cleans_it_and_unfixing_restores_it() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        // A cheat's work: counts of 99 with the check bytes left at the key.
+        for card in 0..NUM_LISTED_CARDS {
+            data[CARD_LIST_ENTRIES + card * 4] = 99;
+            data[CARD_LIST_ENTRIES + card * 4 + 1] = CARD_LIST_KEYS[card];
+        }
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        let before = save.data().to_vec();
+        assert!(save.card_list_tampered());
+
+        save.set_card_list_fixed(true);
+        assert!(!save.card_list_tampered());
+        assert!(save.card_list_fix_undoable());
+        save.set_card_count(5, 3);
+
+        save.set_card_list_fixed(false);
+        assert!(save.card_list_tampered());
+        let mut expected = before.clone();
+        expected[CARD_LIST_ENTRIES + 5 * 4] = 3;
+        expected[CARD_LIST_ENTRIES + 5 * 4 + 1] = CARD_LIST_KEYS[5] ^ 3;
+        assert_eq!(save.data(), &expected[..], "all but the edited entry as before");
     }
 
     #[test]

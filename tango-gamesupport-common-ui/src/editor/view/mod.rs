@@ -336,7 +336,7 @@ pub fn view<'a>(
         // edit-mode morph runs — the whole tail is moving then.
         let prev_kinds = state.prev_tab.map(|p| extra_kinds(p)).unwrap_or_default();
         for kind in extra_kinds(active) {
-            let el = render_extra(lang, state, active, kind);
+            let el = render_extra(lang, state, active, kind, loaded.assets.chips_are_cards());
             let carried = enter_from.x != 0.0 && prev_kinds.contains(&kind);
             let el = if edit_swap.is_some() || carried {
                 el
@@ -500,12 +500,22 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
 
 /// Build one tail control. `tab` parameterizes the copy actions'
 /// target.
-fn render_extra<'a>(lang: &'a LanguageIdentifier, state: &'a State, tab: Tab, kind: ExtraKind) -> Element<'a, Action> {
+fn render_extra<'a>(
+    lang: &'a LanguageIdentifier,
+    state: &'a State,
+    tab: Tab,
+    kind: ExtraKind,
+    cards: bool,
+) -> Element<'a, Action> {
     use crate::widgets;
     use lucide_icons::Icon;
     match kind {
         ExtraKind::FolderGroup => iced::widget::checkbox(state.folder_grouped)
-            .label(t!(lang, "folder-group"))
+            .label(if cards {
+                t!(lang, "folder-group-cards")
+            } else {
+                t!(lang, "folder-group")
+            })
             .on_toggle(Action::ToggleFolderGrouped)
             .size(TEXT_BODY)
             .text_size(12)

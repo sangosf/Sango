@@ -230,6 +230,11 @@ pub trait Assets: crate::save::AsAny {
     fn chips_have_mb(&self) -> bool {
         true
     }
+    /// The chips are Star Force's Battle Cards: they have no codes, and
+    /// the editor calls them cards.
+    fn chips_are_cards(&self) -> bool {
+        false
+    }
     fn element_icon(&self, id: usize) -> Option<image::RgbaImage> {
         let _ = id;
         None

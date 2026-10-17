@@ -92,7 +92,10 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, g
             continue;
         }
         let chip_id = chip.as_ref().map(|c| c.id);
-        let code = chip.as_ref().map(|c| c.code.to_string());
+        let code = chip
+            .as_ref()
+            .filter(|_| !assets.chips_are_cards())
+            .map(|c| c.code.to_string());
         let mut issues = vec![];
         for slot in &g.slots {
             for issue in usage.issues_for_slot(
@@ -367,7 +370,7 @@ pub fn render_folder_edit<'a>(
         t!(lang, "folder-edit-search"),
         &edit.library_filter,
         Action::LibraryFilterChanged,
-        &LibrarySort::ALL,
+        &library_sorts(loaded.assets.as_ref()),
         state.library_sort,
         library_sort_label,
         Action::LibrarySortChanged,
@@ -408,15 +411,15 @@ fn folder_slot_row<'a>(
                 .and_then(|i| i.name())
                 .unwrap_or_else(|| "???".to_string());
             let [element, atk, mb] = chip_stat_cells(loaded, c.id, chips_have_mb);
-            let code = container(text(c.code.to_string()).size(TEXT_BODY).font(iced::Font::MONOSPACE))
-                .width(Length::Fixed(22.0))
-                .align_x(iced::alignment::Horizontal::Right);
-            inner = inner
-                .push(text(name).size(TEXT_BODY).width(Fill))
-                .push(element)
-                .push(code)
-                .push(atk)
-                .push(mb);
+            inner = inner.push(text(name).size(TEXT_BODY).width(Fill)).push(element);
+            if !assets.chips_are_cards() {
+                inner = inner.push(
+                    container(text(c.code.to_string()).size(TEXT_BODY).font(iced::Font::MONOSPACE))
+                        .width(Length::Fixed(22.0))
+                        .align_x(iced::alignment::Horizontal::Right),
+                );
+            }
+            inner = inner.push(atk).push(mb);
             if regular_supported {
                 // Greyed out (no message) when the chip's MB won't fit
                 // Regular memory; see render_folder_edit.
@@ -490,19 +493,22 @@ fn library_entry_row<'a>(
         None
     };
 
-    let code_cell = container(text(code.to_string()).size(TEXT_BODY).font(iced::Font::MONOSPACE))
-        .width(Length::Fixed(22.0))
-        .align_x(iced::alignment::Horizontal::Right);
-
-    let inner = row![
+    let mut inner = row![
         chip_icon(loaded, Some(chip_id)),
         text(name).size(TEXT_BODY).width(Fill),
-        element,
-        code_cell,
-        atk,
-        mb,
-    ]
-    .spacing(8)
+        element
+    ];
+    if !loaded.assets.chips_are_cards() {
+        inner = inner.push(
+            container(text(code.to_string()).size(TEXT_BODY).font(iced::Font::MONOSPACE))
+                .width(Length::Fixed(22.0))
+                .align_x(iced::alignment::Horizontal::Right),
+        );
+    }
+    let inner = inner
+        .push(atk)
+        .push(mb)
+        .spacing(8)
     .align_y(Alignment::Center);
 
     // The whole row is the add control: clicking anywhere drops this
@@ -560,6 +566,19 @@ fn render_build_violation_reasons(lang: &LanguageIdentifier, issues: &[BuildViol
             .collect::<Vec<_>>()
             .join("\n")
     })
+}
+
+/// The orders the library offers: not by code when the chips have
+/// none, nor by MB when they carry none.
+fn library_sorts(assets: &crate::editor::Assets) -> Vec<LibrarySort> {
+    LibrarySort::ALL
+        .into_iter()
+        .filter(|s| match s {
+            LibrarySort::Code => !assets.chips_are_cards(),
+            LibrarySort::Mb => assets.chips_have_mb(),
+            _ => true,
+        })
+        .collect()
 }
 
 /// Localized label for a [`LibrarySort`] picker entry. A free function
@@ -1165,8 +1184,10 @@ pub fn as_text(loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
         }
         out.push_str(&row.name);
         if let Some(chip) = row.chip {
-            out.push('\t');
-            out.push_str(&chip.code.to_string());
+            if !loaded.assets.chips_are_cards() {
+                out.push('\t');
+                out.push_str(&chip.code.to_string());
+            }
             if !row.suffix.is_empty() {
                 out.push('\t');
                 out.push_str(&row.suffix);
@@ -1210,9 +1231,11 @@ pub fn as_html(loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
         out.push_str("</td>");
 
         if let Some(chip) = row.chip {
-            out.push_str(r#"<td>"#);
-            out.push_str(&html_escape(&chip.code.to_string()));
-            out.push_str("</td>");
+            if !loaded.assets.chips_are_cards() {
+                out.push_str(r#"<td>"#);
+                out.push_str(&html_escape(&chip.code.to_string()));
+                out.push_str("</td>");
+            }
 
             out.push_str(r#"<td>"#);
             out.push_str(&row.suffix);

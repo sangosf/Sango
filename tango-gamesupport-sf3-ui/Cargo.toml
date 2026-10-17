@@ -9,6 +9,9 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 tango-gamesupport-common-ui = { path = "../tango-gamesupport-common-ui" }
+tango-gamesupport-sf3-dataview = { path = "../tango-gamesupport-sf3-dataview" }
+iced.workspace = true
+unic-langid.workspace = true
 
 [lints]
 workspace = true
