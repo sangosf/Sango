@@ -314,16 +314,14 @@ pub fn render_folder_edit<'a>(
         for (label, over) in class_stats.into_iter().flatten() {
             r = r.push(limit_caption(label, over));
         }
-        // A game whose chips carry no MB has no memory to report (Star
-        // Force's 0 budgets only keep its Mega and Giga cards out).
-        if let Some(reg) = limits.reg_memory.filter(|_| assets.chips_have_mb()) {
+        if let Some(reg) = limits.reg_memory {
             r = r.push(
                 text(t!(lang, "folder-edit-reg-memory", mb = reg as i64))
                     .size(TEXT_CAPTION)
                     .style(muted_text_style),
             );
         }
-        if let Some(tag) = limits.tag_memory.filter(|_| assets.chips_have_mb()) {
+        if let Some(tag) = limits.tag_memory {
             r = r.push(
                 text(t!(lang, "folder-edit-tag-memory", mb = tag as i64))
                     .size(TEXT_CAPTION)

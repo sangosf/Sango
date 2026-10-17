@@ -22,11 +22,6 @@ pub enum Tab {
     /// ([`crate::editor::GameSaveEditor::tab_editable`]), not the
     /// shared model.
     Party,
-    /// Star Force's equipped abilities (the Ability Wave). That game's
-    /// alone, answered by its UI crate like [`Tab::Party`].
-    Abilities,
-    /// Star Force 3's five equipped Noise Cards. Likewise the game's own.
-    NoiseCards,
 }
 
 impl Tab {
@@ -37,7 +32,7 @@ impl Tab {
     /// there.
     pub fn editable_on(self, e: &crate::model::Editability) -> bool {
         match self {
-            Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards => false,
+            Tab::Cover | Tab::Party => false,
             Tab::Navicust => e.navicust,
             Tab::Folder | Tab::ProgramDeck => e.folder,
             Tab::PatchCards => e.patch_cards,

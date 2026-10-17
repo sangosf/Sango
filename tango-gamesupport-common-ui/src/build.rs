@@ -84,12 +84,6 @@ pub fn violation_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildV
             used = used as i64,
             limit = limit as i64
         ),
-        // Star Force's default and tag cards have no memory budget, only a
-        // class rule (enforced through a stand-in MB).
-        BuildViolationKind::RegularChipExceedsMemory { .. } if cards => {
-            t!(lang, "build-violation-regular-card-not-standard")
-        }
-        BuildViolationKind::TagChipsExceedMemory { .. } if cards => t!(lang, "build-violation-tag-cards-not-standard"),
         BuildViolationKind::ChipIllegalForGame => t!(lang, "build-violation-chip-illegal-for-game"),
         BuildViolationKind::ChipCodeUnavailable => t!(lang, "build-violation-chip-code-unavailable"),
         BuildViolationKind::TooManyCopiesOfChip { used, limit } => t!(

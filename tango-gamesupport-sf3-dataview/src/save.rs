@@ -238,49 +238,8 @@ const FOLDER_CARDS: usize = 0x12;
 pub const NUM_FOLDERS: usize = 4;
 pub const FOLDER_SIZE: usize = 30;
 
-/// Zenny, a u32, and its check: Zenny XORed with a constant.
+/// Zenny, a u32.
 const ZENNY: usize = 0x6d4;
-const ZENNY_CHECK: usize = 0x6d8;
-const ZENNY_KEY: u32 = 0x02312890;
-/// The most Zenny the game keeps.
-pub const MAX_ZENNY: u32 = 999999;
-
-/// The equipped Mega Weapon (u16 item ID 0x1800-0x1815), and a byte per
-/// Mega Weapon: owned or not.
-const MEGA_WEAPON: usize = 0x010;
-const MEGA_WEAPONS_OWNED: usize = 0x741;
-pub const FIRST_MEGA_WEAPON: u16 = 0x1800;
-pub const NUM_MEGA_WEAPONS: usize = 22;
-
-/// The owned abilities (item list 7): a clean flag, then a count and a
-/// check byte per ability ID 0x3800-0x395d, as in the card list.
-const ABILITY_LIST_CLEAN: usize = 0x770;
-const ABILITY_LIST_ENTRIES: usize = 0x772;
-const ABILITY_LIST_CLEAN_VALUE: u16 = 0x0065;
-pub const FIRST_ABILITY: u16 = 0x3800;
-const NUM_LISTED_ABILITIES: usize = 0x15e;
-/// `gAbilityListCheckKeys` (RJ US `0x020d9414`, BA JP `0x020d2454`).
-const ABILITY_LIST_KEYS: [u8; NUM_LISTED_ABILITIES] = *include_bytes!("ability_list_keys.bin");
-
-/// Mega Man's profile: his Noise form (u8), White Card set (u8) and
-/// Ability Wave capacity (u16).
-const PROFILE: usize = 0xc98;
-const LINK_POWER: usize = PROFILE + 0x60;
-const NOISE_FORM: usize = PROFILE + 0x68;
-const WHITE_CARD: usize = PROFILE + 0x69;
-/// Gemini Noise: the form whose folders use their tag cards.
-pub const NOISE_GEMINI: u8 = 4;
-
-/// The 5 equipped Noise Cards (u16 card numbers; 100 an empty slot).
-const NOISE_CARDS: usize = 0x7454;
-pub const NUM_NOISE_SLOTS: usize = 5;
-pub const NO_NOISE_CARD: u16 = 100;
-
-/// A folder's tag card slots (2 bytes) and default card slot (a byte),
-/// after its 30 cards; 0xff for none.
-const FOLDER_TAGS: usize = 0x4e;
-const FOLDER_REGULAR: usize = 0x50;
-const NO_SLOT: u8 = 0xff;
 
 /// Mega Man's max HP (u16) and the equipped folder (u8, 0-3).
 const MAX_HP: usize = 0x00c;
@@ -288,7 +247,7 @@ const EQUIPPED_FOLDER: usize = 0x00e;
 
 /// The 20 equipped abilities (u16 ability IDs, 0 empty).
 const ABILITIES: usize = 0x02e;
-pub const NUM_ABILITY_SLOTS: usize = 20;
+const NUM_ABILITIES: usize = 20;
 /// The MegaClass+1 and GigaClass+1 abilities (each capacity cost has an
 /// ID of its own): one more Mega, or Giga, card in the folder apiece.
 const MEGA_CLASS_ABILITIES: [u16; 5] = [0x386f, 0x38ae, 0x38c4, 0x38da, 0x38e6];
@@ -312,12 +271,9 @@ pub struct Save {
     /// back out as the same bytes it came in as.
     edited: bool,
     /// What [`Save::set_card_list_fixed`] overwrote, so unticking it puts
-    /// the lists back: each list's clean flag, and each entry's count and
-    /// check byte as they were (the card list's, then the ability list's).
-    card_list_before_fix: Option<[(u16, Vec<(u8, u8)>); 2]>,
-    /// The folder the editor shows and edits, when not the equipped one.
-    /// A view, not save data: nothing writes it out.
-    viewed_folder: Option<usize>,
+    /// the list back: the clean flag, and each entry's count and check
+    /// byte as they were.
+    card_list_before_fix: Option<(u16, Vec<(u8, u8)>)>,
 }
 
 impl Save {
@@ -354,7 +310,6 @@ impl Save {
             data,
             edited: false,
             card_list_before_fix: None,
-            viewed_folder: None,
         })
     }
 
@@ -391,7 +346,7 @@ impl Save {
 
     /// How many of the equipped abilities are among `ids`.
     fn abilities_among(&self, ids: &[u16]) -> usize {
-        (0..NUM_ABILITY_SLOTS)
+        (0..NUM_ABILITIES)
             .filter(|i| ids.contains(&u16_at(&self.data, ABILITIES + i * 2)))
             .count()
     }
@@ -400,155 +355,9 @@ impl Save {
         u32_at(&self.data, ZENNY)
     }
 
-    /// Set Zenny, capped at what the game keeps, with its check value.
     pub fn set_zenny(&mut self, zenny: u32) {
-        let zenny = zenny.min(MAX_ZENNY);
         put_u32(&mut self.data, ZENNY, zenny);
-        put_u32(&mut self.data, ZENNY_CHECK, zenny ^ ZENNY_KEY);
         self.edited = true;
-    }
-
-    /// The folder the editor shows: the one picked to look at, else the
-    /// equipped one.
-    pub fn viewed_folder(&self) -> usize {
-        self.viewed_folder.unwrap_or_else(|| self.equipped_folder())
-    }
-
-    /// Look at another folder. Not an edit: the save's bytes don't change.
-    pub fn set_viewed_folder(&mut self, folder: usize) {
-        if folder < NUM_FOLDERS {
-            self.viewed_folder = Some(folder);
-        }
-    }
-
-    fn folder_offset(folder: usize) -> usize {
-        FOLDERS + folder * FOLDER_STRIDE
-    }
-
-    /// The folder's default (regular) card slot.
-    pub fn regular_slot(&self, folder: usize) -> Option<usize> {
-        let slot = self.data[Self::folder_offset(folder) + FOLDER_REGULAR];
-        ((slot as usize) < FOLDER_SIZE).then_some(slot as usize)
-    }
-
-    pub fn set_regular_slot(&mut self, folder: usize, slot: Option<usize>) {
-        self.data[Self::folder_offset(folder) + FOLDER_REGULAR] = slot.map_or(NO_SLOT, |s| s as u8);
-        self.edited = true;
-    }
-
-    /// The folder's two tag card slots, when both are set.
-    pub fn tag_slots(&self, folder: usize) -> Option<[usize; 2]> {
-        let at = Self::folder_offset(folder) + FOLDER_TAGS;
-        let [a, b] = [self.data[at] as usize, self.data[at + 1] as usize];
-        (a < FOLDER_SIZE && b < FOLDER_SIZE).then_some([a, b])
-    }
-
-    pub fn set_tag_slots(&mut self, folder: usize, slots: Option<[usize; 2]>) {
-        let at = Self::folder_offset(folder) + FOLDER_TAGS;
-        let [a, b] = slots.map_or([NO_SLOT; 2], |s| s.map(|s| s as u8));
-        self.data[at] = a;
-        self.data[at + 1] = b;
-        self.edited = true;
-    }
-
-    /// Mega Man's Noise form (`NOISE_*`: 1 Libra ... 11 Rogue; 0 none).
-    pub fn noise_form(&self) -> u8 {
-        self.data[NOISE_FORM]
-    }
-
-    /// Whether the game uses the folders' tag cards: only in Gemini Noise.
-    pub fn uses_tag_cards(&self) -> bool {
-        self.noise_form() == NOISE_GEMINI
-    }
-
-    /// The White Card: a set number into the cart's table.
-    pub fn white_card_set(&self) -> u8 {
-        self.data[WHITE_CARD]
-    }
-
-    pub fn set_white_card_set(&mut self, set: u8) {
-        self.data[WHITE_CARD] = set;
-        self.edited = true;
-    }
-
-    /// The equipped Mega Weapon's item ID.
-    pub fn mega_weapon(&self) -> u16 {
-        u16_at(&self.data, MEGA_WEAPON)
-    }
-
-    /// Equip a Mega Weapon. The game falls back to Pointed Fangs when the
-    /// equipped one isn't owned, so it is marked owned too.
-    pub fn set_mega_weapon(&mut self, id: u16) {
-        let Some(index) = id.checked_sub(FIRST_MEGA_WEAPON).filter(|i| (*i as usize) < NUM_MEGA_WEAPONS) else {
-            return;
-        };
-        put_u16(&mut self.data, MEGA_WEAPON, id);
-        self.data[MEGA_WEAPONS_OWNED + index as usize] = 1;
-        self.edited = true;
-    }
-
-    pub fn mega_weapon_owned(&self, id: u16) -> bool {
-        id.checked_sub(FIRST_MEGA_WEAPON)
-            .filter(|i| (*i as usize) < NUM_MEGA_WEAPONS)
-            .is_some_and(|i| self.data[MEGA_WEAPONS_OWNED + i as usize] != 0)
-    }
-
-    /// The 20 ability slots (0 empty).
-    pub fn equipped_abilities(&self) -> [u16; NUM_ABILITY_SLOTS] {
-        std::array::from_fn(|i| u16_at(&self.data, ABILITIES + i * 2))
-    }
-
-    /// Fill the ability slots with `abilities`, in order, the rest empty.
-    /// An ability equipped that the owned list lacks is listed there once,
-    /// with its check byte, so the game finds it owned.
-    pub fn set_equipped_abilities(&mut self, abilities: &[u16]) {
-        for i in 0..NUM_ABILITY_SLOTS {
-            let id = abilities.get(i).copied().unwrap_or(0);
-            put_u16(&mut self.data, ABILITIES + i * 2, id);
-            if id != 0 && self.ability_count(id) == 0 {
-                self.set_ability_count(id, 1);
-            }
-        }
-        self.edited = true;
-    }
-
-    /// The Ability Wave's capacity (link power), recomputed by the game
-    /// from the Brothers.
-    pub fn ability_capacity(&self) -> u16 {
-        u16_at(&self.data, LINK_POWER)
-    }
-
-    fn ability_entry(id: u16) -> Option<usize> {
-        let index = id.checked_sub(FIRST_ABILITY)? as usize;
-        (index < NUM_LISTED_ABILITIES).then_some(index)
-    }
-
-    /// How many of an ability the owned list holds.
-    pub fn ability_count(&self, id: u16) -> u8 {
-        Self::ability_entry(id).map_or(0, |i| self.data[ABILITY_LIST_ENTRIES + 2 * i])
-    }
-
-    /// Set an owned ability's count (0-9) with its check byte.
-    pub fn set_ability_count(&mut self, id: u16, count: u8) {
-        let Some(i) = Self::ability_entry(id) else {
-            return;
-        };
-        let count = count.min(9);
-        self.data[ABILITY_LIST_ENTRIES + 2 * i] = count;
-        self.data[ABILITY_LIST_ENTRIES + 2 * i + 1] = ABILITY_LIST_KEYS[i] ^ count;
-        self.edited = true;
-    }
-
-    /// The equipped Noise Cards' numbers (100 for an empty slot).
-    pub fn noise_cards(&self) -> [u16; NUM_NOISE_SLOTS] {
-        std::array::from_fn(|i| u16_at(&self.data, NOISE_CARDS + 2 * i))
-    }
-
-    pub fn set_noise_card(&mut self, slot: usize, number: u16) {
-        if slot < NUM_NOISE_SLOTS && number <= NO_NOISE_CARD {
-            put_u16(&mut self.data, NOISE_CARDS + 2 * slot, number);
-            self.edited = true;
-        }
     }
 
     /// The folder's name, decoded the way the RE notes give: a char
@@ -614,26 +423,11 @@ impl Save {
         self.edited = true;
     }
 
-    /// Whether the game would take the card list or the owned abilities
-    /// for tampered: a clean flag is down, or an entry's check byte
-    /// doesn't match its count (which the game catches, and then lowers
-    /// the flag).
+    /// Whether the game would take the card list for tampered: its clean
+    /// flag is down, or an entry's check byte doesn't match its count
+    /// (which the game catches, and then lowers the flag).
     pub fn card_list_tampered(&self) -> bool {
-        !self.card_list_clean()
-            || (0..NUM_LISTED_CARDS).any(|card| !self.card_count_valid(card))
-            || u16_at(&self.data, ABILITY_LIST_CLEAN) != ABILITY_LIST_CLEAN_VALUE
-            || (0..NUM_LISTED_ABILITIES).any(|i| {
-                self.data[ABILITY_LIST_ENTRIES + 2 * i + 1] != ABILITY_LIST_KEYS[i] ^ self.data[ABILITY_LIST_ENTRIES + 2 * i]
-            })
-    }
-
-    /// The two signed lists: (clean flag, its value when clean, first
-    /// entry, entry stride, keys).
-    fn signed_lists() -> [(usize, u16, usize, usize, &'static [u8]); 2] {
-        [
-            (CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE, CARD_LIST_ENTRIES, 4, &CARD_LIST_KEYS),
-            (ABILITY_LIST_CLEAN, ABILITY_LIST_CLEAN_VALUE, ABILITY_LIST_ENTRIES, 2, &ABILITY_LIST_KEYS),
-        ]
+        !self.card_list_clean() || (0..NUM_LISTED_CARDS).any(|card| !self.card_count_valid(card))
     }
 
     /// Whether [`Save::set_card_list_fixed`] has cleaned the list and can
@@ -642,44 +436,40 @@ impl Save {
         self.card_list_before_fix.is_some()
     }
 
-    /// Clean the anti-cheat state of the card list and the owned
-    /// abilities, or put back what cleaning overwrote. Cleaning re-signs
-    /// every entry for the count it holds and raises the clean flags, the
-    /// way the lists read in a game that never saw a cheat. Putting them
-    /// back restores the old check bytes of the entries whose count hasn't
-    /// changed since (one that has keeps its valid byte) and the old
-    /// flags.
+    /// Clean the card list's anti-cheat state, or put back what cleaning
+    /// it overwrote. Cleaning re-signs every entry for the count it holds
+    /// and raises the clean flag, the way the list reads in a game that
+    /// never saw a cheat. Putting it back restores the old check bytes of
+    /// the entries whose count hasn't changed since (one that has keeps
+    /// its valid byte) and the old flag.
     pub fn set_card_list_fixed(&mut self, fixed: bool) {
         if fixed {
             if !self.card_list_tampered() {
                 return;
             }
-            let before = Self::signed_lists().map(|(flag, clean, entries, stride, keys)| {
-                let old = (0..keys.len())
-                    .map(|i| (self.data[entries + stride * i], self.data[entries + stride * i + 1]))
-                    .collect();
-                let old_flag = u16_at(&self.data, flag);
-                for (i, key) in keys.iter().enumerate() {
-                    let at = entries + stride * i;
-                    self.data[at + 1] = key ^ self.data[at];
-                }
-                put_u16(&mut self.data, flag, clean);
-                (old_flag, old)
-            });
-            self.card_list_before_fix = Some(before);
+            let entries = (0..NUM_LISTED_CARDS)
+                .map(|card| {
+                    let entry = CARD_LIST_ENTRIES + card * 4;
+                    (self.data[entry], self.data[entry + 1])
+                })
+                .collect();
+            self.card_list_before_fix = Some((u16_at(&self.data, CARD_LIST_CLEAN), entries));
+            for card in 0..NUM_LISTED_CARDS {
+                let entry = CARD_LIST_ENTRIES + card * 4;
+                self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+            }
+            put_u16(&mut self.data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
         } else {
-            let Some(before) = self.card_list_before_fix.take() else {
+            let Some((clean, entries)) = self.card_list_before_fix.take() else {
                 return;
             };
-            for ((flag, _, entries, stride, _), (old_flag, old)) in Self::signed_lists().into_iter().zip(before) {
-                for (i, (count, check)) in old.into_iter().enumerate() {
-                    let at = entries + stride * i;
-                    if self.data[at] == count {
-                        self.data[at + 1] = check;
-                    }
+            for (card, (count, check)) in entries.into_iter().enumerate() {
+                let entry = CARD_LIST_ENTRIES + card * 4;
+                if self.data[entry] == count {
+                    self.data[entry + 1] = check;
                 }
-                put_u16(&mut self.data, flag, old_flag);
             }
+            put_u16(&mut self.data, CARD_LIST_CLEAN, clean);
         }
         self.edited = true;
     }
@@ -738,17 +528,12 @@ impl save::NaviView for NaviView<'_> {
     /// equipped. Items can raise the Mega and Giga counts too in the game;
     /// which ones isn't mapped. An uneditable folder isn't checked.
     fn folder_limits(&self, _assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> save::FolderLimits {
-        if !self.save.folder_checked(self.save.viewed_folder()) {
+        if !self.save.folder_checked(self.save.equipped_folder()) {
             return save::FolderLimits::default();
         }
         save::FolderLimits {
             mega_limit: Some(5 + self.save.abilities_among(&MEGA_CLASS_ABILITIES)),
             giga_limit: Some(1 + self.save.abilities_among(&GIGA_CLASS_ABILITIES)),
-            // The default and tag cards must be Standard cards. The cart
-            // gives Mega and Giga cards a stand-in MB of 1 for this, so a
-            // budget of 0 keeps them out (see rom::Chip::mb).
-            reg_memory: Some(0),
-            tag_memory: Some(0),
             max_copies: |card| match card.class() {
                 tango_gamesupport_common_dataview::rom::ChipClass::Mega
                 | tango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
@@ -772,22 +557,8 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         FOLDER_SIZE
     }
 
-    /// The folder the editor is looking at ([`Save::viewed_folder`]): the
-    /// equipped one unless another was picked, so a freshly read save
-    /// (a match's, a replay's) always answers the equipped one.
     fn equipped_folder_index(&self) -> usize {
-        self.save.viewed_folder()
-    }
-
-    /// Every folder has a default card slot.
-    fn regular_chip_index(&self, folder_index: usize) -> Option<Option<usize>> {
-        (folder_index < NUM_FOLDERS).then(|| self.save.regular_slot(folder_index))
-    }
-
-    /// The tag pair, only in Gemini Noise: the one form whose battles use
-    /// it.
-    fn tag_chip_indexes(&self, folder_index: usize) -> Option<Option<[usize; 2]>> {
-        (folder_index < NUM_FOLDERS && self.save.uses_tag_cards()).then(|| self.save.tag_slots(folder_index))
+        self.save.equipped_folder()
     }
 
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
@@ -823,25 +594,6 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
             return false;
         }
         self.save.set_folder_card(folder_index, chip_index, chip.id as u16);
-        true
-    }
-
-    fn set_regular_chip_index(&mut self, folder_index: usize, chip_index: Option<usize>) -> bool {
-        if folder_index >= NUM_FOLDERS || chip_index.is_some_and(|s| s >= FOLDER_SIZE) {
-            return false;
-        }
-        self.save.set_regular_slot(folder_index, chip_index);
-        true
-    }
-
-    fn set_tag_chip_indexes(&mut self, folder_index: usize, chip_indexes: Option<[usize; 2]>) -> bool {
-        if folder_index >= NUM_FOLDERS
-            || !self.save.uses_tag_cards()
-            || chip_indexes.is_some_and(|s| s.iter().any(|&s| s >= FOLDER_SIZE))
-        {
-            return false;
-        }
-        self.save.set_tag_slots(folder_index, chip_indexes);
         true
     }
 
@@ -889,13 +641,6 @@ mod tests {
             save.set_zenny(123456);
             save.set_folder_card(0, 0, 0x001);
             save.set_card_count(0x001, 7);
-            save.set_mega_weapon(0x1809);
-            save.set_white_card_set(1);
-            save.set_noise_card(0, 0);
-            let mut abilities: Vec<u16> = save.equipped_abilities().into_iter().filter(|&a| a != 0).collect();
-            abilities.push(0x3800);
-            save.set_equipped_abilities(&abilities);
-            save.set_regular_slot(0, Some(3));
             let out = save.to_sram_dump();
             let back = Save::new(&out).unwrap();
             assert_eq!(back.data(), save.data());
@@ -953,49 +698,6 @@ mod tests {
         let save = Save::new(&flash_with(&data)).unwrap();
         let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
         assert_eq!((limits.mega_limit, limits.giga_limit), (None, None), "uneditable: unchecked");
-    }
-
-    #[test]
-    fn the_new_fields_read_and_write_back() {
-        let mut data = vec![0u8; DATA_SIZE];
-        put_u16(&mut data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
-        put_u16(&mut data, ABILITY_LIST_CLEAN, ABILITY_LIST_CLEAN_VALUE);
-        for i in 0..NUM_LISTED_CARDS {
-            data[CARD_LIST_ENTRIES + 4 * i + 1] = CARD_LIST_KEYS[i];
-        }
-        for i in 0..NUM_LISTED_ABILITIES {
-            data[ABILITY_LIST_ENTRIES + 2 * i + 1] = ABILITY_LIST_KEYS[i];
-        }
-        data[NOISE_FORM] = NOISE_GEMINI;
-        let flash = flash_with(&data);
-        let mut save = Save::new(&flash).unwrap();
-        assert!(!save.card_list_tampered());
-
-        // Looking at another folder isn't an edit.
-        save.set_viewed_folder(2);
-        assert_eq!(save.viewed_folder(), 2);
-        assert_eq!(save.to_sram_dump(), flash);
-
-        save.set_zenny(1_234_567);
-        assert_eq!(save.zenny(), MAX_ZENNY, "capped");
-        assert_eq!(u32_at(save.data(), ZENNY_CHECK), MAX_ZENNY ^ ZENNY_KEY);
-        save.set_regular_slot(2, Some(7));
-        save.set_tag_slots(2, Some([3, 9]));
-        save.set_white_card_set(0x3a);
-        save.set_mega_weapon(0x1812);
-        save.set_equipped_abilities(&[0x38c6, 0x386f]);
-        save.set_noise_card(4, 0x43);
-
-        let back = Save::new(&save.to_sram_dump()).unwrap();
-        assert_eq!(back.regular_slot(2), Some(7));
-        assert_eq!(back.tag_slots(2), Some([3, 9]));
-        assert_eq!(back.white_card_set(), 0x3a);
-        assert_eq!(back.mega_weapon(), 0x1812);
-        assert!(back.mega_weapon_owned(0x1812), "equipping marks it owned");
-        assert_eq!(&back.equipped_abilities()[..3], &[0x38c6, 0x386f, 0]);
-        assert_eq!(back.ability_count(0x38c6), 1, "equipping lists it owned");
-        assert!(!back.card_list_tampered(), "with its check byte");
-        assert_eq!(back.noise_cards(), [0, 0, 0, 0, 0x43]);
     }
 
     #[test]
