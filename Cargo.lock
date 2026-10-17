@@ -8033,8 +8033,8 @@ name = "tango-gamesupport-sf3-ui"
 version = "0.1.0"
 dependencies = [
  "iced",
- "sweeten",
  "tango-gamesupport-common-ui",
+ "sweeten",
  "tango-gamesupport-sf3-dataview",
  "unic-langid",
 ]
