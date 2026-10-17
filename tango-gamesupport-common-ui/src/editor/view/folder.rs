@@ -367,7 +367,11 @@ pub fn render_folder_edit<'a>(
     }
     let lib_header = library_header(
         lang,
-        t!(lang, "folder-edit-search"),
+        if loaded.assets.chips_are_cards() {
+            t!(lang, "folder-edit-search-cards")
+        } else {
+            t!(lang, "folder-edit-search")
+        },
         &edit.library_filter,
         Action::LibraryFilterChanged,
         &library_sorts(loaded.assets.as_ref()),

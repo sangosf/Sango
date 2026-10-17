@@ -16,6 +16,7 @@ save-edit = Edit
 save-edit-save = Save
 save-edit-cancel = Cancel
 folder-edit-search = Search chips…
+folder-edit-search-cards = Search cards…
 folder-edit-folder = Folder
 folder-edit-count = { $count } / { $limit }
 folder-edit-navi = Navi { $used } / { $limit }
