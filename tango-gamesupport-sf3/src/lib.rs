@@ -49,8 +49,13 @@ pub static SF3_RJ_US: Game = Game {
     region: Region::US,
 
     parse_save_fn: parse_save,
-    // Nothing on the cart is mapped for the editor yet.
-    load_rom_assets_fn: None,
+    // Everything comes off the cart image itself.
+    load_rom_assets_fn: Some(|rom, _wram, _charset| {
+        tango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new(
+            &dataview::rom::CRRE_00,
+            rom.to_vec(),
+        )))
+    }),
 
     pvp: &ENGINE_PVP_CRRE_00,
     save_templates: None,

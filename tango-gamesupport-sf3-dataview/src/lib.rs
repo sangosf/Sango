@@ -1,8 +1,9 @@
 //! The Mega Man Star Force 3 dataview.
 //!
-//! Recognition only so far: a dump is identified by the build tag the
-//! game writes at the head of its flash, and handed back as an opaque
-//! save that round-trips its bytes. Nothing inside the save is mapped
-//! yet, so there is no editor and no folder view.
+//! The save: the flash's container (two files, each double-banked,
+//! CRC32-checked and LZ77-compressed) decoded into the game's own
+//! `gSaveData`, with its folders, card list and Zenny mapped. The cart:
+//! the Battle Cards' stats, names and descriptions.
 
+pub mod rom;
 pub mod save;

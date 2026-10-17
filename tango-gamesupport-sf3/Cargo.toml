@@ -12,8 +12,8 @@ license = "GPL-3.0-or-later"
 # and `tango-gamesupport-exeoss` do it.
 
 [features]
-# Pairs with the app's UI build. There is no editor yet: the save isn't
-# mapped, so this switches on the shared empty one.
+# Pairs with the app's UI build: the shared editor over the save's
+# folders and card list.
 ui = ["tango-gamesupport/ui", "dep:tango-gamesupport-sf3-ui"]
 
 [dependencies]

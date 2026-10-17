@@ -8023,6 +8023,8 @@ dependencies = [
 name = "tango-gamesupport-sf3-dataview"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
+ "image",
  "tango-gamesupport-common-dataview",
 ]
 

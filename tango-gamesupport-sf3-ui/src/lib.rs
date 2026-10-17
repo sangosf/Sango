@@ -1,4 +1,11 @@
-//! Star Force 3's save editor: the shared empty editor, until the save
-//! is mapped.
+//! Star Force 3's save editor: the shared editor over the views the
+//! save exposes (the folders and the card list, for now).
 
-pub use tango_gamesupport_common_ui::editor::EMPTY_SAVE_EDITOR as SAVE_EDITOR;
+use tango_gamesupport_common_ui::editor::{GameSaveEditor, SaveEditorShell};
+
+pub struct Ui;
+
+impl GameSaveEditor for Ui {}
+
+/// The instance tango's per-family registry hands out.
+pub static SAVE_EDITOR: SaveEditorShell<Ui> = SaveEditorShell(Ui);

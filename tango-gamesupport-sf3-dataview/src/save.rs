@@ -1,19 +1,41 @@
-//! A Star Force 3 cartridge save, recognized but not yet mapped.
+//! A Star Force 3 cartridge save.
 //!
-//! The cart carries a 2 Mbit flash (0x40000 bytes). Every dump seen so
-//! far opens with the game's build tag, NUL-padded: `rr3_r080711` for
-//! Red Joker and `rr3_b080711` for Black Ace. The US and JP builds of a
-//! version write the same tag, so the tag says which version a dump is,
-//! not which region.
+//! The cart carries a 2 Mbit flash (0x40000 bytes) holding the game's
+//! two files, DATA01 and DATA02. Each file is a region: a 0x100-byte
+//! header, then two banks the game writes in turn, so a save that dies
+//! halfway leaves the other bank whole. A bank is a 0x100-byte header and
+//! the file's data, Nintendo LZ77 (type 0x10) when it is shorter that
+//! way. Every header and every bank's data carries a CRC32. Next to each
+//! file sits a small region of the same shape holding 0x50 raw bytes
+//! (what they are isn't mapped yet; they ride along untouched).
+//!
+//! Decoded, a file is 0x7564 bytes: the game's live `gSaveData` struct
+//! (RJ US `0x020f8d00`), so an offset here is that address's offset into
+//! it. The field map is the RE notes' `docs/save.md`; the container is
+//! `sango/docs/save_format.md`.
+//!
+//! Every region header opens with the game's build tag, NUL-padded:
+//! `rr3_r080711` for Red Joker and `rr3_b080711` for Black Ace. The US
+//! and JP builds of a version write the same tag, so the tag says which
+//! version a dump is, not which region.
 
 use tango_gamesupport_common_dataview::save::{self, Error};
 
 /// The flash's size, which is what a raw dump of it is.
 pub const SIZE: usize = 0x40000;
 
-/// The build tag each version writes at offset 0.
+/// The build tag each version writes at the head of every region.
 pub const TAG_RED_JOKER: &[u8] = b"rr3_r080711";
 pub const TAG_BLACK_ACE: &[u8] = b"rr3_b080711";
+
+/// A decoded file's size.
+pub const DATA_SIZE: usize = 0x7564;
+
+/// Where each file's region header sits: DATA01, DATA02.
+const FILE_REGIONS: [usize; 2] = [0x0, 0xf500];
+
+const BANK_MAGIC: u32 = u32::from_le_bytes(*b"BANK");
+const HEADER_SIZE: usize = 0x100;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Version {
@@ -21,63 +43,547 @@ pub enum Version {
     BlackAce,
 }
 
+fn u32_at(buf: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap())
+}
+
+fn u16_at(buf: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes(buf[offset..offset + 2].try_into().unwrap())
+}
+
+fn put_u32(buf: &mut [u8], offset: usize, v: u32) {
+    buf[offset..offset + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put_u16(buf: &mut [u8], offset: usize, v: u16) {
+    buf[offset..offset + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+/// A region header's fields (after the 0x10-byte tag).
+#[derive(Clone, Copy, Debug)]
+struct Region {
+    banks: usize,
+    stride: usize,
+    first: usize,
+}
+
+impl Region {
+    /// The header at `offset`, if its CRC32 holds: the CRC of header bytes
+    /// 0x00-0x2b with its own field (+0x28) zeroed.
+    fn read(flash: &[u8], offset: usize) -> Option<Self> {
+        let header = flash.get(offset..offset + 0x2c)?;
+        let mut check = header.to_vec();
+        check[0x28..0x2c].fill(0);
+        if crc32fast::hash(&check) != u32_at(header, 0x28) {
+            return None;
+        }
+        let region = Self {
+            banks: u32_at(header, 0x18) as usize,
+            stride: u32_at(header, 0x1c) as usize,
+            first: u32_at(header, 0x20) as usize,
+        };
+        (region.banks > 0 && region.stride > HEADER_SIZE && region.bank(region.banks - 1) + region.stride <= SIZE)
+            .then_some(region)
+    }
+
+    fn bank(&self, index: usize) -> usize {
+        self.first + index * self.stride
+    }
+}
+
+/// A bank header's fields.
+#[derive(Clone, Copy, Debug)]
+struct Bank {
+    counter: u32,
+    stored: usize,
+    decoded: usize,
+}
+
+impl Bank {
+    /// The bank at `offset`, if its header and data CRC32s both hold. The
+    /// header's covers bytes 0x00-0x1b with both checks (+0xc, +0x10)
+    /// zeroed; the data's covers the stored bytes.
+    fn read(flash: &[u8], offset: usize, stride: usize) -> Option<Self> {
+        let header = flash.get(offset..offset + 0x1c)?;
+        if u32_at(header, 0) != BANK_MAGIC {
+            return None;
+        }
+        let bank = Self {
+            counter: u32_at(header, 0x8),
+            stored: u32_at(header, 0x14) as usize,
+            decoded: u32_at(header, 0x18) as usize,
+        };
+        if HEADER_SIZE + bank.stored > stride {
+            return None;
+        }
+        let mut check = header.to_vec();
+        check[0xc..0x14].fill(0);
+        let data = &flash[offset + HEADER_SIZE..offset + HEADER_SIZE + bank.stored];
+        (crc32fast::hash(&check) == u32_at(header, 0xc) && crc32fast::hash(data) == u32_at(header, 0x10)).then_some(bank)
+    }
+}
+
+/// The region's newest valid bank: its offset and header.
+fn current_bank(flash: &[u8], region: &Region) -> Option<(usize, Bank)> {
+    (0..region.banks)
+        .filter_map(|i| Bank::read(flash, region.bank(i), region.stride).map(|b| (region.bank(i), b)))
+        .max_by_key(|(_, b)| b.counter)
+}
+
+/// The data a bank holds, decompressed when it is stored shorter.
+fn bank_data(flash: &[u8], offset: usize, bank: &Bank) -> Option<Vec<u8>> {
+    let stored = &flash[offset + HEADER_SIZE..offset + HEADER_SIZE + bank.stored];
+    if bank.stored == bank.decoded {
+        return Some(stored.to_vec());
+    }
+    let data = tango_gamesupport_common_dataview::rom::unlz77(&mut &stored[..]).ok()?;
+    (data.len() == bank.decoded).then_some(data)
+}
+
+/// Write `data` the way the game does: into the bank after the current
+/// one, with the counter one past it. A crash between the two writes
+/// would leave the old bank current, which is the point of having two.
+fn write_bank(flash: &mut [u8], region: &Region, data: &[u8]) {
+    let (index, counter) = match current_bank(flash, region) {
+        Some((offset, bank)) => (((offset - region.first) / region.stride + 1) % region.banks, bank.counter + 1),
+        None => (0, 0),
+    };
+    let compressed = lz77(data);
+    let stored = if HEADER_SIZE + compressed.len() <= region.stride && compressed.len() < data.len() {
+        compressed
+    } else {
+        data.to_vec()
+    };
+    let offset = region.bank(index);
+    let bank = &mut flash[offset..offset + region.stride];
+    bank.fill(0);
+    put_u32(bank, 0x0, BANK_MAGIC);
+    put_u32(bank, 0x4, index as u32);
+    put_u32(bank, 0x8, counter);
+    put_u32(bank, 0x14, stored.len() as u32);
+    put_u32(bank, 0x18, data.len() as u32);
+    let header_check = crc32fast::hash(&bank[..0x1c]);
+    put_u32(bank, 0xc, header_check);
+    put_u32(bank, 0x10, crc32fast::hash(&stored));
+    bank[HEADER_SIZE..HEADER_SIZE + stored.len()].copy_from_slice(&stored);
+}
+
+/// Nintendo LZ77 (type 0x10), greedy: the longest match in the 4 KiB
+/// window behind. Any valid stream decodes, so it needn't match the
+/// game's own compressor byte for byte.
+fn lz77(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x10, data.len() as u8, (data.len() >> 8) as u8, (data.len() >> 16) as u8];
+    let mut i = 0;
+    while i < data.len() {
+        let flags_at = out.len();
+        out.push(0);
+        for bit in 0..8 {
+            if i >= data.len() {
+                break;
+            }
+            let max = (data.len() - i).min(18);
+            let (mut best_len, mut best_disp) = (0, 0);
+            if max >= 3 {
+                for j in (i.saturating_sub(0x1000)..i).rev() {
+                    let mut len = 0;
+                    while len < max && data[j + len] == data[i + len] {
+                        len += 1;
+                    }
+                    if len > best_len {
+                        (best_len, best_disp) = (len, i - j);
+                        if len == max {
+                            break;
+                        }
+                    }
+                }
+            }
+            if best_len >= 3 {
+                out[flags_at] |= 0x80 >> bit;
+                let d = best_disp - 1;
+                out.push(((best_len - 3) << 4 | d >> 8) as u8);
+                out.push(d as u8);
+                i += best_len;
+            } else {
+                out.push(data[i]);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// The card list (item list 0): an order counter, a clean flag, then one
+/// 4-byte entry per card ID: the count, a check byte, the order the card
+/// was first got in.
+const CARD_LIST: usize = 0x090;
+const CARD_LIST_CLEAN: usize = 0x092;
+const CARD_LIST_ENTRIES: usize = 0x094;
+/// What the clean flag holds while no entry has been caught tampered.
+const CARD_LIST_CLEAN_VALUE: u16 = 0x00a1;
+pub const NUM_LISTED_CARDS: usize = 0x18f;
+/// The most of one card the game keeps.
+pub const MAX_CARD_COUNT: usize = 99;
+
+/// Each entry's check byte is its count XORed with this key (the game's
+/// `gCardListCheckKeys`, the same 0x18f bytes in all four builds: RJ US
+/// `0x020d9284`, BA JP `0x020d22c4`).
+const CARD_LIST_KEYS: [u8; NUM_LISTED_CARDS] = *include_bytes!("card_list_keys.bin");
+
+/// The folders: four entries (u16 0x3000 + folder number, u16
+/// uneditable flag), then the four folders, 0x52 bytes each: a 9-char
+/// name, then 30 card IDs.
+const FOLDERS: usize = 0xb34;
+const FOLDER_STRIDE: usize = 0x52;
+const FOLDER_CARDS: usize = 0x12;
+pub const NUM_FOLDERS: usize = 4;
+pub const FOLDER_SIZE: usize = 30;
+
+/// Zenny, a u32.
+const ZENNY: usize = 0x6d4;
+
 #[derive(Clone)]
 pub struct Save {
-    buf: Vec<u8>,
+    /// The whole flash, as loaded; a file that is edited is written back
+    /// into it on the way out.
+    flash: Vec<u8>,
     version: Version,
+    /// Which file this is: 0 DATA01, 1 DATA02.
+    file: usize,
+    /// The file, decoded.
+    data: Vec<u8>,
+    /// Whether `data` changed since it was read: an untouched save goes
+    /// back out as the same bytes it came in as.
+    edited: bool,
 }
 
 impl Save {
-    /// Recognize a dump. Shorter dumps are padded with erased flash, the
-    /// way a trimmed dump would be; anything longer than the flash is
-    /// not one of this cart's saves.
+    /// Recognize a dump and decode its DATA01. Shorter dumps are padded
+    /// with erased flash, the way a trimmed dump would be; anything longer
+    /// than the flash is not one of this cart's saves.
     pub fn new(buf: &[u8]) -> Result<Self, Error> {
+        Self::open(buf, 0)
+    }
+
+    /// Recognize a dump and decode one of its files (0 DATA01, 1 DATA02).
+    pub fn open(buf: &[u8], file: usize) -> Result<Self, Error> {
         if buf.len() > SIZE {
             return Err(Error::InvalidSize(buf.len()));
         }
-        let mut buf = buf.to_vec();
-        buf.resize(SIZE, 0xff);
-        let version = if buf.starts_with(TAG_RED_JOKER) {
+        let mut flash = buf.to_vec();
+        flash.resize(SIZE, 0xff);
+        let version = if flash.starts_with(TAG_RED_JOKER) {
             Version::RedJoker
-        } else if buf.starts_with(TAG_BLACK_ACE) {
+        } else if flash.starts_with(TAG_BLACK_ACE) {
             Version::BlackAce
         } else {
-            return Err(Error::InvalidGameName(buf[..TAG_RED_JOKER.len()].to_vec()));
+            return Err(Error::InvalidGameName(flash[..TAG_RED_JOKER.len()].to_vec()));
         };
-        Ok(Save { buf, version })
+        let region = Region::read(&flash, FILE_REGIONS[file]).ok_or(Error::InvalidSize(buf.len()))?;
+        let (offset, bank) = current_bank(&flash, &region).ok_or(Error::InvalidSize(buf.len()))?;
+        let data = bank_data(&flash, offset, &bank)
+            .filter(|d| d.len() == DATA_SIZE)
+            .ok_or(Error::InvalidSize(buf.len()))?;
+        Ok(Save {
+            flash,
+            version,
+            file,
+            data,
+            edited: false,
+        })
     }
 
     pub fn version(&self) -> Version {
         self.version
     }
+
+    /// The decoded file (`gSaveData`).
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    pub fn zenny(&self) -> u32 {
+        u32_at(&self.data, ZENNY)
+    }
+
+    pub fn set_zenny(&mut self, zenny: u32) {
+        put_u32(&mut self.data, ZENNY, zenny);
+        self.edited = true;
+    }
+
+    /// The folder's name, decoded the way the RE notes give: a char
+    /// is 0xff in the high byte and its code - 0x20 in the low byte, and
+    /// the codes below 0x80 are ASCII.
+    pub fn folder_name(&self, folder: usize) -> String {
+        let name = FOLDERS + folder * FOLDER_STRIDE;
+        (0..9)
+            .map(|i| u16_at(&self.data, name + i * 2))
+            .take_while(|c| *c != 0 && *c != 0xffff)
+            .map(|c| match c >> 8 {
+                0xff if (c & 0xff) + 0x20 < 0x80 => char::from((c & 0xff) as u8 + 0x20),
+                _ => '?',
+            })
+            .collect()
+    }
+
+    pub fn folder_card(&self, folder: usize, slot: usize) -> u16 {
+        u16_at(&self.data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2)
+    }
+
+    pub fn set_folder_card(&mut self, folder: usize, slot: usize, card: u16) {
+        put_u16(&mut self.data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2, card);
+        self.edited = true;
+    }
+
+    /// How many of a card the card list holds (0 for a card past it).
+    pub fn card_count(&self, card: usize) -> usize {
+        if card >= NUM_LISTED_CARDS {
+            return 0;
+        }
+        self.data[CARD_LIST_ENTRIES + card * 4] as usize
+    }
+
+    /// Whether an entry's check byte matches its count. The game clears
+    /// the list's clean flag when it finds one that doesn't.
+    pub fn card_count_valid(&self, card: usize) -> bool {
+        card >= NUM_LISTED_CARDS
+            || self.data[CARD_LIST_ENTRIES + card * 4 + 1] == CARD_LIST_KEYS[card] ^ self.data[CARD_LIST_ENTRIES + card * 4]
+    }
+
+    /// Whether the game still counts the card list as untampered.
+    pub fn card_list_clean(&self) -> bool {
+        u16_at(&self.data, CARD_LIST_CLEAN) == CARD_LIST_CLEAN_VALUE
+    }
+
+    /// Set a card's count, capped at what the game keeps, with its check
+    /// byte. A card got for the first time takes the next place in the
+    /// order the game files new cards in.
+    pub fn set_card_count(&mut self, card: usize, count: usize) {
+        if card >= NUM_LISTED_CARDS {
+            return;
+        }
+        let count = count.min(MAX_CARD_COUNT) as u8;
+        let entry = CARD_LIST_ENTRIES + card * 4;
+        if count > 0 && self.data[entry] == 0 && u16_at(&self.data, entry + 2) == 0 {
+            let order = u16_at(&self.data, CARD_LIST);
+            put_u16(&mut self.data, entry + 2, order);
+            put_u16(&mut self.data, CARD_LIST, order.wrapping_sub(1));
+        }
+        self.data[entry] = count;
+        self.data[entry + 1] = CARD_LIST_KEYS[card] ^ count;
+        self.edited = true;
+    }
+
+    /// Re-sign every card list entry and mark the list clean again, the
+    /// way it reads after a game that never saw a cheat.
+    pub fn rebuild_card_list(&mut self) {
+        for card in 0..NUM_LISTED_CARDS {
+            let entry = CARD_LIST_ENTRIES + card * 4;
+            self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+        }
+        put_u16(&mut self.data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
+        self.edited = true;
+    }
 }
 
 impl save::Save for Save {
     fn to_sram_dump(&self) -> Vec<u8> {
-        self.buf.clone()
+        if !self.edited {
+            return self.flash.clone();
+        }
+        let mut flash = self.flash.clone();
+        if let Some(region) = Region::read(&flash, FILE_REGIONS[self.file]) {
+            write_bank(&mut flash, &region, &self.data);
+        }
+        flash
     }
 
     fn as_raw_wram(&self) -> std::borrow::Cow<'_, [u8]> {
-        std::borrow::Cow::Borrowed(&self.buf)
+        std::borrow::Cow::Borrowed(&self.data)
     }
 
-    /// Nothing is edited, so nothing needs restamping.
+    /// The checks are written with the file, on the way out.
     fn rebuild_checksum(&mut self) {}
+
+    fn view_chips(&self) -> Option<Box<dyn save::ChipsView + '_>> {
+        Some(Box::new(ChipsView { save: self }))
+    }
+
+    fn view_chips_mut(&mut self) -> Option<Box<dyn save::ChipsViewMut + '_>> {
+        Some(Box::new(ChipsView { save: self }))
+    }
+}
+
+struct ChipsView<S> {
+    save: S,
+}
+
+impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
+    fn num_folders(&self) -> usize {
+        NUM_FOLDERS
+    }
+
+    fn folder_size(&self) -> usize {
+        FOLDER_SIZE
+    }
+
+    /// Where the game keeps which folder is equipped isn't mapped yet;
+    /// every save looked at battles with the first.
+    fn equipped_folder_index(&self) -> usize {
+        0
+    }
+
+    fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
+        if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE {
+            return None;
+        }
+        match self.save.folder_card(folder_index, chip_index) {
+            0 | 0xffff => None,
+            id => Some(save::Chip {
+                id: id as usize,
+                // Star Force cards have no codes.
+                code: save::ChipCode::Star,
+            }),
+        }
+    }
+
+    fn pack_count(&self, id: usize, variant: usize) -> Option<usize> {
+        (variant == 0 && id < NUM_LISTED_CARDS).then(|| self.save.card_count(id))
+    }
+}
+
+impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
+    fn set_chip(&mut self, folder_index: usize, chip_index: usize, chip: save::Chip) -> bool {
+        if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE || chip.id > u16::MAX as usize {
+            return false;
+        }
+        self.save.set_folder_card(folder_index, chip_index, chip.id as u16);
+        true
+    }
+
+    fn set_pack_count(&mut self, id: usize, variant: usize, count: usize) -> bool {
+        if variant != 0 || id >= NUM_LISTED_CARDS {
+            return false;
+        }
+        self.save.set_card_count(id, count);
+        true
+    }
+
+    /// The card list's check bytes are kept per entry as counts change;
+    /// this re-signs the whole list (which also clears a tampered mark
+    /// left by an earlier cheat).
+    fn rebuild_anticheat(&mut self) {
+        self.save.rebuild_card_list();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tango_gamesupport_common_dataview::save::Save as _;
+
+    /// Every dump in `SF3_SAVE_DIR` decodes, and one edit round-trips
+    /// through each. With `SF3_EDIT_OUT` set, the first dump's edit is
+    /// written there to try in the game.
+    #[test]
+    #[ignore = "needs SF3_SAVE_DIR"]
+    fn real_dumps() {
+        let dir = std::env::var("SF3_SAVE_DIR").unwrap();
+        let mut paths: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        paths.sort();
+        for (i, path) in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "sav")).enumerate() {
+            let dump = std::fs::read(path).unwrap();
+            let mut save = Save::new(&dump).unwrap();
+            assert_eq!(save.to_sram_dump(), dump, "{path:?}: untouched goes back as it came");
+            eprintln!(
+                "{:?}: {:?}, zenny {}, folders {:?}, card list clean {}",
+                path.file_name().unwrap(),
+                save.version(),
+                save.zenny(),
+                (0..NUM_FOLDERS).map(|f| save.folder_name(f)).collect::<Vec<_>>(),
+                save.card_list_clean()
+            );
+            save.set_zenny(123456);
+            save.set_folder_card(0, 0, 0x001);
+            save.set_card_count(0x001, 7);
+            let out = save.to_sram_dump();
+            let back = Save::new(&out).unwrap();
+            assert_eq!(back.data(), save.data());
+            if i == 0 {
+                if let Ok(to) = std::env::var("SF3_EDIT_OUT") {
+                    std::fs::write(to, &out).unwrap();
+                }
+            }
+        }
+    }
 
     #[test]
-    fn recognizes_both_versions_and_rejects_others() {
+    fn rejects_other_dumps() {
         let mut dump = vec![0u8; SIZE];
-        dump[..TAG_RED_JOKER.len()].copy_from_slice(TAG_RED_JOKER);
-        assert_eq!(Save::new(&dump).unwrap().version(), Version::RedJoker);
-        dump[..TAG_BLACK_ACE.len()].copy_from_slice(TAG_BLACK_ACE);
-        assert_eq!(Save::new(&dump).unwrap().version(), Version::BlackAce);
         dump[0] = b'x';
         assert!(Save::new(&dump).is_err());
         assert!(Save::new(&vec![0u8; SIZE + 1]).is_err());
+    }
+
+    #[test]
+    fn lz77_round_trips() {
+        let mut data = Vec::new();
+        for i in 0..5000u32 {
+            data.extend_from_slice(&(i % 37).to_le_bytes());
+            data.push((i * 7 % 251) as u8);
+        }
+        let packed = lz77(&data);
+        assert!(packed.len() < data.len());
+        assert_eq!(
+            tango_gamesupport_common_dataview::rom::unlz77(&mut &packed[..]).unwrap(),
+            data
+        );
+    }
+
+    /// A blank flash with one file region holding `data`, written the way
+    /// the game writes it.
+    fn flash_with(data: &[u8]) -> Vec<u8> {
+        let mut flash = vec![0xffu8; SIZE];
+        for (start, length, stride, first) in [(0x0, 0xef00, 0x7700, 0x100), (0xf500, 0xef00, 0x7700, 0xf600)] {
+            let header = &mut flash[start..start + HEADER_SIZE];
+            header.fill(0);
+            header[..TAG_RED_JOKER.len()].copy_from_slice(TAG_RED_JOKER);
+            put_u32(header, 0x10, start as u32);
+            put_u32(header, 0x14, length);
+            put_u32(header, 0x18, 2);
+            put_u32(header, 0x1c, stride);
+            put_u32(header, 0x20, first);
+            let check = crc32fast::hash(&header[..0x2c]);
+            put_u32(header, 0x28, check);
+            let region = Region::read(&flash, start).unwrap();
+            write_bank(&mut flash, &region, data);
+        }
+        flash
+    }
+
+    #[test]
+    fn an_edit_goes_to_the_other_bank_and_reads_back() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        put_u16(&mut data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
+        let flash = flash_with(&data);
+        let mut save = Save::new(&flash).unwrap();
+        assert_eq!(save.to_sram_dump(), flash, "an untouched save goes back as it came");
+
+        save.set_zenny(123456);
+        save.set_card_count(1, 3);
+        save.set_folder_card(2, 29, 0x1ab);
+        let out = save.to_sram_dump();
+        let region = Region::read(&out, 0).unwrap();
+        let (offset, bank) = current_bank(&out, &region).unwrap();
+        assert_eq!(offset, region.bank(1), "written to the bank after the current one");
+        assert_eq!(bank.counter, 1);
+
+        let back = Save::new(&out).unwrap();
+        assert_eq!(back.zenny(), 123456);
+        assert_eq!(back.card_count(1), 3);
+        assert!(back.card_count_valid(1));
+        assert_eq!(u16_at(&back.data, CARD_LIST_ENTRIES + 4 + 2), 0xffff, "first got: takes the order counter");
+        assert_eq!(u16_at(&back.data, CARD_LIST), 0xfffe);
+        assert_eq!(back.folder_card(2, 29), 0x1ab);
     }
 }
