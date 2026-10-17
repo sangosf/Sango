@@ -45,6 +45,7 @@ impl App {
             E::PersistReplayInputPads(p) => self.config.replay_input_pads = p,
             E::PersistReplayInputPlayers(p) => self.config.replay_input_players = p,
             E::PersistCustomScreenSpeedup(enabled) => self.config.replay_custom_screen_speedup = enabled,
+            E::PersistReplayAutoplay(enabled) => self.config.replay_autoplay_queue = enabled,
             E::SetClipExportScale(scale) => {
                 return self.update_replays(tabs::replays::Message::Export(tabs::replays::ExportMessage::SetScale(
                     scale,
