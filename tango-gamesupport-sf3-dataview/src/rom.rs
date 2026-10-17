@@ -707,8 +707,15 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
         false
     }
 
+    /// Star Force cards have no MB; Mega and Giga cards answer 1, a
+    /// stand-in the save's 0 Regular and Tag budgets use to keep them off
+    /// the default and tag cards, which must be Standard cards. Nothing
+    /// shows it (`chips_have_mb` is false).
     fn mb(&self) -> u8 {
-        0
+        match self.class() {
+            ChipClass::Mega | ChipClass::Giga => 1,
+            _ => 0,
+        }
     }
 
     fn attack_power(&self) -> u32 {

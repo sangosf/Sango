@@ -11,6 +11,9 @@ license = "GPL-3.0-or-later"
 tango-gamesupport-common-ui = { path = "../tango-gamesupport-common-ui" }
 tango-gamesupport-sf3-dataview = { path = "../tango-gamesupport-sf3-dataview" }
 iced.workspace = true
+# The editor layer's dropdowns are sweeten's, which is what
+# `chunky_pick_list` is typed for.
+sweeten.workspace = true
 unic-langid.workspace = true
 
 [lints]

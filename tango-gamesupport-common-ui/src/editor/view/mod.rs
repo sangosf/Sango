@@ -89,6 +89,8 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::AutoBattleData => Icon::Bot,
         Tab::ProgramDeck => Icon::Network,
         Tab::Party => Icon::Users,
+        Tab::Abilities => Icon::Sparkles,
+        Tab::NoiseCards => Icon::Spade,
     }
 }
 
@@ -278,6 +280,8 @@ pub fn view<'a>(
             Tab::AutoBattleData => t!(lang, "save-tab-auto-battle-data"),
             Tab::ProgramDeck => t!(lang, "save-tab-program-deck"),
             Tab::Party => t!(lang, "save-tab-party"),
+            Tab::Abilities => t!(lang, "save-tab-abilities"),
+            Tab::NoiseCards => t!(lang, "save-tab-noise-cards"),
         };
         let legality_errors = build_report
             .error_tabs
@@ -493,7 +497,12 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
         // The navi card copies as text only; the navicust grid also
         // copies as an image.
         Tab::Navicust => vec![ExtraKind::CopyImage, ExtraKind::Copy],
-        Tab::PatchCards | Tab::AutoBattleData | Tab::ProgramDeck | Tab::Party => vec![ExtraKind::Copy],
+        Tab::PatchCards
+        | Tab::AutoBattleData
+        | Tab::ProgramDeck
+        | Tab::Party
+        | Tab::Abilities
+        | Tab::NoiseCards => vec![ExtraKind::Copy],
         Tab::Cover => vec![],
     }
 }
