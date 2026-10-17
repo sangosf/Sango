@@ -815,6 +815,9 @@ pub fn chip_row<M: 'static>(
         .push(icon)
         .push(container(row![title, indicator_row].spacing(8).align_y(Alignment::Center)).width(Length::Fill))
         .push(element_icon);
+    if let Some(marks) = chip_marks_cell(loaded, chip_id) {
+        r = r.push(marks);
+    }
     if let Some(code_text) = code_text {
         r = r.push(code_text);
     }
@@ -1033,6 +1036,34 @@ pub fn with_chip_tooltip_issue<'a>(
 /// Element-icon / ATK / MB stat cells shared by both editor panes,
 /// matching the read-only chip list's columns. The MB cell collapses to
 /// nothing when the game doesn't use MB.
+/// The chip's marks beside its element (Star Force's sword, break and
+/// wind), in a cell as wide as the most any chip carries; `None` for a
+/// game whose chips carry none.
+pub fn chip_marks_cell<M: 'static>(loaded: &OpenSave, chip_id: Option<usize>) -> Option<Element<'static, M>> {
+    if loaded.max_chip_marks == 0 {
+        return None;
+    }
+    let mut marks = row![].spacing(0);
+    for h in chip_id
+        .and_then(|id| loaded.chip_marks.get(id))
+        .into_iter()
+        .flatten()
+    {
+        marks = marks.push(
+            Image::new(h.clone())
+                .width(Length::Fixed(28.0))
+                .height(Length::Fixed(28.0))
+                .filter_method(iced_image::FilterMethod::Nearest)
+                .content_fit(ContentFit::Contain),
+        );
+    }
+    Some(
+        container(marks)
+            .width(Length::Fixed(28.0 * loaded.max_chip_marks as f32))
+            .into(),
+    )
+}
+
 pub fn chip_stat_cells<'a>(loaded: &'a OpenSave, chip_id: usize, chips_have_mb: bool) -> [Element<'a, Action>; 3] {
     let info = loaded.assets.chip(chip_id);
     let element: Element<'a, Action> = info
@@ -1048,6 +1079,10 @@ pub fn chip_stat_cells<'a>(loaded: &'a OpenSave, chip_id: usize, chips_have_mb: 
                 .into()
         })
         .unwrap_or_else(|| Space::new().width(Length::Fixed(28.0)).into());
+    let element: Element<'a, Action> = match chip_marks_cell(loaded, Some(chip_id)) {
+        Some(marks) => row![element, marks].align_y(Alignment::Center).into(),
+        None => element,
+    };
     let power = info.as_ref().map(|i| i.attack_power()).unwrap_or(0);
     let mb = info.as_ref().map(|i| i.mb()).unwrap_or(0);
     let atk: Element<'a, Action> =

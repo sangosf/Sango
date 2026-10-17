@@ -1,5 +1,8 @@
-//! The DS cart's assets: the Battle Cards' stats, names and
-//! descriptions — what the folder view draws from.
+//! The DS cart's assets: the Battle Cards' stats, names, descriptions,
+//! pictures and element marks, the White Card sets, and the abilities,
+//! Noise Cards and Mega Weapons with their names and stats — what the
+//! editor's views draw from. Where each lives is the RE notes'
+//! `docs/save.md` and `docs/card_art.md`.
 //!
 //! The stats are the game's `gBattleCards` table in the ARM9 static
 //! image (16 bytes a card: class, element, version, flags, art ids,
@@ -12,8 +15,8 @@
 //! The pictures are in `card.bin`, an archive of the same shape: a
 //! card's table entry names the picture (shared by a card family) and
 //! its palette (one per card). See [`picture`] and the RE notes'
-//! `docs/card_art.md`. The small list icons the game draws aren't
-//! mapped, so a card's icon is its picture, scaled down.
+//! `docs/card_art.md`. The game's lists draw no per-card icon, so a
+//! card's icon is its picture, scaled down.
 
 use tango_gamesupport_common_dataview::nds;
 use tango_gamesupport_common_dataview::rom::ChipClass;
@@ -36,6 +39,23 @@ pub struct Offsets {
     descriptions: (&'static str, usize),
     /// The picture archive.
     pictures: &'static str,
+    /// The sprite archive and entry holding the element and property
+    /// marks (10 frames: none, fire, aqua, elec, wood, favorite, star,
+    /// sword, break, wind).
+    marks: (&'static str, usize),
+    /// `subscreen_infotbl.bin`: the Mega Weapon stats (entry 2), the
+    /// ability capacity records (entry 5) and the White Card sets
+    /// (entry 8).
+    infotbl: &'static str,
+    /// `gAbilityEffects` (RAM): an effect ID and a level per ability ID.
+    ability_effects: u32,
+    /// `gNoiseCards` (RAM): 100 records of 10 bytes.
+    noise_cards: u32,
+    ability_names: (&'static str, usize),
+    ability_descriptions: (&'static str, usize),
+    noise_card_names: (&'static str, usize),
+    mega_weapon_names: (&'static str, usize),
+    mega_weapon_descriptions: (&'static str, usize),
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -45,7 +65,73 @@ pub static CRRE_00: Offsets = Offsets {
     names: ("/datbin/eng/mess_static.bin", 15),
     descriptions: ("/datbin/eng/mess_sub.bin", 1),
     pictures: "/datbin/com/card.bin",
+    marks: ("/datbin/eng/subscreen_local.bin", 3),
+    infotbl: "/datbin/com/subscreen_infotbl.bin",
+    ability_effects: 0x020d9574,
+    noise_cards: 0x020e3f5c,
+    ability_names: ("/datbin/eng/mess_static.bin", 13),
+    ability_descriptions: ("/datbin/eng/mess_sub.bin", 7),
+    noise_card_names: ("/datbin/eng/mess_sub.bin", 65),
+    mega_weapon_names: ("/datbin/eng/mess_static.bin", 9),
+    mega_weapon_descriptions: ("/datbin/eng/mess_sub.bin", 4),
 };
+
+/// Ability IDs: 0x3800 up, one per effect and level.
+pub const FIRST_ABILITY: u16 = 0x3800;
+pub const NUM_ABILITIES: usize = 0xe7;
+/// Noise Cards are numbered 0-99.
+pub const NUM_NOISE_CARDS: usize = 100;
+/// Mega Weapons: item IDs 0x1800-0x1815.
+pub const FIRST_MEGA_WEAPON: u16 = 0x1800;
+pub const NUM_MEGA_WEAPONS: usize = 22;
+
+/// The marks' frames.
+pub const MARK_SWORD: usize = 7;
+pub const MARK_BREAK: usize = 8;
+pub const MARK_WIND: usize = 9;
+
+/// An ability: one level of one effect.
+#[derive(Clone, Debug)]
+pub struct Ability {
+    pub id: u16,
+    /// The effect the battle code checks; abilities of one effect at
+    /// different capacities share it.
+    pub effect: u16,
+    pub level: u8,
+    pub name: String,
+    pub description: String,
+    /// What it takes of the Ability Wave.
+    pub capacity: u16,
+    /// Abilities of one group replace each other when equipped (most
+    /// effects are a group of their own).
+    pub group: u8,
+}
+
+/// A Noise Card.
+#[derive(Clone, Debug)]
+pub struct NoiseCard {
+    pub number: u8,
+    /// 0 Hearts, 1 Diamonds, 2 Spades, 3 Clubs, 4 Joker.
+    pub suit: u8,
+    /// 1-13; 0 for the Jokers.
+    pub rank: u8,
+    /// The ability it gives.
+    pub ability: u16,
+    pub name: String,
+}
+
+/// A Mega Weapon: the Buster's starting levels and its extra effect.
+#[derive(Clone, Debug)]
+pub struct MegaWeapon {
+    pub id: u16,
+    pub name: String,
+    pub description: String,
+    pub attack: u8,
+    pub rapid: u8,
+    pub charge: u8,
+    /// 0 none; the others from the descriptions (RE notes `docs/save.md`).
+    pub effect: u8,
+}
 
 /// The cart image's ARM9 static binary, by RAM address.
 struct Arm9<'a> {
@@ -284,6 +370,47 @@ fn icon(picture: &image::RgbaImage) -> image::RgbaImage {
     image::imageops::resize(picture, w, h, image::imageops::FilterType::Lanczos3)
 }
 
+/// The menus' sprite file (the element and property marks): a header of
+/// offsets (tiles, palette, ...); the tile block opens with u16 tiles per
+/// frame, u16 tile count, u32 header size, then a (u16 tile count, u16
+/// first tile) pair per frame; the palette with u16 5, u16 1, then 16
+/// BGR555 colours, the first transparent. Frames are 2 tiles wide.
+fn marks(data: &[u8]) -> Vec<image::RgbaImage> {
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let half = |at: usize| data.get(at..at + 2).map(|b| u16::from_le_bytes(b.try_into().unwrap()) as usize);
+    let (Some(tiles_at), Some(palette_at)) = (word(0), word(4)) else {
+        return vec![];
+    };
+    let Some(header_size) = word(tiles_at + 4) else {
+        return vec![];
+    };
+    let colours: Vec<image::Rgba<u8>> = (0..16)
+        .map(|i| {
+            let c = half(palette_at + 4 + 2 * i).unwrap_or(0) as u32;
+            let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
+            image::Rgba([channel(0), channel(5), channel(10), if i == 0 { 0 } else { 0xff }])
+        })
+        .collect();
+    let tiles = tiles_at + header_size;
+    (0..10)
+        .map_while(|frame| {
+            let (count, first) = (half(tiles_at + 8 + 4 * frame)?, half(tiles_at + 10 + 4 * frame)?);
+            let mut img = image::RgbaImage::new(16, (count / 2 * 8) as u32);
+            for t in 0..count {
+                let tile = data.get(tiles + (first + t) * 32..tiles + (first + t) * 32 + 32)?;
+                for y in 0..8 {
+                    for x in 0..8 {
+                        let byte = tile[y * 4 + x / 2];
+                        let v = if x & 1 == 1 { byte >> 4 } else { byte & 0xf };
+                        img.put_pixel((t % 2 * 8 + x) as u32, (t / 2 * 8 + y) as u32, colours[v as usize]);
+                    }
+                }
+            }
+            Some(img)
+        })
+        .collect()
+}
+
 pub struct Assets {
     offsets: &'static Offsets,
     cards: Vec<[u8; 16]>,
@@ -291,6 +418,11 @@ pub struct Assets {
     descriptions: Vec<String>,
     /// Each card's picture and icon, by card ID - 1.
     pictures: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
+    marks: Vec<image::RgbaImage>,
+    white_cards: Vec<[u16; 4]>,
+    abilities: Vec<Ability>,
+    noise_cards: Vec<NoiseCard>,
+    mega_weapons: Vec<MegaWeapon>,
 }
 
 impl Assets {
@@ -324,13 +456,144 @@ impl Assets {
                 .map(|m| decode(m))
                 .collect::<Vec<_>>()
         };
+        let marks = archive_entry(cart.file(offsets.marks.0), offsets.marks.1)
+            .map(|d| marks(&d))
+            .unwrap_or_default();
+        let infotbl = |entry: usize| archive_entry(cart.file(offsets.infotbl), entry).unwrap_or_default();
+        let u16_at = |data: &[u8], at: usize| {
+            data.get(at..at + 2)
+                .map(|b| u16::from_le_bytes(b.try_into().unwrap()))
+                .unwrap_or(0)
+        };
+
+        let white_cards = infotbl(8)
+            .chunks_exact(8)
+            .map(|set| std::array::from_fn(|i| u16_at(set, 2 * i)))
+            .collect();
+
+        // Each ability ID: an effect and a level (gAbilityEffects), the
+        // effect's name and capacity record (14 bytes: u8, u8 group, u8
+        // levels, u8, then a u16 capacity per level).
+        let ability_names = text(offsets.ability_names);
+        let ability_descriptions = text(offsets.ability_descriptions);
+        let records = infotbl(5);
+        let effects = arm9.get(offsets.ability_effects);
+        let abilities = (0..NUM_ABILITIES)
+            .map_while(|i| {
+                let effect = u16_at(effects.get(4 * i..4 * i + 4)?, 0);
+                let level = u16_at(effects.get(4 * i..4 * i + 4)?, 2) as usize;
+                let index = effect.checked_sub(FIRST_ABILITY)? as usize;
+                let record = records.get(index * 14..index * 14 + 14)?;
+                Some(Ability {
+                    id: FIRST_ABILITY + i as u16,
+                    effect,
+                    level: level as u8,
+                    name: ability_names.get(index).cloned().unwrap_or_default(),
+                    description: ability_descriptions.get(index).cloned().unwrap_or_default(),
+                    capacity: u16_at(record, 4 + 2 * level.min(4)),
+                    group: record[1],
+                })
+            })
+            .collect();
+
+        let noise_card_names = text(offsets.noise_card_names);
+        let noise_table = arm9.get(offsets.noise_cards);
+        let noise_cards = (0..NUM_NOISE_CARDS)
+            .map_while(|i| {
+                let r = noise_table.get(10 * i..10 * i + 10)?;
+                Some(NoiseCard {
+                    number: r[0],
+                    suit: r[2],
+                    rank: r[3],
+                    ability: u16_at(r, 4),
+                    name: noise_card_names.get(i).cloned().unwrap_or_default(),
+                })
+            })
+            .collect();
+
+        let weapon_names = text(offsets.mega_weapon_names);
+        let weapon_descriptions = text(offsets.mega_weapon_descriptions);
+        let weapon_stats = infotbl(2);
+        let mega_weapons = (0..NUM_MEGA_WEAPONS)
+            .map_while(|i| {
+                let s = weapon_stats.get(5 * i..5 * i + 5)?;
+                Some(MegaWeapon {
+                    id: FIRST_MEGA_WEAPON + i as u16,
+                    name: weapon_names.get(i).cloned().unwrap_or_default(),
+                    description: weapon_descriptions.get(i).cloned().unwrap_or_default(),
+                    attack: s[0],
+                    rapid: s[1],
+                    charge: s[2],
+                    effect: s[3],
+                })
+            })
+            .collect();
+
         Self {
             offsets,
             cards,
             names: text(offsets.names),
             descriptions: text(offsets.descriptions),
             pictures,
+            marks,
+            white_cards,
+            abilities,
+            noise_cards,
+            mega_weapons,
         }
+    }
+
+    /// White Card set `n`'s four cards, or `None` past the table (the
+    /// game reads those as the empty set 0).
+    pub fn white_card_set(&self, n: usize) -> Option<[u16; 4]> {
+        self.white_cards.get(n).copied()
+    }
+
+    pub fn num_white_card_sets(&self) -> usize {
+        self.white_cards.len()
+    }
+
+    pub fn ability(&self, id: u16) -> Option<&Ability> {
+        self.abilities.get(id.checked_sub(FIRST_ABILITY)? as usize)
+    }
+
+    pub fn abilities(&self) -> &[Ability] {
+        &self.abilities
+    }
+
+    pub fn noise_card(&self, number: usize) -> Option<&NoiseCard> {
+        self.noise_cards.get(number)
+    }
+
+    pub fn noise_cards(&self) -> &[NoiseCard] {
+        &self.noise_cards
+    }
+
+    pub fn mega_weapon(&self, id: u16) -> Option<&MegaWeapon> {
+        self.mega_weapons.get(id.checked_sub(FIRST_MEGA_WEAPON)? as usize)
+    }
+
+    pub fn mega_weapons(&self) -> &[MegaWeapon] {
+        &self.mega_weapons
+    }
+
+    /// A mark frame (see [`Offsets::marks`]).
+    pub fn mark(&self, frame: usize) -> Option<&image::RgbaImage> {
+        self.marks.get(frame)
+    }
+
+    /// A card's property marks, in the game's order: sword (flag 0x80),
+    /// break (0x100), wind (0x400).
+    pub fn card_marks(&self, id: usize) -> Vec<usize> {
+        let Some(card) = self.raw(id) else {
+            return vec![];
+        };
+        let flags = u16::from_le_bytes([card[2], card[3]]);
+        [(0x0080, MARK_SWORD), (0x0100, MARK_BREAK), (0x0400, MARK_WIND)]
+            .into_iter()
+            .filter(|(bit, _)| flags & bit != 0)
+            .map(|(_, mark)| mark)
+            .collect()
     }
 
     fn raw(&self, id: usize) -> Option<&[u8; 16]> {
@@ -372,6 +635,19 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
     /// Battle Cards, without codes.
     fn chips_are_cards(&self) -> bool {
         true
+    }
+
+    /// The game's element marks, by its own numbering (0 none, 1 fire, 2
+    /// aqua, 3 elec, 4 wood).
+    fn element_icon(&self, id: usize) -> Option<image::RgbaImage> {
+        (id < 5).then(|| self.marks.get(id).cloned()).flatten()
+    }
+
+    fn chip_marks(&self, id: usize) -> Vec<image::RgbaImage> {
+        self.card_marks(id)
+            .into_iter()
+            .filter_map(|m| self.marks.get(m).cloned())
+            .collect()
     }
 }
 
@@ -482,12 +758,43 @@ mod tests {
         // Standard, Mega, Giga: the shown sizes.
         assert_eq!(card(0x001).image().dimensions(), (72, 54));
         assert_eq!(card(0x0c4).image().dimensions(), (108, 84), "WingBlade, a Giga card");
+        // The White Card set of the Libra saves (RE notes docs/save.md).
+        assert_eq!(assets.num_white_card_sets(), 97);
+        let set = assets.white_card_set(0x3a).unwrap();
+        let names: Vec<_> = set.iter().map(|&c| card(c as usize).name().unwrap()).collect();
+        assert_eq!(names, ["Bushido3", "Bushido3", "Bushido2", "Bushido1"]);
+        // Abilities: 0x3892 is UndrShrt's level 1; SprArmr level 1 costs 700.
+        let undershirt = assets.ability(0x3892).unwrap();
+        assert_eq!((undershirt.effect, undershirt.level, undershirt.name.as_str()), (0x3800, 1, "UndrShrt"));
+        assert_eq!(assets.ability(0x3896).unwrap().capacity, 700);
+        assert_eq!(assets.abilities().len(), NUM_ABILITIES);
+        // Noise Cards and Mega Weapons.
+        assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
+        assert!(!assets.noise_card(0x43).unwrap().name.is_empty());
+        let fang = assets.mega_weapon(0x1812).unwrap();
+        assert_eq!(
+            (fang.name.as_str(), fang.attack, fang.rapid, fang.charge, fang.effect),
+            ("WhiteFang", 1, 3, 3, 20)
+        );
+        // The element and property marks.
+        assert!(assets.element_icon(3).is_some_and(|i| i.dimensions() == (16, 16)));
+        assert!((0..assets.num_chips()).any(|id| assets.card_marks(id).contains(&MARK_SWORD)));
+        eprintln!(
+            "noise 0x43: {:?}; ability 0x38c6: {:?}",
+            assets.noise_card(0x43),
+            assets.ability(0x38c6)
+        );
         let with_pictures = (1..=LAST_CARD).filter(|&id| assets.pictures(id).is_some()).count();
         eprintln!("{with_pictures} cards with a picture");
         if let Ok(dir) = std::env::var("SF3_ART_OUT") {
             for id in [0x001, 0x089, 0x0c4, 0x0d0, 0x112, 0x18d] {
                 card(id).image().save(format!("{dir}/{id:03x}.png")).unwrap();
                 card(id).icon().save(format!("{dir}/{id:03x}_icon.png")).unwrap();
+            }
+            for frame in 0..10 {
+                if let Some(mark) = assets.mark(frame) {
+                    mark.save(format!("{dir}/mark{frame}.png")).unwrap();
+                }
             }
         }
     }

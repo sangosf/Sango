@@ -22,6 +22,12 @@ pub struct OpenSave {
     /// Full-size chip images (variable dimensions) for hover previews.
     pub chip_images: Vec<Option<(u32, u32, iced_image::Handle)>>,
     pub element_icons: HashMap<usize, iced_image::Handle>,
+    /// Each chip's marks beside its element (see `Assets::chip_marks`),
+    /// cropped like the element icons, by chip id.
+    pub chip_marks: Vec<Vec<iced_image::Handle>>,
+    /// The most marks any chip carries: the width every row keeps for
+    /// them, so the columns after stay lined up.
+    pub max_chip_marks: usize,
     pub navi_emblems: HashMap<usize, iced_image::Handle>,
     /// Signature color per navi, extracted from its emblem pixels —
     /// drives the Link Navi card's plate/glow tint. Missing when the
@@ -134,6 +140,17 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
         }));
     }
 
+    let chip_marks: Vec<Vec<iced_image::Handle>> = (0..assets.num_chips())
+        .map(|id| {
+            assets
+                .chip_marks(id)
+                .iter()
+                .map(|img| cropped_handle(img, 1, 1, 14, 14))
+                .collect()
+        })
+        .collect();
+    let max_chip_marks = chip_marks.iter().map(Vec::len).max().unwrap_or(0);
+
     // Element icons: element ids are sparse; try the small id space.
     let mut element_icons = HashMap::new();
     for id in 0..32 {
@@ -203,6 +220,8 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
         chip_icons,
         chip_images,
         element_icons,
+        chip_marks,
+        max_chip_marks,
         navi_emblems,
         navi_accents,
         navicust_render,

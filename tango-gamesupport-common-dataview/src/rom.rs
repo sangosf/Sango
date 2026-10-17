@@ -239,6 +239,12 @@ pub trait Assets: crate::save::AsAny {
         let _ = id;
         None
     }
+    /// Marks a chip carries beside its element, as 16x16 sprites drawn
+    /// in this order (Star Force's sword, break and wind cards).
+    fn chip_marks(&self, id: usize) -> Vec<image::RgbaImage> {
+        let _ = id;
+        vec![]
+    }
     fn patch_card56(&self, id: usize) -> Option<Box<dyn PatchCard56 + '_>> {
         let _ = id;
         None

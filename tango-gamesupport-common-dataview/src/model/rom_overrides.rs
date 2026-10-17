@@ -176,6 +176,9 @@ impl crate::rom::Assets for OverridenAssets {
     fn element_icon(&self, id: usize) -> Option<image::RgbaImage> {
         self.assets.element_icon(id)
     }
+    fn chip_marks(&self, id: usize) -> Vec<image::RgbaImage> {
+        self.assets.chip_marks(id)
+    }
     fn patch_card56<'a>(&'a self, id: usize) -> Option<Box<dyn crate::rom::PatchCard56 + 'a>> {
         self.assets.patch_card56(id).map(|patch_card56| {
             Box::new(OverridenPatchCard56 {
