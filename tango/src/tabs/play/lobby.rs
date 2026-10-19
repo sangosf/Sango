@@ -463,14 +463,14 @@ impl<'a> Lobby<'a> {
             side_card(
                 lang,
                 t!(lang, "play-you"),
-                t!(lang, "lobby-blind-self-on"),
+                t!(lang, "lobby-reveal-self-on"),
                 Some(self.state.local.as_ref().unwrap_or(&self.local_fallback)),
                 self.ready.local_ready && !failed,
             ),
             side_card(
                 lang,
                 t!(lang, "play-opponent"),
-                t!(lang, "lobby-blind-peer-on"),
+                t!(lang, "lobby-reveal-peer-on"),
                 self.state.remote.as_ref(),
                 self.ready.remote_ready && !failed,
             ),
@@ -562,11 +562,12 @@ impl<'a> Lobby<'a> {
         );
 
         // Reveal-setup checkbox, as the legacy app's
-        // `play-details-reveal-setup`: checked (the default) shows your
-        // setup, unchecked blinds it. Each side picks independently.
-        // This is only YOUR toggle; what each side has picked shows
-        // as the crossed-out eye on their matchup card (yours appears
-        // when you uncheck this, which is what teaches the opponent's),
+        // `play-details-reveal-setup`: checked shows your setup,
+        // unchecked (the default) blinds it. Each side picks
+        // independently. This is only YOUR toggle; what each side has
+        // picked shows as the green eye on their matchup card (yours
+        // appears when you check this, which is what teaches the
+        // opponent's),
         // so the cluster carries no peer state to reflow or decode.
         // Part of the committed terms (it crosses the wire and voids
         // commits), so it locks with the picker while `inert`. Unlike
@@ -804,16 +805,16 @@ fn gated<T>(inert: bool, live: fn(T) -> Message) -> fn(T) -> Message {
 
 /// Compact "you / opponent" card — a 2-line waiting placeholder that
 /// grows to 3 lines once that side's settings land. `ready` lights the
-/// dot and tints the nickname when that side has committed. A red
-/// crossed-out eye rides the nickname row while that side is blinding
-/// their setup — the same indicator on both cards, so your own card
-/// (which gains it when you tick the blind checkbox) teaches what the
-/// opponent's means; `blind_tip` is the side-appropriate sentence for
-/// its tooltip.
+/// dot and tints the nickname when that side has committed. A green
+/// eye rides the nickname row while that side is revealing their
+/// setup — the same indicator on both cards, so your own card (which
+/// gains it when you tick Reveal setup) teaches what the opponent's
+/// means; `reveal_tip` is the side-appropriate sentence for its
+/// tooltip.
 fn side_card(
     lang: &LanguageIdentifier,
     label: String,
-    blind_tip: String,
+    reveal_tip: String,
     settings: Option<&Settings>,
     ready: bool,
 ) -> Element<'static, Message> {
@@ -842,23 +843,21 @@ fn side_card(
     } else {
         |_theme: &iced::Theme| iced::widget::text::Style { color: None }
     };
-    // The blind eye rides the nickname row at heading size, danger
-    // tinted — a red crossed-out eye is the universal "you can't see
-    // this", and red keeps it apart from the lobby's primary "lit"
-    // cues (the ready dot, the tinted nickname). The title-size
-    // nickname dominates the row's height, so the eye appearing
-    // still moves nothing.
+    // The reveal eye rides the nickname row at heading size, success
+    // tinted — a green open eye reads as "you can see this". The
+    // title-size nickname dominates the row's height, so the eye
+    // appearing still moves nothing.
     let mut name_row = row![text(settings.nickname.clone()).size(TEXT_TITLE).style(nickname_style)]
         .spacing(8)
         .align_y(Alignment::Center);
-    if settings.blind_setup {
+    if !settings.blind_setup {
         name_row = name_row.push(
             iced::widget::tooltip(
-                Icon::EyeOff
+                Icon::Eye
                     .widget()
                     .size(TEXT_HEADING)
-                    .style(widgets::danger_text_style),
-                widgets::tooltip_bubble(blind_tip),
+                    .style(widgets::success_text_style),
+                widgets::tooltip_bubble(reveal_tip),
                 iced::widget::tooltip::Position::Top,
             )
             .gap(4),

@@ -428,8 +428,9 @@ pub struct Config {
     /// Last "blind my setup from the opponent" choice made in the
     /// netplay lobby. Seeded into `LobbyState::blind_setup` at connect
     /// time so the checkbox comes back the way the user last left it;
-    /// each lobby remains independently toggleable thereafter.
-    #[serde(default)]
+    /// each lobby remains independently toggleable thereafter. Blind
+    /// (Reveal setup off) until the user picks otherwise.
+    #[serde(default = "default_true")]
     pub last_blind_setup: bool,
     /// Slide the opponent's setup drawer open automatically at PvP
     /// match start (when they haven't blinded their setup). Off, the
@@ -488,7 +489,7 @@ impl Default for Config {
             volume: default_volume(),
             frame_delay: default_frame_delay(),
             relay_mode: RelayMode::default(),
-            last_blind_setup: false,
+            last_blind_setup: true,
             show_opponent_setup: false,
             sf3_direct_input: true,
             input_mapping: crate::platform::input::Mapping::default(),
