@@ -207,4 +207,6 @@ pub enum Action {
     AbilityFilterChanged(String),
     /// Library pane: the sort order changed.
     AbilitySortChanged(AbilitySort),
+    /// Library pane: list only each ability's cheapest P value, or all.
+    ToggleAbilityCheapestOnly(bool),
 }

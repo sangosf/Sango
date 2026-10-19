@@ -87,6 +87,9 @@ pub struct State {
     /// Sort order for the Star Force ability library pane (persistent
     /// preference).
     pub ability_sort: AbilitySort,
+    /// Star Force ability library: list only each ability's cheapest P
+    /// value (persistent preference).
+    pub ability_cheapest_only: bool,
     /// Entrance restarted on each sub-tab switch — the tab body
     /// (and the per-tab extras in the strip's tail) slides in,
     /// direction following the strip's order like the app's
@@ -183,6 +186,7 @@ impl State {
             patch_card56_sort: PatchCard56Sort::Id,
             auto_battle_data_sort: AutoBattleDataSort::Id,
             ability_sort: AbilitySort::Id,
+            ability_cheapest_only: false,
             enter: crate::anim::Enter::default(),
             // Vertical: the entrance below is a save arriving. Sub-tab
             // switches re-aim it horizontally as they fold.
@@ -351,6 +355,7 @@ impl State {
         self.patch_card56_sort = other.patch_card56_sort;
         self.auto_battle_data_sort = other.auto_battle_data_sort;
         self.ability_sort = other.ability_sort;
+        self.ability_cheapest_only = other.ability_cheapest_only;
     }
 
     /// Enter the global save edit mode. It's a single toggle for the whole
@@ -655,6 +660,10 @@ impl State {
             }
             Action::AbilitySortChanged(s) => {
                 self.ability_sort = *s;
+                iced::Task::none()
+            }
+            Action::ToggleAbilityCheapestOnly(on) => {
+                self.ability_cheapest_only = *on;
                 iced::Task::none()
             }
             // Toggle the navi picker, which shows over the [tab strip + body]

@@ -18,7 +18,7 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{with_ability, SetAbilities};
 use tango_gamesupport_sf3_dataview::rom;
-use tango_gamesupport_sf3_dataview::save::{Save, NUM_ABILITY_SLOTS};
+use tango_gamesupport_sf3_dataview::save::{Save, Version, NUM_ABILITY_SLOTS};
 use unic_langid::LanguageIdentifier;
 
 /// A P value of 3000 is the capacity table's "no such level".
@@ -30,6 +30,13 @@ const DO_NOTHING: [u16; 6] = [0x3874, 0x3877, 0x387a, 0x387d, 0x3880, 0x3883];
 /// stripes.
 const MEGA_CLASS: u16 = 0x386f;
 const GIGA_CLASS: u16 = 0x3871;
+/// The abilities the game gives only once, so only one can be equipped:
+/// HP+500 at 450 and 350 P, Mega Class +1 at 270 and 200 P, Giga Class
+/// +1 at 400 P, Ace (Joker) Program and Humor Word.
+const UNIQUE: [u16; 7] = [0x38d9, 0x38e5, 0x38da, 0x38e6, 0x38db, ACE_PROGRAM, 0x382b];
+/// Ace Program, Joker Program on Red Joker (the cart's text names it
+/// AcePrgm in both).
+const ACE_PROGRAM: u16 = 0x382a;
 
 pub fn save_of(loaded: &OpenSave) -> Option<&Save> {
     loaded.save.as_ref().as_any().downcast_ref::<Save>()
@@ -58,7 +65,10 @@ fn group(cart: &rom::Assets, id: u16) -> u8 {
     cart.ability(id).map_or(0, |a| a.group)
 }
 
-fn name(cart: &rom::Assets, id: u16) -> String {
+fn name(cart: &rom::Assets, joker: bool, id: u16) -> String {
+    if joker && cart.ability(id).is_some_and(|a| a.effect == ACE_PROGRAM) {
+        return "JokrPrgm".into();
+    }
     cart.ability(id)
         .map(|a| a.name.clone())
         .filter(|n| !n.is_empty())
@@ -75,15 +85,20 @@ fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
     }
 }
 
+/// Whether the save is Red Joker's, where Ace Program is Joker Program.
+fn joker(save: &Save) -> bool {
+    save.version() == Version::RedJoker
+}
+
 /// The equipped abilities, empty slots dropped.
 fn packed(save: &Save) -> Vec<u16> {
     save.equipped_abilities().into_iter().filter(|&a| a != 0).collect()
 }
 
 /// An ability's name and P value, in the cells every list here shares.
-fn cells<'a>(cart: &rom::Assets, id: u16) -> [Element<'a, Action>; 2] {
+fn cells<'a>(cart: &rom::Assets, joker: bool, id: u16) -> [Element<'a, Action>; 2] {
     [
-        text(name(cart, id)).size(TEXT_BODY).width(Fill).into(),
+        text(name(cart, joker, id)).size(TEXT_BODY).width(Fill).into(),
         container(text(format!("{} P", p_value(cart, id))).size(TEXT_BODY))
             .width(Length::Fixed(64.0))
             .align_x(iced::alignment::Horizontal::Right)
@@ -174,7 +189,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     .padding(style::HEADER_PADDING);
     let mut list = column![].spacing(1);
     for (i, id) in packed(save).into_iter().enumerate() {
-        let [name, p] = cells(cart, id);
+        let [name, p] = cells(cart, joker(save), id);
         let inner = row![name, p]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
@@ -224,7 +239,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             Some(&id) => {
                 let mut rest = equipped.clone();
                 rest.remove(slot);
-                let [name, p] = cells(cart, id);
+                let [name, p] = cells(cart, joker(save), id);
                 let inner = row![name, p, remove_button(set(rest))]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
@@ -275,8 +290,9 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let filter = edit.ability_filter.to_lowercase();
     let mut library = column![].spacing(1);
     let mut shown = 0usize;
-    for a in sorted_library(cart, state.ability_sort) {
-        if !filter.is_empty() && !a.name.to_lowercase().contains(filter.as_str()) {
+    let joker = joker(save);
+    for a in sorted_library(cart, state.ability_sort, state.ability_cheapest_only) {
+        if !filter.is_empty() && !name(cart, joker, a.id).to_lowercase().contains(filter.as_str()) {
             continue;
         }
         let next = with_ability(&equipped, a.id, |id| group(cart, id));
@@ -286,6 +302,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let issue = match &next {
             None => Some(t!(lang, "ability-cannot-add-full")),
             Some(_) if replaced == Some(a.id) => Some(t!(lang, "ability-equipped")),
+            Some(_) if UNIQUE.contains(&a.id) && equipped.contains(&a.id) => Some(t!(lang, "ability-unique-equipped")),
             Some(next) => {
                 let cost = a.capacity as u32;
                 let after = total_p(cart, next);
@@ -303,11 +320,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             t!(
                 lang,
                 "ability-replaces",
-                ability = format!("{} ({} P)", name(cart, r), p_value(cart, r))
+                ability = format!("{} ({} P)", name(cart, joker, r), p_value(cart, r))
             )
         });
         let on_add = next.filter(|_| issue.is_none()).map(set);
-        library = library.push(library_row(cart, a.id, shown, on_add, note, issue));
+        library = library.push(library_row(cart, joker, a.id, shown, on_add, note, issue));
         shown += 1;
     }
     let library_header = library_header(
@@ -320,7 +337,22 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         sort_label,
         Action::AbilitySortChanged,
     );
-    editor_panes(slots_pane, editor_pane(library_header, library))
+    let cheapest_only = container(
+        iced::widget::checkbox(state.ability_cheapest_only)
+            .label(t!(lang, "ability-cheapest-only"))
+            .on_toggle(Action::ToggleAbilityCheapestOnly)
+            .size(TEXT_BODY)
+            .text_size(12)
+            .style(widgets::chunky_checkbox),
+    )
+    .width(Fill)
+    .padding(iced::Padding {
+        top: 0.0,
+        right: 12.0,
+        bottom: 8.0,
+        left: 12.0,
+    });
+    editor_panes(slots_pane, editor_pane(column![library_header, cheapest_only], library))
 }
 
 fn sort_label(sort: AbilitySort, lang: &LanguageIdentifier) -> String {
@@ -333,8 +365,15 @@ fn sort_label(sort: AbilitySort, lang: &LanguageIdentifier) -> String {
 }
 
 /// Every ability the wave can take, in `sort` order; ties go by ID.
-fn sorted_library(cart: &rom::Assets, sort: AbilitySort) -> Vec<&rom::Ability> {
-    let mut list: Vec<&rom::Ability> = cart.abilities().iter().filter(|a| equippable(a)).collect();
+/// `cheapest_only` keeps, of each ability, only its cheapest P value
+/// ([`cheapest`]).
+fn sorted_library(cart: &rom::Assets, sort: AbilitySort, cheapest_only: bool) -> Vec<&rom::Ability> {
+    let all: Vec<&rom::Ability> = cart.abilities().iter().filter(|a| equippable(a)).collect();
+    let mut list: Vec<&rom::Ability> = all
+        .iter()
+        .copied()
+        .filter(|a| !cheapest_only || cheapest(&all, a))
+        .collect();
     match sort {
         AbilitySort::Id => list.sort_by_key(|a| a.id),
         AbilitySort::IdDescending => list.sort_by_key(|a| std::cmp::Reverse(a.id)),
@@ -344,11 +383,33 @@ fn sorted_library(cart: &rom::Assets, sort: AbilitySort) -> Vec<&rom::Ability> {
     list
 }
 
+/// Whether `a` is the cheapest of its ability (the abilities of its
+/// effect, one per P value) worth listing: the cheapest of the ones the
+/// game gives more than once, and any unique one cheaper still, since it
+/// can be had only once. With no unique one cheaper, the unique ones show
+/// too.
+fn cheapest(all: &[&rom::Ability], a: &rom::Ability) -> bool {
+    let same: Vec<&rom::Ability> = all.iter().copied().filter(|b| b.effect == a.effect).collect();
+    let min_overall = same.iter().map(|b| b.capacity).min().unwrap_or(a.capacity);
+    let min_repeatable = same
+        .iter()
+        .filter(|b| !UNIQUE.contains(&b.id))
+        .map(|b| b.capacity)
+        .min()
+        .unwrap_or(min_overall);
+    if UNIQUE.contains(&a.id) {
+        min_repeatable == min_overall || a.capacity < min_repeatable
+    } else {
+        a.capacity == min_repeatable
+    }
+}
+
 /// One library row: the whole row equips the ability. One that can't be
 /// equipped is washed out like the folder library's, its tooltip saying
 /// why.
 fn library_row<'a>(
     cart: &rom::Assets,
+    joker: bool,
     id: u16,
     row_idx: usize,
     on_add: Option<Action>,
@@ -356,7 +417,7 @@ fn library_row<'a>(
     issue: Option<String>,
 ) -> Element<'a, Action> {
     let accent = accent(cart, id);
-    let [name, p] = cells(cart, id);
+    let [name, p] = cells(cart, joker, id);
     let inner = row![name, p]
         .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))
@@ -408,7 +469,7 @@ pub fn as_text(loaded: &OpenSave) -> Option<String> {
     let equipped = packed(save);
     let mut out = String::new();
     for &id in &equipped {
-        out.push_str(&format!("{}\t{}\n", name(cart, id), p_value(cart, id)));
+        out.push_str(&format!("{}\t{}\n", name(cart, joker(save), id), p_value(cart, id)));
     }
     out.push_str(&format!("{} / {} P\n", total_p(cart, &equipped), save.link_power()));
     Some(out)
