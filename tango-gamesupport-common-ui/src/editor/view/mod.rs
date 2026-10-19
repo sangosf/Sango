@@ -93,7 +93,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::AutoBattleData => Icon::Bot,
         Tab::ProgramDeck => Icon::Network,
         Tab::Party => Icon::Users,
-        Tab::Abilities => Icon::Sparkles,
+        Tab::Abilities => Icon::FileText,
         Tab::NoiseCards => Icon::Spade,
     }
 }
