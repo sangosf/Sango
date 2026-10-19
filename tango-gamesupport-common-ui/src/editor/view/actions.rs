@@ -1,6 +1,6 @@
 //! Save-editor inputs and effects returned to the host.
 
-use super::{AbilitySort, AutoBattleDataSort, LibrarySort, NavicustSort, PatchCard56Sort, Tab};
+use super::{AbilitySort, AutoBattleDataSort, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort, Tab};
 
 /// What the host must do in response to an applied [`Action`] —
 /// everything the save view can't do itself because it needs App-level
@@ -209,4 +209,9 @@ pub enum Action {
     AbilitySortChanged(AbilitySort),
     /// Library pane: list only each ability's cheapest P value, or all.
     ToggleAbilityCheapestOnly(bool),
+    // ----- Star Force 3 Noise Card editor (only emitted when `editable` is set) -----
+    /// Library pane: the filter text changed.
+    NoiseCardFilterChanged(String),
+    /// Library pane: the sort order changed.
+    NoiseCardSortChanged(NoiseCardSort),
 }

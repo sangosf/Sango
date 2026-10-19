@@ -25,6 +25,9 @@ pub enum Tab {
     /// Star Force's equipped abilities (the Ability Wave). That game's
     /// alone, answered by its UI crate like [`Tab::Party`].
     Abilities,
+    /// Star Force 3's five equipped Noise Cards, answered by its UI crate
+    /// like [`Tab::Abilities`].
+    NoiseCards,
 }
 
 impl Tab {
@@ -35,7 +38,7 @@ impl Tab {
     /// there.
     pub fn editable_on(self, e: &crate::model::Editability) -> bool {
         match self {
-            Tab::Cover | Tab::Party | Tab::Abilities => false,
+            Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards => false,
             Tab::Navicust => e.navicust,
             Tab::Folder | Tab::ProgramDeck => e.folder,
             Tab::PatchCards => e.patch_cards,
@@ -90,6 +93,9 @@ pub struct State {
     /// Star Force ability library: list only each ability's cheapest P
     /// value (persistent preference).
     pub ability_cheapest_only: bool,
+    /// Sort order for the Star Force 3 Noise Card library pane
+    /// (persistent preference).
+    pub noise_card_sort: NoiseCardSort,
     /// Entrance restarted on each sub-tab switch — the tab body
     /// (and the per-tab extras in the strip's tail) slides in,
     /// direction following the strip's order like the app's
@@ -151,6 +157,8 @@ pub struct EditState {
     pub auto_battle_data_filter: String,
     /// Star Force ability editor: library filter text.
     pub ability_filter: String,
+    /// Star Force 3 Noise Card editor: library filter text.
+    pub noise_card_filter: String,
     /// Slot-targeted editors (BCC's program deck board): the deck slot
     /// the library pane is currently aimed at, or `None` when no slot is
     /// picked. Slot indexes are the game's `ChipsView` slot indexes.
@@ -187,6 +195,7 @@ impl State {
             auto_battle_data_sort: AutoBattleDataSort::Id,
             ability_sort: AbilitySort::Id,
             ability_cheapest_only: true,
+            noise_card_sort: NoiseCardSort::Number,
             enter: crate::anim::Enter::default(),
             // Vertical: the entrance below is a save arriving. Sub-tab
             // switches re-aim it horizontally as they fold.
@@ -306,6 +315,26 @@ impl AbilitySort {
     ];
 }
 
+/// Sort order for the Star Force 3 Noise Card editor's library pane:
+/// by card number (the game's own order, suit then rank) either way
+/// round, by name, or by effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoiseCardSort {
+    Number,
+    NumberDescending,
+    Name,
+    Effect,
+}
+
+impl NoiseCardSort {
+    pub const ALL: [NoiseCardSort; 4] = [
+        NoiseCardSort::Number,
+        NoiseCardSort::NumberDescending,
+        NoiseCardSort::Name,
+        NoiseCardSort::Effect,
+    ];
+}
+
 /// A navicust part picked up from the palette: its id plus the
 /// orientation + compression it'll be dropped with. Lives in the
 /// save-view state because the palette (which sets it) and the editor
@@ -355,6 +384,7 @@ impl State {
         self.patch_card56_sort = other.patch_card56_sort;
         self.auto_battle_data_sort = other.auto_battle_data_sort;
         self.ability_sort = other.ability_sort;
+        self.noise_card_sort = other.noise_card_sort;
         self.ability_cheapest_only = other.ability_cheapest_only;
     }
 
@@ -664,6 +694,17 @@ impl State {
             }
             Action::ToggleAbilityCheapestOnly(on) => {
                 self.ability_cheapest_only = *on;
+                iced::Task::none()
+            }
+            // ----- Star Force 3 Noise Card editor: state-local folds -----
+            Action::NoiseCardFilterChanged(s) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.noise_card_filter = s.clone();
+                }
+                iced::Task::none()
+            }
+            Action::NoiseCardSortChanged(s) => {
+                self.noise_card_sort = *s;
                 iced::Task::none()
             }
             // Toggle the navi picker, which shows over the [tab strip + body]

@@ -1,8 +1,9 @@
 //! Star Force 3's save editor: the shared editor over the views the
-//! save exposes (the folders and the card list), the Abilities tab, and
-//! the card list's anti-cheat cleanup in the edit bar.
+//! save exposes (the folders and the card list), the Abilities and Noise
+//! Cards tabs, and the card list's anti-cheat cleanup in the edit bar.
 
 mod abilities;
+mod noise_cards;
 
 use std::sync::Arc;
 
@@ -19,19 +20,22 @@ pub struct Ui;
 pub static SAVE_EDITOR: SaveEditorShell<Ui> = SaveEditorShell(Ui);
 
 impl GameSaveEditor for Ui {
-    /// The shared tabs, then the Abilities, which need the save and the
-    /// cart's ability tables.
+    /// The shared tabs, then the Abilities and the Noise Cards, which
+    /// need the save and the cart's tables.
     fn tabs(&self, loaded: &OpenSave) -> Vec<Tab> {
         let mut tabs = sv::standard_tabs(loaded.save.as_ref());
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
             tabs.push(Tab::Abilities);
+            tabs.push(Tab::NoiseCards);
         }
         tabs
     }
 
     fn tab_editable(&self, tab: Tab, loaded: &OpenSave) -> bool {
         match tab {
-            Tab::Abilities => abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some(),
+            Tab::Abilities | Tab::NoiseCards => {
+                abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
+            }
             tab => tab.editable_on(&loaded.editability),
         }
     }
@@ -45,6 +49,7 @@ impl GameSaveEditor for Ui {
     ) -> iced::Element<'a, Action> {
         match tab {
             Tab::Abilities => abilities::render(lang, loaded),
+            Tab::NoiseCards => noise_cards::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -58,6 +63,7 @@ impl GameSaveEditor for Ui {
     ) -> iced::Element<'a, Action> {
         match tab {
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
+            Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }
@@ -65,6 +71,7 @@ impl GameSaveEditor for Ui {
     fn tab_as_text(&self, lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
         match tab {
             Tab::Abilities => abilities::as_text(loaded),
+            Tab::NoiseCards => noise_cards::as_text(loaded),
             tab => sv::standard_as_text(lang, tab, loaded, opts),
         }
     }

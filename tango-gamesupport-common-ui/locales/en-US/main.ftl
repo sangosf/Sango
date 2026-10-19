@@ -154,6 +154,19 @@ ability-equipped = Already equipped.
 ability-unique-equipped = Already equipped; the game gives only one.
 ability-cheapest-only = Show cheapest P Cost only
 ability-over-capacity = The equipped abilities take { $used } P; the Link Power is { $capacity } P.
+
+save-tab-noise-cards = Noise Cards
+
+# Star Force 3: the five equipped Noise Cards.
+noise-card-edit-cards = Noise Cards
+noise-card-edit-count = { $count } / { $limit }
+noise-card-edit-search = Search Noise Cards…
+noise-card-sort-number = Number, ascending
+noise-card-sort-number-descending = Number, descending
+noise-card-sort-name = Name
+noise-card-sort-effect = Effect
+noise-card-cannot-add-full = Cannot add: all 5 slots are taken.
+noise-card-equipped = Already equipped.
 deck-mb = { $used }/{ $capacity }MB
 deck-mb-uncapped = { $used }MB
 deck-slot-in = Slot-in { $max }MB

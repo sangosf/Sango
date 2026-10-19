@@ -35,7 +35,8 @@ pub use components::{
 /// read the drop out of.
 pub use sweeten::widget::drag::DragEvent;
 pub use state::{
-    AbilitySort, AutoBattleDataSort, EditState, HeldPart, LibrarySort, NavicustSort, PatchCard56Sort, RenderOpts, State, Tab,
+    AbilitySort, AutoBattleDataSort, EditState, HeldPart, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort,
+    RenderOpts, State, Tab,
 };
 
 /// Left edge fade for the scrollable sub-tab strip: opaque pane plate at the
@@ -93,6 +94,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::ProgramDeck => Icon::Network,
         Tab::Party => Icon::Users,
         Tab::Abilities => Icon::Sparkles,
+        Tab::NoiseCards => Icon::Spade,
     }
 }
 
@@ -283,6 +285,7 @@ pub fn view<'a>(
             Tab::ProgramDeck => t!(lang, "save-tab-program-deck"),
             Tab::Party => t!(lang, "save-tab-party"),
             Tab::Abilities => t!(lang, "save-tab-abilities"),
+            Tab::NoiseCards => t!(lang, "save-tab-noise-cards"),
         };
         let legality_errors = build_report
             .error_tabs
@@ -498,7 +501,7 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
         // The navi card copies as text only; the navicust grid also
         // copies as an image.
         Tab::Navicust => vec![ExtraKind::CopyImage, ExtraKind::Copy],
-        Tab::PatchCards | Tab::AutoBattleData | Tab::ProgramDeck | Tab::Party | Tab::Abilities => {
+        Tab::PatchCards | Tab::AutoBattleData | Tab::ProgramDeck | Tab::Party | Tab::Abilities | Tab::NoiseCards => {
             vec![ExtraKind::Copy]
         }
         Tab::Cover => vec![],

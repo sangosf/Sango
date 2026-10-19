@@ -31,6 +31,20 @@ impl GameEdit for SetAbilities {
     }
 }
 
+/// Set the equipped Noise Cards, in order, the rest of the 5 slots
+/// empty ([`Save::set_noise_cards`]).
+#[derive(Debug)]
+pub struct SetNoiseCards(pub Vec<u16>);
+
+impl GameEdit for SetNoiseCards {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_noise_cards(&self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// The equipped abilities (empty slots dropped) after equipping `id` the
 /// way the game does: an ability whose exclusive group isn't 0 takes the
 /// place of the equipped one of its group; group 0 (HP, Mega and Giga

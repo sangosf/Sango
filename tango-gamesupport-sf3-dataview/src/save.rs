@@ -266,6 +266,14 @@ const LINK_POWER: usize = 0xc98 + 0x60;
 const MEGA_CLASS_ABILITIES: [u16; 5] = [0x386f, 0x38ae, 0x38c4, 0x38da, 0x38e6];
 const GIGA_CLASS_ABILITIES: [u16; 4] = [0x3871, 0x38af, 0x38c5, 0x38db];
 
+/// The 5 equipped Noise Cards (u16 card numbers 0-99; 100 an empty
+/// slot). The game keeps no other list of them: a card is owned only
+/// while it is in a slot.
+const NOISE_CARDS: usize = 0x7454;
+pub const NUM_NOISE_SLOTS: usize = 5;
+pub const NUM_NOISE_CARDS: u16 = 100;
+pub const NO_NOISE_CARD: u16 = NUM_NOISE_CARDS;
+
 /// A folder entry's uneditable flag (+2 of the entry, before the
 /// folders): a folder with it set isn't held to the folder rules.
 const FOLDER_ENTRIES: usize = 0xb24;
@@ -382,6 +390,22 @@ impl Save {
             if id != 0 && self.ability_count(id) < equipped {
                 self.set_ability_count(id, equipped);
             }
+        }
+        self.edited = true;
+    }
+
+    /// The 5 Noise Card slots, as the save holds them
+    /// ([`NO_NOISE_CARD`] empty).
+    pub fn noise_cards(&self) -> [u16; NUM_NOISE_SLOTS] {
+        std::array::from_fn(|i| u16_at(&self.data, NOISE_CARDS + i * 2))
+    }
+
+    /// Fill the Noise Card slots with `cards`, in order, the rest empty.
+    /// Numbers past the table are dropped.
+    pub fn set_noise_cards(&mut self, cards: &[u16]) {
+        let mut cards = cards.iter().copied().filter(|&c| c < NUM_NOISE_CARDS);
+        for i in 0..NUM_NOISE_SLOTS {
+            put_u16(&mut self.data, NOISE_CARDS + i * 2, cards.next().unwrap_or(NO_NOISE_CARD));
         }
         self.edited = true;
     }

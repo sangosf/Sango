@@ -1,0 +1,358 @@
+//! The Noise Cards tab: the 5 equipped Noise Cards, laid out like the
+//! Folder tab, each as its suit and rank, its name and the effect it
+//! gives ("♥ 3 TaursFireN / SprArmr"). The game keeps no other list of
+//! them, so the editor is the folder editor's two panes: the slots on
+//! the left, all 100 cards on the right.
+
+use std::sync::Arc;
+
+use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::{Alignment, Element, Fill, Length};
+use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use tango_gamesupport_common_ui::editor::view::{
+    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, library_header, limit_caption,
+    placeholder, remove_button, reorder_list, Action, DragEvent, NoiseCardSort, State,
+};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
+use tango_gamesupport_common_ui::t;
+use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
+use tango_gamesupport_sf3_dataview::edit::SetNoiseCards;
+use tango_gamesupport_sf3_dataview::rom;
+use tango_gamesupport_sf3_dataview::save::{Save, NUM_NOISE_SLOTS};
+use unic_langid::LanguageIdentifier;
+
+use crate::abilities::{cart_of, save_of};
+
+/// Rows keep a card row's height, which its 28 px picture sets.
+const ROW_HEIGHT: f32 = 28.0;
+
+const SUITS: [&str; 4] = ["♥", "♦", "♠", "♣"];
+
+/// The suit and rank: "♥ 3"; the Jokers have neither.
+fn suit_rank(card: &rom::NoiseCard) -> String {
+    match SUITS.get(card.suit as usize) {
+        Some(suit) => format!("{suit} {}", card.rank),
+        None => "Joker".into(),
+    }
+}
+
+/// Hearts and Diamonds are the red suits.
+fn red(card: &rom::NoiseCard) -> bool {
+    card.suit < 2
+}
+
+/// The effect's name: the ability it gives.
+fn effect(cart: &rom::Assets, card: &rom::NoiseCard) -> String {
+    cart.ability(card.ability)
+        .map(|a| a.name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("{:#06x}", card.ability))
+}
+
+fn name(card: &rom::NoiseCard) -> String {
+    if card.name.is_empty() {
+        format!("{:#04x}", card.number)
+    } else {
+        card.name.clone()
+    }
+}
+
+/// The card as one line: "♥ 3 TaursFireN / SprArmr".
+fn label(cart: &rom::Assets, card: &rom::NoiseCard) -> String {
+    format!("{} {} / {}", suit_rank(card), name(card), effect(cart, card))
+}
+
+/// The equipped cards, empty slots dropped.
+fn packed(save: &Save, cart: &rom::Assets) -> Vec<u16> {
+    save.noise_cards()
+        .into_iter()
+        .filter(|&n| cart.noise_card(n as usize).is_some())
+        .collect()
+}
+
+/// A card's suit and rank, then its name and effect, in the cells every
+/// list here shares.
+fn cells<'a>(cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 2] {
+    let red = red(card);
+    [
+        container(
+            text(suit_rank(card))
+                .size(TEXT_BODY)
+                .style(move |theme: &iced::Theme| iced::widget::text::Style {
+                    color: red.then(|| theme.palette().danger),
+                }),
+        )
+        .width(Length::Fixed(48.0))
+        .into(),
+        text(format!("{} / {}", name(card), effect(cart, card)))
+            .size(TEXT_BODY)
+            .width(Fill)
+            .into(),
+    ]
+}
+
+/// The effect's description on hover, with `issue` beneath it.
+fn with_description<'a>(
+    cart: &rom::Assets,
+    card: &rom::NoiseCard,
+    issue: Option<String>,
+    inner: Element<'a, Action>,
+) -> Element<'a, Action> {
+    let description = cart
+        .ability(card.ability)
+        .map(|a| a.description.clone())
+        .filter(|d| !d.is_empty());
+    folder::detail_popover_with_issue(inner, None, description, None, issue)
+}
+
+fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Action> {
+    limit_caption(
+        t!(
+            lang,
+            "noise-card-edit-count",
+            count = count as i64,
+            limit = NUM_NOISE_SLOTS as i64
+        ),
+        false,
+    )
+    .into()
+}
+
+/// The read-only tab: the equipped cards, one row each, the way the
+/// folder lists its cards.
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+    let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let equipped = packed(save, cart);
+    let header = container(
+        row![
+            text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY),
+            count_caption(lang, equipped.len())
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING);
+    let mut list = column![].spacing(1);
+    for (i, number) in equipped.into_iter().enumerate() {
+        let Some(card) = cart.noise_card(number as usize) else {
+            continue;
+        };
+        let [suit, rest] = cells(cart, card);
+        let inner = row![suit, rest]
+            .spacing(8)
+            .height(Length::Fixed(ROW_HEIGHT))
+            .align_y(Alignment::Center)
+            .padding([3, 12]);
+        let row = edit_row_wrap(container(inner).into(), None, i, None);
+        list = list.push(with_description(cart, card, None, row));
+    }
+    container(column![header, list]).width(Fill).style(widgets::pane).into()
+}
+
+/// An edit that changes nothing: what a drag that didn't end in a drop
+/// stages.
+#[derive(Debug)]
+struct Unchanged;
+
+impl tango_gamesupport_common_ui::dataview::model::edit::GameEdit for Unchanged {
+    fn apply(
+        &self,
+        _model: &mut tango_gamesupport_common_ui::dataview::model::SaveModel,
+    ) -> tango_gamesupport_common_ui::dataview::model::edit::Invalidation {
+        Default::default()
+    }
+}
+
+fn set(cards: Vec<u16>) -> Action {
+    Action::Game(Arc::new(SetNoiseCards(cards)))
+}
+
+/// The editor: the 5 slots (left) beside all 100 cards (right). A slot's
+/// card can be removed or dragged to another place; a library row puts
+/// its card in the first empty slot. A row that can't go in (the slots
+/// are full, or it is in one already) is grayed out and says why.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let equipped = packed(save, cart);
+
+    // ----- Left pane: the slots -----
+    let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_NOISE_SLOTS);
+    for slot in 0..NUM_NOISE_SLOTS {
+        let card = equipped.get(slot).and_then(|&n| cart.noise_card(n as usize));
+        let row = match card {
+            Some(card) => {
+                let mut rest = equipped.clone();
+                rest.remove(slot);
+                let [suit, label] = cells(cart, card);
+                let inner = row![suit, label, remove_button(set(rest))]
+                    .spacing(8)
+                    .height(Length::Fixed(ROW_HEIGHT))
+                    .align_y(Alignment::Center)
+                    .padding([3, 12]);
+                let inner = with_description(cart, card, None, inner.into());
+                edit_row_wrap(inner, None, slot, Some(drag_handle()))
+            }
+            None => {
+                let inner = row![text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)]
+                    .height(Length::Fixed(ROW_HEIGHT))
+                    .align_y(Alignment::Center)
+                    .padding([3, 12]);
+                edit_row_wrap(
+                    inner.into(),
+                    None,
+                    slot,
+                    Some(Space::new().width(Length::Fixed(16.0)).into()),
+                )
+            }
+        };
+        rows.push(row);
+    }
+    // A drop moves a card; a drop on an empty slot moves it to the end of
+    // the packed list, so no gap opens.
+    let order = equipped.clone();
+    let slots = reorder_list(rows, move |ev| match ev {
+        DragEvent::Dropped { index, target_index } if index < order.len() => {
+            let to = target_index.min(order.len() - 1);
+            let mut moved = order.clone();
+            let n = moved.remove(index);
+            moved.insert(to, n);
+            set(moved)
+        }
+        _ => Action::Game(Arc::new(Unchanged)),
+    });
+    let header = row![
+        text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY),
+        count_caption(lang, equipped.len()),
+        Space::new().width(Fill),
+        clear_all_button(lang, set(vec![])),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
+
+    // ----- Right pane: the library -----
+    let filter = edit.noise_card_filter.to_lowercase();
+    let mut library = column![].spacing(1);
+    let mut shown = 0usize;
+    for card in sorted_library(cart, state.noise_card_sort) {
+        if !filter.is_empty() && !label(cart, card).to_lowercase().contains(filter.as_str()) {
+            continue;
+        }
+        let number = card.number as u16;
+        let issue = if equipped.contains(&number) {
+            Some(t!(lang, "noise-card-equipped"))
+        } else if equipped.len() >= NUM_NOISE_SLOTS {
+            Some(t!(lang, "noise-card-cannot-add-full"))
+        } else {
+            None
+        };
+        let on_add = issue.is_none().then(|| {
+            let mut next = equipped.clone();
+            next.push(number);
+            set(next)
+        });
+        library = library.push(library_row(cart, card, shown, on_add, issue));
+        shown += 1;
+    }
+    let library_header = library_header(
+        lang,
+        t!(lang, "noise-card-edit-search"),
+        &edit.noise_card_filter,
+        Action::NoiseCardFilterChanged,
+        &NoiseCardSort::ALL,
+        state.noise_card_sort,
+        sort_label,
+        Action::NoiseCardSortChanged,
+    );
+    editor_panes(slots_pane, editor_pane(library_header, library))
+}
+
+fn sort_label(sort: NoiseCardSort, lang: &LanguageIdentifier) -> String {
+    match sort {
+        NoiseCardSort::Number => t!(lang, "noise-card-sort-number"),
+        NoiseCardSort::NumberDescending => t!(lang, "noise-card-sort-number-descending"),
+        NoiseCardSort::Name => t!(lang, "noise-card-sort-name"),
+        NoiseCardSort::Effect => t!(lang, "noise-card-sort-effect"),
+    }
+}
+
+/// All 100 cards, in `sort` order. By number is the game's own order:
+/// the suits in turn, each by rank, then the Jokers.
+fn sorted_library(cart: &rom::Assets, sort: NoiseCardSort) -> Vec<&rom::NoiseCard> {
+    let mut list: Vec<&rom::NoiseCard> = cart.noise_cards().iter().collect();
+    match sort {
+        NoiseCardSort::Number => list.sort_by_key(|c| c.number),
+        NoiseCardSort::NumberDescending => list.sort_by_key(|c| std::cmp::Reverse(c.number)),
+        NoiseCardSort::Name => list.sort_by_key(|c| (name(c).to_lowercase(), c.number)),
+        NoiseCardSort::Effect => list.sort_by_key(|c| (effect(cart, c).to_lowercase(), c.number)),
+    }
+    list
+}
+
+/// One library row: the whole row equips the card. One that can't be
+/// equipped is washed out like the folder library's, its tooltip saying
+/// why.
+fn library_row<'a>(
+    cart: &rom::Assets,
+    card: &rom::NoiseCard,
+    row_idx: usize,
+    on_add: Option<Action>,
+    issue: Option<String>,
+) -> Element<'a, Action> {
+    let [suit, label] = cells(cart, card);
+    let inner = row![suit, label]
+        .spacing(8)
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center);
+    let content = row![
+        Space::new().width(Length::Fixed(6.0)),
+        container(inner).width(Fill).padding([3, 12])
+    ]
+    .height(Length::Shrink)
+    .align_y(Alignment::Center);
+    let addable = on_add.is_some();
+    let mut body = button(content)
+        .width(Fill)
+        .padding(0)
+        .style(widgets::list_item(false, row_idx));
+    if let Some(action) = on_add {
+        body = body.on_press(action);
+    }
+    let row: Element<'a, Action> = if addable {
+        body.into()
+    } else {
+        stack![
+            body,
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(|theme: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(iced::Color {
+                        a: 0.6,
+                        ..theme.palette().background
+                    })),
+                    ..Default::default()
+                }),
+        ]
+        .into()
+    };
+    with_description(cart, card, issue, row)
+}
+
+/// The tab as text: a card a line.
+pub fn as_text(loaded: &OpenSave) -> Option<String> {
+    let (save, cart) = (save_of(loaded)?, cart_of(loaded)?);
+    let mut out = String::new();
+    for n in packed(save, cart) {
+        if let Some(card) = cart.noise_card(n as usize) {
+            out.push_str(&label(cart, card));
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
