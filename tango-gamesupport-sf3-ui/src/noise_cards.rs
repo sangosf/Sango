@@ -1,6 +1,6 @@
 //! The Noise Cards tab: the 5 equipped Noise Cards, laid out like the
 //! Folder tab, each as its suit and rank, its name and the effect it
-//! gives ("♥ 3 TaursFireN / SprArmr"). The game keeps no other list of
+//! gives ("♥ 3 TaursFireN / SprArmr", "★" for the Jokers). The game keeps no other list of
 //! them, so the editor is the folder editor's two panes: the slots on
 //! the left, all 100 cards on the right.
 
@@ -28,17 +28,12 @@ const ROW_HEIGHT: f32 = 28.0;
 
 const SUITS: [&str; 4] = ["♥", "♦", "♠", "♣"];
 
-/// The suit and rank: "♥ 3"; the Jokers have neither.
+/// The suit and rank: "♥ 3"; the Jokers have no rank, only "★".
 fn suit_rank(card: &rom::NoiseCard) -> String {
     match SUITS.get(card.suit as usize) {
         Some(suit) => format!("{suit} {}", card.rank),
-        None => "Joker".into(),
+        None => "★".into(),
     }
-}
-
-/// Hearts and Diamonds are the red suits.
-fn red(card: &rom::NoiseCard) -> bool {
-    card.suit < 2
 }
 
 /// The effect's name: the ability it gives.
@@ -73,17 +68,10 @@ fn packed(save: &Save, cart: &rom::Assets) -> Vec<u16> {
 /// A card's suit and rank, then its name and effect, in the cells every
 /// list here shares.
 fn cells<'a>(cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 2] {
-    let red = red(card);
     [
-        container(
-            text(suit_rank(card))
-                .size(TEXT_BODY)
-                .style(move |theme: &iced::Theme| iced::widget::text::Style {
-                    color: red.then(|| theme.palette().danger),
-                }),
-        )
-        .width(Length::Fixed(48.0))
-        .into(),
+        container(text(suit_rank(card)).size(TEXT_BODY))
+            .width(Length::Fixed(48.0))
+            .into(),
         text(format!("{} / {}", name(card), effect(cart, card)))
             .size(TEXT_BODY)
             .width(Fill)
