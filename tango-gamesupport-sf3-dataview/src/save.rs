@@ -623,6 +623,11 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         self.save.equipped_folder()
     }
 
+    /// Cards stay where they were put; a removal leaves its slot empty.
+    fn fixed_slots(&self) -> bool {
+        true
+    }
+
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
         if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE {
             return None;

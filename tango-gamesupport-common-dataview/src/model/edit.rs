@@ -285,6 +285,11 @@ pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
             let Some(gap) = (0..folder_size).find(|&i| folder[i].is_none()) else {
                 return;
             };
+            if chips.fixed_slots() {
+                // The chip takes the gap itself; nothing else moves.
+                chips.set_chip(folder_idx, gap, Chip { id: chip_id, code });
+                return;
+            }
             let mut new_chips = folder;
             new_chips.insert(0, Some(Chip { id: chip_id, code }));
             new_chips.remove(gap + 1);
@@ -299,6 +304,20 @@ pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
             );
         }
         ChipEdit::RemoveChip { slot } => {
+            if chips.fixed_slots() {
+                // The slot empties in place; nothing else moves.
+                if slot >= folder_size || folder[slot].is_none() {
+                    return;
+                }
+                chips.clear_chip(folder_idx, slot);
+                if regular == Some(slot) {
+                    chips.set_regular_chip_index(folder_idx, None);
+                }
+                if tags.is_some_and(|t| t.contains(&slot)) {
+                    chips.set_tag_chip_indexes(folder_idx, None);
+                }
+                return;
+            }
             // Remove the chip and shift everything below it up one so the
             // folder has no gap (the freed slot ends up empty at the end).
             // REG/TAG indexes are remapped to follow the shift, and

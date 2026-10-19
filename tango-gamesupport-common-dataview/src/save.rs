@@ -290,6 +290,12 @@ pub trait ChipsView {
         30
     }
     fn equipped_folder_index(&self) -> usize;
+    /// Whether each chip keeps its own slot: removing one leaves a gap
+    /// where it was, and adding fills the first gap from the top. The
+    /// default (`false`) keeps the folder packed, new chips at the top.
+    fn fixed_slots(&self) -> bool {
+        false
+    }
     /// The folder's Regular chip slot. Outer `None` means the game has
     /// no Regular chip feature; inner `None` means it has one but none
     /// is currently set.
