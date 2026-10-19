@@ -44,8 +44,8 @@ pub struct Offsets {
     /// sword, break, wind).
     marks: (&'static str, usize),
     /// `subscreen_infotbl.bin`: the Mega Weapon stats (entry 2), the
-    /// ability capacity records (entry 5) and the White Card sets
-    /// (entry 8).
+    /// card sort table (entry 4), the ability capacity records (entry 5)
+    /// and the White Card sets (entry 8).
     infotbl: &'static str,
     /// `gAbilityEffects` (RAM): an effect ID and a level per ability ID.
     ability_effects: u32,
@@ -425,6 +425,8 @@ pub struct Assets {
     pictures: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
     marks: Vec<image::RgbaImage>,
     white_cards: Vec<[u16; 4]>,
+    /// Each card's place in the game's "ID" order, by card ID - 1.
+    card_order: Vec<u16>,
     abilities: Vec<Ability>,
     noise_cards: Vec<NoiseCard>,
     mega_weapons: Vec<MegaWeapon>,
@@ -475,6 +477,11 @@ impl Assets {
             .chunks_exact(8)
             .map(|set| std::array::from_fn(|i| u16_at(set, 2 * i)))
             .collect();
+
+        // The card sort table: 14 bytes per card from card 1, the first
+        // u16 the "ID" order key (1-397, unique; 0 for unused IDs), then
+        // a name key per language (RE notes docs/card_order.md).
+        let card_order = infotbl(4).chunks_exact(14).map(|r| u16_at(r, 0)).collect();
 
         // Each ability ID: an effect and a level (gAbilityEffects), the
         // effect's name and capacity record (14 bytes: u8 sort key, u8 group, u8
@@ -543,6 +550,7 @@ impl Assets {
             pictures,
             marks,
             white_cards,
+            card_order,
             abilities,
             noise_cards,
             mega_weapons,
@@ -729,8 +737,12 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
         u16::from_le_bytes([self.raw()[8], self.raw()[9]]) as u32
     }
 
+    /// Where the game's Card Box lists the card when it sorts by ID
+    /// (Standard and White cards, then Mega, then Giga; X cards right
+    /// after their family). Every other sort breaks ties by it.
     fn library_sort_order(&self) -> Option<usize> {
-        None
+        let key = *self.assets.card_order.get(self.id - 1)?;
+        (key != 0).then_some(key as usize)
     }
 }
 
@@ -749,6 +761,11 @@ mod tests {
         assert_eq!(card(0x001).attack_power(), 40);
         assert!(matches!(card(0x001).class(), ChipClass::Standard));
         assert_eq!(card(0x005).name().as_deref(), Some("AirSpread1"));
+        // The game's ID order: Cannon, PlusCannon, HevyCannon, then
+        // ImpctCanon (0x110); Crimson Meteor last, at 397.
+        assert_eq!(card(0x001).library_sort_order(), Some(1));
+        assert_eq!(card(0x110).library_sort_order(), Some(4));
+        assert_eq!(card(0x0ce).library_sort_order(), Some(397));
         assert!(assets.chip_is_legal(0x001));
         // Support cards carry class 0 and go in folders too.
         assert_eq!(card(0x089).name().as_deref(), Some("Invisible"));

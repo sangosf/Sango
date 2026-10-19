@@ -613,6 +613,8 @@ fn sorted_library_entries(
     let assets = loaded.assets.as_ref();
     struct E {
         id: usize,
+        /// The game's own "ID" order, where the ROM gives one.
+        order: usize,
         name: String,
         code: ChipCode,
         atk: u32,
@@ -634,6 +636,7 @@ fn sorted_library_entries(
             let Some(code) = ChipCode::from_char(ch) else { continue };
             rows.push(E {
                 id,
+                order: info.library_sort_order().unwrap_or(id),
                 name: name.clone(),
                 code,
                 atk,
@@ -642,7 +645,8 @@ fn sorted_library_entries(
             });
         }
     }
-    // All ties fall back to (id, code) so the order stays stable.
+    // All ties fall back to the game's ID order, then (id, code), so the
+    // order stays stable.
     let cmp: fn(&E, &E) -> Ordering = match sort {
         // The BN folders have no chip HP to sort on; only BCC offers
         // the option, and it sorts its own library.
@@ -653,7 +657,12 @@ fn sorted_library_entries(
         LibrarySort::Element => |a, b| a.elem.cmp(&b.elem),
         LibrarySort::Mb => |a, b| a.mb.cmp(&b.mb),
     };
-    rows.sort_by(|a, b| cmp(a, b).then(a.id.cmp(&b.id)).then(a.code.cmp(&b.code)));
+    rows.sort_by(|a, b| {
+        cmp(a, b)
+            .then(a.order.cmp(&b.order))
+            .then(a.id.cmp(&b.id))
+            .then(a.code.cmp(&b.code))
+    });
     rows.into_iter().map(|e| (e.id, e.name, e.code)).collect()
 }
 
