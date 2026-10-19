@@ -1056,12 +1056,13 @@ pub fn pixel_scale() -> f32 {
 }
 
 /// The logical size that draws a `source`-pixel sprite at a whole
-/// multiple of its pixels, the multiple nearest `target` logical pixels
-/// (at least 1). With nearest filtering every sprite pixel then covers
+/// multiple of its pixels, the smallest that reaches `target` logical
+/// pixels. With nearest filtering every sprite pixel then covers
 /// the same number of screen pixels at any UI scale, not just 100% and
 /// 200%.
 pub fn whole_pixel_size(source: u32, target: f32) -> f32 {
     let scale = pixel_scale();
     let source = source.max(1) as f32;
-    (target * scale / source).round().max(1.0) * source / scale
+    // The epsilon keeps an exact fit (1.0 at 100%) from rounding up.
+    (target * scale / source - 1e-3).ceil().max(1.0) * source / scale
 }

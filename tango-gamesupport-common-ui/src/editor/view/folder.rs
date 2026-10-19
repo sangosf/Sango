@@ -1027,10 +1027,11 @@ fn sprite_dimensions(h: &iced_image::Handle) -> Option<(u32, u32)> {
 }
 
 /// The logical size that draws `source` sprite pixels at the whole
-/// multiple nearest twice native size, so nearest filtering keeps every
-/// pixel the same size at any UI scale.
+/// multiple that is at least native size: 1x at 100%, 2x from 125% to
+/// 200%, 3x past that, so nearest filtering keeps every pixel the same
+/// size at any UI scale.
 fn sprite_side(source: u32) -> f32 {
-    crate::widgets::whole_pixel_size(source, 2.0 * source as f32)
+    crate::widgets::whole_pixel_size(source, source as f32)
 }
 
 /// A small sprite (element icon, card mark) at a whole-pixel scale.
