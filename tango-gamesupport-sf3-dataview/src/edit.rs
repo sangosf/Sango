@@ -16,3 +16,64 @@ impl GameEdit for FixCardList {
         Invalidation::default()
     }
 }
+
+/// Set the equipped abilities, in order, the rest of the 20 slots empty
+/// ([`Save::set_equipped_abilities`]).
+#[derive(Debug)]
+pub struct SetAbilities(pub Vec<u16>);
+
+impl GameEdit for SetAbilities {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_equipped_abilities(&self.0);
+        }
+        Invalidation::default()
+    }
+}
+
+/// The equipped abilities (empty slots dropped) after equipping `id` the
+/// way the game does: an ability whose exclusive group isn't 0 takes the
+/// place of the equipped one of its group; group 0 (HP, Mega and Giga
+/// Class) stacks, and goes after the rest. `None` when there is no room.
+pub fn with_ability(equipped: &[u16], id: u16, group: impl Fn(u16) -> u8) -> Option<Vec<u16>> {
+    let mut out: Vec<u16> = equipped.iter().copied().filter(|&a| a != 0).collect();
+    let g = group(id);
+    if g != 0 {
+        if let Some(i) = out.iter().position(|&a| group(a) == g) {
+            out[i] = id;
+            return Some(out);
+        }
+    }
+    if out.len() >= crate::save::NUM_ABILITY_SLOTS {
+        return None;
+    }
+    out.push(id);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ability_replaces_its_group_and_group_0_stacks() {
+        // 0x3800/0x3892: UndrShrt (group 1); 0x3801: AirShoes (2); 0x3867: HP+50 (0).
+        let group = |id: u16| match id {
+            0x3800 | 0x3892 => 1,
+            0x3801 => 2,
+            _ => 0,
+        };
+        let equipped = [0x3801, 0, 0x3800, 0x3867];
+        assert_eq!(
+            with_ability(&equipped, 0x3892, group),
+            Some(vec![0x3801, 0x3892, 0x3867]),
+            "in the replaced one's place"
+        );
+        assert_eq!(
+            with_ability(&equipped, 0x3867, group),
+            Some(vec![0x3801, 0x3800, 0x3867, 0x3867])
+        );
+        assert_eq!(with_ability(&[0x3867; 20], 0x3867, group), None, "no room");
+        assert_eq!(with_ability(&[0x3867; 20], 0x3801, group), None);
+    }
+}

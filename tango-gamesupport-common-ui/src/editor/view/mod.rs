@@ -29,10 +29,13 @@ pub use components::{
     badge, card_wrap, card_wrap_maybe_danger_text, clear_all_button, colored_badge, colored_badge_sized,
     colored_badge_sized_with_danger, drag_handle, edit_row_wrap, edit_row_wrap_maybe_danger_text, edit_toggle_maybe,
     editor_header, editor_pane, editor_panes, library_header, limit_caption, placeholder, remove_button,
-    reorder_drag_style, stat, tooltip_style,
+    reorder_drag_style, reorder_list, stat, tooltip_style,
 };
+/// The drag gesture a [`reorder_list`] reports, for a game's UI crate to
+/// read the drop out of.
+pub use sweeten::widget::drag::DragEvent;
 pub use state::{
-    AutoBattleDataSort, EditState, HeldPart, LibrarySort, NavicustSort, PatchCard56Sort, RenderOpts, State, Tab,
+    AbilitySort, AutoBattleDataSort, EditState, HeldPart, LibrarySort, NavicustSort, PatchCard56Sort, RenderOpts, State, Tab,
 };
 
 /// Left edge fade for the scrollable sub-tab strip: opaque pane plate at the
@@ -89,6 +92,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::AutoBattleData => Icon::Bot,
         Tab::ProgramDeck => Icon::Network,
         Tab::Party => Icon::Users,
+        Tab::Abilities => Icon::Sparkles,
     }
 }
 
@@ -278,6 +282,7 @@ pub fn view<'a>(
             Tab::AutoBattleData => t!(lang, "save-tab-auto-battle-data"),
             Tab::ProgramDeck => t!(lang, "save-tab-program-deck"),
             Tab::Party => t!(lang, "save-tab-party"),
+            Tab::Abilities => t!(lang, "save-tab-abilities"),
         };
         let legality_errors = build_report
             .error_tabs
@@ -493,7 +498,9 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
         // The navi card copies as text only; the navicust grid also
         // copies as an image.
         Tab::Navicust => vec![ExtraKind::CopyImage, ExtraKind::Copy],
-        Tab::PatchCards | Tab::AutoBattleData | Tab::ProgramDeck | Tab::Party => vec![ExtraKind::Copy],
+        Tab::PatchCards | Tab::AutoBattleData | Tab::ProgramDeck | Tab::Party | Tab::Abilities => {
+            vec![ExtraKind::Copy]
+        }
         Tab::Cover => vec![],
     }
 }

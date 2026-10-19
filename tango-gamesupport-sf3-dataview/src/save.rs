@@ -247,7 +247,20 @@ const EQUIPPED_FOLDER: usize = 0x00e;
 
 /// The 20 equipped abilities (u16 ability IDs, 0 empty).
 const ABILITIES: usize = 0x02e;
-const NUM_ABILITIES: usize = 20;
+pub const NUM_ABILITY_SLOTS: usize = 20;
+/// The owned abilities (item list 7): a clean flag, then a count (0-9)
+/// and a check byte per ability ID 0x3800-0x395d, as in the card list.
+const ABILITY_LIST_ENTRIES: usize = 0x772;
+pub const FIRST_ABILITY: u16 = 0x3800;
+const NUM_LISTED_ABILITIES: usize = 0x15e;
+/// The most of one ability the game keeps.
+pub const MAX_ABILITY_COUNT: u8 = 9;
+/// Each entry's check byte is its count XORed with this key
+/// (`gAbilityListCheckKeys`, RJ US `0x020d9414`, BA JP `0x020d2454`).
+const ABILITY_LIST_KEYS: [u8; NUM_LISTED_ABILITIES] = *include_bytes!("ability_list_keys.bin");
+/// The Ability Wave's capacity (Link Power): a u16 in Mega Man's own
+/// profile, which the game recomputes from the Brothers.
+const LINK_POWER: usize = 0xc98 + 0x60;
 /// The MegaClass+1 and GigaClass+1 abilities (each capacity cost has an
 /// ID of its own): one more Mega, or Giga, card in the folder apiece.
 const MEGA_CLASS_ABILITIES: [u16; 5] = [0x386f, 0x38ae, 0x38c4, 0x38da, 0x38e6];
@@ -346,9 +359,58 @@ impl Save {
 
     /// How many of the equipped abilities are among `ids`.
     fn abilities_among(&self, ids: &[u16]) -> usize {
-        (0..NUM_ABILITIES)
+        (0..NUM_ABILITY_SLOTS)
             .filter(|i| ids.contains(&u16_at(&self.data, ABILITIES + i * 2)))
             .count()
+    }
+
+    /// The 20 ability slots, as the save holds them (0 empty; the game
+    /// can leave a gap).
+    pub fn equipped_abilities(&self) -> [u16; NUM_ABILITY_SLOTS] {
+        std::array::from_fn(|i| u16_at(&self.data, ABILITIES + i * 2))
+    }
+
+    /// Fill the ability slots with `abilities`, in order, the rest empty.
+    /// Each ability is listed owned at least as many times as it is
+    /// equipped, with its check byte, so the game finds it owned.
+    pub fn set_equipped_abilities(&mut self, abilities: &[u16]) {
+        for i in 0..NUM_ABILITY_SLOTS {
+            put_u16(&mut self.data, ABILITIES + i * 2, abilities.get(i).copied().unwrap_or(0));
+        }
+        for &id in abilities.iter().take(NUM_ABILITY_SLOTS) {
+            let equipped = abilities.iter().take(NUM_ABILITY_SLOTS).filter(|&&a| a == id).count() as u8;
+            if id != 0 && self.ability_count(id) < equipped {
+                self.set_ability_count(id, equipped);
+            }
+        }
+        self.edited = true;
+    }
+
+    /// The Ability Wave's capacity (Link Power).
+    pub fn link_power(&self) -> u16 {
+        u16_at(&self.data, LINK_POWER)
+    }
+
+    fn ability_entry(id: u16) -> Option<usize> {
+        let index = id.checked_sub(FIRST_ABILITY)? as usize;
+        (index < NUM_LISTED_ABILITIES).then_some(ABILITY_LIST_ENTRIES + 2 * index)
+    }
+
+    /// How many of an ability the owned list holds.
+    pub fn ability_count(&self, id: u16) -> u8 {
+        Self::ability_entry(id).map_or(0, |at| self.data[at])
+    }
+
+    /// Set how many of an ability are owned, capped at what the game
+    /// keeps, with its check byte.
+    pub fn set_ability_count(&mut self, id: u16, count: u8) {
+        let Some(at) = Self::ability_entry(id) else {
+            return;
+        };
+        let count = count.min(MAX_ABILITY_COUNT);
+        self.data[at] = count;
+        self.data[at + 1] = ABILITY_LIST_KEYS[(id - FIRST_ABILITY) as usize] ^ count;
+        self.edited = true;
     }
 
     pub fn zenny(&self) -> u32 {
@@ -698,6 +760,33 @@ mod tests {
         let save = Save::new(&flash_with(&data)).unwrap();
         let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
         assert_eq!((limits.mega_limit, limits.giga_limit), (None, None), "uneditable: unchecked");
+    }
+
+    #[test]
+    fn equipping_abilities_lists_them_owned_with_their_check_bytes() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, LINK_POWER, 1900);
+        // Owned once already, with a valid check byte.
+        data[ABILITY_LIST_ENTRIES + 2 * 0x67] = 1;
+        data[ABILITY_LIST_ENTRIES + 2 * 0x67 + 1] = ABILITY_LIST_KEYS[0x67] ^ 1;
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.link_power(), 1900);
+
+        // UndrShrt level 3, and HP+50 twice.
+        save.set_equipped_abilities(&[0x38c6, 0x3867, 0x3867]);
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        assert_eq!(&back.equipped_abilities()[..4], &[0x38c6, 0x3867, 0x3867, 0]);
+        assert_eq!(back.ability_count(0x38c6), 1);
+        assert_eq!(back.ability_count(0x3867), 2, "as many as are equipped");
+        for (id, count) in [(0x38c6u16, 1u8), (0x3867, 2)] {
+            let i = (id - FIRST_ABILITY) as usize;
+            assert_eq!(back.data()[ABILITY_LIST_ENTRIES + 2 * i + 1], ABILITY_LIST_KEYS[i] ^ count);
+        }
+
+        // Unequipping leaves them owned.
+        save.set_equipped_abilities(&[]);
+        assert_eq!(save.equipped_abilities(), [0; NUM_ABILITY_SLOTS]);
+        assert_eq!(save.ability_count(0x3867), 2);
     }
 
     #[test]

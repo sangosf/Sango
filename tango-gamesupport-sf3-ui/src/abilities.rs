@@ -1,0 +1,415 @@
+//! The Abilities tab: the 20 ability slots against the Ability Wave's
+//! capacity (Mega Man's Link Power), laid out like the Folder tab. The
+//! editor is the folder editor's two panes: the slots on the left, every
+//! ability the wave can take on the right, sorted by ID or P value.
+
+use std::sync::Arc;
+
+use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::{Alignment, Element, Fill, Length};
+use tango_gamesupport_common_ui::dataview::rom::ChipClass;
+use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use tango_gamesupport_common_ui::editor::view::{
+    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, library_header, limit_caption,
+    placeholder, remove_button, reorder_list, AbilitySort, Action, DragEvent, State,
+};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
+use tango_gamesupport_common_ui::t;
+use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
+use tango_gamesupport_sf3_dataview::edit::{with_ability, SetAbilities};
+use tango_gamesupport_sf3_dataview::rom;
+use tango_gamesupport_sf3_dataview::save::{Save, NUM_ABILITY_SLOTS};
+use unic_langid::LanguageIdentifier;
+
+/// A P value of 3000 is the capacity table's "no such level".
+const NO_P_VALUE: u16 = 3000;
+/// The effects the game skips without doing anything (Fire, Aqua, Elec
+/// and Wood +40, Sword +40, Break +30).
+const DO_NOTHING: [u16; 6] = [0x3874, 0x3877, 0x387a, 0x387d, 0x3880, 0x3883];
+/// Mega Class +1 and Giga Class +1, which take the Mega and Giga card
+/// stripes.
+const MEGA_CLASS: u16 = 0x386f;
+const GIGA_CLASS: u16 = 0x3871;
+
+pub fn save_of(loaded: &OpenSave) -> Option<&Save> {
+    loaded.save.as_ref().as_any().downcast_ref::<Save>()
+}
+
+/// The cart's own tables, through any override layering.
+pub fn cart_of(loaded: &OpenSave) -> Option<&rom::Assets> {
+    loaded.assets.underlying_any().downcast_ref::<rom::Assets>()
+}
+
+/// Whether the Ability Wave can take this ability: it has a name and a
+/// P value, and does something.
+fn equippable(a: &rom::Ability) -> bool {
+    a.capacity < NO_P_VALUE && !a.name.is_empty() && !DO_NOTHING.contains(&a.effect)
+}
+
+fn p_value(cart: &rom::Assets, id: u16) -> u32 {
+    cart.ability(id).map_or(0, |a| a.capacity as u32)
+}
+
+fn total_p(cart: &rom::Assets, abilities: &[u16]) -> u32 {
+    abilities.iter().map(|&id| p_value(cart, id)).sum()
+}
+
+fn group(cart: &rom::Assets, id: u16) -> u8 {
+    cart.ability(id).map_or(0, |a| a.group)
+}
+
+fn name(cart: &rom::Assets, id: u16) -> String {
+    cart.ability(id)
+        .map(|a| a.name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("{id:#06x}"))
+}
+
+/// The class stripe a card row would carry: Mega Class +1 the Mega
+/// card's, Giga Class +1 the Giga card's, nothing for the rest.
+fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
+    match cart.ability(id).map(|a| a.effect) {
+        Some(MEGA_CLASS) => folder::class_accent(Some(ChipClass::Mega), false),
+        Some(GIGA_CLASS) => folder::class_accent(Some(ChipClass::Giga), false),
+        _ => None,
+    }
+}
+
+/// The equipped abilities, empty slots dropped.
+fn packed(save: &Save) -> Vec<u16> {
+    save.equipped_abilities().into_iter().filter(|&a| a != 0).collect()
+}
+
+/// An ability's name and P value, in the cells every list here shares.
+fn cells<'a>(cart: &rom::Assets, id: u16) -> [Element<'a, Action>; 2] {
+    [
+        text(name(cart, id)).size(TEXT_BODY).width(Fill).into(),
+        container(text(format!("{} P", p_value(cart, id))).size(TEXT_BODY))
+            .width(Length::Fixed(64.0))
+            .align_x(iced::alignment::Horizontal::Right)
+            .into(),
+    ]
+}
+
+/// Rows keep a card row's height, which its 28 px picture sets.
+const ROW_HEIGHT: f32 = 28.0;
+
+/// The ability's description on hover, with `issue` beneath it.
+fn with_description<'a>(
+    cart: &rom::Assets,
+    id: u16,
+    note: Option<String>,
+    issue: Option<String>,
+    inner: Element<'a, Action>,
+) -> Element<'a, Action> {
+    let mut description = cart.ability(id).map(|a| a.description.clone()).unwrap_or_default();
+    if let Some(note) = note {
+        if !description.is_empty() {
+            description.push('\n');
+        }
+        description.push_str(&note);
+    }
+    let description = (!description.is_empty()).then_some(description);
+    folder::detail_popover_with_issue(inner, None, description, accent(cart, id), issue)
+}
+
+/// "n / 20" and the P values against the Link Power, red when over.
+fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+    let equipped = packed(save);
+    let used = total_p(cart, &equipped);
+    let capacity = save.link_power() as u32;
+    let wave = limit_caption(
+        t!(lang, "ability-wave", used = used as i64, capacity = capacity as i64),
+        used > capacity,
+    );
+    let wave: Element<'a, Action> = if used > capacity {
+        iced::widget::tooltip(
+            wave,
+            container(text(t!(
+                lang,
+                "ability-over-capacity",
+                used = used as i64,
+                capacity = capacity as i64
+            )))
+            .padding(8)
+            .style(tango_gamesupport_common_ui::editor::view::tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .into()
+    } else {
+        wave.into()
+    };
+    row![
+        limit_caption(
+            t!(
+                lang,
+                "ability-edit-count",
+                count = equipped.len() as i64,
+                limit = NUM_ABILITY_SLOTS as i64
+            ),
+            false
+        ),
+        wave,
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The read-only tab: the equipped abilities, one row each, the way the
+/// folder lists its cards.
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+    let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let header = container(
+        row![
+            text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY),
+            captions(lang, save, cart)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING);
+    let mut list = column![].spacing(1);
+    for (i, id) in packed(save).into_iter().enumerate() {
+        let [name, p] = cells(cart, id);
+        let inner = row![name, p]
+            .spacing(8)
+            .height(Length::Fixed(ROW_HEIGHT))
+            .align_y(Alignment::Center)
+            .padding([3, 12]);
+        let row = edit_row_wrap(container(inner).into(), accent(cart, id), i, None);
+        list = list.push(with_description(cart, id, None, None, row));
+    }
+    container(column![header, list]).width(Fill).style(widgets::pane).into()
+}
+
+/// An edit that changes nothing: what a drag that didn't end in a drop
+/// stages.
+#[derive(Debug)]
+struct Unchanged;
+
+impl tango_gamesupport_common_ui::dataview::model::edit::GameEdit for Unchanged {
+    fn apply(
+        &self,
+        _model: &mut tango_gamesupport_common_ui::dataview::model::SaveModel,
+    ) -> tango_gamesupport_common_ui::dataview::model::edit::Invalidation {
+        Default::default()
+    }
+}
+
+fn set(abilities: Vec<u16>) -> Action {
+    Action::Game(Arc::new(SetAbilities(abilities)))
+}
+
+/// The editor: the 20 slots (left) beside every ability the wave can
+/// take (right). A slot's ability can be removed or dragged to another
+/// place; a library row equips its ability the way the game does,
+/// taking the place of the equipped one of its group. A row that would
+/// overfill the slots or the Link Power is grayed out and says why.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let equipped = packed(save);
+    let used = total_p(cart, &equipped);
+    let capacity = save.link_power() as u32;
+
+    // ----- Left pane: the slots -----
+    let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_ABILITY_SLOTS);
+    for slot in 0..NUM_ABILITY_SLOTS {
+        let row = match equipped.get(slot) {
+            Some(&id) => {
+                let mut rest = equipped.clone();
+                rest.remove(slot);
+                let [name, p] = cells(cart, id);
+                let inner = row![name, p, remove_button(set(rest))]
+                    .spacing(8)
+                    .height(Length::Fixed(ROW_HEIGHT))
+                    .align_y(Alignment::Center)
+                    .padding([3, 12]);
+                let inner = with_description(cart, id, None, None, inner.into());
+                edit_row_wrap(inner, accent(cart, id), slot, Some(drag_handle()))
+            }
+            None => {
+                let inner = row![text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)]
+                    .height(Length::Fixed(ROW_HEIGHT))
+                    .align_y(Alignment::Center)
+                    .padding([3, 12]);
+                edit_row_wrap(
+                    inner.into(),
+                    None,
+                    slot,
+                    Some(Space::new().width(Length::Fixed(16.0)).into()),
+                )
+            }
+        };
+        rows.push(row);
+    }
+    // A drop moves an ability; a drop on an empty slot moves it to the
+    // end of the packed list, so no gap opens.
+    let order = equipped.clone();
+    let slots = reorder_list(rows, move |ev| match ev {
+        DragEvent::Dropped { index, target_index } if index < order.len() => {
+            let to = target_index.min(order.len() - 1);
+            let mut moved = order.clone();
+            let id = moved.remove(index);
+            moved.insert(to, id);
+            set(moved)
+        }
+        _ => Action::Game(Arc::new(Unchanged)),
+    });
+    let header = row![
+        text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY),
+        captions(lang, save, cart),
+        Space::new().width(Fill),
+        clear_all_button(lang, set(vec![])),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
+
+    // ----- Right pane: the library -----
+    let filter = edit.ability_filter.to_lowercase();
+    let mut library = column![].spacing(1);
+    let mut shown = 0usize;
+    for a in sorted_library(cart, state.ability_sort) {
+        if !filter.is_empty() && !a.name.to_lowercase().contains(filter.as_str()) {
+            continue;
+        }
+        let next = with_ability(&equipped, a.id, |id| group(cart, id));
+        let replaced = (a.group != 0)
+            .then(|| equipped.iter().copied().find(|&e| group(cart, e) == a.group))
+            .flatten();
+        let issue = match &next {
+            None => Some(t!(lang, "ability-cannot-add-full")),
+            Some(_) if replaced == Some(a.id) => Some(t!(lang, "ability-equipped")),
+            Some(next) => {
+                let cost = a.capacity as u32;
+                let after = total_p(cart, next);
+                (after > capacity && after > used).then(|| {
+                    t!(
+                        lang,
+                        "ability-cannot-add-capacity",
+                        cost = cost as i64,
+                        free = capacity.saturating_sub(after - cost) as i64
+                    )
+                })
+            }
+        };
+        let note = replaced.filter(|&r| r != a.id).map(|r| {
+            t!(
+                lang,
+                "ability-replaces",
+                ability = format!("{} ({} P)", name(cart, r), p_value(cart, r))
+            )
+        });
+        let on_add = next.filter(|_| issue.is_none()).map(set);
+        library = library.push(library_row(cart, a.id, shown, on_add, note, issue));
+        shown += 1;
+    }
+    let library_header = library_header(
+        lang,
+        t!(lang, "ability-edit-search"),
+        &edit.ability_filter,
+        Action::AbilityFilterChanged,
+        &AbilitySort::ALL,
+        state.ability_sort,
+        sort_label,
+        Action::AbilitySortChanged,
+    );
+    editor_panes(slots_pane, editor_pane(library_header, library))
+}
+
+fn sort_label(sort: AbilitySort, lang: &LanguageIdentifier) -> String {
+    match sort {
+        AbilitySort::Id => t!(lang, "ability-sort-id"),
+        AbilitySort::IdDescending => t!(lang, "ability-sort-id-descending"),
+        AbilitySort::PValue => t!(lang, "ability-sort-p-value"),
+        AbilitySort::PValueDescending => t!(lang, "ability-sort-p-value-descending"),
+    }
+}
+
+/// Every ability the wave can take, in `sort` order; ties go by ID.
+fn sorted_library(cart: &rom::Assets, sort: AbilitySort) -> Vec<&rom::Ability> {
+    let mut list: Vec<&rom::Ability> = cart.abilities().iter().filter(|a| equippable(a)).collect();
+    match sort {
+        AbilitySort::Id => list.sort_by_key(|a| a.id),
+        AbilitySort::IdDescending => list.sort_by_key(|a| std::cmp::Reverse(a.id)),
+        AbilitySort::PValue => list.sort_by_key(|a| (a.capacity, a.id)),
+        AbilitySort::PValueDescending => list.sort_by_key(|a| (std::cmp::Reverse(a.capacity), a.id)),
+    }
+    list
+}
+
+/// One library row: the whole row equips the ability. One that can't be
+/// equipped is washed out like the folder library's, its tooltip saying
+/// why.
+fn library_row<'a>(
+    cart: &rom::Assets,
+    id: u16,
+    row_idx: usize,
+    on_add: Option<Action>,
+    note: Option<String>,
+    issue: Option<String>,
+) -> Element<'a, Action> {
+    let accent = accent(cart, id);
+    let [name, p] = cells(cart, id);
+    let inner = row![name, p]
+        .spacing(8)
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center);
+    let stripe: Element<'a, Action> = container(Space::new())
+        .width(Length::Fixed(6.0))
+        .height(Fill)
+        .style(move |_theme: &iced::Theme| container::Style {
+            background: accent.map(iced::Background::Color),
+            ..Default::default()
+        })
+        .into();
+    let content = row![stripe, container(inner).width(Fill).padding([3, 12])]
+        .height(Length::Shrink)
+        .align_y(Alignment::Center);
+    let addable = on_add.is_some();
+    let mut body = button(content)
+        .width(Fill)
+        .padding(0)
+        .style(widgets::list_item(false, row_idx));
+    if let Some(action) = on_add {
+        body = body.on_press(action);
+    }
+    let row: Element<'a, Action> = if addable {
+        body.into()
+    } else {
+        stack![
+            body,
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(|theme: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(iced::Color {
+                        a: 0.6,
+                        ..theme.palette().background
+                    })),
+                    ..Default::default()
+                }),
+        ]
+        .into()
+    };
+    with_description(cart, id, note, issue, row)
+}
+
+/// The tab as text: an ability and its P value a line, then the total
+/// against the Link Power.
+pub fn as_text(loaded: &OpenSave) -> Option<String> {
+    let (save, cart) = (save_of(loaded)?, cart_of(loaded)?);
+    let equipped = packed(save);
+    let mut out = String::new();
+    for &id in &equipped {
+        out.push_str(&format!("{}\t{}\n", name(cart, id), p_value(cart, id)));
+    }
+    out.push_str(&format!("{} / {} P\n", total_p(cart, &equipped), save.link_power()));
+    Some(out)
+}

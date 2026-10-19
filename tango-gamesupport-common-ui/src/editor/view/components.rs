@@ -255,6 +255,22 @@ pub fn reorder_drag_style(theme: &iced::Theme) -> sweeten::widget::column::Style
     }
 }
 
+/// A drag-to-reorder list of editor rows, styled like the folder's:
+/// `on_drag` gets every gesture, and only a drop moves anything.
+pub fn reorder_list<'a>(
+    rows: Vec<Element<'a, Action>>,
+    on_drag: impl Fn(sweeten::widget::drag::DragEvent) -> Action + 'a,
+) -> Element<'a, Action> {
+    // `width(Fill)`: sweeten's `from_vec` defaults to `Shrink`, which
+    // would collapse rows made of `Fill` cells to nothing.
+    sweeten::widget::Column::from_vec(rows)
+        .width(Fill)
+        .spacing(1)
+        .style(reorder_drag_style)
+        .on_drag(on_drag)
+        .into()
+}
+
 /// Small toggle button used for the REG / TAG columns in the folder editor
 /// and the patch-card ON column: tinted in `on_color` when active, neutral
 /// (greyed) when not. A `None` message renders it disabled (greyed,

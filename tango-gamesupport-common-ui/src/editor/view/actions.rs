@@ -1,6 +1,6 @@
 //! Save-editor inputs and effects returned to the host.
 
-use super::{AutoBattleDataSort, LibrarySort, NavicustSort, PatchCard56Sort, Tab};
+use super::{AbilitySort, AutoBattleDataSort, LibrarySort, NavicustSort, PatchCard56Sort, Tab};
 
 /// What the host must do in response to an applied [`Action`] —
 /// everything the save view can't do itself because it needs App-level
@@ -202,4 +202,9 @@ pub enum Action {
     AutoBattleDataFilterChanged(String),
     /// Library pane: the sort order changed.
     AutoBattleDataSortChanged(AutoBattleDataSort),
+    // ----- Star Force ability editor (only emitted when `editable` is set) -----
+    /// Library pane: the filter text changed.
+    AbilityFilterChanged(String),
+    /// Library pane: the sort order changed.
+    AbilitySortChanged(AbilitySort),
 }

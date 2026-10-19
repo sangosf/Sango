@@ -777,6 +777,10 @@ mod tests {
         let undershirt = assets.ability(0x3892).unwrap();
         assert_eq!((undershirt.effect, undershirt.level, undershirt.name.as_str()), (0x3800, 1, "UndrShrt"));
         assert_eq!(assets.ability(0x3896).unwrap().capacity, 700);
+        // Every level of an effect shares its group; HP+ stacks (group 0).
+        assert_ne!(assets.ability(0x3800).unwrap().group, 0);
+        assert_eq!(assets.ability(0x38c6).unwrap().group, assets.ability(0x3800).unwrap().group);
+        assert_eq!(assets.ability(0x3867).unwrap().group, 0);
         assert_eq!(assets.abilities().len(), NUM_ABILITIES);
         // Noise Cards and Mega Weapons.
         assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);

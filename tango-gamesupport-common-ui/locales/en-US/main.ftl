@@ -135,6 +135,23 @@ save-empty = This save has no data for this view.
 
 save-tab-program-deck = Program Deck
 save-tab-party = Party
+save-tab-abilities = Abilities
+
+# Star Force: the Ability Wave. A "P value" is what an ability takes of
+# the wave's capacity, Mega Man's Link Power.
+ability-edit-abilities = Abilities
+ability-edit-count = { $count } / { $limit }
+ability-wave = { $used } / { $capacity } P
+ability-edit-search = Search abilities…
+ability-sort-id = ID, ascending
+ability-sort-id-descending = ID, descending
+ability-sort-p-value = P Value, ascending
+ability-sort-p-value-descending = P Value, descending
+ability-cannot-add-full = Cannot add: all 20 slots are taken.
+ability-cannot-add-capacity = Cannot add: it takes { $cost } P and { $free } P are free.
+ability-replaces = Replaces { $ability }.
+ability-equipped = Already equipped.
+ability-over-capacity = The equipped abilities take { $used } P; the Link Power is { $capacity } P.
 deck-mb = { $used }/{ $capacity }MB
 deck-mb-uncapped = { $used }MB
 deck-slot-in = Slot-in { $max }MB

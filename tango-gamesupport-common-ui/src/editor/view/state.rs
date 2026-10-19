@@ -22,6 +22,9 @@ pub enum Tab {
     /// ([`crate::editor::GameSaveEditor::tab_editable`]), not the
     /// shared model.
     Party,
+    /// Star Force's equipped abilities (the Ability Wave). That game's
+    /// alone, answered by its UI crate like [`Tab::Party`].
+    Abilities,
 }
 
 impl Tab {
@@ -32,7 +35,7 @@ impl Tab {
     /// there.
     pub fn editable_on(self, e: &crate::model::Editability) -> bool {
         match self {
-            Tab::Cover | Tab::Party => false,
+            Tab::Cover | Tab::Party | Tab::Abilities => false,
             Tab::Navicust => e.navicust,
             Tab::Folder | Tab::ProgramDeck => e.folder,
             Tab::PatchCards => e.patch_cards,
@@ -81,6 +84,9 @@ pub struct State {
     /// Sort order for the auto-battle-data chip library pane (persistent
     /// preference).
     pub auto_battle_data_sort: AutoBattleDataSort,
+    /// Sort order for the Star Force ability library pane (persistent
+    /// preference).
+    pub ability_sort: AbilitySort,
     /// Entrance restarted on each sub-tab switch — the tab body
     /// (and the per-tab extras in the strip's tail) slides in,
     /// direction following the strip's order like the app's
@@ -140,6 +146,8 @@ pub struct EditState {
     pub patch_card56_filter: String,
     /// Auto-battle-data editor: chip library filter text.
     pub auto_battle_data_filter: String,
+    /// Star Force ability editor: library filter text.
+    pub ability_filter: String,
     /// Slot-targeted editors (BCC's program deck board): the deck slot
     /// the library pane is currently aimed at, or `None` when no slot is
     /// picked. Slot indexes are the game's `ChipsView` slot indexes.
@@ -174,6 +182,7 @@ impl State {
             navicust_sort: NavicustSort::Id,
             patch_card56_sort: PatchCard56Sort::Id,
             auto_battle_data_sort: AutoBattleDataSort::Id,
+            ability_sort: AbilitySort::Id,
             enter: crate::anim::Enter::default(),
             // Vertical: the entrance below is a save arriving. Sub-tab
             // switches re-aim it horizontally as they fold.
@@ -273,6 +282,26 @@ impl AutoBattleDataSort {
     ];
 }
 
+/// Sort order for the Star Force ability editor's library pane: by ID
+/// or by P value (what an ability takes of the Ability Wave), each
+/// either way round.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbilitySort {
+    Id,
+    IdDescending,
+    PValue,
+    PValueDescending,
+}
+
+impl AbilitySort {
+    pub const ALL: [AbilitySort; 4] = [
+        AbilitySort::Id,
+        AbilitySort::IdDescending,
+        AbilitySort::PValue,
+        AbilitySort::PValueDescending,
+    ];
+}
+
 /// A navicust part picked up from the palette: its id plus the
 /// orientation + compression it'll be dropped with. Lives in the
 /// save-view state because the palette (which sets it) and the editor
@@ -321,6 +350,7 @@ impl State {
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
         self.auto_battle_data_sort = other.auto_battle_data_sort;
+        self.ability_sort = other.ability_sort;
     }
 
     /// Enter the global save edit mode. It's a single toggle for the whole
@@ -614,6 +644,17 @@ impl State {
             }
             Action::AutoBattleDataSortChanged(s) => {
                 self.auto_battle_data_sort = *s;
+                iced::Task::none()
+            }
+            // ----- Star Force ability editor: state-local folds -----
+            Action::AbilityFilterChanged(s) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.ability_filter = s.clone();
+                }
+                iced::Task::none()
+            }
+            Action::AbilitySortChanged(s) => {
+                self.ability_sort = *s;
                 iced::Task::none()
             }
             // Toggle the navi picker, which shows over the [tab strip + body]
