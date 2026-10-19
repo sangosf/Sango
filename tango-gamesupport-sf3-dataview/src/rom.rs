@@ -104,6 +104,9 @@ pub struct Ability {
     pub description: String,
     /// What it takes of the Ability Wave.
     pub capacity: u16,
+    /// Where the game's Ability Wave screen lists the effect when it sorts
+    /// by ID (capacity record byte 0; then by level, the dearest first).
+    pub sort_key: u8,
     /// Abilities of one group replace each other when equipped (most
     /// effects are a group of their own).
     pub group: u8,
@@ -474,7 +477,7 @@ impl Assets {
             .collect();
 
         // Each ability ID: an effect and a level (gAbilityEffects), the
-        // effect's name and capacity record (14 bytes: u8, u8 group, u8
+        // effect's name and capacity record (14 bytes: u8 sort key, u8 group, u8
         // levels, u8, then a u16 capacity per level).
         let ability_names = text(offsets.ability_names);
         let ability_descriptions = text(offsets.ability_descriptions);
@@ -493,6 +496,7 @@ impl Assets {
                     name: ability_names.get(index).cloned().unwrap_or_default(),
                     description: ability_descriptions.get(index).cloned().unwrap_or_default(),
                     capacity: u16_at(record, 4 + 2 * level.min(4)),
+                    sort_key: record[0],
                     group: record[1],
                 })
             })
@@ -781,6 +785,8 @@ mod tests {
         assert_ne!(assets.ability(0x3800).unwrap().group, 0);
         assert_eq!(assets.ability(0x38c6).unwrap().group, assets.ability(0x3800).unwrap().group);
         assert_eq!(assets.ability(0x3867).unwrap().group, 0);
+        // The game's ID order opens with HP+50, then UndrShrt.
+        assert!(assets.ability(0x3867).unwrap().sort_key < assets.ability(0x3800).unwrap().sort_key);
         assert_eq!(assets.abilities().len(), NUM_ABILITIES);
         // Noise Cards and Mega Weapons.
         assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);

@@ -364,7 +364,7 @@ fn sort_label(sort: AbilitySort, lang: &LanguageIdentifier) -> String {
     }
 }
 
-/// Every ability the wave can take, in `sort` order; ties go by ID.
+/// Every ability the wave can take, in `sort` order.
 /// `cheapest_only` keeps, of each ability, only its cheapest P value
 /// ([`cheapest`]).
 fn sorted_library(cart: &rom::Assets, sort: AbilitySort, cheapest_only: bool) -> Vec<&rom::Ability> {
@@ -374,11 +374,15 @@ fn sorted_library(cart: &rom::Assets, sort: AbilitySort, cheapest_only: bool) ->
         .copied()
         .filter(|a| !cheapest_only || cheapest(&all, a))
         .collect();
+    // The game's own orders: by ID is by each effect's sort key, then
+    // level (the dearest first); by P value ties go the same way.
+    let id = |a: &rom::Ability| (a.sort_key, a.level, a.id);
+    let p = |a: &rom::Ability| (a.capacity, a.sort_key, a.level, a.id);
     match sort {
-        AbilitySort::Id => list.sort_by_key(|a| a.id),
-        AbilitySort::IdDescending => list.sort_by_key(|a| std::cmp::Reverse(a.id)),
-        AbilitySort::PValue => list.sort_by_key(|a| (a.capacity, a.id)),
-        AbilitySort::PValueDescending => list.sort_by_key(|a| (std::cmp::Reverse(a.capacity), a.id)),
+        AbilitySort::Id => list.sort_by_key(|a| id(a)),
+        AbilitySort::IdDescending => list.sort_by_key(|a| std::cmp::Reverse(id(a))),
+        AbilitySort::PValue => list.sort_by_key(|a| p(a)),
+        AbilitySort::PValueDescending => list.sort_by_key(|a| std::cmp::Reverse(p(a))),
     }
     list
 }
