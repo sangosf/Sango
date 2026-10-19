@@ -23,7 +23,7 @@ pub struct OpenSave {
     pub chip_images: Vec<Option<(u32, u32, iced_image::Handle)>>,
     pub element_icons: HashMap<usize, iced_image::Handle>,
     /// Each chip's marks beside its element (see `Assets::chip_marks`),
-    /// cropped like the element icons, by chip id.
+    /// trimmed like the element icons, by chip id.
     pub chip_marks: Vec<Vec<iced_image::Handle>>,
     /// The most marks any chip carries: the width every row keeps for
     /// them, so the columns after stay lined up.
@@ -145,7 +145,7 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
             assets
                 .chip_marks(id)
                 .iter()
-                .map(|img| cropped_handle(img, 1, 1, 14, 14))
+                .map(sprite_handle)
                 .collect()
         })
         .collect();
@@ -155,7 +155,7 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
     let mut element_icons = HashMap::new();
     for id in 0..32 {
         if let Some(img) = assets.element_icon(id) {
-            element_icons.insert(id, cropped_handle(&img, 1, 1, 14, 14));
+            element_icons.insert(id, sprite_handle(&img));
         }
     }
 
@@ -325,6 +325,16 @@ fn mask_rounded_corners(img: &mut image::RgbaImage, radius: u32) {
                 }
             }
         }
+    }
+}
+
+/// A small sprite's handle: a 16x16 one (the GBA games' element icons)
+/// loses its 1px transparent border, any other size is used whole.
+fn sprite_handle(img: &image::RgbaImage) -> iced_image::Handle {
+    if img.dimensions() == (16, 16) {
+        cropped_handle(img, 1, 1, 14, 14)
+    } else {
+        iced_image::Handle::from_rgba(img.width(), img.height(), img.clone().into_raw())
     }
 }
 

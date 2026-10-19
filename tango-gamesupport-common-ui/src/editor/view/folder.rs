@@ -712,22 +712,10 @@ pub fn chip_row<M: 'static>(
             .into(),
     };
 
-    // Element icon. Same 14→28 (2× native) scaling as the chip
-    // icon so both sprites read at the same size and stay on an
-    // integer multiple of their source — anything else makes
-    // cosmic-text's resampler eat the pixel grid.
+    // Element icon, then the chip's marks, on a whole multiple of
+    // their pixels at the current scale (see `element_cell`).
     let element_id = info.as_ref().map(|i| i.element());
-    let element_icon: Element<'static, M> = element_id
-        .and_then(|id| loaded.element_icons.get(&id).cloned())
-        .map(|h| {
-            Image::new(h)
-                .width(Length::Fixed(28.0))
-                .height(Length::Fixed(28.0))
-                .filter_method(iced_image::FilterMethod::Nearest)
-                .content_fit(ContentFit::Contain)
-                .into()
-        })
-        .unwrap_or_else(|| Space::new().width(Length::Fixed(28.0)).into());
+    let element_icon = element_cell(loaded, element_id, chip_id);
 
     let name_text = info
         .as_ref()
@@ -815,9 +803,6 @@ pub fn chip_row<M: 'static>(
         .push(icon)
         .push(container(row![title, indicator_row].spacing(8).align_y(Alignment::Center)).width(Length::Fill))
         .push(element_icon);
-    if let Some(marks) = chip_marks_cell(loaded, chip_id) {
-        r = r.push(marks);
-    }
     if let Some(code_text) = code_text {
         r = r.push(code_text);
     }
@@ -1033,56 +1018,72 @@ pub fn with_chip_tooltip_issue<'a>(
     detail_popover_with_issue(inner, image_handle, description, accent, issue)
 }
 
+/// A sprite handle's size in pixels (`None` for an undecoded one).
+fn sprite_dimensions(h: &iced_image::Handle) -> Option<(u32, u32)> {
+    match h {
+        iced_image::Handle::Rgba { width, height, .. } => Some((*width, *height)),
+        _ => None,
+    }
+}
+
+/// The logical size that draws `source` sprite pixels at the whole
+/// multiple nearest twice native size, so nearest filtering keeps every
+/// pixel the same size at any UI scale.
+fn sprite_side(source: u32) -> f32 {
+    crate::widgets::whole_pixel_size(source, 2.0 * source as f32)
+}
+
+/// A small sprite (element icon, card mark) at a whole-pixel scale.
+fn sprite<M: 'static>(h: &iced_image::Handle) -> Element<'static, M> {
+    let (w, h_px) = sprite_dimensions(h).unwrap_or((14, 14));
+    Image::new(h.clone())
+        .width(Length::Fixed(sprite_side(w)))
+        .height(Length::Fixed(sprite_side(h_px)))
+        .filter_method(iced_image::FilterMethod::Nearest)
+        .content_fit(ContentFit::Fill)
+        .into()
+}
+
+/// The element icon and, after it, the chip's marks (Star Force's sword,
+/// break and wind), all at one whole-pixel scale with a two-pixel gap.
+/// The cell is as wide as the element plus the most marks any chip
+/// carries, so the columns after stay lined up; rows without an element
+/// keep the same width.
+pub fn element_cell<M: 'static>(
+    loaded: &OpenSave,
+    element_id: Option<usize>,
+    chip_id: Option<usize>,
+) -> Element<'static, M> {
+    let element = element_id.and_then(|id| loaded.element_icons.get(&id));
+    // Every element icon and mark of a game shares one size; take it
+    // from any of them so empty rows reserve the same width.
+    let source = element
+        .or_else(|| loaded.element_icons.values().next())
+        .and_then(sprite_dimensions)
+        .map_or(14, |(w, _)| w);
+    let side = sprite_side(source);
+    let gap = side / source as f32 * 2.0;
+    let marks = chip_id.and_then(|id| loaded.chip_marks.get(id)).into_iter().flatten();
+    let mut cell = row![].spacing(gap).align_y(Alignment::Center);
+    cell = cell.push(match element {
+        Some(h) => sprite(h),
+        None => Space::new().width(Length::Fixed(side)).into(),
+    });
+    for h in marks {
+        cell = cell.push(sprite(h));
+    }
+    let slots = 1 + loaded.max_chip_marks;
+    container(cell)
+        .width(Length::Fixed(slots as f32 * side + (slots - 1) as f32 * gap))
+        .into()
+}
+
 /// Element-icon / ATK / MB stat cells shared by both editor panes,
 /// matching the read-only chip list's columns. The MB cell collapses to
 /// nothing when the game doesn't use MB.
-/// The chip's marks beside its element (Star Force's sword, break and
-/// wind), in a cell as wide as the most any chip carries; `None` for a
-/// game whose chips carry none.
-pub fn chip_marks_cell<M: 'static>(loaded: &OpenSave, chip_id: Option<usize>) -> Option<Element<'static, M>> {
-    if loaded.max_chip_marks == 0 {
-        return None;
-    }
-    let mut marks = row![].spacing(0);
-    for h in chip_id
-        .and_then(|id| loaded.chip_marks.get(id))
-        .into_iter()
-        .flatten()
-    {
-        marks = marks.push(
-            Image::new(h.clone())
-                .width(Length::Fixed(28.0))
-                .height(Length::Fixed(28.0))
-                .filter_method(iced_image::FilterMethod::Nearest)
-                .content_fit(ContentFit::Contain),
-        );
-    }
-    Some(
-        container(marks)
-            .width(Length::Fixed(28.0 * loaded.max_chip_marks as f32))
-            .into(),
-    )
-}
-
 pub fn chip_stat_cells<'a>(loaded: &'a OpenSave, chip_id: usize, chips_have_mb: bool) -> [Element<'a, Action>; 3] {
     let info = loaded.assets.chip(chip_id);
-    let element: Element<'a, Action> = info
-        .as_ref()
-        .map(|i| i.element())
-        .and_then(|id| loaded.element_icons.get(&id).cloned())
-        .map(|h| {
-            Image::new(h)
-                .width(Length::Fixed(28.0))
-                .height(Length::Fixed(28.0))
-                .filter_method(iced_image::FilterMethod::Nearest)
-                .content_fit(ContentFit::Contain)
-                .into()
-        })
-        .unwrap_or_else(|| Space::new().width(Length::Fixed(28.0)).into());
-    let element: Element<'a, Action> = match chip_marks_cell(loaded, Some(chip_id)) {
-        Some(marks) => row![element, marks].align_y(Alignment::Center).into(),
-        None => element,
-    };
+    let element = element_cell(loaded, info.as_ref().map(|i| i.element()), Some(chip_id));
     let power = info.as_ref().map(|i| i.attack_power()).unwrap_or(0);
     let mb = info.as_ref().map(|i| i.mb()).unwrap_or(0);
     let atk: Element<'a, Action> =

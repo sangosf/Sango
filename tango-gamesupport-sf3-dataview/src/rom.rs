@@ -89,6 +89,8 @@ pub const NUM_MEGA_WEAPONS: usize = 22;
 pub const MARK_SWORD: usize = 7;
 pub const MARK_BREAK: usize = 8;
 pub const MARK_WIND: usize = 9;
+/// The side of the box the element and property frames draw.
+pub const MARK_ICON_SIZE: u32 = 12;
 
 /// An ability: one level of one effect.
 #[derive(Clone, Debug)]
@@ -582,6 +584,14 @@ impl Assets {
         self.marks.get(frame)
     }
 
+    /// A mark drawn as a row icon: the element and property frames draw
+    /// a 12x12 box in the top-left corner of their 16x16 cell, so the
+    /// empty rest is cut away.
+    fn mark_icon(&self, frame: usize) -> Option<image::RgbaImage> {
+        let mark = self.marks.get(frame)?;
+        Some(image::imageops::crop_imm(mark, 0, 0, MARK_ICON_SIZE, MARK_ICON_SIZE).to_image())
+    }
+
     /// A card's property marks, in the game's order: sword (flag 0x80),
     /// break (0x100), wind (0x400).
     pub fn card_marks(&self, id: usize) -> Vec<usize> {
@@ -640,13 +650,13 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
     /// The game's element marks, by its own numbering (0 none, 1 fire, 2
     /// aqua, 3 elec, 4 wood).
     fn element_icon(&self, id: usize) -> Option<image::RgbaImage> {
-        (id < 5).then(|| self.marks.get(id).cloned()).flatten()
+        (id < 5).then(|| self.mark_icon(id)).flatten()
     }
 
     fn chip_marks(&self, id: usize) -> Vec<image::RgbaImage> {
         self.card_marks(id)
             .into_iter()
-            .filter_map(|m| self.marks.get(m).cloned())
+            .filter_map(|m| self.mark_icon(m))
             .collect()
     }
 }
@@ -777,7 +787,7 @@ mod tests {
             ("WhiteFang", 1, 3, 3, 20)
         );
         // The element and property marks.
-        assert!(assets.element_icon(3).is_some_and(|i| i.dimensions() == (16, 16)));
+        assert!(assets.element_icon(3).is_some_and(|i| i.dimensions() == (MARK_ICON_SIZE, MARK_ICON_SIZE)));
         assert!((0..assets.num_chips()).any(|id| assets.card_marks(id).contains(&MARK_SWORD)));
         eprintln!(
             "noise 0x43: {:?}; ability 0x38c6: {:?}",

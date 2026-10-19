@@ -177,6 +177,7 @@ enum ScreenKey {
 impl App {
     pub fn new() -> (Self, iced::Task<Message>) {
         let config = config::Config::load_or_create();
+        tango_ui::widgets::set_ui_scale(config.ui_scale);
         tango_library::game::set_sf3_direct_input(config.sf3_direct_input);
 
         let scanners = Catalog::new();

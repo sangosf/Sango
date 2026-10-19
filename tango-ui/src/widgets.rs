@@ -1032,3 +1032,36 @@ pub fn chunky_pick_list(
         },
     }
 }
+
+/// The window's DPI scale and the user's UI scale, kept by the app (see
+/// [`set_window_scale`] / [`set_ui_scale`]) so [`whole_pixel_size`] can
+/// tell how many physical pixels a logical one is.
+static WINDOW_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// The OS DPI scale of the window, as winit reports it.
+pub fn set_window_scale(scale: f32) {
+    WINDOW_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The UI scale the app hands iced (`Config::ui_scale`).
+pub fn set_ui_scale(scale: f32) {
+    UI_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Physical pixels per logical pixel: the DPI scale times the UI scale.
+pub fn pixel_scale() -> f32 {
+    let load = |a: &std::sync::atomic::AtomicU32| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed));
+    (load(&WINDOW_SCALE) * load(&UI_SCALE)).max(0.01)
+}
+
+/// The logical size that draws a `source`-pixel sprite at a whole
+/// multiple of its pixels, the multiple nearest `target` logical pixels
+/// (at least 1). With nearest filtering every sprite pixel then covers
+/// the same number of screen pixels at any UI scale, not just 100% and
+/// 200%.
+pub fn whole_pixel_size(source: u32, target: f32) -> f32 {
+    let scale = pixel_scale();
+    let source = source.max(1) as f32;
+    (target * scale / source).round().max(1.0) * source / scale
+}

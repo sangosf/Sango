@@ -101,7 +101,10 @@ impl App {
                 };
                 return iced::window::latest().and_then(move |id| iced::window::set_mode(id, mode));
             }
-            C::UiScale(s) => self.config.ui_scale = s,
+            C::UiScale(s) => {
+                self.config.ui_scale = s;
+                tango_ui::widgets::set_ui_scale(s);
+            }
             C::Resolution(w, h) => {
                 // Picking a windowed resolution implies leaving
                 // fullscreen — iced's Mode::Fullscreen is

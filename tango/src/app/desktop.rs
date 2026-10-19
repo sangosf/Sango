@@ -182,6 +182,11 @@ impl App {
                     self.persist_config();
                 }
             }
+            iced::window::Event::Rescaled(scale) => {
+                // Moved to a monitor with another DPI scale: sprites
+                // sized to whole pixels re-pick their multiple.
+                tango_ui::widgets::set_window_scale(scale);
+            }
             iced::window::Event::CloseRequested => {
                 return self.quit();
             }

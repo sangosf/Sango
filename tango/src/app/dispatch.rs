@@ -126,6 +126,7 @@ impl App {
             }
             Message::Window(id, ev) => self.update_window(id, ev),
             Message::WindowScaleQueried { id, scale } => {
+                tango_ui::widgets::set_window_scale(scale);
                 // Cap how big the window can get dragged. A surface is
                 // the window size in *physical* pixels, so on a wide
                 // enough desktop a drag-resize can walk it past what
