@@ -659,6 +659,16 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
         true
     }
 
+    /// An empty slot holds 0. The editor only saves a full folder, so the
+    /// game never reads one back.
+    fn clear_chip(&mut self, folder_index: usize, chip_index: usize) -> bool {
+        if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE {
+            return false;
+        }
+        self.save.set_folder_card(folder_index, chip_index, 0);
+        true
+    }
+
     fn set_pack_count(&mut self, id: usize, variant: usize, count: usize) -> bool {
         if variant != 0 || id >= NUM_LISTED_CARDS {
             return false;
@@ -738,6 +748,21 @@ mod tests {
         expected[CARD_LIST_ENTRIES + 5 * 4] = 3;
         expected[CARD_LIST_ENTRIES + 5 * 4 + 1] = CARD_LIST_KEYS[5] ^ 3;
         assert_eq!(save.data(), &expected[..], "all but the edited entry as before");
+    }
+
+    #[test]
+    fn removing_a_card_empties_the_last_slot() {
+        use tango_gamesupport_common_dataview::save::{ChipsView as _, ChipsViewMut as _};
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        for slot in 0..FOLDER_SIZE {
+            save.set_folder_card(0, slot, 1 + slot as u16);
+        }
+        let mut chips = save.view_chips_mut().unwrap();
+        assert!(chips.clear_chip(0, FOLDER_SIZE - 1));
+        assert!(chips.chip(0, FOLDER_SIZE - 1).is_none());
+        assert_eq!(chips.chip(0, FOLDER_SIZE - 2).unwrap().id, FOLDER_SIZE - 1);
     }
 
     #[test]
