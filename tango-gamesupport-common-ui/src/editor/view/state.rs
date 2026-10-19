@@ -186,7 +186,7 @@ impl State {
             patch_card56_sort: PatchCard56Sort::Id,
             auto_battle_data_sort: AutoBattleDataSort::Id,
             ability_sort: AbilitySort::Id,
-            ability_cheapest_only: false,
+            ability_cheapest_only: true,
             enter: crate::anim::Enter::default(),
             // Vertical: the entrance below is a save arriving. Sub-tab
             // switches re-aim it horizontally as they fold.
