@@ -240,6 +240,11 @@ impl crate::Drive for Driver {
     fn fps_target(&self) -> f32 {
         self.pacing.fps_target()
     }
+
+    fn set_input(&mut self, input: crate::HostInput) {
+        // GBA-only, as in `TrainingSession::set_input`.
+        self.joyflags.store(input.keys, Ordering::Relaxed);
+    }
 }
 
 impl Driver {

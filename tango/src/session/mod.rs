@@ -401,6 +401,9 @@ impl State {
         }
         launch.runtime.bind_audio(binder);
         self.active = Some(launch.runtime);
+        // Publish the mapping now, so the drive thread reads the pads
+        // from the first frame rather than from the first input event.
+        self.push_input(&config.input_mapping);
         self.pvp_panes = launch.pvp_panes;
         self.replay_path = launch.replay_path;
         self.backdrop = launch.backdrop;
@@ -445,12 +448,21 @@ impl State {
     /// resolution of everything held, plus the stylus — to the active
     /// session. Every input-shaped event ends here, so the session
     /// always holds the latest complete picture.
+    ///
+    /// With SDL's gamepads up, the pads come from
+    /// [`pad_poll`](crate::platform::pad_poll), which the drive thread
+    /// refreshes right before each frame; the held pads here only serve
+    /// the speed-up key.
     fn push_input(&self, mapping: &crate::platform::input::Mapping) {
         if let Some(s) = self.active.as_ref() {
-            s.set_input(tango_session::HostInput {
-                keys: mapping.to_joyflags(&self.input_held),
-                touch: self.stylus.touch(),
-            });
+            let touch = self.stylus.touch();
+            let input = crate::platform::pad_poll::publish(mapping, &self.input_held, touch).unwrap_or(
+                tango_session::HostInput {
+                    keys: mapping.to_joyflags(&self.input_held),
+                    touch,
+                },
+            );
+            s.set_input(input);
         }
     }
 

@@ -208,6 +208,14 @@ impl crate::Drive for PvpBoot {
     fn fps_target(&self) -> f32 {
         f32::from_bits(self.metrics.fps_target.load(Ordering::Relaxed))
     }
+
+    fn set_input(&mut self, input: crate::HostInput) {
+        match (self.driver.as_mut(), self.pending.as_ref()) {
+            (Some(driver), _) => crate::Drive::set_input(driver, input),
+            (None, Some((_, drive))) => drive.local_input.store(input),
+            (None, None) => {}
+        }
+    }
 }
 
 /// A received wire input in the seam's vocabulary. The wire's touch is
@@ -531,6 +539,10 @@ impl PvpDriver {
 impl crate::Drive for PvpDriver {
     fn tick(&mut self) -> bool {
         PvpDriver::tick(self)
+    }
+
+    fn set_input(&mut self, input: crate::HostInput) {
+        self.ctx.local_input.store(input);
     }
 
     fn finish(self) {

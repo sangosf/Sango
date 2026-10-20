@@ -582,14 +582,14 @@ pub enum Event {
 /// coalescing — a binding counts as held if *any* connected pad holds
 /// it. Keeping the pads separate is what lets one controller unplug
 /// (dropping just its entry) without wiping another's held buttons.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct HeldState {
     keys: HashSet<Physical>,
     gamepads: HashMap<GamepadId, GamepadHeld>,
 }
 
 /// One connected pad's held buttons + last-known axis values.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct GamepadHeld {
     buttons: HashSet<GamepadButton>,
     /// Per-axis last-known normalized value in [-1, 1]. Bindings
@@ -627,6 +627,15 @@ impl HeldState {
 
     pub fn set_axis(&mut self, id: GamepadId, a: GamepadAxis, value: f32) {
         self.gamepads.entry(id).or_default().axes.insert(a, value);
+    }
+
+    /// The held keyboard keys alone, no pads: what
+    /// [`super::pad_poll`] adds the pads it reads to.
+    pub fn keys_only(&self) -> HeldState {
+        HeldState {
+            keys: self.keys.clone(),
+            gamepads: HashMap::new(),
+        }
     }
 
     /// Drop a disconnected pad's held state so stuck-pressed buttons

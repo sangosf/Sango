@@ -54,6 +54,10 @@ tango-session = { path = "../tango-session" }
 # the SDL subsystem trim live there, and tango sees only its
 # backend-neutral `Button`/`Axis`/`GamepadEvent` types.
 gamepad-facade = { workspace = true, default-features = true }
+# The same SDL3 the facade builds, for `platform::pad_poll`'s reads of
+# the pads' current state from the emulation thread. No features of its
+# own: the facade's subsystem trim applies.
+sdl3-sys = { version = "0.6", default-features = false }
 # Native audio output. The session side always mixes at 48 kHz; this
 # boundary negotiates the current default device's format and converts
 # to it, so a device swap can change sample rate without rebuilding the

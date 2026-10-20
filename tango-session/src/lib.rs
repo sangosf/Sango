@@ -268,6 +268,13 @@ pub trait Drive {
     /// paces to it, and the session's audio stream stretches to match.
     fn fps_target(&self) -> f32;
 
+    /// Replace the local player's input just before the next
+    /// [`tick`](Self::tick) samples it, for a host that reads its
+    /// controllers on the drive thread so a press is caught as close to
+    /// the frame that uses it as it can be. A driver with no local
+    /// player ignores it.
+    fn set_input(&mut self, _input: HostInput) {}
+
     /// Wind the session down once [`tick`](Self::tick) has reported it
     /// over. A host that drives a session to its end must call this
     /// instead of just dropping it — a PvP match's replay is only

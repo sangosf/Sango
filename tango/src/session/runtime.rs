@@ -249,7 +249,15 @@ fn spawn_drive_thread(
     std::thread::Builder::new().name(name.to_owned()).spawn(move || {
         let _guard = rt.enter();
         let mut pacer = Pacer::new();
-        while driver.tick() {
+        loop {
+            // Read the pads as late as possible before the frame that
+            // uses them, as melonDS does; see `platform::pad_poll`.
+            if let Some(input) = crate::platform::pad_poll::poll() {
+                driver.set_input(input);
+            }
+            if !driver.tick() {
+                break;
+            }
             pacer.wait(driver.fps_target());
         }
         // The session is over: wind it down rather than dropping it, or

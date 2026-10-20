@@ -250,6 +250,10 @@ impl crate::Drive for Driver {
     fn fps_target(&self) -> f32 {
         Driver::fps_target(self)
     }
+
+    fn set_input(&mut self, input: crate::HostInput) {
+        self.input.store(input);
+    }
 }
 
 impl Driver {
