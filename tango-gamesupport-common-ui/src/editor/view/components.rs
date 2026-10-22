@@ -1,6 +1,6 @@
 //! Shared controls and layouts used by the per-game save editors.
 
-use super::Action;
+use super::{Action, EditState};
 use crate::i18n::t;
 use crate::style::{self, TEXT_BODY, TEXT_CAPTION};
 use crate::widgets::{muted_color, muted_text_style};
@@ -48,6 +48,41 @@ pub fn edit_field<'a>(
         .width(width)
         .style(crate::widgets::chunky_text_input)
         .into()
+}
+
+/// A number field for a game's own editor, digits only, `key` naming
+/// it among the editor's fields. Emptying it leaves it empty rather than
+/// writing 0 at once, so a new number can be typed; it takes 0 only if it
+/// loses focus still empty.
+pub fn edit_number_field<'a>(
+    key: u32,
+    value: u32,
+    max: u32,
+    edit: &EditState,
+    width: Length,
+    on_value: impl Fn(u32) -> Action + Clone + 'a,
+) -> Element<'a, Action> {
+    let emptied = edit.emptied_field == Some(key);
+    let shown = if emptied { String::new() } else { value.to_string() };
+    let set = on_value.clone();
+    let input = text_input("0", &shown)
+        .on_input(move |t| {
+            let digits: String = t.chars().filter(|c| c.is_ascii_digit()).take(10).collect();
+            if digits.is_empty() {
+                Action::EmptyField(Some(key))
+            } else {
+                set(digits.parse::<u64>().unwrap_or(u64::MAX).min(max as u64) as u32)
+            }
+        })
+        .padding(style::CONTROL_PADDING)
+        .size(TEXT_BODY)
+        .width(width)
+        .style(crate::widgets::chunky_text_input);
+    if emptied {
+        input.on_blur(on_value(0)).into()
+    } else {
+        input.into()
+    }
 }
 
 /// `search_placeholder` is the filter box's pre-resolved placeholder

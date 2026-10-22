@@ -8,7 +8,7 @@ use std::sync::Arc;
 use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{edit_field, placeholder, Action, State};
+use tango_gamesupport_common_ui::editor::view::{edit_field, edit_number_field, placeholder, Action, EditState, State};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -132,8 +132,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    match state.editing.as_ref().and_then(|e| e.selected_brother) {
-        Some(profile) => page(lang, save, profile),
+    match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
+        Some((edit, profile)) => page(lang, save, edit, profile),
         None => screen(lang, save, true),
     }
 }
@@ -156,13 +156,16 @@ fn text_input<'a>(save: &Save, profile: usize, field: ProfileText) -> Element<'a
     })
 }
 
-/// A number field: digits only, capped at the field's most.
-fn number_input<'a>(save: &Save, profile: usize, field: ProfileNumber) -> Element<'a, Action> {
-    edit_field(&save.profile_number(profile, field).to_string(), Length::Fixed(80.0), move |s| {
-        let digits: String = s.chars().filter(|c| c.is_ascii_digit()).take(5).collect();
-        let value = digits.parse::<u32>().unwrap_or(0).min(field.max() as u32) as u16;
-        Action::Game(Arc::new(SetProfileNumber(profile, field, value)))
-    })
+/// A number field, capped at the field's most.
+fn number_input<'a>(save: &Save, edit: &EditState, profile: usize, field: ProfileNumber) -> Element<'a, Action> {
+    edit_number_field(
+        (profile * 8) as u32 + field as u32,
+        save.profile_number(profile, field) as u32,
+        field.max() as u32,
+        edit,
+        Length::Fixed(80.0),
+        move |value| Action::Game(Arc::new(SetProfileNumber(profile, field, value as u16))),
+    )
 }
 
 /// The message's two lines as two fields; each keeps the other line.
@@ -180,7 +183,7 @@ fn message_input<'a>(save: &Save, profile: usize) -> Element<'a, Action> {
 }
 
 /// A profile's page: its text fields, then its numbers.
-fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, profile: usize) -> Element<'a, Action> {
+fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, edit: &'a EditState, profile: usize) -> Element<'a, Action> {
     let title =
         if profile == 0 { t!(lang, "brother-mega-man") } else { t!(lang, "brother-slot", slot = profile as i64) };
     let header = row![
@@ -196,7 +199,7 @@ fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, profile: usize) -> Ele
     let chars = |field: ProfileText| t!(lang, "brother-hint-chars", count = field.line_len() as i64);
     let max = |field: ProfileNumber| t!(lang, "brother-hint-max", max = field.max() as i64);
     let pair = |a: ProfileNumber, b: ProfileNumber| -> Element<'a, Action> {
-        row![number_input(save, profile, a), number_input(save, profile, b)].spacing(8).into()
+        row![number_input(save, edit, profile, a), number_input(save, edit, profile, b)].spacing(8).into()
     };
     let fields = column![
         field_row(
@@ -218,12 +221,12 @@ fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, profile: usize) -> Ele
         field_row(
             t!(lang, "brother-field-link-power-shown"),
             t!(lang, "brother-hint-link-power-shown", max = ProfileNumber::LinkPowerShown.max() as i64),
-            number_input(save, profile, ProfileNumber::LinkPowerShown)
+            number_input(save, edit, profile, ProfileNumber::LinkPowerShown)
         ),
         field_row(
             t!(lang, "brother-field-link-power-given"),
             t!(lang, "brother-hint-link-power-given", max = ProfileNumber::LinkPowerGiven.max() as i64),
-            number_input(save, profile, ProfileNumber::LinkPowerGiven)
+            number_input(save, edit, profile, ProfileNumber::LinkPowerGiven)
         ),
         field_row(
             t!(lang, "brother-field-ds-wireless"),

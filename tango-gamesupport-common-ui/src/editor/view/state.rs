@@ -170,6 +170,10 @@ pub struct EditState {
     /// Mega Man's, 1-6 a Brother slot's), or `None` for the Brother
     /// screen.
     pub selected_brother: Option<usize>,
+    /// A game editor's number field emptied while it has focus: its key
+    /// ([`super::edit_number_field`]). It shows empty instead of 0 until
+    /// a digit is typed or the field loses focus.
+    pub emptied_field: Option<u32>,
 }
 
 impl EditState {
@@ -747,6 +751,20 @@ impl State {
                 }
                 iced::Task::none()
             }
+            Action::EmptyField(key) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.emptied_field = *key;
+                }
+                iced::Task::none()
+            }
+            // A game edit (a digit typed, or the 0 a blur writes) ends an
+            // emptied field; the edit itself is the outcome's.
+            Action::Game(_) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.emptied_field = None;
+                }
+                iced::Task::none()
+            }
             // EnterEdit needs `&OpenSave` (to seed tag state), and the
             // mutation / copy actions surface as host [`Outcome`]s —
             // all are computed in `outcome`, so they're no-ops here.
@@ -766,7 +784,6 @@ impl State {
             | Action::RemovePatchCard56 { .. }
             | Action::ReorderPatchCard56s(_)
             | Action::ClearPatchCard56s
-            | Action::Game(_)
             | Action::SetChipUseCount { .. }
             | Action::SetSecondaryChipUseCount { .. }
             | Action::ClearAutoBattleData
