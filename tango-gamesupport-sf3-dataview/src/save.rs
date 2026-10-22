@@ -297,6 +297,17 @@ pub enum ProfileText {
     Purpose,
     /// Two lines of up to 16 chars.
     Message,
+    /// The flavor text: Favorite Battle Card, Favorite Boss and Weakness
+    /// (empty, the game shows a text by Noise form) on the profile page,
+    /// then five fields the game keeps but doesn't show.
+    FavCard,
+    FavBoss,
+    Weakness,
+    Hometown,
+    FavSport,
+    OneLiner,
+    DislikedFood,
+    FavGame,
 }
 
 impl ProfileText {
@@ -306,23 +317,35 @@ impl ProfileText {
             ProfileText::Team => 0x1a,
             ProfileText::Purpose => 0x34,
             ProfileText::Message => 0x4a8,
+            // 0x22 bytes apiece from +0x4ee.
+            ProfileText::FavCard => 0x4ee,
+            ProfileText::FavBoss => 0x510,
+            ProfileText::Weakness => 0x532,
+            ProfileText::Hometown => 0x554,
+            ProfileText::FavSport => 0x576,
+            ProfileText::OneLiner => 0x598,
+            ProfileText::DislikedFood => 0x5ba,
+            ProfileText::FavGame => 0x5dc,
         }
     }
 
-    /// The most chars a line takes.
+    /// The most chars a line takes: the game's keyboard's limit where
+    /// known, else what the field has room for.
     pub const fn line_len(self) -> usize {
         match self {
-            ProfileText::Name => 10,
+            ProfileText::Name | ProfileText::FavCard => 10,
+            ProfileText::FavBoss | ProfileText::Weakness => 11,
             ProfileText::Team => 12,
-            ProfileText::Purpose | ProfileText::Message => 16,
+            _ => 16,
         }
     }
 
     /// The field's size in u16s, its ending 0 included.
     const fn capacity(self) -> usize {
         match self {
+            ProfileText::Name | ProfileText::Team | ProfileText::Purpose => self.line_len() + 1,
             ProfileText::Message => 2 * 16 + 2,
-            field => field.line_len() + 1,
+            _ => 0x22 / 2,
         }
     }
 }
@@ -922,12 +945,17 @@ mod tests {
             save.set_profile_text(3, ProfileText::Message, "first line\nsecond line\nthird");
             save.set_profile_number(3, ProfileNumber::LinkPowerGiven, 500);
             save.set_profile_number(3, ProfileNumber::OnlineWins, 42);
+            save.set_profile_text(3, ProfileText::Weakness, "rain");
+            save.set_profile_text(3, ProfileText::FavGame, "a game named 17 c");
             let back = Save::new(&save.to_sram_dump()).unwrap();
             assert_eq!(back.profile_text(3, ProfileText::Name), "Bro Three!");
             assert_eq!(back.profile_text(3, ProfileText::Team), "a team name ");
             assert_eq!(back.profile_text(3, ProfileText::Message), "first line\nsecond line");
             assert_eq!(back.profile_number(3, ProfileNumber::LinkPowerGiven), 130);
             assert_eq!(back.profile_number(3, ProfileNumber::OnlineWins), 42);
+            assert_eq!(back.profile_text(3, ProfileText::Weakness), "rain");
+            assert_eq!(back.profile_text(3, ProfileText::FavGame), "a game named 17 ");
+            assert_eq!(back.profile_text(3, ProfileText::DislikedFood), save.profile_text(3, ProfileText::DislikedFood));
             assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
         }
     }

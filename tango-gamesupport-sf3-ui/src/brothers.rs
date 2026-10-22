@@ -241,7 +241,33 @@ fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, edit: &'a EditState, p
     ]
     .spacing(12);
 
-    container(column![header, fields].spacing(16))
+    // The flavor text: the three the profile page shows, then the five
+    // the game keeps but doesn't show.
+    let flavor_field =
+        |label: String, field: ProfileText, hint: String| field_row(label, hint, text_input(save, profile, field));
+    let hidden = |field: ProfileText| format!("{}; {}", chars(field), t!(lang, "brother-hint-not-shown"));
+    let flavor = column![
+        text(t!(lang, "brother-flavor")).size(TEXT_BODY),
+        flavor_field(t!(lang, "brother-field-fav-card"), ProfileText::FavCard, chars(ProfileText::FavCard)),
+        flavor_field(t!(lang, "brother-field-fav-boss"), ProfileText::FavBoss, chars(ProfileText::FavBoss)),
+        flavor_field(
+            t!(lang, "brother-field-weakness"),
+            ProfileText::Weakness,
+            format!("{}; {}", chars(ProfileText::Weakness), t!(lang, "brother-hint-weakness"))
+        ),
+        flavor_field(t!(lang, "brother-field-hometown"), ProfileText::Hometown, hidden(ProfileText::Hometown)),
+        flavor_field(t!(lang, "brother-field-fav-sport"), ProfileText::FavSport, hidden(ProfileText::FavSport)),
+        flavor_field(t!(lang, "brother-field-one-liner"), ProfileText::OneLiner, hidden(ProfileText::OneLiner)),
+        flavor_field(
+            t!(lang, "brother-field-disliked-food"),
+            ProfileText::DislikedFood,
+            hidden(ProfileText::DislikedFood)
+        ),
+        flavor_field(t!(lang, "brother-field-fav-game"), ProfileText::FavGame, hidden(ProfileText::FavGame)),
+    ]
+    .spacing(12);
+
+    container(column![header, fields, flavor].spacing(16))
         .width(Fill)
         .padding(style::HEADER_PADDING)
         .style(widgets::pane)

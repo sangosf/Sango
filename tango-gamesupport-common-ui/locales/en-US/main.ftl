@@ -194,6 +194,17 @@ brother-hint-message = two lines of up to 16 characters
 brother-hint-max = 0 to { $max }
 brother-hint-link-power-shown = 0 to { $max }; the game recomputes Mega Man's own
 brother-hint-link-power-given = 0 to { $max }; legit Brothers give 10 to 130
+brother-flavor = Flavor text
+brother-field-fav-card = Favorite Battle Card
+brother-field-fav-boss = Favorite Boss
+brother-field-weakness = Weakness
+brother-field-hometown = Hometown
+brother-field-fav-sport = Favorite Sport
+brother-field-one-liner = One-liner
+brother-field-disliked-food = Disliked Food
+brother-field-fav-game = Favorite Game
+brother-hint-weakness = empty shows the Noise's default
+brother-hint-not-shown = not shown in game
 
 deck-mb = { $used }/{ $capacity }MB
 deck-mb-uncapped = { $used }MB
