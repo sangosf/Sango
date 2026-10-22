@@ -36,24 +36,25 @@ const TEXT_FIELD_WIDTH: f32 = 240.0;
 enum Art {
     /// The face, 40x48.
     Portrait,
-    /// The Brother screen's Noise card, 40x48.
-    Card,
     /// Profile page 2's symbol, 48x40.
     Symbol,
 }
 
-/// A Noise form's picture, drawn one pixel for one. iced uploads an
-/// image once per handle, so each picture's handle is made once and kept
-/// (by cart, picture and form). Without the picture, an empty space.
-fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8) -> Element<'a, Action> {
+/// A Noise form's picture at `times` its size, rounded to a whole number
+/// of screen pixels per picture pixel so it stays sharp at any display
+/// and UI scale. iced uploads an image once per handle, so each picture's
+/// handle is made once and kept (by cart, picture and form). Without the
+/// picture, an empty space.
+fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Element<'a, Action> {
     static HANDLES: LazyLock<Mutex<HashMap<(usize, Art, u8), image::Handle>>> = LazyLock::new(Default::default);
     let (w, h) = if kind == Art::Symbol { (48, 40) } else { (40, 48) };
+    let width = widgets::whole_pixel_size(w, w as f32 * times);
+    let height = width * h as f32 / w as f32;
     let Some((cart, noise)) = cart.and_then(|c| Some((c, c.noise_art(form as usize)?))) else {
-        return Space::new().width(Length::Fixed(w as f32)).height(Length::Fixed(h as f32)).into();
+        return Space::new().width(Length::Fixed(width)).height(Length::Fixed(height)).into();
     };
     let picture = match kind {
         Art::Portrait => &noise.portrait,
-        Art::Card => &noise.card,
         Art::Symbol => &noise.symbol,
     };
     let handle = HANDLES
@@ -63,8 +64,8 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8) -> Element<'a, Actio
         .or_insert_with(|| image::Handle::from_rgba(picture.width(), picture.height(), picture.clone().into_raw()))
         .clone();
     image(handle)
-        .width(Length::Fixed(picture.width() as f32))
-        .height(Length::Fixed(picture.height() as f32))
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
         .filter_method(image::FilterMethod::Nearest)
         .into()
 }
@@ -107,8 +108,7 @@ fn link_power_given(save: &Save, profile: usize) -> u16 {
     save.profile_number(profile, ProfileNumber::LinkPowerGiven).min(ProfileNumber::LinkPowerGiven.max())
 }
 
-/// Brother slot `slot` (1-6): its face and Noise card as the game draws
-/// them, its name, team and the Link Power it gives.
+/// Brother slot `slot` (1-6): its Noise face, its name, team and the Link Power it gives.
 fn brother_card<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
@@ -126,7 +126,7 @@ fn brother_card<'a>(
                 .into(),
         );
         let noise = save.profile_noise(slot);
-        card(vec![art(cart, Art::Portrait, noise), art(cart, Art::Card, noise)], lines)
+        card(vec![art(cart, Art::Portrait, noise, 1.0)], lines)
     } else {
         lines.push(text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into());
         card(vec![], lines)
@@ -137,7 +137,7 @@ fn brother_card<'a>(
 /// Brothers add up to.
 fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>) -> Element<'a, Action> {
     card(
-        vec![art(cart, Art::Portrait, save.profile_noise(0))],
+        vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
             name(lang, save.profile_text(0, ProfileText::Name)),
             caption(save.profile_text(0, ProfileText::Team)),
@@ -316,8 +316,12 @@ fn page<'a>(
             // The picker, then the form's face and page 2 symbol.
             row![
                 noise_input(lang, save, profile),
-                art(cart, Art::Portrait, save.profile_noise(profile)),
-                art(cart, Art::Symbol, save.profile_noise(profile)),
+                row![
+                    art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
+                    art(cart, Art::Symbol, save.profile_noise(profile), 2.0),
+                ]
+                .spacing(2)
+                .align_y(Alignment::Center),
             ]
             .spacing(12)
             .align_y(Alignment::Center)
