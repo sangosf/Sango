@@ -71,6 +71,19 @@ impl GameEdit for SetProfileNumber {
     }
 }
 
+/// Set a profile's Noise form ([`Save::set_profile_noise`]).
+#[derive(Debug)]
+pub struct SetProfileNoise(pub usize, pub u8);
+
+impl GameEdit for SetProfileNoise {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_noise(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// The equipped abilities (empty slots dropped) after equipping `id` the
 /// way the game does: an ability whose exclusive group isn't 0 takes the
 /// place of the equipped one of its group; group 0 (HP, Mega and Giga

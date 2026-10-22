@@ -9,13 +9,13 @@ use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_field, edit_number_field, editor_pane, placeholder, Action, EditState, State,
+    edit_choice, edit_field, edit_number_field, editor_pane, placeholder, Action, EditState, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetProfileNumber, SetProfileText};
-use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save};
+use tango_gamesupport_sf3_dataview::edit::{SetProfileNoise, SetProfileNumber, SetProfileText};
+use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save, NUM_NOISE_FORMS};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::save_of;
@@ -170,6 +170,32 @@ fn number_input<'a>(save: &Save, edit: &EditState, profile: usize, field: Profil
     )
 }
 
+fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
+    match noise {
+        0 => t!(lang, "noise-form-none"),
+        1 => t!(lang, "noise-form-libra"),
+        2 => t!(lang, "noise-form-corvus"),
+        3 => t!(lang, "noise-form-cancer"),
+        4 => t!(lang, "noise-form-gemini"),
+        5 => t!(lang, "noise-form-ophiuca"),
+        6 => t!(lang, "noise-form-cygnus"),
+        7 => t!(lang, "noise-form-taurus"),
+        8 => t!(lang, "noise-form-virgo"),
+        9 => t!(lang, "noise-form-crown"),
+        10 => t!(lang, "noise-form-wolf"),
+        _ => t!(lang, "noise-form-rogue"),
+    }
+}
+
+fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
+    edit_choice(
+        (0..NUM_NOISE_FORMS).map(|n| noise_label(lang, n)).collect(),
+        save.profile_noise(profile) as usize,
+        Length::Fixed(TEXT_FIELD_WIDTH),
+        move |n| Action::Game(Arc::new(SetProfileNoise(profile, n as u8))),
+    )
+}
+
 /// The message's two lines as two fields; each keeps the other line.
 fn message_input<'a>(save: &Save, profile: usize) -> Element<'a, Action> {
     let message = save.profile_text(profile, ProfileText::Message);
@@ -219,6 +245,11 @@ fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, edit: &'a EditState, p
             t!(lang, "brother-field-purpose"),
             chars(ProfileText::Purpose),
             text_input(save, profile, ProfileText::Purpose)
+        ),
+        field_row(
+            t!(lang, "brother-field-noise"),
+            if profile == 0 { String::new() } else { t!(lang, "brother-hint-noise-rogue") },
+            noise_input(lang, save, profile)
         ),
         field_row(
             t!(lang, "brother-field-link-power-shown"),

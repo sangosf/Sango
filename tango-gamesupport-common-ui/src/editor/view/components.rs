@@ -31,6 +31,25 @@ impl<S> std::fmt::Display for SortChoice<S> {
     }
 }
 
+/// A picker for a game's own editor: one of `labels`, `selected` the
+/// index the save holds now (none shown if it is past the list).
+pub fn edit_choice<'a>(
+    labels: Vec<String>,
+    selected: usize,
+    width: Length,
+    on_pick: impl Fn(usize) -> Action + 'a,
+) -> Element<'a, Action> {
+    let options: Vec<SortChoice<usize>> =
+        labels.into_iter().enumerate().map(|(sort, label)| SortChoice { sort, label }).collect();
+    let current = options.get(selected).cloned();
+    pick_list(options, current, move |c: SortChoice<usize>| on_pick(c.sort))
+        .padding(style::CONTROL_PADDING)
+        .text_size(TEXT_BODY)
+        .width(width)
+        .style(crate::widgets::chunky_pick_list)
+        .into()
+}
+
 /// The filter box + sort picker strip shared by all four editor library
 /// panes (folder, navicust palette, patch cards, auto battle data).
 /// A one-line field for a game's own editor: `value` is what the save

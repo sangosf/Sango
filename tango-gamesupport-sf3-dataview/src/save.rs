@@ -386,6 +386,11 @@ impl ProfileNumber {
     }
 }
 
+/// A profile's Noise form byte (+0x68): 0 none, then Libra, Corvus,
+/// Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo, Crown, Wolf and Rogue.
+const PROFILE_NOISE: usize = 0x68;
+pub const NUM_NOISE_FORMS: u8 = 12;
+
 /// A save text char: 0xff in the high byte and the char's code - 0x20
 /// in the low byte. The codes are ASCII's from 0x21 to 0x7e, except 0x5c
 /// is ¥ and 0x5f the space, and Latin-1's from 0xa1, except 0xa5 is a
@@ -641,6 +646,19 @@ impl Save {
             put_u16(&mut self.data, at + i * 2, out.get(i).copied().unwrap_or(0));
         }
         self.edited = true;
+    }
+
+    /// A profile's Noise form (0 none, 1 Libra ... 11 Rogue).
+    pub fn profile_noise(&self, profile: usize) -> u8 {
+        self.data[Self::profile(profile) + PROFILE_NOISE]
+    }
+
+    /// Set a profile's Noise form; numbers past Rogue are dropped.
+    pub fn set_profile_noise(&mut self, profile: usize, noise: u8) {
+        if noise < NUM_NOISE_FORMS {
+            self.data[Self::profile(profile) + PROFILE_NOISE] = noise;
+            self.edited = true;
+        }
     }
 
     /// A profile's number field, as the save holds it.
@@ -946,6 +964,8 @@ mod tests {
             save.set_profile_number(3, ProfileNumber::LinkPowerGiven, 500);
             save.set_profile_number(3, ProfileNumber::OnlineWins, 42);
             save.set_profile_text(3, ProfileText::Weakness, "rain");
+            save.set_profile_noise(3, 7);
+            save.set_profile_noise(3, NUM_NOISE_FORMS);
             save.set_profile_text(3, ProfileText::FavGame, "a game named 17 c");
             let back = Save::new(&save.to_sram_dump()).unwrap();
             assert_eq!(back.profile_text(3, ProfileText::Name), "Bro Three!");
@@ -954,6 +974,7 @@ mod tests {
             assert_eq!(back.profile_number(3, ProfileNumber::LinkPowerGiven), 130);
             assert_eq!(back.profile_number(3, ProfileNumber::OnlineWins), 42);
             assert_eq!(back.profile_text(3, ProfileText::Weakness), "rain");
+            assert_eq!(back.profile_noise(3), 7, "Taurus, and past Rogue is dropped");
             assert_eq!(back.profile_text(3, ProfileText::FavGame), "a game named 17 ");
             assert_eq!(back.profile_text(3, ProfileText::DislikedFood), save.profile_text(3, ProfileText::DislikedFood));
             assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
