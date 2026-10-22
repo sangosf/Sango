@@ -214,4 +214,8 @@ pub enum Action {
     NoiseCardFilterChanged(String),
     /// Library pane: the sort order changed.
     NoiseCardSortChanged(NoiseCardSort),
+    // ----- Star Force 3 Brother editor (only emitted when `editable` is set) -----
+    /// Open a profile's page (0 Mega Man's, 1-6 a Brother slot's), or go
+    /// back to the Brother screen with `None`.
+    SelectBrother(Option<usize>),
 }

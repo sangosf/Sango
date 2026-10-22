@@ -23,8 +23,7 @@ pub static SAVE_EDITOR: SaveEditorShell<Ui> = SaveEditorShell(Ui);
 
 impl GameSaveEditor for Ui {
     /// The shared tabs, then the Abilities and the Noise Cards, which
-    /// need the save and the cart's tables, and the Brothers (read-only
-    /// for now).
+    /// need the save and the cart's tables, and the Brothers.
     fn tabs(&self, loaded: &OpenSave) -> Vec<Tab> {
         let mut tabs = sv::standard_tabs(loaded.save.as_ref());
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
@@ -42,6 +41,7 @@ impl GameSaveEditor for Ui {
             Tab::Abilities | Tab::NoiseCards => {
                 abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
             }
+            Tab::Brothers => abilities::save_of(loaded).is_some(),
             tab => tab.editable_on(&loaded.editability),
         }
     }
@@ -71,7 +71,7 @@ impl GameSaveEditor for Ui {
         match tab {
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
-            Tab::Brothers => brothers::render(lang, loaded),
+            Tab::Brothers => brothers::render_edit(lang, loaded, state),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }

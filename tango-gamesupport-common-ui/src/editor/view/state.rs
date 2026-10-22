@@ -166,6 +166,10 @@ pub struct EditState {
     /// the library pane is currently aimed at, or `None` when no slot is
     /// picked. Slot indexes are the game's `ChipsView` slot indexes.
     pub selected_deck_slot: Option<usize>,
+    /// Star Force 3 Brother editor: the profile whose page is open (0
+    /// Mega Man's, 1-6 a Brother slot's), or `None` for the Brother
+    /// screen.
+    pub selected_brother: Option<usize>,
 }
 
 impl EditState {
@@ -733,6 +737,13 @@ impl State {
             Action::SelectDeckSlot(slot) => {
                 if let Some(e) = self.editing.as_mut() {
                     e.selected_deck_slot = *slot;
+                }
+                iced::Task::none()
+            }
+            // The Brother editor: opening a profile's page is view-local.
+            Action::SelectBrother(profile) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.selected_brother = *profile;
                 }
                 iced::Task::none()
             }

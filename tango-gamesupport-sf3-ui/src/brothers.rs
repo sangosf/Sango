@@ -1,26 +1,31 @@
 //! The Brother tab: Mega Man's profile in the middle and the six Brother
 //! slots around it, the way the game's Brother screen lays them out
-//! (slots 1-3 down the left, 4-6 down the right).
+//! (slots 1-3 down the left, 4-6 down the right). In edit mode a click
+//! on a profile opens its page, where its fields are edited.
 
-use iced::widget::{column, container, row, text};
+use std::sync::Arc;
+
+use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{placeholder, Action};
-use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
+use tango_gamesupport_common_ui::editor::view::{edit_field, placeholder, Action, State};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::save::Save;
+use tango_gamesupport_sf3_dataview::edit::{SetProfileNumber, SetProfileText};
+use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::save_of;
 
 /// The slot kind of a real Brother; only these give Link Power.
 const REAL_BROTHER: u8 = 2;
-/// The most Link Power the game counts from one Brother.
-const MAX_LINK_POWER_GIVEN: u16 = 130;
 
 const CARD_WIDTH: f32 = 220.0;
 const CARD_HEIGHT: f32 = 88.0;
+/// The width of a page's field labels, and of its text fields.
+const LABEL_WIDTH: f32 = 200.0;
+const TEXT_FIELD_WIDTH: f32 = 240.0;
 
 fn card<'a>(lines: Vec<Element<'a, Action>>) -> Element<'a, Action> {
     container(column(lines).spacing(4))
@@ -54,15 +59,23 @@ fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
     }
 }
 
+/// The Link Power a Brother gives, as the game counts it.
+fn link_power_given(save: &Save, profile: usize) -> u16 {
+    save.profile_number(profile, ProfileNumber::LinkPowerGiven).min(ProfileNumber::LinkPowerGiven.max())
+}
+
 /// Brother slot `slot` (1-6): its name, team and the Link Power it gives.
 fn brother_card<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
     let mut lines = vec![caption(t!(lang, "brother-slot", slot = slot as i64))];
     let kind = save.brother_kind(slot);
     if kind == REAL_BROTHER {
-        lines.push(name(lang, save.profile_name(slot)));
-        lines.push(caption(save.profile_team_name(slot)));
-        let given = save.profile_link_power_given(slot).min(MAX_LINK_POWER_GIVEN);
-        lines.push(text(t!(lang, "brother-link-power-given", power = given as i64)).size(TEXT_BODY).into());
+        lines.push(name(lang, save.profile_text(slot, ProfileText::Name)));
+        lines.push(caption(save.profile_text(slot, ProfileText::Team)));
+        lines.push(
+            text(t!(lang, "brother-link-power-given", power = link_power_given(save, slot) as i64))
+                .size(TEXT_BODY)
+                .into(),
+        );
     } else {
         lines.push(text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into());
     }
@@ -73,38 +86,181 @@ fn brother_card<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Elem
 /// add up to.
 fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save) -> Element<'a, Action> {
     card(vec![
-        name(lang, save.profile_name(0)),
-        caption(save.profile_team_name(0)),
+        name(lang, save.profile_text(0, ProfileText::Name)),
+        caption(save.profile_text(0, ProfileText::Team)),
         text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),
     ])
 }
 
-pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
-    let Some(save) = save_of(loaded) else {
-        return placeholder(t!(lang, "save-empty"));
+/// The Brother screen. With `editing`, Mega Man's card and each real
+/// Brother's open their page when clicked.
+fn screen<'a>(lang: &'a LanguageIdentifier, save: &'a Save, editing: bool) -> Element<'a, Action> {
+    let clickable = |profile: usize, card: Element<'a, Action>| -> Element<'a, Action> {
+        if editing && (profile == 0 || save.brother_kind(profile) == REAL_BROTHER) {
+            mouse_area(card)
+                .on_press(Action::SelectBrother(Some(profile)))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
+        } else {
+            card
+        }
     };
-    let side = |slots: [usize; 3]| column(slots.map(|s| brother_card(lang, save, s))).spacing(12);
+    let side = |slots: [usize; 3]| column(slots.map(|s| clickable(s, brother_card(lang, save, s)))).spacing(12);
     container(
-        row![side([1, 2, 3]), container(mega_man_card(lang, save)).center_y(Length::Shrink), side([4, 5, 6]),]
-            .spacing(24)
-            .align_y(Alignment::Center),
+        row![
+            side([1, 2, 3]),
+            container(clickable(0, mega_man_card(lang, save))).center_y(Length::Shrink),
+            side([4, 5, 6]),
+        ]
+        .spacing(24)
+        .align_y(Alignment::Center),
     )
     .center_x(Fill)
     .padding(16)
     .into()
 }
 
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+    let Some(save) = save_of(loaded) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    screen(lang, save, false)
+}
+
+/// The editor: the Brother screen, or the open profile's page.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let Some(save) = save_of(loaded) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    match state.editing.as_ref().and_then(|e| e.selected_brother) {
+        Some(profile) => page(lang, save, profile),
+        None => screen(lang, save, true),
+    }
+}
+
+fn set_text(profile: usize, field: ProfileText, value: String) -> Action {
+    Action::Game(Arc::new(SetProfileText(profile, field, value)))
+}
+
+/// A field's row: its label and hint on the left, `input` on the right.
+fn field_row<'a>(label: String, hint: String, input: Element<'a, Action>) -> Element<'a, Action> {
+    row![column![text(label).size(TEXT_BODY), caption(hint)].spacing(2).width(Length::Fixed(LABEL_WIDTH)), input]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+fn text_input<'a>(save: &Save, profile: usize, field: ProfileText) -> Element<'a, Action> {
+    edit_field(&save.profile_text(profile, field), Length::Fixed(TEXT_FIELD_WIDTH), move |s| {
+        set_text(profile, field, s)
+    })
+}
+
+/// A number field: digits only, capped at the field's most.
+fn number_input<'a>(save: &Save, profile: usize, field: ProfileNumber) -> Element<'a, Action> {
+    edit_field(&save.profile_number(profile, field).to_string(), Length::Fixed(80.0), move |s| {
+        let digits: String = s.chars().filter(|c| c.is_ascii_digit()).take(5).collect();
+        let value = digits.parse::<u32>().unwrap_or(0).min(field.max() as u32) as u16;
+        Action::Game(Arc::new(SetProfileNumber(profile, field, value)))
+    })
+}
+
+/// The message's two lines as two fields; each keeps the other line.
+fn message_input<'a>(save: &Save, profile: usize) -> Element<'a, Action> {
+    let message = save.profile_text(profile, ProfileText::Message);
+    let (first, second) = message.split_once('\n').unwrap_or((&message, ""));
+    let (first, second) = (first.to_string(), second.to_string());
+    let line = |value: &str, other: String, is_first: bool| {
+        edit_field(value, Length::Fixed(TEXT_FIELD_WIDTH), move |s| {
+            let joined = if is_first { format!("{s}\n{other}") } else { format!("{other}\n{s}") };
+            set_text(profile, ProfileText::Message, joined)
+        })
+    };
+    column![line(&first, second.clone(), true), line(&second, first.clone(), false)].spacing(4).into()
+}
+
+/// A profile's page: its text fields, then its numbers.
+fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, profile: usize) -> Element<'a, Action> {
+    let title =
+        if profile == 0 { t!(lang, "brother-mega-man") } else { t!(lang, "brother-slot", slot = profile as i64) };
+    let header = row![
+        button(text(format!("← {}", t!(lang, "brother-back"))).size(TEXT_BODY))
+            .on_press(Action::SelectBrother(None))
+            .padding(style::CONTROL_PADDING)
+            .style(widgets::neutral),
+        text(title).size(TEXT_BODY),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+
+    let chars = |field: ProfileText| t!(lang, "brother-hint-chars", count = field.line_len() as i64);
+    let max = |field: ProfileNumber| t!(lang, "brother-hint-max", max = field.max() as i64);
+    let pair = |a: ProfileNumber, b: ProfileNumber| -> Element<'a, Action> {
+        row![number_input(save, profile, a), number_input(save, profile, b)].spacing(8).into()
+    };
+    let fields = column![
+        field_row(
+            t!(lang, "brother-field-name"),
+            chars(ProfileText::Name),
+            text_input(save, profile, ProfileText::Name)
+        ),
+        field_row(t!(lang, "brother-field-message"), t!(lang, "brother-hint-message"), message_input(save, profile)),
+        field_row(
+            t!(lang, "brother-field-team"),
+            chars(ProfileText::Team),
+            text_input(save, profile, ProfileText::Team)
+        ),
+        field_row(
+            t!(lang, "brother-field-purpose"),
+            chars(ProfileText::Purpose),
+            text_input(save, profile, ProfileText::Purpose)
+        ),
+        field_row(
+            t!(lang, "brother-field-link-power-shown"),
+            t!(lang, "brother-hint-link-power-shown", max = ProfileNumber::LinkPowerShown.max() as i64),
+            number_input(save, profile, ProfileNumber::LinkPowerShown)
+        ),
+        field_row(
+            t!(lang, "brother-field-link-power-given"),
+            t!(lang, "brother-hint-link-power-given", max = ProfileNumber::LinkPowerGiven.max() as i64),
+            number_input(save, profile, ProfileNumber::LinkPowerGiven)
+        ),
+        field_row(
+            t!(lang, "brother-field-ds-wireless"),
+            max(ProfileNumber::DsWirelessBattles),
+            pair(ProfileNumber::DsWirelessBattles, ProfileNumber::DsWirelessWins)
+        ),
+        field_row(
+            t!(lang, "brother-field-online"),
+            max(ProfileNumber::OnlineBattles),
+            pair(ProfileNumber::OnlineBattles, ProfileNumber::OnlineWins)
+        ),
+    ]
+    .spacing(12);
+
+    container(column![header, fields].spacing(16))
+        .width(Fill)
+        .padding(style::HEADER_PADDING)
+        .style(widgets::pane)
+        .into()
+}
+
 /// The tab as text: Mega Man's line, then a line per Brother slot.
 pub fn as_text(loaded: &OpenSave) -> Option<String> {
     let save = save_of(loaded)?;
-    let mut out = format!("{}\t{}\t{} LP\n", save.profile_name(0), save.profile_team_name(0), save.link_power());
+    let mut out = format!(
+        "{}\t{}\t{} LP\n",
+        save.profile_text(0, ProfileText::Name),
+        save.profile_text(0, ProfileText::Team),
+        save.link_power()
+    );
     for slot in 1..=6 {
         if save.brother_kind(slot) == REAL_BROTHER {
             out.push_str(&format!(
                 "{slot}\t{}\t{}\t+{} LP\n",
-                save.profile_name(slot),
-                save.profile_team_name(slot),
-                save.profile_link_power_given(slot).min(MAX_LINK_POWER_GIVEN)
+                save.profile_text(slot, ProfileText::Name),
+                save.profile_text(slot, ProfileText::Team),
+                link_power_given(save, slot)
             ));
         } else {
             out.push_str(&format!("{slot}\t—\n"));

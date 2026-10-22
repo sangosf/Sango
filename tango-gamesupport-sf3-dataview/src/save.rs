@@ -262,15 +262,11 @@ const ABILITY_LIST_KEYS: [u8; NUM_LISTED_ABILITIES] = *include_bytes!("ability_l
 /// Brother slots' (a copy of the other player's own profile).
 const PROFILES: usize = 0xc98;
 const PROFILE_SIZE: usize = 0x640;
-/// A profile's name (10 chars) and team name (12 chars).
-const PROFILE_NAME: usize = 0x00;
-const PROFILE_TEAM_NAME: usize = 0x1a;
-/// The Link Power this player gives as a Brother: a u16 the game caps
-/// at 130 when it reads it.
-const PROFILE_LINK_POWER_GIVEN: usize = 0x62;
+/// The u16 that breaks a profile's message into its two lines.
+const LINE_BREAK: u16 = 0x000a;
 /// The Ability Wave's capacity (Link Power): a u16 in Mega Man's own
 /// profile, which the game recomputes from the Brothers.
-const LINK_POWER: usize = PROFILES + 0x60;
+const LINK_POWER: usize = PROFILES + ProfileNumber::LinkPowerShown.offset();
 /// The six Brother slots, 0x1c bytes each; byte +0 is the slot's kind.
 const BROTHER_SLOTS: usize = 0x3948;
 const BROTHER_SLOT_SIZE: usize = 0x1c;
@@ -290,6 +286,117 @@ pub const NO_NOISE_CARD: u16 = NUM_NOISE_CARDS;
 /// A folder entry's uneditable flag (+2 of the entry, before the
 /// folders): a folder with it set isn't held to the folder rules.
 const FOLDER_ENTRIES: usize = 0xb24;
+
+/// A profile's text fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileText {
+    Name,
+    Team,
+    /// The purpose text, shown only; the Purpose Card's effect is a byte
+    /// of its own.
+    Purpose,
+    /// Two lines of up to 16 chars.
+    Message,
+}
+
+impl ProfileText {
+    const fn offset(self) -> usize {
+        match self {
+            ProfileText::Name => 0x00,
+            ProfileText::Team => 0x1a,
+            ProfileText::Purpose => 0x34,
+            ProfileText::Message => 0x4a8,
+        }
+    }
+
+    /// The most chars a line takes.
+    pub const fn line_len(self) -> usize {
+        match self {
+            ProfileText::Name => 10,
+            ProfileText::Team => 12,
+            ProfileText::Purpose | ProfileText::Message => 16,
+        }
+    }
+
+    /// The field's size in u16s, its ending 0 included.
+    const fn capacity(self) -> usize {
+        match self {
+            ProfileText::Message => 2 * 16 + 2,
+            field => field.line_len() + 1,
+        }
+    }
+}
+
+/// A profile's number fields (u16s).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileNumber {
+    DsWirelessBattles,
+    DsWirelessWins,
+    OnlineBattles,
+    OnlineWins,
+    /// This player's own Link Power; on a Brother's page it is shown only.
+    LinkPowerShown,
+    /// The Link Power this player gives as a Brother.
+    LinkPowerGiven,
+}
+
+impl ProfileNumber {
+    const fn offset(self) -> usize {
+        match self {
+            ProfileNumber::DsWirelessBattles => 0x56,
+            ProfileNumber::DsWirelessWins => 0x58,
+            ProfileNumber::OnlineBattles => 0x5a,
+            ProfileNumber::OnlineWins => 0x5c,
+            ProfileNumber::LinkPowerShown => 0x60,
+            ProfileNumber::LinkPowerGiven => 0x62,
+        }
+    }
+
+    /// The most the game keeps (Link Power shown) or counts (given, and
+    /// the battle counts).
+    pub const fn max(self) -> u16 {
+        match self {
+            ProfileNumber::LinkPowerShown => 1900,
+            ProfileNumber::LinkPowerGiven => 130,
+            _ => 9999,
+        }
+    }
+}
+
+/// A save text char: 0xff in the high byte and the char's code - 0x20
+/// in the low byte. The codes are ASCII's from 0x21 to 0x7e, except 0x5c
+/// is ¥ and 0x5f the space, and Latin-1's from 0xa1, except 0xa5 is a
+/// symbol, 0xc6 Œ and 0xe6 œ (TextPet's US table).
+fn decode_char(c: u16) -> char {
+    let code = (c & 0xff) as u32 + 0x20;
+    if c >> 8 != 0xff {
+        return '?';
+    }
+    match code {
+        0x5c => '¥',
+        0x5f => ' ',
+        0xc6 => 'Œ',
+        0xe6 => 'œ',
+        0x21..=0x7e | 0xa1..=0xa4 | 0xa6..=0xff => char::from_u32(code).unwrap_or('?'),
+        _ => '?',
+    }
+}
+
+/// The save char for `ch` ([`decode_char`]), if the game has one.
+fn encode_char(ch: char) -> Option<u16> {
+    let code = match ch {
+        '¥' => 0x5c,
+        ' ' => 0x5f,
+        'Œ' => 0xc6,
+        'œ' => 0xe6,
+        '\\' | '_' | '\u{c6}' | '\u{e6}' => return None,
+        c => match c as u32 {
+            code @ (0x21..=0x7e | 0xa1..=0xff) => code,
+            _ => return None,
+        },
+    };
+    Some(0xff00 | (code - 0x20) as u16)
+}
 
 #[derive(Clone)]
 pub struct Save {
@@ -472,10 +579,7 @@ impl Save {
         (0..len)
             .map(|i| u16_at(&self.data, at + i * 2))
             .take_while(|c| *c != 0 && *c != 0xffff)
-            .map(|c| match c >> 8 {
-                0xff if (c & 0xff) + 0x20 < 0x80 => char::from((c & 0xff) as u8 + 0x20),
-                _ => '?',
-            })
+            .map(decode_char)
             .collect()
     }
 
@@ -483,19 +587,48 @@ impl Save {
         PROFILES + profile * PROFILE_SIZE
     }
 
-    /// A profile's name: 0 Mega Man's, 1-6 the Brother slots'.
-    pub fn profile_name(&self, profile: usize) -> String {
-        self.text_at(Self::profile(profile) + PROFILE_NAME, 10)
+    /// A profile's text field: 0 Mega Man's, 1-6 the Brother slots'. The
+    /// message's two lines come joined by a newline.
+    pub fn profile_text(&self, profile: usize, field: ProfileText) -> String {
+        let at = Self::profile(profile) + field.offset();
+        (0..field.capacity())
+            .map(|i| u16_at(&self.data, at + i * 2))
+            .take_while(|c| *c != 0 && *c != 0xffff)
+            .map(|c| if c == LINE_BREAK { '\n' } else { decode_char(c) })
+            .collect()
     }
 
-    pub fn profile_team_name(&self, profile: usize) -> String {
-        self.text_at(Self::profile(profile) + PROFILE_TEAM_NAME, 12)
+    /// Write a profile's text field the way the game does: the chars, a
+    /// 0, then zeros to the field's end. Chars the game has no code for
+    /// are dropped and each line is cut to the field's length; the
+    /// message keeps two lines, the rest one.
+    pub fn set_profile_text(&mut self, profile: usize, field: ProfileText, value: &str) {
+        let lines: Vec<Vec<u16>> = value
+            .split('\n')
+            .take(if field == ProfileText::Message { 2 } else { 1 })
+            .map(|line| line.chars().filter_map(encode_char).take(field.line_len()).collect())
+            .collect();
+        let mut out = lines[0].clone();
+        if let Some(second) = lines.get(1).filter(|l| !l.is_empty()) {
+            out.push(LINE_BREAK);
+            out.extend(second);
+        }
+        let at = Self::profile(profile) + field.offset();
+        for i in 0..field.capacity() {
+            put_u16(&mut self.data, at + i * 2, out.get(i).copied().unwrap_or(0));
+        }
+        self.edited = true;
     }
 
-    /// The Link Power the profile's player gives as a Brother, as the
-    /// save holds it (the game counts at most 130).
-    pub fn profile_link_power_given(&self, profile: usize) -> u16 {
-        u16_at(&self.data, Self::profile(profile) + PROFILE_LINK_POWER_GIVEN)
+    /// A profile's number field, as the save holds it.
+    pub fn profile_number(&self, profile: usize, field: ProfileNumber) -> u16 {
+        u16_at(&self.data, Self::profile(profile) + field.offset())
+    }
+
+    /// Set a profile's number field, capped at its [`ProfileNumber::max`].
+    pub fn set_profile_number(&mut self, profile: usize, field: ProfileNumber, value: u16) {
+        put_u16(&mut self.data, Self::profile(profile) + field.offset(), value.min(field.max()));
+        self.edited = true;
     }
 
     /// Brother slot `slot`'s kind (1-6): 0 empty, 1 pending, 2 a real
@@ -760,6 +893,44 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
 mod tests {
     use super::*;
     use tango_gamesupport_common_dataview::save::Save as _;
+
+    #[test]
+    fn text_chars_round_trip() {
+        for ch in "Az09!~ ¥éÿŒœ".chars() {
+            assert_eq!(encode_char(ch).map(decode_char), Some(ch), "{ch:?}");
+        }
+        assert_eq!(encode_char(' '), Some(0xff3f), "the space is code 0x5f");
+        for ch in ['_', '\\', 'Æ', 'あ', '\n'] {
+            assert_eq!(encode_char(ch), None, "{ch:?}");
+        }
+    }
+
+    /// A Brother's text and number fields written into each dump in
+    /// `SF3_SAVE_DIR` read back the same after the save is written out.
+    #[test]
+    #[ignore = "needs SF3_SAVE_DIR"]
+    fn profile_fields_round_trip() {
+        let dir = std::env::var("SF3_SAVE_DIR").unwrap();
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.extension().is_none_or(|e| e != "sav") {
+                continue;
+            }
+            let mut save = Save::new(&std::fs::read(&path).unwrap()).unwrap();
+            eprintln!("{:?}: message {:?}", path.file_name().unwrap(), save.profile_text(0, ProfileText::Message));
+            save.set_profile_text(3, ProfileText::Name, "Bro Three!_");
+            save.set_profile_text(3, ProfileText::Team, "a team name that is too long");
+            save.set_profile_text(3, ProfileText::Message, "first line\nsecond line\nthird");
+            save.set_profile_number(3, ProfileNumber::LinkPowerGiven, 500);
+            save.set_profile_number(3, ProfileNumber::OnlineWins, 42);
+            let back = Save::new(&save.to_sram_dump()).unwrap();
+            assert_eq!(back.profile_text(3, ProfileText::Name), "Bro Three!");
+            assert_eq!(back.profile_text(3, ProfileText::Team), "a team name ");
+            assert_eq!(back.profile_text(3, ProfileText::Message), "first line\nsecond line");
+            assert_eq!(back.profile_number(3, ProfileNumber::LinkPowerGiven), 130);
+            assert_eq!(back.profile_number(3, ProfileNumber::OnlineWins), 42);
+            assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
+        }
+    }
 
     /// Every dump in `SF3_SAVE_DIR` decodes, and one edit round-trips
     /// through each. With `SF3_EDIT_OUT` set, the first dump's edit is

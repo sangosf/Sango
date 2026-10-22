@@ -28,7 +28,7 @@ pub use actions::{Action, Outcome};
 pub use components::{
     badge, card_wrap, card_wrap_maybe_danger_text, clear_all_button, colored_badge, colored_badge_sized,
     colored_badge_sized_with_danger, drag_handle, edit_row_wrap, edit_row_wrap_maybe_danger_text, edit_toggle_maybe,
-    editor_header, editor_pane, editor_panes, library_header, limit_caption, placeholder, remove_button,
+    edit_field, editor_header, editor_pane, editor_panes, library_header, limit_caption, placeholder, remove_button,
     reorder_drag_style, reorder_list, stat, tooltip_style,
 };
 /// The drag gesture a [`reorder_list`] reports, for a game's UI crate to

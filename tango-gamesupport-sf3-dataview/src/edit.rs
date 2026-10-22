@@ -1,6 +1,6 @@
 //! Game-specific staged edits, without a frontend dependency.
 
-use crate::save::Save;
+use crate::save::{ProfileNumber, ProfileText, Save};
 use tango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 
 /// Clean the card list's anti-cheat state, or put it back
@@ -40,6 +40,32 @@ impl GameEdit for SetNoiseCards {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
             save.set_noise_cards(&self.0);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set a profile's text field ([`Save::set_profile_text`]).
+#[derive(Debug)]
+pub struct SetProfileText(pub usize, pub ProfileText, pub String);
+
+impl GameEdit for SetProfileText {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_text(self.0, self.1, &self.2);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set a profile's number field ([`Save::set_profile_number`]).
+#[derive(Debug)]
+pub struct SetProfileNumber(pub usize, pub ProfileNumber, pub u16);
+
+impl GameEdit for SetProfileNumber {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_number(self.0, self.1, self.2);
         }
         Invalidation::default()
     }

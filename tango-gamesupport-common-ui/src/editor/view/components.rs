@@ -33,6 +33,23 @@ impl<S> std::fmt::Display for SortChoice<S> {
 
 /// The filter box + sort picker strip shared by all four editor library
 /// panes (folder, navicust palette, patch cards, auto battle data).
+/// A one-line field for a game's own editor: `value` is what the save
+/// holds now, and each keystroke goes straight to `on_input`, so there is
+/// no draft state to keep.
+pub fn edit_field<'a>(
+    value: &str,
+    width: Length,
+    on_input: impl Fn(String) -> Action + 'a,
+) -> Element<'a, Action> {
+    text_input("", value)
+        .on_input(on_input)
+        .padding(style::CONTROL_PADDING)
+        .size(TEXT_BODY)
+        .width(width)
+        .style(crate::widgets::chunky_text_input)
+        .into()
+}
+
 /// `search_placeholder` is the filter box's pre-resolved placeholder
 /// text (`t!` only takes literal keys, so the lookup stays at the call
 /// site); `sort_label` is the sort enum's `label` method.
