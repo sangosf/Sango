@@ -26,7 +26,9 @@ use crate::abilities::{cart_of, save_of};
 const REAL_BROTHER: u8 = 2;
 
 const CARD_WIDTH: f32 = 300.0;
+/// A card's least height, and its padding top and bottom.
 const CARD_HEIGHT: f32 = 88.0;
+const CARD_PADDING: f32 = 8.0;
 /// The width of a page's field labels, and of its text fields.
 const LABEL_WIDTH: f32 = 200.0;
 const TEXT_FIELD_WIDTH: f32 = 240.0;
@@ -95,12 +97,15 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
         .into()
 }
 
-/// A card on the Brother screen: `pictures` (if any) beside `lines`.
+/// A card on the Brother screen: `pictures` (if any) beside `lines`. All
+/// cards are as tall as a face needs: at a display scale where its whole
+/// pixel size outgrows [`CARD_HEIGHT`], a shorter card would squeeze it.
 fn card<'a>(pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>) -> Element<'a, Action> {
+    let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
     container(row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center))
         .width(Length::Fixed(CARD_WIDTH))
-        .height(Length::Fixed(CARD_HEIGHT))
-        .padding([8, 12])
+        .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
+        .padding([CARD_PADDING, 12.0])
         .style(widgets::pane)
         .into()
 }
