@@ -3,9 +3,10 @@
 //! (slots 1-3 down the left, 4-6 down the right). In edit mode a click
 //! on a profile opens its page, where its fields are edited.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
-use iced::widget::{button, column, container, mouse_area, row, text};
+use iced::widget::{button, column, container, image, mouse_area, row, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
@@ -15,22 +16,62 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{SetProfileNoise, SetProfileNumber, SetProfileText};
+use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save, NUM_NOISE_FORMS};
 use unic_langid::LanguageIdentifier;
 
-use crate::abilities::save_of;
+use crate::abilities::{cart_of, save_of};
 
 /// The slot kind of a real Brother; only these give Link Power.
 const REAL_BROTHER: u8 = 2;
 
-const CARD_WIDTH: f32 = 220.0;
+const CARD_WIDTH: f32 = 300.0;
 const CARD_HEIGHT: f32 = 88.0;
 /// The width of a page's field labels, and of its text fields.
 const LABEL_WIDTH: f32 = 200.0;
 const TEXT_FIELD_WIDTH: f32 = 240.0;
 
-fn card<'a>(lines: Vec<Element<'a, Action>>) -> Element<'a, Action> {
-    container(column(lines).spacing(4))
+/// A Noise form's pictures (RE notes `docs/noise_art.md`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Art {
+    /// The face, 40x48.
+    Portrait,
+    /// The Brother screen's Noise card, 40x48.
+    Card,
+    /// Profile page 2's symbol, 48x40.
+    Symbol,
+}
+
+/// A Noise form's picture, drawn one pixel for one. iced uploads an
+/// image once per handle, so each picture's handle is made once and kept
+/// (by cart, picture and form). Without the picture, an empty space.
+fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8) -> Element<'a, Action> {
+    static HANDLES: LazyLock<Mutex<HashMap<(usize, Art, u8), image::Handle>>> = LazyLock::new(Default::default);
+    let (w, h) = if kind == Art::Symbol { (48, 40) } else { (40, 48) };
+    let Some((cart, noise)) = cart.and_then(|c| Some((c, c.noise_art(form as usize)?))) else {
+        return Space::new().width(Length::Fixed(w as f32)).height(Length::Fixed(h as f32)).into();
+    };
+    let picture = match kind {
+        Art::Portrait => &noise.portrait,
+        Art::Card => &noise.card,
+        Art::Symbol => &noise.symbol,
+    };
+    let handle = HANDLES
+        .lock()
+        .unwrap()
+        .entry((cart as *const rom::Assets as usize, kind, form))
+        .or_insert_with(|| image::Handle::from_rgba(picture.width(), picture.height(), picture.clone().into_raw()))
+        .clone();
+    image(handle)
+        .width(Length::Fixed(picture.width() as f32))
+        .height(Length::Fixed(picture.height() as f32))
+        .filter_method(image::FilterMethod::Nearest)
+        .into()
+}
+
+/// A card on the Brother screen: `pictures` (if any) beside `lines`.
+fn card<'a>(pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>) -> Element<'a, Action> {
+    container(row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center))
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT))
         .padding([8, 12])
@@ -66,8 +107,14 @@ fn link_power_given(save: &Save, profile: usize) -> u16 {
     save.profile_number(profile, ProfileNumber::LinkPowerGiven).min(ProfileNumber::LinkPowerGiven.max())
 }
 
-/// Brother slot `slot` (1-6): its name, team and the Link Power it gives.
-fn brother_card<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
+/// Brother slot `slot` (1-6): its face and Noise card as the game draws
+/// them, its name, team and the Link Power it gives.
+fn brother_card<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    slot: usize,
+) -> Element<'a, Action> {
     let mut lines = vec![caption(t!(lang, "brother-slot", slot = slot as i64))];
     let kind = save.brother_kind(slot);
     if kind == REAL_BROTHER {
@@ -78,25 +125,35 @@ fn brother_card<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Elem
                 .size(TEXT_BODY)
                 .into(),
         );
+        let noise = save.profile_noise(slot);
+        card(vec![art(cart, Art::Portrait, noise), art(cart, Art::Card, noise)], lines)
     } else {
         lines.push(text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into());
+        card(vec![], lines)
     }
-    card(lines)
 }
 
-/// Mega Man's own profile: name, team and the Link Power the Brothers
-/// add up to.
-fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save) -> Element<'a, Action> {
-    card(vec![
-        name(lang, save.profile_text(0, ProfileText::Name)),
-        caption(save.profile_text(0, ProfileText::Team)),
-        text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),
-    ])
+/// Mega Man's own profile: face, name, team and the Link Power the
+/// Brothers add up to.
+fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>) -> Element<'a, Action> {
+    card(
+        vec![art(cart, Art::Portrait, save.profile_noise(0))],
+        vec![
+            name(lang, save.profile_text(0, ProfileText::Name)),
+            caption(save.profile_text(0, ProfileText::Team)),
+            text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),
+        ],
+    )
 }
 
 /// The Brother screen. With `editing`, Mega Man's card and each real
 /// Brother's open their page when clicked.
-fn screen<'a>(lang: &'a LanguageIdentifier, save: &'a Save, editing: bool) -> Element<'a, Action> {
+fn screen<'a>(
+    lang: &'a LanguageIdentifier,
+    save: &'a Save,
+    cart: Option<&'a rom::Assets>,
+    editing: bool,
+) -> Element<'a, Action> {
     let clickable = |profile: usize, card: Element<'a, Action>| -> Element<'a, Action> {
         if editing && (profile == 0 || save.brother_kind(profile) == REAL_BROTHER) {
             mouse_area(card)
@@ -107,11 +164,11 @@ fn screen<'a>(lang: &'a LanguageIdentifier, save: &'a Save, editing: bool) -> El
             card
         }
     };
-    let side = |slots: [usize; 3]| column(slots.map(|s| clickable(s, brother_card(lang, save, s)))).spacing(12);
+    let side = |slots: [usize; 3]| column(slots.map(|s| clickable(s, brother_card(lang, save, cart, s)))).spacing(12);
     container(
         row![
             side([1, 2, 3]),
-            container(clickable(0, mega_man_card(lang, save))).center_y(Length::Shrink),
+            container(clickable(0, mega_man_card(lang, save, cart))).center_y(Length::Shrink),
             side([4, 5, 6]),
         ]
         .spacing(24)
@@ -126,7 +183,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    screen(lang, save, false)
+    screen(lang, save, cart_of(loaded), false)
 }
 
 /// The editor: the Brother screen, or the open profile's page.
@@ -135,8 +192,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         return placeholder(t!(lang, "save-empty"));
     };
     match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
-        Some((edit, profile)) => page(lang, save, edit, profile),
-        None => screen(lang, save, true),
+        Some((edit, profile)) => page(lang, save, cart_of(loaded), edit, profile),
+        None => screen(lang, save, cart_of(loaded), true),
     }
 }
 
@@ -210,8 +267,15 @@ fn message_input<'a>(save: &Save, profile: usize) -> Element<'a, Action> {
     column![line(&first, second.clone(), true), line(&second, first.clone(), false)].spacing(4).into()
 }
 
-/// A profile's page: its text fields, then its numbers.
-fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, edit: &'a EditState, profile: usize) -> Element<'a, Action> {
+/// A profile's page: its text fields and Noise form, its numbers, then
+/// its flavor text.
+fn page<'a>(
+    lang: &'a LanguageIdentifier,
+    save: &'a Save,
+    cart: Option<&'a rom::Assets>,
+    edit: &'a EditState,
+    profile: usize,
+) -> Element<'a, Action> {
     let title =
         if profile == 0 { t!(lang, "brother-mega-man") } else { t!(lang, "brother-slot", slot = profile as i64) };
     let header = row![
@@ -249,7 +313,15 @@ fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, edit: &'a EditState, p
         field_row(
             t!(lang, "brother-field-noise"),
             if profile == 0 { String::new() } else { t!(lang, "brother-hint-noise-rogue") },
-            noise_input(lang, save, profile)
+            // The picker, then the form's face and page 2 symbol.
+            row![
+                noise_input(lang, save, profile),
+                art(cart, Art::Portrait, save.profile_noise(profile)),
+                art(cart, Art::Symbol, save.profile_noise(profile)),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
         ),
         field_row(
             t!(lang, "brother-field-link-power-shown"),

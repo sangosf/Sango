@@ -56,6 +56,12 @@ pub struct Offsets {
     noise_card_names: (&'static str, usize),
     mega_weapon_names: (&'static str, usize),
     mega_weapon_descriptions: (&'static str, usize),
+    /// The field sprite archive and the Noise portraits in it: form 0's
+    /// entry, then form 1's, the other forms 2 entries apart.
+    portraits: (&'static str, usize, usize),
+    /// The menu sprite archive and, in it, the Brother screen's Noise
+    /// cards and profile page 2's Noise symbols.
+    noise_art: (&'static str, usize, usize),
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -74,6 +80,8 @@ pub static CRRE_00: Offsets = Offsets {
     noise_card_names: ("/datbin/eng/mess_sub.bin", 65),
     mega_weapon_names: ("/datbin/eng/mess_static.bin", 9),
     mega_weapon_descriptions: ("/datbin/eng/mess_sub.bin", 4),
+    portraits: ("/datbin/com/fieldobj.bin", 522, 603),
+    noise_art: ("/datbin/com/subscreen.bin", 223, 34),
 };
 
 /// Ability IDs: 0x3800 up, one per effect and level.
@@ -84,6 +92,14 @@ pub const NUM_NOISE_CARDS: usize = 100;
 /// Mega Weapons: item IDs 0x1800-0x1815.
 pub const FIRST_MEGA_WEAPON: u16 = 0x1800;
 pub const NUM_MEGA_WEAPONS: usize = 22;
+
+/// The Noise forms: 0 none, 1 Libra ... 11 Rogue.
+pub const NUM_NOISE_FORMS: usize = 12;
+/// Each form's frame of the Brother screen's Noise cards (the empty card
+/// for none and Rogue) and of profile page 2's symbols, from the game's
+/// own tables (RE notes `docs/noise_art.md`).
+const NOISE_CARD_FRAMES: [usize; NUM_NOISE_FORMS] = [10, 1, 2, 0, 4, 5, 6, 8, 9, 3, 7, 10];
+const NOISE_SYMBOL_FRAMES: [usize; NUM_NOISE_FORMS] = [0, 2, 3, 1, 5, 6, 7, 9, 10, 4, 8, 11];
 
 /// The marks' frames.
 pub const MARK_SWORD: usize = 7;
@@ -416,6 +432,76 @@ fn marks(data: &[u8]) -> Vec<image::RgbaImage> {
         .collect()
 }
 
+/// One cell of a menu sprite file (as [`marks`] reads the tiles and
+/// palette), drawn with `frame`'s tiles. The cells section is a u16
+/// count, u16 0 and a u32 offset per cell; a cell is 8-byte objects, the
+/// first drawn on top: u8 tile (in 2-tile steps from the frame's first),
+/// s8 x, s8 y, u8 size, u8 shape (the DS's), u8 flip (1 horizontal, 2
+/// vertical), u8 last (bit 0 ends the cell), u8 tile high byte. Tiles run
+/// row by row through an object.
+fn menu_sprite(data: &[u8], frame: usize, cell: usize) -> Option<image::RgbaImage> {
+    const SIZES: [[(i32, i32); 4]; 3] = [
+        [(8, 8), (16, 16), (32, 32), (64, 64)],
+        [(16, 8), (32, 8), (32, 16), (64, 32)],
+        [(8, 16), (8, 32), (16, 32), (32, 64)],
+    ];
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let half = |at: usize| data.get(at..at + 2).map(|b| u16::from_le_bytes(b.try_into().unwrap()) as usize);
+    let (tiles_at, palette_at, cells_at) = (word(0)?, word(4)?, word(12)?);
+    let tiles = tiles_at + word(tiles_at + 4)?;
+    let first = half(tiles_at + 10 + 4 * frame)?;
+    let colours: Vec<image::Rgba<u8>> = (0..16)
+        .map(|i| {
+            let c = half(palette_at + 4 + 2 * i).unwrap_or(0) as u32;
+            let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
+            image::Rgba([channel(0), channel(5), channel(10), if i == 0 { 0 } else { 0xff }])
+        })
+        .collect();
+    let mut at = cells_at + word(cells_at + 4 + 4 * cell)?;
+    // (first tile, x, y, width, height, flip)
+    let mut objects = vec![];
+    loop {
+        let o = data.get(at..at + 8)?;
+        let (w, h) = *SIZES.get(o[4] as usize)?.get(o[3] as usize)?;
+        let tile = first + 2 * (o[0] as usize | (o[7] as usize) << 8);
+        objects.push((tile, o[1] as i8 as i32, o[2] as i8 as i32, w, h, o[5]));
+        at += 8;
+        if o[6] & 1 != 0 {
+            break;
+        }
+    }
+    let left = objects.iter().map(|o| o.1).min()?;
+    let top = objects.iter().map(|o| o.2).min()?;
+    let width = objects.iter().map(|o| o.1 + o.3).max()? - left;
+    let height = objects.iter().map(|o| o.2 + o.4).max()? - top;
+    let mut img = image::RgbaImage::new(width as u32, height as u32);
+    for &(tile, x, y, w, h, flip) in objects.iter().rev() {
+        for py in 0..h {
+            for px in 0..w {
+                let sx = if flip & 1 != 0 { w - 1 - px } else { px };
+                let sy = if flip & 2 != 0 { h - 1 - py } else { py };
+                let t = tile + (sy / 8 * (w / 8) + sx / 8) as usize;
+                let byte = *data.get(tiles + t * 32 + (sy % 8 * 4 + sx % 8 / 2) as usize)?;
+                let v = if sx & 1 == 1 { byte >> 4 } else { byte & 0xf };
+                if v != 0 {
+                    img.put_pixel((x - left + px) as u32, (y - top + py) as u32, colours[v as usize]);
+                }
+            }
+        }
+    }
+    Some(img)
+}
+
+/// A Noise form's pictures.
+pub struct NoiseArt {
+    /// The face on the Brother screen and profile page 1, 40x48.
+    pub portrait: image::RgbaImage,
+    /// The Noise card beside a Brother's face on the Brother screen, 40x48.
+    pub card: image::RgbaImage,
+    /// The symbol in profile page 2's hexagon, 48x40.
+    pub symbol: image::RgbaImage,
+}
+
 pub struct Assets {
     offsets: &'static Offsets,
     cards: Vec<[u8; 16]>,
@@ -430,6 +516,8 @@ pub struct Assets {
     abilities: Vec<Ability>,
     noise_cards: Vec<NoiseCard>,
     mega_weapons: Vec<MegaWeapon>,
+    /// By Noise form; empty if the cart's files don't decode.
+    noise_art: Vec<NoiseArt>,
 }
 
 impl Assets {
@@ -542,6 +630,22 @@ impl Assets {
             })
             .collect();
 
+        let (fieldobj, none, libra) = offsets.portraits;
+        let (subscreen, cards_entry, symbols_entry) = offsets.noise_art;
+        let noise_cards_file = archive_entry(cart.file(subscreen), cards_entry).unwrap_or_default();
+        let symbols_file = archive_entry(cart.file(subscreen), symbols_entry).unwrap_or_default();
+        let noise_art = (0..NUM_NOISE_FORMS)
+            .map(|form| {
+                let entry = if form == 0 { none } else { libra + 2 * (form - 1) };
+                Some(NoiseArt {
+                    portrait: menu_sprite(&archive_entry(cart.file(fieldobj), entry)?, 0, 0)?,
+                    card: menu_sprite(&noise_cards_file, NOISE_CARD_FRAMES[form], 0)?,
+                    symbol: menu_sprite(&symbols_file, NOISE_SYMBOL_FRAMES[form], 0)?,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+
         Self {
             offsets,
             cards,
@@ -554,7 +658,13 @@ impl Assets {
             abilities,
             noise_cards,
             mega_weapons,
+            noise_art,
         }
+    }
+
+    /// A Noise form's pictures (0 none ... 11 Rogue).
+    pub fn noise_art(&self, form: usize) -> Option<&NoiseArt> {
+        self.noise_art.get(form)
     }
 
     /// White Card set `n`'s four cards, or `None` past the table (the
@@ -758,6 +868,19 @@ mod tests {
         let assets = Assets::new(&CRRE_00, std::fs::read(std::env::var("SF3_ROM").unwrap()).unwrap());
         let card = |id| assets.chip(id).unwrap();
         assert_eq!(card(0x001).name().as_deref(), Some("Cannon"));
+        // The Noise pictures, and with SF3_NOISE_ART_OUT set, written
+        // there as PNGs to set beside the RE notes' tools/noise_art.py.
+        for form in 0..NUM_NOISE_FORMS {
+            let art = assets.noise_art(form).unwrap();
+            assert_eq!(art.portrait.dimensions(), (40, 48));
+            assert_eq!(art.card.dimensions(), (40, 48));
+            assert_eq!(art.symbol.dimensions(), (48, 40));
+            if let Ok(dir) = std::env::var("SF3_NOISE_ART_OUT") {
+                art.portrait.save(format!("{dir}/portrait_{form:02}.png")).unwrap();
+                art.card.save(format!("{dir}/icon_{form:02}.png")).unwrap();
+                art.symbol.save(format!("{dir}/emblem_{form:02}.png")).unwrap();
+            }
+        }
         assert_eq!(card(0x001).attack_power(), 40);
         assert!(matches!(card(0x001).class(), ChipClass::Standard));
         assert_eq!(card(0x005).name().as_deref(), Some("AirSpread1"));
