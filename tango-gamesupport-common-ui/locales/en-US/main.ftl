@@ -167,6 +167,19 @@ noise-card-sort-name = Name
 noise-card-sort-effect = Effect
 noise-card-cannot-add-full = Cannot add: all 5 slots are taken.
 noise-card-equipped = Already equipped.
+
+save-tab-brothers = Brother
+
+# Star Force 3: Mega Man's profile and the six Brother slots.
+brother-link-power = Link Power { $power }
+brother-link-power-given = +{ $power } Link Power
+brother-slot = Brother { $slot }
+brother-no-name = (no name)
+brother-slot-empty = Empty
+brother-slot-pending = Pending
+brother-slot-server = Satellite server
+brother-slot-npc = NPC Brother
+
 deck-mb = { $used }/{ $capacity }MB
 deck-mb-uncapped = { $used }MB
 deck-slot-in = Slot-in { $max }MB

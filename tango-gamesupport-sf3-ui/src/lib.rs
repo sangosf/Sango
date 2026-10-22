@@ -1,8 +1,10 @@
 //! Star Force 3's save editor: the shared editor over the views the
-//! save exposes (the folders and the card list), the Abilities and Noise
-//! Cards tabs, and the card list's anti-cheat cleanup in the edit bar.
+//! save exposes (the folders and the card list), the Abilities, Noise
+//! Cards and Brother tabs, and the card list's anti-cheat cleanup in the
+//! edit bar.
 
 mod abilities;
+mod brothers;
 mod noise_cards;
 
 use std::sync::Arc;
@@ -21,12 +23,16 @@ pub static SAVE_EDITOR: SaveEditorShell<Ui> = SaveEditorShell(Ui);
 
 impl GameSaveEditor for Ui {
     /// The shared tabs, then the Abilities and the Noise Cards, which
-    /// need the save and the cart's tables.
+    /// need the save and the cart's tables, and the Brothers (read-only
+    /// for now).
     fn tabs(&self, loaded: &OpenSave) -> Vec<Tab> {
         let mut tabs = sv::standard_tabs(loaded.save.as_ref());
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
             tabs.push(Tab::Abilities);
             tabs.push(Tab::NoiseCards);
+        }
+        if abilities::save_of(loaded).is_some() {
+            tabs.push(Tab::Brothers);
         }
         tabs
     }
@@ -50,6 +56,7 @@ impl GameSaveEditor for Ui {
         match tab {
             Tab::Abilities => abilities::render(lang, loaded),
             Tab::NoiseCards => noise_cards::render(lang, loaded),
+            Tab::Brothers => brothers::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -64,6 +71,7 @@ impl GameSaveEditor for Ui {
         match tab {
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
+            Tab::Brothers => brothers::render(lang, loaded),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }
@@ -72,6 +80,7 @@ impl GameSaveEditor for Ui {
         match tab {
             Tab::Abilities => abilities::as_text(loaded),
             Tab::NoiseCards => noise_cards::as_text(loaded),
+            Tab::Brothers => brothers::as_text(loaded),
             tab => sv::standard_as_text(lang, tab, loaded, opts),
         }
     }

@@ -258,9 +258,22 @@ pub const MAX_ABILITY_COUNT: u8 = 9;
 /// Each entry's check byte is its count XORed with this key
 /// (`gAbilityListCheckKeys`, RJ US `0x020d9414`, BA JP `0x020d2454`).
 const ABILITY_LIST_KEYS: [u8; NUM_LISTED_ABILITIES] = *include_bytes!("ability_list_keys.bin");
+/// The seven profiles, 0x640 bytes each: 0 Mega Man's own, 1-6 the
+/// Brother slots' (a copy of the other player's own profile).
+const PROFILES: usize = 0xc98;
+const PROFILE_SIZE: usize = 0x640;
+/// A profile's name (10 chars) and team name (12 chars).
+const PROFILE_NAME: usize = 0x00;
+const PROFILE_TEAM_NAME: usize = 0x1a;
+/// The Link Power this player gives as a Brother: a u16 the game caps
+/// at 130 when it reads it.
+const PROFILE_LINK_POWER_GIVEN: usize = 0x62;
 /// The Ability Wave's capacity (Link Power): a u16 in Mega Man's own
 /// profile, which the game recomputes from the Brothers.
-const LINK_POWER: usize = 0xc98 + 0x60;
+const LINK_POWER: usize = PROFILES + 0x60;
+/// The six Brother slots, 0x1c bytes each; byte +0 is the slot's kind.
+const BROTHER_SLOTS: usize = 0x3948;
+const BROTHER_SLOT_SIZE: usize = 0x1c;
 /// The MegaClass+1 and GigaClass+1 abilities (each capacity cost has an
 /// ID of its own): one more Mega, or Giga, card in the folder apiece.
 const MEGA_CLASS_ABILITIES: [u16; 5] = [0x386f, 0x38ae, 0x38c4, 0x38da, 0x38e6];
@@ -450,15 +463,45 @@ impl Save {
     /// is 0xff in the high byte and its code - 0x20 in the low byte, and
     /// the codes below 0x80 are ASCII.
     pub fn folder_name(&self, folder: usize) -> String {
-        let name = FOLDERS + folder * FOLDER_STRIDE;
-        (0..9)
-            .map(|i| u16_at(&self.data, name + i * 2))
+        self.text_at(FOLDERS + folder * FOLDER_STRIDE, 9)
+    }
+
+    /// Up to `len` chars of save text at `at`, as [`Save::folder_name`]
+    /// decodes them.
+    fn text_at(&self, at: usize, len: usize) -> String {
+        (0..len)
+            .map(|i| u16_at(&self.data, at + i * 2))
             .take_while(|c| *c != 0 && *c != 0xffff)
             .map(|c| match c >> 8 {
                 0xff if (c & 0xff) + 0x20 < 0x80 => char::from((c & 0xff) as u8 + 0x20),
                 _ => '?',
             })
             .collect()
+    }
+
+    fn profile(profile: usize) -> usize {
+        PROFILES + profile * PROFILE_SIZE
+    }
+
+    /// A profile's name: 0 Mega Man's, 1-6 the Brother slots'.
+    pub fn profile_name(&self, profile: usize) -> String {
+        self.text_at(Self::profile(profile) + PROFILE_NAME, 10)
+    }
+
+    pub fn profile_team_name(&self, profile: usize) -> String {
+        self.text_at(Self::profile(profile) + PROFILE_TEAM_NAME, 12)
+    }
+
+    /// The Link Power the profile's player gives as a Brother, as the
+    /// save holds it (the game counts at most 130).
+    pub fn profile_link_power_given(&self, profile: usize) -> u16 {
+        u16_at(&self.data, Self::profile(profile) + PROFILE_LINK_POWER_GIVEN)
+    }
+
+    /// Brother slot `slot`'s kind (1-6): 0 empty, 1 pending, 2 a real
+    /// Brother, 3 a Satellite server, 4 an NPC Brother.
+    pub fn brother_kind(&self, slot: usize) -> u8 {
+        self.data[BROTHER_SLOTS + (slot - 1) * BROTHER_SLOT_SIZE]
     }
 
     pub fn folder_card(&self, folder: usize, slot: usize) -> u16 {

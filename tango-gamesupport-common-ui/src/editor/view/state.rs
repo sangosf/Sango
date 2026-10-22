@@ -28,6 +28,9 @@ pub enum Tab {
     /// Star Force 3's five equipped Noise Cards, answered by its UI crate
     /// like [`Tab::Abilities`].
     NoiseCards,
+    /// Star Force 3's Brother Band: Mega Man's profile and the six
+    /// Brothers', answered by its UI crate like [`Tab::Abilities`].
+    Brothers,
 }
 
 impl Tab {
@@ -38,7 +41,7 @@ impl Tab {
     /// there.
     pub fn editable_on(self, e: &crate::model::Editability) -> bool {
         match self {
-            Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards => false,
+            Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards | Tab::Brothers => false,
             Tab::Navicust => e.navicust,
             Tab::Folder | Tab::ProgramDeck => e.folder,
             Tab::PatchCards => e.patch_cards,
