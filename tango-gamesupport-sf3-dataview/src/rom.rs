@@ -492,14 +492,17 @@ fn menu_sprite(data: &[u8], frame: usize, cell: usize) -> Option<image::RgbaImag
     Some(img)
 }
 
+/// A decoded picture.
+pub type Picture = image::RgbaImage;
+
 /// A Noise form's pictures.
 pub struct NoiseArt {
     /// The face on the Brother screen and profile page 1, 40x48.
-    pub portrait: image::RgbaImage,
+    pub portrait: Picture,
     /// The Noise card beside a Brother's face on the Brother screen, 40x48.
-    pub card: image::RgbaImage,
+    pub card: Picture,
     /// The symbol in profile page 2's hexagon, 48x40.
-    pub symbol: image::RgbaImage,
+    pub symbol: Picture,
 }
 
 pub struct Assets {

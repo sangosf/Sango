@@ -40,29 +40,54 @@ enum Art {
     Symbol,
 }
 
+/// The part of a symbol that isn't transparent, (x, y, width, height):
+/// the symbols sit in the middle of a wide empty frame, which would set
+/// them far from the face beside them.
+fn symbol_bounds(symbol: &rom::Picture) -> (u32, u32, u32, u32) {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in symbol.enumerate_pixels() {
+        if p.0[3] != 0 {
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+        }
+    }
+    if left >= right {
+        return (0, 0, symbol.width(), symbol.height());
+    }
+    (left, top, right - left, bottom - top)
+}
+
 /// A Noise form's picture at `times` its size, rounded to a whole number
 /// of screen pixels per picture pixel so it stays sharp at any display
-/// and UI scale. iced uploads an image once per handle, so each picture's
-/// handle is made once and kept (by cart, picture and form). Without the
-/// picture, an empty space.
+/// and UI scale. A symbol is cut to [`symbol_bounds`]. iced uploads an
+/// image once per handle, so each picture's handle is made once and kept
+/// (by cart, picture and form). Without the picture, an empty space.
 fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Element<'a, Action> {
-    static HANDLES: LazyLock<Mutex<HashMap<(usize, Art, u8), image::Handle>>> = LazyLock::new(Default::default);
-    let (w, h) = if kind == Art::Symbol { (48, 40) } else { (40, 48) };
-    let width = widgets::whole_pixel_size(w, w as f32 * times);
-    let height = width * h as f32 / w as f32;
+    static HANDLES: LazyLock<Mutex<HashMap<(usize, Art, u8), (u32, u32, image::Handle)>>> =
+        LazyLock::new(Default::default);
+    let sized = |w: u32, h: u32| {
+        let width = widgets::whole_pixel_size(w, w as f32 * times);
+        (width, width * h as f32 / w as f32)
+    };
     let Some((cart, noise)) = cart.and_then(|c| Some((c, c.noise_art(form as usize)?))) else {
+        let (width, height) = if kind == Art::Symbol { sized(48, 40) } else { sized(40, 48) };
         return Space::new().width(Length::Fixed(width)).height(Length::Fixed(height)).into();
     };
-    let picture = match kind {
-        Art::Portrait => &noise.portrait,
-        Art::Symbol => &noise.symbol,
-    };
-    let handle = HANDLES
+    let (w, h, handle) = HANDLES
         .lock()
         .unwrap()
         .entry((cart as *const rom::Assets as usize, kind, form))
-        .or_insert_with(|| image::Handle::from_rgba(picture.width(), picture.height(), picture.clone().into_raw()))
+        .or_insert_with(|| {
+            let (picture, (x0, y0, w, h)) = match kind {
+                Art::Portrait => (&noise.portrait, (0, 0, noise.portrait.width(), noise.portrait.height())),
+                Art::Symbol => (&noise.symbol, symbol_bounds(&noise.symbol)),
+            };
+            let pixels = (y0..y0 + h)
+                .flat_map(|y| (x0..x0 + w).flat_map(move |x| picture.get_pixel(x, y).0))
+                .collect::<Vec<u8>>();
+            (w, h, image::Handle::from_rgba(w, h, pixels))
+        })
         .clone();
+    let (width, height) = sized(w, h);
     image(handle)
         .width(Length::Fixed(width))
         .height(Length::Fixed(height))
@@ -320,7 +345,7 @@ fn page<'a>(
                     art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
                     art(cart, Art::Symbol, save.profile_noise(profile), 2.0),
                 ]
-                .spacing(2)
+                .spacing(12)
                 .align_y(Alignment::Center),
             ]
             .spacing(12)
