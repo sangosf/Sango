@@ -8,7 +8,9 @@ use std::sync::Arc;
 use iced::widget::{button, column, container, mouse_area, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{edit_field, edit_number_field, placeholder, Action, EditState, State};
+use tango_gamesupport_common_ui::editor::view::{
+    edit_field, edit_number_field, editor_pane, placeholder, Action, EditState, State,
+};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -267,11 +269,12 @@ fn page<'a>(lang: &'a LanguageIdentifier, save: &'a Save, edit: &'a EditState, p
     ]
     .spacing(12);
 
-    container(column![header, fields, flavor].spacing(16))
-        .width(Fill)
-        .padding(style::HEADER_PADDING)
-        .style(widgets::pane)
-        .into()
+    // The editor body takes the full height and doesn't scroll by
+    // itself, so the fields go in an editor pane, which does.
+    editor_pane(
+        container(header).width(Fill).padding(style::HEADER_PADDING),
+        container(column![fields, flavor].spacing(24)).width(Fill).padding([8, 12]),
+    )
 }
 
 /// The tab as text: Mega Man's line, then a line per Brother slot.
