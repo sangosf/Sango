@@ -4,13 +4,13 @@
 //! order ("Bushido3, Bushido3" over "Bushido2, Bushido1"). The sets are
 //! the cart's (`subscreen_infotbl.bin` entry 8); a number past them
 //! gives the empty set 0, as in game. The editor is the Purpose Card's
-//! two panes: the profiles on the left, one picked at a time, and the
-//! sets on the right, like the Folder library; a set row gives the set
-//! to the picked profile.
+//! two panes, used like the Folder editor's: the profiles on the left,
+//! the sets on the right; a set row gives the set to the first profile
+//! without one.
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, image, row, text, Space};
+use iced::widget::{button, column, container, image, row, stack, text, Space};
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
@@ -165,25 +165,50 @@ fn set_white_card(profile: usize, set: u8) -> Action {
     Action::Game(Arc::new(SetProfileWhiteCard(profile, set)))
 }
 
-/// A pane row as a button: lit up when `selected`, the Folder library's
-/// zebra otherwise; with no `on_press` it does nothing.
-fn pick_row<'a>(
+/// One set row: the whole row gives the set to `open`, the first
+/// profile without one, like the Folder library adds a card to the first
+/// empty slot. With no such profile it is washed out, its tooltip saying
+/// why.
+fn library_row<'a>(
+    lang: &LanguageIdentifier,
     inner: Element<'a, Action>,
     row_idx: usize,
-    selected: bool,
-    on_press: Option<Action>,
+    on_add: Option<Action>,
 ) -> Element<'a, Action> {
     let content = row![
         Space::new().width(Length::Fixed(6.0)),
         container(inner).width(Fill).padding([6, 12])
     ]
     .align_y(Alignment::Center);
-    button(content)
+    let addable = on_add.is_some();
+    let body = button(content)
         .width(Fill)
         .padding(0)
-        .style(widgets::list_item(selected, row_idx))
-        .on_press_maybe(on_press)
-        .into()
+        .style(widgets::list_item(false, row_idx))
+        .on_press_maybe(on_add);
+    if addable {
+        return body.into();
+    }
+    let washed = stack![
+        body,
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 0.6,
+                    ..theme.palette().background
+                })),
+                ..Default::default()
+            }),
+    ];
+    folder::detail_popover_with_issue(
+        washed.into(),
+        None,
+        None,
+        None,
+        Some(t!(lang, "white-cards-cannot-add-full")),
+    )
 }
 
 /// Whether set `n` matches the (lowercase) filter: one of its card
@@ -196,33 +221,33 @@ fn matches(loaded: &OpenSave, n: usize, cards: &[u16; 4], filter: &str) -> bool 
             .any(|&c| c != 0 && card_name(loaded, c).to_lowercase().contains(filter))
 }
 
-/// The editor: the profiles (left), one picked, beside the sets (right).
-/// A set row gives its set to the picked profile, whose own set is lit
-/// up. A profile's set can be removed (set 0, the empty one).
+/// The editor: the profiles (left) beside the sets (right), like the
+/// Folder editor without the reordering. A profile's set can be removed
+/// (set 0, the empty one); a set row gives its set to the first profile
+/// without one, so clicking it again fills the next.
 pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
     let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let picked = Some(edit.white_card_profile).filter(|&p| p < NUM_PROFILES && holds_profile(save, p));
+    let has_set = |profile: usize| !is_empty(&set_cards(cart, save.profile_white_card(profile)));
 
     // ----- Left pane: the profiles -----
     let mut profiles = column![].spacing(1);
     for profile in 0..NUM_PROFILES {
-        let held = holds_profile(save, profile);
         let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
-        if held && !is_empty(&set_cards(cart, save.profile_white_card(profile))) {
+        if holds_profile(save, profile) && has_set(profile) {
             inner = inner.push(remove_button(set_white_card(profile, 0)));
         }
-        let on_press = held.then_some(Action::SelectWhiteCardProfile(profile));
-        profiles = profiles.push(pick_row(inner.into(), profile, picked == Some(profile), on_press));
+        let inner = container(inner).padding([6, 12]);
+        profiles = profiles.push(edit_row_wrap(inner.into(), None, profile, None));
     }
     let profiles_header = container(text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
 
     // ----- Right pane: the sets; set 0, the empty one, is the remove button -----
+    let open = (0..NUM_PROFILES).find(|&p| holds_profile(save, p) && !has_set(p));
     let filter = edit.white_card_filter.to_lowercase();
-    let current = picked.map(|p| save.profile_white_card(p) as usize);
     let mut library = column![].spacing(1);
     let mut shown = 0usize;
     for n in 1..cart.num_white_card_sets() {
@@ -237,8 +262,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let inner = row![number, set_cells(lang, loaded, cards)]
             .spacing(8)
             .align_y(Alignment::Center);
-        let on_press = picked.map(|p| set_white_card(p, n as u8));
-        library = library.push(pick_row(inner.into(), shown, current == Some(n), on_press));
+        let on_add = open.map(|p| set_white_card(p, n as u8));
+        library = library.push(library_row(lang, inner.into(), shown, on_add));
         shown += 1;
     }
     let search = sweeten::widget::text_input(&t!(lang, "white-cards-edit-search"), &edit.white_card_filter)

@@ -219,8 +219,6 @@ pub enum Action {
     /// back to the Brother screen with `None`.
     SelectBrother(Option<usize>),
     // ----- Star Force 3 White Card editor (only emitted when `editable` is set) -----
-    /// Pick the profile (0 Mega Man's, 1-6 a Brother slot's) a set goes to.
-    SelectWhiteCardProfile(usize),
     /// Library pane: the filter text changed.
     WhiteCardFilterChanged(String),
     /// A game editor's number field was emptied (its key), or `None`

@@ -178,9 +178,6 @@ pub struct EditState {
     /// Mega Man's, 1-6 a Brother slot's), or `None` for the Brother
     /// screen.
     pub selected_brother: Option<usize>,
-    /// Star Force 3 White Card editor: the profile a set goes to (0 Mega
-    /// Man's, 1-6 a Brother slot's).
-    pub white_card_profile: usize,
     /// Star Force 3 White Card editor: set library filter text.
     pub white_card_filter: String,
     /// A game editor's number field emptied while it has focus: its key
@@ -761,13 +758,6 @@ impl State {
             Action::SelectBrother(profile) => {
                 if let Some(e) = self.editing.as_mut() {
                     e.selected_brother = *profile;
-                }
-                iced::Task::none()
-            }
-            // The White Card editor: picking a profile is view-local.
-            Action::SelectWhiteCardProfile(profile) => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.white_card_profile = *profile;
                 }
                 iced::Task::none()
             }

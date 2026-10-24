@@ -256,6 +256,7 @@ white-cards-none = No White Cards
 white-cards-edit-profiles = Profiles
 white-cards-edit-sets = White Card sets
 white-cards-edit-search = Search card names or set numbers
+white-cards-cannot-add-full = Cannot add: every profile already has a White Card set.
 purpose-bonuses = Bonuses
 purpose-bonuses-none = None
 purpose-bonus-finalize-turns = Finalize Turn +{ $count }
