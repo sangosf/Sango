@@ -69,30 +69,21 @@ fn owner_label(lang: &LanguageIdentifier, profile: usize) -> String {
     }
 }
 
-/// The owner's mark: the accent color, or red when its Purpose doesn't count.
+/// The owner's mark: a caption like the Brother tab's "Brother N", red
+/// when its Purpose doesn't count.
 fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> Element<'a, Action> {
-    container(text(owner_label(lang, profile)).size(TEXT_CAPTION))
-        .padding([2, 6])
-        .width(Length::Fixed(OWNER_WIDTH))
-        .center_x(Length::Fixed(OWNER_WIDTH))
-        .style(move |theme: &iced::Theme| {
-            let color = if counts {
-                theme.palette().primary
-            } else {
-                theme.palette().danger
-            };
-            container::Style {
-                background: Some(iced::Background::Color(iced::Color { a: 0.2, ..color })),
-                text_color: Some(color),
-                border: iced::Border {
-                    color,
-                    width: 1.0,
-                    radius: 6.0.into(),
-                },
-                ..Default::default()
-            }
-        })
-        .into()
+    let label = text(owner_label(lang, profile))
+        .size(TEXT_CAPTION)
+        .width(Length::Fixed(OWNER_WIDTH));
+    if counts {
+        label.style(muted_text_style).into()
+    } else {
+        label
+            .style(|theme: &iced::Theme| text::Style {
+                color: Some(theme.palette().danger),
+            })
+            .into()
+    }
 }
 
 /// One place on the card: its owner's mark, then the Purpose's name.
