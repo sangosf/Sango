@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, image, row, stack, text, Space};
+use iced::widget::{button, column, container, image, mouse_area, row, stack, text, Space};
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
@@ -172,13 +172,15 @@ fn set_white_card(profile: usize, set: u8) -> Action {
 
 /// One set row: the whole row gives the set to `open`, the first
 /// profile without one, like the Folder library adds a card to the first
-/// empty slot. With no such profile it is washed out, its tooltip saying
+/// empty slot; right-clicked, it gives it to every profile without one
+/// (`on_fill`). With no such profile it is washed out, its tooltip saying
 /// why.
 fn library_row<'a>(
     lang: &LanguageIdentifier,
     inner: Element<'a, Action>,
     row_idx: usize,
     on_add: Option<Action>,
+    on_fill: Option<Action>,
 ) -> Element<'a, Action> {
     let content = row![
         Space::new().width(Length::Fixed(6.0)),
@@ -192,7 +194,11 @@ fn library_row<'a>(
         .style(widgets::list_item(false, row_idx))
         .on_press_maybe(on_add);
     if addable {
-        return body.into();
+        let mut row = mouse_area(body);
+        if let Some(fill) = on_fill {
+            row = row.on_right_press(fill);
+        }
+        return row.into();
     }
     let washed = stack![
         body,
@@ -274,6 +280,9 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         row![
             text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY),
             Space::new().width(Fill),
+            text(t!(lang, "white-cards-fill-tip"))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style),
             clear_all
         ]
         .spacing(8)
@@ -283,7 +292,10 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     .padding(style::HEADER_PADDING);
 
     // ----- Right pane: the sets; set 0, the empty one, is the remove button -----
-    let open = (0..NUM_PROFILES).find(|&p| holds_profile(save, p) && !has_set(p));
+    let empty: Vec<usize> = (0..NUM_PROFILES)
+        .filter(|&p| holds_profile(save, p) && !has_set(p))
+        .collect();
+    let open = empty.first().copied();
     let filter = edit.white_card_filter.to_lowercase();
     let mut library = column![].spacing(1);
     let mut shown = 0usize;
@@ -300,7 +312,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .spacing(8)
             .align_y(Alignment::Center);
         let on_add = open.map(|p| set_white_card(p, n as u8));
-        library = library.push(library_row(lang, inner.into(), shown, on_add));
+        let on_fill = open.map(|_| set_white_cards(empty.iter().map(|&p| (p, n as u8)).collect()));
+        library = library.push(library_row(lang, inner.into(), shown, on_add, on_fill));
         shown += 1;
     }
     let search = sweeten::widget::text_input(&t!(lang, "white-cards-edit-search"), &edit.white_card_filter)
