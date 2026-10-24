@@ -65,7 +65,7 @@ fn purpose_effect(lang: &LanguageIdentifier, purpose: u8) -> Option<String> {
     })
 }
 
-fn owner_label(lang: &LanguageIdentifier, profile: usize) -> String {
+pub(crate) fn owner_label(lang: &LanguageIdentifier, profile: usize) -> String {
     if profile == 0 {
         t!(lang, "brother-player")
     } else {

@@ -23,7 +23,7 @@ use unic_langid::LanguageIdentifier;
 use crate::abilities::{cart_of, save_of};
 
 /// The slot kind of a real Brother; only these give Link Power.
-const REAL_BROTHER: u8 = 2;
+pub(crate) const REAL_BROTHER: u8 = 2;
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -124,7 +124,7 @@ fn name<'a>(lang: &LanguageIdentifier, name: String) -> Element<'a, Action> {
 }
 
 /// What a slot that holds no real Brother says instead of a profile.
-fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
+pub(crate) fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
     match kind {
         1 => t!(lang, "brother-slot-pending"),
         3 => t!(lang, "brother-slot-server"),

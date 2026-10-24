@@ -1,12 +1,13 @@
 //! Star Force 3's save editor: the shared editor over the views the
 //! save exposes (the folders and the card list), the Abilities, Noise
-//! Cards, Brother and Purpose Card tabs, and the card list's anti-cheat cleanup in the
+//! Cards, Brother, Purpose Card and White Cards tabs, and the card list's anti-cheat cleanup in the
 //! edit bar.
 
 mod abilities;
 mod brothers;
 mod noise_cards;
 mod purpose;
+mod white_cards;
 
 use std::sync::Arc;
 
@@ -35,6 +36,9 @@ impl GameSaveEditor for Ui {
             tabs.push(Tab::Brothers);
             tabs.push(Tab::Purpose);
         }
+        if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
+            tabs.push(Tab::WhiteCards);
+        }
         tabs
     }
 
@@ -60,6 +64,7 @@ impl GameSaveEditor for Ui {
             Tab::NoiseCards => noise_cards::render(lang, loaded),
             Tab::Brothers => brothers::render(lang, loaded),
             Tab::Purpose => purpose::render(lang, loaded),
+            Tab::WhiteCards => white_cards::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -86,6 +91,7 @@ impl GameSaveEditor for Ui {
             Tab::NoiseCards => noise_cards::as_text(loaded),
             Tab::Brothers => brothers::as_text(loaded),
             Tab::Purpose => purpose::as_text(lang, loaded),
+            Tab::WhiteCards => white_cards::as_text(lang, loaded),
             tab => sv::standard_as_text(lang, tab, loaded, opts),
         }
     }

@@ -448,6 +448,11 @@ const TEAM_FLAG: usize = 0x3e5e;
 const PROFILE_NOISE: usize = 0x68;
 pub const NUM_NOISE_FORMS: u8 = 12;
 
+/// A profile's White Card set (+0x69): one of the cart's sets (0 the
+/// empty one); numbers past the table give set 0 (RE notes
+/// `docs/save.md`, `WhiteCard_GetCards`).
+const PROFILE_WHITE_CARD: usize = 0x69;
+
 /// A save text char: 0xff in the high byte and the char's code - 0x20
 /// in the low byte. The codes are ASCII's from 0x21 to 0x7e, except 0x5c
 /// is ¥ and 0x5f the space, and Latin-1's from 0xa1, except 0xa5 is a
@@ -716,6 +721,11 @@ impl Save {
             self.data[Self::profile(profile) + PROFILE_NOISE] = noise;
             self.edited = true;
         }
+    }
+
+    /// A profile's White Card set number, as the save holds it.
+    pub fn profile_white_card(&self, profile: usize) -> u8 {
+        self.data[Self::profile(profile) + PROFILE_WHITE_CARD]
     }
 
     /// A profile's number field, as the save holds it.
