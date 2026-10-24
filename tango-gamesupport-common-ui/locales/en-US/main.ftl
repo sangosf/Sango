@@ -253,7 +253,6 @@ purpose-effect-9 = Finalize Turn +2, Access Lv +1, Cannon CS
 # Star Force 3: each profile's White Card set, four Standard cards.
 save-tab-white-cards = White Cards
 white-cards-none = No White Cards
-white-cards-set = Set { $set }
 purpose-bonuses = Bonuses
 purpose-bonuses-none = None
 purpose-bonus-finalize-turns = Finalize Turn +{ $count }

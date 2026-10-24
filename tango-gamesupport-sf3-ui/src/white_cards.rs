@@ -86,15 +86,6 @@ fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
     .into()
 }
 
-fn caption<'a>(label: String) -> Element<'a, Action> {
-    text(label).size(TEXT_CAPTION).style(muted_text_style).into()
-}
-
-/// The set number as the game's tables give it, "Set 0x3A".
-fn set_label(lang: &LanguageIdentifier, set: u8) -> String {
-    t!(lang, "white-cards-set", set = format!("0x{set:02X}"))
-}
-
 /// One profile's row: its owner, then the set's art and names. A slot
 /// with no real Brother says what it holds instead.
 fn profile_row<'a>(
@@ -116,8 +107,7 @@ fn profile_row<'a>(
             .width(Fill)
             .into()
     } else {
-        let set = save.profile_white_card(profile);
-        let cards = set_cards(cart, set);
+        let cards = set_cards(cart, save.profile_white_card(profile));
         let names: Element<'a, Action> = if is_empty(&cards) {
             text(t!(lang, "white-cards-none")).size(TEXT_BODY).style(muted_text_style).into()
         } else {
@@ -126,7 +116,7 @@ fn profile_row<'a>(
         };
         row![
             art_grid(loaded, cards),
-            column![caption(set_label(lang, set)), names].spacing(4).width(Fill)
+            container(names).width(Fill)
         ]
         .spacing(12)
         .align_y(Alignment::Center)
