@@ -343,11 +343,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
-    let left = row![places_pane, bonuses_pane(lang, save)]
+    // Editing, the bonuses go under the places, keeping the two panes.
+    let left = column![places_pane, bonuses_pane(lang, save)]
         .spacing(style::PANE_GAP)
         .width(Fill)
-        .height(Fill)
-        .align_y(Alignment::Start);
+        .height(Fill);
     editor_panes(left.into(), editor_pane(library_header, library))
 }
 
