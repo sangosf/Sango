@@ -26,7 +26,9 @@ use crate::noise_cards::Unchanged;
 
 /// Rows keep the Noise Cards tab's row height.
 const ROW_HEIGHT: f32 = 28.0;
-const OWNER_WIDTH: f32 = 84.0;
+/// "Brother 6" as a caption (about 32 px) and then, with the row's 8 px
+/// spacing, the same gap to the Purpose as the row's edge to the caption.
+const OWNER_WIDTH: f32 = 42.0;
 
 fn purpose_name(lang: &LanguageIdentifier, purpose: u8) -> String {
     match purpose {
