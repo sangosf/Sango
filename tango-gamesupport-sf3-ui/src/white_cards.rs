@@ -6,7 +6,7 @@
 //! gives the empty set 0, as in game.
 
 use iced::widget::{column, container, image, row, text, Space};
-use iced::{Alignment, Element, Fill, Length};
+use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{edit_row_wrap, folder, placeholder, Action};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -22,10 +22,11 @@ use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
 const OWNER_WIDTH: f32 = 50.0;
-/// A Standard card's picture, and the gap between the four.
-const ART_WIDTH: u32 = 72;
-const ART_HEIGHT: u32 = 54;
-const ART_GAP: f32 = 4.0;
+/// A card's icon (its 72x54 art at 28 px wide), and the gap between
+/// the four.
+const ICON_WIDTH: f32 = 28.0;
+const ICON_HEIGHT: f32 = 21.0;
+const ART_GAP: f32 = 2.0;
 
 /// The four cards of the set a profile holds; the empty set (all 0)
 /// when the number is past the cart's table.
@@ -53,24 +54,24 @@ fn name_lines(loaded: &OpenSave, cards: &[u16; 4]) -> [String; 2] {
     [format!("{}, {}", n(0), n(1)), format!("{}, {}", n(2), n(3))]
 }
 
-/// A card's picture at a whole number of screen pixels per picture
-/// pixel, its description on hover; without one, the same space.
+/// A card's picture as the Folder tab draws it: the cart's 28 px icon
+/// (the card art scaled down), its description on hover; without one,
+/// the same space.
 fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
-    let width = widgets::whole_pixel_size(ART_WIDTH, ART_WIDTH as f32);
-    let picture = (card != 0)
-        .then(|| loaded.chip_images.get(card as usize).cloned().flatten())
+    let icon = (card != 0)
+        .then(|| loaded.chip_icons.get(card as usize).cloned().flatten())
         .flatten();
-    let Some((w, h, handle)) = picture else {
+    let Some(handle) = icon else {
         return Space::new()
-            .width(Length::Fixed(width))
-            .height(Length::Fixed(width * ART_HEIGHT as f32 / ART_WIDTH as f32))
+            .width(Length::Fixed(ICON_WIDTH))
+            .height(Length::Fixed(ICON_HEIGHT))
             .into();
     };
-    let width = widgets::whole_pixel_size(w, w as f32);
     let art = image(handle)
-        .width(Length::Fixed(width))
-        .height(Length::Fixed(width * h as f32 / w as f32))
-        .filter_method(image::FilterMethod::Nearest);
+        .width(Length::Fixed(ICON_WIDTH))
+        .height(Length::Fixed(ICON_HEIGHT))
+        .filter_method(image::FilterMethod::Nearest)
+        .content_fit(ContentFit::Contain);
     let description = loaded.assets.chip(card as usize).and_then(|c| c.description());
     folder::chip_popover(art.into(), None, description, None)
 }
