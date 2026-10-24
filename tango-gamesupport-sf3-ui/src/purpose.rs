@@ -237,7 +237,11 @@ fn bonuses_pane<'a>(lang: &LanguageIdentifier, save: &Save) -> Element<'a, Actio
             .padding([3, 12]);
         list = list.push(edit_row_wrap(container(inner).into(), None, i, None));
     }
-    container(column![header, list]).width(Fill).style(widgets::pane).into()
+    container(column![header, list])
+        .width(Fill)
+        .height(Length::Shrink)
+        .style(widgets::pane)
+        .into()
 }
 
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
@@ -256,12 +260,17 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let row = edit_row_wrap(container(inner).into(), None, i, None);
         list = list.push(with_description(lang, save, profile, row));
     }
+    // Both panes say they're as tall as their rows: rows (their accent
+    // stripe) ask to fill, and a row of panes that all fill has no height
+    // to give them in the scrolling tab body.
     let places = container(column![header(lang, save, &order), list])
         .width(Fill)
+        .height(Length::Shrink)
         .style(widgets::pane);
     row![places, bonuses_pane(lang, save)]
         .spacing(style::PANE_GAP)
         .width(Fill)
+        .align_y(Alignment::Start)
         .into()
 }
 
@@ -334,10 +343,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
-    let left = column![places_pane, bonuses_pane(lang, save)]
+    let left = row![places_pane, bonuses_pane(lang, save)]
         .spacing(style::PANE_GAP)
         .width(Fill)
-        .height(Fill);
+        .height(Fill)
+        .align_y(Alignment::Start);
     editor_panes(left.into(), editor_pane(library_header, library))
 }
 
