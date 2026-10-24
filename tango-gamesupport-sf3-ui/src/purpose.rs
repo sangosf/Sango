@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
@@ -213,8 +213,9 @@ fn bonus_lines(lang: &LanguageIdentifier, save: &Save) -> Vec<String> {
     lines
 }
 
-/// The bonuses, under their own header, as tall as they need.
-fn bonuses_pane<'a>(lang: &LanguageIdentifier, save: &Save) -> Element<'a, Action> {
+/// The bonuses, under their own header: as tall as they need, or with
+/// `fill` the rest of the column's height.
+fn bonuses_pane<'a>(lang: &LanguageIdentifier, save: &Save, fill: bool) -> Element<'a, Action> {
     let header = container(text(t!(lang, "purpose-bonuses")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
@@ -236,6 +237,9 @@ fn bonuses_pane<'a>(lang: &LanguageIdentifier, save: &Save) -> Element<'a, Actio
             .align_y(Alignment::Center)
             .padding([3, 12]);
         list = list.push(edit_row_wrap(container(inner).into(), None, i, None));
+    }
+    if fill {
+        return editor_pane(header, list);
     }
     container(column![header, list])
         .width(Fill)
@@ -267,7 +271,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane);
-    row![places, bonuses_pane(lang, save)]
+    row![places, bonuses_pane(lang, save, false)]
         .spacing(style::PANE_GAP)
         .width(Fill)
         .align_y(Alignment::Start)
@@ -332,7 +336,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         }
         _ => Action::Game(Arc::new(Unchanged)),
     });
-    let places_pane = editor_pane(header(lang, save, &order), places);
+    // Only as tall as the 7 places; the bonuses under it take the rest.
+    let places_pane = container(column![
+        header(lang, save, &order),
+        scrollable(places).style(widgets::chunky_scrollable).width(Fill)
+    ])
+    .width(Fill)
+    .height(Length::Shrink)
+    .style(widgets::pane);
 
     // ----- Right pane: the Purposes -----
     let open = order.iter().copied().find(|&p| save.profile_purpose(p) >= NO_PURPOSE);
@@ -344,7 +355,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .width(Fill)
         .padding(style::HEADER_PADDING);
     // Editing, the bonuses go under the places, keeping the two panes.
-    let left = column![places_pane, bonuses_pane(lang, save)]
+    let left = column![places_pane, bonuses_pane(lang, save, true)]
         .spacing(style::PANE_GAP)
         .width(Fill)
         .height(Fill);
