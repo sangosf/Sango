@@ -26,9 +26,9 @@ use crate::noise_cards::Unchanged;
 
 /// Rows keep the Noise Cards tab's row height.
 const ROW_HEIGHT: f32 = 28.0;
-/// "Brother 6" as a caption (about 32 px) and then, with the row's 8 px
-/// spacing, the same gap to the Purpose as the row's edge to the caption.
-const OWNER_WIDTH: f32 = 42.0;
+/// "Brother 6" as a caption (about 47 px, kept on one line), so the gap
+/// after it to the Purpose matches the pane's edge to the caption.
+const OWNER_WIDTH: f32 = 50.0;
 
 fn purpose_name(lang: &LanguageIdentifier, purpose: u8) -> String {
     match purpose {
@@ -76,6 +76,7 @@ fn owner_label(lang: &LanguageIdentifier, profile: usize) -> String {
 fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> Element<'a, Action> {
     let label = text(owner_label(lang, profile))
         .size(TEXT_CAPTION)
+        .wrapping(text::Wrapping::None)
         .width(Length::Fixed(OWNER_WIDTH));
     if counts {
         label.style(muted_text_style).into()
