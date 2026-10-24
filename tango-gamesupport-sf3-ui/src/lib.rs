@@ -1,11 +1,12 @@
 //! Star Force 3's save editor: the shared editor over the views the
 //! save exposes (the folders and the card list), the Abilities, Noise
-//! Cards and Brother tabs, and the card list's anti-cheat cleanup in the
+//! Cards, Brother and Purpose Card tabs, and the card list's anti-cheat cleanup in the
 //! edit bar.
 
 mod abilities;
 mod brothers;
 mod noise_cards;
+mod purpose;
 
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ impl GameSaveEditor for Ui {
         }
         if abilities::save_of(loaded).is_some() {
             tabs.push(Tab::Brothers);
+            tabs.push(Tab::Purpose);
         }
         tabs
     }
@@ -41,7 +43,7 @@ impl GameSaveEditor for Ui {
             Tab::Abilities | Tab::NoiseCards => {
                 abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
             }
-            Tab::Brothers => abilities::save_of(loaded).is_some(),
+            Tab::Brothers | Tab::Purpose => abilities::save_of(loaded).is_some(),
             tab => tab.editable_on(&loaded.editability),
         }
     }
@@ -57,6 +59,7 @@ impl GameSaveEditor for Ui {
             Tab::Abilities => abilities::render(lang, loaded),
             Tab::NoiseCards => noise_cards::render(lang, loaded),
             Tab::Brothers => brothers::render(lang, loaded),
+            Tab::Purpose => purpose::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -72,6 +75,7 @@ impl GameSaveEditor for Ui {
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
+            Tab::Purpose => purpose::render_edit(lang, loaded, state),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }
@@ -81,6 +85,7 @@ impl GameSaveEditor for Ui {
             Tab::Abilities => abilities::as_text(loaded),
             Tab::NoiseCards => noise_cards::as_text(loaded),
             Tab::Brothers => brothers::as_text(loaded),
+            Tab::Purpose => purpose::as_text(lang, loaded),
             tab => sv::standard_as_text(lang, tab, loaded, opts),
         }
     }

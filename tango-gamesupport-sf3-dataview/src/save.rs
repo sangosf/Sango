@@ -386,6 +386,23 @@ impl ProfileNumber {
     }
 }
 
+/// A profile's Purpose Card effect (+0x66): 0 Ultimate Battle Master ...
+/// 9 Ultimate Finalize, 10 none ("Remove").
+const PROFILE_PURPOSE: usize = 0x66;
+pub const NUM_PURPOSES: u8 = 10;
+pub const NO_PURPOSE: u8 = NUM_PURPOSES;
+/// The Purpose Card's order: the profiles (0 Mega Man, 1-6 the Brother
+/// slots) in the order their Purposes were set, 0xff ending the list.
+/// A new Band, or Mega Man setting his own Purpose, moves that profile
+/// to the end; a broken Band keeps its place (RJ US `0x02029b94`).
+const PURPOSE_ORDER: usize = 0x721f;
+pub const NUM_PROFILES: usize = 7;
+const PURPOSE_ORDER_END: u8 = 0xff;
+/// A profile's team bonus byte: set when it was sent with the team flag on.
+const PROFILE_TEAM_BONUS: usize = 0x6d;
+/// The game flag (bit 15 of this u16) that turns team bonuses on at all.
+const TEAM_FLAG: usize = 0x3e5e;
+
 /// A profile's Noise form byte (+0x68): 0 none, then Libra, Corvus,
 /// Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo, Crown, Wolf and Rogue.
 const PROFILE_NOISE: usize = 0x68;
@@ -676,6 +693,59 @@ impl Save {
     /// Brother, 3 a Satellite server, 4 an NPC Brother.
     pub fn brother_kind(&self, slot: usize) -> u8 {
         self.data[BROTHER_SLOTS + (slot - 1) * BROTHER_SLOT_SIZE]
+    }
+
+    /// A profile's Purpose (0-9, [`NO_PURPOSE`] none).
+    pub fn profile_purpose(&self, profile: usize) -> u8 {
+        self.data[Self::profile(profile) + PROFILE_PURPOSE]
+    }
+
+    /// Set a profile's Purpose; numbers past [`NO_PURPOSE`] are dropped.
+    pub fn set_profile_purpose(&mut self, profile: usize, purpose: u8) {
+        if purpose <= NO_PURPOSE {
+            self.data[Self::profile(profile) + PROFILE_PURPOSE] = purpose;
+            self.edited = true;
+        }
+    }
+
+    /// The Purpose Card's profiles, in order (up to the end mark).
+    pub fn purpose_order(&self) -> Vec<usize> {
+        self.data[PURPOSE_ORDER..PURPOSE_ORDER + NUM_PROFILES]
+            .iter()
+            .take_while(|&&p| p != PURPOSE_ORDER_END)
+            .map(|&p| p as usize)
+            .collect()
+    }
+
+    /// Write the Purpose Card's order: `order`'s profiles, each once, then
+    /// the end mark.
+    pub fn set_purpose_order(&mut self, order: &[usize]) {
+        let mut seen = [false; NUM_PROFILES];
+        let mut bytes = [PURPOSE_ORDER_END; NUM_PROFILES];
+        let mut n = 0;
+        for &p in order {
+            if p < NUM_PROFILES && !std::mem::replace(&mut seen[p], true) {
+                bytes[n] = p as u8;
+                n += 1;
+            }
+        }
+        self.data[PURPOSE_ORDER..PURPOSE_ORDER + NUM_PROFILES].copy_from_slice(&bytes);
+        self.edited = true;
+    }
+
+    /// Whether a profile's Purpose counts, as the game tests it
+    /// (`Profiles_IsActive`, RJ US `0x02029a6c`): Mega Man's always does; a
+    /// Brother's when team bonuses are on, its team bonus byte is set, and
+    /// its team name is Mega Man's (not empty).
+    pub fn on_players_team(&self, profile: usize) -> bool {
+        if profile == 0 {
+            return true;
+        }
+        let team = self.profile_text(0, ProfileText::Team);
+        u16_at(&self.data, TEAM_FLAG) & 0x8000 != 0
+            && self.data[Self::profile(profile) + PROFILE_TEAM_BONUS] != 0
+            && !team.is_empty()
+            && self.profile_text(profile, ProfileText::Team) == team
     }
 
     pub fn folder_card(&self, folder: usize, slot: usize) -> u16 {
@@ -1077,6 +1147,37 @@ mod tests {
         let save = Save::new(&flash_with(&data)).unwrap();
         let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
         assert_eq!((limits.mega_limit, limits.giga_limit), (None, None), "uneditable: unchecked");
+    }
+
+    #[test]
+    fn purpose_order_and_team_test() {
+        let mut data = vec![0u8; DATA_SIZE];
+        data[PURPOSE_ORDER..PURPOSE_ORDER + NUM_PROFILES].copy_from_slice(&[0, 1, 0xff, 0xff, 0xff, 0xff, 0xff]);
+        put_u16(&mut data, TEAM_FLAG, 0x8000);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.purpose_order(), [0, 1], "0xff ends it; 0 is Mega Man");
+
+        // Repeats and numbers past the profiles are dropped.
+        save.set_purpose_order(&[2, 0, 2, 9, 1]);
+        save.set_profile_purpose(2, 7);
+        save.set_profile_purpose(1, 11);
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        assert_eq!(back.purpose_order(), [2, 0, 1]);
+        assert_eq!(back.data()[PURPOSE_ORDER + 3], 0xff);
+        assert_eq!(back.profile_purpose(2), 7);
+        assert_eq!(back.profile_purpose(1), 0, "past None is dropped");
+
+        // A Brother counts on Mega Man's team, with its team bonus byte.
+        save.set_profile_text(0, ProfileText::Team, "team");
+        save.set_profile_text(2, ProfileText::Team, "team");
+        save.set_profile_text(3, ProfileText::Team, "other");
+        save.data[Save::profile(2) + PROFILE_TEAM_BONUS] = 1;
+        save.data[Save::profile(3) + PROFILE_TEAM_BONUS] = 1;
+        assert!(save.on_players_team(0));
+        assert!(save.on_players_team(2));
+        assert!(!save.on_players_team(3), "another team");
+        save.data[Save::profile(2) + PROFILE_TEAM_BONUS] = 0;
+        assert!(!save.on_players_team(2), "no team bonus byte");
     }
 
     #[test]

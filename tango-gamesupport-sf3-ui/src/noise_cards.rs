@@ -143,7 +143,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
 /// An edit that changes nothing: what a drag that didn't end in a drop
 /// stages.
 #[derive(Debug)]
-struct Unchanged;
+pub(crate) struct Unchanged;
 
 impl tango_gamesupport_common_ui::dataview::model::edit::GameEdit for Unchanged {
     fn apply(

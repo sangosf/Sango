@@ -84,6 +84,32 @@ impl GameEdit for SetProfileNoise {
     }
 }
 
+/// Set a profile's Purpose ([`Save::set_profile_purpose`]).
+#[derive(Debug)]
+pub struct SetProfilePurpose(pub usize, pub u8);
+
+impl GameEdit for SetProfilePurpose {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_purpose(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set the Purpose Card's order ([`Save::set_purpose_order`]).
+#[derive(Debug)]
+pub struct SetPurposeOrder(pub Vec<usize>);
+
+impl GameEdit for SetPurposeOrder {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_purpose_order(&self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// The equipped abilities (empty slots dropped) after equipping `id` the
 /// way the game does: an ability whose exclusive group isn't 0 takes the
 /// place of the equipped one of its group; group 0 (HP, Mega and Giga

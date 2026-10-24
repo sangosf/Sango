@@ -96,6 +96,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::Abilities => Icon::FileText,
         Tab::NoiseCards => Icon::PlayingCardsFan,
         Tab::Brothers => Icon::Handshake,
+        Tab::Purpose => Icon::Target,
     }
 }
 
@@ -288,6 +289,7 @@ pub fn view<'a>(
             Tab::Abilities => t!(lang, "save-tab-abilities"),
             Tab::NoiseCards => t!(lang, "save-tab-noise-cards"),
             Tab::Brothers => t!(lang, "save-tab-brothers"),
+            Tab::Purpose => t!(lang, "save-tab-purpose"),
         };
         let legality_errors = build_report
             .error_tabs
@@ -509,7 +511,8 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
         | Tab::Party
         | Tab::Abilities
         | Tab::NoiseCards
-        | Tab::Brothers => vec![ExtraKind::Copy],
+        | Tab::Brothers
+        | Tab::Purpose => vec![ExtraKind::Copy],
         Tab::Cover => vec![],
     }
 }

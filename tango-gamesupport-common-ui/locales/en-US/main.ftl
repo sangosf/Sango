@@ -221,6 +221,35 @@ brother-field-fav-game = Favorite Game
 brother-hint-weakness = empty shows the Noise's default
 brother-hint-not-shown = not shown in game
 
+# Star Force 3: the Purpose Card, the profiles' Purposes in their order.
+save-tab-purpose = Purpose Card
+purpose-edit-purposes = Purposes
+purpose-edit-count = { $count } / { $limit } set
+purpose-none = No Purpose
+purpose-off-team = Not on your team: this Purpose doesn't apply.
+purpose-off-team-short = not on your team
+purpose-cannot-add-full = Cannot add: every profile on the card has a Purpose.
+purpose-0 = Ultimate Battle Master
+purpose-1 = Ultimate Fire Master
+purpose-2 = Ultimate Aqua Master
+purpose-3 = Ultimate Elec Master
+purpose-4 = Ultimate Wood Master
+purpose-5 = Ultimate Sword Master
+purpose-6 = Ultimate Break Master
+purpose-7 = Ultimate Guard Master
+purpose-8 = Ultimate Paralyze Master
+purpose-9 = Ultimate Finalize
+purpose-effect-0 = Normal cards 3+ Attack Stars, Mad Vulcan CS
+purpose-effect-1 = Fire cards 3+ Attack Stars, Mech Flame CS
+purpose-effect-2 = Aqua cards 3+ Attack Stars, Ice Panel (all opponent panels)
+purpose-effect-3 = Elec cards 3+ Attack Stars, GNull Panel (all opponent panels)
+purpose-effect-4 = Wood cards 3+ Attack Stars, Grass Panel (all panels)
+purpose-effect-5 = Sword cards 3+ Attack Stars, Super Barrier
+purpose-effect-6 = Break cards 3+ Attack Stars, Drill Arm CS
+purpose-effect-7 = Finalize Turn +1, Holy Panel (own row), Aura
+purpose-effect-8 = Plasma Spread CS, Paralyze Panel (all opponent panels)
+purpose-effect-9 = Finalize Turn +2, Access Lv +1, Cannon CS
+
 deck-mb = { $used }/{ $capacity }MB
 deck-mb-uncapped = { $used }MB
 deck-slot-in = Slot-in { $max }MB

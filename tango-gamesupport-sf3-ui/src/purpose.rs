@@ -1,0 +1,319 @@
+//! The Purpose Card tab: the profiles' Purposes in the order the game
+//! keeps them (save +0x721f), each marked with its owner ("Player",
+//! "Brother 3"). A mark is red when its Purpose doesn't count: a Brother
+//! not on Mega Man's team keeps its place but gives nothing. The editor
+//! is the Noise Cards editor's two panes: the card's places on the left,
+//! dragged to reorder the owners, and the ten Purposes on the right.
+
+use std::sync::Arc;
+
+use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::{Alignment, Element, Fill, Length};
+use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use tango_gamesupport_common_ui::editor::view::{
+    drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
+    reorder_list, Action, DragEvent, State,
+};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
+use tango_gamesupport_common_ui::t;
+use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
+use tango_gamesupport_sf3_dataview::edit::{SetProfilePurpose, SetPurposeOrder};
+use tango_gamesupport_sf3_dataview::save::{Save, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES};
+use unic_langid::LanguageIdentifier;
+
+use crate::abilities::save_of;
+use crate::noise_cards::Unchanged;
+
+/// Rows keep the Noise Cards tab's row height.
+const ROW_HEIGHT: f32 = 28.0;
+const OWNER_WIDTH: f32 = 84.0;
+
+fn purpose_name(lang: &LanguageIdentifier, purpose: u8) -> String {
+    match purpose {
+        0 => t!(lang, "purpose-0"),
+        1 => t!(lang, "purpose-1"),
+        2 => t!(lang, "purpose-2"),
+        3 => t!(lang, "purpose-3"),
+        4 => t!(lang, "purpose-4"),
+        5 => t!(lang, "purpose-5"),
+        6 => t!(lang, "purpose-6"),
+        7 => t!(lang, "purpose-7"),
+        8 => t!(lang, "purpose-8"),
+        9 => t!(lang, "purpose-9"),
+        _ => t!(lang, "purpose-none"),
+    }
+}
+
+/// What a Purpose adds when Finalizing (RE notes `docs/noise_and_abilities.md`).
+fn purpose_effect(lang: &LanguageIdentifier, purpose: u8) -> Option<String> {
+    Some(match purpose {
+        0 => t!(lang, "purpose-effect-0"),
+        1 => t!(lang, "purpose-effect-1"),
+        2 => t!(lang, "purpose-effect-2"),
+        3 => t!(lang, "purpose-effect-3"),
+        4 => t!(lang, "purpose-effect-4"),
+        5 => t!(lang, "purpose-effect-5"),
+        6 => t!(lang, "purpose-effect-6"),
+        7 => t!(lang, "purpose-effect-7"),
+        8 => t!(lang, "purpose-effect-8"),
+        9 => t!(lang, "purpose-effect-9"),
+        _ => return None,
+    })
+}
+
+fn owner_label(lang: &LanguageIdentifier, profile: usize) -> String {
+    if profile == 0 {
+        t!(lang, "brother-player")
+    } else {
+        t!(lang, "brother-slot", slot = profile as i64)
+    }
+}
+
+/// The owner's mark: the accent color, or red when its Purpose doesn't count.
+fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> Element<'a, Action> {
+    container(text(owner_label(lang, profile)).size(TEXT_CAPTION))
+        .padding([2, 6])
+        .width(Length::Fixed(OWNER_WIDTH))
+        .center_x(Length::Fixed(OWNER_WIDTH))
+        .style(move |theme: &iced::Theme| {
+            let color = if counts {
+                theme.palette().primary
+            } else {
+                theme.palette().danger
+            };
+            container::Style {
+                background: Some(iced::Background::Color(iced::Color { a: 0.2, ..color })),
+                text_color: Some(color),
+                border: iced::Border {
+                    color,
+                    width: 1.0,
+                    radius: 6.0.into(),
+                },
+                ..Default::default()
+            }
+        })
+        .into()
+}
+
+/// One place on the card: its owner's mark, then the Purpose's name.
+fn cells<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> [Element<'a, Action>; 2] {
+    let purpose = save.profile_purpose(profile);
+    let name = text(purpose_name(lang, purpose)).size(TEXT_BODY).width(Fill);
+    [
+        owner_mark(lang, profile, save.on_players_team(profile)),
+        if purpose >= NO_PURPOSE {
+            name.style(muted_text_style).into()
+        } else {
+            name.into()
+        },
+    ]
+}
+
+/// The Purpose's effect on hover, and why it doesn't count if it doesn't.
+fn with_description<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    profile: usize,
+    inner: Element<'a, Action>,
+) -> Element<'a, Action> {
+    let issue = (!save.on_players_team(profile)).then(|| t!(lang, "purpose-off-team"));
+    folder::detail_popover_with_issue(
+        inner,
+        None,
+        purpose_effect(lang, save.profile_purpose(profile)),
+        None,
+        issue,
+    )
+}
+
+/// How many places have a Purpose, of how many there are.
+fn count_caption<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Element<'a, Action> {
+    let set = order.iter().filter(|&&p| save.profile_purpose(p) < NO_PURPOSE).count();
+    limit_caption(
+        t!(
+            lang,
+            "purpose-edit-count",
+            count = set as i64,
+            limit = order.len() as i64
+        ),
+        false,
+    )
+    .into()
+}
+
+fn header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Element<'a, Action> {
+    container(
+        row![
+            text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY),
+            count_caption(lang, save, order)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING)
+    .into()
+}
+
+/// The read-only tab: the card's places in order, one row each.
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+    let Some(save) = save_of(loaded) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let order = save.purpose_order();
+    let mut list = column![].spacing(1);
+    for (i, &profile) in order.iter().enumerate() {
+        let [owner, name] = cells(lang, save, profile);
+        let inner = row![owner, name]
+            .spacing(8)
+            .height(Length::Fixed(ROW_HEIGHT))
+            .align_y(Alignment::Center)
+            .padding([3, 12]);
+        let row = edit_row_wrap(container(inner).into(), None, i, None);
+        list = list.push(with_description(lang, save, profile, row));
+    }
+    container(column![header(lang, save, &order), list])
+        .width(Fill)
+        .style(widgets::pane)
+        .into()
+}
+
+fn set_purpose(profile: usize, purpose: u8) -> Action {
+    Action::Game(Arc::new(SetProfilePurpose(profile, purpose)))
+}
+
+/// The editor: the card's places (left), dragged to reorder their owners,
+/// beside the ten Purposes (right). A place's Purpose can be removed; a
+/// Purpose row goes to the first place without one, and is grayed out
+/// when every place has one.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let (Some(_), Some(save)) = (state.editing.as_ref(), save_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let order = save.purpose_order();
+
+    // ----- Left pane: the card's places -----
+    let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_PROFILES);
+    for place in 0..NUM_PROFILES {
+        let row = match order.get(place) {
+            Some(&profile) => {
+                let [owner, name] = cells(lang, save, profile);
+                let mut inner = row![owner, name]
+                    .spacing(8)
+                    .height(Length::Fixed(ROW_HEIGHT))
+                    .align_y(Alignment::Center)
+                    .padding([3, 12]);
+                if save.profile_purpose(profile) < NO_PURPOSE {
+                    inner = inner.push(remove_button(set_purpose(profile, NO_PURPOSE)));
+                }
+                let inner = with_description(lang, save, profile, inner.into());
+                edit_row_wrap(inner, None, place, Some(drag_handle()))
+            }
+            None => {
+                let inner = row![text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)]
+                    .height(Length::Fixed(ROW_HEIGHT))
+                    .align_y(Alignment::Center)
+                    .padding([3, 12]);
+                edit_row_wrap(
+                    inner.into(),
+                    None,
+                    place,
+                    Some(Space::new().width(Length::Fixed(16.0)).into()),
+                )
+            }
+        };
+        rows.push(row);
+    }
+    // A drop moves an owner; a drop on an empty place moves it to the end.
+    let moving = order.clone();
+    let places = reorder_list(rows, move |ev| match ev {
+        DragEvent::Dropped { index, target_index } if index < moving.len() => {
+            let to = target_index.min(moving.len() - 1);
+            let mut moved = moving.clone();
+            let p = moved.remove(index);
+            moved.insert(to, p);
+            Action::Game(Arc::new(SetPurposeOrder(moved)))
+        }
+        _ => Action::Game(Arc::new(Unchanged)),
+    });
+    let places_pane = editor_pane(header(lang, save, &order), places);
+
+    // ----- Right pane: the Purposes -----
+    let open = order.iter().copied().find(|&p| save.profile_purpose(p) >= NO_PURPOSE);
+    let mut library = column![].spacing(1);
+    for purpose in 0..NUM_PURPOSES {
+        library = library.push(library_row(lang, purpose, open));
+    }
+    let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
+        .width(Fill)
+        .padding(style::HEADER_PADDING);
+    editor_panes(places_pane, editor_pane(library_header, library))
+}
+
+/// One Purpose row: the whole row gives the Purpose to `open`, the first
+/// place without one. With no such place it is washed out like the Noise
+/// Cards library's, its tooltip saying why.
+fn library_row<'a>(lang: &LanguageIdentifier, purpose: u8, open: Option<usize>) -> Element<'a, Action> {
+    let inner = row![
+        text(purpose_name(lang, purpose)).size(TEXT_BODY).width(Fill),
+        text(purpose_effect(lang, purpose).unwrap_or_default())
+            .size(TEXT_CAPTION)
+            .style(muted_text_style)
+    ]
+    .spacing(8)
+    .height(Length::Fixed(ROW_HEIGHT))
+    .align_y(Alignment::Center);
+    let content = row![
+        Space::new().width(Length::Fixed(6.0)),
+        container(inner).width(Fill).padding([3, 12])
+    ]
+    .align_y(Alignment::Center);
+    let mut body = button(content)
+        .width(Fill)
+        .padding(0)
+        .style(widgets::list_item(false, purpose as usize));
+    let issue = match open {
+        Some(profile) => {
+            body = body.on_press(set_purpose(profile, purpose));
+            None
+        }
+        None => Some(t!(lang, "purpose-cannot-add-full")),
+    };
+    let row: Element<'a, Action> = if open.is_some() {
+        body.into()
+    } else {
+        stack![
+            body,
+            container(Space::new())
+                .width(Fill)
+                .height(Fill)
+                .style(|theme: &iced::Theme| container::Style {
+                    background: Some(iced::Background::Color(iced::Color {
+                        a: 0.6,
+                        ..theme.palette().background
+                    })),
+                    ..Default::default()
+                }),
+        ]
+        .into()
+    };
+    folder::detail_popover_with_issue(row, None, None, None, issue)
+}
+
+/// The tab as text: a place a line, "Brother 3: Ultimate Finalize".
+pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
+    let save = save_of(loaded)?;
+    let mut out = String::new();
+    for profile in save.purpose_order() {
+        out.push_str(&format!(
+            "{}: {}",
+            owner_label(lang, profile),
+            purpose_name(lang, save.profile_purpose(profile))
+        ));
+        if !save.on_players_team(profile) {
+            out.push_str(&format!(" ({})", t!(lang, "purpose-off-team-short")));
+        }
+        out.push('\n');
+    }
+    Some(out)
+}
