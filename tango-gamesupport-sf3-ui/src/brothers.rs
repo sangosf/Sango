@@ -163,12 +163,13 @@ fn brother_card<'a>(
     }
 }
 
-/// Mega Man's own profile: face, name, team and the Link Power the
-/// Brothers add up to.
+/// Mega Man's own profile, captioned "Player" like a Brother slot: face,
+/// name, team and the Link Power the Brothers add up to.
 fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>) -> Element<'a, Action> {
     card(
         vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
+            caption(t!(lang, "brother-player")),
             name(lang, save.profile_text(0, ProfileText::Name)),
             caption(save.profile_text(0, ProfileText::Team)),
             text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),

@@ -174,6 +174,7 @@ save-tab-brothers = Brother
 brother-link-power = Link Power { $power }
 brother-link-power-given = +{ $power } Link Power
 brother-slot = Brother { $slot }
+brother-player = Player
 brother-no-name = (no name)
 brother-slot-empty = Empty
 brother-slot-pending = Pending
