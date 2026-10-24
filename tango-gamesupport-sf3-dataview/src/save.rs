@@ -398,6 +398,46 @@ pub const NO_PURPOSE: u8 = NUM_PURPOSES;
 const PURPOSE_ORDER: usize = 0x721f;
 pub const NUM_PROFILES: usize = 7;
 const PURPOSE_ORDER_END: u8 = 0xff;
+/// The abilities each Purpose adds (`gPurposeTable`, RJ US `0x020e4344`).
+const PURPOSE_ABILITIES: [&[u16]; NUM_PURPOSES as usize] = [
+    &[0x3887, 0x3848],
+    &[0x3888, 0x3849],
+    &[0x3889, 0x384f],
+    &[0x388a, 0x3850],
+    &[0x388b, 0x384e],
+    &[0x388c, 0x384c],
+    &[0x388d, 0x384a],
+    &[0x3884, 0x3851, 0x384d],
+    &[0x384b, 0x3852],
+    &[0x3885, 0x3886, 0x3847],
+];
+/// The Purpose abilities that share a group: a later one replaces an
+/// earlier one of its group (`PlayerStats_ApplyAbility`).
+const PURPOSE_CHARGE_SHOTS: std::ops::RangeInclusive<u16> = 0x3847..=0x384b;
+const PURPOSE_BARRIERS: std::ops::RangeInclusive<u16> = 0x384c..=0x384d;
+const PURPOSE_PANELS: std::ops::RangeInclusive<u16> = 0x384e..=0x3852;
+/// The first "cards 3+ Attack Stars" ability: Normal, then Fire, Aqua,
+/// Elec, Wood, Sword and Break.
+const PURPOSE_STARS: u16 = 0x3887;
+pub const NUM_STAR_KINDS: usize = 7;
+
+/// What the Purpose Card adds when Finalizing, all counting Purposes put
+/// together in the card's order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PurposeBonuses {
+    /// Finalize Turns added, at most 9.
+    pub finalize_turns: u8,
+    /// Access Lv added, at most 7.
+    pub access_lv: u8,
+    /// The least Attack Stars by kind (Normal, Fire, Aqua, Elec, Wood,
+    /// Sword, Break), 3 a Purpose, at most 6.
+    pub attack_stars: [u8; NUM_STAR_KINDS],
+    /// The one ability of each group left: the last Purpose's.
+    pub charge_shot: Option<u16>,
+    pub barrier: Option<u16>,
+    pub panel: Option<u16>,
+}
+
 /// A profile's team bonus byte: set when it was sent with the team flag on.
 const PROFILE_TEAM_BONUS: usize = 0x6d;
 /// The game flag (bit 15 of this u16) that turns team bonuses on at all.
@@ -731,6 +771,38 @@ impl Save {
         }
         self.data[PURPOSE_ORDER..PURPOSE_ORDER + NUM_PROFILES].copy_from_slice(&bytes);
         self.edited = true;
+    }
+
+    /// The Purpose Card's bonuses the way the game builds them
+    /// (`Purposes_BuildStats`, RJ US `0x02034dfc`): the counting profiles'
+    /// Purposes in the card's order, so of the abilities that share a group
+    /// (Charge Shot, barrier, panel) the last one stays.
+    pub fn purpose_bonuses(&self) -> PurposeBonuses {
+        let mut out = PurposeBonuses::default();
+        for profile in self.purpose_order() {
+            let Some(abilities) = PURPOSE_ABILITIES.get(self.profile_purpose(profile) as usize) else {
+                continue;
+            };
+            if !self.on_players_team(profile) {
+                continue;
+            }
+            for &a in abilities.iter() {
+                match a {
+                    0x3884 => out.finalize_turns = (out.finalize_turns + 1).min(9),
+                    0x3885 => out.finalize_turns = (out.finalize_turns + 2).min(9),
+                    0x3886 => out.access_lv = (out.access_lv + 1).min(7),
+                    _ if PURPOSE_CHARGE_SHOTS.contains(&a) => out.charge_shot = Some(a),
+                    _ if PURPOSE_BARRIERS.contains(&a) => out.barrier = Some(a),
+                    _ if PURPOSE_PANELS.contains(&a) => out.panel = Some(a),
+                    _ => {
+                        if let Some(stars) = out.attack_stars.get_mut(a.wrapping_sub(PURPOSE_STARS) as usize) {
+                            *stars = (*stars + 3).min(6);
+                        }
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Whether a profile's Purpose counts, as the game tests it
@@ -1178,6 +1250,39 @@ mod tests {
         assert!(!save.on_players_team(3), "another team");
         save.data[Save::profile(2) + PROFILE_TEAM_BONUS] = 0;
         assert!(!save.on_players_team(2), "no team bonus byte");
+    }
+
+    #[test]
+    fn purpose_bonuses_stack_and_the_last_of_a_group_stays() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, TEAM_FLAG, 0x8000);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        save.set_profile_text(0, ProfileText::Team, "team");
+        for p in 1..NUM_PROFILES {
+            save.set_profile_text(p, ProfileText::Team, "team");
+            save.data[Save::profile(p) + PROFILE_TEAM_BONUS] = 1;
+        }
+        // Mega Man Finalize, then Brothers Battle, Guard, Finalize x2, Paralyze, Sword.
+        for (p, purpose) in [9, 0, 7, 9, 9, 8, 5].into_iter().enumerate() {
+            save.set_profile_purpose(p, purpose);
+        }
+        save.set_purpose_order(&[0, 1, 2, 3, 4, 5, 6]);
+        let b = save.purpose_bonuses();
+        assert_eq!(b.finalize_turns, 7, "2 + 1 + 2 + 2");
+        assert_eq!(b.access_lv, 3);
+        assert_eq!(b.attack_stars, [3, 0, 0, 0, 0, 3, 0], "Normal and Sword");
+        assert_eq!(b.charge_shot, Some(0x384b), "Paralyze's Plasma Spread, after Finalize's Cannon");
+        assert_eq!(b.panel, Some(0x3852), "Paralyze's, after Guard's Holy Panel");
+        assert_eq!(b.barrier, Some(0x384c), "Sword's Super Barrier, after Guard's Aura");
+
+        // Moving Mega Man last makes his Cannon the Charge Shot; Brother 6
+        // off the team gives nothing, so Guard's Aura stays.
+        save.set_purpose_order(&[1, 2, 3, 4, 5, 6, 0]);
+        save.set_profile_text(6, ProfileText::Team, "other");
+        let b = save.purpose_bonuses();
+        assert_eq!(b.charge_shot, Some(0x3847));
+        assert_eq!(b.barrier, Some(0x384d));
+        assert_eq!(b.attack_stars[5], 0);
     }
 
     #[test]

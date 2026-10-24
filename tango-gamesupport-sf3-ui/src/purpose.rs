@@ -4,6 +4,8 @@
 //! not on Mega Man's team keeps its place but gives nothing. The editor
 //! is the Noise Cards editor's two panes: the card's places on the left,
 //! dragged to reorder the owners, and the ten Purposes on the right.
+//! Under the places, the bonuses they add up to, as the game's Purpose
+//! Card screen lists them.
 
 use std::sync::Arc;
 
@@ -150,6 +152,94 @@ fn header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Elemen
 }
 
 /// The read-only tab: the card's places in order, one row each.
+/// One of the abilities that are left one per group.
+fn ability_name(lang: &LanguageIdentifier, ability: u16) -> String {
+    match ability {
+        0x3847 => t!(lang, "purpose-bonus-cannon-cs"),
+        0x3848 => t!(lang, "purpose-bonus-mad-vulcan-cs"),
+        0x3849 => t!(lang, "purpose-bonus-mech-flame-cs"),
+        0x384a => t!(lang, "purpose-bonus-drill-arm-cs"),
+        0x384b => t!(lang, "purpose-bonus-plasma-spread-cs"),
+        0x384c => t!(lang, "purpose-bonus-super-barrier"),
+        0x384d => t!(lang, "purpose-bonus-aura"),
+        0x384e => t!(lang, "purpose-bonus-grass-panel"),
+        0x384f => t!(lang, "purpose-bonus-ice-panel"),
+        0x3850 => t!(lang, "purpose-bonus-gnull-panel"),
+        0x3851 => t!(lang, "purpose-bonus-holy-panel"),
+        _ => t!(lang, "purpose-bonus-paralyze-panel"),
+    }
+}
+
+fn star_kind(lang: &LanguageIdentifier, kind: usize) -> String {
+    match kind {
+        0 => t!(lang, "purpose-stars-normal"),
+        1 => t!(lang, "purpose-stars-fire"),
+        2 => t!(lang, "purpose-stars-aqua"),
+        3 => t!(lang, "purpose-stars-elec"),
+        4 => t!(lang, "purpose-stars-wood"),
+        5 => t!(lang, "purpose-stars-sword"),
+        _ => t!(lang, "purpose-stars-break"),
+    }
+}
+
+/// The card's bonuses as the game's Purpose Card screen lists them: the
+/// numbers added up, then the one Charge Shot, barrier and panel left.
+fn bonus_lines(lang: &LanguageIdentifier, save: &Save) -> Vec<String> {
+    let b = save.purpose_bonuses();
+    let mut lines = Vec::new();
+    if b.finalize_turns > 0 {
+        lines.push(t!(
+            lang,
+            "purpose-bonus-finalize-turns",
+            count = b.finalize_turns as i64
+        ));
+    }
+    if b.access_lv > 0 {
+        lines.push(t!(lang, "purpose-bonus-access-lv", count = b.access_lv as i64));
+    }
+    for (kind, &stars) in b.attack_stars.iter().enumerate() {
+        if stars > 0 {
+            lines.push(t!(
+                lang,
+                "purpose-bonus-attack-stars",
+                kind = star_kind(lang, kind),
+                count = stars as i64
+            ));
+        }
+    }
+    for ability in [b.charge_shot, b.barrier, b.panel].into_iter().flatten() {
+        lines.push(ability_name(lang, ability));
+    }
+    lines
+}
+
+/// The bonuses, under their own header, as tall as they need.
+fn bonuses_pane<'a>(lang: &LanguageIdentifier, save: &Save) -> Element<'a, Action> {
+    let header = container(text(t!(lang, "purpose-bonuses")).size(TEXT_BODY))
+        .width(Fill)
+        .padding(style::HEADER_PADDING);
+    let lines = bonus_lines(lang, save);
+    let mut list = column![].spacing(1);
+    if lines.is_empty() {
+        list = list.push(
+            container(
+                text(t!(lang, "purpose-bonuses-none"))
+                    .size(TEXT_BODY)
+                    .style(muted_text_style),
+            )
+            .padding([3, 12]),
+        );
+    }
+    for (i, line) in lines.into_iter().enumerate() {
+        let inner = row![text(line).size(TEXT_BODY).width(Fill)]
+            .height(Length::Fixed(ROW_HEIGHT))
+            .align_y(Alignment::Center)
+            .padding([3, 12]);
+        list = list.push(edit_row_wrap(container(inner).into(), None, i, None));
+    }
+    container(column![header, list]).width(Fill).style(widgets::pane).into()
+}
+
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
@@ -166,9 +256,12 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let row = edit_row_wrap(container(inner).into(), None, i, None);
         list = list.push(with_description(lang, save, profile, row));
     }
-    container(column![header(lang, save, &order), list])
+    let places = container(column![header(lang, save, &order), list])
         .width(Fill)
-        .style(widgets::pane)
+        .style(widgets::pane);
+    row![places, bonuses_pane(lang, save)]
+        .spacing(style::PANE_GAP)
+        .width(Fill)
         .into()
 }
 
@@ -241,7 +334,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
-    editor_panes(places_pane, editor_pane(library_header, library))
+    let left = column![places_pane, bonuses_pane(lang, save)]
+        .spacing(style::PANE_GAP)
+        .width(Fill)
+        .height(Fill);
+    editor_panes(left.into(), editor_pane(library_header, library))
 }
 
 /// One Purpose row: the whole row gives the Purpose to `open`, the first
@@ -307,6 +404,11 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
         if !save.on_players_team(profile) {
             out.push_str(&format!(" ({})", t!(lang, "purpose-off-team-short")));
         }
+        out.push('\n');
+    }
+    out.push_str(&format!("\n{}:\n", t!(lang, "purpose-bonuses")));
+    for line in bonus_lines(lang, save) {
+        out.push_str(&line);
         out.push('\n');
     }
     Some(out)
