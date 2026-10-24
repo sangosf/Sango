@@ -97,14 +97,17 @@ impl GameEdit for SetProfilePurpose {
     }
 }
 
-/// Set a profile's White Card set ([`Save::set_profile_white_card`]).
+/// Set profiles' White Card sets, (profile, set) pairs in one edit
+/// ([`Save::set_profile_white_card`]).
 #[derive(Debug)]
-pub struct SetProfileWhiteCard(pub usize, pub u8);
+pub struct SetWhiteCards(pub Vec<(usize, u8)>);
 
-impl GameEdit for SetProfileWhiteCard {
+impl GameEdit for SetWhiteCards {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_profile_white_card(self.0, self.1);
+            for &(profile, set) in &self.0 {
+                save.set_profile_white_card(profile, set);
+            }
         }
         Invalidation::default()
     }

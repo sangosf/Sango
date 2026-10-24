@@ -14,12 +14,12 @@ use iced::widget::{button, column, container, image, row, stack, text, Space};
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button, Action, State,
+    edit_row_wrap, editor_pane, editor_panes, folder, placeholder, clear_all_button, remove_button, Action, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::SetProfileWhiteCard;
+use tango_gamesupport_sf3_dataview::edit::SetWhiteCards;
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_PROFILES};
 use unic_langid::LanguageIdentifier;
@@ -161,8 +161,12 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         .into()
 }
 
+fn set_white_cards(sets: Vec<(usize, u8)>) -> Action {
+    Action::Game(Arc::new(SetWhiteCards(sets)))
+}
+
 fn set_white_card(profile: usize, set: u8) -> Action {
-    Action::Game(Arc::new(SetProfileWhiteCard(profile, set)))
+    set_white_cards(vec![(profile, set)])
 }
 
 /// One set row: the whole row gives the set to `open`, the first
@@ -241,9 +245,20 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let inner = container(inner).padding([6, 12]);
         profiles = profiles.push(edit_row_wrap(inner.into(), None, profile, None));
     }
-    let profiles_header = container(text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY))
-        .width(Fill)
-        .padding(style::HEADER_PADDING);
+    // Clear all empties every profile's set (set 0).
+    let holders = (0..NUM_PROFILES).filter(|&p| holds_profile(save, p));
+    let clear_all = clear_all_button(lang, set_white_cards(holders.map(|p| (p, 0)).collect()));
+    let profiles_header = container(
+        row![
+            text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY),
+            Space::new().width(Fill),
+            clear_all
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING);
 
     // ----- Right pane: the sets; set 0, the empty one, is the remove button -----
     let open = (0..NUM_PROFILES).find(|&p| holds_profile(save, p) && !has_set(p));
