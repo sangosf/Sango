@@ -48,6 +48,7 @@ impl GameSaveEditor for Ui {
                 abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
             }
             Tab::Brothers | Tab::Purpose => abilities::save_of(loaded).is_some(),
+            Tab::WhiteCards => abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some(),
             tab => tab.editable_on(&loaded.editability),
         }
     }
@@ -81,6 +82,7 @@ impl GameSaveEditor for Ui {
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
             Tab::Purpose => purpose::render_edit(lang, loaded, state),
+            Tab::WhiteCards => white_cards::render_edit(lang, loaded, state),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }

@@ -728,6 +728,12 @@ impl Save {
         self.data[Self::profile(profile) + PROFILE_WHITE_CARD]
     }
 
+    /// Set a profile's White Card set number (0 the empty set).
+    pub fn set_profile_white_card(&mut self, profile: usize, set: u8) {
+        self.data[Self::profile(profile) + PROFILE_WHITE_CARD] = set;
+        self.edited = true;
+    }
+
     /// A profile's number field, as the save holds it.
     pub fn profile_number(&self, profile: usize, field: ProfileNumber) -> u16 {
         u16_at(&self.data, Self::profile(profile) + field.offset())

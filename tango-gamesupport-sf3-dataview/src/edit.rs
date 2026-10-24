@@ -97,6 +97,19 @@ impl GameEdit for SetProfilePurpose {
     }
 }
 
+/// Set a profile's White Card set ([`Save::set_profile_white_card`]).
+#[derive(Debug)]
+pub struct SetProfileWhiteCard(pub usize, pub u8);
+
+impl GameEdit for SetProfileWhiteCard {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_white_card(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set the Purpose Card's order ([`Save::set_purpose_order`]).
 #[derive(Debug)]
 pub struct SetPurposeOrder(pub Vec<usize>);

@@ -3,15 +3,23 @@
 //! cards 1-2 on top and 3-4 under them, with their names in the same
 //! order ("Bushido3, Bushido3" over "Bushido2, Bushido1"). The sets are
 //! the cart's (`subscreen_infotbl.bin` entry 8); a number past them
-//! gives the empty set 0, as in game.
+//! gives the empty set 0, as in game. The editor is the Purpose Card's
+//! two panes: the profiles on the left, one picked at a time, and the
+//! sets on the right, like the Folder library; a set row gives the set
+//! to the picked profile.
 
-use iced::widget::{column, container, image, row, text, Space};
+use std::sync::Arc;
+
+use iced::widget::{button, column, container, image, row, text, Space};
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{edit_row_wrap, folder, placeholder, Action};
+use tango_gamesupport_common_ui::editor::view::{
+    edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button, Action, State,
+};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
+use tango_gamesupport_sf3_dataview::edit::SetProfileWhiteCard;
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_PROFILES};
 use unic_langid::LanguageIdentifier;
@@ -27,6 +35,8 @@ const OWNER_WIDTH: f32 = 50.0;
 const ICON_WIDTH: f32 = 28.0;
 const ICON_HEIGHT: f32 = 21.0;
 const ART_GAP: f32 = 2.0;
+/// A library row's set number, "0x3A".
+const NUMBER_WIDTH: f32 = 34.0;
 
 /// The four cards of the set a profile holds; the empty set (all 0)
 /// when the number is past the cart's table.
@@ -86,6 +96,25 @@ fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
     .into()
 }
 
+/// A set's art and, beside it, its names; the empty set says so.
+fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
+    let names: Element<'a, Action> = if is_empty(&cards) {
+        text(t!(lang, "white-cards-none")).size(TEXT_BODY).style(muted_text_style).into()
+    } else {
+        let [top, bottom] = name_lines(loaded, &cards);
+        column![text(top).size(TEXT_BODY), text(bottom).size(TEXT_BODY)].spacing(2).into()
+    };
+    row![art_grid(loaded, cards), container(names).width(Fill)]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// Whether a profile holds a White Card: Mega Man's, or a real Brother's.
+fn holds_profile(save: &Save, profile: usize) -> bool {
+    profile == 0 || save.brother_kind(profile) == REAL_BROTHER
+}
+
 /// One profile's row: its owner, then the set's art and names. A slot
 /// with no real Brother says what it holds instead.
 fn profile_row<'a>(
@@ -100,30 +129,16 @@ fn profile_row<'a>(
         .style(muted_text_style)
         .wrapping(text::Wrapping::None)
         .width(Length::Fixed(OWNER_WIDTH));
-    let body: Element<'a, Action> = if profile != 0 && save.brother_kind(profile) != REAL_BROTHER {
+    let body: Element<'a, Action> = if !holds_profile(save, profile) {
         text(format!("— {}", kind_label(lang, save.brother_kind(profile))))
             .size(TEXT_BODY)
             .style(muted_text_style)
             .width(Fill)
             .into()
     } else {
-        let cards = set_cards(cart, save.profile_white_card(profile));
-        let names: Element<'a, Action> = if is_empty(&cards) {
-            text(t!(lang, "white-cards-none")).size(TEXT_BODY).style(muted_text_style).into()
-        } else {
-            let [top, bottom] = name_lines(loaded, &cards);
-            column![text(top).size(TEXT_BODY), text(bottom).size(TEXT_BODY)].spacing(2).into()
-        };
-        row![
-            art_grid(loaded, cards),
-            container(names).width(Fill)
-        ]
-        .spacing(12)
-        .align_y(Alignment::Center)
-        .into()
+        set_cells(lang, loaded, set_cards(cart, save.profile_white_card(profile)))
     };
-    let inner = row![owner, body].spacing(8).align_y(Alignment::Center).padding([6, 12]);
-    edit_row_wrap(container(inner).into(), None, profile, None)
+    row![owner, body].spacing(8).align_y(Alignment::Center).into()
 }
 
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
@@ -135,7 +150,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         .padding(style::HEADER_PADDING);
     let mut list = column![].spacing(1);
     for profile in 0..NUM_PROFILES {
-        list = list.push(profile_row(lang, loaded, save, cart, profile));
+        let inner = container(profile_row(lang, loaded, save, cart, profile)).padding([6, 12]);
+        list = list.push(edit_row_wrap(inner.into(), None, profile, None));
     }
     // As tall as its rows, in the scrolling tab body (see the Purpose Card).
     container(column![header, list])
@@ -145,13 +161,112 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         .into()
 }
 
+fn set_white_card(profile: usize, set: u8) -> Action {
+    Action::Game(Arc::new(SetProfileWhiteCard(profile, set)))
+}
+
+/// A pane row as a button: lit up when `selected`, the Folder library's
+/// zebra otherwise; with no `on_press` it does nothing.
+fn pick_row<'a>(
+    inner: Element<'a, Action>,
+    row_idx: usize,
+    selected: bool,
+    on_press: Option<Action>,
+) -> Element<'a, Action> {
+    let content = row![
+        Space::new().width(Length::Fixed(6.0)),
+        container(inner).width(Fill).padding([6, 12])
+    ]
+    .align_y(Alignment::Center);
+    button(content)
+        .width(Fill)
+        .padding(0)
+        .style(widgets::list_item(selected, row_idx))
+        .on_press_maybe(on_press)
+        .into()
+}
+
+/// Whether set `n` matches the (lowercase) filter: one of its card
+/// names, or its number ("3a", "0x3a").
+fn matches(loaded: &OpenSave, n: usize, cards: &[u16; 4], filter: &str) -> bool {
+    filter.is_empty()
+        || format!("0x{n:02x}").contains(filter)
+        || cards
+            .iter()
+            .any(|&c| c != 0 && card_name(loaded, c).to_lowercase().contains(filter))
+}
+
+/// The editor: the profiles (left), one picked, beside the sets (right).
+/// A set row gives its set to the picked profile, whose own set is lit
+/// up. A profile's set can be removed (set 0, the empty one).
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let picked = Some(edit.white_card_profile).filter(|&p| p < NUM_PROFILES && holds_profile(save, p));
+
+    // ----- Left pane: the profiles -----
+    let mut profiles = column![].spacing(1);
+    for profile in 0..NUM_PROFILES {
+        let held = holds_profile(save, profile);
+        let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
+        if held && !is_empty(&set_cards(cart, save.profile_white_card(profile))) {
+            inner = inner.push(remove_button(set_white_card(profile, 0)));
+        }
+        let on_press = held.then_some(Action::SelectWhiteCardProfile(profile));
+        profiles = profiles.push(pick_row(inner.into(), profile, picked == Some(profile), on_press));
+    }
+    let profiles_header = container(text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY))
+        .width(Fill)
+        .padding(style::HEADER_PADDING);
+
+    // ----- Right pane: the sets; set 0, the empty one, is the remove button -----
+    let filter = edit.white_card_filter.to_lowercase();
+    let current = picked.map(|p| save.profile_white_card(p) as usize);
+    let mut library = column![].spacing(1);
+    let mut shown = 0usize;
+    for n in 1..cart.num_white_card_sets() {
+        let cards = set_cards(cart, n as u8);
+        if !matches(loaded, n, &cards, &filter) {
+            continue;
+        }
+        let number = text(format!("0x{n:02X}"))
+            .size(TEXT_CAPTION)
+            .style(muted_text_style)
+            .width(Length::Fixed(NUMBER_WIDTH));
+        let inner = row![number, set_cells(lang, loaded, cards)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        let on_press = picked.map(|p| set_white_card(p, n as u8));
+        library = library.push(pick_row(inner.into(), shown, current == Some(n), on_press));
+        shown += 1;
+    }
+    let search = sweeten::widget::text_input(&t!(lang, "white-cards-edit-search"), &edit.white_card_filter)
+        .on_input(Action::WhiteCardFilterChanged)
+        .padding(style::CONTROL_PADDING)
+        .size(TEXT_BODY)
+        .width(Fill)
+        .style(widgets::chunky_text_input);
+    let library_header = container(
+        row![text(t!(lang, "white-cards-edit-sets")).size(TEXT_BODY), search]
+            .spacing(10)
+            .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING);
+    editor_panes(
+        editor_pane(profiles_header, profiles),
+        editor_pane(library_header, library),
+    )
+}
+
 /// The tab as text: a profile a line, "Player: Bushido3, Bushido3,
 /// Bushido2, Bushido1".
 pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
     let (save, cart) = (save_of(loaded)?, cart_of(loaded)?);
     let mut out = String::new();
     for profile in 0..NUM_PROFILES {
-        if profile != 0 && save.brother_kind(profile) != REAL_BROTHER {
+        if !holds_profile(save, profile) {
             continue;
         }
         let cards = set_cards(cart, save.profile_white_card(profile));
