@@ -913,8 +913,8 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     if let Some((w, h, h_handle)) = image_handle {
         tip = tip.push(
             Image::new(h_handle)
-                .width(Length::Fixed(w as f32 * 2.0))
-                .height(Length::Fixed(h as f32 * 2.0))
+                .width(Length::Fixed(crate::widgets::whole_pixel_size(w, w as f32 * 2.0)))
+                .height(Length::Fixed(crate::widgets::whole_pixel_size(h, h as f32 * 2.0)))
                 .filter_method(CARD_ART_FILTER)
                 .content_fit(ContentFit::Contain),
         );
