@@ -708,18 +708,7 @@ pub fn chip_row<M: 'static>(
     // Chip icon — in-game sprite at 28 px so it reads as a chip
     // graphic rather than a row decoration. Empty slots reserve the
     // same 28 px square so their rows match filled rows' height.
-    let icon: Element<'static, M> = match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
-        Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(chip_icon_box(loaded).0))
-            .height(Length::Fixed(chip_icon_box(loaded).1))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), chip_icon_box(loaded)))
-            .content_fit(ContentFit::Contain)
-            .into(),
-        None => Space::new()
-            .width(Length::Fixed(chip_icon_box(loaded).0))
-            .height(Length::Fixed(chip_icon_box(loaded).1))
-            .into(),
-    };
+    let icon: Element<'static, M> = icon_element(loaded, chip_id);
 
     // Element icon, then the chip's marks, on a whole multiple of
     // their pixels at the current scale (see `element_cell`).
@@ -850,23 +839,59 @@ pub fn card_art_filter(source: (u32, u32), fit: (f32, f32)) -> iced_image::Filte
     }
 }
 
-/// The logical box for art made at `size` pixels: one screen pixel per
-/// art pixel below 200% display scale (never enlarged at 125%-175%),
-/// then whole multiples (2x from 200%, 3x from 300%, ...).
-pub fn native_art_box(size: (f32, f32)) -> (f32, f32) {
-    let scale = crate::widgets::pixel_scale();
-    let multiple = (scale + 1e-3).floor().max(1.0);
-    (size.0 * multiple / scale, size.1 * multiple / scale)
+/// Which of [`crate::editor::loaded::ART_ICON_FACTORS`] the list draws
+/// card art at for the current display scale, and the whole multiple it
+/// is drawn at: 3/8 below 100%, half at 100%-125%, 3/4 at 150%-175%,
+/// the whole art from 200% (2x from 400%, ...). Each is shown one screen
+/// pixel per art pixel, so nothing is enlarged.
+fn art_icon_level() -> (usize, f32) {
+    let scale = crate::widgets::pixel_scale() + 1e-3;
+    if scale < 1.0 {
+        (0, 1.0)
+    } else if scale < 1.5 {
+        (1, 1.0)
+    } else if scale < 2.0 {
+        (2, 1.0)
+    } else {
+        (3, (scale / 2.0).floor().max(1.0))
+    }
+}
+
+/// The handle a chip's list icon draws: its card art at the size for the
+/// current display scale when it has one, else its sprite icon.
+pub fn chip_icon_handle(loaded: &OpenSave, id: usize) -> Option<iced_image::Handle> {
+    match loaded.chip_art_icons.get(id) {
+        Some(Some(icons)) => Some(icons[art_icon_level().0].clone()),
+        _ => loaded.chip_icons.get(id).cloned().flatten(),
+    }
 }
 
 /// The logical box a chip icon is drawn in: small sprites keep the
-/// 28x28 box; icons made at their drawn size (Star Force's half-size
-/// card pictures) get [`native_art_box`].
+/// 28x28 box; card art icons take their pixel size at this scale.
 pub fn chip_icon_box(loaded: &OpenSave) -> (f32, f32) {
-    if loaded.chip_icon_size == (28.0, 28.0) {
-        (28.0, 28.0)
-    } else {
-        native_art_box(loaded.chip_icon_size)
+    let (level, multiple) = art_icon_level();
+    let scale = crate::widgets::pixel_scale();
+    loaded
+        .chip_art_icons
+        .iter()
+        .flatten()
+        .find_map(|icons| sprite_dimensions(&icons[level]))
+        .map(|(w, h)| (w as f32 * multiple / scale, h as f32 * multiple / scale))
+        .unwrap_or((28.0, 28.0))
+}
+
+/// A chip's list icon in its [`chip_icon_box`]; empty (`None`) renders a
+/// same-sized spacer so empty rows keep the same height as filled ones.
+fn icon_element<M: 'static>(loaded: &OpenSave, chip_id: Option<usize>) -> Element<'static, M> {
+    let fit = chip_icon_box(loaded);
+    match chip_id.and_then(|id| chip_icon_handle(loaded, id)) {
+        Some(h) => Image::new(h.clone())
+            .width(Length::Fixed(fit.0))
+            .height(Length::Fixed(fit.1))
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
+            .content_fit(ContentFit::Contain)
+            .into(),
+        None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
     }
 }
 
@@ -892,18 +917,7 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) 
 /// 28×28 chip icon. Empty (`None`) renders a same-sized spacer so empty
 /// rows keep the same height as filled ones.
 pub fn chip_icon<'a>(loaded: &'a OpenSave, chip_id: Option<usize>) -> Element<'a, Action> {
-    match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
-        Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(chip_icon_box(loaded).0))
-            .height(Length::Fixed(chip_icon_box(loaded).1))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), chip_icon_box(loaded)))
-            .content_fit(ContentFit::Contain)
-            .into(),
-        None => Space::new()
-            .width(Length::Fixed(chip_icon_box(loaded).0))
-            .height(Length::Fixed(chip_icon_box(loaded).1))
-            .into(),
-    }
+    icon_element(loaded, chip_id)
 }
 
 /// Build the chip popover — scaled artwork above its description — and wrap

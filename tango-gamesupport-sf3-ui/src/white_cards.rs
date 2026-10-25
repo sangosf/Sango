@@ -30,10 +30,7 @@ use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
 const OWNER_WIDTH: f32 = 50.0;
-/// A card's icon (its 72x54 art at half size), and the gap between
-/// the four.
-const ICON_WIDTH: f32 = 36.0;
-const ICON_HEIGHT: f32 = 27.0;
+/// The gap between a set's four card icons.
 const ART_GAP: f32 = 2.0;
 /// A library row's set number, "0x3A".
 const NUMBER_WIDTH: f32 = 34.0;
@@ -69,16 +66,16 @@ fn name_lines(loaded: &OpenSave, cards: &[u16; 4]) -> [String; 2] {
 /// the same space.
 fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
     let icon = (card != 0)
-        .then(|| loaded.chip_icons.get(card as usize).cloned().flatten())
+        .then(|| folder::chip_icon_handle(loaded, card as usize))
         .flatten();
-    let (width, height) = folder::native_art_box((ICON_WIDTH, ICON_HEIGHT));
+    let (width, height) = folder::chip_icon_box(loaded);
     let Some(handle) = icon else {
         return Space::new()
             .width(Length::Fixed(width))
             .height(Length::Fixed(height))
             .into();
     };
-    let source = folder::sprite_dimensions(&handle).unwrap_or((36, 27));
+    let source = folder::sprite_dimensions(&handle).unwrap_or((72, 54));
     let art = image(handle)
         .width(Length::Fixed(width))
         .height(Length::Fixed(height))

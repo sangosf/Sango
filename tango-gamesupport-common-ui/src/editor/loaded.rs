@@ -19,10 +19,10 @@ pub struct OpenSave {
     /// at construction (the registry owns the feature gates).
     pub save_editor: &'static dyn crate::editor::GameSaveEditor,
     pub chip_icons: Vec<Option<iced_image::Handle>>,
-    /// The logical box every chip icon is drawn in: 28x28 for small
-    /// sprites, the icons' own size when they are larger (Star Force's
-    /// half-size card pictures).
-    pub chip_icon_size: (f32, f32),
+    /// For chips whose icon is made from their card art (Star Force),
+    /// that art scaled down from the original to each of
+    /// [`ART_ICON_FACTORS`], so the list never enlarges a small copy.
+    pub chip_art_icons: Vec<Option<[iced_image::Handle; 4]>>,
     /// Full-size chip images (variable dimensions) for hover previews.
     pub chip_images: Vec<Option<(u32, u32, iced_image::Handle)>>,
     pub element_icons: HashMap<usize, iced_image::Handle>,
@@ -126,8 +126,15 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
     // load time.
     let mut chip_icons: Vec<Option<iced_image::Handle>> = Vec::with_capacity(assets.num_chips());
     let mut chip_images: Vec<Option<(u32, u32, iced_image::Handle)>> = Vec::with_capacity(assets.num_chips());
+    let mut chip_art_icons: Vec<Option<[iced_image::Handle; 4]>> = Vec::with_capacity(assets.num_chips());
     for id in 0..assets.num_chips() {
         let chip = assets.chip(id);
+        // An icon wider than the 28 px sprite box is made from the art.
+        chip_art_icons.push(
+            chip.as_ref()
+                .filter(|c| c.icon().width() > 28)
+                .map(|c| art_icons(&c.image())),
+        );
         chip_icons.push(chip.as_ref().map(|c| {
             let icon = c.icon();
             if icon.dimensions() == (16, 16) {
@@ -218,20 +225,11 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
         })
         .collect();
 
-    let chip_icon_size = chip_icons
-        .iter()
-        .flatten()
-        .find_map(|h| match h {
-            iced_image::Handle::Rgba { width, height, .. } if *width > 28 => Some((*width as f32, *height as f32)),
-            _ => None,
-        })
-        .unwrap_or((28.0, 28.0));
-
     OpenSave {
         model,
         save_editor,
         chip_icons,
-        chip_icon_size,
+        chip_art_icons,
         chip_images,
         element_icons,
         chip_marks,
@@ -350,6 +348,26 @@ fn sprite_handle(img: &image::RgbaImage) -> iced_image::Handle {
     } else {
         iced_image::Handle::from_rgba(img.width(), img.height(), img.clone().into_raw())
     }
+}
+
+/// How much of the original card art each list icon size keeps:
+/// 3/8, 1/2, 3/4 and the whole art.
+pub const ART_ICON_FACTORS: [f32; 4] = [0.375, 0.5, 0.75, 1.0];
+
+/// `art` scaled down (Lanczos) to each of [`ART_ICON_FACTORS`].
+fn art_icons(art: &image::RgbaImage) -> [iced_image::Handle; 4] {
+    ART_ICON_FACTORS.map(|f| {
+        let (w, h) = (
+            ((art.width() as f32 * f).round() as u32).max(1),
+            ((art.height() as f32 * f).round() as u32).max(1),
+        );
+        let scaled = if (w, h) == art.dimensions() {
+            art.clone()
+        } else {
+            image::imageops::resize(art, w, h, image::imageops::FilterType::Lanczos3)
+        };
+        iced_image::Handle::from_rgba(w, h, scaled.into_raw())
+    })
 }
 
 fn cropped_handle(src: &image::RgbaImage, x: u32, y: u32, w: u32, h: u32) -> iced_image::Handle {
