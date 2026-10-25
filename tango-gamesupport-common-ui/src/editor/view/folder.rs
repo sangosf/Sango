@@ -709,10 +709,10 @@ pub fn chip_row<M: 'static>(
     // graphic rather than a row decoration. Empty slots reserve the
     // same 28 px square so their rows match filled rows' height.
     let icon: Element<'static, M> = match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
-        Some(h) => Image::new(h)
+        Some(h) => Image::new(h.clone())
             .width(Length::Fixed(28.0))
             .height(Length::Fixed(28.0))
-            .filter_method(CARD_ART_FILTER)
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), (28.0, 28.0)))
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
@@ -837,8 +837,24 @@ pub fn chip_row<M: 'static>(
     chip_popover_with_issue(card, image_handle, description, accent, issue)
 }
 
-/// How card icons and hover artwork are scaled up from their in-game size.
-pub const CARD_ART_FILTER: iced_image::FilterMethod = iced_image::FilterMethod::Linear;
+/// How card art of `source` pixels is filtered when fit into a `fit`-sized
+/// logical box: bilinear only when it is drawn smaller than its pixels,
+/// nearest when it is drawn at native size or larger.
+pub fn card_art_filter(source: (u32, u32), fit: (f32, f32)) -> iced_image::FilterMethod {
+    let scale = crate::widgets::pixel_scale();
+    let drawn = (fit.0 * scale / source.0.max(1) as f32).min(fit.1 * scale / source.1.max(1) as f32);
+    if drawn < 1.0 - 1e-3 {
+        iced_image::FilterMethod::Linear
+    } else {
+        iced_image::FilterMethod::Nearest
+    }
+}
+
+/// Screen pixels per art pixel in the card popover: 2 up to 175% display
+/// scale, then one more per 50% (3 from 175%, 4 from 225%, ...).
+fn popover_art_multiple() -> f32 {
+    (2.0 * crate::widgets::pixel_scale() - 0.5 + 1e-3).floor().max(2.0)
+}
 
 /// Accent color for the left edge of a chip row. None = no accent (the
 /// row reads as a default chip with no class adornment).
@@ -857,10 +873,10 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) 
 /// rows keep the same height as filled ones.
 pub fn chip_icon<'a>(loaded: &'a OpenSave, chip_id: Option<usize>) -> Element<'a, Action> {
     match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
-        Some(h) => Image::new(h)
+        Some(h) => Image::new(h.clone())
             .width(Length::Fixed(28.0))
             .height(Length::Fixed(28.0))
-            .filter_method(CARD_ART_FILTER)
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), (28.0, 28.0)))
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
@@ -913,9 +929,9 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     if let Some((w, h, h_handle)) = image_handle {
         tip = tip.push(
             Image::new(h_handle)
-                .width(Length::Fixed(crate::widgets::whole_pixel_size(w, w as f32 * 2.0)))
-                .height(Length::Fixed(crate::widgets::whole_pixel_size(h, h as f32 * 2.0)))
-                .filter_method(CARD_ART_FILTER)
+                .width(Length::Fixed(w as f32 * popover_art_multiple() / crate::widgets::pixel_scale()))
+                .height(Length::Fixed(h as f32 * popover_art_multiple() / crate::widgets::pixel_scale()))
+                .filter_method(iced_image::FilterMethod::Nearest)
                 .content_fit(ContentFit::Contain),
         );
     }
@@ -1031,7 +1047,7 @@ pub fn with_chip_tooltip_issue<'a>(
 }
 
 /// A sprite handle's size in pixels (`None` for an undecoded one).
-fn sprite_dimensions(h: &iced_image::Handle) -> Option<(u32, u32)> {
+pub fn sprite_dimensions(h: &iced_image::Handle) -> Option<(u32, u32)> {
     match h {
         iced_image::Handle::Rgba { width, height, .. } => Some((*width, *height)),
         _ => None,
