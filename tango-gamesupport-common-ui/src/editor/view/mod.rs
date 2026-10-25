@@ -95,8 +95,8 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::Party => Icon::Users,
         Tab::Abilities => Icon::FileText,
         Tab::NoiseCards => Icon::PlayingCardsFan,
-        Tab::Brothers => Icon::Handshake,
-        Tab::Purpose => Icon::Target,
+        Tab::Brothers => Icon::Users,
+        Tab::Purpose => Icon::PlayingCards,
         Tab::WhiteCards => Icon::LayoutGrid,
     }
 }
