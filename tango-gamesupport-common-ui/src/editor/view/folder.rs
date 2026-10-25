@@ -880,19 +880,27 @@ pub fn chip_icon_box(loaded: &OpenSave) -> (f32, f32) {
         .unwrap_or((28.0, 28.0))
 }
 
-/// A chip's list icon in its [`chip_icon_box`]; empty (`None`) renders a
-/// same-sized spacer so empty rows keep the same height as filled ones.
+/// A chip's list icon in its [`chip_icon_box`], centred in a cell at
+/// least 28x28 so rows keep the sprite rows' spacing when the art is
+/// drawn smaller; empty (`None`) renders the bare cell so empty rows keep
+/// the same height as filled ones.
 fn icon_element<M: 'static>(loaded: &OpenSave, chip_id: Option<usize>) -> Element<'static, M> {
     let fit = chip_icon_box(loaded);
-    match chip_id.and_then(|id| chip_icon_handle(loaded, id)) {
+    let icon: Element<'static, M> = match chip_id.and_then(|id| chip_icon_handle(loaded, id)) {
         Some(h) => Image::new(h.clone())
             .width(Length::Fixed(fit.0))
             .height(Length::Fixed(fit.1))
             .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
             .content_fit(ContentFit::Contain)
             .into(),
-        None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
-    }
+        None => Space::new().into(),
+    };
+    container(icon)
+        .width(Length::Fixed(fit.0.max(28.0)))
+        .height(Length::Fixed(fit.1.max(28.0)))
+        .center_x(Length::Fixed(fit.0.max(28.0)))
+        .center_y(Length::Fixed(fit.1.max(28.0)))
+        .into()
 }
 
 /// Screen pixels per art pixel in the card popover: 2 up to 175% display
