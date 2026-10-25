@@ -710,14 +710,14 @@ pub fn chip_row<M: 'static>(
     // same 28 px square so their rows match filled rows' height.
     let icon: Element<'static, M> = match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
         Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(28.0))
-            .height(Length::Fixed(28.0))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), (28.0, 28.0)))
+            .width(Length::Fixed(loaded.chip_icon_size.0))
+            .height(Length::Fixed(loaded.chip_icon_size.1))
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), loaded.chip_icon_size))
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
-            .width(Length::Fixed(28.0))
-            .height(Length::Fixed(28.0))
+            .width(Length::Fixed(loaded.chip_icon_size.0))
+            .height(Length::Fixed(loaded.chip_icon_size.1))
             .into(),
     };
 
@@ -874,14 +874,14 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) 
 pub fn chip_icon<'a>(loaded: &'a OpenSave, chip_id: Option<usize>) -> Element<'a, Action> {
     match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
         Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(28.0))
-            .height(Length::Fixed(28.0))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), (28.0, 28.0)))
+            .width(Length::Fixed(loaded.chip_icon_size.0))
+            .height(Length::Fixed(loaded.chip_icon_size.1))
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), loaded.chip_icon_size))
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
-            .width(Length::Fixed(28.0))
-            .height(Length::Fixed(28.0))
+            .width(Length::Fixed(loaded.chip_icon_size.0))
+            .height(Length::Fixed(loaded.chip_icon_size.1))
             .into(),
     }
 }

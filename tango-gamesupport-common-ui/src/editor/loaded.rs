@@ -19,6 +19,10 @@ pub struct OpenSave {
     /// at construction (the registry owns the feature gates).
     pub save_editor: &'static dyn crate::editor::GameSaveEditor,
     pub chip_icons: Vec<Option<iced_image::Handle>>,
+    /// The logical box every chip icon is drawn in: 28x28 for small
+    /// sprites, the icons' own size when they are larger (Star Force's
+    /// half-size card pictures).
+    pub chip_icon_size: (f32, f32),
     /// Full-size chip images (variable dimensions) for hover previews.
     pub chip_images: Vec<Option<(u32, u32, iced_image::Handle)>>,
     pub element_icons: HashMap<usize, iced_image::Handle>,
@@ -214,10 +218,20 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
         })
         .collect();
 
+    let chip_icon_size = chip_icons
+        .iter()
+        .flatten()
+        .find_map(|h| match h {
+            iced_image::Handle::Rgba { width, height, .. } if *width > 28 => Some((*width as f32, *height as f32)),
+            _ => None,
+        })
+        .unwrap_or((28.0, 28.0));
+
     OpenSave {
         model,
         save_editor,
         chip_icons,
+        chip_icon_size,
         chip_images,
         element_icons,
         chip_marks,

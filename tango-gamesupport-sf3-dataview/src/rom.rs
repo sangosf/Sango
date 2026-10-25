@@ -380,10 +380,10 @@ fn picture(tiles: &[u8], palette: &[u8]) -> Option<image::RgbaImage> {
     Some(image::imageops::crop_imm(&img, cx, cy, cw, ch).to_image())
 }
 
-/// The list icon: the picture fitted into 28x28, the size the folder
-/// rows draw an icon at, so it is drawn one pixel for one.
+/// The list icon: the picture at half size, 36 px wide (36x27 for the
+/// 72x54 art), the size the folder rows draw it at, one pixel for one.
 fn icon(picture: &image::RgbaImage) -> image::RgbaImage {
-    let scale = 28.0 / picture.width().max(picture.height()) as f32;
+    let scale = 36.0 / picture.width().max(picture.height()) as f32;
     let (w, h) = (
         (picture.width() as f32 * scale).round() as u32,
         (picture.height() as f32 * scale).round() as u32,
@@ -810,7 +810,7 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
         self.assets
             .pictures(self.id)
             .map(|(_, icon)| icon.clone())
-            .unwrap_or_else(|| image::RgbaImage::new(28, 21))
+            .unwrap_or_else(|| image::RgbaImage::new(36, 27))
     }
 
     fn image(&self) -> image::RgbaImage {

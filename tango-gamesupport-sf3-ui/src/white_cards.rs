@@ -30,10 +30,10 @@ use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
 const OWNER_WIDTH: f32 = 50.0;
-/// A card's icon (its 72x54 art at 28 px wide), and the gap between
+/// A card's icon (its 72x54 art at half size), and the gap between
 /// the four.
-const ICON_WIDTH: f32 = 28.0;
-const ICON_HEIGHT: f32 = 21.0;
+const ICON_WIDTH: f32 = 36.0;
+const ICON_HEIGHT: f32 = 27.0;
 const ART_GAP: f32 = 2.0;
 /// A library row's set number, "0x3A".
 const NUMBER_WIDTH: f32 = 34.0;
@@ -64,7 +64,7 @@ fn name_lines(loaded: &OpenSave, cards: &[u16; 4]) -> [String; 2] {
     [format!("{}, {}", n(0), n(1)), format!("{}, {}", n(2), n(3))]
 }
 
-/// A card's picture as the Folder tab draws it: the cart's 28 px icon
+/// A card's picture as the Folder tab draws it: the cart's 36 px icon
 /// (the card art scaled down), its description on hover; without one,
 /// the same space.
 fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
@@ -77,7 +77,7 @@ fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
             .height(Length::Fixed(ICON_HEIGHT))
             .into();
     };
-    let source = folder::sprite_dimensions(&handle).unwrap_or((28, 21));
+    let source = folder::sprite_dimensions(&handle).unwrap_or((36, 27));
     let art = image(handle)
         .width(Length::Fixed(ICON_WIDTH))
         .height(Length::Fixed(ICON_HEIGHT))
