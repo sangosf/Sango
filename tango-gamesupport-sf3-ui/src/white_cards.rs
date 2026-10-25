@@ -80,7 +80,7 @@ fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
     let art = image(handle)
         .width(Length::Fixed(ICON_WIDTH))
         .height(Length::Fixed(ICON_HEIGHT))
-        .filter_method(image::FilterMethod::Nearest)
+        .filter_method(folder::CARD_ART_FILTER)
         .content_fit(ContentFit::Contain);
     let description = loaded.assets.chip(card as usize).and_then(|c| c.description());
     folder::chip_popover(art.into(), None, description, None)

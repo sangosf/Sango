@@ -712,7 +712,7 @@ pub fn chip_row<M: 'static>(
         Some(h) => Image::new(h)
             .width(Length::Fixed(28.0))
             .height(Length::Fixed(28.0))
-            .filter_method(iced_image::FilterMethod::Nearest)
+            .filter_method(CARD_ART_FILTER)
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
@@ -837,6 +837,9 @@ pub fn chip_row<M: 'static>(
     chip_popover_with_issue(card, image_handle, description, accent, issue)
 }
 
+/// How card icons and hover artwork are scaled up from their in-game size.
+pub const CARD_ART_FILTER: iced_image::FilterMethod = iced_image::FilterMethod::Linear;
+
 /// Accent color for the left edge of a chip row. None = no accent (the
 /// row reads as a default chip with no class adornment).
 pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) -> Option<iced::Color> {
@@ -857,7 +860,7 @@ pub fn chip_icon<'a>(loaded: &'a OpenSave, chip_id: Option<usize>) -> Element<'a
         Some(h) => Image::new(h)
             .width(Length::Fixed(28.0))
             .height(Length::Fixed(28.0))
-            .filter_method(iced_image::FilterMethod::Nearest)
+            .filter_method(CARD_ART_FILTER)
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
@@ -912,7 +915,7 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
             Image::new(h_handle)
                 .width(Length::Fixed(w as f32 * 2.0))
                 .height(Length::Fixed(h as f32 * 2.0))
-                .filter_method(iced_image::FilterMethod::Nearest)
+                .filter_method(CARD_ART_FILTER)
                 .content_fit(ContentFit::Contain),
         );
     }
