@@ -14,7 +14,7 @@ use iced::widget::{button, column, container, image, mouse_area, row, stack, tex
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_row_wrap, editor_pane, editor_panes, folder, placeholder, clear_all_button, drag_handle, remove_button, reorder_list, Action, DragEvent, State,
+    edit_row_wrap, editor_pane, editor_panes, folder, placeholder, clear_all_button, remove_button, Action, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -26,7 +26,6 @@ use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
 use crate::brothers::{kind_label, REAL_BROTHER};
-use crate::noise_cards::Unchanged;
 use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
@@ -233,10 +232,9 @@ fn matches(loaded: &OpenSave, n: usize, cards: &[u16; 4], filter: &str) -> bool 
 }
 
 /// The editor: the profiles (left) beside the sets (right), like the
-/// Folder editor. A profile's set can be removed (set 0, the empty one)
-/// or dragged onto another profile, the two trading sets; a set row
-/// gives its set to the first profile without one, so clicking it again
-/// fills the next.
+/// Folder editor without the reordering. A profile's set can be removed
+/// (set 0, the empty one); a set row gives its set to the first profile
+/// without one, so clicking it again fills the next.
 pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
     let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
@@ -244,35 +242,15 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let has_set = |profile: usize| !is_empty(&set_cards(cart, save.profile_white_card(profile)));
 
     // ----- Left pane: the profiles -----
-    let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_PROFILES);
+    let mut profiles = column![].spacing(1);
     for profile in 0..NUM_PROFILES {
-        let held = holds_profile(save, profile);
         let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
-        if held && has_set(profile) {
+        if holds_profile(save, profile) && has_set(profile) {
             inner = inner.push(remove_button(set_white_card(profile, 0)));
         }
         let inner = container(inner).padding([6, 12]);
-        let leading: Element<'a, Action> = if held {
-            drag_handle()
-        } else {
-            Space::new().width(Length::Fixed(16.0)).into()
-        };
-        rows.push(edit_row_wrap(inner.into(), None, profile, Some(leading)));
+        profiles = profiles.push(edit_row_wrap(inner.into(), None, profile, None));
     }
-    // A drop trades the two profiles' sets, so onto an empty one it moves
-    // the set. Slots without a real Brother hold none and take none.
-    let sets: Vec<Option<u8>> = (0..NUM_PROFILES)
-        .map(|p| holds_profile(save, p).then(|| save.profile_white_card(p)))
-        .collect();
-    let profiles = reorder_list(rows, move |ev| match ev {
-        DragEvent::Dropped { index, target_index } if index != target_index => {
-            match (sets.get(index).copied().flatten(), sets.get(target_index).copied().flatten()) {
-                (Some(from), Some(to)) => set_white_cards(vec![(index, to), (target_index, from)]),
-                _ => Action::Game(Arc::new(Unchanged)),
-            }
-        }
-        _ => Action::Game(Arc::new(Unchanged)),
-    });
     // Clear all empties every profile's set (set 0).
     let holders = (0..NUM_PROFILES).filter(|&p| holds_profile(save, p));
     let clear_all = clear_all_button(lang, set_white_cards(holders.map(|p| (p, 0)).collect()));
