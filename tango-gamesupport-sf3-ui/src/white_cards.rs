@@ -71,17 +71,18 @@ fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
     let icon = (card != 0)
         .then(|| loaded.chip_icons.get(card as usize).cloned().flatten())
         .flatten();
+    let (width, height) = folder::native_art_box((ICON_WIDTH, ICON_HEIGHT));
     let Some(handle) = icon else {
         return Space::new()
-            .width(Length::Fixed(ICON_WIDTH))
-            .height(Length::Fixed(ICON_HEIGHT))
+            .width(Length::Fixed(width))
+            .height(Length::Fixed(height))
             .into();
     };
     let source = folder::sprite_dimensions(&handle).unwrap_or((36, 27));
     let art = image(handle)
-        .width(Length::Fixed(ICON_WIDTH))
-        .height(Length::Fixed(ICON_HEIGHT))
-        .filter_method(folder::card_art_filter(source, (ICON_WIDTH, ICON_HEIGHT)))
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
+        .filter_method(folder::card_art_filter(source, (width, height)))
         .content_fit(ContentFit::Contain);
     let description = loaded.assets.chip(card as usize).and_then(|c| c.description());
     folder::chip_popover(art.into(), None, description, None)

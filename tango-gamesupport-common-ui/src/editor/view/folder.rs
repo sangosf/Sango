@@ -710,14 +710,14 @@ pub fn chip_row<M: 'static>(
     // same 28 px square so their rows match filled rows' height.
     let icon: Element<'static, M> = match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
         Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(loaded.chip_icon_size.0))
-            .height(Length::Fixed(loaded.chip_icon_size.1))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), loaded.chip_icon_size))
+            .width(Length::Fixed(chip_icon_box(loaded).0))
+            .height(Length::Fixed(chip_icon_box(loaded).1))
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), chip_icon_box(loaded)))
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
-            .width(Length::Fixed(loaded.chip_icon_size.0))
-            .height(Length::Fixed(loaded.chip_icon_size.1))
+            .width(Length::Fixed(chip_icon_box(loaded).0))
+            .height(Length::Fixed(chip_icon_box(loaded).1))
             .into(),
     };
 
@@ -850,6 +850,26 @@ pub fn card_art_filter(source: (u32, u32), fit: (f32, f32)) -> iced_image::Filte
     }
 }
 
+/// The logical box for art made at `size` pixels: one screen pixel per
+/// art pixel below 200% display scale (never enlarged at 125%-175%),
+/// then whole multiples (2x from 200%, 3x from 300%, ...).
+pub fn native_art_box(size: (f32, f32)) -> (f32, f32) {
+    let scale = crate::widgets::pixel_scale();
+    let multiple = (scale + 1e-3).floor().max(1.0);
+    (size.0 * multiple / scale, size.1 * multiple / scale)
+}
+
+/// The logical box a chip icon is drawn in: small sprites keep the
+/// 28x28 box; icons made at their drawn size (Star Force's half-size
+/// card pictures) get [`native_art_box`].
+pub fn chip_icon_box(loaded: &OpenSave) -> (f32, f32) {
+    if loaded.chip_icon_size == (28.0, 28.0) {
+        (28.0, 28.0)
+    } else {
+        native_art_box(loaded.chip_icon_size)
+    }
+}
+
 /// Screen pixels per art pixel in the card popover: 2 up to 175% display
 /// scale, then one more per 50% (3 from 175%, 4 from 225%, ...).
 fn popover_art_multiple() -> f32 {
@@ -874,14 +894,14 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) 
 pub fn chip_icon<'a>(loaded: &'a OpenSave, chip_id: Option<usize>) -> Element<'a, Action> {
     match chip_id.and_then(|id| loaded.chip_icons.get(id).cloned().flatten()) {
         Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(loaded.chip_icon_size.0))
-            .height(Length::Fixed(loaded.chip_icon_size.1))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), loaded.chip_icon_size))
+            .width(Length::Fixed(chip_icon_box(loaded).0))
+            .height(Length::Fixed(chip_icon_box(loaded).1))
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), chip_icon_box(loaded)))
             .content_fit(ContentFit::Contain)
             .into(),
         None => Space::new()
-            .width(Length::Fixed(loaded.chip_icon_size.0))
-            .height(Length::Fixed(loaded.chip_icon_size.1))
+            .width(Length::Fixed(chip_icon_box(loaded).0))
+            .height(Length::Fixed(chip_icon_box(loaded).1))
             .into(),
     }
 }
