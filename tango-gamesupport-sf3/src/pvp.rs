@@ -88,6 +88,12 @@ pub static US_RJ_DATASHARING: Pvp = Pvp {
     direct_input: Some(false),
 };
 
+/// US Black Ace's: the feed follows the setting.
+pub static US_BA: Pvp = Pvp {
+    layout: &priming::US_BA,
+    direct_input: None,
+};
+
 impl Pvp {
     fn direct(&self) -> bool {
         self.direct_input.unwrap_or_else(direct_input)
@@ -418,6 +424,59 @@ pub mod priming {
             feed_stage:         0x0210_c6bc,
             comm_aid:           0x0210_c62c,
             comm_object:        0x021a_f730,
+        },
+        scenes: Scenes {
+            logo:               0x0201_3db5,
+            title:              0x0201_3f05,
+            battle:             0x0201_4799,
+        },
+    };
+
+    /// US Black Ace (`CRBE`): RJ US's code throughout, mostly 0x20
+    /// bytes lower (the main image's shift; ARM7 identical). Ported by
+    /// matching each RJ US site's surrounding code (relocations masked)
+    /// and each variable's literal-pool references, from the RE notes'
+    /// extracts of the two carts.
+    #[rustfmt::skip]
+    pub static US_BA: Layout = Layout {
+        tag: "sf3 ba us",
+        code: CodeOffsets {
+            movie_skip:         Gate { site: 0x0212_cbf4, guard: 0x8841_4807, target: 0x0212_cbfe },
+            title_start:        Gate { site: 0x0212_d6fe, guard: 0x8841_4815, target: 0x0212_d708 },
+            file_select:        Gate { site: 0x0212_d842, guard: 0xd007_4201, target: 0x0212_d846 },
+            continue_:          Gate { site: 0x0212_dbb4, guard: 0xd00a_4201, target: 0x0212_dbb8 },
+            field_menu_button:  Gate { site: 0x0216_6980, guard: 0xfda0_f6c7, target: 0x0216_6996 },
+            field_menu_network: Gate { site: 0x0216_6d1e, guard: 0x2001_8a61, target: 0x0216_6d26 },
+            net_top:            Gate { site: 0x0216_7788, guard: 0x1c28_d00a, target: 0x0216_778a },
+            ds_wireless:        Gate { site: 0x0216_8124, guard: 0x1c20_d00a, target: 0x0216_8126 },
+            host_client:        Gate { site: 0x0216_8dec, guard: 0x1c28_d00a, target: 0x0216_8dee },
+            client_list:        Gate { site: 0x0216_9f0a, guard: 0x1c28_d00b, target: 0x0216_9f0c },
+            modes:              Gate { site: 0x0216_ad94, guard: 0x4879_d010, target: 0x0216_ad96 },
+            pad_refresh_ret:    0x0201_37de,
+            runner_after_call:  0x0201_083a,
+            printer_typing:     0x0200_e19d,
+            round_start:        0x0212_d25a,
+            round_outcome:      0x0212_d56c,
+            match_end:          [(0x0212_d9d8, 4), (0x0212_d730, 5)],
+            pad_feed:           Gate { site: 0x0212_ca2c, guard: 0x4d25_b538, target: 0 },
+        },
+        ram: RAMOffsets {
+            scene:              0x020f_8c80,
+            pressed:            0x020e_8f82,
+            printer_flags:      0x0211_55d2,
+            printer_state:      0x0211_5368,
+            printer_delay:      0x0211_5372,
+            logo_delay:         0x0212_cb76,
+            title_delay:        0x0212_e87e,
+            fade_durations:     [0x020f_6380, 0x020f_638c],
+            rngs:               [0x0210_8ba4, 0x0210_8bb4],
+            link_state:         0x0211_7aec,
+            link_step:          0x0211_7b01,
+            battle:             0x0218_978c,
+            players:            0x0219_5ed4,
+            feed_stage:         0x0210_c69c,
+            comm_aid:           0x0210_c60c,
+            comm_object:        0x021a_f710,
         },
         scenes: Scenes {
             logo:               0x0201_3db5,

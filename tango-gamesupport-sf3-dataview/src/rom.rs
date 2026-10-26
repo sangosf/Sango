@@ -84,6 +84,16 @@ pub static CRRE_00: Offsets = Offsets {
     noise_art: ("/datbin/com/subscreen.bin", 223, 34),
 };
 
+/// Mega Man Star Force 3: Black Ace, US. The same files and tables as
+/// Red Joker's; the ARM9 image is 0x18 bytes shorter before them.
+pub static CRBE_00: Offsets = Offsets {
+    cards: 0x020d18cc,
+    version: 0,
+    ability_effects: 0x020d955c,
+    noise_cards: 0x020e3f3c,
+    ..CRRE_00
+};
+
 /// Ability IDs: 0x3800 up, one per effect and level.
 pub const FIRST_ABILITY: u16 = 0x3800;
 pub const NUM_ABILITIES: usize = 0xe7;
@@ -863,6 +873,36 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
 mod tests {
     use super::*;
     use tango_gamesupport_common_dataview::rom::Assets as _;
+
+    /// Against a real Black Ace US cart in `SF3_ROM_BA_US`.
+    #[test]
+    #[ignore = "needs SF3_ROM_BA_US"]
+    fn real_cart_ba_us() {
+        let assets = Assets::new(&CRBE_00, std::fs::read(std::env::var("SF3_ROM_BA_US").unwrap()).unwrap());
+        let card = |id| assets.chip(id).unwrap();
+        assert_eq!(card(0x001).name().as_deref(), Some("Cannon"));
+        assert_eq!(card(0x001).attack_power(), 40);
+        assert_eq!(card(0x089).name().as_deref(), Some("Invisible"));
+        // Black Ace's own cards go in its folders; Red Joker's don't.
+        assert!(assets.chip_is_legal(0x0c4));
+        let legal = (0..assets.num_chips()).filter(|&id| assets.chip_is_legal(id)).count();
+        let joker_only = (0..assets.num_chips())
+            .filter(|&id| assets.raw(id).is_some_and(|c| c[1] == 1))
+            .collect::<Vec<_>>();
+        assert!(joker_only.iter().all(|&id| !assets.chip_is_legal(id)));
+        eprintln!("{legal} cards a Black Ace folder can hold; Red Joker only: {joker_only:x?}");
+        assert_eq!(card(0x0ce).library_sort_order(), Some(397));
+        assert_eq!(assets.num_white_card_sets(), 97);
+        assert_eq!(assets.abilities().len(), NUM_ABILITIES);
+        assert_eq!(assets.ability(0x3892).unwrap().name, "UndrShrt");
+        assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
+        assert!(!assets.noise_card(0x43).unwrap().name.is_empty());
+        assert_eq!(assets.mega_weapon(0x1812).unwrap().name, "WhiteFang");
+        for form in 0..NUM_NOISE_FORMS {
+            assert_eq!(assets.noise_art(form).unwrap().portrait.dimensions(), (40, 48));
+        }
+        assert!(assets.element_icon(3).is_some());
+    }
 
     /// Against a real cart in `SF3_ROM` (RJ US).
     #[test]

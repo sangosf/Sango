@@ -1,9 +1,9 @@
 //! Mega Man Star Force 3.
 //!
 //! Two versions, Red Joker and Black Ace, in the US and in Japan
-//! (Ryuusei no Rockman 3). Only US Red Joker is registered so far; its
-//! route from power-on to a Wave Battle was mapped first, and the other
-//! three builds are ports of the same walk.
+//! (Ryuusei no Rockman 3). US Red Joker's route from power-on to a Wave
+//! Battle was mapped first; the other builds are ports of the same walk
+//! (see `pvp::priming`'s layouts).
 //!
 //! Netplay runs on melonDS the way BN5DS's and EXE OSS's does: two
 //! emulated DSes talking over emulated local wireless, with the pair as
@@ -24,18 +24,30 @@ use tango_gamesupport::{Family, Game, Region};
 /// (see [`pvp::priming`]).
 const MATCH_TYPES: &[usize] = &[2, 2];
 
-/// The melonDS engine over the cart's priming walk.
+/// The melonDS engine over each cart's priming walk.
 static ENGINE_PVP_CRRE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_RJ);
+static ENGINE_PVP_CRBE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_BA);
 
 /// A dump is recognized by the build tag at the head of the flash. The
-/// tag names the version, not the region, so a Black Ace dump is turned
-/// away here and either region's Red Joker dump is accepted.
-fn parse_save(data: &[u8]) -> Result<tango_gamesupport::BoxedSave, tango_gamesupport::Error> {
+/// tag names the version, not the region, so the other version's dump is
+/// turned away here and either region's dump of this one is accepted.
+fn parse_save_of(
+    data: &[u8],
+    version: dataview::save::Version,
+) -> Result<tango_gamesupport::BoxedSave, tango_gamesupport::Error> {
     let save = dataview::save::Save::new(data)?;
-    if save.version() != dataview::save::Version::RedJoker {
+    if save.version() != version {
         return Err(tango_gamesupport::Error::IncompatibleSave);
     }
     Ok(tango_gamesupport_common_dataview::wrap_save(Box::new(save)))
+}
+
+fn parse_save_red_joker(data: &[u8]) -> Result<tango_gamesupport::BoxedSave, tango_gamesupport::Error> {
+    parse_save_of(data, dataview::save::Version::RedJoker)
+}
+
+fn parse_save_black_ace(data: &[u8]) -> Result<tango_gamesupport::BoxedSave, tango_gamesupport::Error> {
+    parse_save_of(data, dataview::save::Version::BlackAce)
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -48,7 +60,7 @@ pub static SF3_RJ_US: Game = Game {
     rom_size: 0x0200_0000,
     region: Region::US,
 
-    parse_save_fn: parse_save,
+    parse_save_fn: parse_save_red_joker,
     // Everything comes off the cart image itself.
     load_rom_assets_fn: Some(|rom, _wram, _charset| {
         tango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new(
@@ -63,9 +75,33 @@ pub static SF3_RJ_US: Game = Game {
     background: None,
 };
 
+/// Mega Man Star Force 3: Black Ace, US.
+pub static SF3_BA_US: Game = Game {
+    family: &SF3_FAMILY,
+    variant: 1,
+    rom_code: b"CRBE",
+    revision: 0x00,
+    crc32: 0x76b7_6dc6,
+    rom_size: 0x0200_0000,
+    region: Region::US,
+
+    parse_save_fn: parse_save_black_ace,
+    load_rom_assets_fn: Some(|rom, _wram, _charset| {
+        tango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new(
+            &dataview::rom::CRBE_00,
+            rom.to_vec(),
+        )))
+    }),
+
+    pvp: &ENGINE_PVP_CRBE_00,
+    save_templates: None,
+    logo_image: None,
+    background: None,
+};
+
 pub static SF3_FAMILY: Family = Family {
     id: "sf3",
-    games: &[&SF3_RJ_US],
+    games: &[&SF3_RJ_US, &SF3_BA_US],
     match_types: MATCH_TYPES,
     players_colored_by_seat: false,
     translations: &[("en-US", include_str!("../locales/en-US/sf3.ftl"))],
