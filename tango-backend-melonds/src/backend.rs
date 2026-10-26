@@ -233,6 +233,14 @@ impl tango_match::Backend for DsBackend {
     fn start(&self, config: tango_match::StartConfig) -> Result<tango_match::Match, tango_match::Error> {
         // Both consoles run the same cart, so the pair takes one image;
         // the saves still differ, since each player brings their own.
+        // Two different carts (Star Force 3's Red Joker against Black
+        // Ace, say) can't share it: the other's save would be loaded
+        // into the wrong game.
+        if config.roms[0] != config.roms[1] {
+            return Err(tango_match::Error::Unsupported(
+                "both players need the same cart (version and region) on this console",
+            ));
+        }
         let mut link = Link::new(config.roms[0], config.saves, config.rtc)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(config.match_type));
