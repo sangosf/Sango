@@ -95,7 +95,12 @@ fn main() {
     );
     let max_ticks: u32 = args.get(5).map(|s| s.parse().unwrap()).unwrap_or(30000);
 
-    let game = &tango_gamesupport_sf3::SF3_RJ_US;
+    // The registration the cart's header names (game code, revision).
+    let game = *tango_gamesupport_sf3::SF3_FAMILY
+        .games
+        .iter()
+        .find(|g| &rom[0xc..0x10] == g.rom_code && rom[0x1e] == g.revision)
+        .expect("not a registered Star Force 3 cart");
     // Recognition: the dumps must parse as this game's saves.
     for (i, s) in saves.iter().enumerate() {
         match (game.parse_save_fn)(s) {

@@ -167,7 +167,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
                 // Only while a round is running: battle state 1 under the
                 // battle scene. Before the round's init the player objects
                 // are whatever the last battle left.
-                if nds.read32(ram.scene) != SCENE_BATTLE || nds.read8(ram.battle) != BATTLE_ROUND {
+                if nds.read32(ram.scene) != self.layout.scenes.battle || nds.read8(ram.battle) != BATTLE_ROUND {
                     return None;
                 }
                 // The two player objects. Their slot order in the table
@@ -209,8 +209,6 @@ impl tango_backend_melonds::GameSupport for Pvp {
     }
 }
 
-/// The scene handler while a battle runs (`RAMOffsets::scene`).
-const SCENE_BATTLE: u32 = 0x0201_4799;
 /// Battle state byte: a round running (Custom Screen or fighting).
 const BATTLE_ROUND: u8 = 1;
 /// `battle::CUSTOM` while this console's own Custom Screen is open.
@@ -258,6 +256,15 @@ pub mod priming {
         tag: &'static str,
         pub(super) code: CodeOffsets,
         pub(super) ram: RAMOffsets,
+        pub(super) scenes: Scenes,
+    }
+
+    /// Scene handlers (`RAMOffsets::scene`'s values, Thumb) the walk and
+    /// the poller key on.
+    pub(super) struct Scenes {
+        logo: u32,
+        title: u32,
+        pub(super) battle: u32,
     }
 
     /// A redirect site: where the game decides, the four code bytes that
@@ -310,6 +317,9 @@ pub mod priming {
         /// The generic state runner, just after it calls a state: where
         /// the printer's delay is cleared while it is typing.
         runner_after_call: u32,
+        /// The printer's typing state function (Thumb), as
+        /// `RAMOffsets::printer_state` holds it.
+        printer_typing: u32,
 
         /// Battle round init, just after `state = 1` (r5 = battle).
         round_start: u32,
@@ -362,6 +372,9 @@ pub mod priming {
         /// This console's wireless aid (0 the host), the comm layer's
         /// first byte: the slot its record goes in.
         comm_aid: u32,
+        /// The comm screen object, for the stall log only. It is heap
+        /// allocated but sits at the same address on every run seen.
+        comm_object: u32,
     }
 
     /// US Red Joker (`CRRE`), where all of this was found.
@@ -382,6 +395,7 @@ pub mod priming {
             modes:              Gate { site: 0x0216_adb4, guard: 0x4879_d010, target: 0x0216_adb6 },
             pad_refresh_ret:    0x0201_37de,
             runner_after_call:  0x0201_083a,
+            printer_typing:     0x0200_e19d,
             round_start:        0x0212_d27a,
             round_outcome:      0x0212_d58c,
             match_end:          [(0x0212_d9f8, 4), (0x0212_d750, 5)],
@@ -403,15 +417,15 @@ pub mod priming {
             players:            0x0219_5ef4,
             feed_stage:         0x0210_c6bc,
             comm_aid:           0x0210_c62c,
+            comm_object:        0x021a_f730,
+        },
+        scenes: Scenes {
+            logo:               0x0201_3db5,
+            title:              0x0201_3f05,
+            battle:             0x0201_4799,
         },
     };
 
-    /// Scene handlers the speed-ups key on.
-    const SCENE_LOGO: u32 = 0x0201_3db5;
-    const SCENE_TITLE: u32 = 0x0201_3f05;
-    const SCENE_BATTLE: u32 = super::SCENE_BATTLE;
-    /// The printer's typing state.
-    const PRINTER_TYPING: u32 = 0x0200_e19d;
     /// Printer flags: waiting for a confirm, or a choice open.
     const PRINTER_WANTS_CONFIRM: u8 = 0x24;
     /// A in the pressed word.
@@ -503,6 +517,7 @@ pub mod priming {
         fn traps(&'static self, host: bool, row: u16, seeds: [[u32; 4]; 2]) -> Vec<Trap> {
             let code = &self.code;
             let ram = &self.ram;
+            let scenes = &self.scenes;
 
             // A plain gate: when resident, write what the branch reads,
             // then jump.
@@ -580,12 +595,12 @@ pub mod priming {
                         code.pad_refresh_ret,
                         Box::new(move |nds: &mut Nds| {
                             let scene = nds.read32(ram.scene);
-                            if scene == SCENE_LOGO {
+                            if scene == scenes.logo {
                                 nds.write16(ram.logo_delay, 0);
-                            } else if scene == SCENE_TITLE {
+                            } else if scene == scenes.title {
                                 nds.write16(ram.title_delay, 0);
                             }
-                            if scene != SCENE_BATTLE {
+                            if scene != scenes.battle {
                                 for addr in ram.fade_durations {
                                     nds.write16(addr, 0);
                                 }
@@ -601,7 +616,7 @@ pub mod priming {
                 (
                     code.runner_after_call,
                     Box::new(move |nds: &mut Nds| {
-                        if nds.read32(ram.printer_state) == PRINTER_TYPING {
+                        if nds.read32(ram.printer_state) == code.printer_typing {
                             nds.write16(ram.printer_delay, 0);
                         }
                     }),
@@ -652,6 +667,7 @@ pub mod priming {
             fired: std::sync::Arc<std::sync::atomic::AtomicBool>,
         ) -> Vec<Trap> {
             let ram = &self.ram;
+            let scene_battle = self.scenes.battle;
             let start_sink = host.then(|| events.clone());
             let outcome_sink = host.then(|| events.clone());
             let mut traps: Vec<Trap> = vec![
@@ -674,7 +690,7 @@ pub mod priming {
                     Box::new(move |nds: &mut Nds| {
                         use tango_match::telemetry::Outcome;
                         let Some(sink) = &outcome_sink else { return };
-                        if nds.reg(BATTLE_REG) != ram.battle || nds.read32(ram.scene) != SCENE_BATTLE {
+                        if nds.reg(BATTLE_REG) != ram.battle || nds.read32(ram.scene) != scene_battle {
                             return;
                         }
                         // This console's (the host's, player 0's) view.
@@ -692,7 +708,7 @@ pub mod priming {
                 traps.push((
                     site,
                     Box::new(move |nds: &mut Nds| {
-                        if nds.reg(reg) == ram.battle && nds.read32(ram.scene) == SCENE_BATTLE {
+                        if nds.reg(reg) == ram.battle && nds.read32(ram.scene) == scene_battle {
                             end_sink.match_ended();
                         }
                     }),
@@ -758,10 +774,10 @@ pub mod priming {
                         link.connected(),
                         link.console(0).read32(self.ram.scene),
                         link.console(1).read32(self.ram.scene),
-                        comm_word(link.console(0), COMM_SCREEN),
-                        comm_word(link.console(0), COMM_STEP),
-                        comm_word(link.console(1), COMM_SCREEN),
-                        comm_word(link.console(1), COMM_STEP),
+                        comm_word(link.console(0), self.ram.comm_object, COMM_SCREEN),
+                        comm_word(link.console(0), self.ram.comm_object, COMM_STEP),
+                        comm_word(link.console(1), self.ram.comm_object, COMM_SCREEN),
+                        comm_word(link.console(1), self.ram.comm_object, COMM_STEP),
                         link.console(0).read8(self.ram.link_state),
                         link.console(0).read8(self.ram.link_step),
                         link.console(1).read8(self.ram.link_state),
@@ -885,6 +901,7 @@ pub mod priming {
         /// opens a new epoch. Not merged; callers merge.
         fn feed_traps(&'static self) -> Vec<Trap> {
             let ram = &self.ram;
+            let scene_battle = self.scenes.battle;
             let stage = ram.feed_stage;
             let g = self.code.pad_feed;
             vec![
@@ -901,7 +918,7 @@ pub mod priming {
                 (
                     g.site,
                     Box::new(move |nds: &mut Nds| {
-                        if !g.resident(nds) || nds.reg(0) != ram.battle || nds.read32(ram.scene) != SCENE_BATTLE {
+                        if !g.resident(nds) || nds.reg(0) != ram.battle || nds.read32(ram.scene) != scene_battle {
                             return;
                         }
                         let own = nds.read32(stage + feed::OWN);
@@ -1034,8 +1051,9 @@ pub mod priming {
         /// alone.
         fn stage_records(&'static self, link: &mut Link) {
             let ram = &self.ram;
+            let scene_battle = self.scenes.battle;
             let stage = ram.feed_stage;
-            let in_battle = [0, 1].map(|c| link.console(c).read32(ram.scene) == SCENE_BATTLE);
+            let in_battle = [0, 1].map(|c| link.console(c).read32(ram.scene) == scene_battle);
             let own = [0, 1].map(|c| link.console(c).read32(stage + feed::OWN));
 
             // Records: each console's newest, into both.
@@ -1137,11 +1155,10 @@ pub mod priming {
         }
     }
 
-    /// A comm screen object field, for the stall log. The object is heap
-    /// allocated but sits at the same address on every run seen.
-    fn comm_word(nds: &mut Nds, field: u32) -> u8 {
-        const COMM_OBJECT: u32 = 0x021a_f730;
-        nds.read8(COMM_OBJECT + field)
+    /// A comm screen object field, for the stall log
+    /// (`RAMOffsets::comm_object`).
+    fn comm_word(nds: &mut Nds, object: u32, field: u32) -> u8 {
+        nds.read8(object + field)
     }
 
     #[cfg(test)]
