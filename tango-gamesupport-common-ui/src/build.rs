@@ -151,6 +151,40 @@ pub fn slot_violation_reason_for(lang: &unic_langid::LanguageIdentifier, kind: B
     format_violation(lang, None, violation_reason_for(lang, kind, cards))
 }
 
+/// Why the library can't add one more of a chip, from the issues
+/// `FolderUsage::chip_issues` found with that one addition counted. Star
+/// Force's cards name what the folder holds now, without the hovered card;
+/// other games keep the slot wording.
+pub fn library_add_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind, cards: bool) -> String {
+    if !cards {
+        return slot_violation_reason_for(lang, kind, cards);
+    }
+    // Class totals name the class; a copy limit is about the hovered card.
+    match kind {
+        BuildViolationKind::TooManyMegaChips { used, limit } => t!(
+            lang,
+            "folder-cannot-add-mega-card-limit",
+            current = used.saturating_sub(1) as i64,
+            limit = limit as i64
+        ),
+        BuildViolationKind::TooManyGigaChips { used, limit } => t!(
+            lang,
+            "folder-cannot-add-giga-card-limit",
+            current = used.saturating_sub(1) as i64,
+            limit = limit as i64
+        ),
+        BuildViolationKind::TooManyCopiesOfChip { used, limit }
+        | BuildViolationKind::TooManyNaviChips { used, limit }
+        | BuildViolationKind::TooManyDarkChips { used, limit } => t!(
+            lang,
+            "folder-cannot-add-card-limit",
+            current = used.saturating_sub(1) as i64,
+            limit = limit as i64
+        ),
+        _ => slot_violation_reason_for(lang, kind, cards),
+    }
+}
+
 pub fn navicust_slot_warning(lang: &unic_langid::LanguageIdentifier) -> String {
     format_violation(lang, None, navicust_violation_reason(lang))
 }
@@ -695,6 +729,27 @@ mod tests {
 
         assert!(warnings[0].starts_with("Cannon A:"));
         assert!(warnings[1].starts_with("HiCannon L:"));
+    }
+
+    #[test]
+    fn card_library_reason_counts_the_folder_without_the_hovered_card() {
+        let english = "en-US".parse().unwrap();
+        assert_eq!(
+            library_add_reason_for(&english, BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 }, true),
+            "Cannot add: the folder already contains 5; the limit is 5."
+        );
+        assert_eq!(
+            library_add_reason_for(&english, BuildViolationKind::TooManyMegaChips { used: 6, limit: 5 }, true),
+            "Cannot add: the folder already contains 5 Mega cards; the limit is 5."
+        );
+        assert_eq!(
+            library_add_reason_for(&english, BuildViolationKind::TooManyGigaChips { used: 2, limit: 1 }, true),
+            "Cannot add: the folder already contains 1 Giga card; the limit is 1."
+        );
+        assert_eq!(
+            library_add_reason_for(&english, BuildViolationKind::TooManyCopiesOfChip { used: 2, limit: 1 }, true),
+            "Cannot add: the folder already contains 1; the limit is 1."
+        );
     }
 
     #[test]

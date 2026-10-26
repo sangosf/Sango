@@ -490,7 +490,17 @@ fn library_entry_row<'a>(
     );
     let [element, atk, mb] = chip_stat_cells(loaded, chip_id, chips_have_mb);
     let issue = if !issues.is_empty() {
-        render_build_violation_reasons(lang, loaded, &issues)
+        let cards = loaded.assets.chips_are_cards();
+        let mut reasons: Vec<String> = vec![];
+        for reason in issues
+            .iter()
+            .map(|&issue| crate::build::library_add_reason_for(lang, issue, cards))
+        {
+            if !reasons.contains(&reason) {
+                reasons.push(reason);
+            }
+        }
+        Some(reasons.join("\n"))
     } else if !addable {
         Some(t!(lang, "folder-cannot-add-full"))
     } else {

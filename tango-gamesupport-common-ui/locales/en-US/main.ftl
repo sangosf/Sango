@@ -81,6 +81,15 @@ build-violation-tag-chips-exceed-memory = The Tag chips use { $used }MB; the lim
 build-violation-navicust-invalid-shape-reason = Placed on grid with invalid shape.
 build-violation-patch-card-exceeds-memory-with-contribution = This patch card uses { $mb }MB; the total is { $used }MB; the limit is { $limit }MB.
 folder-cannot-add-full = Cannot add: the folder is full.
+folder-cannot-add-card-limit = Cannot add: the folder already contains { $current }; the limit is { $limit }.
+folder-cannot-add-mega-card-limit = { $current ->
+    [one] Cannot add: the folder already contains 1 Mega card; the limit is { $limit }.
+   *[other] Cannot add: the folder already contains { $current } Mega cards; the limit is { $limit }.
+}
+folder-cannot-add-giga-card-limit = { $current ->
+    [one] Cannot add: the folder already contains 1 Giga card; the limit is { $limit }.
+   *[other] Cannot add: the folder already contains { $current } Giga cards; the limit is { $limit }.
+}
 save-edit-sort = Sort
 save-edit-clear = Clear all
 folder-sort-id = ID
