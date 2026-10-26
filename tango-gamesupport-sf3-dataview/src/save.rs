@@ -220,6 +220,21 @@ const CARD_LIST_CLEAN: usize = 0x092;
 const CARD_LIST_ENTRIES: usize = 0x094;
 /// What the clean flag holds while no entry has been caught tampered.
 const CARD_LIST_CLEAN_VALUE: u16 = 0x00a1;
+
+/// The in-store distribution cards, Crimson Meteor and Acid Arrest, and
+/// what the game stores when it gives one (RE notes
+/// `docs/card_text.md`, `CardOwnerKey_Compute`, RJ US `0x0202af10`): an
+/// owner key from Mega Man's player ID, a u32 per card, and game flag
+/// 0x339. Without a matching key the game shows the card as "????",
+/// with no art, and battle turns it into card 0.
+const OWNED_CARDS: [(usize, u16); 2] = [(0x0ce, 0xcc2c), (0x0cf, 0xb801)];
+const OWNER_KEYS: usize = 0x3d1c;
+/// Mega Man's own player ID: profile +0x454, 12 bytes.
+const PLAYER_ID: usize = PROFILES + 0x454;
+const PLAYER_ID_SIZE: usize = 12;
+/// The game's flags: flag n is bit n & 15 of the u16 n >> 4.
+const FLAGS: usize = 0x3d4c;
+const FLAG_DISTRIBUTION_CARD: usize = 0x339;
 pub const NUM_LISTED_CARDS: usize = 0x18f;
 /// The most of one card the game keeps.
 pub const MAX_CARD_COUNT: usize = 99;
@@ -905,7 +920,39 @@ impl Save {
         }
         self.data[entry] = count;
         self.data[entry + 1] = CARD_LIST_KEYS[card] ^ count;
+        if count > 0 {
+            self.give_owner_key(card);
+        }
         self.edited = true;
+    }
+
+    /// What the game stores when it gives a distribution card ([`OWNED_CARDS`]):
+    /// the owner key for this save's player ID, and the flag. Nothing for
+    /// other cards.
+    fn give_owner_key(&mut self, card: usize) {
+        if let Some(key) = self.owner_key(card) {
+            put_u32(&mut self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0), key as u32);
+            let at = FLAGS + 2 * (FLAG_DISTRIBUTION_CARD >> 4);
+            let flags = u16_at(&self.data, at) | 1 << (FLAG_DISTRIBUTION_CARD & 15);
+            put_u16(&mut self.data, at, flags);
+        }
+    }
+
+    /// The owner key a distribution card needs in this save: the player
+    /// ID's bytes summed and inverted, plus the card's constant.
+    fn owner_key(&self, card: usize) -> Option<u16> {
+        let (_, constant) = OWNED_CARDS.iter().find(|(c, _)| *c == card)?;
+        let sum = self.data[PLAYER_ID..PLAYER_ID + PLAYER_ID_SIZE]
+            .iter()
+            .fold(0u16, |s, &b| s.wrapping_add(b as u16));
+        Some((!sum).wrapping_add(*constant))
+    }
+
+    /// Whether a distribution card's owner key matches this save (the
+    /// game's `CardOwnerKey_Check`); `None` for other cards.
+    pub fn owner_key_valid(&self, card: usize) -> Option<bool> {
+        let key = self.owner_key(card)?;
+        Some(u32_at(&self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0)) == key as u32)
     }
 
     /// Whether the game would take the card list for tampered: its clean
@@ -1183,6 +1230,10 @@ mod tests {
             let dump = std::fs::read(path).unwrap();
             let mut save = Save::new(&dump).unwrap();
             assert_eq!(save.to_sram_dump(), dump, "{path:?}: untouched goes back as it came");
+            // Every dump got both distribution cards the game's way: the
+            // stored keys are what this player ID gives.
+            assert_eq!(save.owner_key_valid(0x0ce), Some(true), "{path:?}");
+            assert_eq!(save.owner_key_valid(0x0cf), Some(true), "{path:?}");
             eprintln!(
                 "{:?}: {:?}, zenny {}, folders {:?}, card list clean {}",
                 path.file_name().unwrap(),
@@ -1365,6 +1416,25 @@ mod tests {
         dump[0] = b'x';
         assert!(Save::new(&dump).is_err());
         assert!(Save::new(&vec![0u8; SIZE + 1]).is_err());
+    }
+
+    /// Giving a distribution card stores the owner key for this save's
+    /// player ID and the flag, as the game's distribution screen does.
+    #[test]
+    fn giving_a_distribution_card_stores_its_owner_key() {
+        let mut data = vec![0u8; DATA_SIZE];
+        data[PLAYER_ID..PLAYER_ID + PLAYER_ID_SIZE].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0xff]);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.owner_key_valid(0x0ce), Some(false));
+        assert_eq!(save.owner_key_valid(0x001), None);
+        save.set_card_count(0x0ce, 1);
+        assert_eq!(save.owner_key_valid(0x0ce), Some(true));
+        assert_eq!(save.owner_key_valid(0x0cf), Some(false));
+        // Sum 0x141: !0x141 + 0xcc2c = 0xcaea.
+        assert_eq!(u32_at(save.data(), OWNER_KEYS), 0xcaea);
+        assert_eq!(u16_at(save.data(), FLAGS + 0x66) & 1 << 9, 1 << 9, "flag 0x339");
+        save.set_card_count(0x0cf, 2);
+        assert_eq!(u32_at(save.data(), OWNER_KEYS + 4), (!0x141u16).wrapping_add(0xb801) as u32);
     }
 
     /// A 512 KB dump whose upper half is erased (what some emulators
