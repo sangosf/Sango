@@ -137,8 +137,20 @@ impl Link {
     /// negotiated match clock, pinned into both consoles so both peers
     /// reach the same state from the same inputs.
     pub fn new(rom: &[u8], saves: [Option<&[u8]>; 2], rtc: std::time::SystemTime) -> Result<Self, melonds::Error> {
+        Self::new_pair([rom, rom], saves, rtc)
+    }
+
+    /// Boot a pair with a cart each, `roms[i]` in console `i`: two
+    /// versions of one game that link with each other (Star Force 3's
+    /// Red Joker and Black Ace) are two images. Otherwise as
+    /// [`new`](Link::new).
+    pub fn new_pair(
+        roms: [&[u8]; 2],
+        saves: [Option<&[u8]>; 2],
+        rtc: std::time::SystemTime,
+    ) -> Result<Self, melonds::Error> {
         Ok(Link {
-            inner: melonds_rollback::Link::new(rom, saves, rtc_parts(rtc))?,
+            inner: melonds_rollback::Link::new_pair(roms, saves, rtc_parts(rtc))?,
             live_tick: 0,
             telemetry: None,
             screens: Screens::BOTH,

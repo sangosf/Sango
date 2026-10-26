@@ -181,11 +181,14 @@ impl tango_backend_melonds::GameSupport for Pvp {
 
         impl tango_match::telemetry::CorePoller<Nds> for Poller {
             fn poll(&mut self, nds: &mut Nds, _events: &EventSink, _round: u32) -> Option<CoreObs> {
-                let ram = &self.layout.ram;
+                // This console's own cart's layout: the pair may be Red
+                // Joker and Black Ace.
+                let layout = priming::layout_of(nds).unwrap_or(self.layout);
+                let ram = &layout.ram;
                 // Only while a round is running: battle state 1 under the
                 // battle scene. Before the round's init the player objects
                 // are whatever the last battle left.
-                if nds.read32(ram.scene) != self.layout.scenes.battle || nds.read8(ram.battle) != BATTLE_ROUND {
+                if nds.read32(ram.scene) != layout.scenes.battle || nds.read8(ram.battle) != BATTLE_ROUND {
                     return None;
                 }
                 // The two player objects. Their slot order in the table
@@ -602,6 +605,22 @@ pub mod priming {
         },
     };
 
+    /// The cart's game code, in the header the boot copies to main RAM.
+    const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
+
+    /// The layout of the cart a console runs, by its game code. A Wave
+    /// Battle pairs either version of a region, so the two consoles of
+    /// a pair may need different ones.
+    pub fn layout_of(nds: &mut Nds) -> Option<&'static Layout> {
+        match &nds.read32(HEADER_GAME_CODE).to_le_bytes() {
+            b"CRRE" => Some(&US_RJ),
+            b"CRBE" => Some(&US_BA),
+            b"CRRJ" => Some(&JP_RJ),
+            b"CRBJ" => Some(&JP_BA),
+            _ => None,
+        }
+    }
+
     /// Printer flags: waiting for a confirm, or a choice open.
     const PRINTER_WANTS_CONFIRM: u8 = 0x24;
     /// A in the pressed word.
@@ -904,6 +923,12 @@ pub mod priming {
             )]
         }
 
+        /// Each console's layout, by the cart it runs; this one for a
+        /// cart none is known for.
+        pub(super) fn pair(&'static self, link: &mut Link) -> [&'static Layout; 2] {
+            [0, 1].map(|seat| layout_of(link.console(seat)).unwrap_or(self))
+        }
+
         /// Run both consoles from power-on to the first round's start.
         pub fn walk(
             &'static self,
@@ -914,12 +939,15 @@ pub mod priming {
             cancel: Option<&std::sync::atomic::AtomicBool>,
             direct_input: bool,
         ) -> Result<(), tango_match::Error> {
+            // Each console walks its own cart's addresses: the pair may
+            // be Red Joker and Black Ace.
+            let lays = self.pair(link);
             // The direct feed's traps ride along in every set the walk
             // installs, since a set replaces whatever stood before.
-            let feed = |traps: Vec<Trap>| {
+            let feed = |seat: usize, traps: Vec<Trap>| {
                 let mut traps = traps;
                 if direct_input {
-                    traps.extend(self.feed_traps());
+                    traps.extend(lays[seat].feed_traps());
                 }
                 merge(traps)
             };
@@ -930,9 +958,9 @@ pub mod priming {
             ];
             for seat in 0..2 {
                 let host = seat == 0;
-                let mut traps = self.traps(host, row, console_rng_seeds(&rng_seed, seat));
-                traps.extend(self.lifecycle_traps(host, events, fired[seat].clone()));
-                link.console(seat).set_traps(feed(traps));
+                let mut traps = lays[seat].traps(host, row, console_rng_seeds(&rng_seed, seat));
+                traps.extend(lays[seat].lifecycle_traps(host, events, fired[seat].clone()));
+                link.console(seat).set_traps(feed(seat, traps));
                 link.console(seat).set_traps7(Self::traps7());
             }
 
@@ -944,37 +972,37 @@ pub mod priming {
                 }
                 if frames >= BUDGET {
                     log::warn!(
-                        "{} priming: no round start after {frames} frames (connected={}, scenes {:#010x}/{:#010x}, \
+                        "{:?} priming: no round start after {frames} frames (connected={}, scenes {:#010x}/{:#010x}, \
                          comm screens {:#04x}.{:#04x}/{:#04x}.{:#04x}, link {:#04x}.{:#04x}/{:#04x}.{:#04x})",
-                        self.tag,
+                        lays.map(|l| l.tag),
                         link.connected(),
-                        link.console(0).read32(self.ram.scene),
-                        link.console(1).read32(self.ram.scene),
-                        comm_word(link.console(0), self.ram.comm_object, COMM_SCREEN),
-                        comm_word(link.console(0), self.ram.comm_object, COMM_STEP),
-                        comm_word(link.console(1), self.ram.comm_object, COMM_SCREEN),
-                        comm_word(link.console(1), self.ram.comm_object, COMM_STEP),
-                        link.console(0).read8(self.ram.link_state),
-                        link.console(0).read8(self.ram.link_step),
-                        link.console(1).read8(self.ram.link_state),
-                        link.console(1).read8(self.ram.link_step),
+                        link.console(0).read32(lays[0].ram.scene),
+                        link.console(1).read32(lays[1].ram.scene),
+                        comm_word(link.console(0), lays[0].ram.comm_object, COMM_SCREEN),
+                        comm_word(link.console(0), lays[0].ram.comm_object, COMM_STEP),
+                        comm_word(link.console(1), lays[1].ram.comm_object, COMM_SCREEN),
+                        comm_word(link.console(1), lays[1].ram.comm_object, COMM_STEP),
+                        link.console(0).read8(lays[0].ram.link_state),
+                        link.console(0).read8(lays[0].ram.link_step),
+                        link.console(1).read8(lays[1].ram.link_state),
+                        link.console(1).read8(lays[1].ram.link_step),
                     );
                     return Err(tango_match::Error::PrimeTimeout(frames));
                 }
                 link.tick([HostInput::default(); 2]);
                 frames += 1;
             }
-            let connected = [0, 1].map(|seat| link.console(seat).read8(self.ram.link_state) == LINK_CONNECTED);
+            let connected = [0, 1].map(|seat| link.console(seat).read8(lays[seat].ram.link_state) == LINK_CONNECTED);
             // Retire the walk, keeping the lifecycle set: ov8 now sits on
             // the title's, field's and comm module's addresses.
             for seat in 0..2 {
                 link.console(seat)
-                    .set_traps(feed(self.lifecycle_traps(seat == 0, events, fired[seat].clone())));
+                    .set_traps(feed(seat, lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone())));
                 link.console(seat).set_traps7(Vec::new());
             }
             log::info!(
-                "{} priming: match type {match_type:?} (row {row}), round 1 after {frames} frames, link {connected:?}",
-                self.tag
+                "{:?} priming: match type {match_type:?} (row {row}), round 1 after {frames} frames, link {connected:?}",
+                lays.map(|l| l.tag)
             );
             Ok(())
         }
@@ -1225,12 +1253,9 @@ pub mod priming {
         /// into both, hand decisions across, and decide from fresh
         /// records the frame each console runs next. A function of RAM
         /// alone.
-        fn stage_records(&'static self, link: &mut Link) {
-            let ram = &self.ram;
-            let scene_battle = self.scenes.battle;
-            let stage = ram.feed_stage;
-            let in_battle = [0, 1].map(|c| link.console(c).read32(ram.scene) == scene_battle);
-            let own = [0, 1].map(|c| link.console(c).read32(stage + feed::OWN));
+        fn stage_records(lays: [&'static Layout; 2], link: &mut Link) {
+            let in_battle = [0, 1].map(|c| link.console(c).read32(lays[c].ram.scene) == lays[c].scenes.battle);
+            let own = [0, 1].map(|c| link.console(c).read32(lays[c].ram.feed_stage + feed::OWN));
 
             // Records: each console's newest, into both.
             for from in 0..2 {
@@ -1239,11 +1264,12 @@ pub mod priming {
                 }
                 let nds = link.console(from);
                 // The record was stored by the feed that last counted.
-                let pad = nds.read16(ram.battle + super::battle::OUT_RECORD);
+                let pad = nds.read16(lays[from].ram.battle + super::battle::OUT_RECORD);
                 // Its slot is its aid, as DataSharing files it; the
                 // battle side is a different thing.
-                let aid = (nds.read8(ram.comm_aid) & 1) as u32;
+                let aid = (nds.read8(lays[from].ram.comm_aid) & 1) as u32;
                 for to in 0..2 {
+                    let stage = lays[to].ram.feed_stage;
                     let nds = link.console(to);
                     let newest = stage + feed::record(aid, 0);
                     if nds.read32(newest) == own[from] && nds.read16(newest + 6) == 1 {
@@ -1265,12 +1291,13 @@ pub mod priming {
             // Decisions either console holds, onto the other.
             for slot in 0..4u32 {
                 let held = [
-                    self.read_decision_slot(link.console(0), slot),
-                    self.read_decision_slot(link.console(1), slot),
+                    lays[0].read_decision_slot(link.console(0), slot),
+                    lays[1].read_decision_slot(link.console(1), slot),
                 ];
                 match held {
                     [Some(a), Some(b)] if a.stamp == b.stamp => {
                         if a != b {
+                            let stage = lays[0].ram.feed_stage;
                             let nds = link.console(0);
                             let n = nds.read32(stage + feed::CONFLICTS);
                             nds.write32(stage + feed::CONFLICTS, n + 1);
@@ -1278,10 +1305,10 @@ pub mod priming {
                     }
                     [Some(a), Some(b)] => {
                         let (newer, to) = if a.stamp > b.stamp { (a, 1) } else { (b, 0) };
-                        self.write_decision(link.console(to), newer);
+                        lays[to].write_decision(link.console(to), newer);
                     }
-                    [Some(a), None] => self.write_decision(link.console(1), a),
-                    [None, Some(b)] => self.write_decision(link.console(0), b),
+                    [Some(a), None] => lays[1].write_decision(link.console(1), a),
+                    [None, Some(b)] => lays[0].write_decision(link.console(0), b),
                     [None, None] => {}
                 }
             }
@@ -1293,14 +1320,14 @@ pub mod priming {
             // trailing one's record arrives.
             for c in 0..2 {
                 let next = own[c];
-                if !in_battle[c] || next & 0xffff == 0 || self.read_decision(link.console(c), next).is_some() {
+                if !in_battle[c] || next & 0xffff == 0 || lays[c].read_decision(link.console(c), next).is_some() {
                     continue;
                 }
-                let Some(d) = self.choose(link.console(c), next, true) else {
+                let Some(d) = lays[c].choose(link.console(c), next, true) else {
                     continue;
                 };
                 for to in 0..2 {
-                    self.write_decision(link.console(to), d);
+                    lays[to].write_decision(link.console(to), d);
                 }
             }
         }
@@ -1308,9 +1335,10 @@ pub mod priming {
         /// Install the feed on a fresh pair: the between-ticks step and
         /// the traps (which the walk re-installs with its own sets).
         pub(super) fn arm_feed(&'static self, link: &mut Link) {
-            link.set_post_tick(Some(Box::new(move |link: &mut Link| self.stage_records(link))));
+            let lays = self.pair(link);
+            link.set_post_tick(Some(Box::new(move |link: &mut Link| Self::stage_records(lays, link))));
             for seat in 0..2 {
-                link.console(seat).set_traps(merge(self.feed_traps()));
+                link.console(seat).set_traps(merge(lays[seat].feed_traps()));
             }
         }
 
@@ -1318,7 +1346,7 @@ pub mod priming {
         /// frames, applied-decisions hash, own stamp, conflicts, direct
         /// frames from the freshest records).
         pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 6] {
-            let stage = self.ram.feed_stage;
+            let stage = layout_of(nds).unwrap_or(self).ram.feed_stage;
             [
                 feed::DIRECT,
                 feed::KEPT,

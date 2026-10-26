@@ -4,7 +4,7 @@
 //! and the two exchange inputs every tick as a lossless network would.
 //! A simple bot plays both seats until the game reports the match over.
 //!
-//!     headless_match <rom.nds> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR]
+//!     headless_match <rom.nds[+rom1.nds]> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR]
 //!
 //! mode 0 Practice / 1 Battle, subtype 0 one match / 1 best of three.
 //! Prints the walk's outcome, the lifecycle events Tango records, HP
@@ -84,7 +84,11 @@ fn main() {
         None => args,
     };
     let args: Vec<String> = args.into_iter().filter(|a| a != "--passive1").collect();
-    let rom = std::fs::read(&args[0]).expect("rom");
+    // `rom.nds` may be `rom0.nds+rom1.nds`: seat 1 on the other version.
+    let mut rom_paths = args[0].split('+');
+    let rom = std::fs::read(rom_paths.next().unwrap()).expect("rom");
+    let rom1 = rom_paths.next().map(|p| std::fs::read(p).expect("rom1"));
+    let rom1 = rom1.as_ref().unwrap_or(&rom);
     let saves = [
         std::fs::read(&args[1]).expect("save0"),
         std::fs::read(&args[2]).expect("save1"),
@@ -118,7 +122,7 @@ fn main() {
             let m = game
                 .pvp
                 .start(tango_match::StartConfig {
-                    roms: [&rom, &rom],
+                    roms: [&rom, rom1],
                     saves: [Some(&saves[0]), Some(&saves[1])],
                     rng_seed,
                     rtc,

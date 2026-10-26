@@ -231,17 +231,10 @@ impl tango_match::Backend for DsBackend {
     }
 
     fn start(&self, config: tango_match::StartConfig) -> Result<tango_match::Match, tango_match::Error> {
-        // Both consoles run the same cart, so the pair takes one image;
-        // the saves still differ, since each player brings their own.
-        // Two different carts (Star Force 3's Red Joker against Black
-        // Ace, say) can't share it: the other's save would be loaded
-        // into the wrong game.
-        if config.roms[0] != config.roms[1] {
-            return Err(tango_match::Error::Unsupported(
-                "both players need the same cart (version and region) on this console",
-            ));
-        }
-        let mut link = Link::new(config.roms[0], config.saves, config.rtc)
+        // Each console runs its own player's cart: usually the same
+        // one, but two versions that link with each other (Star Force
+        // 3's Red Joker and Black Ace) are two images.
+        let mut link = Link::new_pair(config.roms, config.saves, config.rtc)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(config.match_type));
         self.support.arm(&mut link);
@@ -280,7 +273,7 @@ impl tango_match::Backend for DsBackend {
     fn open_replay(&self, config: tango_match::ReplayConfig) -> Result<tango_match::ReplaySet, tango_match::Error> {
         let boot = Boot {
             support: self.support,
-            rom: config.roms[0].clone(),
+            roms: config.roms.clone(),
             saves: config.saves.clone(),
             rtc: config.rtc,
             match_type: config.match_type,
@@ -297,8 +290,8 @@ impl tango_match::Backend for DsBackend {
 /// same clock, same deterministic route.
 struct Boot {
     support: &'static (dyn GameSupport + Send + Sync),
-    /// The cart image — one, because both consoles run the same cart.
-    rom: Vec<u8>,
+    /// Each console's cart image, as the live match ran them.
+    roms: [Vec<u8>; 2],
     /// Per-seat saves as they stood when the match started.
     saves: [Vec<u8>; 2],
     /// The negotiated match clock, so the re-sim lands where the
@@ -382,8 +375,8 @@ impl Boot {
     /// the screens the live match did, so a replay of it fills the same
     /// pane and exports at the same size.
     fn pair(&self) -> Result<Link, tango_match::Error> {
-        let mut link = Link::new(
-            &self.rom,
+        let mut link = Link::new_pair(
+            [&self.roms[0], &self.roms[1]],
             [Some(self.saves[0].as_slice()), Some(self.saves[1].as_slice())],
             self.rtc,
         )
