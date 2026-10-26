@@ -103,8 +103,7 @@ pub static SF3_BA_US: Game = Game {
 
 /// Ryuusei no Rockman 3: Red Joker, Japan (Rev 1). Its own family, as
 /// with the other JP releases: netplay compatibility is family-scoped.
-/// No cart assets yet: the card names need the Japanese character
-/// table, so the editor shows the save without them.
+/// The cart's text is Japanese (see `dataview::rom::CRRJ_01`).
 pub static RNR3_RJ: Game = Game {
     family: &RNR3_FAMILY,
     variant: 0,
@@ -115,7 +114,12 @@ pub static RNR3_RJ: Game = Game {
     region: Region::JP,
 
     parse_save_fn: parse_save_red_joker,
-    load_rom_assets_fn: None,
+    load_rom_assets_fn: Some(|rom, _wram, _charset| {
+        tango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new(
+            &dataview::rom::CRRJ_01,
+            rom.to_vec(),
+        )))
+    }),
 
     pvp: &ENGINE_PVP_CRRJ_01,
     save_templates: None,
@@ -123,8 +127,7 @@ pub static RNR3_RJ: Game = Game {
     background: None,
 };
 
-/// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1). No cart assets yet,
-/// as for Red Joker.
+/// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1).
 pub static RNR3_BA: Game = Game {
     family: &RNR3_FAMILY,
     variant: 1,
@@ -135,7 +138,12 @@ pub static RNR3_BA: Game = Game {
     region: Region::JP,
 
     parse_save_fn: parse_save_black_ace,
-    load_rom_assets_fn: None,
+    load_rom_assets_fn: Some(|rom, _wram, _charset| {
+        tango_gamesupport_common_dataview::wrap_assets(Box::new(dataview::rom::Assets::new(
+            &dataview::rom::CRBJ_01,
+            rom.to_vec(),
+        )))
+    }),
 
     pvp: &ENGINE_PVP_CRBJ_01,
     save_templates: None,

@@ -33,6 +33,10 @@ pub struct Offsets {
     /// The version byte a card must carry (or 0xff, both) to go in a
     /// folder of this cart.
     version: u8,
+    /// How the cart's text is written: the JP carts' character codes are
+    /// Unicode's ([`decode_japanese`]), the US carts' ASCII's with a few
+    /// marks ([`decode`]).
+    japanese: bool,
     /// The message archives, and which of their message tables hold the
     /// cards' names and descriptions (from card 0).
     names: (&'static str, usize),
@@ -68,6 +72,7 @@ pub struct Offsets {
 pub static CRRE_00: Offsets = Offsets {
     cards: 0x020d18e4,
     version: 1,
+    japanese: false,
     names: ("/datbin/eng/mess_static.bin", 15),
     descriptions: ("/datbin/eng/mess_sub.bin", 1),
     pictures: "/datbin/com/card.bin",
@@ -93,6 +98,46 @@ pub static CRBE_00: Offsets = Offsets {
     noise_cards: 0x020e3f3c,
     ..CRRE_00
 };
+
+/// Ryuusei no Rockman 3: Red Joker, Japan (Rev 1). The JP files are in
+/// `/datbin/jpn/`, and three shared archives have entries the US ones
+/// lack before the ones read here: `mess_sub.bin` one (from table 10),
+/// `fieldobj.bin` one, `subscreen.bin` four. The tables are found by
+/// matching the US carts' (the RE notes' extracts), the stats by
+/// the RE notes' addresses (`gAbilityEffects`, `gNoiseCards`).
+pub static CRRJ_01: Offsets = Offsets {
+    cards: 0x020ca93c,
+    version: 1,
+    japanese: true,
+    names: ("/datbin/jpn/mess_static.bin", 15),
+    descriptions: ("/datbin/jpn/mess_sub.bin", 1),
+    pictures: "/datbin/com/card.bin",
+    marks: ("/datbin/jpn/subscreen_local.bin", 3),
+    infotbl: "/datbin/com/subscreen_infotbl.bin",
+    ability_effects: 0x020d25cc,
+    noise_cards: 0x020dcfd8,
+    ability_names: ("/datbin/jpn/mess_static.bin", 13),
+    ability_descriptions: ("/datbin/jpn/mess_sub.bin", 7),
+    noise_card_names: ("/datbin/jpn/mess_sub.bin", 68),
+    mega_weapon_names: ("/datbin/jpn/mess_static.bin", 9),
+    mega_weapon_descriptions: ("/datbin/jpn/mess_sub.bin", 4),
+    portraits: ("/datbin/com/fieldobj.bin", 523, 604),
+    noise_art: ("/datbin/com/subscreen.bin", 227, 34),
+};
+
+/// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1): JP Red Joker's files,
+/// the ARM9 image 0x18 bytes shorter before the tables, as in the US.
+pub static CRBJ_01: Offsets = Offsets {
+    cards: 0x020ca924,
+    version: 0,
+    ability_effects: 0x020d25b4,
+    noise_cards: 0x020dcfb8,
+    ..CRRJ_01
+};
+
+/// The ability names' entry Red Joker shows for Ace Program: after
+/// the effects' own, in every version.
+const JOKER_PROGRAM_NAME: usize = 146;
 
 /// Ability IDs: 0x3800 up, one per effect and level.
 pub const FIRST_ABILITY: u16 = 0x3800;
@@ -294,6 +339,29 @@ fn decode(codes: &[u16]) -> String {
             0x2163 => text.push_str("[GX]"),
             0xff1f => text.push('?'),
             _ => {}
+        }
+    }
+    text.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n")
+}
+
+/// A JP cart's message. Its character codes are Unicode code points
+/// (TextPet's `rnr3-utf8.tbl` differs from Unicode only in the marks):
+/// kana and kanji, full-width digits and letters, 0xff3f the padding
+/// space. The marks are the US carts' codes. Control codes (0xe000 up
+/// to the full-width forms) drop out, and so does the padding at the
+/// ends of a description's lines.
+fn decode_japanese(codes: &[u16]) -> String {
+    let mut text = String::new();
+    for &code in codes {
+        match code {
+            0x0a => text.push('\n'),
+            0xff3f => text.push('\u{3000}'),
+            0x5d50 => text.push_str("[V2]"),
+            0x25c7 => text.push_str("[V3]"),
+            0x2165 => text.push_str("[GA]"),
+            0x2163 => text.push_str("[GX]"),
+            0x0000..=0x001f | 0xe000..=0xf8ff => {}
+            c => text.extend(char::from_u32(c as u32)),
         }
     }
     text.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n")
@@ -531,6 +599,8 @@ pub struct Assets {
     mega_weapons: Vec<MegaWeapon>,
     /// By Noise form; empty if the cart's files don't decode.
     noise_art: Vec<NoiseArt>,
+    /// Ace Program's name on Red Joker, from the ability names' table.
+    joker_program: String,
 }
 
 impl Assets {
@@ -561,7 +631,7 @@ impl Assets {
             message_table(cart.file(file), index)
                 .unwrap_or_default()
                 .iter()
-                .map(|m| decode(m))
+                .map(|m| if offsets.japanese { decode_japanese(m) } else { decode(m) })
                 .collect::<Vec<_>>()
         };
         let marks = archive_entry(cart.file(offsets.marks.0), offsets.marks.1)
@@ -672,7 +742,13 @@ impl Assets {
             noise_cards,
             mega_weapons,
             noise_art,
+            joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
         }
+    }
+
+    /// What Red Joker calls Ace Program (JokrPrgm, ジョーカーＰＧＭ).
+    pub fn joker_program(&self) -> &str {
+        &self.joker_program
     }
 
     /// A Noise form's pictures (0 none ... 11 Rogue).
@@ -904,6 +980,60 @@ mod tests {
         assert!(assets.element_icon(3).is_some());
     }
 
+    /// Against real JP carts in `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`; the
+    /// names as the RE notes' `text/jpn` has them.
+    #[test]
+    #[ignore = "needs SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
+    fn real_carts_jp() {
+        for (offsets, var, joker) in [(&CRRJ_01, "SF3_ROM_RJ_JP", true), (&CRBJ_01, "SF3_ROM_BA_JP", false)] {
+            let assets = Assets::new(offsets, std::fs::read(std::env::var(var).unwrap()).unwrap());
+            let card = |id| assets.chip(id).unwrap();
+            assert_eq!(card(0x001).name().as_deref(), Some("キャノン"));
+            assert_eq!(
+                card(0x001).description().as_deref(),
+                Some("前方の敵１体を攻撃！\nヒットさせると\u{3000}１マス\nおくに\u{3000}ふきとばす！")
+            );
+            assert_eq!(card(0x001).attack_power(), 40);
+            assert_eq!(assets.chip_is_legal(0x0c4), !joker);
+            assert_eq!(card(0x0ce).library_sort_order(), Some(397));
+            assert_eq!(assets.num_white_card_sets(), 97);
+            assert_eq!(assets.abilities().len(), NUM_ABILITIES);
+            assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
+            assert_eq!(assets.noise_card(0x43).unwrap().name, "エンプティーＮ");
+            assert_eq!(assets.joker_program(), "ジョーカーＰＧＭ");
+            assert!(!assets.mega_weapon(0x1812).unwrap().name.is_empty());
+            for form in 0..NUM_NOISE_FORMS {
+                let art = assets.noise_art(form).unwrap();
+                assert_eq!(art.portrait.dimensions(), (40, 48));
+                assert_eq!(art.card.dimensions(), (40, 48));
+                assert_eq!(art.symbol.dimensions(), (48, 40));
+            }
+            assert!(assets.element_icon(3).is_some());
+            assert!((0..assets.num_chips()).any(|id| assets.card_marks(id).contains(&MARK_SWORD)));
+            eprintln!(
+                "{var}: {:?} / {:?} / {:?} / {:?} / {:?}",
+                card(0x0c4).name(),
+                card(0x18d).name(),
+                assets.ability(0x3892).map(|a| &a.name),
+                assets.mega_weapon(0x1812).map(|w| &w.name),
+                assets.ability(0x3892).map(|a| &a.description),
+            );
+            if let Ok(dir) = std::env::var("SF3_ART_OUT") {
+                for form in 0..NUM_NOISE_FORMS {
+                    let art = assets.noise_art(form).unwrap();
+                    art.portrait.save(format!("{dir}/{var}_portrait_{form:02}.png")).unwrap();
+                    art.card.save(format!("{dir}/{var}_card_{form:02}.png")).unwrap();
+                    art.symbol.save(format!("{dir}/{var}_symbol_{form:02}.png")).unwrap();
+                }
+                for frame in 0..10 {
+                    if let Some(mark) = assets.mark(frame) {
+                        mark.save(format!("{dir}/{var}_mark{frame}.png")).unwrap();
+                    }
+                }
+            }
+        }
+    }
+
     /// Against a real cart in `SF3_ROM` (RJ US).
     #[test]
     #[ignore = "needs SF3_ROM"]
@@ -961,6 +1091,7 @@ mod tests {
         let names: Vec<_> = set.iter().map(|&c| card(c as usize).name().unwrap()).collect();
         assert_eq!(names, ["Bushido3", "Bushido3", "Bushido2", "Bushido1"]);
         // Abilities: 0x3892 is UndrShrt's level 1; SprArmr level 1 costs 700.
+        assert_eq!(assets.joker_program(), "JokrPrgm");
         let undershirt = assets.ability(0x3892).unwrap();
         assert_eq!((undershirt.effect, undershirt.level, undershirt.name.as_str()), (0x3800, 1, "UndrShrt"));
         assert_eq!(assets.ability(0x3896).unwrap().capacity, 700);

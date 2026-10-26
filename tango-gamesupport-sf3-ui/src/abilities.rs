@@ -66,8 +66,8 @@ fn group(cart: &rom::Assets, id: u16) -> u8 {
 }
 
 fn name(cart: &rom::Assets, joker: bool, id: u16) -> String {
-    if joker && cart.ability(id).is_some_and(|a| a.effect == ACE_PROGRAM) {
-        return "JokrPrgm".into();
+    if joker && cart.ability(id).is_some_and(|a| a.effect == ACE_PROGRAM) && !cart.joker_program().is_empty() {
+        return cart.joker_program().to_owned();
     }
     cart.ability(id)
         .map(|a| a.name.clone())
