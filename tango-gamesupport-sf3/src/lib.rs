@@ -27,6 +27,7 @@ const MATCH_TYPES: &[usize] = &[2, 2];
 /// The melonDS engine over each cart's priming walk.
 static ENGINE_PVP_CRRE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_RJ);
 static ENGINE_PVP_CRBE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_BA);
+static ENGINE_PVP_CRRJ_01: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::JP_RJ);
 
 /// A dump is recognized by the build tag at the head of the flash. The
 /// tag names the version, not the region, so the other version's dump is
@@ -99,6 +100,28 @@ pub static SF3_BA_US: Game = Game {
     background: None,
 };
 
+/// Ryuusei no Rockman 3: Red Joker, Japan (Rev 1). Its own family, as
+/// with the other JP releases: netplay compatibility is family-scoped.
+/// No cart assets yet: the card names need the Japanese character
+/// table, so the editor shows the save without them.
+pub static RNR3_RJ: Game = Game {
+    family: &RNR3_FAMILY,
+    variant: 0,
+    rom_code: b"CRRJ",
+    revision: 0x01,
+    crc32: 0xfa95_c5a4,
+    rom_size: 0x0200_0000,
+    region: Region::JP,
+
+    parse_save_fn: parse_save_red_joker,
+    load_rom_assets_fn: None,
+
+    pvp: &ENGINE_PVP_CRRJ_01,
+    save_templates: None,
+    logo_image: None,
+    background: None,
+};
+
 pub static SF3_FAMILY: Family = Family {
     id: "sf3",
     games: &[&SF3_RJ_US, &SF3_BA_US],
@@ -107,5 +130,13 @@ pub static SF3_FAMILY: Family = Family {
     translations: &[("en-US", include_str!("../locales/en-US/sf3.ftl"))],
 };
 
+pub static RNR3_FAMILY: Family = Family {
+    id: "rnr3",
+    games: &[&RNR3_RJ],
+    match_types: MATCH_TYPES,
+    players_colored_by_seat: false,
+    translations: &[("en-US", include_str!("../locales/en-US/rnr3.ftl"))],
+};
+
 /// Every game family this crate provides.
-pub static FAMILIES: &[&Family] = &[&SF3_FAMILY];
+pub static FAMILIES: &[&Family] = &[&SF3_FAMILY, &RNR3_FAMILY];

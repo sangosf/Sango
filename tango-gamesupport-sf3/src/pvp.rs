@@ -94,6 +94,12 @@ pub static US_BA: Pvp = Pvp {
     direct_input: None,
 };
 
+/// JP Red Joker's: the feed follows the setting.
+pub static JP_RJ: Pvp = Pvp {
+    layout: &priming::JP_RJ,
+    direct_input: None,
+};
+
 impl Pvp {
     fn direct(&self) -> bool {
         self.direct_input.unwrap_or_else(direct_input)
@@ -482,6 +488,61 @@ pub mod priming {
             logo:               0x0201_3db5,
             title:              0x0201_3f05,
             battle:             0x0201_4799,
+        },
+    };
+
+    /// JP Red Joker (`CRRJ`, rev 1): RJ US's code, moved (main image
+    /// +0x10 around the pad refresh, overlays mostly 0x6100 lower, the
+    /// field and comm module 0x8140 lower); ported like US_BA. The title
+    /// overlay's file select and NEW GAME / CONTINUE are the same code
+    /// with a differently laid out pool, matched by hand. The message
+    /// printer is 0x80 bytes shorter (its flags at +0x1f2, not +0x272),
+    /// checked on the live save prompt.
+    #[rustfmt::skip]
+    pub static JP_RJ: Layout = Layout {
+        tag: "sf3 rj jp",
+        code: CodeOffsets {
+            movie_skip:         Gate { site: 0x0212_6b14, guard: 0x8841_4807, target: 0x0212_6b1e },
+            title_start:        Gate { site: 0x0212_761a, guard: 0x8841_4815, target: 0x0212_7624 },
+            file_select:        Gate { site: 0x0212_775e, guard: 0xd007_4201, target: 0x0212_7762 },
+            continue_:          Gate { site: 0x0212_7ad4, guard: 0xd00a_4201, target: 0x0212_7ad8 },
+            field_menu_button:  Gate { site: 0x0215_e860, guard: 0xfe2c_f6cf, target: 0x0215_e876 },
+            field_menu_network: Gate { site: 0x0215_ebfe, guard: 0x2001_8a61, target: 0x0215_ec06 },
+            net_top:            Gate { site: 0x0215_f668, guard: 0x1c28_d00a, target: 0x0215_f66a },
+            ds_wireless:        Gate { site: 0x0216_0004, guard: 0x1c20_d00a, target: 0x0216_0006 },
+            host_client:        Gate { site: 0x0216_0c98, guard: 0x1c28_d00a, target: 0x0216_0c9a },
+            client_list:        Gate { site: 0x0216_1db6, guard: 0x1c28_d00b, target: 0x0216_1db8 },
+            modes:              Gate { site: 0x0216_2c0c, guard: 0x4879_d010, target: 0x0216_2c0e },
+            pad_refresh_ret:    0x0201_37ee,
+            runner_after_call:  0x0201_084a,
+            printer_typing:     0x0200_e195,
+            round_start:        0x0212_717a,
+            round_outcome:      0x0212_748c,
+            match_end:          [(0x0212_78f8, 4), (0x0212_7650, 5)],
+            pad_feed:           Gate { site: 0x0212_694c, guard: 0x4d25_b538, target: 0 },
+        },
+        ram: RAMOffsets {
+            scene:              0x020f_2c60,
+            pressed:            0x020e_2fe2,
+            printer_flags:      0x0210_f4ae,
+            printer_state:      0x0210_f2c4,
+            printer_delay:      0x0210_f2ce,
+            logo_delay:         0x0212_6816,
+            title_delay:        0x0212_85fe,
+            fade_durations:     [0x020f_03e0, 0x020f_03ec],
+            rngs:               [0x0210_2b84, 0x0210_2b94],
+            link_state:         0x0211_19c4,
+            link_step:          0x0211_19d9,
+            battle:             0x0218_32cc,
+            players:            0x0218_f7e4,
+            feed_stage:         0x0210_667c,
+            comm_aid:           0x0210_65ec,
+            comm_object:        0x021a_8f30,
+        },
+        scenes: Scenes {
+            logo:               0x0201_3dc5,
+            title:              0x0201_3f15,
+            battle:             0x0201_47a9,
         },
     };
 
