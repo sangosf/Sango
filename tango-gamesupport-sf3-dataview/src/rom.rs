@@ -152,6 +152,13 @@ pub static CRBJ_01: Offsets = Offsets {
     ..CRRJ_01
 };
 
+/// Cards whose own name and description entries are "????": Crimson
+/// Meteor and Acid Arrest, which the game names by the entries of these
+/// IDs (CrmsnMteor / メテオオブクリムゾン, AcidArrest / アシッドイリーガル).
+const SHOWN_AS: [(usize, usize); 2] = [(0x0ce, 0x53d), (0x0cf, 0x53e)];
+/// The first ID of the second name and description tables.
+const FIRST_SPECIAL_ID: usize = 0x500;
+
 /// The Purposes: 0 Ultimate Battle Master ... 9 Ultimate Finalize.
 pub const NUM_PURPOSES: usize = 10;
 /// Where the Purposes' names start in their message table.
@@ -777,11 +784,29 @@ impl Assets {
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
 
+        // The two cards whose own entries are "????" are named in the
+        // next tables, the ones for IDs 0x500 up (Brother and server
+        // cards): mess_static 16 / mess_sub 2, as the game's lists show
+        // them.
+        let mut names = text(offsets.names);
+        let mut descriptions = text(offsets.descriptions);
+        let names_500 = text((offsets.names.0, offsets.names.1 + 1));
+        let descriptions_500 = text((offsets.descriptions.0, offsets.descriptions.1 + 1));
+        for (card, shown_as) in SHOWN_AS {
+            let at = shown_as - FIRST_SPECIAL_ID;
+            if let (Some(name), Some(shown)) = (names.get_mut(card), names_500.get(at)) {
+                *name = shown.clone();
+            }
+            if let (Some(description), Some(shown)) = (descriptions.get_mut(card), descriptions_500.get(at)) {
+                *description = shown.clone();
+            }
+        }
+
         Self {
             offsets,
             cards,
-            names: text(offsets.names),
-            descriptions: text(offsets.descriptions),
+            names,
+            descriptions,
             pictures,
             marks,
             white_cards,
@@ -1079,6 +1104,9 @@ mod tests {
             assert_eq!(card(0x001).attack_power(), 40);
             assert_eq!(assets.chip_is_legal(0x0c4), !joker);
             assert_eq!(card(0x0ce).library_sort_order(), Some(397));
+            assert_eq!(card(0x0ce).name().as_deref(), Some("メテオオブクリムゾン"));
+            assert_eq!(card(0x0cf).name().as_deref(), Some("アシッドイリーガル"));
+            assert!(card(0x0cf).description().is_some_and(|d| d.starts_with("ぼうそうしたアシッドが")));
             assert_eq!(assets.num_white_card_sets(), 97);
             assert_eq!(assets.abilities().len(), NUM_ABILITIES);
             assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
@@ -1149,6 +1177,14 @@ mod tests {
         assert_eq!(card(0x001).library_sort_order(), Some(1));
         assert_eq!(card(0x110).library_sort_order(), Some(4));
         assert_eq!(card(0x0ce).library_sort_order(), Some(397));
+        assert_eq!(card(0x0ce).name().as_deref(), Some("CrmsnMteor"));
+        assert_eq!(card(0x0cf).name().as_deref(), Some("AcidArrest"));
+        assert_eq!(
+            card(0x0ce).description().as_deref(),
+            Some("Dbl shot of
+CrimsnDragn
+DstryrBreath")
+        );
         assert!(assets.chip_is_legal(0x001));
         // Support cards carry class 0 and go in folders too.
         assert_eq!(card(0x089).name().as_deref(), Some("Invisible"));
