@@ -456,11 +456,17 @@ const PROFILE_WHITE_CARD: usize = 0x69;
 /// A save text char: 0xff in the high byte and the char's code - 0x20
 /// in the low byte. The codes are ASCII's from 0x21 to 0x7e, except 0x5c
 /// is ¥ and 0x5f the space, and Latin-1's from 0xa1, except 0xa5 is a
-/// symbol, 0xc6 Œ and 0xe6 œ (TextPet's US table).
+/// symbol, 0xc6 Œ and 0xe6 œ (TextPet's US table). That is Unicode's
+/// full-width forms for ASCII, and the JP carts write the rest of their
+/// text as Unicode too: kana, kanji and punctuation are their own code
+/// points.
 fn decode_char(c: u16) -> char {
     let code = (c & 0xff) as u32 + 0x20;
     if c >> 8 != 0xff {
-        return '?';
+        return Some(c as u32)
+            .filter(|c| (0x20..0xd800).contains(c))
+            .and_then(char::from_u32)
+            .unwrap_or('?');
     }
     match code {
         0x5c => '¥',
@@ -472,8 +478,17 @@ fn decode_char(c: u16) -> char {
     }
 }
 
+/// The JP text the editor writes as itself: dashes and ellipses, the
+/// ideographic space and punctuation, kana, and the kanji.
+fn is_japanese(c: u32) -> bool {
+    matches!(c, 0x2010..=0x2026 | 0x3000..=0x30ff | 0x4e00..=0x9fff)
+}
+
 /// The save char for `ch` ([`decode_char`]), if the game has one.
 fn encode_char(ch: char) -> Option<u16> {
+    if is_japanese(ch as u32) {
+        return Some(ch as u16);
+    }
     let code = match ch {
         '¥' => 0x5c,
         ' ' => 0x5f,
@@ -509,19 +524,22 @@ pub struct Save {
 
 impl Save {
     /// Recognize a dump and decode its DATA01. Shorter dumps are padded
-    /// with erased flash, the way a trimmed dump would be; anything longer
-    /// than the flash is not one of this cart's saves.
+    /// with erased flash, the way a trimmed dump would be. Longer dumps
+    /// (emulators that give the cart a bigger chip) are taken when all
+    /// they hold past the flash is erased, and keep their length.
     pub fn new(buf: &[u8]) -> Result<Self, Error> {
         Self::open(buf, 0)
     }
 
     /// Recognize a dump and decode one of its files (0 DATA01, 1 DATA02).
     pub fn open(buf: &[u8], file: usize) -> Result<Self, Error> {
-        if buf.len() > SIZE {
+        if buf.get(SIZE..).is_some_and(|rest| rest.iter().any(|&b| b != 0xff)) {
             return Err(Error::InvalidSize(buf.len()));
         }
         let mut flash = buf.to_vec();
-        flash.resize(SIZE, 0xff);
+        if flash.len() < SIZE {
+            flash.resize(SIZE, 0xff);
+        }
         let version = if flash.starts_with(TAG_RED_JOKER) {
             Version::RedJoker
         } else if flash.starts_with(TAG_BLACK_ACE) {
@@ -1099,9 +1117,16 @@ mod tests {
             assert_eq!(encode_char(ch).map(decode_char), Some(ch), "{ch:?}");
         }
         assert_eq!(encode_char(' '), Some(0xff3f), "the space is code 0x5f");
-        for ch in ['_', '\\', 'Æ', 'あ', '\n'] {
+        for ch in ['_', '\\', 'Æ', '\n'] {
             assert_eq!(encode_char(ch), None, "{ch:?}");
         }
+        // JP text is its own code points (a JP save's folder name:
+        // スバルフォルダ, 0x30b9 ...).
+        for ch in "あスバル星河　‐".chars() {
+            assert_eq!(encode_char(ch).map(decode_char), Some(ch), "{ch:?}");
+        }
+        assert_eq!(encode_char('ス'), Some(0x30b9));
+        assert_eq!(decode_char(0x0005), '?');
     }
 
     /// A Brother's text and number fields written into each dump in
@@ -1334,6 +1359,22 @@ mod tests {
         dump[0] = b'x';
         assert!(Save::new(&dump).is_err());
         assert!(Save::new(&vec![0u8; SIZE + 1]).is_err());
+    }
+
+    /// A 512 KB dump whose upper half is erased (what some emulators
+    /// write) is this flash, and an edit keeps its length.
+    #[test]
+    fn takes_a_longer_dump_with_its_rest_erased() {
+        use save::Save as _;
+        let mut dump = flash_with(&vec![0u8; DATA_SIZE]);
+        dump.resize(2 * SIZE, 0xff);
+        let mut save = Save::new(&dump).unwrap();
+        save.set_zenny(1234);
+        let out = save.to_sram_dump();
+        assert_eq!(out.len(), 2 * SIZE);
+        assert_eq!(Save::new(&out).unwrap().zenny(), 1234);
+        dump[SIZE + 7] = 0;
+        assert!(Save::new(&dump).is_err());
     }
 
     #[test]
