@@ -100,6 +100,12 @@ pub static JP_RJ: Pvp = Pvp {
     direct_input: None,
 };
 
+/// JP Black Ace's: the feed follows the setting.
+pub static JP_BA: Pvp = Pvp {
+    layout: &priming::JP_BA,
+    direct_input: None,
+};
+
 impl Pvp {
     fn direct(&self) -> bool {
         self.direct_input.unwrap_or_else(direct_input)
@@ -538,6 +544,56 @@ pub mod priming {
             feed_stage:         0x0210_667c,
             comm_aid:           0x0210_65ec,
             comm_object:        0x021a_8f30,
+        },
+        scenes: Scenes {
+            logo:               0x0201_3dc5,
+            title:              0x0201_3f15,
+            battle:             0x0201_47a9,
+        },
+    };
+
+    /// JP Black Ace (`CRBJ`, rev 1): JP Red Joker's code, mostly 0x20
+    /// bytes lower, with the same shorter printer.
+    #[rustfmt::skip]
+    pub static JP_BA: Layout = Layout {
+        tag: "sf3 ba jp",
+        code: CodeOffsets {
+            movie_skip:         Gate { site: 0x0212_6af4, guard: 0x8841_4807, target: 0x0212_6afe },
+            title_start:        Gate { site: 0x0212_75fa, guard: 0x8841_4815, target: 0x0212_7604 },
+            file_select:        Gate { site: 0x0212_773e, guard: 0xd007_4201, target: 0x0212_7742 },
+            continue_:          Gate { site: 0x0212_7ab4, guard: 0xd00a_4201, target: 0x0212_7ab8 },
+            field_menu_button:  Gate { site: 0x0215_e840, guard: 0xfe30_f6cf, target: 0x0215_e856 },
+            field_menu_network: Gate { site: 0x0215_ebde, guard: 0x2001_8a61, target: 0x0215_ebe6 },
+            net_top:            Gate { site: 0x0215_f648, guard: 0x1c28_d00a, target: 0x0215_f64a },
+            ds_wireless:        Gate { site: 0x0215_ffe4, guard: 0x1c20_d00a, target: 0x0215_ffe6 },
+            host_client:        Gate { site: 0x0216_0c78, guard: 0x1c28_d00a, target: 0x0216_0c7a },
+            client_list:        Gate { site: 0x0216_1d96, guard: 0x1c28_d00b, target: 0x0216_1d98 },
+            modes:              Gate { site: 0x0216_2bec, guard: 0x4879_d010, target: 0x0216_2bee },
+            pad_refresh_ret:    0x0201_37ee,
+            runner_after_call:  0x0201_084a,
+            printer_typing:     0x0200_e195,
+            round_start:        0x0212_715a,
+            round_outcome:      0x0212_746c,
+            match_end:          [(0x0212_78d8, 4), (0x0212_7630, 5)],
+            pad_feed:           Gate { site: 0x0212_692c, guard: 0x4d25_b538, target: 0 },
+        },
+        ram: RAMOffsets {
+            scene:              0x020f_2c40,
+            pressed:            0x020e_2fc2,
+            printer_flags:      0x0210_f48e,
+            printer_state:      0x0210_f2a4,
+            printer_delay:      0x0210_f2ae,
+            logo_delay:         0x0212_67f6,
+            title_delay:        0x0212_85de,
+            fade_durations:     [0x020f_03c0, 0x020f_03cc],
+            rngs:               [0x0210_2b64, 0x0210_2b74],
+            link_state:         0x0211_19a4,
+            link_step:          0x0211_19b9,
+            battle:             0x0218_328c,
+            players:            0x0218_f7a4,
+            feed_stage:         0x0210_665c,
+            comm_aid:           0x0210_65cc,
+            comm_object:        0x021a_8ef0,
         },
         scenes: Scenes {
             logo:               0x0201_3dc5,

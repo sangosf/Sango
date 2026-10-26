@@ -28,6 +28,7 @@ const MATCH_TYPES: &[usize] = &[2, 2];
 static ENGINE_PVP_CRRE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_RJ);
 static ENGINE_PVP_CRBE_00: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::US_BA);
 static ENGINE_PVP_CRRJ_01: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::JP_RJ);
+static ENGINE_PVP_CRBJ_01: tango_backend_melonds::DsBackend = tango_backend_melonds::DsBackend::new(&pvp::JP_BA);
 
 /// A dump is recognized by the build tag at the head of the flash. The
 /// tag names the version, not the region, so the other version's dump is
@@ -122,6 +123,26 @@ pub static RNR3_RJ: Game = Game {
     background: None,
 };
 
+/// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1). No cart assets yet,
+/// as for Red Joker.
+pub static RNR3_BA: Game = Game {
+    family: &RNR3_FAMILY,
+    variant: 1,
+    rom_code: b"CRBJ",
+    revision: 0x01,
+    crc32: 0xb1e3_225d,
+    rom_size: 0x0200_0000,
+    region: Region::JP,
+
+    parse_save_fn: parse_save_black_ace,
+    load_rom_assets_fn: None,
+
+    pvp: &ENGINE_PVP_CRBJ_01,
+    save_templates: None,
+    logo_image: None,
+    background: None,
+};
+
 pub static SF3_FAMILY: Family = Family {
     id: "sf3",
     games: &[&SF3_RJ_US, &SF3_BA_US],
@@ -132,7 +153,7 @@ pub static SF3_FAMILY: Family = Family {
 
 pub static RNR3_FAMILY: Family = Family {
     id: "rnr3",
-    games: &[&RNR3_RJ],
+    games: &[&RNR3_RJ, &RNR3_BA],
     match_types: MATCH_TYPES,
     players_colored_by_seat: false,
     translations: &[("en-US", include_str!("../locales/en-US/rnr3.ftl"))],
