@@ -90,7 +90,7 @@ impl GameSaveEditor for Ui {
     fn tab_as_text(&self, lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
         match tab {
             Tab::Abilities => abilities::as_text(loaded),
-            Tab::NoiseCards => noise_cards::as_text(loaded),
+            Tab::NoiseCards => noise_cards::as_text(lang, loaded),
             Tab::Brothers => brothers::as_text(loaded),
             Tab::Purpose => purpose::as_text(lang, loaded),
             Tab::WhiteCards => white_cards::as_text(lang, loaded),

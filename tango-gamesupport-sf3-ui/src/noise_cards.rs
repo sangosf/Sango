@@ -2,7 +2,8 @@
 //! Folder tab, each as its suit and rank, its name and the effect it
 //! gives ("♥ 3 TaursFireN / SprArmr", "★" for the Jokers). The game keeps no other list of
 //! them, so the editor is the folder editor's two panes: the slots on
-//! the left, all 100 cards on the right.
+//! the left, all 100 cards on the right. Under the cards, their Noise
+//! Hand: the hand they make and what it adds.
 
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::SetNoiseCards;
+use tango_gamesupport_sf3_dataview::noise::{self, Hand};
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_NOISE_SLOTS};
 use unic_langid::LanguageIdentifier;
@@ -106,13 +108,83 @@ fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Act
     .into()
 }
 
+fn hand_name(lang: &LanguageIdentifier, hand: Hand) -> String {
+    match hand {
+        Hand::Nothing => t!(lang, "noise-card-hand-nothing"),
+        Hand::TwoPair => t!(lang, "noise-card-hand-two-pair"),
+        Hand::ThreeOfAKind => t!(lang, "noise-card-hand-three-of-a-kind"),
+        Hand::FourOfAKind => t!(lang, "noise-card-hand-four-of-a-kind"),
+        Hand::FiveOfAKind => t!(lang, "noise-card-hand-five-of-a-kind"),
+        Hand::Straight => t!(lang, "noise-card-hand-straight"),
+        Hand::Flush => t!(lang, "noise-card-hand-flush"),
+        Hand::FullHouse => t!(lang, "noise-card-hand-full-house"),
+        Hand::StraightFlush => t!(lang, "noise-card-hand-straight-flush"),
+        Hand::RoyalStraightFlush => t!(lang, "noise-card-hand-royal-straight-flush"),
+    }
+}
+
+fn ability_name(cart: &rom::Assets, id: u16) -> String {
+    cart.ability(id)
+        .map(|a| a.name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("{id:#06x}"))
+}
+
+/// The Noise Hand as one line, "Full House: HP+500", with no hand the
+/// bugs ("No hand: HP Bug1, BstrBug1"); `None` without cards.
+fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) -> Option<String> {
+    let cards: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
+    if cards.is_empty() {
+        return None;
+    }
+    let hand = noise::noise_hand(&cards);
+    let name = hand_name(lang, hand.hand);
+    Some(if hand.bonus.is_empty() {
+        match hand.hand {
+            Hand::Nothing => name,
+            _ => t!(lang, "noise-card-hand-no-bonus", hand = name),
+        }
+    } else {
+        let bonus: Vec<String> = hand.bonus.iter().map(|&a| ability_name(cart, a)).collect();
+        t!(lang, "noise-card-hand-bonus", hand = name, bonus = bonus.join(", "))
+    })
+}
+
+/// The Noise Hand, under its own header: as tall as it needs, or with
+/// `fill` the rest of the column's height.
+fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16], fill: bool) -> Element<'a, Action> {
+    let header = container(text(t!(lang, "noise-card-hand")).size(TEXT_BODY))
+        .width(Fill)
+        .padding(style::HEADER_PADDING);
+    let line = match hand_line(lang, cart, equipped) {
+        Some(line) => text(line).size(TEXT_BODY),
+        None => text(t!(lang, "noise-card-hand-none"))
+            .size(TEXT_BODY)
+            .style(muted_text_style),
+    };
+    let inner = row![line.width(Fill)]
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center)
+        .padding([3, 12]);
+    let list = column![edit_row_wrap(container(inner).into(), None, 0, None)];
+    if fill {
+        return editor_pane(header, list);
+    }
+    container(column![header, list])
+        .width(Fill)
+        .height(Length::Shrink)
+        .style(widgets::pane)
+        .into()
+}
+
 /// The read-only tab: the equipped cards, one row each, the way the
-/// folder lists its cards.
+/// folder lists its cards, and the Noise Hand under them.
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
     let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let equipped = packed(save, cart);
+    let hand = hand_pane(lang, cart, &equipped, false);
     let header = container(
         row![
             text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY),
@@ -137,7 +209,11 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let row = edit_row_wrap(container(inner).into(), None, i, None);
         list = list.push(with_description(cart, card, None, row));
     }
-    container(column![header, list]).width(Fill).style(widgets::pane).into()
+    let cards = container(column![header, list])
+        .width(Fill)
+        .height(Length::Shrink)
+        .style(widgets::pane);
+    column![cards, hand].spacing(style::PANE_GAP).width(Fill).into()
 }
 
 /// An edit that changes nothing: what a drag that didn't end in a drop
@@ -221,7 +297,18 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
+    // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
+    let slots_pane = container(column![
+        container(header).width(Fill).padding(style::HEADER_PADDING),
+        slots
+    ])
+    .width(Fill)
+    .height(Length::Shrink)
+    .style(widgets::pane);
+    let left = column![slots_pane, hand_pane(lang, cart, &equipped, true)]
+        .spacing(style::PANE_GAP)
+        .width(Fill)
+        .height(Fill);
 
     // ----- Right pane: the library -----
     let filter = edit.noise_card_filter.to_lowercase();
@@ -257,7 +344,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         sort_label,
         Action::NoiseCardSortChanged,
     );
-    editor_panes(slots_pane, editor_pane(library_header, library))
+    editor_panes(left.into(), editor_pane(library_header, library))
 }
 
 fn sort_label(sort: NoiseCardSort, lang: &LanguageIdentifier) -> String {
@@ -332,15 +419,19 @@ fn library_row<'a>(
     with_description(cart, card, issue, row)
 }
 
-/// The tab as text: a card a line.
-pub fn as_text(loaded: &OpenSave) -> Option<String> {
+/// The tab as text: a card a line, then the Noise Hand.
+pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
     let (save, cart) = (save_of(loaded)?, cart_of(loaded)?);
+    let equipped = packed(save, cart);
     let mut out = String::new();
-    for n in packed(save, cart) {
+    for &n in &equipped {
         if let Some(card) = cart.noise_card(n as usize) {
             out.push_str(&label(cart, card));
             out.push('\n');
         }
+    }
+    if let Some(line) = hand_line(lang, cart, &equipped) {
+        out.push_str(&format!("\n{}: {line}\n", t!(lang, "noise-card-hand")));
     }
     Some(out)
 }

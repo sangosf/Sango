@@ -167,6 +167,20 @@ noise-card-sort-name = Name
 noise-card-sort-effect = Effect
 noise-card-cannot-add-full = Cannot add: all 5 slots are taken.
 noise-card-equipped = Already equipped.
+noise-card-hand = Noise Hand
+noise-card-hand-none = None
+noise-card-hand-bonus = { $hand }: { $bonus }
+noise-card-hand-no-bonus = { $hand }: no bonus
+noise-card-hand-nothing = No hand
+noise-card-hand-two-pair = Two Pair
+noise-card-hand-three-of-a-kind = Three of a Kind
+noise-card-hand-four-of-a-kind = Four of a Kind
+noise-card-hand-five-of-a-kind = Five of a Kind
+noise-card-hand-straight = Straight
+noise-card-hand-flush = Flush
+noise-card-hand-full-house = Full House
+noise-card-hand-straight-flush = Straight Flush
+noise-card-hand-royal-straight-flush = Royal Straight Flush
 
 save-tab-brothers = Brother
 

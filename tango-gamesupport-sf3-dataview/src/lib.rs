@@ -6,5 +6,6 @@
 //! the Battle Cards' stats, names and descriptions.
 
 pub mod edit;
+pub mod noise;
 pub mod rom;
 pub mod save;
