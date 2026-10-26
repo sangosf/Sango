@@ -66,6 +66,15 @@ pub struct Offsets {
     /// The menu sprite archive and, in it, the Brother screen's Noise
     /// cards and profile page 2's Noise symbols.
     noise_art: (&'static str, usize, usize),
+    /// `gPurposeTable` (RAM): per Purpose, up to three ability IDs, then
+    /// how many count and the Purpose's number (8 bytes).
+    purposes: u32,
+    /// The message table holding the Purposes' names, from entry
+    /// [`PURPOSE_NAMES_FIRST`].
+    purpose_names: (&'static str, usize),
+    /// The Purpose Card screen's labels ([`PURPOSE_LABEL_TURN`],
+    /// [`PURPOSE_LABEL_ACCESS`]).
+    purpose_card_labels: (&'static str, usize),
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -87,6 +96,9 @@ pub static CRRE_00: Offsets = Offsets {
     mega_weapon_descriptions: ("/datbin/eng/mess_sub.bin", 4),
     portraits: ("/datbin/com/fieldobj.bin", 522, 603),
     noise_art: ("/datbin/com/subscreen.bin", 223, 34),
+    purposes: 0x020e4344,
+    purpose_names: ("/datbin/eng/mess_sub.bin", 10),
+    purpose_card_labels: ("/datbin/eng/mess_sub.bin", 72),
 };
 
 /// Mega Man Star Force 3: Black Ace, US. The same files and tables as
@@ -96,6 +108,7 @@ pub static CRBE_00: Offsets = Offsets {
     version: 0,
     ability_effects: 0x020d955c,
     noise_cards: 0x020e3f3c,
+    purposes: 0x020e4324,
     ..CRRE_00
 };
 
@@ -123,6 +136,9 @@ pub static CRRJ_01: Offsets = Offsets {
     mega_weapon_descriptions: ("/datbin/jpn/mess_sub.bin", 4),
     portraits: ("/datbin/com/fieldobj.bin", 523, 604),
     noise_art: ("/datbin/com/subscreen.bin", 227, 34),
+    purposes: 0x020dd3c0,
+    purpose_names: ("/datbin/jpn/mess_sub.bin", 11),
+    purpose_card_labels: ("/datbin/jpn/mess_sub.bin", 75),
 };
 
 /// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1): JP Red Joker's files,
@@ -132,8 +148,17 @@ pub static CRBJ_01: Offsets = Offsets {
     version: 0,
     ability_effects: 0x020d25b4,
     noise_cards: 0x020dcfb8,
+    purposes: 0x020dd3a0,
     ..CRRJ_01
 };
+
+/// The Purposes: 0 Ultimate Battle Master ... 9 Ultimate Finalize.
+pub const NUM_PURPOSES: usize = 10;
+/// Where the Purposes' names start in their message table.
+const PURPOSE_NAMES_FIRST: usize = 3;
+/// The Purpose Card screen's labels for Finalize Turns and Access Lv.
+pub const PURPOSE_LABEL_TURN: usize = 17;
+pub const PURPOSE_LABEL_ACCESS: usize = 18;
 
 /// The ability names' entry Red Joker shows for Ace Program: after
 /// the effects' own, in every version.
@@ -194,6 +219,13 @@ pub struct NoiseCard {
     /// The ability it gives.
     pub ability: u16,
     pub name: String,
+}
+
+/// A Purpose: its name, and the abilities it adds when Finalizing.
+#[derive(Clone, Debug)]
+pub struct Purpose {
+    pub name: String,
+    pub abilities: Vec<u16>,
 }
 
 /// A Mega Weapon: the Buster's starting levels and its extra effect.
@@ -597,6 +629,8 @@ pub struct Assets {
     abilities: Vec<Ability>,
     noise_cards: Vec<NoiseCard>,
     mega_weapons: Vec<MegaWeapon>,
+    purposes: Vec<Purpose>,
+    purpose_card_labels: Vec<String>,
     /// By Noise form; empty if the cart's files don't decode.
     noise_art: Vec<NoiseArt>,
     /// Ace Program's name on Red Joker, from the ability names' table.
@@ -713,6 +747,20 @@ impl Assets {
             })
             .collect();
 
+        // gPurposeTable: three ability IDs, the count that counts, the
+        // Purpose's number.
+        let purpose_names = text(offsets.purpose_names);
+        let purpose_table = arm9.get(offsets.purposes);
+        let purposes = (0..NUM_PURPOSES)
+            .map_while(|i| {
+                let r = purpose_table.get(8 * i..8 * i + 8)?;
+                Some(Purpose {
+                    name: purpose_names.get(PURPOSE_NAMES_FIRST + i).cloned().unwrap_or_default(),
+                    abilities: (0..(r[6] as usize).min(3)).map(|k| u16_at(r, 2 * k)).collect(),
+                })
+            })
+            .collect();
+
         let (fieldobj, none, libra) = offsets.portraits;
         let (subscreen, cards_entry, symbols_entry) = offsets.noise_art;
         let noise_cards_file = archive_entry(cart.file(subscreen), cards_entry).unwrap_or_default();
@@ -741,6 +789,8 @@ impl Assets {
             abilities,
             noise_cards,
             mega_weapons,
+            purposes,
+            purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
         }
@@ -780,6 +830,17 @@ impl Assets {
 
     pub fn noise_cards(&self) -> &[NoiseCard] {
         &self.noise_cards
+    }
+
+    /// A Purpose (0-9).
+    pub fn purpose(&self, purpose: usize) -> Option<&Purpose> {
+        self.purposes.get(purpose)
+    }
+
+    /// One of the Purpose Card screen's labels ([`PURPOSE_LABEL_TURN`],
+    /// [`PURPOSE_LABEL_ACCESS`]).
+    pub fn purpose_card_label(&self, label: usize) -> Option<&str> {
+        self.purpose_card_labels.get(label).map(String::as_str).filter(|l| !l.is_empty())
     }
 
     pub fn mega_weapon(&self, id: u16) -> Option<&MegaWeapon> {
@@ -950,6 +1011,27 @@ mod tests {
     use super::*;
     use tango_gamesupport_common_dataview::rom::Assets as _;
 
+    /// The Purposes every cart carries: `gPurposeTable` is the same in
+    /// all four (the save's own copy is its fallback).
+    fn check_purposes(assets: &Assets) -> Vec<String> {
+        let table: [&[u16]; NUM_PURPOSES] = [
+            &[0x3887, 0x3848],
+            &[0x3888, 0x3849],
+            &[0x3889, 0x384f],
+            &[0x388a, 0x3850],
+            &[0x388b, 0x384e],
+            &[0x388c, 0x384c],
+            &[0x388d, 0x384a],
+            &[0x3884, 0x3851, 0x384d],
+            &[0x384b, 0x3852],
+            &[0x3885, 0x3886, 0x3847],
+        ];
+        for (i, abilities) in table.iter().enumerate() {
+            assert_eq!(assets.purpose(i).unwrap().abilities, *abilities, "Purpose {i}");
+        }
+        (0..NUM_PURPOSES).map(|i| assets.purpose(i).unwrap().name.clone()).collect()
+    }
+
     /// Against a real Black Ace US cart in `SF3_ROM_BA_US`.
     #[test]
     #[ignore = "needs SF3_ROM_BA_US"]
@@ -978,6 +1060,7 @@ mod tests {
             assert_eq!(assets.noise_art(form).unwrap().portrait.dimensions(), (40, 48));
         }
         assert!(assets.element_icon(3).is_some());
+        assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
     }
 
     /// Against real JP carts in `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`; the
@@ -1001,6 +1084,10 @@ mod tests {
             assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
             assert_eq!(assets.noise_card(0x43).unwrap().name, "エンプティーＮ");
             assert_eq!(assets.joker_program(), "ジョーカーＰＧＭ");
+            let purposes = check_purposes(&assets);
+            assert_eq!(purposes[0], "アルティメットバトルマスター");
+            assert_eq!(purposes[9], "アルティメットファイナライズ");
+            assert_eq!(assets.purpose_card_label(PURPOSE_LABEL_TURN), Some("ターン"));
             assert!(!assets.mega_weapon(0x1812).unwrap().name.is_empty());
             for form in 0..NUM_NOISE_FORMS {
                 let art = assets.noise_art(form).unwrap();
@@ -1092,6 +1179,11 @@ mod tests {
         assert_eq!(names, ["Bushido3", "Bushido3", "Bushido2", "Bushido1"]);
         // Abilities: 0x3892 is UndrShrt's level 1; SprArmr level 1 costs 700.
         assert_eq!(assets.joker_program(), "JokrPrgm");
+        let purposes = check_purposes(&assets);
+        assert_eq!(purposes[0], "UltmteBattleMstr");
+        assert_eq!(purposes[9], "UltmteFinalize");
+        assert_eq!(assets.purpose_card_label(PURPOSE_LABEL_TURN), Some("Turn"));
+        assert_eq!(assets.purpose_card_label(PURPOSE_LABEL_ACCESS), Some("Access"));
         let undershirt = assets.ability(0x3892).unwrap();
         assert_eq!((undershirt.effect, undershirt.level, undershirt.name.as_str()), (0x3800, 1, "UndrShrt"));
         assert_eq!(assets.ability(0x3896).unwrap().capacity, 700);

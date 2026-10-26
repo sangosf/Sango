@@ -6,6 +6,10 @@
 //! dragged to reorder the owners, and the ten Purposes on the right.
 //! Under the places, the bonuses they add up to, as the game's Purpose
 //! Card screen lists them.
+//!
+//! The Purposes' names, what each adds (`gPurposeTable`) and the bonuses'
+//! names all come off the cart (US or JP); the locale's strings stand in
+//! only when the cart's assets aren't loaded.
 
 use std::sync::Arc;
 
@@ -20,10 +24,11 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{SetProfilePurpose, SetPurposeOrder};
+use tango_gamesupport_sf3_dataview::rom::{self, PURPOSE_LABEL_ACCESS, PURPOSE_LABEL_TURN};
 use tango_gamesupport_sf3_dataview::save::{Save, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES};
 use unic_langid::LanguageIdentifier;
 
-use crate::abilities::save_of;
+use crate::abilities::{cart_of, save_of};
 use crate::noise_cards::Unchanged;
 
 /// Rows keep the Noise Cards tab's row height.
@@ -32,7 +37,14 @@ const ROW_HEIGHT: f32 = 28.0;
 /// after it to the Purpose matches the pane's edge to the caption.
 const OWNER_WIDTH: f32 = 50.0;
 
-fn purpose_name(lang: &LanguageIdentifier, purpose: u8) -> String {
+fn purpose_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> String {
+    if let Some(name) = cart
+        .and_then(|c| c.purpose(purpose as usize))
+        .map(|p| p.name.clone())
+        .filter(|n| !n.is_empty())
+    {
+        return name;
+    }
     match purpose {
         0 => t!(lang, "purpose-0"),
         1 => t!(lang, "purpose-1"),
@@ -48,8 +60,21 @@ fn purpose_name(lang: &LanguageIdentifier, purpose: u8) -> String {
     }
 }
 
-/// What a Purpose adds when Finalizing (RE notes `docs/noise_and_abilities.md`).
-fn purpose_effect(lang: &LanguageIdentifier, purpose: u8) -> Option<String> {
+/// What a Purpose adds when Finalizing: its abilities' names off the
+/// cart, or the locale's summary (RE notes `docs/noise_and_abilities.md`).
+fn purpose_effect(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> Option<String> {
+    if let Some(cart) = cart {
+        let names: Vec<String> = cart
+            .purpose(purpose as usize)?
+            .abilities
+            .iter()
+            .filter_map(|&id| cart.ability(id).map(|a| a.name.clone()))
+            .filter(|n| !n.is_empty())
+            .collect();
+        if !names.is_empty() {
+            return Some(names.join(", "));
+        }
+    }
     Some(match purpose {
         0 => t!(lang, "purpose-effect-0"),
         1 => t!(lang, "purpose-effect-1"),
@@ -92,9 +117,14 @@ fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> El
 }
 
 /// One place on the card: its owner's mark, then the Purpose's name.
-fn cells<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> [Element<'a, Action>; 2] {
+fn cells<'a>(
+    lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
+    save: &Save,
+    profile: usize,
+) -> [Element<'a, Action>; 2] {
     let purpose = save.profile_purpose(profile);
-    let name = text(purpose_name(lang, purpose)).size(TEXT_BODY).width(Fill);
+    let name = text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).width(Fill);
     [
         owner_mark(lang, profile, save.on_players_team(profile)),
         if purpose >= NO_PURPOSE {
@@ -108,6 +138,7 @@ fn cells<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> [Element
 /// The Purpose's effect on hover, and why it doesn't count if it doesn't.
 fn with_description<'a>(
     lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
     save: &Save,
     profile: usize,
     inner: Element<'a, Action>,
@@ -116,7 +147,7 @@ fn with_description<'a>(
     folder::detail_popover_with_issue(
         inner,
         None,
-        purpose_effect(lang, save.profile_purpose(profile)),
+        purpose_effect(lang, cart, save.profile_purpose(profile)),
         None,
         issue,
     )
@@ -153,7 +184,10 @@ fn header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Elemen
 
 /// The read-only tab: the card's places in order, one row each.
 /// One of the abilities that are left one per group.
-fn ability_name(lang: &LanguageIdentifier, ability: u16) -> String {
+fn ability_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, ability: u16) -> String {
+    if let Some(name) = cart_ability_name(cart, ability) {
+        return name;
+    }
     match ability {
         0x3847 => t!(lang, "purpose-bonus-cannon-cs"),
         0x3848 => t!(lang, "purpose-bonus-mad-vulcan-cs"),
@@ -170,6 +204,15 @@ fn ability_name(lang: &LanguageIdentifier, ability: u16) -> String {
     }
 }
 
+/// An ability's name off the cart.
+fn cart_ability_name(cart: Option<&rom::Assets>, ability: u16) -> Option<String> {
+    cart?.ability(ability).map(|a| a.name.clone()).filter(|n| !n.is_empty())
+}
+
+/// The first "cards 3+ Attack Stars" ability (Normal, then Fire, Aqua,
+/// Elec, Wood, Sword, Break).
+const STAR_ABILITIES: u16 = 0x3887;
+
 fn star_kind(lang: &LanguageIdentifier, kind: usize) -> String {
     match kind {
         0 => t!(lang, "purpose-stars-normal"),
@@ -184,42 +227,64 @@ fn star_kind(lang: &LanguageIdentifier, kind: usize) -> String {
 
 /// The card's bonuses as the game's Purpose Card screen lists them: the
 /// numbers added up, then the one Charge Shot, barrier and panel left.
-fn bonus_lines(lang: &LanguageIdentifier, save: &Save) -> Vec<String> {
-    let b = save.purpose_bonuses();
+///
+/// With the cart's assets: the Purposes' abilities as its `gPurposeTable`
+/// gives them, the numbers under the screen's own labels ("Turn +2"),
+/// the Attack Stars under their abilities' names ("NrmlStar +3").
+fn bonus_lines(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, save: &Save) -> Vec<String> {
+    let b = match cart {
+        Some(cart) => save.purpose_bonuses_with(|p| cart.purpose(p as usize).map(|p| p.abilities.clone())),
+        None => save.purpose_bonuses(),
+    };
+    let label = |index: usize| cart.and_then(|c| c.purpose_card_label(index));
     let mut lines = Vec::new();
     if b.finalize_turns > 0 {
-        lines.push(t!(
-            lang,
-            "purpose-bonus-finalize-turns",
-            count = b.finalize_turns as i64
-        ));
+        lines.push(match label(PURPOSE_LABEL_TURN) {
+            Some(turn) => format!("{turn} +{}", b.finalize_turns),
+            None => t!(
+                lang,
+                "purpose-bonus-finalize-turns",
+                count = b.finalize_turns as i64
+            ),
+        });
     }
     if b.access_lv > 0 {
-        lines.push(t!(lang, "purpose-bonus-access-lv", count = b.access_lv as i64));
+        lines.push(match label(PURPOSE_LABEL_ACCESS) {
+            Some(access) => format!("{access} +{}", b.access_lv),
+            None => t!(lang, "purpose-bonus-access-lv", count = b.access_lv as i64),
+        });
     }
     for (kind, &stars) in b.attack_stars.iter().enumerate() {
         if stars > 0 {
-            lines.push(t!(
-                lang,
-                "purpose-bonus-attack-stars",
-                kind = star_kind(lang, kind),
-                count = stars as i64
-            ));
+            lines.push(match cart_ability_name(cart, STAR_ABILITIES + kind as u16) {
+                Some(name) => format!("{name} +{stars}"),
+                None => t!(
+                    lang,
+                    "purpose-bonus-attack-stars",
+                    kind = star_kind(lang, kind),
+                    count = stars as i64
+                ),
+            });
         }
     }
     for ability in [b.charge_shot, b.barrier, b.panel].into_iter().flatten() {
-        lines.push(ability_name(lang, ability));
+        lines.push(ability_name(lang, cart, ability));
     }
     lines
 }
 
 /// The bonuses, under their own header: as tall as they need, or with
 /// `fill` the rest of the column's height.
-fn bonuses_pane<'a>(lang: &LanguageIdentifier, save: &Save, fill: bool) -> Element<'a, Action> {
+fn bonuses_pane<'a>(
+    lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
+    save: &Save,
+    fill: bool,
+) -> Element<'a, Action> {
     let header = container(text(t!(lang, "purpose-bonuses")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
-    let lines = bonus_lines(lang, save);
+    let lines = bonus_lines(lang, cart, save);
     let mut list = column![].spacing(1);
     if lines.is_empty() {
         list = list.push(
@@ -252,17 +317,18 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
+    let cart = cart_of(loaded);
     let order = save.purpose_order();
     let mut list = column![].spacing(1);
     for (i, &profile) in order.iter().enumerate() {
-        let [owner, name] = cells(lang, save, profile);
+        let [owner, name] = cells(lang, cart, save, profile);
         let inner = row![owner, name]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center)
             .padding([3, 12]);
         let row = edit_row_wrap(container(inner).into(), None, i, None);
-        list = list.push(with_description(lang, save, profile, row));
+        list = list.push(with_description(lang, cart, save, profile, row));
     }
     // Both panes say they're as tall as their rows: rows (their accent
     // stripe) ask to fill, and a row of panes that all fill has no height
@@ -271,7 +337,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane);
-    row![places, bonuses_pane(lang, save, false)]
+    row![places, bonuses_pane(lang, cart, save, false)]
         .spacing(style::PANE_GAP)
         .width(Fill)
         .align_y(Alignment::Start)
@@ -290,6 +356,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let (Some(_), Some(save)) = (state.editing.as_ref(), save_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
+    let cart = cart_of(loaded);
     let order = save.purpose_order();
 
     // ----- Left pane: the card's places -----
@@ -297,7 +364,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     for place in 0..NUM_PROFILES {
         let row = match order.get(place) {
             Some(&profile) => {
-                let [owner, name] = cells(lang, save, profile);
+                let [owner, name] = cells(lang, cart, save, profile);
                 let mut inner = row![owner, name]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
@@ -306,7 +373,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 if save.profile_purpose(profile) < NO_PURPOSE {
                     inner = inner.push(remove_button(set_purpose(profile, NO_PURPOSE)));
                 }
-                let inner = with_description(lang, save, profile, inner.into());
+                let inner = with_description(lang, cart, save, profile, inner.into());
                 edit_row_wrap(inner, None, place, Some(drag_handle()))
             }
             None => {
@@ -349,13 +416,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let open = order.iter().copied().find(|&p| save.profile_purpose(p) >= NO_PURPOSE);
     let mut library = column![].spacing(1);
     for purpose in 0..NUM_PURPOSES {
-        library = library.push(library_row(lang, purpose, open));
+        library = library.push(library_row(lang, cart, purpose, open));
     }
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
     // Editing, the bonuses go under the places, keeping the two panes.
-    let left = column![places_pane, bonuses_pane(lang, save, true)]
+    let left = column![places_pane, bonuses_pane(lang, cart, save, true)]
         .spacing(style::PANE_GAP)
         .width(Fill)
         .height(Fill);
@@ -365,10 +432,15 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 /// One Purpose row: the whole row gives the Purpose to `open`, the first
 /// place without one. With no such place it is washed out like the Noise
 /// Cards library's, its tooltip saying why.
-fn library_row<'a>(lang: &LanguageIdentifier, purpose: u8, open: Option<usize>) -> Element<'a, Action> {
+fn library_row<'a>(
+    lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
+    purpose: u8,
+    open: Option<usize>,
+) -> Element<'a, Action> {
     let inner = row![
-        text(purpose_name(lang, purpose)).size(TEXT_BODY).width(Fill),
-        text(purpose_effect(lang, purpose).unwrap_or_default())
+        text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).width(Fill),
+        text(purpose_effect(lang, cart, purpose).unwrap_or_default())
             .size(TEXT_CAPTION)
             .style(muted_text_style)
     ]
@@ -415,12 +487,13 @@ fn library_row<'a>(lang: &LanguageIdentifier, purpose: u8, open: Option<usize>) 
 /// The tab as text: a place a line, "Brother 3: Ultimate Finalize".
 pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
     let save = save_of(loaded)?;
+    let cart = cart_of(loaded);
     let mut out = String::new();
     for profile in save.purpose_order() {
         out.push_str(&format!(
             "{}: {}",
             owner_label(lang, profile),
-            purpose_name(lang, save.profile_purpose(profile))
+            purpose_name(lang, cart, save.profile_purpose(profile))
         ));
         if !save.on_players_team(profile) {
             out.push_str(&format!(" ({})", t!(lang, "purpose-off-team-short")));
@@ -428,7 +501,7 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
         out.push('\n');
     }
     out.push_str(&format!("\n{}:\n", t!(lang, "purpose-bonuses")));
-    for line in bonus_lines(lang, save) {
+    for line in bonus_lines(lang, cart, save) {
         out.push_str(&line);
         out.push('\n');
     }

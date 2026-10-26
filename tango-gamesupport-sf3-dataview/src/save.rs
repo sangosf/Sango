@@ -812,9 +812,15 @@ impl Save {
     /// Purposes in the card's order, so of the abilities that share a group
     /// (Charge Shot, barrier, panel) the last one stays.
     pub fn purpose_bonuses(&self) -> PurposeBonuses {
+        self.purpose_bonuses_with(|purpose| PURPOSE_ABILITIES.get(purpose as usize).map(|a| a.to_vec()))
+    }
+
+    /// [`Save::purpose_bonuses`] with each Purpose's abilities taken from
+    /// `abilities_of` (the cart's `gPurposeTable`).
+    pub fn purpose_bonuses_with(&self, abilities_of: impl Fn(u8) -> Option<Vec<u16>>) -> PurposeBonuses {
         let mut out = PurposeBonuses::default();
         for profile in self.purpose_order() {
-            let Some(abilities) = PURPOSE_ABILITIES.get(self.profile_purpose(profile) as usize) else {
+            let Some(abilities) = abilities_of(self.profile_purpose(profile)) else {
                 continue;
             };
             if !self.on_players_team(profile) {
