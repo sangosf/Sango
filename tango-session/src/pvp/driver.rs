@@ -542,12 +542,16 @@ impl PvpDriver {
             let t_published = log.us();
             let _ = writeln!(
                 log.out,
-                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2} {} {}",
+                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2} {} {} {} {} {} {}",
                 local.keys,
                 self.match_.last_rollback_depth(),
                 f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed)),
                 crate::diag::INPUT_CHANGED_US.load(Ordering::Relaxed),
                 crate::diag::FRAME_READ_US.load(Ordering::Relaxed),
+                crate::diag::FRAME_WRITTEN.load(Ordering::Relaxed),
+                crate::diag::FRAME_READ.load(Ordering::Relaxed),
+                crate::diag::FRAME_DRAWN_US.load(Ordering::Relaxed),
+                crate::diag::FRAME_DRAWN.load(Ordering::Relaxed),
             );
             log.lines += 1;
             if log.lines % 120 == 0 {

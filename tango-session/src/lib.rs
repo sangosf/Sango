@@ -84,15 +84,28 @@ pub enum Error {
     MissingGameInfo { side: &'static str },
 }
 
-/// Latency diagnostics' shared clock and the two moments only the host
-/// side sees: when the local keys last changed and when the host last
-/// read a frame. Two atomic stores on those paths; the PvP driver's
-/// timing log (off unless asked for) is the only reader.
-pub(crate) mod diag {
-    use std::sync::atomic::AtomicU64;
+/// Latency diagnostics' shared clock and the moments only the host side
+/// sees: when the local keys last changed, when the host last read a
+/// frame (and which), and when it last drew one (and which). Atomic
+/// stores on those paths; the PvP driver's timing log (off unless asked
+/// for) is the only reader.
+pub mod diag {
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     pub(crate) static INPUT_CHANGED_US: AtomicU64 = AtomicU64::new(0);
     pub(crate) static FRAME_READ_US: AtomicU64 = AtomicU64::new(0);
+    /// Frames written by the session, the count when the host last read
+    /// one, and when the host last drew a new one and its count.
+    pub(crate) static FRAME_WRITTEN: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static FRAME_READ: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static FRAME_DRAWN_US: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static FRAME_DRAWN: AtomicU64 = AtomicU64::new(0);
+
+    /// Host side: a newly read frame is being drawn now.
+    pub fn note_drawn() {
+        FRAME_DRAWN_US.store(now_us(), Ordering::Relaxed);
+        FRAME_DRAWN.store(FRAME_READ.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
 
     /// µs since the first call in this process.
     pub(crate) fn now_us() -> u64 {
@@ -229,6 +242,7 @@ impl Framebuffer {
         } else {
             *vbuf = (scale, pixels.to_vec());
         }
+        diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Host side: a copy of the frame currently up — what
@@ -244,7 +258,9 @@ impl Framebuffer {
 
     /// Host side: a copy of the frame currently up, with its scale.
     pub fn read_scaled(&self) -> (u32, Vec<u8>) {
-        diag::FRAME_READ_US.store(diag::now_us(), std::sync::atomic::Ordering::Relaxed);
+        use std::sync::atomic::Ordering;
+        diag::FRAME_READ_US.store(diag::now_us(), Ordering::Relaxed);
+        diag::FRAME_READ.store(diag::FRAME_WRITTEN.load(Ordering::Relaxed), Ordering::Relaxed);
         self.0.lock().unwrap().clone()
     }
 

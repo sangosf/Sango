@@ -619,6 +619,7 @@ impl Pipeline {
         if tex.revision == Some(frame.revision) {
             return; // same frame already resident — nothing to upload
         }
+        tango_session::diag::note_drawn();
 
         // `write_texture` (unlike `copy_buffer_to_texture`) imposes no
         // 256-byte row-alignment requirement, so a 240-wide (960 B/row at 4
