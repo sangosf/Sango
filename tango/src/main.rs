@@ -152,7 +152,7 @@ fn restore_window_size(config: &mut config::Config) -> (f32, f32) {
     let (min_w, min_h) = MINIMUM_RESOLUTION;
     let saved = if config.window_geometry_unverified {
         log::warn!(
-            "the previous launch never opened its window at {:?} — falling back to the minimum size",
+            "the previous launch never opened its window at {:?} — falling back to the default size",
             config.last_window_size
         );
         config.last_window_size = None;
@@ -165,9 +165,10 @@ fn restore_window_size(config: &mut config::Config) -> (f32, f32) {
         // Non-fatal: the launch proceeds, it just goes unguarded.
         log::warn!("could not record the window geometry as unverified: {e}");
     }
-    let (w, h) = saved.unwrap_or((min_w as f32, min_h as f32));
+    let (def_w, def_h) = crate::window::DEFAULT_RESOLUTION;
+    let (w, h) = saved.unwrap_or((def_w as f32, def_h as f32));
     if !w.is_finite() || !h.is_finite() {
-        return (min_w as f32, min_h as f32);
+        return (def_w as f32, def_h as f32);
     }
     (
         w.clamp(min_w as f32, MAX_SURFACE_SIZE),
