@@ -1242,6 +1242,10 @@ pub mod priming {
                     Box::new(move |nds: &mut Nds| {
                         let v = vcount(nds);
                         nds.write32(at + 8, v);
+                        // GXSTAT: the geometry engine's FIFO level and busy
+                        // bit when the frame's 3D has all been sent.
+                        let gx = nds.read32(0x0400_0600);
+                        nds.write32(at + 12, gx);
                     }),
                 ),
             ]
