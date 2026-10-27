@@ -274,12 +274,13 @@ pub struct PvpDriver {
 /// A per-tick timing log for latency work, written only when the
 /// directory in `SANGO_DIAG_DIR` is set, or a file `sango-log.on` sits
 /// beside the executable (then into `logs/` there). Each line, times in
-/// µs since the log opened: the tick's start, its input tick, the local
-/// keys, when the advance returned, when the frame was handed over, the
-/// rollback depth, local lead, skew and the pacer's target fps.
+/// µs on the process's diagnostics clock: the tick's start, its input
+/// tick, the local keys, when the advance returned, when the frame was
+/// handed over, the rollback depth, local lead, skew, the pacer's target
+/// fps, when the local keys last changed on the host side, and when the
+/// host last read a frame.
 struct TimingLog {
     out: std::io::BufWriter<std::fs::File>,
-    start: web_time::Instant,
     lines: u32,
 }
 
@@ -301,13 +302,12 @@ impl TimingLog {
         log::info!("sango diag: timing log {}", path.display());
         Some(TimingLog {
             out: std::io::BufWriter::new(file),
-            start: web_time::Instant::now(),
             lines: 0,
         })
     }
 
-    fn us(&self) -> u128 {
-        self.start.elapsed().as_micros()
+    fn us(&self) -> u64 {
+        crate::diag::now_us()
     }
 }
 
@@ -542,10 +542,12 @@ impl PvpDriver {
             let t_published = log.us();
             let _ = writeln!(
                 log.out,
-                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2}",
+                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2} {} {}",
                 local.keys,
                 self.match_.last_rollback_depth(),
                 f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed)),
+                crate::diag::INPUT_CHANGED_US.load(Ordering::Relaxed),
+                crate::diag::FRAME_READ_US.load(Ordering::Relaxed),
             );
             log.lines += 1;
             if log.lines % 120 == 0 {

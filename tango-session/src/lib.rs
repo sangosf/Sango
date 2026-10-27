@@ -84,6 +84,23 @@ pub enum Error {
     MissingGameInfo { side: &'static str },
 }
 
+/// Latency diagnostics' shared clock and the two moments only the host
+/// side sees: when the local keys last changed and when the host last
+/// read a frame. Two atomic stores on those paths; the PvP driver's
+/// timing log (off unless asked for) is the only reader.
+pub(crate) mod diag {
+    use std::sync::atomic::AtomicU64;
+
+    pub(crate) static INPUT_CHANGED_US: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static FRAME_READ_US: AtomicU64 = AtomicU64::new(0);
+
+    /// µs since the first call in this process.
+    pub(crate) fn now_us() -> u64 {
+        static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(web_time::Instant::now).elapsed().as_micros() as u64
+    }
+}
+
 /// The local player's latest input, shared between a host's event
 /// handlers (which overwrite it) and a session's drive loop (which
 /// samples it once per tick). A mutex rather than an atomic because a
@@ -97,7 +114,10 @@ impl InputCell {
     }
 
     pub(crate) fn store(&self, input: HostInput) {
-        *self.0.lock().unwrap() = input;
+        let old = std::mem::replace(&mut *self.0.lock().unwrap(), input);
+        if old.keys != input.keys {
+            diag::INPUT_CHANGED_US.store(diag::now_us(), std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn load(&self) -> HostInput {
@@ -224,6 +244,7 @@ impl Framebuffer {
 
     /// Host side: a copy of the frame currently up, with its scale.
     pub fn read_scaled(&self) -> (u32, Vec<u8>) {
+        diag::FRAME_READ_US.store(diag::now_us(), std::sync::atomic::Ordering::Relaxed);
         self.0.lock().unwrap().clone()
     }
 
