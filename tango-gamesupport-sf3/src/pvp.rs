@@ -724,11 +724,24 @@ pub mod priming {
         })
     }
 
-    type Trap = (u32, Box<dyn FnMut(&mut Nds)>);
+    pub type Trap = (u32, Box<dyn FnMut(&mut Nds)>);
+
+    /// Extra traps a harness rides along in every set (`set_observer`).
+    static OBSERVER: std::sync::Mutex<Option<fn() -> Vec<Trap>>> = std::sync::Mutex::new(None);
+
+    /// Measurement only: traps that join every trap set installed from
+    /// here on (walk, lifecycle, feed), since a set replaces whatever
+    /// stood before. They must only read. A harness's step counters.
+    pub fn set_observer(traps: Option<fn() -> Vec<Trap>>) {
+        *OBSERVER.lock().unwrap() = traps;
+    }
 
     /// One trap per address: a set keeps only the last handler given
     /// for an address, so handlers sharing one run in turn under it.
-    fn merge(traps: Vec<Trap>) -> Vec<Trap> {
+    fn merge(mut traps: Vec<Trap>) -> Vec<Trap> {
+        if let Some(observer) = *OBSERVER.lock().unwrap() {
+            traps.extend(observer());
+        }
         let mut sites: Vec<(u32, Vec<Box<dyn FnMut(&mut Nds)>>)> = Vec::new();
         for (site, handler) in traps {
             match sites.iter_mut().find(|(s, _)| *s == site) {
