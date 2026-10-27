@@ -124,11 +124,19 @@ pub struct Link {
     /// The game's between-ticks step, when it installed one
     /// ([`set_post_tick`](Link::set_post_tick)).
     post_tick: Option<PostTick>,
+    /// The game's step before each tick, when it installed one
+    /// ([`set_pre_tick`](Link::set_pre_tick)).
+    pre_tick: Option<PreTick>,
 }
 
 /// A game's step between ticks: the one place both consoles are at
 /// rest at once, since a tick runs them concurrently.
 pub type PostTick = Box<dyn FnMut(&mut Link) + Send>;
+
+/// A game's step just before a tick, with both seats' inputs for it:
+/// what each console is about to read, known to both before either
+/// runs.
+pub type PreTick = Box<dyn FnMut(&mut Link, [HostInput; 2]) + Send>;
 
 impl Link {
     /// Boot a pair. Both consoles run the same cart — a DS link is one
@@ -155,6 +163,7 @@ impl Link {
             telemetry: None,
             screens: Screens::BOTH,
             post_tick: None,
+            pre_tick: None,
         })
     }
 
@@ -170,6 +179,16 @@ impl Link {
     /// and before any capture of the tick is taken.
     pub fn set_post_tick(&mut self, step: Option<PostTick>) {
         self.post_tick = step;
+    }
+
+    /// Run `step` before every tick, with the tick's two inputs (as the
+    /// consoles will get them), while both consoles are at rest.
+    ///
+    /// The same rule as [`set_post_tick`](Link::set_post_tick): the step
+    /// may write both consoles' memory, but must be a pure function of
+    /// the pair's state and the inputs, keeping nothing on the host side.
+    pub fn set_pre_tick(&mut self, step: Option<PreTick>) {
+        self.pre_tick = step;
     }
 
     /// Whether a between-ticks step is installed.
@@ -240,6 +259,10 @@ impl tango_match::Link for Link {
     }
 
     fn tick(&mut self, inputs: [HostInput; 2]) {
+        if let Some(mut step) = self.pre_tick.take() {
+            step(self, inputs.map(sanitize));
+            self.pre_tick = Some(step);
+        }
         self.inner.tick(inputs.map(input_of));
         if let Some(mut step) = self.post_tick.take() {
             step(self);

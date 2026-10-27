@@ -122,9 +122,10 @@ impl Pvp {
 impl tango_backend_melonds::GameSupport for Pvp {
     /// 1: the first shipped walk.
     /// 2: the direct input feed (only with it on; 1 with it off).
+    /// 3: the feed takes a trailing console's same-tick record.
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            2
+            3
         } else {
             1
         }
@@ -655,6 +656,14 @@ pub mod priming {
     /// pre-poll delay (one tick, not zero, as for EXE OSS).
     const ARM7_FLASH_WAIT: u32 = 0x0380_272c;
     const FLASH_DELAY_CAP: u32 = 1;
+    /// The scene object's skip counter (`RAMOffsets::scene` + 0xa): the
+    /// main loop runs the scene handler only on a vblank where it reads
+    /// 0, and the handler sets it to 1, so a battle steps every second
+    /// tick (`0x0201380e` on RJ US).
+    const SCENE_SKIP: u32 = 0x0a;
+    /// The game's pad word as the main loop builds it from the keys
+    /// (`0x02008678`): the ten buttons and X/Y, in Tango's bit order.
+    const GAME_PAD_MASK: u32 = 0x0fff;
 
     /// How long the walk may take, power-on to round start on both. The
     /// measured walk takes 950 to 1100 frames, most of the spread being
@@ -1033,8 +1042,12 @@ pub mod priming {
     /// the battle loop's own minimum). How far apart the two consoles
     /// run decides whether those exist in time: a tick apart (the
     /// usual), both do; a whole frame apart (some pairs, all match
-    /// long), the leading console only ever has the other's record
-    /// `c - 1`; around a round's opening they drift up to two frames.
+    /// long), the other console makes its record `c` in the very tick
+    /// the leading one runs frame `c`, so the step before each tick
+    /// stages that record from the tick's input as well (the live
+    /// record), and the leader takes it; further apart, only the other's
+    /// record `c - 1` is there. Around a round's opening they drift up to
+    /// two frames.
     /// So each frame is **decided** once, for both consoles, per slot:
     ///
     /// - the between-ticks step decides frame `c` from records `c` as
@@ -1080,9 +1093,18 @@ pub mod priming {
         pub const CONFLICTS: u32 = 0x90;
         /// Direct frames that took the freshest records (`c`) for both.
         pub const FRESH: u32 = 0x94;
+        /// Per aid, the record its console is about to make this tick, as
+        /// the record fields: `u32 stamp, u16 pad, u16 valid`. Written
+        /// before every tick from the tick's own inputs, valid only while
+        /// that console runs a battle step in the tick.
+        pub const LIVE: u32 = 0x98;
 
         pub fn record(aid: u32, i: u32) -> u32 {
             RECORDS + (aid * RECORD_DEPTH + i) * RECORD_SIZE
+        }
+
+        pub fn live(aid: u32) -> u32 {
+            LIVE + aid * RECORD_SIZE
         }
 
         pub fn decision(stamp: u32) -> u32 {
@@ -1178,13 +1200,46 @@ pub mod priming {
         }
 
         /// One slot's pad from its record `stamp`, if this console has
-        /// it staged.
+        /// it staged, or else if that slot's console is making it in this
+        /// very tick (the live record).
         fn staged_pad(&self, nds: &mut Nds, aid: u32, stamp: u32) -> Option<u16> {
             let stage = self.ram.feed_stage;
-            (0..feed::RECORD_DEPTH).find_map(|i| {
-                let r = stage + feed::record(aid, i);
-                (nds.read32(r) == stamp && nds.read16(r + 6) == 1).then(|| nds.read16(r + 4))
-            })
+            (0..feed::RECORD_DEPTH)
+                .map(|i| stage + feed::record(aid, i))
+                .chain(std::iter::once(stage + feed::live(aid)))
+                .find_map(|r| (nds.read32(r) == stamp && nds.read16(r + 6) == 1).then(|| nds.read16(r + 4)))
+        }
+
+        /// The step before each tick: the record each console in battle is
+        /// about to make, from the tick's own input, into both consoles.
+        ///
+        /// A console runs a battle step in a tick when its scene runner's
+        /// skip counter (`scene + 0xa`) is 0 at the tick's start, and the
+        /// step's feed reads the pad the main loop refreshed from this
+        /// tick's keys (`0x02008678`: buttons and X/Y, bits 0-11). When the
+        /// consoles run two ticks apart, the trailing one makes its record
+        /// `c` in the same tick the leading one runs frame `c`; the live
+        /// record lets the leader take it instead of the one before, so the
+        /// trailing player's press acts on the same frame it would solo.
+        fn stage_live(lays: [&'static Layout; 2], link: &mut Link, inputs: [HostInput; 2]) {
+            for from in 0..2 {
+                let lay = lays[from];
+                let nds = link.console(from);
+                if nds.read32(lay.ram.scene) != lay.scenes.battle {
+                    continue;
+                }
+                let steps = nds.read16(lay.ram.scene + SCENE_SKIP) == 0;
+                let stamp = nds.read32(lay.ram.feed_stage + feed::OWN).wrapping_add(1);
+                let aid = (nds.read8(lay.ram.comm_aid) & 1) as u32;
+                let pad = (inputs[from].keys & GAME_PAD_MASK) as u16;
+                for to in 0..2 {
+                    let at = lays[to].ram.feed_stage + feed::live(aid);
+                    let nds = link.console(to);
+                    nds.write32(at, stamp);
+                    nds.write16(at + 4, pad);
+                    nds.write16(at + 6, steps as u16);
+                }
+            }
         }
 
         /// Decide frame `c` from this console's staging, each slot from
@@ -1337,6 +1392,9 @@ pub mod priming {
         pub(super) fn arm_feed(&'static self, link: &mut Link) {
             let lays = self.pair(link);
             link.set_post_tick(Some(Box::new(move |link: &mut Link| Self::stage_records(lays, link))));
+            link.set_pre_tick(Some(Box::new(move |link: &mut Link, inputs: [HostInput; 2]| {
+                Self::stage_live(lays, link, inputs)
+            })));
             for seat in 0..2 {
                 link.console(seat).set_traps(merge(lays[seat].feed_traps()));
             }
@@ -1392,8 +1450,8 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 1);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 2);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 2);
+        assert_eq!(super::US_RJ.sim_version(), 3);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 3);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 1);
     }
 }
