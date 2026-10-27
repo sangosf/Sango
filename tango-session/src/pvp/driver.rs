@@ -101,6 +101,7 @@ impl DriveContext {
         self.local_primed.store(true, Ordering::Release);
         self.announce_primed.notify_one();
 
+        let timing = TimingLog::open(self.local_player);
         Ok(PvpDriver {
             ctx: self,
             expected_fps,
@@ -109,6 +110,7 @@ impl DriveContext {
             fired_end_of_match: false,
             confirmed_through: 0,
             display_applied: None,
+            timing,
         })
     }
 
@@ -265,6 +267,48 @@ pub struct PvpDriver {
     confirmed_through: u32,
     /// The display renderer last applied to the match (packed).
     display_applied: Option<u32>,
+    /// Diagnostics, off unless asked for ([`TimingLog`]).
+    timing: Option<TimingLog>,
+}
+
+/// A per-tick timing log for latency work, written only when the
+/// directory in `SANGO_DIAG_DIR` is set, or a file `sango-log.on` sits
+/// beside the executable (then into `logs/` there). Each line, times in
+/// µs since the log opened: the tick's start, its input tick, the local
+/// keys, when the advance returned, when the frame was handed over, the
+/// rollback depth, local lead, skew and the pacer's target fps.
+struct TimingLog {
+    out: std::io::BufWriter<std::fs::File>,
+    start: web_time::Instant,
+    lines: u32,
+}
+
+impl TimingLog {
+    fn open(local_player: usize) -> Option<TimingLog> {
+        let dir: std::path::PathBuf = match std::env::var_os("SANGO_DIAG_DIR") {
+            Some(dir) => dir.into(),
+            None => {
+                let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+                if !exe_dir.join("sango-log.on").exists() {
+                    return None;
+                }
+                exe_dir.join("logs")
+            }
+        };
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("timing_{}_p{local_player}.log", std::process::id()));
+        let file = std::fs::File::create(&path).ok()?;
+        log::info!("sango diag: timing log {}", path.display());
+        Some(TimingLog {
+            out: std::io::BufWriter::new(file),
+            start: web_time::Instant::now(),
+            lines: 0,
+        })
+    }
+
+    fn us(&self) -> u128 {
+        self.start.elapsed().as_micros()
+    }
 }
 
 impl PvpDriver {
@@ -359,9 +403,11 @@ impl PvpDriver {
         let skew = self.match_.skew();
         self.ctx.metrics.skew.store(skew, Ordering::Relaxed);
 
+        let t_enter = self.timing.as_ref().map(|t| t.us());
         let mut local = self.ctx.local_input.load();
         local.keys &= tango_match::keys::MASK;
         let input = self.match_.prepare(local);
+        let input_tick = input.tick();
 
         // Ship this tick's local input before simulating it: the packet
         // needs nothing the advance produces, and every millisecond it
@@ -394,6 +440,7 @@ impl PvpDriver {
             .metrics
             .depth
             .store(self.match_.last_rollback_depth(), Ordering::Relaxed);
+        let t_advanced = self.timing.as_ref().map(|t| t.us());
 
         // A successful advance returns every row it settled. Nothing else
         // settles the engine, so every early return below is already consumed
@@ -490,6 +537,21 @@ impl PvpDriver {
         }
         self.ctx.tps_counter.lock().unwrap().mark();
         self.ctx.wake.notify_one();
+        if let (Some(log), Some(t_enter), Some(t_advanced)) = (self.timing.as_mut(), t_enter, t_advanced) {
+            use std::io::Write as _;
+            let t_published = log.us();
+            let _ = writeln!(
+                log.out,
+                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2}",
+                local.keys,
+                self.match_.last_rollback_depth(),
+                f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed)),
+            );
+            log.lines += 1;
+            if log.lines % 120 == 0 {
+                let _ = log.out.flush();
+            }
+        }
 
         // Whatever the host is arranging to show, handed over each tick:
         // a console composes nothing for a screen nobody is looking at,

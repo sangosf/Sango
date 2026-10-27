@@ -127,6 +127,61 @@ pub struct Link {
     /// The game's step before each tick, when it installed one
     /// ([`set_pre_tick`](Link::set_pre_tick)).
     pre_tick: Option<PreTick>,
+    /// Diagnostics: per tick, both seats' keys and some RAM words of
+    /// both consoles ([`RamLog`]). Off unless asked for.
+    ram_log: Option<RamLog>,
+}
+
+/// Where the diagnostic logs go, if anyone asked for them: the directory
+/// in `SANGO_DIAG_DIR`, or `logs/` beside the executable when a file
+/// `sango-log.on` sits there. Off otherwise.
+pub fn diag_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = std::env::var_os("SANGO_DIAG_DIR") {
+        return Some(dir.into());
+    }
+    let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    exe_dir.join("sango-log.on").exists().then(|| exe_dir.join("logs"))
+}
+
+/// A per-tick log of RAM words on both consoles: the addresses are the
+/// hex words in `SANGO_DIAG_RAM` or, failing that, in `sango-log.on`.
+/// Each line: wall-clock µs, the link's tick, both seats' keys, then
+/// every word on console 0, then on console 1. Re-simulated ticks are
+/// logged again under the same tick number; the last line for a tick
+/// is the one that stands.
+struct RamLog {
+    out: std::io::BufWriter<std::fs::File>,
+    addrs: Vec<u32>,
+    start: std::time::Instant,
+    lines: u32,
+}
+
+impl RamLog {
+    fn open() -> Option<RamLog> {
+        let dir = diag_dir()?;
+        let spec = std::env::var("SANGO_DIAG_RAM").ok().or_else(|| {
+            let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+            std::fs::read_to_string(exe_dir.join("sango-log.on")).ok()
+        })?;
+        let addrs: Vec<u32> = spec
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter_map(|w| u32::from_str_radix(w.trim().trim_start_matches("0x"), 16).ok())
+            .collect();
+        if addrs.is_empty() {
+            return None;
+        }
+        std::fs::create_dir_all(&dir).ok()?;
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = dir.join(format!("ram_{}_{n}.log", std::process::id()));
+        let file = std::fs::File::create(&path).ok()?;
+        Some(RamLog {
+            out: std::io::BufWriter::new(file),
+            addrs,
+            start: std::time::Instant::now(),
+            lines: 0,
+        })
+    }
 }
 
 /// A game's step between ticks: the one place both consoles are at
@@ -164,6 +219,7 @@ impl Link {
             screens: Screens::BOTH,
             post_tick: None,
             pre_tick: None,
+            ram_log: RamLog::open(),
         })
     }
 
@@ -267,6 +323,28 @@ impl tango_match::Link for Link {
         if let Some(mut step) = self.post_tick.take() {
             step(self);
             self.post_tick = Some(step);
+        }
+        if let Some(mut log) = self.ram_log.take() {
+            use std::fmt::Write as _;
+            let mut line = format!(
+                "{} {} {:x} {:x}",
+                log.start.elapsed().as_micros(),
+                self.live_tick,
+                inputs[0].keys,
+                inputs[1].keys
+            );
+            for c in 0..2 {
+                for &a in &log.addrs {
+                    let _ = write!(line, " {:x}", self.inner.console(c).read32(a));
+                }
+            }
+            use std::io::Write as _;
+            let _ = writeln!(log.out, "{line}");
+            log.lines += 1;
+            if log.lines % 120 == 0 {
+                let _ = log.out.flush();
+            }
+            self.ram_log = Some(log);
         }
         // Observations are stamped with the just-simulated tick's own
         // index — the first session tick is tick 0, the mgba engine's
