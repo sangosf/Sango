@@ -107,10 +107,13 @@ pub mod diag {
         FRAME_DRAWN.store(FRAME_READ.load(Ordering::Relaxed), Ordering::Relaxed);
     }
 
-    /// µs since the first call in this process.
+    /// Wall-clock µs since the Unix epoch, so these times line up with
+    /// an outside measurement's (on Windows the system clock is the
+    /// precise one, `GetSystemTimePreciseAsFileTime`).
     pub(crate) fn now_us() -> u64 {
-        static START: std::sync::OnceLock<web_time::Instant> = std::sync::OnceLock::new();
-        START.get_or_init(web_time::Instant::now).elapsed().as_micros() as u64
+        web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_micros() as u64)
     }
 }
 
