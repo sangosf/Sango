@@ -300,13 +300,12 @@ impl Match {
         );
         let tick = input.tick;
         // The simulation only ever reaches the present target — the
-        // frontier is the *input* frontier, `present_delay` ticks
-        // ahead of it. Everything this advance re-simulates below the
-        // target is rollback replay whose frames nobody sees;
-        // rendering resumes at the target so the frame the host
-        // presents is drawn.
+        // state after this input, `present_delay` ticks back. Everything
+        // this advance re-simulates below the target is rollback replay
+        // whose frames nobody sees; rendering resumes at the target so
+        // the frame the host presents is drawn.
         self.render_from
-            .store(tick.saturating_sub(self.inner.present_delay()), Ordering::Relaxed);
+            .store((tick + 1).saturating_sub(self.inner.present_delay()), Ordering::Relaxed);
         let local_player = self.local_player;
         // The rows borrow the session: take what the host keeps of them
         // before asking it anything else.
