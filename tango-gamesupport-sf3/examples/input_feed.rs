@@ -150,13 +150,17 @@ fn run(
             let since = *fighting_since.get_or_insert(t);
             // Every 40 ticks one seat taps a direction (alternating seats
             // and directions); every 100 ticks seat 0 taps B as well.
-            let phase = (t - since) % 40;
-            let n = (t - since) / 40;
+            let period: u32 = std::env::var("FEED_PERIOD").ok().and_then(|s| s.parse().ok()).unwrap_or(40);
+            let phase = (t - since) % period;
+            let n = (t - since) / period;
             let seat = (n % 2) as usize;
             let dir = if (n / 2) % 2 == 0 { keys::LEFT } else { keys::RIGHT };
-            if t > since + 20 && phase < 4 {
+            // FEED_JITTER: every other press of a seat one tick later, so
+            // each seat's presses land on both parities of the 30 FPS step.
+            let j = if std::env::var_os("FEED_JITTER").is_some() { (n / 2) % 2 } else { 0 };
+            if t > since + 20 && phase >= j && phase < 4 + j {
                 keys_now[seat] |= dir;
-                if phase == 0 {
+                if phase == j {
                     let side = sides[seat];
                     let before = [0, 1].map(|c| player(link.console(c), side).map(|p| p.0));
                     pending.push((seat, t, before, [None; 2]));
