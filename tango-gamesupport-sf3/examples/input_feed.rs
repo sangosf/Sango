@@ -76,6 +76,8 @@ struct Run {
     presses: Vec<(usize, u32, Option<u32>, Option<u32>)>,
     /// Per console: the sequence of (side, lane, hp) changes.
     changes: [Vec<(u8, u8, u16)>; 2],
+    /// The tick each change was seen at, per console.
+    change_ticks: [Vec<u32>; 2],
     /// Per console: direct frames, kept frames, applied hash, own stamp, conflicts.
     counts: [[u32; 6]; 2],
     rollback_ok: Option<bool>,
@@ -119,6 +121,7 @@ fn run(
     let mut out = Run {
         presses: Vec::new(),
         changes: [Vec::new(), Vec::new()],
+        change_ticks: [Vec::new(), Vec::new()],
         counts: [[0; 6]; 2],
         rollback_ok: None,
         wrong_player: 0,
@@ -166,7 +169,7 @@ fn run(
                     pending.push((seat, t, before, [None; 2]));
                 }
             }
-            if (t - since) % 100 >= 50 && (t - since) % 100 < 54 {
+            if std::env::var_os("FEED_NO_B").is_none() && (t - since) % 100 >= 50 && (t - since) % 100 < 54 {
                 keys_now[0] |= keys::B;
             }
         } else {
@@ -192,6 +195,7 @@ fn run(
                 if now.is_some() && now != last[c][side as usize] {
                     if let Some((lane, hp)) = now {
                         out.changes[c].push((side, lane, hp));
+                        out.change_ticks[c].push(t);
                     }
                     last[c][side as usize] = now;
                 }
@@ -216,6 +220,30 @@ fn run(
             for c in 0..2 {
                 let k = pvp.feed_counts(link.console(c));
                 at_frame[c].insert(k[3], k);
+            }
+        }
+        // FEED_TRACE: for 7 ticks after each press, the presser's own
+        // console: feed stamp, both slot pads, both pad objects' first
+        // two halfwords, and the presser's lane.
+        if direct && std::env::var_os("FEED_TRACE").is_some() {
+            for (seat, at, _, _) in &pending {
+                if t - *at > 6 {
+                    continue;
+                }
+                let c = *seat;
+                let nds = link.console(c);
+                let own = nds.read32(0x0210_c6bc) & 0xffff;
+                let slots = [nds.read16(BATTLE + 0x2a4), nds.read16(BATTLE + 0x2b0)];
+                let pads = [0x0218_f09c, 0x0218_f0e6].map(|o| (nds.read16(o), nds.read16(o + 2)));
+                let scene = nds.read32(0x020f_8ca8);
+                let lane = player(nds, sides[c]).map(|p| p.0);
+                println!(
+                    "  trace seat {c} press@{at} +{}: own {own:x} slots {:x}/{:x} padobjs {:x?} scene {scene:x} lane {lane:?}",
+                    t - *at,
+                    slots[0],
+                    slots[1],
+                    pads
+                );
             }
         }
         for c in 0..2 {
@@ -315,6 +343,26 @@ fn main() {
         println!("  moves of the other seat's player after a press: {}", r.wrong_player);
         ok &= r.wrong_player == 0 && lat[0].len() >= r.presses.len() / 2;
         let same = r.changes[0] == r.changes[1];
+        if !same {
+            let n = r.changes[0].len().min(r.changes[1].len());
+            let first = (0..n).find(|&i| r.changes[0][i] != r.changes[1][i]);
+            println!(
+                "  changes differ: lengths {} / {}, first difference at {:?} ({:?} vs {:?})",
+                r.changes[0].len(),
+                r.changes[1].len(),
+                first,
+                first.map(|i| r.changes[0][i]),
+                first.map(|i| r.changes[1][i])
+            );
+            if let Some(i) = first {
+                for j in i.saturating_sub(3)..(i + 3).min(n) {
+                    println!(
+                        "    change {j}: console 0 {:?} @{}, console 1 {:?} @{}",
+                        r.changes[0][j], r.change_ticks[0][j], r.changes[1][j], r.change_ticks[1][j]
+                    );
+                }
+            }
+        }
         println!(
             "  both consoles saw the same {} lane/HP changes: {same}",
             r.changes[0].len().max(r.changes[1].len())
