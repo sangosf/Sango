@@ -302,10 +302,12 @@ impl Match {
         // The simulation only ever reaches the present target — the
         // state after this input, `present_delay` ticks back. Everything
         // this advance re-simulates below the target is rollback replay
-        // whose frames nobody sees; rendering resumes at the target so
-        // the frame the host presents is drawn.
+        // whose frames nobody sees, except the tick just before it: a DS
+        // rasterizes the 3D layer a frame ahead (scanline 215 of the
+        // frame before the one that shows it), so that tick has to draw
+        // too or the presented frame's 3D comes out stale or black.
         self.render_from
-            .store((tick + 1).saturating_sub(self.inner.present_delay()), Ordering::Relaxed);
+            .store(tick.saturating_sub(self.inner.present_delay()), Ordering::Relaxed);
         let local_player = self.local_player;
         // The rows borrow the session: take what the host keeps of them
         // before asking it anything else.
