@@ -1103,6 +1103,10 @@ pub mod priming {
             RECORDS + (aid * RECORD_DEPTH + i) * RECORD_SIZE
         }
 
+        /// Diagnostics only (`Layout::diag_traps`): main-frame count and
+        /// VCount at its start, VCount at the battle step, at its end.
+        pub const DIAG: u32 = 0xa8;
+
         pub fn live(aid: u32) -> u32 {
             LIVE + aid * RECORD_SIZE
         }
@@ -1130,7 +1134,7 @@ pub mod priming {
             let scene_battle = self.scenes.battle;
             let stage = ram.feed_stage;
             let g = self.code.pad_feed;
-            vec![
+            let mut traps: Vec<Trap> = vec![
                 (
                     self.code.round_start,
                     Box::new(move |nds: &mut Nds| {
@@ -1194,6 +1198,50 @@ pub mod priming {
                             nds.write32(stage + feed::APPLIED, h.rotate_left(5) ^ mix);
                         }
                         nds.write32(stage + feed::OWN, own.wrapping_add(1));
+                    }),
+                ),
+            ];
+            traps.extend(self.diag_traps());
+            traps
+        }
+
+        /// Latency diagnostics, only while the backend's diagnostic log is
+        /// on (`tango_backend_melonds::diag_dir`), and only on RJ US: the
+        /// scanline (VCount) when the game's main frame starts, when it
+        /// runs a battle step, and when the main frame ends, into the
+        /// staging's spare words (`feed::DIAG`), for the RAM log to read.
+        /// The words are emulated RAM the game never reads, written the
+        /// same way on every peer.
+        fn diag_traps(&'static self) -> Vec<Trap> {
+            if self.tag != "sf3 rj us" || tango_backend_melonds::diag_dir().is_none() {
+                return Vec::new();
+            }
+            let at = self.ram.feed_stage + feed::DIAG;
+            let battle = self.ram.battle;
+            let vcount = |nds: &mut Nds| nds.read16(0x0400_0006) as u32;
+            vec![
+                (
+                    0x0201_3798,
+                    Box::new(move |nds: &mut Nds| {
+                        let n = nds.read32(at) >> 16;
+                        let v = vcount(nds);
+                        nds.write32(at, (n + 1) << 16 | v);
+                    }),
+                ),
+                (
+                    0x0212_c8b0,
+                    Box::new(move |nds: &mut Nds| {
+                        if nds.reg(0) == battle {
+                            let v = vcount(nds);
+                            nds.write32(at + 4, v);
+                        }
+                    }),
+                ),
+                (
+                    0x0201_38ba,
+                    Box::new(move |nds: &mut Nds| {
+                        let v = vcount(nds);
+                        nds.write32(at + 8, v);
                     }),
                 ),
             ]
