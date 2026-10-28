@@ -186,12 +186,12 @@ fn sort_direction_button<'a>(
 ) -> Element<'a, Action> {
     let (icon, tip) = if descending {
         (
-            lucide_icons::Icon::ArrowDownWideNarrow,
+            lucide_icons::Icon::ListSortDescending,
             t!(lang, "save-edit-sort-descending"),
         )
     } else {
         (
-            lucide_icons::Icon::ArrowDownNarrowWide,
+            lucide_icons::Icon::ListSortAscending,
             t!(lang, "save-edit-sort-ascending"),
         )
     };
