@@ -925,7 +925,7 @@ fn sorted_library_entries(loaded: &OpenSave, navi_targeted: bool, sort: LibraryS
     // carry no code letters, so Code never sorts; the folder library's
     // codeless sorts are Id and Hp instead.
     let cmp: fn(&E, &E) -> Ordering = match sort {
-        LibrarySort::Id | LibrarySort::Code => |_a, _b| Ordering::Equal,
+        LibrarySort::Id | LibrarySort::Code | LibrarySort::Hex => |_a, _b| Ordering::Equal,
         LibrarySort::Name => |a, b| a.name.cmp(&b.name),
         LibrarySort::Attack => |a, b| a.ap.cmp(&b.ap),
         LibrarySort::Element => |a, b| a.elem.cmp(&b.elem),

@@ -339,7 +339,9 @@ pub fn render_folder_edit<'a>(
     let filter = edit.library_filter.to_lowercase();
     let mut lib_list = column![].spacing(1).padding(0);
     let mut shown = 0usize;
-    for (id, name, code) in sorted_library_entries(loaded, state.library_sort) {
+    // Only Star Force's card library offers the direction toggle.
+    let descending = state.library_descending && loaded.assets.chips_are_cards();
+    for (id, name, code) in sorted_library_entries(loaded, state.library_sort, descending) {
         if !filter.is_empty() && !name.to_lowercase().contains(filter.as_str()) {
             continue;
         }
@@ -365,7 +367,7 @@ pub fn render_folder_edit<'a>(
         ));
         shown += 1;
     }
-    let lib_header = library_header(
+    let lib_header = sorted_library_header(
         lang,
         if loaded.assets.chips_are_cards() {
             t!(lang, "folder-edit-search-cards")
@@ -378,6 +380,10 @@ pub fn render_folder_edit<'a>(
         state.library_sort,
         library_sort_label,
         Action::LibrarySortChanged,
+        loaded
+            .assets
+            .chips_are_cards()
+            .then_some((descending, Action::LibraryDescendingChanged as fn(bool) -> Action)),
     );
     editor_panes(folder_pane, editor_pane(lib_header, lib_list))
 }
@@ -588,12 +594,14 @@ fn render_build_violation_reasons(
 }
 
 /// The orders the library offers: not by code when the chips have
-/// none, nor by MB when they carry none.
+/// none, nor by MB when they carry none; by raw index (Hex) only for
+/// Star Force's cards.
 fn library_sorts(assets: &crate::editor::Assets) -> Vec<LibrarySort> {
     LibrarySort::ALL
         .into_iter()
         .filter(|s| match s {
             LibrarySort::Code => !assets.chips_are_cards(),
+            LibrarySort::Hex => assets.chips_are_cards(),
             LibrarySort::Mb => assets.chips_have_mb(),
             _ => true,
         })
@@ -612,12 +620,15 @@ pub fn library_sort_label(sort: LibrarySort, lang: &LanguageIdentifier) -> Strin
         LibrarySort::Element => t!(lang, "folder-sort-element"),
         LibrarySort::Mb => t!(lang, "folder-sort-mb"),
         LibrarySort::Hp => t!(lang, "folder-sort-hp"),
+        LibrarySort::Hex => t!(lang, "folder-sort-hex"),
     }
 }
 
+/// The library's rows in `sort` order, back to front when `descending`.
 fn sorted_library_entries(
     loaded: &OpenSave,
     sort: LibrarySort,
+    descending: bool,
 ) -> Vec<(usize, String, crate::dataview::save::ChipCode)> {
     use crate::dataview::save::ChipCode;
     let assets = loaded.assets.as_ref();
@@ -666,6 +677,7 @@ fn sorted_library_entries(
         LibrarySort::Attack => |a, b| a.atk.cmp(&b.atk),
         LibrarySort::Element => |a, b| a.elem.cmp(&b.elem),
         LibrarySort::Mb => |a, b| a.mb.cmp(&b.mb),
+        LibrarySort::Hex => |a, b| a.id.cmp(&b.id),
     };
     rows.sort_by(|a, b| {
         cmp(a, b)
@@ -673,6 +685,9 @@ fn sorted_library_entries(
             .then(a.id.cmp(&b.id))
             .then(a.code.cmp(&b.code))
     });
+    if descending {
+        rows.reverse();
+    }
     rows.into_iter().map(|e| (e.id, e.name, e.code)).collect()
 }
 

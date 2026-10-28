@@ -90,6 +90,9 @@ pub struct State {
     /// Sort order for the chip library pane. A persistent UI preference
     /// (kept across edit sessions), so it lives outside [`EditState`].
     pub library_sort: LibrarySort,
+    /// The chip library pane lists its sort order back to front
+    /// (persistent preference; only Star Force shows the toggle).
+    pub library_descending: bool,
     /// Sort order for the navicust palette pane (persistent preference).
     pub navicust_sort: NavicustSort,
     /// Sort order for the BN5/BN6 patch-card library pane (persistent
@@ -101,12 +104,24 @@ pub struct State {
     /// Sort order for the Star Force ability library pane (persistent
     /// preference).
     pub ability_sort: AbilitySort,
+    /// The ability library pane lists its sort order back to front
+    /// (persistent preference).
+    pub ability_descending: bool,
     /// Star Force ability library: list only each ability's cheapest P
     /// value (persistent preference).
     pub ability_cheapest_only: bool,
     /// Sort order for the Star Force 3 Noise Card library pane
     /// (persistent preference).
     pub noise_card_sort: NoiseCardSort,
+    /// The Noise Card library pane lists its sort order back to front
+    /// (persistent preference).
+    pub noise_card_descending: bool,
+    /// Sort order for the Star Force 3 White Card set library pane
+    /// (persistent preference).
+    pub white_card_sort: WhiteCardSort,
+    /// The White Card set library pane lists its sort order back to
+    /// front (persistent preference).
+    pub white_card_descending: bool,
     /// Entrance restarted on each sub-tab switch — the tab body
     /// (and the per-tab extras in the strip's tail) slides in,
     /// direction following the strip's order like the app's
@@ -211,12 +226,17 @@ impl State {
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
             library_sort: LibrarySort::Id,
+            library_descending: false,
             navicust_sort: NavicustSort::Id,
             patch_card56_sort: PatchCard56Sort::Id,
             auto_battle_data_sort: AutoBattleDataSort::Id,
             ability_sort: AbilitySort::Id,
+            ability_descending: false,
             ability_cheapest_only: true,
             noise_card_sort: NoiseCardSort::Number,
+            noise_card_descending: false,
+            white_card_sort: WhiteCardSort::Hex,
+            white_card_descending: false,
             enter: crate::anim::Enter::default(),
             // Vertical: the entrance below is a save arriving. Sub-tab
             // switches re-aim it horizontally as they fold.
@@ -260,14 +280,18 @@ pub enum LibrarySort {
     Mb,
     /// Chip HP — only the games whose chips carry one (BCC) offer it.
     Hp,
+    /// The raw chip index, where [`LibrarySort::Id`] is the game's own
+    /// library order — only Star Force's cards offer it.
+    Hex,
 }
 
 impl LibrarySort {
     /// The orders a chip folder offers. [`LibrarySort::Hp`] is not
     /// among them: only BCC's chips carry HP, and its deck editor
     /// names the orders it offers itself.
-    pub const ALL: [LibrarySort; 6] = [
+    pub const ALL: [LibrarySort; 7] = [
         LibrarySort::Id,
+        LibrarySort::Hex,
         LibrarySort::Name,
         LibrarySort::Code,
         LibrarySort::Attack,
@@ -317,32 +341,32 @@ impl AutoBattleDataSort {
 }
 
 /// Sort order for the Star Force ability editor's library pane: by ID
-/// or by P value (what an ability takes of the Ability Wave), each
-/// either way round.
+/// (the game's own order), by raw ID, by P value (what an ability takes
+/// of the Ability Wave) or by name. The direction is a separate toggle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AbilitySort {
     Id,
-    IdDescending,
+    Hex,
     PValue,
-    PValueDescending,
+    Name,
 }
 
 impl AbilitySort {
     pub const ALL: [AbilitySort; 4] = [
         AbilitySort::Id,
-        AbilitySort::IdDescending,
+        AbilitySort::Hex,
         AbilitySort::PValue,
-        AbilitySort::PValueDescending,
+        AbilitySort::Name,
     ];
 }
 
 /// Sort order for the Star Force 3 Noise Card editor's library pane:
-/// by card number (the game's own order, suit then rank) either way
-/// round, by name, or by effect.
+/// by card number (suit, then rank), by raw ID, by name, or by effect.
+/// The direction is a separate toggle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoiseCardSort {
     Number,
-    NumberDescending,
+    Hex,
     Name,
     Effect,
 }
@@ -350,10 +374,23 @@ pub enum NoiseCardSort {
 impl NoiseCardSort {
     pub const ALL: [NoiseCardSort; 4] = [
         NoiseCardSort::Number,
-        NoiseCardSort::NumberDescending,
+        NoiseCardSort::Hex,
         NoiseCardSort::Name,
         NoiseCardSort::Effect,
     ];
+}
+
+/// Sort order for the Star Force 3 White Card editor's set library
+/// pane: by set number, or by the name of each set's first card. The
+/// direction is a separate toggle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhiteCardSort {
+    Hex,
+    Name,
+}
+
+impl WhiteCardSort {
+    pub const ALL: [WhiteCardSort; 2] = [WhiteCardSort::Hex, WhiteCardSort::Name];
 }
 
 /// A navicust part picked up from the palette: its id plus the
@@ -406,6 +443,11 @@ impl State {
         self.auto_battle_data_sort = other.auto_battle_data_sort;
         self.ability_sort = other.ability_sort;
         self.noise_card_sort = other.noise_card_sort;
+        self.library_descending = other.library_descending;
+        self.ability_descending = other.ability_descending;
+        self.noise_card_descending = other.noise_card_descending;
+        self.white_card_sort = other.white_card_sort;
+        self.white_card_descending = other.white_card_descending;
         self.ability_cheapest_only = other.ability_cheapest_only;
     }
 
@@ -600,6 +642,10 @@ impl State {
                 self.library_sort = *s;
                 iced::Task::none()
             }
+            Action::LibraryDescendingChanged(d) => {
+                self.library_descending = *d;
+                iced::Task::none()
+            }
             // ----- Navicust editor: state-local folds -----
             Action::PickUpPalettePart { id } => {
                 if let Some(e) = self.editing.as_mut() {
@@ -713,6 +759,10 @@ impl State {
                 self.ability_sort = *s;
                 iced::Task::none()
             }
+            Action::AbilityDescendingChanged(d) => {
+                self.ability_descending = *d;
+                iced::Task::none()
+            }
             Action::ToggleAbilityCheapestOnly(on) => {
                 self.ability_cheapest_only = *on;
                 iced::Task::none()
@@ -726,6 +776,10 @@ impl State {
             }
             Action::NoiseCardSortChanged(s) => {
                 self.noise_card_sort = *s;
+                iced::Task::none()
+            }
+            Action::NoiseCardDescendingChanged(d) => {
+                self.noise_card_descending = *d;
                 iced::Task::none()
             }
             // Toggle the navi picker, which shows over the [tab strip + body]
@@ -765,6 +819,14 @@ impl State {
                 if let Some(e) = self.editing.as_mut() {
                     e.white_card_filter = s.clone();
                 }
+                iced::Task::none()
+            }
+            Action::WhiteCardSortChanged(s) => {
+                self.white_card_sort = *s;
+                iced::Task::none()
+            }
+            Action::WhiteCardDescendingChanged(d) => {
+                self.white_card_descending = *d;
                 iced::Task::none()
             }
             Action::EmptyField(key) => {

@@ -1,7 +1,8 @@
 //! The Abilities tab: the 20 ability slots against the Ability Wave's
 //! capacity (Mega Man's Link Power), laid out like the Folder tab. The
 //! editor is the folder editor's two panes: the slots on the left, every
-//! ability the wave can take on the right, sorted by ID or P value.
+//! ability the wave can take on the right, sorted by ID, raw ID, P
+//! value or name, either way round.
 
 use std::sync::Arc;
 
@@ -10,8 +11,8 @@ use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, library_header, limit_caption,
-    placeholder, remove_button, reorder_list, AbilitySort, Action, DragEvent, State,
+    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
+    remove_button, reorder_list, sorted_library_header, AbilitySort, Action, DragEvent, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -295,7 +296,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let mut library = column![].spacing(1);
     let mut shown = 0usize;
     let joker = joker(save);
-    for a in sorted_library(cart, state.ability_sort, state.ability_cheapest_only) {
+    for a in sorted_library(
+        cart,
+        joker,
+        state.ability_sort,
+        state.ability_descending,
+        state.ability_cheapest_only,
+    ) {
         if !filter.is_empty() && !name(cart, joker, a.id).to_lowercase().contains(filter.as_str()) {
             continue;
         }
@@ -331,7 +338,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         library = library.push(library_row(cart, joker, a.id, shown, on_add, note, issue));
         shown += 1;
     }
-    let library_header = library_header(
+    let library_header = sorted_library_header(
         lang,
         t!(lang, "ability-edit-search"),
         &edit.ability_filter,
@@ -340,6 +347,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         state.ability_sort,
         sort_label,
         Action::AbilitySortChanged,
+        Some((state.ability_descending, Action::AbilityDescendingChanged)),
     );
     let cheapest_only = container(
         iced::widget::checkbox(state.ability_cheapest_only)
@@ -362,16 +370,22 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 fn sort_label(sort: AbilitySort, lang: &LanguageIdentifier) -> String {
     match sort {
         AbilitySort::Id => t!(lang, "ability-sort-id"),
-        AbilitySort::IdDescending => t!(lang, "ability-sort-id-descending"),
+        AbilitySort::Hex => t!(lang, "ability-sort-hex"),
         AbilitySort::PValue => t!(lang, "ability-sort-p-value"),
-        AbilitySort::PValueDescending => t!(lang, "ability-sort-p-value-descending"),
+        AbilitySort::Name => t!(lang, "ability-sort-name"),
     }
 }
 
-/// Every ability the wave can take, in `sort` order.
-/// `cheapest_only` keeps, of each ability, only its cheapest P value
-/// ([`cheapest`]).
-fn sorted_library(cart: &rom::Assets, sort: AbilitySort, cheapest_only: bool) -> Vec<&rom::Ability> {
+/// Every ability the wave can take, in `sort` order, back to front when
+/// `descending`. `cheapest_only` keeps, of each ability, only its
+/// cheapest P value ([`cheapest`]).
+fn sorted_library(
+    cart: &rom::Assets,
+    joker: bool,
+    sort: AbilitySort,
+    descending: bool,
+    cheapest_only: bool,
+) -> Vec<&rom::Ability> {
     let all: Vec<&rom::Ability> = cart.abilities().iter().filter(|a| equippable(a)).collect();
     let mut list: Vec<&rom::Ability> = all
         .iter()
@@ -379,14 +393,18 @@ fn sorted_library(cart: &rom::Assets, sort: AbilitySort, cheapest_only: bool) ->
         .filter(|a| !cheapest_only || cheapest(&all, a))
         .collect();
     // The game's own orders: by ID is by each effect's sort key, then
-    // level (the dearest first); by P value ties go the same way.
+    // level (the dearest first); by P value and by name ties go the
+    // same way. Hex is the raw ability ID.
     let id = |a: &rom::Ability| (a.sort_key, a.level, a.id);
     let p = |a: &rom::Ability| (a.capacity, a.sort_key, a.level, a.id);
     match sort {
         AbilitySort::Id => list.sort_by_key(|a| id(a)),
-        AbilitySort::IdDescending => list.sort_by_key(|a| std::cmp::Reverse(id(a))),
+        AbilitySort::Hex => list.sort_by_key(|a| a.id),
         AbilitySort::PValue => list.sort_by_key(|a| p(a)),
-        AbilitySort::PValueDescending => list.sort_by_key(|a| std::cmp::Reverse(p(a))),
+        AbilitySort::Name => list.sort_by_cached_key(|a| (name(cart, joker, a.id).to_lowercase(), id(a))),
+    }
+    if descending {
+        list.reverse();
     }
     list
 }

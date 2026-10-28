@@ -11,8 +11,8 @@ use iced::widget::{button, column, container, row, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, library_header, limit_caption,
-    placeholder, remove_button, reorder_list, Action, DragEvent, NoiseCardSort, State,
+    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
+    remove_button, reorder_list, sorted_library_header, Action, DragEvent, NoiseCardSort, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
 use tango_gamesupport_common_ui::t;
@@ -314,7 +314,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let filter = edit.noise_card_filter.to_lowercase();
     let mut library = column![].spacing(1);
     let mut shown = 0usize;
-    for card in sorted_library(cart, state.noise_card_sort) {
+    for card in sorted_library(cart, state.noise_card_sort, state.noise_card_descending) {
         if !filter.is_empty() && !label(cart, card).to_lowercase().contains(filter.as_str()) {
             continue;
         }
@@ -334,7 +334,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         library = library.push(library_row(cart, card, shown, on_add, issue));
         shown += 1;
     }
-    let library_header = library_header(
+    let library_header = sorted_library_header(
         lang,
         t!(lang, "noise-card-edit-search"),
         &edit.noise_card_filter,
@@ -343,6 +343,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         state.noise_card_sort,
         sort_label,
         Action::NoiseCardSortChanged,
+        Some((state.noise_card_descending, Action::NoiseCardDescendingChanged)),
     );
     editor_panes(left.into(), editor_pane(library_header, library))
 }
@@ -350,23 +351,63 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 fn sort_label(sort: NoiseCardSort, lang: &LanguageIdentifier) -> String {
     match sort {
         NoiseCardSort::Number => t!(lang, "noise-card-sort-number"),
-        NoiseCardSort::NumberDescending => t!(lang, "noise-card-sort-number-descending"),
+        NoiseCardSort::Hex => t!(lang, "noise-card-sort-hex"),
         NoiseCardSort::Name => t!(lang, "noise-card-sort-name"),
         NoiseCardSort::Effect => t!(lang, "noise-card-sort-effect"),
     }
 }
 
-/// All 100 cards, in `sort` order. By number is the game's own order:
-/// the suits in turn, each by rank, then the Jokers.
-fn sorted_library(cart: &rom::Assets, sort: NoiseCardSort) -> Vec<&rom::NoiseCard> {
+/// The card IDs in number order: the suits in turn (♥ ♦ ♠ ♣), each by
+/// rank with the two cards of a rank in a fixed order, then the Jokers.
+const NUMBER_ORDER: [u8; 100] = [
+    0x00, 0x0C, 0x0D, 0x01, 0x02, 0x0E, 0x03, 0x04, 0x0F, 0x05, 0x06, 0x10, 0x11, 0x07, 0x08, 0x12, 0x13, 0x09, 0x0A,
+    0x14, 0x15, 0x0B, 0x16, 0x17, // ♥
+    0x18, 0x23, 0x2F, 0x24, 0x19, 0x25, 0x26, 0x1A, 0x1B, 0x27, 0x28, 0x1C, 0x1D, 0x29, 0x2A, 0x1E, 0x1F, 0x2B, 0x2C,
+    0x20, 0x21, 0x2D, 0x2E, 0x22, // ♦
+    0x47, 0x3C, 0x3D, 0x30, 0x31, 0x3E, 0x3F, 0x32, 0x33, 0x34, 0x40, 0x41, 0x35, 0x36, 0x42, 0x43, 0x37, 0x38, 0x44,
+    0x45, 0x39, 0x3A, 0x3B, 0x46, // ♠
+    0x48, 0x53, 0x54, 0x49, 0x55, 0x56, 0x4A, 0x4B, 0x57, 0x4C, 0x5E, 0x4D, 0x58, 0x59, 0x4E, 0x4F, 0x5A, 0x5B, 0x50,
+    0x51, 0x5C, 0x52, 0x5D, // ♣
+    0x5F, 0x60, 0x61, 0x62, 0x63, // ★
+];
+
+/// Where card `number` (its ID) sits in [`NUMBER_ORDER`]; past the end
+/// for an ID the table lacks.
+fn number_rank(number: u8) -> usize {
+    NUMBER_ORDER
+        .iter()
+        .position(|&n| n == number)
+        .unwrap_or(NUMBER_ORDER.len())
+}
+
+/// All 100 cards, in `sort` order, back to front when `descending`.
+/// Hex is the raw card ID; every other order breaks ties by number.
+fn sorted_library(cart: &rom::Assets, sort: NoiseCardSort, descending: bool) -> Vec<&rom::NoiseCard> {
     let mut list: Vec<&rom::NoiseCard> = cart.noise_cards().iter().collect();
+    let number = |c: &rom::NoiseCard| (number_rank(c.number), c.number);
     match sort {
-        NoiseCardSort::Number => list.sort_by_key(|c| c.number),
-        NoiseCardSort::NumberDescending => list.sort_by_key(|c| std::cmp::Reverse(c.number)),
-        NoiseCardSort::Name => list.sort_by_key(|c| (name(c).to_lowercase(), c.number)),
-        NoiseCardSort::Effect => list.sort_by_key(|c| (effect(cart, c).to_lowercase(), c.number)),
+        NoiseCardSort::Number => list.sort_by_key(|c| number(c)),
+        NoiseCardSort::Hex => list.sort_by_key(|c| c.number),
+        NoiseCardSort::Name => list.sort_by_cached_key(|c| (name(c).to_lowercase(), number(c))),
+        NoiseCardSort::Effect => list.sort_by_cached_key(|c| (effect(cart, c).to_lowercase(), number(c))),
+    }
+    if descending {
+        list.reverse();
     }
     list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NUMBER_ORDER;
+
+    /// The number order lists each of the 100 card IDs exactly once.
+    #[test]
+    fn number_order_is_every_id_once() {
+        let mut ids = NUMBER_ORDER.to_vec();
+        ids.sort();
+        assert_eq!(ids, (0..100).collect::<Vec<u8>>());
+    }
 }
 
 /// One library row: the whole row equips the card. One that can't be

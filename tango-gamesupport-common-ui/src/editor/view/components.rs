@@ -117,6 +117,33 @@ pub fn library_header<'a, S: Copy + PartialEq + 'static>(
     sort_label: fn(S, &LanguageIdentifier) -> String,
     on_sort: fn(S) -> Action,
 ) -> Element<'a, Action> {
+    sorted_library_header(
+        lang,
+        search_placeholder,
+        filter_value,
+        on_filter,
+        sorts,
+        current,
+        sort_label,
+        on_sort,
+        None,
+    )
+}
+
+/// [`library_header`] with, given `direction` (whether the list runs
+/// descending, and the action for flipping it), an ascending /
+/// descending toggle after the sort picker.
+pub fn sorted_library_header<'a, S: Copy + PartialEq + 'static>(
+    lang: &LanguageIdentifier,
+    search_placeholder: String,
+    filter_value: &str,
+    on_filter: fn(String) -> Action,
+    sorts: &[S],
+    current: S,
+    sort_label: fn(S, &LanguageIdentifier) -> String,
+    on_sort: fn(S) -> Action,
+    direction: Option<(bool, fn(bool) -> Action)>,
+) -> Element<'a, Action> {
     let filter_input = text_input(&search_placeholder, filter_value)
         .on_input(on_filter)
         .padding(style::CONTROL_PADDING)
@@ -135,19 +162,48 @@ pub fn library_header<'a, S: Copy + PartialEq + 'static>(
         .padding(style::CONTROL_PADDING)
         .text_size(TEXT_BODY)
         .style(crate::widgets::chunky_pick_list);
-    container(
-        row![
-            filter_input,
-            text(t!(lang, "save-edit-sort"))
-                .size(TEXT_CAPTION)
-                .style(muted_text_style),
-            sort_pick,
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
+    let mut strip = row![
+        filter_input,
+        text(t!(lang, "save-edit-sort"))
+            .size(TEXT_CAPTION)
+            .style(muted_text_style),
+        sort_pick,
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+    if let Some((descending, on_direction)) = direction {
+        strip = strip.push(sort_direction_button(lang, descending, on_direction));
+    }
+    container(strip).width(Fill).padding(style::HEADER_PADDING).into()
+}
+
+/// The ascending / descending toggle: its arrow shows the way the list
+/// runs now, its tooltip says so, and a press flips it.
+fn sort_direction_button<'a>(
+    lang: &LanguageIdentifier,
+    descending: bool,
+    on_direction: fn(bool) -> Action,
+) -> Element<'a, Action> {
+    let (icon, tip) = if descending {
+        (
+            lucide_icons::Icon::ArrowDownWideNarrow,
+            t!(lang, "save-edit-sort-descending"),
+        )
+    } else {
+        (
+            lucide_icons::Icon::ArrowUpNarrowWide,
+            t!(lang, "save-edit-sort-ascending"),
+        )
+    };
+    let toggle = button(icon.widget().size(TEXT_BODY))
+        .padding(style::CONTROL_PADDING)
+        .style(crate::widgets::neutral)
+        .on_press(on_direction(!descending));
+    iced::widget::tooltip(
+        toggle,
+        container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        iced::widget::tooltip::Position::Bottom,
     )
-    .width(Fill)
-    .padding(style::HEADER_PADDING)
     .into()
 }
 

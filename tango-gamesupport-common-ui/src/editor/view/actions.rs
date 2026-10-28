@@ -1,6 +1,8 @@
 //! Save-editor inputs and effects returned to the host.
 
-use super::{AbilitySort, AutoBattleDataSort, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort, Tab};
+use super::{
+    AbilitySort, AutoBattleDataSort, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort, Tab, WhiteCardSort,
+};
 
 /// What the host must do in response to an applied [`Action`] —
 /// everything the save view can't do itself because it needs App-level
@@ -118,6 +120,8 @@ pub enum Action {
     LibraryFilterChanged(String),
     /// Library pane: the sort order changed.
     LibrarySortChanged(LibrarySort),
+    /// Library pane: list the sort order back to front, or not.
+    LibraryDescendingChanged(bool),
     // ----- Navicust editor (only emitted when `editable` is set) -----
     /// Palette: pick up part `id` in the orientation shown in the picker.
     PickUpPalettePart {
@@ -207,6 +211,8 @@ pub enum Action {
     AbilityFilterChanged(String),
     /// Library pane: the sort order changed.
     AbilitySortChanged(AbilitySort),
+    /// Library pane: list the sort order back to front, or not.
+    AbilityDescendingChanged(bool),
     /// Library pane: list only each ability's cheapest P value, or all.
     ToggleAbilityCheapestOnly(bool),
     // ----- Star Force 3 Noise Card editor (only emitted when `editable` is set) -----
@@ -214,6 +220,8 @@ pub enum Action {
     NoiseCardFilterChanged(String),
     /// Library pane: the sort order changed.
     NoiseCardSortChanged(NoiseCardSort),
+    /// Library pane: list the sort order back to front, or not.
+    NoiseCardDescendingChanged(bool),
     // ----- Star Force 3 Brother editor (only emitted when `editable` is set) -----
     /// Open a profile's page (0 Mega Man's, 1-6 a Brother slot's), or go
     /// back to the Brother screen with `None`.
@@ -221,6 +229,10 @@ pub enum Action {
     // ----- Star Force 3 White Card editor (only emitted when `editable` is set) -----
     /// Library pane: the filter text changed.
     WhiteCardFilterChanged(String),
+    /// Library pane: the sort order changed.
+    WhiteCardSortChanged(WhiteCardSort),
+    /// Library pane: list the sort order back to front, or not.
+    WhiteCardDescendingChanged(bool),
     /// A game editor's number field was emptied (its key), or `None`
     /// ([`super::edit_number_field`]).
     EmptyField(Option<u32>),

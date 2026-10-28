@@ -14,7 +14,8 @@ use iced::widget::{button, column, container, image, mouse_area, row, stack, tex
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_row_wrap, editor_pane, editor_panes, folder, placeholder, clear_all_button, remove_button, Action, State,
+    clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
+    sorted_library_header, Action, State, WhiteCardSort,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -276,8 +277,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let filter = edit.white_card_filter.to_lowercase();
     let mut library = column![].spacing(1);
     let mut shown = 0usize;
-    for n in 1..cart.num_white_card_sets() {
-        let cards = set_cards(cart, n as u8);
+    for (n, cards) in sorted_sets(loaded, cart, state.white_card_sort, state.white_card_descending) {
         if !matches(loaded, n, &cards, &filter) {
             continue;
         }
@@ -293,23 +293,47 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         library = library.push(library_row(lang, inner.into(), shown, on_add, on_fill));
         shown += 1;
     }
-    let search = sweeten::widget::text_input(&t!(lang, "white-cards-edit-search"), &edit.white_card_filter)
-        .on_input(Action::WhiteCardFilterChanged)
-        .padding(style::CONTROL_PADDING)
-        .size(TEXT_BODY)
-        .width(Fill)
-        .style(widgets::chunky_text_input);
-    let library_header = container(
-        row![text(t!(lang, "white-cards-edit-sets")).size(TEXT_BODY), search]
-            .spacing(10)
-            .align_y(Alignment::Center),
-    )
-    .width(Fill)
-    .padding(style::HEADER_PADDING);
+    let library_header = sorted_library_header(
+        lang,
+        t!(lang, "white-cards-edit-search"),
+        &edit.white_card_filter,
+        Action::WhiteCardFilterChanged,
+        &WhiteCardSort::ALL,
+        state.white_card_sort,
+        sort_label,
+        Action::WhiteCardSortChanged,
+        Some((state.white_card_descending, Action::WhiteCardDescendingChanged)),
+    );
     editor_panes(
         editor_pane(profiles_header, profiles),
         editor_pane(library_header, library),
     )
+}
+
+fn sort_label(sort: WhiteCardSort, lang: &LanguageIdentifier) -> String {
+    match sort {
+        WhiteCardSort::Hex => t!(lang, "white-cards-sort-hex"),
+        WhiteCardSort::Name => t!(lang, "white-cards-sort-name"),
+    }
+}
+
+/// Every set but the empty set 0, with its cards, in `sort` order, back
+/// to front when `descending`: by set number, or by the name of the
+/// set's first card, ties by number.
+fn sorted_sets(loaded: &OpenSave, cart: &rom::Assets, sort: WhiteCardSort, descending: bool) -> Vec<(usize, [u16; 4])> {
+    let mut sets: Vec<(usize, [u16; 4])> = (1..cart.num_white_card_sets())
+        .map(|n| (n, set_cards(cart, n as u8)))
+        .collect();
+    if sort == WhiteCardSort::Name {
+        sets.sort_by_cached_key(|&(n, cards)| {
+            let first = cards.iter().copied().find(|&c| c != 0);
+            (first.map(|c| card_name(loaded, c).to_lowercase()), n)
+        });
+    }
+    if descending {
+        sets.reverse();
+    }
+    sets
 }
 
 /// The tab as text: a profile a line, "Player: Bushido3, Bushido3,
