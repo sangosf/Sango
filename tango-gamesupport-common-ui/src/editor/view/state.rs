@@ -951,10 +951,13 @@ impl State {
             Action::AddChip { chip_id, code } => {
                 // New chips are inserted at the top, sliding the existing
                 // run down into the first empty slot — so shift the staged
-                // TAG selection to match.
+                // TAG selection to match. A fixed-slot folder fills the gap
+                // in place, so nothing moves.
                 if let Some(gap) = loaded.and_then(|l| l.save.view_chips()).and_then(|v| {
                     let fi = v.equipped_folder_index();
-                    (0..v.folder_size()).find(|&i| v.chip(fi, i).is_none())
+                    (!v.fixed_slots())
+                        .then(|| (0..v.folder_size()).find(|&i| v.chip(fi, i).is_none()))
+                        .flatten()
                 }) {
                     self.shift_tags_for_top_insert(gap);
                 }
@@ -966,8 +969,18 @@ impl State {
             Action::RemoveChip { slot } => {
                 // Mirror the save-side compaction in the in-progress tag
                 // selection (drop + shift), so the TAG toggles stay
-                // aligned with the shifted chips.
-                self.compact_tags(*slot);
+                // aligned with the shifted chips. A fixed-slot folder only
+                // empties the slot, so only its tag goes.
+                let fixed = loaded
+                    .and_then(|l| l.save.view_chips())
+                    .is_some_and(|v| v.fixed_slots());
+                if fixed {
+                    if let Some(e) = self.editing.as_mut() {
+                        e.tags.retain(|&s| s != *slot);
+                    }
+                } else {
+                    self.compact_tags(*slot);
+                }
                 Some(Outcome::Edit(Edit::Chips(ChipEdit::RemoveChip { slot: *slot })))
             }
             Action::ReorderChips(ev) => {

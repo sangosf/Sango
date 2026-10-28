@@ -229,6 +229,9 @@ impl crate::rom::Assets for OverridenAssets {
     fn chips_are_cards(&self) -> bool {
         self.assets.chips_are_cards()
     }
+    fn regular_chip_label(&self) -> &'static str {
+        self.assets.regular_chip_label()
+    }
     fn underlying_any(&self) -> &dyn std::any::Any {
         // Game-specific UIs downcast through this to the game's own
         // assets (BN4's Mod Card catalog). Only name-override-able

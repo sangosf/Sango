@@ -235,6 +235,12 @@ pub trait Assets: crate::save::AsAny {
     fn chips_are_cards(&self) -> bool {
         false
     }
+    /// The short label the editor gives the folder's Regular chip (its
+    /// toggle, badge and copy-as-text mark): "REG" unless the game names
+    /// it otherwise (Star Force's US carts call it the default card, DEF).
+    fn regular_chip_label(&self) -> &'static str {
+        "REG"
+    }
     fn element_icon(&self, id: usize) -> Option<image::RgbaImage> {
         let _ = id;
         None

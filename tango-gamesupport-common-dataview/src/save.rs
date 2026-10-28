@@ -45,6 +45,9 @@ pub struct FolderLimits {
     pub reg_memory: Option<u8>,
     /// Combined-MB budget for the Tag pair, or `None` if no Tag chips.
     pub tag_memory: Option<u32>,
+    /// Only Standard chips may be the Regular or a Tag chip (Star Force's
+    /// default and tag cards); clearing a mark is always allowed.
+    pub reg_tag_standard_only: bool,
     /// Max copies of one chip given its MB.
     pub max_copies: fn(&dyn crate::rom::Chip) -> usize,
 }
@@ -58,6 +61,7 @@ impl Default for FolderLimits {
             dark_limit: Default::default(),
             reg_memory: Default::default(),
             tag_memory: Default::default(),
+            reg_tag_standard_only: false,
             max_copies: |_| usize::MAX,
         }
     }

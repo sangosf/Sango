@@ -207,6 +207,16 @@ pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
         chips.set_tag_chip_indexes(folder_idx, tags);
     }
 
+    /// Whether the chip in `slot` is a Standard chip (for games where only
+    /// those can be the Regular or a Tag chip).
+    fn slot_is_standard(save: &SaveModel, folder_idx: usize, slot: usize) -> bool {
+        save.save
+            .view_chips()
+            .and_then(|v| v.chip(folder_idx, slot))
+            .and_then(|c| save.assets.chip(c.id))
+            .is_some_and(|c| matches!(c.class(), crate::rom::ChipClass::Standard))
+    }
+
     let folder_idx = match save.save.view_chips() {
         Some(v) => v.equipped_folder_index(),
         None => return,
@@ -230,6 +240,9 @@ pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
                     .view_navi()
                     .map(|nv| nv.folder_limits(&*save.assets))
                     .unwrap_or_default();
+                if limits.reg_tag_standard_only && !slot_is_standard(save, folder_idx, *slot) {
+                    return;
+                }
                 if let Some(cap) = limits.reg_memory {
                     let fits = save
                         .save
@@ -252,6 +265,11 @@ pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
                 .view_navi()
                 .map(|nv| nv.folder_limits(&*save.assets))
                 .unwrap_or_default();
+            if limits.reg_tag_standard_only
+                && !(slot_is_standard(save, folder_idx, *a) && slot_is_standard(save, folder_idx, *b))
+            {
+                return;
+            }
             if let Some(budget) = limits.tag_memory {
                 let lr: &SaveModel = save;
                 let mb_of = |slot: usize| {

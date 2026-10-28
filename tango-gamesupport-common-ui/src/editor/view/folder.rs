@@ -200,6 +200,13 @@ pub fn render_folder_edit<'a>(
         let is_tag = edit.tags.contains(&slot);
         // This slot's chip MB, for the Regular / Tag memory gates.
         let this_mb = chip.as_ref().and_then(|c| assets.chip(c.id)).map(|c| c.mb());
+        // Where the game allows only Standard chips as the Regular or a Tag
+        // chip (Star Force), any other chip can't be newly marked.
+        let class_ok = !limits.reg_tag_standard_only
+            || chip
+                .as_ref()
+                .and_then(|c| assets.chip(c.id))
+                .is_some_and(|c| matches!(c.class(), crate::dataview::rom::ChipClass::Standard));
         // A chip can be made Regular only if its MB fits Regular memory and
         // it isn't already a Tag chip (a chip can't be both); clearing the
         // current Regular is always allowed.
@@ -207,7 +214,7 @@ pub fn render_folder_edit<'a>(
             Some(cap) => this_mb.is_none_or(|mb| mb <= cap),
             None => true,
         };
-        let reg_allowed = is_regular || (!is_tag && reg_fits);
+        let reg_allowed = is_regular || (!is_tag && reg_fits && class_ok);
         // It can join the Tag pair only if it fits Tag memory on its own
         // (a chip bigger than the whole budget can never be tagged), the
         // pair's combined MB still fits once a partner is picked, and it
@@ -221,7 +228,7 @@ pub fn render_folder_edit<'a>(
         };
         // A third tag can't be added: once two are picked, only the
         // already-tagged chips stay toggleable (so one can be deselected).
-        let tag_allowed = is_tag || (!is_regular && tag_fits && edit.tags.len() < 2);
+        let tag_allowed = is_tag || (!is_regular && tag_fits && class_ok && edit.tags.len() < 2);
         // A navi/navicust change can lower limits beneath a folder that was
         // legal when it was built. Mark every equivalent chip that
         // contributes to the violation; no arbitrary copy becomes "the" bad
@@ -434,9 +441,9 @@ fn folder_slot_row<'a>(
                 // Greyed out (no message) when the chip's MB won't fit
                 // Regular memory; see render_folder_edit.
                 inner = inner.push(edit_toggle_maybe(
-                    "REG",
+                    assets.regular_chip_label(),
                     is_regular,
-                    iced::Color::from_rgb8(0xff, 0x42, 0xa5),
+                    regular_color(assets),
                     reg_allowed.then_some(Action::ToggleRegular { slot }),
                 ));
             }
@@ -445,7 +452,7 @@ fn folder_slot_row<'a>(
                 inner = inner.push(edit_toggle_maybe(
                     "TAG",
                     is_tag,
-                    iced::Color::from_rgb8(0x29, 0xa1, 0x21),
+                    tag_color(assets),
                     tag_allowed.then_some(Action::ToggleTag { slot }),
                 ));
             }
@@ -697,6 +704,26 @@ fn sorted_library_entries(
 pub use crate::build::BuildViolationKind;
 pub use crate::model::rules::{FolderSelections, FolderUsage};
 
+/// The Regular chip's mark color: Star Force's default card is red, BN's
+/// Regular chip pink.
+fn regular_color(assets: &dyn crate::dataview::rom::Assets) -> iced::Color {
+    if assets.chips_are_cards() {
+        iced::Color::from_rgb8(0xfb, 0x18, 0x08)
+    } else {
+        iced::Color::from_rgb8(0xff, 0x42, 0xa5)
+    }
+}
+
+/// The Tag chips' mark color: blue for Star Force's tag cards, green for
+/// BN's Tag chips.
+fn tag_color(assets: &dyn crate::dataview::rom::Assets) -> iced::Color {
+    if assets.chips_are_cards() {
+        iced::Color::from_rgb8(0x41, 0xa2, 0xe3)
+    } else {
+        iced::Color::from_rgb8(0x29, 0xa1, 0x21)
+    }
+}
+
 #[derive(Default)]
 pub struct GroupedChip {
     pub count: usize,
@@ -761,16 +788,19 @@ pub fn chip_row<M: 'static>(
     // with metadata.
     let mut indicator_row = row![].spacing(4).align_y(Alignment::Center);
     if g.is_regular {
-        indicator_row = indicator_row.push(badge("REG", iced::Color::from_rgb8(0xff, 0x42, 0xa5)));
+        indicator_row = indicator_row.push(badge(
+            loaded.assets.regular_chip_label(),
+            regular_color(loaded.assets.as_ref()),
+        ));
     }
     // Tag chips come in pairs (tag1 + tag2). For the chip list
     // it's the chip-IS-a-tag-chip status the user cares about,
     // not which slot — collapse both flags into a single "TAG".
     if g.has_tag1 {
-        indicator_row = indicator_row.push(badge("TAG1", iced::Color::from_rgb8(0x29, 0xa1, 0x21)));
+        indicator_row = indicator_row.push(badge("TAG1", tag_color(loaded.assets.as_ref())));
     }
     if g.has_tag2 {
-        indicator_row = indicator_row.push(badge("TAG2", iced::Color::from_rgb8(0x29, 0xa1, 0x21)));
+        indicator_row = indicator_row.push(badge("TAG2", tag_color(loaded.assets.as_ref())));
     }
 
     // Right-side stats: fixed-width right-aligned columns so the
@@ -1297,7 +1327,7 @@ fn clipboard_row(
     let mut suffix = String::new();
     if chip.is_some() {
         if grouped.is_regular {
-            suffix.push_str("[REG]");
+            suffix.push_str(&format!("[{}]", assets.regular_chip_label()));
         }
         if grouped.has_tag1 {
             suffix.push_str("[TAG1]");

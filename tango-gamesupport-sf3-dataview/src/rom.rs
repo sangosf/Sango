@@ -944,6 +944,16 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
         true
     }
 
+    /// The default card: DEF on the US carts, REG (as the JP carts'
+    /// own text has it) on the JP ones.
+    fn regular_chip_label(&self) -> &'static str {
+        if self.offsets.japanese {
+            "REG"
+        } else {
+            "DEF"
+        }
+    }
+
     /// The game's element marks, by its own numbering (0 none, 1 fire, 2
     /// aqua, 3 elec, 4 wood).
     fn element_icon(&self, id: usize) -> Option<image::RgbaImage> {

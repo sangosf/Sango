@@ -250,6 +250,11 @@ const CARD_LIST_KEYS: [u8; NUM_LISTED_CARDS] = *include_bytes!("card_list_keys.b
 const FOLDERS: usize = 0xb34;
 const FOLDER_STRIDE: usize = 0x52;
 const FOLDER_CARDS: usize = 0x12;
+/// A folder's two tag cards (+0x4e) and its default card (+0x50): slot
+/// numbers 0-29, 0xff none (RE notes `docs/save.md`).
+const FOLDER_TAGS: usize = 0x4e;
+const FOLDER_DEFAULT: usize = 0x50;
+const NO_SLOT: u8 = 0xff;
 pub const NUM_FOLDERS: usize = 4;
 pub const FOLDER_SIZE: usize = 30;
 
@@ -486,6 +491,8 @@ fn npc_brother_link_power(id: u32, flag: impl Fn(usize) -> bool) -> u16 {
 /// Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo, Crown, Wolf and Rogue.
 const PROFILE_NOISE: usize = 0x68;
 pub const NUM_NOISE_FORMS: u8 = 12;
+/// Gemini Noise, the only form the tag cards are used with.
+const GEMINI_NOISE: u8 = 4;
 
 /// A profile's White Card set (+0x69): one of the cart's sets (0 the
 /// empty one); numbers past the table give set 0 (RE notes
@@ -925,6 +932,36 @@ impl Save {
             && self.profile_text(profile, ProfileText::Team) == team
     }
 
+    /// The folder's default card slot, `None` if unset (or not a slot).
+    pub fn folder_default(&self, folder: usize) -> Option<usize> {
+        let slot = self.data[FOLDERS + folder * FOLDER_STRIDE + FOLDER_DEFAULT] as usize;
+        (slot < FOLDER_SIZE).then_some(slot)
+    }
+
+    pub fn set_folder_default(&mut self, folder: usize, slot: Option<usize>) {
+        self.data[FOLDERS + folder * FOLDER_STRIDE + FOLDER_DEFAULT] = slot.map_or(NO_SLOT, |s| s as u8);
+    }
+
+    /// The folder's tag card pair, `None` unless both are slots.
+    pub fn folder_tags(&self, folder: usize) -> Option<[usize; 2]> {
+        let at = FOLDERS + folder * FOLDER_STRIDE + FOLDER_TAGS;
+        let [a, b] = [self.data[at] as usize, self.data[at + 1] as usize];
+        (a < FOLDER_SIZE && b < FOLDER_SIZE).then_some([a, b])
+    }
+
+    pub fn set_folder_tags(&mut self, folder: usize, slots: Option<[usize; 2]>) {
+        let at = FOLDERS + folder * FOLDER_STRIDE + FOLDER_TAGS;
+        let [a, b] = slots.map_or([NO_SLOT; 2], |t| t.map(|s| s as u8));
+        self.data[at] = a;
+        self.data[at + 1] = b;
+    }
+
+    /// Whether the game uses the tag cards: only with Gemini Noise, Mega
+    /// Man's own profile's form.
+    pub fn tags_in_use(&self) -> bool {
+        self.profile_noise(0) == GEMINI_NOISE
+    }
+
     pub fn folder_card(&self, folder: usize, slot: usize) -> u16 {
         u16_at(&self.data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2)
     }
@@ -1121,6 +1158,7 @@ impl save::NaviView for NaviView<'_> {
                 | tango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
                 _ => 5,
             },
+            reg_tag_standard_only: true,
             ..Default::default()
         }
     }
@@ -1146,6 +1184,16 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     /// Cards stay where they were put; a removal leaves its slot empty.
     fn fixed_slots(&self) -> bool {
         true
+    }
+
+    /// The default card.
+    fn regular_chip_index(&self, folder_index: usize) -> Option<Option<usize>> {
+        (folder_index < NUM_FOLDERS).then(|| self.save.folder_default(folder_index))
+    }
+
+    /// The tag cards, shown only while the game uses them (Gemini Noise).
+    fn tag_chip_indexes(&self, folder_index: usize) -> Option<Option<[usize; 2]>> {
+        (folder_index < NUM_FOLDERS && self.save.tags_in_use()).then(|| self.save.folder_tags(folder_index))
     }
 
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
@@ -1185,12 +1233,35 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
     }
 
     /// An empty slot holds 0. The editor only saves a full folder, so the
-    /// game never reads one back.
+    /// game never reads one back. A tag pair on the slot goes with it,
+    /// even while the tags are hidden (not Gemini), so it can't pass to
+    /// the card put there next.
     fn clear_chip(&mut self, folder_index: usize, chip_index: usize) -> bool {
         if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE {
             return false;
         }
         self.save.set_folder_card(folder_index, chip_index, 0);
+        if self.save.folder_tags(folder_index).is_some_and(|t| t.contains(&chip_index)) {
+            self.save.set_folder_tags(folder_index, None);
+        }
+        true
+    }
+
+    fn set_regular_chip_index(&mut self, folder_index: usize, chip_index: Option<usize>) -> bool {
+        if folder_index >= NUM_FOLDERS || chip_index.is_some_and(|s| s >= FOLDER_SIZE) {
+            return false;
+        }
+        self.save.set_folder_default(folder_index, chip_index);
+        true
+    }
+
+    /// `None` clears the pair. A folder rewrite clears it while the tags
+    /// are hidden too: they'd no longer follow their cards.
+    fn set_tag_chip_indexes(&mut self, folder_index: usize, chip_indexes: Option<[usize; 2]>) -> bool {
+        if folder_index >= NUM_FOLDERS || chip_indexes.is_some_and(|t| t.iter().any(|&s| s >= FOLDER_SIZE)) {
+            return false;
+        }
+        self.save.set_folder_tags(folder_index, chip_indexes);
         true
     }
 
@@ -1348,6 +1419,60 @@ mod tests {
     }
 
     #[test]
+    fn default_and_tag_cards_read_and_write_their_bytes() {
+        use tango_gamesupport_common_dataview::save::{ChipsView as _, ChipsViewMut as _};
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        let at = FOLDERS + FOLDER_STRIDE;
+        data[at + FOLDER_DEFAULT] = 0x18;
+        data[at + FOLDER_TAGS..][..2].copy_from_slice(&[3, 7]);
+        data[FOLDERS + FOLDER_DEFAULT] = NO_SLOT;
+        data[FOLDERS + FOLDER_TAGS..][..2].copy_from_slice(&[3, NO_SLOT]);
+        data[FOLDERS + 2 * FOLDER_STRIDE + FOLDER_DEFAULT] = 30;
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+
+        let chips = save.view_chips().unwrap();
+        assert_eq!(chips.regular_chip_index(1), Some(Some(0x18)));
+        assert_eq!(chips.regular_chip_index(0), Some(None));
+        assert_eq!(chips.regular_chip_index(2), Some(None), "past the folder: none");
+        assert_eq!(chips.tag_chip_indexes(1), None, "no Gemini Noise: no tag cards");
+        drop(chips);
+
+        save.set_profile_noise(0, GEMINI_NOISE);
+        let mut chips = save.view_chips_mut().unwrap();
+        assert_eq!(chips.tag_chip_indexes(1), Some(Some([3, 7])));
+        assert_eq!(chips.tag_chip_indexes(0), Some(None), "one tag card isn't a pair");
+
+        assert!(chips.set_regular_chip_index(1, Some(4)));
+        assert!(!chips.set_regular_chip_index(1, Some(30)));
+        assert!(chips.set_tag_chip_indexes(1, Some([9, 2])));
+        assert!(!chips.set_tag_chip_indexes(1, Some([9, 30])));
+        assert_eq!(chips.regular_chip_index(1), Some(Some(4)));
+        assert_eq!(chips.tag_chip_indexes(1), Some(Some([9, 2])));
+        assert!(chips.set_regular_chip_index(1, None));
+        assert!(chips.set_tag_chip_indexes(1, None));
+        drop(chips);
+        assert_eq!(save.data()[at + FOLDER_TAGS..][..3], [NO_SLOT; 3]);
+    }
+
+    #[test]
+    fn emptying_a_tag_cards_slot_drops_the_pair_even_when_hidden() {
+        use tango_gamesupport_common_dataview::save::ChipsViewMut as _;
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        data[FOLDERS + FOLDER_TAGS..][..2].copy_from_slice(&[3, 7]);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        let mut chips = save.view_chips_mut().unwrap();
+        assert!(chips.clear_chip(0, 5));
+        drop(chips);
+        assert_eq!(save.folder_tags(0), Some([3, 7]), "another slot: kept");
+        let mut chips = save.view_chips_mut().unwrap();
+        assert!(chips.clear_chip(0, 7));
+        drop(chips);
+        assert_eq!(save.folder_tags(0), None);
+    }
+
+    #[test]
     fn folder_limits_follow_the_class_abilities_and_the_uneditable_flag() {
         use tango_gamesupport_common_dataview::save::NaviView as _;
         struct NoAssets;
@@ -1362,6 +1487,7 @@ mod tests {
         assert_eq!(save.equipped_folder(), 2);
         let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
         assert_eq!((limits.mega_limit, limits.giga_limit), (Some(7), Some(2)));
+        assert!(limits.reg_tag_standard_only);
 
         put_u16(&mut data, FOLDER_ENTRIES + 2 * 4 + 2, 1);
         let save = Save::new(&flash_with(&data)).unwrap();
