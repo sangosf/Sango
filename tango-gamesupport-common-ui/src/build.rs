@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(format_violation(&english, None, "Reason.".to_string()), "Reason.");
         assert_eq!(
             folder_not_full(&english, 0, 1),
-            "Folder contains 0 of the required 1 chip."
+            "Folder contains 0 of the required 1 card."
         );
         assert_eq!(
             violation_reason(&english, BuildViolationKind::TooManyCopiesOfChip { used: 1, limit: 0 }),
@@ -572,7 +572,7 @@ mod tests {
         );
         assert_eq!(
             violation_reason(&english, BuildViolationKind::TooManyNaviChips { used: 1, limit: 0 }),
-            "The folder contains 1 Navi chip; the limit is 0."
+            "The folder contains 1 Navi card; the limit is 0."
         );
         assert_eq!(
             t!(
@@ -593,24 +593,24 @@ mod tests {
             english_texts,
             [
                 "Not legal for this game or version.",
-                "This code is not available for this chip.",
+                "This code is not available for this card.",
                 "6 copies are installed; the limit is 5.",
-                "The folder contains 6 Navi chips; the limit is 5.",
-                "The folder contains 6 Mega chips; the limit is 5.",
-                "The folder contains 2 Giga chips; the limit is 1.",
-                "The folder contains 4 Dark chips; the limit is 3.",
-                "The Regular chip uses 45MB; the limit is 40MB.",
-                "The Tag chips use 65MB; the limit is 60MB.",
+                "The folder contains 6 Navi cards; the limit is 5.",
+                "The folder contains 6 Mega cards; the limit is 5.",
+                "The folder contains 2 Giga cards; the limit is 1.",
+                "The folder contains 4 Dark cards; the limit is 3.",
+                "The Regular card uses 45MB; the limit is 40MB.",
+                "The Tag cards use 65MB; the limit is 60MB.",
                 "Placed on grid with invalid shape.",
                 "This patch card uses 6MB; the total is 101MB; the limit is 80MB.",
                 "Installed in Mod Card slot 0A; belongs in 0C.",
                 "Mod Card slot 0A is not in this game's catalog.",
                 "This program uses 3 blocks; the total is 8; the limit is 6.",
                 "10 copies equipped; the limit is 9.",
-                "Not a legal program chip for this deck slot.",
+                "Not a legal program card for this deck slot.",
                 "The wired deck uses 101MB; its capacity is 80MB.",
-                "This SLOT IN chip uses 41MB; the limit is 40MB.",
-                "The program deck has no legal Navi chip.",
+                "This SLOT IN card uses 41MB; the limit is 40MB.",
+                "The program deck has no legal Navi card.",
             ]
         );
 
