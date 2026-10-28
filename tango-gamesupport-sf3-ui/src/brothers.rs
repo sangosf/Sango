@@ -1,13 +1,16 @@
 //! The Brother tab: Mega Man's profile in the middle and the six Brother
 //! slots around it, the way the game's Brother screen lays them out
-//! (slots 1-3 down the left, 4-6 down the right). In edit mode a click
-//! on a profile opens its page, where its fields are edited.
+//! (slots 1-3 down the left, 4-6 down the right). In edit mode each
+//! card picks its Noise form at the top right, and its pen button opens
+//! the profile's page, where the rest of its fields are edited.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use iced::widget::{button, column, container, image, mouse_area, row, text, Space};
+use iced::widget::{button, column, container, image, row, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
+use sweeten::widget::pick_list;
+use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
     edit_choice, edit_field, edit_number_field, editor_pane, placeholder, Action, EditState, State,
@@ -32,6 +35,9 @@ const CARD_PADDING: f32 = 8.0;
 /// The width of a page's field labels, and of its text fields.
 const LABEL_WIDTH: f32 = 200.0;
 const TEXT_FIELD_WIDTH: f32 = 240.0;
+/// The padding of a card's Noise form picker: smaller than a page's, so
+/// it fits on the card's title line.
+const CARD_NOISE_PADDING: [f32; 2] = [2.0, 7.0];
 
 /// A Noise form's pictures (RE notes `docs/noise_art.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,12 +103,41 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
         .into()
 }
 
-/// A card on the Brother screen: `pictures` (if any) beside `lines`. All
-/// cards are as tall as a face needs: at a display scale where its whole
-/// pixel size outgrows [`CARD_HEIGHT`], a shorter card would squeeze it.
-fn card<'a>(pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>) -> Element<'a, Action> {
+/// A card on the Brother screen for `profile`: `pictures` (if any) beside
+/// `lines`. Its Noise form sits over the top right corner (a picker while
+/// `editing`, else its name) and, while `editing`, a pen button that opens
+/// the profile's page over the bottom right one, so neither moves the
+/// lines. All cards are as tall as a face needs: at a display scale where
+/// its whole pixel size outgrows [`CARD_HEIGHT`], a shorter card would
+/// squeeze it.
+fn card<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    profile: usize,
+    editing: bool,
+    pictures: Vec<Element<'a, Action>>,
+    lines: Vec<Element<'a, Action>>,
+) -> Element<'a, Action> {
     let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
-    container(row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center))
+    let noise: Element<'a, Action> = if editing {
+        card_noise_input(lang, save, profile)
+    } else {
+        caption(noise_label(lang, save.profile_noise(profile)))
+    };
+    let mut layers = stack![
+        row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center),
+        container(noise).align_right(Fill),
+    ]
+    .width(Fill)
+    .height(Fill);
+    if editing {
+        let pen = button(Icon::Pencil.widget().size(TEXT_BODY))
+            .on_press(Action::SelectBrother(Some(profile)))
+            .padding(style::CONTROL_PADDING)
+            .style(widgets::neutral);
+        layers = layers.push(container(pen).align_right(Fill).align_bottom(Fill));
+    }
+    container(layers)
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
         .padding([CARD_PADDING, 12.0])
@@ -138,35 +173,49 @@ fn link_power_given(save: &Save, profile: usize) -> u16 {
     save.profile_number(profile, ProfileNumber::LinkPowerGiven).min(ProfileNumber::LinkPowerGiven.max())
 }
 
-/// Brother slot `slot` (1-6): its Noise face, its name, team and the Link Power it gives.
+/// Brother slot `slot` (1-6): its Noise face, its name, team and the Link
+/// Power it gives. A slot that holds no real Brother still keeps its last
+/// profile in the save, so it still has a Noise form and a page.
 fn brother_card<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
     cart: Option<&rom::Assets>,
     slot: usize,
+    editing: bool,
 ) -> Element<'a, Action> {
-    let mut lines = vec![caption(t!(lang, "brother-slot", slot = slot as i64))];
+    let title = caption(t!(lang, "brother-slot", slot = slot as i64));
     let kind = save.brother_kind(slot);
     if kind == REAL_BROTHER {
-        lines.push(name(lang, save.profile_text(slot, ProfileText::Name)));
-        lines.push(caption(save.profile_text(slot, ProfileText::Team)));
-        lines.push(
+        let lines = vec![
+            title,
+            name(lang, save.profile_text(slot, ProfileText::Name)),
+            caption(save.profile_text(slot, ProfileText::Team)),
             text(t!(lang, "brother-link-power-given", power = link_power_given(save, slot) as i64))
                 .size(TEXT_BODY)
                 .into(),
-        );
+        ];
         let noise = save.profile_noise(slot);
-        card(vec![art(cart, Art::Portrait, noise, 1.0)], lines)
+        card(lang, save, slot, editing, vec![art(cart, Art::Portrait, noise, 1.0)], lines)
     } else {
-        lines.push(text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into());
-        card(vec![], lines)
+        let lines =
+            vec![title, text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into()];
+        card(lang, save, slot, editing, vec![], lines)
     }
 }
 
 /// Mega Man's own profile, captioned "Player" like a Brother slot: face,
 /// name, team and the Link Power the Brothers add up to.
-fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>) -> Element<'a, Action> {
+fn mega_man_card<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    editing: bool,
+) -> Element<'a, Action> {
     card(
+        lang,
+        save,
+        0,
+        editing,
         vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
             caption(t!(lang, "brother-player")),
@@ -177,29 +226,19 @@ fn mega_man_card<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::
     )
 }
 
-/// The Brother screen. With `editing`, Mega Man's card and each real
-/// Brother's open their page when clicked.
+/// The Brother screen. With `editing`, each card has a Noise form picker
+/// and a pen button that opens its page.
 fn screen<'a>(
     lang: &'a LanguageIdentifier,
     save: &'a Save,
     cart: Option<&'a rom::Assets>,
     editing: bool,
 ) -> Element<'a, Action> {
-    let clickable = |profile: usize, card: Element<'a, Action>| -> Element<'a, Action> {
-        if editing && (profile == 0 || save.brother_kind(profile) == REAL_BROTHER) {
-            mouse_area(card)
-                .on_press(Action::SelectBrother(Some(profile)))
-                .interaction(iced::mouse::Interaction::Pointer)
-                .into()
-        } else {
-            card
-        }
-    };
-    let side = |slots: [usize; 3]| column(slots.map(|s| clickable(s, brother_card(lang, save, cart, s)))).spacing(12);
+    let side = |slots: [usize; 3]| column(slots.map(|s| brother_card(lang, save, cart, s, editing))).spacing(12);
     container(
         row![
             side([1, 2, 3]),
-            container(clickable(0, mega_man_card(lang, save, cart))).center_y(Length::Shrink),
+            container(mega_man_card(lang, save, cart, editing)).center_y(Length::Shrink),
             side([4, 5, 6]),
         ]
         .spacing(24)
@@ -275,13 +314,29 @@ fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
     }
 }
 
-fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
+fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width: Length) -> Element<'a, Action> {
     edit_choice(
         (0..NUM_NOISE_FORMS).map(|n| noise_label(lang, n)).collect(),
         save.profile_noise(profile) as usize,
-        Length::Fixed(TEXT_FIELD_WIDTH),
+        width,
         move |n| Action::Game(Arc::new(SetProfileNoise(profile, n as u8))),
     )
+}
+
+/// A card's Noise form picker: [`noise_input`]'s choices, small enough to
+/// sit on the card's title line.
+fn card_noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
+    let labels: Vec<String> = (0..NUM_NOISE_FORMS).map(|n| noise_label(lang, n)).collect();
+    let current = labels.get(save.profile_noise(profile) as usize).cloned();
+    let picked = labels.clone();
+    pick_list(labels, current, move |label: String| {
+        let n = picked.iter().position(|l| *l == label).unwrap_or(0);
+        Action::Game(Arc::new(SetProfileNoise(profile, n as u8)))
+    })
+    .padding(CARD_NOISE_PADDING)
+    .text_size(TEXT_CAPTION + 1.0)
+    .style(widgets::chunky_pick_list)
+    .into()
 }
 
 /// The message's two lines as two fields; each keeps the other line.
@@ -346,7 +401,7 @@ fn page<'a>(
             if profile == 0 { String::new() } else { t!(lang, "brother-hint-noise-rogue") },
             // The picker, then the form's face and page 2 symbol.
             row![
-                noise_input(lang, save, profile),
+                noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH)),
                 row![
                     art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
                     art(cart, Art::Symbol, save.profile_noise(profile), 2.0),
