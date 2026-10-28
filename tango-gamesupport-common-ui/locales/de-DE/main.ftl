@@ -5,19 +5,19 @@ save-tab-folder = Ordner
 save-tab-patch-cards = Patch Cards
 save-tab-auto-battle-data = Auto Battle Data
 save-file = Datei { $num }
-auto-battle-data-secondary-standard-chips = Standard Chips (sekundär)
-auto-battle-data-standard-chips = Standard Chips
-auto-battle-data-mega-chips = Mega Chips
-auto-battle-data-giga-chip = Giga Chip
+auto-battle-data-secondary-standard-chips = Standard-Karten (sekundär)
+auto-battle-data-standard-chips = Standard-Karten
+auto-battle-data-mega-chips = Mega-Karten
+auto-battle-data-giga-chip = Giga-Karte
 auto-battle-data-combos = Kombos
 auto-battle-data-program-advance = Program Advance
 auto-battle-data-edit-used = Verwendet
 auto-battle-data-edit-secondary = Sek.
 auto-battle-data-edit-count = { $count ->
-    [one] { $count } Chip
-   *[other] { $count } Chips
+    [one] { $count } Karte
+   *[other] { $count } Karten
 }
-folder-group = Nach Chip gruppieren
+folder-group = Nach Karte gruppieren
 save-copy = Kopieren
 copied = Kopiert!
 save-copy-image = Als Bild kopieren
@@ -29,7 +29,7 @@ navicust-grid-size = Raster: { $cols } × { $rows }
 save-edit = Bearbeiten
 save-edit-save = Speichern
 save-edit-cancel = Abbrechen
-folder-edit-search = Chips suchen …
+folder-edit-search = Karten suchen …
 folder-edit-folder = Ordner
 folder-edit-count = { $count } / { $limit }
 folder-edit-navi = Navi { $used } / { $limit }
@@ -38,46 +38,46 @@ folder-edit-giga = Giga { $used } / { $limit }
 folder-edit-dark = Dark { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB
-build-chip-unknown = Chip Nr. { $id }
+build-chip-unknown = Karte Nr. { $id }
 build-patch-card-unknown = Patch-Karte Nr. { $id }
 build-navicust-part-unknown = NaviCust-Teil Nr. { $id }
 build-violation-navicust-materialization = Das materialisierte NaviCust-Raster stimmt nicht mit den installierten Teilen überein.
-build-violation-chip-illegal-for-program-deck = Kein zulässiger Programm-Chip für diesen Deckplatz.
+build-violation-chip-illegal-for-program-deck = Keine zulässige Programm-Karte für diesen Deckplatz.
 build-violation-program-deck-exceeds-memory = Das verkabelte Deck nutzt { $used }MB; seine Kapazität beträgt { $limit }MB.
-build-violation-slot-in-chip-exceeds-memory = Dieser SLOT-IN-Chip nutzt { $used }MB; das Limit beträgt { $limit }MB.
-build-violation-program-deck-missing-navi = Im Programmdeck fehlt ein zulässiger Navi-Chip.
+build-violation-slot-in-chip-exceeds-memory = Diese SLOT-IN-Karte nutzt { $used }MB; das Limit beträgt { $limit }MB.
+build-violation-program-deck-missing-navi = Im Programmdeck fehlt eine zulässige Navi-Karte.
 build-violation = { $subject }: { $reason }
 build-violation-patch-cards-exceed-memory = Gesamter Patch-Card-Speicher: { $used }MB; das Limit beträgt { $limit }MB.
 build-violation-patch-card4-wrong-slot-reason = An Mod-Card-Platz { $actual_slot } installiert; gehört aber auf { $expected_slot }.
 build-violation-patch-card4-not-in-catalog-reason = Mod-Card-Platz { $actual_slot } ist nicht im Katalog dieses Spiels enthalten.
 build-violation-folder-not-full = { $required ->
-    [one] Der Ordner enthält { $used } von 1 erforderlichen Chip.
-   *[other] Der Ordner enthält { $used } der erforderlichen { $required } Chips.
+    [one] Der Ordner enthält { $used } von 1 erforderlichen Karte.
+   *[other] Der Ordner enthält { $used } der erforderlichen { $required } Karten.
 }
 build-violation-chip-illegal-for-game = In diesem Spiel oder dieser Version nicht erlaubt.
-build-violation-chip-code-unavailable = Dieser Code ist für diesen Chip nicht verfügbar.
+build-violation-chip-code-unavailable = Dieser Code ist für diese Karte nicht verfügbar.
 build-violation-too-many-copies-of-chip = { $used ->
     [one] 1 Kopie ist installiert; das Limit beträgt { $limit }.
    *[other] { $used } Kopien sind installiert; das Limit beträgt { $limit }.
 }
 build-violation-too-many-navi-chips = { $used ->
-    [one] Der Ordner enthält 1 Navi-Chip; das Limit beträgt { $limit }.
-   *[other] Der Ordner enthält { $used } Navi-Chips; das Limit beträgt { $limit }.
+    [one] Der Ordner enthält 1 Navi-Karte; das Limit beträgt { $limit }.
+   *[other] Der Ordner enthält { $used } Navi-Karten; das Limit beträgt { $limit }.
 }
 build-violation-too-many-mega-chips = { $used ->
-    [one] Der Ordner enthält 1 Mega-Chip; das Limit beträgt { $limit }.
-   *[other] Der Ordner enthält { $used } Mega-Chips; das Limit beträgt { $limit }.
+    [one] Der Ordner enthält 1 Mega-Karte; das Limit beträgt { $limit }.
+   *[other] Der Ordner enthält { $used } Mega-Karten; das Limit beträgt { $limit }.
 }
 build-violation-too-many-giga-chips = { $used ->
-    [one] Der Ordner enthält 1 Giga-Chip; das Limit beträgt { $limit }.
-   *[other] Der Ordner enthält { $used } Giga-Chips; das Limit beträgt { $limit }.
+    [one] Der Ordner enthält 1 Giga-Karte; das Limit beträgt { $limit }.
+   *[other] Der Ordner enthält { $used } Giga-Karten; das Limit beträgt { $limit }.
 }
 build-violation-too-many-dark-chips = { $used ->
-    [one] Der Ordner enthält 1 Dark-Chip; das Limit beträgt { $limit }.
-   *[other] Der Ordner enthält { $used } Dark-Chips; das Limit beträgt { $limit }.
+    [one] Der Ordner enthält 1 Dark-Karte; das Limit beträgt { $limit }.
+   *[other] Der Ordner enthält { $used } Dark-Karten; das Limit beträgt { $limit }.
 }
-build-violation-regular-chip-exceeds-memory = Der Reg-Chip belegt { $used }MB; das Limit beträgt { $limit }MB.
-build-violation-tag-chips-exceed-memory = Die Tag-Chips belegen { $used }MB; das Limit beträgt { $limit }MB.
+build-violation-regular-chip-exceeds-memory = Die Reg-Karte belegt { $used }MB; das Limit beträgt { $limit }MB.
+build-violation-tag-chips-exceed-memory = Die Tag-Karten belegen { $used }MB; das Limit beträgt { $limit }MB.
 build-violation-navicust-invalid-shape-reason = Mit einer ungültigen Form im Raster platziert.
 build-violation-patch-card-exceeds-memory-with-contribution = Diese Patch Card belegt { $mb }MB; insgesamt sind es { $used }MB; das Limit beträgt { $limit }MB.
 folder-cannot-add-full = Hinzufügen nicht möglich: Der Ordner ist voll.
@@ -122,7 +122,7 @@ deck-mb-uncapped = { $used }MB
 deck-slot-in = Slot-in { $max }MB
 bn5ds-leader = Anführer
 bn5ds-team-none = (keiner)
-bn5ds-chip-attack = Chip
+bn5ds-chip-attack = Karte
 bn5ds-partycust-add = Programm hinzufügen
 bn5ds-partycust-empty = Keine Programme
 build-violation-partycust-gauge = { $used ->

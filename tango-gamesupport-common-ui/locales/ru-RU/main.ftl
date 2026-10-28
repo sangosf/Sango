@@ -5,20 +5,20 @@ save-tab-folder = Папка
 save-tab-patch-cards = Мод карты
 save-tab-auto-battle-data = Данные автобоя
 save-file = Файл { $num }
-auto-battle-data-secondary-standard-chips = Стандартные чипы (второстепенные)
-auto-battle-data-standard-chips = Стандартные чипы
-auto-battle-data-mega-chips = Мега чипы
-auto-battle-data-giga-chip = Гига чип
+auto-battle-data-secondary-standard-chips = Стандартные карты (второстепенные)
+auto-battle-data-standard-chips = Стандартные карты
+auto-battle-data-mega-chips = Мега-карты
+auto-battle-data-giga-chip = Гига-карта
 auto-battle-data-combos = Комбо
 auto-battle-data-program-advance = Продвинутые программы
 auto-battle-data-edit-used = Использовано
 auto-battle-data-edit-secondary = Втор.
 auto-battle-data-edit-count = { $count ->
-    [one] { $count } чип
-    [few] { $count } чипа
-   *[other] { $count } чипов
+    [one] { $count } карта
+    [few] { $count } карты
+   *[other] { $count } карт
 }
-folder-group = Группировать по чипу
+folder-group = Группировать по карте
 save-copy = Копировать
 copied = Скопировано!
 save-copy-image = Копировать как изображение
@@ -30,7 +30,7 @@ navicust-grid-size = Сетка: { $cols } × { $rows }
 save-edit = Изменить
 save-edit-save = Сохранить
 save-edit-cancel = Отмена
-folder-edit-search = Поиск чипов…
+folder-edit-search = Поиск карт…
 folder-edit-folder = Папка
 folder-edit-count = { $count } / { $limit }
 folder-edit-navi = Нави { $used } / { $limit }
@@ -39,51 +39,51 @@ folder-edit-giga = Гига { $used } / { $limit }
 folder-edit-dark = Дарк { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB
-build-chip-unknown = Чип №{ $id }
+build-chip-unknown = Карта №{ $id }
 build-patch-card-unknown = Мод-карта №{ $id }
 build-navicust-part-unknown = Деталь NaviCust №{ $id }
 build-violation-navicust-materialization = Материализованная сетка NaviCust не соответствует установленным деталям.
-build-violation-chip-illegal-for-program-deck = Недопустимый программный чип для этого слота колоды.
+build-violation-chip-illegal-for-program-deck = Недопустимая программная карта для этого слота колоды.
 build-violation-program-deck-exceeds-memory = Проводная колода использует { $used }MB при ёмкости { $limit }MB.
-build-violation-slot-in-chip-exceeds-memory = Этот чип SLOT IN использует { $used }MB; предел — { $limit }MB.
-build-violation-program-deck-missing-navi = В программной колоде нет допустимого чипа Нави.
+build-violation-slot-in-chip-exceeds-memory = Эта карта SLOT IN использует { $used }MB; предел — { $limit }MB.
+build-violation-program-deck-missing-navi = В программной колоде нет допустимой карты Нави.
 build-violation = { $subject }: { $reason }
 build-violation-patch-cards-exceed-memory = Общая память мод-карт: { $used } МБ; предел — { $limit } МБ.
 build-violation-patch-card4-wrong-slot-reason = Установлена в слот мод-карты { $actual_slot }; должна находиться в { $expected_slot }.
 build-violation-patch-card4-not-in-catalog-reason = Слот мод-карты { $actual_slot } отсутствует в каталоге этой игры.
 build-violation-folder-not-full = { $required ->
-    [one] В папке { $used } из { $required } необходимого чипа.
-   *[other] В папке { $used } из { $required } необходимых чипов.
+    [one] В папке { $used } из { $required } необходимой карты.
+   *[other] В папке { $used } из { $required } необходимых карт.
 }
 build-violation-chip-illegal-for-game = Недопустимо в этой игре или версии.
-build-violation-chip-code-unavailable = Этот код недоступен для этого чипа.
+build-violation-chip-code-unavailable = Этот код недоступен для этой карты.
 build-violation-too-many-copies-of-chip = { $used ->
     [one] Установлена { $used } копия; лимит — { $limit }.
     [few] Установлены { $used } копии; лимит — { $limit }.
    *[other] Установлено { $used } копий; лимит — { $limit }.
 }
 build-violation-too-many-navi-chips = { $used ->
-    [one] В папке { $used } Нави-чип; лимит — { $limit }.
-    [few] В папке { $used } Нави-чипа; лимит — { $limit }.
-   *[other] В папке { $used } Нави-чипов; лимит — { $limit }.
+    [one] В папке { $used } Нави-карта; лимит — { $limit }.
+    [few] В папке { $used } Нави-карты; лимит — { $limit }.
+   *[other] В папке { $used } Нави-карт; лимит — { $limit }.
 }
 build-violation-too-many-mega-chips = { $used ->
-    [one] В папке { $used } Мега-чип; лимит — { $limit }.
-    [few] В папке { $used } Мега-чипа; лимит — { $limit }.
-   *[other] В папке { $used } Мега-чипов; лимит — { $limit }.
+    [one] В папке { $used } Мега-карта; лимит — { $limit }.
+    [few] В папке { $used } Мега-карты; лимит — { $limit }.
+   *[other] В папке { $used } Мега-карт; лимит — { $limit }.
 }
 build-violation-too-many-giga-chips = { $used ->
-    [one] В папке { $used } Гига-чип; лимит — { $limit }.
-    [few] В папке { $used } Гига-чипа; лимит — { $limit }.
-   *[other] В папке { $used } Гига-чипов; лимит — { $limit }.
+    [one] В папке { $used } Гига-карта; лимит — { $limit }.
+    [few] В папке { $used } Гига-карты; лимит — { $limit }.
+   *[other] В папке { $used } Гига-карт; лимит — { $limit }.
 }
 build-violation-too-many-dark-chips = { $used ->
-    [one] В папке { $used } Дарк-чип; лимит — { $limit }.
-    [few] В папке { $used } Дарк-чипа; лимит — { $limit }.
-   *[other] В папке { $used } Дарк-чипов; лимит — { $limit }.
+    [one] В папке { $used } Дарк-карта; лимит — { $limit }.
+    [few] В папке { $used } Дарк-карты; лимит — { $limit }.
+   *[other] В папке { $used } Дарк-карт; лимит — { $limit }.
 }
-build-violation-regular-chip-exceeds-memory = Reg-чип занимает { $used }MB; лимит — { $limit }MB.
-build-violation-tag-chips-exceed-memory = Tag-чипы занимают { $used }MB; лимит — { $limit }MB.
+build-violation-regular-chip-exceeds-memory = Reg-карта занимает { $used }MB; лимит — { $limit }MB.
+build-violation-tag-chips-exceed-memory = Tag-карты занимают { $used }MB; лимит — { $limit }MB.
 build-violation-navicust-invalid-shape-reason = Размещено в сетке с недопустимой формой.
 build-violation-patch-card-exceeds-memory-with-contribution = Эта мод-карта занимает { $mb }MB; всего занято { $used }MB; лимит — { $limit }MB.
 folder-cannot-add-full = Нельзя добавить: папка заполнена.
@@ -130,7 +130,7 @@ deck-mb-uncapped = { $used }MB
 deck-slot-in = Слот-ин { $max }MB
 bn5ds-leader = Лидер
 bn5ds-team-none = (нет)
-bn5ds-chip-attack = Чип
+bn5ds-chip-attack = Карта
 bn5ds-partycust-add = Добавить программу
 bn5ds-partycust-empty = Нет программ
 build-violation-partycust-gauge = { $used ->

@@ -6,7 +6,7 @@ save-tab-folder = Folder
 save-tab-patch-cards = Patch Cards
 save-tab-auto-battle-data = Auto Battle Data
 save-file = File { $num }
-folder-group = Group by chip
+folder-group = Group by card
 folder-group-cards = Group by card
 sf3-card-list-clean = Remove the card pack's anti-cheat flag
 save-copy = Copy
@@ -15,7 +15,7 @@ save-copy-image = Copy as image
 save-edit = Edit
 save-edit-save = Save
 save-edit-cancel = Cancel
-folder-edit-search = Search chips…
+folder-edit-search = Search cards…
 folder-edit-search-cards = Search cards…
 folder-edit-folder = Folder
 folder-edit-count = { $count } / { $limit }
@@ -25,44 +25,44 @@ folder-edit-giga = Giga { $used } / { $limit }
 folder-edit-dark = Dark { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB
-build-chip-unknown = Chip #{ $id }
+build-chip-unknown = Card #{ $id }
 build-card-unknown = Card #{ $id }
 build-patch-card-unknown = Patch Card #{ $id }
 build-navicust-part-unknown = NaviCust part #{ $id }
 build-violation-navicust-materialization = The materialized NaviCust grid does not match its installed pieces.
-build-violation-chip-illegal-for-program-deck = Not a legal program chip for this deck slot.
+build-violation-chip-illegal-for-program-deck = Not a legal program card for this deck slot.
 build-violation-program-deck-exceeds-memory = The wired deck uses { $used }MB; its capacity is { $limit }MB.
-build-violation-slot-in-chip-exceeds-memory = This SLOT IN chip uses { $used }MB; the limit is { $limit }MB.
-build-violation-program-deck-missing-navi = The program deck has no legal Navi chip.
+build-violation-slot-in-chip-exceeds-memory = This SLOT IN card uses { $used }MB; the limit is { $limit }MB.
+build-violation-program-deck-missing-navi = The program deck has no legal Navi card.
 build-violation = { $subject }: { $reason }
 build-violation-patch-cards-exceed-memory = Total patch card memory: { $used }MB; the limit is { $limit }MB.
 build-violation-patch-card4-wrong-slot-reason = Installed in Mod Card slot { $actual_slot }; belongs in { $expected_slot }.
 build-violation-patch-card4-not-in-catalog-reason = Mod Card slot { $actual_slot } is not in this game's catalog.
 build-violation-folder-not-full = { $required ->
-    [one] Folder contains { $used } of the required 1 chip.
-   *[other] Folder contains { $used } of the required { $required } chips.
+    [one] Folder contains { $used } of the required 1 card.
+   *[other] Folder contains { $used } of the required { $required } cards.
 }
 build-violation-folder-not-full-cards = { $required ->
     [one] Folder contains { $used } of the required 1 card.
    *[other] Folder contains { $used } of the required { $required } cards.
 }
 build-violation-chip-illegal-for-game = Not legal for this game or version.
-build-violation-chip-code-unavailable = This code is not available for this chip.
+build-violation-chip-code-unavailable = This code is not available for this card.
 build-violation-too-many-copies-of-chip = { $used ->
     [one] 1 copy is installed; the limit is { $limit }.
    *[other] { $used } copies are installed; the limit is { $limit }.
 }
 build-violation-too-many-navi-chips = { $used ->
-    [one] The folder contains 1 Navi chip; the limit is { $limit }.
-   *[other] The folder contains { $used } Navi chips; the limit is { $limit }.
+    [one] The folder contains 1 Navi card; the limit is { $limit }.
+   *[other] The folder contains { $used } Navi cards; the limit is { $limit }.
 }
 build-violation-too-many-mega-chips = { $used ->
-    [one] The folder contains 1 Mega chip; the limit is { $limit }.
-   *[other] The folder contains { $used } Mega chips; the limit is { $limit }.
+    [one] The folder contains 1 Mega card; the limit is { $limit }.
+   *[other] The folder contains { $used } Mega cards; the limit is { $limit }.
 }
 build-violation-too-many-giga-chips = { $used ->
-    [one] The folder contains 1 Giga chip; the limit is { $limit }.
-   *[other] The folder contains { $used } Giga chips; the limit is { $limit }.
+    [one] The folder contains 1 Giga card; the limit is { $limit }.
+   *[other] The folder contains { $used } Giga cards; the limit is { $limit }.
 }
 build-violation-too-many-mega-cards = { $used ->
     [one] The folder contains 1 Mega card; the limit is { $limit }.
@@ -73,11 +73,11 @@ build-violation-too-many-giga-cards = { $used ->
    *[other] The folder contains { $used } Giga cards; the limit is { $limit }.
 }
 build-violation-too-many-dark-chips = { $used ->
-    [one] The folder contains 1 Dark chip; the limit is { $limit }.
-   *[other] The folder contains { $used } Dark chips; the limit is { $limit }.
+    [one] The folder contains 1 Dark card; the limit is { $limit }.
+   *[other] The folder contains { $used } Dark cards; the limit is { $limit }.
 }
-build-violation-regular-chip-exceeds-memory = The Regular chip uses { $used }MB; the limit is { $limit }MB.
-build-violation-tag-chips-exceed-memory = The Tag chips use { $used }MB; the limit is { $limit }MB.
+build-violation-regular-chip-exceeds-memory = The Regular card uses { $used }MB; the limit is { $limit }MB.
+build-violation-tag-chips-exceed-memory = The Tag cards use { $used }MB; the limit is { $limit }MB.
 build-violation-navicust-invalid-shape-reason = Placed on grid with invalid shape.
 build-violation-patch-card-exceeds-memory-with-contribution = This patch card uses { $mb }MB; the total is { $used }MB; the limit is { $limit }MB.
 folder-cannot-add-full = Cannot add: the folder is full.
@@ -128,17 +128,17 @@ patch-card-sort-id = ID
 patch-card-sort-name = ABCDE
 patch-card-sort-mb = MB
 patch-card4-none = None
-auto-battle-data-secondary-standard-chips = Standard chips (secondary)
-auto-battle-data-standard-chips = Standard chips
-auto-battle-data-mega-chips = Mega chips
-auto-battle-data-giga-chip = Giga chip
+auto-battle-data-secondary-standard-chips = Standard cards (secondary)
+auto-battle-data-standard-chips = Standard cards
+auto-battle-data-mega-chips = Mega cards
+auto-battle-data-giga-chip = Giga card
 auto-battle-data-combos = Combos
 auto-battle-data-program-advance = Program advance
 auto-battle-data-edit-used = Used
 auto-battle-data-edit-secondary = Sec.
 auto-battle-data-edit-count = { $count ->
-    [one] 1 chip
-   *[other] { $count } chips
+    [one] 1 card
+   *[other] { $count } cards
 }
 save-empty = This save has no data for this view.
 
@@ -316,7 +316,7 @@ deck-slot-in = Slot-in { $max }MB
 # the cart, so only the line around it is translated.
 bn5ds-leader = Leader
 bn5ds-team-none = (none)
-bn5ds-chip-attack = Chip
+bn5ds-chip-attack = Card
 bn5ds-partycust-add = Add program
 bn5ds-partycust-empty = No programs
 build-violation-partycust-gauge = { $used ->
