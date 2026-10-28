@@ -13,7 +13,7 @@ use tango_gamesupport_common_ui::editor::view::{
     clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, library_header, limit_caption,
     placeholder, remove_button, reorder_list, AbilitySort, Action, DragEvent, State,
 };
-use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{with_ability, SetAbilities};
@@ -95,13 +95,15 @@ fn packed(save: &Save) -> Vec<u16> {
     save.equipped_abilities().into_iter().filter(|&a| a != 0).collect()
 }
 
-/// An ability's name and P value, in the cells every list here shares.
+/// An ability's name and P value, in the cells every list here shares:
+/// the P value just after the name, filling the rest of the row.
 fn cells<'a>(cart: &rom::Assets, joker: bool, id: u16) -> [Element<'a, Action>; 2] {
     [
-        text(name(cart, joker, id)).size(TEXT_BODY).width(Fill).into(),
-        container(text(format!("{} P", p_value(cart, id))).size(TEXT_BODY))
-            .width(Length::Fixed(64.0))
-            .align_x(iced::alignment::Horizontal::Right)
+        text(name(cart, joker, id)).size(TEXT_BODY).into(),
+        text(format!("{}p", p_value(cart, id)))
+            .size(TEXT_CAPTION)
+            .style(muted_text_style)
+            .width(Fill)
             .into(),
     ]
 }
@@ -164,7 +166,9 @@ fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> E
             ),
             false
         ),
-        wave,
+        row![text(t!(lang, "ability-link-power")).size(TEXT_BODY), wave]
+            .spacing(6)
+            .align_y(Alignment::Center),
     ]
     .spacing(12)
     .align_y(Alignment::Center)
@@ -320,7 +324,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             t!(
                 lang,
                 "ability-replaces",
-                ability = format!("{} ({} P)", name(cart, joker, r), p_value(cart, r))
+                ability = format!("{} ({}p)", name(cart, joker, r), p_value(cart, r))
             )
         });
         let on_add = next.filter(|_| issue.is_none()).map(set);

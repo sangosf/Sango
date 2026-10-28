@@ -150,19 +150,20 @@ save-tab-abilities = Abilities
 # the wave's capacity, Mega Man's Link Power.
 ability-edit-abilities = Abilities
 ability-edit-count = { $count } / { $limit }
-ability-wave = { $used } / { $capacity } P
+ability-link-power = Link Power
+ability-wave = { $used }p / { $capacity }p
 ability-edit-search = Search abilities…
 ability-sort-id = ID, ascending
 ability-sort-id-descending = ID, descending
 ability-sort-p-value = P Value, ascending
 ability-sort-p-value-descending = P Value, descending
 ability-cannot-add-full = Cannot add: all 20 slots are taken.
-ability-cannot-add-capacity = Cannot add: it takes { $cost } P and { $free } P are free.
+ability-cannot-add-capacity = Cannot add: it takes { $cost }p and { $free }p are free.
 ability-replaces = Replaces { $ability }.
 ability-equipped = Already equipped.
 ability-unique-equipped = Already equipped; the game gives only one.
 ability-cheapest-only = Show cheapest P Cost only
-ability-over-capacity = The equipped abilities take { $used } P; the Link Power is { $capacity } P.
+ability-over-capacity = The equipped abilities take { $used }p; the Link Power is { $capacity }p.
 
 save-tab-noise-cards = Noise Cards
 
