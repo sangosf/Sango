@@ -295,6 +295,7 @@ playback-disconnect-detail = Je beëindigt hiermee de wedstrijd met je tegenstan
 playback-cancel = Annuleren
 replays-select-prompt = Selecteer een herhaling.
 replays-streamer-hidden = HP- en chipgeschiedenis verborgen in streamermodus.
+replays-streamer-hidden-cards = HP- en kaartgeschiedenis verborgen in streamermodus.
 replays-streamer-show = Tonen
 replays-queue-add = Aan wachtrij toevoegen
 replays-queue-count = { $n } in wachtrij

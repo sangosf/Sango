@@ -296,6 +296,7 @@ playback-disconnect-detail = Вы завершите матч с соперни�
 playback-cancel = Отмена
 replays-select-prompt = Выберите повтор.
 replays-streamer-hidden = История HP и чипов скрыта в режиме стримера.
+replays-streamer-hidden-cards = История HP и карт скрыта в режиме стримера.
 replays-streamer-show = Показать
 replays-queue-add = Добавить в очередь
 replays-queue-count = { $n } в очереди

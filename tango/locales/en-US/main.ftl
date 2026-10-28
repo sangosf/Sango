@@ -246,6 +246,7 @@ playback-priming-elapsed = { $secs }s
 playback-priming-failed = The games didn't reach their battle.
 replays-select-prompt = Select a replay.
 replays-streamer-hidden = HP and chip history hidden in streamer mode.
+replays-streamer-hidden-cards = HP and card history hidden in streamer mode.
 replays-streamer-show = Show
 replays-queue-add = Add to queue
 replays-queue-count = { $n } queued

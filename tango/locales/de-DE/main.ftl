@@ -295,6 +295,7 @@ playback-disconnect-detail = Du beendest damit die Partie mit deinem Gegner.
 playback-cancel = Abbrechen
 replays-select-prompt = Wähle eine Wiederholung.
 replays-streamer-hidden = HP- und Chip-Verlauf im Streamer-Modus ausgeblendet.
+replays-streamer-hidden-cards = HP- und Karten-Verlauf im Streamer-Modus ausgeblendet.
 replays-streamer-show = Anzeigen
 replays-queue-add = Zur Warteschlange hinzufügen
 replays-queue-count = { $n } in Warteschlange

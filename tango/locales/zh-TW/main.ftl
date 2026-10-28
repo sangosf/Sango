@@ -239,6 +239,7 @@ playback-priming-elapsed = { $secs } 秒
 playback-priming-failed = 遊戲未能進入戰鬥。
 replays-select-prompt = 選擇一個重播。
 replays-streamer-hidden = HP 與晶片記錄在實況模式下隱藏。
+replays-streamer-hidden-cards = HP 與卡片記錄在實況模式下隱藏。
 replays-streamer-show = 顯示
 replays-queue-add = 加入佇列
 replays-queue-count = 佇列中 { $n } 個

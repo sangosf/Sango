@@ -292,6 +292,7 @@ playback-disconnect-detail = Bạn sẽ kết thúc trận đấu với đối t
 playback-cancel = Hủy
 replays-select-prompt = Chọn một replay.
 replays-streamer-hidden = Lịch sử HP và chip bị ẩn trong chế độ streamer.
+replays-streamer-hidden-cards = Lịch sử HP và thẻ bị ẩn trong chế độ streamer.
 replays-streamer-show = Hiện
 replays-queue-add = Thêm vào hàng đợi
 replays-queue-count = { $n } trong hàng đợi

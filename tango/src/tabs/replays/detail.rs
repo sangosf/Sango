@@ -58,10 +58,14 @@ fn patch_download_line<'a>(
 /// the height the chart would have taken. Same [`DETAIL_HP_GRAPH_H`] as the
 /// chart, so revealing swaps the pane's contents without moving the panes
 /// below it.
-fn streamer_masked_chart<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
+fn streamer_masked_chart<'a>(lang: &'a LanguageIdentifier, cards: bool) -> Element<'a, Message> {
     container(
         row![
-            text(t!(lang, "replays-streamer-hidden"))
+            text(if cards {
+                t!(lang, "replays-streamer-hidden-cards")
+            } else {
+                t!(lang, "replays-streamer-hidden")
+            })
                 .size(TEXT_CAPTION)
                 .style(widgets::muted_text_style),
             widgets::labeled_icon_button(
@@ -372,7 +376,14 @@ pub(super) fn replay_detail<'a>(
     // round by round, and the event lanes name every chip both players used.
     // The mask is per-selection (see `ReplaysState::revealed`).
     let hp_pane: Element<'_, Message> = if streamer_mode && state.revealed.as_ref() != Some(&r.path) {
-        streamer_masked_chart(lang)
+        // Star Force's chips are Battle Cards; the mask names them so.
+        let cards = r
+            .local_side()
+            .and_then(|s| s.game_info.as_ref())
+            .and_then(|g| u8::try_from(g.rom_variant).ok().map(|v| (g.rom_family.as_str(), v)))
+            .and_then(|(family, variant)| crate::library::game::find_by_family_and_variant(family, variant))
+            .is_some_and(|g| g.family.id == "sf3");
+        streamer_masked_chart(lang, cards)
     } else {
         // The pane renders whether or not a chart exists yet (a missing
         // entry — e.g. a failed analysis — draws as an empty frame), so

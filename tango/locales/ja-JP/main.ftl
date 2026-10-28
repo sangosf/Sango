@@ -233,6 +233,7 @@ playback-disconnect-detail = 相手との試合を終了します。
 playback-cancel = キャンセル
 replays-select-prompt = リプレイを選択してください。
 replays-streamer-hidden = HPとチップの履歴は配信モードでは非表示です。
+replays-streamer-hidden-cards = HPとカードの履歴は配信モードでは非表示です。
 replays-streamer-show = 表示
 replays-queue-add = キューに追加
 replays-queue-count = { $n }件キュー中
