@@ -191,7 +191,7 @@ fn sort_direction_button<'a>(
         )
     } else {
         (
-            lucide_icons::Icon::ArrowUpNarrowWide,
+            lucide_icons::Icon::ArrowDownNarrowWide,
             t!(lang, "save-edit-sort-ascending"),
         )
     };

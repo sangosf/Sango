@@ -91,8 +91,8 @@ folder-cannot-add-giga-card-limit = { $current ->
    *[other] Cannot add: the folder already contains { $current } Giga cards; the limit is { $limit }.
 }
 save-edit-sort = Sort
-save-edit-sort-ascending = Ascending (click for descending)
-save-edit-sort-descending = Descending (click for ascending)
+save-edit-sort-ascending = Ascending
+save-edit-sort-descending = Descending
 save-edit-clear = Clear all
 folder-sort-id = ID
 folder-sort-name = ABCDE
