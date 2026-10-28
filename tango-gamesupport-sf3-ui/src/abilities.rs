@@ -134,7 +134,7 @@ fn with_description<'a>(
 fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
     let equipped = packed(save);
     let used = total_p(cart, &equipped);
-    let capacity = save.link_power() as u32;
+    let capacity = save.computed_link_power() as u32;
     let wave = limit_caption(
         t!(lang, "ability-wave", used = used as i64, capacity = capacity as i64),
         used > capacity,
@@ -234,7 +234,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     };
     let equipped = packed(save);
     let used = total_p(cart, &equipped);
-    let capacity = save.link_power() as u32;
+    let capacity = save.computed_link_power() as u32;
 
     // ----- Left pane: the slots -----
     let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_ABILITY_SLOTS);
@@ -479,6 +479,6 @@ pub fn as_text(loaded: &OpenSave) -> Option<String> {
     for &id in &equipped {
         out.push_str(&format!("{}\t{}\n", name(cart, joker(save), id), p_value(cart, id)));
     }
-    out.push_str(&format!("{} / {} P\n", total_p(cart, &equipped), save.link_power()));
+    out.push_str(&format!("{} / {} P\n", total_p(cart, &equipped), save.computed_link_power()));
     Some(out)
 }

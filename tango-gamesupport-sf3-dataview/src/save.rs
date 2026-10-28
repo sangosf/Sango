@@ -458,6 +458,30 @@ const PROFILE_TEAM_BONUS: usize = 0x6d;
 /// The game flag (bit 15 of this u16) that turns team bonuses on at all.
 const TEAM_FLAG: usize = 0x3e5e;
 
+/// Link Power from the Brothers on Mega Man's team, by how many there are
+/// (`gTeamLinkPowerBonus`).
+const TEAM_LINK_POWER: [u16; 7] = [0, 50, 60, 70, 80, 90, 100];
+/// The NPC Brothers the story adds: 15 u32 character IDs, 0 empty.
+const NPC_BROTHERS: usize = 0x3ab4;
+const NUM_NPC_BROTHERS: usize = 15;
+/// Brother battles' Link Power (a byte, at most 120).
+const BROTHER_BATTLE_LINK_POWER: usize = 0x3d19;
+const MAX_BROTHER_BATTLE_LINK_POWER: u16 = 120;
+
+/// The Link Power an NPC Brother gives (`subscreen_infotbl.bin` entry 6):
+/// Luna, Bud, Zack and Sonia 60, or 100 once their help quest's flag is set.
+fn npc_brother_link_power(id: u32, flag: impl Fn(usize) -> bool) -> u16 {
+    match id {
+        3 => if flag(0x1615) { 100 } else { 60 },
+        4 => if flag(0x1627) { 100 } else { 60 },
+        5 => if flag(0x1617) { 100 } else { 60 },
+        6 => if flag(0x1621) { 100 } else { 60 },
+        13 => 100,
+        17 | 19 | 23 | 35 | 36 | 57 | 58 | 64 | 100 | 122 => 40,
+        _ => 0,
+    }
+}
+
 /// A profile's Noise form byte (+0x68): 0 none, then Libra, Corvus,
 /// Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo, Crown, Wolf and Rogue.
 const PROFILE_NOISE: usize = 0x68;
@@ -656,6 +680,32 @@ impl Save {
     /// The Ability Wave's capacity (Link Power).
     pub fn link_power(&self) -> u16 {
         u16_at(&self.data, LINK_POWER)
+    }
+
+    /// Game flag `flag`: bit `flag & 15` of the u16 at [`FLAGS`] + 2 * (`flag >> 4`).
+    fn flag(&self, flag: usize) -> bool {
+        u16_at(&self.data, FLAGS + 2 * (flag >> 4)) & 1 << (flag & 15) != 0
+    }
+
+    /// The Link Power the game computes on opening the Ability Wave
+    /// (`LinkPower_Compute`, RJ US `0x0202d568`): the real Brothers' given
+    /// Link Power (at most 130 each), the team bonus, the NPC Brothers and
+    /// Brother battles, at most 1900.
+    pub fn computed_link_power(&self) -> u16 {
+        let real = (1..=6).filter(|&slot| self.brother_kind(slot) == 2);
+        let brothers: u16 = real
+            .clone()
+            .map(|slot| {
+                self.profile_number(slot, ProfileNumber::LinkPowerGiven)
+                    .min(ProfileNumber::LinkPowerGiven.max())
+            })
+            .sum();
+        let team = TEAM_LINK_POWER[real.filter(|&slot| self.on_players_team(slot)).count()];
+        let npcs: u16 = (0..NUM_NPC_BROTHERS)
+            .map(|i| npc_brother_link_power(u32_at(&self.data, NPC_BROTHERS + 4 * i), |f| self.flag(f)))
+            .sum();
+        let battles = (self.data[BROTHER_BATTLE_LINK_POWER] as u16).min(MAX_BROTHER_BATTLE_LINK_POWER);
+        (brothers + team + npcs + battles).min(ProfileNumber::LinkPowerShown.max())
     }
 
     fn ability_entry(id: u16) -> Option<usize> {
@@ -1381,6 +1431,36 @@ mod tests {
         assert_eq!(b.charge_shot, Some(0x3847));
         assert_eq!(b.barrier, Some(0x384d));
         assert_eq!(b.attack_stars[5], 0);
+    }
+
+    #[test]
+    fn computed_link_power_adds_brothers_team_npcs_and_battles() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, LINK_POWER, 1900);
+        let profile = |p: usize| PROFILES + p * PROFILE_SIZE;
+        // Two real Brothers giving 100 and 200 (counted as 130); a server.
+        data[BROTHER_SLOTS] = 2;
+        data[BROTHER_SLOTS + BROTHER_SLOT_SIZE] = 2;
+        data[BROTHER_SLOTS + 2 * BROTHER_SLOT_SIZE] = 3;
+        put_u16(&mut data, profile(1) + 0x62, 100);
+        put_u16(&mut data, profile(2) + 0x62, 200);
+        put_u16(&mut data, profile(3) + 0x62, 130);
+        // Brother 1 on Mega Man's team: one Brother, 50.
+        put_u16(&mut data, TEAM_FLAG, 0x8000);
+        for p in [0, 1] {
+            put_u16(&mut data, profile(p) + 0x1a, 0x0021);
+        }
+        data[profile(1) + PROFILE_TEAM_BONUS] = 1;
+        // Luna with her quest done (100), Bud without (60), Woody (40).
+        put_u32(&mut data, NPC_BROTHERS, 3);
+        put_u32(&mut data, NPC_BROTHERS + 4, 4);
+        put_u32(&mut data, NPC_BROTHERS + 8, 17);
+        let at = FLAGS + 2 * (0x1615 >> 4);
+        put_u16(&mut data, at, 1 << (0x1615 & 15));
+        // Brother battles, counted as 120.
+        data[BROTHER_BATTLE_LINK_POWER] = 200;
+        let save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.computed_link_power(), 100 + 130 + 50 + 100 + 60 + 40 + 120);
     }
 
     #[test]
