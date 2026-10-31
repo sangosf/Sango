@@ -84,6 +84,19 @@ impl GameEdit for SetFolderChecked {
     }
 }
 
+/// Equip a folder ([`Save::set_equipped_folder`]).
+#[derive(Debug)]
+pub struct EquipFolder(pub usize);
+
+impl GameEdit for EquipFolder {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_equipped_folder(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a profile's number field ([`Save::set_profile_number`]).
 #[derive(Debug)]
 pub struct SetProfileNumber(pub usize, pub ProfileNumber, pub u16);

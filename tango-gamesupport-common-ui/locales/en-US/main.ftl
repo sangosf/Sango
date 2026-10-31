@@ -198,6 +198,7 @@ noise-card-hand-royal-straight-flush = Royal Straight Flush
 # Star Force 3: the Folder tab's controls in the bar above the tabs.
 sf3-folder-n = Folder { $folder }
 sf3-folder-equipped = Equipped
+sf3-folder-equip = Equip
 sf3-folder-name = Name
 sf3-folder-transformation-archive = Mark as Transformation Archive folder
 sf3-folder-transformation-archive-tip = not editable in-game; ignores folder rules

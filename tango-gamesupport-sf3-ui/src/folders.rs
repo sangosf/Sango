@@ -1,19 +1,19 @@
 //! The Folder tab's controls, in the empty left side of the bar above
 //! the tabs: a dropdown of the save's four folders, whose pick the shared
 //! folder view shows and edits. In edit mode the bar also renames the
-//! folder and marks it as a Transformation Archive folder,
+//! folder, equips it, and marks it as a Transformation Archive folder,
 //! which the game doesn't let you edit or hold to the folder rules.
 
 use std::sync::Arc;
 
-use iced::widget::{checkbox, container, row, text, tooltip};
+use iced::widget::{button, checkbox, container, row, text, tooltip};
 use iced::{Alignment, Element, Length};
 use sweeten::widget::{pick_list, text_input};
 use tango_gamesupport_common_ui::editor::view::Action;
 use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetFolderChecked, SetFolderName};
+use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetFolderChecked, SetFolderName};
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_FOLDERS};
 use unic_langid::LanguageIdentifier;
 
@@ -85,6 +85,12 @@ pub fn controls<'a>(
                     .size(TEXT_BODY)
                     .width(Length::Fixed(NAME_FIELD_WIDTH))
                     .style(widgets::chunky_text_input),
+            )
+            .push(
+                button(text(t!(lang, "sf3-folder-equip")).size(TEXT_BODY))
+                    .padding(CONTROL_PADDING)
+                    .style(widgets::neutral)
+                    .on_press_maybe((folder != equipped).then(|| Action::Game(Arc::new(EquipFolder(folder))))),
             )
             .push(
                 tooltip(
