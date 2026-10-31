@@ -114,7 +114,8 @@ pub trait GameEdit: std::fmt::Debug + Send + Sync {
 /// types so hosts can route every editor through a single effect.
 #[derive(Debug, Clone)]
 pub enum Edit {
-    Chips(ChipEdit),
+    /// A folder edit, to the folder given (`None` the equipped one).
+    Chips(Option<usize>, ChipEdit),
     Navicust(NavicustEdit),
     Navi(NaviEdit),
     PatchCard56s(PatchCard56Edit),
@@ -155,8 +156,8 @@ impl Invalidation {
 #[must_use = "an edit can invalidate frontend-derived art; see Invalidation"]
 pub fn apply_edit(save: &mut SaveModel, edit: Edit) -> Invalidation {
     match edit {
-        Edit::Chips(e) => {
-            apply_chip_edit(save, e);
+        Edit::Chips(folder, e) => {
+            apply_chip_edit(save, folder, e);
             Invalidation::default()
         }
         Edit::Navicust(e) => {
@@ -176,13 +177,13 @@ pub fn apply_edit(save: &mut SaveModel, edit: Edit) -> Invalidation {
     }
 }
 
-/// Apply one staged [`ChipEdit`] to a save save's
-/// equipped folder, in memory. Guards that need the ROM assets (folder
+/// Apply one staged [`ChipEdit`] to a save save's folder `folder`
+/// (`None` the equipped one), in memory. Guards that need the ROM assets (folder
 /// limits, chip MB) resolve against `save` first; the edit itself then
 /// reads and writes through one [`ChipsViewMut`] and rebuilds the
 /// anti-cheat folder/library mirror so it stays in sync with the edit.
 /// No disk I/O — the commit path only checksums and writes.
-pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
+pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEdit) {
     use crate::save::Chip;
 
     /// Rewrite the whole folder: every chip slot plus the REG/TAG pointers.
@@ -218,7 +219,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, edit: ChipEdit) {
     }
 
     let folder_idx = match save.save.view_chips() {
-        Some(v) => v.equipped_folder_index(),
+        Some(v) => crate::save::shown_folder(&*v, folder),
         None => return,
     };
 

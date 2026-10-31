@@ -320,6 +320,14 @@ pub trait ChipsView {
     }
 }
 
+/// The folder an editor shows: `folder` when it names one of the
+/// save's folders, else the equipped one.
+pub fn shown_folder(view: &(dyn ChipsView + '_), folder: Option<usize>) -> usize {
+    folder
+        .filter(|&f| f < view.num_folders())
+        .unwrap_or_else(|| view.equipped_folder_index())
+}
+
 pub trait ChipsViewMut: ChipsView {
     fn set_equipped_folder(&mut self, folder_index: usize) -> bool {
         let _ = folder_index;

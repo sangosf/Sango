@@ -244,9 +244,19 @@ pub fn view<'a>(
     // identity isn't a navi off the shared roster (BN5DS's cross) overrides it
     // and gets told whether the session is open so it can name what the save
     // brings while reading and offer the pick while editing.
-    let navi_strip = loaded
-        .save_editor
-        .identity_strip(lang, loaded, navi_edit, editing_session, actions_tail);
+    let strip_tab = state
+        .active_tab
+        .filter(|t| available.contains(t))
+        .or(available.first().copied());
+    let navi_strip = loaded.save_editor.identity_strip(
+        lang,
+        loaded,
+        navi_edit,
+        editing_session,
+        actions_tail,
+        strip_tab,
+        state,
+    );
 
     if available.is_empty() {
         // No section tabs (an unsupported / empty save) — the strip still
@@ -404,6 +414,7 @@ pub fn view<'a>(
             } else {
                 let opts = RenderOpts {
                     folder_grouped: state.folder_grouped,
+                    folder: state.folder,
                 };
                 let body = loaded.save_editor.render(lang, active, loaded, opts);
                 // Each render_* returns one-or-more pane-styled containers stacked
@@ -609,7 +620,7 @@ pub fn render_standard<'a>(
     match tab {
         Tab::Cover => cover::render_cover(lang, loaded),
         Tab::Navicust => navicust::render_navicust_tab(lang, loaded),
-        Tab::Folder => folder::render_folder(lang, loaded, opts.folder_grouped),
+        Tab::Folder => folder::render_folder(lang, loaded, opts),
         Tab::PatchCards => patch_cards::render_patch_cards56(lang, loaded),
         Tab::AutoBattleData => abd::render_auto_battle_data(lang, loaded),
         _ => placeholder(t!(lang, "save-empty")),

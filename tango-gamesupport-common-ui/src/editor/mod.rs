@@ -103,7 +103,9 @@ pub trait GameSaveEditor: Send + Sync {
     ///
     /// `editing` is whether the global edit session is open, so an
     /// override can read as a name while the view is a viewer and become
-    /// the pick itself while it isn't.
+    /// the pick itself while it isn't. `tab` is the open tab and `state`
+    /// the editor's, for a strip that follows them: Star Force 3 keeps
+    /// its folder pick there on the Folder tab.
     ///
     /// [`view::navi::render_identity_strip`]: crate::editor::view::navi::render_identity_strip
     fn identity_strip<'a>(
@@ -113,8 +115,10 @@ pub trait GameSaveEditor: Send + Sync {
         edit: Option<Action>,
         editing: bool,
         actions: Element<'a, Action>,
+        tab: Option<Tab>,
+        state: &'a State,
     ) -> Element<'a, Action> {
-        let _ = editing;
+        let _ = (editing, tab, state);
         crate::editor::view::navi::render_navi_strip(lang, loaded, edit, actions)
     }
 

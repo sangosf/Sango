@@ -195,6 +195,10 @@ noise-card-hand-full-house = Full House
 noise-card-hand-straight-flush = Straight Flush
 noise-card-hand-royal-straight-flush = Royal Straight Flush
 
+# Star Force 3: the Folder tab's controls in the bar above the tabs.
+sf3-folder-n = Folder { $folder }
+sf3-folder-equipped = Equipped
+
 save-tab-brothers = Brother
 
 # Star Force 3: Mega Man's profile and the six Brother slots.

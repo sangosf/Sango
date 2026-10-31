@@ -1,10 +1,12 @@
 //! Star Force 3's save editor: the shared editor over the views the
-//! save exposes (the folders and the card list), the Abilities, Noise
+//! save exposes (the folders, picked in the bar above the tabs, and the
+//! card list), the Abilities, Noise
 //! Cards, Brother, Purpose Card and White Cards tabs, and the card list's anti-cheat cleanup in the
 //! edit bar.
 
 mod abilities;
 mod brothers;
+mod folders;
 mod noise_cards;
 mod purpose;
 mod white_cards;
@@ -99,19 +101,23 @@ impl GameSaveEditor for Ui {
     }
 
     /// The save's navi view is there for the folder rules; Mega Man isn't
-    /// a pick, so the strip carries no navi card.
+    /// a pick, so the strip carries no navi card. Its room goes to the
+    /// Folder tab's controls.
     fn identity_strip<'a>(
         &self,
-        _lang: &'a LanguageIdentifier,
-        _loaded: &'a OpenSave,
+        lang: &'a LanguageIdentifier,
+        loaded: &'a OpenSave,
         _edit: Option<Action>,
-        _editing: bool,
+        editing: bool,
         actions: iced::Element<'a, Action>,
+        tab: Option<Tab>,
+        state: &'a State,
     ) -> iced::Element<'a, Action> {
-        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(
-            iced::widget::Space::new().into(),
-            actions,
-        )
+        let card = match abilities::save_of(loaded).filter(|_| tab == Some(Tab::Folder)) {
+            Some(save) => folders::controls(lang, save, state.folder, editing),
+            None => iced::widget::Space::new().into(),
+        };
+        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)
     }
 
     /// The card list's anti-cheat flag, as a tick: ticked when the game

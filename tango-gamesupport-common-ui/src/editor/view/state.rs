@@ -61,6 +61,8 @@ impl Tab {
 #[derive(Default, Clone, Copy)]
 pub struct RenderOpts {
     pub folder_grouped: bool,
+    /// The folder shown ([`State::folder`]).
+    pub folder: Option<usize>,
 }
 
 /// Persistent UI state for [`super::view`]. The active tab + folder
@@ -76,6 +78,9 @@ pub struct State {
     /// reveals the normal viewer without turning Cover into a section tab.
     pub reviewing: bool,
     pub folder_grouped: bool,
+    /// The folder the Folder tab shows and edits, `None` the equipped
+    /// one ([`Action::ShowFolder`]).
+    pub folder: Option<usize>,
     pub body_scroll_id: iced::widget::Id,
     /// Id of the sub-tab strip scrollable, so [`Action::SelectTab`] can
     /// `snap_to` it (resetting its horizontal scroll to the start, in lockstep
@@ -222,6 +227,7 @@ impl State {
             active_tab: None,
             reviewing: false,
             folder_grouped: true,
+            folder: None,
             body_scroll_id: iced::widget::Id::unique(),
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
@@ -437,6 +443,7 @@ impl State {
         self.reviewing = other.reviewing;
         self.prev_tab = other.prev_tab;
         self.folder_grouped = other.folder_grouped;
+        self.folder = other.folder;
         self.library_sort = other.library_sort;
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
@@ -466,7 +473,7 @@ impl State {
                 .save
                 .view_chips()
                 .and_then(|v| {
-                    let folder = v.equipped_folder_index();
+                    let folder = crate::dataview::save::shown_folder(&*v, self.folder);
                     v.tag_chip_indexes(folder)
                 })
                 .flatten()
@@ -609,6 +616,20 @@ impl State {
             }
             Action::ToggleFolderGrouped(g) => {
                 self.folder_grouped = *g;
+                iced::Task::none()
+            }
+            // Another folder's tag pair is its own: an open edit session
+            // re-seeds the staged toggles from it.
+            Action::ShowFolder(folder) => {
+                self.folder = Some(*folder);
+                if let Some(edit) = self.editing.as_mut() {
+                    edit.tags = loaded
+                        .and_then(|l| l.save.view_chips())
+                        .and_then(|v| v.tag_chip_indexes(crate::dataview::save::shown_folder(&*v, self.folder)))
+                        .flatten()
+                        .map(|[a, b]| vec![a, b])
+                        .unwrap_or_default();
+                }
                 iced::Task::none()
             }
             Action::TabScrolled(x) => {
@@ -898,6 +919,7 @@ impl State {
             Action::CopyTab(tab) => {
                 let opts = RenderOpts {
                     folder_grouped: self.folder_grouped,
+                    folder: self.folder,
                 };
                 // Only a copy that actually produced text earns the
                 // "Copied!" flash.
@@ -954,14 +976,14 @@ impl State {
                 // TAG selection to match. A fixed-slot folder fills the gap
                 // in place, so nothing moves.
                 if let Some(gap) = loaded.and_then(|l| l.save.view_chips()).and_then(|v| {
-                    let fi = v.equipped_folder_index();
+                    let fi = crate::dataview::save::shown_folder(&*v, self.folder);
                     (!v.fixed_slots())
                         .then(|| (0..v.folder_size()).find(|&i| v.chip(fi, i).is_none()))
                         .flatten()
                 }) {
                     self.shift_tags_for_top_insert(gap);
                 }
-                Some(Outcome::Edit(Edit::Chips(ChipEdit::AddChip {
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::AddChip {
                     chip_id: *chip_id,
                     code: *code,
                 })))
@@ -981,7 +1003,7 @@ impl State {
                 } else {
                     self.compact_tags(*slot);
                 }
-                Some(Outcome::Edit(Edit::Chips(ChipEdit::RemoveChip { slot: *slot })))
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::RemoveChip { slot: *slot })))
             }
             Action::ReorderChips(ev) => {
                 // Only a completed drop reorders; pick-up / cancel are
@@ -993,7 +1015,7 @@ impl State {
                 let from = index;
                 // Live folder occupancy, to validate + resolve the drop.
                 let filled = loaded.and_then(|l| l.save.view_chips()).map(|v| {
-                    let fi = v.equipped_folder_index();
+                    let fi = crate::dataview::save::shown_folder(&*v, self.folder);
                     (0..v.folder_size())
                         .map(|i| v.chip(fi, i).is_some())
                         .collect::<Vec<bool>>()
@@ -1015,33 +1037,33 @@ impl State {
                 }
                 // Keep the staged TAG selection aligned with the move.
                 self.move_tags(from, to);
-                Some(Outcome::Edit(Edit::Chips(ChipEdit::MoveChip { from, to })))
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::MoveChip { from, to })))
             }
             Action::ClearFolder => {
                 if let Some(e) = self.editing.as_mut() {
                     e.tags.clear();
                 }
-                Some(Outcome::Edit(Edit::Chips(ChipEdit::ClearFolder)))
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::ClearFolder)))
             }
             // ----- Slot-targeted deck editor (BCC program deck) -----
-            Action::SetDeckChip { slot, chip_id, code } => Some(Outcome::Edit(Edit::Chips(ChipEdit::SetChip {
+            Action::SetDeckChip { slot, chip_id, code } => Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::SetChip {
                 slot: *slot,
                 chip: Some(crate::dataview::save::Chip {
                     id: *chip_id,
                     code: *code,
                 }),
             }))),
-            Action::ClearDeckChip { slot } => Some(Outcome::Edit(Edit::Chips(ChipEdit::SetChip {
+            Action::ClearDeckChip { slot } => Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::SetChip {
                 slot: *slot,
                 chip: None,
             }))),
-            Action::ToggleRegular { slot } => Some(Outcome::Edit(Edit::Chips(ChipEdit::ToggleRegular { slot: *slot }))),
+            Action::ToggleRegular { slot } => Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::ToggleRegular { slot: *slot }))),
             Action::ToggleTag { slot } => {
                 // `toggle_tag` updates the in-progress UI selection and
                 // hands back the pair to commit (Some([a,b]) at two, else
                 // None to clear).
                 let pair = self.toggle_tag(*slot);
-                Some(Outcome::Edit(Edit::Chips(ChipEdit::SetTags(pair))))
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::SetTags(pair))))
             }
             // ----- Navicust editor -----
             Action::PlaceHeld { col, row } => {

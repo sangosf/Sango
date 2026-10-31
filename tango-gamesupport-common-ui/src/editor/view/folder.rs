@@ -5,12 +5,13 @@ use crate::widgets::muted_color;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use sweeten::widget::{column, row};
 
-pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, grouped: bool) -> Element<'static, M> {
+pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, opts: RenderOpts) -> Element<'static, M> {
+    let grouped = opts.folder_grouped;
     let Some(chips_view) = loaded.save.view_chips() else {
         return placeholder(t!(lang, "save-empty"));
     };
     let assets = loaded.assets.as_ref();
-    let folder_idx = chips_view.equipped_folder_index();
+    let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
     // Read-only display treats "unsupported" and "unset" the same —
     // flatten the outer Option away.
     let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
@@ -153,7 +154,7 @@ pub fn render_folder_edit<'a>(
     let Some(chips_view) = loaded.save.view_chips() else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let folder_idx = chips_view.equipped_folder_index();
+    let folder_idx = crate::dataview::save::shown_folder(&*chips_view, state.folder);
     // Outer Some = the game has the feature, so show its toggle.
     let reg = chips_view.regular_chip_index(folder_idx);
     let regular_supported = reg.is_some();
@@ -1262,7 +1263,7 @@ struct ClipboardRow {
 fn clipboard_rows(loaded: &OpenSave, opts: RenderOpts) -> Option<Vec<ClipboardRow>> {
     let assets = loaded.assets.as_ref();
     let chips_view = loaded.save.view_chips()?;
-    let folder_idx = chips_view.equipped_folder_index();
+    let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
     // Read-only display treats "unsupported" and "unset" the same.
     let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
     let tag_idxs = chips_view.tag_chip_indexes(folder_idx).flatten();

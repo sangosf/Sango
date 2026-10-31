@@ -1032,6 +1032,8 @@ impl GameSaveEditor for Ui {
         edit: Option<Action>,
         editing: bool,
         actions: iced::Element<'a, Action>,
+        _tab: Option<Tab>,
+        _state: &'a State,
     ) -> iced::Element<'a, Action> {
         let Some(save) = file_of(loaded) else {
             return sv::navi::render_navi_strip(lang, loaded, edit, actions);
