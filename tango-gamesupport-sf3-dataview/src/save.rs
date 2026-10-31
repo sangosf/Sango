@@ -21,6 +21,8 @@
 
 use tango_gamesupport_common_dataview::save::{self, Error};
 
+use crate::rom;
+
 /// The flash's size, which is what a raw dump of it is.
 pub const SIZE: usize = 0x40000;
 
@@ -312,6 +314,15 @@ const BROTHER_SLOT_SIZE: usize = 0x1c;
 /// ID of its own): one more Mega, or Giga, card in the folder apiece.
 const MEGA_CLASS_ABILITIES: [u16; 5] = [0x386f, 0x38ae, 0x38c4, 0x38da, 0x38e6];
 const GIGA_CLASS_ABILITIES: [u16; 4] = [0x3871, 0x38af, 0x38c5, 0x38db];
+/// MegaClass+2: only a Four of a Kind gives it.
+const MEGA_CLASS_2_ABILITY: u16 = 0x3870;
+/// The most a source (the abilities, the Noise Cards) can add to either
+/// class count, and the most they can add together
+/// (`PlayerStats_ApplyAbility`, `PlayerStats_Clamp`).
+const MAX_CLASS_BONUS: usize = 5;
+/// Bit 0: the Noise Cards' bonuses count (3 in every save seen; what sets
+/// it isn't known).
+const NOISE_ENABLED: usize = 0x013;
 
 /// The 5 equipped Noise Cards (u16 card numbers 0-99; 100 an empty
 /// slot). The game keeps no other list of them: a card is owned only
@@ -705,6 +716,27 @@ impl Save {
         (0..NUM_ABILITY_SLOTS)
             .filter(|i| ids.contains(&u16_at(&self.data, ABILITIES + i * 2)))
             .count()
+    }
+
+    /// The Mega and Giga count bonuses from the equipped abilities and,
+    /// `cards` being the equipped Noise Cards, from those cards' own
+    /// abilities and their Noise Hand.
+    fn class_bonuses(&self, cards: &[&rom::NoiseCard]) -> (usize, usize) {
+        let mut noise = cards.iter().map(|c| c.ability).collect::<Vec<_>>();
+        noise.extend(crate::noise::noise_hand(cards).bonus);
+        if self.data[NOISE_ENABLED] & 1 == 0 {
+            noise.clear();
+        }
+        let among = |ids: &[u16]| noise.iter().filter(|a| ids.contains(a)).count();
+        let noise_mega = among(&MEGA_CLASS_ABILITIES) + 2 * among(&[MEGA_CLASS_2_ABILITY]);
+        let noise_giga = among(&GIGA_CLASS_ABILITIES);
+        let total = |abilities: usize, noise: usize| {
+            (abilities.min(MAX_CLASS_BONUS) + noise.min(MAX_CLASS_BONUS)).min(MAX_CLASS_BONUS)
+        };
+        (
+            total(self.abilities_among(&MEGA_CLASS_ABILITIES), noise_mega),
+            total(self.abilities_among(&GIGA_CLASS_ABILITIES), noise_giga),
+        )
     }
 
     /// The 20 ability slots, as the save holds them (0 empty; the game
@@ -1296,14 +1328,18 @@ impl save::NaviView for NaviView<'_> {
 
     /// The game's folder rules (RE notes `docs/save.md`, `Folder_CheckSlot`):
     /// five copies of a Standard card, one of each Mega and Giga card, five
-    /// Megas and one Giga, plus one apiece per MegaClass+1 / GigaClass+1
-    /// equipped. Items can raise the Mega and Giga counts too in the game;
-    /// which ones isn't mapped. An uneditable folder isn't checked
-    /// ([`save::ChipsView::folder_checked`]).
-    fn folder_limits(&self, _assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> save::FolderLimits {
+    /// Megas and one Giga, plus the bonuses from the equipped abilities,
+    /// Noise Cards and Noise Hand ([`Save::class_bonuses`]). An uneditable
+    /// folder isn't checked ([`save::ChipsView::folder_checked`]).
+    fn folder_limits(&self, assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> save::FolderLimits {
+        let cards: Vec<&rom::NoiseCard> = match assets.underlying_any().downcast_ref::<rom::Assets>() {
+            Some(cart) => self.save.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).collect(),
+            None => vec![],
+        };
+        let (mega, giga) = self.save.class_bonuses(&cards);
         save::FolderLimits {
-            mega_limit: Some(5 + self.save.abilities_among(&MEGA_CLASS_ABILITIES)),
-            giga_limit: Some(1 + self.save.abilities_among(&GIGA_CLASS_ABILITIES)),
+            mega_limit: Some(5 + mega),
+            giga_limit: Some(1 + giga),
             max_copies: |card| match card.class() {
                 tango_gamesupport_common_dataview::rom::ChipClass::Mega
                 | tango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
@@ -1717,6 +1753,43 @@ mod tests {
         ));
         save.set_folder_card(brother, 29, 0x123);
         assert_eq!(u16_at(&save.data, Save::profile(3) + 0x604 + 29 * 2), 0x123);
+    }
+
+    #[test]
+    fn class_bonuses_add_the_noise_cards_and_hand() {
+        let card = |suit, rank, ability| rom::NoiseCard { number: 0, suit, rank, ability, name: String::new() };
+        let filler = |suit, rank| card(suit, rank, 0x3869);
+        let queen = card(1, 12, 0x386f); // QueenVrgoN
+
+        let mut data = vec![0u8; DATA_SIZE];
+        data[NOISE_ENABLED] = 3;
+        put_u16(&mut data, ABILITIES, 0x38ae); // MegaClass+1
+        put_u16(&mut data, ABILITIES + 2, 0x38c5); // GigaClass+1
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.class_bonuses(&[]), (1, 1));
+        assert_eq!(save.class_bonuses(&[&queen]), (2, 1), "the card's own ability");
+
+        let (c8, c9, c10, cj) = (filler(1, 8), filler(1, 9), filler(1, 10), filler(1, 11));
+        let straight_flush = [&c8, &c9, &c10, &cj, &queen];
+        assert_eq!(save.class_bonuses(&straight_flush), (3, 2), "the card's, and the hand's Mega and Giga");
+
+        let (qh, qs, qc) = (filler(0, 12), filler(2, 12), filler(3, 12));
+        assert_eq!(save.class_bonuses(&[&qh, &qs, &qc, &queen]), (4, 1), "Four of a Kind: Mega +2");
+
+        // The abilities are capped at 5 on their own, the total too.
+        for slot in 0..7 {
+            put_u16(&mut data, ABILITIES + slot * 2, 0x38ae);
+        }
+        save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.class_bonuses(&straight_flush), (5, 1));
+
+        data[NOISE_ENABLED] = 2;
+        put_u16(&mut data, ABILITIES, 0x38ae);
+        for slot in 1..7 {
+            put_u16(&mut data, ABILITIES + slot * 2, 0);
+        }
+        save = Save::new(&flash_with(&data)).unwrap();
+        assert_eq!(save.class_bonuses(&straight_flush), (1, 0), "the Noise bit off");
     }
 
     #[test]
