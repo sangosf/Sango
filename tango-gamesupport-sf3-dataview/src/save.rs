@@ -249,6 +249,10 @@ const CARD_LIST_KEYS: [u8; NUM_LISTED_CARDS] = *include_bytes!("card_list_keys.b
 /// name, then 30 card IDs.
 const FOLDERS: usize = 0xb34;
 const FOLDER_STRIDE: usize = 0x52;
+/// A folder name's 9 chars: up to 8, then a 0. The game leaves what a
+/// longer name had after the 0.
+const FOLDER_NAME_CHARS: usize = 9;
+const FOLDER_NAME_LEN: usize = 8;
 const FOLDER_CARDS: usize = 0x12;
 /// A folder's two tag cards (+0x4e) and its default card (+0x50): slot
 /// numbers 0-29, 0xff none (RE notes `docs/save.md`).
@@ -639,6 +643,13 @@ impl Save {
         u16_at(&self.data, FOLDER_ENTRIES + folder * 4 + 2) == 0
     }
 
+    /// Set or clear the folder entry's uneditable flag: an unchecked
+    /// folder is written as 1.
+    pub fn set_folder_checked(&mut self, folder: usize, checked: bool) {
+        put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, if checked { 0 } else { 1 });
+        self.edited = true;
+    }
+
     /// How many of the equipped abilities are among `ids`.
     fn abilities_among(&self, ids: &[u16]) -> usize {
         (0..NUM_ABILITY_SLOTS)
@@ -750,7 +761,18 @@ impl Save {
     /// is 0xff in the high byte and its code - 0x20 in the low byte, and
     /// the codes below 0x80 are ASCII.
     pub fn folder_name(&self, folder: usize) -> String {
-        self.text_at(FOLDERS + folder * FOLDER_STRIDE, 9)
+        self.text_at(FOLDERS + folder * FOLDER_STRIDE, FOLDER_NAME_CHARS)
+    }
+
+    /// Write the folder's name as [`Save::set_profile_text`] writes a
+    /// line: the chars the game has codes for, up to 8, then zeros.
+    pub fn set_folder_name(&mut self, folder: usize, name: &str) {
+        let chars: Vec<u16> = name.chars().filter_map(encode_char).take(FOLDER_NAME_LEN).collect();
+        let at = FOLDERS + folder * FOLDER_STRIDE;
+        for i in 0..FOLDER_NAME_CHARS {
+            put_u16(&mut self.data, at + i * 2, chars.get(i).copied().unwrap_or(0));
+        }
+        self.edited = true;
     }
 
     /// Up to `len` chars of save text at `at`, as [`Save::folder_name`]
@@ -1145,11 +1167,9 @@ impl save::NaviView for NaviView<'_> {
     /// five copies of a Standard card, one of each Mega and Giga card, five
     /// Megas and one Giga, plus one apiece per MegaClass+1 / GigaClass+1
     /// equipped. Items can raise the Mega and Giga counts too in the game;
-    /// which ones isn't mapped. An uneditable folder isn't checked.
+    /// which ones isn't mapped. An uneditable folder isn't checked
+    /// ([`save::ChipsView::folder_checked`]).
     fn folder_limits(&self, _assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> save::FolderLimits {
-        if !self.save.folder_checked(self.save.equipped_folder()) {
-            return save::FolderLimits::default();
-        }
         save::FolderLimits {
             mega_limit: Some(5 + self.save.abilities_among(&MEGA_CLASS_ABILITIES)),
             giga_limit: Some(1 + self.save.abilities_among(&GIGA_CLASS_ABILITIES)),
@@ -1179,6 +1199,11 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
 
     fn equipped_folder_index(&self) -> usize {
         self.save.equipped_folder()
+    }
+
+    /// Not while the folder's uneditable flag is set.
+    fn folder_checked(&self, folder_index: usize) -> bool {
+        folder_index >= NUM_FOLDERS || self.save.folder_checked(folder_index)
     }
 
     /// Cards stay where they were put; a removal leaves its slot empty.
@@ -1232,8 +1257,9 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
         true
     }
 
-    /// An empty slot holds 0. The editor only saves a full folder, so the
-    /// game never reads one back. A tag pair on the slot goes with it,
+    /// An empty slot holds 0. The editor only saves a short folder when
+    /// it's marked uneditable; how the game reads the gaps there is
+    /// untested. A tag pair on the slot goes with it,
     /// even while the tags are hidden (not Gemini), so it can't pass to
     /// the card put there next.
     fn clear_chip(&mut self, folder_index: usize, chip_index: usize) -> bool {
@@ -1473,6 +1499,18 @@ mod tests {
     }
 
     #[test]
+    fn folder_names_round_trip() {
+        let mut save = Save::new(&flash_with(&vec![0u8; DATA_SIZE])).unwrap();
+        save.set_folder_name(1, "Ace_Folder\u{1f600}!");
+        assert_eq!(save.folder_name(1), "AceFolde", "no code for _ or the emoji; 8 chars");
+        assert_eq!(u16_at(save.data(), FOLDERS + FOLDER_STRIDE), 0xff21, "'A' is code 0x41");
+        save.set_folder_name(1, "Go");
+        assert_eq!(save.folder_name(1), "Go");
+        assert_eq!(u16_at(save.data(), FOLDERS + FOLDER_STRIDE + 2 * 2), 0, "zeros after the name");
+        assert_eq!(save.folder_name(0), "");
+    }
+
+    #[test]
     fn folder_limits_follow_the_class_abilities_and_the_uneditable_flag() {
         use tango_gamesupport_common_dataview::save::NaviView as _;
         struct NoAssets;
@@ -1485,14 +1523,25 @@ mod tests {
         put_u16(&mut data, ABILITIES + 4, 0x38c5); // GigaClass+1
         let save = Save::new(&flash_with(&data)).unwrap();
         assert_eq!(save.equipped_folder(), 2);
-        let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
+        let limits = tango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
         assert_eq!((limits.mega_limit, limits.giga_limit), (Some(7), Some(2)));
         assert!(limits.reg_tag_standard_only);
 
         put_u16(&mut data, FOLDER_ENTRIES + 2 * 4 + 2, 1);
-        let save = Save::new(&flash_with(&data)).unwrap();
-        let limits = save.view_navi().unwrap().folder_limits(&NoAssets);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        let limits = tango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
         assert_eq!((limits.mega_limit, limits.giga_limit), (None, None), "uneditable: unchecked");
+        assert!(tango_gamesupport_common_dataview::build::folder_violations(&save, &NoAssets).is_empty(), "may be short");
+        let limits = tango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 1);
+        assert_eq!(limits.mega_limit, Some(7), "the flag is the folder's own");
+        save.set_folder_checked(2, true);
+        assert!(save.folder_checked(2));
+        assert!(matches!(
+            tango_gamesupport_common_dataview::build::folder_violations(&save, &NoAssets)[..],
+            [tango_gamesupport_common_dataview::build::BuildViolation::FolderNotFull { .. }]
+        ));
+        let limits = tango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
+        assert_eq!(limits.mega_limit, Some(7));
     }
 
     #[test]

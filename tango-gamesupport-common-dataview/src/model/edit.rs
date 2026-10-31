@@ -236,11 +236,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
                 .and_then(|v| v.regular_chip_index(folder_idx))
                 .flatten();
             if current != Some(*slot) {
-                let limits = save
-                    .save
-                    .view_navi()
-                    .map(|nv| nv.folder_limits(&*save.assets))
-                    .unwrap_or_default();
+                let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
                 if limits.reg_tag_standard_only && !slot_is_standard(save, folder_idx, *slot) {
                     return;
                 }
@@ -261,11 +257,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
             // Reject a pair whose combined MB busts Tag memory (the editor
             // greys out the toggle that would form it, so this is a
             // backstop). `None` clears the pair and is always allowed.
-            let limits = save
-                .save
-                .view_navi()
-                .map(|nv| nv.folder_limits(&*save.assets))
-                .unwrap_or_default();
+            let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
             if limits.reg_tag_standard_only
                 && !(slot_is_standard(save, folder_idx, *a) && slot_is_standard(save, folder_idx, *b))
             {

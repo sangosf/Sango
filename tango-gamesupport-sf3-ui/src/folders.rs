@@ -1,21 +1,30 @@
-//! The Folder tab's control, in the empty left side of the bar above
+//! The Folder tab's controls, in the empty left side of the bar above
 //! the tabs: a dropdown of the save's four folders, whose pick the shared
-//! folder view shows and edits.
+//! folder view shows and edits. In edit mode the bar also renames the
+//! folder and marks it as a Transformation Archive folder,
+//! which the game doesn't let you edit or hold to the folder rules.
 
-use iced::widget::{container, row};
+use std::sync::Arc;
+
+use iced::widget::{checkbox, container, row, text, tooltip};
 use iced::{Alignment, Element, Length};
-use sweeten::widget::pick_list;
+use sweeten::widget::{pick_list, text_input};
 use tango_gamesupport_common_ui::editor::view::Action;
-use tango_gamesupport_common_ui::style::TEXT_BODY;
+use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
-use tango_gamesupport_common_ui::widgets;
+use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
+use tango_gamesupport_sf3_dataview::edit::{SetFolderChecked, SetFolderName};
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_FOLDERS};
 use unic_langid::LanguageIdentifier;
 
 const PICKER_WIDTH: f32 = 210.0;
+const NAME_FIELD_WIDTH: f32 = 130.0;
 /// The bar's controls: as tall as its Edit and Save buttons, so the bar
 /// keeps its height from tab to tab.
 const CONTROL_PADDING: [f32; 2] = [4.0, 10.0];
+/// Folder 4 (entry 0x3003): the game never lets you edit it, whatever
+/// its flag says.
+const NEVER_EDITABLE: usize = 3;
 
 /// One line of the dropdown: two folders can share a name.
 #[derive(Clone, PartialEq, Eq)]
@@ -44,15 +53,17 @@ fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
     }
 }
 
-/// The dropdown for the shown folder (`folder`, else the equipped one).
+/// The bar's controls for the shown folder (`folder`, else the equipped
+/// one). `editing` adds what changes it.
 pub fn controls<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
     folder: Option<usize>,
-    _editing: bool,
+    editing: bool,
 ) -> Element<'a, Action> {
     let equipped = save.equipped_folder();
     let folder = folder.filter(|&f| f < NUM_FOLDERS).unwrap_or(equipped);
+    let checked = save.folder_checked(folder);
 
     let choices: Vec<Choice> =
         (0..NUM_FOLDERS).map(|folder| Choice { folder, label: label(lang, save, folder) }).collect();
@@ -63,6 +74,41 @@ pub fn controls<'a>(
         .width(Length::Fixed(PICKER_WIDTH))
         .style(widgets::chunky_pick_list);
 
-    let controls = row![picker].spacing(12).align_y(Alignment::Center);
+    let mut controls = row![picker].spacing(12).align_y(Alignment::Center);
+    if editing {
+        controls = controls
+            .push(text(t!(lang, "sf3-folder-name")).size(TEXT_BODY))
+            .push(
+                text_input("", &save.folder_name(folder))
+                    .on_input(move |s| Action::Game(Arc::new(SetFolderName(folder, s))))
+                    .padding(CONTROL_PADDING)
+                    .size(TEXT_BODY)
+                    .width(Length::Fixed(NAME_FIELD_WIDTH))
+                    .style(widgets::chunky_text_input),
+            )
+            .push(
+                tooltip(
+                    checkbox(!checked)
+                        .label(t!(lang, "sf3-folder-transformation-archive"))
+                        .on_toggle(move |marked| Action::Game(Arc::new(SetFolderChecked(folder, !marked))))
+                        .size(TEXT_BODY)
+                        .text_size(TEXT_BODY)
+                        .style(widgets::chunky_checkbox),
+                    container(text(t!(lang, "sf3-folder-transformation-archive-tip")).size(TEXT_CAPTION))
+                        .padding(8)
+                        .style(widgets::tooltip_chrome),
+                    tooltip::Position::FollowCursor,
+                )
+                .gap(8),
+            );
+    }
+
+    if folder == NEVER_EDITABLE {
+        controls = controls.push(
+            text(t!(lang, "sf3-folder-never-editable"))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style),
+        );
+    }
     container(controls).padding([0.0, 6.0]).into()
 }

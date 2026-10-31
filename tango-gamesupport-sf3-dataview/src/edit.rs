@@ -58,6 +58,32 @@ impl GameEdit for SetProfileText {
     }
 }
 
+/// Rename a folder ([`Save::set_folder_name`]).
+#[derive(Debug)]
+pub struct SetFolderName(pub usize, pub String);
+
+impl GameEdit for SetFolderName {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_folder_name(self.0, &self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Make a folder editable in the game, or not ([`Save::set_folder_checked`]).
+#[derive(Debug)]
+pub struct SetFolderChecked(pub usize, pub bool);
+
+impl GameEdit for SetFolderChecked {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_folder_checked(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a profile's number field ([`Save::set_profile_number`]).
 #[derive(Debug)]
 pub struct SetProfileNumber(pub usize, pub ProfileNumber, pub u16);

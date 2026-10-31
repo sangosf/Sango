@@ -17,11 +17,7 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
     let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
     let tag_idxs = chips_view.tag_chip_indexes(folder_idx).flatten();
     let chips_have_mb = assets.chips_have_mb();
-    let limits = loaded
-        .save
-        .view_navi()
-        .map(|nv| nv.folder_limits(assets))
-        .unwrap_or_default();
+    let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
     let selections = FolderSelections {
         regular: regular_idx,
@@ -165,11 +161,7 @@ pub fn render_folder_edit<'a>(
     // caps, per-chip copy cap, Regular/Tag memory budgets). `None` for
     // games that don't define them — those stay unrestricted.
     let assets = loaded.assets.as_ref();
-    let limits = loaded
-        .save
-        .view_navi()
-        .map(|nv| nv.folder_limits(assets))
-        .unwrap_or_default();
+    let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
     // If exactly one Tag chip is picked, a second can only join if the
     // pair's combined MB fits Tag memory; capture the partner's MB so each
@@ -269,7 +261,8 @@ pub fn render_folder_edit<'a>(
         .on_drag(Action::ReorderChips);
     let clear_all = clear_all_button(lang, Action::ClearFolder);
     // "Folder" label, then a smaller count that turns red while the
-    // folder is short of the 30 chips a legal folder needs.
+    // folder is short of the 30 chips a legal folder needs (a folder the
+    // game doesn't check can stay short).
     let count = limit_caption(
         t!(
             lang,
@@ -277,7 +270,7 @@ pub fn render_folder_edit<'a>(
             count = filled as i64,
             limit = folder_size as i64
         ),
-        filled < folder_size,
+        filled < folder_size && chips_view.folder_checked(folder_idx),
     );
     let header_row = row![
         text(t!(lang, "folder-edit-folder")).size(TEXT_BODY),

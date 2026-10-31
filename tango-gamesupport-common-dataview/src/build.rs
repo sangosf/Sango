@@ -226,16 +226,25 @@ impl FolderUsage {
     }
 }
 
+/// The rules folder `folder_idx` is built to: the navi's limits, or none
+/// at all for a folder the game doesn't check
+/// ([`save::ChipsView::folder_checked`]).
+pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx: usize) -> save::FolderLimits {
+    if save.view_chips().is_some_and(|v| !v.folder_checked(folder_idx)) {
+        return save::FolderLimits::default();
+    }
+    save.view_navi()
+        .map(|navi| navi.folder_limits(assets))
+        .unwrap_or_default()
+}
+
 pub fn folder_violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec<BuildViolation> {
     let Some(view) = save.view_chips() else {
         return vec![];
     };
     let folder_idx = view.equipped_folder_index();
     let folder_size = view.folder_size();
-    let limits = save
-        .view_navi()
-        .map(|navi| navi.folder_limits(assets))
-        .unwrap_or_default();
+    let limits = folder_limits(save, assets, folder_idx);
     let usage = FolderUsage::scan(save, assets, folder_idx);
     let selections = FolderSelections {
         regular: view.regular_chip_index(folder_idx).flatten(),
@@ -245,7 +254,7 @@ pub fn folder_violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec
     let used = (0..folder_size)
         .filter(|&slot| view.chip(folder_idx, slot).is_some())
         .count();
-    if used < folder_size {
+    if used < folder_size && view.folder_checked(folder_idx) {
         violations.push(BuildViolation::FolderNotFull {
             used,
             required: folder_size,

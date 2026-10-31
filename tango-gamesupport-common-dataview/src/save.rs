@@ -294,6 +294,12 @@ pub trait ChipsView {
         30
     }
     fn equipped_folder_index(&self) -> usize;
+    /// Whether the game holds the folder to its rules (copies, class
+    /// counts, Regular/Tag picks). Star Force 3's folders each carry a
+    /// flag that turns them off; elsewhere every folder is checked.
+    fn folder_checked(&self, _folder_index: usize) -> bool {
+        true
+    }
     /// Whether each chip keeps its own slot: removing one leaves a gap
     /// where it was, and adding fills the first gap from the top. The
     /// default (`false`) keeps the folder packed, new chips at the top.
