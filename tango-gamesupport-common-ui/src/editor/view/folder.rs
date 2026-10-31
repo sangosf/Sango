@@ -855,7 +855,15 @@ pub fn chip_row<M: 'static>(
     }
     r = r.push(power_text).push(mb_text);
 
-    let card = card_wrap_maybe_danger_text(r.padding([3, 12]).into(), accent, row_idx, illegal);
+    // With no MB column the damage ends the row: keep it as far off the
+    // scrollbar as the editors' rows keep theirs.
+    let padding = iced::Padding {
+        top: 3.0,
+        right: if chips_have_mb { 12.0 } else { 20.0 },
+        bottom: 3.0,
+        left: 12.0,
+    };
+    let card = card_wrap_maybe_danger_text(r.padding(padding).into(), accent, row_idx, illegal);
     // Hover tooltip with chip image preview + description.
     // Always rendered when the chip has either; the folder list
     // and Auto Battle Data both want this affordance, so it
