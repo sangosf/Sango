@@ -2,7 +2,8 @@
 //! the tabs: a dropdown of the save's four folders, whose pick the shared
 //! folder view shows and edits. In edit mode the bar also renames the
 //! folder, equips it, and marks it as a Transformation Archive folder,
-//! which the game doesn't let you edit or hold to the folder rules.
+//! which the game doesn't let you edit or hold to the folder rules. The
+//! Brother Folders tab's bar only has its own dropdown.
 
 use std::sync::Arc;
 
@@ -14,7 +15,7 @@ use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetFolderChecked, SetFolderName};
-use tango_gamesupport_sf3_dataview::save::{Save, NUM_FOLDERS};
+use tango_gamesupport_sf3_dataview::save::{Save, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS, NUM_FOLDERS};
 use unic_langid::LanguageIdentifier;
 
 const PICKER_WIDTH: f32 = 210.0;
@@ -51,6 +52,23 @@ fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
     } else {
         name
     }
+}
+
+/// The Brother Folders tab's bar: which Brother's folder `folder` shows.
+pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>) -> Element<'a, Action> {
+    let choices: Vec<Choice> = (0..NUM_BROTHER_FOLDERS)
+        .map(|brother| Choice {
+            folder: FIRST_BROTHER_FOLDER + brother,
+            label: t!(lang, "sf3-folder-brother-n", brother = brother as i64 + 1),
+        })
+        .collect();
+    let current = choices.iter().find(|c| Some(c.folder) == folder).cloned();
+    let picker = pick_list(choices, current, |c: Choice| Action::ShowFolder(c.folder))
+        .padding(CONTROL_PADDING)
+        .text_size(TEXT_BODY)
+        .width(Length::Fixed(PICKER_WIDTH))
+        .style(widgets::chunky_pick_list);
+    container(picker).padding([0.0, 6.0]).into()
 }
 
 /// The bar's controls for the shown folder (`folder`, else the equipped

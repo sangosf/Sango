@@ -37,6 +37,10 @@ pub enum Tab {
     /// Star Force 3's White Cards: each profile's White Card set,
     /// answered by its UI crate like [`Tab::Abilities`].
     WhiteCards,
+    /// Star Force 3's Brothers' folders: the Folder tab's views over each
+    /// Brother's saved folder, answered by its UI crate like
+    /// [`Tab::Abilities`].
+    BrotherFolders,
     /// Star Force 3's other save settings, answered by its UI crate like
     /// [`Tab::Abilities`].
     Miscellaneous,
@@ -53,6 +57,7 @@ impl Tab {
             Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards | Tab::Brothers
             | Tab::Purpose
             | Tab::WhiteCards
+            | Tab::BrotherFolders
             | Tab::Miscellaneous => false,
             Tab::Navicust => e.navicust,
             Tab::Folder | Tab::ProgramDeck => e.folder,
@@ -61,6 +66,10 @@ impl Tab {
         }
     }
 }
+
+/// Star Force 3's first Brother folder index: its saves number them after
+/// their own four folders.
+const FIRST_BROTHER_FOLDER: usize = 4;
 
 #[derive(Default, Clone, Copy)]
 pub struct RenderOpts {
@@ -83,8 +92,12 @@ pub struct State {
     pub reviewing: bool,
     pub folder_grouped: bool,
     /// The folder the Folder tab shows and edits, `None` the equipped
-    /// one ([`Action::ShowFolder`]).
+    /// one ([`Action::ShowFolder`]). On [`Tab::BrotherFolders`], the
+    /// Brother folder shown.
     pub folder: Option<usize>,
+    /// The other side's folder pick: the Brother folder on every tab but
+    /// [`Tab::BrotherFolders`], where it holds the Folder tab's pick.
+    pub parked_folder: Option<usize>,
     pub body_scroll_id: iced::widget::Id,
     /// Id of the sub-tab strip scrollable, so [`Action::SelectTab`] can
     /// `snap_to` it (resetting its horizontal scroll to the start, in lockstep
@@ -232,6 +245,7 @@ impl State {
             reviewing: false,
             folder_grouped: true,
             folder: None,
+            parked_folder: Some(FIRST_BROTHER_FOLDER),
             body_scroll_id: iced::widget::Id::unique(),
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
@@ -448,6 +462,7 @@ impl State {
         self.prev_tab = other.prev_tab;
         self.folder_grouped = other.folder_grouped;
         self.folder = other.folder;
+        self.parked_folder = other.parked_folder;
         self.library_sort = other.library_sort;
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
@@ -473,16 +488,7 @@ impl State {
         self.editing = Some(EditState {
             // Seed the tag toggles from the equipped folder's tag pair, if
             // the game has tag chips and a pair is set.
-            tags: loaded
-                .save
-                .view_chips()
-                .and_then(|v| {
-                    let folder = crate::dataview::save::shown_folder(&*v, self.folder);
-                    v.tag_chip_indexes(folder)
-                })
-                .flatten()
-                .map(|[a, b]| vec![a, b])
-                .unwrap_or_default(),
+            tags: self.shown_folder_tags(Some(loaded)),
             ..Default::default()
         });
         // Mode change, not navigation — the editor body rises in
@@ -491,6 +497,16 @@ impl State {
         self.enter_from = iced::Vector::new(0.0, 20.0);
         self.enter.start(now);
         self.edit_anim.set(true, now);
+    }
+
+    /// The shown folder's tag pair, as the staged toggles hold it.
+    fn shown_folder_tags(&self, loaded: Option<&OpenSave>) -> Vec<usize> {
+        loaded
+            .and_then(|l| l.save.view_chips())
+            .and_then(|v| v.tag_chip_indexes(crate::dataview::save::shown_folder(&*v, self.folder)))
+            .flatten()
+            .map(|[a, b]| vec![a, b])
+            .unwrap_or_default()
     }
 
     /// Drop any in-progress edit without animation bookkeeping
@@ -593,6 +609,14 @@ impl State {
                         _ => 24.0,
                     };
                     self.enter_from = iced::Vector::new(dx, 0.0);
+                    // The Brother Folders tab keeps its own folder pick.
+                    if (self.active_tab == Some(Tab::BrotherFolders)) != (*t == Tab::BrotherFolders) {
+                        std::mem::swap(&mut self.folder, &mut self.parked_folder);
+                        let tags = self.shown_folder_tags(loaded);
+                        if let Some(edit) = self.editing.as_mut() {
+                            edit.tags = tags;
+                        }
+                    }
                     self.prev_tab = self.active_tab;
                     self.active_tab = Some(*t);
                     self.enter.start(iced::time::Instant::now());
@@ -626,13 +650,9 @@ impl State {
             // re-seeds the staged toggles from it.
             Action::ShowFolder(folder) => {
                 self.folder = Some(*folder);
+                let tags = self.shown_folder_tags(loaded);
                 if let Some(edit) = self.editing.as_mut() {
-                    edit.tags = loaded
-                        .and_then(|l| l.save.view_chips())
-                        .and_then(|v| v.tag_chip_indexes(crate::dataview::save::shown_folder(&*v, self.folder)))
-                        .flatten()
-                        .map(|[a, b]| vec![a, b])
-                        .unwrap_or_default();
+                    edit.tags = tags;
                 }
                 iced::Task::none()
             }
@@ -928,7 +948,7 @@ impl State {
                 // Only a copy that actually produced text earns the
                 // "Copied!" flash.
                 let text = loaded.and_then(|l| tab_as_text(lang, *tab, l, opts))?;
-                let html = if *tab == Tab::Folder {
+                let html = if matches!(tab, Tab::Folder | Tab::BrotherFolders) {
                     Some(loaded.and_then(|l| folder::as_html(l, opts))?)
                 } else {
                     None

@@ -98,6 +98,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::Brothers => Icon::Users,
         Tab::Purpose => Icon::PlayingCards,
         Tab::WhiteCards => Icon::LayoutGrid,
+        Tab::BrotherFolders => Icon::FolderOpen,
         Tab::Miscellaneous => Icon::SlidersHorizontal,
     }
 }
@@ -303,6 +304,7 @@ pub fn view<'a>(
             Tab::Brothers => t!(lang, "save-tab-brothers"),
             Tab::Purpose => t!(lang, "save-tab-purpose"),
             Tab::WhiteCards => t!(lang, "save-tab-white-cards"),
+            Tab::BrotherFolders => t!(lang, "save-tab-brother-folders"),
             Tab::Miscellaneous => t!(lang, "save-tab-miscellaneous"),
         };
         let legality_errors = build_report
@@ -516,7 +518,7 @@ enum ExtraKind {
 /// affordance is tracked separately — see [`tab_has_edit`].
 fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
     match tab {
-        Tab::Folder => vec![ExtraKind::FolderGroup, ExtraKind::Copy],
+        Tab::Folder | Tab::BrotherFolders => vec![ExtraKind::FolderGroup, ExtraKind::Copy],
         // The navi card copies as text only; the navicust grid also
         // copies as an image.
         Tab::Navicust => vec![ExtraKind::CopyImage, ExtraKind::Copy],

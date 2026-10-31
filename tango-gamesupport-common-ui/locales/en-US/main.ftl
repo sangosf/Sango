@@ -218,6 +218,7 @@ sf3-owner-key-mismatching = Mismatching
 # Star Force 3: the Folder tab's controls in the bar above the tabs.
 sf3-folder-n = Folder { $folder }
 sf3-folder-equipped = Equipped
+sf3-folder-brother-n = Brother { $brother }
 sf3-folder-equip = Equip
 sf3-folder-name = Name
 sf3-folder-transformation-archive = Mark as Transformation Archive folder
@@ -308,6 +309,7 @@ purpose-effect-9 = Finalize Turn +2, Access Lv +1, Cannon CS
 
 # Star Force 3: each profile's White Card set, four Standard cards.
 save-tab-white-cards = White Cards
+save-tab-brother-folders = Brother Folders
 white-cards-none = No White Cards
 white-cards-edit-profiles = Profiles
 white-cards-edit-search = Search card names or set numbers

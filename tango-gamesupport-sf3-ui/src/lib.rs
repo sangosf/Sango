@@ -1,7 +1,8 @@
 //! Star Force 3's save editor: the shared editor over the views the
 //! save exposes (the folders, picked in the bar above the tabs, and the
 //! card list), the Abilities, Noise
-//! Cards, Brother, Purpose Card, White Cards and Miscellaneous tabs.
+//! Cards, Brother, Purpose Card, White Cards, Brother Folders and
+//! Miscellaneous tabs.
 
 mod abilities;
 mod brothers;
@@ -38,6 +39,7 @@ impl GameSaveEditor for Ui {
             tabs.push(Tab::WhiteCards);
         }
         if abilities::save_of(loaded).is_some() {
+            tabs.push(Tab::BrotherFolders);
             tabs.push(Tab::Miscellaneous);
         }
         tabs
@@ -48,7 +50,9 @@ impl GameSaveEditor for Ui {
             Tab::Abilities | Tab::NoiseCards => {
                 abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
             }
-            Tab::Brothers | Tab::Purpose | Tab::Miscellaneous => abilities::save_of(loaded).is_some(),
+            Tab::Brothers | Tab::Purpose | Tab::BrotherFolders | Tab::Miscellaneous => {
+                abilities::save_of(loaded).is_some()
+            }
             Tab::WhiteCards => abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some(),
             tab => tab.editable_on(&loaded.editability),
         }
@@ -67,6 +71,7 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::render(lang, loaded),
             Tab::Purpose => purpose::render(lang, loaded),
             Tab::WhiteCards => white_cards::render(lang, loaded),
+            Tab::BrotherFolders => sv::render_standard(lang, Tab::Folder, loaded, opts),
             Tab::Miscellaneous => miscellaneous::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
@@ -85,6 +90,7 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
             Tab::Purpose => purpose::render_edit(lang, loaded, state),
             Tab::WhiteCards => white_cards::render_edit(lang, loaded, state),
+            Tab::BrotherFolders => sv::render_standard_edit(lang, Tab::Folder, loaded, state),
             Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
@@ -97,13 +103,14 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::as_text(loaded),
             Tab::Purpose => purpose::as_text(lang, loaded),
             Tab::WhiteCards => white_cards::as_text(lang, loaded),
+            Tab::BrotherFolders => sv::standard_as_text(lang, Tab::Folder, loaded, opts),
             tab => sv::standard_as_text(lang, tab, loaded, opts),
         }
     }
 
     /// The save's navi view is there for the folder rules; Mega Man isn't
     /// a pick, so the strip carries no navi card. Its room goes to the
-    /// Folder tab's controls.
+    /// Folder and Brother Folders tabs' controls.
     fn identity_strip<'a>(
         &self,
         lang: &'a LanguageIdentifier,
@@ -114,9 +121,10 @@ impl GameSaveEditor for Ui {
         tab: Option<Tab>,
         state: &'a State,
     ) -> iced::Element<'a, Action> {
-        let card = match abilities::save_of(loaded).filter(|_| tab == Some(Tab::Folder)) {
-            Some(save) => folders::controls(lang, save, state.folder, editing),
-            None => iced::widget::Space::new().into(),
+        let card = match (abilities::save_of(loaded), tab) {
+            (Some(save), Some(Tab::Folder)) => folders::controls(lang, save, state.folder, editing),
+            (Some(_), Some(Tab::BrotherFolders)) => folders::brother_controls(lang, state.folder),
+            _ => iced::widget::Space::new().into(),
         };
         tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)
     }

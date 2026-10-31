@@ -260,6 +260,13 @@ const FOLDER_TAGS: usize = 0x4e;
 const FOLDER_DEFAULT: usize = 0x50;
 const NO_SLOT: u8 = 0xff;
 pub const NUM_FOLDERS: usize = 4;
+/// The Brothers' folders follow the save's own in the folder numbering:
+/// profile +0x604, 30 card IDs copied from the sender's equipped folder,
+/// with no name, default card or tag cards.
+pub const FIRST_BROTHER_FOLDER: usize = NUM_FOLDERS;
+pub const NUM_BROTHER_FOLDERS: usize = 6;
+const ALL_FOLDERS: usize = FIRST_BROTHER_FOLDER + NUM_BROTHER_FOLDERS;
+const PROFILE_FOLDER: usize = 0x604;
 pub const FOLDER_SIZE: usize = 30;
 
 /// Zenny, a u32.
@@ -1028,12 +1035,20 @@ impl Save {
         self.profile_noise(0) == GEMINI_NOISE
     }
 
+    /// A card's place in the save, in one of the folders or a Brother's.
+    fn folder_card_at(folder: usize, slot: usize) -> usize {
+        match folder.checked_sub(FIRST_BROTHER_FOLDER) {
+            Some(brother) => Self::profile(brother + 1) + PROFILE_FOLDER + slot * 2,
+            None => FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2,
+        }
+    }
+
     pub fn folder_card(&self, folder: usize, slot: usize) -> u16 {
-        u16_at(&self.data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2)
+        u16_at(&self.data, Self::folder_card_at(folder, slot))
     }
 
     pub fn set_folder_card(&mut self, folder: usize, slot: usize, card: u16) {
-        put_u16(&mut self.data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2, card);
+        put_u16(&mut self.data, Self::folder_card_at(folder, slot), card);
         self.edited = true;
     }
 
@@ -1306,7 +1321,7 @@ struct ChipsView<S> {
 
 impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     fn num_folders(&self) -> usize {
-        NUM_FOLDERS
+        ALL_FOLDERS
     }
 
     fn folder_size(&self) -> usize {
@@ -1338,7 +1353,7 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     }
 
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
-        if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE {
+        if folder_index >= ALL_FOLDERS || chip_index >= FOLDER_SIZE {
             return None;
         }
         match self.save.folder_card(folder_index, chip_index) {
@@ -1366,7 +1381,7 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
     }
 
     fn set_chip(&mut self, folder_index: usize, chip_index: usize, chip: save::Chip) -> bool {
-        if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE || chip.id > u16::MAX as usize {
+        if folder_index >= ALL_FOLDERS || chip_index >= FOLDER_SIZE || chip.id > u16::MAX as usize {
             return false;
         }
         self.save.set_folder_card(folder_index, chip_index, chip.id as u16);
@@ -1379,11 +1394,11 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
     /// even while the tags are hidden (not Gemini), so it can't pass to
     /// the card put there next.
     fn clear_chip(&mut self, folder_index: usize, chip_index: usize) -> bool {
-        if folder_index >= NUM_FOLDERS || chip_index >= FOLDER_SIZE {
+        if folder_index >= ALL_FOLDERS || chip_index >= FOLDER_SIZE {
             return false;
         }
         self.save.set_folder_card(folder_index, chip_index, 0);
-        if self.save.folder_tags(folder_index).is_some_and(|t| t.contains(&chip_index)) {
+        if folder_index < NUM_FOLDERS && self.save.folder_tags(folder_index).is_some_and(|t| t.contains(&chip_index)) {
             self.save.set_folder_tags(folder_index, None);
         }
         true
@@ -1680,6 +1695,28 @@ mod tests {
         assert_eq!(save.folder_name(1), "Go");
         assert_eq!(u16_at(save.data(), FOLDERS + FOLDER_STRIDE + 2 * 2), 0, "zeros after the name");
         assert_eq!(save.folder_name(0), "");
+    }
+
+    #[test]
+    fn brother_folders_are_the_profiles_cards() {
+        let mut save = Save::new(&flash_with(&vec![0u8; DATA_SIZE])).unwrap();
+        let brother = FIRST_BROTHER_FOLDER + 2;
+        let mut view = ChipsView { save: &mut save };
+        assert_eq!(save::ChipsView::regular_chip_index(&view, brother), None, "no default card");
+        assert_eq!(save::ChipsView::tag_chip_indexes(&view, brother), None, "no tag cards");
+        let card = save::Chip { id: 0x123, code: save::ChipCode::Star };
+        assert!(save::ChipsViewMut::set_chip(&mut view, brother, 29, card.clone()));
+        assert_eq!(save::ChipsView::chip(&view, brother, 29), Some(card));
+        assert!(save::ChipsViewMut::clear_chip(&mut view, brother, 29));
+        assert_eq!(save::ChipsView::chip(&view, brother, 29), None);
+        assert!(!save::ChipsViewMut::set_chip(
+            &mut view,
+            ALL_FOLDERS,
+            0,
+            save::Chip { id: 1, code: save::ChipCode::Star },
+        ));
+        save.set_folder_card(brother, 29, 0x123);
+        assert_eq!(u16_at(&save.data, Save::profile(3) + 0x604 + 29 * 2), 0x123);
     }
 
     #[test]
