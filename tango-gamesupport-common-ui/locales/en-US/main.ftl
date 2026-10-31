@@ -8,7 +8,6 @@ save-tab-auto-battle-data = Auto Battle Data
 save-file = File { $num }
 folder-group = Group by card
 folder-group-cards = Group by card
-sf3-card-list-clean = Remove the card pack's anti-cheat flag
 save-copy = Copy
 copied = Copied!
 save-copy-image = Copy as image
@@ -194,6 +193,27 @@ noise-card-hand-flush = Flush
 noise-card-hand-full-house = Full House
 noise-card-hand-straight-flush = Straight Flush
 noise-card-hand-royal-straight-flush = Royal Straight Flush
+
+# Star Force 3: the Miscellaneous tab.
+save-tab-miscellaneous = Miscellaneous
+sf3-check-clean = Clean
+sf3-check-cheated = Cheated
+sf3-check-zenny = Zenny check
+sf3-check-zenny-description = sets the check value at +0x6D8 as either "Clean" (Zenny XOR 0x02312890) or "Cheated" (any other value)
+sf3-check-card-list = Battle Card list status
+sf3-check-card-list-description = sets the anti-cheat flag at +0x92 as either "Clean" (0x00A1, which also recalculates every card's check byte) or "Cheated" (0). The game sets it to 0 itself when it needs Crimson Meteor's or Acid Arrest's art and that card's check byte or owner key is wrong
+sf3-check-ability-list = Ability list status
+sf3-check-ability-list-description = sets the anti-cheat flag at +0x770 as either "Clean" (0x65, which also recalculates every ability's check byte) or "Cheated" (0). The game sets it to 0 itself when an ability's check byte is wrong
+sf3-check-sub-card-list = Sub Card list status
+sf3-check-sub-card-list-description = sets the anti-cheat flag at +0x75F as either "Clean" (0xAC, which also raises the Sub Card count total at +0x760 to the sum of the counts if it's lower) or "Cheated" (0). The game sets it to 0 itself when the counts add up to more than that total
+sf3-check-mystery-data = Mystery Data check
+sf3-check-mystery-data-description = sets the byte at +0x3D18 as either "Clean" (0) or "Cheated" (1). The game sets it to 1 itself when a Mystery Data's value or item doesn't match its entry in the ROM as you open it, which only a memory cheat can cause
+sf3-check-code-mismatch = Game code check
+sf3-check-code-mismatch-description = sets the byte at +0x3D1A as either "Clean" (0) or "Cheated" (1). The game sets it to 1 itself when 64 bytes of its code in memory no longer match the copy it took at startup
+sf3-owner-key = Crimson Meteor/Acid Arrest owner key
+sf3-owner-key-description = sets the owner keys at +0x3D1C and +0x3D20 as either "Matching" (calculated from the player ID) or "Mismatching" (any other value). Without a matching key, those 2 cards have no card art, show up as "????" and their damage is 0, and the game sets the flag at +0x92 to 0 itself when it needs their art
+sf3-owner-key-matching = Matching
+sf3-owner-key-mismatching = Mismatching
 
 # Star Force 3: the Folder tab's controls in the bar above the tabs.
 sf3-folder-n = Folder { $folder }

@@ -1,17 +1,31 @@
 //! Game-specific staged edits, without a frontend dependency.
 
-use crate::save::{ProfileNumber, ProfileText, Save};
+use crate::save::{ProfileNumber, ProfileText, Save, SaveCheck};
 use tango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 
-/// Clean the card list's anti-cheat state, or put it back
-/// ([`Save::set_card_list_fixed`]).
+/// Make one of the game's anti-cheat checks pass or fail
+/// ([`Save::set_check_clean`]).
 #[derive(Debug)]
-pub struct FixCardList(pub bool);
+pub struct SetSaveCheck(pub SaveCheck, pub bool);
 
-impl GameEdit for FixCardList {
+impl GameEdit for SetSaveCheck {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_card_list_fixed(self.0);
+            save.set_check_clean(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Make the distribution cards' owner keys match the player ID, or not
+/// ([`Save::set_owner_keys`]).
+#[derive(Debug)]
+pub struct SetOwnerKeys(pub bool);
+
+impl GameEdit for SetOwnerKeys {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_owner_keys(self.0);
         }
         Invalidation::default()
     }

@@ -264,6 +264,9 @@ pub const FOLDER_SIZE: usize = 30;
 
 /// Zenny, a u32.
 const ZENNY: usize = 0x6d4;
+/// Zenny's check (u32): Zenny XORed with this key.
+const ZENNY_CHECK: usize = 0x6d8;
+const ZENNY_CHECK_KEY: u32 = 0x02312890;
 
 /// Mega Man's max HP (u16) and the equipped folder (u8, 0-3).
 const MAX_HP: usize = 0x00c;
@@ -275,6 +278,10 @@ pub const NUM_ABILITY_SLOTS: usize = 20;
 /// The owned abilities (item list 7): a clean flag, then a count (0-9)
 /// and a check byte per ability ID 0x3800-0x395d, as in the card list.
 const ABILITY_LIST_ENTRIES: usize = 0x772;
+/// The ability list's clean flag (u16) and what it holds while no entry
+/// has been caught tampered.
+const ABILITY_LIST_CLEAN: usize = 0x770;
+const ABILITY_LIST_CLEAN_VALUE: u16 = 0x65;
 pub const FIRST_ABILITY: u16 = 0x3800;
 const NUM_LISTED_ABILITIES: usize = 0x15e;
 /// The most of one ability the game keeps.
@@ -553,6 +560,42 @@ fn encode_char(ch: char) -> Option<u16> {
     Some(0xff00 | (code - 0x20) as u16)
 }
 
+/// The Sub Card list (item list 4, `ItemList4_SetCount`): 6 count bytes
+/// (SmEnrgy, LrgEnrgy, D.Enrgy, Unlocker, Cloaker, SrchEye), a clean flag
+/// byte at +7, and the counts' sum (u32 at +8), kept up with each count.
+/// The game lowers the flag when the counts add up to more than the sum
+/// it kept.
+const SUB_CARD_LIST: usize = 0x758;
+const SUB_CARD_LIST_COUNTS: usize = 6;
+const SUB_CARD_LIST_CLEAN: usize = SUB_CARD_LIST + 7;
+const SUB_CARD_LIST_CLEAN_VALUE: u8 = 0xac;
+const SUB_CARD_LIST_TOTAL: usize = SUB_CARD_LIST + 8;
+/// Two bytes the game sets to 1 when it catches a mismatch: see
+/// [`SaveCheck`].
+const MYSTERY_DATA_CHEATED: usize = 0x3d18;
+const CODE_MISMATCH: usize = 0x3d1a;
+
+/// The checks the game's anti-cheat combines (RJ US `func_0202a6c8`):
+/// a save has to pass all six to count as clean.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveCheck {
+    /// The check value of Zenny.
+    Zenny,
+    /// The card list's clean flag and check bytes.
+    CardList,
+    /// The ability list's clean flag and check bytes.
+    AbilityList,
+    /// The Sub Card list's clean flag and count total.
+    SubCardList,
+    /// +0x3d18, set by ov002 when an opened Mystery Data's value or item
+    /// doesn't match its entry in the ROM (`func_ov002_02137828`). Both
+    /// are copied from there at spawn, so only a memory cheat trips it.
+    MysteryData,
+    /// +0x3d1a, set when 64 bytes of code in ITCM no longer match the copy
+    /// taken at startup (`func_0202225c`, from ov008).
+    CodeMismatch,
+}
+
 #[derive(Clone)]
 pub struct Save {
     /// The whole flash, as loaded; a file that is edited is written back
@@ -566,10 +609,10 @@ pub struct Save {
     /// Whether `data` changed since it was read: an untouched save goes
     /// back out as the same bytes it came in as.
     edited: bool,
-    /// What [`Save::set_card_list_fixed`] overwrote, so unticking it puts
-    /// the list back: the clean flag, and each entry's count and check
-    /// byte as they were.
-    card_list_before_fix: Option<(u16, Vec<(u8, u8)>)>,
+    /// What [`Save::set_card_list_fixed`] overwrote, so marking the list
+    /// as cheated puts it back: each entry's count and check byte as they
+    /// were.
+    card_list_before_fix: Option<Vec<(u8, u8)>>,
 }
 
 impl Save {
@@ -754,6 +797,7 @@ impl Save {
 
     pub fn set_zenny(&mut self, zenny: u32) {
         put_u32(&mut self.data, ZENNY, zenny);
+        put_u32(&mut self.data, ZENNY_CHECK, zenny ^ ZENNY_CHECK_KEY);
         self.edited = true;
     }
 
@@ -1064,6 +1108,84 @@ impl Save {
         Some(u32_at(&self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0)) == key as u32)
     }
 
+    /// Whether a check of the game's anti-cheat passes.
+    pub fn check_clean(&self, check: SaveCheck) -> bool {
+        match check {
+            SaveCheck::Zenny => u32_at(&self.data, ZENNY_CHECK) == self.zenny() ^ ZENNY_CHECK_KEY,
+            SaveCheck::CardList => !self.card_list_tampered(),
+            SaveCheck::AbilityList => {
+                u16_at(&self.data, ABILITY_LIST_CLEAN) == ABILITY_LIST_CLEAN_VALUE
+                    && (0..NUM_LISTED_ABILITIES).all(|i| {
+                        let at = ABILITY_LIST_ENTRIES + 2 * i;
+                        self.data[at + 1] == ABILITY_LIST_KEYS[i] ^ self.data[at]
+                    })
+            }
+            SaveCheck::SubCardList => {
+                self.data[SUB_CARD_LIST_CLEAN] == SUB_CARD_LIST_CLEAN_VALUE
+                    && self.sub_card_sum() <= u32_at(&self.data, SUB_CARD_LIST_TOTAL)
+            }
+            SaveCheck::MysteryData => self.data[MYSTERY_DATA_CHEATED] != 1,
+            SaveCheck::CodeMismatch => self.data[CODE_MISMATCH] != 1,
+        }
+    }
+
+    fn sub_card_sum(&self) -> u32 {
+        self.data[SUB_CARD_LIST..SUB_CARD_LIST + SUB_CARD_LIST_COUNTS].iter().map(|c| *c as u32).sum()
+    }
+
+    /// Make a check pass, with whatever it takes for the game to go on
+    /// passing it, or fail. A failing Zenny check is one off the right
+    /// value.
+    pub fn set_check_clean(&mut self, check: SaveCheck, clean: bool) {
+        match check {
+            SaveCheck::Zenny => {
+                let right = self.zenny() ^ ZENNY_CHECK_KEY;
+                put_u32(&mut self.data, ZENNY_CHECK, if clean { right } else { right ^ 1 });
+            }
+            SaveCheck::CardList => self.set_card_list_fixed(clean),
+            SaveCheck::AbilityList if clean => {
+                for i in 0..NUM_LISTED_ABILITIES {
+                    let at = ABILITY_LIST_ENTRIES + 2 * i;
+                    self.data[at + 1] = ABILITY_LIST_KEYS[i] ^ self.data[at];
+                }
+                put_u16(&mut self.data, ABILITY_LIST_CLEAN, ABILITY_LIST_CLEAN_VALUE);
+            }
+            SaveCheck::AbilityList => put_u16(&mut self.data, ABILITY_LIST_CLEAN, 0),
+            SaveCheck::SubCardList if clean => {
+                let total = u32_at(&self.data, SUB_CARD_LIST_TOTAL).max(self.sub_card_sum());
+                put_u32(&mut self.data, SUB_CARD_LIST_TOTAL, total);
+                self.data[SUB_CARD_LIST_CLEAN] = SUB_CARD_LIST_CLEAN_VALUE;
+            }
+            SaveCheck::SubCardList => self.data[SUB_CARD_LIST_CLEAN] = 0,
+            SaveCheck::MysteryData => self.data[MYSTERY_DATA_CHEATED] = !clean as u8,
+            SaveCheck::CodeMismatch => self.data[CODE_MISMATCH] = !clean as u8,
+        }
+        self.edited = true;
+    }
+
+    /// Whether both distribution cards' owner keys match this save.
+    pub fn owner_keys_match(&self) -> bool {
+        OWNED_CARDS.iter().all(|(card, _)| self.owner_key_valid(*card) == Some(true))
+    }
+
+    /// Write both distribution cards' owner keys, as this save's player
+    /// ID gives them or, for `matching` false, as a save that never got
+    /// the cards holds them: 0 (1 in the rare save whose key is 0).
+    pub fn set_owner_keys(&mut self, matching: bool) {
+        for (card, _) in OWNED_CARDS {
+            let Some(key) = self.owner_key(card) else {
+                continue;
+            };
+            let stored = match (matching, key) {
+                (true, key) => key as u32,
+                (false, 0) => 1,
+                (false, _) => 0,
+            };
+            put_u32(&mut self.data, OWNER_KEYS + 4 * (card - OWNED_CARDS[0].0), stored);
+        }
+        self.edited = true;
+    }
+
     /// Whether the game would take the card list for tampered: its clean
     /// flag is down, or an entry's check byte doesn't match its count
     /// (which the game catches, and then lowers the flag).
@@ -1071,18 +1193,13 @@ impl Save {
         !self.card_list_clean() || (0..NUM_LISTED_CARDS).any(|card| !self.card_count_valid(card))
     }
 
-    /// Whether [`Save::set_card_list_fixed`] has cleaned the list and can
-    /// put it back.
-    pub fn card_list_fix_undoable(&self) -> bool {
-        self.card_list_before_fix.is_some()
-    }
-
-    /// Clean the card list's anti-cheat state, or put back what cleaning
-    /// it overwrote. Cleaning re-signs every entry for the count it holds
-    /// and raises the clean flag, the way the list reads in a game that
-    /// never saw a cheat. Putting it back restores the old check bytes of
-    /// the entries whose count hasn't changed since (one that has keeps
-    /// its valid byte) and the old flag.
+    /// Clean the card list's anti-cheat state, or mark it as cheated.
+    /// Cleaning re-signs every entry for the count it holds and raises
+    /// the clean flag, the way the list reads in a game that never saw a
+    /// cheat. Marking it clears the flag, as the game does when it
+    /// catches a bad entry, and restores the old check bytes of the
+    /// entries cleaning overwrote and whose count hasn't changed since
+    /// (one that has keeps its valid byte).
     pub fn set_card_list_fixed(&mut self, fixed: bool) {
         if fixed {
             if !self.card_list_tampered() {
@@ -1094,23 +1211,22 @@ impl Save {
                     (self.data[entry], self.data[entry + 1])
                 })
                 .collect();
-            self.card_list_before_fix = Some((u16_at(&self.data, CARD_LIST_CLEAN), entries));
+            self.card_list_before_fix = Some(entries);
             for card in 0..NUM_LISTED_CARDS {
                 let entry = CARD_LIST_ENTRIES + card * 4;
                 self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
             }
             put_u16(&mut self.data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
         } else {
-            let Some((clean, entries)) = self.card_list_before_fix.take() else {
-                return;
-            };
-            for (card, (count, check)) in entries.into_iter().enumerate() {
-                let entry = CARD_LIST_ENTRIES + card * 4;
-                if self.data[entry] == count {
-                    self.data[entry + 1] = check;
+            if let Some(entries) = self.card_list_before_fix.take() {
+                for (card, (count, check)) in entries.into_iter().enumerate() {
+                    let entry = CARD_LIST_ENTRIES + card * 4;
+                    if self.data[entry] == count {
+                        self.data[entry + 1] = check;
+                    }
                 }
             }
-            put_u16(&mut self.data, CARD_LIST_CLEAN, clean);
+            put_u16(&mut self.data, CARD_LIST_CLEAN, 0);
         }
         self.edited = true;
     }
@@ -1418,7 +1534,6 @@ mod tests {
 
         save.set_card_list_fixed(true);
         assert!(!save.card_list_tampered());
-        assert!(save.card_list_fix_undoable());
         save.set_card_count(5, 3);
 
         save.set_card_list_fixed(false);
@@ -1427,6 +1542,63 @@ mod tests {
         expected[CARD_LIST_ENTRIES + 5 * 4] = 3;
         expected[CARD_LIST_ENTRIES + 5 * 4 + 1] = CARD_LIST_KEYS[5] ^ 3;
         assert_eq!(save.data(), &expected[..], "all but the edited entry as before");
+    }
+
+    #[test]
+    fn every_check_can_be_set_either_way() {
+        use SaveCheck::*;
+        let mut data = vec![0u8; DATA_SIZE];
+        data[SUB_CARD_LIST] = 3;
+        data[SUB_CARD_LIST + 1] = 2;
+        put_u32(&mut data, SUB_CARD_LIST_TOTAL, 4);
+        data[MYSTERY_DATA_CHEATED] = 1;
+        data[ABILITY_LIST_ENTRIES] = 2;
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        for check in [Zenny, CardList, AbilityList, SubCardList, MysteryData, CodeMismatch] {
+            save.set_check_clean(check, true);
+            assert!(save.check_clean(check), "{check:?} clean");
+            save.set_check_clean(check, false);
+            assert!(!save.check_clean(check), "{check:?} cheated");
+            save.set_check_clean(check, true);
+            assert!(save.check_clean(check), "{check:?} clean again");
+        }
+        assert_eq!(u32_at(save.data(), SUB_CARD_LIST_TOTAL), 5, "raised to the counts' sum");
+        assert_eq!(u16_at(save.data(), ABILITY_LIST_CLEAN), 0x65);
+        assert_eq!(save.data()[ABILITY_LIST_ENTRIES + 1], ABILITY_LIST_KEYS[0] ^ 2);
+        save.set_zenny(777);
+        assert!(save.check_clean(Zenny), "an edit keeps Zenny's check right");
+    }
+
+    #[test]
+    fn owner_keys_can_match_the_player_id_or_not() {
+        let mut save = Save::new(&flash_with(&vec![0u8; DATA_SIZE])).unwrap();
+        assert!(!save.owner_keys_match());
+        save.set_owner_keys(true);
+        assert!(save.owner_keys_match());
+        assert_eq!(save.owner_key_valid(0x0ce), Some(true));
+        assert_eq!(save.owner_key_valid(0x0cf), Some(true));
+        save.set_owner_keys(false);
+        assert_eq!(save.owner_key_valid(0x0ce), Some(false));
+        assert_eq!(save.owner_key_valid(0x0cf), Some(false));
+    }
+
+    #[test]
+    fn a_clean_card_list_can_be_marked_as_cheated() {
+        let mut data = vec![0u8; DATA_SIZE];
+        for card in 0..NUM_LISTED_CARDS {
+            data[CARD_LIST_ENTRIES + card * 4 + 1] = CARD_LIST_KEYS[card];
+        }
+        put_u16(&mut data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert!(!save.card_list_tampered());
+
+        save.set_card_list_fixed(false);
+        assert_eq!(u16_at(save.data(), CARD_LIST_CLEAN), 0);
+        assert!(save.card_list_tampered());
+
+        save.set_card_list_fixed(true);
+        assert_eq!(u16_at(save.data(), CARD_LIST_CLEAN), CARD_LIST_CLEAN_VALUE);
+        assert!(!save.card_list_tampered());
     }
 
     #[test]
@@ -1512,7 +1684,6 @@ mod tests {
 
     #[test]
     fn folder_limits_follow_the_class_abilities_and_the_uneditable_flag() {
-        use tango_gamesupport_common_dataview::save::NaviView as _;
         struct NoAssets;
         impl tango_gamesupport_common_dataview::rom::Assets for NoAssets {}
 

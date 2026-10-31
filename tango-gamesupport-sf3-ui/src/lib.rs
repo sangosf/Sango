@@ -1,23 +1,19 @@
 //! Star Force 3's save editor: the shared editor over the views the
 //! save exposes (the folders, picked in the bar above the tabs, and the
 //! card list), the Abilities, Noise
-//! Cards, Brother, Purpose Card and White Cards tabs, and the card list's anti-cheat cleanup in the
-//! edit bar.
+//! Cards, Brother, Purpose Card, White Cards and Miscellaneous tabs.
 
 mod abilities;
 mod brothers;
 mod folders;
+mod miscellaneous;
 mod noise_cards;
 mod purpose;
 mod white_cards;
 
-use std::sync::Arc;
-
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{self as sv, RenderOpts, State, Tab};
 use tango_gamesupport_common_ui::editor::{Action, GameSaveEditor, SaveEditorShell};
-use tango_gamesupport_sf3_dataview::edit::FixCardList;
-use tango_gamesupport_sf3_dataview::save::Save;
 use unic_langid::LanguageIdentifier;
 
 pub struct Ui;
@@ -41,6 +37,9 @@ impl GameSaveEditor for Ui {
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
             tabs.push(Tab::WhiteCards);
         }
+        if abilities::save_of(loaded).is_some() {
+            tabs.push(Tab::Miscellaneous);
+        }
         tabs
     }
 
@@ -49,7 +48,7 @@ impl GameSaveEditor for Ui {
             Tab::Abilities | Tab::NoiseCards => {
                 abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
             }
-            Tab::Brothers | Tab::Purpose => abilities::save_of(loaded).is_some(),
+            Tab::Brothers | Tab::Purpose | Tab::Miscellaneous => abilities::save_of(loaded).is_some(),
             Tab::WhiteCards => abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some(),
             tab => tab.editable_on(&loaded.editability),
         }
@@ -68,6 +67,7 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::render(lang, loaded),
             Tab::Purpose => purpose::render(lang, loaded),
             Tab::WhiteCards => white_cards::render(lang, loaded),
+            Tab::Miscellaneous => miscellaneous::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -85,6 +85,7 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
             Tab::Purpose => purpose::render_edit(lang, loaded, state),
             Tab::WhiteCards => white_cards::render_edit(lang, loaded, state),
+            Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }
@@ -118,29 +119,5 @@ impl GameSaveEditor for Ui {
             None => iced::widget::Space::new().into(),
         };
         tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)
-    }
-
-    /// The card list's anti-cheat flag, as a tick: ticked when the game
-    /// would take the list as clean. Ticking it cleans a list an earlier
-    /// cheat left tampered; unticking puts back what that overwrote. A
-    /// list that was clean all along has nothing to untick to.
-    fn top_bar_control<'a>(
-        &self,
-        lang: &'a LanguageIdentifier,
-        loaded: &'a OpenSave,
-    ) -> Option<iced::Element<'a, Action>> {
-        let save = loaded.save.as_ref().as_any().downcast_ref::<Save>()?;
-        let clean = !save.card_list_tampered();
-        let toggle = (!clean || save.card_list_fix_undoable())
-            .then_some(|fixed: bool| Action::Game(Arc::new(FixCardList(fixed))));
-        Some(
-            iced::widget::checkbox(clean)
-                .label(tango_gamesupport_common_ui::t!(lang, "sf3-card-list-clean"))
-                .on_toggle_maybe(toggle)
-                .size(tango_gamesupport_common_ui::style::TEXT_BODY)
-                .text_size(12)
-                .style(tango_gamesupport_common_ui::widgets::chunky_checkbox)
-                .into(),
-        )
     }
 }

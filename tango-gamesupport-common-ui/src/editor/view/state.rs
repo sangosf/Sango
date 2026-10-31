@@ -37,6 +37,9 @@ pub enum Tab {
     /// Star Force 3's White Cards: each profile's White Card set,
     /// answered by its UI crate like [`Tab::Abilities`].
     WhiteCards,
+    /// Star Force 3's other save settings, answered by its UI crate like
+    /// [`Tab::Abilities`].
+    Miscellaneous,
 }
 
 impl Tab {
@@ -49,7 +52,8 @@ impl Tab {
         match self {
             Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards | Tab::Brothers
             | Tab::Purpose
-            | Tab::WhiteCards => false,
+            | Tab::WhiteCards
+            | Tab::Miscellaneous => false,
             Tab::Navicust => e.navicust,
             Tab::Folder | Tab::ProgramDeck => e.folder,
             Tab::PatchCards => e.patch_cards,
