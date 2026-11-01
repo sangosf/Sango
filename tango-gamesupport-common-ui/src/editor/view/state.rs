@@ -120,6 +120,9 @@ pub struct State {
     /// The chip library pane lists its sort order back to front
     /// (persistent preference; only Star Force shows the toggle).
     pub library_descending: bool,
+    /// A library sort or direction was picked in this edit session, so
+    /// Save arranges Star Force's Card Box to match.
+    pub library_sort_picked: bool,
     /// Sort order for the navicust palette pane (persistent preference).
     pub navicust_sort: NavicustSort,
     /// Sort order for the BN5/BN6 patch-card library pane (persistent
@@ -257,6 +260,7 @@ impl State {
             editing: None,
             library_sort: LibrarySort::Id,
             library_descending: false,
+            library_sort_picked: false,
             navicust_sort: NavicustSort::Id,
             patch_card56_sort: PatchCard56Sort::Id,
             auto_battle_data_sort: AutoBattleDataSort::Id,
@@ -519,6 +523,7 @@ impl State {
             tags: self.shown_folder_tags(Some(loaded)),
             ..Default::default()
         });
+        self.library_sort_picked = false;
         // Mode change, not navigation — the editor body rises in
         // while the Save / Cancel pair slides into the tail.
         let now = iced::time::Instant::now();
@@ -716,6 +721,7 @@ impl State {
                 iced::Task::none()
             }
             Action::LibrarySortChanged(s) => {
+                self.library_sort_picked = true;
                 if self.library_sort != *s {
                     self.library_sort = *s;
                     self.library_descending = s.starts_descending();
@@ -723,6 +729,7 @@ impl State {
                 iced::Task::none()
             }
             Action::LibraryDescendingChanged(d) => {
+                self.library_sort_picked = true;
                 self.library_descending = *d;
                 iced::Task::none()
             }
@@ -1029,7 +1036,10 @@ impl State {
             // One global Save / Cancel for the whole save.
             Action::SaveEdit => loaded
                 .filter(|loaded| !loaded_save_has_build_issue(loaded))
-                .map(|_| Outcome::Commit),
+                .map(|loaded| Outcome::Commit {
+                    box_order: (self.library_sort_picked && loaded.assets.chips_are_cards())
+                        .then(|| folder::library_order(loaded, self.library_sort, self.library_descending)),
+                }),
             Action::CancelEdit => Some(Outcome::Cancel),
             Action::AddChip { chip_id, code } => {
                 // New chips are inserted at the top, sliding the existing

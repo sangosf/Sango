@@ -136,7 +136,10 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
                 }
                 None
             }
-            Some(Outcome::Commit) => {
+            Some(Outcome::Commit { box_order }) => {
+                if let (Some(order), Some(mut chips_view)) = (box_order, open.save.view_chips_mut()) {
+                    chips_view.arrange_box(&order);
+                }
                 // Every staged edit already kept its derived caches in
                 // sync; commit recomputes the whole-SRAM checksum and
                 // hands the app the bytes to write. Re-bake the

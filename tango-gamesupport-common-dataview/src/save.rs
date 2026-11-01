@@ -374,6 +374,11 @@ pub trait ChipsViewMut: ChipsView {
         let _ = count;
         false
     }
+    /// Make the game's box list these chips in this order, where it
+    /// keeps an order in the save.
+    fn arrange_box(&mut self, chips: &[usize]) {
+        let _ = chips;
+    }
     fn rebuild_anticheat(&mut self);
 }
 

@@ -23,8 +23,9 @@ pub enum Outcome {
     /// The embedder-defined Training button was pressed.
     Training,
     /// Write every staged edit (folder + navicust + patch cards + auto
-    /// battle data) to the .sav on disk in one shot.
-    Commit,
+    /// battle data) to the .sav on disk in one shot, first arranging the
+    /// game's Card Box in the order given, if any.
+    Commit { box_order: Option<Vec<usize>> },
     /// Discard all staged edits, reloading the on-disk original.
     Cancel,
 }

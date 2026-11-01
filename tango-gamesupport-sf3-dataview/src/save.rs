@@ -1126,6 +1126,34 @@ impl Save {
         self.edited = true;
     }
 
+    /// Give a card the order counter's value (`CardList_SetOrder`).
+    fn stamp_card_order(&mut self, card: usize) {
+        if card == 0 || card >= NUM_LISTED_CARDS {
+            return;
+        }
+        let order = u16_at(&self.data, CARD_LIST);
+        put_u16(&mut self.data, CARD_LIST_ENTRIES + card * 4 + 2, order);
+        put_u16(&mut self.data, CARD_LIST, order.saturating_sub(1));
+    }
+
+    /// Arrange the Card Box, which opens in ascending order values, as
+    /// the game does when it leaves the folder screen
+    /// (`func_ov112_0216a0b8`): the order counter starts over, the four
+    /// folders' cards take the highest values, then `box_cards` from
+    /// last to first.
+    pub fn arrange_card_box(&mut self, box_cards: &[usize]) {
+        put_u16(&mut self.data, CARD_LIST, 0xffff);
+        for folder in 0..NUM_FOLDERS {
+            for slot in 0..FOLDER_SIZE {
+                self.stamp_card_order(self.folder_card(folder, slot) as usize);
+            }
+        }
+        for &card in box_cards.iter().rev() {
+            self.stamp_card_order(card);
+        }
+        self.edited = true;
+    }
+
     /// What the game stores when it gives a distribution card ([`OWNED_CARDS`]):
     /// the owner key for this save's player ID, and the flag. Nothing for
     /// other cards.
@@ -1511,6 +1539,17 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
         }
         self.save.set_card_count(id, count);
         true
+    }
+
+    /// Only the cards with copies left outside the folders are in the box.
+    fn arrange_box(&mut self, chips: &[usize]) {
+        let counts = save::ChipsView::box_counts(self);
+        let box_cards: Vec<usize> = chips
+            .iter()
+            .copied()
+            .filter(|&card| counts.get(card).is_some_and(|&count| count > 0))
+            .collect();
+        self.save.arrange_card_box(&box_cards);
     }
 
     /// Nothing to do: a count changed through [`Save::set_card_count`]
@@ -2128,5 +2167,30 @@ mod tests {
         let counts = ChipsView { save: &save }.box_counts();
         assert_eq!(counts[1], 1);
         assert_eq!(counts[2], 0, "never below none");
+    }
+
+    #[test]
+    fn arranging_the_box_lists_it_in_the_order_given() {
+        use tango_gamesupport_common_dataview::save::ChipsViewMut as _;
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        for card in [1, 2, 3, 4] {
+            save.set_card_count(card, 2);
+        }
+        save.set_card_count(5, 1);
+        save.set_folder_card(0, 0, 5);
+        ChipsView { save: &mut save }.arrange_box(&[4, 1, 5, 3, 2]);
+
+        let order = |save: &Save, card: usize| u16_at(&save.data, CARD_LIST_ENTRIES + card * 4 + 2);
+        let mut box_cards = vec![1, 2, 3, 4];
+        box_cards.sort_by_key(|&card| order(&save, card));
+        assert_eq!(box_cards, [4, 1, 3, 2]);
+        // The folder's card sits past the box, and a new card goes first.
+        assert_eq!(order(&save, 5), 0xffff);
+        assert_eq!(order(&save, 2), 0xfffe);
+        assert_eq!(u16_at(&save.data, CARD_LIST), order(&save, 4) - 1);
+        assert_eq!(save.card_count(5), 1, "counts stay");
+        assert!(save.card_count_valid(4));
     }
 }

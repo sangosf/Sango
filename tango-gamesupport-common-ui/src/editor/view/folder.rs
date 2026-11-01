@@ -708,6 +708,14 @@ pub fn library_sort_label(sort: LibrarySort, lang: &LanguageIdentifier) -> Strin
     }
 }
 
+/// The library's chip IDs in `sort` order, high to low when `descending`.
+pub(super) fn library_order(loaded: &OpenSave, sort: LibrarySort, descending: bool) -> Vec<usize> {
+    sorted_library_entries(loaded, sort, descending)
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect()
+}
+
 /// The library's rows in `sort` order, high to low when `descending`.
 fn sorted_library_entries(
     loaded: &OpenSave,
