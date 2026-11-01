@@ -190,27 +190,46 @@ pub fn brother_extra_class_cards(save: &Save, assets: &dyn Assets, brother: usiz
         .saturating_sub(1)
 }
 
-/// `cards` with `mega` in the first slot, `giga` in the second and no
-/// other Mega or Giga. A card that has to leave one of those two slots
-/// moves to the first slot that's empty after that, if there is one.
-fn with_class_cards(
+/// `cards` with the first card of `class`, the one Simple mode shows,
+/// changed to `card`, or removed; every other Mega and Giga stays. With no
+/// card of `class` yet, `card` goes to slot `home`, or if a Mega or Giga
+/// sits there to the first empty slot, else over a Standard card. A card
+/// it pushes out moves to the first empty slot, if there is one.
+fn with_class_card(
     mut cards: [u16; FOLDER_SIZE],
-    mega: Option<u16>,
-    giga: Option<u16>,
-    class_of: impl Fn(u16) -> Option<ChipClass>,
+    class: ChipClass,
+    card: Option<u16>,
+    home: usize,
+    class_of: &impl Fn(u16) -> Option<ChipClass>,
 ) -> [u16; FOLDER_SIZE] {
-    for card in cards.iter_mut() {
-        if matches!(class_of(*card), Some(ChipClass::Mega | ChipClass::Giga)) {
-            *card = 0;
+    let first = cards.iter().position(|&c| class_of(c) == Some(class));
+    let Some(card) = card else {
+        if let Some(slot) = first {
+            cards[slot] = 0;
         }
+        return cards;
+    };
+    if let Some(slot) = first {
+        // Already further down the folder: they trade places.
+        if let Some(copy) = cards.iter().position(|&c| c == card) {
+            cards[copy] = cards[slot];
+        }
+        cards[slot] = card;
+        return cards;
     }
-    for (slot, card) in [(0, mega), (1, giga)] {
-        let Some(card) = card else { continue };
-        let displaced = std::mem::replace(&mut cards[slot], card);
-        if displaced != 0 && displaced != 0xffff {
-            if let Some(gap) = (2..FOLDER_SIZE).find(|&s| cards[s] == 0 || cards[s] == 0xffff) {
-                cards[gap] = displaced;
-            }
+    let empty = |c: u16| c == 0 || c == 0xffff;
+    let taken = |c: u16| matches!(class_of(c), Some(ChipClass::Mega | ChipClass::Giga));
+    let target = if !taken(cards[home]) {
+        Some(home)
+    } else {
+        let find = |test: &dyn Fn(u16) -> bool| cards.iter().position(|&c| test(c));
+        find(&empty).or_else(|| find(&|c| !taken(c)))
+    };
+    let Some(target) = target else { return cards };
+    let pushed_out = std::mem::replace(&mut cards[target], card);
+    if !empty(pushed_out) {
+        if let Some(gap) = cards.iter().position(|&c| empty(c)) {
+            cards[gap] = pushed_out;
         }
     }
     cards
@@ -225,26 +244,25 @@ pub struct BrotherClassCards {
     pub giga: Option<Option<u16>>,
 }
 
-/// Set Brothers' Mega and Giga, the first two slots of their folders,
-/// clearing every other Mega and Giga out of those folders. Staged like
-/// any edit, so it reaches the file on Save.
+/// Change Brothers' Mega and Giga, the first of each in their folders,
+/// leaving any others alone.
 #[derive(Debug)]
 pub struct SetBrotherClassCards(pub Vec<BrotherClassCards>);
 
 impl GameEdit for SetBrotherClassCards {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         let assets = model.assets.as_ref();
+        let class_of = |card: u16| card_class(assets, card);
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
             for change in &self.0 {
                 let folder = FIRST_BROTHER_FOLDER + change.brother;
-                let mega = change
-                    .mega
-                    .unwrap_or_else(|| brother_class_card(save, assets, change.brother, ChipClass::Mega));
-                let giga = change
-                    .giga
-                    .unwrap_or_else(|| brother_class_card(save, assets, change.brother, ChipClass::Giga));
-                let cards = std::array::from_fn(|slot| save.folder_card(folder, slot));
-                let cards = with_class_cards(cards, mega, giga, |card| card_class(assets, card));
+                let mut cards = std::array::from_fn(|slot| save.folder_card(folder, slot));
+                if let Some(card) = change.mega {
+                    cards = with_class_card(cards, ChipClass::Mega, card, 0, &class_of);
+                }
+                if let Some(card) = change.giga {
+                    cards = with_class_card(cards, ChipClass::Giga, card, 1, &class_of);
+                }
                 for (slot, card) in cards.into_iter().enumerate() {
                     save.set_folder_card(folder, slot, card);
                 }
@@ -292,7 +310,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn class_cards_take_the_first_slots_and_clear_the_others() {
+    fn a_class_card_change_leaves_the_other_megas_and_gigas() {
         const STANDARD: u16 = 1;
         let class_of = |card: u16| match card {
             0 => None,
@@ -300,21 +318,40 @@ mod tests {
             20..=29 => Some(ChipClass::Giga),
             _ => Some(ChipClass::Standard),
         };
+        let mega = |cards, card| with_class_card(cards, ChipClass::Mega, card, 0, &class_of);
+        let giga = |cards, card| with_class_card(cards, ChipClass::Giga, card, 1, &class_of);
+
         let mut cards = [STANDARD; FOLDER_SIZE];
         cards[5] = 11;
         cards[6] = 12;
         cards[7] = 21;
-        let out = with_class_cards(cards, Some(13), Some(21), class_of);
-        assert_eq!(&out[..2], &[13, 21]);
-        assert_eq!(out[2..].iter().filter(|&&c| c == STANDARD).count(), 27, "no card was lost but the removed ones");
-        assert_eq!(out[5..8], [STANDARD, STANDARD, 0], "the two moved Standards took the first gaps");
 
-        // Removing leaves a Standard in the first slot where it is.
-        let mut cards = [STANDARD; FOLDER_SIZE];
-        cards[9] = 11;
-        let out = with_class_cards(cards, None, None, class_of);
+        let out = mega(cards, Some(13));
+        assert_eq!(out[5..8], [13, 12, 21], "the first Mega changes where it is");
         assert_eq!(out[0], STANDARD);
-        assert_eq!(out[9], 0);
+
+        let out = mega(cards, Some(12));
+        assert_eq!(out[5..7], [12, 11], "a card further down trades places");
+
+        let out = mega(cards, None);
+        assert_eq!(out[5..8], [0, 12, 21], "only the first goes");
+
+        // With none of the class, the card takes its slot; the card there
+        // moves to a gap.
+        let mut cards = [STANDARD; FOLDER_SIZE];
+        cards[9] = 0;
+        let out = giga(cards, Some(21));
+        assert_eq!((out[1], out[9]), (21, STANDARD));
+        let out = mega(out, Some(11));
+        assert_eq!(out[0], 11);
+        assert_eq!(out.iter().filter(|&&c| c == STANDARD).count(), 28, "the full folder lost one Standard");
+
+        // A Giga in the Mega's slot stays.
+        let mut cards = [STANDARD; FOLDER_SIZE];
+        cards[0] = 21;
+        cards[4] = 0;
+        let out = mega(cards, Some(11));
+        assert_eq!((out[0], out[4]), (21, 11));
     }
 
     #[test]

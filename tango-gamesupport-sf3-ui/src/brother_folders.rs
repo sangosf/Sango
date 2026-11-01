@@ -1,11 +1,11 @@
 //! The Brother Folders tab's Simple mode: the six Brothers one after the
 //! other, each with a Mega slot and a Giga slot, the only cards a Brother
 //! card takes from a folder that matter. They are the first two slots of
-//! the Brother's folder, listed in two columns (Brothers 1-3 and 4-6)
-//! while the window is at least 16:10 and, in the editor, the cards fit;
-//! shown here is the first Mega and Giga wherever
-//! they sit, and a change clears the folder's other ones
-//! ([`SetBrotherClassCards`]). Advanced mode is the shared folder view.
+//! the Brother's folder when they're set here, listed in two columns
+//! (Brothers 1-3 and 4-6) while the window is at least 16:10 and, in the
+//! editor, the cards fit. Shown is the first Mega and Giga wherever they
+//! sit; a change touches only those ([`SetBrotherClassCards`]), and any
+//! others stay, with a warning. Advanced mode is the shared folder view.
 
 use std::ops::Range;
 use std::sync::Arc;
