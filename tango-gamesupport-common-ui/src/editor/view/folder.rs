@@ -160,6 +160,7 @@ pub fn render_folder_edit<'a>(
     let regular_supported = reg.is_some();
     let regular_idx = reg.flatten();
     let tag_supported = chips_view.tag_chip_indexes(folder_idx).is_some();
+    let fixed_slots = chips_view.fixed_slots();
 
     // Folder-construction limits for the equipped navi (mega/giga class
     // caps, per-chip copy cap, Regular/Tag memory budgets). `None` for
@@ -249,12 +250,13 @@ pub fn render_folder_edit<'a>(
             is_tag,
             reg_allowed,
             tag_allowed,
+            fixed_slots,
             issues,
         ));
     }
-    // Draggable list: grab a chip row and drop it to reorder. The handler
-    // ignores drops involving an empty slot, so only chips move (no dragging a
-    // gap, no dropping into one).
+    // Draggable list: grab a chip row and drop it to reorder. In a packed
+    // folder the handler ignores dragging a gap and sends a drop on one to the
+    // end of the chips; in a fixed-slot folder gaps move like chips.
     let folder_list = reorder_list(folder_rows, Action::ReorderChips);
     let clear_all = clear_all_button(lang, Action::ClearFolder);
     // "Folder" label, then a smaller count that turns red while the
@@ -446,6 +448,7 @@ fn folder_slot_row<'a>(
     is_tag: bool,
     reg_allowed: bool,
     tag_allowed: bool,
+    fixed_slots: bool,
     issues: Vec<BuildViolationKind>,
 ) -> Element<'a, Action> {
     let assets = loaded.assets.as_ref();
@@ -500,10 +503,10 @@ fn folder_slot_row<'a>(
             inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill));
         }
     }
-    // Drag handle in the far-left gutter (left of the accent stripe) on filled
-    // rows; empty slots get a same-width spacer so the stripes stay aligned and
-    // aren't draggable anyway.
-    let leading: Option<Element<'a, Action>> = Some(if chip.is_some() {
+    // Drag handle in the far-left gutter (left of the accent stripe) on rows
+    // that can be dragged; empty slots of a packed folder can't, and get a
+    // same-width spacer so the stripes stay aligned.
+    let leading: Option<Element<'a, Action>> = Some(if chip.is_some() || fixed_slots {
         drag_handle()
     } else {
         Space::new().width(Length::Fixed(16.0)).into()

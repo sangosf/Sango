@@ -1058,22 +1058,26 @@ impl State {
                 };
                 let from = index;
                 // Live folder occupancy, to validate + resolve the drop.
-                let filled = loaded.and_then(|l| l.save.view_chips()).map(|v| {
+                let (fixed, filled) = loaded.and_then(|l| l.save.view_chips()).map(|v| {
                     let fi = crate::dataview::save::shown_folder(&*v, self.folder);
-                    (0..v.folder_size())
+                    let filled = (0..v.folder_size())
                         .map(|i| v.chip(fi, i).is_some())
-                        .collect::<Vec<bool>>()
+                        .collect::<Vec<bool>>();
+                    (v.fixed_slots(), filled)
                 })?;
-                // Can't drag an empty slot.
-                if !filled.get(from).copied().unwrap_or(false) {
+                // In a fixed-slot folder an empty slot holds its place like a
+                // chip: it can be dragged, and a drop lands right on it.
+                let to = if fixed {
+                    target_index
+                } else if !filled.get(from).copied().unwrap_or(false) {
+                    // Can't drag an empty slot.
                     return None;
-                }
-                // Dropping onto an empty slot drops the chip in at the end
-                // of the packed list (the first empty slot above the target
-                // = right after the last chip), never leaving a gap.
-                let to = if filled.get(target_index).copied().unwrap_or(false) {
+                } else if filled.get(target_index).copied().unwrap_or(false) {
                     target_index
                 } else {
+                    // Dropping onto an empty slot drops the chip in at the end
+                    // of the packed list (the first empty slot above the target
+                    // = right after the last chip), never leaving a gap.
                     filled.iter().rposition(|&f| f)?
                 };
                 if from == to {

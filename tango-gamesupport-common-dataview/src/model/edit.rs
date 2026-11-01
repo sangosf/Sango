@@ -33,9 +33,9 @@ pub enum ChipEdit {
     /// Empty `slot`.
     RemoveChip { slot: usize },
     /// Reorder: move the chip at `from` to `to` (an ordered move that shifts
-    /// the chips in between). Both slots must be filled — the editor never
-    /// drags an empty slot or drops into a gap. REG/TAG slot pointers follow
-    /// the moved chips.
+    /// the chips in between). Both slots must be filled, unless the folder
+    /// has fixed slots, where a gap moves like any chip. REG/TAG slot pointers
+    /// follow the moved chips.
     MoveChip { from: usize, to: usize },
     /// Empty every folder slot (and clear REG/TAG).
     ClearFolder,
@@ -365,12 +365,13 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
         }
         ChipEdit::MoveChip { from, to } => {
             // Ordered move (remove at `from`, insert at `to`). Both ends must
-            // be filled — the editor never drags an empty slot or drops into a
-            // gap — and REG/TAG slot pointers follow the permutation.
+            // be filled in a packed folder, where gaps only sit at the end; in
+            // a fixed-slot one a gap keeps its place in line like a chip.
+            // REG/TAG slot pointers follow the permutation.
             if from == to || from >= folder_size || to >= folder_size {
                 return;
             }
-            if folder[from].is_none() || folder[to].is_none() {
+            if !chips.fixed_slots() && (folder[from].is_none() || folder[to].is_none()) {
                 return;
             }
             let mut new_chips = folder;
