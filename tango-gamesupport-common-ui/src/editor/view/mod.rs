@@ -88,7 +88,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
     match tab {
         Tab::Cover => Icon::Eye,
         Tab::Navicust => Icon::Puzzle,
-        Tab::Folder => Icon::Files,
+        Tab::Folder => Icon::FolderOpen,
         Tab::PatchCards => Icon::CreditCard,
         Tab::AutoBattleData => Icon::Bot,
         Tab::ProgramDeck => Icon::Network,
@@ -98,7 +98,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
         Tab::Brothers => Icon::Users,
         Tab::Purpose => Icon::PlayingCards,
         Tab::WhiteCards => Icon::LayoutGrid,
-        Tab::BrotherFolders => Icon::FolderOpen,
+        Tab::BrotherFolders => Icon::FolderUsers,
         Tab::Miscellaneous => Icon::SlidersHorizontal,
     }
 }
