@@ -1258,6 +1258,28 @@ fn sprite<M: 'static>(h: &iced_image::Handle) -> Element<'static, M> {
         .into()
 }
 
+/// The logical width of [`element_cell`] and the gap between its icons:
+/// the element plus the most marks any chip carries, whatever a row holds.
+fn element_cell_size(loaded: &OpenSave) -> (f32, f32) {
+    // Every element icon and mark of a game shares one size; take it
+    // from any of them.
+    let source = loaded
+        .element_icons
+        .values()
+        .next()
+        .and_then(sprite_dimensions)
+        .map_or(14, |(w, _)| w);
+    let side = sprite_side(source);
+    let gap = side / source as f32 * 2.0;
+    let slots = 1 + loaded.max_chip_marks;
+    (slots as f32 * side + (slots - 1) as f32 * gap, gap)
+}
+
+/// The room a row's [`element_cell`] takes.
+pub fn element_cell_width(loaded: &OpenSave) -> f32 {
+    element_cell_size(loaded).0
+}
+
 /// The element icon and, after it, the chip's marks (Star Force's sword,
 /// break and wind), all at one whole-pixel scale with a two-pixel gap.
 /// The cell is as wide as the element plus the most marks any chip
@@ -1269,14 +1291,12 @@ pub fn element_cell<M: 'static>(
     chip_id: Option<usize>,
 ) -> Element<'static, M> {
     let element = element_id.and_then(|id| loaded.element_icons.get(&id));
-    // Every element icon and mark of a game shares one size; take it
-    // from any of them so empty rows reserve the same width.
     let source = element
         .or_else(|| loaded.element_icons.values().next())
         .and_then(sprite_dimensions)
         .map_or(14, |(w, _)| w);
     let side = sprite_side(source);
-    let gap = side / source as f32 * 2.0;
+    let (width, gap) = element_cell_size(loaded);
     let marks = chip_id.and_then(|id| loaded.chip_marks.get(id)).into_iter().flatten();
     let mut cell = row![].spacing(gap).align_y(Alignment::Center);
     cell = cell.push(match element {
@@ -1286,10 +1306,7 @@ pub fn element_cell<M: 'static>(
     for h in marks {
         cell = cell.push(sprite(h));
     }
-    let slots = 1 + loaded.max_chip_marks;
-    container(cell)
-        .width(Length::Fixed(slots as f32 * side + (slots - 1) as f32 * gap))
-        .into()
+    container(cell).width(Length::Fixed(width)).into()
 }
 
 /// Element-icon / ATK / MB stat cells shared by both editor panes,

@@ -2,14 +2,15 @@
 //! other, each with a Mega slot and a Giga slot, the only cards a Brother
 //! card takes from a folder that matter. They are the first two slots of
 //! the Brother's folder, listed in two columns (Brothers 1-3 and 4-6)
-//! while the window is at least 16:10; shown here is the first Mega and Giga wherever
+//! while the window is at least 16:10 and, in the editor, the cards fit;
+//! shown here is the first Mega and Giga wherever
 //! they sit, and a change clears the folder's other ones
 //! ([`SetBrotherClassCards`]). Advanced mode is the shared folder view.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use iced::widget::{column, container, row, text};
+use iced::widget::{column, container, responsive, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
@@ -30,6 +31,13 @@ use crate::purpose::owner_label;
 const CLASSES: [ChipClass; 2] = [ChipClass::Mega, ChipClass::Giga];
 /// The first Brother of the wide layout's second column.
 const SECOND_COLUMN: usize = 3;
+/// An editor slot's width besides its icon, name and element: the stripe,
+/// the padding, the gaps between cells, the attack and the remove button.
+const SLOT_CHROME: f32 = 6.0 + 2.0 * 12.0 + 4.0 * 8.0 + 46.0 + 29.0;
+/// The pane's scrollbar.
+const SCROLLBAR_WIDTH: f32 = 12.0;
+/// The share of the text size an average ASCII card name letter takes.
+const LETTER_WIDTH: f32 = 0.6;
 
 fn class_card(loaded: &OpenSave, save: &Save, brother: usize, class: ChipClass) -> Option<u16> {
     brother_class_card(save, loaded.assets.as_ref(), brother, class)
@@ -56,10 +64,10 @@ fn brother_label<'a>(lang: &LanguageIdentifier, brother: usize) -> Element<'a, A
     .into()
 }
 
-/// The Brothers as `brother_column` lays out a run of them: two columns
-/// on a window of 16:10 or wider, else one.
-fn brother_columns<'a>(brother_column: impl Fn(Range<usize>) -> Element<'a, Action>) -> Element<'a, Action> {
-    if widgets::window_is_wide() {
+/// The Brothers as `brother_column` lays out a run of them, in two
+/// columns or one.
+fn brother_columns<'a>(two: bool, brother_column: impl Fn(Range<usize>) -> Element<'a, Action>) -> Element<'a, Action> {
+    if two {
         row![
             brother_column(0..SECOND_COLUMN),
             brother_column(SECOND_COLUMN..NUM_BROTHER_FOLDERS)
@@ -75,7 +83,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let list = brother_columns(|brothers| {
+    let list = brother_columns(widgets::window_is_wide(), |brothers| {
         let mut list = column![].spacing(1).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
@@ -122,20 +130,42 @@ fn slot_row<'a>(
     edit_row_wrap(tipped, accent, row_idx, None)
 }
 
-/// The editor: the Brothers' slots (left) beside the Mega and Giga cards
-/// (right). A card row gives the card to the first Brother without one of
-/// its class; right-clicked, to every such Brother.
-pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
-    let Some(save) = save_of(loaded) else {
-        return placeholder(t!(lang, "save-empty"));
-    };
-    let brothers = 0..NUM_BROTHER_FOLDERS;
-    let without = |class: ChipClass| -> Vec<usize> {
-        brothers.clone().filter(|&b| class_card(loaded, save, b, class).is_none()).collect()
-    };
+/// The Brothers without a card of `class`.
+fn without_card(loaded: &OpenSave, save: &Save, class: ChipClass) -> Vec<usize> {
+    (0..NUM_BROTHER_FOLDERS)
+        .filter(|&b| class_card(loaded, save, b, class).is_none())
+        .collect()
+}
 
-    // ----- Left pane: the Brothers -----
-    let list = brother_columns(|brothers| {
+/// The list pane's width that fits two columns of editor slots, each
+/// with room for the longest Mega or Giga name beside its element icons.
+fn two_column_width(loaded: &OpenSave) -> f32 {
+    let assets = loaded.assets.as_ref();
+    let name_width = (0..assets.num_chips())
+        .filter_map(|id| assets.chip(id))
+        .filter(|c| CLASSES.contains(&c.class()))
+        .filter_map(|c| c.name())
+        .map(|name| {
+            name.chars()
+                .map(|c| if c.is_ascii() { LETTER_WIDTH } else { 1.0 })
+                .sum::<f32>()
+                * TEXT_BODY
+        })
+        .fold(0.0, f32::max);
+    let icon = folder::chip_icon_box(loaded).0.max(28.0);
+    let slot = SLOT_CHROME + icon + name_width + folder::element_cell_width(loaded);
+    2.0 * slot + 1.0 + SCROLLBAR_WIDTH
+}
+
+/// The left pane: the Brothers' slots, under the class counts.
+fn brothers_pane<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &'a Save,
+    two_columns: bool,
+) -> Element<'a, Action> {
+    let brothers = 0..NUM_BROTHER_FOLDERS;
+    let list = brother_columns(two_columns, |brothers| {
         let mut list = column![].spacing(1).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
@@ -149,7 +179,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         // the columns' row with no height to share in a scrolling pane.
         list.height(Length::Shrink).into()
     });
-    let count = |class: ChipClass| brothers.len() - without(class).len();
+    let count = |class: ChipClass| brothers.len() - without_card(loaded, save, class).len();
     let clear_all = clear_all_button(
         lang,
         Action::Game(Arc::new(SetBrotherClassCards(
@@ -179,9 +209,27 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
+    editor_pane(header, list)
+}
+
+/// The editor: the Brothers' slots (left) beside the Mega and Giga cards
+/// (right), the left pane down to one column before a card's element
+/// icons reach its name. A card row gives the card to the first Brother
+/// without one of its class; right-clicked, to every such Brother.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let Some(save) = save_of(loaded) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let needed = two_column_width(loaded);
+    let brothers = responsive(move |size| {
+        brothers_pane(lang, loaded, save, widgets::window_is_wide() && size.width >= needed)
+    });
 
     // ----- Right pane: the Mega and Giga cards -----
-    let (no_mega, no_giga) = (without(ChipClass::Mega), without(ChipClass::Giga));
+    let (no_mega, no_giga) = (
+        without_card(loaded, save, ChipClass::Mega),
+        without_card(loaded, save, ChipClass::Giga),
+    );
     let library = folder::library_pane(lang, loaded, state, move |id, name, code, shown| {
         let class = loaded.assets.chip(id)?.class();
         let open = match class {
@@ -197,7 +245,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let on_right = (!open.is_empty()).then(|| set_cards(open.iter().copied(), class, card));
         Some(folder::library_row(loaded, id, name, code, shown, false, issue, on_press, on_right))
     });
-    editor_panes(editor_pane(header, list), library)
+    editor_panes(brothers.into(), library)
 }
 
 /// The tab as text: a Brother a line, "Brother 1: Mega, Giga".
