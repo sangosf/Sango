@@ -3,7 +3,7 @@
 //! folder view shows and edits. In edit mode the bar also renames the
 //! folder, equips it, and marks it as a Transformation Archive folder,
 //! which the game doesn't let you edit or hold to the folder rules. The
-//! Brother Folders tab's bar picks Simple or Advanced, and in Advanced the
+//! Brother Folders tab's bar turns on Advanced Mode, which then picks the
 //! Brother.
 
 use std::sync::Arc;
@@ -21,7 +21,6 @@ use unic_langid::LanguageIdentifier;
 
 const PICKER_WIDTH: f32 = 210.0;
 const NAME_FIELD_WIDTH: f32 = 130.0;
-const MODE_PICKER_WIDTH: f32 = 130.0;
 /// The bar's controls: as tall as its Edit and Save buttons, so the bar
 /// keeps its height from tab to tab.
 const CONTROL_PADDING: [f32; 2] = [4.0, 10.0];
@@ -56,32 +55,15 @@ fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
     }
 }
 
-/// The Brother Folders tab's mode, for its dropdown.
-#[derive(Clone, PartialEq, Eq)]
-struct Mode {
-    advanced: bool,
-    label: String,
-}
-
-impl std::fmt::Display for Mode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.label)
-    }
-}
-
-/// The Brother Folders tab's bar: the mode and, in Advanced, which
-/// Brother's folder `folder` shows.
+/// The Brother Folders tab's bar: the Advanced Mode tick and, with it on,
+/// which Brother's folder `folder` shows.
 pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, advanced: bool) -> Element<'a, Action> {
-    let modes = vec![
-        Mode { advanced: false, label: t!(lang, "sf3-brother-folders-simple") },
-        Mode { advanced: true, label: t!(lang, "sf3-brother-folders-advanced") },
-    ];
-    let current = modes.iter().find(|m| m.advanced == advanced).cloned();
-    let mode = pick_list(modes, current, |m: Mode| Action::SetBrotherFoldersAdvanced(m.advanced))
-        .padding(CONTROL_PADDING)
+    let mode = checkbox(advanced)
+        .label(t!(lang, "sf3-brother-folders-advanced-mode"))
+        .on_toggle(Action::SetBrotherFoldersAdvanced)
+        .size(TEXT_BODY)
         .text_size(TEXT_BODY)
-        .width(Length::Fixed(MODE_PICKER_WIDTH))
-        .style(widgets::chunky_pick_list);
+        .style(widgets::chunky_checkbox);
     let mut controls = row![mode].spacing(12).align_y(Alignment::Center);
     if !advanced {
         return container(controls).padding([0.0, 6.0]).into();

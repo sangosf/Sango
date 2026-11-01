@@ -181,6 +181,15 @@ pub fn brother_class_card(save: &Save, assets: &dyn Assets, brother: usize, clas
         .find(|&card| card_class(assets, card) == Some(class))
 }
 
+/// How many of `class` the Brother's folder holds past their first one.
+pub fn brother_extra_class_cards(save: &Save, assets: &dyn Assets, brother: usize, class: ChipClass) -> usize {
+    (0..FOLDER_SIZE)
+        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
+        .filter(|&card| card_class(assets, card) == Some(class))
+        .count()
+        .saturating_sub(1)
+}
+
 /// `cards` with `mega` in the first slot, `giga` in the second and no
 /// other Mega or Giga. A card that has to leave one of those two slots
 /// moves to the first slot that's empty after that, if there is one.

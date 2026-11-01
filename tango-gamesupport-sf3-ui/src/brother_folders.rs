@@ -21,7 +21,9 @@ use tango_gamesupport_common_ui::editor::view::{
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{brother_class_card, BrotherClassCards, SetBrotherClassCards};
+use tango_gamesupport_sf3_dataview::edit::{
+    brother_class_card, brother_extra_class_cards, BrotherClassCards, SetBrotherClassCards,
+};
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_BROTHER_FOLDERS};
 use unic_langid::LanguageIdentifier;
 
@@ -53,15 +55,34 @@ fn set_cards(brothers: impl IntoIterator<Item = usize>, class: ChipClass, card: 
     Action::Game(Arc::new(SetBrotherClassCards(changes.collect())))
 }
 
-/// A Brother's name over their slots.
-fn brother_label<'a>(lang: &LanguageIdentifier, brother: usize) -> Element<'a, Action> {
-    container(
-        text(owner_label(lang, brother + 1))
-            .size(TEXT_CAPTION)
-            .style(muted_text_style),
-    )
-    .padding([4, 12])
-    .into()
+/// The warning that the Brother's folder holds Megas or Gigas past the
+/// ones shown, if it does.
+fn extra_cards_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
+    let extra = |class| brother_extra_class_cards(save, loaded.assets.as_ref(), brother, class) as i64;
+    match (extra(ChipClass::Mega), extra(ChipClass::Giga)) {
+        (0, 0) => None,
+        (mega, 0) => Some(t!(lang, "sf3-brother-folders-more-mega", mega = mega)),
+        (0, giga) => Some(t!(lang, "sf3-brother-folders-more-giga", giga = giga)),
+        (mega, giga) => Some(t!(lang, "sf3-brother-folders-more-both", mega = mega, giga = giga)),
+    }
+}
+
+/// A Brother's name over their slots, and the warning if there's more in
+/// their folder than the slots show.
+fn brother_label<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    save: &Save,
+    brother: usize,
+) -> Element<'a, Action> {
+    let mut label = row![text(owner_label(lang, brother + 1))
+        .size(TEXT_CAPTION)
+        .style(muted_text_style)]
+    .spacing(8);
+    if let Some(warning) = extra_cards_warning(lang, loaded, save, brother) {
+        label = label.push(limit_caption(warning, true).width(Fill));
+    }
+    container(label).padding([4, 12]).into()
 }
 
 /// The Brothers as `brother_column` lays out a run of them, in two
@@ -87,7 +108,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let mut list = column![].spacing(1).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
-            list = list.push(brother_label(lang, brother));
+            list = list.push(brother_label(lang, loaded, save, brother));
             for class in CLASSES {
                 let card = class_card(loaded, save, brother, class).map(|c| c as usize);
                 let shown = folder::GroupedChip::default();
@@ -169,7 +190,7 @@ fn brothers_pane<'a>(
         let mut list = column![].spacing(1).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
-            list = list.push(brother_label(lang, brother));
+            list = list.push(brother_label(lang, loaded, save, brother));
             for class in CLASSES {
                 list = list.push(slot_row(loaded, brother, class, class_card(loaded, save, brother, class), row_idx));
                 row_idx += 1;
