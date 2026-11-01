@@ -61,6 +61,8 @@ fn extra_cards_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save
     let extra = |class| brother_extra_class_cards(save, loaded.assets.as_ref(), brother, class) as i64;
     match (extra(ChipClass::Mega), extra(ChipClass::Giga)) {
         (0, 0) => None,
+        (1, 0) => Some(t!(lang, "sf3-brother-folders-one-mega")),
+        (0, 1) => Some(t!(lang, "sf3-brother-folders-one-giga")),
         (mega, 0) => Some(t!(lang, "sf3-brother-folders-more-mega", mega = mega)),
         (0, giga) => Some(t!(lang, "sf3-brother-folders-more-giga", giga = giga)),
         (mega, giga) => Some(t!(lang, "sf3-brother-folders-more-both", mega = mega, giga = giga)),
@@ -78,9 +80,15 @@ fn brother_label<'a>(
     let mut label = row![text(owner_label(lang, brother + 1))
         .size(TEXT_CAPTION)
         .style(muted_text_style)]
-    .spacing(8);
+    .spacing(8)
+    .align_y(Alignment::Center);
     if let Some(warning) = extra_cards_warning(lang, loaded, save, brother) {
-        label = label.push(limit_caption(warning, true).width(Fill));
+        let icon = lucide_icons::Icon::TriangleAlert
+            .widget()
+            .size(TEXT_CAPTION)
+            .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) });
+        label = label
+            .push(row![icon, limit_caption(warning, true)].spacing(4).align_y(Alignment::Center).width(Fill));
     }
     container(label).padding([4, 12]).into()
 }
