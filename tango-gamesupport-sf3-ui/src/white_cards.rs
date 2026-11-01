@@ -257,10 +257,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let profiles_header = container(
         row![
             text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY),
-            Space::new().width(Fill),
+            // The spare width: it wraps before anything else does.
             text(t!(lang, "white-cards-fill-tip"))
                 .size(TEXT_CAPTION)
-                .style(muted_text_style),
+                .style(muted_text_style)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Right),
             clear_all
         ]
         .spacing(8)

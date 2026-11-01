@@ -9,7 +9,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use iced::widget::{column, container, row, text, Space};
+use iced::widget::{column, container, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
@@ -166,10 +166,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             tally(ChipClass::Mega),
             text(t!(lang, "sf3-brother-folders-giga")).size(TEXT_BODY),
             tally(ChipClass::Giga),
-            Space::new().width(Fill),
+            // The spare width: it wraps before anything else does.
             text(t!(lang, "sf3-brother-folders-fill-tip"))
                 .size(TEXT_CAPTION)
-                .style(muted_text_style),
+                .style(muted_text_style)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Right),
             clear_all,
         ]
         .spacing(8)

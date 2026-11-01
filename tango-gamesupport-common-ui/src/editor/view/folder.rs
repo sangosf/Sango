@@ -279,17 +279,21 @@ pub fn render_folder_edit<'a>(
     let mut header_row = row![
         text(t!(lang, "folder-edit-folder")).size(TEXT_BODY),
         count,
-        Space::new().width(Fill),
     ]
     .spacing(8)
     .align_y(Alignment::Center);
-    if assets.chips_are_cards() {
-        header_row = header_row.push(
+    // The tip takes the row's spare width, wrapping before anything else.
+    header_row = if assets.chips_are_cards() {
+        header_row.push(
             text(t!(lang, "folder-edit-copies-tip"))
                 .size(TEXT_CAPTION)
-                .style(muted_text_style),
-        );
-    }
+                .style(muted_text_style)
+                .width(Fill)
+                .align_x(iced::alignment::Horizontal::Right),
+        )
+    } else {
+        header_row.push(Space::new().width(Fill))
+    };
     let header_row = header_row.push(clear_all);
     // Second line (only for navis with folder limits): mega/dark/giga usage vs
     // their caps (red when over) plus the Regular/Tag memory budgets.
