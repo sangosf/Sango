@@ -1049,6 +1049,19 @@ pub fn set_ui_scale(scale: f32) {
     UI_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether the window was last seen at 16:10 or wider.
+static WINDOW_WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The window's current size, as it opens and on each resize.
+pub fn set_window_size(size: iced::Size) {
+    WINDOW_WIDE.store(size.width * 10.0 >= size.height * 16.0, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the window is at 16:10 or wider, room for a roomier layout.
+pub fn window_is_wide() -> bool {
+    WINDOW_WIDE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Physical pixels per logical pixel: the DPI scale times the UI scale.
 pub fn pixel_scale() -> f32 {
     let load = |a: &std::sync::atomic::AtomicU32| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed));

@@ -137,7 +137,8 @@ impl App {
 
     pub(super) fn update_window(&mut self, id: iced::window::Id, ev: iced::window::Event) -> iced::Task<Message> {
         match ev {
-            iced::window::Event::Opened { .. } => {
+            iced::window::Event::Opened { size, .. } => {
+                tango_ui::widgets::set_window_size(size);
                 // The window came up, so the geometry we
                 // launched with is presentable — disarm the
                 // safe mode `main::restore_window_size` armed
@@ -158,6 +159,7 @@ impl App {
                 return iced::window::scale_factor(id).map(move |scale| Message::WindowScaleQueried { id, scale });
             }
             iced::window::Event::Resized(size) => {
+                tango_ui::widgets::set_window_size(size);
                 // The Resized size could be either a user-driven
                 // resize or the result of maximize/unmaximize.
                 // We need is_maximized to decide whether to keep

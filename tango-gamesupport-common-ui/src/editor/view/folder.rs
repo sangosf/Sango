@@ -280,7 +280,6 @@ pub fn render_folder_edit<'a>(
         text(t!(lang, "folder-edit-folder")).size(TEXT_BODY),
         count,
         Space::new().width(Fill),
-        clear_all,
     ]
     .spacing(8)
     .align_y(Alignment::Center);
@@ -291,6 +290,7 @@ pub fn render_folder_edit<'a>(
                 .style(muted_text_style),
         );
     }
+    let header_row = header_row.push(clear_all);
     // Second line (only for navis with folder limits): mega/dark/giga usage vs
     // their caps (red when over) plus the Regular/Tag memory budgets.
     let stats_row = {
