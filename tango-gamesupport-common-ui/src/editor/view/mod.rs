@@ -22,6 +22,7 @@ pub mod patch_cards;
 
 mod actions;
 mod components;
+mod drag_scroll;
 mod state;
 
 pub use actions::{Action, Outcome};
@@ -31,6 +32,7 @@ pub use components::{
     edit_choice, edit_field, edit_number_field, editor_header, editor_pane, editor_panes, library_header, limit_caption, placeholder, remove_button,
     reorder_drag_style, reorder_list, sorted_library_header, stat, tooltip_style,
 };
+pub use drag_scroll::drag_scrolling;
 /// The drag gesture a [`reorder_list`] reports, for a game's UI crate to
 /// read the drop out of.
 pub use sweeten::widget::drag::DragEvent;

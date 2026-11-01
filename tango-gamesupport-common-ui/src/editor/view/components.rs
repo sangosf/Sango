@@ -216,10 +216,12 @@ pub fn editor_pane<'a>(
 ) -> Element<'a, Action> {
     container(column![
         header.into(),
-        scrollable(body.into())
-            .style(crate::widgets::chunky_scrollable)
-            .height(Fill)
-            .width(Fill)
+        super::drag_scroll::drag_scrolling(
+            scrollable(body.into())
+                .style(crate::widgets::chunky_scrollable)
+                .height(Fill)
+                .width(Fill)
+        )
     ])
     .width(Fill)
     .height(Fill)
@@ -370,7 +372,8 @@ pub fn reorder_drag_style(theme: &iced::Theme) -> sweeten::widget::column::Style
         c
     };
     sweeten::widget::column::Style {
-        scale: 1.02,
+        // Keep the dragged row at its size: enlarging a row warps its art.
+        scale: 1.0,
         // No tint on the rows that move to open a gap.
         moved_item_overlay: iced::Color::TRANSPARENT,
         ghost_border: iced::Border {
@@ -390,6 +393,7 @@ pub fn reorder_list<'a>(
 ) -> Element<'a, Action> {
     // `width(Fill)`: sweeten's `from_vec` defaults to `Shrink`, which
     // would collapse rows made of `Fill` cells to nothing.
+    let rows = rows.into_iter().map(super::drag_scroll::dragged_row).collect();
     sweeten::widget::Column::from_vec(rows)
         .width(Fill)
         .spacing(1)

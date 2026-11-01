@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, stack, text, Space};
+use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
-    remove_button, reorder_list, sorted_library_header, Action, DragEvent, NoiseCardSort, State,
+    clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption,
+    placeholder, remove_button, reorder_list, sorted_library_header, Action, DragEvent, NoiseCardSort, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
 use tango_gamesupport_common_ui::t;
@@ -300,7 +300,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![
         container(header).width(Fill).padding(style::HEADER_PADDING),
-        slots
+        drag_scrolling(scrollable(slots).style(widgets::chunky_scrollable).width(Fill))
     ])
     .width(Fill)
     .height(Length::Shrink)

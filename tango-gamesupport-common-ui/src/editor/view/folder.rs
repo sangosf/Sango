@@ -255,14 +255,7 @@ pub fn render_folder_edit<'a>(
     // Draggable list: grab a chip row and drop it to reorder. The handler
     // ignores drops involving an empty slot, so only chips move (no dragging a
     // gap, no dropping into one).
-    // `width(Fill)` is required because the rows contain `Fill` cells — unlike
-    // iced's `column!`, sweeten's `from_vec` defaults to `Shrink` and won't
-    // adapt to Fill children (they'd collapse to zero width, hiding the rows).
-    let folder_list = sweeten::widget::Column::from_vec(folder_rows)
-        .width(Fill)
-        .spacing(1)
-        .style(reorder_drag_style)
-        .on_drag(Action::ReorderChips);
+    let folder_list = reorder_list(folder_rows, Action::ReorderChips);
     let clear_all = clear_all_button(lang, Action::ClearFolder);
     // "Folder" label, then a smaller count that turns red while the
     // folder is short of the 30 chips a legal folder needs (a folder the

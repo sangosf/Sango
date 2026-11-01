@@ -17,8 +17,8 @@ use iced::widget::{button, column, container, row, scrollable, stack, text, Spac
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
-    reorder_list, Action, DragEvent, State,
+    drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
+    remove_button, reorder_list, Action, DragEvent, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -406,7 +406,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // Only as tall as the 7 places; the bonuses under it take the rest.
     let places_pane = container(column![
         header(lang, save, &order),
-        scrollable(places).style(widgets::chunky_scrollable).width(Fill)
+        drag_scrolling(scrollable(places).style(widgets::chunky_scrollable).width(Fill))
     ])
     .width(Fill)
     .height(Length::Shrink)
