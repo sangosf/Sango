@@ -37,6 +37,9 @@ pub enum ChipEdit {
     /// has fixed slots, where a gap moves like any chip. REG/TAG slot pointers
     /// follow the moved chips.
     MoveChip { from: usize, to: usize },
+    /// Re-order the whole folder: slot `i` takes what slot `order[i]` held.
+    /// `order` names every slot once. REG/TAG slot pointers follow the chips.
+    ArrangeChips { order: Vec<usize> },
     /// Empty every folder slot (and clear REG/TAG).
     ClearFolder,
     /// Toggle `slot` as the folder's Regular chip (clear if already set).
@@ -379,6 +382,20 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
             new_chips.insert(to, moved);
 
             let remap = |i: usize| crate::model::rules::reorder_index(i, from, to);
+            write_folder(
+                &mut *chips,
+                folder_idx,
+                &new_chips,
+                regular.map(remap),
+                tags.map(|[a, b]| [remap(a), remap(b)]),
+            );
+        }
+        ChipEdit::ArrangeChips { order } => {
+            if order.len() != folder_size || (0..folder_size).any(|slot| !order.contains(&slot)) {
+                return;
+            }
+            let new_chips: Vec<Option<Chip>> = order.iter().map(|&slot| folder[slot].clone()).collect();
+            let remap = |slot: usize| order.iter().position(|&from| from == slot).unwrap_or(slot);
             write_folder(
                 &mut *chips,
                 folder_idx,

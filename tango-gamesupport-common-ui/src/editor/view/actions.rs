@@ -104,6 +104,10 @@ pub enum Action {
     ReorderChips(sweeten::widget::drag::DragEvent),
     /// Folder pane: empty every slot (and clear REG/TAG).
     ClearFolder,
+    /// Folder pane: re-order the folder by this sort.
+    FolderSortChanged(LibrarySort),
+    /// Folder pane: re-order the folder back to front of its sort, or not.
+    FolderDescendingChanged(bool),
     /// Toggle `slot` as the folder's Regular chip — set it, or clear it
     /// if it's already the regular chip.
     ToggleRegular {

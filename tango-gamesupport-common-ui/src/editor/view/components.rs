@@ -150,6 +150,25 @@ pub fn sorted_library_header<'a, S: Copy + PartialEq + 'static>(
         .size(TEXT_BODY)
         .width(Fill)
         .style(crate::widgets::chunky_text_input);
+    let strip = row![
+        filter_input,
+        sort_controls(lang, sorts, current, sort_label, on_sort, direction),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
+    container(strip).width(Fill).padding(style::HEADER_PADDING).into()
+}
+
+/// The "Sort" caption and picker, then the ascending / descending toggle
+/// when given a `direction`.
+pub fn sort_controls<'a, S: Copy + PartialEq + 'static>(
+    lang: &LanguageIdentifier,
+    sorts: &[S],
+    current: S,
+    sort_label: fn(S, &LanguageIdentifier) -> String,
+    on_sort: fn(S) -> Action,
+    direction: Option<(bool, fn(bool) -> Action)>,
+) -> Element<'a, Action> {
     let sort_options: Vec<SortChoice<S>> = sorts
         .iter()
         .map(|&sort| SortChoice {
@@ -163,7 +182,6 @@ pub fn sorted_library_header<'a, S: Copy + PartialEq + 'static>(
         .text_size(TEXT_BODY)
         .style(crate::widgets::chunky_pick_list);
     let mut strip = row![
-        filter_input,
         text(t!(lang, "save-edit-sort"))
             .size(TEXT_CAPTION)
             .style(muted_text_style),
@@ -174,7 +192,7 @@ pub fn sorted_library_header<'a, S: Copy + PartialEq + 'static>(
     if let Some((descending, on_direction)) = direction {
         strip = strip.push(sort_direction_button(lang, descending, on_direction));
     }
-    container(strip).width(Fill).padding(style::HEADER_PADDING).into()
+    strip.into()
 }
 
 /// The ascending / descending toggle: its arrow shows the way the list

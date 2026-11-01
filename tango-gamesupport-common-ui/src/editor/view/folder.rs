@@ -354,6 +354,17 @@ pub fn render_folder_edit<'a>(
                     .style(muted_text_style),
             );
         }
+        // Picking a sort re-orders the folder itself, as the game's does.
+        if assets.chips_are_cards() {
+            r = r.push(Space::new().width(Fill)).push(sort_controls(
+                lang,
+                &LibrarySort::CARDS,
+                state.folder_sort,
+                library_sort_label,
+                Action::FolderSortChanged,
+                Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
+            ));
+        }
         r
     };
     let header_col = column![header_row, stats_row].spacing(4);
@@ -716,61 +727,49 @@ pub(super) fn library_order(loaded: &OpenSave, sort: LibrarySort, descending: bo
         .collect()
 }
 
-/// The library's rows in `sort` order, high to low when `descending`.
-fn sorted_library_entries(
-    loaded: &OpenSave,
-    sort: LibrarySort,
-    descending: bool,
-) -> Vec<(usize, String, crate::dataview::save::ChipCode)> {
-    use crate::dataview::save::ChipCode;
-    let assets = loaded.assets.as_ref();
-    struct E {
+/// What a [`LibrarySort`] compares chips by.
+struct SortEntry {
+    id: usize,
+    /// The game's own "ID" order, where the ROM gives one.
+    order: usize,
+    name_order: usize,
+    name: String,
+    code: crate::dataview::save::ChipCode,
+    atk: u32,
+    elem: usize,
+    mb: u8,
+    color: usize,
+    count: usize,
+}
+
+impl SortEntry {
+    fn new(
         id: usize,
-        /// The game's own "ID" order, where the ROM gives one.
-        order: usize,
-        name_order: usize,
+        info: &dyn crate::dataview::rom::Chip,
         name: String,
-        code: ChipCode,
-        atk: u32,
-        elem: usize,
-        mb: u8,
-        color: usize,
+        code: crate::dataview::save::ChipCode,
         count: usize,
-    }
-    let box_counts = match (sort, loaded.save.view_chips()) {
-        (LibrarySort::Number, Some(chips_view)) => chips_view.box_counts(),
-        _ => Vec::new(),
-    };
-    let mut rows: Vec<E> = Vec::new();
-    for id in 0..assets.num_chips() {
-        if !loaded.chip_is_legal(id) {
-            continue;
-        }
-        let Some(info) = assets.chip(id) else { continue };
-        let Some(name) = info.name() else { continue };
-        let (atk, elem, mb) = (info.library_attack(), info.element(), info.mb());
-        // One row per valid code (e.g. Cannon A / Cannon B / Cannon *).
-        // The game/patch legality ranges decide which chip ids are offered;
-        // inventory counts do not constrain the editor palette.
-        for ch in info.codes() {
-            let Some(code) = ChipCode::from_char(ch) else { continue };
-            rows.push(E {
-                id,
-                order: info.library_sort_order().unwrap_or(id),
-                name_order: info.library_name_order().unwrap_or(id),
-                name: name.clone(),
-                code,
-                atk,
-                elem,
-                mb,
-                color: info.library_color(),
-                count: box_counts.get(id).copied().unwrap_or(0),
-            });
+    ) -> Self {
+        SortEntry {
+            id,
+            order: info.library_sort_order().unwrap_or(id),
+            name_order: info.library_name_order().unwrap_or(id),
+            name,
+            code,
+            atk: info.library_attack(),
+            elem: info.element(),
+            mb: info.mb(),
+            color: info.library_color(),
+            count,
         }
     }
-    // All ties fall back to the game's ID order, then (id, code), so the
-    // order stays stable. Like the game's, they stay that way round when
-    // `descending`.
+}
+
+/// Sort chips by `sort`, high to low when `descending`. All ties fall back
+/// to the game's ID order, then (id, code), so the order stays stable. Like
+/// the game's, they stay that way round when `descending`.
+fn sort_entries<T>(entries: &mut [T], entry: impl Fn(&T) -> &SortEntry, sort: LibrarySort, descending: bool) {
+    type E = SortEntry;
     let cmp: fn(&E, &E) -> Ordering = match sort {
         LibrarySort::Id => |a, b| a.order.cmp(&b.order),
         // The BN folders have no chip HP to sort on; only BCC offers
@@ -786,13 +785,75 @@ fn sorted_library_entries(
         LibrarySort::Color => |a, b| a.color.cmp(&b.color),
         LibrarySort::Number => |a, b| a.count.cmp(&b.count),
     };
-    rows.sort_by(|a, b| {
+    entries.sort_by(|a, b| {
+        let (a, b) = (entry(a), entry(b));
         let ordered = if descending { cmp(b, a) } else { cmp(a, b) };
         ordered
             .then(a.order.cmp(&b.order))
             .then(a.id.cmp(&b.id))
             .then(a.code.cmp(&b.code))
     });
+}
+
+/// The shown folder's slots in `sort` order, the empty ones last. Number
+/// is the copies in this folder (`func_ov112_021671e4`).
+pub(super) fn folder_order(
+    loaded: &OpenSave,
+    folder: Option<usize>,
+    sort: LibrarySort,
+    descending: bool,
+) -> Vec<usize> {
+    let Some(chips_view) = loaded.save.view_chips() else {
+        return Vec::new();
+    };
+    let folder_idx = crate::dataview::save::shown_folder(&*chips_view, folder);
+    let chips: Vec<_> = (0..chips_view.folder_size())
+        .map(|slot| chips_view.chip(folder_idx, slot))
+        .collect();
+    let mut rows: Vec<(usize, SortEntry)> = Vec::new();
+    for (slot, chip) in chips.iter().enumerate() {
+        let Some(chip) = chip else { continue };
+        let Some(info) = loaded.assets.chip(chip.id) else { continue };
+        let copies = chips.iter().flatten().filter(|c| c.id == chip.id).count();
+        let name = info.name().unwrap_or_default();
+        rows.push((slot, SortEntry::new(chip.id, &*info, name, chip.code, copies)));
+    }
+    sort_entries(&mut rows, |(_, entry)| entry, sort, descending);
+    let mut order: Vec<usize> = rows.into_iter().map(|(slot, _)| slot).collect();
+    let rest: Vec<usize> = (0..chips.len()).filter(|slot| !order.contains(slot)).collect();
+    order.extend(rest);
+    order
+}
+
+/// The library's rows in `sort` order, high to low when `descending`.
+fn sorted_library_entries(
+    loaded: &OpenSave,
+    sort: LibrarySort,
+    descending: bool,
+) -> Vec<(usize, String, crate::dataview::save::ChipCode)> {
+    use crate::dataview::save::ChipCode;
+    let assets = loaded.assets.as_ref();
+    let box_counts = match (sort, loaded.save.view_chips()) {
+        (LibrarySort::Number, Some(chips_view)) => chips_view.box_counts(),
+        _ => Vec::new(),
+    };
+    let mut rows: Vec<SortEntry> = Vec::new();
+    for id in 0..assets.num_chips() {
+        if !loaded.chip_is_legal(id) {
+            continue;
+        }
+        let Some(info) = assets.chip(id) else { continue };
+        let Some(name) = info.name() else { continue };
+        // One row per valid code (e.g. Cannon A / Cannon B / Cannon *).
+        // The game/patch legality ranges decide which chip ids are offered;
+        // inventory counts do not constrain the editor palette.
+        for ch in info.codes() {
+            let Some(code) = ChipCode::from_char(ch) else { continue };
+            let count = box_counts.get(id).copied().unwrap_or(0);
+            rows.push(SortEntry::new(id, &*info, name.clone(), code, count));
+        }
+    }
+    sort_entries(&mut rows, |entry| entry, sort, descending);
     rows.into_iter().map(|e| (e.id, e.name, e.code)).collect()
 }
 

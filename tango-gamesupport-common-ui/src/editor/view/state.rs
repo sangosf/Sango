@@ -123,6 +123,11 @@ pub struct State {
     /// A library sort or direction was picked in this edit session, so
     /// Save arranges Star Force's Card Box to match.
     pub library_sort_picked: bool,
+    /// The sort last used to re-order the folder (persistent preference;
+    /// only Star Force shows the control).
+    pub folder_sort: LibrarySort,
+    /// That sort ran back to front.
+    pub folder_descending: bool,
     /// Sort order for the navicust palette pane (persistent preference).
     pub navicust_sort: NavicustSort,
     /// Sort order for the BN5/BN6 patch-card library pane (persistent
@@ -261,6 +266,8 @@ impl State {
             library_sort: LibrarySort::Id,
             library_descending: false,
             library_sort_picked: false,
+            folder_sort: LibrarySort::Id,
+            folder_descending: false,
             navicust_sort: NavicustSort::Id,
             patch_card56_sort: PatchCard56Sort::Id,
             auto_battle_data_sort: AutoBattleDataSort::Id,
@@ -502,6 +509,8 @@ impl State {
         self.ability_sort = other.ability_sort;
         self.noise_card_sort = other.noise_card_sort;
         self.library_descending = other.library_descending;
+        self.folder_sort = other.folder_sort;
+        self.folder_descending = other.folder_descending;
         self.ability_descending = other.ability_descending;
         self.noise_card_descending = other.noise_card_descending;
         self.white_card_sort = other.white_card_sort;
@@ -589,6 +598,15 @@ impl State {
         let Some(edit) = self.editing.as_mut() else { return };
         for s in edit.tags.iter_mut() {
             *s = crate::model::rules::reorder_index(*s, from, to);
+        }
+    }
+
+    /// [`Self::move_tags`] for a whole-folder re-order (slot `i` takes what
+    /// slot `order[i]` held).
+    fn arrange_tags(&mut self, order: &[usize]) {
+        let Some(edit) = self.editing.as_mut() else { return };
+        for s in edit.tags.iter_mut() {
+            *s = order.iter().position(|&from| from == *s).unwrap_or(*s);
         }
     }
 
@@ -731,6 +749,17 @@ impl State {
             Action::LibraryDescendingChanged(d) => {
                 self.library_sort_picked = true;
                 self.library_descending = *d;
+                iced::Task::none()
+            }
+            Action::FolderSortChanged(s) => {
+                if self.folder_sort != *s {
+                    self.folder_sort = *s;
+                    self.folder_descending = s.starts_descending();
+                }
+                iced::Task::none()
+            }
+            Action::FolderDescendingChanged(d) => {
+                self.folder_descending = *d;
                 iced::Task::none()
             }
             // ----- Navicust editor: state-local folds -----
@@ -1120,6 +1149,12 @@ impl State {
                 // Keep the staged TAG selection aligned with the move.
                 self.move_tags(from, to);
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::MoveChip { from, to })))
+            }
+            Action::FolderSortChanged(_) | Action::FolderDescendingChanged(_) => {
+                let order = folder::folder_order(loaded?, self.folder, self.folder_sort, self.folder_descending);
+                // Keep the staged TAG selection on its chips.
+                self.arrange_tags(&order);
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::ArrangeChips { order })))
             }
             Action::ClearFolder => {
                 if let Some(e) = self.editing.as_mut() {
