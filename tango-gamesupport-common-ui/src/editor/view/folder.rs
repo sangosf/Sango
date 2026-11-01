@@ -286,6 +286,18 @@ pub fn render_folder_edit<'a>(
         let mut r = row![].spacing(12).align_y(Alignment::Center);
         // Per-class usage vs cap, red when over. Labels are resolved
         // up front so every `t!` key stays a literal.
+        let mega_stat = |l: usize| {
+            (
+                t!(lang, "folder-edit-mega", used = usage.mega as i64, limit = l as i64),
+                usage.mega > l,
+            )
+        };
+        let giga_stat = |l: usize| {
+            (
+                t!(lang, "folder-edit-giga", used = usage.giga as i64, limit = l as i64),
+                usage.giga > l,
+            )
+        };
         let class_stats = [
             limits.navi_limit.map(|l| {
                 (
@@ -293,18 +305,8 @@ pub fn render_folder_edit<'a>(
                     usage.navi > l,
                 )
             }),
-            limits.mega_limit.map(|l| {
-                (
-                    t!(lang, "folder-edit-mega", used = usage.mega as i64, limit = l as i64),
-                    usage.mega > l,
-                )
-            }),
-            limits.giga_limit.map(|l| {
-                (
-                    t!(lang, "folder-edit-giga", used = usage.giga as i64, limit = l as i64),
-                    usage.giga > l,
-                )
-            }),
+            limits.mega_limit.filter(|_| limits.class_limit_choices.is_none()).map(mega_stat),
+            limits.giga_limit.filter(|_| limits.class_limit_choices.is_none()).map(giga_stat),
             limits.dark_limit.map(|l| {
                 (
                     t!(lang, "folder-edit-dark", used = usage.dark as i64, limit = l as i64),
@@ -314,6 +316,19 @@ pub fn render_folder_edit<'a>(
         ];
         for (label, over) in class_stats.into_iter().flatten() {
             r = r.push(limit_caption(label, over));
+        }
+        if let Some([(mega_a, giga_a), (mega_b, giga_b)]) = limits.class_limit_choices {
+            for (label, over) in [mega_stat(mega_a), giga_stat(giga_a)] {
+                r = r.push(limit_caption(label, over));
+            }
+            r = r.push(
+                text(t!(lang, "folder-edit-limits-or"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style),
+            );
+            for (label, over) in [mega_stat(mega_b), giga_stat(giga_b)] {
+                r = r.push(limit_caption(label, over));
+            }
         }
         if let Some(reg) = limits.reg_memory {
             r = r.push(

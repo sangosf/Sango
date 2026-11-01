@@ -234,7 +234,7 @@ pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx
         return save::FolderLimits::default();
     }
     save.view_navi()
-        .map(|navi| navi.folder_limits(assets))
+        .map(|navi| navi.limits_of_folder(assets, folder_idx))
         .unwrap_or_default()
 }
 

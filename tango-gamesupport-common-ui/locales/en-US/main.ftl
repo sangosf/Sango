@@ -21,6 +21,7 @@ folder-edit-count = { $count } / { $limit }
 folder-edit-navi = Navi { $used } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
+folder-edit-limits-or = or
 folder-edit-dark = Dark { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB

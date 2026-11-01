@@ -41,6 +41,10 @@ pub struct FolderLimits {
     pub mega_limit: Option<usize>,
     pub giga_limit: Option<usize>,
     pub dark_limit: Option<usize>,
+    /// Mega and Giga limit pairs the folder can still pick between,
+    /// shown in place of [`Self::mega_limit`] and [`Self::giga_limit`],
+    /// which stay what's enforced.
+    pub class_limit_choices: Option<[(usize, usize); 2]>,
     /// Regular Memory capacity, or `None` if the game has no Regular chip.
     pub reg_memory: Option<u8>,
     /// Combined-MB budget for the Tag pair, or `None` if no Tag chips.
@@ -59,6 +63,7 @@ impl Default for FolderLimits {
             mega_limit: Default::default(),
             giga_limit: Default::default(),
             dark_limit: Default::default(),
+            class_limit_choices: Default::default(),
             reg_memory: Default::default(),
             tag_memory: Default::default(),
             reg_tag_standard_only: false,
@@ -408,6 +413,13 @@ pub trait NaviView {
     /// budgets. These depend on the equipped navi (its style, NaviCust, and
     /// Patch Cards all feed in), which is why they live on the navi view.
     fn folder_limits(&self, assets: &dyn crate::rom::Assets) -> crate::save::FolderLimits;
+
+    /// The limits folder `folder_idx` is built to: [`Self::folder_limits`],
+    /// unless a game holds some folders to rules of their own.
+    fn limits_of_folder(&self, assets: &dyn crate::rom::Assets, folder_idx: usize) -> crate::save::FolderLimits {
+        let _ = folder_idx;
+        self.folder_limits(assets)
+    }
 }
 
 /// A navi's MegaBuster loadout, as the game's MegaBuster status screen shows it.

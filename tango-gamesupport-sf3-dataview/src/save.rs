@@ -1349,6 +1349,39 @@ impl save::NaviView for NaviView<'_> {
             ..Default::default()
         }
     }
+
+    /// A Brother's folder is held to what a legit player can reach, not
+    /// to this save's bonuses.
+    fn limits_of_folder(
+        &self,
+        assets: &dyn tango_gamesupport_common_dataview::rom::Assets,
+        folder_idx: usize,
+    ) -> save::FolderLimits {
+        let mut limits = self.folder_limits(assets);
+        if folder_idx >= FIRST_BROTHER_FOLDER {
+            let usage = tango_gamesupport_common_dataview::build::FolderUsage::scan(self.save, assets, folder_idx);
+            let (mega, giga) = legit_class_limits(usage.mega, usage.giga);
+            limits.mega_limit = Some(mega);
+            limits.giga_limit = Some(giga);
+            limits.class_limit_choices = open_class_limits(usage.mega, usage.giga);
+        }
+        limits
+    }
+}
+
+/// The two best legit Mega and Giga limits, while a folder with `megas`
+/// and `gigas` fits both.
+fn open_class_limits(megas: usize, gigas: usize) -> Option<[(usize, usize); 2]> {
+    (megas <= 8 && gigas <= 4).then_some([(8, 5), (10, 4)])
+}
+
+/// The most Megas a folder with `gigas` Gigas can legitimately hold, and
+/// the most Gigas one with `megas` Megas can: at best 10 Megas with 4
+/// Gigas, or 8 with 5. Both take a Diamond Straight Flush with QueenVrgoN
+/// and the abilities that fit 1900 Link Power (RE notes `docs/save.md`,
+/// "Legit Mega and Giga limits").
+fn legit_class_limits(megas: usize, gigas: usize) -> (usize, usize) {
+    (if gigas >= 5 { 8 } else { 10 }, if megas > 8 { 4 } else { 5 })
 }
 
 struct ChipsView<S> {
@@ -1753,6 +1786,18 @@ mod tests {
         ));
         save.set_folder_card(brother, 29, 0x123);
         assert_eq!(u16_at(&save.data, Save::profile(3) + 0x604 + 29 * 2), 0x123);
+    }
+
+    #[test]
+    fn legit_class_limits_trade_megas_for_gigas() {
+        assert_eq!(legit_class_limits(0, 0), (10, 5));
+        assert_eq!(legit_class_limits(8, 4), (10, 5));
+        assert_eq!(legit_class_limits(8, 5), (8, 5), "no more Megas at 5 Gigas");
+        assert_eq!(legit_class_limits(9, 4), (10, 4), "no fifth Giga past 8 Megas");
+        assert_eq!(legit_class_limits(10, 4), (10, 4));
+        assert_eq!(open_class_limits(8, 4), Some([(8, 5), (10, 4)]));
+        assert_eq!(open_class_limits(9, 1), None, "locked into 10 and 4");
+        assert_eq!(open_class_limits(2, 5), None, "locked into 8 and 5");
     }
 
     #[test]
