@@ -1438,6 +1438,20 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     fn pack_count(&self, id: usize, variant: usize) -> Option<usize> {
         (variant == 0 && id < NUM_LISTED_CARDS).then(|| self.save.card_count(id))
     }
+
+    /// The card list counts the copies in the save's four folders too;
+    /// the Card Box shows what's left (`func_ov112_02166e10`).
+    fn box_counts(&self) -> Vec<usize> {
+        let mut counts: Vec<usize> = (0..NUM_LISTED_CARDS).map(|card| self.save.card_count(card)).collect();
+        for folder in 0..NUM_FOLDERS {
+            for slot in 0..FOLDER_SIZE {
+                if let Some(count) = self.chip(folder, slot).and_then(|chip| counts.get_mut(chip.id)) {
+                    *count = count.saturating_sub(1);
+                }
+            }
+        }
+        counts
+    }
 }
 
 impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
@@ -2095,5 +2109,24 @@ mod tests {
         assert_eq!(u16_at(&back.data, CARD_LIST_ENTRIES + 4 + 2), 0xffff, "first got: takes the order counter");
         assert_eq!(u16_at(&back.data, CARD_LIST), 0xfffe);
         assert_eq!(back.folder_card(2, 29), 0x1ab);
+    }
+
+    #[test]
+    fn box_counts_leave_out_the_folders() {
+        use tango_gamesupport_common_dataview::save::ChipsView as _;
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, CARD_LIST, 0xffff);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        save.set_card_count(1, 3);
+        save.set_card_count(2, 1);
+        save.set_folder_card(0, 0, 1);
+        save.set_folder_card(3, 29, 1);
+        save.set_folder_card(1, 0, 2);
+        save.set_folder_card(1, 1, 2);
+        // A Brother's folder isn't the player's: its copies stay in the box.
+        save.set_folder_card(FIRST_BROTHER_FOLDER, 0, 1);
+        let counts = ChipsView { save: &save }.box_counts();
+        assert_eq!(counts[1], 1);
+        assert_eq!(counts[2], 0, "never below none");
     }
 }

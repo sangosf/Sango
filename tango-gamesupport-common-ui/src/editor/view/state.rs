@@ -313,21 +313,42 @@ pub enum LibrarySort {
     /// The raw chip index, where [`LibrarySort::Id`] is the game's own
     /// library order — only Star Force's cards offer it.
     Hex,
+    /// The game's own name order — only Star Force's cards.
+    Abcd,
+    /// White, Standard, Mega, Giga — only Star Force's cards.
+    Color,
+    /// Copies in the Card Box — only Star Force's cards.
+    Number,
 }
 
 impl LibrarySort {
     /// The orders a chip folder offers. [`LibrarySort::Hp`] is not
     /// among them: only BCC's chips carry HP, and its deck editor
     /// names the orders it offers itself.
-    pub const ALL: [LibrarySort; 7] = [
+    pub const ALL: [LibrarySort; 6] = [
         LibrarySort::Id,
-        LibrarySort::Hex,
         LibrarySort::Name,
         LibrarySort::Code,
         LibrarySort::Attack,
         LibrarySort::Element,
         LibrarySort::Mb,
     ];
+
+    /// The orders Star Force's Card Box offers, with Hex after ID.
+    pub const CARDS: [LibrarySort; 7] = [
+        LibrarySort::Id,
+        LibrarySort::Hex,
+        LibrarySort::Abcd,
+        LibrarySort::Color,
+        LibrarySort::Attack,
+        LibrarySort::Element,
+        LibrarySort::Number,
+    ];
+
+    /// The game starts these orders high to low.
+    pub fn starts_descending(self) -> bool {
+        matches!(self, LibrarySort::Attack | LibrarySort::Number)
+    }
 }
 
 /// Sort order for the navicust editor's palette pane.
@@ -695,7 +716,10 @@ impl State {
                 iced::Task::none()
             }
             Action::LibrarySortChanged(s) => {
-                self.library_sort = *s;
+                if self.library_sort != *s {
+                    self.library_sort = *s;
+                    self.library_descending = s.starts_descending();
+                }
                 iced::Task::none()
             }
             Action::LibraryDescendingChanged(d) => {

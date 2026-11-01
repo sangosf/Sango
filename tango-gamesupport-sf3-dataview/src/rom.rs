@@ -633,6 +633,8 @@ pub struct Assets {
     white_cards: Vec<[u16; 4]>,
     /// Each card's place in the game's "ID" order, by card ID - 1.
     card_order: Vec<u16>,
+    /// Each card's place in the game's "ABCD" order, by card ID - 1.
+    card_name_order: Vec<u16>,
     abilities: Vec<Ability>,
     noise_cards: Vec<NoiseCard>,
     mega_weapons: Vec<MegaWeapon>,
@@ -694,6 +696,8 @@ impl Assets {
         // u16 the "ID" order key (1-397, unique; 0 for unused IDs), then
         // a name key per language (RE notes docs/card_order.md).
         let card_order = infotbl(4).chunks_exact(14).map(|r| u16_at(r, 0)).collect();
+        let name_key = if offsets.japanese { 2 } else { 4 };
+        let card_name_order = infotbl(4).chunks_exact(14).map(|r| u16_at(r, name_key)).collect();
 
         // Each ability ID: an effect and a level (gAbilityEffects), the
         // effect's name and capacity record (14 bytes: u8 sort key, u8 group, u8
@@ -811,6 +815,7 @@ impl Assets {
             marks,
             white_cards,
             card_order,
+            card_name_order,
             abilities,
             noise_cards,
             mega_weapons,
@@ -1039,6 +1044,28 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
         let key = *self.assets.card_order.get(self.id - 1)?;
         (key != 0).then_some(key as usize)
     }
+
+    /// Where the Card Box lists the card when it sorts by ABCD.
+    fn library_name_order(&self) -> Option<usize> {
+        let key = *self.assets.card_name_order.get(self.id - 1)?;
+        (key != 0).then_some(key as usize)
+    }
+
+    /// The Card Box's Color sort: White, Standard, Mega, Giga.
+    fn library_color(&self) -> usize {
+        (self.raw()[0] & 0x3) as usize
+    }
+
+    /// The Card Box's Attack sort counts a card as 0 when it doesn't
+    /// show its attack (flag 0x0001 clear or 0x4000 set).
+    fn library_attack(&self) -> u32 {
+        let flags = u16::from_le_bytes([self.raw()[2], self.raw()[3]]);
+        if flags & 0x0001 != 0 && flags & 0x4000 == 0 {
+            self.attack_power()
+        } else {
+            0
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1114,6 +1141,7 @@ mod tests {
             assert_eq!(card(0x001).attack_power(), 40);
             assert_eq!(assets.chip_is_legal(0x0c4), !joker);
             assert_eq!(card(0x0ce).library_sort_order(), Some(397));
+            assert_eq!(card(0x001).library_name_order(), Some(90));
             assert_eq!(card(0x0ce).name().as_deref(), Some("メテオオブクリムゾン"));
             assert_eq!(card(0x0cf).name().as_deref(), Some("アシッドイリーガル"));
             assert!(card(0x0cf).description().is_some_and(|d| d.starts_with("ぼうそうしたアシッドが")));
@@ -1187,6 +1215,11 @@ mod tests {
         assert_eq!(card(0x001).library_sort_order(), Some(1));
         assert_eq!(card(0x110).library_sort_order(), Some(4));
         assert_eq!(card(0x0ce).library_sort_order(), Some(397));
+        assert_eq!(card(0x001).library_name_order(), Some(70));
+        // Flag 0x0001 clear: the Attack sort takes 0x072 as 0.
+        assert_eq!(card(0x072).attack_power(), 100);
+        assert_eq!(card(0x072).library_attack(), 0);
+        assert_eq!(card(0x001).library_attack(), 40);
         assert_eq!(card(0x0ce).name().as_deref(), Some("CrmsnMteor"));
         assert_eq!(card(0x0cf).name().as_deref(), Some("AcidArrest"));
         assert_eq!(

@@ -329,6 +329,11 @@ pub trait ChipsView {
         let _ = variant;
         None
     }
+    /// How many of each chip sit outside the folders, by chip ID, where
+    /// the game counts them that way (empty elsewhere).
+    fn box_counts(&self) -> Vec<usize> {
+        Vec::new()
+    }
 }
 
 /// The folder an editor shows: `folder` when it names one of the

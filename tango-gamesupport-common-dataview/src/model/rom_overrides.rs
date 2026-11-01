@@ -87,6 +87,15 @@ impl<'a> crate::rom::Chip for OverridenChip<'a> {
     fn library_sort_order(&self) -> Option<usize> {
         self.chip.library_sort_order()
     }
+    fn library_name_order(&self) -> Option<usize> {
+        self.chip.library_name_order()
+    }
+    fn library_color(&self) -> usize {
+        self.chip.library_color()
+    }
+    fn library_attack(&self) -> u32 {
+        self.chip.library_attack()
+    }
 }
 
 pub struct OverridenNavicustPart<'a> {

@@ -677,17 +677,15 @@ fn render_build_violation_reasons(
 }
 
 /// The orders the library offers: not by code when the chips have
-/// none, nor by MB when they carry none; by raw index (Hex) only for
-/// Star Force's cards.
+/// none, nor by MB when they carry none. Star Force's cards offer the
+/// game's Card Box orders.
 fn library_sorts(assets: &crate::editor::Assets) -> Vec<LibrarySort> {
+    if assets.chips_are_cards() {
+        return LibrarySort::CARDS.to_vec();
+    }
     LibrarySort::ALL
         .into_iter()
-        .filter(|s| match s {
-            LibrarySort::Code => !assets.chips_are_cards(),
-            LibrarySort::Hex => assets.chips_are_cards(),
-            LibrarySort::Mb => assets.chips_have_mb(),
-            _ => true,
-        })
+        .filter(|s| *s != LibrarySort::Mb || assets.chips_have_mb())
         .collect()
 }
 
@@ -704,10 +702,13 @@ pub fn library_sort_label(sort: LibrarySort, lang: &LanguageIdentifier) -> Strin
         LibrarySort::Mb => t!(lang, "folder-sort-mb"),
         LibrarySort::Hp => t!(lang, "folder-sort-hp"),
         LibrarySort::Hex => t!(lang, "folder-sort-hex"),
+        LibrarySort::Abcd => t!(lang, "folder-sort-abcd"),
+        LibrarySort::Color => t!(lang, "folder-sort-color"),
+        LibrarySort::Number => t!(lang, "folder-sort-number"),
     }
 }
 
-/// The library's rows in `sort` order, back to front when `descending`.
+/// The library's rows in `sort` order, high to low when `descending`.
 fn sorted_library_entries(
     loaded: &OpenSave,
     sort: LibrarySort,
@@ -719,12 +720,19 @@ fn sorted_library_entries(
         id: usize,
         /// The game's own "ID" order, where the ROM gives one.
         order: usize,
+        name_order: usize,
         name: String,
         code: ChipCode,
         atk: u32,
         elem: usize,
         mb: u8,
+        color: usize,
+        count: usize,
     }
+    let box_counts = match (sort, loaded.save.view_chips()) {
+        (LibrarySort::Number, Some(chips_view)) => chips_view.box_counts(),
+        _ => Vec::new(),
+    };
     let mut rows: Vec<E> = Vec::new();
     for id in 0..assets.num_chips() {
         if !loaded.chip_is_legal(id) {
@@ -732,7 +740,7 @@ fn sorted_library_entries(
         }
         let Some(info) = assets.chip(id) else { continue };
         let Some(name) = info.name() else { continue };
-        let (atk, elem, mb) = (info.attack_power(), info.element(), info.mb());
+        let (atk, elem, mb) = (info.library_attack(), info.element(), info.mb());
         // One row per valid code (e.g. Cannon A / Cannon B / Cannon *).
         // The game/patch legality ranges decide which chip ids are offered;
         // inventory counts do not constrain the editor palette.
@@ -741,36 +749,42 @@ fn sorted_library_entries(
             rows.push(E {
                 id,
                 order: info.library_sort_order().unwrap_or(id),
+                name_order: info.library_name_order().unwrap_or(id),
                 name: name.clone(),
                 code,
                 atk,
                 elem,
                 mb,
+                color: info.library_color(),
+                count: box_counts.get(id).copied().unwrap_or(0),
             });
         }
     }
     // All ties fall back to the game's ID order, then (id, code), so the
-    // order stays stable.
+    // order stays stable. Like the game's, they stay that way round when
+    // `descending`.
     let cmp: fn(&E, &E) -> Ordering = match sort {
+        LibrarySort::Id => |a, b| a.order.cmp(&b.order),
         // The BN folders have no chip HP to sort on; only BCC offers
         // the option, and it sorts its own library.
-        LibrarySort::Id | LibrarySort::Hp => |_a, _b| Ordering::Equal,
+        LibrarySort::Hp => |_a, _b| Ordering::Equal,
         LibrarySort::Name => |a, b| a.name.cmp(&b.name),
         LibrarySort::Code => |a, b| a.code.cmp(&b.code),
         LibrarySort::Attack => |a, b| a.atk.cmp(&b.atk),
         LibrarySort::Element => |a, b| a.elem.cmp(&b.elem),
         LibrarySort::Mb => |a, b| a.mb.cmp(&b.mb),
         LibrarySort::Hex => |a, b| a.id.cmp(&b.id),
+        LibrarySort::Abcd => |a, b| a.name_order.cmp(&b.name_order),
+        LibrarySort::Color => |a, b| a.color.cmp(&b.color),
+        LibrarySort::Number => |a, b| a.count.cmp(&b.count),
     };
     rows.sort_by(|a, b| {
-        cmp(a, b)
+        let ordered = if descending { cmp(b, a) } else { cmp(a, b) };
+        ordered
             .then(a.order.cmp(&b.order))
             .then(a.id.cmp(&b.id))
             .then(a.code.cmp(&b.code))
     });
-    if descending {
-        rows.reverse();
-    }
     rows.into_iter().map(|e| (e.id, e.name, e.code)).collect()
 }
 

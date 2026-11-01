@@ -61,6 +61,18 @@ pub trait Chip {
     fn mb(&self) -> u8;
     fn attack_power(&self) -> u32;
     fn library_sort_order(&self) -> Option<usize>;
+    /// Where the game's own name sort lists the chip, if it has one.
+    fn library_name_order(&self) -> Option<usize> {
+        None
+    }
+    /// The chip's rank in a game that sorts by card color.
+    fn library_color(&self) -> usize {
+        0
+    }
+    /// The attack the game's Attack sort goes by.
+    fn library_attack(&self) -> u32 {
+        self.attack_power()
+    }
 }
 
 pub struct PatchCard56Effect {
