@@ -46,6 +46,8 @@ pub enum Action {
     /// Show (and edit) this folder instead of the equipped one. Only a
     /// game that offers a folder pick (Star Force 3) sends it.
     ShowFolder(usize),
+    /// Switch the Brother Folders tab between Simple and Advanced.
+    SetBrotherFoldersAdvanced(bool),
     CopyTab(Tab),
     CopyTabImage(Tab),
     /// Embedder-defined "start single-player here" action.

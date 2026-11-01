@@ -5,6 +5,7 @@
 //! Miscellaneous tabs.
 
 mod abilities;
+mod brother_folders;
 mod brothers;
 mod folders;
 mod miscellaneous;
@@ -71,7 +72,10 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::render(lang, loaded),
             Tab::Purpose => purpose::render(lang, loaded),
             Tab::WhiteCards => white_cards::render(lang, loaded),
-            Tab::BrotherFolders => sv::render_standard(lang, Tab::Folder, loaded, opts),
+            Tab::BrotherFolders if opts.brother_folders_advanced => {
+                sv::render_standard(lang, Tab::Folder, loaded, opts)
+            }
+            Tab::BrotherFolders => brother_folders::render(lang, loaded),
             Tab::Miscellaneous => miscellaneous::render(lang, loaded),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
@@ -90,7 +94,10 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
             Tab::Purpose => purpose::render_edit(lang, loaded, state),
             Tab::WhiteCards => white_cards::render_edit(lang, loaded, state),
-            Tab::BrotherFolders => sv::render_standard_edit(lang, Tab::Folder, loaded, state),
+            Tab::BrotherFolders if state.brother_folders_advanced => {
+                sv::render_standard_edit(lang, Tab::Folder, loaded, state)
+            }
+            Tab::BrotherFolders => brother_folders::render_edit(lang, loaded, state),
             Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
@@ -103,7 +110,10 @@ impl GameSaveEditor for Ui {
             Tab::Brothers => brothers::as_text(loaded),
             Tab::Purpose => purpose::as_text(lang, loaded),
             Tab::WhiteCards => white_cards::as_text(lang, loaded),
-            Tab::BrotherFolders => sv::standard_as_text(lang, Tab::Folder, loaded, opts),
+            Tab::BrotherFolders if opts.brother_folders_advanced => {
+                sv::standard_as_text(lang, Tab::Folder, loaded, opts)
+            }
+            Tab::BrotherFolders => brother_folders::as_text(lang, loaded),
             tab => sv::standard_as_text(lang, tab, loaded, opts),
         }
     }
@@ -123,7 +133,9 @@ impl GameSaveEditor for Ui {
     ) -> iced::Element<'a, Action> {
         let card = match (abilities::save_of(loaded), tab) {
             (Some(save), Some(Tab::Folder)) => folders::controls(lang, save, state.folder, editing),
-            (Some(_), Some(Tab::BrotherFolders)) => folders::brother_controls(lang, state.folder),
+            (Some(_), Some(Tab::BrotherFolders)) => {
+                folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
+            }
             _ => iced::widget::Space::new().into(),
         };
         tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)

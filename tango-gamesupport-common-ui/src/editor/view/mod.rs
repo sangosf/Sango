@@ -363,7 +363,12 @@ pub fn view<'a>(
         // controls that actually appeared slide in. Suppressed while the
         // edit-mode morph runs — the whole tail is moving then.
         let prev_kinds = state.prev_tab.map(|p| extra_kinds(p)).unwrap_or_default();
+        // Simple Brother Folders has no folder to group.
+        let simple_brothers = active == Tab::BrotherFolders && !state.brother_folders_advanced;
         for kind in extra_kinds(active) {
+            if simple_brothers && kind == ExtraKind::FolderGroup {
+                continue;
+            }
             let el = render_extra(lang, state, active, kind, loaded.assets.chips_are_cards());
             let carried = enter_from.x != 0.0 && prev_kinds.contains(&kind);
             let el = if edit_swap.is_some() || carried {
@@ -418,6 +423,7 @@ pub fn view<'a>(
             } else {
                 let opts = RenderOpts {
                     folder_grouped: state.folder_grouped,
+                    brother_folders_advanced: state.brother_folders_advanced,
                     folder: state.folder,
                 };
                 let body = loaded.save_editor.render(lang, active, loaded, opts);

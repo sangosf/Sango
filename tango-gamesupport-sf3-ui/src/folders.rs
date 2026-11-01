@@ -3,7 +3,8 @@
 //! folder view shows and edits. In edit mode the bar also renames the
 //! folder, equips it, and marks it as a Transformation Archive folder,
 //! which the game doesn't let you edit or hold to the folder rules. The
-//! Brother Folders tab's bar only has its own dropdown.
+//! Brother Folders tab's bar picks Simple or Advanced, and in Advanced the
+//! Brother.
 
 use std::sync::Arc;
 
@@ -20,6 +21,7 @@ use unic_langid::LanguageIdentifier;
 
 const PICKER_WIDTH: f32 = 210.0;
 const NAME_FIELD_WIDTH: f32 = 130.0;
+const MODE_PICKER_WIDTH: f32 = 130.0;
 /// The bar's controls: as tall as its Edit and Save buttons, so the bar
 /// keeps its height from tab to tab.
 const CONTROL_PADDING: [f32; 2] = [4.0, 10.0];
@@ -54,8 +56,36 @@ fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
     }
 }
 
-/// The Brother Folders tab's bar: which Brother's folder `folder` shows.
-pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>) -> Element<'a, Action> {
+/// The Brother Folders tab's mode, for its dropdown.
+#[derive(Clone, PartialEq, Eq)]
+struct Mode {
+    advanced: bool,
+    label: String,
+}
+
+impl std::fmt::Display for Mode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// The Brother Folders tab's bar: the mode and, in Advanced, which
+/// Brother's folder `folder` shows.
+pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, advanced: bool) -> Element<'a, Action> {
+    let modes = vec![
+        Mode { advanced: false, label: t!(lang, "sf3-brother-folders-simple") },
+        Mode { advanced: true, label: t!(lang, "sf3-brother-folders-advanced") },
+    ];
+    let current = modes.iter().find(|m| m.advanced == advanced).cloned();
+    let mode = pick_list(modes, current, |m: Mode| Action::SetBrotherFoldersAdvanced(m.advanced))
+        .padding(CONTROL_PADDING)
+        .text_size(TEXT_BODY)
+        .width(Length::Fixed(MODE_PICKER_WIDTH))
+        .style(widgets::chunky_pick_list);
+    let mut controls = row![mode].spacing(12).align_y(Alignment::Center);
+    if !advanced {
+        return container(controls).padding([0.0, 6.0]).into();
+    }
     let choices: Vec<Choice> = (0..NUM_BROTHER_FOLDERS)
         .map(|brother| Choice {
             folder: FIRST_BROTHER_FOLDER + brother,
@@ -68,7 +98,8 @@ pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>) ->
         .text_size(TEXT_BODY)
         .width(Length::Fixed(PICKER_WIDTH))
         .style(widgets::chunky_pick_list);
-    container(picker).padding([0.0, 6.0]).into()
+    controls = controls.push(picker);
+    container(controls).padding([0.0, 6.0]).into()
 }
 
 /// The bar's controls for the shown folder (`folder`, else the equipped

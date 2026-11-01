@@ -363,15 +363,7 @@ pub fn render_folder_edit<'a>(
 
     // ----- Right pane: the chip library -----
     let chips_have_mb = loaded.assets.chips_have_mb();
-    let filter = edit.library_filter.to_lowercase();
-    let mut lib_list = column![].spacing(1).padding(0);
-    let mut shown = 0usize;
-    // Only Star Force's card library offers the direction toggle.
-    let descending = state.library_descending && loaded.assets.chips_are_cards();
-    for (id, name, code) in sorted_library_entries(loaded, state.library_sort, descending) {
-        if !filter.is_empty() && !name.to_lowercase().contains(filter.as_str()) {
-            continue;
-        }
+    let library = library_pane(lang, loaded, state, |id, name, code, shown| {
         // A full folder and any addition that would violate a folder limit are
         // disabled with the same gray wash. The tooltip explains the reason.
         let full = filled >= folder_size;
@@ -381,7 +373,7 @@ pub fn render_folder_edit<'a>(
             usage.chip_issues(loaded.assets.as_ref(), id, &limits, 1)
         };
         let addable = !full && issues.is_empty();
-        lib_list = lib_list.push(library_entry_row(
+        Some(library_entry_row(
             lang,
             loaded,
             id,
@@ -391,8 +383,36 @@ pub fn render_folder_edit<'a>(
             chips_have_mb,
             issues,
             addable,
-        ));
-        shown += 1;
+        ))
+    });
+    editor_panes(folder_pane, library)
+}
+
+/// The editors' chip library pane: the search and sort header over the
+/// matching entries, each row what `row` (id, name, code, row number)
+/// makes of it, `None` leaving it out.
+pub fn library_pane<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    state: &'a State,
+    row: impl Fn(usize, String, crate::dataview::save::ChipCode, usize) -> Option<Element<'a, Action>>,
+) -> Element<'a, Action> {
+    let Some(edit) = state.editing.as_ref() else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let filter = edit.library_filter.to_lowercase();
+    let mut lib_list = column![].spacing(1).padding(0);
+    let mut shown = 0usize;
+    // Only Star Force's card library offers the direction toggle.
+    let descending = state.library_descending && loaded.assets.chips_are_cards();
+    for (id, name, code) in sorted_library_entries(loaded, state.library_sort, descending) {
+        if !filter.is_empty() && !name.to_lowercase().contains(filter.as_str()) {
+            continue;
+        }
+        if let Some(entry) = row(id, name, code, shown) {
+            lib_list = lib_list.push(entry);
+            shown += 1;
+        }
     }
     let lib_header = sorted_library_header(
         lang,
@@ -412,7 +432,7 @@ pub fn render_folder_edit<'a>(
             .chips_are_cards()
             .then_some((descending, Action::LibraryDescendingChanged as fn(bool) -> Action)),
     );
-    editor_panes(folder_pane, editor_pane(lib_header, lib_list))
+    editor_pane(lib_header, lib_list)
 }
 
 /// chip's full stats (element / code / ATK / MB, like the read-only
@@ -515,13 +535,7 @@ fn library_entry_row<'a>(
     issues: Vec<BuildViolationKind>,
     addable: bool,
 ) -> Element<'a, Action> {
-    use crate::widgets;
     let info = loaded.assets.chip(chip_id);
-    let accent = class_accent(
-        info.as_ref().map(|i| i.class()),
-        info.as_ref().map(|i| i.dark()).unwrap_or(false),
-    );
-    let [element, atk, mb] = chip_stat_cells(loaded, chip_id, chips_have_mb);
     let issue = if !issues.is_empty() {
         let cards = loaded.assets.chips_are_cards();
         let mut reasons: Vec<String> = vec![];
@@ -539,6 +553,48 @@ fn library_entry_row<'a>(
     } else {
         None
     };
+    let standard = info
+        .as_ref()
+        .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
+    let on_right = (addable && standard && loaded.assets.chips_are_cards()).then_some(Action::AddChipCopies {
+        chip_id,
+        code,
+        copies: STANDARD_CARD_COPIES,
+    });
+    library_row(
+        loaded,
+        chip_id,
+        name,
+        code,
+        row_idx,
+        chips_have_mb,
+        issue,
+        addable.then_some(Action::AddChip { chip_id, code }),
+        on_right,
+    )
+}
+
+/// One library entry: pressing the row sends `on_press`, right-clicking it
+/// `on_right`. Without `on_press` it is washed out, `issue` saying why.
+pub fn library_row<'a>(
+    loaded: &'a OpenSave,
+    chip_id: usize,
+    name: String,
+    code: crate::dataview::save::ChipCode,
+    row_idx: usize,
+    chips_have_mb: bool,
+    issue: Option<String>,
+    on_press: Option<Action>,
+    on_right: Option<Action>,
+) -> Element<'a, Action> {
+    use crate::widgets;
+    let info = loaded.assets.chip(chip_id);
+    let accent = class_accent(
+        info.as_ref().map(|i| i.class()),
+        info.as_ref().map(|i| i.dark()).unwrap_or(false),
+    );
+    let [element, atk, mb] = chip_stat_cells(loaded, chip_id, chips_have_mb);
+    let addable = on_press.is_some();
 
     let mut inner = row![
         chip_icon(loaded, Some(chip_id)),
@@ -577,20 +633,13 @@ fn library_entry_row<'a>(
         .height(Length::Shrink)
         .align_y(Alignment::Center);
     let body = button(content).width(Fill).padding(0);
-    let mut body = body.style(widgets::list_item(false, row_idx));
-    if addable {
-        body = body.on_press(Action::AddChip { chip_id, code });
-    }
+    let body = body.style(widgets::list_item(false, row_idx)).on_press_maybe(on_press);
     // Unavailable choices use a translucent pane-coloured wash over the whole
     // row, whether the folder is full or the addition would violate a limit.
     let row_el: Element<'a, Action> = if addable {
-        let standard = info.as_ref().is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
-        if standard && loaded.assets.chips_are_cards() {
-            iced::widget::mouse_area(body)
-                .on_right_press(Action::AddChipCopies { chip_id, code, copies: STANDARD_CARD_COPIES })
-                .into()
-        } else {
-            body.into()
+        match on_right {
+            Some(action) => iced::widget::mouse_area(body).on_right_press(action).into(),
+            None => body.into(),
         }
     } else {
         stack![

@@ -74,6 +74,8 @@ const FIRST_BROTHER_FOLDER: usize = 4;
 #[derive(Default, Clone, Copy)]
 pub struct RenderOpts {
     pub folder_grouped: bool,
+    /// The Brother Folders tab's mode ([`State::brother_folders_advanced`]).
+    pub brother_folders_advanced: bool,
     /// The folder shown ([`State::folder`]).
     pub folder: Option<usize>,
 }
@@ -98,6 +100,9 @@ pub struct State {
     /// The other side's folder pick: the Brother folder on every tab but
     /// [`Tab::BrotherFolders`], where it holds the Folder tab's pick.
     pub parked_folder: Option<usize>,
+    /// The Brother Folders tab shows whole folders, one at a time, instead
+    /// of its Simple list of each Brother's Mega and Giga.
+    pub brother_folders_advanced: bool,
     pub body_scroll_id: iced::widget::Id,
     /// Id of the sub-tab strip scrollable, so [`Action::SelectTab`] can
     /// `snap_to` it (resetting its horizontal scroll to the start, in lockstep
@@ -246,6 +251,7 @@ impl State {
             folder_grouped: true,
             folder: None,
             parked_folder: Some(FIRST_BROTHER_FOLDER),
+            brother_folders_advanced: false,
             body_scroll_id: iced::widget::Id::unique(),
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
@@ -463,6 +469,7 @@ impl State {
         self.folder_grouped = other.folder_grouped;
         self.folder = other.folder;
         self.parked_folder = other.parked_folder;
+        self.brother_folders_advanced = other.brother_folders_advanced;
         self.library_sort = other.library_sort;
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
@@ -654,6 +661,10 @@ impl State {
                 if let Some(edit) = self.editing.as_mut() {
                     edit.tags = tags;
                 }
+                iced::Task::none()
+            }
+            Action::SetBrotherFoldersAdvanced(advanced) => {
+                self.brother_folders_advanced = *advanced;
                 iced::Task::none()
             }
             Action::TabScrolled(x) => {
@@ -944,6 +955,7 @@ impl State {
             Action::CopyTab(tab) => {
                 let opts = RenderOpts {
                     folder_grouped: self.folder_grouped,
+                    brother_folders_advanced: self.brother_folders_advanced,
                     folder: self.folder,
                 };
                 // Only a copy that actually produced text earns the
