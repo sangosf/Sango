@@ -84,6 +84,13 @@ pub enum Action {
         chip_id: usize,
         code: crate::dataview::save::ChipCode,
     },
+    /// Library pane: add this chip+code until the folder holds `copies`
+    /// of it or is full.
+    AddChipCopies {
+        chip_id: usize,
+        code: crate::dataview::save::ChipCode,
+        copies: usize,
+    },
     /// Folder pane: empty `slot`.
     RemoveChip {
         slot: usize,

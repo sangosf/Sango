@@ -129,6 +129,10 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
     container(body).width(Fill).style(crate::widgets::pane).into()
 }
 
+/// How many copies of a Standard card right-clicking it in the library
+/// builds up to: as many as a Star Force folder can hold.
+const STANDARD_CARD_COPIES: usize = 5;
+
 /// Editable folder view: the folder (left) beside the chip library
 /// (right). The left pane lists the 30 raw slots — each filled slot can
 /// be removed or marked REG/TAG; the right pane lists every selectable
@@ -272,7 +276,7 @@ pub fn render_folder_edit<'a>(
         ),
         filled < folder_size && chips_view.folder_checked(folder_idx),
     );
-    let header_row = row![
+    let mut header_row = row![
         text(t!(lang, "folder-edit-folder")).size(TEXT_BODY),
         count,
         Space::new().width(Fill),
@@ -280,6 +284,13 @@ pub fn render_folder_edit<'a>(
     ]
     .spacing(8)
     .align_y(Alignment::Center);
+    if assets.chips_are_cards() {
+        header_row = header_row.push(
+            text(t!(lang, "folder-edit-copies-tip"))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style),
+        );
+    }
     // Second line (only for navis with folder limits): mega/dark/giga usage vs
     // their caps (red when over) plus the Regular/Tag memory budgets.
     let stats_row = {
@@ -573,7 +584,14 @@ fn library_entry_row<'a>(
     // Unavailable choices use a translucent pane-coloured wash over the whole
     // row, whether the folder is full or the addition would violate a limit.
     let row_el: Element<'a, Action> = if addable {
-        body.into()
+        let standard = info.as_ref().is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
+        if standard && loaded.assets.chips_are_cards() {
+            iced::widget::mouse_area(body)
+                .on_right_press(Action::AddChipCopies { chip_id, code, copies: STANDARD_CARD_COPIES })
+                .into()
+        } else {
+            body.into()
+        }
     } else {
         stack![
             body,

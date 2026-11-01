@@ -895,6 +895,7 @@ impl State {
             | Action::SetDeckChip { .. }
             | Action::ClearDeckChip { .. }
             | Action::AddChip { .. }
+            | Action::AddChipCopies { .. }
             | Action::RemoveChip { .. }
             | Action::ReorderChips(_)
             | Action::ClearFolder
@@ -1010,6 +1011,13 @@ impl State {
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::AddChip {
                     chip_id: *chip_id,
                     code: *code,
+                })))
+            }
+            Action::AddChipCopies { chip_id, code, copies } => {
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::AddChipCopies {
+                    chip_id: *chip_id,
+                    code: *code,
+                    copies: *copies,
                 })))
             }
             Action::RemoveChip { slot } => {

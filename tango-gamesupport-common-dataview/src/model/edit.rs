@@ -23,6 +23,13 @@ pub enum ChipEdit {
         chip_id: usize,
         code: crate::save::ChipCode,
     },
+    /// Fill empty slots of a fixed-slot folder with chip `chip_id` until
+    /// it holds `copies` of it or has no empty slot left.
+    AddChipCopies {
+        chip_id: usize,
+        code: crate::save::ChipCode,
+        copies: usize,
+    },
     /// Empty `slot`.
     RemoveChip { slot: usize },
     /// Reorder: move the chip at `from` to `to` (an ordered move that shifts
@@ -313,6 +320,13 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
                 regular.map(remap),
                 tags.map(|[a, b]| [remap(a), remap(b)]),
             );
+        }
+        ChipEdit::AddChipCopies { chip_id, code, copies } => {
+            let held = folder.iter().flatten().filter(|c| c.id == chip_id).count();
+            let gaps = (0..folder_size).filter(|&i| folder[i].is_none());
+            for slot in gaps.take(copies.saturating_sub(held)) {
+                chips.set_chip(folder_idx, slot, Chip { id: chip_id, code });
+            }
         }
         ChipEdit::RemoveChip { slot } => {
             if chips.fixed_slots() {

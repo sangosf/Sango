@@ -22,6 +22,7 @@ folder-edit-navi = Navi { $used } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
 folder-edit-limits-or = or
+folder-edit-copies-tip = Pro tip: Right-clicking a Standard card adds 5 copies of it.
 folder-edit-dark = Dark { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB
