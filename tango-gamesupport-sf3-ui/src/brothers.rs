@@ -409,8 +409,8 @@ fn message_input<'a>(save: &Save, profile: usize) -> Element<'a, Action> {
     column![line(&first, second.clone(), true), line(&second, first.clone(), false)].spacing(4).into()
 }
 
-/// A profile's page: its text fields and Noise form, its numbers, then
-/// its flavor text.
+/// A profile's page: a Brother's game version, its text fields and Noise
+/// form, its numbers, then its flavor text.
 fn page<'a>(
     lang: &'a LanguageIdentifier,
     save: &'a Save,
@@ -435,7 +435,21 @@ fn page<'a>(
     let pair = |a: ProfileNumber, b: ProfileNumber| -> Element<'a, Action> {
         row![number_input(save, edit, profile, a), number_input(save, edit, profile, b)].spacing(8).into()
     };
-    let fields = column![
+    // The game version first. Mega Man's own is the cart's; only a
+    // Brother's can change.
+    let mut fields = column![].spacing(12);
+    if profile != 0 {
+        fields = fields.push(field_row(
+            t!(lang, "brother-field-version"),
+            t!(lang, "brother-hint-version"),
+            // The picker, then the version's icon.
+            row![version_input(lang, save, profile), version_icon(save.profile_version(profile), 2.0)]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+        ));
+    }
+    let fields = fields.extend([
         field_row(
             t!(lang, "brother-field-name"),
             chars(ProfileText::Name),
@@ -469,22 +483,7 @@ fn page<'a>(
             .align_y(Alignment::Center)
             .into()
         ),
-    ]
-    .spacing(12);
-    // Mega Man's own version is the cart's; only a Brother's can change.
-    let fields = if profile == 0 {
-        fields
-    } else {
-        fields.push(field_row(
-            t!(lang, "brother-field-version"),
-            t!(lang, "brother-hint-version"),
-            // The picker, then the version's icon.
-            row![version_input(lang, save, profile), version_icon(save.profile_version(profile), 2.0)]
-                .spacing(12)
-                .align_y(Alignment::Center)
-                .into(),
-        ))
-    };
+    ]);
     let fields = fields.extend([
         field_row(
             t!(lang, "brother-field-link-power-shown"),
