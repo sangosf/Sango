@@ -1,4 +1,4 @@
-use super::folder::{chip_icon, chip_row, chip_stat_cells, class_accent, with_chip_tooltip, GroupedChip};
+use super::folder::{chip_icon, chip_row, chip_accent, chip_stat_cells, chip_tint, with_chip_tooltip, GroupedChip};
 use super::*;
 use sweeten::widget::{column, row, text_input};
 
@@ -186,10 +186,8 @@ fn abd_library_row<'a>(
 ) -> Element<'a, Action> {
     let info = loaded.assets.chip(id);
     let name = info.as_ref().and_then(|i| i.name()).unwrap_or_else(|| format!("#{id}"));
-    let accent = class_accent(
-        info.as_ref().map(|i| i.class()),
-        info.as_ref().map(|i| i.dark()).unwrap_or(false),
-    );
+    let accent = chip_accent(info.as_deref());
+    let tint = chip_tint(info.as_deref());
     let [element, atk, mb] = chip_stat_cells(loaded, None, id, chips_have_mb);
 
     let used_cell = abd_count_cell(t!(lang, "auto-battle-data-edit-used"), used, move |n| {
@@ -217,7 +215,7 @@ fn abd_library_row<'a>(
     with_chip_tooltip(
         loaded,
         Some(id),
-        accent,
+        tint,
         edit_row_wrap(inner.into(), accent, row_idx, None),
     )
 }

@@ -474,10 +474,8 @@ fn folder_slot_row<'a>(
     let chips_have_mb = assets.chips_have_mb();
     let chip_id = chip.as_ref().map(|c| c.id);
     let info = chip_id.and_then(|id| assets.chip(id));
-    let accent = class_accent(
-        info.as_ref().map(|i| i.class()),
-        info.as_ref().map(|i| i.dark()).unwrap_or(false),
-    );
+    let accent = chip_accent(info.as_deref());
+    let tint = chip_tint(info.as_deref());
 
     let mut inner = row![chip_icon(loaded, chip_id)].spacing(8).align_y(Alignment::Center);
     match chip.as_ref() {
@@ -534,7 +532,7 @@ fn folder_slot_row<'a>(
     // hovering the drag handle doesn't pop the chip card.
     let illegal = !issues.is_empty();
     let issue = render_build_violation_reasons(lang, loaded, &issues);
-    let tipped = with_chip_tooltip_issue(loaded, chip_id, accent, issue, inner.padding([3, 12]).into());
+    let tipped = with_chip_tooltip_issue(loaded, chip_id, tint, issue, inner.padding([3, 12]).into());
     edit_row_wrap_maybe_danger_text(tipped, accent, slot, leading, illegal)
 }
 
@@ -612,10 +610,8 @@ pub fn library_row<'a>(
 ) -> Element<'a, Action> {
     use crate::widgets;
     let info = loaded.assets.chip(chip_id);
-    let accent = class_accent(
-        info.as_ref().map(|i| i.class()),
-        info.as_ref().map(|i| i.dark()).unwrap_or(false),
-    );
+    let accent = chip_accent(info.as_deref());
+    let tint = chip_tint(info.as_deref());
     let [element, atk, mb] = chip_stat_cells(loaded, folder, chip_id, chips_have_mb);
     let addable = on_press.is_some();
 
@@ -680,7 +676,7 @@ pub fn library_row<'a>(
         ]
         .into()
     };
-    with_chip_tooltip_issue(loaded, Some(chip_id), accent, issue, row_el)
+    with_chip_tooltip_issue(loaded, Some(chip_id), tint, issue, row_el)
 }
 
 fn render_build_violation_reasons(
@@ -924,8 +920,8 @@ pub fn chip_row<M: 'static>(
 ) -> Element<'static, M> {
     let info = chip_id.and_then(|id| loaded.assets.chip(id));
     let chip_class = info.as_ref().map(|i| i.class());
-    let dark = info.as_ref().map(|i| i.dark()).unwrap_or(false);
-    let accent = class_accent(chip_class, dark);
+    let accent = chip_accent(info.as_deref());
+    let tint = chip_tint(info.as_deref());
     let is_empty_slot = chip_id.is_none();
     let illegal = !issues.is_empty();
 
@@ -1058,7 +1054,7 @@ pub fn chip_row<M: 'static>(
         loaded.chip_images.get(id).cloned().flatten()
     };
     let issue = render_build_violation_reasons(lang, loaded, &issues);
-    chip_popover_with_issue(card, image_handle, description, accent, issue)
+    chip_popover_with_issue(card, image_handle, description, tint, issue)
 }
 
 /// How card art of `source` pixels is filtered when fit into a `fit`-sized
@@ -1155,6 +1151,21 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) 
         Some(crate::dataview::rom::ChipClass::Giga) => Some(iced::Color::from_rgb8(0xc7, 0x53, 0x53)),
         _ => None,
     }
+}
+
+/// [`class_accent`] for a chip from the ROM, plus a stripe for SF3's
+/// White cards (Standard by every rule, which stay unstriped).
+pub fn chip_accent(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
+    match info.and_then(|i| i.standard_color()) {
+        Some(crate::dataview::rom::StandardColor::White) => Some(iced::Color::from_rgb8(0xc0, 0xc0, 0xc0)),
+        _ => chip_tint(info),
+    }
+}
+
+/// The popover tint for a chip from the ROM: its class color only, so
+/// Standard chips keep the plain popover even where they're striped.
+pub fn chip_tint(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
+    class_accent(info.map(|i| i.class()), info.is_some_and(|i| i.dark()))
 }
 
 /// 28×28 chip icon. Empty (`None`) renders a same-sized spacer so empty

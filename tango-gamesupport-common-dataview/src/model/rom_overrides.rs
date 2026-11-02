@@ -93,6 +93,9 @@ impl<'a> crate::rom::Chip for OverridenChip<'a> {
     fn library_color(&self) -> usize {
         self.chip.library_color()
     }
+    fn standard_color(&self) -> Option<crate::rom::StandardColor> {
+        self.chip.standard_color()
+    }
     fn library_attack(&self) -> u32 {
         self.chip.library_attack()
     }

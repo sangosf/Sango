@@ -49,6 +49,15 @@ pub enum ChipClass {
     ProgramAdvance,
 }
 
+/// The color a game draws a Standard-class chip in, where it colors them
+/// apart (SF3: White or Standard). Display only: every rule goes by
+/// [`ChipClass`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StandardColor {
+    White,
+    Standard,
+}
+
 pub trait Chip {
     fn name(&self) -> Option<String>;
     fn description(&self) -> Option<String>;
@@ -68,6 +77,11 @@ pub trait Chip {
     /// The chip's rank in a game that sorts by card color.
     fn library_color(&self) -> usize {
         0
+    }
+    /// The color of a Standard-class chip in a game that strips them;
+    /// `None` leaves the row to its class.
+    fn standard_color(&self) -> Option<StandardColor> {
+        None
     }
     /// The attack the game's Attack sort goes by.
     fn library_attack(&self) -> u32 {

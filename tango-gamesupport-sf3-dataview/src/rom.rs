@@ -1063,6 +1063,15 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
         (self.raw()[0] & 0x3) as usize
     }
 
+    /// White (color 0) or Standard (1), both Standard by every rule.
+    fn standard_color(&self) -> Option<tango_gamesupport_common_dataview::rom::StandardColor> {
+        match self.raw()[0] & 0x3 {
+            0 => Some(tango_gamesupport_common_dataview::rom::StandardColor::White),
+            1 => Some(tango_gamesupport_common_dataview::rom::StandardColor::Standard),
+            _ => None,
+        }
+    }
+
     /// The Card Box's Attack sort counts a card as 0 when it doesn't
     /// show its attack (flag 0x0001 clear or 0x4000 set).
     fn library_attack(&self) -> u32 {
