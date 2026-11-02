@@ -1151,8 +1151,8 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) 
         return Some(iced::Color::from_rgb8(0x4a, 0x55, 0x82));
     }
     match class {
-        Some(crate::dataview::rom::ChipClass::Mega) => Some(iced::Color::from_rgb8(0x52, 0x84, 0x9c)),
-        Some(crate::dataview::rom::ChipClass::Giga) => Some(iced::Color::from_rgb8(0xc4, 0x52, 0x84)),
+        Some(crate::dataview::rom::ChipClass::Mega) => Some(iced::Color::from_rgb8(0x44, 0x7f, 0xa4)),
+        Some(crate::dataview::rom::ChipClass::Giga) => Some(iced::Color::from_rgb8(0xc7, 0x53, 0x53)),
         _ => None,
     }
 }
