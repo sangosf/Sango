@@ -99,9 +99,115 @@ fn suit_rank_key(cart: &rom::Assets, number: u16) -> Option<(u8, u8)> {
     cart.noise_card(number as usize).map(|c| (c.suit, c.rank))
 }
 
+/// Battle Card whose art stands for each Noise Card (mostly the virus
+/// that drops that card), by Noise Card number; None = not matched yet.
+const NOISE_CARD_ART: [Option<u16>; 100] = [
+    Some(0x184), // 0x00 LeoKingdmN -> LeoKingdm[GX]
+    None, // 0x01 MoaianN
+    Some(0x0ac), // 0x02 TaursFireN -> TaursFire
+    Some(0x024), // 0x03 RaidN -> Buki1
+    None, // 0x04 MelamanderN
+    Some(0x036), // 0x05 KomaN -> MadFire1
+    Some(0x02d), // 0x06 DoomCountN -> TimeBomb1
+    Some(0x02a), // 0x07 Ku'iN -> BigDrop1
+    Some(0x01e), // 0x08 MettennaN -> GrandWave1
+    Some(0x0d6), // 0x09 BomN -> KiloBomb1
+    Some(0x0a3), // 0x0a JackCorvsN -> JackCorvs
+    None, // 0x0b HotRoaderN
+    None, // 0x0c BoodachN
+    Some(0x033), // 0x0d ScorcherN -> MechFlame1
+    None, // 0x0e BubbaDanceN
+    Some(0x0c1), // 0x0f SiriusN -> Sirius
+    Some(0x030), // 0x10 BoomN -> HeatUppr1
+    Some(0x159), // 0x11 LibraSclsN -> LibraScls
+    Some(0x060), // 0x12 MusashiN -> Bushido1
+    Some(0x00c), // 0x13 OmegaXCopyN -> BeastSlap1
+    None, // 0x14 RockyGN
+    None, // 0x15 HarpNoteN
+    Some(0x072), // 0x16 GrabityN -> BlackHole1
+    Some(0x0be), // 0x17 ApolloFlmN -> ApolloFlm
+    None, // 0x18 HareJetN
+    Some(0x03f), // 0x19 BlueSharkN -> SharkAtk1
+    Some(0x156), // 0x1a GenAurigaN -> GenAuriga
+    Some(0x05d), // 0x1b ChakramN -> BuzzSaw1
+    Some(0x0d9), // 0x1c SnoRollN -> SnoBall1
+    Some(0x09a), // 0x1d DiamndIceN -> DiamndIce
+    Some(0x01c), // 0x1e OctoNinjaN -> BlackInk
+    Some(0x0dc), // 0x1f PiranN -> PiranKss1
+    None, // 0x20 GooeyN
+    None, // 0x21 LuPelvisN
+    Some(0x183), // 0x22 PegasuMgcN -> PegasuMgc[GX]
+    Some(0x039), // 0x23 WibbledeeN -> WideWave1
+    Some(0x03c), // 0x24 StreamCancroN -> BubblHook1
+    Some(0x042), // 0x25 SpinguinN -> IceSpin1
+    None, // 0x26 Junk-ON
+    None, // 0x27 JammerN
+    Some(0x144), // 0x28 YetiBlzrdN -> YetiBlzrd
+    Some(0x063), // 0x29 BoneArcherN -> SkullArrw1
+    Some(0x06f), // 0x2a MalWizardN -> MalWizard1
+    Some(0x001), // 0x2b CannonBaseN -> Cannon
+    Some(0x147), // 0x2c PlesioSrfN -> PlesioSrf
+    Some(0x0a0), // 0x2d QueenVrgoN -> QueenVrgo
+    None, // 0x2e AirSquiggleN
+    Some(0x153), // 0x2f CancrBublN -> CancrBubl
+    Some(0x04b), // 0x30 VoltragonN -> ThndrHead1
+    Some(0x0bb), // 0x31 MoonDstryN -> MoonDstry
+    None, // 0x32 BoomBoltN
+    None, // 0x33 EyezN
+    Some(0x0d0), // 0x34 DarkReaperN -> Scythe1
+    Some(0x0b5), // 0x35 DrkPhntmN -> DrkPhntm
+    Some(0x048), // 0x36 ShockMummyN -> MummyHand1
+    Some(0x06c), // 0x37 NoiseWzrdN -> NoiseWzrd1
+    Some(0x066), // 0x38 BaseMortarN -> MadVulcn1
+    Some(0x016), // 0x39 GreatAxN -> GreatAxe
+    None, // 0x3a PeekabooN
+    Some(0x0b8), // 0x3b RogueN -> Rogue
+    None, // 0x3c McCleaverN
+    None, // 0x3d BellGongN
+    Some(0x027), // 0x3e SmilesN -> SmileCoin1
+    Some(0x04e), // 0x3f ZapperN -> FlashStrk1
+    Some(0x15c), // 0x40 CrwnThundrN -> CrwnThndr
+    None, // 0x41 LampisN
+    None, // 0x42 ZapAceN
+    None, // 0x43 HollowN
+    Some(0x097), // 0x44 SpadMgnesN -> SpadMgnes
+    Some(0x045), // 0x45 StealthN -> StlthLzr1
+    None, // 0x46 MageraN
+    Some(0x150), // 0x47 GeminSparkN -> GeminSprk
+    Some(0x069), // 0x48 MuDefenderN -> MuTech1
+    None, // 0x49 PrivateMopN
+    Some(0x0b2), // 0x4a WolfWoodsN -> WolfWoods
+    None, // 0x4b MonoSwordN
+    None, // 0x4c StormN
+    Some(0x057), // 0x4d GrassPollenN -> PollnShot1
+    None, // 0x4e KngFooKidN
+    Some(0x09d), // 0x4f ClubStrngN -> ClubStrng
+    None, // 0x50 MatJinnN
+    Some(0x0e2), // 0x51 PuffN -> PuffBlst1
+    Some(0x051), // 0x52 ArachnidN -> ArachAtk1
+    None, // 0x53 RhinoHornN
+    Some(0x14a), // 0x54 TerraCndrN -> TerraCndr
+    Some(0x021), // 0x55 CrowcarN -> JetAttack1
+    None, // 0x56 FlitN
+    Some(0x185), // 0x57 DragonSkyN -> DragonSky[GX]
+    Some(0x05a), // 0x58 NuttyN -> AcornBomb1
+    None, // 0x59 TropiCongaN
+    None, // 0x5a FokxN
+    None, // 0x5b MurianN
+    Some(0x14d), // 0x5c QnOphiucaN -> QnOphiuca
+    Some(0x054), // 0x5d ShuriKenN -> Shuriken1
+    Some(0x0af), // 0x5e CygnsWingN -> CygnsWing
+    Some(0x0a6), // 0x5f DreadJokrN -> DreadJokr
+    None, // 0x60 AndromedaN
+    Some(0x0a9), // 0x61 AcidAceN -> AcidAce
+    Some(0x0c8), // 0x62 Le MuN -> MuBarrier
+    Some(0x0ce), // 0x63 CrimsonDragnN -> CrmsnMteor
+];
+
 /// The effect's description on hover, `note` under it, with `issue`
-/// beneath.
+/// beneath, beside the card's art from [`NOISE_CARD_ART`].
 fn with_description<'a>(
+    loaded: &OpenSave,
     cart: &rom::Assets,
     card: &rom::NoiseCard,
     note: Option<String>,
@@ -116,7 +222,12 @@ fn with_description<'a>(
         description.push_str(&note);
     }
     let description = (!description.is_empty()).then_some(description);
-    folder::detail_popover_with_issue(inner, None, description, None, issue)
+    let image = NOISE_CARD_ART
+        .get(card.number as usize)
+        .copied()
+        .flatten()
+        .and_then(|id| loaded.chip_images.get(id as usize).cloned().flatten());
+    folder::detail_popover_with_issue(inner, image, description, None, issue)
 }
 
 fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Action> {
@@ -231,7 +342,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             .align_y(Alignment::Center)
             .padding([3, 12]);
         let row = edit_row_wrap(container(inner).into(), accent(card), i, None);
-        list = list.push(with_description(cart, card, None, None, row));
+        list = list.push(with_description(loaded, cart, card, None, None, row));
     }
     let cards = container(column![header, list])
         .width(Fill)
@@ -284,7 +395,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center)
                     .padding([3, 12]);
-                let inner = with_description(cart, card, None, None, inner.into());
+                let inner = with_description(loaded, cart, card, None, None, inner.into());
                 edit_row_wrap(inner, accent(card), slot, Some(drag_handle()))
             }
             None => {
@@ -360,7 +471,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .and_then(|r| cart.noise_card(r as usize))
             .map(|r| t!(lang, "noise-card-replaces", card = label(cart, r)));
         let on_add = next.filter(|_| issue.is_none()).map(set);
-        library = library.push(library_row(cart, card, shown, on_add, note, issue));
+        library = library.push(library_row(loaded, cart, card, shown, on_add, note, issue));
         shown += 1;
     }
     let library_header = sorted_library_header(
@@ -443,6 +554,7 @@ mod tests {
 /// equipped is washed out like the folder library's, its tooltip saying
 /// why.
 fn library_row<'a>(
+    loaded: &OpenSave,
     cart: &rom::Assets,
     card: &rom::NoiseCard,
     row_idx: usize,
@@ -493,7 +605,7 @@ fn library_row<'a>(
         ]
         .into()
     };
-    with_description(cart, card, note, issue, row)
+    with_description(loaded, cart, card, note, issue, row)
 }
 
 /// The tab as text: a card a line, then the Noise Hand.
