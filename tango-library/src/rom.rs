@@ -78,6 +78,10 @@ pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::
 
 fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::HashMap<GameRef, Vec<u8>> {
     let mut roms = std::collections::HashMap::new();
+    // Star Force 1 and 2 aren't playable, but SF3's editor draws some of
+    // their Battle Card art, read from their ROMs here.
+    #[cfg(feature = "gamesupport-sf3")]
+    let mut older = tango_gamesupport_sf3::dataview::older::Scan::default();
     for entry in listing.entries() {
         let mut buf = match storage.read(&entry.path) {
             Ok(b) => b,
@@ -88,10 +92,14 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
         };
         let Some(game) = crate::game::detect(&mut buf) else {
             log::debug!("rom scan: {}: not a recognized rom", entry.path.display());
+            #[cfg(feature = "gamesupport-sf3")]
+            older.offer(&buf);
             continue;
         };
         log::info!("rom scan: {}: {:?}", entry.path.display(), game.family_and_variant());
         roms.insert(game, buf);
     }
+    #[cfg(feature = "gamesupport-sf3")]
+    older.finish();
     roms
 }

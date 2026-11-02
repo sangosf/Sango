@@ -20,6 +20,11 @@ const FAT_OFFSET: usize = 0x48;
 const FAT_LEN: usize = 0x4c;
 const OVERLAY_TABLE_OFFSET: usize = 0x50;
 const OVERLAY_TABLE_LEN: usize = 0x54;
+/// Where the header keeps the ARM9 static image: its offset in the
+/// cart, the RAM address it loads at, and its stored length.
+const ARM9_OFFSET: usize = 0x20;
+const ARM9_RAM: usize = 0x28;
+const ARM9_LEN: usize = 0x2c;
 
 /// One overlay table entry, in bytes.
 const OVERLAY_ENTRY_SIZE: usize = 0x20;
@@ -104,6 +109,37 @@ impl Cart {
         data.resize(size, 0);
         Some(Overlay { ram, data })
     }
+
+    /// The ARM9 static image, decoded, with the address it loads at.
+    /// Some carts store its back part BLZ-compressed: the module
+    /// parameters, which end with the words 0xDEC00621 0x2106C0DE, hold
+    /// at +0x14 the RAM address where that part ends (0 when the image
+    /// is stored plain). `None` for an image outside the cart or one
+    /// that doesn't decode.
+    pub fn arm9(&self) -> Option<Overlay> {
+        let (offset, ram, len) = (
+            self.word(ARM9_OFFSET) as usize,
+            self.word(ARM9_RAM),
+            self.word(ARM9_LEN) as usize,
+        );
+        let raw = self.rom.get(offset..offset.checked_add(len)?)?;
+        const PARAMS_END: [u8; 8] = [0x21, 0x06, 0xc0, 0xde, 0xde, 0xc0, 0x06, 0x21];
+        let compressed_end = raw
+            .windows(8)
+            .position(|w| w == PARAMS_END)
+            .and_then(|at| at.checked_sub(0x1c))
+            .map(|params| word(raw, params + 0x14))
+            .unwrap_or(0);
+        let data = if compressed_end == 0 {
+            raw.to_vec()
+        } else {
+            let end = compressed_end.checked_sub(ram)? as usize;
+            let mut data = blz_decode(raw.get(..end)?)?;
+            data.extend_from_slice(raw.get(end..)?);
+            data
+        };
+        Some(Overlay { ram, data })
+    }
 }
 
 /// An overlay's decompressed image, with the address it loads at — the
@@ -122,6 +158,11 @@ impl Overlay {
         addr.checked_sub(self.ram)
             .and_then(|off| self.data.get(off as usize..))
             .unwrap_or(&[])
+    }
+
+    /// The whole decoded image, from the address it loads at.
+    pub fn bytes(&self) -> &[u8] {
+        &self.data
     }
 }
 

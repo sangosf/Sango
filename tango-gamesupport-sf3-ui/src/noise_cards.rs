@@ -5,7 +5,8 @@
 //! the left, all 100 cards on the right. Under the cards, their Noise
 //! Hand: the hand they make and what it adds.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
@@ -19,6 +20,7 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{with_noise_card, SetNoiseCards};
 use tango_gamesupport_sf3_dataview::noise::{self, Hand};
+use tango_gamesupport_sf3_dataview::older;
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_NOISE_SLOTS};
 use unic_langid::LanguageIdentifier;
@@ -99,110 +101,149 @@ fn suit_rank_key(cart: &rom::Assets, number: u16) -> Option<(u8, u8)> {
     cart.noise_card(number as usize).map(|c| (c.suit, c.rank))
 }
 
-/// Battle Card whose art stands for each Noise Card (mostly the virus
-/// that drops that card), by Noise Card number; None = not matched yet.
-const NOISE_CARD_ART: [Option<u16>; 100] = [
-    Some(0x184), // 0x00 LeoKingdmN -> LeoKingdm[GX]
-    None, // 0x01 MoaianN
-    Some(0x0ac), // 0x02 TaursFireN -> TaursFire
-    Some(0x024), // 0x03 RaidN -> Buki1
-    None, // 0x04 MelamanderN
-    Some(0x036), // 0x05 KomaN -> MadFire1
-    Some(0x02d), // 0x06 DoomCountN -> TimeBomb1
-    Some(0x02a), // 0x07 Ku'iN -> BigDrop1
-    Some(0x01e), // 0x08 MettennaN -> GrandWave1
-    Some(0x0d6), // 0x09 BomN -> KiloBomb1
-    Some(0x0a3), // 0x0a JackCorvsN -> JackCorvs
-    None, // 0x0b HotRoaderN
-    None, // 0x0c BoodachN
-    Some(0x033), // 0x0d ScorcherN -> MechFlame1
-    Some(0x0d3), // 0x0e BubbaDanceN -> DanceFire1
-    Some(0x0c1), // 0x0f SiriusN -> Sirius
-    Some(0x030), // 0x10 BoomN -> HeatUppr1
-    Some(0x159), // 0x11 LibraSclsN -> LibraScls
-    Some(0x060), // 0x12 MusashiN -> Bushido1
-    Some(0x00c), // 0x13 OmegaXCopyN -> BeastSlap1
-    None, // 0x14 RockyGN
-    None, // 0x15 HarpNoteN
-    Some(0x072), // 0x16 GrabityN -> BlackHole1
-    Some(0x0be), // 0x17 ApolloFlmN -> ApolloFlm
-    None, // 0x18 HareJetN
-    Some(0x03f), // 0x19 BlueSharkN -> SharkAtk1
-    Some(0x156), // 0x1a GenAurigaN -> GenAuriga
-    Some(0x05d), // 0x1b ChakramN -> BuzzSaw1
-    Some(0x0d9), // 0x1c SnoRollN -> SnoBall1
-    Some(0x09a), // 0x1d DiamndIceN -> DiamndIce
-    Some(0x01c), // 0x1e OctoNinjaN -> BlackInk
-    Some(0x0dc), // 0x1f PiranN -> PiranKss1
-    None, // 0x20 GooeyN
-    None, // 0x21 LuPelvisN
-    Some(0x183), // 0x22 PegasuMgcN -> PegasuMgc[GX]
-    Some(0x039), // 0x23 WibbledeeN -> WideWave1
-    Some(0x03c), // 0x24 StreamCancroN -> BubblHook1
-    Some(0x042), // 0x25 SpinguinN -> IceSpin1
-    None, // 0x26 Junk-ON
-    None, // 0x27 JammerN
-    Some(0x144), // 0x28 YetiBlzrdN -> YetiBlzrd
-    Some(0x063), // 0x29 BoneArcherN -> SkullArrw1
-    Some(0x06f), // 0x2a MalWizardN -> MalWizard1
-    Some(0x001), // 0x2b CannonBaseN -> Cannon
-    Some(0x147), // 0x2c PlesioSrfN -> PlesioSrf
-    Some(0x0a0), // 0x2d QueenVrgoN -> QueenVrgo
-    None, // 0x2e AirSquiggleN
-    Some(0x153), // 0x2f CancrBublN -> CancrBubl
-    Some(0x04b), // 0x30 VoltragonN -> ThndrHead1
-    Some(0x0bb), // 0x31 MoonDstryN -> MoonDstry
-    None, // 0x32 BoomBoltN
-    None, // 0x33 EyezN
-    Some(0x0d0), // 0x34 DarkReaperN -> Scythe1
-    Some(0x0b5), // 0x35 DrkPhntmN -> DrkPhntm
-    Some(0x048), // 0x36 ShockMummyN -> MummyHand1
-    Some(0x06c), // 0x37 NoiseWzrdN -> NoiseWzrd1
-    Some(0x066), // 0x38 BaseMortarN -> MadVulcn1
-    Some(0x016), // 0x39 GreatAxN -> GreatAxe
-    None, // 0x3a PeekabooN
-    Some(0x0b8), // 0x3b RogueN -> Rogue
-    None, // 0x3c McCleaverN
-    None, // 0x3d BellGongN
-    Some(0x027), // 0x3e SmilesN -> SmileCoin1
-    Some(0x04e), // 0x3f ZapperN -> FlashStrk1
-    Some(0x15c), // 0x40 CrwnThundrN -> CrwnThndr
-    None, // 0x41 LampisN
-    None, // 0x42 ZapAceN
-    None, // 0x43 HollowN
-    Some(0x097), // 0x44 SpadMgnesN -> SpadMgnes
-    Some(0x045), // 0x45 StealthN -> StlthLzr1
-    None, // 0x46 MageraN
-    Some(0x150), // 0x47 GeminSparkN -> GeminSprk
-    Some(0x069), // 0x48 MuDefenderN -> MuTech1
-    None, // 0x49 PrivateMopN
-    Some(0x0b2), // 0x4a WolfWoodsN -> WolfWoods
-    Some(0x0ef), // 0x4b MonoSwordN -> ElecSlash
-    Some(0x0df), // 0x4c StormN -> Squall1
-    Some(0x057), // 0x4d GrassPollenN -> PollnShot1
-    None, // 0x4e KngFooKidN
-    Some(0x09d), // 0x4f ClubStrngN -> ClubStrng
-    None, // 0x50 MatJinnN
-    Some(0x0e2), // 0x51 PuffN -> PuffBlst1
-    Some(0x051), // 0x52 ArachnidN -> ArachAtk1
-    None, // 0x53 RhinoHornN
-    Some(0x14a), // 0x54 TerraCndrN -> TerraCndr
-    Some(0x021), // 0x55 CrowcarN -> JetAttack1
-    None, // 0x56 FlitN
-    Some(0x185), // 0x57 DragonSkyN -> DragonSky[GX]
-    Some(0x05a), // 0x58 NuttyN -> AcornBomb1
-    None, // 0x59 TropiCongaN
-    None, // 0x5a FokxN
-    None, // 0x5b MurianN
-    Some(0x14d), // 0x5c QnOphiucaN -> QnOphiuca
-    Some(0x054), // 0x5d ShuriKenN -> Shuriken1
-    Some(0x0af), // 0x5e CygnsWingN -> CygnsWing
-    Some(0x0a6), // 0x5f DreadJokrN -> DreadJokr
-    None, // 0x60 AndromedaN
-    Some(0x0a9), // 0x61 AcidAceN -> AcidAce
-    Some(0x0c8), // 0x62 Le MuN -> MuBarrier
-    Some(0x0ce), // 0x63 CrimsonDragnN -> CrmsnMteor
+/// Where a Noise Card's art comes from: a Battle Card of this cart, or
+/// of Star Force 1 or 2 for a card SF3 doesn't have, read from that
+/// game's ROM when the ROM scan found one ([`older`]).
+#[derive(Clone, Copy)]
+enum Art {
+    Sf3(u16),
+    Sf1(u16),
+    Sf2(u16),
+}
+
+use Art::{Sf1, Sf2, Sf3};
+
+/// The Battle Cards whose art stands for each Noise Card (mostly the
+/// card the virus it is named after drops), by Noise Card number; the
+/// first one there is art for wins. Empty = not matched yet.
+const NOISE_CARD_ART: [&[Art]; 100] = [
+    &[Sf3(0x184)], // 0x00 LeoKingdmN -> LeoKingdm[GX]
+    &[Sf1(0x067), Sf2(0x06d)], // 0x01 MoaianN -> MoaiFall1 (SF1, SF2)
+    &[Sf3(0x0ac)], // 0x02 TaursFireN -> TaursFire
+    &[Sf3(0x024)], // 0x03 RaidN -> Buki1
+    &[Sf1(0x034)], // 0x04 MelamanderN -> TailBurnr1 (SF1)
+    &[Sf3(0x036)], // 0x05 KomaN -> MadFire1
+    &[Sf3(0x02d)], // 0x06 DoomCountN -> TimeBomb1
+    &[Sf3(0x02a)], // 0x07 Ku'iN -> BigDrop1
+    &[Sf3(0x01e)], // 0x08 MettennaN -> GrandWave1
+    &[Sf3(0x0d6)], // 0x09 BomN -> KiloBomb1
+    &[Sf3(0x0a3)], // 0x0a JackCorvsN -> JackCorvs
+    &[Sf1(0x02b), Sf2(0x02e)], // 0x0b HotRoaderN -> FireRing1 (SF1, SF2)
+    &[Sf2(0x028)], // 0x0c BoodachN -> BooHat1 (SF2)
+    &[Sf3(0x033)], // 0x0d ScorcherN -> MechFlame1
+    &[Sf3(0x0d3)], // 0x0e BubbaDanceN -> DanceFire1
+    &[Sf3(0x0c1)], // 0x0f SiriusN -> Sirius
+    &[Sf3(0x030)], // 0x10 BoomN -> HeatUppr1
+    &[Sf3(0x159)], // 0x11 LibraSclsN -> LibraScls
+    &[Sf3(0x060)], // 0x12 MusashiN -> Bushido1
+    &[Sf3(0x00c)], // 0x13 OmegaXCopyN -> BeastSlap1
+    &[Sf1(0x031)], // 0x14 RockyGN -> FireBazk1 (SF1)
+    &[Sf1(0x0bb), Sf2(0x0ca)], // 0x15 HarpNoteN -> HarpNote (SF1, SF2)
+    &[Sf3(0x072)], // 0x16 GrabityN -> BlackHole1
+    &[Sf3(0x0be)], // 0x17 ApolloFlmN -> ApolloFlm
+    &[Sf2(0x02b)], // 0x18 HareJetN -> JetSki1 (SF2)
+    &[Sf3(0x03f)], // 0x19 BlueSharkN -> SharkAtk1
+    &[Sf3(0x156)], // 0x1a GenAurigaN -> GenAuriga
+    &[Sf3(0x05d)], // 0x1b ChakramN -> BuzzSaw1
+    &[Sf3(0x0d9)], // 0x1c SnoRollN -> SnoBall1
+    &[Sf3(0x09a)], // 0x1d DiamndIceN -> DiamndIce
+    &[Sf3(0x01c)], // 0x1e OctoNinjaN -> BlackInk
+    &[Sf3(0x0dc)], // 0x1f PiranN -> PiranKss1
+    &[Sf1(0x040), Sf2(0x03d)], // 0x20 GooeyN -> StickyRain1 (SF1, SF2)
+    &[Sf1(0x064)], // 0x21 LuPelvisN -> PowerSong (SF1)
+    &[Sf3(0x183)], // 0x22 PegasuMgcN -> PegasuMgc[GX]
+    &[Sf3(0x039)], // 0x23 WibbledeeN -> WideWave1
+    &[Sf3(0x03c)], // 0x24 StreamCancroN -> BubblHook1
+    &[Sf3(0x042)], // 0x25 SpinguinN -> IceSpin1
+    &[Sf1(0x05e)], // 0x26 Junk-ON -> JunkCube1 (SF1)
+    &[Sf1(0x07a)], // 0x27 JammerN -> JamPunch (SF1)
+    &[Sf3(0x144)], // 0x28 YetiBlzrdN -> YetiBlzrd
+    &[Sf3(0x063)], // 0x29 BoneArcherN -> SkullArrw1
+    &[Sf3(0x06f)], // 0x2a MalWizardN -> MalWizard1
+    &[Sf3(0x001)], // 0x2b CannonBaseN -> Cannon
+    &[Sf3(0x147)], // 0x2c PlesioSrfN -> PlesioSrf
+    &[Sf3(0x0a0)], // 0x2d QueenVrgoN -> QueenVrgo
+    &[Sf2(0x067)], // 0x2e AirSquiggleN -> JngleStrm (SF2)
+    &[Sf3(0x153)], // 0x2f CancrBublN -> CancrBubl
+    &[Sf3(0x04b)], // 0x30 VoltragonN -> ThndrHead1
+    &[Sf3(0x0bb)], // 0x31 MoonDstryN -> MoonDstry
+    &[Sf1(0x043)], // 0x32 BoomBoltN -> CloudShot1 (SF1)
+    &[Sf1(0x049), Sf2(0x046)], // 0x33 EyezN -> VolticEye1 (SF1, SF2)
+    &[Sf3(0x0d0)], // 0x34 DarkReaperN -> Scythe1
+    &[Sf3(0x0b5)], // 0x35 DrkPhntmN -> DrkPhntm
+    &[Sf3(0x048)], // 0x36 ShockMummyN -> MummyHand1
+    &[Sf3(0x06c)], // 0x37 NoiseWzrdN -> NoiseWzrd1
+    &[Sf3(0x066)], // 0x38 BaseMortarN -> MadVulcn1
+    &[Sf3(0x016)], // 0x39 GreatAxN -> GreatAxe
+    &[Sf1(0x028)], // 0x3a PeekabooN -> GhostPulse1 (SF1)
+    &[Sf3(0x0b8)], // 0x3b RogueN -> Rogue
+    &[Sf1(0x073), Sf2(0x073)], // 0x3c McCleaverN -> BsrkSwrd1 (SF1, SF2)
+    &[Sf1(0x061)], // 0x3d BellGongN -> SyncHook1 (SF1)
+    &[Sf3(0x027)], // 0x3e SmilesN -> SmileCoin1
+    &[Sf3(0x04e)], // 0x3f ZapperN -> FlashStrk1
+    &[Sf3(0x15c)], // 0x40 CrwnThundrN -> CrwnThndr
+    &[Sf1(0x04c), Sf2(0x049)], // 0x41 LampisN -> FlckrKck1 (SF1, SF2)
+    &[Sf1(0x046)], // 0x42 ZapAceN -> ThndrBall1 (SF1)
+    &[Sf2(0x0c4)], // 0x43 HollowN -> Hollow (SF2)
+    &[Sf3(0x097)], // 0x44 SpadMgnesN -> SpadMgnes
+    &[Sf3(0x045)], // 0x45 StealthN -> StlthLzr1
+    &[Sf1(0x06d)], // 0x46 MageraN -> MgcCrystl1 (SF1)
+    &[Sf3(0x150)], // 0x47 GeminSparkN -> GeminSprk
+    &[Sf3(0x069)], // 0x48 MuDefenderN -> MuTech1
+    &[Sf1(0x052), Sf2(0x052)], // 0x49 PrivateMopN -> MopLance1 (SF1, SF2)
+    &[Sf3(0x0b2)], // 0x4a WolfWoodsN -> WolfWoods
+    &[Sf3(0x0ef)], // 0x4b MonoSwordN -> ElecSlash
+    &[Sf3(0x0df)], // 0x4c StormN -> Squall1
+    &[Sf3(0x057)], // 0x4d GrassPollenN -> PollnShot1
+    &[Sf2(0x0d6)], // 0x4e KngFooKidN -> KngFooKid (SF2)
+    &[Sf3(0x09d)], // 0x4f ClubStrngN -> ClubStrng
+    &[Sf2(0x05e)], // 0x50 MatJinnN -> GrnCarpet (SF2)
+    &[Sf3(0x0e2)], // 0x51 PuffN -> PuffBlst1
+    &[Sf3(0x051)], // 0x52 ArachnidN -> ArachAtk1
+    &[Sf1(0x04f)], // 0x53 RhinoHornN -> JumboHamr1 (SF1)
+    &[Sf3(0x14a)], // 0x54 TerraCndrN -> TerraCndr
+    &[Sf3(0x021)], // 0x55 CrowcarN -> JetAttack1
+    &[Sf2(0x05b)], // 0x56 FlitN -> NeedlAtk1 (SF2)
+    &[Sf3(0x185)], // 0x57 DragonSkyN -> DragonSky[GX]
+    &[Sf3(0x05a)], // 0x58 NuttyN -> AcornBomb1
+    &[Sf1(0x058)], // 0x59 TropiCongaN -> VulcnSeed1 (SF1)
+    &[Sf1(0x055), Sf2(0x055)], // 0x5a FokxN -> Fokx-Fu1 (SF1, SF2)
+    &[Sf2(0x01d)], // 0x5b MurianN -> Guardian (SF2)
+    &[Sf3(0x14d)], // 0x5c QnOphiucaN -> QnOphiuca
+    &[Sf3(0x054)], // 0x5d ShuriKenN -> Shuriken1
+    &[Sf3(0x0af)], // 0x5e CygnsWingN -> CygnsWing
+    &[Sf3(0x0a6)], // 0x5f DreadJokrN -> DreadJokr
+    &[], // 0x60 AndromedaN
+    &[Sf3(0x0a9)], // 0x61 AcidAceN -> AcidAce
+    &[Sf3(0x0c8)], // 0x62 Le MuN -> MuBarrier
+    &[Sf3(0x0ce)], // 0x63 CrimsonDragnN -> CrmsnMteor
 ];
+
+/// Art's picture: this cart's from the loaded save's images, an older
+/// game's made into a handle once per ROM scan.
+fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, iced::widget::image::Handle)> {
+    type Handles = HashMap<(older::Game, u16), Option<(u32, u32, iced::widget::image::Handle)>>;
+    static HANDLES: LazyLock<Mutex<(u64, Handles)>> = LazyLock::new(Default::default);
+    let (game, id) = match art {
+        Sf3(id) => return loaded.chip_images.get(id as usize).cloned().flatten(),
+        Sf1(id) => (older::Game::Sf1, id),
+        Sf2(id) => (older::Game::Sf2, id),
+    };
+    let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    let generation = older::generation();
+    if handles.0 != generation {
+        *handles = (generation, HashMap::new());
+    }
+    handles
+        .1
+        .entry((game, id))
+        .or_insert_with(|| {
+            let picture = older::picture(game, id)?;
+            let (w, h) = picture.dimensions();
+            Some((w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())))
+        })
+        .clone()
+}
 
 /// The effect's description on hover, `note` under it, with `issue`
 /// beneath, beside the card's art from [`NOISE_CARD_ART`].
@@ -224,9 +265,7 @@ fn with_description<'a>(
     let description = (!description.is_empty()).then_some(description);
     let image = NOISE_CARD_ART
         .get(card.number as usize)
-        .copied()
-        .flatten()
-        .and_then(|id| loaded.chip_images.get(id as usize).cloned().flatten());
+        .and_then(|arts| arts.iter().find_map(|&art| art_image(loaded, art)));
     folder::detail_popover_with_issue(inner, image, description, None, issue)
 }
 

@@ -460,7 +460,7 @@ fn sprites(width: u32, height: u32) -> Vec<(u32, u32, u32, u32)> {
 /// by a 16-colour BGR555 palette. A count of twice a size's is two
 /// frames, of which the first is the picture. Cropped to the part the
 /// game shows (as the RE notes' reference shots have it).
-fn picture(tiles: &[u8], palette: &[u8]) -> Option<image::RgbaImage> {
+pub(crate) fn picture(tiles: &[u8], palette: &[u8]) -> Option<image::RgbaImage> {
     let tiles = tiles.get(12..)?;
     let count = tiles.len() / 32;
     // (picture, shown part: x, y, width, height)
