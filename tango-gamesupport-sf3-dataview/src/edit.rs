@@ -1,6 +1,6 @@
 //! Game-specific staged edits, without a frontend dependency.
 
-use crate::save::{ProfileNumber, ProfileText, Save, SaveCheck, FIRST_BROTHER_FOLDER, FOLDER_SIZE};
+use crate::save::{ProfileNumber, ProfileText, Save, SaveCheck, Version, FIRST_BROTHER_FOLDER, FOLDER_SIZE};
 use tango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 use tango_gamesupport_common_dataview::rom::{Assets, ChipClass};
 
@@ -133,6 +133,19 @@ impl GameEdit for SetProfileNoise {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
             save.set_profile_noise(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set a profile's game version ([`Save::set_profile_version`]).
+#[derive(Debug)]
+pub struct SetProfileVersion(pub usize, pub Version);
+
+impl GameEdit for SetProfileVersion {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_version(self.0, self.1);
         }
         Invalidation::default()
     }

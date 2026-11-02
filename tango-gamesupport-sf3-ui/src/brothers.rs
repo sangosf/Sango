@@ -18,9 +18,9 @@ use tango_gamesupport_common_ui::editor::view::{
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetProfileNoise, SetProfileNumber, SetProfileText};
+use tango_gamesupport_sf3_dataview::edit::{SetProfileNoise, SetProfileNumber, SetProfileText, SetProfileVersion};
 use tango_gamesupport_sf3_dataview::rom;
-use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save, NUM_NOISE_FORMS};
+use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save, Version, NUM_NOISE_FORMS};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
@@ -323,6 +323,26 @@ fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width
     )
 }
 
+/// The game versions in the picker's order.
+const VERSIONS: [Version; 2] = [Version::BlackAce, Version::RedJoker];
+
+pub(crate) fn version_label(lang: &LanguageIdentifier, version: Version) -> String {
+    match version {
+        Version::BlackAce => t!(lang, "brother-version-black-ace"),
+        Version::RedJoker => t!(lang, "brother-version-red-joker"),
+    }
+}
+
+/// A Brother's game version picker.
+fn version_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
+    edit_choice(
+        VERSIONS.iter().map(|&v| version_label(lang, v)).collect(),
+        VERSIONS.iter().position(|&v| v == save.profile_version(profile)).unwrap_or(0),
+        Length::Fixed(TEXT_FIELD_WIDTH),
+        move |n| Action::Game(Arc::new(SetProfileVersion(profile, VERSIONS[n]))),
+    )
+}
+
 /// A card's Noise form picker: [`noise_input`]'s choices, small enough to
 /// sit on the card's title line.
 fn card_noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
@@ -413,6 +433,19 @@ fn page<'a>(
             .align_y(Alignment::Center)
             .into()
         ),
+    ]
+    .spacing(12);
+    // Mega Man's own version is the cart's; only a Brother's can change.
+    let fields = if profile == 0 {
+        fields
+    } else {
+        fields.push(field_row(
+            t!(lang, "brother-field-version"),
+            t!(lang, "brother-hint-version"),
+            version_input(lang, save, profile),
+        ))
+    };
+    let fields = fields.extend([
         field_row(
             t!(lang, "brother-field-link-power-shown"),
             t!(lang, "brother-hint-link-power-shown", max = ProfileNumber::LinkPowerShown.max() as i64),
@@ -433,8 +466,7 @@ fn page<'a>(
             max(ProfileNumber::OnlineBattles),
             pair(ProfileNumber::OnlineBattles, ProfileNumber::OnlineWins)
         ),
-    ]
-    .spacing(12);
+    ]);
 
     // The flavor text: the three the profile page shows, then the five
     // the game keeps but doesn't show.

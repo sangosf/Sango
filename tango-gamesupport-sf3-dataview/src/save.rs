@@ -562,6 +562,12 @@ pub const NUM_NOISE_FORMS: u8 = 12;
 /// Gemini Noise, the only form the tag cards are used with.
 const GEMINI_NOISE: u8 = 4;
 
+/// A profile's game version byte (+0x67): 0 Black Ace, 1 Red Joker. New
+/// game sets Mega Man's own from the cart (a constant in each version), a
+/// Brother's is the other player's, and NPC Brothers copy Mega Man's. The
+/// game reads anything but 0 as Red Joker (RE notes `docs/save.md`).
+const PROFILE_VERSION: usize = 0x67;
+
 /// A profile's White Card set (+0x69): one of the cart's sets (0 the
 /// empty one); numbers past the table give set 0 (RE notes
 /// `docs/save.md`, `WhiteCard_GetCards`).
@@ -1006,6 +1012,21 @@ impl Save {
             self.data[Self::profile(profile) + PROFILE_NOISE] = noise;
             self.edited = true;
         }
+    }
+
+    /// A profile's game version ([`PROFILE_VERSION`]).
+    pub fn profile_version(&self, profile: usize) -> Version {
+        if self.data[Self::profile(profile) + PROFILE_VERSION] == 0 {
+            Version::BlackAce
+        } else {
+            Version::RedJoker
+        }
+    }
+
+    /// Set a profile's game version: 0 for Black Ace, 1 for Red Joker.
+    pub fn set_profile_version(&mut self, profile: usize, version: Version) {
+        self.data[Self::profile(profile) + PROFILE_VERSION] = (version == Version::RedJoker) as u8;
+        self.edited = true;
     }
 
     /// A profile's White Card set number, as the save holds it.
@@ -1706,6 +1727,9 @@ mod tests {
             save.set_profile_text(3, ProfileText::Weakness, "rain");
             save.set_profile_noise(3, 7);
             save.set_profile_noise(3, NUM_NOISE_FORMS);
+            let version = save.profile_version(3);
+            let other = if version == Version::RedJoker { Version::BlackAce } else { Version::RedJoker };
+            save.set_profile_version(3, other);
             save.set_profile_text(3, ProfileText::FavGame, "a game named 17 c");
             let back = Save::new(&save.to_sram_dump()).unwrap();
             assert_eq!(back.profile_text(3, ProfileText::Name), "Bro Three!");
@@ -1715,6 +1739,8 @@ mod tests {
             assert_eq!(back.profile_number(3, ProfileNumber::OnlineWins), 42);
             assert_eq!(back.profile_text(3, ProfileText::Weakness), "rain");
             assert_eq!(back.profile_noise(3), 7, "Taurus, and past Rogue is dropped");
+            assert_eq!(back.profile_version(3), other);
+            assert_eq!(back.data()[Save::profile(3) + PROFILE_VERSION], (other == Version::RedJoker) as u8);
             assert_eq!(back.profile_text(3, ProfileText::FavGame), "a game named 17 ");
             assert_eq!(back.profile_text(3, ProfileText::DislikedFood), save.profile_text(3, ProfileText::DislikedFood));
             assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
