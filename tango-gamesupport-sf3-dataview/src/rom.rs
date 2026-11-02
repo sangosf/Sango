@@ -919,6 +919,27 @@ impl Assets {
         self.cards.get(id.checked_sub(1)?)
     }
 
+    /// Whether a folder of a player of `version` (the version byte: 0
+    /// Black Ace, 1 Red Joker) can hold card `id`: as `chip_is_legal`,
+    /// but a Giga goes by `version` rather than the cart's. Every cart
+    /// holds both versions' Gigas, names, art and stats included.
+    pub fn card_is_legal_for(&self, id: usize, version: u8) -> bool {
+        use tango_gamesupport_common_dataview::rom::Assets as _;
+        match self.raw(id) {
+            Some(card) if card[0] & 0x3 == 3 && card[1] != 0xff => {
+                card[1] == version
+                    && (1..=LAST_CARD).contains(&id)
+                    && self.names.get(id).is_some_and(|n| !n.is_empty())
+            }
+            _ => self.chip_is_legal(id),
+        }
+    }
+
+    /// A card's version byte (0 Black Ace, 1 Red Joker, 0xff both).
+    pub fn card_version(&self, id: usize) -> Option<u8> {
+        Some(self.raw(id)?[1])
+    }
+
     fn pictures(&self, id: usize) -> Option<&(image::RgbaImage, image::RgbaImage)> {
         self.pictures.get(id.checked_sub(1)?)?.as_ref()
     }
@@ -1139,6 +1160,31 @@ mod tests {
         }
         assert!(assets.element_icon(3).is_some());
         assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
+    }
+
+    /// Every cart holds both versions' Gigas (0x0c4-0x0c8 Black Ace's,
+    /// 0x0c9-0x0cd Red Joker's), named and drawn, and a Brother's folder
+    /// takes those of the version the Brother plays. The carts in
+    /// `SF3_ROM`, `SF3_ROM_BA_US`, `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`.
+    #[test]
+    #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
+    fn both_versions_gigas_in_every_cart() {
+        for (offsets, var) in
+            [(&CRRE_00, "SF3_ROM"), (&CRBE_00, "SF3_ROM_BA_US"), (&CRRJ_01, "SF3_ROM_RJ_JP"), (&CRBJ_01, "SF3_ROM_BA_JP")]
+        {
+            let assets = Assets::new(offsets, std::fs::read(std::env::var(var).unwrap()).unwrap());
+            for id in 0x0c4..=0x0cd {
+                let version = (id >= 0x0c9) as u8;
+                assert_eq!(assets.chip(id).unwrap().class(), ChipClass::Giga, "{var} {id:x}");
+                assert_eq!(assets.card_version(id), Some(version), "{var} {id:x}");
+                assert!(assets.chip(id).unwrap().name().is_some(), "{var} {id:x} has a name");
+                assert!(assets.pictures(id).is_some(), "{var} {id:x} has art");
+                assert!(assets.card_is_legal_for(id, version), "{var} {id:x}");
+                assert!(!assets.card_is_legal_for(id, 1 - version), "{var} {id:x}");
+            }
+            // Other cards go by the cart, whoever holds them.
+            assert!(assets.card_is_legal_for(0x001, 0) && assets.card_is_legal_for(0x001, 1));
+        }
     }
 
     /// Against real JP carts in `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`; the

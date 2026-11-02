@@ -379,7 +379,8 @@ pub fn render_folder_edit<'a>(
 
     // ----- Right pane: the chip library -----
     let chips_have_mb = loaded.assets.chips_have_mb();
-    let library = library_pane(lang, loaded, state, |id, name, code, shown| {
+    let legal = |id| limits.id_is_legal(assets, id);
+    let library = library_pane(lang, loaded, state, legal, |id, name, code, shown| {
         // A full folder and any addition that would violate a folder limit are
         // disabled with the same gray wash. The tooltip explains the reason.
         let full = filled >= folder_size;
@@ -406,12 +407,13 @@ pub fn render_folder_edit<'a>(
 }
 
 /// The editors' chip library pane: the search and sort header over the
-/// matching entries, each row what `row` (id, name, code, row number)
-/// makes of it, `None` leaving it out.
+/// matching entries, the IDs `legal` lets in, each row what `row` (id,
+/// name, code, row number) makes of it, `None` leaving it out.
 pub fn library_pane<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
     state: &'a State,
+    legal: impl Fn(usize) -> bool,
     row: impl Fn(usize, String, crate::dataview::save::ChipCode, usize) -> Option<Element<'a, Action>>,
 ) -> Element<'a, Action> {
     let Some(edit) = state.editing.as_ref() else {
@@ -422,7 +424,7 @@ pub fn library_pane<'a>(
     let mut shown = 0usize;
     // Only Star Force's card library offers the direction toggle.
     let descending = state.library_descending && loaded.assets.chips_are_cards();
-    for (id, name, code) in sorted_library_entries(loaded, state.library_sort, descending) {
+    for (id, name, code) in sorted_library_entries(loaded, &legal, state.library_sort, descending) {
         if !filter.is_empty() && !name.to_lowercase().contains(filter.as_str()) {
             continue;
         }
@@ -729,7 +731,7 @@ pub fn library_sort_label(sort: LibrarySort, lang: &LanguageIdentifier) -> Strin
 
 /// The library's chip IDs in `sort` order, high to low when `descending`.
 pub(super) fn library_order(loaded: &OpenSave, sort: LibrarySort, descending: bool) -> Vec<usize> {
-    sorted_library_entries(loaded, sort, descending)
+    sorted_library_entries(loaded, &|id| loaded.chip_is_legal(id), sort, descending)
         .into_iter()
         .map(|(id, _, _)| id)
         .collect()
@@ -833,9 +835,11 @@ pub(super) fn folder_order(
     order
 }
 
-/// The library's rows in `sort` order, high to low when `descending`.
+/// The library's rows of the IDs `legal` lets in, in `sort` order, high
+/// to low when `descending`.
 fn sorted_library_entries(
     loaded: &OpenSave,
+    legal: &dyn Fn(usize) -> bool,
     sort: LibrarySort,
     descending: bool,
 ) -> Vec<(usize, String, crate::dataview::save::ChipCode)> {
@@ -847,7 +851,7 @@ fn sorted_library_entries(
     };
     let mut rows: Vec<SortEntry> = Vec::new();
     for id in 0..assets.num_chips() {
-        if !loaded.chip_is_legal(id) {
+        if !legal(id) {
             continue;
         }
         let Some(info) = assets.chip(id) else { continue };

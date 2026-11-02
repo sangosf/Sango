@@ -1,5 +1,6 @@
 //! Game-specific staged edits, without a frontend dependency.
 
+use crate::rom;
 use crate::save::{ProfileNumber, ProfileText, Save, SaveCheck, Version, FIRST_BROTHER_FOLDER, FOLDER_SIZE};
 use tango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 use tango_gamesupport_common_dataview::rom::{Assets, ChipClass};
@@ -203,6 +204,29 @@ pub fn brother_extra_class_cards(save: &Save, assets: &dyn Assets, brother: usiz
         .saturating_sub(1)
 }
 
+/// Whether the Brother's folder can hold `card`: a Giga of their own
+/// version, not the cart's ([`rom::Assets::card_is_legal_for`]).
+pub fn brother_can_hold(save: &Save, assets: &dyn Assets, brother: usize, card: usize) -> bool {
+    match assets.underlying_any().downcast_ref::<rom::Assets>() {
+        Some(cart) => cart.card_is_legal_for(card, save.profile_version(brother + 1).byte()),
+        None => assets.chip_is_legal(card),
+    }
+}
+
+/// How many Gigas of the other version than the Brother plays their
+/// folder holds.
+pub fn brother_opposing_gigas(save: &Save, assets: &dyn Assets, brother: usize) -> usize {
+    let Some(cart) = assets.underlying_any().downcast_ref::<rom::Assets>() else {
+        return 0;
+    };
+    let version = save.profile_version(brother + 1).byte();
+    (0..FOLDER_SIZE)
+        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
+        .filter(|&card| card_class(assets, card) == Some(ChipClass::Giga))
+        .filter(|&card| cart.card_version(card as usize).is_some_and(|v| v != 0xff && v != version))
+        .count()
+}
+
 /// `cards` with the first card of `class`, the one Simple mode shows,
 /// changed to `card`, or removed; every other Mega and Giga stays. With no
 /// card of `class` yet, `card` goes to slot `home`, or if a Mega or Giga
@@ -340,6 +364,35 @@ pub fn with_noise_card(equipped: &[u16], number: u16, key: impl Fn(u16) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The RJ US dumps in `SF3_SAVE_DIR` against the cart in `SF3_ROM`: a
+    /// Brother's folder takes the Gigas of the version they play, and a
+    /// Brother switched to the other version has their Giga flagged.
+    #[test]
+    #[ignore = "needs SF3_ROM and SF3_SAVE_DIR"]
+    fn brother_gigas_follow_their_version() {
+        let cart = rom::Assets::new(&rom::CRRE_00, std::fs::read(std::env::var("SF3_ROM").unwrap()).unwrap());
+        let path = std::path::Path::new(&std::env::var("SF3_SAVE_DIR").unwrap()).join("rj_us_libra.sav");
+        let mut save = Save::new(&std::fs::read(path).unwrap()).unwrap();
+        for brother in 0..crate::save::NUM_BROTHER_FOLDERS {
+            let version = save.profile_version(brother + 1);
+            let giga = brother_class_card(&save, &cart, brother, ChipClass::Giga);
+            eprintln!("Brother {}: {version:?}, Giga {giga:x?}", brother + 1);
+            let (own, other) = if version == Version::BlackAce { (0x0c4, 0x0c9) } else { (0x0c9, 0x0c4) };
+            assert!(brother_can_hold(&save, &cart, brother, own) && !brother_can_hold(&save, &cart, brother, other));
+            assert!(brother_can_hold(&save, &cart, brother, 0x001));
+        }
+        // Brother 1 with a Giga of their version, then switched.
+        for slot in 0..FOLDER_SIZE {
+            save.set_folder_card(FIRST_BROTHER_FOLDER, slot, 0);
+        }
+        let giga = if save.profile_version(1) == Version::BlackAce { 0x0c4 } else { 0x0c9 };
+        save.set_folder_card(FIRST_BROTHER_FOLDER, 0, giga);
+        assert_eq!(brother_opposing_gigas(&save, &cart, 0), 0);
+        let other = if save.profile_version(1) == Version::BlackAce { Version::RedJoker } else { Version::BlackAce };
+        save.set_profile_version(1, other);
+        assert_eq!(brother_opposing_gigas(&save, &cart, 0), 1);
+    }
 
     #[test]
     fn a_class_card_change_leaves_the_other_megas_and_gigas() {

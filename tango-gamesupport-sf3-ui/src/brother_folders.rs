@@ -5,7 +5,10 @@
 //! (Brothers 1-3 and 4-6) while the window is at least 16:10 and, in the
 //! editor, the cards fit. Shown is the first Mega and Giga wherever they
 //! sit; a change touches only those ([`SetBrotherClassCards`]), and any
-//! others stay, with a warning. Advanced mode is the shared folder view.
+//! others stay, with a warning. A Brother's Giga is one of the version
+//! they play: the cards list both versions' while Brothers play both, and
+//! gives each only to the Brothers who can hold it. Advanced mode is the
+//! shared folder view, whose list keeps to the Brother's version.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -22,12 +25,15 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    brother_class_card, brother_extra_class_cards, BrotherClassCards, SetBrotherClassCards,
+    brother_can_hold, brother_class_card, brother_extra_class_cards, brother_opposing_gigas, BrotherClassCards,
+    SetBrotherClassCards,
 };
-use tango_gamesupport_sf3_dataview::save::{Save, NUM_BROTHER_FOLDERS};
+use tango_gamesupport_sf3_dataview::rom;
+use tango_gamesupport_sf3_dataview::save::{Save, Version, NUM_BROTHER_FOLDERS};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::save_of;
+use crate::brothers::version_label;
 use crate::purpose::owner_label;
 
 const CLASSES: [ChipClass; 2] = [ChipClass::Mega, ChipClass::Giga];
@@ -55,18 +61,37 @@ fn set_cards(brothers: impl IntoIterator<Item = usize>, class: ChipClass, card: 
     Action::Game(Arc::new(SetBrotherClassCards(changes.collect())))
 }
 
-/// The warning that the Brother's folder holds Megas or Gigas past the
-/// ones shown, if it does.
+/// The warning about the Brother's folder, if it needs one: Megas or
+/// Gigas past the ones shown, and Gigas of the version the Brother
+/// doesn't play, in one sentence that ends with the Advanced Mode hint.
 fn extra_cards_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
-    let extra = |class| brother_extra_class_cards(save, loaded.assets.as_ref(), brother, class) as i64;
-    match (extra(ChipClass::Mega), extra(ChipClass::Giga)) {
-        (0, 0) => None,
-        (1, 0) => Some(t!(lang, "sf3-brother-folders-one-mega")),
-        (0, 1) => Some(t!(lang, "sf3-brother-folders-one-giga")),
-        (mega, 0) => Some(t!(lang, "sf3-brother-folders-more-mega", mega = mega)),
-        (0, giga) => Some(t!(lang, "sf3-brother-folders-more-giga", giga = giga)),
-        (mega, giga) => Some(t!(lang, "sf3-brother-folders-more-both", mega = mega, giga = giga)),
+    let assets = loaded.assets.as_ref();
+    let extra = |class| brother_extra_class_cards(save, assets, brother, class) as i64;
+    let (mega, giga) = (extra(ChipClass::Mega), extra(ChipClass::Giga));
+    let opposing = brother_opposing_gigas(save, assets, brother) as i64;
+    let mut parts = vec![];
+    match (mega, giga) {
+        (0, 0) => {}
+        (1, 0) => parts.push(t!(lang, "sf3-brother-folders-one-mega")),
+        (0, 1) => parts.push(t!(lang, "sf3-brother-folders-one-giga")),
+        (mega, 0) => parts.push(t!(lang, "sf3-brother-folders-more-mega", mega = mega)),
+        (0, giga) => parts.push(t!(lang, "sf3-brother-folders-more-giga", giga = giga)),
+        (mega, giga) => parts.push(t!(lang, "sf3-brother-folders-more-both", mega = mega, giga = giga)),
     }
+    if opposing > 0 {
+        parts.push(t!(lang, "sf3-brother-folders-opposing-giga"));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    parts.push(if mega + giga + opposing == 1 {
+        t!(lang, "sf3-brother-folders-advanced-hint-one")
+    } else {
+        t!(lang, "sf3-brother-folders-advanced-hint-more")
+    });
+    let sentence = parts.join(", ");
+    let mut letters = sentence.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect())
 }
 
 /// A Brother's name over their slots, and the warning if there's more in
@@ -270,17 +295,34 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         without_card(loaded, save, ChipClass::Mega),
         without_card(loaded, save, ChipClass::Giga),
     );
-    let library = folder::library_pane(lang, loaded, state, move |id, name, code, shown| {
+    let assets = loaded.assets.as_ref();
+    // A card some Brother can hold: a Giga of either version while
+    // Brothers play both.
+    let legal = move |id| (0..NUM_BROTHER_FOLDERS).any(|b| brother_can_hold(save, assets, b, id));
+    let library = folder::library_pane(lang, loaded, state, legal, move |id, name, code, shown| {
         let class = loaded.assets.chip(id)?.class();
-        let open = match class {
+        let without = match class {
             ChipClass::Mega => &no_mega,
             ChipClass::Giga => &no_giga,
             _ => return None,
         };
+        let open: Vec<usize> = without.iter().copied().filter(|&b| brother_can_hold(save, assets, b, id)).collect();
         let card = Some(id as u16);
-        let issue = open
-            .is_empty()
-            .then(|| t!(lang, "sf3-brother-folders-cannot-add-full"));
+        let issue = open.is_empty().then(|| {
+            // Some Brothers have room, but none who plays the card's version.
+            let version = assets
+                .underlying_any()
+                .downcast_ref::<rom::Assets>()
+                .and_then(|cart| cart.card_version(id))
+                .filter(|&v| v != 0xff && !without.is_empty());
+            match version {
+                Some(v) => {
+                    let version = if v == 0 { Version::BlackAce } else { Version::RedJoker };
+                    t!(lang, "sf3-brother-folders-cannot-add-version", version = version_label(lang, version))
+                }
+                None => t!(lang, "sf3-brother-folders-cannot-add-full"),
+            }
+        });
         let on_press = open.first().map(|&b| set_cards([b], class, card));
         let on_right = (!open.is_empty()).then(|| set_cards(open.iter().copied(), class, card));
         Some(folder::library_row(loaded, None, id, name, code, shown, false, issue, on_press, on_right))

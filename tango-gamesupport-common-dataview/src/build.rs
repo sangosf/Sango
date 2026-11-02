@@ -128,7 +128,7 @@ impl FolderUsage {
     ) -> Vec<BuildViolationKind> {
         use rom::ChipClass;
         let mut issues = vec![];
-        if !assets.chip_is_legal(chip_id) {
+        if !limits.id_is_legal(assets, chip_id) {
             issues.push(BuildViolationKind::ChipIllegalForGame);
         }
         let Some(info) = assets.chip(chip_id) else {

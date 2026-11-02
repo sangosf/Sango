@@ -54,6 +54,20 @@ pub struct FolderLimits {
     pub reg_tag_standard_only: bool,
     /// Max copies of one chip given its MB.
     pub max_copies: fn(&dyn crate::rom::Chip) -> usize,
+    /// Which IDs this folder may hold, by ID, in place of the ROM's
+    /// legality: a Star Force Brother's folder follows the version that
+    /// Brother plays, not the cart's. `None` keeps the ROM's.
+    pub legal_ids: Option<Vec<bool>>,
+}
+
+impl FolderLimits {
+    /// Whether this folder may hold `id`: [`Self::legal_ids`], else the ROM.
+    pub fn id_is_legal(&self, assets: &dyn crate::rom::Assets, id: usize) -> bool {
+        match &self.legal_ids {
+            Some(legal) => legal.get(id).copied().unwrap_or(false),
+            None => assets.chip_is_legal(id),
+        }
+    }
 }
 
 impl Default for FolderLimits {
@@ -68,6 +82,7 @@ impl Default for FolderLimits {
             tag_memory: Default::default(),
             reg_tag_standard_only: false,
             max_copies: |_| usize::MAX,
+            legal_ids: None,
         }
     }
 }
