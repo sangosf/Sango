@@ -148,7 +148,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let header = container(text(t!(lang, "save-tab-white-cards")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
-    let mut list = column![].spacing(1);
+    let mut list = column![].spacing(widgets::row_gap());
     for profile in 0..NUM_PROFILES {
         let inner = container(profile_row(lang, loaded, save, cart, profile)).padding([6, 12]);
         list = list.push(edit_row_wrap(inner.into(), None, profile, None));
@@ -242,7 +242,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let has_set = |profile: usize| !is_empty(&set_cards(cart, save.profile_white_card(profile)));
 
     // ----- Left pane: the profiles -----
-    let mut profiles = column![].spacing(1);
+    let mut profiles = column![].spacing(widgets::row_gap());
     for profile in 0..NUM_PROFILES {
         let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
         if holds_profile(save, profile) && has_set(profile) {
@@ -277,7 +277,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .collect();
     let open = empty.first().copied();
     let filter = edit.white_card_filter.to_lowercase();
-    let mut library = column![].spacing(1);
+    let mut library = column![].spacing(widgets::row_gap());
     let mut shown = 0usize;
     for (n, cards) in sorted_sets(loaded, cart, state.white_card_sort, state.white_card_descending) {
         if !matches(loaded, n, &cards, &filter) {

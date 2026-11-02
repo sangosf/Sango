@@ -82,7 +82,7 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
     // Tight stack — rows already have their own padding + accent
     // stripe; extra column spacing here adds dead gaps that read
     // as "spreadsheet" rather than "chip list".
-    let mut body = column![].spacing(1).padding(0);
+    let mut body = column![].spacing(crate::widgets::row_gap()).padding(0);
     let mut visible_idx = 0usize;
     for (chip, g) in &items {
         if !grouped && chip.is_none() {
@@ -418,7 +418,7 @@ pub fn library_pane<'a>(
         return placeholder(t!(lang, "save-empty"));
     };
     let filter = edit.library_filter.to_lowercase();
-    let mut lib_list = column![].spacing(1).padding(0);
+    let mut lib_list = column![].spacing(crate::widgets::row_gap()).padding(0);
     let mut shown = 0usize;
     // Only Star Force's card library offers the direction toggle.
     let descending = state.library_descending && loaded.assets.chips_are_cards();

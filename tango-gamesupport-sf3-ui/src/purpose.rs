@@ -285,7 +285,7 @@ fn bonuses_pane<'a>(
         .width(Fill)
         .padding(style::HEADER_PADDING);
     let lines = bonus_lines(lang, cart, save);
-    let mut list = column![].spacing(1);
+    let mut list = column![].spacing(widgets::row_gap());
     if lines.is_empty() {
         list = list.push(
             container(
@@ -319,7 +319,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     };
     let cart = cart_of(loaded);
     let order = save.purpose_order();
-    let mut list = column![].spacing(1);
+    let mut list = column![].spacing(widgets::row_gap());
     for (i, &profile) in order.iter().enumerate() {
         let [owner, name] = cells(lang, cart, save, profile);
         let inner = row![owner, name]
@@ -414,7 +414,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 
     // ----- Right pane: the Purposes -----
     let open = order.iter().copied().find(|&p| save.profile_purpose(p) >= NO_PURPOSE);
-    let mut library = column![].spacing(1);
+    let mut library = column![].spacing(widgets::row_gap());
     for purpose in 0..NUM_PURPOSES {
         library = library.push(library_row(lang, cart, purpose, open));
     }

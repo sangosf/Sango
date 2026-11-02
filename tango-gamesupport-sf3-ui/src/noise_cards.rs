@@ -221,7 +221,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
-    let mut list = column![].spacing(1);
+    let mut list = column![].spacing(widgets::row_gap());
     for (i, number) in equipped.into_iter().enumerate() {
         let Some(card) = cart.noise_card(number as usize) else {
             continue;
@@ -340,7 +340,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 
     // ----- Right pane: the library -----
     let filter = edit.noise_card_filter.to_lowercase();
-    let mut library = column![].spacing(1);
+    let mut library = column![].spacing(widgets::row_gap());
     let mut shown = 0usize;
     for card in sorted_library(cart, state.noise_card_sort, state.noise_card_descending) {
         if !filter.is_empty() && !label(cart, card).to_lowercase().contains(filter.as_str()) {

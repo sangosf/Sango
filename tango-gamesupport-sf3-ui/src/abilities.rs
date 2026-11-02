@@ -192,7 +192,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
-    let mut list = column![].spacing(1);
+    let mut list = column![].spacing(widgets::row_gap());
     for (i, id) in packed(save).into_iter().enumerate() {
         let [name, p] = cells(cart, joker(save), id);
         let inner = row![name, p]
@@ -293,7 +293,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 
     // ----- Right pane: the library -----
     let filter = edit.ability_filter.to_lowercase();
-    let mut library = column![].spacing(1);
+    let mut library = column![].spacing(widgets::row_gap());
     let mut shown = 0usize;
     let joker = joker(save);
     for a in sorted_library(

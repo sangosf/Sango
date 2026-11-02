@@ -683,7 +683,7 @@ fn party_slot<'a>(
     .padding(tango_gamesupport_common_ui::style::HEADER_PADDING)
     .into();
 
-    let mut body = column![].spacing(1).padding(0);
+    let mut body = column![].spacing(tango_gamesupport_common_ui::widgets::row_gap()).padding(0);
     for (at, &index) in equipped.iter().enumerate() {
         let issue = issues.get(&at).cloned();
         let danger = issue.is_some();

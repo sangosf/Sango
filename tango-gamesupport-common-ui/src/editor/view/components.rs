@@ -414,7 +414,7 @@ pub fn reorder_list<'a>(
     let rows = rows.into_iter().map(super::drag_scroll::dragged_row).collect();
     sweeten::widget::Column::from_vec(rows)
         .width(Fill)
-        .spacing(1)
+        .spacing(crate::widgets::row_gap())
         .style(reorder_drag_style)
         .on_drag(on_drag)
         .into()

@@ -1068,6 +1068,15 @@ pub fn pixel_scale() -> f32 {
     (load(&WINDOW_SCALE) * load(&UI_SCALE)).max(0.01)
 }
 
+/// The gap between the rows of a list, in logical pixels: a whole
+/// number of screen pixels, 1 up to 125% and 2 from 150%, so every
+/// separator in a list is as wide as the next. A 1 px logical gap at
+/// 125% is 1.25 screen pixels, which the pixel grid rounds to 1 or 2.
+pub fn row_gap() -> f32 {
+    let scale = pixel_scale();
+    scale.round().max(1.0) / scale
+}
+
 /// The logical size that draws a `source`-pixel sprite at a whole
 /// multiple of its pixels, the smallest that reaches `target` logical
 /// pixels. With nearest filtering every sprite pixel then covers

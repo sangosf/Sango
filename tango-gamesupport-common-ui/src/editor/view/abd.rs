@@ -48,7 +48,7 @@ fn abd_grouped_section_rows<M: 'static>(
     chips_have_mb: bool,
 ) -> Element<'static, M> {
     let title_el = container(text(title).size(TEXT_BODY)).padding(style::HEADER_PADDING);
-    let mut col = column![title_el, Space::new().height(4)].spacing(1);
+    let mut col = column![title_el, Space::new().height(4)].spacing(crate::widgets::row_gap());
     for (idx, (id, count)) in runs.iter().enumerate() {
         let g = GroupedChip {
             count: *count,
@@ -248,7 +248,7 @@ pub fn render_auto_battle_data_edit<'a>(
     // several slots reads as one "N× chip" row.
     let grouped = crate::dataview::auto_battle_data::GroupedAutoBattleData::materialize(view.as_ref(), assets);
     let sections = abd_grouped_sections(lang, &grouped);
-    let mut deck = column![].spacing(1).padding(0);
+    let mut deck = column![].spacing(crate::widgets::row_gap()).padding(0);
     for (title, runs) in &sections {
         deck = deck.push(abd_grouped_section_rows::<Action>(
             lang,
@@ -278,7 +278,7 @@ pub fn render_auto_battle_data_edit<'a>(
     let deck_pane = editor_pane(deck_header, deck);
 
     // ----- Right pane: the chip library with editable use counts -----
-    let mut lib = column![].spacing(1).padding(0);
+    let mut lib = column![].spacing(crate::widgets::row_gap()).padding(0);
     for (row_idx, id) in
         sorted_auto_battle_data_chips(loaded, state.auto_battle_data_sort, &edit.auto_battle_data_filter)
             .into_iter()

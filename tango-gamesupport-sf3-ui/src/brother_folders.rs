@@ -101,7 +101,7 @@ fn brother_columns<'a>(two: bool, brother_column: impl Fn(Range<usize>) -> Eleme
             brother_column(0..SECOND_COLUMN),
             brother_column(SECOND_COLUMN..NUM_BROTHER_FOLDERS)
         ]
-        .spacing(1)
+        .spacing(widgets::row_gap())
         .into()
     } else {
         brother_column(0..NUM_BROTHER_FOLDERS)
@@ -113,7 +113,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         return placeholder(t!(lang, "save-empty"));
     };
     let list = brother_columns(widgets::window_is_wide(), |brothers| {
-        let mut list = column![].spacing(1).width(Fill);
+        let mut list = column![].spacing(widgets::row_gap()).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
             list = list.push(brother_label(lang, loaded, save, brother));
@@ -206,7 +206,7 @@ fn brothers_pane<'a>(
 ) -> Element<'a, Action> {
     let brothers = 0..NUM_BROTHER_FOLDERS;
     let list = brother_columns(two_columns, |brothers| {
-        let mut list = column![].spacing(1).width(Fill);
+        let mut list = column![].spacing(widgets::row_gap()).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
             list = list.push(brother_label(lang, loaded, save, brother));
