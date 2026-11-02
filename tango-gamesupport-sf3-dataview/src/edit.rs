@@ -307,8 +307,8 @@ pub fn with_ability(equipped: &[u16], id: u16, group: impl Fn(u16) -> u8) -> Opt
 
 /// The equipped Noise Cards (empty slots dropped) after equipping
 /// `number` the way the game does: a card takes the place of the
-/// equipped one of its suit and rank (`key`); a card whose `key` is
-/// `None` (a Joker) only adds. `None` when there is no room.
+/// equipped one of its suit and rank (`key`), the Jokers sharing one; a
+/// card whose `key` is `None` only adds. `None` when there is no room.
 pub fn with_noise_card(equipped: &[u16], number: u16, key: impl Fn(u16) -> Option<(u8, u8)>) -> Option<Vec<u16>> {
     let mut out = equipped.to_vec();
     if let Some(k) = key(number) {
@@ -397,18 +397,21 @@ mod tests {
 
     #[test]
     fn a_noise_card_replaces_its_suit_and_rank() {
-        // 0 and 12: ♥ 1; 1: ♥ 2; 13: ♦ 1; 95, 96: Jokers.
+        // 0 and 12: ♥ 1; 1: ♥ 2; 13: ♦ 1; 95, 96: Jokers; 97: none.
         let key = |n: u16| match n {
             0 | 12 => Some((0, 1)),
             1 => Some((0, 2)),
             13 => Some((1, 1)),
+            95 | 96 => Some((4, 0)),
             _ => None,
         };
         let equipped = [1, 0, 95];
         assert_eq!(with_noise_card(&equipped, 12, key), Some(vec![1, 12, 95]), "in the replaced one's place");
         assert_eq!(with_noise_card(&equipped, 13, key), Some(vec![1, 0, 95, 13]));
-        assert_eq!(with_noise_card(&equipped, 96, key), Some(vec![1, 0, 95, 96]), "Jokers only add");
-        assert_eq!(with_noise_card(&[1, 0, 13, 95, 96], 12, key), Some(vec![1, 12, 13, 95, 96]), "full, but replaces");
-        assert_eq!(with_noise_card(&[1, 0, 13, 95, 96], 97, key), None, "no room");
+        assert_eq!(with_noise_card(&equipped, 96, key), Some(vec![1, 0, 96]), "one Joker");
+        assert_eq!(with_noise_card(&[1, 0, 13, 95, 97], 12, key), Some(vec![1, 12, 13, 95, 97]), "full, but replaces");
+        assert_eq!(with_noise_card(&[1, 0, 13, 95, 97], 96, key), Some(vec![1, 0, 13, 96, 97]), "full, but replaces the Joker");
+        assert_eq!(with_noise_card(&[1, 0, 13, 97], 98, key), Some(vec![1, 0, 13, 97, 98]), "no key only adds");
+        assert_eq!(with_noise_card(&[1, 0, 13, 95, 97], 98, key), None, "no room");
     }
 }

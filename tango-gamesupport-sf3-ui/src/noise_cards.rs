@@ -93,12 +93,10 @@ fn cells<'a>(cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>;
     ]
 }
 
-/// The suit and rank only one equipped card may have; `None` for the
-/// Jokers, which share theirs.
+/// The suit and rank only one equipped card may have. The Jokers all
+/// share theirs, so only one Joker may be equipped.
 fn suit_rank_key(cart: &rom::Assets, number: u16) -> Option<(u8, u8)> {
-    cart.noise_card(number as usize)
-        .filter(|c| (c.suit as usize) < SUITS.len())
-        .map(|c| (c.suit, c.rank))
+    cart.noise_card(number as usize).map(|c| (c.suit, c.rank))
 }
 
 /// The effect's description on hover, `note` under it, with `issue`
