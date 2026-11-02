@@ -108,8 +108,9 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
 }
 
 /// The DS menu icon of a game version, 32x32 (dumped from the carts by
-/// `tools/scripts/sf3_icons.py`; US and JP carts have the same one), at a
-/// whole number of screen pixels per icon pixel. Both are embedded: a
+/// `tools/scripts/sf3_icons.py`; US and JP carts have the same one), at
+/// one screen pixel per icon pixel, as the DS menu shows it, whatever the
+/// display and UI scale. Both are embedded: a
 /// Brother can play the version that isn't loaded.
 fn version_icon<'a>(version: Version) -> Element<'a, Action> {
     static HANDLES: LazyLock<[image::Handle; 2]> = LazyLock::new(|| {
@@ -119,7 +120,7 @@ fn version_icon<'a>(version: Version) -> Element<'a, Action> {
         };
         [handle(include_bytes!("../icons/black_ace.png")), handle(include_bytes!("../icons/red_joker.png"))]
     });
-    let size = widgets::whole_pixel_size(32, 32.0);
+    let size = 32.0 / widgets::pixel_scale();
     image(HANDLES[(version == Version::RedJoker) as usize].clone())
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
