@@ -2,7 +2,9 @@
 //! slots around it, the way the game's Brother screen lays them out
 //! (slots 1-3 down the left, 4-6 down the right). In edit mode each
 //! card picks its Noise form at the top right, and its pen button opens
-//! the profile's page, where the rest of its fields are edited.
+//! the profile's page, where the rest of its fields are edited. Left of
+//! the pen (or in its place outside edit mode) is the DS menu icon of the
+//! profile's game version.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -27,6 +29,8 @@ use crate::abilities::{cart_of, save_of};
 
 /// The slot kind of a real Brother; only these give Link Power.
 pub(crate) const REAL_BROTHER: u8 = 2;
+/// The slot kind of an NPC Brother.
+const NPC_BROTHER: u8 = 4;
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -103,11 +107,32 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
         .into()
 }
 
+/// The DS menu icon of a game version, 32x32 (dumped from the carts by
+/// `tools/scripts/sf3_icons.py`; US and JP carts have the same one), at a
+/// whole number of screen pixels per icon pixel. Both are embedded: a
+/// Brother can play the version that isn't loaded.
+fn version_icon<'a>(version: Version) -> Element<'a, Action> {
+    static HANDLES: LazyLock<[image::Handle; 2]> = LazyLock::new(|| {
+        let handle = |png: &[u8]| {
+            let icon = ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png).unwrap().into_rgba8();
+            image::Handle::from_rgba(icon.width(), icon.height(), icon.into_raw())
+        };
+        [handle(include_bytes!("../icons/black_ace.png")), handle(include_bytes!("../icons/red_joker.png"))]
+    });
+    let size = widgets::whole_pixel_size(32, 32.0);
+    image(HANDLES[(version == Version::RedJoker) as usize].clone())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .filter_method(image::FilterMethod::Nearest)
+        .into()
+}
+
 /// A card on the Brother screen for `profile`: `pictures` (if any) beside
 /// `lines`. Its Noise form sits over the top right corner (a picker while
 /// `editing`, else its name) and, while `editing`, a pen button that opens
 /// the profile's page over the bottom right one, so neither moves the
-/// lines. All cards are as tall as a face needs: at a display scale where
+/// lines. A `version` icon sits left of the pen, or in its place.
+/// All cards are as tall as a face needs: at a display scale where
 /// its whole pixel size outgrows [`CARD_HEIGHT`], a shorter card would
 /// squeeze it.
 fn card<'a>(
@@ -115,6 +140,7 @@ fn card<'a>(
     save: &Save,
     profile: usize,
     editing: bool,
+    version: Option<Version>,
     pictures: Vec<Element<'a, Action>>,
     lines: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
@@ -130,13 +156,18 @@ fn card<'a>(
     ]
     .width(Fill)
     .height(Fill);
+    let mut corner = row![].spacing(6).align_y(Alignment::Center);
+    if let Some(version) = version {
+        corner = corner.push(version_icon(version));
+    }
     if editing {
         let pen = button(Icon::Pencil.widget().size(TEXT_BODY))
             .on_press(Action::SelectBrother(Some(profile)))
             .padding(style::CONTROL_PADDING)
             .style(widgets::neutral);
-        layers = layers.push(container(pen).align_right(Fill).align_bottom(Fill));
+        corner = corner.push(pen);
     }
+    layers = layers.push(container(corner).align_right(Fill).align_bottom(Fill));
     container(layers)
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
@@ -195,11 +226,14 @@ fn brother_card<'a>(
                 .into(),
         ];
         let noise = save.profile_noise(slot);
-        card(lang, save, slot, editing, vec![art(cart, Art::Portrait, noise, 1.0)], lines)
+        let version = Some(save.profile_version(slot));
+        card(lang, save, slot, editing, version, vec![art(cart, Art::Portrait, noise, 1.0)], lines)
     } else {
         let lines =
             vec![title, text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into()];
-        card(lang, save, slot, editing, vec![], lines)
+        // An NPC Brother's profile is a copy of Mega Man's, version too.
+        let version = (kind == NPC_BROTHER).then(|| save.profile_version(slot));
+        card(lang, save, slot, editing, version, vec![], lines)
     }
 }
 
@@ -216,6 +250,7 @@ fn mega_man_card<'a>(
         save,
         0,
         editing,
+        Some(save.profile_version(0)),
         vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
             caption(t!(lang, "brother-player")),
