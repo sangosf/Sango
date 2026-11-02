@@ -278,14 +278,24 @@ pub fn render_folder_edit<'a>(
     .spacing(8)
     .align_y(Alignment::Center);
     // The tip takes the row's spare width, wrapping before anything else.
+    // Picking a sort re-orders the folder itself, as the game's does.
     header_row = if assets.chips_are_cards() {
-        header_row.push(
-            text(t!(lang, "folder-edit-copies-tip"))
-                .size(TEXT_CAPTION)
-                .style(muted_text_style)
-                .width(Fill)
-                .align_x(iced::alignment::Horizontal::Right),
-        )
+        header_row
+            .push(
+                text(t!(lang, "folder-edit-copies-tip"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Right),
+            )
+            .push(sort_controls(
+                lang,
+                &LibrarySort::CARDS,
+                state.folder_sort,
+                library_sort_label,
+                Action::FolderSortChanged,
+                Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
+            ))
     } else {
         header_row.push(Space::new().width(Fill))
     };
@@ -353,17 +363,6 @@ pub fn render_folder_edit<'a>(
                     .size(TEXT_CAPTION)
                     .style(muted_text_style),
             );
-        }
-        // Picking a sort re-orders the folder itself, as the game's does.
-        if assets.chips_are_cards() {
-            r = r.push(Space::new().width(Fill)).push(sort_controls(
-                lang,
-                &LibrarySort::CARDS,
-                state.folder_sort,
-                library_sort_label,
-                Action::FolderSortChanged,
-                Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
-            ));
         }
         r
     };
