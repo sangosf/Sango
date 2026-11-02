@@ -42,11 +42,11 @@ fn suit_rank(card: &rom::NoiseCard) -> String {
 /// or Giga card's; the Jokers' is gray.
 fn accent(card: &rom::NoiseCard) -> Option<iced::Color> {
     match card.suit {
-        0 => Some(iced::Color::from_rgb8(0xe3, 0x9a, 0x9a)),
-        1 => Some(iced::Color::from_rgb8(0xeb, 0xc3, 0x8a)),
-        2 => Some(iced::Color::from_rgb8(0x71, 0xd3, 0xdb)),
-        3 => Some(iced::Color::from_rgb8(0x92, 0xe3, 0x79)),
-        _ => Some(iced::Color::from_rgb8(0xba, 0xba, 0xba)),
+        0 => Some(iced::Color::from_rgb8(0xdb, 0x6e, 0x4d)),
+        1 => Some(iced::Color::from_rgb8(0xeb, 0xae, 0x4d)),
+        2 => Some(iced::Color::from_rgb8(0x38, 0xaa, 0xc2)),
+        3 => Some(iced::Color::from_rgb8(0x7a, 0xba, 0x3c)),
+        _ => Some(iced::Color::from_rgb8(0x9e, 0x9e, 0x9e)),
     }
 }
 
