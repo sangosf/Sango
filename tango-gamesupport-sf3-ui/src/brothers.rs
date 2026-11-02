@@ -478,7 +478,11 @@ fn page<'a>(
         fields.push(field_row(
             t!(lang, "brother-field-version"),
             t!(lang, "brother-hint-version"),
-            version_input(lang, save, profile),
+            // The picker, then the version's icon.
+            row![version_input(lang, save, profile), version_icon(save.profile_version(profile))]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
         ))
     };
     let fields = fields.extend([
