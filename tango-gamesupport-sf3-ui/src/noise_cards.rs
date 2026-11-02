@@ -38,6 +38,18 @@ fn suit_rank(card: &rom::NoiseCard) -> String {
     }
 }
 
+/// The suit's stripe on the row's left edge, where the folder puts a Mega
+/// or Giga card's; the Jokers' is gray.
+fn accent(card: &rom::NoiseCard) -> Option<iced::Color> {
+    match card.suit {
+        0 => Some(iced::Color::from_rgb8(0xe3, 0x9a, 0x9a)),
+        1 => Some(iced::Color::from_rgb8(0xeb, 0xc3, 0x8a)),
+        2 => Some(iced::Color::from_rgb8(0x71, 0xd3, 0xdb)),
+        3 => Some(iced::Color::from_rgb8(0x92, 0xe3, 0x79)),
+        _ => Some(iced::Color::from_rgb8(0xba, 0xba, 0xba)),
+    }
+}
+
 /// The effect's name: the ability it gives.
 fn effect(cart: &rom::Assets, card: &rom::NoiseCard) -> String {
     cart.ability(card.ability)
@@ -220,7 +232,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center)
             .padding([3, 12]);
-        let row = edit_row_wrap(container(inner).into(), None, i, None);
+        let row = edit_row_wrap(container(inner).into(), accent(card), i, None);
         list = list.push(with_description(cart, card, None, None, row));
     }
     let cards = container(column![header, list])
@@ -275,7 +287,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     .align_y(Alignment::Center)
                     .padding([3, 12]);
                 let inner = with_description(cart, card, None, None, inner.into());
-                edit_row_wrap(inner, None, slot, Some(drag_handle()))
+                edit_row_wrap(inner, accent(card), slot, Some(drag_handle()))
             }
             None => {
                 let inner = row![text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)]
@@ -445,10 +457,16 @@ fn library_row<'a>(
         .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);
-    let content = row![
-        Space::new().width(Length::Fixed(6.0)),
-        container(inner).width(Fill).padding([3, 12])
-    ]
+    let accent = accent(card);
+    let stripe: Element<'a, Action> = container(Space::new())
+        .width(Length::Fixed(6.0))
+        .height(Fill)
+        .style(move |_theme: &iced::Theme| container::Style {
+            background: accent.map(iced::Background::Color),
+            ..Default::default()
+        })
+        .into();
+    let content = row![stripe, container(inner).width(Fill).padding([3, 12])]
     .height(Length::Shrink)
     .align_y(Alignment::Center);
     let addable = on_add.is_some();
