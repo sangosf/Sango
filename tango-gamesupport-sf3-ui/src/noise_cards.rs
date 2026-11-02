@@ -116,7 +116,7 @@ const NOISE_CARD_ART: [Option<u16>; 100] = [
     None, // 0x0b HotRoaderN
     None, // 0x0c BoodachN
     Some(0x033), // 0x0d ScorcherN -> MechFlame1
-    None, // 0x0e BubbaDanceN
+    Some(0x0d3), // 0x0e BubbaDanceN -> DanceFire1
     Some(0x0c1), // 0x0f SiriusN -> Sirius
     Some(0x030), // 0x10 BoomN -> HeatUppr1
     Some(0x159), // 0x11 LibraSclsN -> LibraScls
@@ -177,8 +177,8 @@ const NOISE_CARD_ART: [Option<u16>; 100] = [
     Some(0x069), // 0x48 MuDefenderN -> MuTech1
     None, // 0x49 PrivateMopN
     Some(0x0b2), // 0x4a WolfWoodsN -> WolfWoods
-    None, // 0x4b MonoSwordN
-    None, // 0x4c StormN
+    Some(0x0ef), // 0x4b MonoSwordN -> ElecSlash
+    Some(0x0df), // 0x4c StormN -> Squall1
     Some(0x057), // 0x4d GrassPollenN -> PollnShot1
     None, // 0x4e KngFooKidN
     Some(0x09d), // 0x4f ClubStrngN -> ClubStrng
