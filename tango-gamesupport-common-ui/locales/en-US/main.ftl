@@ -184,6 +184,7 @@ noise-card-sort-name = Name
 noise-card-sort-effect = Effect
 noise-card-cannot-add-full = Cannot add: all 5 slots are taken.
 noise-card-equipped = Already equipped.
+noise-card-replaces = Replaces { $card }.
 noise-card-hand = Noise Hand
 noise-card-hand-none = None
 noise-card-hand-bonus = { $hand }: { $bonus }

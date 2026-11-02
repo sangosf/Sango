@@ -17,7 +17,7 @@ use tango_gamesupport_common_ui::editor::view::{
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::SetNoiseCards;
+use tango_gamesupport_sf3_dataview::edit::{with_noise_card, SetNoiseCards};
 use tango_gamesupport_sf3_dataview::noise::{self, Hand};
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{Save, NUM_NOISE_SLOTS};
@@ -81,17 +81,31 @@ fn cells<'a>(cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>;
     ]
 }
 
-/// The effect's description on hover, with `issue` beneath it.
+/// The suit and rank only one equipped card may have; `None` for the
+/// Jokers, which share theirs.
+fn suit_rank_key(cart: &rom::Assets, number: u16) -> Option<(u8, u8)> {
+    cart.noise_card(number as usize)
+        .filter(|c| (c.suit as usize) < SUITS.len())
+        .map(|c| (c.suit, c.rank))
+}
+
+/// The effect's description on hover, `note` under it, with `issue`
+/// beneath.
 fn with_description<'a>(
     cart: &rom::Assets,
     card: &rom::NoiseCard,
+    note: Option<String>,
     issue: Option<String>,
     inner: Element<'a, Action>,
 ) -> Element<'a, Action> {
-    let description = cart
-        .ability(card.ability)
-        .map(|a| a.description.clone())
-        .filter(|d| !d.is_empty());
+    let mut description = cart.ability(card.ability).map(|a| a.description.clone()).unwrap_or_default();
+    if let Some(note) = note {
+        if !description.is_empty() {
+            description.push('\n');
+        }
+        description.push_str(&note);
+    }
+    let description = (!description.is_empty()).then_some(description);
     folder::detail_popover_with_issue(inner, None, description, None, issue)
 }
 
@@ -207,7 +221,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             .align_y(Alignment::Center)
             .padding([3, 12]);
         let row = edit_row_wrap(container(inner).into(), None, i, None);
-        list = list.push(with_description(cart, card, None, row));
+        list = list.push(with_description(cart, card, None, None, row));
     }
     let cards = container(column![header, list])
         .width(Fill)
@@ -235,9 +249,11 @@ fn set(cards: Vec<u16>) -> Action {
 }
 
 /// The editor: the 5 slots (left) beside all 100 cards (right). A slot's
-/// card can be removed or dragged to another place; a library row puts
-/// its card in the first empty slot. A row that can't go in (the slots
-/// are full, or it is in one already) is grayed out and says why.
+/// card can be removed or dragged to another place; a library row equips
+/// its card the way the game does, taking the place of the equipped one
+/// of its suit and rank, else the first empty slot. A row that can't go
+/// in (the slots are full, or it is in one already) is grayed out and
+/// says why.
 pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
     let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
@@ -258,7 +274,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center)
                     .padding([3, 12]);
-                let inner = with_description(cart, card, None, inner.into());
+                let inner = with_description(cart, card, None, None, inner.into());
                 edit_row_wrap(inner, None, slot, Some(drag_handle()))
             }
             None => {
@@ -319,19 +335,22 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             continue;
         }
         let number = card.number as u16;
+        let key = |n| suit_rank_key(cart, n);
+        let next = with_noise_card(&equipped, number, key);
+        let replaced = key(number).and_then(|k| equipped.iter().copied().find(|&e| key(e) == Some(k)));
         let issue = if equipped.contains(&number) {
             Some(t!(lang, "noise-card-equipped"))
-        } else if equipped.len() >= NUM_NOISE_SLOTS {
+        } else if next.is_none() {
             Some(t!(lang, "noise-card-cannot-add-full"))
         } else {
             None
         };
-        let on_add = issue.is_none().then(|| {
-            let mut next = equipped.clone();
-            next.push(number);
-            set(next)
-        });
-        library = library.push(library_row(cart, card, shown, on_add, issue));
+        let note = replaced
+            .filter(|&r| r != number)
+            .and_then(|r| cart.noise_card(r as usize))
+            .map(|r| t!(lang, "noise-card-replaces", card = label(cart, r)));
+        let on_add = next.filter(|_| issue.is_none()).map(set);
+        library = library.push(library_row(cart, card, shown, on_add, note, issue));
         shown += 1;
     }
     let library_header = sorted_library_header(
@@ -418,6 +437,7 @@ fn library_row<'a>(
     card: &rom::NoiseCard,
     row_idx: usize,
     on_add: Option<Action>,
+    note: Option<String>,
     issue: Option<String>,
 ) -> Element<'a, Action> {
     let [suit, label] = cells(cart, card);
@@ -457,7 +477,7 @@ fn library_row<'a>(
         ]
         .into()
     };
-    with_description(cart, card, issue, row)
+    with_description(cart, card, note, issue, row)
 }
 
 /// The tab as text: a card a line, then the Noise Hand.
