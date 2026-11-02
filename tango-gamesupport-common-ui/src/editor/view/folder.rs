@@ -118,6 +118,7 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
             chips_have_mb,
             visible_idx,
             issues,
+            Some(folder_idx),
         ));
         visible_idx += 1;
     }
@@ -242,6 +243,7 @@ pub fn render_folder_edit<'a>(
         folder_rows.push(folder_slot_row(
             lang,
             loaded,
+            folder_idx,
             slot,
             chip,
             is_regular,
@@ -390,6 +392,7 @@ pub fn render_folder_edit<'a>(
         Some(library_entry_row(
             lang,
             loaded,
+            folder_idx,
             id,
             name,
             code,
@@ -455,6 +458,7 @@ pub fn library_pane<'a>(
 fn folder_slot_row<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
+    folder_idx: usize,
     slot: usize,
     chip: Option<crate::dataview::save::Chip>,
     is_regular: bool,
@@ -482,7 +486,7 @@ fn folder_slot_row<'a>(
                 .as_ref()
                 .and_then(|i| i.name())
                 .unwrap_or_else(|| "???".to_string());
-            let [element, atk, mb] = chip_stat_cells(loaded, c.id, chips_have_mb);
+            let [element, atk, mb] = chip_stat_cells(loaded, Some(folder_idx), c.id, chips_have_mb);
             inner = inner.push(text(name).size(TEXT_BODY).width(Fill)).push(element);
             if !assets.chips_are_cards() {
                 inner = inner.push(
@@ -542,6 +546,7 @@ fn folder_slot_row<'a>(
 fn library_entry_row<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
+    folder_idx: usize,
     chip_id: usize,
     name: String,
     code: crate::dataview::save::ChipCode,
@@ -578,6 +583,7 @@ fn library_entry_row<'a>(
     });
     library_row(
         loaded,
+        Some(folder_idx),
         chip_id,
         name,
         code,
@@ -591,8 +597,10 @@ fn library_entry_row<'a>(
 
 /// One library entry: pressing the row sends `on_press`, right-clicking it
 /// `on_right`. Without `on_press` it is washed out, `issue` saying why.
+/// `folder` is the folder it would go in, for the attack's bonus.
 pub fn library_row<'a>(
     loaded: &'a OpenSave,
+    folder: Option<usize>,
     chip_id: usize,
     name: String,
     code: crate::dataview::save::ChipCode,
@@ -608,7 +616,7 @@ pub fn library_row<'a>(
         info.as_ref().map(|i| i.class()),
         info.as_ref().map(|i| i.dark()).unwrap_or(false),
     );
-    let [element, atk, mb] = chip_stat_cells(loaded, chip_id, chips_have_mb);
+    let [element, atk, mb] = chip_stat_cells(loaded, folder, chip_id, chips_have_mb);
     let addable = on_press.is_some();
 
     let mut inner = row![
@@ -912,6 +920,7 @@ pub fn chip_row<M: 'static>(
     chips_have_mb: bool,
     row_idx: usize,
     issues: Vec<BuildViolationKind>,
+    folder: Option<usize>,
 ) -> Element<'static, M> {
     let info = chip_id.and_then(|id| loaded.assets.chip(id));
     let chip_class = info.as_ref().map(|i| i.class());
@@ -980,11 +989,11 @@ pub fn chip_row<M: 'static>(
             .align_x(iced::alignment::Horizontal::Right)
             .into()
     });
-    let power_text: Element<'static, M> =
-        container(text(if power > 0 { format!("{power}") } else { String::new() }).size(TEXT_BODY))
-            .width(Length::Fixed(50.0))
-            .align_x(iced::alignment::Horizontal::Right)
-            .into();
+    let bonus = chip_id.map_or(0, |id| attack_bonus(loaded, folder, id));
+    let power_text: Element<'static, M> = container(text(attack_label(power, bonus)).size(TEXT_BODY))
+        .width(Length::Fixed(50.0))
+        .align_x(iced::alignment::Horizontal::Right)
+        .into();
     let mb_text: Element<'static, M> = if chips_have_mb {
         container(text(if mb > 0 { format!("{mb}MB") } else { String::new() }).size(TEXT_CAPTION))
             .width(Length::Fixed(50.0))
@@ -1392,19 +1401,47 @@ pub fn element_cell<M: 'static>(
     container(cell).width(Length::Fixed(width)).into()
 }
 
+/// What the save adds to chip `id`'s attack in `folder` (none outside a
+/// folder).
+fn attack_bonus(loaded: &OpenSave, folder: Option<usize>, id: usize) -> u32 {
+    let Some(folder) = folder else {
+        return 0;
+    };
+    loaded
+        .save
+        .view_chips()
+        .map_or(0, |view| view.attack_bonus(loaded.assets.as_ref(), folder, id))
+}
+
+/// The ATK cell's text: the attack, "+bonus" after it as the game's
+/// folder screen shows it, nothing for a chip without one.
+fn attack_label(power: u32, bonus: u32) -> String {
+    match (power, bonus) {
+        (0, _) => String::new(),
+        (power, 0) => format!("{power}"),
+        (power, bonus) => format!("{power}+{bonus}"),
+    }
+}
+
 /// Element-icon / ATK / MB stat cells shared by both editor panes,
 /// matching the read-only chip list's columns. The MB cell collapses to
-/// nothing when the game doesn't use MB.
-pub fn chip_stat_cells<'a>(loaded: &'a OpenSave, chip_id: usize, chips_have_mb: bool) -> [Element<'a, Action>; 3] {
+/// nothing when the game doesn't use MB. `folder` is the folder the chip
+/// sits in or would go in, for the attack's bonus.
+pub fn chip_stat_cells<'a>(
+    loaded: &'a OpenSave,
+    folder: Option<usize>,
+    chip_id: usize,
+    chips_have_mb: bool,
+) -> [Element<'a, Action>; 3] {
     let info = loaded.assets.chip(chip_id);
     let element = element_cell(loaded, info.as_ref().map(|i| i.element()), Some(chip_id));
     let power = info.as_ref().map(|i| i.attack_power()).unwrap_or(0);
     let mb = info.as_ref().map(|i| i.mb()).unwrap_or(0);
-    let atk: Element<'a, Action> =
-        container(text(if power > 0 { format!("{power}") } else { String::new() }).size(TEXT_BODY))
-            .width(Length::Fixed(46.0))
-            .align_x(iced::alignment::Horizontal::Right)
-            .into();
+    let bonus = attack_bonus(loaded, folder, chip_id);
+    let atk: Element<'a, Action> = container(text(attack_label(power, bonus)).size(TEXT_BODY))
+        .width(Length::Fixed(46.0))
+        .align_x(iced::alignment::Horizontal::Right)
+        .into();
     let mb_cell: Element<'a, Action> = if chips_have_mb {
         container(text(if mb > 0 { format!("{mb}MB") } else { String::new() }).size(TEXT_CAPTION))
             .width(Length::Fixed(42.0))

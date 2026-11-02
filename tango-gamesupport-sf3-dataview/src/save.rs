@@ -324,6 +324,45 @@ const MAX_CLASS_BONUS: usize = 5;
 /// it isn't known).
 const NOISE_ENABLED: usize = 0x013;
 
+/// The battle's attack bonus table (`gPlayerStats + 0x1d`): what a card
+/// of each kind gets on top of its attack, by slot.
+pub type AttackBonuses = [u32; NUM_ATTACK_BONUS_SLOTS];
+const NUM_ATTACK_BONUS_SLOTS: usize = 7;
+/// The table's slots: None, Sword, Break, Fire, Aqua, Elec, Wood.
+const SWORD_SLOT: usize = 1;
+const BREAK_SLOT: usize = 2;
+/// The slot of the element a card has (0 none, 1 fire ... 4 wood).
+const fn element_slot(element: usize) -> Option<usize> {
+    match element {
+        0 => Some(0),
+        1..=4 => Some(element + 2),
+        _ => None,
+    }
+}
+/// The ability effects that add to the table (`PlayerStats_ApplyAbility`):
+/// slot and amount. Fire/Aqua/Elec/Wood/Sword+40 and Break+30 have no
+/// case there and add nothing; nothing adds to the None slot.
+const ATTACK_BONUS_EFFECTS: [(u16, usize, u32); 12] = [
+    (0x3872, 3, 10), // Fire+10
+    (0x3873, 3, 20),
+    (0x3875, 4, 10), // Aqua+10
+    (0x3876, 4, 20),
+    (0x3878, 5, 10), // Elec+10
+    (0x3879, 5, 20),
+    (0x387b, 6, 10), // Wood+10
+    (0x387c, 6, 20),
+    (0x387e, SWORD_SLOT, 10), // Sword+10
+    (0x387f, SWORD_SLOT, 20),
+    (0x3881, BREAK_SLOT, 10), // Break+10
+    (0x3882, BREAK_SLOT, 20),
+];
+/// The most a source (the abilities, the Noise Cards) adds to a slot, and
+/// the most they add together (`func_0202bde8`, `PlayerStats_Clamp`).
+const MAX_ATTACK_BONUS: u32 = 70;
+/// Muramasa: its attack depends on Mega Man's HP, so the folder screen
+/// shows a text instead of a number.
+const MURAMASA: usize = 0xfb;
+
 /// The 5 equipped Noise Cards (u16 card numbers 0-99; 100 an empty
 /// slot). The game keeps no other list of them: a card is owned only
 /// while it is in a slot.
@@ -737,6 +776,57 @@ impl Save {
             total(self.abilities_among(&MEGA_CLASS_ABILITIES), noise_mega),
             total(self.abilities_among(&GIGA_CLASS_ABILITIES), noise_giga),
         )
+    }
+
+    /// The attack bonus table battles start with: the equipped abilities'
+    /// bonuses and, while their bit is on, the equipped Noise Cards'
+    /// (RE notes `docs/card_damage_bonus.md`). The Purposes add none.
+    pub fn attack_bonuses(&self, cart: &rom::Assets) -> AttackBonuses {
+        let effect = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
+        let block = |ids: &mut dyn Iterator<Item = u16>| {
+            let mut block = [0; NUM_ATTACK_BONUS_SLOTS];
+            for id in ids {
+                let effect = effect(id);
+                for &(_, slot, amount) in ATTACK_BONUS_EFFECTS.iter().filter(|(e, _, _)| *e == effect) {
+                    block[slot] = (block[slot] + amount).min(MAX_ATTACK_BONUS);
+                }
+            }
+            block
+        };
+        let abilities = block(&mut self.equipped_abilities().into_iter().filter(|&id| id != 0));
+        let cards: Vec<&rom::NoiseCard> =
+            self.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
+        let noise = if self.data[NOISE_ENABLED] & 1 != 0 {
+            let hand = crate::noise::noise_hand(&cards).bonus;
+            block(&mut cards.iter().map(|c| c.ability).chain(hand))
+        } else {
+            [0; NUM_ATTACK_BONUS_SLOTS]
+        };
+        std::array::from_fn(|slot| (abilities[slot] + noise[slot]).min(MAX_ATTACK_BONUS))
+    }
+
+    /// What the folder screen shows after `card`'s attack as "+n"
+    /// (`func_020226e4` without its base, `func_ov112_021675b4`): its
+    /// element's bonus, plus Sword's and Break's when it is one. 0 for a
+    /// card that shows no attack. Attack Stars aren't saved, so their part
+    /// is 0, as after the game is turned on.
+    pub fn card_attack_bonus(&self, cart: &rom::Assets, card: usize) -> u32 {
+        use tango_gamesupport_common_dataview::rom::Assets as _;
+        let (Some(flags), Some(chip)) = (cart.card_flags(card), cart.chip(card)) else {
+            return 0;
+        };
+        if card == MURAMASA || flags & 0x0001 == 0 || flags & 0x4000 != 0 || chip.attack_power() == 0 {
+            return 0;
+        }
+        let table = self.attack_bonuses(cart);
+        let mut bonus = element_slot(chip.element()).map_or(0, |slot| table[slot]);
+        if flags & 0x0080 != 0 {
+            bonus += table[SWORD_SLOT];
+        }
+        if flags & 0x0100 != 0 {
+            bonus += table[BREAK_SLOT];
+        }
+        bonus
     }
 
     /// The 20 ability slots, as the save holds them (0 empty; the game
@@ -1480,6 +1570,20 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         }
         counts
     }
+
+    /// The folder screen's "+n" ([`Save::card_attack_bonus`]), in Mega
+    /// Man's own folders only: the Brothers' cards go by their abilities.
+    fn attack_bonus(
+        &self,
+        assets: &dyn tango_gamesupport_common_dataview::rom::Assets,
+        folder_index: usize,
+        id: usize,
+    ) -> u32 {
+        match assets.underlying_any().downcast_ref::<rom::Assets>() {
+            Some(cart) if folder_index < NUM_FOLDERS => self.save.card_attack_bonus(cart, id),
+            _ => 0,
+        }
+    }
 }
 
 impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
@@ -1615,6 +1719,67 @@ mod tests {
             assert_eq!(back.profile_text(3, ProfileText::DislikedFood), save.profile_text(3, ProfileText::DislikedFood));
             assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
         }
+    }
+
+    /// The folder screen's "+n" on the RJ US dumps in `SF3_SAVE_DIR`,
+    /// from their abilities and Noise Cards.
+    #[test]
+    #[ignore = "needs SF3_ROM and SF3_SAVE_DIR"]
+    fn attack_bonuses_on_real_saves() {
+        use tango_gamesupport_common_dataview::rom::Assets as _;
+        let cart = rom::Assets::new(&rom::CRRE_00, std::fs::read(std::env::var("SF3_ROM").unwrap()).unwrap());
+        let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
+        let open = |name: &str| Save::new(&std::fs::read(dir.join(name)).unwrap()).unwrap();
+        let shown = |save: &Save, card: usize| {
+            let base = cart.chip(card).unwrap().attack_power();
+            (base, save.card_attack_bonus(&cart, card))
+        };
+        for name in ["rj_us_libra.sav", "rj_us_gemini.sav", "rj_us_rogue.sav", "rj_us_taurus.sav", "rj_us_virgo.sav"] {
+            let save = open(name);
+            let attack: Vec<_> = save
+                .equipped_abilities()
+                .into_iter()
+                .chain(save.noise_cards().into_iter().filter_map(|n| cart.noise_card(n as usize)).map(|c| c.ability))
+                .filter(|&id| ATTACK_BONUS_EFFECTS.iter().any(|e| Some(e.0) == cart.ability(id).map(|a| a.effect)))
+                .filter_map(|id| cart.ability(id).map(|a| a.name.clone()))
+                .collect();
+            eprintln!(
+                "{name}: noise bit {}, {attack:?} -> {:?}; Cannon {:?}, Sword {:?}, Drill Arm 1 {:?}, Heat Upper 1 {:?}, Gemini Spark {:?}, Muramasa {:?}",
+                save.data[NOISE_ENABLED] & 1,
+                save.attack_bonuses(&cart),
+                shown(&save, 0x001),
+                shown(&save, 0x013),
+                shown(&save, 0x009),
+                shown(&save, 0x030),
+                shown(&save, 0x150),
+                shown(&save, MURAMASA),
+            );
+        }
+
+        // Libra: JackCorvsN Fire+20 and RogueN Sword+20, no attack ability.
+        let mut save = open("rj_us_libra.sav");
+        assert_eq!(save.attack_bonuses(&cart), [0, 20, 0, 20, 0, 0, 0]);
+        assert_eq!(shown(&save, 0x001), (40, 0), "Cannon: None");
+        assert_eq!(shown(&save, 0x013), (80, 20), "Sword");
+        assert_eq!(shown(&save, 0x030), (120, 20), "Heat Upper 1: Fire");
+        assert_eq!(shown(&save, 0x150), (70, 20), "Gemini Spark: Elec, sword and break");
+        assert_eq!(shown(&save, MURAMASA).1, 0);
+        let view = ChipsView { save: &save };
+        assert_eq!(save::ChipsView::attack_bonus(&view, &cart, 3, 0x013), 20);
+        assert_eq!(save::ChipsView::attack_bonus(&view, &cart, FIRST_BROTHER_FOLDER, 0x013), 0, "Brothers: none");
+
+        // Break+10, Fire+40 (does nothing), Sword+10.
+        save.set_equipped_abilities(&[0x3881, 0x3874, 0x387e]);
+        assert_eq!(shown(&save, 0x009), (40, 10), "Drill Arm 1: Break");
+        assert_eq!(shown(&save, 0x013), (80, 30));
+        assert_eq!(shown(&save, 0x030), (120, 30), "Heat Upper 1: Fire and break");
+        assert_eq!(shown(&save, 0x150), (70, 40), "Sword and Break both");
+        save.data[NOISE_ENABLED] &= !1;
+        assert_eq!(shown(&save, 0x013), (80, 10), "the Noise bit off");
+        save.data[NOISE_ENABLED] |= 1;
+        // 80 from the abilities is capped at 70, and so is the total.
+        save.set_equipped_abilities(&[0x3873; 4]);
+        assert_eq!(save.attack_bonuses(&cart)[3], 70);
     }
 
     /// Every dump in `SF3_SAVE_DIR` decodes, and one edit round-trips

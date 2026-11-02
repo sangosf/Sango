@@ -908,6 +908,13 @@ impl Assets {
             .collect()
     }
 
+    /// A card's flags (0x0001 an attack, 0x0080 sword, 0x0100 break, 0x4000
+    /// attack not shown; RE notes `docs/battle_card_fields.md`).
+    pub fn card_flags(&self, id: usize) -> Option<u16> {
+        let card = self.raw(id)?;
+        Some(u16::from_le_bytes([card[2], card[3]]))
+    }
+
     fn raw(&self, id: usize) -> Option<&[u8; 16]> {
         self.cards.get(id.checked_sub(1)?)
     }

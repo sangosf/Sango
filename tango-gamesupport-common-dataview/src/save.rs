@@ -334,6 +334,13 @@ pub trait ChipsView {
     fn box_counts(&self) -> Vec<usize> {
         Vec::new()
     }
+    /// What the game adds to chip `id`'s attack while it sits in (or is
+    /// added to) folder `folder_index`, shown after the attack as "+n".
+    /// None by default; Star Force 3 adds its ability and Noise Card
+    /// bonuses.
+    fn attack_bonus(&self, _assets: &dyn crate::rom::Assets, _folder_index: usize, _id: usize) -> u32 {
+        0
+    }
 }
 
 /// The folder an editor shows: `folder` when it names one of the

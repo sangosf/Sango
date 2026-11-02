@@ -120,7 +120,18 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             for class in CLASSES {
                 let card = class_card(loaded, save, brother, class).map(|c| c as usize);
                 let shown = folder::GroupedChip::default();
-                list = list.push(folder::chip_row(lang, loaded, card, None, &shown, false, false, row_idx, vec![]));
+                list = list.push(folder::chip_row(
+                    lang,
+                    loaded,
+                    card,
+                    None,
+                    &shown,
+                    false,
+                    false,
+                    row_idx,
+                    vec![],
+                    None,
+                ));
                 row_idx += 1;
             }
         }
@@ -146,7 +157,7 @@ fn slot_row<'a>(
     match id {
         Some(id) => {
             let name = loaded.assets.chip(id).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string());
-            let [element, atk, _] = folder::chip_stat_cells(loaded, id, false);
+            let [element, atk, _] = folder::chip_stat_cells(loaded, None, id, false);
             inner = inner
                 .push(text(name).size(TEXT_BODY).width(Fill))
                 .push(element)
@@ -272,7 +283,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .then(|| t!(lang, "sf3-brother-folders-cannot-add-full"));
         let on_press = open.first().map(|&b| set_cards([b], class, card));
         let on_right = (!open.is_empty()).then(|| set_cards(open.iter().copied(), class, card));
-        Some(folder::library_row(loaded, id, name, code, shown, false, issue, on_press, on_right))
+        Some(folder::library_row(loaded, None, id, name, code, shown, false, issue, on_press, on_right))
     });
     editor_panes(brothers.into(), library)
 }

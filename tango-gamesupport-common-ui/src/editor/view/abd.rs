@@ -54,7 +54,7 @@ fn abd_grouped_section_rows<M: 'static>(
             count: *count,
             ..GroupedChip::default()
         };
-        col = col.push(chip_row(lang, loaded, *id, None, &g, true, chips_have_mb, idx, vec![]));
+        col = col.push(chip_row(lang, loaded, *id, None, &g, true, chips_have_mb, idx, vec![], None));
     }
     col.into()
 }
@@ -190,7 +190,7 @@ fn abd_library_row<'a>(
         info.as_ref().map(|i| i.class()),
         info.as_ref().map(|i| i.dark()).unwrap_or(false),
     );
-    let [element, atk, mb] = chip_stat_cells(loaded, id, chips_have_mb);
+    let [element, atk, mb] = chip_stat_cells(loaded, None, id, chips_have_mb);
 
     let used_cell = abd_count_cell(t!(lang, "auto-battle-data-edit-used"), used, move |n| {
         Action::SetChipUseCount { id, count: n }
