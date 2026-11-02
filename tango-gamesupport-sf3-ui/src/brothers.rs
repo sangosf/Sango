@@ -109,10 +109,10 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
 
 /// The DS menu icon of a game version, 32x32 (dumped from the carts by
 /// `tools/scripts/sf3_icons.py`; US and JP carts have the same one), at
-/// one screen pixel per icon pixel, as the DS menu shows it, whatever the
-/// display and UI scale. Both are embedded: a
+/// `times` screen pixels per icon pixel (1 as the DS menu shows it),
+/// whatever the display and UI scale. Both are embedded: a
 /// Brother can play the version that isn't loaded.
-fn version_icon<'a>(version: Version) -> Element<'a, Action> {
+fn version_icon<'a>(version: Version, times: f32) -> Element<'a, Action> {
     static HANDLES: LazyLock<[image::Handle; 2]> = LazyLock::new(|| {
         let handle = |png: &[u8]| {
             let icon = ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png).unwrap().into_rgba8();
@@ -120,7 +120,7 @@ fn version_icon<'a>(version: Version) -> Element<'a, Action> {
         };
         [handle(include_bytes!("../icons/black_ace.png")), handle(include_bytes!("../icons/red_joker.png"))]
     });
-    let size = 32.0 / widgets::pixel_scale();
+    let size = 32.0 * times / widgets::pixel_scale();
     image(HANDLES[(version == Version::RedJoker) as usize].clone())
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
@@ -159,7 +159,7 @@ fn card<'a>(
     .height(Fill);
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
     if let Some(version) = version {
-        corner = corner.push(version_icon(version));
+        corner = corner.push(version_icon(version, 1.0));
     }
     if editing {
         let pen = button(Icon::Pencil.widget().size(TEXT_BODY))
@@ -479,7 +479,7 @@ fn page<'a>(
             t!(lang, "brother-field-version"),
             t!(lang, "brother-hint-version"),
             // The picker, then the version's icon.
-            row![version_input(lang, save, profile), version_icon(save.profile_version(profile))]
+            row![version_input(lang, save, profile), version_icon(save.profile_version(profile), 2.0)]
                 .spacing(12)
                 .align_y(Alignment::Center)
                 .into(),
