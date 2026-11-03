@@ -349,7 +349,7 @@ fn ability_name(cart: &rom::Assets, id: u16) -> String {
 }
 
 /// The Noise Hand as one line, "Full House: HP+500", with no hand the
-/// bugs ("No hand: HP Bug1, BstrBug1"); `None` without cards.
+/// bugs ("None: HP Bug1, BstrBug1"); `None` without cards.
 fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) -> Option<String> {
     let cards: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
     if cards.is_empty() {
