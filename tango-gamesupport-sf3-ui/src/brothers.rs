@@ -296,36 +296,20 @@ fn card<'a>(
         } else {
             caption(noise_label(lang, save.profile_noise(profile)))
         };
-        // Editing, the version icon sits over the buttons, up to the
-        // picker's height: the picker goes left of it.
-        let beside = if editing && version.is_some() {
-            32.0 / widgets::pixel_scale() + 6.0
-        } else {
-            0.0
-        };
-        layers = layers.push(container(noise).align_right(Fill).padding(iced::Padding {
-            right: beside,
-            ..Default::default()
-        }));
+        layers = layers.push(container(noise).align_right(Fill));
+    }
+    let mut corner = row![].spacing(6).align_y(Alignment::Center);
+    if let Some(version) = version {
+        corner = corner.push(version_icon(cart, version, 1.0));
     }
     if editing {
-        // The version over the pen.
-        if let Some(version) = version {
-            layers = layers.push(
-                container(version_icon(cart, version, 1.0))
-                    .align_right(Fill)
-                    .align_bottom(Fill)
-                    .padding(iced::Padding {
-                        bottom: CORNER_BUTTON_HEIGHT + 4.0,
-                        ..Default::default()
-                    }),
-            );
-        }
-        let pen = corner_button(Icon::Pencil, t!(lang, "brother-edit"), Some(Action::SelectBrother(Some(profile))));
-        layers = layers.push(container(pen).align_right(Fill).align_bottom(Fill));
-    } else if let Some(version) = version {
-        layers = layers.push(container(version_icon(cart, version, 1.0)).align_right(Fill).align_bottom(Fill));
+        corner = corner.push(corner_button(
+            Icon::Pencil,
+            t!(lang, "brother-edit"),
+            Some(Action::SelectBrother(Some(profile))),
+        ));
     }
+    layers = layers.push(container(corner).align_right(Fill).align_bottom(Fill));
     container(layers)
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
@@ -465,10 +449,6 @@ fn mega_man_card<'a>(
         ],
     )
 }
-
-/// A card's corner buttons' height: an icon at [`TEXT_BODY`] with
-/// [`style::CONTROL_PADDING`].
-const CORNER_BUTTON_HEIGHT: f32 = 28.0;
 
 /// One of a card's buttons (copy, paste, pen), with its tooltip, grayed
 /// out without `action`.
