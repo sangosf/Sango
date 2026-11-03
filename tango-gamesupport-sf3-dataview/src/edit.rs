@@ -310,6 +310,22 @@ impl GameEdit for SetProfilePurpose {
     }
 }
 
+/// Set profiles' Purposes, (profile, Purpose) pairs in one edit
+/// ([`Save::set_profile_purpose`]).
+#[derive(Debug)]
+pub struct SetProfilePurposes(pub Vec<(usize, u8)>);
+
+impl GameEdit for SetProfilePurposes {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            for &(profile, purpose) in &self.0 {
+                save.set_profile_purpose(profile, purpose);
+            }
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set profiles' White Card sets, (profile, set) pairs in one edit
 /// ([`Save::set_profile_white_card`]).
 #[derive(Debug)]

@@ -258,23 +258,41 @@ fn matches(loaded: &OpenSave, n: usize, cards: &[u16; 4], filter: &str) -> bool 
 
 /// The editor: the profiles (left) beside the sets (right), like the
 /// Folder editor without the reordering. A profile's set can be removed
-/// (set 0, the empty one); a set row gives its set to the first profile
-/// without one, so clicking it again fills the next.
+/// (set 0, the empty one); a set row, or a profile with a set, gives that
+/// set to the first profile without one, so clicking it again fills the
+/// next.
 pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
     let (Some(edit), Some(save), Some(cart)) = (state.editing.as_ref(), save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let has_set = |profile: usize| !is_empty(&set_cards(cart, save.profile_white_card(profile)));
 
-    // ----- Left pane: the profiles -----
+    let empty: Vec<usize> = (0..NUM_PROFILES)
+        .filter(|&p| editable_profile(save, p) && !has_set(p))
+        .collect();
+    let open = empty.first().copied();
+
+    // ----- Left pane: the profiles; one with a set gives it to the first
+    // profile without one when clicked, to all of them when right-clicked,
+    // like a set row -----
     let mut profiles = column![].spacing(widgets::row_gap());
     for profile in 0..NUM_PROFILES {
         let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
-        if editable_profile(save, profile) && has_set(profile) {
+        let holds_set = editable_profile(save, profile) && has_set(profile);
+        if holds_set {
             inner = inner.push(remove_button(set_white_card(profile, 0)));
         }
         let inner = container(inner).padding([6, 12]);
-        profiles = profiles.push(profile_list_row(save, profile, inner.into()));
+        let row = profile_list_row(save, profile, inner.into());
+        let set = save.profile_white_card(profile);
+        profiles = profiles.push(match open.filter(|_| holds_set) {
+            Some(first) => mouse_area(row)
+                .on_press(set_white_card(first, set))
+                .on_right_press(set_white_cards(empty.iter().map(|&p| (p, set)).collect()))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into(),
+            None => row,
+        });
     }
     // Clear all empties every profile's set (set 0).
     let holders = (0..NUM_PROFILES).filter(|&p| editable_profile(save, p));
@@ -297,10 +315,6 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     .padding(style::HEADER_PADDING);
 
     // ----- Right pane: the sets; set 0, the empty one, is the remove button -----
-    let empty: Vec<usize> = (0..NUM_PROFILES)
-        .filter(|&p| editable_profile(save, p) && !has_set(p))
-        .collect();
-    let open = empty.first().copied();
     let filter = edit.white_card_filter.to_lowercase();
     let mut library = column![].spacing(widgets::row_gap());
     let mut shown = 0usize;

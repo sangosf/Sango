@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, scrollable, stack, text, tooltip, Space};
+use iced::widget::{button, column, container, mouse_area, row, scrollable, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
@@ -27,7 +27,7 @@ use lucide_icons::Icon;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetProfilePurpose, SetPurposeOrder};
+use tango_gamesupport_sf3_dataview::edit::{SetProfilePurpose, SetProfilePurposes, SetPurposeOrder};
 use tango_gamesupport_sf3_dataview::rom::{self, PURPOSE_LABEL_ACCESS, PURPOSE_LABEL_TURN};
 use tango_gamesupport_sf3_dataview::save::{Save, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES};
 use unic_langid::LanguageIdentifier;
@@ -447,6 +447,11 @@ fn set_purpose(profile: usize, purpose: u8) -> Action {
     Action::Game(Arc::new(SetProfilePurpose(profile, purpose)))
 }
 
+/// `purpose` for every place in `open` (those without one).
+fn fill_purpose(open: &[usize], purpose: u8) -> Action {
+    Action::Game(Arc::new(SetProfilePurposes(open.iter().map(|&p| (p, purpose)).collect())))
+}
+
 /// The editor: the card's places (left), dragged to reorder their owners,
 /// beside the ten Purposes (right). A place's Purpose can be removed; a
 /// Purpose row goes to the first place without one, and is grayed out
@@ -457,6 +462,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     };
     let cart = cart_of(loaded);
     let order = save.purpose_order();
+
+    // The places without a Purpose: a Purpose row, or a place's Purpose
+    // right-clicked, fills them.
+    let open: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&p| save.profile_purpose(p) >= NO_PURPOSE)
+        .collect();
 
     // ----- Left pane: the card's places, then the profiles it leaves out -----
     let missing = missing(&order);
@@ -470,11 +483,19 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center)
                     .padding([3, 12]);
-                if save.profile_purpose(profile) < NO_PURPOSE {
+                let purpose = save.profile_purpose(profile);
+                if purpose < NO_PURPOSE {
                     inner = inner.push(remove_button(set_purpose(profile, NO_PURPOSE)));
                 }
                 let inner = with_description(lang, loaded, cart, save, profile, inner.into());
-                edit_row_wrap(inner, None, place, Some(drag_handle()))
+                let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
+                // A left press would stop the row's drag, so only the
+                // right button fills.
+                if purpose < NO_PURPOSE && !open.is_empty() {
+                    mouse_area(row).on_right_press(fill_purpose(&open, purpose)).into()
+                } else {
+                    row
+                }
             }
             // The 7 places hold every profile once, so each place past
             // the order is a profile it leaves out.
@@ -528,10 +549,9 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     .style(widgets::pane);
 
     // ----- Right pane: the Purposes -----
-    let open = order.iter().copied().find(|&p| save.profile_purpose(p) >= NO_PURPOSE);
     let mut library = column![].spacing(widgets::row_gap());
     for purpose in 0..NUM_PURPOSES {
-        library = library.push(library_row(lang, loaded, cart, purpose, open));
+        library = library.push(library_row(lang, loaded, cart, purpose, &open));
     }
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
@@ -544,15 +564,16 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     editor_panes(left.into(), editor_pane(library_header, library))
 }
 
-/// One Purpose row: the whole row gives the Purpose to `open`, the first
-/// place without one. With no such place it is washed out like the Noise
-/// Cards library's, its tooltip saying why.
+/// One Purpose row: the whole row gives the Purpose to the first of
+/// `open`, the places without one; right-clicked, to all of them. With no
+/// such place it is washed out like the Noise Cards library's, its
+/// tooltip saying why.
 fn library_row<'a>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     purpose: u8,
-    open: Option<usize>,
+    open: &[usize],
 ) -> Element<'a, Action> {
     let inner = row![
         art_cell(loaded, purpose),
@@ -573,15 +594,15 @@ fn library_row<'a>(
         .width(Fill)
         .padding(0)
         .style(widgets::list_item(false, purpose as usize));
-    let issue = match open {
-        Some(profile) => {
+    let issue = match open.first() {
+        Some(&profile) => {
             body = body.on_press(set_purpose(profile, purpose));
             None
         }
         None => Some(t!(lang, "purpose-cannot-add-full")),
     };
-    let row: Element<'a, Action> = if open.is_some() {
-        body.into()
+    let row: Element<'a, Action> = if !open.is_empty() {
+        mouse_area(body).on_right_press(fill_purpose(open, purpose)).into()
     } else {
         stack![
             body,
