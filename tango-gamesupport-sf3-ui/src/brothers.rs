@@ -716,7 +716,7 @@ fn page<'a>(
         }
     }
     // Of an Opponent Noise's profile the game reads the name, Noise form,
-    // White Card (its own tab) and version, nothing else.
+    // White Card (its own tab), nothing else.
     let opponent = matches!(holds, BrotherSlot::OpponentNoise(_));
     // The game version next. Mega Man's own is the cart's; only a
     // Brother's can change. No traced code reads an Opponent Noise's.
