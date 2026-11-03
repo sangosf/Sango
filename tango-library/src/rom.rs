@@ -82,6 +82,10 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
     // their Battle Card art, read from their ROMs here.
     #[cfg(feature = "gamesupport-sf3")]
     let mut older = tango_gamesupport_sf3::dataview::older::Scan::default();
+    // The SF3 Brother tab draws both versions' DS menu icons, read from
+    // the SF3 ROMs here.
+    #[cfg(feature = "gamesupport-sf3")]
+    let mut sf3_icons = tango_gamesupport_sf3::dataview::version_icons::Scan::default();
     for entry in listing.entries() {
         let mut buf = match storage.read(&entry.path) {
             Ok(b) => b,
@@ -97,9 +101,14 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
             continue;
         };
         log::info!("rom scan: {}: {:?}", entry.path.display(), game.family_and_variant());
+        #[cfg(feature = "gamesupport-sf3")]
+        sf3_icons.offer(&buf);
         roms.insert(game, buf);
     }
     #[cfg(feature = "gamesupport-sf3")]
-    older.finish();
+    {
+        older.finish();
+        sf3_icons.finish();
+    }
     roms
 }

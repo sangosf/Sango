@@ -18,6 +18,7 @@
 //! `docs/card_art.md`. The game's lists draw no per-card icon, so a
 //! card's icon is its picture, scaled down.
 
+use crate::save::Version;
 use tango_gamesupport_common_dataview::nds;
 use tango_gamesupport_common_dataview::rom::ChipClass;
 
@@ -497,6 +498,42 @@ pub(crate) fn picture(tiles: &[u8], palette: &[u8]) -> Option<image::RgbaImage> 
     Some(image::imageops::crop_imm(&img, cx, cy, cw, ch).to_image())
 }
 
+/// An SF3 cart's version, by its game code: CRR? Red Joker, CRB? Black
+/// Ace.
+pub fn version_of(rom: &[u8]) -> Option<Version> {
+    match rom.get(0x0c..0x0f)? {
+        b"CRR" => Some(Version::RedJoker),
+        b"CRB" => Some(Version::BlackAce),
+        _ => None,
+    }
+}
+
+/// An SF3 cart's version and its DS menu icon: the banner (at the
+/// header's word at 0x68) holds a 32x32 picture of 4x4 4-bit 8x8 tiles
+/// (low nibble left) at +0x20 and its 16 BGR555 colours at +0x220, the
+/// first transparent.
+pub fn version_icon(rom: &[u8]) -> Option<(Version, image::RgbaImage)> {
+    let version = version_of(rom)?;
+    let banner = u32::from_le_bytes(rom.get(0x68..0x6c)?.try_into().unwrap()) as usize;
+    let tiles = rom.get(banner + 0x20..banner + 0x220)?;
+    let palette = rom.get(banner + 0x220..banner + 0x240)?;
+    let colour = |i: usize| {
+        let c = u16::from_le_bytes([palette[2 * i], palette[2 * i + 1]]) as u32;
+        let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
+        image::Rgba([channel(0), channel(5), channel(10), if i == 0 { 0 } else { 0xff }])
+    };
+    let mut icon = image::RgbaImage::new(32, 32);
+    for (tile, data) in tiles.chunks_exact(32).enumerate() {
+        let (x0, y0) = (tile as u32 % 4 * 8, tile as u32 / 4 * 8);
+        for (i, byte) in data.iter().enumerate() {
+            let (x, y) = (i as u32 % 4 * 2, i as u32 / 4);
+            icon.put_pixel(x0 + x, y0 + y, colour((byte & 0xf) as usize));
+            icon.put_pixel(x0 + x + 1, y0 + y, colour((byte >> 4) as usize));
+        }
+    }
+    Some((version, icon))
+}
+
 /// The list icon: the picture at half size, 36 px wide (36x27 for the
 /// 72x54 art), the size the folder rows draw it at, one pixel for one.
 fn icon(picture: &image::RgbaImage) -> image::RgbaImage {
@@ -644,6 +681,8 @@ pub struct Assets {
     noise_art: Vec<NoiseArt>,
     /// Ace Program's name on Red Joker, from the ability names' table.
     joker_program: String,
+    /// The cart's version and its DS menu icon.
+    version_icon: Option<(Version, image::RgbaImage)>,
 }
 
 impl Assets {
@@ -823,7 +862,13 @@ impl Assets {
             purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
+            version_icon: version_icon(cart.rom()),
         }
+    }
+
+    /// The cart's version and its DS menu icon, 32x32.
+    pub fn version_icon(&self) -> Option<(Version, &image::RgbaImage)> {
+        self.version_icon.as_ref().map(|(v, icon)| (*v, icon))
     }
 
     /// What Red Joker calls Ace Program (JokrPrgm, ジョーカーＰＧＭ).
@@ -1254,6 +1299,9 @@ mod tests {
     #[ignore = "needs SF3_ROM"]
     fn real_cart() {
         let assets = Assets::new(&CRRE_00, std::fs::read(std::env::var("SF3_ROM").unwrap()).unwrap());
+        // The DS menu icon, from the banner.
+        let (version, icon) = assets.version_icon().unwrap();
+        assert_eq!((version, icon.dimensions()), (crate::save::Version::RedJoker, (32, 32)));
         let card = |id| assets.chip(id).unwrap();
         assert_eq!(card(0x001).name().as_deref(), Some("Cannon"));
         // The Noise pictures, and with SF3_NOISE_ART_OUT set, written

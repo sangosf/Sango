@@ -23,6 +23,7 @@ use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{SetProfileNoise, SetProfileNumber, SetProfileText, SetProfileVersion};
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save, Version, NUM_NOISE_FORMS};
+use tango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
@@ -107,21 +108,31 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
         .into()
 }
 
-/// The DS menu icon of a game version, 32x32 (dumped from the carts by
-/// `tools/scripts/sf3_icons.py`; US and JP carts have the same one), at
-/// `times` screen pixels per icon pixel (1 as the DS menu shows it),
-/// whatever the display and UI scale. Both are embedded: a
-/// Brother can play the version that isn't loaded.
-fn version_icon<'a>(version: Version, times: f32) -> Element<'a, Action> {
-    static HANDLES: LazyLock<[image::Handle; 2]> = LazyLock::new(|| {
-        let handle = |png: &[u8]| {
-            let icon = ::image::load_from_memory_with_format(png, ::image::ImageFormat::Png).unwrap().into_rgba8();
-            image::Handle::from_rgba(icon.width(), icon.height(), icon.into_raw())
-        };
-        [handle(include_bytes!("../icons/black_ace.png")), handle(include_bytes!("../icons/red_joker.png"))]
-    });
+/// The DS menu icon of a game version, 32x32, at `times` screen pixels
+/// per icon pixel (1 as the DS menu shows it), whatever the display and
+/// UI scale. Read from the carts, nothing built in: the loaded `cart`'s
+/// for its own version, else that of a cart of `version` the ROM scan
+/// found (a Brother can play the version that isn't loaded). With
+/// neither, the icon's space stays empty.
+fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, times: f32) -> Element<'a, Action> {
+    static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, image::Handle>>> = LazyLock::new(Default::default);
     let size = 32.0 * times / widgets::pixel_scale();
-    image(HANDLES[(version == Version::RedJoker) as usize].clone())
+    let icon = cart
+        .and_then(|c| c.version_icon())
+        .filter(|(v, _)| *v == version)
+        .map(|(_, icon)| icon.clone())
+        .or_else(|| version_icons::icon(version));
+    let Some(icon) = icon else {
+        return Space::new().width(Length::Fixed(size)).height(Length::Fixed(size)).into();
+    };
+    let (w, h) = icon.dimensions();
+    let handle = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(icon.into_raw())
+        .or_insert_with_key(|raw| image::Handle::from_rgba(w, h, raw.clone()))
+        .clone();
+    image(handle)
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .filter_method(image::FilterMethod::Nearest)
@@ -139,6 +150,7 @@ fn version_icon<'a>(version: Version, times: f32) -> Element<'a, Action> {
 fn card<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
+    cart: Option<&rom::Assets>,
     profile: usize,
     editing: bool,
     version: Option<Version>,
@@ -159,7 +171,7 @@ fn card<'a>(
     .height(Fill);
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
     if let Some(version) = version {
-        corner = corner.push(version_icon(version, 1.0));
+        corner = corner.push(version_icon(cart, version, 1.0));
     }
     if editing {
         let pen = button(Icon::Pencil.widget().size(TEXT_BODY))
@@ -228,13 +240,13 @@ fn brother_card<'a>(
         ];
         let noise = save.profile_noise(slot);
         let version = Some(save.profile_version(slot));
-        card(lang, save, slot, editing, version, vec![art(cart, Art::Portrait, noise, 1.0)], lines)
+        card(lang, save, cart, slot, editing, version, vec![art(cart, Art::Portrait, noise, 1.0)], lines)
     } else {
         let lines =
             vec![title, text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into()];
         // An NPC Brother's profile is a copy of Mega Man's, version too.
         let version = (kind == NPC_BROTHER).then(|| save.profile_version(slot));
-        card(lang, save, slot, editing, version, vec![], lines)
+        card(lang, save, cart, slot, editing, version, vec![], lines)
     }
 }
 
@@ -249,6 +261,7 @@ fn mega_man_card<'a>(
     card(
         lang,
         save,
+        cart,
         0,
         editing,
         Some(save.profile_version(0)),
@@ -443,7 +456,7 @@ fn page<'a>(
             t!(lang, "brother-field-version"),
             t!(lang, "brother-hint-version"),
             // The picker, then the version's icon.
-            row![version_input(lang, save, profile), version_icon(save.profile_version(profile), 2.0)]
+            row![version_input(lang, save, profile), version_icon(cart, save.profile_version(profile), 2.0)]
                 .spacing(12)
                 .align_y(Alignment::Center)
                 .into(),

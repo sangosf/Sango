@@ -10,3 +10,4 @@ pub mod noise;
 pub mod older;
 pub mod rom;
 pub mod save;
+pub mod version_icons;
