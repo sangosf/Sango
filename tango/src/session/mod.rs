@@ -145,6 +145,10 @@ pub struct State {
     /// [`METRIC_HISTORY_LEN`]; cleared whenever the active session is not a
     /// live PvP match.
     pub metric_history: std::collections::VecDeque<MetricSample>,
+    /// PvP-only: the telemetry bar's height as last laid out, kept free
+    /// above the game screen too so the bar doesn't push the screen up
+    /// off the window's centre.
+    pub telemetry_height: f32,
     /// Replay-only: scrub-bar interaction state (drag preview, the
     /// floating hover thumbnail, and the bookkeeping that ties them to
     /// the running playback session). Inert outside a replay session.
@@ -209,6 +213,7 @@ impl Default for State {
             pip_revision: 0,
             ds_published: Default::default(),
             metric_history: std::collections::VecDeque::new(),
+            telemetry_height: 0.0,
             scrub: Scrub::default(),
             last_mouse_move: std::time::Instant::now(),
             controls_hovered: false,

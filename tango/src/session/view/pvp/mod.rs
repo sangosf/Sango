@@ -66,6 +66,17 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
         iced::alignment::Horizontal::Center,
         iced::alignment::Vertical::Center,
     );
+    // The telemetry bar takes its height off the bottom of the game
+    // region; the same off the top keeps the screen centred in the window
+    // rather than pushed up by the bar.
+    let frame = container(frame)
+        .padding(iced::Padding {
+            top: state.telemetry_height,
+            ..Default::default()
+        })
+        .width(Fill)
+        .height(Fill)
+        .into();
     let panes = state.pvp_panes.as_ref();
     // A claimed slot reserves its drawer's current width, so a resize
     // drag walks the emulator's edge along with the pane's.

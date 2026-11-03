@@ -141,6 +141,8 @@ pub enum Message {
     /// Open/close the compact frame-delay popover above the persistent
     /// telemetry bar. The charts themselves never collapse.
     ToggleFrameDelayControl,
+    /// The telemetry bar was laid out at this height.
+    TelemetryResized(f32),
     /// Show the "really disconnect?" modal — the corner tear-down
     /// button while the link is live. Disconnect tears the session
     /// down mid-match (same as Close), so the confirm keeps a stray
@@ -187,6 +189,9 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
                 s.set_frame_delay(d);
             }
             return Some(Effect::PersistFrameDelay(d));
+        }
+        Message::TelemetryResized(h) => {
+            state.telemetry_height = h;
         }
         Message::ToggleFrameDelayControl => {
             if state.active_as::<PvpSession>().is_some() {
