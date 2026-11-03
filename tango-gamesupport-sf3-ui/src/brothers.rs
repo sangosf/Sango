@@ -27,7 +27,7 @@ use tango_gamesupport_sf3_dataview::edit::{
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
     BrotherSlot, ProfileNumber, ProfileText, Save, Version, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
-    NUM_SERVERS, OPPONENT_NOISE_FORMS,
+    NUM_PROFILES, NUM_SERVERS, OPPONENT_NOISE_FORMS,
 };
 use tango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
@@ -73,6 +73,18 @@ pub(crate) const REAL_BROTHER: u8 = 2;
 pub(crate) const SERVER: u8 = 3;
 /// The slot kind of an Opponent Noise, which lends its White Card too.
 pub(crate) const OPPONENT_NOISE: u8 = 4;
+/// The most Brother slots that can hold a BCD Access Port server at once.
+pub(crate) const MAX_SERVER_SLOTS: usize = 3;
+
+/// Whether Brother slot `slot` can become a server slot: it is one, or
+/// fewer than [`MAX_SERVER_SLOTS`] other slots are.
+pub(crate) fn server_slot_free(save: &Save, slot: usize) -> bool {
+    save.brother_kind(slot) == SERVER
+        || (1..NUM_PROFILES)
+            .filter(|&s| s != slot && save.brother_kind(s) == SERVER)
+            .count()
+            < MAX_SERVER_SLOTS
+}
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -644,10 +656,14 @@ fn free_opponent_noise(save: &Save, slot: usize) -> Vec<usize> {
 }
 
 /// The slot's type picker. The profile stays: a server slot takes the
-/// first free server, an Opponent Noise slot waits for a record.
+/// first free server, an Opponent Noise slot waits for a record. BCD
+/// Access Port is offered only while fewer than 3 other slots hold one.
 fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
     let current = save.brother_kind(slot);
     let mut kinds = SLOT_KINDS.to_vec();
+    if !server_slot_free(save, slot) {
+        kinds.retain(|&k| k != SERVER);
+    }
     if !kinds.contains(&current) {
         kinds.push(current);
     }
