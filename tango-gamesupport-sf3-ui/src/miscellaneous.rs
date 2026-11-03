@@ -23,7 +23,7 @@ use tango_gamesupport_sf3_dataview::edit::{
 };
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{
-    BrotherSlot, Save, SaveCheck, MAX_SUB_CARD_COUNT, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
+    Save, SaveCheck, MAX_SUB_CARD_COUNT, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
 };
 use unic_langid::LanguageIdentifier;
 
@@ -34,7 +34,6 @@ use crate::brothers::noise_label;
 const SUB_CARD_NAMES: [&str; NUM_SUB_CARDS] = ["SmEnrgy", "LrgEnrgy", "D.Enrgy", "Unlocker", "Cloaker", "SrchEye"];
 /// Number field keys ([`edit_number_field`]): one per field on the page.
 const SUB_CARD_KEY: u32 = 0x1000;
-const WHITE_CARD_KEY: u32 = 0x2000;
 const NAME_WIDTH: f32 = 160.0;
 const NUMBER_WIDTH: f32 = 80.0;
 
@@ -217,29 +216,15 @@ fn sub_cards<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Asse
     )
 }
 
-/// The Brother slot holding Opponent Noise record `n`, if one does.
-fn slot_of(save: &Save, n: usize) -> Option<usize> {
-    (1..=6).find(|&s| save.brother_slot(s) == BrotherSlot::OpponentNoise(n))
-}
-
-/// A White Card set's first two cards, as a reminder of which it is.
-fn white_card_names(loaded: &OpenSave, cart: Option<&rom::Assets>, set: u8) -> String {
-    let Some(cards) = cart.and_then(|c| c.white_card_set(set as usize)) else {
-        return String::new();
-    };
-    cards
-        .iter()
-        .filter(|&&c| c != 0)
-        .filter_map(|&c| loaded.assets.chip(c as usize).and_then(|c| c.name()))
-        .collect::<Vec<_>>()
-        .join(", ")
+/// A White Card set's number as the White Cards tab shows it, "0x3A".
+fn set_label(set: u8) -> String {
+    format!("0x{set:02X}")
 }
 
 /// The 8 Opponent Noise records: kept or not, name, Noise form and
-/// White Card set, and which Brother slot holds a copy.
+/// White Card set.
 fn opponent_noise<'a>(
     lang: &LanguageIdentifier,
-    loaded: &OpenSave,
     save: &Save,
     cart: Option<&rom::Assets>,
     edit: Option<&EditState>,
@@ -250,12 +235,8 @@ fn opponent_noise<'a>(
             let record = save.opponent_noise_record(n).unwrap();
             let owned = save.opponent_noise_owned(n);
             let number = text(format!("{}", n + 1)).size(TEXT_CAPTION).style(muted_text_style).width(Length::Fixed(16.0));
-            let in_slot = slot_of(save, n)
-                .map(|s| t!(lang, "sf3-items-in-slot", slot = s as i64))
-                .unwrap_or_default();
-            let cards = white_card_names(loaded, cart, record.white_card);
             let line: Element<'a, Action> = match edit {
-                Some(edit) => {
+                Some(_) => {
                     let kept = checkbox(owned)
                         .label(t!(lang, "sf3-items-owned"))
                         .on_toggle(move |on| Action::Game(Arc::new(SetOpponentNoiseOwned(n, on))))
@@ -271,12 +252,11 @@ fn opponent_noise<'a>(
                         Length::Fixed(NAME_WIDTH),
                         move |i| Action::Game(Arc::new(SetOpponentNoiseForm(n, i as u8 + 1))),
                     );
-                    let sets = cart.map_or(0x61, |c| c.num_white_card_sets()).max(1) - 1;
-                    let white = edit_number_field(
-                        WHITE_CARD_KEY + n as u32,
-                        record.white_card as u32,
-                        sets as u32,
-                        edit,
+                    // The cart's sets, and the record's own if it is past them.
+                    let sets = cart.map_or(0x61, |c| c.num_white_card_sets()).max(record.white_card as usize + 1);
+                    let white = edit_choice(
+                        (0..sets).map(|v| set_label(v as u8)).collect(),
+                        record.white_card as usize,
                         Length::Fixed(NUMBER_WIDTH),
                         move |v| Action::Game(Arc::new(SetOpponentNoiseWhiteCard(n, v as u8))),
                     );
@@ -287,8 +267,6 @@ fn opponent_noise<'a>(
                         form,
                         text(t!(lang, "sf3-items-white-card")).size(TEXT_CAPTION).style(muted_text_style),
                         white,
-                        text(cards).size(TEXT_CAPTION).style(muted_text_style).width(Fill),
-                        text(in_slot).size(TEXT_CAPTION).style(muted_text_style),
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center)
@@ -298,11 +276,8 @@ fn opponent_noise<'a>(
                     number,
                     text(record.name.clone()).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
                     text(noise_label(lang, record.noise)).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
-                    text(format!("{} 0x{:02X}", t!(lang, "sf3-items-white-card"), record.white_card))
-                        .size(TEXT_CAPTION)
-                        .style(muted_text_style),
-                    text(cards).size(TEXT_CAPTION).style(muted_text_style).width(Fill),
-                    text(in_slot).size(TEXT_CAPTION).style(muted_text_style),
+                    text(t!(lang, "sf3-items-white-card")).size(TEXT_CAPTION).style(muted_text_style),
+                    text(set_label(record.white_card)).size(TEXT_BODY),
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center)
@@ -320,7 +295,7 @@ fn opponent_noise<'a>(
 
 fn items<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, edit: Option<&EditState>) -> Element<'a, Action> {
     let cart = cart_of(loaded);
-    column![sub_cards(lang, save, cart, edit), opponent_noise(lang, loaded, save, cart, edit)]
+    column![sub_cards(lang, save, cart, edit), opponent_noise(lang, save, cart, edit)]
         .spacing(style::PANE_GAP)
         .into()
 }
