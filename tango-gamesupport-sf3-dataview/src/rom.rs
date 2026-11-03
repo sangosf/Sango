@@ -159,6 +159,8 @@ pub static CRBJ_01: Offsets = Offsets {
 const SHOWN_AS: [(usize, usize); 2] = [(0x0ce, 0x53d), (0x0cf, 0x53e)];
 /// The first ID of the second name and description tables.
 const FIRST_SPECIAL_ID: usize = 0x500;
+/// `gBattleCards500`'s entries, 0x500-0x542.
+const NUM_CARDS_500: usize = 0x43;
 
 /// The Purposes: 0 Ultimate Battle Master ... 9 Ultimate Finalize.
 pub const NUM_PURPOSES: usize = 10;
@@ -188,6 +190,31 @@ pub const NUM_NOISE_FORMS: usize = 12;
 /// own tables (RE notes `docs/noise_art.md`).
 const NOISE_CARD_FRAMES: [usize; NUM_NOISE_FORMS] = [10, 1, 2, 0, 4, 5, 6, 8, 9, 3, 7, 10];
 const NOISE_SYMBOL_FRAMES: [usize; NUM_NOISE_FORMS] = [0, 2, 3, 1, 5, 6, 7, 9, 10, 4, 8, 11];
+
+/// The Brother screen's cards for slots that hold no Brother, 80x48, in
+/// the language's `subscreen_local.bin` (the archive of the marks), the
+/// same entries in the US and JP carts: an Opponent Noise card per form
+/// ("OPPONENT", "RIVAL" on the JP carts), then the Satellite and Meteor
+/// Server ACCESS cards. Found by their size; which form a card is, by
+/// its Noise symbol, and which server card is which, by its colour
+/// (blue Satellite, red Meteor), not from the game's code.
+const BROTHER_CARDS_FIRST: usize = 5;
+const NUM_BROTHER_CARDS: usize = 12;
+/// Each form's Opponent Noise card (none and Rogue have none): the cards
+/// go Cancer, Corvus, Crown, Cygnus, Gemini, Libra, Ophiuca, Taurus,
+/// Wolf, Virgo.
+const OPPONENT_CARDS: [Option<usize>; NUM_NOISE_FORMS] =
+    [None, Some(5), Some(1), Some(0), Some(4), Some(6), Some(3), Some(7), Some(9), Some(2), Some(8), None];
+const SATELLITE_ACCESS_CARD: usize = 10;
+const METEOR_ACCESS_CARD: usize = 11;
+/// The BCD Access Port servers' cards (`subscreen_infotbl.bin` entry
+/// 14): 57 servers (0 empty) of 35 card IDs, 7 rows of 5.
+const SERVERS_ENTRY: usize = 14;
+pub const SERVER_ROWS: usize = 7;
+pub const SERVER_COLUMNS: usize = 5;
+const SERVER_CARDS: usize = SERVER_ROWS * SERVER_COLUMNS;
+/// The size a Standard card's picture shows at (see [`picture`]).
+pub const CARD_PICTURE_SIZE: (u32, u32) = (72, 54);
 
 /// The marks' frames.
 pub const MARK_SWORD: usize = 7;
@@ -666,6 +693,9 @@ pub struct Assets {
     descriptions: Vec<String>,
     /// Each card's picture and icon, by card ID - 1.
     pictures: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
+    /// The pictures of cards 0x500 up (Brother, server and Galaxy Advance
+    /// cards, `gBattleCards500`), by card ID - 0x500.
+    pictures_500: Vec<Option<image::RgbaImage>>,
     marks: Vec<image::RgbaImage>,
     white_cards: Vec<[u16; 4]>,
     /// Each card's place in the game's "ID" order, by card ID - 1.
@@ -679,6 +709,11 @@ pub struct Assets {
     purpose_card_labels: Vec<String>,
     /// By Noise form; empty if the cart's files don't decode.
     noise_art: Vec<NoiseArt>,
+    /// [`BROTHER_CARDS_FIRST`]'s cards; empty if the cart's files don't
+    /// decode.
+    brother_cards: Vec<Picture>,
+    /// By server number.
+    servers: Vec<[u16; SERVER_CARDS]>,
     /// Ace Program's name on Red Joker, from the ability names' table.
     joker_program: String,
     /// The cart's version and its DS menu icon.
@@ -696,18 +731,28 @@ impl Assets {
             .map(|c| c.try_into().unwrap())
             .collect();
         let archive = cart.file(offsets.pictures);
+        let card_picture = |card: &[u8]| {
+            let family = u16::from_le_bytes([card[4], card[5]]) as usize;
+            let palette = u16::from_le_bytes([card[6], card[7]]) as usize;
+            if family == 0 || palette == 0 {
+                return None;
+            }
+            picture(&archive_entry(archive, family)?, &archive_entry(archive, palette)?)
+        };
         let pictures = cards
             .iter()
             .map(|card: &[u8; 16]| {
-                let family = u16::from_le_bytes([card[4], card[5]]) as usize;
-                let palette = u16::from_le_bytes([card[6], card[7]]) as usize;
-                if family == 0 || palette == 0 {
-                    return None;
-                }
-                let picture = picture(&archive_entry(archive, family)?, &archive_entry(archive, palette)?)?;
+                let picture = card_picture(card)?;
                 let icon = icon(&picture);
                 Some((picture, icon))
             })
+            .collect();
+        // gBattleCards500 sits just before gBattleCards in every build.
+        let pictures_500 = arm9
+            .get(offsets.cards - (16 * NUM_CARDS_500) as u32)
+            .chunks_exact(16)
+            .take(NUM_CARDS_500)
+            .map(card_picture)
             .collect();
         let text = |(file, index): (&str, usize)| {
             message_table(cart.file(file), index)
@@ -811,6 +856,16 @@ impl Assets {
             })
             .collect();
 
+        let local = cart.file(offsets.marks.0);
+        let brother_cards = (BROTHER_CARDS_FIRST..BROTHER_CARDS_FIRST + NUM_BROTHER_CARDS)
+            .map(|entry| menu_sprite(&archive_entry(local, entry)?, 0, 0))
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+        let servers = infotbl(SERVERS_ENTRY)
+            .chunks_exact(2 * SERVER_CARDS)
+            .map(|s| std::array::from_fn(|i| u16_at(s, 2 * i)))
+            .collect();
+
         let (fieldobj, none, libra) = offsets.portraits;
         let (subscreen, cards_entry, symbols_entry) = offsets.noise_art;
         let noise_cards_file = archive_entry(cart.file(subscreen), cards_entry).unwrap_or_default();
@@ -851,6 +906,7 @@ impl Assets {
             names,
             descriptions,
             pictures,
+            pictures_500,
             marks,
             white_cards,
             card_order,
@@ -861,6 +917,8 @@ impl Assets {
             purposes,
             purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
+            brother_cards,
+            servers,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
             version_icon: version_icon(cart.rom()),
         }
@@ -879,6 +937,37 @@ impl Assets {
     /// A Noise form's pictures (0 none ... 11 Rogue).
     pub fn noise_art(&self, form: usize) -> Option<&NoiseArt> {
         self.noise_art.get(form)
+    }
+
+    /// The Brother screen's card for an Opponent Noise slot of `form`
+    /// (1-10), 80x48.
+    pub fn opponent_card(&self, form: u8) -> Option<&Picture> {
+        self.brother_cards.get(OPPONENT_CARDS.get(form as usize).copied().flatten()?)
+    }
+
+    /// The Brother screen's ACCESS card for a Satellite Server slot, or a
+    /// Meteor Server one, 80x48.
+    pub fn access_card(&self, meteor: bool) -> Option<&Picture> {
+        self.brother_cards.get(if meteor { METEOR_ACCESS_CARD } else { SATELLITE_ACCESS_CARD })
+    }
+
+    /// Server `server`'s 35 cards (1-56), row by row.
+    pub fn server_cards(&self, server: u8) -> Option<&[u16; SERVER_CARDS]> {
+        self.servers.get(server as usize).filter(|_| server != 0)
+    }
+
+    /// A card's picture at a Standard card's size: a Mega's or Giga's
+    /// bigger picture scaled down to it.
+    pub fn standard_size_picture(&self, id: usize) -> Option<Picture> {
+        let picture = match id.checked_sub(FIRST_SPECIAL_ID) {
+            Some(i) => self.pictures_500.get(i)?.as_ref()?,
+            None => &self.pictures(id)?.0,
+        };
+        let (w, h) = CARD_PICTURE_SIZE;
+        if picture.dimensions() == (w, h) {
+            return Some(picture.clone());
+        }
+        Some(image::imageops::resize(picture, w, h, image::imageops::FilterType::Lanczos3))
     }
 
     /// White Card set `n`'s four cards, or `None` past the table (the
@@ -1232,6 +1321,37 @@ mod tests {
         }
     }
 
+    /// The Brother screen's cards and the servers' card lists of a cart.
+    fn check_brother_cards(assets: &Assets, tag: &str) {
+        let out = std::env::var("SF3_BROTHER_CARDS_OUT").ok();
+        assert!(assets.opponent_card(0).is_none() && assets.opponent_card(11).is_none());
+        for form in 1..=10u8 {
+            let card = assets.opponent_card(form).unwrap();
+            assert_eq!(card.dimensions(), (80, 48));
+            if let Some(dir) = &out {
+                card.save(format!("{dir}/{tag}_opponent_{form:02}.png")).unwrap();
+            }
+        }
+        for meteor in [false, true] {
+            let card = assets.access_card(meteor).unwrap();
+            assert_eq!(card.dimensions(), (80, 48));
+            if let Some(dir) = &out {
+                card.save(format!("{dir}/{tag}_access_{}.png", if meteor { "meteor" } else { "satellite" })).unwrap();
+            }
+        }
+        // Satellite Server LV1 opens TaursFire, LongSword (RE notes
+        // data/servers.txt); every card has a Standard-size picture.
+        let lv1 = assets.server_cards(1).unwrap();
+        assert_eq!(&lv1[..2], &[0x0ac, 0x015]);
+        assert!(assets.server_cards(0).is_none() && assets.server_cards(57).is_none());
+        for server in 1..=56 {
+            for &id in assets.server_cards(server).unwrap() {
+                let picture = assets.standard_size_picture(id as usize);
+                assert_eq!(picture.map(|p| p.dimensions()), Some(CARD_PICTURE_SIZE), "server {server} card {id:#x}");
+            }
+        }
+    }
+
     /// Against real JP carts in `SF3_ROM_RJ_JP` and `SF3_ROM_BA_JP`; the
     /// names as the RE notes' `text/jpn` has them.
     #[test]
@@ -1253,6 +1373,7 @@ mod tests {
             assert_eq!(card(0x0cf).name().as_deref(), Some("アシッドイリーガル"));
             assert!(card(0x0cf).description().is_some_and(|d| d.starts_with("ぼうそうしたアシッドが")));
             assert_eq!(assets.num_white_card_sets(), 97);
+            check_brother_cards(&assets, if joker { "rj_jp" } else { "ba_jp" });
             assert_eq!(assets.abilities().len(), NUM_ABILITIES);
             assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
             assert_eq!(assets.noise_card(0x43).unwrap().name, "エンプティーＮ");
@@ -1317,6 +1438,9 @@ mod tests {
                 art.symbol.save(format!("{dir}/emblem_{form:02}.png")).unwrap();
             }
         }
+        // The Brother screen's Opponent Noise and ACCESS cards, and with
+        // SF3_BROTHER_CARDS_OUT set, written there as PNGs.
+        check_brother_cards(&assets, "us");
         assert_eq!(card(0x001).attack_power(), 40);
         assert!(matches!(card(0x001).class(), ChipClass::Standard));
         assert_eq!(card(0x005).name().as_deref(), Some("AirSpread1"));

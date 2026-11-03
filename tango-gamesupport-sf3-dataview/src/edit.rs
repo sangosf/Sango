@@ -141,14 +141,40 @@ impl GameEdit for SetProfileNoise {
     }
 }
 
-/// Fill a Brother slot with something else ([`Save::set_brother_slot`]).
+/// Change the kind of a Brother slot ([`Save::set_brother_kind`]).
 #[derive(Debug)]
-pub struct SetBrotherSlot(pub usize, pub BrotherSlot);
+pub struct SetBrotherKind(pub usize, pub BrotherSlot);
 
-impl GameEdit for SetBrotherSlot {
+impl GameEdit for SetBrotherKind {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            save.set_brother_slot(self.0, self.1);
+            save.set_brother_kind(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Pick a server slot's server ([`Save::set_brother_server`]).
+#[derive(Debug)]
+pub struct SetBrotherServer(pub usize, pub u8);
+
+impl GameEdit for SetBrotherServer {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_brother_server(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Pick an Opponent Noise slot's record ([`Save::set_brother_opponent_noise`]).
+#[derive(Debug)]
+pub struct SetBrotherOpponentNoise(pub usize, pub usize);
+
+impl GameEdit for SetBrotherOpponentNoise {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_brother_opponent_noise(self.0, self.1);
         }
         Invalidation::default()
     }

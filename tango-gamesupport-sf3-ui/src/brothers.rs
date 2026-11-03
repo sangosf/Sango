@@ -21,9 +21,10 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    SetBrotherSlot, SetProfileNoise, SetProfileNumber, SetProfileText, SetProfileVersion,
+    SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber, SetProfileText,
+    SetProfileVersion,
 };
-use tango_gamesupport_sf3_dataview::rom;
+use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
     BrotherSlot, ProfileNumber, ProfileText, Save, Version, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
     NUM_SERVERS,
@@ -35,6 +36,8 @@ use crate::abilities::{cart_of, save_of};
 
 /// The slot kind of a real Brother; only these give Link Power.
 pub(crate) const REAL_BROTHER: u8 = 2;
+/// The slot kind of an Opponent Noise, which lends its White Card too.
+pub(crate) const OPPONENT_NOISE: u8 = 4;
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -140,6 +143,74 @@ fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, times: f32) ->
         .height(Length::Fixed(size))
         .filter_method(image::FilterMethod::Nearest)
         .into()
+}
+
+/// A cart picture at one screen pixel per picture pixel, whatever the
+/// display and UI scale. iced uploads an image once per handle, so each
+/// is made once and kept by `key` (with the cart). Without the picture,
+/// an empty space of `size`.
+fn cart_picture<'a>(
+    cart: Option<&rom::Assets>,
+    key: (u8, usize),
+    size: (u32, u32),
+    picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
+) -> Element<'a, Action> {
+    static HANDLES: LazyLock<Mutex<HashMap<(usize, (u8, usize)), Option<(u32, u32, image::Handle)>>>> =
+        LazyLock::new(Default::default);
+    let scale = widgets::pixel_scale();
+    let made = cart.and_then(|cart| {
+        HANDLES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry((cart as *const rom::Assets as usize, key))
+            .or_insert_with(|| {
+                let p = picture(cart)?;
+                let (w, h) = p.dimensions();
+                Some((w, h, image::Handle::from_rgba(w, h, p.into_raw())))
+            })
+            .clone()
+    });
+    let Some((w, h, handle)) = made else {
+        return Space::new()
+            .width(Length::Fixed(size.0 as f32 / scale))
+            .height(Length::Fixed(size.1 as f32 / scale))
+            .into();
+    };
+    image(handle)
+        .width(Length::Fixed(w as f32 / scale))
+        .height(Length::Fixed(h as f32 / scale))
+        .filter_method(image::FilterMethod::Nearest)
+        .into()
+}
+
+/// The Brother screen's cards for slots that hold no Brother.
+const BROTHER_CARD_SIZE: (u32, u32) = (80, 48);
+
+/// An Opponent Noise slot's card for Noise `form`.
+fn opponent_card<'a>(cart: Option<&rom::Assets>, form: u8) -> Element<'a, Action> {
+    cart_picture(cart, (0, form as usize), BROTHER_CARD_SIZE, |c| c.opponent_card(form).cloned())
+}
+
+/// A server slot's ACCESS card.
+fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
+    let meteor = server >= FIRST_METEOR_SERVER;
+    cart_picture(cart, (1, meteor as usize), BROTHER_CARD_SIZE, |c| c.access_card(meteor).cloned())
+}
+
+/// A server's 35 cards as the game lists them, 7 rows of 5, each at a
+/// Standard card's size (Megas and Gigas scaled down to it), with no
+/// space between them.
+fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
+    let Some(cards) = cart.and_then(|c| c.server_cards(server)).copied() else {
+        return Space::new().into();
+    };
+    column(cards.chunks(SERVER_COLUMNS).map(|r| {
+        row(r.iter().map(|&id| {
+            cart_picture(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, |c| c.standard_size_picture(id as usize))
+        }))
+        .into()
+    }))
+    .into()
 }
 
 /// A card on the Brother screen for `profile`: `pictures` (if any) beside
@@ -264,7 +335,8 @@ fn brother_card<'a>(
                 name(lang, save.profile_text(slot, ProfileText::Name)),
                 caption(t!(lang, "brother-slot-opponent-noise")),
             ];
-            card(lang, save, cart, slot, editing, Some(save.profile_version(slot)), face(save), lines)
+            let picture = vec![opponent_card(cart, save.profile_noise(slot))];
+            card(lang, save, cart, slot, editing, Some(save.profile_version(slot)), picture, lines)
         }
         BrotherSlot::Server(server) => {
             let lines = vec![
@@ -272,7 +344,7 @@ fn brother_card<'a>(
                 text(server_label(lang, server)).size(TEXT_BODY).into(),
                 caption(t!(lang, "brother-slot-server")),
             ];
-            card(lang, save, cart, slot, editing, None, vec![], lines)
+            card(lang, save, cart, slot, editing, None, vec![access_card(cart, server)], lines)
         }
         _ => {
             let kind = save.brother_kind(slot);
@@ -419,56 +491,38 @@ fn slot_kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
     }
 }
 
-/// The servers and Opponent Noise records Brother slot `slot` can take:
-/// those no other slot holds (the game's Brother screen refuses a
-/// second), and of the records only owned ones.
+/// The servers Brother slot `slot` can take: those no other slot holds
+/// (the game's Brother screen refuses a second).
 fn free_servers(save: &Save, slot: usize) -> Vec<u8> {
-    let taken: Vec<u8> = (1..=6)
-        .filter(|&s| s != slot)
-        .filter_map(|s| match save.brother_slot(s) {
-            BrotherSlot::Server(server) => Some(server),
-            _ => None,
-        })
-        .collect();
+    let taken = save.servers_in_slots(slot);
     (1..=NUM_SERVERS).filter(|s| !taken.contains(s)).collect()
 }
 
+/// The owned Opponent Noise records no other slot holds.
 fn free_opponent_noise(save: &Save, slot: usize) -> Vec<usize> {
-    let taken: Vec<usize> = (1..=6)
-        .filter(|&s| s != slot)
-        .filter_map(|s| match save.brother_slot(s) {
-            BrotherSlot::OpponentNoise(n) => Some(n),
-            _ => None,
-        })
-        .collect();
+    let taken = save.opponent_noise_in_slots(slot);
     (0..NUM_OPPONENT_NOISE).filter(|n| !taken.contains(n) && save.opponent_noise(*n).is_some()).collect()
 }
 
-fn set_slot(slot: usize, to: BrotherSlot) -> Action {
-    Action::Game(Arc::new(SetBrotherSlot(slot, to)))
-}
-
-/// The slot's kind picker. Picking a server or an Opponent Noise takes
-/// the first free one; with no record left, that choice does nothing.
+/// The slot's type picker. The profile stays: a server slot takes the
+/// first free server, an Opponent Noise slot waits for a record.
 fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
     let current = save.brother_kind(slot);
     let mut kinds = SLOT_KINDS.to_vec();
     if !kinds.contains(&current) {
         kinds.push(current);
     }
-    let server = free_servers(save, slot).first().copied();
-    let record = free_opponent_noise(save, slot).first().copied();
     let labels = kinds.iter().map(|&k| slot_kind_label(lang, k)).collect();
     let selected = kinds.iter().position(|&k| k == current).unwrap_or(0);
     edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
         let to = match kinds[i] {
             0 => BrotherSlot::Empty,
             2 => BrotherSlot::Brother,
-            3 => server.map_or(BrotherSlot::Other(3), BrotherSlot::Server),
-            4 => record.map_or(BrotherSlot::Other(4), BrotherSlot::OpponentNoise),
+            3 => BrotherSlot::Server(0),
+            4 => BrotherSlot::OpponentNoise(0),
             k => BrotherSlot::Other(k),
         };
-        set_slot(slot, to)
+        Action::Game(Arc::new(SetBrotherKind(slot, to)))
     })
 }
 
@@ -481,7 +535,7 @@ fn server_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, server:
     let labels = servers.iter().map(|&s| server_label(lang, s)).collect();
     let selected = servers.iter().position(|&s| s == server).unwrap_or(0);
     edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
-        set_slot(slot, BrotherSlot::Server(servers[i]))
+        Action::Game(Arc::new(SetBrotherServer(slot, servers[i])))
     })
 }
 
@@ -494,17 +548,22 @@ fn opponent_noise_label(lang: &LanguageIdentifier, save: &Save, n: usize) -> Str
 }
 
 /// An Opponent Noise slot's record picker: the owned records no other
-/// slot holds.
+/// slot holds, none picked while the slot holds none of them.
 fn opponent_noise_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, n: usize) -> Element<'a, Action> {
-    let mut records = free_opponent_noise(save, slot);
-    if !records.contains(&n) {
-        records.insert(0, n);
-    }
-    let labels = records.iter().map(|&r| opponent_noise_label(lang, save, r)).collect();
-    let selected = records.iter().position(|&r| r == n).unwrap_or(0);
-    edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
-        set_slot(slot, BrotherSlot::OpponentNoise(records[i]))
+    let records = free_opponent_noise(save, slot);
+    let labels: Vec<String> = records.iter().map(|&r| opponent_noise_label(lang, save, r)).collect();
+    let current = records.iter().position(|&r| r == n).map(|i| labels[i].clone());
+    let picked = labels.clone();
+    pick_list(labels, current, move |label: String| {
+        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
+        Action::Game(Arc::new(SetBrotherOpponentNoise(slot, records[i])))
     })
+    .placeholder(t!(lang, "brother-opponent-noise-pick"))
+    .padding(style::CONTROL_PADDING)
+    .text_size(TEXT_BODY)
+    .width(Length::Fixed(TEXT_FIELD_WIDTH))
+    .style(widgets::chunky_pick_list)
+    .into()
 }
 
 /// The game versions in the picker's order.
@@ -577,47 +636,67 @@ fn page<'a>(
     ]
     .spacing(12)
     .align_y(Alignment::Center);
+    // The editor body takes the full height and doesn't scroll by
+    // itself, so the fields go in an editor pane, which does.
+    let pane = move |body: Element<'a, Action>| {
+        editor_pane(
+            container(header).width(Fill).padding(style::HEADER_PADDING),
+            container(body).width(Fill).padding([8, 12]),
+        )
+    };
 
     let chars = |field: ProfileText| t!(lang, "brother-hint-chars", count = field.line_len() as i64);
     let max = |field: ProfileNumber| t!(lang, "brother-hint-max", max = field.max() as i64);
     let pair = |a: ProfileNumber, b: ProfileNumber| -> Element<'a, Action> {
         row![number_input(save, edit, profile, a), number_input(save, edit, profile, b)].spacing(8).into()
     };
-    // A Brother slot's page opens with what the slot holds. Only a real
-    // Brother's and an Opponent Noise's profile mean anything, so an
-    // empty, server or pending slot's page ends there.
+    // A Brother slot's page opens with its type. Only a real Brother's
+    // and an Opponent Noise's profile mean anything, so an empty, server
+    // or pending slot's page ends there.
     let mut fields = column![].spacing(12);
+    let holds = if profile == 0 { BrotherSlot::Brother } else { save.brother_slot(profile) };
     if profile != 0 {
-        let holds = save.brother_slot(profile);
-        let mut kind_row = row![slot_kind_input(lang, save, profile)].spacing(12).align_y(Alignment::Center);
-        if save.brother_kind(profile) != 4 && free_opponent_noise(save, profile).is_empty() {
-            kind_row = kind_row.push(caption(t!(lang, "brother-opponent-noise-none")));
-        }
-        fields = fields.push(field_row(t!(lang, "brother-field-slot"), t!(lang, "brother-hint-slot"), kind_row.into()));
+        fields = fields.push(field_row(
+            t!(lang, "brother-field-slot"),
+            t!(lang, "brother-hint-slot"),
+            slot_kind_input(lang, save, profile),
+        ));
         match holds {
             BrotherSlot::Server(server) => {
                 fields = fields.push(field_row(
                     t!(lang, "brother-field-server"),
                     t!(lang, "brother-hint-server"),
-                    server_input(lang, save, profile, server),
+                    row![server_input(lang, save, profile, server), access_card(cart, server)]
+                        .spacing(12)
+                        .align_y(Alignment::Center)
+                        .into(),
                 ));
+                fields = fields.push(server_preview(cart, server));
+                return pane(fields.into());
             }
             BrotherSlot::OpponentNoise(n) => {
+                let records = free_opponent_noise(save, profile);
+                let input: Element<'a, Action> = if records.is_empty() {
+                    caption(t!(lang, "brother-opponent-noise-none"))
+                } else {
+                    opponent_noise_input(lang, save, profile, n)
+                };
                 fields = fields.push(field_row(
                     t!(lang, "brother-field-opponent-noise"),
                     t!(lang, "brother-hint-opponent-noise"),
-                    opponent_noise_input(lang, save, profile, n),
+                    row![input, opponent_card(cart, save.profile_noise(profile))]
+                        .spacing(12)
+                        .align_y(Alignment::Center)
+                        .into(),
                 ));
             }
-            _ => {}
-        }
-        if !matches!(holds, BrotherSlot::Brother | BrotherSlot::OpponentNoise(_)) {
-            return editor_pane(
-                container(header).width(Fill).padding(style::HEADER_PADDING),
-                container(fields).width(Fill).padding([8, 12]),
-            );
+            BrotherSlot::Brother => {}
+            _ => return pane(fields.into()),
         }
     }
+    // Of an Opponent Noise's profile the game reads the name, Noise form,
+    // White Card (its own tab) and version, nothing else.
+    let opponent = matches!(holds, BrotherSlot::OpponentNoise(_));
     // The game version next. Mega Man's own is the cart's; only a
     // Brother's can change.
     if profile != 0 {
@@ -631,23 +710,29 @@ fn page<'a>(
                 .into(),
         ));
     }
+    let fields = fields.push(field_row(
+        t!(lang, "brother-field-name"),
+        chars(ProfileText::Name),
+        text_input(save, profile, ProfileText::Name),
+    ));
+    let fields = if opponent {
+        fields
+    } else {
+        fields.extend([
+            field_row(
+                t!(lang, "brother-field-message"),
+                t!(lang, "brother-hint-message"),
+                message_input(save, profile),
+            ),
+            field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), text_input(save, profile, ProfileText::Team)),
+            field_row(
+                t!(lang, "brother-field-purpose"),
+                chars(ProfileText::Purpose),
+                text_input(save, profile, ProfileText::Purpose),
+            ),
+        ])
+    };
     let fields = fields.extend([
-        field_row(
-            t!(lang, "brother-field-name"),
-            chars(ProfileText::Name),
-            text_input(save, profile, ProfileText::Name)
-        ),
-        field_row(t!(lang, "brother-field-message"), t!(lang, "brother-hint-message"), message_input(save, profile)),
-        field_row(
-            t!(lang, "brother-field-team"),
-            chars(ProfileText::Team),
-            text_input(save, profile, ProfileText::Team)
-        ),
-        field_row(
-            t!(lang, "brother-field-purpose"),
-            chars(ProfileText::Purpose),
-            text_input(save, profile, ProfileText::Purpose)
-        ),
         field_row(
             t!(lang, "brother-field-noise"),
             if profile == 0 { String::new() } else { t!(lang, "brother-hint-noise-rogue") },
@@ -666,6 +751,9 @@ fn page<'a>(
             .into()
         ),
     ]);
+    if opponent {
+        return pane(fields.into());
+    }
     let fields = fields.extend([
         field_row(
             t!(lang, "brother-field-link-power-shown"),
@@ -715,12 +803,7 @@ fn page<'a>(
     ]
     .spacing(12);
 
-    // The editor body takes the full height and doesn't scroll by
-    // itself, so the fields go in an editor pane, which does.
-    editor_pane(
-        container(header).width(Fill).padding(style::HEADER_PADDING),
-        container(column![fields, flavor].spacing(24)).width(Fill).padding([8, 12]),
-    )
+    pane(column![fields, flavor].spacing(24).into())
 }
 
 /// The tab as text: Mega Man's line, then a line per Brother slot.

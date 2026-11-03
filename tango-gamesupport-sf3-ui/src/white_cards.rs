@@ -26,7 +26,7 @@ use tango_gamesupport_sf3_dataview::save::{Save, NUM_PROFILES};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
-use crate::brothers::{kind_label, REAL_BROTHER};
+use crate::brothers::{kind_label, OPPONENT_NOISE, REAL_BROTHER};
 use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
@@ -110,9 +110,10 @@ fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4
         .into()
 }
 
-/// Whether a profile holds a White Card: Mega Man's, or a real Brother's.
+/// Whether a profile holds a White Card: Mega Man's, a real Brother's or
+/// an Opponent Noise's (the game reads both slot kinds' sets).
 fn holds_profile(save: &Save, profile: usize) -> bool {
-    profile == 0 || save.brother_kind(profile) == REAL_BROTHER
+    profile == 0 || matches!(save.brother_kind(profile), REAL_BROTHER | OPPONENT_NOISE)
 }
 
 /// One profile's row: its owner, then the set's art and names. A slot
