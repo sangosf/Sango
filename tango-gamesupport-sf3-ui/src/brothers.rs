@@ -21,8 +21,8 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber, SetProfileText,
-    SetProfileVersion,
+    SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber,
+    SetProfileTeamBonus, SetProfileText, SetProfileVersion,
 };
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
@@ -485,6 +485,27 @@ fn text_input<'a>(save: &Save, profile: usize, field: ProfileText) -> Element<'a
     })
 }
 
+/// The team name field, and for a Brother the "On a team" tick beside
+/// it (the team byte, +0x6d), with what it takes on hover.
+fn team_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
+    let name = text_input(save, profile, ProfileText::Team);
+    if profile == 0 {
+        return name;
+    }
+    let tick = iced::widget::checkbox(save.profile_team_bonus(profile))
+        .label(t!(lang, "brother-team-bonus"))
+        .on_toggle(move |on| Action::Game(Arc::new(SetProfileTeamBonus(profile, on))))
+        .size(TEXT_BODY)
+        .text_size(TEXT_BODY)
+        .style(widgets::chunky_checkbox);
+    let tick = tooltip(
+        tick,
+        container(text(t!(lang, "brother-team-bonus-tip")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        tooltip::Position::Bottom,
+    );
+    row![name, tick].spacing(12).align_y(Alignment::Center).into()
+}
+
 /// A number field, capped at the field's most.
 fn number_input<'a>(save: &Save, edit: &EditState, profile: usize, field: ProfileNumber) -> Element<'a, Action> {
     edit_number_field(
@@ -780,7 +801,7 @@ fn page<'a>(
                 t!(lang, "brother-hint-message"),
                 message_input(save, profile),
             ),
-            field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), text_input(save, profile, ProfileText::Team)),
+            field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), team_input(lang, save, profile)),
             field_row(
                 t!(lang, "brother-field-purpose"),
                 chars(ProfileText::Purpose),

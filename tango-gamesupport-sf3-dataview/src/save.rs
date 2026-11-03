@@ -1375,6 +1375,19 @@ impl Save {
         out
     }
 
+    /// A Brother's team byte (+0x6d): set when the other player sent the
+    /// profile with team bonuses on; one of the tests of
+    /// [`Save::on_players_team`].
+    pub fn profile_team_bonus(&self, profile: usize) -> bool {
+        self.data[Self::profile(profile) + PROFILE_TEAM_BONUS] != 0
+    }
+
+    /// Set a Brother's team byte to 1, or 0.
+    pub fn set_profile_team_bonus(&mut self, profile: usize, on: bool) {
+        self.data[Self::profile(profile) + PROFILE_TEAM_BONUS] = on as u8;
+        self.edited = true;
+    }
+
     /// Whether a profile's Purpose counts, as the game tests it
     /// (`Profiles_IsActive`, RJ US `0x02029a6c`): Mega Man's always does; a
     /// Brother's when team bonuses are on, its team bonus byte is set, and

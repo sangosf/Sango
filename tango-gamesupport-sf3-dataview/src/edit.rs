@@ -180,6 +180,19 @@ impl GameEdit for SetBrotherOpponentNoise {
     }
 }
 
+/// Set a Brother's team byte ([`Save::set_profile_team_bonus`]).
+#[derive(Debug)]
+pub struct SetProfileTeamBonus(pub usize, pub bool);
+
+impl GameEdit for SetProfileTeamBonus {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_team_bonus(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a profile's game version ([`Save::set_profile_version`]).
 #[derive(Debug)]
 pub struct SetProfileVersion(pub usize, pub Version);
