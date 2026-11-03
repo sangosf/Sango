@@ -527,6 +527,10 @@ enum Beside {
     Below,
 }
 
+/// The room Mega Man's copy and paste buttons take under his card: a
+/// button's height ([`TEXT_BODY`] icon, [`style::CONTROL_PADDING`]).
+const BELOW_HEIGHT: f32 = 30.0;
+
 /// A card while editing with its copy and paste buttons, `beside` it;
 /// paste is grayed out with nothing copied, or a copy the slot can't take
 /// (a 4th BCD Access Port).
@@ -551,7 +555,16 @@ fn with_copy_paste<'a>(
     match beside {
         Beside::Left => row![column![copy, paste].spacing(4), card].spacing(6).align_y(Alignment::Center).into(),
         Beside::Right => row![card, column![copy, paste].spacing(4)].spacing(6).align_y(Alignment::Center).into(),
-        Beside::Below => column![card, row![copy, paste].spacing(4)].spacing(6).align_x(Alignment::Center).into(),
+        // As much room above the card as the buttons take below, so the
+        // card stays where it is without them.
+        Beside::Below => column![
+            Space::new().height(Length::Fixed(BELOW_HEIGHT)),
+            card,
+            container(row![copy, paste].spacing(4)).height(Length::Fixed(BELOW_HEIGHT)).align_y(Alignment::Start),
+        ]
+        .spacing(6)
+        .align_x(Alignment::Center)
+        .into(),
     }
 }
 
