@@ -13,7 +13,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use iced::widget::{column, container, responsive, row, text};
+use iced::widget::{column, container, mouse_area, responsive, row, text};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
@@ -168,9 +168,12 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
 }
 
 /// One editor slot: the card with its remove button, or "—", under the
-/// class's stripe.
+/// class's stripe. Like its library row, a card gives itself to the
+/// first Brother without one of its class who can hold it when clicked,
+/// to every such Brother when right-clicked.
 fn slot_row<'a>(
     loaded: &'a OpenSave,
+    save: &Save,
     brother: usize,
     class: ChipClass,
     card: Option<u16>,
@@ -192,7 +195,23 @@ fn slot_row<'a>(
         None => inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)),
     }
     let tipped = folder::with_chip_tooltip(loaded, id, accent, inner.padding([3, 12]).into());
-    edit_row_wrap(tipped, accent, row_idx, None)
+    let row = edit_row_wrap(tipped, accent, row_idx, None);
+    let Some(id) = id else {
+        return row;
+    };
+    let assets = loaded.assets.as_ref();
+    let open: Vec<usize> = without_card(loaded, save, class)
+        .into_iter()
+        .filter(|&b| brother_can_hold(save, assets, b, id))
+        .collect();
+    match open.first() {
+        Some(&first) => mouse_area(row)
+            .on_press(set_cards([first], class, card))
+            .on_right_press(set_cards(open.iter().copied(), class, card))
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into(),
+        None => row,
+    }
 }
 
 /// The Brothers without a card of `class`.
@@ -236,7 +255,14 @@ fn brothers_pane<'a>(
         for brother in brothers {
             list = list.push(brother_label(lang, loaded, save, brother));
             for class in CLASSES {
-                list = list.push(slot_row(loaded, brother, class, class_card(loaded, save, brother, class), row_idx));
+                list = list.push(slot_row(
+                    loaded,
+                    save,
+                    brother,
+                    class,
+                    class_card(loaded, save, brother, class),
+                    row_idx,
+                ));
                 row_idx += 1;
             }
         }
