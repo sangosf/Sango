@@ -309,7 +309,7 @@ fn card<'a>(
         }));
     }
     if editing {
-        // The version over the copy, paste and pen buttons.
+        // The version over the pen.
         if let Some(version) = version {
             layers = layers.push(
                 container(version_icon(cart, version, 1.0))
@@ -321,26 +321,8 @@ fn card<'a>(
                     }),
             );
         }
-        let copied = brother_clipboard().filter(|copy| save.can_paste_brother(profile, copy));
-        let buttons = row![
-            corner_button(
-                Icon::Copy,
-                t!(lang, "brother-copy"),
-                Some(Action::CopyBrother(Arc::new(save.copy_brother(profile))))
-            ),
-            corner_button(
-                Icon::ClipboardPaste,
-                t!(lang, "brother-paste"),
-                copied.map(|copy| Action::Game(Arc::new(PasteBrother(vec![profile], copy)))),
-            ),
-            corner_button(
-                Icon::Pencil,
-                t!(lang, "brother-edit"),
-                Some(Action::SelectBrother(Some(profile)))
-            ),
-        ]
-        .spacing(4);
-        layers = layers.push(container(buttons).align_right(Fill).align_bottom(Fill));
+        let pen = corner_button(Icon::Pencil, t!(lang, "brother-edit"), Some(Action::SelectBrother(Some(profile))));
+        layers = layers.push(container(pen).align_right(Fill).align_bottom(Fill));
     } else if let Some(version) = version {
         layers = layers.push(container(version_icon(cart, version, 1.0)).align_right(Fill).align_bottom(Fill));
     }
@@ -488,8 +470,8 @@ fn mega_man_card<'a>(
 /// [`style::CONTROL_PADDING`].
 const CORNER_BUTTON_HEIGHT: f32 = 28.0;
 
-/// One of a card's corner buttons (copy, paste, pen), with its tooltip,
-/// grayed out without `action`.
+/// One of a card's buttons (copy, paste, pen), with its tooltip, grayed
+/// out without `action`.
 fn corner_button<'a>(icon: Icon, tip: String, action: Option<Action>) -> Element<'a, Action> {
     tooltip(
         button(icon.widget().size(TEXT_BODY))
@@ -556,20 +538,67 @@ fn with_menu<'a>(
 /// A card menu's width: room for "Paste to all empty slots".
 const MENU_WIDTH: f32 = 170.0;
 
+/// Where a card's copy and paste buttons go: on its outer side, or
+/// under it (Mega Man's, in the middle).
+#[derive(Clone, Copy)]
+enum Beside {
+    Left,
+    Right,
+    Below,
+}
+
+/// A card while editing with its copy and paste buttons, `beside` it;
+/// paste is grayed out with nothing copied, or a copy the slot can't take
+/// (a 4th BCD Access Port).
+fn with_copy_paste<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    card: Element<'a, Action>,
+    profile: usize,
+    beside: Beside,
+) -> Element<'a, Action> {
+    let copied = brother_clipboard().filter(|copy| save.can_paste_brother(profile, copy));
+    let copy = corner_button(
+        Icon::Copy,
+        t!(lang, "brother-copy"),
+        Some(Action::CopyBrother(Arc::new(save.copy_brother(profile)))),
+    );
+    let paste = corner_button(
+        Icon::ClipboardPaste,
+        t!(lang, "brother-paste"),
+        copied.map(|copy| Action::Game(Arc::new(PasteBrother(vec![profile], copy)))),
+    );
+    match beside {
+        Beside::Left => row![column![copy, paste].spacing(4), card].spacing(6).align_y(Alignment::Center).into(),
+        Beside::Right => row![card, column![copy, paste].spacing(4)].spacing(6).align_y(Alignment::Center).into(),
+        Beside::Below => column![card, row![copy, paste].spacing(4)].spacing(6).align_x(Alignment::Center).into(),
+    }
+}
+
 /// The Brother screen. With `editing`, each card has a Noise form picker
-/// and copy, paste and pen (its page) buttons.
+/// and a pen button (its page), and copy and paste buttons outside it:
+/// left of Brothers 1-3, right of 4-6, under Mega Man.
 fn screen<'a>(
     lang: &'a LanguageIdentifier,
     save: &'a Save,
     cart: Option<&'a rom::Assets>,
     editing: bool,
 ) -> Element<'a, Action> {
-    let side = |slots: [usize; 3]| column(slots.map(|s| brother_card(lang, save, cart, s, editing))).spacing(12);
+    let wrap = |profile: usize, card: Element<'a, Action>, beside: Beside| {
+        if editing {
+            with_copy_paste(lang, save, card, profile, beside)
+        } else {
+            card
+        }
+    };
+    let side = |slots: [usize; 3], beside: Beside| {
+        column(slots.map(|s| wrap(s, brother_card(lang, save, cart, s, editing), beside))).spacing(12)
+    };
     container(
         row![
-            side([1, 2, 3]),
-            container(mega_man_card(lang, save, cart, editing)).center_y(Length::Shrink),
-            side([4, 5, 6]),
+            side([1, 2, 3], Beside::Left),
+            container(wrap(0, mega_man_card(lang, save, cart, editing), Beside::Below)).center_y(Length::Shrink),
+            side([4, 5, 6], Beside::Right),
         ]
         .spacing(24)
         .align_y(Alignment::Center),
