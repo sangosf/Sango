@@ -29,6 +29,7 @@ use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
 use crate::brothers::noise_label;
+use crate::noise_cards::Unchanged;
 
 /// The Sub Cards' names when the cart's aren't loaded (the US carts').
 const SUB_CARD_NAMES: [&str; NUM_SUB_CARDS] = ["SmEnrgy", "LrgEnrgy", "D.Enrgy", "Unlocker", "Cloaker", "SrchEye"];
@@ -221,10 +222,37 @@ fn set_label(set: u8) -> String {
     format!("0x{set:02X}")
 }
 
+/// A White Card set's four cards' names.
+fn white_card_names(loaded: &OpenSave, cart: Option<&rom::Assets>, set: u8) -> String {
+    let Some(cards) = cart.and_then(|c| c.white_card_set(set as usize)) else {
+        return String::new();
+    };
+    cards
+        .iter()
+        .filter(|&&c| c != 0)
+        .filter_map(|&c| loaded.assets.chip(c as usize).and_then(|c| c.name()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A White Card set number typed in hex ("3A", "0x3A"): the last two
+/// digits when the whole is past `max`, so typing on after two digits
+/// goes on from them; `None` for anything else.
+fn parse_set(typed: &str, max: u8) -> Option<u8> {
+    let digits = typed.trim().trim_start_matches("0x").trim_start_matches("0X");
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let tail = &digits[digits.len().saturating_sub(2)..];
+    let value = u32::from_str_radix(digits, 16).ok().filter(|&v| v <= max as u32);
+    value.map(|v| v as u8).or_else(|| u8::from_str_radix(tail, 16).ok().filter(|&v| v <= max))
+}
+
 /// The 8 Opponent Noise records: kept or not, name, Noise form and
-/// White Card set.
+/// White Card set (in hex, with its cards' names).
 fn opponent_noise<'a>(
     lang: &LanguageIdentifier,
+    loaded: &OpenSave,
     save: &Save,
     cart: Option<&rom::Assets>,
     edit: Option<&EditState>,
@@ -252,14 +280,19 @@ fn opponent_noise<'a>(
                         Length::Fixed(NAME_WIDTH),
                         move |i| Action::Game(Arc::new(SetOpponentNoiseForm(n, i as u8 + 1))),
                     );
-                    // The cart's sets, and the record's own if it is past them.
-                    let sets = cart.map_or(0x61, |c| c.num_white_card_sets()).max(record.white_card as usize + 1);
-                    let white = edit_choice(
-                        (0..sets).map(|v| set_label(v as u8)).collect(),
-                        record.white_card as usize,
-                        Length::Fixed(NUMBER_WIDTH),
-                        move |v| Action::Game(Arc::new(SetOpponentNoiseWhiteCard(n, v as u8))),
-                    );
+                    // The set number typed in hex, up to the cart's last set.
+                    let last = (cart.map_or(0x61, |c| c.num_white_card_sets()).clamp(1, 0x100) - 1) as u8;
+                    let white = row![
+                        text("0x").size(TEXT_BODY),
+                        edit_field(&format!("{:02X}", record.white_card), Length::Fixed(NUMBER_WIDTH), move |typed| {
+                            match parse_set(&typed, last) {
+                                Some(set) => Action::Game(Arc::new(SetOpponentNoiseWhiteCard(n, set))),
+                                None => Action::Game(Arc::new(Unchanged)),
+                            }
+                        }),
+                    ]
+                    .spacing(2)
+                    .align_y(Alignment::Center);
                     row![
                         number,
                         kept,
@@ -267,6 +300,10 @@ fn opponent_noise<'a>(
                         form,
                         text(t!(lang, "sf3-items-white-card")).size(TEXT_CAPTION).style(muted_text_style),
                         white,
+                        text(white_card_names(loaded, cart, record.white_card))
+                            .size(TEXT_CAPTION)
+                            .style(muted_text_style)
+                            .width(Fill),
                     ]
                     .spacing(10)
                     .align_y(Alignment::Center)
@@ -278,6 +315,10 @@ fn opponent_noise<'a>(
                     text(noise_label(lang, record.noise)).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
                     text(t!(lang, "sf3-items-white-card")).size(TEXT_CAPTION).style(muted_text_style),
                     text(set_label(record.white_card)).size(TEXT_BODY),
+                    text(white_card_names(loaded, cart, record.white_card))
+                        .size(TEXT_CAPTION)
+                        .style(muted_text_style)
+                        .width(Fill),
                 ]
                 .spacing(10)
                 .align_y(Alignment::Center)
@@ -295,7 +336,7 @@ fn opponent_noise<'a>(
 
 fn items<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, edit: Option<&EditState>) -> Element<'a, Action> {
     let cart = cart_of(loaded);
-    column![sub_cards(lang, save, cart, edit), opponent_noise(lang, save, cart, edit)]
+    column![sub_cards(lang, save, cart, edit), opponent_noise(lang, loaded, save, cart, edit)]
         .spacing(style::PANE_GAP)
         .into()
 }
@@ -316,4 +357,21 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
     };
     let body = if state.misc_cheat_flags { settings(lang, save, true) } else { items(lang, loaded, save, Some(edit)) };
     scrollable(body).style(widgets::chunky_scrollable).width(Fill).height(Fill).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_set;
+
+    #[test]
+    fn set_numbers_typed_in_hex() {
+        assert_eq!(parse_set("3A", 0x60), Some(0x3a));
+        assert_eq!(parse_set("0x3a", 0x60), Some(0x3a));
+        assert_eq!(parse_set("3A4", 0x60), None, "past the last set, and so is its tail 0xA4");
+        assert_eq!(parse_set("034", 0x60), Some(0x34));
+        assert_eq!(parse_set("5F", 0x60), Some(0x5f));
+        assert_eq!(parse_set("61", 0x60), None);
+        assert_eq!(parse_set("", 0x60), None);
+        assert_eq!(parse_set("zz", 0x60), None);
+    }
 }
