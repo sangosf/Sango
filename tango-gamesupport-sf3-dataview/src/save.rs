@@ -1188,7 +1188,8 @@ impl Save {
     /// - The slot's Brother card entry is marked used, or unused for an
     ///   empty slot.
     /// - A server slot leaving gives up its server's in-a-slot flag.
-    /// - A new server slot takes the first server no other slot holds.
+    /// - A new server slot takes the first server no other slot holds,
+    ///   and its team byte goes to 0 (a server is in no team).
     /// - A new Opponent Noise slot holds no record until one is picked
     ///   ([`Save::set_brother_opponent_noise`]), which is when its
     ///   profile takes the record's values. Its team byte goes to 0: an
@@ -1233,6 +1234,7 @@ impl Save {
                 let server = (1..=NUM_SERVERS).find(|s| !taken.contains(s)).unwrap_or(1);
                 self.data[at + SLOT_HOLDS] = server;
                 self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, true);
+                self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0;
             }
             BrotherSlot::OpponentNoise(_) => {
                 put_u16(&mut self.data, at + SLOT_HOLDS, NO_OPPONENT_NOISE);
@@ -2482,6 +2484,7 @@ mod tests {
         put_u16(&mut data, profile(1), 0xff21);
         data[profile(1) + PROFILE_WHITE_CARD] = 7;
         data[profile(1) + PROFILE_TEAM_BONUS] = 1;
+        data[profile(3) + PROFILE_TEAM_BONUS] = 1;
         // Server 1 in slot 2, with its flag.
         data[slot(2)] = 3;
         data[slot(2) + SLOT_HOLDS] = 1;
@@ -2521,6 +2524,7 @@ mod tests {
         // its flag.
         save.set_brother_kind(3, BrotherSlot::Server(0));
         assert_eq!(save.brother_slot(3), BrotherSlot::Server(2));
+        assert!(!save.profile_team_bonus(3), "a server is in no team");
         assert!(flag(&save.data, 0x17c0 + 1));
         save.set_brother_server(3, 40);
         assert!(!flag(&save.data, 0x17c0 + 1) && flag(&save.data, 0x17c0 + 39));
