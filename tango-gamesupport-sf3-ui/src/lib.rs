@@ -12,6 +12,7 @@ mod miscellaneous;
 mod noise_cards;
 mod purpose;
 mod white_cards;
+mod window_overlay;
 
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{self as sv, RenderOpts, State, Tab};

@@ -344,6 +344,9 @@ const OPPONENT_NOISE_SIZE: usize = 0x18;
 pub const NUM_OPPONENT_NOISE: usize = 8;
 const OPPONENT_NOISE_NAME: usize = 0x16;
 const FIRST_OPPONENT_NOISE_ITEM: u16 = 0x100e;
+/// The Noise forms an Opponent Noise can have, Libra to Wolf: the game
+/// stores any other as Libra (`func_0202a374`).
+pub const OPPONENT_NOISE_FORMS: std::ops::RangeInclusive<u8> = 1..=10;
 const OPPONENT_NOISE_OWNED: usize = 0x6f0 + 0x0e;
 /// What a slot just made an Opponent Noise one holds: no record yet.
 const NO_OPPONENT_NOISE: u16 = 0;
@@ -1253,7 +1256,8 @@ impl Save {
     /// - A new Opponent Noise slot holds no record until one is picked
     ///   ([`Save::set_brother_opponent_noise`]), which is when its
     ///   profile takes the record's values. Its team byte goes to 0: an
-    ///   Opponent Noise is in no team, so its Purpose never counts.
+    ///   Opponent Noise is in no team, so its Purpose never counts. A
+    ///   Noise form it can't have (none, Rogue) becomes Libra.
     /// - A new Brother is marked as one (+0x64, if 0), its team byte goes
     ///   to 1, and it joins the end of the Purpose Card's order if it
     ///   isn't in it.
@@ -1298,7 +1302,11 @@ impl Save {
             }
             BrotherSlot::OpponentNoise(_) => {
                 put_u16(&mut self.data, at + SLOT_HOLDS, NO_OPPONENT_NOISE);
-                self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0;
+                let profile = Self::profile(slot);
+                self.data[profile + PROFILE_TEAM_BONUS] = 0;
+                if !OPPONENT_NOISE_FORMS.contains(&self.data[profile + PROFILE_NOISE]) {
+                    self.data[profile + PROFILE_NOISE] = *OPPONENT_NOISE_FORMS.start();
+                }
             }
             _ => {}
         }
@@ -2587,6 +2595,7 @@ mod tests {
         // until a record is picked.
         save.set_brother_kind(1, BrotherSlot::OpponentNoise(0));
         assert_eq!(save.brother_kind(1), 4);
+        assert_eq!(save.profile_noise(1), 1, "no Noise becomes Libra");
         assert_eq!(save.profile_text(1, ProfileText::Name), "A");
         assert_eq!(save.profile_white_card(1), 7);
         assert!(!save.profile_team_bonus(1), "an Opponent Noise is in no team");

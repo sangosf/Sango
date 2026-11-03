@@ -27,12 +27,45 @@ use tango_gamesupport_sf3_dataview::edit::{
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
     BrotherSlot, ProfileNumber, ProfileText, Save, Version, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
-    NUM_SERVERS,
+    NUM_SERVERS, OPPONENT_NOISE_FORMS,
 };
 use tango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
+use crate::window_overlay::window_overlay;
+
+/// Rogue's Noise form number.
+const ROGUE: u8 = 11;
+
+/// Whether a Brother slot's profile has Rogue Noise, which a Brother
+/// can't normally have.
+fn rogue_brother(save: &Save, profile: usize) -> bool {
+    profile != 0 && save.brother_kind(profile) == REAL_BROTHER && save.profile_noise(profile) == ROGUE
+}
+
+/// The small warning sign beside a Rogue Brother, its reason on hover.
+fn rogue_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    tooltip(
+        Icon::TriangleAlert
+            .widget()
+            .size(TEXT_CAPTION + 1.0)
+            .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) }),
+        container(text(t!(lang, "brother-hint-noise-rogue")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+/// The Noise forms a profile's picker offers: all of them, but an
+/// Opponent Noise's only Libra to Wolf.
+fn noise_forms(save: &Save, profile: usize) -> Vec<u8> {
+    if matches!(save.brother_slot(profile), BrotherSlot::OpponentNoise(_)) {
+        OPPONENT_NOISE_FORMS.collect()
+    } else {
+        (0..NUM_NOISE_FORMS).collect()
+    }
+}
 
 /// The slot kind of a real Brother; only these give Link Power.
 pub(crate) const REAL_BROTHER: u8 = 2;
@@ -333,7 +366,14 @@ fn brother_card<'a>(
     slot: usize,
     editing: bool,
 ) -> Element<'a, Action> {
-    let title = caption(t!(lang, "brother-slot", slot = slot as i64));
+    let title: Element<'a, Action> = if rogue_brother(save, slot) {
+        row![caption(t!(lang, "brother-slot", slot = slot as i64)), rogue_warning(lang)]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        caption(t!(lang, "brother-slot", slot = slot as i64))
+    };
     let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
     match save.brother_slot(slot) {
         BrotherSlot::Brother => {
@@ -357,7 +397,7 @@ fn brother_card<'a>(
                 caption(t!(lang, "brother-slot-opponent-noise")),
             ];
             let picture = vec![opponent_card(cart, save.profile_noise(slot))];
-            card(lang, save, cart, slot, editing, Some(save.profile_version(slot)), picture, lines)
+            card(lang, save, cart, slot, editing, None, picture, lines)
         }
         BrotherSlot::Server(server) => {
             let lines = vec![
@@ -439,8 +479,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         return placeholder(t!(lang, "save-empty"));
     };
     match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
+        // The zoomed cards take the whole window, over the page.
         Some((edit, profile)) if edit.zoomed_server_cards => match save.brother_slot(profile) {
-            BrotherSlot::Server(server) => server_screen(lang, cart_of(loaded), server),
+            BrotherSlot::Server(server) => stack![
+                page(lang, save, cart_of(loaded), edit, profile),
+                window_overlay(server_screen(lang, cart_of(loaded), server)),
+            ]
+            .into(),
             _ => page(lang, save, cart_of(loaded), edit, profile),
         },
         Some((edit, profile)) => page(lang, save, cart_of(loaded), edit, profile),
@@ -453,7 +498,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>, server: u8) -> Element<'a, Action> {
     let name = server_label(lang, server);
     let header = row![
-        button(text(format!("← {}", t!(lang, "brother-server-back", server = name.clone()))).size(TEXT_BODY))
+        button(text(format!("← {}", t!(lang, "brother-server-back"))).size(TEXT_BODY))
             .on_press(Action::ZoomServerCards(false))
             .padding(style::CONTROL_PADDING)
             .style(widgets::neutral),
@@ -535,13 +580,14 @@ pub(crate) fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
     }
 }
 
+/// The Noise form picker ([`noise_forms`]); a form the list lacks shows
+/// as its first.
 fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width: Length) -> Element<'a, Action> {
-    edit_choice(
-        (0..NUM_NOISE_FORMS).map(|n| noise_label(lang, n)).collect(),
-        save.profile_noise(profile) as usize,
-        width,
-        move |n| Action::Game(Arc::new(SetProfileNoise(profile, n as u8))),
-    )
+    let forms = noise_forms(save, profile);
+    let selected = forms.iter().position(|&f| f == save.profile_noise(profile)).unwrap_or(0);
+    edit_choice(forms.iter().map(|&n| noise_label(lang, n)).collect(), selected, width, move |i| {
+        Action::Game(Arc::new(SetProfileNoise(profile, forms[i])))
+    })
 }
 
 /// What a Brother slot can be made to hold, in the picker's order. A
@@ -654,12 +700,17 @@ fn version_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> 
 /// A card's Noise form picker: [`noise_input`]'s choices, small enough to
 /// sit on the card's title line.
 fn card_noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
-    let labels: Vec<String> = (0..NUM_NOISE_FORMS).map(|n| noise_label(lang, n)).collect();
-    let current = labels.get(save.profile_noise(profile) as usize).cloned();
+    let forms = noise_forms(save, profile);
+    let labels: Vec<String> = forms.iter().map(|&n| noise_label(lang, n)).collect();
+    let current = forms
+        .iter()
+        .position(|&f| f == save.profile_noise(profile))
+        .or(Some(0))
+        .and_then(|i| labels.get(i).cloned());
     let picked = labels.clone();
     pick_list(labels, current, move |label: String| {
-        let n = picked.iter().position(|l| *l == label).unwrap_or(0);
-        Action::Game(Arc::new(SetProfileNoise(profile, n as u8)))
+        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
+        Action::Game(Arc::new(SetProfileNoise(profile, forms[i])))
     })
     .padding(CARD_NOISE_PADDING)
     .text_size(TEXT_CAPTION + 1.0)
@@ -809,10 +860,29 @@ fn page<'a>(
             ),
         ])
     };
-    let fields = fields.extend([
-        field_row(
-            t!(lang, "brother-field-noise"),
-            if profile == 0 { String::new() } else { t!(lang, "brother-hint-noise-rogue") },
+    // The Noise form: a Brother's hint says Rogue isn't normal for one,
+    // and a Rogue Brother gets the warning sign and its red note.
+    let rogue = rogue_brother(save, profile);
+    let mut noise_label_row = row![text(t!(lang, "brother-field-noise")).size(TEXT_BODY)]
+        .spacing(4)
+        .align_y(Alignment::Center);
+    if rogue {
+        noise_label_row = noise_label_row.push(rogue_warning(lang));
+    }
+    let mut noise_label_col = column![noise_label_row].spacing(2);
+    if profile != 0 {
+        noise_label_col = noise_label_col.push(caption(t!(lang, "brother-hint-noise-rogue")));
+    }
+    if rogue {
+        noise_label_col = noise_label_col.push(
+            text(t!(lang, "brother-rogue-glitchy"))
+                .size(TEXT_CAPTION)
+                .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) }),
+        );
+    }
+    let fields = fields.push(
+        row![
+            noise_label_col.width(Length::Fixed(LABEL_WIDTH)),
             // The picker, then the form's face and page 2 symbol.
             row![
                 noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH)),
@@ -824,10 +894,11 @@ fn page<'a>(
                 .align_y(Alignment::Center),
             ]
             .spacing(12)
-            .align_y(Alignment::Center)
-            .into()
-        ),
-    ]);
+            .align_y(Alignment::Center),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    );
     if opponent {
         return pane(fields.into());
     }
