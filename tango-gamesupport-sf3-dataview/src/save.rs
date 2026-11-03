@@ -1191,9 +1191,11 @@ impl Save {
     /// - A new server slot takes the first server no other slot holds.
     /// - A new Opponent Noise slot holds no record until one is picked
     ///   ([`Save::set_brother_opponent_noise`]), which is when its
-    ///   profile takes the record's values.
-    /// - A new Brother is marked as one (+0x64, if 0) and joins the end
-    ///   of the Purpose Card's order if it isn't in it.
+    ///   profile takes the record's values. Its team byte goes to 0: an
+    ///   Opponent Noise is in no team, so its Purpose never counts.
+    /// - A new Brother is marked as one (+0x64, if 0), its team byte goes
+    ///   to 1, and it joins the end of the Purpose Card's order if it
+    ///   isn't in it.
     ///
     /// Only the kind of `kind` counts, not what it holds. Nothing changes
     /// when the slot is of that kind already, or for
@@ -1219,6 +1221,7 @@ impl Save {
                 if self.data[profile + PROFILE_BROTHER_MARK] == 0 {
                     self.data[profile + PROFILE_BROTHER_MARK] = 1;
                 }
+                self.data[profile + PROFILE_TEAM_BONUS] = 1;
                 let mut order = self.purpose_order();
                 if !order.contains(&slot) {
                     order.push(slot);
@@ -1231,7 +1234,10 @@ impl Save {
                 self.data[at + SLOT_HOLDS] = server;
                 self.set_flag(SERVER_IN_SLOT_FLAG + server as usize, true);
             }
-            BrotherSlot::OpponentNoise(_) => put_u16(&mut self.data, at + SLOT_HOLDS, NO_OPPONENT_NOISE),
+            BrotherSlot::OpponentNoise(_) => {
+                put_u16(&mut self.data, at + SLOT_HOLDS, NO_OPPONENT_NOISE);
+                self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0;
+            }
             _ => {}
         }
         let card = BROTHER_CARDS + 4 * (slot - 1);
@@ -2475,6 +2481,7 @@ mod tests {
         data[PURPOSE_ORDER..PURPOSE_ORDER + NUM_PROFILES].copy_from_slice(&[1, 0, 0xff, 0xff, 0xff, 0xff, 0xff]);
         put_u16(&mut data, profile(1), 0xff21);
         data[profile(1) + PROFILE_WHITE_CARD] = 7;
+        data[profile(1) + PROFILE_TEAM_BONUS] = 1;
         // Server 1 in slot 2, with its flag.
         data[slot(2)] = 3;
         data[slot(2) + SLOT_HOLDS] = 1;
@@ -2498,6 +2505,7 @@ mod tests {
         assert_eq!(save.brother_kind(1), 4);
         assert_eq!(save.profile_text(1, ProfileText::Name), "A");
         assert_eq!(save.profile_white_card(1), 7);
+        assert!(!save.profile_team_bonus(1), "an Opponent Noise is in no team");
         assert_eq!(u16_at(&save.data, BROTHER_CARDS), 0x500);
         save.set_brother_opponent_noise(1, 4);
         assert_eq!(save.profile_text(1, ProfileText::Name), "A", "record 4 isn't owned");
@@ -2524,6 +2532,7 @@ mod tests {
         save.set_brother_kind(2, BrotherSlot::Brother);
         assert!(!flag(&save.data, 0x17c0));
         assert_eq!(save.data[profile(2) + PROFILE_BROTHER_MARK], 1);
+        assert!(save.profile_team_bonus(2), "a Brother is in a team");
         assert_eq!(save.purpose_order(), vec![1, 0, 2]);
         save.set_brother_kind(3, BrotherSlot::Empty);
         assert_eq!(save.brother_slot(3), BrotherSlot::Empty);
