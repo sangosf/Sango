@@ -131,9 +131,10 @@ fn suit_rank_key(cart: &rom::Assets, number: u16) -> Option<(u8, u8)> {
 
 /// Where a Noise Card's art comes from: a Battle Card of this cart, or
 /// of Star Force 1 or 2 for a card SF3 doesn't have, read from that
-/// game's ROM when the ROM scan found one ([`older`]).
+/// game's ROM when the ROM scan found one ([`older`]). The Purposes use
+/// it too.
 #[derive(Clone, Copy)]
-enum Art {
+pub(crate) enum Art {
     Sf3(u16),
     Sf1(u16),
     Sf2(u16),
@@ -273,7 +274,7 @@ fn older_art(game: older::Game, id: u16) -> OlderArt {
 
 /// Art's picture for the popover: this cart's from the loaded save's
 /// images, an older game's from [`older_art`].
-fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
+pub(crate) fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
     match art {
         Sf3(id) => loaded.chip_images.get(id as usize).cloned().flatten(),
         Sf1(id) => older_art(older::Game::Sf1, id).map(|(picture, _)| picture),
@@ -282,7 +283,7 @@ fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
 }
 
 /// Art's list icon, at the Folder rows' size for the display scale.
-fn art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
+pub(crate) fn art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
     match art {
         Sf3(id) => folder::chip_icon_handle(loaded, id as usize),
         Sf1(id) => older_art(older::Game::Sf1, id).map(|(_, icons)| folder::art_icon_handle(&icons)),

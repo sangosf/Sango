@@ -10,7 +10,7 @@
 //! The Purposes' names, what each adds (`gPurposeTable`) and the bonuses'
 //! names all come off the cart (US or JP); the locale's strings stand in
 //! only when the cart's assets aren't loaded. Each Purpose shows a Battle
-//! Card's art ([`PURPOSE_ART`]), off the loaded cart like the Folder's.
+//! Card's art ([`PURPOSE_ART`]), read from the ROMs like the Noise Cards'.
 
 use std::sync::Arc;
 
@@ -30,7 +30,8 @@ use tango_gamesupport_sf3_dataview::save::{Save, NO_PURPOSE, NUM_PROFILES, NUM_P
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
-use crate::noise_cards::Unchanged;
+use crate::noise_cards::{art_icon, art_image, Art, Unchanged};
+use Art::{Sf2, Sf3};
 
 /// Rows keep the Noise Cards tab's row height.
 const ROW_HEIGHT: f32 = 28.0;
@@ -39,33 +40,33 @@ const ROW_HEIGHT: f32 = 28.0;
 const OWNER_WIDTH: f32 = 50.0;
 
 /// The Battle Card whose art stands for each Purpose (the user's picks).
-/// None = no art: Ultimate Elec Master's "Gnull Stage" isn't an SF3 card.
-const PURPOSE_ART: [Option<u16>; NUM_PURPOSES as usize] = [
-    Some(0x066), // Ultimate Battle Master: Mad Vulcan 1
-    Some(0x033), // Ultimate Fire Master: Mech Flame 1
-    Some(0x091), // Ultimate Aqua Master: Ice Stage
-    None,        // Ultimate Elec Master
-    Some(0x090), // Ultimate Wood Master: Grass Stage
-    Some(0x087), // Ultimate Sword Master: Super Barrier
-    Some(0x009), // Ultimate Break Master: Drill Arm 1
-    Some(0x088), // Ultimate Guard Master: Aura
-    Some(0x092), // Ultimate Paralyze Master: Paralyze Stage
-    Some(0x001), // Ultimate Finalize: Cannon
+/// Ultimate Elec Master's GNull Stage is SF2's, shown only with an SF2
+/// ROM in the ROM folder.
+const PURPOSE_ART: [Art; NUM_PURPOSES as usize] = [
+    Sf3(0x066), // Ultimate Battle Master: Mad Vulcan 1
+    Sf3(0x033), // Ultimate Fire Master: Mech Flame 1
+    Sf3(0x091), // Ultimate Aqua Master: Ice Stage
+    Sf2(0x07b), // Ultimate Elec Master: GNullStage (SF2)
+    Sf3(0x090), // Ultimate Wood Master: Grass Stage
+    Sf3(0x087), // Ultimate Sword Master: Super Barrier
+    Sf3(0x009), // Ultimate Break Master: Drill Arm 1
+    Sf3(0x088), // Ultimate Guard Master: Aura
+    Sf3(0x092), // Ultimate Paralyze Master: Paralyze Stage
+    Sf3(0x001), // Ultimate Finalize: Cannon
 ];
-
-fn art_id(purpose: u8) -> Option<usize> {
-    PURPOSE_ART.get(purpose as usize).copied().flatten().map(usize::from)
-}
 
 /// The Purpose's art as a list icon, in the Folder rows' icon cell (bare
 /// without art).
 fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action> {
-    folder::icon_cell(loaded, art_id(purpose).and_then(|id| folder::chip_icon_handle(loaded, id)))
+    folder::icon_cell(
+        loaded,
+        PURPOSE_ART.get(purpose as usize).and_then(|&art| art_icon(loaded, art)),
+    )
 }
 
 /// The Purpose's art for the hover popover.
-fn art_image(loaded: &OpenSave, purpose: u8) -> Option<(u32, u32, iced::widget::image::Handle)> {
-    loaded.chip_images.get(art_id(purpose)?).cloned().flatten()
+fn purpose_art_image(loaded: &OpenSave, purpose: u8) -> Option<(u32, u32, iced::widget::image::Handle)> {
+    art_image(loaded, *PURPOSE_ART.get(purpose as usize)?)
 }
 
 fn purpose_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> String {
@@ -182,7 +183,7 @@ fn with_description<'a>(
     let purpose = save.profile_purpose(profile);
     folder::detail_popover_with_issue(
         inner,
-        art_image(loaded, purpose),
+        purpose_art_image(loaded, purpose),
         purpose_effect(lang, cart, purpose),
         None,
         issue,
@@ -519,7 +520,7 @@ fn library_row<'a>(
         ]
         .into()
     };
-    folder::detail_popover_with_issue(row, art_image(loaded, purpose), None, None, issue)
+    folder::detail_popover_with_issue(row, purpose_art_image(loaded, purpose), None, None, issue)
 }
 
 /// The tab as text: a place a line, "Brother 3: Ultimate Finalize".
