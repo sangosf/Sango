@@ -75,6 +75,7 @@ impl App {
                 state: &self.session,
                 fractional_scaling: self.config.fractional_scaling,
                 hide_emulator_border: self.config.hide_emulator_border,
+                netgraph_moves_screen: self.config.netgraph_moves_screen,
                 show_replay_inputs: self.config.show_replay_inputs,
                 opponent_view: self.config.opponent_view,
                 ds_display: self.config.ds_display,

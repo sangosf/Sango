@@ -269,6 +269,10 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-hide-emulator-border"),
                     toggle(config.hide_emulator_border, Message::ToggleHideEmulatorBorder),
                 ),
+                option_row(
+                    t!(lang, "settings-netgraph-moves-screen"),
+                    toggle(config.netgraph_moves_screen, Message::ToggleNetgraphMovesScreen),
+                ),
             ],
         ),
         settings_group(t!(lang, "settings-group-ds"), ds_rows(lang, config)),

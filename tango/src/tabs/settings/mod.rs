@@ -176,6 +176,7 @@ pub enum Message {
     /// VSync, applied at the next start.
     ToggleVsync(bool),
     ToggleHideEmulatorBorder(bool),
+    ToggleNetgraphMovesScreen(bool),
     ToggleFullscreen(bool),
     /// New windowed size picked, as `(width, height)`.
     ResolutionChanged((f32, f32)),
@@ -244,6 +245,7 @@ pub enum ConfigChange {
     DsBetterPolygons(bool),
     Vsync(bool),
     HideEmulatorBorder(bool),
+    NetgraphMovesScreen(bool),
     Fullscreen(bool),
     Resolution(f32, f32),
     UiScale(f32),
@@ -332,6 +334,7 @@ impl State {
             Message::ToggleDsBetterPolygons(b) => Some(ConfigChange::DsBetterPolygons(b)),
             Message::ToggleVsync(b) => Some(ConfigChange::Vsync(b)),
             Message::ToggleHideEmulatorBorder(b) => Some(ConfigChange::HideEmulatorBorder(b)),
+            Message::ToggleNetgraphMovesScreen(b) => Some(ConfigChange::NetgraphMovesScreen(b)),
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),
             Message::ResolutionChanged((w, h)) => Some(ConfigChange::Resolution(w, h)),
             Message::UiScaleChanged(s) => Some(ConfigChange::UiScale(s)),

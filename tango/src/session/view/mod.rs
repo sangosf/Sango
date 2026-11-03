@@ -47,6 +47,9 @@ pub struct Ctx<'a> {
     pub state: &'a State,
     pub fractional_scaling: bool,
     pub hide_emulator_border: bool,
+    /// Whether the PvP telemetry bar may push the game screen up (see
+    /// [`crate::config::Config::netgraph_moves_screen`]).
+    pub netgraph_moves_screen: bool,
     pub show_replay_inputs: bool,
     /// How modes with two perspectives present the auxiliary surface.
     /// Read live from config so replay and training switch immediately.

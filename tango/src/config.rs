@@ -335,6 +335,12 @@ pub struct Config {
     /// when the corresponding volume is installed.
     #[serde(default)]
     pub hide_emulator_border: bool,
+    /// When true, the PvP telemetry bar (the netgraph) takes its height
+    /// off the bottom of the game region only, moving the game screen up.
+    /// Default (false) keeps the same space free at the top so the screen
+    /// stays centred.
+    #[serde(default)]
+    pub netgraph_moves_screen: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -475,6 +481,7 @@ impl Default for Config {
             ds_screen_stacking: None,
             ds_primary_screen: None,
             hide_emulator_border: false,
+            netgraph_moves_screen: false,
             show_replay_inputs: false,
             opponent_view: OpponentView::Off,
             pvp_setup_pane_widths: default_setup_pane_widths(),

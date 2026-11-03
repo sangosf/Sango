@@ -68,10 +68,11 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     );
     // The telemetry bar takes its height off the bottom of the game
     // region; the same off the top keeps the screen centred in the window
-    // rather than pushed up by the bar.
+    // rather than pushed up by the bar, unless the user lets it move.
+    let top = if ctx.netgraph_moves_screen { 0.0 } else { state.telemetry_height };
     let frame = container(frame)
         .padding(iced::Padding {
-            top: state.telemetry_height,
+            top,
             ..Default::default()
         })
         .width(Fill)

@@ -435,6 +435,7 @@ settings-ds-better-polygons = Improved polygon splitting
 settings-ds-hires-coordinates = Use high resolution coordinates
 settings-vsync = VSync (applies after a restart)
 settings-hide-emulator-border = Hide emulator border
+settings-netgraph-moves-screen = Allow the game screen to be moved by the netgraph
 updater-current-version = Current version: { $version }
 updater-latest-version = Latest version: { $version }
 updater-loading = checking…
