@@ -296,20 +296,54 @@ fn card<'a>(
         } else {
             caption(noise_label(lang, save.profile_noise(profile)))
         };
-        layers = layers.push(container(noise).align_right(Fill));
-    }
-    let mut corner = row![].spacing(6).align_y(Alignment::Center);
-    if let Some(version) = version {
-        corner = corner.push(version_icon(cart, version, 1.0));
+        // Editing, the version icon sits over the buttons, up to the
+        // picker's height: the picker goes left of it.
+        let beside = if editing && version.is_some() {
+            32.0 / widgets::pixel_scale() + 6.0
+        } else {
+            0.0
+        };
+        layers = layers.push(container(noise).align_right(Fill).padding(iced::Padding {
+            right: beside,
+            ..Default::default()
+        }));
     }
     if editing {
-        let pen = button(Icon::Pencil.widget().size(TEXT_BODY))
-            .on_press(Action::SelectBrother(Some(profile)))
-            .padding(style::CONTROL_PADDING)
-            .style(widgets::neutral);
-        corner = corner.push(pen);
+        // The version over the copy, paste and pen buttons.
+        if let Some(version) = version {
+            layers = layers.push(
+                container(version_icon(cart, version, 1.0))
+                    .align_right(Fill)
+                    .align_bottom(Fill)
+                    .padding(iced::Padding {
+                        bottom: CORNER_BUTTON_HEIGHT + 4.0,
+                        ..Default::default()
+                    }),
+            );
+        }
+        let copied = brother_clipboard().filter(|copy| save.can_paste_brother(profile, copy));
+        let buttons = row![
+            corner_button(
+                Icon::Copy,
+                t!(lang, "brother-copy"),
+                Some(Action::CopyBrother(Arc::new(save.copy_brother(profile))))
+            ),
+            corner_button(
+                Icon::ClipboardPaste,
+                t!(lang, "brother-paste"),
+                copied.map(|copy| Action::Game(Arc::new(PasteBrother(vec![profile], copy)))),
+            ),
+            corner_button(
+                Icon::Pencil,
+                t!(lang, "brother-edit"),
+                Some(Action::SelectBrother(Some(profile)))
+            ),
+        ]
+        .spacing(4);
+        layers = layers.push(container(buttons).align_right(Fill).align_bottom(Fill));
+    } else if let Some(version) = version {
+        layers = layers.push(container(version_icon(cart, version, 1.0)).align_right(Fill).align_bottom(Fill));
     }
-    layers = layers.push(container(corner).align_right(Fill).align_bottom(Fill));
     container(layers)
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
@@ -450,7 +484,26 @@ fn mega_man_card<'a>(
     )
 }
 
+/// A card's corner buttons' height: an icon at [`TEXT_BODY`] with
+/// [`style::CONTROL_PADDING`].
+const CORNER_BUTTON_HEIGHT: f32 = 28.0;
+
+/// One of a card's corner buttons (copy, paste, pen), with its tooltip,
+/// grayed out without `action`.
+fn corner_button<'a>(icon: Icon, tip: String, action: Option<Action>) -> Element<'a, Action> {
+    tooltip(
+        button(icon.widget().size(TEXT_BODY))
+            .on_press_maybe(action)
+            .padding(style::CONTROL_PADDING)
+            .style(widgets::neutral),
+        container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 /// One entry of a card's right-click menu, grayed out without `action`.
+#[allow(dead_code)]
 fn menu_item<'a>(label: String, action: Option<Action>) -> Element<'a, Action> {
     button(text(label).size(TEXT_CAPTION + 1.0))
         .width(Fill)
@@ -460,10 +513,12 @@ fn menu_item<'a>(label: String, action: Option<Action>) -> Element<'a, Action> {
         .into()
 }
 
-/// A card while editing: right-clicked, it opens its menu (`open`) over
+/// Not used for now (kept for later): a card while editing that,
+/// right-clicked, opens its menu (`open`) over
 /// its right side: Copy, Paste (Brother slots) and Paste to all empty
 /// slots, the paste entries grayed out with nothing copied, or when the
 /// copy is a BCD Access Port and no slot can take another.
+#[allow(dead_code)]
 fn with_menu<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
@@ -502,28 +557,18 @@ fn with_menu<'a>(
 const MENU_WIDTH: f32 = 170.0;
 
 /// The Brother screen. With `editing`, each card has a Noise form picker
-/// and a pen button that opens its page, and a right-click menu (`menu`
-/// the open one) to copy and paste it; a click anywhere else closes that.
+/// and copy, paste and pen (its page) buttons.
 fn screen<'a>(
     lang: &'a LanguageIdentifier,
     save: &'a Save,
     cart: Option<&'a rom::Assets>,
     editing: bool,
-    menu: Option<usize>,
 ) -> Element<'a, Action> {
-    let wrap = |profile: usize, card: Element<'a, Action>| {
-        if editing {
-            with_menu(lang, save, card, profile, menu == Some(profile))
-        } else {
-            card
-        }
-    };
-    let side =
-        |slots: [usize; 3]| column(slots.map(|s| wrap(s, brother_card(lang, save, cart, s, editing)))).spacing(12);
-    let screen: Element<'a, Action> = container(
+    let side = |slots: [usize; 3]| column(slots.map(|s| brother_card(lang, save, cart, s, editing))).spacing(12);
+    container(
         row![
             side([1, 2, 3]),
-            container(wrap(0, mega_man_card(lang, save, cart, editing))).center_y(Length::Shrink),
+            container(mega_man_card(lang, save, cart, editing)).center_y(Length::Shrink),
             side([4, 5, 6]),
         ]
         .spacing(24)
@@ -531,22 +576,14 @@ fn screen<'a>(
     )
     .center_x(Fill)
     .padding(16)
-    .into();
-    if menu.is_some() {
-        mouse_area(screen)
-            .on_press(Action::BrotherMenu(None))
-            .on_right_press(Action::BrotherMenu(None))
-            .into()
-    } else {
-        screen
-    }
+    .into()
 }
 
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    screen(lang, save, cart_of(loaded), false, None)
+    screen(lang, save, cart_of(loaded), false)
 }
 
 /// The editor: the Brother screen, or the open profile's page.
@@ -565,13 +602,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             _ => page(lang, save, cart_of(loaded), edit, profile),
         },
         Some((edit, profile)) => page(lang, save, cart_of(loaded), edit, profile),
-        None => screen(
-            lang,
-            save,
-            cart_of(loaded),
-            true,
-            state.editing.as_ref().and_then(|e| e.brother_menu),
-        ),
+        None => screen(lang, save, cart_of(loaded), true),
     }
 }
 

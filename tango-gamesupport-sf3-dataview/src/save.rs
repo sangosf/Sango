@@ -1350,15 +1350,38 @@ impl Save {
         copy
     }
 
-    /// Whether [`Save::paste_brother`] can put `copy` in slot `slot`: a
-    /// Brother slot, and a server only while the slot can be one.
+    /// Whether [`Save::paste_brother`] can put `copy` in slot `slot`:
+    /// Mega Man's profile (0), or a Brother slot, a server only while the
+    /// slot can be one.
     pub fn can_paste_brother(&self, slot: usize, copy: &[u8]) -> bool {
-        (1..=6).contains(&slot)
-            && copy.len() == COPY_HEADER + PROFILE_SIZE
-            && (copy[0] != 3 || self.server_slot_free(slot))
+        copy.len() == COPY_HEADER + PROFILE_SIZE
+            && (slot == 0 || (1..=6).contains(&slot) && (copy[0] != 3 || self.server_slot_free(slot)))
     }
 
-    /// Paste a [`Save::copy_brother`] copy into Brother slot `slot`: its
+    /// Paste a copy over Mega Man's own profile: everything but what is
+    /// his alone, his player ID, game version, the Link Power fields the
+    /// game recomputes (+0x60-0x63), the Brother mark and the team byte.
+    fn paste_over_player(&mut self, copy: &[u8]) {
+        let at = Self::profile(0);
+        let kept: Vec<(usize, Vec<u8>)> = [
+            (PROFILE_PLAYER_ID, PLAYER_ID_SIZE),
+            (PROFILE_VERSION, 1),
+            (ProfileNumber::LinkPowerShown.offset(), 4),
+            (PROFILE_BROTHER_MARK, 1),
+            (PROFILE_TEAM_BONUS, 1),
+        ]
+        .into_iter()
+        .map(|(off, len)| (off, self.data[at + off..at + off + len].to_vec()))
+        .collect();
+        self.data[at..at + PROFILE_SIZE].copy_from_slice(&copy[COPY_HEADER..]);
+        for (off, bytes) in kept {
+            self.data[at + off..at + off + bytes.len()].copy_from_slice(&bytes);
+        }
+        self.edited = true;
+    }
+
+    /// Paste a [`Save::copy_brother`] copy into Brother slot `slot` (over
+    /// Mega Man's profile with 0, see [`Save::paste_over_player`]): its
     /// kind ([`Save::set_brother_kind`]), then the whole profile, team byte
     /// included, but the slot keeps its own player ID (+0x454). A server
     /// or Opponent Noise record another slot holds isn't taken twice: the
@@ -1368,6 +1391,10 @@ impl Save {
     pub fn paste_brother(&mut self, slot: usize, copy: &[u8]) -> bool {
         if !self.can_paste_brother(slot, copy) {
             return false;
+        }
+        if slot == 0 {
+            self.paste_over_player(copy);
+            return true;
         }
         let holds = u16::from_le_bytes([copy[1], copy[2]]);
         let kind = match copy[0] {
@@ -2787,13 +2814,21 @@ mod tests {
         assert!(save.paste_brother(4, &server));
         assert_eq!(save.brother_slot(4), BrotherSlot::Server(3), "server 1 is slot 2's");
 
-        // Mega Man pastes as a Brother on his team; not into his own profile.
+        // Mega Man pastes as a Brother on his team.
         let me = save.copy_brother(0);
-        assert!(!save.can_paste_brother(0, &me));
         assert!(save.paste_brother(6, &me));
         assert_eq!(save.brother_slot(6), BrotherSlot::Brother);
         assert!(save.profile_team_bonus(6));
         assert_eq!(save.data[profile(6) + PROFILE_PLAYER_ID], 0x16);
+
+        // A Brother over Mega Man: its name, but his own player ID,
+        // version and team byte.
+        save.data[profile(0) + PROFILE_VERSION] = 1;
+        assert!(save.paste_brother(0, &copy));
+        assert_eq!(save.profile_text(0, ProfileText::Name), "A");
+        assert_eq!(save.data[profile(0) + PROFILE_PLAYER_ID], 0x10);
+        assert_eq!(save.profile_version(0), Version::RedJoker);
+        assert_eq!(save.data[profile(0) + PROFILE_TEAM_BONUS], 0);
     }
 
     #[test]

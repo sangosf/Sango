@@ -15,7 +15,11 @@ use tango_gamesupport_common_ui::editor::view::Action;
 use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{EquipFolder, PutBrothersOnTeam, SetFolderChecked, SetFolderName};
+use lucide_icons::Icon;
+use tango_gamesupport_common_ui::editor::view::brother_clipboard;
+use tango_gamesupport_sf3_dataview::edit::{
+    EquipFolder, PasteBrother, PutBrothersOnTeam, SetFolderChecked, SetFolderName,
+};
 use tango_gamesupport_sf3_dataview::save::{
     ProfileText, Save, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS, NUM_FOLDERS,
 };
@@ -84,9 +88,11 @@ pub fn switch_control<'a>(
     .into()
 }
 
-/// The Brother tab's bar, editing: the copy and paste tip, and a button
-/// that puts every real Brother on Mega Man's team, grayed out when they
-/// all are or he has no team name, its tooltip saying which.
+/// The Brother tab's bar, editing: a button that puts every real Brother
+/// on Mega Man's team, grayed out when they all are or he has no team
+/// name, its tooltip saying which; then one that pastes the copied
+/// Brother over all six slots, grayed out with nothing copied (a 4th BCD
+/// Access Port is left out).
 pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Element<'a, Action> {
     if !editing {
         return iced::widget::Space::new().into();
@@ -110,12 +116,23 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
         tooltip::Position::FollowCursor,
     )
     .gap(8);
-    row![
-        text(t!(lang, "sf3-brothers-copy-tip"))
-            .size(TEXT_CAPTION)
-            .style(muted_text_style),
-        put
-    ]
+    // The copied Brother over every slot, the ones it can go in.
+    let paste = brother_clipboard().and_then(|copy| {
+        let slots: Vec<usize> = (1..=6).filter(|&s| save.can_paste_brother(s, &copy)).collect();
+        (!slots.is_empty()).then(|| Action::Game(Arc::new(PasteBrother(slots, copy))))
+    });
+    let paste = button(
+        row![
+            Icon::ClipboardPaste.widget().size(TEXT_BODY),
+            text(t!(lang, "sf3-brothers-paste-all")).size(TEXT_BODY)
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding(CONTROL_PADDING)
+    .style(widgets::neutral)
+    .on_press_maybe(paste);
+    row![put, paste]
     .spacing(12)
     .align_y(Alignment::Center)
     .into()
