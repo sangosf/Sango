@@ -368,23 +368,66 @@ fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) ->
     })
 }
 
-/// The Noise Hand, under its own header: as tall as it needs, or with
-/// `fill` the rest of the column's height.
-fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16], fill: bool) -> Element<'a, Action> {
-    let header = container(text(t!(lang, "noise-card-hand")).size(TEXT_BODY))
-        .width(Fill)
-        .padding(style::HEADER_PADDING);
-    let line = match hand_line(lang, cart, equipped) {
-        Some(line) => text(line).size(TEXT_BODY),
-        None => text(t!(lang, "noise-card-hand-none"))
-            .size(TEXT_BODY)
-            .style(muted_text_style),
+/// The hand's name as a mark beside the header, drawn like the folder's
+/// DEF and TAG marks; gray with no hand.
+fn hand_mark<'a>(name: String, hand: Hand) -> Element<'a, Action> {
+    let color = match hand {
+        Hand::Nothing => iced::Color::from_rgb8(0x9e, 0x9e, 0x9e),
+        _ => iced::Color::from_rgb8(0x8e, 0x63, 0xc9),
     };
-    let inner = row![line.width(Fill)]
-        .height(Length::Fixed(ROW_HEIGHT))
-        .align_y(Alignment::Center)
-        .padding([3, 12]);
-    let list = column![edit_row_wrap(container(inner).into(), None, 0, None)];
+    container(text(name).size(10).color(iced::Color::WHITE))
+        .padding([1, 4])
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(color)),
+            border: iced::Border {
+                radius: 3.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+/// The Noise Hand, under its own header with the hand's mark: what it
+/// adds, an ability a row the way the Abilities tab lists them (with no
+/// hand, the bugs). As tall as it needs, or with `fill` the rest of the
+/// column's height.
+fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16], fill: bool) -> Element<'a, Action> {
+    let cards: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
+    let hand = (!cards.is_empty()).then(|| noise::noise_hand(&cards));
+    let mut title = row![text(t!(lang, "noise-card-hand")).size(TEXT_BODY)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if let Some(hand) = &hand {
+        title = title.push(hand_mark(hand_name(lang, hand.hand), hand.hand));
+    }
+    let header = container(title).width(Fill).padding(style::HEADER_PADDING);
+    let bonus = hand.map(|h| h.bonus).unwrap_or_default();
+    let mut list = column![].spacing(widgets::row_gap());
+    for (i, &id) in bonus.iter().enumerate() {
+        let inner = row![text(ability_name(cart, id)).size(TEXT_BODY).width(Fill)]
+            .height(Length::Fixed(ROW_HEIGHT))
+            .align_y(Alignment::Center)
+            .padding([3, 12]);
+        let row = edit_row_wrap(container(inner).into(), None, i, None);
+        let description = cart
+            .ability(id)
+            .map(|a| a.description.clone())
+            .filter(|d| !d.is_empty());
+        list = list.push(folder::detail_popover_with_issue(row, None, description, None, None));
+    }
+    if bonus.is_empty() {
+        let line = if cards.is_empty() {
+            t!(lang, "noise-card-hand-none")
+        } else {
+            t!(lang, "noise-card-hand-no-bonus-row")
+        };
+        let inner = row![text(line).size(TEXT_BODY).style(muted_text_style).width(Fill)]
+            .height(Length::Fixed(ROW_HEIGHT))
+            .align_y(Alignment::Center)
+            .padding([3, 12]);
+        list = list.push(edit_row_wrap(container(inner).into(), None, 0, None));
+    }
     if fill {
         return editor_pane(header, list);
     }

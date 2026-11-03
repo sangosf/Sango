@@ -189,6 +189,7 @@ noise-card-hand = Noise Hand
 noise-card-hand-none = None
 noise-card-hand-bonus = { $hand }: { $bonus }
 noise-card-hand-no-bonus = { $hand }: no bonus
+noise-card-hand-no-bonus-row = No bonus
 noise-card-hand-nothing = None
 noise-card-hand-two-pair = Two Pair
 noise-card-hand-three-of-a-kind = Three of a Kind
