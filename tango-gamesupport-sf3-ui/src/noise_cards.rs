@@ -10,7 +10,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
-use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use iced::widget::image;
+use tango_gamesupport_common_ui::editor::loaded::{self, OpenSave};
 use tango_gamesupport_common_ui::editor::view::{
     clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption,
     placeholder, remove_button, reorder_list, sorted_library_header, Action, DragEvent, NoiseCardSort, State,
@@ -29,6 +30,11 @@ use crate::abilities::{cart_of, save_of};
 
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
+/// The suit and rank cell: just wider than the widest, "♦ 13", so every
+/// row's picture starts at the same place.
+const SUIT_RANK_WIDTH: f32 = 30.0;
+/// The suit's column in it, as wide as the widest suit.
+const SUIT_WIDTH: f32 = 11.0;
 
 const SUITS: [&str; 4] = ["♥", "♦", "♠", "♣"];
 
@@ -83,11 +89,33 @@ fn packed(save: &Save, cart: &rom::Assets) -> Vec<u16> {
 
 /// A card's suit and rank, then its name and effect, in the cells every
 /// list here shares.
-fn cells<'a>(cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 2] {
+/// A card's art sources in [`NOISE_CARD_ART`].
+fn arts(card: &rom::NoiseCard) -> &'static [Art] {
+    NOISE_CARD_ART.get(card.number as usize).copied().unwrap_or(&[])
+}
+
+/// The suit, centred in a column of its own so every rank starts at the
+/// same place whatever the suit's width, then the rank (none for a Joker).
+fn suit_rank_cell<'a>(card: &rom::NoiseCard) -> Element<'a, Action> {
+    let (suit, rank) = match SUITS.get(card.suit as usize) {
+        Some(suit) => (*suit, card.rank.to_string()),
+        None => ("★", String::new()),
+    };
+    row![
+        container(text(suit).size(TEXT_BODY)).center_x(Length::Fixed(SUIT_WIDTH)),
+        text(rank).size(TEXT_BODY),
+    ]
+    .spacing(4)
+    .width(Length::Fixed(SUIT_RANK_WIDTH))
+    .into()
+}
+
+/// A row's cells: the suit and rank, the art's list icon in the Folder
+/// rows' icon cell (bare without art), then name and effect.
+fn cells<'a>(loaded: &OpenSave, cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 3] {
     [
-        container(text(suit_rank(card)).size(TEXT_BODY))
-            .width(Length::Fixed(48.0))
-            .into(),
+        suit_rank_cell(card),
+        folder::icon_cell(loaded, arts(card).iter().find_map(|&art| art_icon(loaded, art))),
         text(format!("{} / {}", name(card), effect(cart, card)))
             .size(TEXT_BODY)
             .width(Fill)
@@ -219,16 +247,13 @@ const NOISE_CARD_ART: [&[Art]; 100] = [
     &[Sf3(0x0ce)], // 0x63 CrimsonDragnN -> CrmsnMteor
 ];
 
-/// Art's picture: this cart's from the loaded save's images, an older
-/// game's made into a handle once per ROM scan.
-fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, iced::widget::image::Handle)> {
-    type Handles = HashMap<(older::Game, u16), Option<(u32, u32, iced::widget::image::Handle)>>;
-    static HANDLES: LazyLock<Mutex<(u64, Handles)>> = LazyLock::new(Default::default);
-    let (game, id) = match art {
-        Sf3(id) => return loaded.chip_images.get(id as usize).cloned().flatten(),
-        Sf1(id) => (older::Game::Sf1, id),
-        Sf2(id) => (older::Game::Sf2, id),
-    };
+/// An older game's card picture, as the popover and the list draw it.
+type OlderArt = Option<((u32, u32, image::Handle), [image::Handle; 4])>;
+
+/// `art`'s picture from the last ROM scan's carts, made into handles
+/// once per scan.
+fn older_art(game: older::Game, id: u16) -> OlderArt {
+    static HANDLES: LazyLock<Mutex<(u64, HashMap<(older::Game, u16), OlderArt>)>> = LazyLock::new(Default::default);
     let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
     let generation = older::generation();
     if handles.0 != generation {
@@ -239,10 +264,30 @@ fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, iced::widget::ima
         .entry((game, id))
         .or_insert_with(|| {
             let picture = older::picture(game, id)?;
+            let icons = loaded::art_icons(&picture);
             let (w, h) = picture.dimensions();
-            Some((w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())))
+            Some(((w, h, image::Handle::from_rgba(w, h, picture.into_raw())), icons))
         })
         .clone()
+}
+
+/// Art's picture for the popover: this cart's from the loaded save's
+/// images, an older game's from [`older_art`].
+fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
+    match art {
+        Sf3(id) => loaded.chip_images.get(id as usize).cloned().flatten(),
+        Sf1(id) => older_art(older::Game::Sf1, id).map(|(picture, _)| picture),
+        Sf2(id) => older_art(older::Game::Sf2, id).map(|(picture, _)| picture),
+    }
+}
+
+/// Art's list icon, at the Folder rows' size for the display scale.
+fn art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
+    match art {
+        Sf3(id) => folder::chip_icon_handle(loaded, id as usize),
+        Sf1(id) => older_art(older::Game::Sf1, id).map(|(_, icons)| folder::art_icon_handle(&icons)),
+        Sf2(id) => older_art(older::Game::Sf2, id).map(|(_, icons)| folder::art_icon_handle(&icons)),
+    }
 }
 
 /// The effect's description on hover, `note` under it, with `issue`
@@ -263,9 +308,7 @@ fn with_description<'a>(
         description.push_str(&note);
     }
     let description = (!description.is_empty()).then_some(description);
-    let image = NOISE_CARD_ART
-        .get(card.number as usize)
-        .and_then(|arts| arts.iter().find_map(|&art| art_image(loaded, art)));
+    let image = arts(card).iter().find_map(|&art| art_image(loaded, art));
     folder::detail_popover_with_issue(inner, image, description, None, issue)
 }
 
@@ -374,8 +417,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let Some(card) = cart.noise_card(number as usize) else {
             continue;
         };
-        let [suit, rest] = cells(cart, card);
-        let inner = row![suit, rest]
+        let [suit, icon, rest] = cells(loaded, cart, card);
+        let inner = row![suit, icon, rest]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center)
@@ -428,8 +471,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             Some(card) => {
                 let mut rest = equipped.clone();
                 rest.remove(slot);
-                let [suit, label] = cells(cart, card);
-                let inner = row![suit, label, remove_button(set(rest))]
+                let [suit, icon, label] = cells(loaded, cart, card);
+                let inner = row![suit, icon, label, remove_button(set(rest))]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center)
@@ -438,10 +481,15 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 edit_row_wrap(inner, accent(card), slot, Some(drag_handle()))
             }
             None => {
-                let inner = row![text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)]
-                    .height(Length::Fixed(ROW_HEIGHT))
-                    .align_y(Alignment::Center)
-                    .padding([3, 12]);
+                let inner = row![
+                    container(text("—").size(TEXT_BODY).style(muted_text_style)).width(Length::Fixed(SUIT_RANK_WIDTH)),
+                    folder::icon_cell(loaded, None),
+                    Space::new().width(Fill)
+                ]
+                .spacing(8)
+                .height(Length::Fixed(ROW_HEIGHT))
+                .align_y(Alignment::Center)
+                .padding([3, 12]);
                 edit_row_wrap(
                     inner.into(),
                     None,
@@ -601,8 +649,8 @@ fn library_row<'a>(
     note: Option<String>,
     issue: Option<String>,
 ) -> Element<'a, Action> {
-    let [suit, label] = cells(cart, card);
-    let inner = row![suit, label]
+    let [suit, icon, label] = cells(loaded, cart, card);
+    let inner = row![suit, icon, label]
         .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);

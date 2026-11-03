@@ -1096,9 +1096,16 @@ fn art_icon_level() -> (usize, f32) {
 /// current display scale when it has one, else its sprite icon.
 pub fn chip_icon_handle(loaded: &OpenSave, id: usize) -> Option<iced_image::Handle> {
     match loaded.chip_art_icons.get(id) {
-        Some(Some(icons)) => Some(icons[art_icon_level().0].clone()),
+        Some(Some(icons)) => Some(art_icon_handle(icons)),
         _ => loaded.chip_icons.get(id).cloned().flatten(),
     }
+}
+
+/// The one of card art's list icons (see
+/// [`crate::editor::loaded::art_icons`]) drawn at the current display
+/// scale.
+pub fn art_icon_handle(icons: &[iced_image::Handle; 4]) -> iced_image::Handle {
+    icons[art_icon_level().0].clone()
 }
 
 /// The logical box a chip icon is drawn in: small sprites keep the
@@ -1120,8 +1127,14 @@ pub fn chip_icon_box(loaded: &OpenSave) -> (f32, f32) {
 /// drawn smaller; empty (`None`) renders the bare cell so empty rows keep
 /// the same height as filled ones.
 fn icon_element<M: 'static>(loaded: &OpenSave, chip_id: Option<usize>) -> Element<'static, M> {
+    icon_cell(loaded, chip_id.and_then(|id| chip_icon_handle(loaded, id)))
+}
+
+/// A list icon's `handle` in the cell [`icon_element`] draws, for rows
+/// whose art isn't a chip of the loaded game; `None` is the bare cell.
+pub fn icon_cell<M: 'static>(loaded: &OpenSave, handle: Option<iced_image::Handle>) -> Element<'static, M> {
     let fit = chip_icon_box(loaded);
-    let icon: Element<'static, M> = match chip_id.and_then(|id| chip_icon_handle(loaded, id)) {
+    let icon: Element<'static, M> = match handle {
         Some(h) => Image::new(h.clone())
             .width(Length::Fixed(fit.0))
             .height(Length::Fixed(fit.1))

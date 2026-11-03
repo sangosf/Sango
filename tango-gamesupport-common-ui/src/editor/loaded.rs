@@ -355,7 +355,7 @@ fn sprite_handle(img: &image::RgbaImage) -> iced_image::Handle {
 pub const ART_ICON_FACTORS: [f32; 4] = [0.375, 0.5, 0.75, 1.0];
 
 /// `art` scaled down (Lanczos) to each of [`ART_ICON_FACTORS`].
-fn art_icons(art: &image::RgbaImage) -> [iced_image::Handle; 4] {
+pub fn art_icons(art: &image::RgbaImage) -> [iced_image::Handle; 4] {
     ART_ICON_FACTORS.map(|f| {
         let (w, h) = (
             ((art.width() as f32 * f).round() as u32).max(1),
