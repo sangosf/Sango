@@ -241,7 +241,7 @@ const NOISE_CARD_ART: [&[Art]; 100] = [
     &[Sf3(0x054)], // 0x5d ShuriKenN -> Shuriken1
     &[Sf3(0x0af)], // 0x5e CygnsWingN -> CygnsWing
     &[Sf3(0x0a6)], // 0x5f DreadJokrN -> DreadJokr
-    &[], // 0x60 AndromedaN
+    &[Sf1(0x0f7)], // 0x60 AndromedaN -> Andromeda (SF1)
     &[Sf3(0x0a9)], // 0x61 AcidAceN -> AcidAce
     &[Sf2(0x0f7)], // 0x62 Le MuN -> Le Mu (SF2)
     &[Sf3(0x0ce)], // 0x63 CrimsonDragnN -> CrmsnMteor

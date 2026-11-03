@@ -107,6 +107,26 @@ fn sf1_cards(arm9: &[u8], block: &[u8]) -> HashMap<u16, image::RgbaImage> {
         .collect()
 }
 
+/// SF1's Andromeda (0x0F7): its battlecard.bin picture is a blank
+/// placeholder; the game draws the real one from the ARM9 image, the
+/// picture and palette in the same format as battlecard.bin's, at
+/// (picture, palette) by region (the game code's last letter).
+const ANDROMEDA: u16 = 0x0f7;
+fn andromeda(arm9: &nds::Overlay, region: u8) -> Option<image::RgbaImage> {
+    let (picture, palette) = match region {
+        b'E' => (0x020f_a798, 0x020f_a774),
+        b'P' => (0x020f_b378, 0x020f_b354),
+        b'J' => (0x0210_6ed4, 0x0210_6e6c),
+        _ => return None,
+    };
+    let (picture, palette) = (arm9.get(picture), arm9.get(palette));
+    // Both headers, so an address that moved gives no art, not noise.
+    if picture.get(..8) != Some(&[64, 0, 64, 0, 12, 0, 0, 0]) || palette.get(..2) != Some(&[5, 0]) {
+        return None;
+    }
+    crate::rom::picture(picture.get(..PICTURE_SIZE)?, palette.get(4..PALETTE_SIZE)?)
+}
+
 /// SF2: a list of card groups, 12 bytes each (u32 address, u16 first
 /// card ID, u16 count, u32 entry size), found by its second group: card
 /// 1 on, 150 cards of 24 bytes. An entry's u16 at +8 is its picture
@@ -154,7 +174,13 @@ pub fn read(rom: &[u8]) -> Option<(Game, HashMap<u16, image::RgbaImage>)> {
     let arm9 = cart.arm9()?;
     let archive = cart.file("/datbin/com/battlecard.bin");
     let cards = match game {
-        Game::Sf1 => sf1_cards(arm9.bytes(), archive_entry(archive, 3)?),
+        Game::Sf1 => {
+            let mut cards = sf1_cards(arm9.bytes(), archive_entry(archive, 3)?);
+            if let Some(picture) = andromeda(&arm9, *rom.get(0x0f)?) {
+                cards.insert(ANDROMEDA, picture);
+            }
+            cards
+        }
         Game::Sf2 => sf2_cards(&arm9, archive_entry(archive, 0)?),
     };
     (!cards.is_empty()).then_some((game, cards))
@@ -240,6 +266,11 @@ mod tests {
             eprintln!("{code}: {} cards", cards.len());
             assert_eq!(cards.len(), expected, "{code}");
             assert!(cards.values().all(|c| c.dimensions() == (72, 54)));
+            if game == Game::Sf1 {
+                // Andromeda's real picture, not the blank placeholder.
+                let andromeda = &cards[&ANDROMEDA];
+                assert!(andromeda.pixels().any(|p| p != andromeda.get_pixel(0, 0)), "{code}");
+            }
             if let Ok(out) = std::env::var("SF_OLDER_ART_OUT") {
                 for (id, card) in &cards {
                     card.save(format!("{out}/{code}_{id:03x}.png")).unwrap();
