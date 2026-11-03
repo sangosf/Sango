@@ -369,10 +369,15 @@ fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) ->
 }
 
 /// The hand's name as a mark beside the header, drawn like the folder's
-/// DEF and TAG marks; gray with no hand.
+/// DEF and TAG marks: green for a Straight, Flush or Full House,
+/// orange for the top three, gray with no hand.
 fn hand_mark<'a>(name: String, hand: Hand) -> Element<'a, Action> {
     let color = match hand {
         Hand::Nothing => iced::Color::from_rgb8(0x9e, 0x9e, 0x9e),
+        Hand::Straight | Hand::Flush | Hand::FullHouse => iced::Color::from_rgb8(0x10, 0x99, 0x48),
+        Hand::StraightFlush | Hand::RoyalStraightFlush | Hand::FiveOfAKind => {
+            iced::Color::from_rgb8(0xfa, 0x59, 0x00)
+        }
         _ => iced::Color::from_rgb8(0x8e, 0x63, 0xc9),
     };
     container(text(name).size(10).color(iced::Color::WHITE))
