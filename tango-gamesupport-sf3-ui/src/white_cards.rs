@@ -164,7 +164,14 @@ fn profile_row<'a>(
     } else {
         set_cells(lang, loaded, set_cards(cart, save.profile_white_card(profile)))
     };
-    let row: Element<'a, Action> = row![owner, body].spacing(8).align_y(Alignment::Center).into();
+    row![owner, body].spacing(8).align_y(Alignment::Center).into()
+}
+
+/// A profile's whole list row (`inner` in the list's zebra row), washed
+/// out from edge to edge, as the set list's rows are, when the game
+/// doesn't read the profile's set.
+fn profile_list_row<'a>(save: &Save, profile: usize, inner: Element<'a, Action>) -> Element<'a, Action> {
+    let row = edit_row_wrap(inner, None, profile, None);
     if holds_profile(save, profile) {
         row
     } else {
@@ -182,7 +189,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let mut list = column![].spacing(widgets::row_gap());
     for profile in 0..NUM_PROFILES {
         let inner = container(profile_row(lang, loaded, save, cart, profile)).padding([6, 12]);
-        list = list.push(edit_row_wrap(inner.into(), None, profile, None));
+        list = list.push(profile_list_row(save, profile, inner.into()));
     }
     // As tall as its rows, in the scrolling tab body (see the Purpose Card).
     container(column![header, list])
@@ -267,7 +274,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             inner = inner.push(remove_button(set_white_card(profile, 0)));
         }
         let inner = container(inner).padding([6, 12]);
-        profiles = profiles.push(edit_row_wrap(inner.into(), None, profile, None));
+        profiles = profiles.push(profile_list_row(save, profile, inner.into()));
     }
     // Clear all empties every profile's set (set 0).
     let holders = (0..NUM_PROFILES).filter(|&p| editable_profile(save, p));
