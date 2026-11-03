@@ -201,6 +201,10 @@ const NOISE_SYMBOL_FRAMES: [usize; NUM_NOISE_FORMS] = [0, 2, 3, 1, 5, 6, 7, 9, 1
 const BROTHER_CARDS_FIRST: usize = 5;
 /// The message block of the Sub Cards' names in `mess_static.bin`.
 const SUB_CARD_NAMES_BLOCK: usize = 10;
+/// The message block of the BCD Access Port servers' names in
+/// `mess_static.bin`, by server number: Taurus ... Bass for Satellite
+/// Server LV1-32, Alpha ... Omega for Meteor Server LV1-24 (US and JP).
+const SERVER_NAMES_BLOCK: usize = 17;
 const NUM_BROTHER_CARDS: usize = 12;
 /// Each form's Opponent Noise card (none and Rogue have none): the cards
 /// go Cancer, Corvus, Crown, Cygnus, Gemini, Libra, Ophiuca, Taurus,
@@ -713,6 +717,8 @@ pub struct Assets {
     noise_art: Vec<NoiseArt>,
     /// The Sub Cards' names (SmEnrgy ... SrchEye).
     sub_card_names: Vec<String>,
+    /// The servers' names by server number ([`SERVER_NAMES_BLOCK`]).
+    server_names: Vec<String>,
     /// [`BROTHER_CARDS_FIRST`]'s cards; empty if the cart's files don't
     /// decode.
     brother_cards: Vec<Picture>,
@@ -817,6 +823,7 @@ impl Assets {
         // Item names by kind (`func_0202a5a4`): the Sub Cards (0x2000 up)
         // are mess_static block 10 in both languages.
         let sub_card_names = text((offsets.names.0, SUB_CARD_NAMES_BLOCK));
+        let server_names = text((offsets.names.0, SERVER_NAMES_BLOCK));
         let noise_table = arm9.get(offsets.noise_cards);
         let noise_cards = (0..NUM_NOISE_CARDS)
             .map_while(|i| {
@@ -925,6 +932,7 @@ impl Assets {
             purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
             sub_card_names,
+            server_names,
             brother_cards,
             servers,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
@@ -945,6 +953,12 @@ impl Assets {
     /// A Noise form's pictures (0 none ... 11 Rogue).
     pub fn noise_art(&self, form: usize) -> Option<&NoiseArt> {
         self.noise_art.get(form)
+    }
+
+    /// Server `server`'s name (1-56): "Taurus" for Satellite Server LV1,
+    /// "Alpha" for Meteor Server LV1.
+    pub fn server_name(&self, server: u8) -> Option<&str> {
+        self.server_names.get(server as usize).map(|n| n.trim()).filter(|n| !n.is_empty() && server != 0)
     }
 
     /// Sub Card `n`'s name (0 SmEnrgy ... 5 SrchEye).
@@ -1388,6 +1402,8 @@ mod tests {
             assert_eq!(assets.num_white_card_sets(), 97);
             check_brother_cards(&assets, if joker { "rj_jp" } else { "ba_jp" });
             assert!((0..6).all(|n| assets.sub_card_name(n).is_some_and(|s| !s.is_empty())));
+            assert_eq!(assets.server_name(33), Some("アルファ"));
+            assert!((1..=56).all(|s| assets.server_name(s).is_some()));
             assert_eq!(assets.abilities().len(), NUM_ABILITIES);
             assert_eq!(assets.noise_cards().len(), NUM_NOISE_CARDS);
             assert_eq!(assets.noise_card(0x43).unwrap().name, "エンプティーＮ");
@@ -1457,6 +1473,10 @@ mod tests {
         check_brother_cards(&assets, "us");
         assert_eq!(assets.sub_card_name(0), Some("SmEnrgy"));
         assert_eq!(assets.sub_card_name(5), Some("SrchEye"));
+        assert_eq!(assets.server_name(1), Some("Taurus"));
+        assert_eq!(assets.server_name(32), Some("Bass"));
+        assert_eq!(assets.server_name(33), Some("Alpha"));
+        assert_eq!(assets.server_name(56), Some("Omega"));
         assert_eq!(card(0x001).attack_power(), 40);
         assert!(matches!(card(0x001).class(), ChipClass::Standard));
         assert_eq!(card(0x005).name().as_deref(), Some("AirSpread1"));

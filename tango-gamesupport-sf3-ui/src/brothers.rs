@@ -343,11 +343,17 @@ pub(crate) fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
 
 /// A BCD Access Port server's name: Satellite Server LV1-32, then Meteor
 /// Server LV1-24.
-fn server_label(lang: &LanguageIdentifier, server: u8) -> String {
-    if server < FIRST_METEOR_SERVER {
+fn server_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, server: u8) -> String {
+    let level = if server < FIRST_METEOR_SERVER {
         t!(lang, "brother-server-satellite", level = server as i64)
     } else {
         t!(lang, "brother-server-meteor", level = (server - FIRST_METEOR_SERVER + 1) as i64)
+    };
+    // Its name after the level ("Satellite Server LV1 Taurus"), off the
+    // cart.
+    match cart.and_then(|c| c.server_name(server)) {
+        Some(name) => t!(lang, "brother-server-named", server = level, name = name.to_string()),
+        None => level,
     }
 }
 
@@ -402,7 +408,7 @@ fn brother_card<'a>(
         BrotherSlot::Server(server) => {
             let lines = vec![
                 title,
-                text(server_label(lang, server)).size(TEXT_BODY).into(),
+                text(server_label(lang, cart, server)).size(TEXT_BODY).into(),
                 caption(t!(lang, "brother-slot-server")),
             ];
             card(lang, save, cart, slot, editing, None, vec![access_card(cart, server)], lines)
@@ -496,7 +502,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 /// A server's cards on a screen of their own, twice the page's size,
 /// with a button back to the page.
 fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>, server: u8) -> Element<'a, Action> {
-    let name = server_label(lang, server);
+    let name = server_label(lang, cart, server);
     let header = row![
         button(text(format!("← {}", t!(lang, "brother-server-back"))).size(TEXT_BODY))
             .on_press(Action::ZoomServerCards(false))
@@ -506,10 +512,14 @@ fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    editor_pane(
+    // The cards in the middle of the window, under the header.
+    column![
         container(header).width(Fill).padding(style::HEADER_PADDING),
-        container(server_preview(cart, server, 2)).center_x(Fill).padding(16),
-    )
+        container(server_preview(cart, server, 2)).center(Fill).padding(16),
+    ]
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
 
 fn set_text(profile: usize, field: ProfileText, value: String) -> Action {
@@ -580,14 +590,32 @@ pub(crate) fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
     }
 }
 
-/// The Noise form picker ([`noise_forms`]); a form the list lacks shows
-/// as its first.
-fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width: Length) -> Element<'a, Action> {
+/// A Noise form picker offering [`noise_forms`]. It shows the form the
+/// save holds even when the list lacks it (an Opponent Noise with no
+/// Noise), until another is picked.
+fn noise_pick_list<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    profile: usize,
+) -> sweeten::widget::PickList<'a, String, Vec<String>, String, Action> {
     let forms = noise_forms(save, profile);
-    let selected = forms.iter().position(|&f| f == save.profile_noise(profile)).unwrap_or(0);
-    edit_choice(forms.iter().map(|&n| noise_label(lang, n)).collect(), selected, width, move |i| {
+    let labels: Vec<String> = forms.iter().map(|&n| noise_label(lang, n)).collect();
+    let current = Some(noise_label(lang, save.profile_noise(profile)));
+    let picked = labels.clone();
+    pick_list(labels, current, move |label: String| {
+        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
         Action::Game(Arc::new(SetProfileNoise(profile, forms[i])))
     })
+    .style(widgets::chunky_pick_list)
+}
+
+/// A page's Noise form picker ([`noise_pick_list`]).
+fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width: Length) -> Element<'a, Action> {
+    noise_pick_list(lang, save, profile)
+        .padding(style::CONTROL_PADDING)
+        .text_size(TEXT_BODY)
+        .width(width)
+        .into()
 }
 
 /// What a Brother slot can be made to hold, in the picker's order. A
@@ -638,12 +666,18 @@ fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> E
 }
 
 /// A server slot's server picker: the servers no other slot holds.
-fn server_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, server: u8) -> Element<'a, Action> {
+fn server_input<'a>(
+    lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
+    save: &Save,
+    slot: usize,
+    server: u8,
+) -> Element<'a, Action> {
     let mut servers = free_servers(save, slot);
     if !servers.contains(&server) {
         servers.insert(0, server);
     }
-    let labels = servers.iter().map(|&s| server_label(lang, s)).collect();
+    let labels = servers.iter().map(|&s| server_label(lang, cart, s)).collect();
     let selected = servers.iter().position(|&s| s == server).unwrap_or(0);
     edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
         Action::Game(Arc::new(SetBrotherServer(slot, servers[i])))
@@ -700,22 +734,10 @@ fn version_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> 
 /// A card's Noise form picker: [`noise_input`]'s choices, small enough to
 /// sit on the card's title line.
 fn card_noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
-    let forms = noise_forms(save, profile);
-    let labels: Vec<String> = forms.iter().map(|&n| noise_label(lang, n)).collect();
-    let current = forms
-        .iter()
-        .position(|&f| f == save.profile_noise(profile))
-        .or(Some(0))
-        .and_then(|i| labels.get(i).cloned());
-    let picked = labels.clone();
-    pick_list(labels, current, move |label: String| {
-        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
-        Action::Game(Arc::new(SetProfileNoise(profile, forms[i])))
-    })
-    .padding(CARD_NOISE_PADDING)
-    .text_size(TEXT_CAPTION + 1.0)
-    .style(widgets::chunky_pick_list)
-    .into()
+    noise_pick_list(lang, save, profile)
+        .padding(CARD_NOISE_PADDING)
+        .text_size(TEXT_CAPTION + 1.0)
+        .into()
 }
 
 /// The message's two lines as two fields; each keeps the other line.
@@ -782,7 +804,7 @@ fn page<'a>(
                 fields = fields.push(field_row(
                     t!(lang, "brother-field-server"),
                     t!(lang, "brother-hint-server"),
-                    row![server_input(lang, save, profile, server), access_card(cart, server)]
+                    row![server_input(lang, cart, save, profile, server), access_card(cart, server)]
                         .spacing(12)
                         .align_y(Alignment::Center)
                         .into(),
@@ -861,7 +883,7 @@ fn page<'a>(
         ])
     };
     // The Noise form: a Brother's hint says Rogue isn't normal for one,
-    // and a Rogue Brother gets the warning sign and its red note.
+    // and a Rogue Brother gets the warning sign.
     let rogue = rogue_brother(save, profile);
     let mut noise_label_row = row![text(t!(lang, "brother-field-noise")).size(TEXT_BODY)]
         .spacing(4)
@@ -872,13 +894,6 @@ fn page<'a>(
     let mut noise_label_col = column![noise_label_row].spacing(2);
     if profile != 0 {
         noise_label_col = noise_label_col.push(caption(t!(lang, "brother-hint-noise-rogue")));
-    }
-    if rogue {
-        noise_label_col = noise_label_col.push(
-            text(t!(lang, "brother-rogue-glitchy"))
-                .size(TEXT_CAPTION)
-                .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) }),
-        );
     }
     let fields = fields.push(
         row![
