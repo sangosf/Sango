@@ -36,6 +36,8 @@ use crate::abilities::{cart_of, save_of};
 
 /// The slot kind of a real Brother; only these give Link Power.
 pub(crate) const REAL_BROTHER: u8 = 2;
+/// The slot kind of a BCD Access Port server.
+pub(crate) const SERVER: u8 = 3;
 /// The slot kind of an Opponent Noise, which lends its White Card too.
 pub(crate) const OPPONENT_NOISE: u8 = 4;
 
@@ -155,9 +157,20 @@ fn cart_picture<'a>(
     size: (u32, u32),
     picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
 ) -> Element<'a, Action> {
+    cart_picture_times(cart, key, size, 1, picture)
+}
+
+/// [`cart_picture`] at `times` screen pixels per picture pixel.
+fn cart_picture_times<'a>(
+    cart: Option<&rom::Assets>,
+    key: (u8, usize),
+    size: (u32, u32),
+    times: u32,
+    picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
+) -> Element<'a, Action> {
     static HANDLES: LazyLock<Mutex<HashMap<(usize, (u8, usize)), Option<(u32, u32, image::Handle)>>>> =
         LazyLock::new(Default::default);
-    let scale = widgets::pixel_scale();
+    let scale = widgets::pixel_scale() / times as f32;
     let made = cart.and_then(|cart| {
         HANDLES
             .lock()
@@ -199,14 +212,25 @@ fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action
 
 /// A server's 35 cards as the game lists them, 7 rows of 5, each at a
 /// Standard card's size (Megas and Gigas scaled down to it), with no
-/// space between them.
+/// space between them: one screen pixel per picture pixel below 125%
+/// display scale, 2 at 125% and 150%, 3 at 175% and 200%.
 fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
     let Some(cards) = cart.and_then(|c| c.server_cards(server)).copied() else {
         return Space::new().into();
     };
+    let scale = widgets::pixel_scale();
+    let times = if scale >= 1.625 {
+        3
+    } else if scale >= 1.125 {
+        2
+    } else {
+        1
+    };
     column(cards.chunks(SERVER_COLUMNS).map(|r| {
         row(r.iter().map(|&id| {
-            cart_picture(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, |c| c.standard_size_picture(id as usize))
+            cart_picture_times(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, times, |c| {
+                c.standard_size_picture(id as usize)
+            })
         }))
         .into()
     }))
@@ -232,17 +256,21 @@ fn card<'a>(
     lines: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
     let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
-    let noise: Element<'a, Action> = if editing {
-        card_noise_input(lang, save, profile)
-    } else {
-        caption(noise_label(lang, save.profile_noise(profile)))
-    };
-    let mut layers = stack![
-        row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center),
-        container(noise).align_right(Fill),
-    ]
-    .width(Fill)
-    .height(Fill);
+    // A card with a picture has it, and its lines, in the middle of its
+    // height.
+    let centred = !pictures.is_empty();
+    let body = row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center);
+    let body: Element<'a, Action> = if centred { container(body).center_y(Fill).into() } else { body.into() };
+    let mut layers = stack![body].width(Fill).height(Fill);
+    // A server slot has no Noise form.
+    if profile == 0 || save.brother_kind(profile) != SERVER {
+        let noise: Element<'a, Action> = if editing {
+            card_noise_input(lang, save, profile)
+        } else {
+            caption(noise_label(lang, save.profile_noise(profile)))
+        };
+        layers = layers.push(container(noise).align_right(Fill));
+    }
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
     if let Some(version) = version {
         corner = corner.push(version_icon(cart, version, 1.0));

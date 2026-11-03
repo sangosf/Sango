@@ -26,7 +26,7 @@ use tango_gamesupport_sf3_dataview::save::{Save, NUM_PROFILES};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
-use crate::brothers::{kind_label, OPPONENT_NOISE, REAL_BROTHER};
+use crate::brothers::{kind_label, OPPONENT_NOISE, REAL_BROTHER, SERVER};
 use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
@@ -110,10 +110,35 @@ fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4
         .into()
 }
 
-/// Whether a profile holds a White Card: Mega Man's, a real Brother's or
-/// an Opponent Noise's (the game reads both slot kinds' sets).
+/// Whether a profile holds a White Card the game reads: Mega Man's, a
+/// real Brother's or an Opponent Noise's.
 fn holds_profile(save: &Save, profile: usize) -> bool {
     profile == 0 || matches!(save.brother_kind(profile), REAL_BROTHER | OPPONENT_NOISE)
+}
+
+/// Whether a profile's set can be edited: one the game reads, or a BCD
+/// Access Port slot's, which the game doesn't read but keeps for when the
+/// slot holds a Brother again (washed out, see [`washed_out`]).
+fn editable_profile(save: &Save, profile: usize) -> bool {
+    holds_profile(save, profile) || save.brother_kind(profile) == SERVER
+}
+
+/// `content` washed out the way a set row nothing can take is.
+fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
+    stack![
+        content,
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 0.6,
+                    ..theme.palette().background
+                })),
+                ..Default::default()
+            }),
+    ]
+    .into()
 }
 
 /// One profile's row: its owner, then the set's art and names. A slot
@@ -130,7 +155,7 @@ fn profile_row<'a>(
         .style(muted_text_style)
         .wrapping(text::Wrapping::None)
         .width(Length::Fixed(OWNER_WIDTH));
-    let body: Element<'a, Action> = if !holds_profile(save, profile) {
+    let body: Element<'a, Action> = if !editable_profile(save, profile) {
         text(format!("— {}", kind_label(lang, save.brother_kind(profile))))
             .size(TEXT_BODY)
             .style(muted_text_style)
@@ -139,7 +164,12 @@ fn profile_row<'a>(
     } else {
         set_cells(lang, loaded, set_cards(cart, save.profile_white_card(profile)))
     };
-    row![owner, body].spacing(8).align_y(Alignment::Center).into()
+    let row: Element<'a, Action> = row![owner, body].spacing(8).align_y(Alignment::Center).into();
+    if holds_profile(save, profile) {
+        row
+    } else {
+        washed_out(row)
+    }
 }
 
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
@@ -200,21 +230,8 @@ fn library_row<'a>(
         }
         return row.into();
     }
-    let washed = stack![
-        body,
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|theme: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(iced::Color {
-                    a: 0.6,
-                    ..theme.palette().background
-                })),
-                ..Default::default()
-            }),
-    ];
     folder::detail_popover_with_issue(
-        washed.into(),
+        washed_out(body.into()),
         None,
         None,
         None,
@@ -246,14 +263,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let mut profiles = column![].spacing(widgets::row_gap());
     for profile in 0..NUM_PROFILES {
         let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
-        if holds_profile(save, profile) && has_set(profile) {
+        if editable_profile(save, profile) && has_set(profile) {
             inner = inner.push(remove_button(set_white_card(profile, 0)));
         }
         let inner = container(inner).padding([6, 12]);
         profiles = profiles.push(edit_row_wrap(inner.into(), None, profile, None));
     }
     // Clear all empties every profile's set (set 0).
-    let holders = (0..NUM_PROFILES).filter(|&p| holds_profile(save, p));
+    let holders = (0..NUM_PROFILES).filter(|&p| editable_profile(save, p));
     let clear_all = clear_all_button(lang, set_white_cards(holders.map(|p| (p, 0)).collect()));
     let profiles_header = container(
         row![
@@ -274,7 +291,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 
     // ----- Right pane: the sets; set 0, the empty one, is the remove button -----
     let empty: Vec<usize> = (0..NUM_PROFILES)
-        .filter(|&p| holds_profile(save, p) && !has_set(p))
+        .filter(|&p| editable_profile(save, p) && !has_set(p))
         .collect();
     let open = empty.first().copied();
     let filter = edit.white_card_filter.to_lowercase();
