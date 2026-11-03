@@ -1,7 +1,9 @@
 //! Game-specific staged edits, without a frontend dependency.
 
 use crate::rom;
-use crate::save::{ProfileNumber, ProfileText, Save, SaveCheck, Version, FIRST_BROTHER_FOLDER, FOLDER_SIZE};
+use crate::save::{
+    BrotherSlot, ProfileNumber, ProfileText, Save, SaveCheck, Version, FIRST_BROTHER_FOLDER, FOLDER_SIZE,
+};
 use tango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 use tango_gamesupport_common_dataview::rom::{Assets, ChipClass};
 
@@ -134,6 +136,19 @@ impl GameEdit for SetProfileNoise {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
             save.set_profile_noise(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Fill a Brother slot with something else ([`Save::set_brother_slot`]).
+#[derive(Debug)]
+pub struct SetBrotherSlot(pub usize, pub BrotherSlot);
+
+impl GameEdit for SetBrotherSlot {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_brother_slot(self.0, self.1);
         }
         Invalidation::default()
     }

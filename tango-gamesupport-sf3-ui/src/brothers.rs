@@ -20,9 +20,14 @@ use tango_gamesupport_common_ui::editor::view::{
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetProfileNoise, SetProfileNumber, SetProfileText, SetProfileVersion};
+use tango_gamesupport_sf3_dataview::edit::{
+    SetBrotherSlot, SetProfileNoise, SetProfileNumber, SetProfileText, SetProfileVersion,
+};
 use tango_gamesupport_sf3_dataview::rom;
-use tango_gamesupport_sf3_dataview::save::{ProfileNumber, ProfileText, Save, Version, NUM_NOISE_FORMS};
+use tango_gamesupport_sf3_dataview::save::{
+    BrotherSlot, ProfileNumber, ProfileText, Save, Version, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
+    NUM_SERVERS,
+};
 use tango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
 
@@ -30,8 +35,6 @@ use crate::abilities::{cart_of, save_of};
 
 /// The slot kind of a real Brother; only these give Link Power.
 pub(crate) const REAL_BROTHER: u8 = 2;
-/// The slot kind of an NPC Brother.
-const NPC_BROTHER: u8 = 4;
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -206,9 +209,20 @@ fn name<'a>(lang: &LanguageIdentifier, name: String) -> Element<'a, Action> {
 pub(crate) fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
     match kind {
         1 => t!(lang, "brother-slot-pending"),
+        2 => t!(lang, "brother-slot-brother"),
         3 => t!(lang, "brother-slot-server"),
-        4 => t!(lang, "brother-slot-npc"),
+        4 => t!(lang, "brother-slot-opponent-noise"),
         _ => t!(lang, "brother-slot-empty"),
+    }
+}
+
+/// A BCD Access Port server's name: Satellite Server LV1-32, then Meteor
+/// Server LV1-24.
+fn server_label(lang: &LanguageIdentifier, server: u8) -> String {
+    if server < FIRST_METEOR_SERVER {
+        t!(lang, "brother-server-satellite", level = server as i64)
+    } else {
+        t!(lang, "brother-server-meteor", level = (server - FIRST_METEOR_SERVER + 1) as i64)
     }
 }
 
@@ -228,25 +242,46 @@ fn brother_card<'a>(
     editing: bool,
 ) -> Element<'a, Action> {
     let title = caption(t!(lang, "brother-slot", slot = slot as i64));
-    let kind = save.brother_kind(slot);
-    if kind == REAL_BROTHER {
-        let lines = vec![
-            title,
-            name(lang, save.profile_text(slot, ProfileText::Name)),
-            caption(save.profile_text(slot, ProfileText::Team)),
-            text(t!(lang, "brother-link-power-given", power = link_power_given(save, slot) as i64))
-                .size(TEXT_BODY)
-                .into(),
-        ];
-        let noise = save.profile_noise(slot);
-        let version = Some(save.profile_version(slot));
-        card(lang, save, cart, slot, editing, version, vec![art(cart, Art::Portrait, noise, 1.0)], lines)
-    } else {
-        let lines =
-            vec![title, text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into()];
-        // An NPC Brother's profile is a copy of Mega Man's, version too.
-        let version = (kind == NPC_BROTHER).then(|| save.profile_version(slot));
-        card(lang, save, cart, slot, editing, version, vec![], lines)
+    let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
+    match save.brother_slot(slot) {
+        BrotherSlot::Brother => {
+            let lines = vec![
+                title,
+                name(lang, save.profile_text(slot, ProfileText::Name)),
+                caption(save.profile_text(slot, ProfileText::Team)),
+                text(t!(lang, "brother-link-power-given", power = link_power_given(save, slot) as i64))
+                    .size(TEXT_BODY)
+                    .into(),
+            ];
+            let version = Some(save.profile_version(slot));
+            card(lang, save, cart, slot, editing, version, face(save), lines)
+        }
+        // An Opponent Noise lends its name, Noise and White Card; its
+        // version is Mega Man's.
+        BrotherSlot::OpponentNoise(_) => {
+            let lines = vec![
+                title,
+                name(lang, save.profile_text(slot, ProfileText::Name)),
+                caption(t!(lang, "brother-slot-opponent-noise")),
+            ];
+            card(lang, save, cart, slot, editing, Some(save.profile_version(slot)), face(save), lines)
+        }
+        BrotherSlot::Server(server) => {
+            let lines = vec![
+                title,
+                text(server_label(lang, server)).size(TEXT_BODY).into(),
+                caption(t!(lang, "brother-slot-server")),
+            ];
+            card(lang, save, cart, slot, editing, None, vec![], lines)
+        }
+        _ => {
+            let kind = save.brother_kind(slot);
+            let lines = vec![
+                title,
+                text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into(),
+            ];
+            card(lang, save, cart, slot, editing, None, vec![], lines)
+        }
     }
 }
 
@@ -372,6 +407,106 @@ fn noise_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, width
     )
 }
 
+/// What a Brother slot can be made to hold, in the picker's order. A
+/// pending or unknown kind only the game makes is listed while the slot
+/// holds it.
+const SLOT_KINDS: [u8; 4] = [0, 2, 3, 4];
+
+fn slot_kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
+    match kind {
+        0 | 1 | 2 | 3 | 4 => kind_label(lang, kind),
+        _ => t!(lang, "brother-slot-other", kind = kind as i64),
+    }
+}
+
+/// The servers and Opponent Noise records Brother slot `slot` can take:
+/// those no other slot holds (the game's Brother screen refuses a
+/// second), and of the records only owned ones.
+fn free_servers(save: &Save, slot: usize) -> Vec<u8> {
+    let taken: Vec<u8> = (1..=6)
+        .filter(|&s| s != slot)
+        .filter_map(|s| match save.brother_slot(s) {
+            BrotherSlot::Server(server) => Some(server),
+            _ => None,
+        })
+        .collect();
+    (1..=NUM_SERVERS).filter(|s| !taken.contains(s)).collect()
+}
+
+fn free_opponent_noise(save: &Save, slot: usize) -> Vec<usize> {
+    let taken: Vec<usize> = (1..=6)
+        .filter(|&s| s != slot)
+        .filter_map(|s| match save.brother_slot(s) {
+            BrotherSlot::OpponentNoise(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    (0..NUM_OPPONENT_NOISE).filter(|n| !taken.contains(n) && save.opponent_noise(*n).is_some()).collect()
+}
+
+fn set_slot(slot: usize, to: BrotherSlot) -> Action {
+    Action::Game(Arc::new(SetBrotherSlot(slot, to)))
+}
+
+/// The slot's kind picker. Picking a server or an Opponent Noise takes
+/// the first free one; with no record left, that choice does nothing.
+fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
+    let current = save.brother_kind(slot);
+    let mut kinds = SLOT_KINDS.to_vec();
+    if !kinds.contains(&current) {
+        kinds.push(current);
+    }
+    let server = free_servers(save, slot).first().copied();
+    let record = free_opponent_noise(save, slot).first().copied();
+    let labels = kinds.iter().map(|&k| slot_kind_label(lang, k)).collect();
+    let selected = kinds.iter().position(|&k| k == current).unwrap_or(0);
+    edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
+        let to = match kinds[i] {
+            0 => BrotherSlot::Empty,
+            2 => BrotherSlot::Brother,
+            3 => server.map_or(BrotherSlot::Other(3), BrotherSlot::Server),
+            4 => record.map_or(BrotherSlot::Other(4), BrotherSlot::OpponentNoise),
+            k => BrotherSlot::Other(k),
+        };
+        set_slot(slot, to)
+    })
+}
+
+/// A server slot's server picker: the servers no other slot holds.
+fn server_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, server: u8) -> Element<'a, Action> {
+    let mut servers = free_servers(save, slot);
+    if !servers.contains(&server) {
+        servers.insert(0, server);
+    }
+    let labels = servers.iter().map(|&s| server_label(lang, s)).collect();
+    let selected = servers.iter().position(|&s| s == server).unwrap_or(0);
+    edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
+        set_slot(slot, BrotherSlot::Server(servers[i]))
+    })
+}
+
+/// An Opponent Noise record's line in the picker: its name and Noise.
+fn opponent_noise_label(lang: &LanguageIdentifier, save: &Save, n: usize) -> String {
+    match save.opponent_noise(n) {
+        Some(o) => format!("{} ({})", o.name, noise_label(lang, o.noise)),
+        None => format!("#{}", n + 1),
+    }
+}
+
+/// An Opponent Noise slot's record picker: the owned records no other
+/// slot holds.
+fn opponent_noise_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, n: usize) -> Element<'a, Action> {
+    let mut records = free_opponent_noise(save, slot);
+    if !records.contains(&n) {
+        records.insert(0, n);
+    }
+    let labels = records.iter().map(|&r| opponent_noise_label(lang, save, r)).collect();
+    let selected = records.iter().position(|&r| r == n).unwrap_or(0);
+    edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
+        set_slot(slot, BrotherSlot::OpponentNoise(records[i]))
+    })
+}
+
 /// The game versions in the picker's order.
 const VERSIONS: [Version; 2] = [Version::BlackAce, Version::RedJoker];
 
@@ -448,9 +583,43 @@ fn page<'a>(
     let pair = |a: ProfileNumber, b: ProfileNumber| -> Element<'a, Action> {
         row![number_input(save, edit, profile, a), number_input(save, edit, profile, b)].spacing(8).into()
     };
-    // The game version first. Mega Man's own is the cart's; only a
-    // Brother's can change.
+    // A Brother slot's page opens with what the slot holds. Only a real
+    // Brother's and an Opponent Noise's profile mean anything, so an
+    // empty, server or pending slot's page ends there.
     let mut fields = column![].spacing(12);
+    if profile != 0 {
+        let holds = save.brother_slot(profile);
+        let mut kind_row = row![slot_kind_input(lang, save, profile)].spacing(12).align_y(Alignment::Center);
+        if save.brother_kind(profile) != 4 && free_opponent_noise(save, profile).is_empty() {
+            kind_row = kind_row.push(caption(t!(lang, "brother-opponent-noise-none")));
+        }
+        fields = fields.push(field_row(t!(lang, "brother-field-slot"), t!(lang, "brother-hint-slot"), kind_row.into()));
+        match holds {
+            BrotherSlot::Server(server) => {
+                fields = fields.push(field_row(
+                    t!(lang, "brother-field-server"),
+                    t!(lang, "brother-hint-server"),
+                    server_input(lang, save, profile, server),
+                ));
+            }
+            BrotherSlot::OpponentNoise(n) => {
+                fields = fields.push(field_row(
+                    t!(lang, "brother-field-opponent-noise"),
+                    t!(lang, "brother-hint-opponent-noise"),
+                    opponent_noise_input(lang, save, profile, n),
+                ));
+            }
+            _ => {}
+        }
+        if !matches!(holds, BrotherSlot::Brother | BrotherSlot::OpponentNoise(_)) {
+            return editor_pane(
+                container(header).width(Fill).padding(style::HEADER_PADDING),
+                container(fields).width(Fill).padding([8, 12]),
+            );
+        }
+    }
+    // The game version next. Mega Man's own is the cart's; only a
+    // Brother's can change.
     if profile != 0 {
         fields = fields.push(field_row(
             t!(lang, "brother-field-version"),
