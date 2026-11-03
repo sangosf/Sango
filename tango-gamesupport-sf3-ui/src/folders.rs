@@ -15,8 +15,10 @@ use tango_gamesupport_common_ui::editor::view::Action;
 use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetFolderChecked, SetFolderName};
-use tango_gamesupport_sf3_dataview::save::{Save, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS, NUM_FOLDERS};
+use tango_gamesupport_sf3_dataview::edit::{EquipFolder, PutBrothersOnTeam, SetFolderChecked, SetFolderName};
+use tango_gamesupport_sf3_dataview::save::{
+    ProfileText, Save, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS, NUM_FOLDERS,
+};
 use unic_langid::LanguageIdentifier;
 
 const PICKER_WIDTH: f32 = 210.0;
@@ -75,6 +77,35 @@ pub fn switch_control<'a>(
     }
     tooltip(
         tick,
+        container(text(tip).size(TEXT_CAPTION)).padding(8).style(widgets::tooltip_chrome),
+        tooltip::Position::FollowCursor,
+    )
+    .gap(8)
+    .into()
+}
+
+/// The Brother tab's bar, editing: a button that puts every real Brother
+/// on Mega Man's team, grayed out when they all are or he has no team
+/// name, its tooltip saying which.
+pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Element<'a, Action> {
+    if !editing {
+        return iced::widget::Space::new().into();
+    }
+    let off_team = save.brothers_off_team();
+    let has_team = !save.profile_text(0, ProfileText::Team).is_empty();
+    let tip = if !has_team {
+        t!(lang, "sf3-brothers-to-team-no-name")
+    } else if off_team.is_empty() {
+        t!(lang, "sf3-brothers-to-team-done")
+    } else {
+        t!(lang, "sf3-brothers-to-team-tip")
+    };
+    let put = button(text(t!(lang, "sf3-brothers-to-team")).size(TEXT_BODY))
+        .padding(CONTROL_PADDING)
+        .style(widgets::neutral)
+        .on_press_maybe((has_team && !off_team.is_empty()).then(|| Action::Game(Arc::new(PutBrothersOnTeam))));
+    tooltip(
+        put,
         container(text(tip).size(TEXT_CAPTION)).padding(8).style(widgets::tooltip_chrome),
         tooltip::Position::FollowCursor,
     )

@@ -284,6 +284,20 @@ impl GameEdit for SetProfileTeamBonus {
     }
 }
 
+/// Put every real Brother on Mega Man's team
+/// ([`Save::put_brothers_on_team`]).
+#[derive(Debug)]
+pub struct PutBrothersOnTeam;
+
+impl GameEdit for PutBrothersOnTeam {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.put_brothers_on_team();
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a profile's game version ([`Save::set_profile_version`]).
 #[derive(Debug)]
 pub struct SetProfileVersion(pub usize, pub Version);

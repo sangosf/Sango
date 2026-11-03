@@ -1489,6 +1489,29 @@ impl Save {
         self.edited = true;
     }
 
+    /// The real Brothers (slot kind 2) not on Mega Man's team by their
+    /// own marks: the team byte, or a team name other than his.
+    pub fn brothers_off_team(&self) -> Vec<usize> {
+        let team = self.profile_text(0, ProfileText::Team);
+        (1..NUM_PROFILES)
+            .filter(|&slot| self.brother_kind(slot) == 2)
+            .filter(|&slot| {
+                self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] == 0
+                    || self.profile_text(slot, ProfileText::Team) != team
+            })
+            .collect()
+    }
+
+    /// Put every real Brother on Mega Man's team: team byte set, his team
+    /// name. Opponent Noise and server slots stay in no team.
+    pub fn put_brothers_on_team(&mut self) {
+        let team = self.profile_text(0, ProfileText::Team);
+        for slot in self.brothers_off_team() {
+            self.set_profile_team_bonus(slot, true);
+            self.set_profile_text(slot, ProfileText::Team, &team);
+        }
+    }
+
     /// Whether a profile's Purpose counts, as the game tests it
     /// (`Profiles_IsActive`, RJ US `0x02029a6c`): Mega Man's always does; a
     /// Brother's when team bonuses are on, its team bonus byte is set, and

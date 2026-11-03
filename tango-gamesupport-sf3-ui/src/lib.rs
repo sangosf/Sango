@@ -139,6 +139,7 @@ impl GameSaveEditor for Ui {
             (Some(_), Some(Tab::BrotherFolders)) => {
                 folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
             }
+            (Some(save), Some(Tab::Brothers)) => folders::brother_team_control(lang, save, editing),
             (Some(_), Some(Tab::Miscellaneous)) => miscellaneous::controls(lang, state.misc_cheat_flags),
             (Some(save), Some(Tab::Purpose)) => folders::switch_control(
                 lang,
