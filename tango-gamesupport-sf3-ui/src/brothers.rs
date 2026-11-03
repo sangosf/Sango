@@ -9,13 +9,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use iced::widget::{button, column, container, image, row, stack, text, Space};
+use iced::widget::{button, column, container, image, row, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Fill, Length};
 use sweeten::widget::pick_list;
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_choice, edit_field, edit_number_field, editor_pane, placeholder, Action, EditState, State,
+    edit_choice, edit_field, edit_number_field, editor_pane, placeholder, tooltip_style, Action, EditState, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -213,12 +213,12 @@ fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action
 /// A server's 35 cards as the game lists them, 7 rows of 5, each at a
 /// Standard card's size (Megas and Gigas scaled down to it), with no
 /// space between them: one screen pixel per picture pixel up to 150%
-/// display scale, 2 from 175%.
-fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
+/// display scale, 2 from 175%; `zoom` times that.
+fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8, zoom: u32) -> Element<'a, Action> {
     let Some(cards) = cart.and_then(|c| c.server_cards(server)).copied() else {
         return Space::new().into();
     };
-    let times = if widgets::pixel_scale() >= 1.625 { 2 } else { 1 };
+    let times = zoom * if widgets::pixel_scale() >= 1.625 { 2 } else { 1 };
     column(cards.chunks(SERVER_COLUMNS).map(|r| {
         row(r.iter().map(|&id| {
             cart_picture_times(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, times, |c| {
@@ -439,9 +439,32 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         return placeholder(t!(lang, "save-empty"));
     };
     match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
+        Some((edit, profile)) if edit.zoomed_server_cards => match save.brother_slot(profile) {
+            BrotherSlot::Server(server) => server_screen(lang, cart_of(loaded), server),
+            _ => page(lang, save, cart_of(loaded), edit, profile),
+        },
         Some((edit, profile)) => page(lang, save, cart_of(loaded), edit, profile),
         None => screen(lang, save, cart_of(loaded), true),
     }
+}
+
+/// A server's cards on a screen of their own, twice the page's size,
+/// with a button back to the page.
+fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>, server: u8) -> Element<'a, Action> {
+    let name = server_label(lang, server);
+    let header = row![
+        button(text(format!("← {}", t!(lang, "brother-server-back", server = name.clone()))).size(TEXT_BODY))
+            .on_press(Action::ZoomServerCards(false))
+            .padding(style::CONTROL_PADDING)
+            .style(widgets::neutral),
+        text(name).size(TEXT_BODY),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    editor_pane(
+        container(header).width(Fill).padding(style::HEADER_PADDING),
+        container(server_preview(cart, server, 2)).center_x(Fill).padding(16),
+    )
 }
 
 fn set_text(profile: usize, field: ProfileText, value: String) -> Action {
@@ -692,7 +715,19 @@ fn page<'a>(
                         .align_y(Alignment::Center)
                         .into(),
                 ));
-                fields = fields.push(server_preview(cart, server));
+                // The cards, and at their top right the button that
+                // shows them on a screen of their own, twice as big.
+                let zoom = tooltip(
+                    button(Icon::ZoomIn.widget().size(TEXT_BODY))
+                        .on_press(Action::ZoomServerCards(true))
+                        .padding(style::CONTROL_PADDING)
+                        .style(widgets::neutral),
+                    container(text(t!(lang, "brother-server-zoom")).size(TEXT_CAPTION))
+                        .padding(6)
+                        .style(tooltip_style),
+                    tooltip::Position::Bottom,
+                );
+                fields = fields.push(row![server_preview(cart, server, 1), zoom].spacing(8));
                 return pane(fields.into());
             }
             BrotherSlot::OpponentNoise(n) => {

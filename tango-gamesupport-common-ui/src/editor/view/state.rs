@@ -228,6 +228,9 @@ pub struct EditState {
     /// Mega Man's, 1-6 a Brother slot's), or `None` for the Brother
     /// screen.
     pub selected_brother: Option<usize>,
+    /// Star Force 3 Brother editor: the open server slot page's cards are
+    /// shown on a screen of their own, twice the size.
+    pub zoomed_server_cards: bool,
     /// Star Force 3 White Card editor: set library filter text.
     pub white_card_filter: String,
     /// A game editor's number field emptied while it has focus: its key
@@ -928,6 +931,13 @@ impl State {
             Action::SelectBrother(profile) => {
                 if let Some(e) = self.editing.as_mut() {
                     e.selected_brother = *profile;
+                    e.zoomed_server_cards = false;
+                }
+                iced::Task::none()
+            }
+            Action::ZoomServerCards(zoomed) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.zoomed_server_cards = *zoomed;
                 }
                 iced::Task::none()
             }

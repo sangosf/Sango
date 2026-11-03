@@ -243,6 +243,9 @@ pub enum Action {
     /// Open a profile's page (0 Mega Man's, 1-6 a Brother slot's), or go
     /// back to the Brother screen with `None`.
     SelectBrother(Option<usize>),
+    /// A server slot's page: show its cards on a screen of their own at
+    /// twice the size, or go back to the page.
+    ZoomServerCards(bool),
     // ----- Star Force 3 White Card editor (only emitted when `editable` is set) -----
     /// Library pane: the filter text changed.
     WhiteCardFilterChanged(String),
