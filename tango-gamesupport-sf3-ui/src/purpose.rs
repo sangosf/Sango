@@ -5,7 +5,9 @@
 //! is the Noise Cards editor's two panes: the card's places on the left,
 //! dragged to reorder the owners, and the ten Purposes on the right.
 //! Under the places, the bonuses they add up to, as the game's Purpose
-//! Card screen lists them.
+//! Card screen lists them. A profile missing from the order (the game
+//! leaves it off the card, its Purpose not counting) is listed after the
+//! places, washed out, with a button that puts it back last.
 //!
 //! The Purposes' names, what each adds (`gPurposeTable`) and the bonuses'
 //! names all come off the cart (US or JP); the locale's strings stand in
@@ -14,13 +16,14 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, scrollable, stack, text, Space};
+use iced::widget::{button, column, container, row, scrollable, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
     drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
-    remove_button, reorder_list, Action, DragEvent, State,
+    remove_button, reorder_list, tooltip_style, Action, DragEvent, State,
 };
+use lucide_icons::Icon;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -187,6 +190,62 @@ fn with_description<'a>(
         purpose_effect(lang, cart, purpose),
         None,
         issue,
+    )
+}
+
+/// The profiles the card's order leaves out, in profile order.
+fn missing(order: &[usize]) -> Vec<usize> {
+    (0..NUM_PROFILES).filter(|p| !order.contains(p)).collect()
+}
+
+/// `content` washed out the way a Purpose row nothing can take is.
+fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
+    stack![
+        content,
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 0.6,
+                    ..theme.palette().background
+                })),
+                ..Default::default()
+            }),
+    ]
+    .into()
+}
+
+/// A profile missing from the card's order: its place's cells, then
+/// `trailing`, in a list row washed out from edge to edge; hovered, its
+/// Purpose and why it doesn't count.
+fn missing_row<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    cart: Option<&rom::Assets>,
+    save: &Save,
+    profile: usize,
+    row_idx: usize,
+    leading: Option<Element<'a, Action>>,
+    trailing: Option<Element<'a, Action>>,
+) -> Element<'a, Action> {
+    let [owner, art, name] = cells(lang, loaded, cart, save, profile);
+    let mut inner = row![owner, art, name]
+        .spacing(8)
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center)
+        .padding([3, 12]);
+    if let Some(t) = trailing {
+        inner = inner.push(t);
+    }
+    let purpose = save.profile_purpose(profile);
+    let row = washed_out(edit_row_wrap(inner.into(), None, row_idx, leading));
+    folder::detail_popover_with_issue(
+        row,
+        purpose_art_image(loaded, purpose),
+        purpose_effect(lang, cart, purpose),
+        None,
+        Some(t!(lang, "purpose-not-on-card")),
     )
 }
 
@@ -367,6 +426,9 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let row = edit_row_wrap(container(inner).into(), None, i, None);
         list = list.push(with_description(lang, loaded, cart, save, profile, row));
     }
+    for (i, profile) in missing(&order).into_iter().enumerate() {
+        list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None));
+    }
     // Both panes say they're as tall as their rows: rows (their accent
     // stripe) ask to fill, and a row of panes that all fill has no height
     // to give them in the scrolling tab body.
@@ -396,7 +458,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let cart = cart_of(loaded);
     let order = save.purpose_order();
 
-    // ----- Left pane: the card's places -----
+    // ----- Left pane: the card's places, then the profiles it leaves out -----
+    let missing = missing(&order);
     let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_PROFILES);
     for place in 0..NUM_PROFILES {
         let row = match order.get(place) {
@@ -413,16 +476,31 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 let inner = with_description(lang, loaded, cart, save, profile, inner.into());
                 edit_row_wrap(inner, None, place, Some(drag_handle()))
             }
+            // The 7 places hold every profile once, so each place past
+            // the order is a profile it leaves out.
             None => {
-                let inner = row![text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)]
-                    .height(Length::Fixed(ROW_HEIGHT))
-                    .align_y(Alignment::Center)
-                    .padding([3, 12]);
-                edit_row_wrap(
-                    inner.into(),
-                    None,
+                let profile = missing[place - order.len()];
+                let mut back = order.clone();
+                back.push(profile);
+                let put_back = tooltip(
+                    button(Icon::Plus.widget().size(TEXT_BODY))
+                        .on_press(Action::Game(Arc::new(SetPurposeOrder(back))))
+                        .padding(style::CONTROL_PADDING)
+                        .style(widgets::neutral),
+                    container(text(t!(lang, "purpose-put-back")).size(TEXT_CAPTION))
+                        .padding(6)
+                        .style(tooltip_style),
+                    tooltip::Position::Bottom,
+                );
+                missing_row(
+                    lang,
+                    loaded,
+                    cart,
+                    save,
+                    profile,
                     place,
                     Some(Space::new().width(Length::Fixed(16.0)).into()),
+                    Some(put_back.into()),
                 )
             }
         };
@@ -538,6 +616,14 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
             out.push_str(&format!(" ({})", t!(lang, "purpose-off-team-short")));
         }
         out.push('\n');
+    }
+    for profile in missing(&save.purpose_order()) {
+        out.push_str(&format!(
+            "{}: {} ({})\n",
+            owner_label(lang, profile),
+            purpose_name(lang, cart, save.profile_purpose(profile)),
+            t!(lang, "purpose-not-on-card-short")
+        ));
     }
     out.push_str(&format!("\n{}:\n", t!(lang, "purpose-bonuses")));
     for line in bonus_lines(lang, cart, save) {
