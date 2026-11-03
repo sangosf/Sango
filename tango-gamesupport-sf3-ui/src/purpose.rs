@@ -463,8 +463,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let cart = cart_of(loaded);
     let order = save.purpose_order();
 
-    // The places without a Purpose: a Purpose row, or a place's Purpose
-    // right-clicked, fills them.
+    // The places without a Purpose, which a Purpose row or a place's
+    // Purpose fills.
     let open: Vec<usize> = order
         .iter()
         .copied()
@@ -488,14 +488,18 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     inner = inner.push(remove_button(set_purpose(profile, NO_PURPOSE)));
                 }
                 let inner = with_description(lang, loaded, cart, save, profile, inner.into());
-                let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
-                // A left press would stop the row's drag, so only the
-                // right button fills.
-                if purpose < NO_PURPOSE && !open.is_empty() {
-                    mouse_area(row).on_right_press(fill_purpose(&open, purpose)).into()
-                } else {
-                    row
-                }
+                // A Purpose goes to the first place without one when
+                // clicked, to all of them when right-clicked; the press is
+                // its, so the row drags only by its grip.
+                let inner = match open.first() {
+                    Some(&first) if purpose < NO_PURPOSE => mouse_area(inner)
+                        .on_press(set_purpose(first, purpose))
+                        .on_right_press(fill_purpose(&open, purpose))
+                        .interaction(iced::mouse::Interaction::Pointer)
+                        .into(),
+                    _ => inner,
+                };
+                edit_row_wrap(inner, None, place, Some(drag_handle()))
             }
             // The 7 places hold every profile once, so each place past
             // the order is a profile it leaves out.

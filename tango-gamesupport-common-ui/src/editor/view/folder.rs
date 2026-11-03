@@ -240,6 +240,27 @@ pub fn render_folder_edit<'a>(
             &limits,
             selections,
         );
+        // A card in the folder adds a copy of itself the way its library
+        // row does (another click, another copy; right-clicked, a Standard
+        // up to 5), under the same limits.
+        let more = chip.as_ref().filter(|_| assets.chips_are_cards()).and_then(|c| {
+            let addable = filled < folder_size
+                && limits.id_is_legal(assets, c.id)
+                && usage.chip_issues(assets, c.id, &limits, 1).is_empty();
+            let standard = assets
+                .chip(c.id)
+                .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
+            addable.then(|| {
+                (
+                    Action::AddChip { chip_id: c.id, code: c.code },
+                    standard.then_some(Action::AddChipCopies {
+                        chip_id: c.id,
+                        code: c.code,
+                        copies: STANDARD_CARD_COPIES,
+                    }),
+                )
+            })
+        });
         folder_rows.push(folder_slot_row(
             lang,
             loaded,
@@ -254,6 +275,7 @@ pub fn render_folder_edit<'a>(
             tag_allowed,
             fixed_slots,
             issues,
+            more,
         ));
     }
     // Draggable list: grab a chip row and drop it to reorder. In a packed
@@ -471,6 +493,7 @@ fn folder_slot_row<'a>(
     tag_allowed: bool,
     fixed_slots: bool,
     issues: Vec<BuildViolationKind>,
+    more: Option<(Action, Option<Action>)>,
 ) -> Element<'a, Action> {
     let assets = loaded.assets.as_ref();
     let chips_have_mb = assets.chips_have_mb();
@@ -535,6 +558,20 @@ fn folder_slot_row<'a>(
     let illegal = !issues.is_empty();
     let issue = render_build_violation_reasons(lang, loaded, &issues);
     let tipped = with_chip_tooltip_issue(loaded, chip_id, tint, issue, inner.padding([3, 12]).into());
+    // `more` takes the press, so a row that adds copies drags only by its
+    // grip.
+    let tipped = match more {
+        Some((on_press, on_right)) => {
+            let mut area = iced::widget::mouse_area(tipped)
+                .on_press(on_press)
+                .interaction(iced::mouse::Interaction::Pointer);
+            if let Some(on_right) = on_right {
+                area = area.on_right_press(on_right);
+            }
+            area.into()
+        }
+        None => tipped,
+    };
     edit_row_wrap_maybe_danger_text(tipped, accent, slot, leading, illegal)
 }
 
