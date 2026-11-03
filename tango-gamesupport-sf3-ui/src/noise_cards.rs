@@ -138,7 +138,7 @@ const NOISE_CARD_ART: [&[Art]; 100] = [
     &[Sf3(0x060)], // 0x12 MusashiN -> Bushido1
     &[Sf3(0x00c)], // 0x13 OmegaXCopyN -> BeastSlap1
     &[Sf1(0x031)], // 0x14 RockyGN -> FireBazk1 (SF1)
-    &[Sf1(0x0bb), Sf2(0x0ca)], // 0x15 HarpNoteN -> HarpNote (SF1, SF2)
+    &[Sf2(0x0ca)], // 0x15 HarpNoteN -> HarpNote (SF2)
     &[Sf3(0x072)], // 0x16 GrabityN -> BlackHole1
     &[Sf3(0x0be)], // 0x17 ApolloFlmN -> ApolloFlm
     &[Sf2(0x02b)], // 0x18 HareJetN -> JetSki1 (SF2)
@@ -156,7 +156,7 @@ const NOISE_CARD_ART: [&[Art]; 100] = [
     &[Sf3(0x03c)], // 0x24 StreamCancroN -> BubblHook1
     &[Sf3(0x042)], // 0x25 SpinguinN -> IceSpin1
     &[Sf1(0x05e)], // 0x26 Junk-ON -> JunkCube1 (SF1)
-    &[Sf1(0x07a)], // 0x27 JammerN -> JamPunch (SF1)
+    &[Sf1(0x07b)], // 0x27 JammerN -> JamMachGun (SF1)
     &[Sf3(0x144)], // 0x28 YetiBlzrdN -> YetiBlzrd
     &[Sf3(0x063)], // 0x29 BoneArcherN -> SkullArrw1
     &[Sf3(0x06f)], // 0x2a MalWizardN -> MalWizard1
@@ -182,7 +182,7 @@ const NOISE_CARD_ART: [&[Art]; 100] = [
     &[Sf3(0x027)], // 0x3e SmilesN -> SmileCoin1
     &[Sf3(0x04e)], // 0x3f ZapperN -> FlashStrk1
     &[Sf3(0x15c)], // 0x40 CrwnThundrN -> CrwnThndr
-    &[Sf1(0x04c), Sf2(0x049)], // 0x41 LampisN -> FlckrKck1 (SF1, SF2)
+    &[Sf2(0x049)], // 0x41 LampisN -> FlckrKck1 (SF2)
     &[Sf1(0x046)], // 0x42 ZapAceN -> ThndrBall1 (SF1)
     &[Sf2(0x0c4)], // 0x43 HollowN -> Hollow (SF2)
     &[Sf3(0x097)], // 0x44 SpadMgnesN -> SpadMgnes
