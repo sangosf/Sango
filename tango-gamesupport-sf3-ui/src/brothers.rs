@@ -212,20 +212,13 @@ fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action
 
 /// A server's 35 cards as the game lists them, 7 rows of 5, each at a
 /// Standard card's size (Megas and Gigas scaled down to it), with no
-/// space between them: one screen pixel per picture pixel below 125%
-/// display scale, 2 at 125% and 150%, 3 at 175% and 200%.
+/// space between them: one screen pixel per picture pixel up to 150%
+/// display scale, 2 from 175%.
 fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
     let Some(cards) = cart.and_then(|c| c.server_cards(server)).copied() else {
         return Space::new().into();
     };
-    let scale = widgets::pixel_scale();
-    let times = if scale >= 1.625 {
-        3
-    } else if scale >= 1.125 {
-        2
-    } else {
-        1
-    };
+    let times = if widgets::pixel_scale() >= 1.625 { 2 } else { 1 };
     column(cards.chunks(SERVER_COLUMNS).map(|r| {
         row(r.iter().map(|&id| {
             cart_picture_times(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, times, |c| {
@@ -726,8 +719,8 @@ fn page<'a>(
     // White Card (its own tab) and version, nothing else.
     let opponent = matches!(holds, BrotherSlot::OpponentNoise(_));
     // The game version next. Mega Man's own is the cart's; only a
-    // Brother's can change.
-    if profile != 0 {
+    // Brother's can change. No traced code reads an Opponent Noise's.
+    if profile != 0 && !opponent {
         fields = fields.push(field_row(
             t!(lang, "brother-field-version"),
             t!(lang, "brother-hint-version"),
