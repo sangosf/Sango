@@ -357,9 +357,13 @@ const MEGA_CLASS_2_ABILITY: u16 = 0x3870;
 /// class count, and the most they can add together
 /// (`PlayerStats_ApplyAbility`, `PlayerStats_Clamp`).
 const MAX_CLASS_BONUS: usize = 5;
-/// Bit 0: the Noise Cards' bonuses count (3 in every save seen; what sets
-/// it isn't known).
+/// The Noise Card and Purpose Card switches: bit 0 Noise Cards on (the
+/// Noise Card screen flips it, ov128 RJ US `0x0216654c`; equipping a card
+/// into an empty hand turns it on, taking the last one off turns it off,
+/// `0x02034ce4` / `0x02034d2c`), bit 1 Purposes on (the Purpose Card
+/// screen's menu, ov133 `0x02166b3c`). Read by `func_0202cd60`.
 const NOISE_ENABLED: usize = 0x013;
+const PURPOSES_ENABLED_BIT: u8 = 2;
 
 /// The battle's attack bonus table (`gPlayerStats + 0x1d`): what a card
 /// of each kind gets on top of its attack, by slot.
@@ -1373,6 +1377,27 @@ impl Save {
             }
         }
         out
+    }
+
+    /// The Noise Card switch ([`NOISE_ENABLED`] bit 0).
+    pub fn noise_cards_on(&self) -> bool {
+        self.data[NOISE_ENABLED] & 1 != 0
+    }
+
+    pub fn set_noise_cards_on(&mut self, on: bool) {
+        self.data[NOISE_ENABLED] = self.data[NOISE_ENABLED] & !1 | on as u8;
+        self.edited = true;
+    }
+
+    /// The Purpose Card switch ([`NOISE_ENABLED`] bit 1).
+    pub fn purposes_on(&self) -> bool {
+        self.data[NOISE_ENABLED] & PURPOSES_ENABLED_BIT != 0
+    }
+
+    pub fn set_purposes_on(&mut self, on: bool) {
+        let bit = if on { PURPOSES_ENABLED_BIT } else { 0 };
+        self.data[NOISE_ENABLED] = self.data[NOISE_ENABLED] & !PURPOSES_ENABLED_BIT | bit;
+        self.edited = true;
     }
 
     /// A Brother's team byte (+0x6d): set when the other player sent the

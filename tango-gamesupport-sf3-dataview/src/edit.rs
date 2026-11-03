@@ -180,6 +180,32 @@ impl GameEdit for SetBrotherOpponentNoise {
     }
 }
 
+/// Turn the Noise Card switch on or off ([`Save::set_noise_cards_on`]).
+#[derive(Debug)]
+pub struct SetNoiseCardsOn(pub bool);
+
+impl GameEdit for SetNoiseCardsOn {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_noise_cards_on(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Turn the Purpose Card switch on or off ([`Save::set_purposes_on`]).
+#[derive(Debug)]
+pub struct SetPurposesOn(pub bool);
+
+impl GameEdit for SetPurposesOn {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_purposes_on(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a Brother's team byte ([`Save::set_profile_team_bonus`]).
 #[derive(Debug)]
 pub struct SetProfileTeamBonus(pub usize, pub bool);

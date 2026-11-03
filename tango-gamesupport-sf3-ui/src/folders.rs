@@ -55,6 +55,33 @@ fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
     }
 }
 
+/// A game switch's "Turned On" tick for a tab's bar (the Purpose Card's,
+/// the Noise Cards'), like the Brother Folders' Advanced Mode tick, with
+/// what it does on hover. It changes the save, so only while editing.
+pub fn switch_control<'a>(
+    lang: &LanguageIdentifier,
+    on: bool,
+    editing: bool,
+    tip: String,
+    edit: impl Fn(bool) -> Action + 'a,
+) -> Element<'a, Action> {
+    let mut tick = checkbox(on)
+        .label(t!(lang, "sf3-turned-on"))
+        .size(TEXT_BODY)
+        .text_size(TEXT_BODY)
+        .style(widgets::chunky_checkbox);
+    if editing {
+        tick = tick.on_toggle(edit);
+    }
+    tooltip(
+        tick,
+        container(text(tip).size(TEXT_CAPTION)).padding(8).style(widgets::tooltip_chrome),
+        tooltip::Position::FollowCursor,
+    )
+    .gap(8)
+    .into()
+}
+
 /// The Brother Folders tab's bar: the Advanced Mode tick and, with it on,
 /// which Brother's folder `folder` shows.
 pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, advanced: bool) -> Element<'a, Action> {

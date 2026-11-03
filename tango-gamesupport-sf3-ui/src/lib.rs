@@ -16,6 +16,8 @@ mod white_cards;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{self as sv, RenderOpts, State, Tab};
 use tango_gamesupport_common_ui::editor::{Action, GameSaveEditor, SaveEditorShell};
+use tango_gamesupport_common_ui::t;
+use tango_gamesupport_sf3_dataview::edit::{SetNoiseCardsOn, SetPurposesOn};
 use unic_langid::LanguageIdentifier;
 
 pub struct Ui;
@@ -136,6 +138,20 @@ impl GameSaveEditor for Ui {
             (Some(_), Some(Tab::BrotherFolders)) => {
                 folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
             }
+            (Some(save), Some(Tab::Purpose)) => folders::switch_control(
+                lang,
+                save.purposes_on(),
+                editing,
+                t!(lang, "sf3-purposes-turned-on-tip"),
+                |on| Action::Game(std::sync::Arc::new(SetPurposesOn(on))),
+            ),
+            (Some(save), Some(Tab::NoiseCards)) => folders::switch_control(
+                lang,
+                save.noise_cards_on(),
+                editing,
+                t!(lang, "sf3-noise-cards-turned-on-tip"),
+                |on| Action::Game(std::sync::Arc::new(SetNoiseCardsOn(on))),
+            ),
             _ => iced::widget::Space::new().into(),
         };
         tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)
