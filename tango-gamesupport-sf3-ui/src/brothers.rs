@@ -518,7 +518,7 @@ fn number_input<'a>(save: &Save, edit: &EditState, profile: usize, field: Profil
     )
 }
 
-fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
+pub(crate) fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
     match noise {
         0 => t!(lang, "noise-form-none"),
         1 => t!(lang, "noise-form-libra"),

@@ -704,6 +704,9 @@ const SUB_CARD_LIST_COUNTS: usize = 6;
 const SUB_CARD_LIST_CLEAN: usize = SUB_CARD_LIST + 7;
 const SUB_CARD_LIST_CLEAN_VALUE: u8 = 0xac;
 const SUB_CARD_LIST_TOTAL: usize = SUB_CARD_LIST + 8;
+pub const NUM_SUB_CARDS: usize = SUB_CARD_LIST_COUNTS;
+/// The most of one Sub Card the game keeps.
+pub const MAX_SUB_CARD_COUNT: u8 = 99;
 /// Two bytes the game sets to 1 when it catches a mismatch: see
 /// [`SaveCheck`].
 const MYSTERY_DATA_CHEATED: usize = 0x3d18;
@@ -1158,6 +1161,63 @@ impl Save {
         (1..=NUM_SERVERS).contains(&server) && self.flag(SERVER_UNLOCKED_FLAG + server as usize)
     }
 
+    /// Opponent Noise record `n` (0-7) as the save holds it, owned or not.
+    pub fn opponent_noise_record(&self, n: usize) -> Option<OpponentNoise> {
+        if n >= NUM_OPPONENT_NOISE {
+            return None;
+        }
+        let at = OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE;
+        Some(OpponentNoise {
+            name: self.text_at(at, OPPONENT_NOISE_NAME / 2),
+            noise: self.data[at + OPPONENT_NOISE_NAME],
+            white_card: self.data[at + OPPONENT_NOISE_NAME + 1],
+        })
+    }
+
+    /// Whether Opponent Noise record `n` is kept (its item 0x100e + n).
+    pub fn opponent_noise_owned(&self, n: usize) -> bool {
+        n < NUM_OPPONENT_NOISE && self.data[OPPONENT_NOISE_OWNED + n] != 0
+    }
+
+    /// Keep Opponent Noise record `n`, or not: its item list 2 byte, 1 or 0.
+    pub fn set_opponent_noise_owned(&mut self, n: usize, owned: bool) {
+        if n < NUM_OPPONENT_NOISE {
+            self.data[OPPONENT_NOISE_OWNED + n] = owned as u8;
+            self.edited = true;
+        }
+    }
+
+    /// Set record `n`'s name the way [`Save::set_folder_name`] writes one:
+    /// the chars the game has codes for, up to 10, then zeros.
+    pub fn set_opponent_noise_name(&mut self, n: usize, name: &str) {
+        if n >= NUM_OPPONENT_NOISE {
+            return;
+        }
+        let chars: Vec<u16> =
+            name.chars().filter_map(encode_char).take(OPPONENT_NOISE_NAME / 2 - 1).collect();
+        let at = OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE;
+        for i in 0..OPPONENT_NOISE_NAME / 2 {
+            put_u16(&mut self.data, at + 2 * i, chars.get(i).copied().unwrap_or(0));
+        }
+        self.edited = true;
+    }
+
+    /// Set record `n`'s Noise form, 1-10 (the game stores no other).
+    pub fn set_opponent_noise_form(&mut self, n: usize, form: u8) {
+        if n < NUM_OPPONENT_NOISE && (1..=10).contains(&form) {
+            self.data[OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE + OPPONENT_NOISE_NAME] = form;
+            self.edited = true;
+        }
+    }
+
+    /// Set record `n`'s White Card set.
+    pub fn set_opponent_noise_white_card(&mut self, n: usize, set: u8) {
+        if n < NUM_OPPONENT_NOISE {
+            self.data[OPPONENT_NOISE + n * OPPONENT_NOISE_SIZE + OPPONENT_NOISE_NAME + 1] = set;
+            self.edited = true;
+        }
+    }
+
     /// Opponent Noise record `n` (0-7), if owned.
     pub fn opponent_noise(&self, n: usize) -> Option<OpponentNoise> {
         if n >= NUM_OPPONENT_NOISE || self.data[OPPONENT_NOISE_OWNED + n] == 0 {
@@ -1601,6 +1661,27 @@ impl Save {
             SaveCheck::MysteryData => self.data[MYSTERY_DATA_CHEATED] != 1,
             SaveCheck::CodeMismatch => self.data[CODE_MISMATCH] != 1,
         }
+    }
+
+    /// How many of Sub Card `n` (0-5: SmEnrgy, LrgEnrgy, D.Enrgy,
+    /// Unlocker, Cloaker, SrchEye) the save holds.
+    pub fn sub_card_count(&self, n: usize) -> u8 {
+        if n < NUM_SUB_CARDS { self.data[SUB_CARD_LIST + n] } else { 0 }
+    }
+
+    /// Set how many of Sub Card `n` the save holds (at most 99), moving
+    /// the count total at +0x760 by as much, as `ItemList4_SetCount`
+    /// does, so the list check doesn't change.
+    pub fn set_sub_card_count(&mut self, n: usize, count: u8) {
+        if n >= NUM_SUB_CARDS {
+            return;
+        }
+        let count = count.min(MAX_SUB_CARD_COUNT);
+        let old = self.data[SUB_CARD_LIST + n] as u32;
+        let total = u32_at(&self.data, SUB_CARD_LIST_TOTAL);
+        put_u32(&mut self.data, SUB_CARD_LIST_TOTAL, (total + count as u32).saturating_sub(old));
+        self.data[SUB_CARD_LIST + n] = count;
+        self.edited = true;
     }
 
     fn sub_card_sum(&self) -> u32 {
@@ -2546,6 +2627,34 @@ mod tests {
         let back = Save::new(&save.to_sram_dump()).unwrap();
         assert_eq!(back.brother_slot(1), BrotherSlot::OpponentNoise(3));
         assert_eq!(back.brother_slot(2), BrotherSlot::Brother);
+    }
+
+    #[test]
+    fn sub_cards_and_opponent_noise_records_edit() {
+        let mut data = vec![0u8; DATA_SIZE];
+        data[SUB_CARD_LIST + 3] = 2;
+        data[SUB_CARD_LIST_CLEAN] = SUB_CARD_LIST_CLEAN_VALUE;
+        put_u32(&mut data, SUB_CARD_LIST_TOTAL, 5);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert!(save.check_clean(SaveCheck::SubCardList));
+        save.set_sub_card_count(3, 7);
+        save.set_sub_card_count(0, 200);
+        assert_eq!((save.sub_card_count(3), save.sub_card_count(0)), (7, 99));
+        assert_eq!(u32_at(&save.data, SUB_CARD_LIST_TOTAL), 5 + 5 + 99);
+        assert!(save.check_clean(SaveCheck::SubCardList), "still clean");
+
+        save.set_opponent_noise_owned(2, true);
+        save.set_opponent_noise_name(2, "ABCDEFGHIJKL");
+        save.set_opponent_noise_form(2, 4);
+        save.set_opponent_noise_form(2, 11);
+        save.set_opponent_noise_white_card(2, 0x3a);
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        let record = back.opponent_noise(2).unwrap();
+        assert_eq!((record.name.as_str(), record.noise, record.white_card), ("ABCDEFGHIJ", 4, 0x3a));
+        assert_eq!(u16_at(&back.data, OPPONENT_NOISE + 2 * OPPONENT_NOISE_SIZE + 20), 0, "ends in a 0");
+        let mut back = back;
+        back.set_opponent_noise_owned(2, false);
+        assert!(back.opponent_noise(2).is_none() && back.opponent_noise_record(2).is_some());
     }
 
     #[test]

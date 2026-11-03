@@ -206,6 +206,71 @@ impl GameEdit for SetPurposesOn {
     }
 }
 
+/// Set how many of a Sub Card the save holds ([`Save::set_sub_card_count`]).
+#[derive(Debug)]
+pub struct SetSubCardCount(pub usize, pub u8);
+
+impl GameEdit for SetSubCardCount {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_sub_card_count(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Keep an Opponent Noise record, or not ([`Save::set_opponent_noise_owned`]).
+#[derive(Debug)]
+pub struct SetOpponentNoiseOwned(pub usize, pub bool);
+
+impl GameEdit for SetOpponentNoiseOwned {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_opponent_noise_owned(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Rename an Opponent Noise record ([`Save::set_opponent_noise_name`]).
+#[derive(Debug)]
+pub struct SetOpponentNoiseName(pub usize, pub String);
+
+impl GameEdit for SetOpponentNoiseName {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_opponent_noise_name(self.0, &self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set an Opponent Noise record's Noise form ([`Save::set_opponent_noise_form`]).
+#[derive(Debug)]
+pub struct SetOpponentNoiseForm(pub usize, pub u8);
+
+impl GameEdit for SetOpponentNoiseForm {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_opponent_noise_form(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set an Opponent Noise record's White Card set ([`Save::set_opponent_noise_white_card`]).
+#[derive(Debug)]
+pub struct SetOpponentNoiseWhiteCard(pub usize, pub u8);
+
+impl GameEdit for SetOpponentNoiseWhiteCard {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_opponent_noise_white_card(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a Brother's team byte ([`Save::set_profile_team_bonus`]).
 #[derive(Debug)]
 pub struct SetProfileTeamBonus(pub usize, pub bool);

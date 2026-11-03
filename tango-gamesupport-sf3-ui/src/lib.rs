@@ -78,7 +78,7 @@ impl GameSaveEditor for Ui {
                 sv::render_standard(lang, Tab::Folder, loaded, opts)
             }
             Tab::BrotherFolders => brother_folders::render(lang, loaded),
-            Tab::Miscellaneous => miscellaneous::render(lang, loaded),
+            Tab::Miscellaneous => miscellaneous::render(lang, loaded, opts.misc_cheat_flags),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -100,7 +100,7 @@ impl GameSaveEditor for Ui {
                 sv::render_standard_edit(lang, Tab::Folder, loaded, state)
             }
             Tab::BrotherFolders => brother_folders::render_edit(lang, loaded, state),
-            Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded),
+            Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded, state),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }
@@ -138,6 +138,7 @@ impl GameSaveEditor for Ui {
             (Some(_), Some(Tab::BrotherFolders)) => {
                 folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
             }
+            (Some(_), Some(Tab::Miscellaneous)) => miscellaneous::controls(lang, state.misc_cheat_flags),
             (Some(save), Some(Tab::Purpose)) => folders::switch_control(
                 lang,
                 save.purposes_on(),

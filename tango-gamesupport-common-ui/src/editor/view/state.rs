@@ -76,6 +76,8 @@ pub struct RenderOpts {
     pub folder_grouped: bool,
     /// The Brother Folders tab's mode ([`State::brother_folders_advanced`]).
     pub brother_folders_advanced: bool,
+    /// The Miscellaneous tab's section ([`State::misc_cheat_flags`]).
+    pub misc_cheat_flags: bool,
     /// The folder shown ([`State::folder`]).
     pub folder: Option<usize>,
 }
@@ -103,6 +105,9 @@ pub struct State {
     /// The Brother Folders tab shows whole folders, one at a time, instead
     /// of its Simple list of each Brother's Mega and Giga.
     pub brother_folders_advanced: bool,
+    /// Star Force 3's Miscellaneous tab shows its Cheat Flags instead of
+    /// its Items.
+    pub misc_cheat_flags: bool,
     pub body_scroll_id: iced::widget::Id,
     /// Id of the sub-tab strip scrollable, so [`Action::SelectTab`] can
     /// `snap_to` it (resetting its horizontal scroll to the start, in lockstep
@@ -263,6 +268,7 @@ impl State {
             folder: None,
             parked_folder: Some(FIRST_BROTHER_FOLDER),
             brother_folders_advanced: false,
+            misc_cheat_flags: false,
             body_scroll_id: iced::widget::Id::unique(),
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
@@ -505,6 +511,7 @@ impl State {
         self.folder = other.folder;
         self.parked_folder = other.parked_folder;
         self.brother_folders_advanced = other.brother_folders_advanced;
+        self.misc_cheat_flags = other.misc_cheat_flags;
         self.library_sort = other.library_sort;
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
@@ -712,6 +719,10 @@ impl State {
             }
             Action::SetBrotherFoldersAdvanced(advanced) => {
                 self.brother_folders_advanced = *advanced;
+                iced::Task::none()
+            }
+            Action::SetMiscCheatFlags(cheat_flags) => {
+                self.misc_cheat_flags = *cheat_flags;
                 iced::Task::none()
             }
             Action::TabScrolled(x) => {
@@ -1026,6 +1037,7 @@ impl State {
                 let opts = RenderOpts {
                     folder_grouped: self.folder_grouped,
                     brother_folders_advanced: self.brother_folders_advanced,
+                    misc_cheat_flags: self.misc_cheat_flags,
                     folder: self.folder,
                 };
                 // Only a copy that actually produced text earns the
