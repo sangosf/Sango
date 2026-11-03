@@ -9,7 +9,8 @@
 //!
 //! The Purposes' names, what each adds (`gPurposeTable`) and the bonuses'
 //! names all come off the cart (US or JP); the locale's strings stand in
-//! only when the cart's assets aren't loaded.
+//! only when the cart's assets aren't loaded. Each Purpose shows a Battle
+//! Card's art ([`PURPOSE_ART`]), off the loaded cart like the Folder's.
 
 use std::sync::Arc;
 
@@ -36,6 +37,36 @@ const ROW_HEIGHT: f32 = 28.0;
 /// "Brother 6" as a caption (about 47 px, kept on one line), so the gap
 /// after it to the Purpose matches the pane's edge to the caption.
 const OWNER_WIDTH: f32 = 50.0;
+
+/// The Battle Card whose art stands for each Purpose (the user's picks).
+/// None = no art: Ultimate Elec Master's "Gnull Stage" isn't an SF3 card.
+const PURPOSE_ART: [Option<u16>; NUM_PURPOSES as usize] = [
+    Some(0x066), // Ultimate Battle Master: Mad Vulcan 1
+    Some(0x033), // Ultimate Fire Master: Mech Flame 1
+    Some(0x091), // Ultimate Aqua Master: Ice Stage
+    None,        // Ultimate Elec Master
+    Some(0x090), // Ultimate Wood Master: Grass Stage
+    Some(0x087), // Ultimate Sword Master: Super Barrier
+    Some(0x009), // Ultimate Break Master: Drill Arm 1
+    Some(0x088), // Ultimate Guard Master: Aura
+    Some(0x092), // Ultimate Paralyze Master: Paralyze Stage
+    Some(0x001), // Ultimate Finalize: Cannon
+];
+
+fn art_id(purpose: u8) -> Option<usize> {
+    PURPOSE_ART.get(purpose as usize).copied().flatten().map(usize::from)
+}
+
+/// The Purpose's art as a list icon, in the Folder rows' icon cell (bare
+/// without art).
+fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action> {
+    folder::icon_cell(loaded, art_id(purpose).and_then(|id| folder::chip_icon_handle(loaded, id)))
+}
+
+/// The Purpose's art for the hover popover.
+fn art_image(loaded: &OpenSave, purpose: u8) -> Option<(u32, u32, iced::widget::image::Handle)> {
+    loaded.chip_images.get(art_id(purpose)?).cloned().flatten()
+}
 
 fn purpose_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> String {
     if let Some(name) = cart
@@ -116,17 +147,20 @@ fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> El
     }
 }
 
-/// One place on the card: its owner's mark, then the Purpose's name.
+/// One place on the card: its owner's mark, the Purpose's art, then its
+/// name.
 fn cells<'a>(
     lang: &LanguageIdentifier,
+    loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     save: &Save,
     profile: usize,
-) -> [Element<'a, Action>; 2] {
+) -> [Element<'a, Action>; 3] {
     let purpose = save.profile_purpose(profile);
     let name = text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).width(Fill);
     [
         owner_mark(lang, profile, save.on_players_team(profile)),
+        art_cell(loaded, purpose),
         if purpose >= NO_PURPOSE {
             name.style(muted_text_style).into()
         } else {
@@ -138,16 +172,18 @@ fn cells<'a>(
 /// The Purpose's effect on hover, and why it doesn't count if it doesn't.
 fn with_description<'a>(
     lang: &LanguageIdentifier,
+    loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     save: &Save,
     profile: usize,
     inner: Element<'a, Action>,
 ) -> Element<'a, Action> {
     let issue = (!save.on_players_team(profile)).then(|| t!(lang, "purpose-off-team"));
+    let purpose = save.profile_purpose(profile);
     folder::detail_popover_with_issue(
         inner,
-        None,
-        purpose_effect(lang, cart, save.profile_purpose(profile)),
+        art_image(loaded, purpose),
+        purpose_effect(lang, cart, purpose),
         None,
         issue,
     )
@@ -321,14 +357,14 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let order = save.purpose_order();
     let mut list = column![].spacing(widgets::row_gap());
     for (i, &profile) in order.iter().enumerate() {
-        let [owner, name] = cells(lang, cart, save, profile);
-        let inner = row![owner, name]
+        let [owner, art, name] = cells(lang, loaded, cart, save, profile);
+        let inner = row![owner, art, name]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center)
             .padding([3, 12]);
         let row = edit_row_wrap(container(inner).into(), None, i, None);
-        list = list.push(with_description(lang, cart, save, profile, row));
+        list = list.push(with_description(lang, loaded, cart, save, profile, row));
     }
     // Both panes say they're as tall as their rows: rows (their accent
     // stripe) ask to fill, and a row of panes that all fill has no height
@@ -364,8 +400,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     for place in 0..NUM_PROFILES {
         let row = match order.get(place) {
             Some(&profile) => {
-                let [owner, name] = cells(lang, cart, save, profile);
-                let mut inner = row![owner, name]
+                let [owner, art, name] = cells(lang, loaded, cart, save, profile);
+                let mut inner = row![owner, art, name]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center)
@@ -373,7 +409,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 if save.profile_purpose(profile) < NO_PURPOSE {
                     inner = inner.push(remove_button(set_purpose(profile, NO_PURPOSE)));
                 }
-                let inner = with_description(lang, cart, save, profile, inner.into());
+                let inner = with_description(lang, loaded, cart, save, profile, inner.into());
                 edit_row_wrap(inner, None, place, Some(drag_handle()))
             }
             None => {
@@ -416,7 +452,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let open = order.iter().copied().find(|&p| save.profile_purpose(p) >= NO_PURPOSE);
     let mut library = column![].spacing(widgets::row_gap());
     for purpose in 0..NUM_PURPOSES {
-        library = library.push(library_row(lang, cart, purpose, open));
+        library = library.push(library_row(lang, loaded, cart, purpose, open));
     }
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
@@ -434,11 +470,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 /// Cards library's, its tooltip saying why.
 fn library_row<'a>(
     lang: &LanguageIdentifier,
+    loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     purpose: u8,
     open: Option<usize>,
 ) -> Element<'a, Action> {
     let inner = row![
+        art_cell(loaded, purpose),
         text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).width(Fill),
         text(purpose_effect(lang, cart, purpose).unwrap_or_default())
             .size(TEXT_CAPTION)
@@ -481,7 +519,7 @@ fn library_row<'a>(
         ]
         .into()
     };
-    folder::detail_popover_with_issue(row, None, None, None, issue)
+    folder::detail_popover_with_issue(row, art_image(loaded, purpose), None, None, issue)
 }
 
 /// The tab as text: a place a line, "Brother 3: Ultimate Finalize".
