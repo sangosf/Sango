@@ -284,6 +284,23 @@ impl GameEdit for SetProfileTeamBonus {
     }
 }
 
+/// Paste a [`Save::copy_brother`] copy into each of the slots in turn
+/// ([`Save::paste_brother`]); one it can't go in (a 4th server) is
+/// skipped.
+#[derive(Debug)]
+pub struct PasteBrother(pub Vec<usize>, pub std::sync::Arc<Vec<u8>>);
+
+impl GameEdit for PasteBrother {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            for &slot in &self.0 {
+                save.paste_brother(slot, &self.1);
+            }
+        }
+        Invalidation::default()
+    }
+}
+
 /// Put every real Brother on Mega Man's team
 /// ([`Save::put_brothers_on_team`]).
 #[derive(Debug)]

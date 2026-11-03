@@ -236,6 +236,9 @@ pub struct EditState {
     /// Star Force 3 Brother editor: the open server slot page's cards are
     /// shown on a screen of their own, twice the size.
     pub zoomed_server_cards: bool,
+    /// Star Force 3 Brother editor: the card whose right-click menu is
+    /// open.
+    pub brother_menu: Option<usize>,
     /// Star Force 3 White Card editor: set library filter text.
     pub white_card_filter: String,
     /// A game editor's number field emptied while it has focus: its key
@@ -251,6 +254,15 @@ impl EditState {
     pub fn orient_of(&self, id: usize) -> (u8, bool) {
         self.part_orient.get(&id).copied().unwrap_or((0, true))
     }
+}
+
+/// The Brother last copied ([`Action::CopyBrother`]), shared by every open
+/// save while Sango runs.
+static BROTHER_CLIPBOARD: std::sync::Mutex<Option<std::sync::Arc<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+/// The Brother last copied, if any.
+pub fn brother_clipboard() -> Option<std::sync::Arc<Vec<u8>>> {
+    BROTHER_CLIPBOARD.lock().unwrap().clone()
 }
 
 impl Default for State {
@@ -943,6 +955,20 @@ impl State {
                 if let Some(e) = self.editing.as_mut() {
                     e.selected_brother = *profile;
                     e.zoomed_server_cards = false;
+                    e.brother_menu = None;
+                }
+                iced::Task::none()
+            }
+            Action::BrotherMenu(profile) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.brother_menu = *profile;
+                }
+                iced::Task::none()
+            }
+            Action::CopyBrother(copy) => {
+                *BROTHER_CLIPBOARD.lock().unwrap() = Some(copy.clone());
+                if let Some(e) = self.editing.as_mut() {
+                    e.brother_menu = None;
                 }
                 iced::Task::none()
             }
@@ -977,6 +1003,7 @@ impl State {
             Action::Game(_) => {
                 if let Some(e) = self.editing.as_mut() {
                     e.emptied_field = None;
+                    e.brother_menu = None;
                 }
                 iced::Task::none()
             }

@@ -84,9 +84,9 @@ pub fn switch_control<'a>(
     .into()
 }
 
-/// The Brother tab's bar, editing: a button that puts every real Brother
-/// on Mega Man's team, grayed out when they all are or he has no team
-/// name, its tooltip saying which.
+/// The Brother tab's bar, editing: the copy and paste tip, and a button
+/// that puts every real Brother on Mega Man's team, grayed out when they
+/// all are or he has no team name, its tooltip saying which.
 pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Element<'a, Action> {
     if !editing {
         return iced::widget::Space::new().into();
@@ -104,12 +104,20 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
         .padding(CONTROL_PADDING)
         .style(widgets::neutral)
         .on_press_maybe((has_team && !off_team.is_empty()).then(|| Action::Game(Arc::new(PutBrothersOnTeam))));
-    tooltip(
+    let put = tooltip(
         put,
         container(text(tip).size(TEXT_CAPTION)).padding(8).style(widgets::tooltip_chrome),
         tooltip::Position::FollowCursor,
     )
-    .gap(8)
+    .gap(8);
+    row![
+        text(t!(lang, "sf3-brothers-copy-tip"))
+            .size(TEXT_CAPTION)
+            .style(muted_text_style),
+        put
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center)
     .into()
 }
 

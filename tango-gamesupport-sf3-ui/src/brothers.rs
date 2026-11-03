@@ -9,25 +9,26 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use iced::widget::{button, column, container, image, row, stack, text, tooltip, Space};
+use iced::widget::{button, column, container, image, mouse_area, row, stack, text, tooltip, Space};
 use iced::{Alignment, Element, Fill, Length};
 use sweeten::widget::pick_list;
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_choice, edit_field, edit_number_field, editor_pane, placeholder, tooltip_style, Action, EditState, State,
+    brother_clipboard, edit_choice, edit_field, edit_number_field, editor_pane, placeholder, tooltip_style, Action,
+    EditState, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber,
+    PasteBrother, SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber,
     SetProfileTeamBonus, SetProfileText, SetProfileVersion,
 };
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
     BrotherSlot, ProfileNumber, ProfileText, Save, Version, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
-    NUM_PROFILES, NUM_SERVERS, OPPONENT_NOISE_FORMS,
+    NUM_SERVERS, OPPONENT_NOISE_FORMS,
 };
 use tango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
@@ -73,18 +74,6 @@ pub(crate) const REAL_BROTHER: u8 = 2;
 pub(crate) const SERVER: u8 = 3;
 /// The slot kind of an Opponent Noise, which lends its White Card too.
 pub(crate) const OPPONENT_NOISE: u8 = 4;
-/// The most Brother slots that can hold a BCD Access Port server at once.
-pub(crate) const MAX_SERVER_SLOTS: usize = 3;
-
-/// Whether Brother slot `slot` can become a server slot: it is one, or
-/// fewer than [`MAX_SERVER_SLOTS`] other slots are.
-pub(crate) fn server_slot_free(save: &Save, slot: usize) -> bool {
-    save.brother_kind(slot) == SERVER
-        || (1..NUM_PROFILES)
-            .filter(|&s| s != slot && save.brother_kind(s) == SERVER)
-            .count()
-            < MAX_SERVER_SLOTS
-}
 
 const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
@@ -461,19 +450,80 @@ fn mega_man_card<'a>(
     )
 }
 
+/// One entry of a card's right-click menu, grayed out without `action`.
+fn menu_item<'a>(label: String, action: Option<Action>) -> Element<'a, Action> {
+    button(text(label).size(TEXT_CAPTION + 1.0))
+        .width(Fill)
+        .padding([3, 8])
+        .style(widgets::neutral)
+        .on_press_maybe(action)
+        .into()
+}
+
+/// A card while editing: right-clicked, it opens its menu (`open`) over
+/// its right side: Copy, Paste (Brother slots) and Paste to all empty
+/// slots, the paste entries grayed out with nothing copied, or when the
+/// copy is a BCD Access Port and no slot can take another.
+fn with_menu<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    card: Element<'a, Action>,
+    profile: usize,
+    open: bool,
+) -> Element<'a, Action> {
+    let area: Element<'a, Action> = mouse_area(card).on_right_press(Action::BrotherMenu(Some(profile))).into();
+    if !open {
+        return area;
+    }
+    let copied = brother_clipboard();
+    let paste = |slots: Vec<usize>| {
+        let copy = copied.clone()?;
+        let slots: Vec<usize> = slots.into_iter().filter(|&s| save.can_paste_brother(s, &copy)).collect();
+        (!slots.is_empty()).then(|| Action::Game(Arc::new(PasteBrother(slots, copy))))
+    };
+    let mut items = column![menu_item(
+        t!(lang, "brother-menu-copy"),
+        Some(Action::CopyBrother(Arc::new(save.copy_brother(profile))))
+    )]
+    .spacing(2);
+    if profile != 0 {
+        items = items.push(menu_item(t!(lang, "brother-menu-paste"), paste(vec![profile])));
+    }
+    let empty: Vec<usize> = (1..=6).filter(|&s| save.brother_kind(s) == 0).collect();
+    items = items.push(menu_item(t!(lang, "brother-menu-paste-empty"), paste(empty)));
+    let menu = container(items)
+        .width(Length::Fixed(MENU_WIDTH))
+        .padding(4)
+        .style(widgets::pane);
+    stack![area, container(menu).align_right(Fill).padding(4)].into()
+}
+
+/// A card menu's width: room for "Paste to all empty slots".
+const MENU_WIDTH: f32 = 170.0;
+
 /// The Brother screen. With `editing`, each card has a Noise form picker
-/// and a pen button that opens its page.
+/// and a pen button that opens its page, and a right-click menu (`menu`
+/// the open one) to copy and paste it; a click anywhere else closes that.
 fn screen<'a>(
     lang: &'a LanguageIdentifier,
     save: &'a Save,
     cart: Option<&'a rom::Assets>,
     editing: bool,
+    menu: Option<usize>,
 ) -> Element<'a, Action> {
-    let side = |slots: [usize; 3]| column(slots.map(|s| brother_card(lang, save, cart, s, editing))).spacing(12);
-    container(
+    let wrap = |profile: usize, card: Element<'a, Action>| {
+        if editing {
+            with_menu(lang, save, card, profile, menu == Some(profile))
+        } else {
+            card
+        }
+    };
+    let side =
+        |slots: [usize; 3]| column(slots.map(|s| wrap(s, brother_card(lang, save, cart, s, editing)))).spacing(12);
+    let screen: Element<'a, Action> = container(
         row![
             side([1, 2, 3]),
-            container(mega_man_card(lang, save, cart, editing)).center_y(Length::Shrink),
+            container(wrap(0, mega_man_card(lang, save, cart, editing))).center_y(Length::Shrink),
             side([4, 5, 6]),
         ]
         .spacing(24)
@@ -481,14 +531,22 @@ fn screen<'a>(
     )
     .center_x(Fill)
     .padding(16)
-    .into()
+    .into();
+    if menu.is_some() {
+        mouse_area(screen)
+            .on_press(Action::BrotherMenu(None))
+            .on_right_press(Action::BrotherMenu(None))
+            .into()
+    } else {
+        screen
+    }
 }
 
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    screen(lang, save, cart_of(loaded), false)
+    screen(lang, save, cart_of(loaded), false, None)
 }
 
 /// The editor: the Brother screen, or the open profile's page.
@@ -507,7 +565,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             _ => page(lang, save, cart_of(loaded), edit, profile),
         },
         Some((edit, profile)) => page(lang, save, cart_of(loaded), edit, profile),
-        None => screen(lang, save, cart_of(loaded), true),
+        None => screen(
+            lang,
+            save,
+            cart_of(loaded),
+            true,
+            state.editing.as_ref().and_then(|e| e.brother_menu),
+        ),
     }
 }
 
@@ -661,7 +725,7 @@ fn free_opponent_noise(save: &Save, slot: usize) -> Vec<usize> {
 fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
     let current = save.brother_kind(slot);
     let mut kinds = SLOT_KINDS.to_vec();
-    if !server_slot_free(save, slot) {
+    if !save.server_slot_free(slot) {
         kinds.retain(|&k| k != SERVER);
     }
     if !kinds.contains(&current) {

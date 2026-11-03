@@ -249,6 +249,12 @@ pub enum Action {
     /// A server slot's page: show its cards on a screen of their own at
     /// twice the size, or go back to the page.
     ZoomServerCards(bool),
+    /// Open a Brother card's right-click menu (0 Mega Man's, 1-6 a Brother
+    /// slot's), or close it with `None`.
+    BrotherMenu(Option<usize>),
+    /// Keep a Brother's copy (the game's own format) for pasting, in this
+    /// save or another one, until Sango closes.
+    CopyBrother(std::sync::Arc<Vec<u8>>),
     // ----- Star Force 3 White Card editor (only emitted when `editable` is set) -----
     /// Library pane: the filter text changed.
     WhiteCardFilterChanged(String),

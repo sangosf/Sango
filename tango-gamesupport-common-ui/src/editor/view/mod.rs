@@ -38,7 +38,7 @@ pub use drag_scroll::drag_scrolling;
 pub use sweeten::widget::drag::DragEvent;
 pub use state::{
     AbilitySort, AutoBattleDataSort, EditState, HeldPart, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort,
-    RenderOpts, State, Tab, WhiteCardSort,
+    RenderOpts, State, Tab, WhiteCardSort, brother_clipboard,
 };
 
 /// Left edge fade for the scrollable sub-tab strip: opaque pane plate at the
