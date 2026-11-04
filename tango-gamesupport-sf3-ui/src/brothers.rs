@@ -292,7 +292,7 @@ fn card<'a>(
     // A server slot has no Noise form; its server takes that place.
     let top_right: Element<'a, Action> = match (profile, save.brother_slot(profile.max(1))) {
         (1.., BrotherSlot::Server(server)) if editing => card_server_input(lang, cart, save, profile, server),
-        (1.., BrotherSlot::Server(server)) => caption(server_label(lang, cart, server)),
+        (1.., BrotherSlot::Server(server)) => caption(server_level_label(lang, cart, server)),
         _ if editing => card_noise_input(lang, save, profile),
         _ => caption(noise_label(lang, save.profile_noise(profile))),
     };
@@ -406,7 +406,12 @@ fn brother_card<'a>(
             card(lang, save, cart, slot, editing, None, picture, lines)
         }
         BrotherSlot::Server(server) => {
-            let lines = vec![title, caption(t!(lang, "brother-slot-server"))];
+            let kind = if server < FIRST_METEOR_SERVER {
+                t!(lang, "brother-server-satellite-kind")
+            } else {
+                t!(lang, "brother-server-meteor-kind")
+            };
+            let lines = vec![title, text(kind).size(TEXT_BODY).into(), caption(t!(lang, "brother-slot-server"))];
             card(lang, save, cart, slot, editing, None, vec![access_card(cart, server)], lines)
         }
         _ => {
@@ -812,8 +817,23 @@ fn server_input<'a>(
     })
 }
 
-/// A server card's compact server picker, in the Noise picker's place
-/// and size: the servers no other slot holds.
+/// A server's level and name without its kind ("LV1 Taurus"), as its
+/// card shows them beside "Satellite Server" or "Meteor Server".
+fn server_level_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, server: u8) -> String {
+    let level = if server < FIRST_METEOR_SERVER {
+        server
+    } else {
+        server - FIRST_METEOR_SERVER + 1
+    };
+    let level = t!(lang, "brother-server-level", level = level as i64);
+    match cart.and_then(|c| c.server_name(server)) {
+        Some(name) => t!(lang, "brother-server-named", server = level, name = name.to_string()),
+        None => level,
+    }
+}
+
+/// A server card's compact level picker, in the Noise picker's place and
+/// size: the levels of its kind (Satellite or Meteor) no other slot holds.
 fn card_server_input<'a>(
     lang: &LanguageIdentifier,
     cart: Option<&rom::Assets>,
@@ -821,12 +841,16 @@ fn card_server_input<'a>(
     slot: usize,
     server: u8,
 ) -> Element<'a, Action> {
-    let mut servers = free_servers(save, slot);
+    let meteor = server >= FIRST_METEOR_SERVER;
+    let mut servers: Vec<u8> = free_servers(save, slot)
+        .into_iter()
+        .filter(|&s| (s >= FIRST_METEOR_SERVER) == meteor)
+        .collect();
     if !servers.contains(&server) {
         servers.insert(0, server);
     }
-    let labels: Vec<String> = servers.iter().map(|&s| server_label(lang, cart, s)).collect();
-    let current = Some(server_label(lang, cart, server));
+    let labels: Vec<String> = servers.iter().map(|&s| server_level_label(lang, cart, s)).collect();
+    let current = Some(server_level_label(lang, cart, server));
     let picked = labels.clone();
     pick_list(labels, current, move |label: String| {
         let i = picked.iter().position(|l| *l == label).unwrap_or(0);
