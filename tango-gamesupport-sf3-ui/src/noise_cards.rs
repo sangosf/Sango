@@ -326,10 +326,10 @@ fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Act
     .into()
 }
 
-/// The hand's name as the loaded cart writes it (like ability names, it
-/// follows the cart's language); no hand is the UI's "None".
+/// The hand's name in the loaded cart's language (like ability names,
+/// English or Japanese); no hand is the UI's "None".
 fn hand_name(lang: &LanguageIdentifier, cart: &rom::Assets, hand: &noise::NoiseHand) -> String {
-    match hand.game_name(cart.japanese()) {
+    match hand.hand.game_name(cart.japanese()) {
         Some(name) => name.to_string(),
         None => t!(lang, "noise-card-hand-nothing"),
     }
