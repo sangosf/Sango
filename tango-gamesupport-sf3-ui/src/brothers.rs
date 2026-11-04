@@ -832,8 +832,29 @@ fn server_level_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, ser
     }
 }
 
+/// One server in a card's level picker: compared by server, so a
+/// Satellite and a Meteor level with the same label stay apart.
+#[derive(Clone)]
+struct ServerChoice {
+    server: u8,
+    label: String,
+}
+
+impl PartialEq for ServerChoice {
+    fn eq(&self, other: &Self) -> bool {
+        self.server == other.server
+    }
+}
+
+impl std::fmt::Display for ServerChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 /// A server card's compact level picker, in the Noise picker's place and
-/// size: the levels of its kind (Satellite or Meteor) no other slot holds.
+/// size: every server no other slot holds, Satellite levels then Meteor,
+/// whichever kind the slot holds now.
 fn card_server_input<'a>(
     lang: &LanguageIdentifier,
     cart: Option<&rom::Assets>,
@@ -841,20 +862,15 @@ fn card_server_input<'a>(
     slot: usize,
     server: u8,
 ) -> Element<'a, Action> {
-    let meteor = server >= FIRST_METEOR_SERVER;
-    let mut servers: Vec<u8> = free_servers(save, slot)
-        .into_iter()
-        .filter(|&s| (s >= FIRST_METEOR_SERVER) == meteor)
-        .collect();
+    let mut servers = free_servers(save, slot);
     if !servers.contains(&server) {
-        servers.insert(0, server);
+        servers.push(server);
+        servers.sort_unstable();
     }
-    let labels: Vec<String> = servers.iter().map(|&s| server_level_label(lang, cart, s)).collect();
-    let current = Some(server_level_label(lang, cart, server));
-    let picked = labels.clone();
-    pick_list(labels, current, move |label: String| {
-        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
-        Action::Game(Arc::new(SetBrotherServer(slot, servers[i])))
+    let choice = |s: u8| ServerChoice { server: s, label: server_level_label(lang, cart, s) };
+    let choices: Vec<ServerChoice> = servers.into_iter().map(choice).collect();
+    pick_list(choices, Some(choice(server)), move |c: ServerChoice| {
+        Action::Game(Arc::new(SetBrotherServer(slot, c.server)))
     })
     .style(widgets::chunky_pick_list)
     .padding(CARD_NOISE_PADDING)
