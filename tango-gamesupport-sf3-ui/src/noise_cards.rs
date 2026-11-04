@@ -326,18 +326,12 @@ fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Act
     .into()
 }
 
-fn hand_name(lang: &LanguageIdentifier, hand: Hand) -> String {
-    match hand {
-        Hand::Nothing => t!(lang, "noise-card-hand-nothing"),
-        Hand::TwoPair => t!(lang, "noise-card-hand-two-pair"),
-        Hand::ThreeOfAKind => t!(lang, "noise-card-hand-three-of-a-kind"),
-        Hand::FourOfAKind => t!(lang, "noise-card-hand-four-of-a-kind"),
-        Hand::FiveOfAKind => t!(lang, "noise-card-hand-five-of-a-kind"),
-        Hand::Straight => t!(lang, "noise-card-hand-straight"),
-        Hand::Flush => t!(lang, "noise-card-hand-flush"),
-        Hand::FullHouse => t!(lang, "noise-card-hand-full-house"),
-        Hand::StraightFlush => t!(lang, "noise-card-hand-straight-flush"),
-        Hand::RoyalStraightFlush => t!(lang, "noise-card-hand-royal-straight-flush"),
+/// The hand's name as the loaded cart writes it (like ability names, it
+/// follows the cart's language); no hand is the UI's "None".
+fn hand_name(lang: &LanguageIdentifier, cart: &rom::Assets, hand: &noise::NoiseHand) -> String {
+    match hand.game_name(cart.japanese()) {
+        Some(name) => name.to_string(),
+        None => t!(lang, "noise-card-hand-nothing"),
     }
 }
 
@@ -356,7 +350,7 @@ fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) ->
         return None;
     }
     let hand = noise::noise_hand(&cards);
-    let name = hand_name(lang, hand.hand);
+    let name = hand_name(lang, cart, &hand);
     Some(if hand.bonus.is_empty() {
         match hand.hand {
             Hand::Nothing => name,
@@ -403,7 +397,7 @@ fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]
         .spacing(8)
         .align_y(Alignment::Center);
     if let Some(hand) = &hand {
-        title = title.push(hand_mark(hand_name(lang, hand.hand), hand.hand));
+        title = title.push(hand_mark(hand_name(lang, cart, hand), hand.hand));
     }
     let header = container(title).width(Fill).padding(style::HEADER_PADDING);
     let bonus = hand.map(|h| h.bonus).unwrap_or_default();

@@ -38,6 +38,33 @@ impl Hand {
             _ => Self::Nothing,
         }
     }
+
+    /// The hand's name as the game writes it, in the US or JP carts'
+    /// text; a Flush is named by its suit. From the Noise Card dealer's
+    /// lines that name the hand you made (US `mess_sub.bin` block 63, JP
+    /// block 66, messages 11-22; same in Red Joker and Black Ace). The US
+    /// "Two pair" and "Three of a kind" are capitalised like the other
+    /// hands. No hand has no name.
+    pub fn game_name(self, suit: Option<u8>, japanese: bool) -> Option<&'static str> {
+        const FLUSH_US: [&str; 4] = ["Heart Flush", "Diamond Flush", "Spade Flush", "Club Flush"];
+        const FLUSH_JP: [&str; 4] = ["ハートのフラッシュ", "ダイヤのフラッシュ", "スペードのフラッシュ", "クラブのフラッシュ"];
+        let (us, jp) = match self {
+            Self::Nothing => return None,
+            Self::TwoPair => ("Two Pair", "２ペア"),
+            Self::ThreeOfAKind => ("Three of a Kind", "３カード"),
+            Self::FourOfAKind => ("Four of a Kind", "４カード"),
+            Self::FiveOfAKind => ("Five of a Kind", "５カード"),
+            Self::Straight => ("Straight", "ストレート"),
+            Self::Flush => {
+                let s = suit.filter(|&s| s < 4)? as usize;
+                (FLUSH_US[s], FLUSH_JP[s])
+            }
+            Self::FullHouse => ("Full House", "フルハウス"),
+            Self::StraightFlush => ("Straight Flush", "ストレートフラッシュ"),
+            Self::RoyalStraightFlush => ("Royal Flush", "ロイヤルストレートフラッシュ"),
+        };
+        Some(if japanese { jp } else { us })
+    }
 }
 
 /// The hand kind by how many other cards match one: none, a pair, three,
@@ -205,17 +232,27 @@ fn hand_bonus(hand: Hand, suit: Option<u8>) -> Vec<u16> {
 pub struct NoiseHand {
     pub hand: Hand,
     pub bonus: Vec<u16>,
+    /// The suit of the first card not a Joker (a Flush's suit).
+    pub suit: Option<u8>,
+}
+
+impl NoiseHand {
+    /// [`Hand::game_name`] with this hand's suit.
+    pub fn game_name(&self, japanese: bool) -> Option<&'static str> {
+        self.hand.game_name(self.suit, japanese)
+    }
 }
 
 /// Rates the equipped cards (filled slots, in slot order).
 pub fn noise_hand(cards: &[&rom::NoiseCard]) -> NoiseHand {
     let suits_ranks: Vec<(u8, u8)> = cards.iter().take(5).map(|c| (c.suit, c.rank)).collect();
     let hand = Hand::from_kind(rate(&suits_ranks));
+    let suit = suits_ranks.iter().find(|c| c.0 != JOKER).map(|c| c.0);
     let bonus = match hand {
         Hand::Nothing => suit_bugs(&suits_ranks),
-        _ => hand_bonus(hand, suits_ranks.iter().find(|c| c.0 != JOKER).map(|c| c.0)),
+        _ => hand_bonus(hand, suit),
     };
-    NoiseHand { hand, bonus }
+    NoiseHand { hand, bonus, suit }
 }
 
 #[cfg(test)]
@@ -249,6 +286,16 @@ mod tests {
         assert_eq!(hand(&[(D, 10), (C, 11), (C, 12), (C, 13), (C, 1)]), Hand::Straight, "1, 10-13 any suits");
         // Four cards make no straight or flush.
         assert_eq!(hand(&[(H, 2), (H, 3), (H, 4), (H, 5)]), Hand::Nothing);
+    }
+
+    #[test]
+    fn game_names() {
+        assert_eq!(Hand::Nothing.game_name(Some(H), false), None);
+        assert_eq!(Hand::Flush.game_name(Some(S), false), Some("Spade Flush"));
+        assert_eq!(Hand::Flush.game_name(Some(C), true), Some("クラブのフラッシュ"));
+        assert_eq!(Hand::RoyalStraightFlush.game_name(Some(H), false), Some("Royal Flush"));
+        assert_eq!(Hand::RoyalStraightFlush.game_name(Some(H), true), Some("ロイヤルストレートフラッシュ"));
+        assert_eq!(Hand::TwoPair.game_name(None, true), Some("２ペア"));
     }
 
     #[test]

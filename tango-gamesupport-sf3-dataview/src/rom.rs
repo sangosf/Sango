@@ -945,6 +945,11 @@ impl Assets {
         self.version_icon.as_ref().map(|(v, icon)| (*v, icon))
     }
 
+    /// Whether this is a JP cart (its text is Japanese).
+    pub fn japanese(&self) -> bool {
+        self.offsets.japanese
+    }
+
     /// What Red Joker calls Ace Program (JokrPrgm, ジョーカーＰＧＭ).
     pub fn joker_program(&self) -> &str {
         &self.joker_program

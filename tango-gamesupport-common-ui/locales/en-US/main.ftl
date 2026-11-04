@@ -191,15 +191,6 @@ noise-card-hand-bonus = { $hand }: { $bonus }
 noise-card-hand-no-bonus = { $hand }: no bonus
 noise-card-hand-no-bonus-row = No bonus
 noise-card-hand-nothing = None
-noise-card-hand-two-pair = Two Pair
-noise-card-hand-three-of-a-kind = Three of a Kind
-noise-card-hand-four-of-a-kind = Four of a Kind
-noise-card-hand-five-of-a-kind = Five of a Kind
-noise-card-hand-straight = Straight
-noise-card-hand-flush = Flush
-noise-card-hand-full-house = Full House
-noise-card-hand-straight-flush = Straight Flush
-noise-card-hand-royal-straight-flush = Royal Straight Flush
 
 # Star Force 3: the Miscellaneous tab.
 save-tab-miscellaneous = Miscellaneous
