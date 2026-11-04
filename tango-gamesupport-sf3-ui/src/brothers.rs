@@ -616,8 +616,10 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
         // The zoomed cards take the whole window, over the page.
         Some((edit, profile)) if edit.zoomed_server_cards => match save.brother_slot(profile) {
+            // Not over the page: its zoom button's tooltip and hand
+            // cursor would stay up under the screen until the mouse moved.
             BrotherSlot::Server(server) => stack![
-                page(lang, save, cart_of(loaded), edit, profile),
+                Space::new().width(Fill).height(Fill),
                 window_overlay(server_screen(lang, cart_of(loaded), server)),
             ]
             .into(),
