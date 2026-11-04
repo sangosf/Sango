@@ -289,15 +289,14 @@ fn card<'a>(
     let body = row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center);
     let body: Element<'a, Action> = if centred { container(body).center_y(Fill).into() } else { body.into() };
     let mut layers = stack![body].width(Fill).height(Fill);
-    // A server slot has no Noise form.
-    if profile == 0 || save.brother_kind(profile) != SERVER {
-        let noise: Element<'a, Action> = if editing {
-            card_noise_input(lang, save, profile)
-        } else {
-            caption(noise_label(lang, save.profile_noise(profile)))
-        };
-        layers = layers.push(container(noise).align_right(Fill));
-    }
+    // A server slot has no Noise form; its server takes that place.
+    let top_right: Element<'a, Action> = match (profile, save.brother_slot(profile.max(1))) {
+        (1.., BrotherSlot::Server(server)) if editing => card_server_input(lang, cart, save, profile, server),
+        (1.., BrotherSlot::Server(server)) => caption(server_label(lang, cart, server)),
+        _ if editing => card_noise_input(lang, save, profile),
+        _ => caption(noise_label(lang, save.profile_noise(profile))),
+    };
+    layers = layers.push(container(top_right).align_right(Fill));
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
     if let Some(version) = version {
         corner = corner.push(version_icon(cart, version, 1.0));
@@ -407,11 +406,7 @@ fn brother_card<'a>(
             card(lang, save, cart, slot, editing, None, picture, lines)
         }
         BrotherSlot::Server(server) => {
-            let lines = vec![
-                title,
-                text(server_label(lang, cart, server)).size(TEXT_BODY).into(),
-                caption(t!(lang, "brother-slot-server")),
-            ];
+            let lines = vec![title, caption(t!(lang, "brother-slot-server"))];
             card(lang, save, cart, slot, editing, None, vec![access_card(cart, server)], lines)
         }
         _ => {
@@ -815,6 +810,32 @@ fn server_input<'a>(
     edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
         Action::Game(Arc::new(SetBrotherServer(slot, servers[i])))
     })
+}
+
+/// A server card's compact server picker, in the Noise picker's place
+/// and size: the servers no other slot holds.
+fn card_server_input<'a>(
+    lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
+    save: &Save,
+    slot: usize,
+    server: u8,
+) -> Element<'a, Action> {
+    let mut servers = free_servers(save, slot);
+    if !servers.contains(&server) {
+        servers.insert(0, server);
+    }
+    let labels: Vec<String> = servers.iter().map(|&s| server_label(lang, cart, s)).collect();
+    let current = Some(server_label(lang, cart, server));
+    let picked = labels.clone();
+    pick_list(labels, current, move |label: String| {
+        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
+        Action::Game(Arc::new(SetBrotherServer(slot, servers[i])))
+    })
+    .style(widgets::chunky_pick_list)
+    .padding(CARD_NOISE_PADDING)
+    .text_size(TEXT_CAPTION + 1.0)
+    .into()
 }
 
 /// An Opponent Noise record's line in the picker: its name and Noise.
