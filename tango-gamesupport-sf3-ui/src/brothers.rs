@@ -406,12 +406,12 @@ fn brother_card<'a>(
             card(lang, save, cart, slot, editing, None, picture, lines)
         }
         BrotherSlot::Server(server) => {
-            let kind = if server < FIRST_METEOR_SERVER {
-                t!(lang, "brother-server-satellite-kind")
+            let kind: Element<'a, Action> = if editing {
+                card_server_kind_input(lang, save, slot, server)
             } else {
-                t!(lang, "brother-server-meteor-kind")
+                text(server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY).into()
             };
-            let lines = vec![title, text(kind).size(TEXT_BODY).into(), caption(t!(lang, "brother-slot-server"))];
+            let lines = vec![title, kind, caption(t!(lang, "brother-slot-server"))];
             card(lang, save, cart, slot, editing, None, vec![access_card(cart, server)], lines)
         }
         _ => {
@@ -832,8 +832,54 @@ fn server_level_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, ser
     }
 }
 
-/// One server in a card's level picker: compared by server, so a
-/// Satellite and a Meteor level with the same label stay apart.
+/// "Satellite Server" or "Meteor Server".
+fn server_kind_label(lang: &LanguageIdentifier, meteor: bool) -> String {
+    if meteor {
+        t!(lang, "brother-server-meteor-kind")
+    } else {
+        t!(lang, "brother-server-satellite-kind")
+    }
+}
+
+/// The server a slot holding `server` takes when it switches to the
+/// Meteor (`meteor`) or Satellite Servers: the same level if no other
+/// slot holds it, else the first free level of that kind; `None` when
+/// none is free.
+fn switched_server(save: &Save, slot: usize, server: u8, meteor: bool) -> Option<u8> {
+    let level = if server < FIRST_METEOR_SERVER { server } else { server - FIRST_METEOR_SERVER + 1 };
+    let range = if meteor { FIRST_METEOR_SERVER..=NUM_SERVERS } else { 1..=FIRST_METEOR_SERVER - 1 };
+    let free = free_servers(save, slot);
+    let same = if meteor { FIRST_METEOR_SERVER + level - 1 } else { level };
+    if range.contains(&same) && free.contains(&same) {
+        return Some(same);
+    }
+    free.into_iter().find(|s| range.contains(s))
+}
+
+/// A server card's Satellite / Meteor Server picker, at the card line's
+/// size; switching keeps the level where it can ([`switched_server`]).
+fn card_server_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, server: u8) -> Element<'a, Action> {
+    let meteor = server >= FIRST_METEOR_SERVER;
+    let labels = vec![server_kind_label(lang, false), server_kind_label(lang, true)];
+    let targets = [
+        switched_server(save, slot, server, false),
+        switched_server(save, slot, server, true),
+    ];
+    let picked = labels.clone();
+    pick_list(labels, Some(server_kind_label(lang, meteor)), move |label: String| {
+        let i = picked.iter().position(|l| *l == label).unwrap_or(0);
+        match targets[i] {
+            Some(to) if to != server => Action::Game(Arc::new(SetBrotherServer(slot, to))),
+            _ => Action::Game(Arc::new(crate::noise_cards::Unchanged)),
+        }
+    })
+    .style(widgets::chunky_pick_list)
+    .padding(CARD_NOISE_PADDING)
+    .text_size(TEXT_BODY)
+    .into()
+}
+
+/// One server in a card's level picker, compared by server.
 #[derive(Clone)]
 struct ServerChoice {
     server: u8,
@@ -853,8 +899,7 @@ impl std::fmt::Display for ServerChoice {
 }
 
 /// A server card's compact level picker, in the Noise picker's place and
-/// size: every server no other slot holds, Satellite levels then Meteor,
-/// whichever kind the slot holds now.
+/// size: the levels of its kind (Satellite or Meteor) no other slot holds.
 fn card_server_input<'a>(
     lang: &LanguageIdentifier,
     cart: Option<&rom::Assets>,
@@ -862,7 +907,11 @@ fn card_server_input<'a>(
     slot: usize,
     server: u8,
 ) -> Element<'a, Action> {
-    let mut servers = free_servers(save, slot);
+    let meteor = server >= FIRST_METEOR_SERVER;
+    let mut servers: Vec<u8> = free_servers(save, slot)
+        .into_iter()
+        .filter(|&s| (s >= FIRST_METEOR_SERVER) == meteor)
+        .collect();
     if !servers.contains(&server) {
         servers.push(server);
         servers.sort_unstable();
