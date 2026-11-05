@@ -504,7 +504,7 @@ fn purpose_panel<'a>(
             name.into()
         };
         let inner = row![
-            text(format!("{n}x")).size(TEXT_BODY).width(Length::Fixed(20.0)),
+            text(format!("{n}×")).size(TEXT_BODY).width(Length::Fixed(20.0)),
             purpose::art_cell(loaded, p),
             name,
         ]
@@ -666,7 +666,7 @@ fn brother_row<'a>(
     // up.
     let face = container(face).width(Length::Fixed(80.0 / widgets::pixel_scale()));
     let mut r = row![
-        text(format!("{}x", slots.len()))
+        text(format!("{}×", slots.len()))
             .size(TEXT_BODY)
             .width(Length::Fixed(20.0)),
         face,
