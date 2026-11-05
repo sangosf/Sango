@@ -169,6 +169,7 @@ ability-cannot-add-capacity = Cannot add: it takes { $cost }p and { $free }p are
 ability-replaces = Replaces { $ability }.
 ability-equipped = Already equipped.
 ability-unique-equipped = Already equipped; the game gives only one.
+ability-max-copies = Cannot add: the game holds at most { $max } of an ability.
 ability-cheapest-only = Show cheapest P Cost only
 ability-over-capacity = The equipped abilities take { $used }p; the Link Power is { $capacity }p.
 

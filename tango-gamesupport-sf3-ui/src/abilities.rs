@@ -35,6 +35,10 @@ const GIGA_CLASS: u16 = 0x3871;
 /// HP+500 at 450 and 350 P, Mega Class +1 at 270 and 200 P, Giga Class
 /// +1 at 400 P, Ace (Joker) Program and Humor Word.
 const UNIQUE: [u16; 7] = [0x38d9, 0x38e5, 0x38da, 0x38e6, 0x38db, ACE_PROGRAM, 0x382b];
+/// The most of one ability ID the game holds (the owned count at
+/// +0x772 + 2 * (id - 0x3800) is 0-9), so the most that can be equipped;
+/// only the group-0 class abilities can be equipped more than once.
+const MAX_COPIES: usize = 9;
 /// Ace Program, Joker Program on Red Joker (the cart's text names it
 /// AcePrgm in both).
 const ACE_PROGRAM: u16 = 0x382a;
@@ -314,6 +318,9 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             None => Some(t!(lang, "ability-cannot-add-full")),
             Some(_) if replaced == Some(a.id) => Some(t!(lang, "ability-equipped")),
             Some(_) if UNIQUE.contains(&a.id) && equipped.contains(&a.id) => Some(t!(lang, "ability-unique-equipped")),
+            Some(_) if equipped.iter().filter(|&&e| e == a.id).count() >= MAX_COPIES => {
+                Some(t!(lang, "ability-max-copies", max = MAX_COPIES as i64))
+            }
             Some(next) => {
                 let cost = a.capacity as u32;
                 let after = total_p(cart, next);
