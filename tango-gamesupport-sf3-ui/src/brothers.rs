@@ -307,7 +307,7 @@ fn card<'a>(
     }
     if editing {
         corner = corner.push(corner_button(
-            Icon::Pencil,
+            Icon::UserPen,
             t!(lang, "brother-edit"),
             Some(Action::SelectBrother(Some(profile))),
         ));
