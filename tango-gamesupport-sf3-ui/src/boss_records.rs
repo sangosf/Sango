@@ -9,7 +9,8 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, checkbox, column, container, image, row, text, tooltip, Space};
+use iced::widget::{button, checkbox, column, container, image, row, scrollable, text, tooltip, Space};
+use sweeten::widget::text_input;
 use iced::{Alignment, Element, Fill, Length, Theme};
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
@@ -26,7 +27,6 @@ use crate::purpose::owner_label;
 
 /// Number field keys ([`edit_number_field`]): three per profile.
 const TIME_KEY: u32 = 0x2000;
-const RANKINGS_WIDTH: f32 = 360.0;
 const NAME_WIDTH: f32 = 120.0;
 const PART_WIDTH: f32 = 52.0;
 /// The time a profile gets when "Has a time" is ticked: 9:59:99, the
@@ -266,26 +266,20 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
             if time != NO_BOSS_TIME {
                 let [_, m, s, h] = parts(time);
                 // Typing a part writes the whole time again, without hours.
-                let field = |part: usize, value: u32, max: u32| {
-                    edit_number_field(
-                        TIME_KEY + 3 * profile as u32 + part as u32,
-                        value,
-                        max,
-                        edit,
-                        Length::Fixed(PART_WIDTH),
-                        move |v| {
-                            let mut p = [m, s, h];
-                            p[part] = v;
-                            Action::Game(Arc::new(SetBossTime(profile, record, p[0] << 16 | p[1] << 8 | p[2])))
-                        },
-                    )
+                let set = move |part: usize| {
+                    move |v: u32| {
+                        let mut p = [m, s, h];
+                        p[part] = v;
+                        Action::Game(Arc::new(SetBossTime(profile, record, p[0] << 16 | p[1] << 8 | p[2])))
+                    }
                 };
+                let key = |part: u32| TIME_KEY + 3 * profile as u32 + part;
                 line = line
-                    .push(field(0, m, 59))
+                    .push(edit_number_field(key(0), m, 59, edit, Length::Fixed(PART_WIDTH), set(0)))
                     .push(text(":").size(TEXT_BODY))
-                    .push(field(1, s, 59))
+                    .push(two_digit_field(key(1), s, 59, edit, set(1)))
                     .push(text(":").size(TEXT_BODY))
-                    .push(field(2, h, 99));
+                    .push(two_digit_field(key(2), h, 99, edit, set(2)));
             } else {
                 line = line.push(text(t!(lang, "sf3-records-no-time")).size(TEXT_CAPTION).style(muted_text_style));
             }
@@ -293,6 +287,40 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
         })
         .collect();
     column(lines).spacing(10).into()
+}
+
+/// A seconds or hundredths field: always two digits ("01"), as the
+/// game writes them. Typing on past two digits keeps the last two, so
+/// "01" then "5" gives "15"; emptying it works like
+/// [`edit_number_field`] (empty until it loses focus, then 0).
+fn two_digit_field<'a>(
+    key: u32,
+    value: u32,
+    max: u32,
+    edit: &EditState,
+    on_value: impl Fn(u32) -> Action + Clone + 'a,
+) -> Element<'a, Action> {
+    let emptied = edit.emptied_field == Some(key);
+    let shown = if emptied { String::new() } else { format!("{value:02}") };
+    let set = on_value.clone();
+    let input = text_input("00", &shown)
+        .on_input(move |typed| {
+            let digits: Vec<char> = typed.chars().filter(|c| c.is_ascii_digit()).collect();
+            if digits.is_empty() {
+                return Action::EmptyField(Some(key));
+            }
+            let last: String = digits[digits.len().saturating_sub(2)..].iter().collect();
+            set(last.parse::<u32>().unwrap_or(0).min(max))
+        })
+        .padding(style::CONTROL_PADDING)
+        .size(TEXT_BODY)
+        .width(Length::Fixed(PART_WIDTH))
+        .style(widgets::chunky_text_input);
+    if emptied {
+        input.on_blur(on_value(0)).into()
+    } else {
+        input.into()
+    }
 }
 
 /// The section: the rows on the left, the picked boss's rankings (or,
@@ -329,6 +357,17 @@ pub fn render<'a>(
     ]
     .spacing(12)
     .width(Fill);
+    // While editing, the rows scroll on their own and the times pane
+    // stays in view beside them.
+    let list: Element<'a, Action> = if edit.is_some() {
+        scrollable(container(list).padding(iced::Padding { right: 14.0, ..Default::default() }))
+            .style(widgets::chunky_scrollable)
+            .width(Length::FillPortion(1))
+            .height(Fill)
+            .into()
+    } else {
+        container(list).width(Length::FillPortion(1)).into()
+    };
     let boss = &bosses[picked];
     let side_body = match edit {
         Some(edit) => time_editor(lang, save, boss, edit),
@@ -347,13 +386,13 @@ pub fn render<'a>(
         .spacing(12),
     )
     .padding([8, 12])
-    .width(Length::Fixed(if edit.is_some() { RANKINGS_WIDTH + 60.0 } else { RANKINGS_WIDTH }))
+    .width(Length::FillPortion(1))
     .style(widgets::pane);
-    container(row![list, side].spacing(style::PANE_GAP).align_y(Alignment::Start))
+    let page = container(row![list, side].spacing(style::PANE_GAP).align_y(Alignment::Start))
         .padding([8, 12])
         .width(Fill)
-        .style(widgets::pane)
-        .into()
+        .style(widgets::pane);
+    if edit.is_some() { page.height(Fill).into() } else { page.into() }
 }
 
 #[cfg(test)]

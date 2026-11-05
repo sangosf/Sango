@@ -361,7 +361,8 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
     };
     let body = match state.misc_section {
         CHEAT_FLAGS => settings(lang, save, true),
-        RECORDS => crate::boss_records::render(lang, loaded, save, cart_of(loaded), state.misc_boss, Some(edit)),
+        // Scrolls its rows itself, keeping the times pane in view.
+        RECORDS => return crate::boss_records::render(lang, loaded, save, cart_of(loaded), state.misc_boss, Some(edit)),
         _ => items(lang, loaded, save, Some(edit)),
     };
     scrollable(body).style(widgets::chunky_scrollable).width(Fill).height(Fill).into()
