@@ -130,3 +130,9 @@ blocks_in_conditions = "allow"
 redundant_closure = "allow"
 too_many_arguments = "allow"
 needless_lifetimes = "allow"
+
+# iced_graphics 0.14.0 with upstream's layer-merge fix (see the note in
+# vendor/iced_graphics/src/layer.rs): without it a dropdown opened over
+# a scrolling tab body is clipped to that body.
+[patch.crates-io]
+iced_graphics = { path = "vendor/iced_graphics" }
