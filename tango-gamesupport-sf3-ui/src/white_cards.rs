@@ -31,7 +31,7 @@ use crate::purpose::owner_label;
 
 /// "Brother 6" as a caption, kept on one line (the Purpose Card's).
 const OWNER_WIDTH: f32 = 50.0;
-/// The gap between a set's four card icons.
+/// The gap between a set's four card icons, in screen pixels.
 const ART_GAP: f32 = 2.0;
 /// A library row's set number, "0x3A".
 const NUMBER_WIDTH: f32 = 34.0;
@@ -86,13 +86,23 @@ fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
     folder::chip_popover(art.into(), None, description, None)
 }
 
+/// [`ART_GAP`] in logical pixels: a whole number of screen pixels, so
+/// the gap between the icons is the same across and down at any UI
+/// scale (2 logical px at 125% is 2.5 screen px, which the pixel grid
+/// draws as 2 on one side and 3 on the other).
+fn art_gap() -> f32 {
+    let scale = widgets::pixel_scale();
+    (ART_GAP * scale).round().max(1.0) / scale
+}
+
 /// The set's four pictures, two over two.
 fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
+    let gap = art_gap();
     column![
-        row![card_art(loaded, cards[0]), card_art(loaded, cards[1])].spacing(ART_GAP),
-        row![card_art(loaded, cards[2]), card_art(loaded, cards[3])].spacing(ART_GAP),
+        row![card_art(loaded, cards[0]), card_art(loaded, cards[1])].spacing(gap),
+        row![card_art(loaded, cards[2]), card_art(loaded, cards[3])].spacing(gap),
     ]
-    .spacing(ART_GAP)
+    .spacing(gap)
     .into()
 }
 
