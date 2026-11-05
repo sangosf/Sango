@@ -217,6 +217,7 @@ sf3-records-listed = Listed in game
 sf3-records-not-listed = Not listed in game yet (its flag is off); its time still counts
 sf3-records-rankings = Brother Rankings
 sf3-records-times = Times
+sf3-records-set-all-zero = Set all times to 0:00.00
 sf3-records-times-cap = the game only displays up to 9:59.99 but the save can hold up to 59:59.99
 sf3-records-has-time-tip = Has a time (unticked: no time, as before the boss is beaten)
 sf3-records-no-time = no time

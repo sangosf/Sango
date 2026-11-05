@@ -42,7 +42,7 @@ const NUMBER_WIDTH: f32 = 80.0;
 
 /// The sections, in [`State::misc_section`]'s numbering.
 const ITEMS: u8 = 0;
-const RECORDS: u8 = 1;
+pub(crate) const RECORDS: u8 = 1;
 const CHEAT_FLAGS: u8 = 2;
 
 /// The bar's section pills: Items, Records, then Cheat Flags.

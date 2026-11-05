@@ -430,6 +430,7 @@ pub fn view<'a>(
                     misc_boss: state.misc_boss,
                     folder: state.folder,
                 };
+                let fills = loaded.save_editor.render_fills(active, &opts);
                 let body = loaded.save_editor.render(lang, active, loaded, opts);
                 // Each render_* returns one-or-more pane-styled containers stacked
                 // into an Element. We wrap that whole group in a shrink-height
@@ -437,11 +438,17 @@ pub fn view<'a>(
                 // column hugs them, and when they do the user can scroll past the
                 // visible window. The per-instance id is what [`State::apply`] snaps
                 // to the top on tab changes.
-                let body_scrollable = scrollable(body)
-                    .id(state.body_scroll_id.clone())
-                    .style(crate::widgets::chunky_scrollable)
-                    .width(Fill);
-                (body_scrollable.into(), false)
+                // A game view that scrolls its own panes (render_fills) gets the
+                // full height instead, as an editor body does.
+                if fills {
+                    (body, true)
+                } else {
+                    let body_scrollable = scrollable(body)
+                        .id(state.body_scroll_id.clone())
+                        .style(crate::widgets::chunky_scrollable)
+                        .width(Fill);
+                    (body_scrollable.into(), false)
+                }
             };
         // The whole region (tab strip + body) slides as one while the picker
         // animates; the tab-switch slide is suppressed then (the navi slide owns

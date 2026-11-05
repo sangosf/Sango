@@ -50,6 +50,12 @@ impl GameSaveEditor for Ui {
         tabs
     }
 
+    /// The Miscellaneous tab's Records scroll their rows themselves and
+    /// keep the Brother Rankings in view, so they take the full height.
+    fn render_fills(&self, tab: Tab, opts: &RenderOpts) -> bool {
+        tab == Tab::Miscellaneous && opts.misc_section == miscellaneous::RECORDS
+    }
+
     fn tab_editable(&self, tab: Tab, loaded: &OpenSave) -> bool {
         match tab {
             Tab::Abilities | Tab::NoiseCards => {

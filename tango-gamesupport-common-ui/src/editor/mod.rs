@@ -164,6 +164,13 @@ pub trait GameSaveEditor: Send + Sync {
         crate::editor::view::render_standard_edit(lang, tab, loaded, state)
     }
 
+    /// Whether [`GameSaveEditor::render`]'s body for `tab` takes the full
+    /// height and scrolls its own panes, like an editor body, instead of
+    /// sitting in the read-only views' shared scrollable.
+    fn render_fills(&self, _tab: Tab, _opts: &RenderOpts) -> bool {
+        false
+    }
+
     /// Whether `tab`'s section participates in the global edit session
     /// on this save. The default maps the shared
     /// [`crate::model::Editability`] capability probe; a game whose

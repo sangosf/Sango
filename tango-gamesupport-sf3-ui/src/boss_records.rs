@@ -18,7 +18,7 @@ use tango_gamesupport_common_ui::editor::view::{edit_number_field, Action, EditS
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetBossRecordShown, SetBossTime};
+use tango_gamesupport_sf3_dataview::edit::{SetAllBossTimes, SetBossRecordShown, SetBossTime};
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{ProfileText, Save, NO_BOSS_TIME, NUM_PROFILES};
 use unic_langid::LanguageIdentifier;
@@ -369,17 +369,12 @@ pub fn render<'a>(
     ]
     .spacing(12)
     .width(Fill);
-    // While editing, the rows scroll on their own and the times pane
-    // stays in view beside them.
-    let list: Element<'a, Action> = if edit.is_some() {
-        scrollable(container(list).padding(iced::Padding { right: 14.0, ..Default::default() }))
-            .style(widgets::chunky_scrollable)
-            .width(Length::FillPortion(1))
-            .height(Fill)
-            .into()
-    } else {
-        container(list).width(Length::FillPortion(1)).into()
-    };
+    // The rows scroll on their own and the rankings / times pane stays in
+    // view beside them, scrolling inside itself when it doesn't fit.
+    let list = scrollable(container(list).padding(iced::Padding { right: 14.0, ..Default::default() }))
+        .style(widgets::chunky_scrollable)
+        .width(Length::FillPortion(1))
+        .height(Fill);
     let boss = &bosses[picked];
     let side_body = match edit {
         Some(edit) => time_editor(lang, save, boss, edit),
@@ -411,13 +406,28 @@ pub fn render<'a>(
         .spacing(12),
     )
     .padding([8, 12])
-    .width(Length::FillPortion(1))
+    .width(Fill)
     .style(widgets::pane);
-    let page = container(row![list, side].spacing(style::PANE_GAP).align_y(Alignment::Start))
+    let mut side = column![side].spacing(10).width(Fill);
+    if edit.is_some() {
+        let records: Vec<u16> = bosses.iter().map(|b| b.record).collect();
+        side = side.push(
+            button(text(t!(lang, "sf3-records-set-all-zero")).size(TEXT_BODY))
+                .padding(style::CONTROL_PADDING)
+                .style(widgets::neutral)
+                .on_press(Action::Game(Arc::new(SetAllBossTimes(records, 0)))),
+        );
+    }
+    let side = scrollable(container(side).padding(iced::Padding { right: 14.0, ..Default::default() }))
+        .style(widgets::chunky_scrollable)
+        .width(Length::FillPortion(1))
+        .height(Fill);
+    container(row![list, side].spacing(style::PANE_GAP).align_y(Alignment::Start))
         .padding([8, 12])
         .width(Fill)
-        .style(widgets::pane);
-    if edit.is_some() { page.height(Fill).into() } else { page.into() }
+        .height(Fill)
+        .style(widgets::pane)
+        .into()
 }
 
 #[cfg(test)]
