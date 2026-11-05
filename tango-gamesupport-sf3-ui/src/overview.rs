@@ -504,7 +504,11 @@ fn purpose_panel<'a>(
             name.into()
         };
         let inner = row![
-            text(format!("{n}×")).size(TEXT_BODY).width(Length::Fixed(20.0)),
+            // As far from the art as from the pane's edge (12 px).
+            container(text(format!("{n}×")).size(TEXT_BODY)).padding(iced::Padding {
+                right: 4.0,
+                ..Default::default()
+            }),
             purpose::art_cell(loaded, p),
             name,
         ]
