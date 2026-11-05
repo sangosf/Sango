@@ -80,13 +80,35 @@ fn field<'a>(label: String, value: Element<'a, Action>) -> Element<'a, Action> {
     .into()
 }
 
+/// A thin line between the parts of a panel.
+fn divider<'a>() -> Element<'a, Action> {
+    container(Space::new())
+        .width(Fill)
+        .height(Length::Fixed(1.0))
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(
+                theme.extended_palette().background.strong.color,
+            )),
+            ..Default::default()
+        })
+        .into()
+}
+
 /// The "Turned off" mark beside a panel title.
 fn off_mark<'a>(lang: &LanguageIdentifier, on: bool) -> Option<Element<'a, Action>> {
     (!on).then(|| caption(t!(lang, "sf3-overview-off")))
 }
 
-/// Mega Man: face, name, Noise, game version, max HP and team.
-fn profile_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, param: &Param) -> Element<'a, Action> {
+/// Mega Man: face, name, Noise, game version, max HP and Link Power,
+/// then his White Card and his Mega Weapon.
+fn profile_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+    param: &Param,
+    editing: bool,
+) -> Element<'a, Action> {
     let version = save.profile_version(0);
     let name = save.profile_text(0, ProfileText::Name);
     let lines = column![
@@ -108,16 +130,30 @@ fn profile_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets,
     let hp = column![
         caption(t!(lang, "sf3-overview-max-hp")),
         text(param.max_hp.to_string()).size(TEXT_BODY + 8.0),
+        caption(t!(
+            lang,
+            "brother-link-power",
+            power = save.computed_link_power() as i64
+        )),
     ]
+    .spacing(2)
     .align_x(Alignment::End);
+    let top = row![
+        brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
+        container(lines).width(Fill),
+        hp,
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
     container(
-        row![
-            brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
-            container(lines).width(Fill),
-            hp,
+        column![
+            top,
+            divider(),
+            white_card_body(lang, loaded, save, cart),
+            divider(),
+            weapon_body(lang, save, cart, editing),
         ]
-        .spacing(12)
-        .align_y(Alignment::Center),
+        .spacing(10),
     )
     .width(Fill)
     .padding([10, 12])
@@ -208,7 +244,7 @@ fn param_panel<'a>(
 
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
 /// and what it does.
-fn weapon_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, editing: bool) -> Element<'a, Action> {
+fn weapon_body<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, editing: bool) -> Element<'a, Action> {
     let equipped = save.mega_weapon();
     let weapons = cart.mega_weapons();
     let name: Element<'a, Action> = if editing {
@@ -225,7 +261,7 @@ fn weapon_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, 
             .unwrap_or_else(|| format!("{equipped:#06x}"));
         text(label).size(TEXT_BODY).into()
     };
-    let mut body = column![name].spacing(6);
+    let mut body = column![field(t!(lang, "sf3-overview-mega-weapon"), name)].spacing(6);
     if !save.mega_weapon_owned(equipped) {
         body = body.push(
             text(t!(lang, "sf3-overview-weapon-not-owned"))
@@ -254,12 +290,12 @@ fn weapon_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, 
             );
         }
     }
-    panel(t!(lang, "sf3-overview-mega-weapon"), None, body.into())
+    body.into()
 }
 
 /// Mega Man's White Card: its four cards and their names, gray when his
 /// White Card is switched off.
-fn white_card_panel<'a>(
+fn white_card_body<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &Save,
@@ -284,7 +320,7 @@ fn white_card_panel<'a>(
     let body = row![white_cards::art_grid(loaded, cards), container(names).width(Fill)]
         .spacing(12)
         .align_y(Alignment::Center);
-    panel(t!(lang, "sf3-overview-white-card"), off_mark(lang, on), body.into())
+    body.into()
 }
 
 /// The equipped abilities and their P values, two to a line, against the
@@ -423,23 +459,35 @@ fn purpose_panel<'a>(
     cart: &rom::Assets,
 ) -> Element<'a, Action> {
     let on = save.purposes_on();
-    let mut list = column![].spacing(widgets::row_gap());
+    // Places next to each other with the same Purpose (and the same say
+    // in the bonuses) make one row with their count; empty places none.
+    let mut groups: Vec<(u8, bool, usize)> = vec![];
     for profile in save.purpose_order() {
         let p = save.profile_purpose(profile);
+        if p >= NO_PURPOSE {
+            continue;
+        }
         let counts = save.on_players_team(profile);
+        match groups.last_mut() {
+            Some((q, c, n)) if *q == p && *c == counts => *n += 1,
+            _ => groups.push((p, counts, 1)),
+        }
+    }
+    let mut list = column![].spacing(widgets::row_gap());
+    for (p, counts, n) in groups {
         let name = text(purpose::purpose_name(lang, Some(cart), p))
             .size(TEXT_BODY)
             .width(Fill);
-        let name: Element<'a, Action> = if p >= NO_PURPOSE || !on || !counts {
+        let name: Element<'a, Action> = if !on || !counts {
             name.style(muted_text_style).into()
         } else {
             name.into()
         };
         let inner = row![
-            text(purpose::owner_label(lang, profile))
+            text(format!("{n}x"))
                 .size(TEXT_CAPTION)
                 .style(muted_text_style)
-                .width(Length::Fixed(60.0)),
+                .width(Length::Fixed(22.0)),
             purpose::art_cell(loaded, p),
             name,
         ]
@@ -585,12 +633,7 @@ fn brothers_panel<'a>(
     for slot in 1..=6 {
         list = list.push(brother_row(lang, loaded, save, cart, slot));
     }
-    let lp = caption(t!(
-        lang,
-        "brother-link-power",
-        power = save.computed_link_power() as i64
-    ));
-    panel(t!(lang, "save-tab-brothers"), Some(lp), list.into())
+    panel(t!(lang, "save-tab-brothers"), None, list.into())
 }
 
 fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -> Element<'a, Action> {
@@ -599,10 +642,8 @@ fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -
     };
     let param = save.param(cart);
     let left = column![
-        profile_panel(lang, save, cart, &param),
+        profile_panel(lang, loaded, save, cart, &param, editing),
         param_panel(lang, loaded, save, cart, &param),
-        weapon_panel(lang, save, cart, editing),
-        white_card_panel(lang, loaded, save, cart),
         abilities_panel(lang, save, cart),
     ]
     .spacing(style::PANE_GAP)
