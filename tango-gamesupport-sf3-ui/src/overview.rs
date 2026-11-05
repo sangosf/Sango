@@ -239,8 +239,11 @@ fn param_panel<'a>(
             ..Default::default()
         }));
     }
-    body = body.push(noise_section(lang, loaded, save, cart));
-    panel(t!(lang, "sf3-overview-param"), None, body.into())
+    // The Noise Cards to the right of the numbers and abilities.
+    let both = row![body, container(noise_section(lang, loaded, save, cart)).width(Fill)]
+        .spacing(24)
+        .align_y(Alignment::Start);
+    panel(t!(lang, "sf3-overview-param"), None, both.into())
 }
 
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
@@ -432,7 +435,7 @@ fn noise_section<'a>(
     }
     column![
         container(head).padding(iced::Padding {
-            top: 10.0,
+            top: 0.0,
             bottom: 4.0,
             ..Default::default()
         }),
