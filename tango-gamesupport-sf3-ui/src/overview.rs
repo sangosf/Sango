@@ -658,26 +658,31 @@ fn brother_row<'a>(
                     .size(TEXT_BODY)
                     .style(muted_text_style),
             );
-            Space::new().width(Length::Fixed(80.0 / widgets::pixel_scale())).into()
+            Space::new().into()
         }
     };
     if look.off_in_folder {
         lines = lines.push(caption(t!(lang, "sf3-overview-off-in-folder")));
     }
-    // Faces and cards share one column width, so the names line up.
-    // The count of slots the row stands for, as the Purpose Card's, then
-    // faces and cards left-aligned in one column width, so the names line
-    // up.
-    let face = container(face).width(Length::Fixed(80.0 / widgets::pixel_scale()));
-    let mut r = row![
-        text(format!("{}×", slots.len()))
-            .size(TEXT_BODY)
-            .width(Length::Fixed(20.0)),
-        face,
-        container(lines).width(Fill)
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    // One column as wide as a Brother screen card (80 px) for the
+    // Opponent Noise and server cards; Brothers and empty slots put the
+    // count of slots the row stands for there, a Brother's face pushed to
+    // its right edge, lined up with the cards' edge.
+    let column_width = Length::Fixed(80.0 / widgets::pixel_scale());
+    let face: Element<'a, Action> = match look.slot {
+        BrotherSlot::OpponentNoise(_) | BrotherSlot::Server(_) => container(face).width(column_width).into(),
+        _ => row![
+            text(format!("{}×", slots.len())).size(TEXT_BODY),
+            Space::new().width(Fill),
+            face
+        ]
+        .width(column_width)
+        .align_y(Alignment::Center)
+        .into(),
+    };
+    let mut r = row![face, container(lines).width(Fill)]
+        .spacing(10)
+        .align_y(Alignment::Center);
     // The White Cards in one column whatever comes after them: the Megas
     // and Gigas in a fixed-width cell after, empty for an Opponent Noise.
     if let Some(cards) = look.white_card {
