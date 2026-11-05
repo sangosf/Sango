@@ -295,7 +295,7 @@ impl State {
             ability_sort: AbilitySort::Id,
             ability_descending: false,
             ability_cheapest_only: true,
-            noise_card_sort: NoiseCardSort::Number,
+            noise_card_sort: NoiseCardSort::Suit,
             noise_card_descending: false,
             white_card_sort: WhiteCardSort::Hex,
             white_card_descending: false,
@@ -444,10 +444,11 @@ impl AbilitySort {
 }
 
 /// Sort order for the Star Force 3 Noise Card editor's library pane:
-/// by card number (suit, then rank), by raw ID, by name, or by effect.
-/// The direction is a separate toggle.
+/// by suit (each suit by rank), by number (each rank in suit order),
+/// by raw ID, by name, or by effect. The direction is a separate toggle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoiseCardSort {
+    Suit,
     Number,
     Hex,
     Name,
@@ -455,7 +456,8 @@ pub enum NoiseCardSort {
 }
 
 impl NoiseCardSort {
-    pub const ALL: [NoiseCardSort; 4] = [
+    pub const ALL: [NoiseCardSort; 5] = [
+        NoiseCardSort::Suit,
         NoiseCardSort::Number,
         NoiseCardSort::Hex,
         NoiseCardSort::Name,

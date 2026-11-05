@@ -619,6 +619,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 
 fn sort_label(sort: NoiseCardSort, lang: &LanguageIdentifier) -> String {
     match sort {
+        NoiseCardSort::Suit => t!(lang, "noise-card-sort-suit"),
         NoiseCardSort::Number => t!(lang, "noise-card-sort-number"),
         NoiseCardSort::Hex => t!(lang, "noise-card-sort-hex"),
         NoiseCardSort::Name => t!(lang, "noise-card-sort-name"),
@@ -626,7 +627,7 @@ fn sort_label(sort: NoiseCardSort, lang: &LanguageIdentifier) -> String {
     }
 }
 
-/// The card IDs in number order: the suits in turn (♥ ♦ ♠ ♣), each by
+/// The card IDs in suit order: the suits in turn (♥ ♦ ♠ ♣), each by
 /// rank with the two cards of a rank in a fixed order, then the Jokers.
 const NUMBER_ORDER: [u8; 100] = [
     0x00, 0x0C, 0x0D, 0x01, 0x02, 0x0E, 0x03, 0x04, 0x0F, 0x05, 0x06, 0x10, 0x11, 0x07, 0x08, 0x12, 0x13, 0x09, 0x0A,
@@ -640,7 +641,7 @@ const NUMBER_ORDER: [u8; 100] = [
     0x5F, 0x60, 0x61, 0x62, 0x63, // ★
 ];
 
-/// Where card `number` (its ID) sits in [`NUMBER_ORDER`]; past the end
+/// Where card `number` (its ID) sits in [`NUMBER_ORDER`] (suit order); past the end
 /// for an ID the table lacks.
 fn number_rank(number: u8) -> usize {
     NUMBER_ORDER
@@ -650,12 +651,15 @@ fn number_rank(number: u8) -> usize {
 }
 
 /// All 100 cards, in `sort` order, back to front when `descending`.
-/// Hex is the raw card ID; every other order breaks ties by number.
+/// Hex is the raw card ID; every other order breaks ties by suit order.
+/// Number goes rank by rank, each rank's cards in suit order (♥ ♦ ♠ ♣,
+/// so 1 of every suit, then 2, ...), the Jokers last.
 fn sorted_library(cart: &rom::Assets, sort: NoiseCardSort, descending: bool) -> Vec<&rom::NoiseCard> {
     let mut list: Vec<&rom::NoiseCard> = cart.noise_cards().iter().collect();
     let number = |c: &rom::NoiseCard| (number_rank(c.number), c.number);
     match sort {
-        NoiseCardSort::Number => list.sort_by_key(|c| number(c)),
+        NoiseCardSort::Suit => list.sort_by_key(|c| number(c)),
+        NoiseCardSort::Number => list.sort_by_key(|c| (c.rank == 0, c.rank, number(c))),
         NoiseCardSort::Hex => list.sort_by_key(|c| c.number),
         NoiseCardSort::Name => list.sort_by_cached_key(|c| (name(c).to_lowercase(), number(c))),
         NoiseCardSort::Effect => list.sort_by_cached_key(|c| (effect(cart, c).to_lowercase(), number(c))),

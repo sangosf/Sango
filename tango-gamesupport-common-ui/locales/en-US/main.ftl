@@ -178,6 +178,7 @@ save-tab-noise-cards = Noise Cards
 noise-card-edit-cards = Noise Cards
 noise-card-edit-count = { $count } / { $limit }
 noise-card-edit-search = Search Noise Cards…
+noise-card-sort-suit = Suit
 noise-card-sort-number = Number
 noise-card-sort-hex = Hex
 noise-card-sort-name = Name
