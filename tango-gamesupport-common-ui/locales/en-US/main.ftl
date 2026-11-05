@@ -212,6 +212,8 @@ sf3-overview-weapon-rapid = Rapid
 sf3-overview-weapon-charge = Charge
 sf3-overview-weapon-not-owned = Not owned: battles use the first Mega Weapon. Picking it again marks it owned.
 sf3-overview-white-card = White Card
+sf3-overview-show-effects = Show all ability effects
+sf3-overview-hide-effects = Hide ability effects
 
 # Star Force 3: the Miscellaneous tab.
 save-tab-miscellaneous = Miscellaneous

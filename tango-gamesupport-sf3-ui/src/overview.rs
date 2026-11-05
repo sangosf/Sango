@@ -37,6 +37,8 @@ const LABEL_WIDTH: f32 = 90.0;
 const CLASS_CELL_WIDTH: f32 = 3.0 * 28.0 + 2.0 * 4.0;
 /// A Param box ability column: the longest names (8 letters) and a gap.
 const PARAM_COLUMN_WIDTH: f32 = 110.0;
+/// An equipped ability column: name and P value.
+const ABILITY_COLUMN_WIDTH: f32 = 150.0;
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -131,20 +133,32 @@ fn profile_panel<'a>(
     ]
     .spacing(2)
     .align_x(Alignment::End);
-    // One line: face, name, Noise and version; the White Card's art
-    // (washed out while switched off); the Mega Weapon; max HP and Link
-    // Power at the end.
-    let cards = white_cards::art_grid(loaded, white_cards::set_cards(cart, save.profile_white_card(0)));
-    let cards: Element<'a, Action> = if save.player_white_card_on() {
-        cards
-    } else {
-        iced::widget::stack![cards, brothers::wash()].into()
+    // One line: face, name, Noise and version; the Mega and Giga limits
+    // and the Support card; the Mega Weapon; max HP and Link Power at the
+    // end.
+    let number = |label: String, value: String| -> Element<'a, Action> {
+        row![
+            text(label).size(TEXT_BODY).style(muted_text_style),
+            text(value).size(TEXT_BODY)
+        ]
+        .spacing(8)
+        .into()
     };
+    let mut limits = column![row![
+        number(t!(lang, "sf3-overview-mega"), param.mega.to_string()),
+        number(t!(lang, "sf3-overview-giga"), param.giga.to_string()),
+    ]
+    .spacing(16)]
+    .spacing(6);
+    // Like the game's Param box, no Supt line without a Support.
+    if let Some(card) = param.support {
+        limits = limits.push(number(t!(lang, "sf3-overview-support"), card_name(loaded, card)));
+    }
     container(
         row![
             brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
             lines,
-            cards,
+            limits,
             container(weapon_body(lang, save, cart, editing)).width(Fill),
             hp,
         ]
@@ -190,60 +204,56 @@ fn param_ability<'a>(
     folder::detail_popover_with_issue(inner.into(), None, description, None, note)
 }
 
-/// The Param box: Mega and Giga limits, the Support and the ability
-/// effects, two to a line.
-fn param_panel<'a>(
+/// The abilities frame: the equipped abilities against the Link Power,
+/// a button that shows the game's Param box list of every ability effect
+/// (the Noise Cards' gray while off) under them, and the Noise Cards to
+/// the right.
+fn abilities_frame<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &Save,
     cart: &rom::Assets,
     param: &Param,
+    shown: bool,
 ) -> Element<'a, Action> {
-    let number = |label: String, n: usize| -> Element<'a, Action> {
-        row![
-            text(label).size(TEXT_BODY).style(muted_text_style),
-            text(n.to_string()).size(TEXT_BODY)
-        ]
-        .spacing(8)
-        .into()
-    };
-    let numbers = row![
-        number(t!(lang, "sf3-overview-mega"), param.mega),
-        number(t!(lang, "sf3-overview-giga"), param.giga),
-    ]
-    .spacing(24);
-    let mut body = column![numbers].spacing(6);
-    // Like the game's box, no Supt row without a Support.
-    if let Some(card) = param.support {
-        body = body.push(field(
-            t!(lang, "sf3-overview-support"),
-            text(card_name(loaded, card)).size(TEXT_BODY).into(),
-        ));
-    }
-    let lines: Vec<Element<'a, Action>> = param
-        .abilities
-        .iter()
-        .map(|a| param_ability(lang, save, cart, a, param.noise_on))
-        .collect();
-    if lines.is_empty() {
-        body = body.push(caption(t!(lang, "sf3-overview-none")));
+    let mut left = column![abilities_section(lang, save, cart)].spacing(8);
+    let label = if shown {
+        t!(lang, "sf3-overview-hide-effects")
     } else {
-        let mut grid = column![].spacing(2);
-        let mut lines = lines.into_iter();
-        while let Some(first) = lines.next() {
-            let second: Element<'a, Action> = lines.next().unwrap_or_else(|| Space::new().into());
-            grid = grid.push(row![first, second].spacing(12));
+        t!(lang, "sf3-overview-show-effects")
+    };
+    left = left.push(
+        iced::widget::button(text(label).size(TEXT_CAPTION))
+            .padding([3, 10])
+            .style(widgets::neutral)
+            .on_press(Action::SetOverviewAbilitiesShown(!shown)),
+    );
+    if shown {
+        let lines: Vec<Element<'a, Action>> = param
+            .abilities
+            .iter()
+            .map(|a| param_ability(lang, save, cart, a, param.noise_on))
+            .collect();
+        if lines.is_empty() {
+            left = left.push(caption(t!(lang, "sf3-overview-none")));
+        } else {
+            let mut grid = column![].spacing(2);
+            let mut lines = lines.into_iter();
+            while let Some(first) = lines.next() {
+                let second: Element<'a, Action> = lines.next().unwrap_or_else(|| Space::new().into());
+                grid = grid.push(row![first, second].spacing(12));
+            }
+            left = left.push(grid);
         }
-        body = body.push(container(grid).padding(iced::Padding {
-            top: 6.0,
-            ..Default::default()
-        }));
     }
-    // The Noise Cards to the right of the numbers and abilities.
-    let both = row![body, container(noise_section(lang, loaded, save, cart)).width(Fill)]
+    let both = row![left, container(noise_section(lang, loaded, save, cart)).width(Fill)]
         .spacing(24)
         .align_y(Alignment::Start);
-    panel(t!(lang, "sf3-overview-param"), None, both.into())
+    container(both)
+        .width(Fill)
+        .padding([10, 12])
+        .style(widgets::pane)
+        .into()
 }
 
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
@@ -299,7 +309,7 @@ fn weapon_body<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, e
 
 /// The equipped abilities and their P values, two to a line, against the
 /// Link Power.
-fn abilities_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+fn abilities_section<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
     let joker = abilities::joker(save);
     let equipped: Vec<u16> = save.equipped_abilities().into_iter().filter(|&a| a != 0).collect();
     let p = |id: u16| cart.ability(id).map_or(0, |a| a.capacity as u32);
@@ -327,7 +337,10 @@ fn abilities_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Asset
             .map(|a| a.description.clone())
             .filter(|d| !d.is_empty());
         folder::detail_popover_with_issue(
-            container(inner).padding([2, 0]).width(Fill).into(),
+            container(inner)
+                .padding([2, 0])
+                .width(Length::Fixed(ABILITY_COLUMN_WIDTH))
+                .into(),
             None,
             description,
             abilities::accent(cart, id),
@@ -341,13 +354,20 @@ fn abilities_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Asset
         for pair in equipped.chunks(2) {
             let second: Element<'a, Action> = match pair.get(1) {
                 Some(&id) => cell(id),
-                None => Space::new().width(Fill).into(),
+                None => Space::new().into(),
             };
             grid = grid.push(row![cell(pair[0]), second].spacing(12));
         }
         grid.into()
     };
-    panel(t!(lang, "save-tab-abilities"), Some(total), body)
+    column![
+        row![text(t!(lang, "save-tab-abilities")).size(TEXT_BODY), total]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        body
+    ]
+    .spacing(4)
+    .into()
 }
 
 /// The Noise Cards, a row each as on their tab, then their Noise Hand;
@@ -480,6 +500,7 @@ fn purpose_panel<'a>(
         let inner = row![
             text(format!("{n}x")).size(TEXT_BODY).width(Length::Fixed(20.0)),
             purpose::art_cell(loaded, p),
+            Space::new().width(Length::Fixed(6.0)),
             name,
         ]
         .spacing(4)
@@ -677,15 +698,14 @@ fn brothers_panel<'a>(
     panel(t!(lang, "save-tab-brothers"), None, list.into())
 }
 
-fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -> Element<'a, Action> {
+fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool, shown: bool) -> Element<'a, Action> {
     let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let param = save.param(cart);
     let left = column![
         profile_panel(lang, loaded, save, cart, &param, editing),
-        param_panel(lang, loaded, save, cart, &param),
-        abilities_panel(lang, save, cart),
+        abilities_frame(lang, loaded, save, cart, &param, shown),
     ]
     .spacing(style::PANE_GAP)
     .width(Length::FillPortion(1));
@@ -702,14 +722,14 @@ fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -
         .into()
 }
 
-pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
-    body(lang, loaded, false)
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, shown: bool) -> Element<'a, Action> {
+    body(lang, loaded, false, shown)
 }
 
 /// While editing, the Mega Weapon is picked here; the rest is edited on
 /// its own tab.
-pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
-    body(lang, loaded, true)
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, shown: bool) -> Element<'a, Action> {
+    body(lang, loaded, true, shown)
 }
 
 /// The tab as text: the profile, the Param box, the Mega Weapon, the

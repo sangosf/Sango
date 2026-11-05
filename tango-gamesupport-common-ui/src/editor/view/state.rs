@@ -84,6 +84,8 @@ pub struct RenderOpts {
     pub misc_section: u8,
     /// The Records section's picked boss ([`State::misc_boss`]).
     pub misc_boss: usize,
+    /// [`State::overview_abilities_shown`].
+    pub overview_abilities_shown: bool,
     /// The folder shown ([`State::folder`]).
     pub folder: Option<usize>,
 }
@@ -117,6 +119,9 @@ pub struct State {
     /// The row of Star Force 3's Records section whose Brother Rankings
     /// are shown.
     pub misc_boss: usize,
+    /// Whether Star Force 3's Overview lists its ability effects (the
+    /// game's Param box list), hidden behind a button at first.
+    pub overview_abilities_shown: bool,
     pub body_scroll_id: iced::widget::Id,
     /// Id of the sub-tab strip scrollable, so [`Action::SelectTab`] can
     /// `snap_to` it (resetting its horizontal scroll to the start, in lockstep
@@ -295,6 +300,7 @@ impl State {
             brother_folders_advanced: false,
             misc_section: 0,
             misc_boss: 0,
+            overview_abilities_shown: false,
             body_scroll_id: iced::widget::Id::unique(),
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
@@ -541,6 +547,7 @@ impl State {
         self.brother_folders_advanced = other.brother_folders_advanced;
         self.misc_section = other.misc_section;
         self.misc_boss = other.misc_boss;
+        self.overview_abilities_shown = other.overview_abilities_shown;
         self.library_sort = other.library_sort;
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
@@ -752,6 +759,10 @@ impl State {
             }
             Action::SetMiscSection(section) => {
                 self.misc_section = *section;
+                iced::Task::none()
+            }
+            Action::SetOverviewAbilitiesShown(shown) => {
+                self.overview_abilities_shown = *shown;
                 iced::Task::none()
             }
             Action::SelectMiscBoss(boss) => {
@@ -1107,6 +1118,7 @@ impl State {
                     brother_folders_advanced: self.brother_folders_advanced,
                     misc_section: self.misc_section,
                     misc_boss: self.misc_boss,
+                    overview_abilities_shown: self.overview_abilities_shown,
                     folder: self.folder,
                 };
                 // Only a copy that actually produced text earns the

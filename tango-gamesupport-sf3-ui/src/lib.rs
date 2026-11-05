@@ -82,7 +82,7 @@ impl GameSaveEditor for Ui {
         opts: RenderOpts,
     ) -> iced::Element<'a, Action> {
         match tab {
-            Tab::Overview => overview::render(lang, loaded),
+            Tab::Overview => overview::render(lang, loaded, opts.overview_abilities_shown),
             Tab::Abilities => abilities::render(lang, loaded),
             Tab::NoiseCards => noise_cards::render(lang, loaded),
             Tab::Brothers => brothers::render(lang, loaded),
@@ -105,7 +105,7 @@ impl GameSaveEditor for Ui {
         state: &'a State,
     ) -> iced::Element<'a, Action> {
         match tab {
-            Tab::Overview => overview::render_edit(lang, loaded),
+            Tab::Overview => overview::render_edit(lang, loaded, state.overview_abilities_shown),
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
             Tab::Brothers => brothers::render_edit(lang, loaded, state),

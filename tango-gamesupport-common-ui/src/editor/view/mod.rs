@@ -430,6 +430,7 @@ pub fn view<'a>(
                     brother_folders_advanced: state.brother_folders_advanced,
                     misc_section: state.misc_section,
                     misc_boss: state.misc_boss,
+                    overview_abilities_shown: state.overview_abilities_shown,
                     folder: state.folder,
                 };
                 let fills = loaded.save_editor.render_fills(active, &opts);

@@ -52,6 +52,9 @@ pub enum Action {
     /// Switch Star Force 3's Miscellaneous tab between its sections
     /// ([`super::State::misc_section`]).
     SetMiscSection(u8),
+    /// Show or hide Star Force 3's Overview ability list
+    /// ([`super::State::overview_abilities_shown`]).
+    SetOverviewAbilitiesShown(bool),
     /// Pick the boss whose Brother Rankings Star Force 3's Records section
     /// shows ([`super::State::misc_boss`]).
     SelectMiscBoss(usize),
