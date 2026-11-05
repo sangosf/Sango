@@ -331,6 +331,9 @@ const SLOT_HOLDS: usize = 6;
 /// whether the slot is used (u8), set for every kind (`func_02028ccc`).
 const BROTHER_CARDS: usize = 0xc7c;
 const BROTHER_CARD_BASE: u16 = 0x500;
+/// After the 6 Brother card entries: the folder screen's White Card
+/// switch ([`Save::player_white_card_on`]).
+const WHITE_CARD_ON: usize = BROTHER_CARDS + 0x18;
 /// A real Brother's +0x64: 1 once it is a Brother (if it was 0).
 const PROFILE_BROTHER_MARK: usize = 0x64;
 /// The BCD Access Port servers: 1-32 Satellite Server LV1-32, 33-56
@@ -653,11 +656,6 @@ const PROFILE_VERSION: usize = 0x67;
 /// empty one); numbers past the table give set 0 (RE notes
 /// `docs/save.md`, `WhiteCard_GetCards`).
 const PROFILE_WHITE_CARD: usize = 0x69;
-/// The White Card set an event last rolled (see
-/// [`Save::kept_player_white_card`]).
-const LAST_WHITE_CARD: usize = 0x3d17;
-/// The last White Card set (0x61 and up give the empty set 0).
-const MAX_WHITE_CARD_SET: u8 = 0x60;
 
 /// A save text char: 0xff in the high byte and the char's code - 0x20
 /// in the low byte. The codes are ASCII's from 0x21 to 0x7e, except 0x5c
@@ -1129,37 +1127,17 @@ impl Save {
         self.edited = true;
     }
 
-    /// Whether Mega Man has a White Card. The game has no switch: it
-    /// tests his set number against 0 (RJ US `func_0202c66c`, the folder
-    /// screen), and a new game starts with 0, the empty set.
+    /// The folder screen's White Card switch (save +0xc94, 1 on, 0 off;
+    /// RJ US ov112 `func_0202c62c` writes it, `func_0202c734` reads it):
+    /// off, Mega Man's own White Card cards stay out of his folder
+    /// (`func_0202c684`) while his set is kept. One switch for all folders.
     pub fn player_white_card_on(&self) -> bool {
-        self.profile_white_card(0) != 0
+        self.data[WHITE_CARD_ON] != 0
     }
 
-    /// The set kept for turning Mega Man's White Card back on: save
-    /// +0x3d17, where the game rolls the set an event gives before writing
-    /// it to his profile (`func_0202da38`, 1-0x2c; read by `func_0202da74`
-    /// only right before that write). `None` unless it is a set (1-0x60).
-    pub fn kept_player_white_card(&self) -> Option<u8> {
-        let set = self.data[LAST_WHITE_CARD];
-        (1..=MAX_WHITE_CARD_SET).contains(&set).then_some(set)
-    }
-
-    /// Turn Mega Man's White Card off (set 0, as on a new game, keeping
-    /// the set at +0x3d17) or back on (the kept set, or set 1 without one).
     pub fn set_player_white_card_on(&mut self, on: bool) {
-        let set = self.profile_white_card(0);
-        if on {
-            if set == 0 {
-                let kept = self.kept_player_white_card().unwrap_or(1);
-                self.set_profile_white_card(0, kept);
-            }
-        } else if set != 0 {
-            if (1..=MAX_WHITE_CARD_SET).contains(&set) {
-                self.data[LAST_WHITE_CARD] = set;
-            }
-            self.set_profile_white_card(0, 0);
-        }
+        self.data[WHITE_CARD_ON] = on as u8;
+        self.edited = true;
     }
 
     /// A profile's number field, as the save holds it.
@@ -2870,22 +2848,16 @@ mod tests {
     }
 
     #[test]
-    fn player_white_card_turns_off_and_back_on() {
+    fn player_white_card_switch_keeps_the_set() {
         let mut data = vec![0u8; DATA_SIZE];
         data[Save::profile(0) + PROFILE_WHITE_CARD] = 0x3a;
+        data[0xc94] = 1;
         let mut save = Save::new(&flash_with(&data)).unwrap();
         assert!(save.player_white_card_on());
         save.set_player_white_card_on(false);
-        assert_eq!(save.profile_white_card(0), 0);
-        assert_eq!(save.kept_player_white_card(), Some(0x3a));
+        assert_eq!((save.data[0xc94], save.profile_white_card(0)), (0, 0x3a));
         save.set_player_white_card_on(true);
-        assert_eq!(save.profile_white_card(0), 0x3a);
-        // Nothing kept: set 1.
-        save.data[LAST_WHITE_CARD] = 0;
-        save.set_player_white_card_on(false);
-        save.data[LAST_WHITE_CARD] = 0;
-        save.set_player_white_card_on(true);
-        assert_eq!(save.profile_white_card(0), 1);
+        assert_eq!(save.data[0xc94], 1);
     }
 
     #[test]

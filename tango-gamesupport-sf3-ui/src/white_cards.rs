@@ -116,7 +116,8 @@ fn set_cards_or_none<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cart: 
 }
 
 /// Whether a profile holds a White Card the game reads: Mega Man's
-/// while turned on, a real Brother's or an Opponent Noise's.
+/// while the folder's White Card switch is on, a real Brother's or an
+/// Opponent Noise's.
 fn holds_profile(save: &Save, profile: usize) -> bool {
     match profile {
         0 => save.player_white_card_on(),
@@ -124,18 +125,12 @@ fn holds_profile(save: &Save, profile: usize) -> bool {
     }
 }
 
-/// Whether this is Mega Man's row with his White Card turned off: it
-/// shows the set kept for turning it back on, washed out, and takes no
-/// set.
-fn player_off(save: &Save, profile: usize) -> bool {
-    profile == 0 && !save.player_white_card_on()
-}
-
-/// Whether a profile's set can be edited: one the game reads, or a BCD
-/// Access Port slot's, which the game doesn't read but keeps for when the
-/// slot holds a Brother again (washed out, see [`washed_out`]).
+/// Whether a profile's set can be edited: one the game reads, or one it
+/// keeps but doesn't read (washed out, see [`washed_out`]): Mega Man's
+/// with the White Card switch off, a BCD Access Port slot's for when the
+/// slot holds a Brother again.
 fn editable_profile(save: &Save, profile: usize) -> bool {
-    holds_profile(save, profile) || save.brother_kind(profile) == SERVER
+    profile == 0 || holds_profile(save, profile) || save.brother_kind(profile) == SERVER
 }
 
 /// `content` washed out the way a set row nothing can take is.
@@ -170,9 +165,7 @@ fn profile_row<'a>(
         .style(muted_text_style)
         .wrapping(text::Wrapping::None)
         .width(Length::Fixed(OWNER_WIDTH));
-    let body: Element<'a, Action> = if player_off(save, profile) {
-        set_cards_or_none(lang, loaded, cart, save.kept_player_white_card().unwrap_or(0))
-    } else if !editable_profile(save, profile) {
+    let body: Element<'a, Action> = if !editable_profile(save, profile) {
         text(format!("— {}", kind_label(lang, save.brother_kind(profile))))
             .size(TEXT_BODY)
             .style(muted_text_style)
