@@ -668,16 +668,19 @@ fn brother_row<'a>(
     // Opponent Noise and server cards; Brothers and empty slots put the
     // count of slots the row stands for there, a Brother's face pushed to
     // its right edge, lined up with the cards' edge.
-    // Where the cards' picture visibly ends (its last column with an
-    // opaque pixel), so the face's right edge meets theirs.
-    let card_width = cart.access_card(false).map_or(80, |p| {
-        p.enumerate_pixels()
+    // The cards are drawn whole (80 px), but their last columns are
+    // transparent: a Brother's face ends where they visibly end.
+    let (card_width, visible_width) = cart.access_card(false).map_or((80, 80), |p| {
+        let visible = p
+            .enumerate_pixels()
             .filter(|(_, _, px)| px.0[3] != 0)
             .map(|(x, _, _)| x + 1)
             .max()
-            .unwrap_or(p.width())
+            .unwrap_or(p.width());
+        (p.width(), visible)
     });
-    let column_width = Length::Fixed(card_width as f32 / widgets::pixel_scale());
+    let scale = widgets::pixel_scale();
+    let column_width = Length::Fixed(card_width as f32 / scale);
     let face: Element<'a, Action> = match look.slot {
         BrotherSlot::OpponentNoise(_) | BrotherSlot::Server(_) => container(face).width(column_width).into(),
         _ => row![
@@ -687,7 +690,8 @@ fn brother_row<'a>(
             text(format!("{}×", slots.len())).size(TEXT_BODY),
             Space::new().width(Fill),
             Space::new().width(Length::Fixed(12.0)),
-            face
+            face,
+            Space::new().width(Length::Fixed((card_width - visible_width) as f32 / scale)),
         ]
         .width(column_width)
         .align_y(Alignment::Center)
