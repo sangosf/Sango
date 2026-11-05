@@ -295,6 +295,7 @@ sf3-brothers-to-team-done = Every Brother is already in your team
 sf3-brothers-to-team-no-name = Your profile has no team name to give them
 brother-team-bonus-tip = The Brother counts as on your team when the team names match and this option is ticked
 brother-enabled-in-folder = Enabled in folder
+sf3-brothers-enabled-in-folder = Brothers enabled in folder:
 sf3-turned-on = Turned On
 sf3-purposes-turned-on-tip = The game's Purpose Card switch: off, no Purpose applies
 sf3-player-white-card-turned-on = Player White Cards Turned On

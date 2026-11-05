@@ -365,29 +365,16 @@ fn link_power_given(save: &Save, profile: usize) -> u16 {
     save.profile_number(profile, ProfileNumber::LinkPowerGiven).min(ProfileNumber::LinkPowerGiven.max())
 }
 
-/// The folder screen's switch for a slot's Brother card: a tick, its
-/// meaning on hover (`beside`: written after it instead). It changes the
-/// save, so it only ticks while editing.
-fn folder_tick<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, editing: bool, beside: bool) -> Element<'a, Action> {
-    let mut tick = iced::widget::checkbox(save.brother_card_on(slot))
-        .size(TEXT_CAPTION)
-        .text_size(TEXT_CAPTION)
-        .style(widgets::chunky_checkbox);
-    if beside {
-        tick = tick.label(t!(lang, "brother-enabled-in-folder")).size(TEXT_BODY).text_size(TEXT_BODY);
-    }
-    if editing {
-        tick = tick.on_toggle(move |on| Action::Game(Arc::new(SetBrotherCardOn(slot, on))));
-    }
-    if beside {
-        return tick.into();
-    }
-    tooltip(
-        tick,
-        container(text(t!(lang, "brother-enabled-in-folder")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-        tooltip::Position::Bottom,
-    )
-    .into()
+/// A Brother page's switch for the slot's Brother card in folders
+/// (the Brother tab's bar has all six): a tick with its words beside it.
+fn folder_tick<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
+    iced::widget::checkbox(save.brother_card_on(slot))
+        .label(t!(lang, "brother-enabled-in-folder"))
+        .size(TEXT_BODY)
+        .text_size(TEXT_BODY)
+        .style(widgets::chunky_checkbox)
+        .on_toggle(move |on| Action::Game(Arc::new(SetBrotherCardOn(slot, on))))
+        .into()
 }
 
 /// Brother slot `slot` (1-6): its Noise face, its name, team and the Link
@@ -400,11 +387,11 @@ fn brother_card<'a>(
     slot: usize,
     editing: bool,
 ) -> Element<'a, Action> {
-    // A slot whose Brother card is off in folders: the tick, then the
+    // A slot whose Brother card is off in folders (the bar's ticks): the
     // whole card washed out.
     let dimmed = save.has_brother_card(slot) && !save.brother_card_on(slot);
     let dim = |e: Element<'a, Action>| if dimmed { washed_out(e) } else { e };
-    let label: Element<'a, Action> = if rogue_brother(save, slot) {
+    let title: Element<'a, Action> = if rogue_brother(save, slot) {
         row![caption(t!(lang, "brother-slot", slot = slot as i64)), rogue_warning(lang)]
             .spacing(4)
             .align_y(Alignment::Center)
@@ -412,19 +399,9 @@ fn brother_card<'a>(
     } else {
         caption(t!(lang, "brother-slot", slot = slot as i64))
     };
-    let title: Element<'a, Action> = if save.has_brother_card(slot) {
-        row![label, folder_tick(lang, save, slot, editing, false)]
-            .spacing(6)
-            .align_y(Alignment::Center)
-            .into()
-    } else {
-        label
-    };
     let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
     let card = |version, pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>| {
-        let mut lines = lines.into_iter();
-        let title = lines.next();
-        let lines: Vec<_> = title.into_iter().chain(lines.map(dim)).collect();
+        let lines = lines.into_iter().map(dim).collect();
         card(lang, save, cart, slot, editing, version, pictures.into_iter().map(dim).collect(), lines, dimmed)
     };
     match save.brother_slot(slot) {
@@ -1057,7 +1034,7 @@ fn page<'a>(
 ) -> Element<'a, Action> {
     let title =
         if profile == 0 { t!(lang, "brother-mega-man") } else { t!(lang, "brother-slot", slot = profile as i64) };
-    let mut header = row![
+    let header = row![
         button(text(format!("← {}", t!(lang, "brother-back"))).size(TEXT_BODY))
             .on_press(Action::SelectBrother(None))
             .padding(style::CONTROL_PADDING)
@@ -1066,10 +1043,7 @@ fn page<'a>(
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    // The slot's Brother card switch, after its number.
-    if save.has_brother_card(profile) {
-        header = header.push(folder_tick(lang, save, profile, true, true));
-    }
+
     // The editor body takes the full height and doesn't scroll by
     // itself, so the fields go in an editor pane, which does.
     let pane = move |body: Element<'a, Action>| {
@@ -1090,6 +1064,10 @@ fn page<'a>(
     let mut fields = column![].spacing(12);
     let holds = if profile == 0 { BrotherSlot::Brother } else { save.brother_slot(profile) };
     if profile != 0 {
+        // The slot's Brother card switch first, above its type.
+        if save.has_brother_card(profile) {
+            fields = fields.push(folder_tick(lang, save, profile));
+        }
         fields = fields.push(field_row(
             t!(lang, "brother-field-slot"),
             t!(lang, "brother-hint-slot"),
