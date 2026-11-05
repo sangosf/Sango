@@ -29,9 +29,10 @@ use crate::purpose::owner_label;
 const TIME_KEY: u32 = 0x2000;
 const NAME_WIDTH: f32 = 120.0;
 const PART_WIDTH: f32 = 52.0;
-/// The Record screen shows times up to 9:59:99 (`func_ov127_021672d0`
-/// shows anything slower as 9:59:99), so the editor goes no higher.
-const MAX_MINUTES: u32 = 9;
+/// The minutes field's top. The Record screen shows at most 9:59:99
+/// (`func_ov127_021672d0` shows anything slower as that); the save holds
+/// more, and the Times pane says so.
+const MAX_MINUTES: u32 = 59;
 /// The time a profile gets when "Has a time" is ticked: 9:59:99, the
 /// slowest the Record screen shows, so the GA keeps its lowest damage
 /// until a time is typed.
@@ -278,7 +279,7 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
                 };
                 let key = |part: u32| TIME_KEY + 3 * profile as u32 + part;
                 line = line
-                    .push(edit_number_field(key(0), m.min(MAX_MINUTES), MAX_MINUTES, edit, Length::Fixed(PART_WIDTH), set(0)))
+                    .push(edit_number_field(key(0), m, MAX_MINUTES, edit, Length::Fixed(PART_WIDTH), set(0)))
                     .push(text(":").size(TEXT_BODY))
                     .push(two_digit_field(key(1), s, 59, edit, set(1)))
                     .push(text(":").size(TEXT_BODY))
@@ -388,7 +389,14 @@ pub fn render<'a>(
     let side = container(
         column![
             column![
-                text(side_title).size(TEXT_BODY),
+                row![
+                    text(side_title).size(TEXT_BODY),
+                    text(if edit.is_some() { t!(lang, "sf3-records-times-cap") } else { String::new() })
+                        .size(TEXT_CAPTION)
+                        .style(muted_text_style),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
                 text(boss.name.clone()).size(TEXT_CAPTION).style(muted_text_style),
             ]
             .spacing(2),
