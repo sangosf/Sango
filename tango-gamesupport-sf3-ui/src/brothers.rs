@@ -34,7 +34,6 @@ use tango_gamesupport_sf3_dataview::version_icons;
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
-use crate::white_cards::washed_out;
 use crate::window_overlay::window_overlay;
 
 /// Rogue's Noise form number.
@@ -284,7 +283,6 @@ fn card<'a>(
     lines: Vec<Element<'a, Action>>,
     dimmed: bool,
 ) -> Element<'a, Action> {
-    let dim = |e: Element<'a, Action>| if dimmed { washed_out(e) } else { e };
     let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
     // A card with a picture has it, and its lines, in the middle of its
     // height.
@@ -299,10 +297,10 @@ fn card<'a>(
         _ if editing => card_noise_input(lang, save, profile),
         _ => caption(noise_label(lang, save.profile_noise(profile))),
     };
-    layers = layers.push(container(dim(top_right)).align_right(Fill));
+    layers = layers.push(container(top_right).align_right(Fill));
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
     if let Some(version) = version {
-        corner = corner.push(dim(version_icon(cart, version, 1.0)));
+        corner = corner.push(version_icon(cart, version, 1.0));
     }
     if editing {
         corner = corner.push(corner_button(
@@ -312,12 +310,34 @@ fn card<'a>(
         ));
     }
     layers = layers.push(container(corner).align_right(Fill).align_bottom(Fill));
-    container(layers)
+    let card = container(layers)
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
         .padding([CARD_PADDING, 12.0])
-        .style(widgets::pane)
-        .into()
+        .style(widgets::pane);
+    if !dimmed {
+        return card.into();
+    }
+    // One wash over the whole card, its rounded corners too, so nothing
+    // shows through at the edges or between the pictures and text.
+    stack![
+        card,
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 0.6,
+                    ..theme.palette().background
+                })),
+                border: iced::Border {
+                    radius: 4.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+    ]
+    .into()
 }
 
 fn caption<'a>(label: String) -> Element<'a, Action> {
@@ -399,7 +419,6 @@ fn brother_card<'a>(
     // A slot whose Brother card is off in folders (the tick under its
     // copy and paste buttons): the whole card washed out.
     let dimmed = save.has_brother_card(slot) && !save.brother_card_on(slot);
-    let dim = |e: Element<'a, Action>| if dimmed { washed_out(e) } else { e };
     let title: Element<'a, Action> = if rogue_brother(save, slot) {
         row![caption(t!(lang, "brother-slot", slot = slot as i64)), rogue_warning(lang)]
             .spacing(4)
@@ -410,8 +429,7 @@ fn brother_card<'a>(
     };
     let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
     let card = |version, pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>| {
-        let lines = lines.into_iter().map(dim).collect();
-        card(lang, save, cart, slot, editing, version, pictures.into_iter().map(dim).collect(), lines, dimmed)
+        card(lang, save, cart, slot, editing, version, pictures, lines, dimmed)
     };
     match save.brother_slot(slot) {
         BrotherSlot::Brother => {
@@ -587,16 +605,22 @@ fn with_copy_paste<'a>(
     );
     // Beside a Brother slot's card: the buttons, and under them the slot's
     // switch for its card in folders.
+    // The tick takes a button's slot: as tall as one, centred in it, so
+    // the three are evenly spaced from the card's top.
     let buttons = |copy, paste| {
         let mut buttons = column![copy, paste].spacing(4).align_x(Alignment::Center);
         if save.has_brother_card(profile) {
-            buttons = buttons.push(folder_tick(lang, save, profile, false));
+            buttons = buttons.push(
+                container(folder_tick(lang, save, profile, false))
+                    .height(Length::Fixed(BELOW_HEIGHT))
+                    .center_y(Length::Fixed(BELOW_HEIGHT)),
+            );
         }
         buttons
     };
     match beside {
-        Beside::Left => row![buttons(copy, paste), card].spacing(6).align_y(Alignment::Center).into(),
-        Beside::Right => row![card, buttons(copy, paste)].spacing(6).align_y(Alignment::Center).into(),
+        Beside::Left => row![buttons(copy, paste), card].spacing(6).align_y(Alignment::Start).into(),
+        Beside::Right => row![card, buttons(copy, paste)].spacing(6).align_y(Alignment::Start).into(),
         // As much room above the card as the buttons take below, so the
         // card stays where it is without them.
         Beside::Below => column![

@@ -134,7 +134,7 @@ fn editable_profile(save: &Save, profile: usize) -> bool {
 }
 
 /// `content` washed out the way a set row nothing can take is.
-pub(crate) fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
+fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
     stack![
         content,
         container(Space::new())
