@@ -463,9 +463,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let inner = row![suit, icon, rest]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
-            .align_y(Alignment::Center)
-            .padding([3, 12]);
-        let row = edit_row_wrap(container(inner).into(), accent(card), i, None);
+            .align_y(Alignment::Center);
+        let row = edit_row_wrap(container(inner).padding([3, 12]).into(), accent(card), i, None);
         list = list.push(with_description(loaded, cart, card, None, None, row));
     }
     let cards = container(column![header, list])
@@ -517,9 +516,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 let inner = row![suit, icon, label, remove_button(set(rest))]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
-                    .align_y(Alignment::Center)
-                    .padding([3, 12]);
-                let inner = with_description(loaded, cart, card, None, None, inner.into());
+                    .align_y(Alignment::Center);
+                let inner = with_description(loaded, cart, card, None, None, container(inner).padding([3, 12]).into());
                 edit_row_wrap(inner, accent(card), slot, Some(drag_handle()))
             }
             None => {
@@ -530,10 +528,9 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 ]
                 .spacing(8)
                 .height(Length::Fixed(ROW_HEIGHT))
-                .align_y(Alignment::Center)
-                .padding([3, 12]);
+                .align_y(Alignment::Center);
                 edit_row_wrap(
-                    inner.into(),
+                    container(inner).padding([3, 12]).into(),
                     None,
                     slot,
                     Some(Space::new().width(Length::Fixed(16.0)).into()),
