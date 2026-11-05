@@ -250,9 +250,10 @@ pub struct EditState {
     /// ([`super::edit_number_field`]). It shows empty instead of 0 until
     /// a digit is typed or the field loses focus.
     pub emptied_field: Option<u32>,
-    /// A game editor's padded field with focus: its key. It shows its
-    /// number unpadded while typed in, padded ("01") once it loses focus.
-    pub focused_field: Option<u32>,
+    /// A game editor's field being typed in that shows its text exactly
+    /// as typed ("0", "01"), not the value it wrote: its key and text.
+    /// Dropped when it loses focus.
+    pub field_draft: Option<(u32, String)>,
 }
 
 impl EditState {
@@ -1014,9 +1015,10 @@ impl State {
                 }
                 iced::Task::none()
             }
-            Action::FocusField(key) => {
+            // The edit, if any, is the outcome's.
+            Action::TypeField(key, typed, _) => {
                 if let Some(e) = self.editing.as_mut() {
-                    e.focused_field = Some(*key);
+                    e.field_draft = Some((*key, typed.clone()));
                 }
                 iced::Task::none()
             }
@@ -1024,8 +1026,8 @@ impl State {
             // Only that field's marks: the next field may have taken focus first.
             Action::FieldBlurred(key, _) => {
                 if let Some(e) = self.editing.as_mut() {
-                    if e.focused_field == Some(*key) {
-                        e.focused_field = None;
+                    if e.field_draft.as_ref().is_some_and(|(k, _)| k == key) {
+                        e.field_draft = None;
                     }
                     if e.emptied_field == Some(*key) {
                         e.emptied_field = None;
@@ -1346,6 +1348,7 @@ impl State {
             // ----- Game-specific editors -----
             Action::Game(e) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             Action::FieldBlurred(_, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
+            Action::TypeField(_, _, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             // ----- Auto Battle Data editor -----
             Action::SetChipUseCount { id, count } => {
                 Some(Outcome::Edit(Edit::AutoBattleData(AutoBattleDataEdit::SetUseCount {

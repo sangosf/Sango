@@ -289,40 +289,41 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
     column(lines).spacing(10).into()
 }
 
-/// A seconds or hundredths field, padded to two digits ("01") as the
-/// game writes them while it doesn't have focus. While typed in it
-/// works like [`edit_number_field`] (the Link Power fields): the number
-/// as typed, empty when emptied, and an emptied field takes 0 ("00") only
-/// when it loses focus.
+/// A seconds or hundredths field. It's a time, so it keeps the digits
+/// as typed while it has focus ("0", then "01"; at most two), and shows
+/// them padded ("01") once it loses focus. Emptied, it stays empty while
+/// typed in and takes 0 ("00") when it loses focus.
 fn two_digit_field<'a>(
     key: u32,
     value: u32,
     max: u32,
     edit: &EditState,
-    on_value: impl Fn(u32) -> Action + Clone + 'a,
+    on_value: impl Fn(u32) -> Action + 'a,
 ) -> Element<'a, Action> {
-    let shown = if edit.emptied_field == Some(key) {
-        String::new()
-    } else if edit.focused_field == Some(key) {
-        value.to_string()
-    } else {
-        format!("{value:02}")
+    let draft = edit.field_draft.as_ref().filter(|(k, _)| *k == key).map(|(_, t)| t.clone());
+    let shown = draft.clone().unwrap_or_else(|| format!("{value:02}"));
+    let edit_of = |action: Action| match action {
+        Action::Game(e) => Some(e),
+        _ => None,
     };
-    let set = on_value.clone();
-    let blur = match (edit.emptied_field == Some(key), on_value(0)) {
-        (true, Action::Game(zero)) => Action::FieldBlurred(key, Some(zero)),
-        _ => Action::FieldBlurred(key, None),
-    };
+    // Only an emptied field writes on blur: its 0.
+    let blur = Action::FieldBlurred(key, draft.as_deref().filter(|t| t.is_empty()).and_then(|_| edit_of(on_value(0))));
     text_input("00", &shown)
         .on_input(move |typed| {
-            let digits: String = typed.chars().filter(|c| c.is_ascii_digit()).take(10).collect();
-            if digits.is_empty() {
-                Action::EmptyField(Some(key))
-            } else {
-                set(digits.parse::<u64>().unwrap_or(u64::MAX).min(max as u64) as u32)
+            let mut digits: String = typed.chars().filter(|c| c.is_ascii_digit()).collect();
+            if digits.len() > 2 {
+                // Typed on past two digits: the last two.
+                digits = digits[digits.len() - 2..].to_string();
             }
+            if digits.is_empty() {
+                return Action::TypeField(key, digits, None);
+            }
+            let typed_value = digits.parse::<u32>().unwrap_or(0);
+            if typed_value > max {
+                digits = max.to_string();
+            }
+            Action::TypeField(key, digits, edit_of(on_value(typed_value.min(max))))
         })
-        .on_focus(Action::FocusField(key))
         .on_blur(blur)
         .padding(style::CONTROL_PADDING)
         .size(TEXT_BODY)
