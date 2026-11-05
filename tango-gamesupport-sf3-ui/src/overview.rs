@@ -80,20 +80,6 @@ fn field<'a>(label: String, value: Element<'a, Action>) -> Element<'a, Action> {
     .into()
 }
 
-/// A thin line between the parts of a panel.
-fn divider<'a>() -> Element<'a, Action> {
-    container(Space::new())
-        .width(Fill)
-        .height(Length::Fixed(1.0))
-        .style(|theme: &iced::Theme| container::Style {
-            background: Some(iced::Background::Color(
-                theme.extended_palette().background.strong.color,
-            )),
-            ..Default::default()
-        })
-        .into()
-}
-
 /// The "Turned off" mark beside a panel title.
 fn off_mark<'a>(lang: &LanguageIdentifier, on: bool) -> Option<Element<'a, Action>> {
     (!on).then(|| caption(t!(lang, "sf3-overview-off")))
@@ -138,22 +124,25 @@ fn profile_panel<'a>(
     ]
     .spacing(2)
     .align_x(Alignment::End);
-    let top = row![
-        brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
-        container(lines).width(Fill),
-        hp,
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center);
+    // One line: face, name, Noise and version; the White Card's art
+    // (washed out while switched off); the Mega Weapon; max HP and Link
+    // Power at the end.
+    let cards = white_cards::art_grid(loaded, white_cards::set_cards(cart, save.profile_white_card(0)));
+    let cards: Element<'a, Action> = if save.player_white_card_on() {
+        cards
+    } else {
+        iced::widget::stack![cards, brothers::wash()].into()
+    };
     container(
-        column![
-            top,
-            divider(),
-            white_card_body(lang, loaded, save, cart),
-            divider(),
-            weapon_body(lang, save, cart, editing),
+        row![
+            brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
+            lines,
+            cards,
+            container(weapon_body(lang, save, cart, editing)).width(Fill),
+            hp,
         ]
-        .spacing(10),
+        .spacing(16)
+        .align_y(Alignment::Center),
     )
     .width(Fill)
     .padding([10, 12])
@@ -290,36 +279,6 @@ fn weapon_body<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, e
             );
         }
     }
-    body.into()
-}
-
-/// Mega Man's White Card: its four cards and their names, gray when his
-/// White Card is switched off.
-fn white_card_body<'a>(
-    lang: &LanguageIdentifier,
-    loaded: &'a OpenSave,
-    save: &Save,
-    cart: &rom::Assets,
-) -> Element<'a, Action> {
-    let cards = white_cards::set_cards(cart, save.profile_white_card(0));
-    let on = save.player_white_card_on();
-    let names: Element<'a, Action> = if white_cards::is_empty(&cards) {
-        caption(t!(lang, "white-cards-none"))
-    } else {
-        let [top, bottom] = white_cards::name_lines(loaded, &cards);
-        let line = |s: String| -> Element<'a, Action> {
-            let t: iced::widget::Text<'a> = text(s).size(TEXT_BODY);
-            if on {
-                t.into()
-            } else {
-                t.style(muted_text_style).into()
-            }
-        };
-        column![line(top), line(bottom)].spacing(2).into()
-    };
-    let body = row![white_cards::art_grid(loaded, cards), container(names).width(Fill)]
-        .spacing(12)
-        .align_y(Alignment::Center);
     body.into()
 }
 
@@ -484,14 +443,11 @@ fn purpose_panel<'a>(
             name.into()
         };
         let inner = row![
-            text(format!("{n}x"))
-                .size(TEXT_CAPTION)
-                .style(muted_text_style)
-                .width(Length::Fixed(22.0)),
+            text(format!("{n}x")).size(TEXT_BODY).width(Length::Fixed(20.0)),
             purpose::art_cell(loaded, p),
             name,
         ]
-        .spacing(8)
+        .spacing(4)
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);
         let issue = (!counts).then(|| t!(lang, "purpose-off-team"));
@@ -537,67 +493,108 @@ fn class_icon<'a>(loaded: &'a OpenSave, card: Option<u16>) -> Element<'a, Action
     )
 }
 
-/// Brother slot `slot`: face, name and Noise (or what the slot holds),
-/// then its White Card and, for a real Brother, the Mega and Giga of
-/// his folder.
+/// What a Brother row shows besides the name: Brothers alike in all of
+/// it share one row, their names joined.
+#[derive(PartialEq)]
+struct BrotherLook {
+    slot: BrotherSlot,
+    noise: u8,
+    white_card: Option<[u16; 4]>,
+    mega: Option<u16>,
+    giga: Option<u16>,
+    off_in_folder: bool,
+}
+
+fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize) -> BrotherLook {
+    let real = save.brother_kind(slot) == REAL_BROTHER;
+    let with_profile = matches!(
+        save.brother_slot(slot),
+        BrotherSlot::Brother | BrotherSlot::OpponentNoise(_)
+    );
+    BrotherLook {
+        slot: save.brother_slot(slot),
+        noise: if with_profile { save.profile_noise(slot) } else { 0 },
+        white_card: white_cards::holds_profile(save, slot)
+            .then(|| white_cards::set_cards(cart, save.profile_white_card(slot))),
+        mega: real
+            .then(|| brother_folders::class_card(loaded, save, slot, ChipClass::Mega))
+            .flatten(),
+        giga: real
+            .then(|| brother_folders::class_card(loaded, save, slot, ChipClass::Giga))
+            .flatten(),
+        off_in_folder: save.has_brother_card(slot) && !save.brother_card_on(slot),
+    }
+}
+
+/// One row for the Brother slots `slots`, all alike ([`BrotherLook`]):
+/// face or card, their names (or what the slots hold, with a count),
+/// their White Card and, for real Brothers, the Mega and Giga of their
+/// folders.
 fn brother_row<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &Save,
     cart: &rom::Assets,
-    slot: usize,
+    slots: &[usize],
+    look: &BrotherLook,
 ) -> Element<'a, Action> {
-    let kind = save.brother_kind(slot);
-    let slot_label = caption(t!(lang, "brother-slot", slot = slot as i64));
-    let mut lines = column![slot_label].spacing(2);
-    let named = |lines: iced::widget::Column<'a, Action>| {
-        let name = save.profile_text(slot, ProfileText::Name);
-        lines.push(
-            text(if name.is_empty() {
-                t!(lang, "brother-no-name")
-            } else {
-                name
+    let first = slots[0];
+    let names = || {
+        let names: Vec<String> = slots
+            .iter()
+            .map(|&s| {
+                let name = save.profile_text(s, ProfileText::Name);
+                if name.is_empty() {
+                    t!(lang, "brother-no-name")
+                } else {
+                    name
+                }
             })
-            .size(TEXT_BODY),
-        )
+            .collect();
+        text(names.join(", ")).size(TEXT_BODY)
     };
+    let count = |label: String| {
+        if slots.len() > 1 {
+            format!("{}x {label}", slots.len())
+        } else {
+            label
+        }
+    };
+    let mut lines = column![].spacing(2);
     // Each slot type drawn as the Brother tab draws it: a Brother's Noise
     // face (one screen pixel per picture pixel), an Opponent Noise's or a
     // server's card from the Brother screen.
-    let face: Element<'a, Action> = match save.brother_slot(slot) {
+    let face: Element<'a, Action> = match look.slot {
         BrotherSlot::Brother => {
-            lines = named(lines).push(caption(brothers::noise_label(lang, save.profile_noise(slot))));
-            brothers::art(
-                Some(cart),
-                Art::Portrait,
-                save.profile_noise(slot),
-                1.0 / widgets::pixel_scale(),
-            )
+            lines = lines
+                .push(names())
+                .push(caption(brothers::noise_label(lang, look.noise)));
+            brothers::art(Some(cart), Art::Portrait, look.noise, 1.0 / widgets::pixel_scale())
         }
         BrotherSlot::OpponentNoise(_) => {
-            lines = named(lines).push(caption(format!(
+            lines = lines.push(names()).push(caption(format!(
                 "{} · {}",
                 t!(lang, "brother-slot-opponent-noise"),
-                brothers::noise_label(lang, save.profile_noise(slot))
+                brothers::noise_label(lang, look.noise)
             )));
-            brothers::opponent_card(Some(cart), save.profile_noise(slot))
+            brothers::opponent_card(Some(cart), look.noise)
         }
         BrotherSlot::Server(server) => {
             lines = lines
-                .push(text(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY))
+                .push(text(count(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER))).size(TEXT_BODY))
                 .push(caption(brothers::server_level_label(lang, Some(cart), server)));
             brothers::access_card(Some(cart), server)
         }
         _ => {
             lines = lines.push(
-                text(format!("— {}", brothers::kind_label(lang, kind)))
+                text(count(brothers::kind_label(lang, save.brother_kind(first))))
                     .size(TEXT_BODY)
                     .style(muted_text_style),
             );
             Space::new().width(Length::Fixed(80.0 / widgets::pixel_scale())).into()
         }
     };
-    if save.has_brother_card(slot) && !save.brother_card_on(slot) {
+    if look.off_in_folder {
         lines = lines.push(caption(t!(lang, "sf3-overview-off-in-folder")));
     }
     // Faces and cards share one column width, so the names line up.
@@ -605,20 +602,11 @@ fn brother_row<'a>(
     let mut r = row![face, container(lines).width(Fill)]
         .spacing(10)
         .align_y(Alignment::Center);
-    if white_cards::holds_profile(save, slot) {
-        r = r.push(white_cards::art_grid(
-            loaded,
-            white_cards::set_cards(cart, save.profile_white_card(slot)),
-        ));
+    if let Some(cards) = look.white_card {
+        r = r.push(white_cards::art_grid(loaded, cards));
     }
-    if kind == REAL_BROTHER {
-        r = r.push(
-            row![
-                class_icon(loaded, brother_folders::class_card(loaded, save, slot, ChipClass::Mega)),
-                class_icon(loaded, brother_folders::class_card(loaded, save, slot, ChipClass::Giga)),
-            ]
-            .spacing(4),
-        );
+    if save.brother_kind(first) == REAL_BROTHER {
+        r = r.push(row![class_icon(loaded, look.mega), class_icon(loaded, look.giga)].spacing(4));
     }
     container(r).padding([4, 0]).width(Fill).into()
 }
@@ -629,9 +617,17 @@ fn brothers_panel<'a>(
     save: &Save,
     cart: &rom::Assets,
 ) -> Element<'a, Action> {
-    let mut list = column![].spacing(4);
+    let mut groups: Vec<(Vec<usize>, BrotherLook)> = vec![];
     for slot in 1..=6 {
-        list = list.push(brother_row(lang, loaded, save, cart, slot));
+        let look = brother_look(loaded, save, cart, slot);
+        match groups.iter_mut().find(|(_, l)| *l == look) {
+            Some((slots, _)) => slots.push(slot),
+            None => groups.push((vec![slot], look)),
+        }
+    }
+    let mut list = column![].spacing(4);
+    for (slots, look) in &groups {
+        list = list.push(brother_row(lang, loaded, save, cart, slots, look));
     }
     panel(t!(lang, "save-tab-brothers"), None, list.into())
 }

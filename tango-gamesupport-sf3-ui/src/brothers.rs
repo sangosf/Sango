@@ -335,7 +335,7 @@ fn card<'a>(
 
 /// A washed-out layer over what it is stacked on (a switched-off
 /// Brother card), corners rounded like a pane's.
-fn wash<'a>() -> Element<'a, Action> {
+pub(crate) fn wash<'a>() -> Element<'a, Action> {
     container(Space::new())
         .width(Fill)
         .height(Fill)
