@@ -298,9 +298,12 @@ fn card<'a>(
         _ => caption(noise_label(lang, save.profile_noise(profile))),
     };
     layers = layers.push(container(top_right).align_right(Fill));
+    // The version icon and pen, bottom right. On a switched-off card they
+    // go over the wash, only the icon washed out: the pen stays usable.
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
     if let Some(version) = version {
-        corner = corner.push(version_icon(cart, version, 1.0));
+        let icon = version_icon(cart, version, 1.0);
+        corner = corner.push(if dimmed { stack![icon, wash()].into() } else { icon });
     }
     if editing {
         corner = corner.push(corner_button(
@@ -309,35 +312,45 @@ fn card<'a>(
             Some(Action::SelectBrother(Some(profile))),
         ));
     }
-    layers = layers.push(container(corner).align_right(Fill).align_bottom(Fill));
-    let card = container(layers)
-        .width(Length::Fixed(CARD_WIDTH))
-        .height(Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)))
-        .padding([CARD_PADDING, 12.0])
-        .style(widgets::pane);
+    let corner = container(corner).align_right(Fill).align_bottom(Fill);
+    let size = (Length::Fixed(CARD_WIDTH), Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)));
+    let padding = [CARD_PADDING, 12.0];
     if !dimmed {
-        return card.into();
+        return container(layers.push(corner))
+            .width(size.0)
+            .height(size.1)
+            .padding(padding)
+            .style(widgets::pane)
+            .into();
     }
     // One wash over the whole card, its rounded corners too, so nothing
     // shows through at the edges or between the pictures and text.
     stack![
-        card,
-        container(Space::new())
-            .width(Fill)
-            .height(Fill)
-            .style(|theme: &iced::Theme| container::Style {
-                background: Some(iced::Background::Color(iced::Color {
-                    a: 0.6,
-                    ..theme.palette().background
-                })),
-                border: iced::Border {
-                    radius: 4.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }),
+        container(layers).width(size.0).height(size.1).padding(padding).style(widgets::pane),
+        wash(),
+        container(corner).width(size.0).height(size.1).padding(padding),
     ]
     .into()
+}
+
+/// A washed-out layer over what it is stacked on (a switched-off
+/// Brother card), corners rounded like a pane's.
+fn wash<'a>() -> Element<'a, Action> {
+    container(Space::new())
+        .width(Fill)
+        .height(Fill)
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(iced::Color {
+                a: 0.6,
+                ..theme.palette().background
+            })),
+            border: iced::Border {
+                radius: 4.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
 }
 
 fn caption<'a>(label: String) -> Element<'a, Action> {
