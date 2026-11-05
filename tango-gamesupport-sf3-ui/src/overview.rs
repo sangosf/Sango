@@ -21,15 +21,22 @@ use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::SetMegaWeapon;
 use tango_gamesupport_sf3_dataview::noise;
 use tango_gamesupport_sf3_dataview::rom;
-use tango_gamesupport_sf3_dataview::save::{BrotherSlot, Param, ProfileText, Save, FIRST_METEOR_SERVER, NO_PURPOSE};
+use tango_gamesupport_sf3_dataview::save::{
+    BrotherSlot, Param, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_METEOR_SERVER, FOLDER_SIZE, NO_PURPOSE,
+};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{self, cart_of, save_of};
 use crate::brothers::{self, Art, REAL_BROTHER};
-use crate::{brother_folders, noise_cards, purpose, white_cards};
+use crate::{noise_cards, purpose, white_cards};
 
 /// The width a label column takes in the Param box and the Mega Weapon.
 const LABEL_WIDTH: f32 = 90.0;
+/// The Megas and Gigas cell of a Brother row: room for two and an
+/// extra one (a legal folder can't hold more Gigas than that).
+const CLASS_CELL_WIDTH: f32 = 3.0 * 28.0 + 2.0 * 4.0;
+/// A Param box ability column: the longest names (8 letters) and a gap.
+const PARAM_COLUMN_WIDTH: f32 = 110.0;
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -177,7 +184,9 @@ fn param_ability<'a>(
             t!(lang, "sf3-overview-from-noise-cards-off")
         }
     });
-    let inner = container(label).padding([2, 0]).width(Fill);
+    let inner = container(label)
+        .padding([2, 0])
+        .width(Length::Fixed(PARAM_COLUMN_WIDTH));
     folder::detail_popover_with_issue(inner.into(), None, description, None, note)
 }
 
@@ -190,15 +199,17 @@ fn param_panel<'a>(
     cart: &rom::Assets,
     param: &Param,
 ) -> Element<'a, Action> {
+    let number = |label: String, n: usize| -> Element<'a, Action> {
+        row![
+            text(label).size(TEXT_BODY).style(muted_text_style),
+            text(n.to_string()).size(TEXT_BODY)
+        ]
+        .spacing(8)
+        .into()
+    };
     let numbers = row![
-        field(
-            t!(lang, "sf3-overview-mega"),
-            text(param.mega.to_string()).size(TEXT_BODY).into()
-        ),
-        field(
-            t!(lang, "sf3-overview-giga"),
-            text(param.giga.to_string()).size(TEXT_BODY).into()
-        ),
+        number(t!(lang, "sf3-overview-mega"), param.mega),
+        number(t!(lang, "sf3-overview-giga"), param.giga),
     ]
     .spacing(24);
     let mut body = column![numbers].spacing(6);
@@ -220,7 +231,7 @@ fn param_panel<'a>(
         let mut grid = column![].spacing(2);
         let mut lines = lines.into_iter();
         while let Some(first) = lines.next() {
-            let second: Element<'a, Action> = lines.next().unwrap_or_else(|| Space::new().width(Fill).into());
+            let second: Element<'a, Action> = lines.next().unwrap_or_else(|| Space::new().into());
             grid = grid.push(row![first, second].spacing(12));
         }
         body = body.push(container(grid).padding(iced::Padding {
@@ -228,6 +239,7 @@ fn param_panel<'a>(
             ..Default::default()
         }));
     }
+    body = body.push(noise_section(lang, loaded, save, cart));
     panel(t!(lang, "sf3-overview-param"), None, body.into())
 }
 
@@ -337,7 +349,7 @@ fn abilities_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Asset
 
 /// The Noise Cards, a row each as on their tab, then their Noise Hand;
 /// gray while Noise Cards are off.
-fn noise_panel<'a>(
+fn noise_section<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &Save,
@@ -382,31 +394,51 @@ fn noise_panel<'a>(
     if equipped.is_empty() {
         list = list.push(caption(t!(lang, "sf3-overview-none")));
     }
+    // Under the cards, the Noise Hand's mark and what it adds.
     let cards: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
-    let mut head: Vec<Element<'a, Action>> = vec![];
     if !cards.is_empty() {
         let hand = noise::noise_hand(&cards);
-        head.push(noise_cards::hand_mark(
-            noise_cards::hand_name(lang, cart, &hand),
-            hand.hand,
-        ));
-    }
-    if let Some(off) = off_mark(lang, on) {
-        head.push(off);
-    }
-    if let Some(line) = noise_cards::hand_line(lang, cart, &equipped) {
-        let t = text(line).size(TEXT_CAPTION);
+        let bonus = if hand.bonus.is_empty() {
+            t!(lang, "noise-card-hand-no-bonus-row")
+        } else {
+            hand.bonus
+                .iter()
+                .map(|&a| abilities::name(cart, abilities::joker(save), a))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let t = text(bonus).size(TEXT_CAPTION);
         list = list.push(
-            container(if on {
-                t.into()
-            } else {
-                Element::from(t.style(muted_text_style))
-            })
+            container(
+                row![
+                    noise_cards::hand_mark(noise_cards::hand_name(lang, cart, &hand), hand.hand),
+                    if on {
+                        Element::from(t)
+                    } else {
+                        Element::from(t.style(muted_text_style))
+                    },
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
             .padding([4, 0]),
         );
     }
-    let extra = (!head.is_empty()).then(|| row(head).spacing(8).align_y(Alignment::Center).into());
-    panel(t!(lang, "save-tab-noise-cards"), extra, list.into())
+    let mut head = row![text(t!(lang, "save-tab-noise-cards")).size(TEXT_BODY)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if let Some(off) = off_mark(lang, on) {
+        head = head.push(off);
+    }
+    column![
+        container(head).padding(iced::Padding {
+            top: 10.0,
+            bottom: 4.0,
+            ..Default::default()
+        }),
+        list
+    ]
+    .into()
 }
 
 /// The Purpose Card: each place's owner, art and Purpose, then the
@@ -500,9 +532,23 @@ struct BrotherLook {
     slot: BrotherSlot,
     noise: u8,
     white_card: Option<[u16; 4]>,
-    mega: Option<u16>,
-    giga: Option<u16>,
+    /// Every Mega, then every Giga, in their folder.
+    class_cards: Vec<u16>,
     off_in_folder: bool,
+}
+
+/// The Megas, then the Gigas, in Brother `slot`'s (1-6) folder, in
+/// folder order.
+fn class_cards(loaded: &OpenSave, save: &Save, slot: usize) -> Vec<u16> {
+    let cards: Vec<u16> = (0..FOLDER_SIZE)
+        .map(|i| save.folder_card(FIRST_BROTHER_FOLDER + slot - 1, i))
+        .collect();
+    let of = |class: ChipClass| {
+        cards.iter().copied().filter(move |&c| {
+            c != 0 && c != 0xffff && loaded.assets.chip(c as usize).is_some_and(|x| x.class() == class)
+        })
+    };
+    of(ChipClass::Mega).chain(of(ChipClass::Giga)).collect()
 }
 
 fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize) -> BrotherLook {
@@ -516,12 +562,7 @@ fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize)
         noise: if with_profile { save.profile_noise(slot) } else { 0 },
         white_card: white_cards::holds_profile(save, slot)
             .then(|| white_cards::set_cards(cart, save.profile_white_card(slot))),
-        mega: real
-            .then(|| brother_folders::class_card(loaded, save, slot, ChipClass::Mega))
-            .flatten(),
-        giga: real
-            .then(|| brother_folders::class_card(loaded, save, slot, ChipClass::Giga))
-            .flatten(),
+        class_cards: if real { class_cards(loaded, save, slot) } else { vec![] },
         off_in_folder: save.has_brother_card(slot) && !save.brother_card_on(slot),
     }
 }
@@ -602,12 +643,13 @@ fn brother_row<'a>(
     let mut r = row![face, container(lines).width(Fill)]
         .spacing(10)
         .align_y(Alignment::Center);
+    // The White Cards in one column whatever comes after them: the Megas
+    // and Gigas in a fixed-width cell after, empty for an Opponent Noise.
     if let Some(cards) = look.white_card {
         r = r.push(white_cards::art_grid(loaded, cards));
     }
-    if save.brother_kind(first) == REAL_BROTHER {
-        r = r.push(row![class_icon(loaded, look.mega), class_icon(loaded, look.giga)].spacing(4));
-    }
+    let icons = row(look.class_cards.iter().map(|&c| class_icon(loaded, Some(c)))).spacing(4);
+    r = r.push(container(icons).width(Length::Fixed(CLASS_CELL_WIDTH)));
     container(r).padding([4, 0]).width(Fill).into()
 }
 
@@ -646,7 +688,6 @@ fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -
     .width(Length::FillPortion(1));
     let right = column![
         brothers_panel(lang, loaded, save, cart),
-        noise_panel(lang, loaded, save, cart),
         purpose_panel(lang, loaded, save, cart),
     ]
     .spacing(style::PANE_GAP)
