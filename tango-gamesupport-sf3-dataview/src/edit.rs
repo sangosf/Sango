@@ -206,6 +206,20 @@ impl GameEdit for SetPurposesOn {
     }
 }
 
+/// Turn Mega Man's White Card off or back on
+/// ([`Save::set_player_white_card_on`]).
+#[derive(Debug)]
+pub struct SetPlayerWhiteCardOn(pub bool);
+
+impl GameEdit for SetPlayerWhiteCardOn {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_player_white_card_on(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set how many of a Sub Card the save holds ([`Save::set_sub_card_count`]).
 #[derive(Debug)]
 pub struct SetSubCardCount(pub usize, pub u8);

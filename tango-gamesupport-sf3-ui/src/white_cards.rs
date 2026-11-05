@@ -110,10 +110,25 @@ fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4
         .into()
 }
 
-/// Whether a profile holds a White Card the game reads: Mega Man's, a
-/// real Brother's or an Opponent Noise's.
+/// Set `set`'s cells (the empty set says so).
+fn set_cards_or_none<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cart: &rom::Assets, set: u8) -> Element<'a, Action> {
+    set_cells(lang, loaded, set_cards(cart, set))
+}
+
+/// Whether a profile holds a White Card the game reads: Mega Man's
+/// while turned on, a real Brother's or an Opponent Noise's.
 fn holds_profile(save: &Save, profile: usize) -> bool {
-    profile == 0 || matches!(save.brother_kind(profile), REAL_BROTHER | OPPONENT_NOISE)
+    match profile {
+        0 => save.player_white_card_on(),
+        _ => matches!(save.brother_kind(profile), REAL_BROTHER | OPPONENT_NOISE),
+    }
+}
+
+/// Whether this is Mega Man's row with his White Card turned off: it
+/// shows the set kept for turning it back on, washed out, and takes no
+/// set.
+fn player_off(save: &Save, profile: usize) -> bool {
+    profile == 0 && !save.player_white_card_on()
 }
 
 /// Whether a profile's set can be edited: one the game reads, or a BCD
@@ -155,14 +170,16 @@ fn profile_row<'a>(
         .style(muted_text_style)
         .wrapping(text::Wrapping::None)
         .width(Length::Fixed(OWNER_WIDTH));
-    let body: Element<'a, Action> = if !editable_profile(save, profile) {
+    let body: Element<'a, Action> = if player_off(save, profile) {
+        set_cards_or_none(lang, loaded, cart, save.kept_player_white_card().unwrap_or(0))
+    } else if !editable_profile(save, profile) {
         text(format!("— {}", kind_label(lang, save.brother_kind(profile))))
             .size(TEXT_BODY)
             .style(muted_text_style)
             .width(Fill)
             .into()
     } else {
-        set_cells(lang, loaded, set_cards(cart, save.profile_white_card(profile)))
+        set_cards_or_none(lang, loaded, cart, save.profile_white_card(profile))
     };
     row![owner, body].spacing(8).align_y(Alignment::Center).into()
 }

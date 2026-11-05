@@ -18,7 +18,7 @@ use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{self as sv, RenderOpts, State, Tab};
 use tango_gamesupport_common_ui::editor::{Action, GameSaveEditor, SaveEditorShell};
 use tango_gamesupport_common_ui::t;
-use tango_gamesupport_sf3_dataview::edit::{SetNoiseCardsOn, SetPurposesOn};
+use tango_gamesupport_sf3_dataview::edit::{SetNoiseCardsOn, SetPlayerWhiteCardOn, SetPurposesOn};
 use unic_langid::LanguageIdentifier;
 
 pub struct Ui;
@@ -142,18 +142,25 @@ impl GameSaveEditor for Ui {
             (Some(save), Some(Tab::Brothers)) => folders::brother_team_control(lang, save, editing),
             (Some(_), Some(Tab::Miscellaneous)) => miscellaneous::controls(lang, state.misc_cheat_flags),
             (Some(save), Some(Tab::Purpose)) => folders::switch_control(
-                lang,
+                t!(lang, "sf3-turned-on"),
                 save.purposes_on(),
                 editing,
                 t!(lang, "sf3-purposes-turned-on-tip"),
                 |on| Action::Game(std::sync::Arc::new(SetPurposesOn(on))),
             ),
             (Some(save), Some(Tab::NoiseCards)) => folders::switch_control(
-                lang,
+                t!(lang, "sf3-turned-on"),
                 save.noise_cards_on(),
                 editing,
                 t!(lang, "sf3-noise-cards-turned-on-tip"),
                 |on| Action::Game(std::sync::Arc::new(SetNoiseCardsOn(on))),
+            ),
+            (Some(save), Some(Tab::WhiteCards)) => folders::switch_control(
+                t!(lang, "sf3-player-white-card-turned-on"),
+                save.player_white_card_on(),
+                editing,
+                t!(lang, "sf3-player-white-card-turned-on-tip"),
+                |on| Action::Game(std::sync::Arc::new(SetPlayerWhiteCardOn(on))),
             ),
             _ => iced::widget::Space::new().into(),
         };

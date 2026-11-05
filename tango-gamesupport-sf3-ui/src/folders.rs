@@ -61,18 +61,19 @@ fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
     }
 }
 
-/// A game switch's "Turned On" tick for a tab's bar (the Purpose Card's,
-/// the Noise Cards'), like the Brother Folders' Advanced Mode tick, with
-/// what it does on hover. It changes the save, so only while editing.
+/// A game switch's tick for a tab's bar (the Purpose Card's and Noise
+/// Cards' "Turned On", Mega Man's White Card's), like the Brother Folders'
+/// Advanced Mode tick, with what it does on hover. It changes the save,
+/// so only while editing.
 pub fn switch_control<'a>(
-    lang: &LanguageIdentifier,
+    label: String,
     on: bool,
     editing: bool,
     tip: String,
     edit: impl Fn(bool) -> Action + 'a,
 ) -> Element<'a, Action> {
     let mut tick = checkbox(on)
-        .label(t!(lang, "sf3-turned-on"))
+        .label(label)
         .size(TEXT_BODY)
         .text_size(TEXT_BODY)
         .style(widgets::chunky_checkbox);
