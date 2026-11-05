@@ -84,11 +84,24 @@ fn card_art<'a>(loaded: &'a OpenSave, card: u16) -> Element<'a, Action> {
     folder::chip_popover(art.into(), None, description, None)
 }
 
-/// The set's four pictures, two over two, with the list rows' gap
-/// ([`widgets::row_gap`]: 1 screen pixel up to 125%, 2 from 150%)
-/// across and down.
+/// The gap between a set's four pictures, across and down, in logical
+/// pixels: a whole number of screen pixels, 1 below 100%, 2 from 100%
+/// to 150%, 3 from 175%.
+fn art_gap() -> f32 {
+    let scale = widgets::pixel_scale();
+    let screen_px = if scale < 1.0 - 1e-3 {
+        1.0
+    } else if scale < 1.75 - 1e-3 {
+        2.0
+    } else {
+        3.0
+    };
+    screen_px / scale
+}
+
+/// The set's four pictures, two over two, [`art_gap`] apart.
 fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
-    let gap = widgets::row_gap();
+    let gap = art_gap();
     column![
         row![card_art(loaded, cards[0]), card_art(loaded, cards[1])].spacing(gap),
         row![card_art(loaded, cards[2]), card_art(loaded, cards[3])].spacing(gap),
