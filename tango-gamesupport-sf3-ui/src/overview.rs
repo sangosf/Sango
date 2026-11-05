@@ -668,12 +668,18 @@ fn brother_row<'a>(
     // Opponent Noise and server cards; Brothers and empty slots put the
     // count of slots the row stands for there, a Brother's face pushed to
     // its right edge, lined up with the cards' edge.
-    let column_width = Length::Fixed(80.0 / widgets::pixel_scale());
+    // The cards' own width, so the face's right edge meets theirs.
+    let card_width = cart.access_card(false).map_or(80, |p| p.width());
+    let column_width = Length::Fixed(card_width as f32 / widgets::pixel_scale());
     let face: Element<'a, Action> = match look.slot {
         BrotherSlot::OpponentNoise(_) | BrotherSlot::Server(_) => container(face).width(column_width).into(),
         _ => row![
+            // The count halfway between the pane's edge (12 px of padding
+            // before this column) and the face.
+            Space::new().width(Fill),
             text(format!("{}×", slots.len())).size(TEXT_BODY),
             Space::new().width(Fill),
+            Space::new().width(Length::Fixed(12.0)),
             face
         ]
         .width(column_width)
