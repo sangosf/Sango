@@ -365,16 +365,25 @@ fn link_power_given(save: &Save, profile: usize) -> u16 {
     save.profile_number(profile, ProfileNumber::LinkPowerGiven).min(ProfileNumber::LinkPowerGiven.max())
 }
 
-/// A Brother page's switch for the slot's Brother card in folders
-/// (the Brother tab's bar has all six): a tick with its words beside it.
-fn folder_tick<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Element<'a, Action> {
-    iced::widget::checkbox(save.brother_card_on(slot))
-        .label(t!(lang, "brother-enabled-in-folder"))
+/// The folder screen's switch for a slot's Brother card (editing only):
+/// a tick with its words beside it (`labelled`, a Brother's page) or on
+/// hover (under the card's copy and paste buttons).
+fn folder_tick<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize, labelled: bool) -> Element<'a, Action> {
+    let mut tick = iced::widget::checkbox(save.brother_card_on(slot))
         .size(TEXT_BODY)
         .text_size(TEXT_BODY)
         .style(widgets::chunky_checkbox)
-        .on_toggle(move |on| Action::Game(Arc::new(SetBrotherCardOn(slot, on))))
-        .into()
+        .on_toggle(move |on| Action::Game(Arc::new(SetBrotherCardOn(slot, on))));
+    if labelled {
+        return tick.label(t!(lang, "brother-enabled-in-folder")).into();
+    }
+    tick = tick.size(TEXT_BODY);
+    tooltip(
+        tick,
+        container(text(t!(lang, "brother-enabled-in-folder")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        tooltip::Position::Bottom,
+    )
+    .into()
 }
 
 /// Brother slot `slot` (1-6): its Noise face, its name, team and the Link
@@ -387,8 +396,8 @@ fn brother_card<'a>(
     slot: usize,
     editing: bool,
 ) -> Element<'a, Action> {
-    // A slot whose Brother card is off in folders (the bar's ticks): the
-    // whole card washed out.
+    // A slot whose Brother card is off in folders (the tick under its
+    // copy and paste buttons): the whole card washed out.
     let dimmed = save.has_brother_card(slot) && !save.brother_card_on(slot);
     let dim = |e: Element<'a, Action>| if dimmed { washed_out(e) } else { e };
     let title: Element<'a, Action> = if rogue_brother(save, slot) {
@@ -576,9 +585,18 @@ fn with_copy_paste<'a>(
         t!(lang, "brother-paste"),
         copied.map(|copy| Action::Game(Arc::new(PasteBrother(vec![profile], copy)))),
     );
+    // Beside a Brother slot's card: the buttons, and under them the slot's
+    // switch for its card in folders.
+    let buttons = |copy, paste| {
+        let mut buttons = column![copy, paste].spacing(4).align_x(Alignment::Center);
+        if save.has_brother_card(profile) {
+            buttons = buttons.push(folder_tick(lang, save, profile, false));
+        }
+        buttons
+    };
     match beside {
-        Beside::Left => row![column![copy, paste].spacing(4), card].spacing(6).align_y(Alignment::Center).into(),
-        Beside::Right => row![card, column![copy, paste].spacing(4)].spacing(6).align_y(Alignment::Center).into(),
+        Beside::Left => row![buttons(copy, paste), card].spacing(6).align_y(Alignment::Center).into(),
+        Beside::Right => row![card, buttons(copy, paste)].spacing(6).align_y(Alignment::Center).into(),
         // As much room above the card as the buttons take below, so the
         // card stays where it is without them.
         Beside::Below => column![
@@ -1064,14 +1082,16 @@ fn page<'a>(
     let mut fields = column![].spacing(12);
     let holds = if profile == 0 { BrotherSlot::Brother } else { save.brother_slot(profile) };
     if profile != 0 {
-        // The slot's Brother card switch first, above its type.
+        // The type, and beside it (as the team name's tick) the slot's
+        // Brother card switch.
+        let mut slot_kind = row![slot_kind_input(lang, save, profile)].spacing(12).align_y(Alignment::Center);
         if save.has_brother_card(profile) {
-            fields = fields.push(folder_tick(lang, save, profile));
+            slot_kind = slot_kind.push(folder_tick(lang, save, profile, true));
         }
         fields = fields.push(field_row(
             t!(lang, "brother-field-slot"),
             t!(lang, "brother-hint-slot"),
-            slot_kind_input(lang, save, profile),
+            slot_kind.into(),
         ));
         match holds {
             BrotherSlot::Server(server) => {

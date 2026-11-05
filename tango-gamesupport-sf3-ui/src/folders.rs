@@ -18,7 +18,7 @@ use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::view::brother_clipboard;
 use tango_gamesupport_sf3_dataview::edit::{
-    EquipFolder, PasteBrother, PutBrothersOnTeam, SetBrotherCardOn, SetFolderChecked, SetFolderName,
+    EquipFolder, PasteBrother, PutBrothersOnTeam, SetFolderChecked, SetFolderName,
 };
 use tango_gamesupport_sf3_dataview::save::{
     ProfileText, Save, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS, NUM_FOLDERS,
@@ -89,37 +89,14 @@ pub fn switch_control<'a>(
     .into()
 }
 
-/// "Brothers enabled in folder: 1 [ ] 2 [ ] ..." for the Brother tab's
-/// bar: the folder screen's switch for each slot's Brother card
-/// ([`Save::brother_card_on`]). It changes the save, so it only ticks
-/// while editing; a slot with no Brother card has no switch (grayed).
-fn brother_folder_ticks<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Element<'a, Action> {
-    let mut ticks = row![text(t!(lang, "sf3-brothers-enabled-in-folder")).size(TEXT_BODY)]
-        .spacing(10)
-        .align_y(Alignment::Center);
-    for slot in 1..=6 {
-        let mut tick = checkbox(save.brother_card_on(slot))
-            .size(TEXT_BODY)
-            .style(widgets::chunky_checkbox);
-        if editing && save.has_brother_card(slot) {
-            tick = tick.on_toggle(move |on| Action::Game(Arc::new(SetBrotherCardOn(slot, on))));
-        }
-        let number = text(slot.to_string()).size(TEXT_BODY);
-        let number = if save.has_brother_card(slot) { number } else { number.style(muted_text_style) };
-        ticks = ticks.push(row![number, tick].spacing(4).align_y(Alignment::Center));
-    }
-    ticks.into()
-}
-
 /// The Brother tab's bar, editing: a button that puts every real Brother
 /// on Mega Man's team, grayed out when they all are or he has no team
 /// name, its tooltip saying which; then one that pastes the copied
 /// Brother over all six slots, grayed out with nothing copied (a 4th BCD
 /// Access Port is left out).
 pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Element<'a, Action> {
-    let folder_ticks = brother_folder_ticks(lang, save, editing);
     if !editing {
-        return folder_ticks;
+        return iced::widget::Space::new().into();
     }
     let off_team = save.brothers_off_team();
     let has_team = !save.profile_text(0, ProfileText::Team).is_empty();
@@ -156,7 +133,7 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
     .padding(CONTROL_PADDING)
     .style(widgets::neutral)
     .on_press_maybe(paste);
-    row![folder_ticks, put, paste]
+    row![put, paste]
     .spacing(12)
     .align_y(Alignment::Center)
     .into()
