@@ -775,14 +775,36 @@ const HP_EFFECTS: [(u16, u32); 8] = [
     (0x386d, 400),
     (0x386e, 500),
 ];
-/// Mega Class +1, Mega Class +2, Giga Class +1: the Param box shows them
-/// as its Mega and Giga numbers.
-const CLASS_EFFECTS: [u16; 3] = [0x386f, 0x3870, 0x3871];
-/// The effects the game skips (Fire, Aqua, Elec, Wood, Sword +40, Break
-/// +30).
-const DO_NOTHING_EFFECTS: [u16; 6] = [0x3874, 0x3877, 0x387a, 0x387d, 0x3880, 0x3883];
-/// The Support (S) abilities, AreaEtrS ... BomblzrS.
-pub const SUPPORT_EFFECTS: std::ops::RangeInclusive<u16> = 0x3831..=0x3841;
+/// The counts of items 0x2800 (HP Memory) and 0x2801, a byte each.
+const HP_MEMORY_COUNTS: usize = 0x768;
+const MAX_BASE_HP: u32 = 1000;
+/// The most max HP the Param box shows.
+const MAX_PARAM_HP: u32 = 5300;
+/// The Battle Card Support Use becomes with each Support (S) ability,
+/// AreaEtrS ... BomblzrS (`PlayerStats_ApplyAbility`, RJ US `0x0202b85c`).
+const SUPPORT_CARDS: [(u16, u16); 17] = [
+    (0x3831, 0x506), // AreaEater
+    (0x3832, 0x077), // DblStone
+    (0x3833, 0x090), // GrassStage
+    (0x3834, 0x091), // IceStage
+    (0x3835, 0x096), // Attack+10
+    (0x3836, 0x07a), // PanlFormat
+    (0x3837, 0x08a), // Whistle
+    (0x3838, 0x07f), // Recover30
+    (0x3839, 0x012), // PanicCloud
+    (0x383a, 0x01c), // BlackInk
+    (0x383b, 0x01d), // DblEater
+    (0x383c, 0x089), // Invisible
+    (0x383d, 0x095), // ParlyzPlus
+    (0x383e, 0x092), // PrlyzeStg
+    (0x383f, 0x094), // AtkPanel
+    (0x3840, 0x079), // DivideLine
+    (0x3841, 0x078), // Bombalizer
+];
+
+fn support_card(effect: u16) -> Option<u16> {
+    SUPPORT_CARDS.iter().find(|&&(e, _)| e == effect).map(|&(_, card)| card)
+}
 
 /// One line of the Param box's ability list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -804,7 +826,9 @@ pub struct Param {
     /// How many Mega and Giga cards folders may hold.
     pub mega: usize,
     pub giga: usize,
-    /// The Support ability Support Use follows, if one is on.
+    /// The Battle Card Support Use becomes (the last Support ability
+    /// applied: the equipped ones, then the Noise Cards' while on). The
+    /// box has no Supt row without one.
     pub support: Option<u16>,
     pub abilities: Vec<ParamAbility>,
     /// Whether the Noise Cards' lines count (save +0x13 bit 0).
@@ -855,9 +879,6 @@ pub struct Save {
     /// as cheated puts it back: each entry's count and check byte as they
     /// were.
     card_list_before_fix: Option<Vec<(u8, u8)>>,
-    /// `data` as it was read, before any edit: what the stored max HP was
-    /// computed from, so the base under the bonuses can be worked out.
-    as_read: std::sync::Arc<Vec<u8>>,
 }
 
 impl Save {
@@ -894,7 +915,6 @@ impl Save {
             flash,
             version,
             file,
-            as_read: std::sync::Arc::new(data.clone()),
             data,
             edited: false,
             card_list_before_fix: None,
@@ -924,6 +944,16 @@ impl Save {
 
     pub fn max_hp(&self) -> u16 {
         u16_at(&self.data, MAX_HP)
+    }
+
+    /// Max HP before the abilities and Noise Cards: 100, plus 10 per HP
+    /// Memory and 20 per item 0x2801, at most 1000 (`Player_ComputeMaxHp`).
+    /// The item code keeps each count at 30 or less, but this reads the
+    /// count as stored (the sample saves hold 45 of item 0x2801, and their
+    /// max HP counts all of them).
+    pub fn base_hp(&self) -> u32 {
+        let count = |item: usize| self.data[HP_MEMORY_COUNTS + item] as u32;
+        (100 + 10 * count(0) + 20 * count(1)).min(MAX_BASE_HP)
     }
 
     /// The equipped Mega Weapon's item ID, as the save holds it.
@@ -1019,38 +1049,32 @@ impl Save {
     /// marked with where it comes from ([`Param`]).
     pub fn param(&self, cart: &rom::Assets) -> Param {
         let effect = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
-        let shown = |effect: u16| {
-            HP_EFFECTS.iter().all(|&(e, _)| e != effect)
-                && !CLASS_EFFECTS.contains(&effect)
-                && ATTACK_BONUS_EFFECTS.iter().all(|&(e, _, _)| e != effect)
-                && !DO_NOTHING_EFFECTS.contains(&effect)
-        };
         let noise_on = self.noise_cards_on();
-        let mut abilities: Vec<ParamAbility> = vec![];
-        let mut push = |id: u16, noise: bool| {
-            let e = effect(id);
-            if shown(e) && !abilities.iter().any(|a| a.effect == e && a.noise == noise) {
-                abilities.push(ParamAbility { id, effect: e, noise });
-            }
-        };
-        for (id, noise) in noise_block(&self.data, cart) {
-            push(id, noise);
-        }
-        for id in self.equipped_abilities() {
-            if id != 0 {
-                push(id, false);
-            }
-        }
-        let active = |a: &ParamAbility| !a.noise || noise_on;
-        let support = abilities
+        // The Noise Cards' rows first (the 5 cards, the Noise Hand and the
+        // suit bugs), sorted by the Ability Wave's key, then the equipped
+        // abilities in slot order; nothing left out or merged
+        // (`func_ov128_02166760`).
+        let mut noise: Vec<u16> = noise_block(&self.data, cart).into_iter().map(|(id, _)| id).collect();
+        noise.sort_by_key(|&id| cart.ability(id).map_or((u8::MAX, 0, id), |a| (a.sort_key, a.level, id)));
+        let mut abilities: Vec<ParamAbility> =
+            noise.into_iter().map(|id| ParamAbility { id, effect: effect(id), noise: true }).collect();
+        let equipped: Vec<ParamAbility> = self
+            .equipped_abilities()
+            .into_iter()
+            .filter(|&id| id != 0)
+            .map(|id| ParamAbility { id, effect: effect(id), noise: false })
+            .collect();
+        // The last Support applied wins: the abilities', then the Noise
+        // Cards' while they're on.
+        let support = equipped
             .iter()
-            .filter(|a| active(a) && SUPPORT_EFFECTS.contains(&a.effect))
-            .map(|a| a.effect)
-            .next();
+            .chain(abilities.iter().filter(|_| noise_on))
+            .filter_map(|a| support_card(a.effect))
+            .last();
+        abilities.extend(equipped);
         let (mega, giga) = self.class_limits(cart);
-        let base = (self.max_hp() as i64 - hp_bonus(&self.as_read, cart) as i64).max(0);
         Param {
-            max_hp: (base + hp_bonus(&self.data, cart) as i64) as u32,
+            max_hp: (self.base_hp() + hp_bonus(&self.data, cart)).min(MAX_PARAM_HP),
             mega,
             giga,
             support,
@@ -2563,8 +2587,8 @@ mod tests {
         }
     }
 
-    /// The Param box of the Libra save: its stored max HP back while
-    /// nothing changed, then one HP+500 and the Noise Cards fewer;
+    /// The Param box of the Libra save: its stored max HP, then one HP+500
+    /// and the Noise Cards fewer;
     /// Mega Weapons equip and are marked owned.
     #[test]
     #[ignore = "needs SF3_ROM_DIR and SF3_SAVE_DIR"]
@@ -2577,9 +2601,10 @@ mod tests {
         assert_eq!(param.max_hp, 3200);
         assert!(param.noise_on);
         eprintln!("{param:?}");
-        assert_eq!(param.support.map(|id| cart.ability(id).unwrap().effect), Some(0x3832), "DblStonS");
+        assert_eq!(param.support, Some(0x077), "DblStonS: DblStone");
         assert!(param.abilities.iter().any(|a| a.noise && a.effect == 0x3807), "HollowN's NoParlyz");
-        assert!(param.abilities.iter().all(|a| a.effect != 0x386e), "HP+ goes into max HP");
+        let noise_rows = param.abilities.iter().take_while(|a| a.noise).count();
+        assert_eq!(param.abilities.len() - noise_rows, 12, "every equipped ability, HP+500 twice too");
         let mut abilities: Vec<u16> = save.equipped_abilities().into_iter().filter(|&a| a != 0).collect();
         let hp500 = abilities.iter().position(|&a| cart.ability(a).unwrap().effect == 0x386e).unwrap();
         abilities.remove(hp500);
@@ -2588,6 +2613,9 @@ mod tests {
         save.set_noise_cards_on(false);
         let off = save.param(&cart);
         assert_eq!(off.max_hp, 2700 - 900 - (3200 - 2000 - 900), "no Noise Card or Noise Hand HP");
+        save.data[HP_MEMORY_COUNTS] = 10;
+        save.data[HP_MEMORY_COUNTS + 1] = 5;
+        assert_eq!(save.base_hp(), 300);
         assert!(!off.noise_on);
         save.data[MEGA_WEAPONS_OWNED + 3] = 0;
         save.set_mega_weapon(0x1803);

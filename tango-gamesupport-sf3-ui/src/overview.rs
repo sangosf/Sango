@@ -57,6 +57,15 @@ fn caption<'a>(label: String) -> Element<'a, Action> {
     text(label).size(TEXT_CAPTION).style(muted_text_style).into()
 }
 
+/// A Battle Card's name off the cart.
+fn card_name(loaded: &OpenSave, card: u16) -> String {
+    loaded
+        .assets
+        .chip(card as usize)
+        .and_then(|c| c.name())
+        .unwrap_or_else(|| format!("{card:#05x}"))
+}
+
 /// A label and its value on one line.
 fn field<'a>(label: String, value: Element<'a, Action>) -> Element<'a, Action> {
     row![
@@ -149,12 +158,13 @@ fn param_ability<'a>(
 
 /// The Param box: Mega and Giga limits, the Support and the ability
 /// effects, two to a line.
-fn param_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, param: &Param) -> Element<'a, Action> {
-    let joker = abilities::joker(save);
-    let support: Element<'a, Action> = match param.support {
-        Some(id) => text(abilities::name(cart, joker, id)).size(TEXT_BODY).into(),
-        None => text("—").size(TEXT_BODY).style(muted_text_style).into(),
-    };
+fn param_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+    param: &Param,
+) -> Element<'a, Action> {
     let numbers = row![
         field(
             t!(lang, "sf3-overview-mega"),
@@ -166,7 +176,14 @@ fn param_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, p
         ),
     ]
     .spacing(24);
-    let mut body = column![numbers, field(t!(lang, "sf3-overview-support"), support)].spacing(6);
+    let mut body = column![numbers].spacing(6);
+    // Like the game's box, no Supt row without a Support.
+    if let Some(card) = param.support {
+        body = body.push(field(
+            t!(lang, "sf3-overview-support"),
+            text(card_name(loaded, card)).size(TEXT_BODY).into(),
+        ));
+    }
     let lines: Vec<Element<'a, Action>> = param
         .abilities
         .iter()
@@ -561,7 +578,7 @@ fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -
     let param = save.param(cart);
     let left = column![
         profile_panel(lang, save, cart, &param),
-        param_panel(lang, save, cart, &param),
+        param_panel(lang, loaded, save, cart, &param),
         weapon_panel(lang, save, cart, editing),
         white_card_panel(lang, loaded, save, cart),
         abilities_panel(lang, save, cart),
