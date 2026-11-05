@@ -161,6 +161,10 @@ const SHOWN_AS: [(usize, usize); 2] = [(0x0ce, 0x53d), (0x0cf, 0x53e)];
 const FIRST_SPECIAL_ID: usize = 0x500;
 /// `gBattleCards500`'s entries, 0x500-0x542.
 const NUM_CARDS_500: usize = 0x43;
+/// The first card from 0x500 up that is a card of its own, named by the
+/// second name table: 0x500-0x505 are the Brother cards, which the game
+/// names from the Brother's profile.
+const FIRST_NAMED_500: usize = 0x506;
 
 /// The Purposes: 0 Ultimate Battle Master ... 9 Ultimate Finalize.
 pub const NUM_PURPOSES: usize = 10;
@@ -697,6 +701,11 @@ pub struct Assets {
     cards: Vec<[u8; 16]>,
     names: Vec<String>,
     descriptions: Vec<String>,
+    /// `gBattleCards500` (cards 0x500 up) and their names and
+    /// descriptions (mess_static 16 / mess_sub 2), by card ID - 0x500.
+    cards_500: Vec<[u8; 16]>,
+    names_500: Vec<String>,
+    descriptions_500: Vec<String>,
     /// Each card's picture and icon, by card ID - 1.
     pictures: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
     /// The pictures of cards 0x500 up (Brother, server and Galaxy Advance
@@ -758,12 +767,13 @@ impl Assets {
             })
             .collect();
         // gBattleCards500 sits just before gBattleCards in every build.
-        let pictures_500 = arm9
+        let cards_500: Vec<[u8; 16]> = arm9
             .get(offsets.cards - (16 * NUM_CARDS_500) as u32)
             .chunks_exact(16)
             .take(NUM_CARDS_500)
-            .map(card_picture)
+            .map(|c| c.try_into().unwrap())
             .collect();
+        let pictures_500 = cards_500.iter().map(|c| card_picture(c)).collect();
         let text = |(file, index): (&str, usize)| {
             message_table(cart.file(file), index)
                 .unwrap_or_default()
@@ -919,6 +929,9 @@ impl Assets {
             cards,
             names,
             descriptions,
+            cards_500,
+            names_500,
+            descriptions_500,
             pictures,
             pictures_500,
             marks,
@@ -1081,8 +1094,15 @@ impl Assets {
         Some(u16::from_le_bytes([card[2], card[3]]))
     }
 
+    /// A card's 16-byte entry: `gBattleCards`, or for 0x506 up (the
+    /// server and Galaxy Advance cards, and the White Card sets'
+    /// MteorLight 0x53a and AtomBlazer 0x53b) `gBattleCards500`.
     fn raw(&self, id: usize) -> Option<&[u8; 16]> {
-        self.cards.get(id.checked_sub(1)?)
+        match id.checked_sub(FIRST_SPECIAL_ID) {
+            Some(i) if id >= FIRST_NAMED_500 => self.cards_500.get(i),
+            Some(_) => None,
+            None => self.cards.get(id.checked_sub(1)?),
+        }
     }
 
     /// Whether a folder of a player of `version` (the version byte: 0
@@ -1180,11 +1200,19 @@ impl Chip<'_> {
 
 impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
     fn name(&self) -> Option<String> {
-        self.assets.names.get(self.id).filter(|n| !n.is_empty()).cloned()
+        let name = match self.id.checked_sub(FIRST_SPECIAL_ID) {
+            Some(i) => self.assets.names_500.get(i),
+            None => self.assets.names.get(self.id),
+        };
+        name.filter(|n| !n.is_empty()).cloned()
     }
 
     fn description(&self) -> Option<String> {
-        self.assets.descriptions.get(self.id).filter(|d| !d.is_empty()).cloned()
+        let description = match self.id.checked_sub(FIRST_SPECIAL_ID) {
+            Some(i) => self.assets.descriptions_500.get(i),
+            None => self.assets.descriptions.get(self.id),
+        };
+        description.filter(|d| !d.is_empty()).cloned()
     }
 
     fn icon(&self) -> image::RgbaImage {
@@ -1402,6 +1430,8 @@ mod tests {
             assert_eq!(card(0x0ce).library_sort_order(), Some(397));
             assert_eq!(card(0x001).library_name_order(), Some(90));
             assert_eq!(card(0x0ce).name().as_deref(), Some("メテオオブクリムゾン"));
+            assert_eq!(card(0x53a).name().as_deref(), Some("メテオライトＢ"));
+            assert_eq!(card(0x53b).name().as_deref(), Some("Ａブレイザー"));
             assert_eq!(card(0x0cf).name().as_deref(), Some("アシッドイリーガル"));
             assert!(card(0x0cf).description().is_some_and(|d| d.starts_with("ぼうそうしたアシッドが")));
             assert_eq!(assets.num_white_card_sets(), 97);
@@ -1485,6 +1515,12 @@ mod tests {
         assert_eq!(card(0x001).attack_power(), 40);
         assert!(matches!(card(0x001).class(), ChipClass::Standard));
         assert_eq!(card(0x005).name().as_deref(), Some("AirSpread1"));
+        // The White Card sets' 100-damage NFB cards, from gBattleCards500
+        // and the second name table; the Brother cards stay unnamed.
+        assert_eq!(card(0x53a).name().as_deref(), Some("MteorLight"));
+        assert_eq!(card(0x53b).name().as_deref(), Some("AtomBlazer"));
+        assert_eq!((card(0x53a).attack_power(), card(0x53b).attack_power()), (50, 100));
+        assert!(assets.chip(0x501).is_none());
         // The game's ID order: Cannon, PlusCannon, HevyCannon, then
         // ImpctCanon (0x110); Crimson Meteor last, at 397.
         assert_eq!(card(0x001).library_sort_order(), Some(1));
