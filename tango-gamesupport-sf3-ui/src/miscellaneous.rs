@@ -1,5 +1,7 @@
-//! The Miscellaneous tab, in two sections picked on the bar:
+//! The Miscellaneous tab, in three sections picked on the bar:
 //! - Items: the Sub Cards' counts and the Opponent Noise records.
+//! - Records: the boss times behind the Galaxy Advances' damage
+//!   ([`crate::boss_records`]).
 //! - Cheat Flags: a dropdown for each of the six checks the game's
 //!   anti-cheat combines ([`SaveCheck`]), and one for the owner key of
 //!   Crimson Meteor and Acid Arrest ([`Save::set_owner_keys`]), which
@@ -38,17 +40,18 @@ const SUB_CARD_KEY: u32 = 0x1000;
 const NAME_WIDTH: f32 = 160.0;
 const NUMBER_WIDTH: f32 = 80.0;
 
-/// The bar's section pills: Items, then Cheat Flags.
-pub fn controls<'a>(lang: &LanguageIdentifier, cheat_flags: bool) -> Element<'a, Action> {
+/// The sections, in [`State::misc_section`]'s numbering.
+const ITEMS: u8 = 0;
+const RECORDS: u8 = 1;
+const CHEAT_FLAGS: u8 = 2;
+
+/// The bar's section pills: Items, Records, then Cheat Flags.
+pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Action> {
+    let pill = |icon, label, to| widgets::tab_button(icon, label, Action::SetMiscSection(to), section == to, None);
     row![
-        widgets::tab_button(Icon::Package, t!(lang, "sf3-misc-items"), Action::SetMiscCheatFlags(false), !cheat_flags, None),
-        widgets::tab_button(
-            Icon::ShieldAlert,
-            t!(lang, "sf3-misc-cheat-flags"),
-            Action::SetMiscCheatFlags(true),
-            cheat_flags,
-            None
-        ),
+        pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS),
+        pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS),
+        pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS),
     ]
     .spacing(6)
     .align_y(Alignment::Center)
@@ -341,9 +344,10 @@ fn items<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, edit: Op
         .into()
 }
 
-pub fn render<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, cheat_flags: bool) -> Element<'a, Action> {
+pub fn render<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, section: u8, boss: usize) -> Element<'a, Action> {
     match save_of(loaded) {
-        Some(save) if cheat_flags => settings(lang, save, false),
+        Some(save) if section == CHEAT_FLAGS => settings(lang, save, false),
+        Some(save) if section == RECORDS => crate::boss_records::render(lang, loaded, save, cart_of(loaded), boss, None),
         Some(save) => items(lang, loaded, save, None),
         None => placeholder(t!(lang, "save-empty")),
     }
@@ -355,7 +359,11 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
     let (Some(save), Some(edit)) = (save_of(loaded), state.editing.as_ref()) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let body = if state.misc_cheat_flags { settings(lang, save, true) } else { items(lang, loaded, save, Some(edit)) };
+    let body = match state.misc_section {
+        CHEAT_FLAGS => settings(lang, save, true),
+        RECORDS => crate::boss_records::render(lang, loaded, save, cart_of(loaded), state.misc_boss, Some(edit)),
+        _ => items(lang, loaded, save, Some(edit)),
+    };
     scrollable(body).style(widgets::chunky_scrollable).width(Fill).height(Fill).into()
 }
 

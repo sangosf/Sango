@@ -76,6 +76,13 @@ pub struct Offsets {
     /// The Purpose Card screen's labels ([`PURPOSE_LABEL_TURN`],
     /// [`PURPOSE_LABEL_ACCESS`]).
     purpose_card_labels: (&'static str, usize),
+    /// `gGaTimeLimits` (RAM): 11 packed times, then `gGalaxyAdvances`,
+    /// 39 rows of a u16 boss record and 12 u16 damage values.
+    galaxy_advances: u32,
+    /// The Record screen's list (RAM, `func_0202dae4`): 12 rows of a u16
+    /// boss record, the Galaxy Advance card and the game flag that shows
+    /// the row.
+    boss_records: u32,
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -100,6 +107,8 @@ pub static CRRE_00: Offsets = Offsets {
     purposes: 0x020e4344,
     purpose_names: ("/datbin/eng/mess_sub.bin", 10),
     purpose_card_labels: ("/datbin/eng/mess_sub.bin", 72),
+    galaxy_advances: 0x020d107c,
+    boss_records: 0x020d9b28,
 };
 
 /// Mega Man Star Force 3: Black Ace, US. The same files and tables as
@@ -110,6 +119,8 @@ pub static CRBE_00: Offsets = Offsets {
     ability_effects: 0x020d955c,
     noise_cards: 0x020e3f3c,
     purposes: 0x020e4324,
+    galaxy_advances: 0x020d1064,
+    boss_records: 0x020d9b10,
     ..CRRE_00
 };
 
@@ -140,6 +151,8 @@ pub static CRRJ_01: Offsets = Offsets {
     purposes: 0x020dd3c0,
     purpose_names: ("/datbin/jpn/mess_sub.bin", 11),
     purpose_card_labels: ("/datbin/jpn/mess_sub.bin", 75),
+    galaxy_advances: 0x020ca0d4,
+    boss_records: 0x020d2b80,
 };
 
 /// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1): JP Red Joker's files,
@@ -150,6 +163,8 @@ pub static CRBJ_01: Offsets = Offsets {
     ability_effects: 0x020d25b4,
     noise_cards: 0x020dcfb8,
     purposes: 0x020dd3a0,
+    galaxy_advances: 0x020ca0bc,
+    boss_records: 0x020d2b68,
     ..CRRJ_01
 };
 
@@ -209,6 +224,21 @@ const SUB_CARD_NAMES_BLOCK: usize = 10;
 /// `mess_static.bin`, by server number: Taurus ... Bass for Satellite
 /// Server LV1-32, Alpha ... Omega for Meteor Server LV1-24 (US and JP).
 const SERVER_NAMES_BLOCK: usize = 17;
+/// mess_static's enemy names (both languages): six per boss from
+/// [`BOSS_NAMES_FIRST`], record 0x81's first; the Record screen shows
+/// the fourth, the [R] one.
+const BOSS_NAMES_BLOCK: usize = 4;
+const BOSS_NAMES_FIRST: usize = 0xbd;
+const BOSS_NAMES_PER_BOSS: usize = 6;
+const BOSS_NAME_SHOWN: usize = 3;
+/// The first boss record ID (Spade Magnes).
+pub const FIRST_BOSS_RECORD: u16 = 0x81;
+pub const NUM_BOSS_RECORDS: usize = 12;
+pub const NUM_GA_TIME_LIMITS: usize = 11;
+pub const NUM_GA_DAMAGES: usize = NUM_GA_TIME_LIMITS + 1;
+const NUM_GALAXY_ADVANCES: usize = 39;
+/// A Galaxy Advance card's damage word: this bit and its row.
+const GA_DAMAGE_ROW: u32 = 0x8000;
 const NUM_BROTHER_CARDS: usize = 12;
 /// Each form's Opponent Noise card (none and Rogue have none): the cards
 /// go Cancer, Corvus, Crown, Cygnus, Gemini, Libra, Ophiuca, Taurus,
@@ -415,6 +445,8 @@ fn decode(codes: &[u16]) -> String {
             0x2165 => text.push_str("[GA]"),
             0x2163 => text.push_str("[GX]"),
             0xff1f => text.push('?'),
+            // The full-width R of the bosses' [R] names (SpadMgnesR).
+            0xff32 => text.push('R'),
             _ => {}
         }
     }
@@ -737,6 +769,23 @@ pub struct Assets {
     joker_program: String,
     /// The cart's version and its DS menu icon.
     version_icon: Option<(Version, image::RgbaImage)>,
+    boss_records: Vec<BossRecord>,
+    ga_time_limits: [u32; NUM_GA_TIME_LIMITS],
+    /// By row: the boss record it reads (0 none) and its 12 values.
+    galaxy_advances: Vec<(u16, [u16; NUM_GA_DAMAGES])>,
+}
+
+/// A row of the Record screen.
+#[derive(Clone, Debug)]
+pub struct BossRecord {
+    /// The boss's record ID (0x81 Spade Magnes ...).
+    pub record: u16,
+    /// Its Galaxy Advance card.
+    pub card: u16,
+    /// The game flag the row needs to be shown.
+    pub flag: u16,
+    /// The [R] name the screen shows (SpadMgnesR).
+    pub name: String,
 }
 
 impl Assets {
@@ -931,6 +980,35 @@ impl Assets {
             }
         }
 
+        let boss_names = text((offsets.names.0, BOSS_NAMES_BLOCK));
+        let record_table = arm9.get(offsets.boss_records);
+        let boss_records = (0..NUM_BOSS_RECORDS)
+            .map_while(|i| {
+                let r = record_table.get(6 * i..6 * i + 6)?;
+                let record = u16_at(r, 0);
+                let at = BOSS_NAMES_FIRST
+                    + BOSS_NAMES_PER_BOSS * record.checked_sub(FIRST_BOSS_RECORD)? as usize
+                    + BOSS_NAME_SHOWN;
+                Some(BossRecord {
+                    record,
+                    card: u16_at(r, 2),
+                    flag: u16_at(r, 4),
+                    name: boss_names.get(at).map(|n| n.trim().to_string()).unwrap_or_default(),
+                })
+            })
+            .collect();
+        let ga_table = arm9.get(offsets.galaxy_advances);
+        let u32_at = |data: &[u8], at: usize| {
+            data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(u32::MAX)
+        };
+        let ga_time_limits = std::array::from_fn(|i| u32_at(ga_table, 4 * i));
+        let galaxy_advances = (0..NUM_GALAXY_ADVANCES)
+            .map_while(|i| {
+                let r = ga_table.get(4 * NUM_GA_TIME_LIMITS + 26 * i..)?.get(..26)?;
+                Some((u16_at(r, 0), std::array::from_fn(|k| u16_at(r, 2 + 2 * k))))
+            })
+            .collect();
+
         Self {
             offsets,
             cards,
@@ -957,7 +1035,33 @@ impl Assets {
             servers,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
             version_icon: version_icon(cart.rom()),
+            boss_records,
+            ga_time_limits,
+            galaxy_advances,
         }
+    }
+
+    /// The Record screen's 12 rows, in its order.
+    pub fn boss_records(&self) -> &[BossRecord] {
+        &self.boss_records
+    }
+
+    /// The best-time steps of the Galaxy Advance damage (12.00 s, 14.00 s
+    /// ... 32.00 s, packed like the save's times).
+    pub fn ga_time_limits(&self) -> &[u32; NUM_GA_TIME_LIMITS] {
+        &self.ga_time_limits
+    }
+
+    /// Galaxy Advance card `card`'s row: the boss record it reads (0 none)
+    /// and its 12 values, slowest first. `None` for any other card.
+    pub fn galaxy_advance(&self, card: usize) -> Option<(u16, [u16; NUM_GA_DAMAGES])> {
+        let damage = u16::from_le_bytes(self.raw(card)?[8..10].try_into().unwrap()) as u32;
+        if damage & GA_DAMAGE_ROW == 0 {
+            return None;
+        }
+        let row = (damage & !GA_DAMAGE_ROW) as usize;
+        // The game falls back to row 0 past the table.
+        self.galaxy_advances.get(row).or(self.galaxy_advances.first()).copied()
     }
 
     /// The cart's version and its DS menu icon, 32x32.

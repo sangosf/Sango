@@ -426,7 +426,8 @@ pub fn view<'a>(
                 let opts = RenderOpts {
                     folder_grouped: state.folder_grouped,
                     brother_folders_advanced: state.brother_folders_advanced,
-                    misc_cheat_flags: state.misc_cheat_flags,
+                    misc_section: state.misc_section,
+                    misc_boss: state.misc_boss,
                     folder: state.folder,
                 };
                 let body = loaded.save_editor.render(lang, active, loaded, opts);

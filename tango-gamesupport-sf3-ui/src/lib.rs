@@ -5,6 +5,7 @@
 //! Miscellaneous tabs.
 
 mod abilities;
+mod boss_records;
 mod brother_folders;
 mod brothers;
 mod folders;
@@ -79,7 +80,7 @@ impl GameSaveEditor for Ui {
                 sv::render_standard(lang, Tab::Folder, loaded, opts)
             }
             Tab::BrotherFolders => brother_folders::render(lang, loaded),
-            Tab::Miscellaneous => miscellaneous::render(lang, loaded, opts.misc_cheat_flags),
+            Tab::Miscellaneous => miscellaneous::render(lang, loaded, opts.misc_section, opts.misc_boss),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -140,7 +141,7 @@ impl GameSaveEditor for Ui {
                 folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
             }
             (Some(save), Some(Tab::Brothers)) => folders::brother_team_control(lang, save, editing),
-            (Some(_), Some(Tab::Miscellaneous)) => miscellaneous::controls(lang, state.misc_cheat_flags),
+            (Some(_), Some(Tab::Miscellaneous)) => miscellaneous::controls(lang, state.misc_section),
             (Some(save), Some(Tab::Purpose)) => folders::switch_control(
                 t!(lang, "sf3-turned-on"),
                 save.purposes_on(),

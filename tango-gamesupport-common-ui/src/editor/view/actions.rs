@@ -49,9 +49,12 @@ pub enum Action {
     ShowFolder(usize),
     /// Switch the Brother Folders tab between Simple and Advanced.
     SetBrotherFoldersAdvanced(bool),
-    /// Switch Star Force 3's Miscellaneous tab between its Items and its
-    /// Cheat Flags (`true`).
-    SetMiscCheatFlags(bool),
+    /// Switch Star Force 3's Miscellaneous tab between its sections
+    /// ([`super::State::misc_section`]).
+    SetMiscSection(u8),
+    /// Pick the boss whose Brother Rankings Star Force 3's Records section
+    /// shows ([`super::State::misc_boss`]).
+    SelectMiscBoss(usize),
     CopyTab(Tab),
     CopyTabImage(Tab),
     /// Embedder-defined "start single-player here" action.

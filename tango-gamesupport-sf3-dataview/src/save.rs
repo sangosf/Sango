@@ -722,6 +722,16 @@ pub const NUM_SUB_CARDS: usize = SUB_CARD_LIST_COUNTS;
 pub const MAX_SUB_CARD_COUNT: u8 = 99;
 /// Two bytes the game sets to 1 when it catches a mismatch: see
 /// [`SaveCheck`].
+/// Each profile's boss times (profile +0x460): a u32 per boss record
+/// from 0x81, `hours << 24 | minutes << 16 | seconds << 8 | hundredths`,
+/// [`NO_BOSS_TIME`] none. The game only ever writes Mega Man's
+/// (RE notes `docs/galaxy_advance.md`).
+const PROFILE_BOSS_TIMES: usize = 0x460;
+const NUM_BOSS_TIMES: usize = 18;
+pub const NO_BOSS_TIME: u32 = 0xffff_ffff;
+/// The GA+ abilities' effects, by element (NrmlGA+ ... WoodGA+): the
+/// Galaxy Advances of that element do their top damage.
+const GA_PLUS_EFFECT: u16 = 0x3842;
 const MYSTERY_DATA_CHEATED: usize = 0x3d18;
 const CODE_MISMATCH: usize = 0x3d1a;
 
@@ -1185,6 +1195,75 @@ impl Save {
     /// screen only takes unlocked ones.
     pub fn server_unlocked(&self, server: u8) -> bool {
         (1..=NUM_SERVERS).contains(&server) && self.flag(SERVER_UNLOCKED_FLAG + server as usize)
+    }
+
+    /// Profile `profile`'s (0 Mega Man, 1-6 the Brother slots) time
+    /// for boss `record` (0x81 up), [`NO_BOSS_TIME`] none.
+    pub fn boss_time(&self, profile: usize, record: u16) -> u32 {
+        match (record as usize).checked_sub(rom::FIRST_BOSS_RECORD as usize).filter(|&i| i < NUM_BOSS_TIMES) {
+            Some(i) => u32_at(&self.data, Self::profile(profile) + PROFILE_BOSS_TIMES + 4 * i),
+            None => NO_BOSS_TIME,
+        }
+    }
+
+    pub fn set_boss_time(&mut self, profile: usize, record: u16, time: u32) {
+        if let Some(i) = (record as usize).checked_sub(rom::FIRST_BOSS_RECORD as usize).filter(|&i| i < NUM_BOSS_TIMES) {
+            put_u32(&mut self.data, Self::profile(profile) + PROFILE_BOSS_TIMES + 4 * i, time);
+            self.edited = true;
+        }
+    }
+
+    /// The profiles whose times count (`func_02029a30`): Mega Man's, and
+    /// the Brother slots holding a real Brother.
+    pub fn boss_time_profiles(&self) -> Vec<usize> {
+        std::iter::once(0).chain((1..=6).filter(|&slot| self.brother_kind(slot) == 2)).collect()
+    }
+
+    /// The best time for boss `record` among [`Save::boss_time_profiles`]
+    /// (`func_02029a10`), the one the Galaxy Advance's damage uses.
+    pub fn best_boss_time(&self, record: u16) -> u32 {
+        self.boss_time_profiles().into_iter().map(|p| self.boss_time(p, record)).min().unwrap_or(NO_BOSS_TIME)
+    }
+
+    /// Whether the Record screen lists a row: its game flag
+    /// ([`rom::BossRecord::flag`]).
+    pub fn boss_record_shown(&self, flag: u16) -> bool {
+        self.flag(flag as usize)
+    }
+
+    pub fn set_boss_record_shown(&mut self, flag: u16, on: bool) {
+        self.set_flag(flag as usize, on);
+        self.edited = true;
+    }
+
+    /// Whether the GA+ ability of `element` is on: equipped, or on an
+    /// equipped Noise Card while the Noise Cards are turned on.
+    pub fn ga_plus(&self, cart: &rom::Assets, element: usize) -> bool {
+        let effect = GA_PLUS_EFFECT + element as u16;
+        let of = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
+        let abilities = self.equipped_abilities().into_iter().filter(|&id| id != 0).any(|id| of(id) == effect);
+        let noise = self.data[NOISE_ENABLED] & 1 != 0
+            && self.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).any(|c| of(c.ability) == effect);
+        abilities || noise
+    }
+
+    /// Galaxy Advance `card`'s base damage (`func_020222ac`): the top
+    /// value with its element's GA+; the lowest for one that reads no
+    /// time; else the step the best time falls in. `None` for a card
+    /// that isn't a Galaxy Advance.
+    pub fn ga_damage(&self, cart: &rom::Assets, card: usize) -> Option<u32> {
+        use tango_gamesupport_common_dataview::rom::Assets as _;
+        let (record, damage) = cart.galaxy_advance(card)?;
+        let element = cart.chip(card)?.element();
+        if self.ga_plus(cart, element) {
+            return Some(damage[rom::NUM_GA_DAMAGES - 1] as u32);
+        }
+        if record == 0 {
+            return Some(damage[0] as u32);
+        }
+        let time = self.best_boss_time(record);
+        let slower = cart.ga_time_limits().iter().take_while(|&&limit| time > limit).count();
+        Some(damage[rom::NUM_GA_DAMAGES - 1 - slower] as u32)
     }
 
     /// Opponent Noise record `n` (0-7) as the save holds it, owned or not.
@@ -2304,6 +2383,49 @@ mod tests {
             assert_eq!(back.profile_text(3, ProfileText::DislikedFood), save.profile_text(3, ProfileText::DislikedFood));
             assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
         }
+    }
+
+    /// The Record screen's rows and the Galaxy Advance damage steps read
+    /// from each cart in `SF3_ROM_DIR` (rj_us.nds, ba_us.nds, rj_jp.nds,
+    /// ba_jp.nds), and a save's times setting the damage.
+    #[test]
+    #[ignore = "needs SF3_ROM_DIR and SF3_SAVE_DIR"]
+    fn boss_records_and_ga_damage() {
+        let roms = std::path::PathBuf::from(std::env::var("SF3_ROM_DIR").unwrap());
+        let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
+        for (file, offsets, spade) in [
+            ("rj_us.nds", &rom::CRRE_00, "SpadMgnesR"),
+            ("ba_us.nds", &rom::CRBE_00, "SpadMgnesR"),
+            ("rj_jp.nds", &rom::CRRJ_01, "スペード・マグネッツＲ"),
+            ("ba_jp.nds", &rom::CRBJ_01, "スペード・マグネッツＲ"),
+        ] {
+            let cart = rom::Assets::new(offsets, std::fs::read(roms.join(file)).unwrap());
+            let rows = cart.boss_records();
+            let ids: Vec<u16> = rows.iter().map(|r| r.record).collect();
+            assert_eq!(ids, [0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x8a, 0x88, 0x8c, 0x8d, 0x8b, 0x8e], "{file}");
+            let cards: Vec<u16> = rows.iter().map(|r| r.card).collect();
+            assert_eq!(cards, [0x511, 0x512, 0x513, 0x514, 0x515, 0x516, 0x517, 0x518, 0x519, 0x51a, 0x51b, 0x51d]);
+            assert_eq!(rows[0].flag, 0x18b0);
+            assert_eq!(rows[0].name, spade, "{file}");
+            eprintln!("{file}: {:?}", rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>());
+            assert_eq!(cart.ga_time_limits()[0], 0xc00);
+            assert_eq!(cart.galaxy_advance(0x511), Some((0x81, [190, 190, 195, 195, 200, 200, 205, 205, 210, 210, 215, 220])));
+            assert_eq!(cart.galaxy_advance(0x51c).map(|g| g.0), Some(0), "Rogue reads no time");
+            assert_eq!(cart.galaxy_advance(0x001), None);
+        }
+        let cart = rom::Assets::new(&rom::CRRE_00, std::fs::read(roms.join("rj_us.nds")).unwrap());
+        let mut save = Save::new(&std::fs::read(dir.join("rj_us_libra.sav")).unwrap()).unwrap();
+        let time = |s: u32, cs: u32| s << 8 | cs;
+        for (own, damage) in [(time(12, 0), 220), (time(12, 1), 215), (time(32, 0), 190), (time(32, 1), 190), (NO_BOSS_TIME, 190)] {
+            for p in save.boss_time_profiles() {
+                save.set_boss_time(p, 0x81, NO_BOSS_TIME);
+            }
+            save.set_boss_time(0, 0x81, own);
+            if !save.ga_plus(&cart, 3) {
+                assert_eq!(save.ga_damage(&cart, 0x511), Some(damage), "{own:#x}");
+            }
+        }
+        assert_eq!(save.ga_damage(&cart, 0x51c), Some(100), "no time: lowest");
     }
 
     /// The folder screen's "+n" on the RJ US dumps in `SF3_SAVE_DIR`,

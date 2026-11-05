@@ -247,6 +247,33 @@ impl GameEdit for SetSubCardCount {
     }
 }
 
+/// Set a profile's time for a boss ([`Save::set_boss_time`]): profile,
+/// boss record, packed time.
+#[derive(Debug)]
+pub struct SetBossTime(pub usize, pub u16, pub u32);
+
+impl GameEdit for SetBossTime {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_boss_time(self.0, self.1, self.2);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Show a boss on the Record screen, or not ([`Save::set_boss_record_shown`]).
+#[derive(Debug)]
+pub struct SetBossRecordShown(pub u16, pub bool);
+
+impl GameEdit for SetBossRecordShown {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_boss_record_shown(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Keep an Opponent Noise record, or not ([`Save::set_opponent_noise_owned`]).
 #[derive(Debug)]
 pub struct SetOpponentNoiseOwned(pub usize, pub bool);
