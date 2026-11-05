@@ -58,12 +58,14 @@ fn damage(save: &Save, cart: &rom::Assets, card: usize) -> Option<(u32, u32)> {
     Some((save.ga_damage(cart, card)?, save.card_attack_bonus(cart, card)))
 }
 
-/// A card's picture at whole screen pixels, or its space when the cart
-/// has none.
+/// A card's picture at 1 screen pixel per picture pixel (2 from 175%
+/// display scale up), or its space when the cart has none.
 fn card_art<'a>(loaded: &OpenSave, card: usize) -> Element<'a, Action> {
     match loaded.chip_images.get(card).cloned().flatten() {
         Some((w, h, handle)) => {
-            let width = widgets::whole_pixel_size(w, w as f32);
+            // One screen pixel per picture pixel, two from 175% up.
+            let times = if widgets::pixel_scale() >= 1.75 { 2.0 } else { 1.0 };
+            let width = w as f32 * times / widgets::pixel_scale();
             image(handle)
                 .width(Length::Fixed(width))
                 .height(Length::Fixed(width * h as f32 / w as f32))
