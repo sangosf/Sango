@@ -1343,6 +1343,27 @@ impl Save {
         self.edited = true;
     }
 
+    /// Whether Brother slot `slot` (1-6) has a Brother card entry
+    /// ([`BROTHER_CARDS`], set for every kind but empty), so the folder
+    /// screen can turn its card on or off.
+    pub fn has_brother_card(&self, slot: usize) -> bool {
+        (1..=6).contains(&slot) && u16_at(&self.data, BROTHER_CARDS + 4 * (slot - 1)) != 0
+    }
+
+    /// The folder screen's switch for Brother slot `slot`'s card (entry
+    /// +2, 1 on): off, the Brother card stays out of every folder (RJ US
+    /// `func_0202c6fc`; ov112 writes it with `func_0202c618`).
+    pub fn brother_card_on(&self, slot: usize) -> bool {
+        self.has_brother_card(slot) && self.data[BROTHER_CARDS + 4 * (slot - 1) + 2] != 0
+    }
+
+    pub fn set_brother_card_on(&mut self, slot: usize, on: bool) {
+        if self.has_brother_card(slot) {
+            self.data[BROTHER_CARDS + 4 * (slot - 1) + 2] = on as u8;
+            self.edited = true;
+        }
+    }
+
     /// Whether Brother slot `slot` (1-6) can be a server slot: it is one,
     /// or fewer than [`MAX_SERVER_SLOTS`] other slots are.
     pub fn server_slot_free(&self, slot: usize) -> bool {
@@ -2845,6 +2866,20 @@ mod tests {
         assert_eq!(save.data[profile(0) + PROFILE_PLAYER_ID], 0x10);
         assert_eq!(save.profile_version(0), Version::RedJoker);
         assert_eq!(save.data[profile(0) + PROFILE_TEAM_BONUS], 0);
+    }
+
+    #[test]
+    fn brother_card_switch() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u16(&mut data, BROTHER_CARDS + 4, 0x501);
+        data[BROTHER_CARDS + 4 + 2] = 1;
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        assert!(!save.has_brother_card(1) && save.has_brother_card(2));
+        save.set_brother_card_on(2, false);
+        assert!(!save.brother_card_on(2));
+        assert_eq!(save.data[BROTHER_CARDS + 6], 0);
+        save.set_brother_card_on(1, true);
+        assert!(!save.brother_card_on(1), "an empty slot has no card to turn on");
     }
 
     #[test]

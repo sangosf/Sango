@@ -220,6 +220,20 @@ impl GameEdit for SetPlayerWhiteCardOn {
     }
 }
 
+/// Turn Brother slot n's card on or off in folders
+/// ([`Save::set_brother_card_on`]).
+#[derive(Debug)]
+pub struct SetBrotherCardOn(pub usize, pub bool);
+
+impl GameEdit for SetBrotherCardOn {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_brother_card_on(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set how many of a Sub Card the save holds ([`Save::set_sub_card_count`]).
 #[derive(Debug)]
 pub struct SetSubCardCount(pub usize, pub u8);
