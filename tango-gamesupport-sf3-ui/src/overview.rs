@@ -21,7 +21,7 @@ use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::SetMegaWeapon;
 use tango_gamesupport_sf3_dataview::noise;
 use tango_gamesupport_sf3_dataview::rom;
-use tango_gamesupport_sf3_dataview::save::{BrotherSlot, Param, ProfileText, Save, NO_PURPOSE};
+use tango_gamesupport_sf3_dataview::save::{BrotherSlot, Param, ProfileText, Save, FIRST_METEOR_SERVER, NO_PURPOSE};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{self, cart_of, save_of};
@@ -501,37 +501,59 @@ fn brother_row<'a>(
 ) -> Element<'a, Action> {
     let kind = save.brother_kind(slot);
     let slot_label = caption(t!(lang, "brother-slot", slot = slot as i64));
-    let has_profile = matches!(
-        save.brother_slot(slot),
-        BrotherSlot::Brother | BrotherSlot::OpponentNoise(_)
-    );
     let mut lines = column![slot_label].spacing(2);
-    if has_profile {
+    let named = |lines: iced::widget::Column<'a, Action>| {
         let name = save.profile_text(slot, ProfileText::Name);
-        lines = lines.push(
+        lines.push(
             text(if name.is_empty() {
                 t!(lang, "brother-no-name")
             } else {
                 name
             })
             .size(TEXT_BODY),
-        );
-        lines = lines.push(caption(brothers::noise_label(lang, save.profile_noise(slot))));
-    } else {
-        lines = lines.push(
-            text(format!("— {}", brothers::kind_label(lang, kind)))
-                .size(TEXT_BODY)
-                .style(muted_text_style),
-        );
-    }
+        )
+    };
+    // Each slot type drawn as the Brother tab draws it: a Brother's Noise
+    // face (one screen pixel per picture pixel), an Opponent Noise's or a
+    // server's card from the Brother screen.
+    let face: Element<'a, Action> = match save.brother_slot(slot) {
+        BrotherSlot::Brother => {
+            lines = named(lines).push(caption(brothers::noise_label(lang, save.profile_noise(slot))));
+            brothers::art(
+                Some(cart),
+                Art::Portrait,
+                save.profile_noise(slot),
+                1.0 / widgets::pixel_scale(),
+            )
+        }
+        BrotherSlot::OpponentNoise(_) => {
+            lines = named(lines).push(caption(format!(
+                "{} · {}",
+                t!(lang, "brother-slot-opponent-noise"),
+                brothers::noise_label(lang, save.profile_noise(slot))
+            )));
+            brothers::opponent_card(Some(cart), save.profile_noise(slot))
+        }
+        BrotherSlot::Server(server) => {
+            lines = lines
+                .push(text(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY))
+                .push(caption(brothers::server_level_label(lang, Some(cart), server)));
+            brothers::access_card(Some(cart), server)
+        }
+        _ => {
+            lines = lines.push(
+                text(format!("— {}", brothers::kind_label(lang, kind)))
+                    .size(TEXT_BODY)
+                    .style(muted_text_style),
+            );
+            Space::new().width(Length::Fixed(80.0 / widgets::pixel_scale())).into()
+        }
+    };
     if save.has_brother_card(slot) && !save.brother_card_on(slot) {
         lines = lines.push(caption(t!(lang, "sf3-overview-off-in-folder")));
     }
-    let face: Element<'a, Action> = if has_profile {
-        brothers::art(Some(cart), Art::Portrait, save.profile_noise(slot), 1.0)
-    } else {
-        brothers::art(None, Art::Portrait, 0, 1.0)
-    };
+    // Faces and cards share one column width, so the names line up.
+    let face = container(face).center_x(Length::Fixed(80.0 / widgets::pixel_scale()));
     let mut r = row![face, container(lines).width(Fill)]
         .spacing(10)
         .align_y(Alignment::Center);

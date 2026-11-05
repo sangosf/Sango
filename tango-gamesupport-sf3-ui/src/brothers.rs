@@ -234,12 +234,12 @@ fn cart_picture_times<'a>(
 const BROTHER_CARD_SIZE: (u32, u32) = (80, 48);
 
 /// An Opponent Noise slot's card for Noise `form`.
-fn opponent_card<'a>(cart: Option<&rom::Assets>, form: u8) -> Element<'a, Action> {
+pub(crate) fn opponent_card<'a>(cart: Option<&rom::Assets>, form: u8) -> Element<'a, Action> {
     cart_picture(cart, (0, form as usize), BROTHER_CARD_SIZE, |c| c.opponent_card(form).cloned())
 }
 
 /// A server slot's ACCESS card.
-fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
+pub(crate) fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
     let meteor = server >= FIRST_METEOR_SERVER;
     cart_picture(cart, (1, meteor as usize), BROTHER_CARD_SIZE, |c| c.access_card(meteor).cloned())
 }
@@ -900,7 +900,7 @@ fn server_input<'a>(
 
 /// A server's level and name without its kind ("LV1 Taurus"), as its
 /// card shows them beside "Satellite Server" or "Meteor Server".
-fn server_level_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, server: u8) -> String {
+pub(crate) fn server_level_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, server: u8) -> String {
     let level = if server < FIRST_METEOR_SERVER {
         server
     } else {
@@ -914,7 +914,7 @@ fn server_level_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, ser
 }
 
 /// "Satellite Server" or "Meteor Server".
-fn server_kind_label(lang: &LanguageIdentifier, meteor: bool) -> String {
+pub(crate) fn server_kind_label(lang: &LanguageIdentifier, meteor: bool) -> String {
     if meteor {
         t!(lang, "brother-server-meteor-kind")
     } else {
