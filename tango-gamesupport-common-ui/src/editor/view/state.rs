@@ -250,6 +250,9 @@ pub struct EditState {
     /// ([`super::edit_number_field`]). It shows empty instead of 0 until
     /// a digit is typed or the field loses focus.
     pub emptied_field: Option<u32>,
+    /// A game editor's padded field with focus: its key. It shows its
+    /// number unpadded while typed in, padded ("01") once it loses focus.
+    pub focused_field: Option<u32>,
 }
 
 impl EditState {
@@ -1011,6 +1014,25 @@ impl State {
                 }
                 iced::Task::none()
             }
+            Action::FocusField(key) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.focused_field = Some(*key);
+                }
+                iced::Task::none()
+            }
+            // The edit, if any, is the outcome's.
+            // Only that field's marks: the next field may have taken focus first.
+            Action::FieldBlurred(key, _) => {
+                if let Some(e) = self.editing.as_mut() {
+                    if e.focused_field == Some(*key) {
+                        e.focused_field = None;
+                    }
+                    if e.emptied_field == Some(*key) {
+                        e.emptied_field = None;
+                    }
+                }
+                iced::Task::none()
+            }
             // A game edit (a digit typed, or the 0 a blur writes) ends an
             // emptied field; the edit itself is the outcome's.
             Action::Game(_) => {
@@ -1323,6 +1345,7 @@ impl State {
             }
             // ----- Game-specific editors -----
             Action::Game(e) => Some(Outcome::Edit(Edit::Game(e.clone()))),
+            Action::FieldBlurred(_, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             // ----- Auto Battle Data editor -----
             Action::SetChipUseCount { id, count } => {
                 Some(Outcome::Edit(Edit::AutoBattleData(AutoBattleDataEdit::SetUseCount {

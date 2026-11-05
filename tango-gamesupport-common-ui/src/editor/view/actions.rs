@@ -268,4 +268,10 @@ pub enum Action {
     /// A game editor's number field was emptied (its key), or `None`
     /// ([`super::edit_number_field`]).
     EmptyField(Option<u32>),
+    /// A game editor's padded field got focus (its key), so it shows its
+    /// number as typed rather than padded ([`super::EditState::focused_field`]).
+    FocusField(u32),
+    /// That field (its key) lost focus, writing an edit first if it has
+    /// one (the 0 an emptied field takes).
+    FieldBlurred(u32, Option<std::sync::Arc<dyn crate::model::edit::GameEdit>>),
 }

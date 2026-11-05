@@ -289,10 +289,11 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
     column(lines).spacing(10).into()
 }
 
-/// A seconds or hundredths field: always two digits ("01"), as the
-/// game writes them. Typing on past two digits keeps the last two, so
-/// "01" then "5" gives "15"; emptying it works like
-/// [`edit_number_field`] (empty until it loses focus, then 0).
+/// A seconds or hundredths field, padded to two digits ("01") as the
+/// game writes them while it doesn't have focus. While typed in it
+/// works like [`edit_number_field`] (the Link Power fields): the number
+/// as typed, empty when emptied, and an emptied field takes 0 ("00") only
+/// when it loses focus.
 fn two_digit_field<'a>(
     key: u32,
     value: u32,
@@ -300,27 +301,34 @@ fn two_digit_field<'a>(
     edit: &EditState,
     on_value: impl Fn(u32) -> Action + Clone + 'a,
 ) -> Element<'a, Action> {
-    let emptied = edit.emptied_field == Some(key);
-    let shown = if emptied { String::new() } else { format!("{value:02}") };
+    let shown = if edit.emptied_field == Some(key) {
+        String::new()
+    } else if edit.focused_field == Some(key) {
+        value.to_string()
+    } else {
+        format!("{value:02}")
+    };
     let set = on_value.clone();
-    let input = text_input("00", &shown)
+    let blur = match (edit.emptied_field == Some(key), on_value(0)) {
+        (true, Action::Game(zero)) => Action::FieldBlurred(key, Some(zero)),
+        _ => Action::FieldBlurred(key, None),
+    };
+    text_input("00", &shown)
         .on_input(move |typed| {
-            let digits: Vec<char> = typed.chars().filter(|c| c.is_ascii_digit()).collect();
+            let digits: String = typed.chars().filter(|c| c.is_ascii_digit()).take(10).collect();
             if digits.is_empty() {
-                return Action::EmptyField(Some(key));
+                Action::EmptyField(Some(key))
+            } else {
+                set(digits.parse::<u64>().unwrap_or(u64::MAX).min(max as u64) as u32)
             }
-            let last: String = digits[digits.len().saturating_sub(2)..].iter().collect();
-            set(last.parse::<u32>().unwrap_or(0).min(max))
         })
+        .on_focus(Action::FocusField(key))
+        .on_blur(blur)
         .padding(style::CONTROL_PADDING)
         .size(TEXT_BODY)
         .width(Length::Fixed(PART_WIDTH))
-        .style(widgets::chunky_text_input);
-    if emptied {
-        input.on_blur(on_value(0)).into()
-    } else {
-        input.into()
-    }
+        .style(widgets::chunky_text_input)
+        .into()
 }
 
 /// The section: the rows on the left, the picked boss's rankings (or,
