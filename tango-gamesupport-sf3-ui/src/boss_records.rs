@@ -29,6 +29,9 @@ use crate::purpose::owner_label;
 const TIME_KEY: u32 = 0x2000;
 const NAME_WIDTH: f32 = 120.0;
 const PART_WIDTH: f32 = 52.0;
+/// The Record screen shows times up to 9:59:99 (`func_ov127_021672d0`
+/// shows anything slower as 9:59:99), so the editor goes no higher.
+const MAX_MINUTES: u32 = 9;
 /// The time a profile gets when "Has a time" is ticked: 9:59:99, the
 /// slowest the Record screen shows, so the GA keeps its lowest damage
 /// until a time is typed.
@@ -275,7 +278,7 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
                 };
                 let key = |part: u32| TIME_KEY + 3 * profile as u32 + part;
                 line = line
-                    .push(edit_number_field(key(0), m, 59, edit, Length::Fixed(PART_WIDTH), set(0)))
+                    .push(edit_number_field(key(0), m.min(MAX_MINUTES), MAX_MINUTES, edit, Length::Fixed(PART_WIDTH), set(0)))
                     .push(text(":").size(TEXT_BODY))
                     .push(two_digit_field(key(1), s, 59, edit, set(1)))
                     .push(text(":").size(TEXT_BODY))
@@ -290,7 +293,8 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
 }
 
 /// A seconds or hundredths field. It's a time, so it keeps the digits
-/// as typed while it has focus ("0", then "01"; at most two), and shows
+/// as typed while it has focus ("0", then "01"; past `max` it takes
+/// `max`), and shows
 /// them padded ("01") once it loses focus. Emptied, it stays empty while
 /// typed in and takes 0 ("00") when it loses focus.
 fn two_digit_field<'a>(
@@ -311,14 +315,12 @@ fn two_digit_field<'a>(
     text_input("00", &shown)
         .on_input(move |typed| {
             let mut digits: String = typed.chars().filter(|c| c.is_ascii_digit()).collect();
-            if digits.len() > 2 {
-                // Typed on past two digits: the last two.
-                digits = digits[digits.len() - 2..].to_string();
-            }
             if digits.is_empty() {
                 return Action::TypeField(key, digits, None);
             }
-            let typed_value = digits.parse::<u32>().unwrap_or(0);
+            // Past the field's top (a third digit, or 75 seconds): its top,
+            // as the minutes field does.
+            let typed_value = if digits.len() > 2 { u32::MAX } else { digits.parse::<u32>().unwrap_or(0) };
             if typed_value > max {
                 digits = max.to_string();
             }
