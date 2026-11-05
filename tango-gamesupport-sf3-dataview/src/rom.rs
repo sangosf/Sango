@@ -708,9 +708,9 @@ pub struct Assets {
     descriptions_500: Vec<String>,
     /// Each card's picture and icon, by card ID - 1.
     pictures: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
-    /// The pictures of cards 0x500 up (Brother, server and Galaxy Advance
-    /// cards, `gBattleCards500`), by card ID - 0x500.
-    pictures_500: Vec<Option<image::RgbaImage>>,
+    /// The pictures and icons of cards 0x500 up (Brother, server and
+    /// Galaxy Advance cards, `gBattleCards500`), by card ID - 0x500.
+    pictures_500: Vec<Option<(image::RgbaImage, image::RgbaImage)>>,
     marks: Vec<image::RgbaImage>,
     white_cards: Vec<[u16; 4]>,
     /// Each card's place in the game's "ID" order, by card ID - 1.
@@ -773,7 +773,14 @@ impl Assets {
             .take(NUM_CARDS_500)
             .map(|c| c.try_into().unwrap())
             .collect();
-        let pictures_500 = cards_500.iter().map(|c| card_picture(c)).collect();
+        let pictures_500 = cards_500
+            .iter()
+            .map(|card| {
+                let picture = card_picture(card)?;
+                let icon = icon(&picture);
+                Some((picture, icon))
+            })
+            .collect();
         let text = |(file, index): (&str, usize)| {
             message_table(cart.file(file), index)
                 .unwrap_or_default()
@@ -1005,7 +1012,7 @@ impl Assets {
     /// bigger picture scaled down to it.
     pub fn standard_size_picture(&self, id: usize) -> Option<Picture> {
         let picture = match id.checked_sub(FIRST_SPECIAL_ID) {
-            Some(i) => self.pictures_500.get(i)?.as_ref()?,
+            Some(i) => &self.pictures_500.get(i)?.as_ref()?.0,
             None => &self.pictures(id)?.0,
         };
         let (w, h) = CARD_PICTURE_SIZE;
@@ -1127,7 +1134,10 @@ impl Assets {
     }
 
     fn pictures(&self, id: usize) -> Option<&(image::RgbaImage, image::RgbaImage)> {
-        self.pictures.get(id.checked_sub(1)?)?.as_ref()
+        match id.checked_sub(FIRST_SPECIAL_ID) {
+            Some(i) => self.pictures_500.get(i)?.as_ref(),
+            None => self.pictures.get(id.checked_sub(1)?)?.as_ref(),
+        }
     }
 }
 
@@ -1149,8 +1159,12 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
         Some(Box::new(Chip { id, assets: self }))
     }
 
+    /// Up to the last `gBattleCards500` card, so the editor loads the
+    /// pictures of cards 0x506 up (White Card sets' MteorLight and
+    /// AtomBlazer, server and Galaxy Advance cards) too; IDs between the
+    /// two tables have no card. None of them is legal in a folder.
     fn num_chips(&self) -> usize {
-        self.cards.len() + 1
+        FIRST_SPECIAL_ID + NUM_CARDS_500
     }
 
     /// Star Force cards have no MB.
@@ -1521,6 +1535,8 @@ mod tests {
         assert_eq!(card(0x53b).name().as_deref(), Some("AtomBlazer"));
         assert_eq!((card(0x53a).attack_power(), card(0x53b).attack_power()), (50, 100));
         assert!(assets.chip(0x501).is_none());
+        assert!(assets.pictures(0x53a).is_some() && assets.pictures(0x53b).is_some());
+        assert!(!assets.chip_is_legal(0x53a));
         // The game's ID order: Cannon, PlusCannon, HevyCannon, then
         // ImpctCanon (0x110); Crimson Meteor last, at 397.
         assert_eq!(card(0x001).library_sort_order(), Some(1));

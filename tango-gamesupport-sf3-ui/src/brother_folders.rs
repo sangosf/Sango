@@ -225,7 +225,8 @@ fn without_card(loaded: &OpenSave, save: &Save, class: ChipClass) -> Vec<usize> 
 /// with room for the longest Mega or Giga name beside its element icons.
 fn two_column_width(loaded: &OpenSave) -> f32 {
     let assets = loaded.assets.as_ref();
-    let name_width = (0..assets.num_chips())
+    // Folder cards only: not the server and Galaxy Advance cards from 0x500.
+    let name_width = (0..assets.num_chips().min(0x500))
         .filter_map(|id| assets.chip(id))
         .filter(|c| CLASSES.contains(&c.class()))
         .filter_map(|c| c.name())
