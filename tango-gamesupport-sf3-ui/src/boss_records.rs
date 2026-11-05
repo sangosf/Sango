@@ -391,12 +391,18 @@ pub fn render<'a>(
             column![
                 row![
                     text(side_title).size(TEXT_BODY),
-                    text(if edit.is_some() { t!(lang, "sf3-records-times-cap") } else { String::new() })
-                        .size(TEXT_CAPTION)
-                        .style(muted_text_style),
+                    // Top-aligned, nudged down to sit on the title's line: the
+                    // note wraps in a narrow pane, and a centred two-line
+                    // note sits above it.
+                    container(
+                        text(if edit.is_some() { t!(lang, "sf3-records-times-cap") } else { String::new() })
+                            .size(TEXT_CAPTION)
+                            .style(muted_text_style),
+                    )
+                    .padding(iced::Padding { top: (TEXT_BODY - TEXT_CAPTION) * 1.3 / 2.0 + 0.5, ..Default::default() }),
                 ]
                 .spacing(8)
-                .align_y(Alignment::Center),
+                .align_y(Alignment::Start),
                 text(boss.name.clone()).size(TEXT_CAPTION).style(muted_text_style),
             ]
             .spacing(2),
