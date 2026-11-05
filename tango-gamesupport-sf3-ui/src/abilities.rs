@@ -70,7 +70,7 @@ fn group(cart: &rom::Assets, id: u16) -> u8 {
     cart.ability(id).map_or(0, |a| a.group)
 }
 
-fn name(cart: &rom::Assets, joker: bool, id: u16) -> String {
+pub(crate) fn name(cart: &rom::Assets, joker: bool, id: u16) -> String {
     if joker && cart.ability(id).is_some_and(|a| a.effect == ACE_PROGRAM) && !cart.joker_program().is_empty() {
         return cart.joker_program().to_owned();
     }
@@ -82,7 +82,7 @@ fn name(cart: &rom::Assets, joker: bool, id: u16) -> String {
 
 /// The class stripe a card row would carry: Mega Class +1 the Mega
 /// card's, Giga Class +1 the Giga card's, nothing for the rest.
-fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
+pub(crate) fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
     match cart.ability(id).map(|a| a.effect) {
         Some(MEGA_CLASS) => folder::class_accent(Some(ChipClass::Mega), false),
         Some(GIGA_CLASS) => folder::class_accent(Some(ChipClass::Giga), false),
@@ -91,7 +91,7 @@ fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
 }
 
 /// Whether the save is Red Joker's, where Ace Program is Joker Program.
-fn joker(save: &Save) -> bool {
+pub(crate) fn joker(save: &Save) -> bool {
     save.version() == Version::RedJoker
 }
 

@@ -9,6 +9,10 @@ use unic_langid::LanguageIdentifier;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tab {
     Cover,
+    /// Star Force 3's summary of Mega Man, his Brothers and the cards they
+    /// bring, like the game's Mega Man screen; answered by its UI crate
+    /// like [`Tab::Abilities`].
+    Overview,
     Navicust,
     Folder,
     PatchCards,
@@ -54,7 +58,7 @@ impl Tab {
     /// there.
     pub fn editable_on(self, e: &crate::model::Editability) -> bool {
         match self {
-            Tab::Cover | Tab::Party | Tab::Abilities | Tab::NoiseCards | Tab::Brothers
+            Tab::Cover | Tab::Overview | Tab::Party | Tab::Abilities | Tab::NoiseCards | Tab::Brothers
             | Tab::Purpose
             | Tab::WhiteCards
             | Tab::BrotherFolders

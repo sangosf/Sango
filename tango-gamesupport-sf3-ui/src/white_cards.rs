@@ -39,13 +39,13 @@ const NUMBER_WIDTH: f32 = 34.0;
 
 /// The four cards of the set a profile holds; the empty set (all 0)
 /// when the number is past the cart's table.
-fn set_cards(cart: &rom::Assets, set: u8) -> [u16; 4] {
+pub(crate) fn set_cards(cart: &rom::Assets, set: u8) -> [u16; 4] {
     cart.white_card_set(set as usize)
         .or_else(|| cart.white_card_set(0))
         .unwrap_or_default()
 }
 
-fn is_empty(cards: &[u16; 4]) -> bool {
+pub(crate) fn is_empty(cards: &[u16; 4]) -> bool {
     cards.iter().all(|&c| c == 0)
 }
 
@@ -58,7 +58,7 @@ fn card_name(loaded: &OpenSave, card: u16) -> String {
 }
 
 /// The names two to a line, as the art: "1, 2" then "3, 4".
-fn name_lines(loaded: &OpenSave, cards: &[u16; 4]) -> [String; 2] {
+pub(crate) fn name_lines(loaded: &OpenSave, cards: &[u16; 4]) -> [String; 2] {
     let n = |i: usize| card_name(loaded, cards[i]);
     [format!("{}, {}", n(0), n(1)), format!("{}, {}", n(2), n(3))]
 }
@@ -129,7 +129,7 @@ fn blit(out: &mut [u8], ow: u32, x0: u32, y0: u32, cw: u32, ch: u32, src: &[u8],
 /// (four separate pictures at fractional positions round their edges
 /// differently, giving 1 px gaps beside 2 px ones). The cards'
 /// descriptions still show on hover over each picture.
-fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
+pub(crate) fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
     let scale = widgets::pixel_scale();
     let (width, height) = folder::chip_icon_box(loaded);
     let (cw, ch) = (
@@ -249,7 +249,7 @@ fn set_cards_or_none<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cart: 
 /// Whether a profile holds a White Card the game reads: Mega Man's
 /// while the folder's White Card switch is on, a real Brother's or an
 /// Opponent Noise's.
-fn holds_profile(save: &Save, profile: usize) -> bool {
+pub(crate) fn holds_profile(save: &Save, profile: usize) -> bool {
     match profile {
         0 => save.player_white_card_on(),
         _ => matches!(save.brother_kind(profile), REAL_BROTHER | OPPONENT_NOISE),

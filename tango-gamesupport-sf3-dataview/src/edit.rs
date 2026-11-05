@@ -746,3 +746,16 @@ mod tests {
         assert_eq!(with_noise_card(&[1, 0, 13, 95, 97], 98, key), None, "no room");
     }
 }
+
+/// Equip a Mega Weapon, marking it owned ([`Save::set_mega_weapon`]).
+#[derive(Debug)]
+pub struct SetMegaWeapon(pub u16);
+
+impl GameEdit for SetMegaWeapon {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_mega_weapon(self.0);
+        }
+        Invalidation::default()
+    }
+}

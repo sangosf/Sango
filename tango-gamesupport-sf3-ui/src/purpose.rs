@@ -60,7 +60,7 @@ const PURPOSE_ART: [Art; NUM_PURPOSES as usize] = [
 
 /// The Purpose's art as a list icon, in the Folder rows' icon cell (bare
 /// without art).
-fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action> {
+pub(crate) fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action> {
     folder::icon_cell(
         loaded,
         PURPOSE_ART.get(purpose as usize).and_then(|&art| art_icon(loaded, art)),
@@ -68,11 +68,11 @@ fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action> {
 }
 
 /// The Purpose's art for the hover popover.
-fn purpose_art_image(loaded: &OpenSave, purpose: u8) -> Option<(u32, u32, iced::widget::image::Handle)> {
+pub(crate) fn purpose_art_image(loaded: &OpenSave, purpose: u8) -> Option<(u32, u32, iced::widget::image::Handle)> {
     art_image(loaded, *PURPOSE_ART.get(purpose as usize)?)
 }
 
-fn purpose_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> String {
+pub(crate) fn purpose_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> String {
     if let Some(name) = cart
         .and_then(|c| c.purpose(purpose as usize))
         .map(|p| p.name.clone())
@@ -97,7 +97,7 @@ fn purpose_name(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: 
 
 /// What a Purpose adds when Finalizing: its abilities' names off the
 /// cart, or the locale's summary (RE notes `docs/noise_and_abilities.md`).
-fn purpose_effect(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> Option<String> {
+pub(crate) fn purpose_effect(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, purpose: u8) -> Option<String> {
     if let Some(cart) = cart {
         let names: Vec<String> = cart
             .purpose(purpose as usize)?
@@ -327,7 +327,7 @@ fn star_kind(lang: &LanguageIdentifier, kind: usize) -> String {
 /// With the cart's assets: the Purposes' abilities as its `gPurposeTable`
 /// gives them, the numbers under the screen's own labels ("Turn +2"),
 /// the Attack Stars under their abilities' names ("NrmlStar +3").
-fn bonus_lines(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, save: &Save) -> Vec<String> {
+pub(crate) fn bonus_lines(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, save: &Save) -> Vec<String> {
     let b = match cart {
         Some(cart) => save.purpose_bonuses_with(|p| cart.purpose(p as usize).map(|p| p.abilities.clone())),
         None => save.purpose_bonuses(),

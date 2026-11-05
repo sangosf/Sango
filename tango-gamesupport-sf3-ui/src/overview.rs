@@ -1,0 +1,665 @@
+//! The Overview tab: the whole save at a glance, laid out like the
+//! game's Mega Man screen and a card viewer's panels. Mega Man's
+//! profile (name, Noise, game version, max HP) and his Param box (the
+//! Mega and Giga limits, the Support, the ability effects, the Noise
+//! Cards' ones gray while Noise Cards are off), the Mega Weapon (picked
+//! here while editing), the equipped abilities, the Noise Cards and
+//! their Noise Hand, the Purpose Card, and the six Brothers with their
+//! Noise, White Cards, Mega and Giga. Everything but the Mega Weapon is
+//! edited on its own tab; the Miscellaneous tab's settings aren't shown.
+
+use std::sync::Arc;
+
+use iced::widget::{column, container, row, text, Space};
+use iced::{Alignment, Element, Fill, Length};
+use tango_gamesupport_common_ui::dataview::rom::ChipClass;
+use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use tango_gamesupport_common_ui::editor::view::{edit_choice, folder, placeholder, Action};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
+use tango_gamesupport_common_ui::t;
+use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
+use tango_gamesupport_sf3_dataview::edit::SetMegaWeapon;
+use tango_gamesupport_sf3_dataview::noise;
+use tango_gamesupport_sf3_dataview::rom;
+use tango_gamesupport_sf3_dataview::save::{BrotherSlot, Param, ProfileText, Save, NO_PURPOSE};
+use unic_langid::LanguageIdentifier;
+
+use crate::abilities::{self, cart_of, save_of};
+use crate::brothers::{self, Art, REAL_BROTHER};
+use crate::{brother_folders, noise_cards, purpose, white_cards};
+
+/// The width a label column takes in the Param box and the Mega Weapon.
+const LABEL_WIDTH: f32 = 90.0;
+/// Rows keep a card row's height, which its 28 px picture sets.
+const ROW_HEIGHT: f32 = 28.0;
+
+/// A panel: its title over its body, in a pane.
+fn panel<'a>(title: String, extra: Option<Element<'a, Action>>, body: Element<'a, Action>) -> Element<'a, Action> {
+    let mut head = row![text(title).size(TEXT_BODY)].spacing(8).align_y(Alignment::Center);
+    if let Some(extra) = extra {
+        head = head.push(extra);
+    }
+    container(column![
+        container(head).width(Fill).padding(style::HEADER_PADDING),
+        container(body).width(Fill).padding(iced::Padding {
+            top: 0.0,
+            right: 12.0,
+            bottom: 10.0,
+            left: 12.0,
+        }),
+    ])
+    .width(Fill)
+    .style(widgets::pane)
+    .into()
+}
+
+fn caption<'a>(label: String) -> Element<'a, Action> {
+    text(label).size(TEXT_CAPTION).style(muted_text_style).into()
+}
+
+/// A label and its value on one line.
+fn field<'a>(label: String, value: Element<'a, Action>) -> Element<'a, Action> {
+    row![
+        text(label)
+            .size(TEXT_BODY)
+            .style(muted_text_style)
+            .width(Length::Fixed(LABEL_WIDTH)),
+        value
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The "Turned off" mark beside a panel title.
+fn off_mark<'a>(lang: &LanguageIdentifier, on: bool) -> Option<Element<'a, Action>> {
+    (!on).then(|| caption(t!(lang, "sf3-overview-off")))
+}
+
+/// Mega Man: face, name, Noise, game version, max HP and team.
+fn profile_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, param: &Param) -> Element<'a, Action> {
+    let version = save.profile_version(0);
+    let name = save.profile_text(0, ProfileText::Name);
+    let lines = column![
+        text(if name.is_empty() {
+            t!(lang, "brother-no-name")
+        } else {
+            name
+        })
+        .size(TEXT_BODY + 4.0),
+        text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY),
+        row![
+            brothers::version_icon(Some(cart), version, 0.5),
+            text(brothers::version_label(lang, version)).size(TEXT_BODY),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(4);
+    let hp = column![
+        caption(t!(lang, "sf3-overview-max-hp")),
+        text(param.max_hp.to_string()).size(TEXT_BODY + 8.0),
+    ]
+    .align_x(Alignment::End);
+    container(
+        row![
+            brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
+            container(lines).width(Fill),
+            hp,
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding([10, 12])
+    .style(widgets::pane)
+    .into()
+}
+
+/// One of the Param box's ability lines: its name, gray when it is the
+/// Noise Cards' and they are off; its description on hover, and where
+/// it comes from.
+fn param_ability<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: &rom::Assets,
+    a: &tango_gamesupport_sf3_dataview::save::ParamAbility,
+    noise_on: bool,
+) -> Element<'a, Action> {
+    let label = text(abilities::name(cart, abilities::joker(save), a.id)).size(TEXT_BODY);
+    let label: Element<'a, Action> = if a.noise && !noise_on {
+        label.style(muted_text_style).into()
+    } else {
+        label.into()
+    };
+    let description = cart
+        .ability(a.id)
+        .map(|x| x.description.clone())
+        .filter(|d| !d.is_empty());
+    let note = a.noise.then(|| {
+        if noise_on {
+            t!(lang, "sf3-overview-from-noise-cards")
+        } else {
+            t!(lang, "sf3-overview-from-noise-cards-off")
+        }
+    });
+    let inner = container(label).padding([2, 0]).width(Fill);
+    folder::detail_popover_with_issue(inner.into(), None, description, None, note)
+}
+
+/// The Param box: Mega and Giga limits, the Support and the ability
+/// effects, two to a line.
+fn param_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, param: &Param) -> Element<'a, Action> {
+    let joker = abilities::joker(save);
+    let support: Element<'a, Action> = match param.support {
+        Some(id) => text(abilities::name(cart, joker, id)).size(TEXT_BODY).into(),
+        None => text("—").size(TEXT_BODY).style(muted_text_style).into(),
+    };
+    let numbers = row![
+        field(
+            t!(lang, "sf3-overview-mega"),
+            text(param.mega.to_string()).size(TEXT_BODY).into()
+        ),
+        field(
+            t!(lang, "sf3-overview-giga"),
+            text(param.giga.to_string()).size(TEXT_BODY).into()
+        ),
+    ]
+    .spacing(24);
+    let mut body = column![numbers, field(t!(lang, "sf3-overview-support"), support)].spacing(6);
+    let lines: Vec<Element<'a, Action>> = param
+        .abilities
+        .iter()
+        .map(|a| param_ability(lang, save, cart, a, param.noise_on))
+        .collect();
+    if lines.is_empty() {
+        body = body.push(caption(t!(lang, "sf3-overview-none")));
+    } else {
+        let mut grid = column![].spacing(2);
+        let mut lines = lines.into_iter();
+        while let Some(first) = lines.next() {
+            let second: Element<'a, Action> = lines.next().unwrap_or_else(|| Space::new().width(Fill).into());
+            grid = grid.push(row![first, second].spacing(12));
+        }
+        body = body.push(container(grid).padding(iced::Padding {
+            top: 6.0,
+            ..Default::default()
+        }));
+    }
+    panel(t!(lang, "sf3-overview-param"), None, body.into())
+}
+
+/// The Mega Weapon: its name (a picker while editing), its Buster levels
+/// and what it does.
+fn weapon_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, editing: bool) -> Element<'a, Action> {
+    let equipped = save.mega_weapon();
+    let weapons = cart.mega_weapons();
+    let name: Element<'a, Action> = if editing {
+        let labels: Vec<String> = weapons.iter().map(|w| w.name.clone()).collect();
+        let ids: Vec<u16> = weapons.iter().map(|w| w.id).collect();
+        let selected = ids.iter().position(|&id| id == equipped).unwrap_or(0);
+        edit_choice(labels, selected, Length::Fixed(200.0), move |i| {
+            Action::Game(Arc::new(SetMegaWeapon(ids[i])))
+        })
+    } else {
+        let label = cart
+            .mega_weapon(equipped)
+            .map(|w| w.name.clone())
+            .unwrap_or_else(|| format!("{equipped:#06x}"));
+        text(label).size(TEXT_BODY).into()
+    };
+    let mut body = column![name].spacing(6);
+    if !save.mega_weapon_owned(equipped) {
+        body = body.push(
+            text(t!(lang, "sf3-overview-weapon-not-owned"))
+                .size(TEXT_CAPTION)
+                .style(|theme: &iced::Theme| text::Style {
+                    color: Some(theme.palette().danger),
+                }),
+        );
+    }
+    if let Some(w) = cart.mega_weapon(save.mega_weapon_in_battle()) {
+        let level = |label: String, n: u8| field(label, text(format!("{}", n)).size(TEXT_BODY).into());
+        body = body.push(
+            row![
+                level(t!(lang, "sf3-overview-weapon-attack"), w.attack),
+                level(t!(lang, "sf3-overview-weapon-rapid"), w.rapid),
+                level(t!(lang, "sf3-overview-weapon-charge"), w.charge),
+            ]
+            .spacing(12)
+            .wrap(),
+        );
+        if !w.description.is_empty() {
+            body = body.push(
+                text(w.description.replace('\n', " "))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style),
+            );
+        }
+    }
+    panel(t!(lang, "sf3-overview-mega-weapon"), None, body.into())
+}
+
+/// Mega Man's White Card: its four cards and their names, gray when his
+/// White Card is switched off.
+fn white_card_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+) -> Element<'a, Action> {
+    let cards = white_cards::set_cards(cart, save.profile_white_card(0));
+    let on = save.player_white_card_on();
+    let names: Element<'a, Action> = if white_cards::is_empty(&cards) {
+        caption(t!(lang, "white-cards-none"))
+    } else {
+        let [top, bottom] = white_cards::name_lines(loaded, &cards);
+        let line = |s: String| -> Element<'a, Action> {
+            let t: iced::widget::Text<'a> = text(s).size(TEXT_BODY);
+            if on {
+                t.into()
+            } else {
+                t.style(muted_text_style).into()
+            }
+        };
+        column![line(top), line(bottom)].spacing(2).into()
+    };
+    let body = row![white_cards::art_grid(loaded, cards), container(names).width(Fill)]
+        .spacing(12)
+        .align_y(Alignment::Center);
+    panel(t!(lang, "sf3-overview-white-card"), off_mark(lang, on), body.into())
+}
+
+/// The equipped abilities and their P values, two to a line, against the
+/// Link Power.
+fn abilities_panel<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+    let joker = abilities::joker(save);
+    let equipped: Vec<u16> = save.equipped_abilities().into_iter().filter(|&a| a != 0).collect();
+    let p = |id: u16| cart.ability(id).map_or(0, |a| a.capacity as u32);
+    let used: u32 = equipped.iter().map(|&id| p(id)).sum();
+    let capacity = save.computed_link_power() as u32;
+    let total = text(t!(lang, "ability-wave", used = used as i64, capacity = capacity as i64)).size(TEXT_CAPTION);
+    let total: Element<'a, Action> = if used > capacity {
+        total
+            .style(|theme: &iced::Theme| text::Style {
+                color: Some(theme.palette().danger),
+            })
+            .into()
+    } else {
+        total.style(muted_text_style).into()
+    };
+    let cell = |id: u16| -> Element<'a, Action> {
+        let inner = row![
+            text(abilities::name(cart, joker, id)).size(TEXT_BODY),
+            text(format!("{}p", p(id))).size(TEXT_CAPTION).style(muted_text_style),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center);
+        let description = cart
+            .ability(id)
+            .map(|a| a.description.clone())
+            .filter(|d| !d.is_empty());
+        folder::detail_popover_with_issue(
+            container(inner).padding([2, 0]).width(Fill).into(),
+            None,
+            description,
+            abilities::accent(cart, id),
+            None,
+        )
+    };
+    let body: Element<'a, Action> = if equipped.is_empty() {
+        caption(t!(lang, "sf3-overview-none"))
+    } else {
+        let mut grid = column![].spacing(2);
+        for pair in equipped.chunks(2) {
+            let second: Element<'a, Action> = match pair.get(1) {
+                Some(&id) => cell(id),
+                None => Space::new().width(Fill).into(),
+            };
+            grid = grid.push(row![cell(pair[0]), second].spacing(12));
+        }
+        grid.into()
+    };
+    panel(t!(lang, "save-tab-abilities"), Some(total), body)
+}
+
+/// The Noise Cards, a row each as on their tab, then their Noise Hand;
+/// gray while Noise Cards are off.
+fn noise_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+) -> Element<'a, Action> {
+    let on = save.noise_cards_on();
+    let equipped = noise_cards::packed(save, cart);
+    let mut list = column![].spacing(widgets::row_gap());
+    for number in &equipped {
+        let Some(card) = cart.noise_card(*number as usize) else {
+            continue;
+        };
+        let [suit, icon, rest] = noise_cards::cells(loaded, cart, card);
+        let stripe = noise_cards::accent(card);
+        let inner = row![
+            container(Space::new())
+                .width(Length::Fixed(4.0))
+                .height(Length::Fixed(ROW_HEIGHT))
+                .style(move |_: &iced::Theme| container::Style {
+                    background: stripe.filter(|_| on).map(iced::Background::Color),
+                    ..Default::default()
+                }),
+            suit,
+            icon,
+            rest,
+        ]
+        .spacing(8)
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center);
+        let inner: Element<'a, Action> = if on {
+            inner.into()
+        } else {
+            container(inner)
+                .style(|theme: &iced::Theme| container::Style {
+                    text_color: Some(theme.extended_palette().background.strong.text.scale_alpha(0.55)),
+                    ..Default::default()
+                })
+                .into()
+        };
+        list = list.push(noise_cards::with_description(loaded, cart, card, None, None, inner));
+    }
+    if equipped.is_empty() {
+        list = list.push(caption(t!(lang, "sf3-overview-none")));
+    }
+    let cards: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
+    let mut head: Vec<Element<'a, Action>> = vec![];
+    if !cards.is_empty() {
+        let hand = noise::noise_hand(&cards);
+        head.push(noise_cards::hand_mark(
+            noise_cards::hand_name(lang, cart, &hand),
+            hand.hand,
+        ));
+    }
+    if let Some(off) = off_mark(lang, on) {
+        head.push(off);
+    }
+    if let Some(line) = noise_cards::hand_line(lang, cart, &equipped) {
+        let t = text(line).size(TEXT_CAPTION);
+        list = list.push(
+            container(if on {
+                t.into()
+            } else {
+                Element::from(t.style(muted_text_style))
+            })
+            .padding([4, 0]),
+        );
+    }
+    let extra = (!head.is_empty()).then(|| row(head).spacing(8).align_y(Alignment::Center).into());
+    panel(t!(lang, "save-tab-noise-cards"), extra, list.into())
+}
+
+/// The Purpose Card: each place's owner, art and Purpose, then the
+/// bonuses; gray while the card is off.
+fn purpose_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+) -> Element<'a, Action> {
+    let on = save.purposes_on();
+    let mut list = column![].spacing(widgets::row_gap());
+    for profile in save.purpose_order() {
+        let p = save.profile_purpose(profile);
+        let counts = save.on_players_team(profile);
+        let name = text(purpose::purpose_name(lang, Some(cart), p))
+            .size(TEXT_BODY)
+            .width(Fill);
+        let name: Element<'a, Action> = if p >= NO_PURPOSE || !on || !counts {
+            name.style(muted_text_style).into()
+        } else {
+            name.into()
+        };
+        let inner = row![
+            text(purpose::owner_label(lang, profile))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style)
+                .width(Length::Fixed(60.0)),
+            purpose::art_cell(loaded, p),
+            name,
+        ]
+        .spacing(8)
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center);
+        let issue = (!counts).then(|| t!(lang, "purpose-off-team"));
+        list = list.push(folder::detail_popover_with_issue(
+            inner.into(),
+            purpose::purpose_art_image(loaded, p),
+            purpose::purpose_effect(lang, Some(cart), p),
+            None,
+            issue,
+        ));
+    }
+    let bonuses = purpose::bonus_lines(lang, Some(cart), save);
+    if !bonuses.is_empty() {
+        let t = text(bonuses.join(", ")).size(TEXT_CAPTION);
+        list = list.push(
+            container(if on {
+                t.into()
+            } else {
+                Element::from(t.style(muted_text_style))
+            })
+            .padding([4, 0]),
+        );
+    }
+    panel(t!(lang, "save-tab-purpose"), off_mark(lang, on), list.into())
+}
+
+/// A Mega or Giga card's list icon, its name and description on hover;
+/// an empty cell without one.
+fn class_icon<'a>(loaded: &'a OpenSave, card: Option<u16>) -> Element<'a, Action> {
+    let Some(card) = card else {
+        return folder::icon_cell(loaded, None);
+    };
+    let chip = loaded.assets.chip(card as usize);
+    let mut description = chip.as_ref().and_then(|c| c.name()).unwrap_or_default();
+    if let Some(d) = chip.as_ref().and_then(|c| c.description()) {
+        description = format!("{description}\n{d}");
+    }
+    folder::chip_popover(
+        folder::icon_cell(loaded, folder::chip_icon_handle(loaded, card as usize)),
+        loaded.chip_images.get(card as usize).cloned().flatten(),
+        Some(description),
+        None,
+    )
+}
+
+/// Brother slot `slot`: face, name and Noise (or what the slot holds),
+/// then its White Card and, for a real Brother, the Mega and Giga of
+/// his folder.
+fn brother_row<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+    slot: usize,
+) -> Element<'a, Action> {
+    let kind = save.brother_kind(slot);
+    let slot_label = caption(t!(lang, "brother-slot", slot = slot as i64));
+    let has_profile = matches!(
+        save.brother_slot(slot),
+        BrotherSlot::Brother | BrotherSlot::OpponentNoise(_)
+    );
+    let mut lines = column![slot_label].spacing(2);
+    if has_profile {
+        let name = save.profile_text(slot, ProfileText::Name);
+        lines = lines.push(
+            text(if name.is_empty() {
+                t!(lang, "brother-no-name")
+            } else {
+                name
+            })
+            .size(TEXT_BODY),
+        );
+        lines = lines.push(caption(brothers::noise_label(lang, save.profile_noise(slot))));
+    } else {
+        lines = lines.push(
+            text(format!("— {}", brothers::kind_label(lang, kind)))
+                .size(TEXT_BODY)
+                .style(muted_text_style),
+        );
+    }
+    if save.has_brother_card(slot) && !save.brother_card_on(slot) {
+        lines = lines.push(caption(t!(lang, "sf3-overview-off-in-folder")));
+    }
+    let face: Element<'a, Action> = if has_profile {
+        brothers::art(Some(cart), Art::Portrait, save.profile_noise(slot), 1.0)
+    } else {
+        brothers::art(None, Art::Portrait, 0, 1.0)
+    };
+    let mut r = row![face, container(lines).width(Fill)]
+        .spacing(10)
+        .align_y(Alignment::Center);
+    if white_cards::holds_profile(save, slot) {
+        r = r.push(white_cards::art_grid(
+            loaded,
+            white_cards::set_cards(cart, save.profile_white_card(slot)),
+        ));
+    }
+    if kind == REAL_BROTHER {
+        r = r.push(
+            row![
+                class_icon(loaded, brother_folders::class_card(loaded, save, slot, ChipClass::Mega)),
+                class_icon(loaded, brother_folders::class_card(loaded, save, slot, ChipClass::Giga)),
+            ]
+            .spacing(4),
+        );
+    }
+    container(r).padding([4, 0]).width(Fill).into()
+}
+
+fn brothers_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+) -> Element<'a, Action> {
+    let mut list = column![].spacing(4);
+    for slot in 1..=6 {
+        list = list.push(brother_row(lang, loaded, save, cart, slot));
+    }
+    let lp = caption(t!(
+        lang,
+        "brother-link-power",
+        power = save.computed_link_power() as i64
+    ));
+    panel(t!(lang, "save-tab-brothers"), Some(lp), list.into())
+}
+
+fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool) -> Element<'a, Action> {
+    let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let param = save.param(cart);
+    let left = column![
+        profile_panel(lang, save, cart, &param),
+        param_panel(lang, save, cart, &param),
+        weapon_panel(lang, save, cart, editing),
+        white_card_panel(lang, loaded, save, cart),
+        abilities_panel(lang, save, cart),
+    ]
+    .spacing(style::PANE_GAP)
+    .width(Length::FillPortion(1));
+    let right = column![
+        brothers_panel(lang, loaded, save, cart),
+        noise_panel(lang, loaded, save, cart),
+        purpose_panel(lang, loaded, save, cart),
+    ]
+    .spacing(style::PANE_GAP)
+    .width(Length::FillPortion(1));
+    row![left, right]
+        .spacing(style::PANE_GAP)
+        .width(Fill)
+        .align_y(Alignment::Start)
+        .into()
+}
+
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+    body(lang, loaded, false)
+}
+
+/// While editing, the Mega Weapon is picked here; the rest is edited on
+/// its own tab.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+    body(lang, loaded, true)
+}
+
+/// The tab as text: the profile, the Param box, the Mega Weapon, the
+/// abilities, Noise Cards, Purposes and Brothers.
+pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
+    let (save, cart) = (save_of(loaded)?, cart_of(loaded)?);
+    let param = save.param(cart);
+    let joker = abilities::joker(save);
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{}\t{}\t{}\n",
+        save.profile_text(0, ProfileText::Name),
+        brothers::noise_label(lang, save.profile_noise(0)),
+        brothers::version_label(lang, save.profile_version(0)),
+    ));
+    out.push_str(&format!("{}\t{}\n", t!(lang, "sf3-overview-max-hp"), param.max_hp));
+    out.push_str(&format!(
+        "{} {}\t{} {}\n",
+        t!(lang, "sf3-overview-mega"),
+        param.mega,
+        t!(lang, "sf3-overview-giga"),
+        param.giga
+    ));
+    if let Some(id) = param.support {
+        out.push_str(&format!(
+            "{}\t{}\n",
+            t!(lang, "sf3-overview-support"),
+            abilities::name(cart, joker, id)
+        ));
+    }
+    let lines: Vec<String> = param
+        .abilities
+        .iter()
+        .filter(|a| !a.noise || param.noise_on)
+        .map(|a| abilities::name(cart, joker, a.id))
+        .collect();
+    out.push_str(&format!("{}\n", lines.join(", ")));
+    if let Some(w) = cart.mega_weapon(save.mega_weapon()) {
+        out.push_str(&format!(
+            "{}\t{}\t{}/{}/{}\n",
+            t!(lang, "sf3-overview-mega-weapon"),
+            w.name,
+            w.attack,
+            w.rapid,
+            w.charge
+        ));
+    }
+    out.push('\n');
+    out.push_str(&abilities::as_text(loaded).unwrap_or_default());
+    if let Some(noise) = noise_cards::as_text(lang, loaded) {
+        out.push('\n');
+        out.push_str(&noise);
+    }
+    if let Some(p) = purpose::as_text(lang, loaded) {
+        out.push('\n');
+        out.push_str(&p);
+    }
+    out.push('\n');
+    for slot in 1..=6 {
+        let name = save.profile_text(slot, ProfileText::Name);
+        out.push_str(&format!(
+            "{}\t{}\t{}\n",
+            t!(lang, "brother-slot", slot = slot as i64),
+            if save.brother_kind(slot) == REAL_BROTHER {
+                name
+            } else {
+                brothers::kind_label(lang, save.brother_kind(slot))
+            },
+            brothers::noise_label(lang, save.profile_noise(slot)),
+        ));
+    }
+    Some(out)
+}

@@ -89,6 +89,7 @@ fn tab_icon(tab: Tab) -> lucide_icons::Icon {
     use lucide_icons::Icon;
     match tab {
         Tab::Cover => Icon::Eye,
+        Tab::Overview => Icon::LayoutDashboard,
         Tab::Navicust => Icon::Puzzle,
         Tab::Folder => Icon::FolderOpen,
         Tab::PatchCards => Icon::CreditCard,
@@ -295,6 +296,7 @@ pub fn view<'a>(
     for tab in &available {
         let label = match tab {
             Tab::Cover => t!(lang, "save-tab-cover"),
+            Tab::Overview => t!(lang, "save-tab-overview"),
             Tab::Navicust => t!(lang, "save-tab-navicust"),
             Tab::Folder => t!(lang, "save-tab-folder"),
             Tab::PatchCards => t!(lang, "save-tab-patch-cards"),
@@ -539,7 +541,8 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
         // The navi card copies as text only; the navicust grid also
         // copies as an image.
         Tab::Navicust => vec![ExtraKind::CopyImage, ExtraKind::Copy],
-        Tab::PatchCards
+        Tab::Overview
+        | Tab::PatchCards
         | Tab::AutoBattleData
         | Tab::ProgramDeck
         | Tab::Party

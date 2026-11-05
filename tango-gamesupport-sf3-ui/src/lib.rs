@@ -1,6 +1,6 @@
 //! Star Force 3's save editor: the shared editor over the views the
 //! save exposes (the folders, picked in the bar above the tabs, and the
-//! card list), the Abilities, Noise
+//! card list), the Overview, the Abilities, Noise
 //! Cards, Brother, Purpose Card, White Cards, Brother Folders and
 //! Miscellaneous tabs.
 
@@ -11,6 +11,7 @@ mod brothers;
 mod folders;
 mod miscellaneous;
 mod noise_cards;
+mod overview;
 mod purpose;
 mod white_cards;
 mod window_overlay;
@@ -31,7 +32,11 @@ impl GameSaveEditor for Ui {
     /// The shared tabs, then the Abilities and the Noise Cards, which
     /// need the save and the cart's tables, and the Brothers.
     fn tabs(&self, loaded: &OpenSave) -> Vec<Tab> {
-        let mut tabs = sv::standard_tabs(loaded.save.as_ref());
+        let mut tabs = vec![];
+        if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
+            tabs.push(Tab::Overview);
+        }
+        tabs.extend(sv::standard_tabs(loaded.save.as_ref()));
         if abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some() {
             tabs.push(Tab::Abilities);
             tabs.push(Tab::NoiseCards);
@@ -58,7 +63,7 @@ impl GameSaveEditor for Ui {
 
     fn tab_editable(&self, tab: Tab, loaded: &OpenSave) -> bool {
         match tab {
-            Tab::Abilities | Tab::NoiseCards => {
+            Tab::Overview | Tab::Abilities | Tab::NoiseCards => {
                 abilities::save_of(loaded).is_some() && abilities::cart_of(loaded).is_some()
             }
             Tab::Brothers | Tab::Purpose | Tab::BrotherFolders | Tab::Miscellaneous => {
@@ -77,6 +82,7 @@ impl GameSaveEditor for Ui {
         opts: RenderOpts,
     ) -> iced::Element<'a, Action> {
         match tab {
+            Tab::Overview => overview::render(lang, loaded),
             Tab::Abilities => abilities::render(lang, loaded),
             Tab::NoiseCards => noise_cards::render(lang, loaded),
             Tab::Brothers => brothers::render(lang, loaded),
@@ -99,6 +105,7 @@ impl GameSaveEditor for Ui {
         state: &'a State,
     ) -> iced::Element<'a, Action> {
         match tab {
+            Tab::Overview => overview::render_edit(lang, loaded),
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
@@ -115,6 +122,7 @@ impl GameSaveEditor for Ui {
 
     fn tab_as_text(&self, lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
         match tab {
+            Tab::Overview => overview::as_text(lang, loaded),
             Tab::Abilities => abilities::as_text(loaded),
             Tab::NoiseCards => noise_cards::as_text(lang, loaded),
             Tab::Brothers => brothers::as_text(loaded),

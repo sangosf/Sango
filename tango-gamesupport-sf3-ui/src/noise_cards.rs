@@ -48,7 +48,7 @@ fn suit_rank(card: &rom::NoiseCard) -> String {
 
 /// The suit's stripe on the row's left edge, where the folder puts a Mega
 /// or Giga card's; the Jokers' is gray.
-fn accent(card: &rom::NoiseCard) -> Option<iced::Color> {
+pub(crate) fn accent(card: &rom::NoiseCard) -> Option<iced::Color> {
     match card.suit {
         0 => Some(iced::Color::from_rgb8(0xdc, 0x69, 0x6e)),
         1 => Some(iced::Color::from_rgb8(0xeb, 0xae, 0x4d)),
@@ -80,7 +80,7 @@ fn label(cart: &rom::Assets, card: &rom::NoiseCard) -> String {
 }
 
 /// The equipped cards, empty slots dropped.
-fn packed(save: &Save, cart: &rom::Assets) -> Vec<u16> {
+pub(crate) fn packed(save: &Save, cart: &rom::Assets) -> Vec<u16> {
     save.noise_cards()
         .into_iter()
         .filter(|&n| cart.noise_card(n as usize).is_some())
@@ -112,7 +112,7 @@ fn suit_rank_cell<'a>(card: &rom::NoiseCard) -> Element<'a, Action> {
 
 /// A row's cells: the suit and rank, the art's list icon in the Folder
 /// rows' icon cell (bare without art), then name and effect.
-fn cells<'a>(loaded: &OpenSave, cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 3] {
+pub(crate) fn cells<'a>(loaded: &OpenSave, cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 3] {
     [
         suit_rank_cell(card),
         folder::icon_cell(loaded, arts(card).iter().find_map(|&art| art_icon(loaded, art))),
@@ -293,7 +293,7 @@ pub(crate) fn art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
 
 /// The effect's description on hover, `note` under it, with `issue`
 /// beneath, beside the card's art from [`NOISE_CARD_ART`].
-fn with_description<'a>(
+pub(crate) fn with_description<'a>(
     loaded: &OpenSave,
     cart: &rom::Assets,
     card: &rom::NoiseCard,
@@ -328,7 +328,7 @@ fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Act
 
 /// The hand's name in the loaded cart's language (like ability names,
 /// English or Japanese); no hand is the UI's "None".
-fn hand_name(lang: &LanguageIdentifier, cart: &rom::Assets, hand: &noise::NoiseHand) -> String {
+pub(crate) fn hand_name(lang: &LanguageIdentifier, cart: &rom::Assets, hand: &noise::NoiseHand) -> String {
     match hand.hand.game_name(cart.japanese()) {
         Some(name) => name.to_string(),
         None => t!(lang, "noise-card-hand-nothing"),
@@ -344,7 +344,7 @@ fn ability_name(cart: &rom::Assets, id: u16) -> String {
 
 /// The Noise Hand as one line, "Full House: HP+500", with no hand the
 /// bugs ("None: HP Bug1, BstrBug1"); `None` without cards.
-fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) -> Option<String> {
+pub(crate) fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) -> Option<String> {
     let cards: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
     if cards.is_empty() {
         return None;
@@ -365,7 +365,7 @@ fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) ->
 /// The hand's name as a mark beside the header, drawn like the folder's
 /// DEF and TAG marks: orange for the top three, gray with no hand, green
 /// for the rest.
-fn hand_mark<'a>(name: String, hand: Hand) -> Element<'a, Action> {
+pub(crate) fn hand_mark<'a>(name: String, hand: Hand) -> Element<'a, Action> {
     let color = match hand {
         Hand::Nothing => iced::Color::from_rgb8(0x9e, 0x9e, 0x9e),
         Hand::StraightFlush | Hand::RoyalStraightFlush | Hand::FiveOfAKind => {

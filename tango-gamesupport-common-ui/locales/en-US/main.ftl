@@ -194,6 +194,25 @@ noise-card-hand-no-bonus = { $hand }: no bonus
 noise-card-hand-no-bonus-row = No bonus
 noise-card-hand-nothing = None
 
+# Star Force 3: the Overview tab.
+save-tab-overview = Overview
+sf3-overview-max-hp = MAX HP
+sf3-overview-param = Param
+sf3-overview-mega = Mega
+sf3-overview-giga = Giga
+sf3-overview-support = Supt
+sf3-overview-none = None
+sf3-overview-off = Turned off
+sf3-overview-off-in-folder = Off in folder
+sf3-overview-from-noise-cards = From the Noise Cards
+sf3-overview-from-noise-cards-off = From the Noise Cards, which are turned off: not used in battle
+sf3-overview-mega-weapon = Mega Weapon
+sf3-overview-weapon-attack = Attack
+sf3-overview-weapon-rapid = Rapid
+sf3-overview-weapon-charge = Charge
+sf3-overview-weapon-not-owned = Not owned: battles use the first Mega Weapon. Picking it again marks it owned.
+sf3-overview-white-card = White Card
+
 # Star Force 3: the Miscellaneous tab.
 save-tab-miscellaneous = Miscellaneous
 sf3-check-clean = Clean

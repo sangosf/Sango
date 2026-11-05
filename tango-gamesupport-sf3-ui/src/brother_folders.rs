@@ -47,7 +47,7 @@ const SCROLLBAR_WIDTH: f32 = 12.0;
 /// The share of the text size an average ASCII card name letter takes.
 const LETTER_WIDTH: f32 = 0.6;
 
-fn class_card(loaded: &OpenSave, save: &Save, brother: usize, class: ChipClass) -> Option<u16> {
+pub(crate) fn class_card(loaded: &OpenSave, save: &Save, brother: usize, class: ChipClass) -> Option<u16> {
     brother_class_card(save, loaded.assets.as_ref(), brother, class)
 }
 

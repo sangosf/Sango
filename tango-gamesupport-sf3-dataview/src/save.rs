@@ -295,6 +295,11 @@ const ZENNY_CHECK_KEY: u32 = 0x02312890;
 const MAX_HP: usize = 0x00c;
 const EQUIPPED_FOLDER: usize = 0x00e;
 
+/// The equipped Mega Weapon (u16 item ID 0x1800-0x1815), and a byte per
+/// Mega Weapon, owned or not (item list 3; RE notes `docs/save.md`).
+const MEGA_WEAPON: usize = 0x010;
+const MEGA_WEAPONS_OWNED: usize = 0x741;
+
 /// The 20 equipped abilities (u16 ability IDs, 0 empty).
 const ABILITIES: usize = 0x02e;
 pub const NUM_ABILITY_SLOTS: usize = 20;
@@ -756,6 +761,83 @@ pub enum SaveCheck {
     CodeMismatch,
 }
 
+/// The Mega and Giga limits before the class bonuses.
+const BASE_MEGA_LIMIT: usize = 5;
+const BASE_GIGA_LIMIT: usize = 1;
+/// The HP+ effects and what each adds.
+const HP_EFFECTS: [(u16, u32); 8] = [
+    (0x3867, 50),
+    (0x3868, 100),
+    (0x3869, 150),
+    (0x386a, 200),
+    (0x386b, 250),
+    (0x386c, 300),
+    (0x386d, 400),
+    (0x386e, 500),
+];
+/// Mega Class +1, Mega Class +2, Giga Class +1: the Param box shows them
+/// as its Mega and Giga numbers.
+const CLASS_EFFECTS: [u16; 3] = [0x386f, 0x3870, 0x3871];
+/// The effects the game skips (Fire, Aqua, Elec, Wood, Sword +40, Break
+/// +30).
+const DO_NOTHING_EFFECTS: [u16; 6] = [0x3874, 0x3877, 0x387a, 0x387d, 0x3880, 0x3883];
+/// The Support (S) abilities, AreaEtrS ... BomblzrS.
+pub const SUPPORT_EFFECTS: std::ops::RangeInclusive<u16> = 0x3831..=0x3841;
+
+/// One line of the Param box's ability list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamAbility {
+    /// The ability ID it was found under (the equipped one, or the Noise
+    /// Card's or Noise Hand's).
+    pub id: u16,
+    pub effect: u16,
+    /// From the Noise Cards (a card or the Noise Hand): the game shows
+    /// these in red, and they count only while Noise Cards are on.
+    pub noise: bool,
+}
+
+/// What the Mega Man screen's Param box shows ([`Save::param`]).
+#[derive(Clone, Debug)]
+pub struct Param {
+    /// The max HP battles start with.
+    pub max_hp: u32,
+    /// How many Mega and Giga cards folders may hold.
+    pub mega: usize,
+    pub giga: usize,
+    /// The Support ability Support Use follows, if one is on.
+    pub support: Option<u16>,
+    pub abilities: Vec<ParamAbility>,
+    /// Whether the Noise Cards' lines count (save +0x13 bit 0).
+    pub noise_on: bool,
+}
+
+/// The equipped Noise Cards' abilities and their Noise Hand's, in that
+/// order, each marked as from the Noise Cards.
+fn noise_block(data: &[u8], cart: &rom::Assets) -> Vec<(u16, bool)> {
+    let cards: Vec<&rom::NoiseCard> = (0..NUM_NOISE_SLOTS)
+        .filter_map(|i| cart.noise_card(u16_at(data, NOISE_CARDS + i * 2) as usize))
+        .collect();
+    let mut out: Vec<(u16, bool)> = cards.iter().map(|c| (c.ability, true)).collect();
+    out.extend(crate::noise::noise_hand(&cards).bonus.into_iter().map(|a| (a, true)));
+    out
+}
+
+/// What the HP+ effects add to max HP: the equipped abilities' and, while
+/// Noise Cards are on, the Noise Cards' and their Noise Hand's.
+fn hp_bonus(data: &[u8], cart: &rom::Assets) -> u32 {
+    let hp = |id: u16| {
+        let effect = cart.ability(id).map_or(id, |a| a.effect);
+        HP_EFFECTS.iter().find(|&&(e, _)| e == effect).map_or(0, |&(_, hp)| hp)
+    };
+    let abilities: u32 = (0..NUM_ABILITY_SLOTS).map(|i| hp(u16_at(data, ABILITIES + i * 2))).sum();
+    let noise: u32 = if data[NOISE_ENABLED] & 1 != 0 {
+        noise_block(data, cart).into_iter().map(|(id, _)| hp(id)).sum()
+    } else {
+        0
+    };
+    abilities + noise
+}
+
 #[derive(Clone)]
 pub struct Save {
     /// The whole flash, as loaded; a file that is edited is written back
@@ -773,6 +855,9 @@ pub struct Save {
     /// as cheated puts it back: each entry's count and check byte as they
     /// were.
     card_list_before_fix: Option<Vec<(u8, u8)>>,
+    /// `data` as it was read, before any edit: what the stored max HP was
+    /// computed from, so the base under the bonuses can be worked out.
+    as_read: std::sync::Arc<Vec<u8>>,
 }
 
 impl Save {
@@ -809,6 +894,7 @@ impl Save {
             flash,
             version,
             file,
+            as_read: std::sync::Arc::new(data.clone()),
             data,
             edited: false,
             card_list_before_fix: None,
@@ -838,6 +924,44 @@ impl Save {
 
     pub fn max_hp(&self) -> u16 {
         u16_at(&self.data, MAX_HP)
+    }
+
+    /// The equipped Mega Weapon's item ID, as the save holds it.
+    pub fn mega_weapon(&self) -> u16 {
+        u16_at(&self.data, MEGA_WEAPON)
+    }
+
+    /// The Mega Weapon battles use: Pointed Fangs when the equipped one
+    /// isn't owned or isn't one (`Player_SetMegaWeaponStats`).
+    pub fn mega_weapon_in_battle(&self) -> u16 {
+        let id = self.mega_weapon();
+        if self.mega_weapon_owned(id) {
+            id
+        } else {
+            crate::rom::FIRST_MEGA_WEAPON
+        }
+    }
+
+    fn mega_weapon_index(id: u16) -> Option<usize> {
+        let index = id.checked_sub(crate::rom::FIRST_MEGA_WEAPON)? as usize;
+        (index < crate::rom::NUM_MEGA_WEAPONS).then_some(index)
+    }
+
+    /// Whether item list 3 holds Mega Weapon `id`.
+    pub fn mega_weapon_owned(&self, id: u16) -> bool {
+        Self::mega_weapon_index(id).is_some_and(|i| self.data[MEGA_WEAPONS_OWNED + i] != 0)
+    }
+
+    /// Equip Mega Weapon `id`, marking it owned so battles use it.
+    pub fn set_mega_weapon(&mut self, id: u16) {
+        let Some(index) = Self::mega_weapon_index(id) else {
+            return;
+        };
+        put_u16(&mut self.data, MEGA_WEAPON, id);
+        if self.data[MEGA_WEAPONS_OWNED + index] == 0 {
+            self.data[MEGA_WEAPONS_OWNED + index] = 1;
+        }
+        self.edited = true;
     }
 
     /// Whether the game holds the folder to its rules (copies, Mega and
@@ -879,6 +1003,60 @@ impl Save {
             total(self.abilities_among(&MEGA_CLASS_ABILITIES), noise_mega),
             total(self.abilities_among(&GIGA_CLASS_ABILITIES), noise_giga),
         )
+    }
+
+    /// The Mega and Giga card limits of folders the game checks: 5 Megas
+    /// and 1 Giga, plus the class bonuses ([`Save::class_bonuses`]).
+    pub fn class_limits(&self, cart: &rom::Assets) -> (usize, usize) {
+        let cards: Vec<&rom::NoiseCard> =
+            self.noise_cards().iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
+        let (mega, giga) = self.class_bonuses(&cards);
+        (BASE_MEGA_LIMIT + mega, BASE_GIGA_LIMIT + giga)
+    }
+
+    /// The Mega Man screen's Param box: max HP, the Mega and Giga
+    /// limits, the Support Use summon and the ability effects, each
+    /// marked with where it comes from ([`Param`]).
+    pub fn param(&self, cart: &rom::Assets) -> Param {
+        let effect = |id: u16| cart.ability(id).map_or(id, |a| a.effect);
+        let shown = |effect: u16| {
+            HP_EFFECTS.iter().all(|&(e, _)| e != effect)
+                && !CLASS_EFFECTS.contains(&effect)
+                && ATTACK_BONUS_EFFECTS.iter().all(|&(e, _, _)| e != effect)
+                && !DO_NOTHING_EFFECTS.contains(&effect)
+        };
+        let noise_on = self.noise_cards_on();
+        let mut abilities: Vec<ParamAbility> = vec![];
+        let mut push = |id: u16, noise: bool| {
+            let e = effect(id);
+            if shown(e) && !abilities.iter().any(|a| a.effect == e && a.noise == noise) {
+                abilities.push(ParamAbility { id, effect: e, noise });
+            }
+        };
+        for (id, noise) in noise_block(&self.data, cart) {
+            push(id, noise);
+        }
+        for id in self.equipped_abilities() {
+            if id != 0 {
+                push(id, false);
+            }
+        }
+        let active = |a: &ParamAbility| !a.noise || noise_on;
+        let support = abilities
+            .iter()
+            .filter(|a| active(a) && SUPPORT_EFFECTS.contains(&a.effect))
+            .map(|a| a.effect)
+            .next();
+        let (mega, giga) = self.class_limits(cart);
+        let base = (self.max_hp() as i64 - hp_bonus(&self.as_read, cart) as i64).max(0);
+        Param {
+            max_hp: (base + hp_bonus(&self.data, cart) as i64) as u32,
+            mega,
+            giga,
+            support,
+            abilities,
+            noise_on,
+        }
     }
 
     /// The attack bonus table battles start with: the equipped abilities'
@@ -2383,6 +2561,41 @@ mod tests {
             assert_eq!(back.profile_text(3, ProfileText::DislikedFood), save.profile_text(3, ProfileText::DislikedFood));
             assert_eq!(back.data()[..Save::profile(3)], save.data()[..Save::profile(3)], "nothing before it moved");
         }
+    }
+
+    /// The Param box of the Libra save: its stored max HP back while
+    /// nothing changed, then one HP+500 and the Noise Cards fewer;
+    /// Mega Weapons equip and are marked owned.
+    #[test]
+    #[ignore = "needs SF3_ROM_DIR and SF3_SAVE_DIR"]
+    fn param_box_and_mega_weapon() {
+        let roms = std::path::PathBuf::from(std::env::var("SF3_ROM_DIR").unwrap());
+        let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
+        let cart = rom::Assets::new(&rom::CRRE_00, std::fs::read(roms.join("rj_us.nds")).unwrap());
+        let mut save = Save::new(&std::fs::read(dir.join("rj_us_libra.sav")).unwrap()).unwrap();
+        let param = save.param(&cart);
+        assert_eq!(param.max_hp, 3200);
+        assert!(param.noise_on);
+        eprintln!("{param:?}");
+        assert_eq!(param.support.map(|id| cart.ability(id).unwrap().effect), Some(0x3832), "DblStonS");
+        assert!(param.abilities.iter().any(|a| a.noise && a.effect == 0x3807), "HollowN's NoParlyz");
+        assert!(param.abilities.iter().all(|a| a.effect != 0x386e), "HP+ goes into max HP");
+        let mut abilities: Vec<u16> = save.equipped_abilities().into_iter().filter(|&a| a != 0).collect();
+        let hp500 = abilities.iter().position(|&a| cart.ability(a).unwrap().effect == 0x386e).unwrap();
+        abilities.remove(hp500);
+        save.set_equipped_abilities(&abilities);
+        assert_eq!(save.param(&cart).max_hp, 2700);
+        save.set_noise_cards_on(false);
+        let off = save.param(&cart);
+        assert_eq!(off.max_hp, 2700 - 900 - (3200 - 2000 - 900), "no Noise Card or Noise Hand HP");
+        assert!(!off.noise_on);
+        save.data[MEGA_WEAPONS_OWNED + 3] = 0;
+        save.set_mega_weapon(0x1803);
+        assert_eq!(save.mega_weapon(), 0x1803);
+        assert!(save.mega_weapon_owned(0x1803));
+        assert_eq!(save.mega_weapon_in_battle(), 0x1803);
+        save.data[MEGA_WEAPONS_OWNED + 3] = 0;
+        assert_eq!(save.mega_weapon_in_battle(), 0x1800, "Pointed Fangs when not owned");
     }
 
     /// The Record screen's rows and the Galaxy Advance damage steps read

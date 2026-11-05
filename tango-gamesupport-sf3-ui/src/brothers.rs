@@ -41,7 +41,7 @@ const ROGUE: u8 = 11;
 
 /// Whether a Brother slot's profile has Rogue Noise, which a Brother
 /// can't normally have.
-fn rogue_brother(save: &Save, profile: usize) -> bool {
+pub(crate) fn rogue_brother(save: &Save, profile: usize) -> bool {
     profile != 0 && save.brother_kind(profile) == REAL_BROTHER && save.profile_noise(profile) == ROGUE
 }
 
@@ -88,7 +88,7 @@ const CARD_NOISE_PADDING: [f32; 2] = [2.0, 7.0];
 
 /// A Noise form's pictures (RE notes `docs/noise_art.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Art {
+pub(crate) enum Art {
     /// The face, 40x48.
     Portrait,
     /// Profile page 2's symbol, 48x40.
@@ -116,7 +116,7 @@ fn symbol_bounds(symbol: &rom::Picture) -> (u32, u32, u32, u32) {
 /// and UI scale. A symbol is cut to [`symbol_bounds`]. iced uploads an
 /// image once per handle, so each picture's handle is made once and kept
 /// (by cart, picture and form). Without the picture, an empty space.
-fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Element<'a, Action> {
+pub(crate) fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Element<'a, Action> {
     static HANDLES: LazyLock<Mutex<HashMap<(usize, Art, u8), (u32, u32, image::Handle)>>> =
         LazyLock::new(Default::default);
     let sized = |w: u32, h: u32| {
@@ -156,7 +156,7 @@ fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f32) -> Eleme
 /// for its own version, else that of a cart of `version` the ROM scan
 /// found (a Brother can play the version that isn't loaded). With
 /// neither, the icon's space stays empty.
-fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, times: f32) -> Element<'a, Action> {
+pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, times: f32) -> Element<'a, Action> {
     static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, image::Handle>>> = LazyLock::new(Default::default);
     let size = 32.0 * times / widgets::pixel_scale();
     let icon = cart
@@ -353,7 +353,7 @@ fn wash<'a>() -> Element<'a, Action> {
         .into()
 }
 
-fn caption<'a>(label: String) -> Element<'a, Action> {
+pub(crate) fn caption<'a>(label: String) -> Element<'a, Action> {
     text(label).size(TEXT_CAPTION).style(muted_text_style).into()
 }
 
