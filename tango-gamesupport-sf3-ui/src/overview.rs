@@ -115,7 +115,7 @@ fn profile_panel<'a>(
         .size(TEXT_BODY + 4.0),
         text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY),
         row![
-            brothers::version_icon(Some(cart), version, 0.5),
+            brothers::version_icon(Some(cart), version, 1.0),
             text(brothers::version_label(lang, version)).size(TEXT_BODY),
         ]
         .spacing(6)
@@ -286,15 +286,21 @@ fn weapon_body<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, e
         );
     }
     if let Some(w) = cart.mega_weapon(save.mega_weapon_in_battle()) {
-        let level = |label: String, n: u8| field(label, text(format!("{}", n)).size(TEXT_BODY).into());
+        let level = |label: String, n: u8| -> Element<'a, Action> {
+            row![
+                text(label).size(TEXT_BODY).style(muted_text_style),
+                text(n.to_string()).size(TEXT_BODY)
+            ]
+            .spacing(6)
+            .into()
+        };
         body = body.push(
             row![
                 level(t!(lang, "sf3-overview-weapon-attack"), w.attack),
                 level(t!(lang, "sf3-overview-weapon-rapid"), w.rapid),
                 level(t!(lang, "sf3-overview-weapon-charge"), w.charge),
             ]
-            .spacing(12)
-            .wrap(),
+            .spacing(16),
         );
         if !w.description.is_empty() {
             body = body.push(
@@ -500,10 +506,9 @@ fn purpose_panel<'a>(
         let inner = row![
             text(format!("{n}x")).size(TEXT_BODY).width(Length::Fixed(20.0)),
             purpose::art_cell(loaded, p),
-            Space::new().width(Length::Fixed(6.0)),
             name,
         ]
-        .spacing(4)
+        .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);
         let issue = (!counts).then(|| t!(lang, "purpose-off-team"));
@@ -618,13 +623,6 @@ fn brother_row<'a>(
             .collect();
         text(names.join(", ")).size(TEXT_BODY)
     };
-    let count = |label: String| {
-        if slots.len() > 1 {
-            format!("{}x {label}", slots.len())
-        } else {
-            label
-        }
-    };
     let mut lines = column![].spacing(2);
     // Each slot type drawn as the Brother tab draws it: a Brother's Noise
     // face (one screen pixel per picture pixel), an Opponent Noise's or a
@@ -646,13 +644,13 @@ fn brother_row<'a>(
         }
         BrotherSlot::Server(server) => {
             lines = lines
-                .push(text(count(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER))).size(TEXT_BODY))
+                .push(text(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY))
                 .push(caption(brothers::server_level_label(lang, Some(cart), server)));
             brothers::access_card(Some(cart), server)
         }
         _ => {
             lines = lines.push(
-                text(count(brothers::kind_label(lang, save.brother_kind(first))))
+                text(brothers::kind_label(lang, save.brother_kind(first)))
                     .size(TEXT_BODY)
                     .style(muted_text_style),
             );
@@ -663,10 +661,19 @@ fn brother_row<'a>(
         lines = lines.push(caption(t!(lang, "sf3-overview-off-in-folder")));
     }
     // Faces and cards share one column width, so the names line up.
-    let face = container(face).center_x(Length::Fixed(80.0 / widgets::pixel_scale()));
-    let mut r = row![face, container(lines).width(Fill)]
-        .spacing(10)
-        .align_y(Alignment::Center);
+    // The count of slots the row stands for, as the Purpose Card's, then
+    // faces and cards left-aligned in one column width, so the names line
+    // up.
+    let face = container(face).width(Length::Fixed(80.0 / widgets::pixel_scale()));
+    let mut r = row![
+        text(format!("{}x", slots.len()))
+            .size(TEXT_BODY)
+            .width(Length::Fixed(20.0)),
+        face,
+        container(lines).width(Fill)
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center);
     // The White Cards in one column whatever comes after them: the Megas
     // and Gigas in a fixed-width cell after, empty for an Opponent Noise.
     if let Some(cards) = look.white_card {
