@@ -20,7 +20,7 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::SetMegaWeapon;
 use tango_gamesupport_sf3_dataview::noise;
-use tango_gamesupport_sf3_dataview::rom;
+use tango_gamesupport_sf3_dataview::rom::{self, FIRST_MEGA_WEAPON, NUM_MEGA_WEAPONS};
 use tango_gamesupport_sf3_dataview::save::{
     BrotherSlot, Param, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_METEOR_SERVER, FOLDER_SIZE, NO_PURPOSE,
 };
@@ -28,6 +28,7 @@ use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{self, cart_of, save_of};
 use crate::brothers::{self, Art, REAL_BROTHER};
+use crate::noise_cards::Art as NoiseArt;
 use crate::{noise_cards, purpose, white_cards};
 
 /// The width a label column takes in the Param box and the Mega Weapon.
@@ -39,6 +40,34 @@ const CLASS_CELL_WIDTH: f32 = 3.0 * 28.0 + 2.0 * 4.0;
 const PARAM_COLUMN_WIDTH: f32 = 110.0;
 /// An equipped ability column: name and P value.
 const ABILITY_COLUMN_WIDTH: f32 = 150.0;
+/// The Battle Card whose art stands for each Mega Weapon (the user's
+/// picks, 2026-11-06); the SF1/SF2 ones come from those ROMs when the ROM
+/// scan found one. Zenny Finder's (the Zenny result screen's picture) isn't
+/// found yet.
+const MEGA_WEAPON_ART: [Option<NoiseArt>; NUM_MEGA_WEAPONS] = [
+    Some(NoiseArt::Sf3(0x00c)), // Pointed Fangs: Beast Slap 1
+    Some(NoiseArt::Sf1(0x061)), // Star Hoop: SyncHook1 (SF1)
+    Some(NoiseArt::Sf3(0x115)), // Shadow Claw: Beast Slap X
+    Some(NoiseArt::Sf2(0x02e)), // Quick Ring: FireRing1 (SF2)
+    Some(NoiseArt::Sf1(0x03a)), // Aqua Fang: ChainBubl1 (SF1)
+    Some(NoiseArt::Sf3(0x0e4)), // Storm Hoop: Puff Blast 3
+    Some(NoiseArt::Sf3(0x04b)), // Paralyze Wing: Thunder Head 1
+    Some(NoiseArt::Sf1(0x0ca)), // Rapid-Fire Claw: WolfWoods (SF1)
+    None,                       // Zenny Finder: Zenny result screen (not found yet)
+    Some(NoiseArt::Sf3(0x0f9)), // Titan Glove: Destroy Upper
+    Some(NoiseArt::Sf2(0x049)), // Flash Band: FlckrKck1 (SF2)
+    Some(NoiseArt::Sf3(0x017)), // Kaiser Knuckle: Sync Hook 1
+    Some(NoiseArt::Sf2(0x0b5)), // Virus Claw: DrkPhntm (SF2)
+    Some(NoiseArt::Sf1(0x028)), // Hypno Eye: GhstPulse1 (SF1)
+    Some(NoiseArt::Sf3(0x184)), // Impact Roar: Leo Kingdom GX
+    Some(NoiseArt::Sf3(0x10f)), // Card Finder: Mega Boost
+    Some(NoiseArt::Sf3(0x08b)), // Cosmic Rave: Spirit Fury
+    Some(NoiseArt::Sf2(0x01d)), // Chivalry: Guardian (SF2)
+    Some(NoiseArt::Sf3(0x0ee)), // White Fang: Freeze Knuckle
+    Some(NoiseArt::Sf3(0x00f)), // Gale Claw: Windy Attack 1
+    Some(NoiseArt::Sf3(0x072)), // Danger Ring: Black Hole 1
+    Some(NoiseArt::Sf2(0x0f0)), // BN Blaster EX: BusterMax (SF2)
+];
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -159,7 +188,7 @@ fn profile_panel<'a>(
             brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
             lines,
             limits,
-            container(weapon_body(lang, save, cart, editing)).width(Fill),
+            container(weapon_body(lang, loaded, save, cart, editing)).width(Fill),
             hp,
         ]
         .spacing(16)
@@ -258,7 +287,13 @@ fn abilities_frame<'a>(
 
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
 /// and what it does.
-fn weapon_body<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, editing: bool) -> Element<'a, Action> {
+fn weapon_body<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+    editing: bool,
+) -> Element<'a, Action> {
     let equipped = save.mega_weapon();
     let weapons = cart.mega_weapons();
     let name: Element<'a, Action> = if editing {
@@ -310,7 +345,18 @@ fn weapon_body<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets, e
             );
         }
     }
-    body.into()
+    // The weapon's stand-in Battle Card art (the user's picks) beside it,
+    // as the Purposes show theirs; hovered, the bigger picture.
+    let art = MEGA_WEAPON_ART
+        .get(equipped.wrapping_sub(FIRST_MEGA_WEAPON) as usize)
+        .copied()
+        .flatten();
+    let cell = folder::icon_cell(loaded, art.and_then(|a| noise_cards::art_icon(loaded, a)));
+    let cell = match art.and_then(|a| noise_cards::art_image(loaded, a)) {
+        Some(image) => folder::detail_popover_with_issue(cell, Some(image), None, None, None),
+        None => cell,
+    };
+    row![cell, body].spacing(8).align_y(Alignment::Center).into()
 }
 
 /// The equipped abilities and their P values, two to a line, against the
