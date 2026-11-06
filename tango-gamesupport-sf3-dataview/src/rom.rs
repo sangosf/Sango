@@ -476,6 +476,31 @@ fn decode_japanese(codes: &[u16]) -> String {
     text.split('\n').map(str::trim_end).collect::<Vec<_>>().join("\n")
 }
 
+/// The Results screen's Zenny picture: `btl_result.bin` entry 6, a
+/// sprite file (four u32 offsets: tiles, palettes, frames, cells; the
+/// same in all 4 versions). Frame 0 is the Zenny coins: 64 tiles laid out
+/// as a Standard card picture, palette 0; colour 0 is see-through.
+fn zenny_picture(archive: &[u8]) -> Option<Picture> {
+    let data = archive_entry(archive, 6)?;
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let (tiles_at, palettes_at) = (word(0)?, word(4)?);
+    let header = word(tiles_at + 4)?;
+    let tiles = data.get(tiles_at + header..tiles_at + header + 64 * 32)?;
+    let palette = data.get(palettes_at + 4..palettes_at + 4 + 32)?;
+    let mut with_header = vec![0u8; 12];
+    with_header.extend_from_slice(tiles);
+    let mut img = picture(&with_header, palette)?;
+    let c = u16::from_le_bytes([palette[0], palette[1]]) as u32;
+    let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
+    let clear = [channel(0), channel(5), channel(10)];
+    for p in img.pixels_mut() {
+        if p.0[..3] == clear {
+            p.0[3] = 0;
+        }
+    }
+    Some(img)
+}
+
 /// Split a picture's side into sprite-sized runs, largest first.
 fn split(mut n: u32) -> Vec<u32> {
     let mut out = vec![];
@@ -752,6 +777,8 @@ pub struct Assets {
     abilities: Vec<Ability>,
     noise_cards: Vec<NoiseCard>,
     mega_weapons: Vec<MegaWeapon>,
+    /// The battle Results screen's Zenny picture ([`Assets::zenny_picture`]).
+    zenny_picture: Option<Picture>,
     purposes: Vec<Purpose>,
     purpose_card_labels: Vec<String>,
     /// By Noise form; empty if the cart's files don't decode.
@@ -1026,6 +1053,7 @@ impl Assets {
             abilities,
             noise_cards,
             mega_weapons,
+            zenny_picture: zenny_picture(cart.file("/datbin/com/btl_result.bin")),
             purposes,
             purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
@@ -1165,6 +1193,12 @@ impl Assets {
 
     pub fn mega_weapon(&self, id: u16) -> Option<&MegaWeapon> {
         self.mega_weapons.get(id.checked_sub(FIRST_MEGA_WEAPON)? as usize)
+    }
+
+    /// The green Zenny coins the battle Results screen shows for a Zenny
+    /// reward, 72x54 like a Standard card's picture.
+    pub fn zenny_picture(&self) -> Option<&Picture> {
+        self.zenny_picture.as_ref()
     }
 
     pub fn mega_weapons(&self) -> &[MegaWeapon] {

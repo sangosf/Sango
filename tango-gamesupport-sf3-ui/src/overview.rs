@@ -42,8 +42,7 @@ const PARAM_COLUMN_WIDTH: f32 = 110.0;
 const ABILITY_COLUMN_WIDTH: f32 = 150.0;
 /// The Battle Card whose art stands for each Mega Weapon (the user's
 /// picks, 2026-11-06); the SF1/SF2 ones come from those ROMs when the ROM
-/// scan found one. Zenny Finder's (the Zenny result screen's picture) isn't
-/// found yet.
+/// scan found one. Zenny Finder's is the Results screen's Zenny picture.
 const MEGA_WEAPON_ART: [Option<NoiseArt>; NUM_MEGA_WEAPONS] = [
     Some(NoiseArt::Sf3(0x00c)), // Pointed Fangs: Beast Slap 1
     Some(NoiseArt::Sf1(0x061)), // Star Hoop: SyncHook1 (SF1)
@@ -53,7 +52,7 @@ const MEGA_WEAPON_ART: [Option<NoiseArt>; NUM_MEGA_WEAPONS] = [
     Some(NoiseArt::Sf3(0x0e4)), // Storm Hoop: Puff Blast 3
     Some(NoiseArt::Sf3(0x04b)), // Paralyze Wing: Thunder Head 1
     Some(NoiseArt::Sf1(0x0ca)), // Rapid-Fire Claw: WolfWoods (SF1)
-    None,                       // Zenny Finder: Zenny result screen (not found yet)
+    None,                       // Zenny Finder: the Results screen's Zenny ([`zenny_art`])
     Some(NoiseArt::Sf3(0x0f9)), // Titan Glove: Destroy Upper
     Some(NoiseArt::Sf2(0x049)), // Flash Band: FlckrKck1 (SF2)
     Some(NoiseArt::Sf3(0x017)), // Kaiser Knuckle: Sync Hook 1
@@ -68,6 +67,38 @@ const MEGA_WEAPON_ART: [Option<NoiseArt>; NUM_MEGA_WEAPONS] = [
     Some(NoiseArt::Sf3(0x072)), // Danger Ring: Black Hole 1
     Some(NoiseArt::Sf2(0x0f0)), // BN Blaster EX: BusterMax (SF2)
 ];
+const ZENNY_FINDER: u16 = 0x1808;
+
+/// The cart's Zenny picture as the popover and list icon draw it, made
+/// once per cart.
+fn zenny_art(
+    cart: &rom::Assets,
+) -> Option<(
+    (u32, u32, iced::widget::image::Handle),
+    [iced::widget::image::Handle; 4],
+)> {
+    type Art = Option<(
+        (u32, u32, iced::widget::image::Handle),
+        [iced::widget::image::Handle; 4],
+    )>;
+    static HANDLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, Art>>> =
+        std::sync::LazyLock::new(Default::default);
+    HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(cart as *const rom::Assets as usize)
+        .or_insert_with(|| {
+            let picture = cart.zenny_picture()?.clone();
+            let icons = tango_gamesupport_common_ui::editor::loaded::art_icons(&picture);
+            let (w, h) = picture.dimensions();
+            Some((
+                (w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())),
+                icons,
+            ))
+        })
+        .clone()
+}
+
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -351,8 +382,18 @@ fn weapon_body<'a>(
         .get(equipped.wrapping_sub(FIRST_MEGA_WEAPON) as usize)
         .copied()
         .flatten();
-    let cell = folder::icon_cell(loaded, art.and_then(|a| noise_cards::art_icon(loaded, a)));
-    let cell = match art.and_then(|a| noise_cards::art_image(loaded, a)) {
+    // Zenny Finder: the Results screen's Zenny coins.
+    let zenny = (equipped == ZENNY_FINDER).then(|| zenny_art(cart)).flatten();
+    let icon = match &zenny {
+        Some((_, icons)) => Some(folder::art_icon_handle(icons)),
+        None => art.and_then(|a| noise_cards::art_icon(loaded, a)),
+    };
+    let image = match zenny {
+        Some((image, _)) => Some(image),
+        None => art.and_then(|a| noise_cards::art_image(loaded, a)),
+    };
+    let cell = folder::icon_cell(loaded, icon);
+    let cell = match image {
         Some(image) => folder::detail_popover_with_issue(cell, Some(image), None, None, None),
         None => cell,
     };
