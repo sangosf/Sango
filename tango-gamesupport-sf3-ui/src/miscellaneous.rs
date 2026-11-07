@@ -1,7 +1,7 @@
 //! The Miscellaneous tab, in three sections picked on the bar:
-//! - Items: the Sub Cards' counts and the Opponent Noise records.
 //! - Records: the boss times behind the Galaxy Advances' damage
 //!   ([`crate::boss_records`]).
+//! - Items: the Sub Cards' counts and the Opponent Noise records.
 //! - Cheat Flags: a dropdown for each of the six checks the game's
 //!   anti-cheat combines ([`SaveCheck`]), and one for the owner key of
 //!   Crimson Meteor and Acid Arrest ([`Save::set_owner_keys`]), which
@@ -41,16 +41,17 @@ const NAME_WIDTH: f32 = 160.0;
 const NUMBER_WIDTH: f32 = 80.0;
 
 /// The sections, in [`State::misc_section`]'s numbering.
-const ITEMS: u8 = 0;
-pub(crate) const RECORDS: u8 = 1;
+/// Records first, so the tab opens on it ([`State::misc_section`] starts at 0).
+pub(crate) const RECORDS: u8 = 0;
+const ITEMS: u8 = 1;
 const CHEAT_FLAGS: u8 = 2;
 
-/// The bar's section pills: Items, Records, then Cheat Flags.
+/// The bar's section pills: Records, Items, then Cheat Flags.
 pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Action> {
     let pill = |icon, label, to| widgets::tab_button(icon, label, Action::SetMiscSection(to), section == to, None);
     row![
-        pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS),
         pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS),
+        pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS),
         pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS),
     ]
     .spacing(6)
