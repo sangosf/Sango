@@ -371,6 +371,7 @@ brother-hint-link-power-shown = 0 to { $max }; the game recomputes Mega Man's ow
 brother-hint-link-power-given = 0 to { $max }; legit Brothers give 10 to 130
 brother-field-noise = Noise form
 brother-hint-noise-rogue = Rogue Noise can't normally be a brother
+brother-hint-rogue-player = With Rogue Noise, Mega Man can't have Brothers or Opponent Noise. In game, a real Brother makes him drop Rogue for his previous form.
 brother-hint-noise-none = Mega Man always has a Noise form once he gets Noise Change (Chapter 4)
 brother-field-version = Game version
 brother-hint-version = which game this Brother plays

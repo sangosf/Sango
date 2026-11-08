@@ -61,6 +61,33 @@ fn no_noise_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
     warning_sign(t!(lang, "brother-hint-noise-none"))
 }
 
+/// Whether a slot holds a real Brother or an Opponent Noise, which Mega
+/// Man can't have with Rogue Noise.
+fn brother_or_opponent(save: &Save, slot: usize) -> bool {
+    matches!(save.brother_kind(slot), REAL_BROTHER | OPPONENT_NOISE)
+}
+
+/// Whether Mega Man has Rogue Noise and still a real Brother or an
+/// Opponent Noise. The game doesn't allow it (a real Brother even makes
+/// it drop Rogue, RE notes docs/save.md `func_0202cb08`), so Sango only
+/// warns.
+fn rogue_player_with_brothers(save: &Save) -> bool {
+    save.profile_noise(0) == ROGUE && (1..=6).any(|s| brother_or_opponent(save, s))
+}
+
+/// The small warning sign for a Rogue Mega Man with Brothers.
+fn rogue_player_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    warning_sign(t!(lang, "brother-hint-rogue-player"))
+}
+
+/// `caption` followed by `signs` (warning signs), if any.
+fn caption_with_signs<'a>(caption_text: String, signs: Vec<Element<'a, Action>>) -> Element<'a, Action> {
+    if signs.is_empty() {
+        return caption(caption_text);
+    }
+    row![caption(caption_text)].extend(signs).spacing(4).align_y(Alignment::Center).into()
+}
+
 /// A small red warning sign, `reason` on hover.
 fn warning_sign<'a>(reason: String) -> Element<'a, Action> {
     tooltip(
@@ -715,14 +742,14 @@ fn brother_card<'a>(
     // A slot whose Brother card is off in folders (the tick under its
     // copy and paste buttons): the whole card washed out.
     let dimmed = save.has_brother_card(slot) && !save.brother_card_on(slot);
-    let title: Element<'a, Action> = if rogue_brother(save, slot) {
-        row![caption(t!(lang, "brother-slot", slot = slot as i64)), rogue_warning(lang)]
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .into()
-    } else {
-        caption(t!(lang, "brother-slot", slot = slot as i64))
-    };
+    let mut signs = vec![];
+    if rogue_brother(save, slot) {
+        signs.push(rogue_warning(lang));
+    }
+    if rogue_player_with_brothers(save) && brother_or_opponent(save, slot) {
+        signs.push(rogue_player_warning(lang));
+    }
+    let title = caption_with_signs(t!(lang, "brother-slot", slot = slot as i64), signs);
     let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
     let card = |version, pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>| {
         card(lang, save, cart, slot, editing, version, pictures, lines, dimmed)
@@ -788,14 +815,16 @@ fn mega_man_card<'a>(
         Some(save.profile_version(0)),
         vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
-            if no_noise_player(save, 0) {
-                row![caption(t!(lang, "brother-player")), no_noise_warning(lang)]
-                    .spacing(4)
-                    .align_y(Alignment::Center)
-                    .into()
-            } else {
-                caption(t!(lang, "brother-player"))
-            },
+            caption_with_signs(
+                t!(lang, "brother-player"),
+                if no_noise_player(save, 0) {
+                    vec![no_noise_warning(lang)]
+                } else if rogue_player_with_brothers(save) {
+                    vec![rogue_player_warning(lang)]
+                } else {
+                    vec![]
+                },
+            ),
             name(lang, save.profile_text(0, ProfileText::Name)),
             caption(save.profile_text(0, ProfileText::Team)),
             text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),
@@ -1816,6 +1845,9 @@ fn page<'a>(
     }
     if no_noise_player(save, profile) {
         noise_label_row = noise_label_row.push(no_noise_warning(lang));
+    }
+    if profile == 0 && rogue_player_with_brothers(save) {
+        noise_label_row = noise_label_row.push(rogue_player_warning(lang));
     }
     let mut noise_label_col = column![noise_label_row].spacing(2);
     if profile != 0 {
