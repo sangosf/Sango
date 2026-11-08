@@ -63,8 +63,8 @@ pub(crate) fn name_lines(loaded: &OpenSave, cards: &[u16; 4]) -> [String; 2] {
     [format!("{}, {}", n(0), n(1)), format!("{}, {}", n(2), n(3))]
 }
 
-/// A card's hover area over the set picture: its description on hover,
-/// as the Folder tab's rows; the picture itself is drawn by [`art_grid`].
+/// A card's hover area over the set picture: its picture and description
+/// on hover, as the Folder tab's rows; the picture itself is drawn by [`art_grid`].
 fn card_hover<'a>(loaded: &'a OpenSave, card: u16, width: f32, height: f32) -> Element<'a, Action> {
     let cell: Element<'a, Action> = Space::new()
         .width(Length::Fixed(width))
@@ -73,21 +73,19 @@ fn card_hover<'a>(loaded: &'a OpenSave, card: u16, width: f32, height: f32) -> E
     if card == 0 || folder::chip_icon_handle(loaded, card as usize).is_none() {
         return cell;
     }
-    let description = loaded.assets.chip(card as usize).and_then(|c| c.description());
-    folder::chip_popover(cell, None, description, None)
+    // The battle cards' flyout: the card's picture, its description and
+    // its class colour.
+    let chip = loaded.assets.chip(card as usize);
+    let description = chip.as_ref().and_then(|c| c.description());
+    let picture = loaded.chip_images.get(card as usize).cloned().flatten();
+    folder::chip_popover(cell, picture, description, folder::chip_tint(chip.as_deref()))
 }
 
 /// The gap between a set's four pictures, across and down, in screen
-/// pixels: 1 below 100%, 2 at 100%-125%, 3 from 150%.
+/// pixels: the Overview's Folder strip's gap (2 at 100%, 3 at
+/// 125%-150%, 4 from 175%).
 fn art_gap_px() -> u32 {
-    let scale = widgets::pixel_scale();
-    if scale < 1.0 - 1e-3 {
-        1
-    } else if scale < 1.5 - 1e-3 {
-        2
-    } else {
-        3
-    }
+    (folder::strip_gap() * widgets::pixel_scale()).round() as u32
 }
 
 /// The four pictures and their gaps composed into one image at screen
@@ -128,15 +126,23 @@ fn blit(out: &mut [u8], ow: u32, x0: u32, y0: u32, cw: u32, ch: u32, src: &[u8],
 /// number of screen pixels wherever the row lands on the pixel grid
 /// (four separate pictures at fractional positions round their edges
 /// differently, giving 1 px gaps beside 2 px ones). The cards'
-/// descriptions still show on hover over each picture.
+/// descriptions show on hover over each picture, each hover area taking
+/// its half of the gaps beside it.
 pub(crate) fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
+    art_grid_spaced(loaded, cards, art_gap_px(), true)
+}
+
+/// [`art_grid`] `gap` screen pixels apart; with `hover_gaps`, each card's
+/// hover area takes its half of the gaps beside it, so the flyout goes
+/// straight from one card to the next (the Overview's Folder strip's
+/// gaps and hover areas).
+pub(crate) fn art_grid_spaced<'a>(loaded: &'a OpenSave, cards: [u16; 4], gap: u32, hover_gaps: bool) -> Element<'a, Action> {
     let scale = widgets::pixel_scale();
     let (width, height) = folder::chip_icon_box(loaded);
     let (cw, ch) = (
         (width * scale).round().max(1.0) as u32,
         (height * scale).round().max(1.0) as u32,
     );
-    let gap = art_gap_px();
     let (ow, oh) = (cw * 2 + gap, ch * 2 + gap);
     let handle = GRIDS.with(|grids| {
         grids
@@ -164,13 +170,29 @@ pub(crate) fn art_grid<'a>(loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a,
         .height(Length::Fixed(oh as f32 / scale))
         .filter_method(image::FilterMethod::Nearest)
         .content_fit(ContentFit::Fill);
-    let hover = column![
-        row![card_hover(loaded, cards[0], cell_w, cell_h), card_hover(loaded, cards[1], cell_w, cell_h)]
-            .spacing(gap_l),
-        row![card_hover(loaded, cards[2], cell_w, cell_h), card_hover(loaded, cards[3], cell_w, cell_h)]
-            .spacing(gap_l),
-    ]
-    .spacing(gap_l);
+    let hover: Element<'a, Action> = if hover_gaps {
+        // Each cell grown by its half of the gaps (the first half of a gap
+        // to the card before it, the rest to the card after).
+        let before = (gap / 2) as f32 / scale;
+        let after = (gap - gap / 2) as f32 / scale;
+        let cell = |i: usize| {
+            let (w, h) = (
+                cell_w + if i % 2 == 0 { before } else { after },
+                cell_h + if i < 2 { before } else { after },
+            );
+            card_hover(loaded, cards[i], w, h)
+        };
+        column![row![cell(0), cell(1)], row![cell(2), cell(3)]].into()
+    } else {
+        column![
+            row![card_hover(loaded, cards[0], cell_w, cell_h), card_hover(loaded, cards[1], cell_w, cell_h)]
+                .spacing(gap_l),
+            row![card_hover(loaded, cards[2], cell_w, cell_h), card_hover(loaded, cards[3], cell_w, cell_h)]
+                .spacing(gap_l),
+        ]
+        .spacing(gap_l)
+        .into()
+    };
     stack![Element::new(PixelSnap { content: picture.into() }), hover].into()
 }
 
