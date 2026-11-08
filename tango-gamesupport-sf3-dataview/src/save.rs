@@ -777,6 +777,12 @@ const HP_EFFECTS: [(u16, u32); 8] = [
 ];
 /// The counts of items 0x2800 (HP Memory) and 0x2801, a byte each.
 const HP_MEMORY_COUNTS: usize = 0x768;
+/// The kinds of HP Memory: items 0x2800 (HPMem10) and 0x2801 (HPMem20).
+pub const NUM_HP_MEMORY_KINDS: usize = 2;
+/// The MAX HP one HP Memory of each kind adds.
+pub const HP_MEMORY_HP: [u32; NUM_HP_MEMORY_KINDS] = [10, 20];
+/// The most of each kind the game keeps (`ItemList5_SetCount`).
+pub const MAX_HP_MEMORIES: u8 = 30;
 const MAX_BASE_HP: u32 = 1000;
 /// The most max HP the Param box shows.
 const MAX_PARAM_HP: u32 = 5300;
@@ -951,6 +957,21 @@ impl Save {
     /// The item code keeps each count at 30 or less, but this reads the
     /// count as stored (the sample saves hold 45 of item 0x2801, and their
     /// max HP counts all of them).
+    /// How many HP Memories of `kind` (0 HPMem10, 1 HPMem20) are
+    /// collected, as stored.
+    pub fn hp_memories(&self, kind: usize) -> u8 {
+        self.data[HP_MEMORY_COUNTS + kind]
+    }
+
+    /// Set how many HP Memories of `kind` are collected, at most
+    /// [`MAX_HP_MEMORIES`] as the game's item code keeps it.
+    pub fn set_hp_memories(&mut self, kind: usize, count: u8) {
+        if kind < NUM_HP_MEMORY_KINDS {
+            self.data[HP_MEMORY_COUNTS + kind] = count.min(MAX_HP_MEMORIES);
+            self.edited = true;
+        }
+    }
+
     pub fn base_hp(&self) -> u32 {
         let count = |item: usize| self.data[HP_MEMORY_COUNTS + item] as u32;
         (100 + 10 * count(0) + 20 * count(1)).min(MAX_BASE_HP)
@@ -2616,6 +2637,13 @@ mod tests {
         save.data[HP_MEMORY_COUNTS] = 10;
         save.data[HP_MEMORY_COUNTS + 1] = 5;
         assert_eq!(save.base_hp(), 300);
+        save.set_hp_memories(0, 99);
+        assert_eq!(save.hp_memories(0), MAX_HP_MEMORIES, "capped as the game caps it");
+        save.set_hp_memories(1, 30);
+        assert_eq!(save.base_hp(), 1000);
+        save.set_hp_memories(0, 2);
+        save.set_hp_memories(1, 1);
+        assert_eq!(save.base_hp(), 140);
         assert!(!off.noise_on);
         save.data[MEGA_WEAPONS_OWNED + 3] = 0;
         save.set_mega_weapon(0x1803);

@@ -25,6 +25,8 @@ use tango_gamesupport_sf3_dataview::save::{
 };
 use unic_langid::LanguageIdentifier;
 
+use crate::rich_pick_list::{rich_pick_list, Span};
+
 const PICKER_WIDTH: f32 = 210.0;
 const NAME_FIELD_WIDTH: f32 = 130.0;
 /// The bar's controls: as tall as its Edit and Save buttons, so the bar
@@ -47,18 +49,32 @@ impl std::fmt::Display for Choice {
     }
 }
 
-/// A folder's name, or "Folder n" for one without; the equipped folder
-/// says so.
-fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
-    let name = match save.folder_name(folder) {
+/// The color of a Transformation Archive folder's name, in the folder
+/// picker and on the Overview.
+pub(crate) const TRANSFORMATION_ARCHIVE_COLOR: iced::Color = iced::Color::from_rgb8(0xd2, 0x48, 0x48);
+
+/// A folder's name, or "Folder n" for one without.
+pub(crate) fn name(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
+    match save.folder_name(folder) {
         name if name.is_empty() => t!(lang, "sf3-folder-n", folder = folder as i64 + 1),
         name => name,
-    };
-    if folder == save.equipped_folder() {
-        format!("{name} ({})", t!(lang, "sf3-folder-equipped"))
-    } else {
-        name
     }
+}
+
+/// The color a folder's name is drawn in: red for a Transformation
+/// Archive folder, else the text's own.
+pub(crate) fn name_color(save: &Save, folder: usize) -> Option<iced::Color> {
+    (!save.folder_checked(folder)).then_some(TRANSFORMATION_ARCHIVE_COLOR)
+}
+
+/// A folder's line in the picker: its name, then " (Equipped)" for the
+/// equipped one, which keeps the normal color.
+fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> Vec<Span> {
+    let mut line = vec![Span { text: name(lang, save, folder), color: name_color(save, folder) }];
+    if folder == save.equipped_folder() {
+        line.push(Span { text: format!(" ({})", t!(lang, "sf3-folder-equipped")), color: None });
+    }
+    line
 }
 
 /// A game switch's tick for a tab's bar (the Purpose Card's and Noise
@@ -180,17 +196,18 @@ pub fn controls<'a>(
     let folder = folder.filter(|&f| f < NUM_FOLDERS).unwrap_or(equipped);
     let checked = save.folder_checked(folder);
 
-    let choices: Vec<Choice> =
-        (0..NUM_FOLDERS).map(|folder| Choice { folder, label: label(lang, save, folder) }).collect();
-    let current = choices.get(folder).cloned();
-    let picker = pick_list(choices, current, |c: Choice| Action::ShowFolder(c.folder))
-        .padding(CONTROL_PADDING)
-        .text_size(TEXT_BODY)
-        .width(Length::Fixed(PICKER_WIDTH))
-        .style(widgets::chunky_pick_list);
+    let picker = rich_pick_list(
+        (0..NUM_FOLDERS).map(|f| label(lang, save, f)).collect(),
+        label(lang, save, folder),
+        Action::ShowFolder,
+        PICKER_WIDTH,
+        CONTROL_PADDING,
+        TEXT_BODY,
+    );
 
     let mut controls = row![picker].spacing(12).align_y(Alignment::Center);
     if editing {
+        let name_red = name_color(save, folder);
         controls = controls
             .push(text(t!(lang, "sf3-folder-name")).size(TEXT_BODY))
             .push(
@@ -199,7 +216,14 @@ pub fn controls<'a>(
                     .padding(CONTROL_PADDING)
                     .size(TEXT_BODY)
                     .width(Length::Fixed(NAME_FIELD_WIDTH))
-                    .style(widgets::chunky_text_input),
+                    // A Transformation Archive folder's name is red here too.
+                    .style(move |theme: &iced::Theme, status| {
+                        let mut style = widgets::chunky_text_input(theme, status);
+                        if let Some(color) = name_red {
+                            style.value = color;
+                        }
+                        style
+                    }),
             )
             .push(
                 button(text(t!(lang, "sf3-folder-equip")).size(TEXT_BODY))

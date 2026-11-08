@@ -10,32 +10,31 @@
 
 use std::sync::Arc;
 
-use iced::widget::{column, container, row, text, Space};
+use iced::widget::{column, container, row, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{edit_choice, folder, placeholder, Action};
+use tango_gamesupport_common_ui::editor::view::{
+    caption_on_baseline, edit_choice, edit_number_field, editor_pane, folder, placeholder, tooltip_style, Action, EditState,
+    State,
+};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::SetMegaWeapon;
+use tango_gamesupport_sf3_dataview::edit::{SetHpMemories, SetMegaWeapon};
 use tango_gamesupport_sf3_dataview::noise;
 use tango_gamesupport_sf3_dataview::rom::{self, FIRST_MEGA_WEAPON, NUM_MEGA_WEAPONS};
 use tango_gamesupport_sf3_dataview::save::{
-    BrotherSlot, Param, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_METEOR_SERVER, FOLDER_SIZE, NO_PURPOSE,
+    BrotherSlot, Param, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_METEOR_SERVER, FOLDER_SIZE, HP_MEMORY_HP,
+    MAX_HP_MEMORIES, NO_PURPOSE, NUM_HP_MEMORY_KINDS,
 };
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{self, cart_of, save_of};
 use crate::brothers::{self, Art, REAL_BROTHER};
 use crate::noise_cards::Art as NoiseArt;
-use crate::{noise_cards, purpose, white_cards};
+use crate::{folders, noise_cards, purpose, white_cards};
 
-/// The width a label column takes in the Param box and the Mega Weapon.
-const LABEL_WIDTH: f32 = 90.0;
-/// The Megas and Gigas cell of a Brother row: room for two and an
-/// extra one (a legal folder can't hold more Gigas than that).
-const CLASS_CELL_WIDTH: f32 = 3.0 * 28.0 + 2.0 * 4.0;
 /// A Param box ability column: the longest names (8 letters) and a gap.
 const PARAM_COLUMN_WIDTH: f32 = 110.0;
 /// An equipped ability column: name and P value.
@@ -51,23 +50,25 @@ const MEGA_WEAPON_ART: [Option<NoiseArt>; NUM_MEGA_WEAPONS] = [
     Some(NoiseArt::Sf1(0x03a)), // Aqua Fang: ChainBubl1 (SF1)
     Some(NoiseArt::Sf3(0x0e4)), // Storm Hoop: Puff Blast 3
     Some(NoiseArt::Sf3(0x04b)), // Paralyze Wing: Thunder Head 1
-    Some(NoiseArt::Sf1(0x0ca)), // Rapid-Fire Claw: WolfWoods (SF1)
+    Some(NoiseArt::Sf1(0x0cc)), // Rapid-Fire Claw: WolfWoodsSP (SF1)
     None,                       // Zenny Finder: the Results screen's Zenny ([`zenny_art`])
     Some(NoiseArt::Sf3(0x0f9)), // Titan Glove: Destroy Upper
     Some(NoiseArt::Sf2(0x049)), // Flash Band: FlckrKck1 (SF2)
-    Some(NoiseArt::Sf3(0x017)), // Kaiser Knuckle: Sync Hook 1
-    Some(NoiseArt::Sf2(0x0b5)), // Virus Claw: DrkPhntm (SF2)
+    Some(NoiseArt::Sf3(0x0ed)), // Kaiser Knuckle: PoisKnukle
+    Some(NoiseArt::Sf1(0x02a)), // Virus Claw: GhostPulse3 (SF1)
     Some(NoiseArt::Sf1(0x028)), // Hypno Eye: GhstPulse1 (SF1)
-    Some(NoiseArt::Sf3(0x184)), // Impact Roar: Leo Kingdom GX
+    Some(NoiseArt::Sf3(0x025)), // Impact Roar: Buki2
     Some(NoiseArt::Sf3(0x10f)), // Card Finder: Mega Boost
-    Some(NoiseArt::Sf3(0x08b)), // Cosmic Rave: Spirit Fury
+    Some(NoiseArt::Sf1(0x062)), // Cosmic Rave: SyncHook2 (SF1)
     Some(NoiseArt::Sf2(0x01d)), // Chivalry: Guardian (SF2)
     Some(NoiseArt::Sf3(0x0ee)), // White Fang: Freeze Knuckle
     Some(NoiseArt::Sf3(0x00f)), // Gale Claw: Windy Attack 1
-    Some(NoiseArt::Sf3(0x072)), // Danger Ring: Black Hole 1
+    Some(NoiseArt::Sf3(0x01c)), // Danger Ring: BlackInk
     Some(NoiseArt::Sf2(0x0f0)), // BN Blaster EX: BusterMax (SF2)
 ];
 const ZENNY_FINDER: u16 = 0x1808;
+/// The card whose picture stands for the default Support: SpiritFury.
+const DEFAULT_SUPPORT_ART: u16 = 0x08b;
 
 /// The cart's Zenny picture as the popover and list icon draw it, made
 /// once per cart.
@@ -104,9 +105,10 @@ const ROW_HEIGHT: f32 = 28.0;
 
 /// A panel: its title over its body, in a pane.
 fn panel<'a>(title: String, extra: Option<Element<'a, Action>>, body: Element<'a, Action>) -> Element<'a, Action> {
-    let mut head = row![text(title).size(TEXT_BODY)].spacing(8).align_y(Alignment::Center);
+    // A caption beside the title sits on its baseline (see `baseline_row`).
+    let mut head = row![text(title).size(TEXT_BODY)].spacing(8).align_y(Alignment::Start);
     if let Some(extra) = extra {
-        head = head.push(extra);
+        head = head.push(caption_on_baseline(extra));
     }
     container(column![
         container(head).width(Fill).padding(style::HEADER_PADDING),
@@ -122,6 +124,80 @@ fn panel<'a>(title: String, extra: Option<Element<'a, Action>>, body: Element<'a
     .into()
 }
 
+/// The padding each of `count` cells of a [`hover_grid`] takes, `per_row`
+/// to a row, `column_gap` and `row_gap` logical pixels apart (whole
+/// screen pixels). The gaps are the cells' own padding, half to each
+/// neighbor, inside their flyouts' hover areas, so the areas meet midway:
+/// moving from one cell to the next goes straight from one flyout to the
+/// next instead of dropping it in between, which flickers.
+fn hover_paddings(count: usize, per_row: usize, column_gap: f32, row_gap: f32) -> Vec<iced::Padding> {
+    let halves = |gap: f32| {
+        let scale = widgets::pixel_scale();
+        let pixels = (gap * scale).round();
+        let before = (pixels / 2.0).floor();
+        (before / scale, (pixels - before) / scale)
+    };
+    let (left_of, right_of) = halves(column_gap);
+    let (above, below) = halves(row_gap);
+    let per_row = per_row.max(1);
+    let rows = count.div_ceil(per_row);
+    (0..count)
+        .map(|i| {
+            let (r, c) = (i / per_row, i % per_row);
+            iced::Padding {
+                top: if r > 0 { below } else { 0.0 },
+                bottom: if r + 1 < rows { above } else { 0.0 },
+                left: if c > 0 { right_of } else { 0.0 },
+                right: if c + 1 < per_row { left_of } else { 0.0 },
+            }
+        })
+        .collect()
+}
+
+/// Cells built with their [`hover_paddings`], `per_row` to a row with no
+/// space between them (their padding is the space).
+fn hover_grid<'a>(cells: Vec<Element<'a, Action>>, per_row: usize) -> Element<'a, Action> {
+    let mut grid = column![];
+    let mut cells = cells.into_iter().peekable();
+    while cells.peek().is_some() {
+        grid = grid.push(row(cells.by_ref().take(per_row.max(1))));
+    }
+    grid.into()
+}
+
+/// `content` dimmed, as the editor tabs wash out what is turned off: a
+/// layer of the background over it, pictures and all.
+fn dimmed<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
+    stack![
+        content,
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 0.6,
+                    ..theme.palette().background
+                })),
+                ..Default::default()
+            }),
+    ]
+    .into()
+}
+
+/// `content`, [`dimmed`] when `off`.
+fn dimmed_if<'a>(content: Element<'a, Action>, off: bool) -> Element<'a, Action> {
+    if off {
+        dimmed(content)
+    } else {
+        content
+    }
+}
+
+/// `inner` with `pad` around it.
+fn padded<'a>(inner: Element<'a, Action>, pad: iced::Padding) -> Element<'a, Action> {
+    container(inner).padding(pad).into()
+}
+
 fn caption<'a>(label: String) -> Element<'a, Action> {
     text(label).size(TEXT_CAPTION).style(muted_text_style).into()
 }
@@ -133,20 +209,6 @@ fn card_name(loaded: &OpenSave, card: u16) -> String {
         .chip(card as usize)
         .and_then(|c| c.name())
         .unwrap_or_else(|| format!("{card:#05x}"))
-}
-
-/// A label and its value on one line.
-fn field<'a>(label: String, value: Element<'a, Action>) -> Element<'a, Action> {
-    row![
-        text(label)
-            .size(TEXT_BODY)
-            .style(muted_text_style)
-            .width(Length::Fixed(LABEL_WIDTH)),
-        value
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .into()
 }
 
 /// The "Turned off" mark beside a panel title.
@@ -182,9 +244,31 @@ fn profile_panel<'a>(
         .align_y(Alignment::Center),
     ]
     .spacing(4);
+    // While editing, a pen left of MAX HP opens the HP Memory screen.
+    let max_hp = text(param.max_hp.to_string()).size(TEXT_BODY + 8.0);
+    let max_hp: Element<'a, Action> = if editing {
+        row![
+            iced::widget::tooltip(
+                iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
+                    .on_press(Action::OverviewHpMemory(true))
+                    .padding(style::CONTROL_PADDING)
+                    .style(widgets::neutral),
+                container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
+                    .padding(6)
+                    .style(tooltip_style),
+                iced::widget::tooltip::Position::Bottom,
+            ),
+            max_hp,
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        max_hp.into()
+    };
     let hp = column![
         caption(t!(lang, "sf3-overview-max-hp")),
-        text(param.max_hp.to_string()).size(TEXT_BODY + 8.0),
+        max_hp,
         caption(t!(
             lang,
             "brother-link-power",
@@ -210,16 +294,66 @@ fn profile_panel<'a>(
     ]
     .spacing(16)]
     .spacing(6);
-    // Like the game's Param box, no Supt line without a Support.
+    // The Support card's picture before its name, as the Weapon's, with the
+    // battle cards' flyout.
     if let Some(card) = param.support {
-        limits = limits.push(number(t!(lang, "sf3-overview-support"), card_name(loaded, card)));
+        let id = card as usize;
+        let chip = loaded.assets.chip(id);
+        let picture = folder::chip_popover(
+            folder::icon_cell(loaded, folder::chip_icon_handle(loaded, id)),
+            loaded.chip_images.get(id).cloned().flatten(),
+            chip.as_ref().and_then(|c| c.description()),
+            folder::chip_tint(chip.as_deref()),
+        );
+        limits = limits.push(
+            row![
+                text(t!(lang, "sf3-overview-support")).size(TEXT_BODY).style(muted_text_style),
+                picture,
+                text(card_name(loaded, card)).size(TEXT_BODY),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
+    } else {
+        // No Support ability: Support Use keeps its default, shown with
+        // Spirit Fury's picture (the owner's pick). The flyout shows only
+        // the picture: the card's description and class colour aren't the
+        // default Support's.
+        let id = DEFAULT_SUPPORT_ART as usize;
+        let picture = folder::chip_popover(
+            folder::icon_cell(loaded, folder::chip_icon_handle(loaded, id)),
+            loaded.chip_images.get(id).cloned().flatten(),
+            None,
+            None,
+        );
+        limits = limits.push(
+            row![
+                text(t!(lang, "sf3-overview-support")).size(TEXT_BODY).style(muted_text_style),
+                picture,
+                text(t!(lang, "sf3-overview-support-default")).size(TEXT_BODY),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
     }
     container(
+        // The parts wrap onto another line when they don't fit side by
+        // side, nothing shrunk; max HP and Link Power stay at the end.
+        // The Weapon takes the rest of its line, its description wrapping
+        // there; it moves down only when its name and levels don't fit.
         row![
-            brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
-            lines,
-            limits,
-            container(weapon_body(lang, loaded, save, cart, editing)).width(Fill),
+            crate::flow::flow(
+                vec![
+                    brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
+                    lines.into(),
+                    limits.into(),
+                ],
+                weapon_body(lang, loaded, save, cart, editing, true),
+                // Measured as in view mode, so editing never moves it down.
+                weapon_body(lang, loaded, save, cart, false, false),
+                16.0,
+                10.0,
+            ),
             hp,
         ]
         .spacing(16)
@@ -240,13 +374,9 @@ fn param_ability<'a>(
     cart: &rom::Assets,
     a: &tango_gamesupport_sf3_dataview::save::ParamAbility,
     noise_on: bool,
+    pad: iced::Padding,
 ) -> Element<'a, Action> {
     let label = text(abilities::name(cart, abilities::joker(save), a.id)).size(TEXT_BODY);
-    let label: Element<'a, Action> = if a.noise && !noise_on {
-        label.style(muted_text_style).into()
-    } else {
-        label.into()
-    };
     let description = cart
         .ability(a.id)
         .map(|x| x.description.clone())
@@ -261,69 +391,105 @@ fn param_ability<'a>(
     let inner = container(label)
         .padding([2, 0])
         .width(Length::Fixed(PARAM_COLUMN_WIDTH));
-    folder::detail_popover_with_issue(inner.into(), None, description, None, note)
+    let inner = dimmed_if(inner.into(), a.noise && !noise_on);
+    folder::detail_popover_with_issue(padded(inner, pad), None, description, None, note)
 }
 
-/// The abilities frame: the equipped abilities against the Link Power,
-/// a button that shows the game's Param box list of every ability effect
-/// (the Noise Cards' gray while off) under them, and the Noise Cards to
-/// the right.
+/// The abilities frame: the equipped abilities against the Link Power
+/// and the Noise Cards to the right, with a tick that shows only the
+/// game's Param box list of every ability effect (the Noise Cards' dimmed
+/// while off) in their place.
+///
+/// Laid out for the width there is, nothing shrunk: the abilities (and
+/// the effects) two to a line when two fit, else one; the Noise Cards
+/// beside them when they fit there too, else under them.
 fn abilities_frame<'a>(
-    lang: &LanguageIdentifier,
+    lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
-    save: &Save,
-    cart: &rom::Assets,
-    param: &Param,
     shown: bool,
+    inverted: bool,
 ) -> Element<'a, Action> {
-    let mut left = column![abilities_section(lang, save, cart)].spacing(8);
-    let label = if shown {
-        t!(lang, "sf3-overview-hide-effects")
-    } else {
-        t!(lang, "sf3-overview-show-effects")
-    };
-    left = left.push(
-        iced::widget::button(text(label).size(TEXT_CAPTION))
-            .padding([3, 10])
-            .style(widgets::neutral)
-            .on_press(Action::SetOverviewAbilitiesShown(!shown)),
-    );
-    if shown {
-        let lines: Vec<Element<'a, Action>> = param
-            .abilities
-            .iter()
-            .map(|a| param_ability(lang, save, cart, a, param.noise_on))
-            .collect();
-        if lines.is_empty() {
-            left = left.push(caption(t!(lang, "sf3-overview-none")));
-        } else {
-            let mut grid = column![].spacing(2);
-            let mut lines = lines.into_iter();
-            while let Some(first) = lines.next() {
-                let second: Element<'a, Action> = lines.next().unwrap_or_else(|| Space::new().into());
-                grid = grid.push(row![first, second].spacing(12));
-            }
-            left = left.push(grid);
-        }
-    }
-    let both = row![left, container(noise_section(lang, loaded, save, cart)).width(Fill)]
-        .spacing(24)
-        .align_y(Alignment::Start);
-    container(both)
+    let frame = iced::widget::responsive(move |size| {
+        let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+            return Space::new().into();
+        };
+        abilities_layout(lang, loaded, save, cart, shown, inverted, size.width)
+    })
+    .height(Length::Shrink);
+    container(frame)
         .width(Fill)
         .padding([10, 12])
         .style(widgets::pane)
         .into()
 }
 
+/// The space between the abilities' columns, and between them and the
+/// Noise Cards beside them.
+const ABILITY_COLUMN_GAP: f32 = 12.0;
+const NOISE_BESIDE_GAP: f32 = 24.0;
+/// The least width the Noise Cards' rows take beside the abilities: a
+/// row's stripe, suit, picture and a name and effect on one line.
+const NOISE_MIN_WIDTH: f32 = 280.0;
+
+/// [`abilities_frame`]'s content for `width` logical pixels.
+fn abilities_layout<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &'a Save,
+    cart: &'a rom::Assets,
+    shown: bool,
+    inverted: bool,
+    width: f32,
+) -> Element<'a, Action> {
+    let param = save.param(cart);
+    let columns_width = |column: f32| 2.0 * column + ABILITY_COLUMN_GAP;
+    let left_width = columns_width(ABILITY_COLUMN_WIDTH);
+    let beside = width >= left_width + NOISE_BESIDE_GAP + NOISE_MIN_WIDTH;
+    let columns = |column: f32| if beside || width >= columns_width(column) { 2 } else { 1 };
+    // The tick under the list: on, the Param box's whole list of ability
+    // effects takes the section's place, as many to a line as fit.
+    let only = iced::widget::checkbox(shown)
+        .label(t!(lang, "sf3-overview-only-effects"))
+        .size(TEXT_BODY)
+        .text_size(TEXT_CAPTION)
+        .style(widgets::chunky_checkbox)
+        .on_toggle(Action::SetOverviewAbilitiesShown);
+    if shown {
+        let per_row = (((width + ABILITY_COLUMN_GAP) / (PARAM_COLUMN_WIDTH + ABILITY_COLUMN_GAP)).floor() as usize).max(1);
+        let pads = hover_paddings(param.abilities.len(), per_row, ABILITY_COLUMN_GAP, 2.0);
+        let lines: Vec<Element<'a, Action>> = param
+            .abilities
+            .iter()
+            .zip(pads)
+            .map(|(a, pad)| param_ability(lang, save, cart, a, param.noise_on, pad))
+            .collect();
+        let list = if lines.is_empty() {
+            caption(t!(lang, "sf3-overview-none"))
+        } else {
+            hover_grid(lines, per_row)
+        };
+        return column![text(t!(lang, "sf3-overview-param")).size(TEXT_BODY), list, only]
+            .spacing(8)
+            .into();
+    }
+    let left = column![abilities_section(lang, save, cart, columns(ABILITY_COLUMN_WIDTH)), only].spacing(8);
+    let noise = container(noise_section(lang, loaded, save, cart, inverted)).width(Fill);
+    if beside {
+        row![left, noise].spacing(NOISE_BESIDE_GAP).align_y(Alignment::Start).into()
+    } else {
+        column![left, noise].spacing(NOISE_BESIDE_GAP).into()
+    }
+}
+
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
-/// and what it does.
+/// and what it does (without, the part that can't wrap).
 fn weapon_body<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &Save,
     cart: &rom::Assets,
     editing: bool,
+    with_description: bool,
 ) -> Element<'a, Action> {
     let equipped = save.mega_weapon();
     let weapons = cart.mega_weapons();
@@ -331,9 +497,13 @@ fn weapon_body<'a>(
         let labels: Vec<String> = weapons.iter().map(|w| w.name.clone()).collect();
         let ids: Vec<u16> = weapons.iter().map(|w| w.id).collect();
         let selected = ids.iter().position(|&id| id == equipped).unwrap_or(0);
-        edit_choice(labels, selected, Length::Fixed(200.0), move |i| {
+        // Up to 200 px, narrower when its line has less room: the Weapon
+        // keeps the place it has in view mode.
+        container(edit_choice(labels, selected, Length::Fill, move |i| {
             Action::Game(Arc::new(SetMegaWeapon(ids[i])))
-        })
+        }))
+        .max_width(200.0)
+        .into()
     } else {
         let label = cart
             .mega_weapon(equipped)
@@ -341,7 +511,38 @@ fn weapon_body<'a>(
             .unwrap_or_else(|| format!("{equipped:#06x}"));
         text(label).size(TEXT_BODY).into()
     };
-    let mut body = column![field(t!(lang, "sf3-overview-mega-weapon"), name)].spacing(6);
+    // The weapon's stand-in Battle Card art (the user's picks) before its
+    // name, as the Purposes show theirs; hovered, the bigger picture.
+    let art = MEGA_WEAPON_ART
+        .get(equipped.wrapping_sub(FIRST_MEGA_WEAPON) as usize)
+        .copied()
+        .flatten();
+    // Zenny Finder: the Results screen's Zenny coins.
+    let zenny = (equipped == ZENNY_FINDER).then(|| zenny_art(cart)).flatten();
+    let icon = match &zenny {
+        Some((_, icons)) => Some(folder::art_icon_handle(icons)),
+        None => art.and_then(|a| noise_cards::art_icon(loaded, a)),
+    };
+    let image = match zenny {
+        Some((image, _)) => Some(image),
+        None => art.and_then(|a| noise_cards::art_image(loaded, a)),
+    };
+    let cell = folder::icon_cell(loaded, icon);
+    let cell = match image {
+        Some(image) => folder::detail_popover_with_issue(cell, Some(image), None, None, None),
+        None => cell,
+    };
+    // The label only as wide as itself, so the weapon sits close to it.
+    let mut body = column![row![
+        text(t!(lang, "sf3-overview-mega-weapon"))
+            .size(TEXT_BODY)
+            .style(muted_text_style),
+        cell,
+        name
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)]
+    .spacing(6);
     if !save.mega_weapon_owned(equipped) {
         body = body.push(
             text(t!(lang, "sf3-overview-weapon-not-owned"))
@@ -368,7 +569,7 @@ fn weapon_body<'a>(
             ]
             .spacing(16),
         );
-        if !w.description.is_empty() {
+        if with_description && !w.description.is_empty() {
             body = body.push(
                 text(w.description.replace('\n', " "))
                     .size(TEXT_CAPTION)
@@ -376,33 +577,17 @@ fn weapon_body<'a>(
             );
         }
     }
-    // The weapon's stand-in Battle Card art (the user's picks) beside it,
-    // as the Purposes show theirs; hovered, the bigger picture.
-    let art = MEGA_WEAPON_ART
-        .get(equipped.wrapping_sub(FIRST_MEGA_WEAPON) as usize)
-        .copied()
-        .flatten();
-    // Zenny Finder: the Results screen's Zenny coins.
-    let zenny = (equipped == ZENNY_FINDER).then(|| zenny_art(cart)).flatten();
-    let icon = match &zenny {
-        Some((_, icons)) => Some(folder::art_icon_handle(icons)),
-        None => art.and_then(|a| noise_cards::art_icon(loaded, a)),
-    };
-    let image = match zenny {
-        Some((image, _)) => Some(image),
-        None => art.and_then(|a| noise_cards::art_image(loaded, a)),
-    };
-    let cell = folder::icon_cell(loaded, icon);
-    let cell = match image {
-        Some(image) => folder::detail_popover_with_issue(cell, Some(image), None, None, None),
-        None => cell,
-    };
-    row![cell, body].spacing(8).align_y(Alignment::Center).into()
+    body.into()
 }
 
 /// The equipped abilities and their P values, two to a line, against the
 /// Link Power.
-fn abilities_section<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+fn abilities_section<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: &rom::Assets,
+    per_row: usize,
+) -> Element<'a, Action> {
     let joker = abilities::joker(save);
     let equipped: Vec<u16> = save.equipped_abilities().into_iter().filter(|&a| a != 0).collect();
     let p = |id: u16| cart.ability(id).map_or(0, |a| a.capacity as u32);
@@ -418,22 +603,26 @@ fn abilities_section<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Ass
     } else {
         total.style(muted_text_style).into()
     };
-    let cell = |id: u16| -> Element<'a, Action> {
+    let cell = |id: u16, pad: iced::Padding| -> Element<'a, Action> {
         let inner = row![
             text(abilities::name(cart, joker, id)).size(TEXT_BODY),
-            text(format!("{}p", p(id))).size(TEXT_CAPTION).style(muted_text_style),
+            caption_on_baseline(text(format!("{}p", p(id))).size(TEXT_CAPTION).style(muted_text_style)),
         ]
         .spacing(6)
-        .align_y(Alignment::Center);
+        // On the name's baseline, see `baseline_row`.
+        .align_y(Alignment::Start);
         let description = cart
             .ability(id)
             .map(|a| a.description.clone())
             .filter(|d| !d.is_empty());
         folder::detail_popover_with_issue(
-            container(inner)
-                .padding([2, 0])
-                .width(Length::Fixed(ABILITY_COLUMN_WIDTH))
-                .into(),
+            padded(
+                container(inner)
+                    .padding([2, 0])
+                    .width(Length::Fixed(ABILITY_COLUMN_WIDTH))
+                    .into(),
+                pad,
+            ),
             None,
             description,
             abilities::accent(cart, id),
@@ -443,22 +632,19 @@ fn abilities_section<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Ass
     let body: Element<'a, Action> = if equipped.is_empty() {
         caption(t!(lang, "sf3-overview-none"))
     } else {
-        let mut grid = column![].spacing(2);
-        for pair in equipped.chunks(2) {
-            let second: Element<'a, Action> = match pair.get(1) {
-                Some(&id) => cell(id),
-                None => Space::new().into(),
-            };
-            grid = grid.push(row![cell(pair[0]), second].spacing(12));
-        }
-        grid.into()
+        let pads = hover_paddings(equipped.len(), per_row, ABILITY_COLUMN_GAP, 2.0);
+        let cells = equipped.iter().zip(pads).map(|(&id, pad)| cell(id, pad)).collect();
+        hover_grid(cells, per_row)
     };
     column![
-        row![text(t!(lang, "save-tab-abilities")).size(TEXT_BODY), total]
+        // On one baseline, as in a panel's head.
+        row![text(t!(lang, "save-tab-abilities")).size(TEXT_BODY), caption_on_baseline(total)]
             .spacing(8)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Start),
         body
     ]
+    // The ABILITY card under the list, at half size.
+    .push(abilities::ability_card(cart, true).map(|card| container(card).padding(iced::Padding { top: 4.0, ..Default::default() })))
     .spacing(4)
     .into()
 }
@@ -470,15 +656,16 @@ fn noise_section<'a>(
     loaded: &'a OpenSave,
     save: &Save,
     cart: &rom::Assets,
+    inverted: bool,
 ) -> Element<'a, Action> {
     let on = save.noise_cards_on();
     let equipped = noise_cards::packed(save, cart);
     let mut list = column![].spacing(widgets::row_gap());
-    for number in &equipped {
-        let Some(card) = cart.noise_card(*number as usize) else {
-            continue;
-        };
-        let [suit, icon, rest] = noise_cards::cells(loaded, cart, card);
+    let shown: Vec<&rom::NoiseCard> = equipped.iter().filter_map(|&n| cart.noise_card(n as usize)).collect();
+    let pads = hover_paddings(shown.len(), 1, 0.0, widgets::row_gap());
+    let mut rows = vec![];
+    for (card, pad) in shown.into_iter().zip(pads) {
+        let [suit, icon, rest] = noise_cards::cells(loaded, cart, card, inverted);
         let stripe = noise_cards::accent(card);
         let inner = row![
             container(Space::new())
@@ -495,17 +682,11 @@ fn noise_section<'a>(
         .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);
-        let inner: Element<'a, Action> = if on {
-            inner.into()
-        } else {
-            container(inner)
-                .style(|theme: &iced::Theme| container::Style {
-                    text_color: Some(theme.extended_palette().background.strong.text.scale_alpha(0.55)),
-                    ..Default::default()
-                })
-                .into()
-        };
-        list = list.push(noise_cards::with_description(loaded, cart, card, None, None, inner));
+        let inner = dimmed_if(inner.into(), !on);
+        rows.push(noise_cards::with_description(loaded, cart, card, None, None, padded(inner, pad)));
+    }
+    if !rows.is_empty() {
+        list = list.push(hover_grid(rows, 1));
     }
     if equipped.is_empty() {
         list = list.push(caption(t!(lang, "sf3-overview-none")));
@@ -524,27 +705,19 @@ fn noise_section<'a>(
                 .join(", ")
         };
         let t = text(bonus).size(TEXT_CAPTION);
-        list = list.push(
-            container(
-                row![
-                    noise_cards::hand_mark(noise_cards::hand_name(lang, cart, &hand), hand.hand),
-                    if on {
-                        Element::from(t)
-                    } else {
-                        Element::from(t.style(muted_text_style))
-                    },
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding([4, 0]),
-        );
+        let hand_row = row![
+            noise_cards::hand_mark(noise_cards::hand_name(lang, cart, &hand), hand.hand),
+            Element::from(t),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        list = list.push(container(dimmed_if(hand_row.into(), !on)).padding([4, 0]));
     }
     let mut head = row![text(t!(lang, "save-tab-noise-cards")).size(TEXT_BODY)]
         .spacing(8)
-        .align_y(Alignment::Center);
+        .align_y(Alignment::Start);
     if let Some(off) = off_mark(lang, on) {
-        head = head.push(off);
+        head = head.push(caption_on_baseline(off));
     }
     column![
         container(head).padding(iced::Padding {
@@ -581,18 +754,24 @@ fn purpose_panel<'a>(
         }
     }
     let mut list = column![].spacing(widgets::row_gap());
-    for (p, counts, n) in groups {
+    let pads = hover_paddings(groups.len(), 1, 0.0, widgets::row_gap());
+    let mut rows = vec![];
+    for ((p, counts, n), pad) in groups.into_iter().zip(pads) {
         let name = text(purpose::purpose_name(lang, Some(cart), p))
             .size(TEXT_BODY)
             .width(Fill);
-        let name: Element<'a, Action> = if !on || !counts {
-            name.style(muted_text_style).into()
+        // The count red for a Purpose that doesn't apply (off the team).
+        let count = text(format!("{n}×")).size(TEXT_BODY);
+        let count = if counts {
+            count
         } else {
-            name.into()
+            count.style(|theme: &iced::Theme| text::Style {
+                color: Some(theme.palette().danger),
+            })
         };
         let inner = row![
             // As far from the art as from the pane's edge (12 px).
-            container(text(format!("{n}×")).size(TEXT_BODY)).padding(iced::Padding {
+            container(count).padding(iced::Padding {
                 right: 4.0,
                 ..Default::default()
             }),
@@ -603,45 +782,39 @@ fn purpose_panel<'a>(
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);
         let issue = (!counts).then(|| t!(lang, "purpose-off-team"));
-        list = list.push(folder::detail_popover_with_issue(
-            inner.into(),
+        rows.push(folder::detail_popover_with_issue(
+            padded(dimmed_if(inner.into(), !on || !counts), pad),
             purpose::purpose_art_image(loaded, p),
             purpose::purpose_effect(lang, Some(cart), p),
             None,
             issue,
         ));
     }
+    if !rows.is_empty() {
+        list = list.push(hover_grid(rows, 1));
+    }
     let bonuses = purpose::bonus_lines(lang, Some(cart), save);
     if !bonuses.is_empty() {
         let t = text(bonuses.join(", ")).size(TEXT_CAPTION);
-        list = list.push(
-            container(if on {
-                t.into()
-            } else {
-                Element::from(t.style(muted_text_style))
-            })
-            .padding([4, 0]),
-        );
+        list = list.push(container(dimmed_if(t.into(), !on)).padding([4, 0]));
     }
     panel(t!(lang, "save-tab-purpose"), off_mark(lang, on), list.into())
 }
 
-/// A Mega or Giga card's list icon, its name and description on hover;
-/// an empty cell without one.
-fn class_icon<'a>(loaded: &'a OpenSave, card: Option<u16>) -> Element<'a, Action> {
-    let Some(card) = card else {
-        return folder::icon_cell(loaded, None);
-    };
+/// A Mega or Giga card's picture as the Folder strip draws it, its name
+/// and description on hover, `pad` (its share of the gaps) inside the
+/// hover area.
+fn class_icon<'a>(loaded: &'a OpenSave, card: u16, pad: iced::Padding) -> Element<'a, Action> {
     let chip = loaded.assets.chip(card as usize);
     let mut description = chip.as_ref().and_then(|c| c.name()).unwrap_or_default();
     if let Some(d) = chip.as_ref().and_then(|c| c.description()) {
         description = format!("{description}\n{d}");
     }
     folder::chip_popover(
-        folder::icon_cell(loaded, folder::chip_icon_handle(loaded, card as usize)),
+        padded(folder::strip_card_picture(loaded, card as usize), pad),
         loaded.chip_images.get(card as usize).cloned().flatten(),
         Some(description),
-        None,
+        folder::chip_tint(chip.as_deref()),
     )
 }
 
@@ -790,11 +963,65 @@ fn brother_row<'a>(
     // The White Cards in one column whatever comes after them: the Megas
     // and Gigas in a fixed-width cell after, empty for an Opponent Noise.
     if let Some(cards) = look.white_card {
-        r = r.push(white_cards::art_grid(loaded, cards));
+        // As far apart as the Folder strip's cards, their hover areas
+        // meeting midway.
+        let gap = (folder::strip_gap() * widgets::pixel_scale()).round() as u32;
+        r = r.push(white_cards::art_grid_spaced(loaded, cards, gap, true));
     }
-    let icons = row(look.class_cards.iter().map(|&c| class_icon(loaded, Some(c)))).spacing(4);
-    r = r.push(container(icons).width(Length::Fixed(CLASS_CELL_WIDTH)));
-    container(r).padding([4, 0]).width(Fill).into()
+    // The Megas stacked, then the Gigas stacked beside them, as far apart
+    // as the Folder strip's cards (the gaps their hover areas), so a
+    // folder of several never squeezes them.
+    let class_of = |c: u16| loaded.assets.chip(c as usize).map(|x| x.class());
+    let megas: Vec<u16> = look.class_cards.iter().copied().filter(|&c| class_of(c) == Some(ChipClass::Mega)).collect();
+    let gigas: Vec<u16> = look.class_cards.iter().copied().filter(|&c| class_of(c) == Some(ChipClass::Giga)).collect();
+    let gap = folder::strip_gap();
+    let both = !megas.is_empty() && !gigas.is_empty();
+    let stack_of = |cards: &[u16], side: iced::Padding| -> Element<'a, Action> {
+        let pads = hover_paddings(cards.len(), 1, 0.0, gap);
+        column(cards.iter().zip(pads).map(|(&c, pad)| {
+            class_icon(
+                loaded,
+                c,
+                iced::Padding {
+                    left: side.left,
+                    right: side.right,
+                    ..pad
+                },
+            )
+        }))
+        .into()
+    };
+    let between = hover_paddings(2, 2, gap, 0.0);
+    let (before, after) = (between[0].right, between[1].left);
+    let scale = widgets::pixel_scale();
+    let card = (folder::chip_icon_box(loaded).0 * scale).round().max(1.0) / scale;
+    let mut icons = row![].align_y(Alignment::Center);
+    // Gigas keep the second column without Megas.
+    if megas.is_empty() && !gigas.is_empty() {
+        icons = icons.push(Space::new().width(Length::Fixed(card + gap)));
+    }
+    if !megas.is_empty() {
+        icons = icons.push(stack_of(
+            &megas,
+            iced::Padding {
+                right: if both { before } else { 0.0 },
+                ..iced::Padding::ZERO
+            },
+        ));
+    }
+    if !gigas.is_empty() {
+        icons = icons.push(stack_of(
+            &gigas,
+            iced::Padding {
+                left: if both { after } else { 0.0 },
+                ..iced::Padding::ZERO
+            },
+        ));
+    }
+    // As wide as a Mega and a Giga in every row, so the White Cards before
+    // them line up from row to row.
+    r = r.push(container(icons).width(Length::Fixed(2.0 * card + gap)));
+    container(dimmed_if(r.into(), look.off_in_folder)).padding([4, 0]).width(Fill).into()
 }
 
 fn brothers_panel<'a>(
@@ -818,14 +1045,61 @@ fn brothers_panel<'a>(
     panel(t!(lang, "save-tab-brothers"), None, list.into())
 }
 
-fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool, shown: bool) -> Element<'a, Action> {
+/// The equipped folder's cards by picture only, then what battles add
+/// to it, as the game's folder screen does: Mega Man's White Cards
+/// (marked W) and each Brother card, drawn at the cards' scale; the ones
+/// the folder screen has switched off dimmed.
+fn folder_panel<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+    let white_mark = folder::StripMark {
+        label: "W",
+        color: iced::Color::from_rgb8(0xfa, 0xfa, 0xfa),
+        text: iced::Color::from_rgb8(0x79, 0x79, 0x79),
+    };
+    let mut extra: Vec<folder::StripItem> = vec![];
+    // Switched off on the folder screen, they stay, dimmed.
+    let white_off = !save.player_white_card_on();
+    extra.extend(
+        white_cards::set_cards(cart, save.profile_white_card(0))
+            .into_iter()
+            .filter(|&c| c != 0)
+            .map(|c| folder::StripItem::Card(c as usize, Some(white_mark), white_off)),
+    );
+    // The Brother cards at the scale the cards' 72-pixel-wide pictures
+    // are drawn at.
+    let times = folder::chip_icon_box(loaded).0 * widgets::pixel_scale() / rom::CARD_PICTURE_SIZE.0 as f32;
+    extra.extend(
+        (1..=6)
+            .filter_map(|slot| brothers::folder_card(cart, save, slot, times)),
+    );
+    let strip = folder::icon_strip(loaded, None, extra)
+        .unwrap_or_else(|| caption(t!(lang, "sf3-overview-none")));
+    // The shown folder's name after the title, as the Folder tab names it
+    // ("Folder n" without one).
+    let folder = save.equipped_folder();
+    let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
+    // A Transformation Archive folder's name is red, as on the Folder tab.
+    let name = match folders::name_color(save, folder) {
+        Some(color) => name.color(color).into(),
+        None => name.style(muted_text_style).into(),
+    };
+    panel(t!(lang, "save-tab-folder"), Some(name), strip)
+}
+
+fn body<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    editing: bool,
+    shown: bool,
+    inverted: bool,
+) -> Element<'a, Action> {
     let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let param = save.param(cart);
     let left = column![
         profile_panel(lang, loaded, save, cart, &param, editing),
-        abilities_frame(lang, loaded, save, cart, &param, shown),
+        folder_panel(lang, loaded, save, cart),
+        abilities_frame(lang, loaded, shown, inverted),
     ]
     .spacing(style::PANE_GAP)
     .width(Length::FillPortion(1));
@@ -842,15 +1116,92 @@ fn body<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, editing: bool, s
         .into()
 }
 
-pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, shown: bool) -> Element<'a, Action> {
-    body(lang, loaded, false, shown)
+/// `inverted`: the Noise Cards tab's "Invert Noise Card name and effect" tick.
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, shown: bool, inverted: bool) -> Element<'a, Action> {
+    body(lang, loaded, false, shown, inverted)
 }
 
 /// While editing, the Mega Weapon is picked here; the rest is edited on
-/// its own tab.
-pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, shown: bool) -> Element<'a, Action> {
-    body(lang, loaded, true, shown)
+/// its own tab. The editor gets the whole height with no scrollable
+/// around it (unlike the view), so it brings its own.
+pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    if let Some(edit) = state.editing.as_ref().filter(|e| e.overview_hp_memory) {
+        return hp_memory_page(lang, loaded, edit);
+    }
+    scrollable(body(lang, loaded, true, state.overview_abilities_shown, state.noise_card_inverted))
+        .style(widgets::chunky_scrollable)
+        .width(Fill)
+        .height(Fill)
+        .into()
 }
+
+/// The HP Memory screen (editing): how many HP Memories of each kind are
+/// collected and the base MAX HP they make (100, plus 10 per HPMem10 and
+/// 20 per HPMem20, at most 1000), with a button back to the Overview, as
+/// the Brother tab's pages.
+fn hp_memory_page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit: &'a EditState) -> Element<'a, Action> {
+    let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let header = row![
+        iced::widget::button(text(format!("← {}", t!(lang, "sf3-overview-hp-memory-back"))).size(TEXT_BODY))
+            .on_press(Action::OverviewHpMemory(false))
+            .padding(style::CONTROL_PADDING)
+            .style(widgets::neutral),
+        text(t!(lang, "sf3-overview-hp-memory")).size(TEXT_BODY),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    let field = |label: String, hint: String, input: Element<'a, Action>| -> Element<'a, Action> {
+        row![
+            column![text(label).size(TEXT_BODY), caption(hint)].spacing(2).width(Length::Fixed(HP_MEMORY_LABEL_WIDTH)),
+            input
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let mut fields = column![].spacing(12);
+    for kind in 0..NUM_HP_MEMORY_KINDS {
+        let name = cart
+            .hp_memory_name(kind)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("{:#06x}", 0x2800 + kind));
+        let hint = t!(
+            lang,
+            "sf3-overview-hp-memory-hint",
+            hp = HP_MEMORY_HP[kind] as i64,
+            max = MAX_HP_MEMORIES as i64
+        );
+        let input = edit_number_field(
+            HP_MEMORY_FIELD_KEY + kind as u32,
+            save.hp_memories(kind) as u32,
+            MAX_HP_MEMORIES as u32,
+            edit,
+            Length::Fixed(80.0),
+            move |count| Action::Game(Arc::new(SetHpMemories(kind, count as u8))),
+        );
+        fields = fields.push(field(name, hint, input));
+    }
+    let total = |label: String, hint: String, value: u32| {
+        field(label, hint, text(value.to_string()).size(TEXT_BODY + 8.0).into())
+    };
+    fields = fields.push(total(
+        t!(lang, "sf3-overview-hp-memory-base"),
+        t!(lang, "sf3-overview-hp-memory-base-hint"),
+        save.base_hp(),
+    ));
+    editor_pane(
+        container(header).width(Fill).padding(style::HEADER_PADDING),
+        container(fields).width(Fill).padding([8, 12]),
+    )
+}
+
+/// The HP Memory screen's label column.
+const HP_MEMORY_LABEL_WIDTH: f32 = 220.0;
+/// Its number fields' keys (each field's own, for its emptied state),
+/// apart from the Brother pages' (profile * 8 + field).
+const HP_MEMORY_FIELD_KEY: u32 = 0x2800;
 
 /// The tab as text: the profile, the Param box, the Mega Weapon, the
 /// abilities, Noise Cards, Purposes and Brothers.
@@ -877,7 +1228,7 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
         out.push_str(&format!(
             "{}\t{}\n",
             t!(lang, "sf3-overview-support"),
-            abilities::name(cart, joker, id)
+            card_name(loaded, id)
         ));
     }
     let lines: Vec<String> = param

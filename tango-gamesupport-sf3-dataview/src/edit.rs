@@ -747,6 +747,20 @@ mod tests {
     }
 }
 
+/// Set how many HP Memories of a kind are collected
+/// ([`Save::set_hp_memories`]).
+#[derive(Debug)]
+pub struct SetHpMemories(pub usize, pub u8);
+
+impl GameEdit for SetHpMemories {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_hp_memories(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Equip a Mega Weapon, marking it owned ([`Save::set_mega_weapon`]).
 #[derive(Debug)]
 pub struct SetMegaWeapon(pub u16);

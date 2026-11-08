@@ -127,7 +127,284 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
     // Rows are flush to the pane edges; the outer scrollable in
     // `view` handles vertical overflow once total content exceeds
     // the available height.
-    container(body).width(Fill).style(crate::widgets::pane).into()
+    container(crate::widgets::hover_gaps(body)).width(Fill).style(crate::widgets::pane).into()
+}
+
+/// A mark over or under a card of an [`icon_strip`]: its words, its
+/// color and its words' color.
+#[derive(Clone, Copy)]
+pub struct StripMark {
+    pub label: &'static str,
+    pub color: iced::Color,
+    pub text: iced::Color,
+}
+
+/// A card an [`icon_strip`] adds after the folder's own: a card by ID
+/// with its mark, or a picture of the game's own (a Brother card) with
+/// its flyout's picture and description.
+/// Either is `dimmed` when the folder screen has it switched off. A
+/// picture is drawn at `times` screen pixels per picture pixel.
+#[derive(Clone)]
+pub enum StripItem {
+    Card(usize, Option<StripMark>, bool),
+    Picture {
+        dimmed: bool,
+        picture: Option<(u32, u32, iced_image::Handle)>,
+        times: f32,
+        flyout: Option<(u32, u32, iced_image::Handle)>,
+        description: Option<String>,
+    },
+}
+
+/// The gap between the cards of an [`icon_strip`], in logical pixels
+/// ([`strip_gap_pixels`] screen pixels).
+pub fn strip_gap() -> f32 {
+    let scale = crate::widgets::pixel_scale();
+    strip_gap_pixels(scale) / scale
+}
+
+/// A card's picture as an [`icon_strip`] draws it: its list icon in a
+/// box a whole number of screen pixels on each side, without the 28 px
+/// minimum a list row's icon cell keeps.
+pub fn strip_card_picture<'a, M: 'a>(loaded: &OpenSave, id: usize) -> Element<'a, M> {
+    let scale = crate::widgets::pixel_scale();
+    let whole = |v: f32| (v * scale).round().max(1.0) / scale;
+    let fit = chip_icon_box(loaded);
+    let fit = (whole(fit.0), whole(fit.1));
+    match chip_icon_handle(loaded, id) {
+        Some(h) => Image::new(h.clone())
+            .width(Length::Fixed(fit.0))
+            .height(Length::Fixed(fit.1))
+            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
+            .content_fit(ContentFit::Fill)
+            .into(),
+        None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
+    }
+}
+
+/// The folder strip's gap between cards, in screen pixels: 2 at 100%
+/// display scale, 3 at 125% and 150%, 4 from 175%.
+fn strip_gap_pixels(scale: f32) -> f32 {
+    if scale < 1.125 {
+        2.0
+    } else if scale < 1.625 {
+        3.0
+    } else {
+        4.0
+    }
+}
+
+/// The shown folder's cards as bare icons side by side, ungrouped and in
+/// slot order (empty slots left out), then the `extra` cards after them,
+/// each card with the Folder tab's hover popover. Two even lines, or as
+/// many more as it takes to keep the cards whole in the width there is
+/// (they wrap, never shrink). The marks sit above a card on the first
+/// line and below it on the others, away from the next line's cards.
+/// `None` without a folder.
+pub fn icon_strip<'a, M: 'a>(
+    loaded: &'a OpenSave,
+    folder: Option<usize>,
+    extra: Vec<StripItem>,
+) -> Option<Element<'a, M>> {
+    let view = loaded.save.view_chips()?;
+    let assets = loaded.assets.as_ref();
+    let folder_idx = crate::dataview::save::shown_folder(&*view, folder);
+    let regular = view.regular_chip_index(folder_idx).flatten();
+    let tags = view.tag_chip_indexes(folder_idx).flatten();
+    let regular_mark = StripMark {
+        label: assets.regular_chip_label(),
+        color: regular_color(assets),
+        text: iced::Color::WHITE,
+    };
+    let tag_mark = StripMark {
+        label: "TAG",
+        color: tag_color(assets),
+        text: iced::Color::WHITE,
+    };
+    let mut items: Vec<StripItem> = (0..view.folder_size())
+        .filter_map(|i| {
+            let id = view.chip(folder_idx, i)?.id;
+            let mark = if regular == Some(i) {
+                Some(regular_mark)
+            } else if tags.is_some_and(|t| t.contains(&i)) {
+                Some(tag_mark)
+            } else {
+                None
+            };
+            Some(StripItem::Card(id, mark, false))
+        })
+        .collect();
+    items.extend(extra);
+    Some(
+        iced::widget::responsive(move |size| strip_lines(loaded, items.clone(), size.width))
+            .height(Length::Shrink)
+            .into(),
+    )
+}
+
+/// [`icon_strip`]'s lines for `width` logical pixels.
+fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f32) -> Element<'a, M> {
+    let assets = loaded.assets.as_ref();
+    // Every card a whole number of screen pixels wide and 2 logical
+    // pixels apart, rounded to whole screen pixels too, so the gaps
+    // don't alternate at a fractional display scale.
+    let scale = crate::widgets::pixel_scale();
+    let whole = |v: f32| (v * scale).round().max(1.0) / scale;
+    let fit = chip_icon_box(loaded);
+    let fit = (whole(fit.0), whole(fit.1));
+    let cell_width = fit.0;
+    // The gaps between the cards and between the lines are their hover
+    // areas, half to each side, so the flyout goes straight from one card
+    // to the next instead of dropping in between.
+    let gap = strip_gap_pixels(scale);
+    let before = (gap / 2.0).floor();
+    let (before, after) = (before / scale, (gap - before) / scale);
+    let mark_height = 16.0;
+    // As many cards to a line as fit, the lines as even as they go; two
+    // at the least.
+    let gap_width = gap / scale;
+    let fitting = (((width + gap_width) / (cell_width + gap_width)).floor() as usize).max(1);
+    let lines_count = items.len().div_ceil(fitting).max(2).min(items.len().max(1));
+    let per_line = items.len().div_ceil(lines_count).max(1);
+    let lines_count = items.len().div_ceil(per_line);
+    let mut lines = column![];
+    let mark_gap = whole(4.0);
+    let mut items = items.into_iter().peekable();
+    let mut line_idx = 0;
+    while items.peek().is_some() {
+        let line: Vec<StripItem> = items.by_ref().take(per_line).collect();
+        let any_mark = line.iter().any(|item| matches!(item, StripItem::Card(_, Some(_), _)));
+        let above = line_idx == 0;
+        let mut r = row![].align_y(if above { Alignment::End } else { Alignment::Start });
+        let count = line.len();
+        for (i, item) in line.into_iter().enumerate() {
+            type Flyout = (Option<(u32, u32, iced_image::Handle)>, Option<String>, Option<iced::Color>);
+            let (picture, mark, width, flyout, off): (Element<'a, M>, Option<StripMark>, Length, Flyout, bool) = match item {
+                StripItem::Card(id, mark, off) => {
+                    let info = assets.chip(id);
+                    let tint = chip_tint(info.as_deref());
+                    let description = info.as_ref().and_then(|i| i.description());
+                    let image = loaded.chip_images.get(id).cloned().flatten();
+                    // The bare picture in the card's box, without the
+                    // 28 px minimum a list row's icon cell keeps.
+                    let icon: Element<'a, M> = match chip_icon_handle(loaded, id) {
+                        Some(h) => Image::new(h.clone())
+                            .width(Length::Fixed(fit.0))
+                            .height(Length::Fixed(fit.1))
+                            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
+                            .content_fit(ContentFit::Fill)
+                            .into(),
+                        None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
+                    };
+                    (icon, mark, Length::Fixed(cell_width), (image, description, tint), off)
+                }
+                // In a card's box, as a card's picture takes it.
+                StripItem::Picture {
+                    dimmed,
+                    picture,
+                    times,
+                    flyout,
+                    description,
+                } => (
+                    // Whole screen pixels, so the next card doesn't land
+                    // at a fractional position.
+                    container(match picture {
+                        Some((w, h, handle)) => {
+                            let whole = |n: u32| (n as f32 * times).round() / scale;
+                            Element::from(
+                                Image::new(handle)
+                                    .width(Length::Fixed(whole(w)))
+                                    .height(Length::Fixed(whole(h)))
+                                    .filter_method(if times < 1.0 {
+                                        iced_image::FilterMethod::Linear
+                                    } else {
+                                        iced_image::FilterMethod::Nearest
+                                    }),
+                            )
+                        }
+                        None => Space::new().into(),
+                    })
+                        .center_x(Length::Fixed(fit.0))
+                        .center_y(Length::Fixed(fit.1))
+                        .into(),
+                    None,
+                    Length::Fixed(cell_width),
+                    (flyout, description, None),
+                    dimmed,
+                ),
+            };
+            // Switched off: the picture and its mark washed out, as the
+            // editor tabs wash out what is turned off.
+            let wash = |content: Element<'a, M>| -> Element<'a, M> {
+                if !off {
+                    return content;
+                }
+                stack![
+                    content,
+                    container(Space::new())
+                        .width(Fill)
+                        .height(Fill)
+                        .style(|theme: &iced::Theme| container::Style {
+                            background: Some(iced::Background::Color(iced::Color {
+                                a: 0.6,
+                                ..theme.palette().background
+                            })),
+                            ..Default::default()
+                        }),
+                ]
+                .into()
+            };
+            let picture = wash(picture);
+            let mut cell = column![].align_x(Alignment::Center).width(width).spacing(mark_gap);
+            let mark: Option<Element<'a, M>> = any_mark.then(|| {
+                let badge: Element<'a, M> = match mark {
+                    Some(m) => wash(container(text(m.label).size(10).color(m.text))
+                        .padding([1, 4])
+                        .style(move |_| container::Style {
+                            background: Some(iced::Background::Color(m.color)),
+                            border: iced::Border {
+                                radius: 3.0.into(),
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        })
+                        .into()),
+                    None => Space::new().into(),
+                };
+                container(badge)
+                    .height(Length::Fixed(mark_height))
+                    .center_x(width)
+                    .align_y(if above {
+                        iced::alignment::Vertical::Bottom
+                    } else {
+                        iced::alignment::Vertical::Top
+                    })
+                    .into()
+            });
+            if above {
+                if let Some(mark) = mark {
+                    cell = cell.push(mark);
+                }
+                cell = cell.push(picture);
+            } else {
+                cell = cell.push(picture);
+                if let Some(mark) = mark {
+                    cell = cell.push(mark);
+                }
+            }
+            let padding = iced::Padding {
+                top: if line_idx > 0 { after } else { 0.0 },
+                bottom: if line_idx + 1 < lines_count { before } else { 0.0 },
+                left: if i > 0 { after } else { 0.0 },
+                right: if i + 1 < count { before } else { 0.0 },
+            };
+            let (image, description, tint) = flyout;
+            r = r.push(chip_popover(container(cell).padding(padding).into(), image, description, tint));
+        }
+        lines = lines.push(r);
+        line_idx += 1;
+    }
+    lines.into()
 }
 
 /// How many copies of a Standard card right-clicking it in the library
@@ -1522,7 +1799,7 @@ pub fn chip_stat_cells<'a>(
 /// back to the default near-black tooltip.
 pub fn chip_tooltip_style(accent: Option<iced::Color>) -> impl Fn(&iced::Theme) -> container::Style {
     move |_theme: &iced::Theme| {
-        let bg = accent.unwrap_or_else(|| iced::Color::from_rgba8(0, 0, 0, 0.85));
+        let bg = accent.unwrap_or(iced::Color::BLACK);
         container::Style {
             background: Some(iced::Background::Color(bg)),
             text_color: Some(iced::Color::WHITE),

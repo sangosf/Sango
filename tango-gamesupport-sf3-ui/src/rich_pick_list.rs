@@ -1,0 +1,334 @@
+//! A dropdown whose lines can mix colors, which sweeten's pick_list (one
+//! `Display` string per line) can't: the Folder tab's folder picker
+//! draws a Transformation Archive folder's name red and its "(Equipped)"
+//! mark in the normal color.
+//!
+//! The closed field is a real pick_list, drawn for its look only (its
+//! plate, border, hover and arrow) with an empty label, the colored
+//! label drawn over it. A click opens this widget's own menu under it,
+//! drawn like the pick_list's; picking a line, clicking away or Escape
+//! closes it.
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{tree, Operation, Tree, Widget};
+use iced::advanced::{overlay, renderer, Clipboard, Renderer as _, Shell};
+use iced::widget::{button, column, row, text};
+use iced::{keyboard, mouse, Element, Event, Length, Point, Rectangle, Size, Vector};
+use sweeten::widget::overlay::menu;
+use sweeten::widget::pick_list;
+use tango_gamesupport_common_ui::editor::view::Action;
+use tango_gamesupport_common_ui::widgets;
+
+/// A run of a line's text, in `color` or the line's own.
+pub struct Span {
+    pub text: String,
+    pub color: Option<iced::Color>,
+}
+
+/// The empty label the field's pick_list shows.
+#[derive(Clone, PartialEq, Eq)]
+struct Blank;
+
+impl std::fmt::Display for Blank {
+    fn fmt(&self, _f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        Ok(())
+    }
+}
+
+fn spans<'a>(line: Vec<Span>, size: f32) -> Element<'a, Action> {
+    row(line.into_iter().map(|s| {
+        let t = text(s.text).size(size);
+        match s.color {
+            Some(c) => t.color(c).into(),
+            None => t.into(),
+        }
+    }))
+    .into()
+}
+
+/// A dropdown of `lines`, `selected` shown in the field; a line picked
+/// sends `on_select` with its index.
+pub fn rich_pick_list<'a>(
+    lines: Vec<Vec<Span>>,
+    selected: Vec<Span>,
+    on_select: impl Fn(usize) -> Action,
+    width: f32,
+    padding: [f32; 2],
+    text_size: f32,
+) -> Element<'a, Action> {
+    let field = pick_list(vec![Blank], Some(Blank), |_| Action::ShowFolder(0))
+        .padding(padding)
+        .text_size(text_size)
+        .width(Length::Fixed(width))
+        .style(widgets::chunky_pick_list);
+    let label = spans(selected, text_size);
+    let menu_lines = column(lines.into_iter().enumerate().map(|(i, line)| {
+        button(spans(line, text_size))
+            .on_press(on_select(i))
+            .padding(padding)
+            .width(Length::Fill)
+            .style(|theme: &iced::Theme, status| {
+                let style = menu::default(theme);
+                let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: hovered.then_some(style.selected_background),
+                    text_color: if hovered { style.selected_text_color } else { style.text_color },
+                    ..Default::default()
+                }
+            })
+            .into()
+    }))
+    .width(Length::Fixed(width));
+    Element::new(RichPickList {
+        children: [field.into(), label, menu_lines.into()],
+        padding_left: padding[1],
+    })
+}
+
+struct RichPickList<'a> {
+    /// The field (a pick_list, drawn only), the colored label over it,
+    /// the menu.
+    children: [Element<'a, Action>; 3],
+    padding_left: f32,
+}
+
+#[derive(Default)]
+struct State {
+    open: bool,
+}
+
+impl Widget<Action, iced::Theme, iced::Renderer> for RichPickList<'_> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        self.children.iter().map(Tree::new).collect()
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&self.children);
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.children[0].as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+        let field = self.children[0].as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        let size = field.size();
+        let label = self.children[1]
+            .as_widget_mut()
+            .layout(&mut tree.children[1], renderer, &layout::Limits::new(Size::ZERO, size));
+        let y = ((size.height - label.size().height) / 2.0).max(0.0);
+        let label = label.move_to(Point::new(self.padding_left, y));
+        layout::Node::with_children(size, vec![field, label])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let mut children = layout.children();
+        let (Some(field), Some(label)) = (children.next(), children.next()) else {
+            return;
+        };
+        // Open, the field looks hovered whatever the mouse does.
+        let open = tree.state.downcast_ref::<State>().open;
+        let field_cursor = if open { mouse::Cursor::Available(field.bounds().center()) } else { cursor };
+        self.children[0]
+            .as_widget()
+            .draw(&tree.children[0], renderer, theme, style, field, field_cursor, viewport);
+        let style = renderer::Style { text_color: widgets::chunky_pick_list(theme, pick_list::Status::Active).text_color };
+        self.children[1]
+            .as_widget()
+            .draw(&tree.children[1], renderer, theme, &style, label, cursor, viewport);
+    }
+
+    fn operate(&mut self, _tree: &mut Tree, _layout: Layout<'_>, _renderer: &iced::Renderer, _operation: &mut dyn Operation) {}
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &iced::Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Action>,
+        _viewport: &Rectangle,
+    ) {
+        // The field's pick_list gets no events: its own menu never opens.
+        if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
+            if cursor.is_over(layout.bounds()) {
+                let state = tree.state.downcast_mut::<State>();
+                state.open = !state.open;
+                shell.capture_event();
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+        }
+        if let Event::Mouse(mouse::Event::CursorMoved { .. }) = event {
+            // The field's hover look follows the mouse.
+            shell.request_redraw();
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        if cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::None
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        _renderer: &iced::Renderer,
+        _viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Action, iced::Theme, iced::Renderer>> {
+        let Tree { state, children, .. } = tree;
+        let state = state.downcast_mut::<State>();
+        if !state.open {
+            return None;
+        }
+        let bounds = layout.bounds();
+        let [_, _, menu] = &mut self.children;
+        Some(overlay::Element::new(Box::new(Menu {
+            content: menu,
+            tree: &mut children[2],
+            open: &mut state.open,
+            position: Point::new(bounds.x, bounds.y + bounds.height) + translation,
+            field_height: bounds.height,
+        })))
+    }
+}
+
+struct Menu<'a, 'b> {
+    content: &'b mut Element<'a, Action>,
+    tree: &'b mut Tree,
+    open: &'b mut bool,
+    /// The field's bottom left corner.
+    position: Point,
+    field_height: f32,
+}
+
+impl Menu<'_, '_> {
+    fn close(&mut self, shell: &mut Shell<'_, Action>) {
+        *self.open = false;
+        shell.invalidate_layout();
+        shell.request_redraw();
+    }
+}
+
+impl overlay::Overlay<Action, iced::Theme, iced::Renderer> for Menu<'_, '_> {
+    fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
+        let node = self
+            .content
+            .as_widget_mut()
+            .layout(self.tree, renderer, &layout::Limits::new(Size::ZERO, Size::new(bounds.width, bounds.height)));
+        let size = node.size();
+        // Under the field, or above it when there's no room below.
+        let mut position = self.position;
+        if position.y + size.height > bounds.height && position.y - self.field_height - size.height >= 0.0 {
+            position.y -= self.field_height + size.height;
+        }
+        position.x = position.x.min((bounds.width - size.width).max(0.0));
+        let child = node.move_to(Point::ORIGIN);
+        layout::Node::with_children(size, vec![child]).move_to(position)
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        let bounds = layout.bounds();
+        let menu_style = menu::default(theme);
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds,
+                border: menu_style.border,
+                shadow: menu_style.shadow,
+                ..Default::default()
+            },
+            menu_style.background,
+        );
+        if let Some(child) = layout.children().next() {
+            self.content
+                .as_widget()
+                .draw(self.tree, renderer, theme, style, child, cursor, &bounds);
+        }
+    }
+
+    fn update(
+        &mut self,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Action>,
+    ) {
+        let bounds = layout.bounds();
+        if let Some(child) = layout.children().next() {
+            self.content
+                .as_widget_mut()
+                .update(self.tree, event, child, cursor, renderer, clipboard, shell, &bounds);
+        }
+        match event {
+            // A line picked (its button fires on release) closes the menu.
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if cursor.is_over(bounds) => {
+                self.close(shell);
+                shell.capture_event();
+            }
+            // A click away closes it, and does nothing else.
+            Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(bounds) => {
+                self.close(shell);
+                shell.capture_event();
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            }) => {
+                self.close(shell);
+                shell.capture_event();
+            }
+            Event::Mouse(_) if cursor.is_over(bounds) => shell.capture_event(),
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &iced::Renderer) -> mouse::Interaction {
+        let bounds = layout.bounds();
+        layout.children().next().map_or(mouse::Interaction::None, |child| {
+            self.content
+                .as_widget()
+                .mouse_interaction(self.tree, child, cursor, &bounds, renderer)
+        })
+    }
+}
+

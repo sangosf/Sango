@@ -432,6 +432,7 @@ pub fn view<'a>(
                     misc_boss: state.misc_boss,
                     overview_abilities_shown: state.overview_abilities_shown,
                     folder: state.folder,
+                    noise_card_inverted: state.noise_card_inverted,
                 };
                 let fills = loaded.save_editor.render_fills(active, &opts);
                 let body = loaded.save_editor.render(lang, active, loaded, opts);

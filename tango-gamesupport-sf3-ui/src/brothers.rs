@@ -15,7 +15,7 @@ use sweeten::widget::pick_list;
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    brother_clipboard, edit_choice, edit_field, edit_number_field, editor_pane, placeholder, tooltip_style, Action,
+    brother_clipboard, folder, edit_choice, edit_field, edit_number_field, editor_pane, placeholder, tooltip_style, Action,
     EditState, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -191,42 +191,166 @@ fn cart_picture<'a>(
     size: (u32, u32),
     picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
 ) -> Element<'a, Action> {
-    cart_picture_times(cart, key, size, 1, picture)
+    cart_picture_times(cart, key, size, 1.0, picture)
 }
 
-/// [`cart_picture`] at `times` screen pixels per picture pixel.
+/// A Brother slot's card in the folder (`None` for a slot that holds
+/// nothing), at `times` screen pixels per picture pixel, the scale the
+/// folder's card pictures are drawn at. As the game's folder screen
+/// (RJ US `func_ov137_021759e8`) draws it, in a Standard card's 72x54
+/// picture: a Brother's Noise face (fieldobj, 40x48) over the card
+/// frame's background for the Brother's version; an Opponent Noise's
+/// 80x48 Brother screen card, cut to 72 pixels wide (the flyout shows
+/// its 75 drawn columns); a server's Custom Screen card, already a
+/// Standard card's size (the flyout shows the Brother screen's ACCESS
+/// card).
+pub(crate) fn folder_card(cart: &rom::Assets, save: &Save, slot: usize, times: f32) -> Option<folder::StripItem> {
+    // The picture, with the battle cards' flyout: the `whole` picture
+    // bigger (uncut but for its transparent columns) and the description the game gives the card.
+    type Make = Box<dyn FnOnce(&rom::Assets) -> Option<rom::Picture>>;
+    let draw = |key: (u8, usize), source, shown: Make, whole: Make| {
+        let shown = cart_handle(cart, key, shown);
+        let whole = cart_handle(cart, (key.0 + 10, key.1), whole);
+        folder::StripItem::Picture {
+            dimmed: save.has_brother_card(slot) && !save.brother_card_on(slot),
+            picture: shown,
+            times,
+            flyout: whole,
+            description: cart.brother_card_description(source).map(str::to_owned),
+        }
+    };
+    // The 75 columns of an 80x48 OPPONENT card that are drawn, made a
+    // Standard card's 72 wide without cutting into what shows (the
+    // owner's cut): it keeps its edge columns and loses the one inside
+    // the left edge and the two inside the right.
+    fn opponent_cut(p: &rom::Picture) -> rom::Picture {
+        let columns: Vec<u32> = std::iter::once(0).chain(2..=71).chain(std::iter::once(74)).collect();
+        pick_columns(p, &columns)
+    }
+    // The flyout's card: the 75 columns that are drawn, uncut.
+    fn drawn_part(p: &rom::Picture) -> rom::Picture {
+        pick_columns(p, &(0..75).collect::<Vec<_>>())
+    }
+    fn pick_columns(p: &rom::Picture, columns: &[u32]) -> rom::Picture {
+        let columns: Vec<u32> = columns.iter().copied().filter(|&x| x < p.width()).collect();
+        rom::Picture::from_fn(columns.len() as u32, p.height(), |x, y| *p.get_pixel(columns[x as usize], y))
+    }
+    match save.brother_slot(slot) {
+        // The face in the middle of its version's background.
+        BrotherSlot::Brother => {
+            let form = save.profile_noise(slot) as usize;
+            let red_joker = save.profile_version(slot) == Version::RedJoker;
+            // The face in the middle of the 72x54 picture; with `window`,
+            // in the whole 77x59 window around it.
+            let card = move |c: &rom::Assets, window: bool| {
+                let face = &c.noise_art(form)?.portrait;
+                let (w, h) = rom::CARD_PICTURE_SIZE;
+                let x = (w as i64 - face.width() as i64) / 2;
+                let y = (h as i64 - face.height() as i64) / 2;
+                let (background, (x, y)) = if window {
+                    let (dx, dy) = c.brother_card_picture_at();
+                    (c.brother_card_window(red_joker), (x + dx as i64, y + dy as i64))
+                } else {
+                    (c.brother_card_background(red_joker), (x, y))
+                };
+                let Some(background) = background else {
+                    return Some(face.clone());
+                };
+                let mut card = background.clone();
+                ::image::imageops::overlay(&mut card, face, x, y);
+                Some(card)
+            };
+            Some(draw(
+                (3, 2 * form + red_joker as usize),
+                rom::BrotherCardSource::Brother,
+                Box::new(move |c: &rom::Assets| card(c, false)),
+                Box::new(move |c: &rom::Assets| card(c, true)),
+            ))
+        }
+        BrotherSlot::OpponentNoise(_) => {
+            let form = save.profile_noise(slot);
+            Some(draw(
+                (4, form as usize),
+                rom::BrotherCardSource::OpponentNoise,
+                Box::new(move |c: &rom::Assets| c.opponent_card(form).map(opponent_cut)),
+                Box::new(move |c: &rom::Assets| c.opponent_card(form).map(drawn_part)),
+            ))
+        }
+        BrotherSlot::Server(server) => {
+            let meteor = server >= FIRST_METEOR_SERVER;
+            let source = if meteor {
+                rom::BrotherCardSource::MeteorServer
+            } else {
+                rom::BrotherCardSource::SatelliteServer
+            };
+            Some(draw(
+                (5, meteor as usize),
+                source,
+                // The Custom Screen's own server card, a battle card's size;
+                // the flyout, the Brother screen's ACCESS card.
+                Box::new(move |c: &rom::Assets| c.battle_server_card(meteor).cloned()),
+                Box::new(move |c: &rom::Assets| c.access_card(meteor).map(drawn_part)),
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// [`cart_picture`] at `times` screen pixels per picture pixel (below 1,
+/// smoothed).
 fn cart_picture_times<'a>(
     cart: Option<&rom::Assets>,
     key: (u8, usize),
     size: (u32, u32),
-    times: u32,
+    times: f32,
     picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
 ) -> Element<'a, Action> {
+    let made = cart.and_then(|cart| cart_handle(cart, key, picture));
+    draw_cart_handle(made, size, times)
+}
+
+/// A cart picture's image handle with its size, made once per `key` and
+/// cart and kept (iced uploads an image once per handle).
+fn cart_handle(
+    cart: &rom::Assets,
+    key: (u8, usize),
+    picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
+) -> Option<(u32, u32, image::Handle)> {
     static HANDLES: LazyLock<Mutex<HashMap<(usize, (u8, usize)), Option<(u32, u32, image::Handle)>>>> =
         LazyLock::new(Default::default);
-    let scale = widgets::pixel_scale() / times as f32;
-    let made = cart.and_then(|cart| {
-        HANDLES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry((cart as *const rom::Assets as usize, key))
-            .or_insert_with(|| {
-                let p = picture(cart)?;
-                let (w, h) = p.dimensions();
-                Some((w, h, image::Handle::from_rgba(w, h, p.into_raw())))
-            })
-            .clone()
-    });
+    HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((cart as *const rom::Assets as usize, key))
+        .or_insert_with(|| {
+            let p = picture(cart)?;
+            let (w, h) = p.dimensions();
+            Some((w, h, image::Handle::from_rgba(w, h, p.into_raw())))
+        })
+        .clone()
+}
+
+/// [`cart_handle`]'s picture at `times` screen pixels per picture pixel;
+/// without one, an empty space of `size`.
+fn draw_cart_handle<'a>(made: Option<(u32, u32, image::Handle)>, size: (u32, u32), times: f32) -> Element<'a, Action> {
+    let scale = widgets::pixel_scale() / times;
     let Some((w, h, handle)) = made else {
         return Space::new()
             .width(Length::Fixed(size.0 as f32 / scale))
             .height(Length::Fixed(size.1 as f32 / scale))
             .into();
     };
+    // Whole screen pixels, so a picture drawn at a fractional `times`
+    // doesn't leave the next one at a fractional position.
+    let whole = |n: u32| (n as f32 * times).round() / widgets::pixel_scale();
     image(handle)
-        .width(Length::Fixed(w as f32 / scale))
-        .height(Length::Fixed(h as f32 / scale))
-        .filter_method(image::FilterMethod::Nearest)
+        .width(Length::Fixed(whole(w)))
+        .height(Length::Fixed(whole(h)))
+        .filter_method(if times < 1.0 {
+            image::FilterMethod::Linear
+        } else {
+            image::FilterMethod::Nearest
+        })
         .into()
 }
 
@@ -255,7 +379,7 @@ fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8, zoom: u32) -> Elem
     let times = zoom * if widgets::pixel_scale() >= 1.625 { 2 } else { 1 };
     column(cards.chunks(SERVER_COLUMNS).map(|r| {
         row(r.iter().map(|&id| {
-            cart_picture_times(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, times, |c| {
+            cart_picture_times(cart, (2, id as usize), rom::CARD_PICTURE_SIZE, times as f32, |c| {
                 c.standard_size_picture(id as usize)
             })
         }))

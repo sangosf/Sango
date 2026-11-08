@@ -88,6 +88,8 @@ pub struct RenderOpts {
     pub overview_abilities_shown: bool,
     /// The folder shown ([`State::folder`]).
     pub folder: Option<usize>,
+    /// [`State::noise_card_inverted`].
+    pub noise_card_inverted: bool,
 }
 
 /// Persistent UI state for [`super::view`]. The active tab + folder
@@ -164,12 +166,19 @@ pub struct State {
     /// Star Force ability library: list only each ability's cheapest P
     /// value (persistent preference).
     pub ability_cheapest_only: bool,
+    /// Star Force 3 ability library: list only the abilities the save
+    /// holds unequipped, with their counts (persistent preference).
+    pub ability_owned_only: bool,
     /// Sort order for the Star Force 3 Noise Card library pane
     /// (persistent preference).
     pub noise_card_sort: NoiseCardSort,
     /// The Noise Card library pane lists its sort order back to front
     /// (persistent preference).
     pub noise_card_descending: bool,
+    /// Noise Card rows show the effect first and the card's name small
+    /// and gray after it, instead of the other way round (persistent
+    /// preference).
+    pub noise_card_inverted: bool,
     /// Sort order for the Star Force 3 White Card set library pane
     /// (persistent preference).
     pub white_card_sort: WhiteCardSort,
@@ -243,6 +252,8 @@ pub struct EditState {
     /// the library pane is currently aimed at, or `None` when no slot is
     /// picked. Slot indexes are the game's `ChipsView` slot indexes.
     pub selected_deck_slot: Option<usize>,
+    /// Star Force 3 Overview editor: the HP Memory screen is open.
+    pub overview_hp_memory: bool,
     /// Star Force 3 Brother editor: the profile whose page is open (0
     /// Mega Man's, 1-6 a Brother slot's), or `None` for the Brother
     /// screen.
@@ -315,8 +326,10 @@ impl State {
             ability_sort: AbilitySort::Id,
             ability_descending: false,
             ability_cheapest_only: true,
+            ability_owned_only: false,
             noise_card_sort: NoiseCardSort::Suit,
             noise_card_descending: false,
+            noise_card_inverted: false,
             white_card_sort: WhiteCardSort::Hex,
             white_card_descending: false,
             enter: crate::anim::Enter::default(),
@@ -559,9 +572,11 @@ impl State {
         self.folder_descending = other.folder_descending;
         self.ability_descending = other.ability_descending;
         self.noise_card_descending = other.noise_card_descending;
+        self.noise_card_inverted = other.noise_card_inverted;
         self.white_card_sort = other.white_card_sort;
         self.white_card_descending = other.white_card_descending;
         self.ability_cheapest_only = other.ability_cheapest_only;
+        self.ability_owned_only = other.ability_owned_only;
     }
 
     /// Enter the global save edit mode. It's a single toggle for the whole
@@ -982,6 +997,13 @@ impl State {
                 }
                 iced::Task::none()
             }
+            // The Overview's HP Memory screen is view-local too.
+            Action::OverviewHpMemory(open) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.overview_hp_memory = *open;
+                }
+                iced::Task::none()
+            }
             // The Brother editor: opening a profile's page is view-local.
             Action::SelectBrother(profile) => {
                 if let Some(e) = self.editing.as_mut() {
@@ -1120,6 +1142,7 @@ impl State {
                     misc_boss: self.misc_boss,
                     overview_abilities_shown: self.overview_abilities_shown,
                     folder: self.folder,
+                    noise_card_inverted: self.noise_card_inverted,
                 };
                 // Only a copy that actually produced text earns the
                 // "Copied!" flash.

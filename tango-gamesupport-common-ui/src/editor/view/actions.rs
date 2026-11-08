@@ -248,6 +248,12 @@ pub enum Action {
     NoiseCardSortChanged(NoiseCardSort),
     /// Library pane: list the sort order back to front, or not.
     NoiseCardDescendingChanged(bool),
+    /// Show each Noise Card's effect first and its name small and gray
+    /// after it, or the other way round.
+    ToggleNoiseCardInverted(bool),
+    /// Star Force 3 Overview editor: open the HP Memory screen, or go back
+    /// to the Overview with `false`.
+    OverviewHpMemory(bool),
     // ----- Star Force 3 Brother editor (only emitted when `editable` is set) -----
     /// Open a profile's page (0 Mega Man's, 1-6 a Brother slot's), or go
     /// back to the Brother screen with `None`.

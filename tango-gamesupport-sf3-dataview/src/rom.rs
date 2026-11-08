@@ -220,6 +220,9 @@ const NOISE_SYMBOL_FRAMES: [usize; NUM_NOISE_FORMS] = [0, 2, 3, 1, 5, 6, 7, 9, 1
 const BROTHER_CARDS_FIRST: usize = 5;
 /// The message block of the Sub Cards' names in `mess_static.bin`.
 const SUB_CARD_NAMES_BLOCK: usize = 10;
+/// The message block of the HP Memories' names in `mess_static.bin`:
+/// entry 0 HPMem10 (item 0x2800), 1 HPMem20 (0x2801).
+const HP_MEMORY_NAMES_BLOCK: usize = 11;
 /// The message block of the BCD Access Port servers' names in
 /// `mess_static.bin`, by server number: Taurus ... Bass for Satellite
 /// Server LV1-32, Alpha ... Omega for Meteor Server LV1-24 (US and JP).
@@ -481,12 +484,41 @@ fn decode_japanese(codes: &[u16]) -> String {
 /// same in all 4 versions). Frame 0 is the Zenny coins: 64 tiles laid out
 /// as a Standard card picture, palette 0; colour 0 is see-through.
 fn zenny_picture(archive: &[u8]) -> Option<Picture> {
-    let data = archive_entry(archive, 6)?;
+    results_picture(archive, RESULTS_ZENNY)
+}
+
+/// The Results screen's pictures in `btl_result.bin` entry 6, by its
+/// animations (0-4: Zenny, HP+, HP MAX, NO DATA, BLANK OPP, as `mess_battle`
+/// block 0 messages 48-52 name them): (first tile, palette). Each is 64
+/// tiles laid out as a Standard card picture (RE notes `docs/card_art.md`).
+const RESULTS_ZENNY: (usize, usize) = (0, 0);
+/// "NO DATA": what Card Finder shows after a battle that drops no card.
+const RESULTS_NO_DATA: (usize, usize) = (192, 3);
+
+/// One of the Results screen's pictures ([`RESULTS_ZENNY`]...): `first`
+/// tile on, in palette `palette`; colour 0 see-through.
+fn results_picture(archive: &[u8], (first, palette): (usize, usize)) -> Option<Picture> {
+    sprite_card(&archive_entry(archive, 6)?, first, palette)
+}
+
+/// The Results screen's ABILITY card, what it shows for an ability
+/// reward: `btl_result_local.bin` entry 1 (in `com/` on every cart, the
+/// same in all 4 versions), a sprite file of one frame, 64 tiles laid out
+/// as a Standard card picture, palette 0.
+fn ability_picture(archive: &[u8]) -> Option<Picture> {
+    sprite_card(&archive_entry(archive, 1)?, 0, 0)
+}
+
+/// A card-sized picture in a sprite file (four u32 offsets: tiles,
+/// palettes, frames, cells): 64 tiles from `first` laid out as a Standard
+/// card picture, in palette `palette`; colour 0 see-through.
+fn sprite_card(data: &[u8], first: usize, palette: usize) -> Option<Picture> {
     let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
     let (tiles_at, palettes_at) = (word(0)?, word(4)?);
     let header = word(tiles_at + 4)?;
-    let tiles = data.get(tiles_at + header..tiles_at + header + 64 * 32)?;
-    let palette = data.get(palettes_at + 4..palettes_at + 4 + 32)?;
+    let start = tiles_at + header + first * 32;
+    let tiles = data.get(start..start + 64 * 32)?;
+    let palette = data.get(palettes_at + 4 + 32 * palette..palettes_at + 4 + 32 * (palette + 1))?;
     let mut with_header = vec![0u8; 12];
     with_header.extend_from_slice(tiles);
     let mut img = picture(&with_header, palette)?;
@@ -688,6 +720,17 @@ fn marks(data: &[u8]) -> Vec<image::RgbaImage> {
 /// vertical), u8 last (bit 0 ends the cell), u8 tile high byte. Tiles run
 /// row by row through an object.
 fn menu_sprite(data: &[u8], frame: usize, cell: usize) -> Option<image::RgbaImage> {
+    menu_sprite_placed(data, frame, cell, 0).map(|(img, _)| img)
+}
+
+/// [`menu_sprite`] in palette `palette` (the file's palettes one after
+/// the other), with where the cell's origin falls in the picture.
+fn menu_sprite_placed(
+    data: &[u8],
+    frame: usize,
+    cell: usize,
+    palette: usize,
+) -> Option<(image::RgbaImage, (i32, i32))> {
     const SIZES: [[(i32, i32); 4]; 3] = [
         [(8, 8), (16, 16), (32, 32), (64, 64)],
         [(16, 8), (32, 8), (32, 16), (64, 32)],
@@ -700,7 +743,7 @@ fn menu_sprite(data: &[u8], frame: usize, cell: usize) -> Option<image::RgbaImag
     let first = half(tiles_at + 10 + 4 * frame)?;
     let colours: Vec<image::Rgba<u8>> = (0..16)
         .map(|i| {
-            let c = half(palette_at + 4 + 2 * i).unwrap_or(0) as u32;
+            let c = half(palette_at + 4 + 32 * palette + 2 * i).unwrap_or(0) as u32;
             let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
             image::Rgba([channel(0), channel(5), channel(10), if i == 0 { 0 } else { 0xff }])
         })
@@ -737,11 +780,79 @@ fn menu_sprite(data: &[u8], frame: usize, cell: usize) -> Option<image::RgbaImag
             }
         }
     }
-    Some(img)
+    Some((img, (-left, -top)))
+}
+
+/// The folder screen's card panel (the language's `subscreen_local.bin`
+/// entry 0, cell 0, frame 0; ov112 resource slot 0x1e), whose palette is
+/// the card's frame style: 6 for a Black Ace Brother's card, 9 for a Red
+/// Joker one's (RJ US `func_ov137_021759e8`). Its picture window is the
+/// 77x59 rectangle from (-49, -28) of the cell's origin; a Brother's
+/// face is drawn over it.
+const CARD_PANEL_ENTRY: usize = 0;
+const CARD_PANEL_PALETTES: [usize; 2] = [6, 9];
+const CARD_PANEL_WINDOW: (i32, i32) = (-49, -28);
+const CARD_PANEL_WINDOW_SIZE: (u32, u32) = (77, 59);
+/// Where a Standard card's 72x54 picture sits in the window.
+const CARD_PANEL_PICTURE: (i32, i32) = (2, 2);
+/// The panel's cell with the top left tab, which cell 0 leaves out, and
+/// its frame with no label: the window's corner with only the line that
+/// runs up from cell 0's (the others hold the class labels and their
+/// patterns).
+const CARD_PANEL_TAB_CELL: usize = 1;
+const CARD_PANEL_PLAIN_TAB: usize = 1;
+
+/// The window of the card panel in palette `palette`, cut to a Standard
+/// card's picture (at [`CARD_PANEL_PICTURE`] in it).
+fn card_panel_background(data: &[u8], palette: usize) -> Option<image::RgbaImage> {
+    let window = card_panel_window(data, palette)?;
+    let (w, h) = CARD_PICTURE_SIZE;
+    let (x, y) = CARD_PANEL_PICTURE;
+    Some(image::imageops::crop_imm(&window, x as u32, y as u32, w, h).to_image())
+}
+
+/// The card panel's whole picture window in palette `palette`.
+fn card_panel_window(data: &[u8], palette: usize) -> Option<image::RgbaImage> {
+    let (w, h) = CARD_PANEL_WINDOW_SIZE;
+    let (x, y) = CARD_PANEL_WINDOW;
+    let mut picture = image::RgbaImage::new(w, h);
+    // Cell 0 leaves out the panel's top left 64x32, the tab, which the
+    // tab's cell draws in a frame per tab; its bottom rows are the
+    // window's top left corner, plain in the frame with no label.
+    for (cell, frame) in [(CARD_PANEL_TAB_CELL, CARD_PANEL_PLAIN_TAB), (0, 0)] {
+        let (part, (ox, oy)) = menu_sprite_placed(data, frame, cell, palette)?;
+        image::imageops::overlay(&mut picture, &part, (-ox - x) as i64, (-oy - y) as i64);
+    }
+    Some(picture)
 }
 
 /// A decoded picture.
 pub type Picture = image::RgbaImage;
+
+/// The Custom Screen's server cards (a Brother slot that holds a BCD
+/// Access Port server): `btl_custom_local.bin` entries 6 (Satellite
+/// Server) and 7 (Meteor Server), menu sprites of 72x64 whose drawn part
+/// is the top 72x54, a Standard card's picture, in their own palettes
+/// (RE notes `docs/card_art.md`, "Brother and server cards"; the same in
+/// all four versions).
+const BATTLE_SERVER_CARDS: (&str, [usize; 2]) = ("/datbin/com/btl_custom_local.bin", [6, 7]);
+
+/// A battle server card, cut to the part that is drawn.
+fn battle_server_card(archive: &[u8], entry: usize) -> Option<Picture> {
+    let card = menu_sprite(&archive_entry(archive, entry)?, 0, 0)?;
+    let (w, h) = CARD_PICTURE_SIZE;
+    (card.width() >= w && card.height() >= h).then(|| image::imageops::crop_imm(&card, 0, 0, w, h).to_image())
+}
+
+/// Where a Brother card's Brother came from, which picks its description
+/// ([`Assets::brother_card_description`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrotherCardSource {
+    Brother,
+    SatelliteServer,
+    MeteorServer,
+    OpponentNoise,
+}
 
 /// A Noise form's pictures.
 pub struct NoiseArt {
@@ -779,17 +890,30 @@ pub struct Assets {
     mega_weapons: Vec<MegaWeapon>,
     /// The battle Results screen's Zenny picture ([`Assets::zenny_picture`]).
     zenny_picture: Option<Picture>,
+    /// The battle Results screen's NO DATA picture ([`Assets::no_data_picture`]).
+    no_data_picture: Option<Picture>,
+    /// The battle Results screen's ABILITY picture ([`Assets::ability_picture`]).
+    ability_picture: Option<Picture>,
     purposes: Vec<Purpose>,
     purpose_card_labels: Vec<String>,
     /// By Noise form; empty if the cart's files don't decode.
     noise_art: Vec<NoiseArt>,
     /// The Sub Cards' names (SmEnrgy ... SrchEye).
     sub_card_names: Vec<String>,
+    hp_memory_names: Vec<String>,
     /// The servers' names by server number ([`SERVER_NAMES_BLOCK`]).
     server_names: Vec<String>,
     /// [`BROTHER_CARDS_FIRST`]'s cards; empty if the cart's files don't
     /// decode.
     brother_cards: Vec<Picture>,
+    /// The folder screen's Brother card backgrounds, Black Ace's and Red
+    /// Joker's ([`card_panel_background`]).
+    brother_card_backgrounds: [Option<Picture>; 2],
+    /// The same, the panel's whole picture window.
+    brother_card_windows: [Option<Picture>; 2],
+    /// The Custom Screen's Satellite and Meteor Server cards
+    /// ([`BATTLE_SERVER_CARDS`]).
+    battle_server_cards: [Option<Picture>; 2],
     /// By server number.
     servers: Vec<[u16; SERVER_CARDS]>,
     /// Ace Program's name on Red Joker, from the ability names' table.
@@ -916,6 +1040,7 @@ impl Assets {
         // Item names by kind (`func_0202a5a4`): the Sub Cards (0x2000 up)
         // are mess_static block 10 in both languages.
         let sub_card_names = text((offsets.names.0, SUB_CARD_NAMES_BLOCK));
+        let hp_memory_names = text((offsets.names.0, HP_MEMORY_NAMES_BLOCK));
         let server_names = text((offsets.names.0, SERVER_NAMES_BLOCK));
         let noise_table = arm9.get(offsets.noise_cards);
         let noise_cards = (0..NUM_NOISE_CARDS)
@@ -968,6 +1093,12 @@ impl Assets {
             .map(|entry| menu_sprite(&archive_entry(local, entry)?, 0, 0))
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
+        let brother_card_backgrounds = CARD_PANEL_PALETTES.map(|palette| {
+            card_panel_background(&archive_entry(local, CARD_PANEL_ENTRY)?, palette)
+        });
+        let brother_card_windows = CARD_PANEL_PALETTES.map(|palette| {
+            card_panel_window(&archive_entry(local, CARD_PANEL_ENTRY)?, palette)
+        });
         let servers = infotbl(SERVERS_ENTRY)
             .chunks_exact(2 * SERVER_CARDS)
             .map(|s| std::array::from_fn(|i| u16_at(s, 2 * i)))
@@ -1054,12 +1185,20 @@ impl Assets {
             noise_cards,
             mega_weapons,
             zenny_picture: zenny_picture(cart.file("/datbin/com/btl_result.bin")),
+            no_data_picture: results_picture(cart.file("/datbin/com/btl_result.bin"), RESULTS_NO_DATA),
+            ability_picture: ability_picture(cart.file("/datbin/com/btl_result_local.bin")),
             purposes,
             purpose_card_labels: text(offsets.purpose_card_labels),
             noise_art,
             sub_card_names,
+            hp_memory_names,
             server_names,
             brother_cards,
+            brother_card_backgrounds,
+            brother_card_windows,
+            battle_server_cards: BATTLE_SERVER_CARDS
+                .1
+                .map(|entry| battle_server_card(cart.file(BATTLE_SERVER_CARDS.0), entry)),
             servers,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
             version_icon: version_icon(cart.rom()),
@@ -1118,6 +1257,11 @@ impl Assets {
         self.server_names.get(server as usize).map(|n| n.trim()).filter(|n| !n.is_empty() && server != 0)
     }
 
+    /// HP Memory kind `n`'s name (0 HPMem10, 1 HPMem20).
+    pub fn hp_memory_name(&self, n: usize) -> Option<&str> {
+        self.hp_memory_names.get(n).map(String::as_str).filter(|s| !s.is_empty())
+    }
+
     /// Sub Card `n`'s name (0 SmEnrgy ... 5 SrchEye).
     pub fn sub_card_name(&self, n: usize) -> Option<&str> {
         self.sub_card_names.get(n).map(String::as_str)
@@ -1127,6 +1271,46 @@ impl Assets {
     /// (1-10), 80x48.
     pub fn opponent_card(&self, form: u8) -> Option<&Picture> {
         self.brother_cards.get(OPPONENT_CARDS.get(form as usize).copied().flatten()?)
+    }
+
+    /// The background of a Brother's card on the folder screen, 72x54
+    /// (a Standard card's picture): dark gray with green lines for a
+    /// Black Ace Brother, red with orange lines for a Red Joker one.
+    pub fn brother_card_background(&self, red_joker: bool) -> Option<&Picture> {
+        self.brother_card_backgrounds[red_joker as usize].as_ref()
+    }
+
+    /// [`brother_card_background`](Self::brother_card_background) uncut:
+    /// the folder screen's whole 77x59 picture window, with the 72x54 one
+    /// at [`brother_card_picture_at`](Self::brother_card_picture_at) in it.
+    pub fn brother_card_window(&self, red_joker: bool) -> Option<&Picture> {
+        self.brother_card_windows[red_joker as usize].as_ref()
+    }
+
+    /// Where a card's 72x54 picture sits in the folder screen's window.
+    pub fn brother_card_picture_at(&self) -> (u32, u32) {
+        (CARD_PANEL_PICTURE.0 as u32, CARD_PANEL_PICTURE.1 as u32)
+    }
+
+    /// The description the game gives a Brother card (0x500-0x505), by
+    /// where its Brother's data came from (`BattleCard_GetDescriptionIndex`,
+    /// RE notes `docs/card_text.md`): `mess_sub` block 2 entry 0 for a real
+    /// Brother ("DL data from BroAccsPoint"), 1 for a Satellite Server, 3
+    /// for a Meteor Server, 2 for an Opponent Noise.
+    pub fn brother_card_description(&self, source: BrotherCardSource) -> Option<&str> {
+        let entry = match source {
+            BrotherCardSource::Brother => 0,
+            BrotherCardSource::SatelliteServer => 1,
+            BrotherCardSource::OpponentNoise => 2,
+            BrotherCardSource::MeteorServer => 3,
+        };
+        self.descriptions_500.get(entry).map(String::as_str).filter(|d| !d.is_empty())
+    }
+
+    /// The Custom Screen's card for a Satellite Server slot, or a Meteor
+    /// Server one, 72x54 like a Standard card's picture.
+    pub fn battle_server_card(&self, meteor: bool) -> Option<&Picture> {
+        self.battle_server_cards[meteor as usize].as_ref()
     }
 
     /// The Brother screen's ACCESS card for a Satellite Server slot, or a
@@ -1199,6 +1383,18 @@ impl Assets {
     /// reward, 72x54 like a Standard card's picture.
     pub fn zenny_picture(&self) -> Option<&Picture> {
         self.zenny_picture.as_ref()
+    }
+
+    /// The "NO DATA" card the battle Results screen shows when Card Finder
+    /// finds no card, 72x54 like a Standard card's picture.
+    pub fn no_data_picture(&self) -> Option<&Picture> {
+        self.no_data_picture.as_ref()
+    }
+
+    /// The "ABILITY" card the battle Results screen shows for an ability
+    /// reward, 72x54 like a Standard card's picture.
+    pub fn ability_picture(&self) -> Option<&Picture> {
+        self.ability_picture.as_ref()
     }
 
     pub fn mega_weapons(&self) -> &[MegaWeapon] {
@@ -1551,6 +1747,62 @@ mod tests {
                 card.save(format!("{dir}/{tag}_access_{}.png", if meteor { "meteor" } else { "satellite" })).unwrap();
             }
         }
+        if tag == "us" {
+            let brother = assets.brother_card_description(BrotherCardSource::Brother).unwrap();
+            assert_eq!(brother.split_whitespace().collect::<Vec<_>>(), ["DL", "data", "from", "BroAccsPoint"]);
+        }
+        for source in [
+            BrotherCardSource::Brother,
+            BrotherCardSource::SatelliteServer,
+            BrotherCardSource::MeteorServer,
+            BrotherCardSource::OpponentNoise,
+        ] {
+            assert!(assets.brother_card_description(source).is_some(), "{tag} {source:?}");
+        }
+        // The Custom Screen's server cards, a Standard card's size, not
+        // blank.
+        for meteor in [false, true] {
+            let card = assets.battle_server_card(meteor).unwrap();
+            assert_eq!(card.dimensions(), CARD_PICTURE_SIZE);
+            assert!(card.pixels().all(|p| p.0[3] != 0), "{tag} meteor {meteor}: a hole in the card");
+            if let Some(dir) = &out {
+                card.save(format!("{dir}/{tag}_battle_server_{}.png", if meteor { "meteor" } else { "satellite" })).unwrap();
+            }
+        }
+        // The Results screen's NO DATA card, a Standard card's size.
+        let no_data = assets.no_data_picture().unwrap();
+        assert_eq!(no_data.dimensions(), CARD_PICTURE_SIZE);
+        if let Some(dir) = &out {
+            no_data.save(format!("{dir}/{tag}_no_data.png")).unwrap();
+        }
+        // The Results screen's ABILITY card, a Standard card's size.
+        let ability = assets.ability_picture().unwrap();
+        assert_eq!(ability.dimensions(), CARD_PICTURE_SIZE);
+        if let Some(dir) = &out {
+            ability.save(format!("{dir}/{tag}_ability.png")).unwrap();
+        }
+        // The folder screen's Brother card backgrounds, filled with their
+        // palette's colour 8: Black Ace's dark gray, Red Joker's red.
+        for (red_joker, fill) in [(false, [74, 74, 82]), (true, [172, 16, 0])] {
+            let card = assets.brother_card_background(red_joker).unwrap();
+            assert_eq!(card.dimensions(), CARD_PICTURE_SIZE);
+            let window = assets.brother_card_window(red_joker).unwrap();
+            assert_eq!(window.dimensions(), CARD_PANEL_WINDOW_SIZE);
+            let (x, y) = assets.brother_card_picture_at();
+            assert_eq!(&image::imageops::crop_imm(window, x, y, card.width(), card.height()).to_image(), card);
+            let mut counts = std::collections::HashMap::new();
+            for px in card.pixels() {
+                *counts.entry([px.0[0], px.0[1], px.0[2]]).or_insert(0) += 1;
+            }
+            // Only the fill and the lines: the tab's own colours are above
+            // the window.
+            assert_eq!(counts.len(), 2, "{tag} red_joker {red_joker}");
+            let most = counts.into_iter().max_by_key(|&(_, n)| n).unwrap().0;
+            assert_eq!(most, fill, "{tag} red_joker {red_joker}");
+            if let Some(dir) = &out {
+                card.save(format!("{dir}/{tag}_brother_bg_{}.png", if red_joker { "rj" } else { "ba" })).unwrap();
+            }
+        }
         // Satellite Server LV1 opens TaursFire, LongSword (RE notes
         // data/servers.txt); every card has a Standard-size picture.
         let lv1 = assets.server_cards(1).unwrap();
@@ -1659,6 +1911,7 @@ mod tests {
         // SF3_BROTHER_CARDS_OUT set, written there as PNGs.
         check_brother_cards(&assets, "us");
         assert_eq!(assets.sub_card_name(0), Some("SmEnrgy"));
+        assert_eq!((assets.hp_memory_name(0), assets.hp_memory_name(1)), (Some("HPMem10"), Some("HPMem20")));
         assert_eq!(assets.sub_card_name(5), Some("SrchEye"));
         assert_eq!(assets.server_name(1), Some("Taurus"));
         assert_eq!(assets.server_name(32), Some("Bass"));

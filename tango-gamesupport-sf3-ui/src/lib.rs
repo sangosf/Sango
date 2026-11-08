@@ -8,11 +8,13 @@ mod abilities;
 mod boss_records;
 mod brother_folders;
 mod brothers;
+mod flow;
 mod folders;
 mod miscellaneous;
 mod noise_cards;
 mod overview;
 mod purpose;
+mod rich_pick_list;
 mod white_cards;
 mod window_overlay;
 
@@ -82,9 +84,9 @@ impl GameSaveEditor for Ui {
         opts: RenderOpts,
     ) -> iced::Element<'a, Action> {
         match tab {
-            Tab::Overview => overview::render(lang, loaded, opts.overview_abilities_shown),
+            Tab::Overview => overview::render(lang, loaded, opts.overview_abilities_shown, opts.noise_card_inverted),
             Tab::Abilities => abilities::render(lang, loaded),
-            Tab::NoiseCards => noise_cards::render(lang, loaded),
+            Tab::NoiseCards => noise_cards::render(lang, loaded, opts.noise_card_inverted),
             Tab::Brothers => brothers::render(lang, loaded),
             Tab::Purpose => purpose::render(lang, loaded),
             Tab::WhiteCards => white_cards::render(lang, loaded),
@@ -105,7 +107,7 @@ impl GameSaveEditor for Ui {
         state: &'a State,
     ) -> iced::Element<'a, Action> {
         match tab {
-            Tab::Overview => overview::render_edit(lang, loaded, state.overview_abilities_shown),
+            Tab::Overview => overview::render_edit(lang, loaded, state),
             Tab::Abilities => abilities::render_edit(lang, loaded, state),
             Tab::NoiseCards => noise_cards::render_edit(lang, loaded, state),
             Tab::Brothers => brothers::render_edit(lang, loaded, state),
