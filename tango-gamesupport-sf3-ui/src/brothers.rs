@@ -956,7 +956,7 @@ impl TeamLines<'_> {
     fn draw_lines(&self, renderer: &mut iced::Renderer, row: iced::advanced::Layout<'_>) {
         use iced::advanced::graphics::geometry::Renderer as _;
         use iced::advanced::Renderer as _;
-        use iced::widget::canvas::{Frame, LineCap, LineJoin, Path, Stroke};
+        use iced::widget::canvas::{Frame, Path};
         let columns: Vec<_> = row.children().collect();
         let [left, middle, right] = columns[..] else {
             return;
@@ -966,9 +966,14 @@ impl TeamLines<'_> {
         };
         let area = row.bounds();
         let mut frame = Frame::new(renderer, area.size());
-        let edge = 2.0 / widgets::pixel_scale();
-        // Each bar's middle line, in the frame's coordinates.
-        let mut bars: Vec<Vec<iced::Point>> = vec![];
+        let scale = widgets::pixel_scale();
+        let edge = 2.0 / scale;
+        // Card edges on whole screen pixels, so the cut bars meet them
+        // without a blended pixel.
+        let snap = |v: f32| (v * scale).round() / scale;
+        // Each bar's middle line, in the frame's coordinates, and the
+        // lines it is cut at (`a x + b y <= c` kept): the cards' edges.
+        let mut bars: Vec<(Vec<iced::Point>, Vec<(f32, f32, f32)>)> = vec![];
         for (column, first, left_side) in [(left, 0, true), (right, 3, false)] {
             let toward = if left_side { 1.0 } else { -1.0 };
             let into = if left_side { mega_man.x } else { mega_man.x + mega_man.width };
@@ -976,8 +981,9 @@ impl TeamLines<'_> {
                 if !self.linked.get(first + i).copied().unwrap_or(false) {
                     continue;
                 }
-                let out = if left_side { card.x + card.width } else { card.x };
-                let (top, bottom) = (mega_man.y, mega_man.y + mega_man.height);
+                let out = snap(if left_side { card.x + card.width } else { card.x });
+                let into = snap(into);
+                let (top, bottom) = (snap(mega_man.y), snap(mega_man.y + mega_man.height));
                 // A card wholly above Mega Man's sends its bar from its
                 // bottom edge, one wholly below from its top edge (the
                 // bar flush with that edge), so the bars stay short; a
@@ -990,8 +996,12 @@ impl TeamLines<'_> {
                 } else {
                     card.center_y()
                 };
-                // Both ends tucked under the cards.
-                let tuck = 4.0;
+                // Both ends run on past the cards' edges and are cut there,
+                // so nothing of the bars is under a card (its faint border
+                // and rounded corners would show it).
+                let tuck = TEAM_BAR_WIDTH;
+                let (ox, oy) = (area.x, area.y);
+                let mut cuts = vec![(-toward, 0.0, -toward * (out - ox))];
                 let points: Vec<(f32, f32)> = if y < top + TEAM_BAR_WIDTH || y > bottom - TEAM_BAR_WIDTH {
                     // A card higher or lower than Mega Man's: straight out
                     // to just past his card's side, then at 45 degrees
@@ -1000,46 +1010,110 @@ impl TeamLines<'_> {
                     let (edge, down) = if y < top { (top, 1.0) } else { (bottom, -1.0) };
                     let knee = into + toward * TEAM_BAR_KNEE;
                     let enter = knee + toward * (edge - y).abs();
-                    // Its end goes a bar's width on under his card, so none of its
-                    // slanted end shows.
-                    let deep = TEAM_BAR_WIDTH;
-                    vec![(out - toward * tuck, y), (knee, y), (enter, edge), (enter + toward * deep, edge + down * deep)]
+                    cuts.push((0.0, down, down * (edge - oy)));
+                    vec![(out - toward * tuck, y), (knee, y), (enter, edge), (enter + toward * tuck, edge + down * tuck)]
                 } else {
                     // Level with his card: straight across.
+                    cuts.push((toward, 0.0, toward * (into - ox)));
                     vec![(out - toward * tuck, y), (into + toward * tuck, y)]
                 };
-                bars.push(points.iter().map(|&(x, y)| iced::Point::new(x - area.x, y - area.y)).collect());
+                let line = points.iter().map(|&(x, y)| iced::Point::new(x - ox, y - oy)).collect();
+                bars.push((line, cuts));
             }
         }
         if bars.is_empty() {
             return;
         }
-        let path = |points: &[iced::Point]| {
+        // A bar `width` wide around its line, cut at the cards' edges.
+        let shape = |(line, cuts): &(Vec<iced::Point>, Vec<(f32, f32, f32)>), width: f32| {
+            let mut polygon = thick_line(line, width / 2.0);
+            for &cut in cuts {
+                polygon = cut_polygon(&polygon, cut);
+            }
             Path::new(|b| {
-                b.move_to(points[0]);
-                for &p in &points[1..] {
-                    b.line_to(p);
+                if let Some((&first, rest)) = polygon.split_first() {
+                    b.move_to(first);
+                    for &p in rest {
+                        b.line_to(p);
+                    }
+                    b.close();
                 }
             })
         };
-        let stroke = |color, width| Stroke {
-            width,
-            line_cap: LineCap::Butt,
-            line_join: LineJoin::Miter,
-            ..Stroke::default().with_color(color)
-        };
         // The dark edges, then the red over them.
         for bar in &bars {
-            frame.stroke(&path(bar), stroke(TEAM_BAR_EDGE, TEAM_BAR_WIDTH));
+            frame.fill(&shape(bar, TEAM_BAR_WIDTH), TEAM_BAR_EDGE);
         }
         for bar in &bars {
-            frame.stroke(&path(bar), stroke(TEAM_BAR_RED, TEAM_BAR_WIDTH - 2.0 * edge));
+            frame.fill(&shape(bar, TEAM_BAR_WIDTH - 2.0 * edge), TEAM_BAR_RED);
         }
         let geometry = frame.into_geometry();
         renderer.with_translation(iced::Vector::new(area.x, area.y), |renderer| {
             renderer.draw_geometry(geometry);
         });
     }
+}
+
+/// The outline of a line through `points`, `half` to each side, with
+/// square ends and mitred bends: down one side, back up the other.
+fn thick_line(points: &[iced::Point], half: f32) -> Vec<iced::Point> {
+    let normal = |a: iced::Point, b: iced::Point| {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-6);
+        (-dy / len, dx / len)
+    };
+    let n = points.len();
+    let offsets: Vec<(f32, f32)> = (0..n)
+        .map(|i| {
+            let before = (i > 0).then(|| normal(points[i - 1], points[i]));
+            let after = (i + 1 < n).then(|| normal(points[i], points[i + 1]));
+            match (before, after) {
+                (Some(a), Some(b)) => {
+                    // The miter: along the two normals' mean, long enough
+                    // to stay `half` from both sides.
+                    let (mx, my) = (a.0 + b.0, a.1 + b.1);
+                    let len = (mx * mx + my * my).sqrt().max(1e-6);
+                    let (mx, my) = (mx / len, my / len);
+                    let k = half / (mx * a.0 + my * a.1).max(0.1);
+                    (mx * k, my * k)
+                }
+                (Some(a), None) | (None, Some(a)) => (a.0 * half, a.1 * half),
+                (None, None) => (0.0, 0.0),
+            }
+        })
+        .collect();
+    let side = |sign: f32| {
+        points
+            .iter()
+            .zip(&offsets)
+            .map(move |(p, o)| iced::Point::new(p.x + sign * o.0, p.y + sign * o.1))
+    };
+    side(1.0).chain(side(-1.0).rev()).collect()
+}
+
+/// `polygon` with what lies past a line cut off: kept is where
+/// `a x + b y <= c` (Sutherland-Hodgman, one edge).
+fn cut_polygon(polygon: &[iced::Point], (a, b, c): (f32, f32, f32)) -> Vec<iced::Point> {
+    let inside = |p: iced::Point| a * p.x + b * p.y <= c;
+    let cross = |p: iced::Point, q: iced::Point| {
+        let (fp, fq) = (a * p.x + b * p.y - c, a * q.x + b * q.y - c);
+        let t = fp / (fp - fq);
+        iced::Point::new(p.x + t * (q.x - p.x), p.y + t * (q.y - p.y))
+    };
+    let mut out = vec![];
+    for (i, &p) in polygon.iter().enumerate() {
+        let q = polygon[(i + 1) % polygon.len()];
+        match (inside(p), inside(q)) {
+            (true, true) => out.push(q),
+            (true, false) => out.push(cross(p, q)),
+            (false, true) => {
+                out.push(cross(p, q));
+                out.push(q);
+            }
+            (false, false) => {}
+        }
+    }
+    out
 }
 
 impl iced::advanced::Widget<Action, iced::Theme, iced::Renderer> for TeamLines<'_> {
