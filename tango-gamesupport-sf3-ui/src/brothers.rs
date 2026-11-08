@@ -181,10 +181,10 @@ pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, tim
         .into()
 }
 
-/// A profile's team emblem (from the save, 40x48) at `times` screen
-/// pixels per emblem pixel, whatever the display and UI scale. Made
-/// once per emblem and kept (iced uploads an image once per handle).
-pub(crate) fn team_emblem<'a>(save: &Save, profile: usize, times: f32) -> Element<'a, Action> {
+/// A profile's team logo (the save's team emblem, 40x48) at `times` screen
+/// pixels per logo pixel, whatever the display and UI scale. Made
+/// once per logo and kept (iced uploads an image once per handle).
+pub(crate) fn team_logo<'a>(save: &Save, profile: usize, times: f32) -> Element<'a, Action> {
     static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, image::Handle>>> = LazyLock::new(Default::default);
     let (w, h) = EMBLEM_SIZE;
     let handle = HANDLES
@@ -611,9 +611,7 @@ fn brother_card<'a>(
                     .into(),
             ];
             let version = Some(save.profile_version(slot));
-            let mut pictures = face(save);
-            pictures.push(team_emblem(save, slot, 1.0));
-            card(version, pictures, lines)
+            card(version, face(save), lines)
         }
         // An Opponent Noise lends its name, Noise and White Card; its
         // version is Mega Man's.
@@ -661,7 +659,7 @@ fn mega_man_card<'a>(
         0,
         editing,
         Some(save.profile_version(0)),
-        vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0), team_emblem(save, 0, 1.0)],
+        vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
             caption(t!(lang, "brother-player")),
             name(lang, save.profile_text(0, ProfileText::Name)),
@@ -1349,29 +1347,6 @@ fn page<'a>(
                 .into(),
         ));
     }
-    let fields = fields.push(field_row(
-        t!(lang, "brother-field-name"),
-        chars(ProfileText::Name),
-        text_input(save, profile, ProfileText::Name),
-    ));
-    let fields = if opponent {
-        fields
-    } else {
-        fields.extend([
-            field_row(
-                t!(lang, "brother-field-message"),
-                t!(lang, "brother-hint-message"),
-                message_input(save, profile),
-            ),
-            field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), team_input(lang, save, profile)),
-            field_row(t!(lang, "brother-field-emblem"), t!(lang, "brother-hint-emblem"), team_emblem(save, profile, 2.0)),
-            field_row(
-                t!(lang, "brother-field-purpose"),
-                chars(ProfileText::Purpose),
-                text_input(save, profile, ProfileText::Purpose),
-            ),
-        ])
-    };
     // The Noise form: a Brother's hint says Rogue isn't normal for one,
     // and a Rogue Brother gets the warning sign.
     let rogue = rogue_brother(save, profile);
@@ -1385,29 +1360,50 @@ fn page<'a>(
     if profile != 0 {
         noise_label_col = noise_label_col.push(caption(t!(lang, "brother-hint-noise-rogue")));
     }
-    let fields = fields.push(
+    let noise_row: Element<'a, Action> = row![
+        noise_label_col.width(Length::Fixed(LABEL_WIDTH)),
+        // The picker, then the form's face and page 2 symbol.
         row![
-            noise_label_col.width(Length::Fixed(LABEL_WIDTH)),
-            // The picker, then the form's face and page 2 symbol.
+            noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH)),
             row![
-                noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH)),
-                row![
-                    art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
-                    art(cart, Art::Symbol, save.profile_noise(profile), 2.0),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center),
+                art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
+                art(cart, Art::Symbol, save.profile_noise(profile), 2.0),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
-    );
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center)
+    .into();
+    // Name, Message, then the Noise form (an Opponent Noise has no
+    // message, and its page ends with its Noise).
+    let mut fields = fields.push(field_row(
+        t!(lang, "brother-field-name"),
+        chars(ProfileText::Name),
+        text_input(save, profile, ProfileText::Name),
+    ));
+    if !opponent {
+        fields = fields.push(field_row(
+            t!(lang, "brother-field-message"),
+            t!(lang, "brother-hint-message"),
+            message_input(save, profile),
+        ));
+    }
+    let fields = fields.push(noise_row);
     if opponent {
         return pane(fields.into());
     }
     let fields = fields.extend([
+        field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), team_input(lang, save, profile)),
+        field_row(t!(lang, "brother-field-team-logo"), t!(lang, "brother-hint-team-logo"), team_logo(save, profile, 2.0)),
+        field_row(
+            t!(lang, "brother-field-purpose"),
+            chars(ProfileText::Purpose),
+            text_input(save, profile, ProfileText::Purpose),
+        ),
         field_row(
             t!(lang, "brother-field-link-power-shown"),
             t!(lang, "brother-hint-link-power-shown", max = ProfileNumber::LinkPowerShown.max() as i64),
