@@ -95,22 +95,46 @@ pub(crate) fn joker(save: &Save) -> bool {
     save.version() == Version::RedJoker
 }
 
+/// How many of an ability the save holds beyond its equipped copies:
+/// the owned count counts the equipped ones too, so taking one off keeps
+/// it in the save and equipping one uses up a held copy.
+fn stock(save: &Save, equipped: &[u16], id: u16) -> u8 {
+    let on = equipped.iter().filter(|&&e| e == id).count() as u8;
+    save.ability_count(id).saturating_sub(on)
+}
+
+/// The tick for [`render_edit`]'s library: "Show Abilities present on
+/// the save file".
+pub(crate) fn owned_only_tick<'a>(lang: &LanguageIdentifier, on: bool) -> Element<'a, Action> {
+    iced::widget::checkbox(on)
+        .label(t!(lang, "ability-owned-only"))
+        .on_toggle(Action::ToggleAbilityOwnedOnly)
+        .size(TEXT_BODY)
+        .text_size(12)
+        .style(widgets::chunky_checkbox)
+        .into()
+}
+
 /// The equipped abilities, empty slots dropped.
 fn packed(save: &Save) -> Vec<u16> {
     save.equipped_abilities().into_iter().filter(|&a| a != 0).collect()
 }
 
-/// An ability's name and P value, in the cells every list here shares:
-/// the P value just after the name, filling the rest of the row.
-fn cells<'a>(cart: &rom::Assets, joker: bool, id: u16) -> [Element<'a, Action>; 2] {
-    [
+/// An ability's name and P value, the line every list here shares: the
+/// P value just after the name, on its baseline, filling the rest of the
+/// row.
+fn cells<'a>(cart: &rom::Assets, joker: bool, id: u16) -> Element<'a, Action> {
+    baseline_row([
         text(name(cart, joker, id)).size(TEXT_BODY).into(),
-        text(format!("{}p", p_value(cart, id)))
-            .size(TEXT_CAPTION)
-            .style(muted_text_style)
-            .width(Fill)
-            .into(),
-    ]
+        caption_on_baseline(
+            text(format!("{}p", p_value(cart, id)))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style)
+                .width(Fill),
+        ),
+    ])
+    .width(Fill)
+    .into()
 }
 
 /// Rows keep a card row's height, which its 28 px picture sets.
@@ -133,6 +157,60 @@ fn with_description<'a>(
     }
     let description = (!description.is_empty()).then_some(description);
     folder::detail_popover_with_issue(inner, None, description, accent(cart, id), issue)
+}
+
+/// The cart's ABILITY card (the battle Results screen's picture for an
+/// ability reward) as the popover and list icon draw it, made once per
+/// cart.
+fn ability_art(
+    cart: &rom::Assets,
+) -> Option<(
+    (u32, u32, iced::widget::image::Handle),
+    [iced::widget::image::Handle; 4],
+)> {
+    type Art = Option<(
+        (u32, u32, iced::widget::image::Handle),
+        [iced::widget::image::Handle; 4],
+    )>;
+    static HANDLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, Art>>> =
+        std::sync::LazyLock::new(Default::default);
+    HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(cart as *const rom::Assets as usize)
+        .or_insert_with(|| {
+            let picture = cart.ability_picture()?.clone();
+            let icons = tango_gamesupport_common_ui::editor::loaded::art_icons(&picture);
+            let (w, h) = picture.dimensions();
+            Some((
+                (w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())),
+                icons,
+            ))
+        })
+        .clone()
+}
+
+/// The ABILITY card, one art pixel to one screen pixel (`half`: its
+/// half-size icon, one icon pixel to one screen pixel, with the whole
+/// picture on hover); nothing when the cart has none.
+pub(crate) fn ability_card<'a>(cart: &rom::Assets, half: bool) -> Option<Element<'a, Action>> {
+    let ((w, h, full), icons) = ability_art(cart)?;
+    let (handle, (iw, ih)) = if half {
+        (icons[1].clone(), ((w as f32 / 2.0).round(), (h as f32 / 2.0).round()))
+    } else {
+        (full.clone(), (w as f32, h as f32))
+    };
+    let scale = widgets::pixel_scale();
+    let image: Element<'a, Action> = iced::widget::image(handle)
+        .width(Length::Fixed(iw / scale))
+        .height(Length::Fixed(ih / scale))
+        .filter_method(iced::widget::image::FilterMethod::Nearest)
+        .into();
+    Some(if half {
+        folder::detail_popover_with_issue(image, Some((w, h, full)), None, None, None)
+    } else {
+        image
+    })
 }
 
 /// "n / 20" and the P values against the Link Power, red when over.
@@ -185,19 +263,14 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         return placeholder(t!(lang, "save-empty"));
     };
     let header = container(
-        row![
-            text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY),
-            captions(lang, save, cart)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+        baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
     let mut list = column![].spacing(widgets::row_gap());
     for (i, id) in packed(save).into_iter().enumerate() {
-        let [name, p] = cells(cart, joker(save), id);
-        let inner = row![name, p]
+        let line = cells(cart, joker(save), id);
+        let inner = row![line]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center)
@@ -205,7 +278,13 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let row = edit_row_wrap(container(inner).into(), accent(cart, id), i, None);
         list = list.push(with_description(cart, id, None, None, row));
     }
-    container(column![header, list]).width(Fill).style(widgets::pane).into()
+    // The Results screen's ABILITY card under the list, one art pixel to
+    // one screen pixel.
+    let card = ability_card(cart, false).map(|card| container(card).padding([10, 12]));
+    container(column![header, widgets::hover_gaps(list)].push(card))
+        .width(Fill)
+        .style(widgets::pane)
+        .into()
 }
 
 /// An edit that changes nothing: what a drag that didn't end in a drop
@@ -246,8 +325,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             Some(&id) => {
                 let mut rest = equipped.clone();
                 rest.remove(slot);
-                let [name, p] = cells(cart, joker(save), id);
-                let inner = row![name, p, remove_button(set(rest))]
+                let line = cells(cart, joker(save), id);
+                let inner = row![line, remove_button(set(rest))]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center)
@@ -284,11 +363,10 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         _ => Action::Game(Arc::new(Unchanged)),
     });
     let header = row![
-        text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY),
-        captions(lang, save, cart),
-        Space::new().width(Fill),
-        clear_all_button(lang, set(vec![])),
+        baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]),
     ]
+    .push(Space::new().width(Fill))
+    .push(clear_all_button(lang, set(vec![])))
     .spacing(8)
     .align_y(Alignment::Center);
     let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
@@ -303,9 +381,16 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         joker,
         state.ability_sort,
         state.ability_descending,
-        state.ability_cheapest_only,
+        // What the save holds is listed whatever its P value.
+        state.ability_cheapest_only && !state.ability_owned_only,
     ) {
         if !filter.is_empty() && !name(cart, joker, a.id).to_lowercase().contains(filter.as_str()) {
+            continue;
+        }
+        // With "Show Abilities present on the save file", only what the
+        // save holds beyond the equipped copies, with its count.
+        let count = state.ability_owned_only.then(|| stock(save, &equipped, a.id));
+        if count == Some(0) {
             continue;
         }
         let next = with_ability(&equipped, a.id, |id| group(cart, id));
@@ -340,7 +425,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             )
         });
         let on_add = next.filter(|_| issue.is_none()).map(set);
-        library = library.push(library_row(cart, joker, a.id, shown, on_add, note, issue));
+        library = library.push(library_row(cart, joker, a.id, count, shown, on_add, note, issue));
         shown += 1;
     }
     let library_header = sorted_library_header(
@@ -442,15 +527,31 @@ fn library_row<'a>(
     cart: &rom::Assets,
     joker: bool,
     id: u16,
+    count: Option<u8>,
     row_idx: usize,
     on_add: Option<Action>,
     note: Option<String>,
     issue: Option<String>,
 ) -> Element<'a, Action> {
     let accent = accent(cart, id);
-    let [name, p] = cells(cart, joker, id);
-    let inner = row![name, p]
-        .spacing(8)
+    let line = cells(cart, joker, id);
+    // The count column, as the folder's grouped rows have it: muted at 1.
+    let count = count.map(|n| {
+        text(format!("{n}×"))
+            .size(TEXT_BODY)
+            .width(Length::Fixed(22.0))
+            .style(move |theme: &iced::Theme| text::Style {
+                color: Some(if n == 1 {
+                    widgets::muted_color(theme)
+                } else {
+                    theme.palette().text
+                }),
+            })
+    });
+    let inner = row![]
+        .push(count)
+        .push(line)
+        .spacing(10)
         .height(Length::Fixed(ROW_HEIGHT))
         .align_y(Alignment::Center);
     let stripe: Element<'a, Action> = container(Space::new())

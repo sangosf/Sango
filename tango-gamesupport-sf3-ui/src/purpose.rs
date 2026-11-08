@@ -198,8 +198,9 @@ fn missing(order: &[usize]) -> Vec<usize> {
     (0..NUM_PROFILES).filter(|p| !order.contains(p)).collect()
 }
 
-/// `content` washed out the way a Purpose row nothing can take is.
-fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
+/// `content` washed out the way a Purpose row nothing can take is. A
+/// switched-off Purpose Card or Noise Card list washes its rows the same way.
+pub(crate) fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
     stack![
         content,
         container(Space::new())
@@ -422,6 +423,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             .align_y(Alignment::Center)
             .padding([3, 12]);
         let row = edit_row_wrap(container(inner).into(), None, i, None);
+        let row = if save.purposes_on() { row } else { washed_out(row) };
         list = list.push(with_description(lang, loaded, cart, save, profile, row));
     }
     for (i, profile) in missing(&order).into_iter().enumerate() {
@@ -497,7 +499,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                         .into(),
                     _ => inner,
                 };
-                edit_row_wrap(inner, None, place, Some(drag_handle()))
+                let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
+                if save.purposes_on() { row } else { washed_out(row) }
             }
             // The 7 places hold every profile once, so each place past
             // the order is a profile it leaves out.

@@ -171,6 +171,7 @@ ability-equipped = Already equipped.
 ability-unique-equipped = Already equipped; the game gives only one.
 ability-max-copies = Cannot add: the game holds at most { $max } of an ability.
 ability-cheapest-only = Show cheapest P Cost only
+ability-owned-only = Show Abilities present on the save file
 ability-over-capacity = The equipped abilities take { $used }p; the Link Power is { $capacity }p.
 
 save-tab-noise-cards = Noise Cards
@@ -179,6 +180,7 @@ save-tab-noise-cards = Noise Cards
 noise-card-edit-cards = Noise Cards
 noise-card-edit-count = { $count } / { $limit }
 noise-card-edit-search = Search Noise Cards…
+noise-card-invert = Invert Noise Card name and effect
 noise-card-sort-suit = Suit
 noise-card-sort-number = Number
 noise-card-sort-hex = Hex

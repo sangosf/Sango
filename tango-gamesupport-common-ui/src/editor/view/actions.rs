@@ -241,6 +241,9 @@ pub enum Action {
     AbilityDescendingChanged(bool),
     /// Library pane: list only each ability's cheapest P value, or all.
     ToggleAbilityCheapestOnly(bool),
+    /// Library pane: list only the abilities the save holds unequipped,
+    /// each with its count, or all.
+    ToggleAbilityOwnedOnly(bool),
     // ----- Star Force 3 Noise Card editor (only emitted when `editable` is set) -----
     /// Library pane: the filter text changed.
     NoiseCardFilterChanged(String),

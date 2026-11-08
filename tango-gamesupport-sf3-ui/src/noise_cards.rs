@@ -13,10 +13,10 @@ use iced::{Alignment, Element, Fill, Length};
 use iced::widget::image;
 use tango_gamesupport_common_ui::editor::loaded::{self, OpenSave};
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption,
+    baseline_row, caption_on_baseline, clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption,
     placeholder, remove_button, reorder_list, sorted_library_header, Action, DragEvent, NoiseCardSort, State,
 };
-use tango_gamesupport_common_ui::style::{self, TEXT_BODY};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{with_noise_card, SetNoiseCards};
@@ -27,6 +27,7 @@ use tango_gamesupport_sf3_dataview::save::{Save, NUM_NOISE_SLOTS};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
+use crate::purpose::washed_out;
 
 /// Rows keep a card row's height, which its 28 px picture sets.
 const ROW_HEIGHT: f32 = 28.0;
@@ -111,15 +112,30 @@ fn suit_rank_cell<'a>(card: &rom::NoiseCard) -> Element<'a, Action> {
 }
 
 /// A row's cells: the suit and rank, the art's list icon in the Folder
-/// rows' icon cell (bare without art), then name and effect.
-pub(crate) fn cells<'a>(loaded: &OpenSave, cart: &rom::Assets, card: &rom::NoiseCard) -> [Element<'a, Action>; 3] {
+/// rows' icon cell (bare without art), then the name with the effect
+/// just after it in small gray text, like an ability's P value. With
+/// `inverted` (the "Invert Noise Card name and effect" tick), the effect
+/// comes first and the name is the small gray text.
+pub(crate) fn cells<'a>(
+    loaded: &OpenSave,
+    cart: &rom::Assets,
+    card: &rom::NoiseCard,
+    inverted: bool,
+) -> [Element<'a, Action>; 3] {
+    let (first, second) = if inverted {
+        (effect(cart, card), name(card))
+    } else {
+        (name(card), effect(cart, card))
+    };
     [
         suit_rank_cell(card),
         folder::icon_cell(loaded, arts(card).iter().find_map(|&art| art_icon(loaded, art))),
-        text(format!("{} / {}", name(card), effect(cart, card)))
-            .size(TEXT_BODY)
-            .width(Fill)
-            .into(),
+        baseline_row([
+            text(first).size(TEXT_BODY).into(),
+            caption_on_baseline(text(second).size(TEXT_CAPTION).style(muted_text_style).width(Fill)),
+        ])
+        .width(Fill)
+        .into(),
     ]
 }
 
@@ -438,7 +454,7 @@ fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]
 
 /// The read-only tab: the equipped cards, one row each, the way the
 /// folder lists its cards, and the Noise Hand under them.
-pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
+pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, inverted: bool) -> Element<'a, Action> {
     let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
@@ -446,8 +462,11 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let hand = hand_pane(lang, cart, &equipped, false);
     let header = container(
         row![
-            text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY),
-            count_caption(lang, equipped.len())
+            baseline_row([
+                text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
+                caption_on_baseline(count_caption(lang, equipped.len())),
+            ]),
+            invert_tick(lang, inverted),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
@@ -459,15 +478,16 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let Some(card) = cart.noise_card(number as usize) else {
             continue;
         };
-        let [suit, icon, rest] = cells(loaded, cart, card);
+        let [suit, icon, rest] = cells(loaded, cart, card, inverted);
         let inner = row![suit, icon, rest]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center);
         let row = edit_row_wrap(container(inner).padding([3, 12]).into(), accent(card), i, None);
+        let row = if save.noise_cards_on() { row } else { washed_out(row) };
         list = list.push(with_description(loaded, cart, card, None, None, row));
     }
-    let cards = container(column![header, list])
+    let cards = container(column![header, widgets::hover_gaps(list)])
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane);
@@ -486,6 +506,18 @@ impl tango_gamesupport_common_ui::dataview::model::edit::GameEdit for Unchanged 
     ) -> tango_gamesupport_common_ui::dataview::model::edit::Invalidation {
         Default::default()
     }
+}
+
+/// The "Invert Noise Card name and effect" tick beside the card count,
+/// in view and edit mode alike.
+fn invert_tick<'a>(lang: &LanguageIdentifier, on: bool) -> Element<'a, Action> {
+    iced::widget::checkbox(on)
+        .label(t!(lang, "noise-card-invert"))
+        .on_toggle(Action::ToggleNoiseCardInverted)
+        .size(TEXT_BODY)
+        .text_size(12)
+        .style(widgets::chunky_checkbox)
+        .into()
 }
 
 fn set(cards: Vec<u16>) -> Action {
@@ -512,13 +544,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             Some(card) => {
                 let mut rest = equipped.clone();
                 rest.remove(slot);
-                let [suit, icon, label] = cells(loaded, cart, card);
+                let [suit, icon, label] = cells(loaded, cart, card, state.noise_card_inverted);
                 let inner = row![suit, icon, label, remove_button(set(rest))]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center);
                 let inner = with_description(loaded, cart, card, None, None, container(inner).padding([3, 12]).into());
-                edit_row_wrap(inner, accent(card), slot, Some(drag_handle()))
+                let row = edit_row_wrap(inner, accent(card), slot, Some(drag_handle()));
+                if save.noise_cards_on() { row } else { washed_out(row) }
             }
             None => {
                 let inner = row![
@@ -553,8 +586,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         _ => Action::Game(Arc::new(Unchanged)),
     });
     let header = row![
-        text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY),
-        count_caption(lang, equipped.len()),
+        baseline_row([
+            text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
+            caption_on_baseline(count_caption(lang, equipped.len())),
+        ]),
+        invert_tick(lang, state.noise_card_inverted),
         Space::new().width(Fill),
         clear_all_button(lang, set(vec![])),
     ]
@@ -597,7 +633,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .and_then(|r| cart.noise_card(r as usize))
             .map(|r| t!(lang, "noise-card-replaces", card = label(cart, r)));
         let on_add = next.filter(|_| issue.is_none()).map(set);
-        library = library.push(library_row(loaded, cart, card, shown, on_add, note, issue));
+        library = library.push(library_row(loaded, cart, card, state.noise_card_inverted, shown, on_add, note, issue));
         shown += 1;
     }
     let library_header = sorted_library_header(
@@ -687,12 +723,13 @@ fn library_row<'a>(
     loaded: &OpenSave,
     cart: &rom::Assets,
     card: &rom::NoiseCard,
+    inverted: bool,
     row_idx: usize,
     on_add: Option<Action>,
     note: Option<String>,
     issue: Option<String>,
 ) -> Element<'a, Action> {
-    let [suit, icon, label] = cells(loaded, cart, card);
+    let [suit, icon, label] = cells(loaded, cart, card, inverted);
     let inner = row![suit, icon, label]
         .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))

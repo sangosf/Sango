@@ -956,6 +956,10 @@ impl State {
                 self.ability_cheapest_only = *on;
                 iced::Task::none()
             }
+            Action::ToggleAbilityOwnedOnly(on) => {
+                self.ability_owned_only = *on;
+                iced::Task::none()
+            }
             // ----- Star Force 3 Noise Card editor: state-local folds -----
             Action::NoiseCardFilterChanged(s) => {
                 if let Some(e) = self.editing.as_mut() {
@@ -965,6 +969,10 @@ impl State {
             }
             Action::NoiseCardSortChanged(s) => {
                 self.noise_card_sort = *s;
+                iced::Task::none()
+            }
+            Action::ToggleNoiseCardInverted(on) => {
+                self.noise_card_inverted = *on;
                 iced::Task::none()
             }
             Action::NoiseCardDescendingChanged(d) => {

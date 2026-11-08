@@ -179,6 +179,13 @@ impl GameSaveEditor for Ui {
                 t!(lang, "sf3-player-white-card-turned-on-tip"),
                 |on| Action::Game(std::sync::Arc::new(SetPlayerWhiteCardOn(on))),
             ),
+            // While editing, the Results screen's ABILITY card at half size.
+            // The "Show Abilities present on the save file" tick to its left.
+            (Some(_), Some(Tab::Abilities)) if editing => iced::widget::row![abilities::owned_only_tick(lang, state.ability_owned_only)]
+                .push(abilities::cart_of(loaded).and_then(|cart| abilities::ability_card(cart, true)))
+                .spacing(12)
+                .align_y(iced::Alignment::Center)
+                .into(),
             _ => iced::widget::Space::new().into(),
         };
         tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)
