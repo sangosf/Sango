@@ -27,7 +27,7 @@ use tango_gamesupport_sf3_dataview::edit::{
 };
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
-    BrotherSlot, ProfileNumber, ProfileText, Save, Version, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
+    BrotherSlot, ProfileNumber, ProfileText, Save, Version, EMBLEM_SIZE, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
     NUM_SERVERS, OPPONENT_NOISE_FORMS,
 };
 use tango_gamesupport_sf3_dataview::version_icons;
@@ -177,6 +177,26 @@ pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, tim
     image(handle)
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
+        .filter_method(image::FilterMethod::Nearest)
+        .into()
+}
+
+/// A profile's team emblem (from the save, 40x48) at `times` screen
+/// pixels per emblem pixel, whatever the display and UI scale. Made
+/// once per emblem and kept (iced uploads an image once per handle).
+pub(crate) fn team_emblem<'a>(save: &Save, profile: usize, times: f32) -> Element<'a, Action> {
+    static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, image::Handle>>> = LazyLock::new(Default::default);
+    let (w, h) = EMBLEM_SIZE;
+    let handle = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(save.profile_emblem_bytes(profile).to_vec())
+        .or_insert_with(|| image::Handle::from_rgba(w, h, save.profile_emblem_rgba(profile)))
+        .clone();
+    let scale = times / widgets::pixel_scale();
+    image(handle)
+        .width(Length::Fixed(w as f32 * scale))
+        .height(Length::Fixed(h as f32 * scale))
         .filter_method(image::FilterMethod::Nearest)
         .into()
 }
@@ -591,7 +611,9 @@ fn brother_card<'a>(
                     .into(),
             ];
             let version = Some(save.profile_version(slot));
-            card(version, face(save), lines)
+            let mut pictures = face(save);
+            pictures.push(team_emblem(save, slot, 1.0));
+            card(version, pictures, lines)
         }
         // An Opponent Noise lends its name, Noise and White Card; its
         // version is Mega Man's.
@@ -639,7 +661,7 @@ fn mega_man_card<'a>(
         0,
         editing,
         Some(save.profile_version(0)),
-        vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
+        vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0), team_emblem(save, 0, 1.0)],
         vec![
             caption(t!(lang, "brother-player")),
             name(lang, save.profile_text(0, ProfileText::Name)),
@@ -1342,6 +1364,7 @@ fn page<'a>(
                 message_input(save, profile),
             ),
             field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), team_input(lang, save, profile)),
+            field_row(t!(lang, "brother-field-emblem"), t!(lang, "brother-hint-emblem"), team_emblem(save, profile, 2.0)),
             field_row(
                 t!(lang, "brother-field-purpose"),
                 chars(ProfileText::Purpose),

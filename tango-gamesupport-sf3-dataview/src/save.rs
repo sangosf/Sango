@@ -587,6 +587,34 @@ pub struct PurposeBonuses {
 
 /// A profile's team bonus byte: set when it was sent with the team flag on.
 const PROFILE_TEAM_BONUS: usize = 0x6d;
+
+/// A profile's team emblem: 16 BGR555 colors (color 0 transparent) at
+/// +0x70, then 30 4bpp tiles at +0x90, drawn 40x48 the way the Noise
+/// portraits are: a 32x32 object, an 8x32 one right of it, then a 32x16
+/// and an 8x16 one under those, each object's tiles row by row (RE notes
+/// docs/save.md profile table; checked against the game's profile page).
+const PROFILE_EMBLEM: usize = 0x70;
+const EMBLEM_PALETTE_LEN: usize = 0x20;
+const EMBLEM_TILES_LEN: usize = 0x3c0;
+/// The team emblem's size in pixels.
+pub const EMBLEM_SIZE: (u32, u32) = (40, 48);
+/// The emblem's objects: (x, y, width, height) in tiles.
+const EMBLEM_OBJECTS: [(u32, u32, u32, u32); 4] = [(0, 0, 4, 4), (4, 0, 1, 4), (0, 4, 4, 2), (4, 4, 1, 2)];
+
+/// Where emblem pixel (`x`, `y`) is in the tile data: its tile and its
+/// place in that tile.
+fn emblem_tile_at(x: u32, y: u32) -> (usize, u32) {
+    let (tx, ty) = (x / 8, y / 8);
+    let mut first = 0;
+    for (ox, oy, w, h) in EMBLEM_OBJECTS {
+        if (ox..ox + w).contains(&tx) && (oy..oy + h).contains(&ty) {
+            let tile = first + (ty - oy) * w + (tx - ox);
+            return (tile as usize, (y % 8) * 8 + x % 8);
+        }
+        first += w * h;
+    }
+    unreachable!("the objects cover 40x48")
+}
 /// The game flag (bit 15 of this u16) that turns team bonuses on at all.
 const TEAM_FLAG: usize = 0x3e5e;
 
@@ -1945,6 +1973,33 @@ impl Save {
         self.edited = true;
     }
 
+    /// A profile's team emblem as stored: its palette then its tiles
+    /// (0x3e0 bytes).
+    pub fn profile_emblem_bytes(&self, profile: usize) -> &[u8] {
+        let at = Self::profile(profile) + PROFILE_EMBLEM;
+        &self.data[at..at + EMBLEM_PALETTE_LEN + EMBLEM_TILES_LEN]
+    }
+
+    /// A profile's team emblem, [`EMBLEM_SIZE`] RGBA pixels row by row,
+    /// color 0 transparent.
+    pub fn profile_emblem_rgba(&self, profile: usize) -> Vec<u8> {
+        let bytes = self.profile_emblem_bytes(profile);
+        let (palette, tiles) = bytes.split_at(EMBLEM_PALETTE_LEN);
+        let (w, h) = EMBLEM_SIZE;
+        let mut out = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let (tile, i) = emblem_tile_at(x, y);
+                let byte = tiles[tile * 32 + (i / 2) as usize];
+                let index = if i % 2 == 0 { byte & 0xf } else { byte >> 4 } as usize;
+                let c = u16::from_le_bytes([palette[2 * index], palette[2 * index + 1]]);
+                let five = |v: u16| ((v & 0x1f) as u32 * 255 / 31) as u8;
+                out.extend([five(c), five(c >> 5), five(c >> 10), if index == 0 { 0 } else { 255 }]);
+            }
+        }
+        out
+    }
+
     /// The real Brothers (slot kind 2) not on Mega Man's team by their
     /// own marks: the team byte, or a team name other than his.
     pub fn brothers_off_team(&self) -> Vec<usize> {
@@ -2566,6 +2621,22 @@ mod tests {
         }
         assert_eq!(encode_char('ス'), Some(0x30b9));
         assert_eq!(decode_char(0x0005), '?');
+    }
+
+    /// Every emblem pixel has its own place in the 30 tiles.
+    #[test]
+    fn emblem_layout() {
+        let mut seen = std::collections::HashSet::new();
+        for y in 0..EMBLEM_SIZE.1 {
+            for x in 0..EMBLEM_SIZE.0 {
+                let (tile, i) = emblem_tile_at(x, y);
+                assert!(tile < EMBLEM_TILES_LEN / 32 && i < 64);
+                assert!(seen.insert((tile, i)));
+            }
+        }
+        assert_eq!(emblem_tile_at(32, 0), (16, 0));
+        assert_eq!(emblem_tile_at(0, 32), (20, 0));
+        assert_eq!(emblem_tile_at(39, 47), (29, 63));
     }
 
     /// A Brother's text and number fields written into each dump in
