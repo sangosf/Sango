@@ -16,7 +16,7 @@ use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
     caption_on_baseline, edit_choice, edit_number_field, editor_pane, folder, placeholder, tooltip_style, Action, EditState,
-    State,
+    State, Tab,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -114,13 +114,26 @@ fn panel<'a>(
     body: Element<'a, Action>,
     fold: &Fold,
     bit: u8,
+    tab: Tab,
+    right: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
     // A caption beside the title sits on its baseline (see `baseline_row`).
-    let mut head = row![text(title).size(TEXT_BODY)].spacing(8).align_y(Alignment::Start);
+    let mut head = row![text(title.clone()).size(TEXT_BODY)].spacing(8).align_y(Alignment::Start);
     if let Some(extra) = extra {
         head = head.push(caption_on_baseline(extra));
     }
-    panel_with_head(head, body, fold, bit)
+    let head = head.push(go_to(fold.lang, title, tab));
+    panel_with_head(head, body, fold, bit, right)
+}
+
+/// A "Go to <tab>" button for a section's head, on the chevron's plate
+/// and as tall as the title line: it opens the section's own tab.
+fn go_to<'a>(lang: &LanguageIdentifier, tab_name: String, tab: Tab) -> Element<'a, Action> {
+    iced::widget::button(text(t!(lang, "sf3-overview-go-to", tab = tab_name)).size(TEXT_CAPTION))
+        .on_press(Action::SelectTab(tab))
+        .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 8.0])
+        .style(dropdown_plate)
+        .into()
 }
 
 /// The Overview sections' bits in [`State::overview_collapsed`], each
@@ -188,14 +201,16 @@ fn dropdown_plate(theme: &iced::Theme, status: iced::widget::button::Status) -> 
 }
 
 /// [`panel`] with its own head row, for one with a control in it. The
-/// section's button ends the head; hidden, the head is all it shows.
+/// section's button ends the head, `right` (more "Go to" buttons) just
+/// before it; hidden, the head is all it shows.
 fn panel_with_head<'a>(
     head: iced::widget::Row<'a, Action>,
     body: Element<'a, Action>,
     fold: &Fold,
     bit: u8,
+    right: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
-    let head = head.push(Space::new().width(Fill)).push(fold.button(bit));
+    let head = head.push(Space::new().width(Fill)).extend(right).push(fold.button(bit));
     if fold.hidden(bit) {
         return container(container(head).width(Fill).padding(style::HEADER_PADDING))
             .width(Fill)
@@ -541,8 +556,15 @@ fn abilities_frame<'a>(
     if fold.hidden(ABILITIES_SECTION) {
         let titles = t!(lang, "sf3-overview-abilities-noise-cards");
         return container(
-            row![text(titles).size(TEXT_BODY), Space::new().width(Fill), fold.button(ABILITIES_SECTION)]
-                .align_y(Alignment::Center),
+            row![
+                text(titles).size(TEXT_BODY),
+                go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
+                go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
+                Space::new().width(Fill),
+                fold.button(ABILITIES_SECTION),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         )
         .width(Fill)
         .padding([10, 12])
@@ -613,7 +635,16 @@ fn abilities_layout<'a>(
         } else {
             hover_grid(lines, per_row)
         };
-        return column![text(t!(lang, "sf3-overview-param")).size(TEXT_BODY), list, only]
+        // The Param list stands for both sections: their Go to buttons
+        // after its title.
+        let head = row![
+            text(t!(lang, "sf3-overview-param")).size(TEXT_BODY),
+            go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
+            go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        return column![head, list, only]
             .spacing(8)
             .into();
     }
@@ -783,8 +814,12 @@ fn abilities_section<'a>(
     };
     column![
         // On one baseline, as in a panel's head.
-        row![text(t!(lang, "save-tab-abilities")).size(TEXT_BODY), caption_on_baseline(total)]
-            .spacing(8)
+        row![
+            text(t!(lang, "save-tab-abilities")).size(TEXT_BODY),
+            caption_on_baseline(total),
+            go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
+        ]
+        .spacing(8)
             .align_y(Alignment::Start),
         body
     ]
@@ -864,6 +899,7 @@ fn noise_section<'a>(
     if let Some(off) = off_mark(lang, on) {
         head = head.push(caption_on_baseline(off));
     }
+    let head = head.push(go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards));
     column![
         container(head).padding(iced::Padding {
             top: 0.0,
@@ -944,7 +980,7 @@ fn purpose_panel<'a>(
         let t = text(bonuses.join(", ")).size(TEXT_CAPTION);
         list = list.push(container(dimmed_if(t.into(), !on)).padding([4, 0]));
     }
-    panel(t!(lang, "save-tab-purpose"), off_mark(lang, on), list.into(), fold, PURPOSES_SECTION)
+    panel(t!(lang, "save-tab-purpose"), off_mark(lang, on), list.into(), fold, PURPOSES_SECTION, Tab::Purpose, vec![])
 }
 
 /// A Mega or Giga card's picture as the Folder strip draws it, its name
@@ -1199,7 +1235,12 @@ fn brothers_panel<'a>(
     for (slots, look) in &groups {
         list = list.push(brother_row(lang, loaded, save, cart, slots, look));
     }
-    panel(t!(lang, "save-tab-brothers"), None, list.into(), fold, BROTHERS_SECTION)
+    // The tabs of what Brothers bring, before the chevron.
+    let right = vec![
+        go_to(lang, t!(lang, "save-tab-white-cards"), Tab::WhiteCards),
+        go_to(lang, t!(lang, "save-tab-brother-folders"), Tab::BrotherFolders),
+    ];
+    panel(t!(lang, "save-tab-brothers"), None, list.into(), fold, BROTHERS_SECTION, Tab::Brothers, right)
 }
 
 /// The equipped folder's cards by picture only, then what battles add
@@ -1254,10 +1295,14 @@ fn folder_panel<'a>(
             [((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0],
             TEXT_CAPTION,
         );
-        let head = row![text(t!(lang, "save-tab-folder")).size(TEXT_BODY), picker]
+        let head = row![
+            text(t!(lang, "save-tab-folder")).size(TEXT_BODY),
+            picker,
+            go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
+        ]
             .spacing(8)
             .align_y(Alignment::Center);
-        return panel_with_head(head, strip, fold, FOLDER_SECTION);
+        return panel_with_head(head, strip, fold, FOLDER_SECTION, vec![]);
     }
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
     // A Transformation Archive folder's name is red, as on the Folder tab.
@@ -1265,7 +1310,7 @@ fn folder_panel<'a>(
         Some(color) => name.color(color).into(),
         None => name.style(muted_text_style).into(),
     };
-    panel(t!(lang, "save-tab-folder"), Some(name), strip, fold, FOLDER_SECTION)
+    panel(t!(lang, "save-tab-folder"), Some(name), strip, fold, FOLDER_SECTION, Tab::Folder, vec![])
 }
 
 fn body<'a>(

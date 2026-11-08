@@ -218,6 +218,7 @@ sf3-overview-white-card = White Card
 sf3-overview-only-effects = Show only abilities effect list
 sf3-overview-section-hide = Hide section
 sf3-overview-abilities-noise-cards = Abilities & Noise Cards
+sf3-overview-go-to = Go to { $tab }
 sf3-overview-section-show = Show section
 sf3-overview-hp-memory-edit = Edit HP Memories
 sf3-overview-hp-memory = HP Memories
