@@ -68,8 +68,9 @@ pub(crate) fn name_color(save: &Save, folder: usize) -> Option<iced::Color> {
 }
 
 /// A folder's line in the picker: its name, then " (Equipped)" for the
-/// equipped one, which keeps the normal color.
-fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> Vec<Span> {
+/// equipped one, which keeps the normal color. The Overview's folder
+/// picker uses it too.
+pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> Vec<Span> {
     let mut line = vec![Span { text: name(lang, save, folder), color: name_color(save, folder) }];
     if folder == save.equipped_folder() {
         line.push(Span { text: format!(" ({})", t!(lang, "sf3-folder-equipped")), color: None });

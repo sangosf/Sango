@@ -21,20 +21,24 @@ use tango_gamesupport_common_ui::editor::view::{
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{SetHpMemories, SetMegaWeapon};
+use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetHpMemories, SetMegaWeapon};
 use tango_gamesupport_sf3_dataview::noise;
 use tango_gamesupport_sf3_dataview::rom::{self, FIRST_MEGA_WEAPON, NUM_MEGA_WEAPONS};
 use tango_gamesupport_sf3_dataview::save::{
     BrotherSlot, Param, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_METEOR_SERVER, FOLDER_SIZE, HP_MEMORY_HP,
-    MAX_HP_MEMORIES, NO_PURPOSE, NUM_HP_MEMORY_KINDS,
+    MAX_HP_MEMORIES, NO_PURPOSE, NUM_FOLDERS, NUM_HP_MEMORY_KINDS,
 };
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{self, cart_of, save_of};
 use crate::brothers::{self, Art, REAL_BROTHER};
 use crate::noise_cards::Art as NoiseArt;
+use crate::rich_pick_list::rich_pick_list;
 use crate::{folders, noise_cards, purpose, white_cards};
 
+/// The Folder pane's folder picker (edit mode), as wide as the Folder
+/// tab's.
+const FOLDER_PICKER_WIDTH: f32 = 210.0;
 /// A Param box ability column: the longest names (8 letters) and a gap.
 const PARAM_COLUMN_WIDTH: f32 = 110.0;
 /// An equipped ability column: name and P value.
@@ -110,6 +114,11 @@ fn panel<'a>(title: String, extra: Option<Element<'a, Action>>, body: Element<'a
     if let Some(extra) = extra {
         head = head.push(caption_on_baseline(extra));
     }
+    panel_with_head(head, body)
+}
+
+/// [`panel`] with its own head row, for one with a control in it.
+fn panel_with_head<'a>(head: iced::widget::Row<'a, Action>, body: Element<'a, Action>) -> Element<'a, Action> {
     container(column![
         container(head).width(Fill).padding(style::HEADER_PADDING),
         container(body).width(Fill).padding(iced::Padding {
@@ -1094,7 +1103,13 @@ fn brothers_panel<'a>(
 /// to it, as the game's folder screen does: Mega Man's White Cards
 /// (marked W) and each Brother card, drawn at the cards' scale; the ones
 /// the folder screen has switched off dimmed.
-fn folder_panel<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+fn folder_panel<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    save: &Save,
+    cart: &rom::Assets,
+    editing: bool,
+) -> Element<'a, Action> {
     let white_mark = folder::StripMark {
         label: "W",
         color: iced::Color::from_rgb8(0xfa, 0xfa, 0xfa),
@@ -1121,6 +1136,25 @@ fn folder_panel<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, save: &Save
     // The shown folder's name after the title, as the Folder tab names it
     // ("Folder n" without one).
     let folder = save.equipped_folder();
+    if editing {
+        // While editing, the name is a picker of the four folders, as the
+        // Folder tab's (Transformation Archive names red); picking one
+        // equips it. Caption-size text, the padding making up the title's
+        // taller line (both 1.3 line heights), so the head keeps its
+        // height.
+        let picker = rich_pick_list(
+            (0..NUM_FOLDERS).map(|f| folders::label(lang, save, f)).collect(),
+            folders::label(lang, save, folder),
+            |f| Action::Game(Arc::new(EquipFolder(f))),
+            FOLDER_PICKER_WIDTH,
+            [((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0],
+            TEXT_CAPTION,
+        );
+        let head = row![text(t!(lang, "save-tab-folder")).size(TEXT_BODY), picker]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        return panel_with_head(head, strip);
+    }
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
     // A Transformation Archive folder's name is red, as on the Folder tab.
     let name = match folders::name_color(save, folder) {
@@ -1143,7 +1177,7 @@ fn body<'a>(
     let param = save.param(cart);
     let left = column![
         profile_panel(lang, loaded, save, cart, &param, editing),
-        folder_panel(lang, loaded, save, cart),
+        folder_panel(lang, loaded, save, cart, editing),
         abilities_frame(lang, loaded, shown, inverted),
     ]
     .spacing(style::PANE_GAP)
