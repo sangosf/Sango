@@ -916,9 +916,9 @@ fn with_copy_paste<'a>(
 /// cross.
 const SCREEN_GAP: f32 = 24.0;
 /// How thick a team bar is, its dark edges included.
-const TEAM_BAR_WIDTH: f32 = 12.0;
+const TEAM_BAR_WIDTH: f32 = 16.0;
 /// The team bars' colors, the game's Brother screen's: the red and its
-/// dark edge (one screen pixel).
+/// dark edge (two screen pixels).
 const TEAM_BAR_RED: iced::Color = iced::Color::from_rgb8(0xca, 0x00, 0x00);
 const TEAM_BAR_EDGE: iced::Color = iced::Color::from_rgb8(0x79, 0x18, 0x28);
 /// How far past Mega Man's card's side a higher or lower bar turns.
@@ -966,7 +966,7 @@ impl TeamLines<'_> {
         };
         let area = row.bounds();
         let mut frame = Frame::new(renderer, area.size());
-        let edge = 1.0 / widgets::pixel_scale();
+        let edge = 2.0 / widgets::pixel_scale();
         // Each bar's middle line, in the frame's coordinates.
         let mut bars: Vec<Vec<iced::Point>> = vec![];
         for (column, first, left_side) in [(left, 0, true), (right, 3, false)] {
