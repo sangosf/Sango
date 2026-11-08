@@ -79,6 +79,13 @@ const CARD_WIDTH: f32 = 300.0;
 /// A card's least height, and its padding top and bottom.
 const CARD_HEIGHT: f32 = 88.0;
 const CARD_PADDING: f32 = 8.0;
+
+/// A card's height: [`CARD_HEIGHT`], or as tall as a face needs at a
+/// display scale where its whole pixel size outgrows that.
+fn card_height() -> f32 {
+    let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
+    CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)
+}
 /// The width of a page's field labels, and of its text fields.
 const LABEL_WIDTH: f32 = 200.0;
 const TEXT_FIELD_WIDTH: f32 = 240.0;
@@ -530,7 +537,6 @@ fn card<'a>(
     lines: Vec<Element<'a, Action>>,
     dimmed: bool,
 ) -> Element<'a, Action> {
-    let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
     // A card with a picture has it, and its lines, in the middle of its
     // height.
     let centred = !pictures.is_empty();
@@ -569,7 +575,7 @@ fn card<'a>(
         ));
     }
     let corner = container(corner).align_right(Fill).align_bottom(Fill);
-    let size = (Length::Fixed(CARD_WIDTH), Length::Fixed(CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)));
+    let size = (Length::Fixed(CARD_WIDTH), Length::Fixed(card_height()));
     let padding = [CARD_PADDING, 12.0];
     if !dimmed {
         return container(layers.push(corner))
@@ -915,13 +921,15 @@ const TEAM_BAR_WIDTH: f32 = 12.0;
 /// dark edge (one screen pixel).
 const TEAM_BAR_RED: iced::Color = iced::Color::from_rgb8(0xca, 0x00, 0x00);
 const TEAM_BAR_EDGE: iced::Color = iced::Color::from_rgb8(0x79, 0x18, 0x28);
+/// How far past Mega Man's card's side a higher or lower bar turns.
+const TEAM_BAR_KNEE: f32 = 28.0;
 
 /// The Brother screen's three columns (`screen`: Brothers 1-3, Mega Man,
 /// Brothers 4-6) with a red bar from each card in `linked` (slots 1-6) to
-/// Mega Man's, as the game's Brother screen draws them: straight out of
-/// the card's inner side, then angled to Mega Man's card, the top and
-/// bottom ones meeting its side near its top and bottom. Drawn under the
-/// cards.
+/// Mega Man's, after the game's Brother screen: a card level with his
+/// goes straight across; a higher or lower one goes straight out over the
+/// space above or below his card, then at 45 degrees into its top or
+/// bottom edge. Drawn under the cards.
 fn team_lines<'a>(columns: impl Into<Element<'a, Action>>, linked: [bool; 6]) -> Element<'a, Action> {
     Element::new(TeamLines { content: columns.into(), linked })
 }
@@ -931,12 +939,13 @@ struct TeamLines<'a> {
     linked: [bool; 6],
 }
 
-/// The bounds of the first card (a node [`CARD_WIDTH`] wide) in `layout`,
-/// looking from the outside in: a card with its copy and paste buttons is
-/// wider, the card itself is next.
+/// The bounds of the first card (a node of a card's size) in `layout`,
+/// looking from the outside in: a card with its copy and paste buttons
+/// (or Mega Man's, with the room above and below it) is bigger, the card
+/// itself is next.
 fn card_bounds(layout: iced::advanced::Layout<'_>) -> Option<iced::Rectangle> {
     let b = layout.bounds();
-    if (b.width - CARD_WIDTH).abs() < 0.5 {
+    if (b.width - CARD_WIDTH).abs() < 0.5 && (b.height - card_height()).abs() < 0.5 {
         return Some(b);
     }
     layout.children().find_map(card_bounds)
@@ -968,22 +977,22 @@ impl TeamLines<'_> {
                     continue;
                 }
                 let out = if left_side { card.x + card.width } else { card.x };
-                let gap = (into - out).abs();
                 let y = card.center_y();
-                // Where it meets Mega Man's card: level with the card, but
-                // no closer to his card's top or bottom than a bar's width.
-                let reach = TEAM_BAR_WIDTH;
-                let to = y.clamp(mega_man.y + reach, mega_man.y + mega_man.height - reach);
-                // Straight first, then at 45 degrees; a long drop starts
-                // turning a quarter of the way across, steeper.
-                let straight = (gap - (to - y).abs()).max(gap / 4.0);
+                let (top, bottom) = (mega_man.y, mega_man.y + mega_man.height);
                 // Both ends tucked under the cards.
-                let points = [
-                    (out - toward * 4.0, y),
-                    (out + toward * straight, y),
-                    (into, to),
-                    (into + toward * 4.0, to),
-                ];
+                let tuck = 4.0;
+                let points: Vec<(f32, f32)> = if y < top + TEAM_BAR_WIDTH || y > bottom - TEAM_BAR_WIDTH {
+                    // A card higher or lower than Mega Man's: straight out
+                    // over the space above or below his card, then at 45
+                    // degrees into his card's top or bottom edge.
+                    let (edge, down) = if y < top { (top, 1.0) } else { (bottom, -1.0) };
+                    let knee = into + toward * TEAM_BAR_KNEE;
+                    let enter = knee + toward * (edge - y).abs();
+                    vec![(out - toward * tuck, y), (knee, y), (enter, edge), (enter + toward * tuck, edge + down * tuck)]
+                } else {
+                    // Level with his card: straight across.
+                    vec![(out - toward * tuck, y), (into + toward * tuck, y)]
+                };
                 bars.push(points.iter().map(|&(x, y)| iced::Point::new(x - area.x, y - area.y)).collect());
             }
         }
