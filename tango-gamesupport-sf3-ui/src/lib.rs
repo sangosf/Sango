@@ -84,7 +84,13 @@ impl GameSaveEditor for Ui {
         opts: RenderOpts,
     ) -> iced::Element<'a, Action> {
         match tab {
-            Tab::Overview => overview::render(lang, loaded, opts.overview_abilities_shown, opts.noise_card_inverted),
+            Tab::Overview => overview::render(
+                lang,
+                loaded,
+                opts.overview_abilities_shown,
+                opts.noise_card_inverted,
+                opts.overview_collapsed,
+            ),
             Tab::Abilities => abilities::render(lang, loaded),
             Tab::NoiseCards => noise_cards::render(lang, loaded, opts.noise_card_inverted),
             Tab::Brothers => brothers::render(lang, loaded),

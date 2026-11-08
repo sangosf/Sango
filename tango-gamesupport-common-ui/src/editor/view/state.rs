@@ -86,6 +86,8 @@ pub struct RenderOpts {
     pub misc_boss: usize,
     /// [`State::overview_abilities_shown`].
     pub overview_abilities_shown: bool,
+    /// [`State::overview_collapsed`].
+    pub overview_collapsed: u8,
     /// The folder shown ([`State::folder`]).
     pub folder: Option<usize>,
     /// [`State::noise_card_inverted`].
@@ -124,6 +126,9 @@ pub struct State {
     /// Whether Star Force 3's Overview lists its ability effects (the
     /// game's Param box list), hidden behind a button at first.
     pub overview_abilities_shown: bool,
+    /// Star Force 3's Overview sections hidden by their header buttons,
+    /// one bit each (Player can't be hidden).
+    pub overview_collapsed: u8,
     pub body_scroll_id: iced::widget::Id,
     /// Id of the sub-tab strip scrollable, so [`Action::SelectTab`] can
     /// `snap_to` it (resetting its horizontal scroll to the start, in lockstep
@@ -315,6 +320,7 @@ impl State {
             misc_section: 0,
             misc_boss: 0,
             overview_abilities_shown: false,
+            overview_collapsed: 0,
             body_scroll_id: iced::widget::Id::unique(),
             tab_scroll_id: iced::widget::Id::unique(),
             editing: None,
@@ -564,6 +570,7 @@ impl State {
         self.misc_section = other.misc_section;
         self.misc_boss = other.misc_boss;
         self.overview_abilities_shown = other.overview_abilities_shown;
+        self.overview_collapsed = other.overview_collapsed;
         self.library_sort = other.library_sort;
         self.navicust_sort = other.navicust_sort;
         self.patch_card56_sort = other.patch_card56_sort;
@@ -781,6 +788,14 @@ impl State {
             }
             Action::SetOverviewAbilitiesShown(shown) => {
                 self.overview_abilities_shown = *shown;
+                iced::Task::none()
+            }
+            Action::SetOverviewCollapsed(bit, collapsed) => {
+                if *collapsed {
+                    self.overview_collapsed |= bit;
+                } else {
+                    self.overview_collapsed &= !bit;
+                }
                 iced::Task::none()
             }
             Action::SelectMiscBoss(boss) => {
@@ -1159,6 +1174,7 @@ impl State {
                     misc_section: self.misc_section,
                     misc_boss: self.misc_boss,
                     overview_abilities_shown: self.overview_abilities_shown,
+                    overview_collapsed: self.overview_collapsed,
                     folder: self.folder,
                     noise_card_inverted: self.noise_card_inverted,
                 };

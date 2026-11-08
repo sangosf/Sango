@@ -55,6 +55,9 @@ pub enum Action {
     /// Show or hide Star Force 3's Overview ability list
     /// ([`super::State::overview_abilities_shown`]).
     SetOverviewAbilitiesShown(bool),
+    /// Hide (true) or show one of Star Force 3's Overview sections, by
+    /// its bit ([`super::State::overview_collapsed`]).
+    SetOverviewCollapsed(u8, bool),
     /// Pick the boss whose Brother Rankings Star Force 3's Records section
     /// shows ([`super::State::misc_boss`]).
     SelectMiscBoss(usize),

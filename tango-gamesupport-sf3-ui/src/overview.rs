@@ -108,17 +108,100 @@ fn zenny_art(
 const ROW_HEIGHT: f32 = 28.0;
 
 /// A panel: its title over its body, in a pane.
-fn panel<'a>(title: String, extra: Option<Element<'a, Action>>, body: Element<'a, Action>) -> Element<'a, Action> {
+fn panel<'a>(
+    title: String,
+    extra: Option<Element<'a, Action>>,
+    body: Element<'a, Action>,
+    fold: &Fold,
+    bit: u8,
+) -> Element<'a, Action> {
     // A caption beside the title sits on its baseline (see `baseline_row`).
     let mut head = row![text(title).size(TEXT_BODY)].spacing(8).align_y(Alignment::Start);
     if let Some(extra) = extra {
         head = head.push(caption_on_baseline(extra));
     }
-    panel_with_head(head, body)
+    panel_with_head(head, body, fold, bit)
 }
 
-/// [`panel`] with its own head row, for one with a control in it.
-fn panel_with_head<'a>(head: iced::widget::Row<'a, Action>, body: Element<'a, Action>) -> Element<'a, Action> {
+/// The Overview sections' bits in [`State::overview_collapsed`], each
+/// hidden by the button at its head's end. Mega Man's has none.
+const FOLDER_SECTION: u8 = 1 << 0;
+const ABILITIES_SECTION: u8 = 1 << 1;
+const BROTHERS_SECTION: u8 = 1 << 2;
+const PURPOSES_SECTION: u8 = 1 << 3;
+
+/// Which Overview sections are hidden, and the button that hides or
+/// shows one.
+struct Fold<'l> {
+    lang: &'l LanguageIdentifier,
+    collapsed: u8,
+}
+
+impl Fold<'_> {
+    fn hidden(&self, bit: u8) -> bool {
+        self.collapsed & bit != 0
+    }
+
+    /// A chevron on a dropdown's plate, with its hover and pressed glow,
+    /// as tall as a head's title line so it changes no head's height
+    /// (caption-size icon, the padding making up the taller line): up to
+    /// hide, down to show.
+    fn button<'a>(&self, bit: u8) -> Element<'a, Action> {
+        let hidden = self.hidden(bit);
+        let icon = if hidden { lucide_icons::Icon::ChevronDown } else { lucide_icons::Icon::ChevronUp };
+        let tip = if hidden { t!(self.lang, "sf3-overview-section-show") } else { t!(self.lang, "sf3-overview-section-hide") };
+        iced::widget::tooltip(
+            iced::widget::button(icon.widget().size(TEXT_CAPTION))
+                .on_press(Action::SetOverviewCollapsed(bit, !hidden))
+                .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 6.0])
+                .style(dropdown_plate),
+            container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .into()
+    }
+}
+
+/// A button drawn as [`widgets::chunky_pick_list`] draws a dropdown:
+/// its plate, the border glowing on hover and more when pressed, the
+/// content white (dark theme).
+fn dropdown_plate(theme: &iced::Theme, status: iced::widget::button::Status) -> iced::widget::button::Style {
+    use iced::widget::button::Status;
+    use sweeten::widget::pick_list::Status as Pick;
+    let look = widgets::chunky_pick_list(
+        theme,
+        match status {
+            Status::Active | Status::Disabled => Pick::Active,
+            Status::Hovered => Pick::Hovered,
+            Status::Pressed => Pick::Opened { is_hovered: true },
+        },
+    );
+    // White on the dark theme's plate, the text's own color on the light
+    // one's (white there would vanish).
+    let text_color = if theme.extended_palette().is_dark { iced::Color::WHITE } else { look.text_color };
+    iced::widget::button::Style {
+        background: Some(look.background),
+        text_color,
+        border: look.border,
+        ..Default::default()
+    }
+}
+
+/// [`panel`] with its own head row, for one with a control in it. The
+/// section's button ends the head; hidden, the head is all it shows.
+fn panel_with_head<'a>(
+    head: iced::widget::Row<'a, Action>,
+    body: Element<'a, Action>,
+    fold: &Fold,
+    bit: u8,
+) -> Element<'a, Action> {
+    let head = head.push(Space::new().width(Fill)).push(fold.button(bit));
+    if fold.hidden(bit) {
+        return container(container(head).width(Fill).padding(style::HEADER_PADDING))
+            .width(Fill)
+            .style(widgets::pane)
+            .into();
+    }
     container(column![
         container(head).width(Fill).padding(style::HEADER_PADDING),
         container(body).width(Fill).padding(iced::Padding {
@@ -452,7 +535,20 @@ fn abilities_frame<'a>(
     loaded: &'a OpenSave,
     shown: bool,
     inverted: bool,
+    fold: &Fold,
 ) -> Element<'a, Action> {
+    // Hidden: one line, the two sections' titles and the button.
+    if fold.hidden(ABILITIES_SECTION) {
+        let titles = t!(lang, "sf3-overview-abilities-noise-cards");
+        return container(
+            row![text(titles).size(TEXT_BODY), Space::new().width(Fill), fold.button(ABILITIES_SECTION)]
+                .align_y(Alignment::Center),
+        )
+        .width(Fill)
+        .padding([10, 12])
+        .style(widgets::pane)
+        .into();
+    }
     let frame = iced::widget::responsive(move |size| {
         let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
             return Space::new().into();
@@ -460,9 +556,14 @@ fn abilities_frame<'a>(
         abilities_layout(lang, loaded, save, cart, shown, inverted, size.width)
     })
     .height(Length::Shrink);
-    container(frame)
+    // The button in the frame's top right corner, on its first line,
+    // over the content so it moves none of it.
+    let button = container(fold.button(ABILITIES_SECTION))
         .width(Fill)
-        .padding([10, 12])
+        .align_x(Alignment::End)
+        .padding([10, 12]);
+    container(stack![container(frame).width(Fill).padding([10, 12]), button].width(Fill))
+        .width(Fill)
         .style(widgets::pane)
         .into()
 }
@@ -781,6 +882,7 @@ fn purpose_panel<'a>(
     loaded: &'a OpenSave,
     save: &Save,
     cart: &rom::Assets,
+    fold: &Fold,
 ) -> Element<'a, Action> {
     let on = save.purposes_on();
     // Places next to each other with the same Purpose (and the same say
@@ -842,7 +944,7 @@ fn purpose_panel<'a>(
         let t = text(bonuses.join(", ")).size(TEXT_CAPTION);
         list = list.push(container(dimmed_if(t.into(), !on)).padding([4, 0]));
     }
-    panel(t!(lang, "save-tab-purpose"), off_mark(lang, on), list.into())
+    panel(t!(lang, "save-tab-purpose"), off_mark(lang, on), list.into(), fold, PURPOSES_SECTION)
 }
 
 /// A Mega or Giga card's picture as the Folder strip draws it, its name
@@ -1083,6 +1185,7 @@ fn brothers_panel<'a>(
     loaded: &'a OpenSave,
     save: &Save,
     cart: &rom::Assets,
+    fold: &Fold,
 ) -> Element<'a, Action> {
     let mut groups: Vec<(Vec<usize>, BrotherLook)> = vec![];
     for slot in 1..=6 {
@@ -1096,7 +1199,7 @@ fn brothers_panel<'a>(
     for (slots, look) in &groups {
         list = list.push(brother_row(lang, loaded, save, cart, slots, look));
     }
-    panel(t!(lang, "save-tab-brothers"), None, list.into())
+    panel(t!(lang, "save-tab-brothers"), None, list.into(), fold, BROTHERS_SECTION)
 }
 
 /// The equipped folder's cards by picture only, then what battles add
@@ -1109,6 +1212,7 @@ fn folder_panel<'a>(
     save: &Save,
     cart: &rom::Assets,
     editing: bool,
+    fold: &Fold,
 ) -> Element<'a, Action> {
     let white_mark = folder::StripMark {
         label: "W",
@@ -1153,7 +1257,7 @@ fn folder_panel<'a>(
         let head = row![text(t!(lang, "save-tab-folder")).size(TEXT_BODY), picker]
             .spacing(8)
             .align_y(Alignment::Center);
-        return panel_with_head(head, strip);
+        return panel_with_head(head, strip, fold, FOLDER_SECTION);
     }
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
     // A Transformation Archive folder's name is red, as on the Folder tab.
@@ -1161,7 +1265,7 @@ fn folder_panel<'a>(
         Some(color) => name.color(color).into(),
         None => name.style(muted_text_style).into(),
     };
-    panel(t!(lang, "save-tab-folder"), Some(name), strip)
+    panel(t!(lang, "save-tab-folder"), Some(name), strip, fold, FOLDER_SECTION)
 }
 
 fn body<'a>(
@@ -1170,21 +1274,23 @@ fn body<'a>(
     editing: bool,
     shown: bool,
     inverted: bool,
+    collapsed: u8,
 ) -> Element<'a, Action> {
+    let fold = Fold { lang, collapsed };
     let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let param = save.param(cart);
     let left = column![
         profile_panel(lang, loaded, save, cart, &param, editing),
-        folder_panel(lang, loaded, save, cart, editing),
-        abilities_frame(lang, loaded, shown, inverted),
+        folder_panel(lang, loaded, save, cart, editing, &fold),
+        abilities_frame(lang, loaded, shown, inverted, &fold),
     ]
     .spacing(style::PANE_GAP)
     .width(Length::FillPortion(1));
     let right = column![
-        brothers_panel(lang, loaded, save, cart),
-        purpose_panel(lang, loaded, save, cart),
+        brothers_panel(lang, loaded, save, cart, &fold),
+        purpose_panel(lang, loaded, save, cart, &fold),
     ]
     .spacing(style::PANE_GAP)
     .width(Length::FillPortion(1));
@@ -1195,9 +1301,16 @@ fn body<'a>(
         .into()
 }
 
-/// `inverted`: the Noise Cards tab's "Invert Noise Card name and effect" tick.
-pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, shown: bool, inverted: bool) -> Element<'a, Action> {
-    body(lang, loaded, false, shown, inverted)
+/// `inverted`: the Noise Cards tab's "Invert Noise Card name and effect" tick;
+/// `collapsed`: the hidden sections ([`State::overview_collapsed`]).
+pub fn render<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    shown: bool,
+    inverted: bool,
+    collapsed: u8,
+) -> Element<'a, Action> {
+    body(lang, loaded, false, shown, inverted, collapsed)
 }
 
 /// While editing, the Mega Weapon is picked here; the rest is edited on
@@ -1207,7 +1320,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     if let Some(edit) = state.editing.as_ref().filter(|e| e.overview_hp_memory) {
         return hp_memory_page(lang, loaded, edit);
     }
-    scrollable(body(lang, loaded, true, state.overview_abilities_shown, state.noise_card_inverted))
+    scrollable(body(
+        lang,
+        loaded,
+        true,
+        state.overview_abilities_shown,
+        state.noise_card_inverted,
+        state.overview_collapsed,
+    ))
         .style(widgets::chunky_scrollable)
         .width(Fill)
         .height(Fill)
