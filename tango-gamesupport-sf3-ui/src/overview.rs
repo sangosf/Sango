@@ -233,7 +233,16 @@ fn profile_panel<'a>(
     } else {
         name.clone()
     };
-    let noise = text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY);
+    // The Noise form, then the Brothers page's warning signs (no Noise,
+    // or Rogue with Brothers).
+    let noise_row = |noise: Element<'a, Action>| -> Element<'a, Action> {
+        row![noise]
+            .extend(brothers::player_noise_signs(lang, save))
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+    };
+    let noise_text = || text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY);
     let version_row = row![
         brothers::version_icon(Some(cart), version, 1.0),
         text(brothers::version_label(lang, version)).size(TEXT_BODY),
@@ -241,26 +250,34 @@ fn profile_panel<'a>(
     .spacing(6)
     .align_y(Alignment::Center);
     let lines: Element<'a, Action> = if editing {
-        // The name field lies over the view's lines, as wide as they are
-        // and as tall as the name, so editing moves nothing: under it the
-        // view's lines, the name in them see-through.
+        // The name field and Noise picker lie over the view's lines, as
+        // wide as they are and each as tall as its line, so editing moves
+        // nothing: under them the view's lines, see-through where covered.
         let under = column![
             text(shown).size(TEXT_BODY + 4.0).color(iced::Color::TRANSPARENT),
-            noise,
+            noise_row(noise_text().color(iced::Color::TRANSPARENT).into()),
             version_row,
         ]
         .spacing(4);
+        // Text a size down from the line's, the padding making up the
+        // taller line (both 1.3 line heights), so each box is its line's
+        // height.
         let field = sweeten::widget::text_input("", &name)
             .on_input(|s| brothers::set_text(0, ProfileText::Name, s))
-            // Body-size text, the padding making up the name's taller line
-            // (both 1.3 line heights), so the box is the name's height.
             .padding([(4.0 * 1.3) / 2.0, 4.0])
             .size(TEXT_BODY)
             .width(Fill)
             .style(widgets::chunky_text_input);
-        stack![under, column![field].width(Fill)].width(Length::Shrink).height(Length::Shrink).into()
+        let picker = brothers::noise_pick_list(lang, save, 0)
+            .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0])
+            .text_size(TEXT_CAPTION)
+            .width(Fill);
+        let over = column![field, noise_row(picker.into())].spacing(4).width(Fill);
+        stack![under, over].width(Length::Shrink).height(Length::Shrink).into()
     } else {
-        column![text(shown).size(TEXT_BODY + 4.0), noise, version_row].spacing(4).into()
+        column![text(shown).size(TEXT_BODY + 4.0), noise_row(noise_text().into()), version_row]
+            .spacing(4)
+            .into()
     };
     // While editing, a pen left of MAX HP opens the HP Memory screen.
     let max_hp = text(param.max_hp.to_string()).size(TEXT_BODY + 8.0);

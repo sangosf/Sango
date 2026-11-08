@@ -80,6 +80,19 @@ fn rogue_player_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
     warning_sign(t!(lang, "brother-hint-rogue-player"))
 }
 
+/// Mega Man's Noise warning signs, as his Brothers page shows them: no
+/// Noise form, or Rogue Noise with Brothers. The Overview shows them too.
+pub(crate) fn player_noise_signs<'a>(lang: &LanguageIdentifier, save: &Save) -> Vec<Element<'a, Action>> {
+    let mut signs = Vec::new();
+    if no_noise_player(save, 0) {
+        signs.push(no_noise_warning(lang));
+    }
+    if rogue_player_with_brothers(save) {
+        signs.push(rogue_player_warning(lang));
+    }
+    signs
+}
+
 /// `caption` followed by `signs` (warning signs), if any.
 fn caption_with_signs<'a>(caption_text: String, signs: Vec<Element<'a, Action>>) -> Element<'a, Action> {
     if signs.is_empty() {
@@ -1470,7 +1483,7 @@ pub(crate) fn noise_label(lang: &LanguageIdentifier, noise: u8) -> String {
 /// A Noise form picker offering [`noise_forms`]. It shows the form the
 /// save holds even when the list lacks it (an Opponent Noise with no
 /// Noise), until another is picked.
-fn noise_pick_list<'a>(
+pub(crate) fn noise_pick_list<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
     profile: usize,
