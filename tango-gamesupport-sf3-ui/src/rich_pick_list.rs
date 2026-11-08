@@ -143,12 +143,30 @@ impl Widget<Action, iced::Theme, iced::Renderer> for RichPickList<'_> {
         let (Some(field), Some(label)) = (children.next(), children.next()) else {
             return;
         };
-        // Open, the field looks hovered whatever the mouse does.
         let open = tree.state.downcast_ref::<State>().open;
-        let field_cursor = if open { mouse::Cursor::Available(field.bounds().center()) } else { cursor };
         self.children[0]
             .as_widget()
-            .draw(&tree.children[0], renderer, theme, style, field, field_cursor, viewport);
+            .draw(&tree.children[0], renderer, theme, style, field, cursor, viewport);
+        // The field's pick_list gets no events, so it never takes its
+        // hovered or open look: its border drawn over it here instead.
+        let hovered = cursor.is_over(field.bounds());
+        let status = if open {
+            Some(pick_list::Status::Opened { is_hovered: hovered })
+        } else if hovered {
+            Some(pick_list::Status::Hovered)
+        } else {
+            None
+        };
+        if let Some(status) = status {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds: field.bounds(),
+                    border: widgets::chunky_pick_list(theme, status).border,
+                    ..Default::default()
+                },
+                iced::Color::TRANSPARENT,
+            );
+        }
         let style = renderer::Style { text_color: widgets::chunky_pick_list(theme, pick_list::Status::Active).text_color };
         self.children[1]
             .as_widget()
