@@ -47,12 +47,28 @@ pub(crate) fn rogue_brother(save: &Save, profile: usize) -> bool {
 
 /// The small warning sign beside a Rogue Brother, its reason on hover.
 fn rogue_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    warning_sign(t!(lang, "brother-hint-noise-rogue"))
+}
+
+/// Whether Mega Man has no Noise form, which the game only allows early
+/// in the story.
+fn no_noise_player(save: &Save, profile: usize) -> bool {
+    profile == 0 && save.profile_noise(0) == 0
+}
+
+/// The small warning sign beside Mega Man with no Noise form.
+fn no_noise_warning<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    warning_sign(t!(lang, "brother-hint-noise-none"))
+}
+
+/// A small red warning sign, `reason` on hover.
+fn warning_sign<'a>(reason: String) -> Element<'a, Action> {
     tooltip(
         Icon::TriangleAlert
             .widget()
             .size(TEXT_CAPTION + 1.0)
             .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) }),
-        container(text(t!(lang, "brother-hint-noise-rogue")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        container(text(reason).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
         tooltip::Position::Bottom,
     )
     .into()
@@ -772,7 +788,14 @@ fn mega_man_card<'a>(
         Some(save.profile_version(0)),
         vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
         vec![
-            caption(t!(lang, "brother-player")),
+            if no_noise_player(save, 0) {
+                row![caption(t!(lang, "brother-player")), no_noise_warning(lang)]
+                    .spacing(4)
+                    .align_y(Alignment::Center)
+                    .into()
+            } else {
+                caption(t!(lang, "brother-player"))
+            },
             name(lang, save.profile_text(0, ProfileText::Name)),
             caption(save.profile_text(0, ProfileText::Team)),
             text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),
@@ -1782,7 +1805,8 @@ fn page<'a>(
         ));
     }
     // The Noise form: a Brother's hint says Rogue isn't normal for one,
-    // and a Rogue Brother gets the warning sign.
+    // and a Rogue Brother gets the warning sign; Mega Man's says he only
+    // has none early in the story, and with none he gets the sign.
     let rogue = rogue_brother(save, profile);
     let mut noise_label_row = row![text(t!(lang, "brother-field-noise")).size(TEXT_BODY)]
         .spacing(4)
@@ -1790,9 +1814,14 @@ fn page<'a>(
     if rogue {
         noise_label_row = noise_label_row.push(rogue_warning(lang));
     }
+    if no_noise_player(save, profile) {
+        noise_label_row = noise_label_row.push(no_noise_warning(lang));
+    }
     let mut noise_label_col = column![noise_label_row].spacing(2);
     if profile != 0 {
         noise_label_col = noise_label_col.push(caption(t!(lang, "brother-hint-noise-rogue")));
+    } else {
+        noise_label_col = noise_label_col.push(caption(t!(lang, "brother-hint-noise-none")));
     }
     let noise_row: Element<'a, Action> = row![
         noise_label_col.width(Length::Fixed(LABEL_WIDTH)),

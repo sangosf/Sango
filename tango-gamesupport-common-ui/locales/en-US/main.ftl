@@ -371,6 +371,7 @@ brother-hint-link-power-shown = 0 to { $max }; the game recomputes Mega Man's ow
 brother-hint-link-power-given = 0 to { $max }; legit Brothers give 10 to 130
 brother-field-noise = Noise form
 brother-hint-noise-rogue = Rogue Noise can't normally be a brother
+brother-hint-noise-none = Mega Man only has no Noise early in the story
 brother-field-version = Game version
 brother-hint-version = which game this Brother plays
 brother-version-black-ace = Black Ace
