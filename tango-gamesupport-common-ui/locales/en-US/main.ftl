@@ -294,7 +294,7 @@ sf3-folder-transformation-archive = Mark as Transformation Archive folder
 sf3-folder-transformation-archive-tip = not editable in-game; ignores folder rules
 sf3-folder-never-editable = Folder 4 can never be edited in game
 
-save-tab-brothers = Brother
+save-tab-brothers = Brothers
 
 # Star Force 3: Mega Man's profile and the six Brother slots.
 brother-link-power = Link Power { $power }
