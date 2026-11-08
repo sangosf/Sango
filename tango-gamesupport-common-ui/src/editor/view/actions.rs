@@ -261,6 +261,10 @@ pub enum Action {
     /// Open a profile's page (0 Mega Man's, 1-6 a Brother slot's), or go
     /// back to the Brother screen with `None`.
     SelectBrother(Option<usize>),
+    /// A profile page's Team logo warning (why an import or export
+    /// failed), or `None` to clear it. Carries the profile and its logo
+    /// bytes at the time, so the warning goes once the logo changes.
+    BrotherLogoNotice(Option<(usize, Vec<u8>, String)>),
     /// A server slot's page: show its cards on a screen of their own at
     /// twice the size, or go back to the page.
     ZoomServerCards(bool),

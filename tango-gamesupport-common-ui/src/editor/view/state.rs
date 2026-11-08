@@ -264,6 +264,9 @@ pub struct EditState {
     /// Star Force 3 Brother editor: the card whose right-click menu is
     /// open.
     pub brother_menu: Option<usize>,
+    /// Star Force 3 Brother editor: the Team logo warning on a profile
+    /// page ([`Action::BrotherLogoNotice`]).
+    pub brother_logo_notice: Option<(usize, Vec<u8>, String)>,
     /// Star Force 3 White Card editor: set library filter text.
     pub white_card_filter: String,
     /// A game editor's number field emptied while it has focus: its key
@@ -1018,6 +1021,13 @@ impl State {
                     e.selected_brother = *profile;
                     e.zoomed_server_cards = false;
                     e.brother_menu = None;
+                    e.brother_logo_notice = None;
+                }
+                iced::Task::none()
+            }
+            Action::BrotherLogoNotice(notice) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.brother_logo_notice = notice.clone();
                 }
                 iced::Task::none()
             }
