@@ -977,8 +977,19 @@ impl TeamLines<'_> {
                     continue;
                 }
                 let out = if left_side { card.x + card.width } else { card.x };
-                let y = card.center_y();
                 let (top, bottom) = (mega_man.y, mega_man.y + mega_man.height);
+                // A card wholly above Mega Man's sends its bar from its
+                // bottom edge, one wholly below from its top edge (the
+                // bar flush with that edge), so the bars stay short; a
+                // card level with his, from its middle.
+                let half = TEAM_BAR_WIDTH / 2.0;
+                let y = if card.center_y() < top {
+                    card.y + card.height - half
+                } else if card.center_y() > bottom {
+                    card.y + half
+                } else {
+                    card.center_y()
+                };
                 // Both ends tucked under the cards.
                 let tuck = 4.0;
                 let points: Vec<(f32, f32)> = if y < top + TEAM_BAR_WIDTH || y > bottom - TEAM_BAR_WIDTH {
