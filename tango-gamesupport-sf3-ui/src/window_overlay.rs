@@ -2,8 +2,8 @@
 //! a launched game takes the window, instead of inside its tab. The
 //! widget itself takes no room where it sits; its content lives in an
 //! overlay laid out at the window's size, on the editor's plate color
-//! (what the tab body stands on), and takes the window's mouse events so
-//! nothing under it reacts.
+//! (what the tab body stands on), and takes the window's mouse events and
+//! cursor so nothing under it reacts.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
@@ -127,11 +127,19 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Screen<
 
     fn mouse_interaction(&self, layout: Layout<'_>, cursor: mouse::Cursor, renderer: &iced::Renderer) -> mouse::Interaction {
         let bounds = layout.bounds();
-        layout.children().next().map_or(mouse::Interaction::None, |child| {
+        let interaction = layout.children().next().map_or(mouse::Interaction::None, |child| {
             self.content
                 .as_widget()
                 .mouse_interaction(self.tree, child, cursor, &bounds, renderer)
-        })
+        });
+        // None would hand the cursor to the widgets under the screen
+        // (iced asks them when an overlay has no opinion), so over the
+        // screen's blank parts it is the plain arrow.
+        if interaction == mouse::Interaction::None && cursor.is_over(bounds) {
+            mouse::Interaction::Idle
+        } else {
+            interaction
+        }
     }
 
     fn overlay<'c>(
