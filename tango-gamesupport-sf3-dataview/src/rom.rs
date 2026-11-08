@@ -906,6 +906,9 @@ pub struct Assets {
     /// [`BROTHER_CARDS_FIRST`]'s cards; empty if the cart's files don't
     /// decode.
     brother_cards: Vec<Picture>,
+    /// The Brother screen's card for an empty slot while Mega Man has
+    /// Rogue Noise ([`Assets::rogue_empty_card`]).
+    rogue_empty_card: Option<Picture>,
     /// The folder screen's Brother card backgrounds, Black Ace's and Red
     /// Joker's ([`card_panel_background`]).
     brother_card_backgrounds: [Option<Picture>; 2],
@@ -1119,6 +1122,11 @@ impl Assets {
             })
             .collect::<Option<Vec<_>>>()
             .unwrap_or_default();
+        // The entry after the Brother screen's Noise cards: the purple
+        // Rogue card an empty slot shows while Mega Man has Rogue Noise,
+        // 80x48 (the same in all four carts).
+        let rogue_empty_card =
+            archive_entry(cart.file(subscreen), cards_entry + 1).and_then(|data| menu_sprite(&data, 0, 0));
 
         // The two cards whose own entries are "????" are named in the
         // next tables, the ones for IDs 0x500 up (Brother and server
@@ -1194,6 +1202,7 @@ impl Assets {
             hp_memory_names,
             server_names,
             brother_cards,
+            rogue_empty_card,
             brother_card_backgrounds,
             brother_card_windows,
             battle_server_cards: BATTLE_SERVER_CARDS
@@ -1311,6 +1320,12 @@ impl Assets {
     /// Server one, 72x54 like a Standard card's picture.
     pub fn battle_server_card(&self, meteor: bool) -> Option<&Picture> {
         self.battle_server_cards[meteor as usize].as_ref()
+    }
+
+    /// The Brother screen's card for an empty Brother slot while Mega Man
+    /// has Rogue Noise (purple, the Rogue mark), 80x48.
+    pub fn rogue_empty_card(&self) -> Option<&Picture> {
+        self.rogue_empty_card.as_ref()
     }
 
     /// The Brother screen's ACCESS card for a Satellite Server slot, or a

@@ -537,6 +537,17 @@ pub(crate) fn opponent_card<'a>(cart: Option<&rom::Assets>, form: u8) -> Element
     cart_picture(cart, (0, form as usize), BROTHER_CARD_SIZE, |c| c.opponent_card(form).cloned())
 }
 
+/// The purple Rogue card of an empty slot while Mega Man has Rogue Noise.
+pub(crate) fn rogue_empty_card<'a>(cart: Option<&rom::Assets>) -> Element<'a, Action> {
+    cart_picture(cart, (30, 0), BROTHER_CARD_SIZE, |c| c.rogue_empty_card().cloned())
+}
+
+/// Whether Mega Man has Rogue Noise: the Brother screen then shows the
+/// Rogue card in empty slots.
+fn rogue_player(save: &Save) -> bool {
+    save.profile_noise(0) == ROGUE
+}
+
 /// A server slot's ACCESS card.
 pub(crate) fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
     let meteor = server >= FIRST_METEOR_SERVER;
@@ -588,9 +599,10 @@ fn card<'a>(
     let body = row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center);
     let body: Element<'a, Action> = if centred { container(body).center_y(Fill).into() } else { body.into() };
     let mut layers = stack![body].width(Fill).height(Fill);
-    // An empty slot says so across its middle, in big gray letters.
+    // An empty slot says so across its middle, in big gray letters
+    // (with a Rogue Mega Man it shows the game's Rogue card instead).
     let empty = profile >= 1 && matches!(save.brother_slot(profile), BrotherSlot::Empty);
-    if empty {
+    if empty && !rogue_player(save) {
         layers = layers.push(
             container(text(t!(lang, "brother-no-access")).size(EMPTY_TEXT_SIZE).style(muted_text_style)).center(Fill),
         );
@@ -793,7 +805,10 @@ fn brother_card<'a>(
                 title,
                 text(kind_label(lang, kind)).size(TEXT_BODY).style(muted_text_style).into(),
             ];
-            card(None, vec![], lines)
+            // An empty slot of a Rogue Mega Man: the game's Rogue card.
+            let empty = matches!(save.brother_slot(slot), BrotherSlot::Empty);
+            let pictures = if empty && rogue_player(save) { vec![rogue_empty_card(cart)] } else { vec![] };
+            card(None, pictures, lines)
         }
     }
 }
