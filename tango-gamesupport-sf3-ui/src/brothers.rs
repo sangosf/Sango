@@ -988,13 +988,14 @@ impl TeamLines<'_> {
                 let (top, bottom) = (snap(mega_man.y), snap(mega_man.y + mega_man.height));
                 // A card wholly above Mega Man's sends its bar from its
                 // bottom edge, one wholly below from its top edge (the
-                // bar flush with that edge), so the bars stay short; a
+                // bar where that corner's rounding ends), so the bars stay
+                // short; a
                 // card level with his, from its middle.
                 let half = TEAM_BAR_WIDTH / 2.0;
                 let y = if card.center_y() < top {
-                    card.y + card.height - half
+                    card.y + card.height - CARD_RADIUS - half
                 } else if card.center_y() > bottom {
-                    card.y + half
+                    card.y + CARD_RADIUS + half
                 } else {
                     card.center_y()
                 };
@@ -1019,30 +1020,7 @@ impl TeamLines<'_> {
                     cuts.push((toward, 0.0, toward * (into - ox)));
                     vec![(out - toward * tuck, y), (into + toward * tuck, y)]
                 };
-                let line: Vec<iced::Point> = points.iter().map(|&(x, y)| iced::Point::new(x - ox, y - oy)).collect();
-                // A bar flush with its card's bottom or top edge also fills
-                // the bit of that corner its rounding leaves out (the card
-                // covers the rest), so no gap shows between them.
-                let flush = if card.center_y() < top {
-                    Some((snap(card.y + card.height), -1.0))
-                } else if card.center_y() > bottom {
-                    Some((snap(card.y), 1.0))
-                } else {
-                    None
-                };
-                if let Some((corner_y, inward)) = flush {
-                    let r = CARD_RADIUS;
-                    let (cx, cy) = (out - ox, corner_y - oy);
-                    let corner = vec![
-                        // Across: from the card's side to `r` inside it.
-                        (toward, 0.0, toward * cx),
-                        (-toward, 0.0, -toward * (cx - toward * r)),
-                        // Up or down: from the card's edge to `r` inside it.
-                        (0.0, -inward, -inward * cy),
-                        (0.0, inward, inward * (cy + inward * r)),
-                    ];
-                    bars.push((line.clone(), corner));
-                }
+                let line = points.iter().map(|&(x, y)| iced::Point::new(x - ox, y - oy)).collect();
                 bars.push((line, cuts));
             }
         }
