@@ -8034,6 +8034,7 @@ dependencies = [
  "iced",
  "image",
  "lucide-icons",
+ "rfd",
  "sweeten",
  "tango-gamesupport-common-ui",
  "tango-gamesupport-sf3-dataview",

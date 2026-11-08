@@ -13,6 +13,7 @@ tango-gamesupport-sf3-dataview = { path = "../tango-gamesupport-sf3-dataview" }
 iced.workspace = true
 image = { workspace = true, features = ["png"] }
 lucide-icons.workspace = true
+rfd = "0.14"
 sweeten.workspace = true
 unic-langid.workspace = true
 

@@ -357,6 +357,20 @@ impl GameEdit for SetProfileTeamBonus {
     }
 }
 
+/// Write a profile's team emblem from [`crate::save::EMBLEM_SIZE`] RGBA pixels
+/// ([`Save::set_profile_emblem_rgba`]; checked before it's sent).
+#[derive(Debug)]
+pub struct SetProfileEmblem(pub usize, pub Vec<u8>);
+
+impl GameEdit for SetProfileEmblem {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            let _ = save.set_profile_emblem_rgba(self.0, &self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Paste a [`Save::copy_brother`] copy into each of the slots in turn
 /// ([`Save::paste_brother`]); one it can't go in (a 4th server) is
 /// skipped.

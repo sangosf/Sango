@@ -598,6 +598,65 @@ const EMBLEM_PALETTE_LEN: usize = 0x20;
 const EMBLEM_TILES_LEN: usize = 0x3c0;
 /// The team emblem's size in pixels.
 pub const EMBLEM_SIZE: (u32, u32) = (40, 48);
+/// Profile +0x16 bit 0: the emblem number (+0x18) was set by hand, so
+/// the game doesn't refill it from the team's default.
+const PROFILE_CUSTOM: usize = 0x16;
+const CUSTOM_EMBLEM: u8 = 1;
+/// The most colors a team emblem holds besides transparent.
+pub const MAX_EMBLEM_COLORS: usize = 15;
+
+/// Why a picture can't be a team emblem ([`Save::set_profile_emblem_rgba`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EmblemError {
+    /// Not [`EMBLEM_SIZE`]: its width and height.
+    Size(u32, u32),
+    /// More than [`MAX_EMBLEM_COLORS`] colors once cut to the DS's 5 bits
+    /// a channel: how many.
+    Colors(usize),
+}
+
+/// A team emblem's palette and tiles as the save keeps them, from
+/// `rgba` ([`EMBLEM_SIZE`] RGBA pixels row by row): pixels under half
+/// opaque are transparent (color 0), the rest keep their color cut to 5
+/// bits a channel, at most [`MAX_EMBLEM_COLORS`] of them, numbered in the
+/// order they first show.
+pub fn encode_emblem(rgba: &[u8]) -> Result<Vec<u8>, EmblemError> {
+    let (w, h) = EMBLEM_SIZE;
+    if rgba.len() != (w * h * 4) as usize {
+        return Err(EmblemError::Size(w, rgba.len() as u32 / 4 / w));
+    }
+    let mut colors: Vec<u16> = vec![];
+    let mut indexes = Vec::with_capacity((w * h) as usize);
+    for px in rgba.chunks_exact(4) {
+        if px[3] < 128 {
+            indexes.push(0u8);
+            continue;
+        }
+        let five = |v: u8| (v as u16 * 31 + 127) / 255;
+        let c = five(px[0]) | five(px[1]) << 5 | five(px[2]) << 10;
+        let i = colors.iter().position(|&k| k == c).unwrap_or_else(|| {
+            colors.push(c);
+            colors.len() - 1
+        });
+        indexes.push(i as u8 + 1);
+    }
+    if colors.len() > MAX_EMBLEM_COLORS {
+        return Err(EmblemError::Colors(colors.len()));
+    }
+    let mut out = vec![0; EMBLEM_PALETTE_LEN + EMBLEM_TILES_LEN];
+    for (i, &c) in colors.iter().enumerate() {
+        put_u16(&mut out, 2 * (i + 1), c);
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let (tile, i) = emblem_tile_at(x, y);
+            let v = indexes[(y * w + x) as usize];
+            out[EMBLEM_PALETTE_LEN + tile * 32 + (i / 2) as usize] |= if i % 2 == 0 { v } else { v << 4 };
+        }
+    }
+    Ok(out)
+}
+
 /// The emblem's objects: (x, y, width, height) in tiles.
 const EMBLEM_OBJECTS: [(u32, u32, u32, u32); 4] = [(0, 0, 4, 4), (4, 0, 1, 4), (0, 4, 4, 2), (4, 4, 1, 2)];
 
@@ -2000,6 +2059,19 @@ impl Save {
         out
     }
 
+    /// Write `rgba` ([`EMBLEM_SIZE`] RGBA pixels row by row) as a
+    /// profile's team emblem ([`encode_emblem`]) and mark it as set by
+    /// hand so the game keeps it. Nothing is written when the picture
+    /// doesn't fit.
+    pub fn set_profile_emblem_rgba(&mut self, profile: usize, rgba: &[u8]) -> Result<(), EmblemError> {
+        let bytes = encode_emblem(rgba)?;
+        let at = Self::profile(profile) + PROFILE_EMBLEM;
+        self.data[at..at + bytes.len()].copy_from_slice(&bytes);
+        self.data[Self::profile(profile) + PROFILE_CUSTOM] |= CUSTOM_EMBLEM;
+        self.edited = true;
+        Ok(())
+    }
+
     /// The real Brothers (slot kind 2) not on Mega Man's team by their
     /// own marks: the team byte, or a team name other than his.
     pub fn brothers_off_team(&self) -> Vec<usize> {
@@ -2637,6 +2709,43 @@ mod tests {
         assert_eq!(emblem_tile_at(32, 0), (16, 0));
         assert_eq!(emblem_tile_at(0, 32), (20, 0));
         assert_eq!(emblem_tile_at(39, 47), (29, 63));
+    }
+
+    /// An emblem written from RGBA reads back the same; too many colors
+    /// or the wrong size are refused and change nothing.
+    #[test]
+    fn emblem_round_trip() {
+        let mut save = Save {
+            flash: vec![],
+            version: Version::RedJoker,
+            file: 0,
+            data: vec![0; DATA_SIZE],
+            edited: false,
+            card_list_before_fix: None,
+        };
+        let (w, h) = EMBLEM_SIZE;
+        let colors = |n: u32| -> Vec<u8> {
+            (0..w * h)
+                .flat_map(|p| {
+                    let k = p % (n + 1);
+                    if k == 0 { [0, 0, 0, 0] } else { [(k * 16) as u8 | 7, 255 - (k * 8) as u8, 0, 255] }
+                })
+                .collect()
+        };
+        // Channels a DS can hold exactly: 5-bit values scaled up.
+        let rgba: Vec<u8> = colors(15)
+            .chunks_exact(4)
+            .flat_map(|p| [p[0] >> 3, p[1] >> 3, p[2] >> 3].map(|v| (v as u32 * 255 / 31) as u8).into_iter().chain([p[3]]))
+            .collect();
+        save.set_profile_emblem_rgba(2, &rgba).unwrap();
+        assert_eq!(save.profile_emblem_rgba(2).chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>(),
+            rgba.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>());
+        assert_eq!(save.profile_emblem_rgba(2), rgba);
+        assert_eq!(save.data[Save::profile(2) + PROFILE_CUSTOM] & CUSTOM_EMBLEM, 1);
+        let before = save.profile_emblem_bytes(2).to_vec();
+        assert_eq!(save.set_profile_emblem_rgba(2, &colors(16)), Err(EmblemError::Colors(16)));
+        assert_eq!(save.set_profile_emblem_rgba(2, &rgba[..rgba.len() - 4 * w as usize]), Err(EmblemError::Size(40, 47)));
+        assert_eq!(save.profile_emblem_bytes(2), &before[..]);
     }
 
     /// A Brother's text and number fields written into each dump in

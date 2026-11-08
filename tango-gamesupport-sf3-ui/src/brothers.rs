@@ -23,11 +23,11 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
     PasteBrother, SetBrotherCardOn, SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber,
-    SetProfileTeamBonus, SetProfileText, SetProfileVersion,
+    SetProfileEmblem, SetProfileTeamBonus, SetProfileText, SetProfileVersion,
 };
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
-    BrotherSlot, ProfileNumber, ProfileText, Save, Version, EMBLEM_SIZE, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
+    encode_emblem, BrotherSlot, EmblemError, ProfileNumber, ProfileText, Save, Version, EMBLEM_SIZE, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
     NUM_SERVERS, OPPONENT_NOISE_FORMS,
 };
 use tango_gamesupport_sf3_dataview::version_icons;
@@ -199,6 +199,96 @@ pub(crate) fn team_logo<'a>(save: &Save, profile: usize, times: f32) -> Element<
         .height(Length::Fixed(h as f32 * scale))
         .filter_method(image::FilterMethod::Nearest)
         .into()
+}
+
+/// The profile page's Team logo at 2x, then Import PNG and Export PNG.
+fn team_logo_input<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> Element<'a, Action> {
+    let import_lang = lang.clone();
+    let import = button(text(t!(lang, "brother-logo-import")).size(TEXT_BODY))
+        .on_press_with(move || import_team_logo(&import_lang, profile))
+        .padding(style::CONTROL_PADDING)
+        .style(widgets::neutral);
+    let export_lang = lang.clone();
+    let rgba = save.profile_emblem_rgba(profile);
+    let name = save.profile_text(profile, ProfileText::Name);
+    let export = button(text(t!(lang, "brother-logo-export")).size(TEXT_BODY))
+        .on_press_with(move || export_team_logo(&export_lang, profile, &name, &rgba))
+        .padding(style::CONTROL_PADDING)
+        .style(widgets::neutral);
+    row![team_logo(save, profile, 2.0), import, export].spacing(12).align_y(Alignment::Center).into()
+}
+
+/// A warning box over the window about the Team logo, with an OK button.
+fn logo_warning(title: &str, message: String) {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title(title)
+        .set_description(message)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+}
+
+/// Ask for a PNG and, if it is exactly 40x48 with at most 15 colors
+/// besides transparent, make it the profile's Team logo. Anything else
+/// is refused with a warning saying why: the picture is the user's to
+/// get right, nothing is scaled or cut down. Cancelling changes nothing.
+fn import_team_logo(lang: &LanguageIdentifier, profile: usize) -> Action {
+    let stay = Action::SelectBrother(Some(profile));
+    let title = t!(lang, "brother-logo-import-title");
+    let Some(path) = rfd::FileDialog::new().set_title(&title).add_filter("PNG", &["png"]).pick_file() else {
+        return stay;
+    };
+    let file = path.display().to_string();
+    let picture = match ::image::open(&path) {
+        Ok(p) => p.to_rgba8(),
+        Err(e) => {
+            logo_warning(&title, t!(lang, "brother-logo-bad-file", file = file, error = e.to_string()));
+            return stay;
+        }
+    };
+    let (w, h) = picture.dimensions();
+    if (w, h) != EMBLEM_SIZE {
+        logo_warning(&title, t!(lang, "brother-logo-bad-size", width = w as i64, height = h as i64));
+        return stay;
+    }
+    let rgba = picture.into_raw();
+    match encode_emblem(&rgba) {
+        Ok(_) => Action::Game(Arc::new(SetProfileEmblem(profile, rgba))),
+        Err(EmblemError::Colors(n)) => {
+            logo_warning(&title, t!(lang, "brother-logo-too-many-colors", count = n as i64));
+            stay
+        }
+        Err(EmblemError::Size(w, h)) => {
+            logo_warning(&title, t!(lang, "brother-logo-bad-size", width = w as i64, height = h as i64));
+            stay
+        }
+    }
+}
+
+/// Ask where to save the profile's Team logo and write it there as a
+/// 40x48 PNG, transparent where the game draws nothing.
+fn export_team_logo(lang: &LanguageIdentifier, profile: usize, name: &str, rgba: &[u8]) -> Action {
+    let stay = Action::SelectBrother(Some(profile));
+    let title = t!(lang, "brother-logo-export-title");
+    let base: String = name.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect();
+    let base = base.trim();
+    let file_name = if base.is_empty() { "Team logo.png".to_owned() } else { format!("{base} Team logo.png") };
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(&title)
+        .add_filter("PNG", &["png"])
+        .set_file_name(&file_name)
+        .save_file()
+    else {
+        return stay;
+    };
+    let (w, h) = EMBLEM_SIZE;
+    let saved = ::image::RgbaImage::from_raw(w, h, rgba.to_vec())
+        .ok_or_else(|| "bad picture size".to_owned())
+        .and_then(|p| p.save_with_format(&path, ::image::ImageFormat::Png).map_err(|e| e.to_string()));
+    if let Err(error) = saved {
+        logo_warning(&title, t!(lang, "brother-logo-export-failed", file = path.display().to_string(), error = error));
+    }
+    stay
 }
 
 /// A cart picture at one screen pixel per picture pixel, whatever the
@@ -1398,7 +1488,7 @@ fn page<'a>(
     }
     let fields = fields.extend([
         field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), team_input(lang, save, profile)),
-        field_row(t!(lang, "brother-field-team-logo"), t!(lang, "brother-hint-team-logo"), team_logo(save, profile, 2.0)),
+        field_row(t!(lang, "brother-field-team-logo"), t!(lang, "brother-hint-team-logo"), team_logo_input(lang, save, profile)),
         field_row(
             t!(lang, "brother-field-purpose"),
             chars(ProfileText::Purpose),
