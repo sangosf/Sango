@@ -735,6 +735,8 @@ pub struct OpponentNoise {
 /// Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo, Crown, Wolf and Rogue.
 const PROFILE_NOISE: usize = 0x68;
 pub const NUM_NOISE_FORMS: u8 = 12;
+/// Noise form 11, Rogue: Mega Man can't have Brothers or Opponent Noise with it.
+const NOISE_ROGUE: u8 = 11;
 /// Gemini Noise, the only form the tag cards are used with.
 const GEMINI_NOISE: u8 = 4;
 
@@ -1760,6 +1762,13 @@ impl Save {
             || (1..=6).filter(|&s| s != slot && self.brother_kind(s) == 3).count() < MAX_SERVER_SLOTS
     }
 
+    /// Whether Brother slot `slot` can be made a real Brother (kind 2) or
+    /// an Opponent Noise (kind 4): it is one already, or Mega Man doesn't
+    /// have Rogue Noise, which the game allows neither with.
+    pub fn brother_slot_allowed(&self, slot: usize) -> bool {
+        matches!(self.brother_kind(slot), 2 | 4) || self.profile_noise(0) != NOISE_ROGUE
+    }
+
     /// A copy of profile `profile` (0 Mega Man's, 1-6 a Brother slot's)
     /// for [`Save::paste_brother`]: the slot's kind and what it holds
     /// (Mega Man's as a real Brother's), then the whole profile.
@@ -1778,10 +1787,14 @@ impl Save {
 
     /// Whether [`Save::paste_brother`] can put `copy` in slot `slot`:
     /// Mega Man's profile (0), or a Brother slot, a server only while the
-    /// slot can be one.
+    /// slot can be one, a real Brother or Opponent Noise only while Mega
+    /// Man isn't Rogue.
     pub fn can_paste_brother(&self, slot: usize, copy: &[u8]) -> bool {
         copy.len() == COPY_HEADER + PROFILE_SIZE
-            && (slot == 0 || (1..=6).contains(&slot) && (copy[0] != 3 || self.server_slot_free(slot)))
+            && (slot == 0
+                || (1..=6).contains(&slot)
+                    && (copy[0] != 3 || self.server_slot_free(slot))
+                    && (!matches!(copy[0], 2 | 4) || self.brother_slot_allowed(slot)))
     }
 
     /// Paste a copy over Mega Man's own profile: everything but what is
