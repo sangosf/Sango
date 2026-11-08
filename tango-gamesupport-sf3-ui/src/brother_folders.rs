@@ -18,7 +18,7 @@ use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
+    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
     Action, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -284,16 +284,21 @@ fn brothers_pane<'a>(
     let tally = |class: ChipClass| limit_caption(format!("{} / {}", count(class), brothers.len()), false);
     let header = container(
         row![
-            text(t!(lang, "sf3-brother-folders-mega")).size(TEXT_BODY),
-            tally(ChipClass::Mega),
-            text(t!(lang, "sf3-brother-folders-giga")).size(TEXT_BODY),
-            tally(ChipClass::Giga),
-            // The spare width: it wraps before anything else does.
-            text(t!(lang, "sf3-brother-folders-fill-tip"))
-                .size(TEXT_CAPTION)
-                .style(muted_text_style)
-                .width(Fill)
-                .align_x(iced::alignment::Horizontal::Right),
+            baseline_row([
+                text(t!(lang, "sf3-brother-folders-mega")).size(TEXT_BODY).into(),
+                caption_on_baseline(tally(ChipClass::Mega)),
+                text(t!(lang, "sf3-brother-folders-giga")).size(TEXT_BODY).into(),
+                caption_on_baseline(tally(ChipClass::Giga)),
+                // The spare width: it wraps before anything else does.
+                caption_on_baseline(
+                    text(t!(lang, "sf3-brother-folders-fill-tip"))
+                        .size(TEXT_CAPTION)
+                        .style(muted_text_style)
+                        .width(Fill)
+                        .align_x(iced::alignment::Horizontal::Right),
+                ),
+            ])
+            .width(Fill),
             clear_all,
         ]
         .spacing(8)

@@ -20,7 +20,7 @@ use iced::widget::{button, column, container, mouse_area, row, scrollable, stack
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
+    baseline_row, caption_on_baseline, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
     remove_button, reorder_list, tooltip_style, Action, DragEvent, State,
 };
 use lucide_icons::Icon;
@@ -266,12 +266,10 @@ fn count_caption<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) ->
 
 fn header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Element<'a, Action> {
     container(
-        row![
-            text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY),
-            count_caption(lang, save, order)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+        baseline_row([
+            text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY).into(),
+            caption_on_baseline(count_caption(lang, save, order)),
+        ]),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING)
@@ -581,10 +579,15 @@ fn library_row<'a>(
 ) -> Element<'a, Action> {
     let inner = row![
         art_cell(loaded, purpose),
-        text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).width(Fill),
-        text(purpose_effect(lang, cart, purpose).unwrap_or_default())
-            .size(TEXT_CAPTION)
-            .style(muted_text_style)
+        baseline_row([
+            text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).width(Fill).into(),
+            caption_on_baseline(
+                text(purpose_effect(lang, cart, purpose).unwrap_or_default())
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style),
+            ),
+        ])
+        .width(Fill),
     ]
     .spacing(8)
     .height(Length::Fixed(ROW_HEIGHT))

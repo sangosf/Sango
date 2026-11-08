@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
+    baseline_row, caption_on_baseline, clear_all_button, drag_handle, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
     remove_button, reorder_list, sorted_library_header, AbilitySort, Action, DragEvent, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -162,7 +162,7 @@ fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> E
         wave.into()
     };
     row![
-        limit_caption(
+        caption_on_baseline(limit_caption(
             t!(
                 lang,
                 "ability-edit-count",
@@ -170,13 +170,11 @@ fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> E
                 limit = NUM_ABILITY_SLOTS as i64
             ),
             false
-        ),
-        row![text(t!(lang, "ability-link-power")).size(TEXT_BODY), wave]
-            .spacing(6)
-            .align_y(Alignment::Center),
+        )),
+        baseline_row([text(t!(lang, "ability-link-power")).size(TEXT_BODY).into(), caption_on_baseline(wave)]).spacing(6),
     ]
     .spacing(12)
-    .align_y(Alignment::Center)
+    .align_y(Alignment::Start)
     .into()
 }
 

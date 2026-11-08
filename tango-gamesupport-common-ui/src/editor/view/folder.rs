@@ -295,10 +295,7 @@ pub fn render_folder_edit<'a>(
         ),
         filled < folder_size && chips_view.folder_checked(folder_idx),
     );
-    let mut header_row = row![
-        text(t!(lang, "folder-edit-folder")).size(TEXT_BODY),
-        count,
-    ]
+    let mut header_row = row![baseline_row([text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into(), caption_on_baseline(count)])]
     .spacing(8)
     .align_y(Alignment::Center);
     // Picking a sort re-orders the folder itself, as the game's does.

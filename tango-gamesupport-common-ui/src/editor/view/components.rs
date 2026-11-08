@@ -280,14 +280,66 @@ pub fn editor_header<'a>(
     extras: Vec<Element<'a, Action>>,
     clear_action: Action,
 ) -> Element<'a, Action> {
-    let mut header = row![text(title).size(TEXT_BODY)].spacing(8).align_y(Alignment::Center);
-    for extra in extras {
-        header = header.push(extra);
-    }
-    header = header
+    let title: Element<'a, Action> = text(title).size(TEXT_BODY).into();
+    let header = row![baseline_row(std::iter::once(title).chain(extras.into_iter().map(caption_on_baseline)))]
+        .spacing(8)
+        .align_y(Alignment::Center)
         .push(Space::new().width(Fill))
         .push(clear_all_button(lang, clear_action));
     container(header).width(Fill).padding(style::HEADER_PADDING).into()
+}
+
+/// Texts of different sizes on one line, on one baseline: their tops
+/// lined up, every smaller text lowered by [`on_baseline`]. A line that
+/// also holds buttons, ticks or pictures keeps those centred and puts
+/// just its texts in one of these.
+///
+/// Why it takes more than an alignment: the font (Noto Sans) is taller
+/// than iced's line box (ascender + descender 1.36 em, line 1.3 em) and
+/// is centred in it, so centred or bottom-aligned texts of different
+/// sizes land up to a pixel apart. On top of that, the renderer
+/// (cryoglyph) puts a text's baseline at its top cut down to a whole
+/// screen pixel plus its in-line baseline rounded to one, each on its
+/// own, so even two equal baselines can come out a pixel apart. Tops
+/// that differ by a whole number of screen pixels are cut down alike,
+/// so [`on_baseline`] lowers a smaller text by exactly the whole screen
+/// pixels between the two rounded in-line baselines.
+pub fn baseline_row<'a, M: 'a>(parts: impl IntoIterator<Item = Element<'a, M>>) -> iced::widget::Row<'a, M> {
+    iced::widget::Row::with_children(parts).spacing(8).align_y(Alignment::Start)
+}
+
+/// Where a text's baseline sits below the top of its line box, per pixel
+/// of font size: cosmic-text centres the font's ascender + descender in
+/// the 1.3 em line box, so 0.65 em plus half of ascender minus descender.
+/// Noto Sans: ascender 2189 and descender 600 of 2048 units (hhea; OS/2
+/// the same).
+pub const BASELINE_DEPTH: f32 = 0.65 + (2189.0 / 2048.0 - 600.0 / 2048.0) / 2.0;
+
+/// How far to lower `small_size` text so that it sits on the baseline of
+/// `big_size` text whose top is level with it: whole screen pixels (see
+/// [`baseline_row`]), in logical pixels.
+pub fn baseline_drop(small_size: f32, big_size: f32) -> f32 {
+    let scale = crate::widgets::pixel_scale();
+    let screen = |size: f32| (size * BASELINE_DEPTH * scale).round();
+    // A hair over, so float error can't cut the lowered top down a pixel.
+    ((screen(big_size) - screen(small_size)).max(0.0) + 0.001) / scale
+}
+
+/// `small` (text of `small_size`), lowered onto the baseline of
+/// `big_size` text beside it in a [`baseline_row`] (or any line whose tops
+/// are lined up).
+pub fn on_baseline<'a, M: 'a>(small: impl Into<Element<'a, M>>, small_size: f32, big_size: f32) -> Element<'a, M> {
+    container(small)
+        .padding(iced::Padding {
+            top: baseline_drop(small_size, big_size),
+            ..iced::Padding::ZERO
+        })
+        .into()
+}
+
+/// [`on_baseline`] for the usual pair: caption-size text beside body text.
+pub fn caption_on_baseline<'a, M: 'a>(small: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    on_baseline(small, TEXT_CAPTION, TEXT_BODY)
 }
 
 /// Caption text that turns danger-red when an editor budget is blown
@@ -585,15 +637,16 @@ pub fn tooltip_style(_theme: &iced::Theme) -> container::Style {
 /// that shows one of its own reaches for this rather than restyling the
 /// pair.
 pub fn stat<M: 'static>(label: String, value: String) -> Element<'static, M> {
-    row![
-        text(label)
-            .size(TEXT_CAPTION)
-            .style(muted_text_style)
-            .wrapping(text::Wrapping::None),
-        text(value).size(TEXT_BODY).wrapping(text::Wrapping::None),
-    ]
+    baseline_row([
+        caption_on_baseline(
+            text(label)
+                .size(TEXT_CAPTION)
+                .style(muted_text_style)
+                .wrapping(text::Wrapping::None),
+        ),
+        text(value).size(TEXT_BODY).wrapping(text::Wrapping::None).into(),
+    ])
     .spacing(5)
-    .align_y(Alignment::End)
     .into()
 }
 

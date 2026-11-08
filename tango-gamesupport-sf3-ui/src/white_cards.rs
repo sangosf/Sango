@@ -17,7 +17,7 @@ use iced::advanced::{renderer, Renderer as _};
 use iced::{mouse, Alignment, ContentFit, Element, Fill, Length, Rectangle, Vector};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
+    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
     sorted_library_header, Action, State, WhiteCardSort,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -440,13 +440,18 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let clear_all = clear_all_button(lang, set_white_cards(holders.map(|p| (p, 0)).collect()));
     let profiles_header = container(
         row![
-            text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY),
-            // The spare width: it wraps before anything else does.
-            text(t!(lang, "white-cards-fill-tip"))
-                .size(TEXT_CAPTION)
-                .style(muted_text_style)
-                .width(Fill)
-                .align_x(iced::alignment::Horizontal::Right),
+            baseline_row([
+                text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY).into(),
+                // The spare width: it wraps before anything else does.
+                caption_on_baseline(
+                    text(t!(lang, "white-cards-fill-tip"))
+                        .size(TEXT_CAPTION)
+                        .style(muted_text_style)
+                        .width(Fill)
+                        .align_x(iced::alignment::Horizontal::Right),
+                ),
+            ])
+            .width(Fill),
             clear_all
         ]
         .spacing(8)

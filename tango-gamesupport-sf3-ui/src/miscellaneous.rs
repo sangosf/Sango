@@ -14,7 +14,7 @@ use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    edit_choice, edit_field, edit_number_field, placeholder, Action, EditState, State,
+    caption_on_baseline, edit_choice, edit_field, edit_number_field, placeholder, Action, EditState, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -314,18 +314,22 @@ fn opponent_noise<'a>(
                     .into()
                 }
                 None if owned => row![
-                    number,
+                    caption_on_baseline(number),
                     text(record.name.clone()).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
                     text(noise_label(lang, record.noise)).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
-                    text(t!(lang, "sf3-items-white-card")).size(TEXT_CAPTION).style(muted_text_style),
+                    caption_on_baseline(text(t!(lang, "sf3-items-white-card")).size(TEXT_CAPTION).style(muted_text_style)),
                     text(set_label(record.white_card)).size(TEXT_BODY),
-                    text(white_card_names(loaded, cart, record.white_card))
-                        .size(TEXT_CAPTION)
-                        .style(muted_text_style)
-                        .width(Fill),
+                    caption_on_baseline(
+                        text(white_card_names(loaded, cart, record.white_card))
+                            .size(TEXT_CAPTION)
+                            .style(muted_text_style)
+                            .width(Fill),
+                    ),
                 ]
                 .spacing(10)
-                .align_y(Alignment::Center)
+                // Texts only: the small ones on the big ones' baseline
+                // (see `baseline_row`).
+                .align_y(Alignment::Start)
                 .into(),
                 None => row![number, text(t!(lang, "sf3-items-empty")).size(TEXT_BODY).style(muted_text_style)]
                     .spacing(10)

@@ -14,7 +14,7 @@ use sweeten::widget::text_input;
 use iced::{Alignment, Element, Fill, Length, Theme};
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{edit_number_field, Action, EditState};
+use tango_gamesupport_common_ui::editor::view::{baseline_row, caption_on_baseline, edit_number_field, Action, EditState};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -131,9 +131,11 @@ fn boss_row<'a>(
         Some((base, bonus)) => {
             let total = text((base + bonus).to_string()).size(TEXT_BODY);
             if bonus > 0 {
-                row![total, text(format!("({base}+{bonus})")).size(TEXT_CAPTION).style(muted_text_style)]
-                    .spacing(4)
-                    .align_y(Alignment::Center)
+                baseline_row([
+                    total.into(),
+                    caption_on_baseline(text(format!("({base}+{bonus})")).size(TEXT_CAPTION).style(muted_text_style)),
+                ])
+                .spacing(4)
                     .into()
             } else {
                 total.into()
@@ -159,9 +161,11 @@ fn boss_row<'a>(
         row![
             text(boss.name.clone()).size(TEXT_BODY).width(Fill),
             tip(
-                row![text(t!(lang, "sf3-records-damage")).size(TEXT_CAPTION).style(muted_text_style), damage]
-                    .spacing(6)
-                    .align_y(Alignment::Center),
+                baseline_row([
+                    caption_on_baseline(text(t!(lang, "sf3-records-damage")).size(TEXT_CAPTION).style(muted_text_style)),
+                    damage,
+                ])
+                .spacing(6),
                 t!(lang, "sf3-records-damage-tip", card = card_name),
             ),
         ]
@@ -217,9 +221,9 @@ fn rankings<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecord) 
 }
 
 fn ranking_line<'a>(rank: String, name: String, owner: Option<String>, time: u32) -> Element<'a, Action> {
-    let mut who = row![text(name).size(TEXT_BODY)].spacing(8).align_y(Alignment::Center);
+    let mut who = baseline_row([text(name).size(TEXT_BODY).into()]);
     if let Some(owner) = owner {
-        who = who.push(text(owner).size(TEXT_CAPTION).style(muted_text_style));
+        who = who.push(caption_on_baseline(text(owner).size(TEXT_CAPTION).style(muted_text_style)));
     }
     row![
         text(rank).size(TEXT_BODY).width(Length::Fixed(28.0)),
@@ -386,15 +390,13 @@ pub fn render<'a>(
             column![
                 row![
                     text(side_title).size(TEXT_BODY),
-                    // Top-aligned, nudged down to sit on the title's line: the
-                    // note wraps in a narrow pane, and a centred two-line
-                    // note sits above it.
-                    container(
+                    // Top-aligned, its first line on the title's baseline:
+                    // the note wraps in a narrow pane.
+                    caption_on_baseline(
                         text(if edit.is_some() { t!(lang, "sf3-records-times-cap") } else { String::new() })
                             .size(TEXT_CAPTION)
                             .style(muted_text_style),
-                    )
-                    .padding(iced::Padding { top: (TEXT_BODY - TEXT_CAPTION) * 1.3 / 2.0 + 0.5, ..Default::default() }),
+                    ),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Start),
