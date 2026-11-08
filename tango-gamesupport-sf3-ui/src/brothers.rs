@@ -414,7 +414,13 @@ fn card<'a>(
     let body = row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center);
     let body: Element<'a, Action> = if centred { container(body).center_y(Fill).into() } else { body.into() };
     let mut layers = stack![body].width(Fill).height(Fill);
+    // An empty slot says so across its middle, in big gray letters.
     let empty = profile >= 1 && matches!(save.brother_slot(profile), BrotherSlot::Empty);
+    if empty {
+        layers = layers.push(
+            container(text(t!(lang, "brother-no-access")).size(EMPTY_TEXT_SIZE).style(muted_text_style)).center(Fill),
+        );
+    }
     // A server slot has no Noise form; its server takes that place. An
     // empty slot shows none.
     let top_right: Element<'a, Action> = match (profile, save.brother_slot(profile.max(1))) {
@@ -459,6 +465,9 @@ fn card<'a>(
     ]
     .into()
 }
+
+/// The size of an empty slot's "NO ACCESS".
+const EMPTY_TEXT_SIZE: f32 = 24.0;
 
 /// A washed-out layer over what it is stacked on (a switched-off
 /// Brother card), corners rounded like a pane's.
@@ -608,7 +617,7 @@ fn brother_card<'a>(
             let kind = save.brother_kind(slot);
             let lines = vec![
                 title,
-                text(format!("— {}", kind_label(lang, kind))).size(TEXT_BODY).style(muted_text_style).into(),
+                text(kind_label(lang, kind)).size(TEXT_BODY).style(muted_text_style).into(),
             ];
             card(None, vec![], lines)
         }

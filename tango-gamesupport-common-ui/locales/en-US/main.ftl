@@ -303,6 +303,7 @@ brother-slot = Brother { $slot }
 brother-player = Player
 brother-no-name = (no name)
 brother-slot-empty = Empty
+brother-no-access = NO ACCESS
 brother-slot-pending = Pending
 brother-slot-brother = Brother
 brother-slot-server = BCD Access Port
