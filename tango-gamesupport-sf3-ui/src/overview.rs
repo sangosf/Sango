@@ -18,6 +18,7 @@ use tango_gamesupport_common_ui::editor::view::{
     caption_on_baseline, edit_choice, edit_number_field, editor_pane, folder, placeholder, tooltip_style, Action, EditState,
     State, Tab,
 };
+use tango_gamesupport_common_ui::editor::view::tab_icon;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -118,7 +119,7 @@ fn panel<'a>(
     right: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
     // A caption beside the title sits on its baseline (see `baseline_row`).
-    let mut head = row![text(title.clone()).size(TEXT_BODY)].spacing(8).align_y(Alignment::Start);
+    let mut head = row![tab_title(title.clone(), tab)].spacing(8).align_y(Alignment::Start);
     if let Some(extra) = extra {
         head = head.push(caption_on_baseline(extra));
     }
@@ -126,10 +127,36 @@ fn panel<'a>(
     panel_with_head(head, body, fold, bit, right)
 }
 
+/// A section's title after its tab's icon (the tab strip's), both
+/// body size so the head keeps its height.
+fn tab_title<'a>(title: String, tab: Tab) -> Element<'a, Action> {
+    row![tab_icon(tab).widget().size(TEXT_BODY), text(title).size(TEXT_BODY)]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 /// A "Go to <tab>" button for a section's head, on the chevron's plate
 /// and as tall as the title line: it opens the section's own tab.
 fn go_to<'a>(lang: &LanguageIdentifier, tab_name: String, tab: Tab) -> Element<'a, Action> {
-    iced::widget::button(text(t!(lang, "sf3-overview-go-to", tab = tab_name)).size(TEXT_CAPTION))
+    go_to_button(text(t!(lang, "sf3-overview-go-to", tab = tab_name)).size(TEXT_CAPTION).into(), tab)
+}
+
+/// [`go_to`] with the tab's icon in the button before the text, for a
+/// tab the section doesn't name (the Brothers' White Cards and Brother
+/// Folders, the Param list's Abilities and Noise Cards).
+fn go_to_with_icon<'a>(lang: &LanguageIdentifier, tab_name: String, tab: Tab) -> Element<'a, Action> {
+    let content = row![
+        tab_icon(tab).widget().size(TEXT_CAPTION),
+        text(t!(lang, "sf3-overview-go-to", tab = tab_name)).size(TEXT_CAPTION),
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    go_to_button(content.into(), tab)
+}
+
+fn go_to_button<'a>(content: Element<'a, Action>, tab: Tab) -> Element<'a, Action> {
+    iced::widget::button(content)
         .on_press(Action::SelectTab(tab))
         .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 8.0])
         .style(dropdown_plate)
@@ -554,10 +581,9 @@ fn abilities_frame<'a>(
 ) -> Element<'a, Action> {
     // Hidden: one line, the two sections' titles and the button.
     if fold.hidden(ABILITIES_SECTION) {
-        let titles = t!(lang, "sf3-overview-abilities-noise-cards");
         return container(
             row![
-                text(titles).size(TEXT_BODY),
+                abilities_noise_title(lang),
                 go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
                 go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
                 Space::new().width(Fill),
@@ -588,6 +614,19 @@ fn abilities_frame<'a>(
         .width(Fill)
         .style(widgets::pane)
         .into()
+}
+
+/// "Abilities & Noise Cards", each after its tab's icon, for the frame
+/// while hidden.
+fn abilities_noise_title<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    row![
+        tab_title(t!(lang, "save-tab-abilities"), Tab::Abilities),
+        text(t!(lang, "sf3-overview-and")).size(TEXT_BODY),
+        tab_title(t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// The space between the abilities' columns, and between them and the
@@ -638,9 +677,14 @@ fn abilities_layout<'a>(
         // The Param list stands for both sections: their Go to buttons
         // after its title.
         let head = row![
-            text(t!(lang, "sf3-overview-param")).size(TEXT_BODY),
-            go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
-            go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
+            row![
+                lucide_icons::Icon::LayoutList.widget().size(TEXT_BODY),
+                text(t!(lang, "sf3-overview-param")).size(TEXT_BODY),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+            go_to_with_icon(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
+            go_to_with_icon(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -815,7 +859,7 @@ fn abilities_section<'a>(
     column![
         // On one baseline, as in a panel's head.
         row![
-            text(t!(lang, "save-tab-abilities")).size(TEXT_BODY),
+            tab_title(t!(lang, "save-tab-abilities"), Tab::Abilities),
             caption_on_baseline(total),
             go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
         ]
@@ -893,7 +937,7 @@ fn noise_section<'a>(
         .align_y(Alignment::Center);
         list = list.push(container(dimmed_if(hand_row.into(), !on)).padding([4, 0]));
     }
-    let mut head = row![text(t!(lang, "save-tab-noise-cards")).size(TEXT_BODY)]
+    let mut head = row![tab_title(t!(lang, "save-tab-noise-cards"), Tab::NoiseCards)]
         .spacing(8)
         .align_y(Alignment::Start);
     if let Some(off) = off_mark(lang, on) {
@@ -1237,8 +1281,8 @@ fn brothers_panel<'a>(
     }
     // The tabs of what Brothers bring, before the chevron.
     let right = vec![
-        go_to(lang, t!(lang, "save-tab-white-cards"), Tab::WhiteCards),
-        go_to(lang, t!(lang, "save-tab-brother-folders"), Tab::BrotherFolders),
+        go_to_with_icon(lang, t!(lang, "save-tab-white-cards"), Tab::WhiteCards),
+        go_to_with_icon(lang, t!(lang, "save-tab-brother-folders"), Tab::BrotherFolders),
     ];
     panel(t!(lang, "save-tab-brothers"), None, list.into(), fold, BROTHERS_SECTION, Tab::Brothers, right)
 }
@@ -1296,7 +1340,7 @@ fn folder_panel<'a>(
             TEXT_CAPTION,
         );
         let head = row![
-            text(t!(lang, "save-tab-folder")).size(TEXT_BODY),
+            tab_title(t!(lang, "save-tab-folder"), Tab::Folder),
             picker,
             go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
         ]

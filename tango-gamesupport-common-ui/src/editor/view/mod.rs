@@ -84,8 +84,9 @@ fn tab_scrollbar(theme: &iced::Theme, status: iced::widget::scrollable::Status) 
     style
 }
 
-/// Per-tab Lucide icon glyph used by the tab strip in [`view`].
-fn tab_icon(tab: Tab) -> lucide_icons::Icon {
+/// Per-tab Lucide icon glyph used by the tab strip in [`view`] (and
+/// Star Force 3's Overview section heads).
+pub fn tab_icon(tab: Tab) -> lucide_icons::Icon {
     use lucide_icons::Icon;
     match tab {
         Tab::Cover => Icon::Eye,
