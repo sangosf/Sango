@@ -908,7 +908,7 @@ fn with_copy_paste<'a>(
 
 /// The room between the Brother screen's columns, which the team bars
 /// cross.
-const SCREEN_GAP: f32 = 64.0;
+const SCREEN_GAP: f32 = 24.0;
 /// How thick a team bar is, its dark edges included.
 const TEAM_BAR_WIDTH: f32 = 12.0;
 /// The team bars' colors, the game's Brother screen's: the red and its
