@@ -27,7 +27,7 @@ use tango_gamesupport_sf3_dataview::edit::{
 };
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
-    encode_emblem, BrotherSlot, EmblemError, ProfileNumber, ProfileText, Save, Version, EMBLEM_SIZE, FIRST_METEOR_SERVER, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
+    encode_emblem, BrotherSlot, EmblemError, ProfileNumber, ProfileText, Save, Version, EMBLEM_SIZE, FIRST_METEOR_SERVER, MAX_SERVER_SLOTS, NUM_NOISE_FORMS, NUM_OPPONENT_NOISE,
     NUM_SERVERS, OPPONENT_NOISE_FORMS,
 };
 use tango_gamesupport_sf3_dataview::version_icons;
@@ -86,6 +86,13 @@ fn caption_with_signs<'a>(caption_text: String, signs: Vec<Element<'a, Action>>)
         return caption(caption_text);
     }
     row![caption(caption_text)].extend(signs).spacing(4).align_y(Alignment::Center).into()
+}
+
+/// Whether the save holds more BCD Access Port slots than the game's
+/// [`MAX_SERVER_SLOTS`] (Sango won't add one past it, but a save can be
+/// edited by hand).
+fn too_many_servers(save: &Save) -> bool {
+    (1..=6).filter(|&s| matches!(save.brother_slot(s), BrotherSlot::Server(_))).count() > MAX_SERVER_SLOTS
 }
 
 /// A small red warning sign, `reason` on hover.
@@ -760,6 +767,9 @@ fn brother_card<'a>(
     }
     if rogue_player_with_brothers(save) && brother_or_opponent(save, slot) {
         signs.push(rogue_player_warning(lang));
+    }
+    if matches!(save.brother_slot(slot), BrotherSlot::Server(_)) && too_many_servers(save) {
+        signs.push(warning_sign(t!(lang, "brother-hint-too-many-servers", max = MAX_SERVER_SLOTS as i64)));
     }
     let title = caption_with_signs(t!(lang, "brother-slot", slot = slot as i64), signs);
     let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
