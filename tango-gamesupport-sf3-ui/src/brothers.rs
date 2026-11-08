@@ -1529,9 +1529,10 @@ fn slot_kind_input<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> E
     if !save.server_slot_free(slot) {
         kinds.retain(|&k| k != SERVER);
     }
-    // A Rogue Mega Man can't have Brothers or Opponent Noise.
-    if !save.brother_slot_allowed(slot) {
-        kinds.retain(|&k| k != REAL_BROTHER && k != OPPONENT_NOISE);
+    // A Rogue Mega Man can't have Brothers or Opponent Noise: neither is
+    // offered, but a slot that already is one keeps its own, in its place.
+    if rogue_player(save) {
+        kinds.retain(|&k| k == current || (k != REAL_BROTHER && k != OPPONENT_NOISE));
     }
     if !kinds.contains(&current) {
         kinds.push(current);
