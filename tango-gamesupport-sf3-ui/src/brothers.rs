@@ -906,6 +906,193 @@ fn with_copy_paste<'a>(
     }
 }
 
+/// The room between the Brother screen's columns, which the team lines
+/// cross.
+const SCREEN_GAP: f32 = 40.0;
+/// How thick a team line is, in screen pixels.
+const TEAM_LINE_PX: f32 = 2.0;
+
+/// The Brother screen's three columns (`screen`: Brothers 1-3, Mega Man,
+/// Brothers 4-6) with a line from each card in `linked` (slots 1-6) to
+/// Mega Man's: out of the card's inner side to the middle of the gap,
+/// along it to the height of Mega Man's card's middle and into it, so
+/// one side's lines share a trunk. Drawn under the cards.
+fn team_lines<'a>(columns: impl Into<Element<'a, Action>>, linked: [bool; 6]) -> Element<'a, Action> {
+    Element::new(TeamLines { content: columns.into(), linked })
+}
+
+struct TeamLines<'a> {
+    content: Element<'a, Action>,
+    linked: [bool; 6],
+}
+
+/// The bounds of the first card (a node [`CARD_WIDTH`] wide) in `layout`,
+/// looking from the outside in: a card with its copy and paste buttons is
+/// wider, the card itself is next.
+fn card_bounds(layout: iced::advanced::Layout<'_>) -> Option<iced::Rectangle> {
+    let b = layout.bounds();
+    if (b.width - CARD_WIDTH).abs() < 0.5 {
+        return Some(b);
+    }
+    layout.children().find_map(card_bounds)
+}
+
+impl TeamLines<'_> {
+    /// Draw the lines for the columns' `row` layout.
+    fn draw_lines(&self, renderer: &mut iced::Renderer, theme: &iced::Theme, row: iced::advanced::Layout<'_>) {
+        use iced::advanced::Renderer as _;
+        let columns: Vec<_> = row.children().collect();
+        let [left, middle, right] = columns[..] else {
+            return;
+        };
+        let Some(mega_man) = card_bounds(middle) else {
+            return;
+        };
+        let scale = widgets::pixel_scale();
+        let snap = |v: f32| (v * scale).round() / scale;
+        let thick = TEAM_LINE_PX / scale;
+        let color = theme.palette().primary;
+        let mut quad = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            let (x0, x1) = (snap(x0.min(x1)), snap(x0.max(x1)));
+            let (y0, y1) = (snap(y0.min(y1)), snap(y0.max(y1)));
+            let bounds = iced::Rectangle {
+                x: x0,
+                y: y0,
+                width: (x1 - x0).max(thick),
+                height: (y1 - y0).max(thick),
+            };
+            renderer.fill_quad(iced::advanced::renderer::Quad { bounds, ..Default::default() }, color);
+        };
+        let my = mega_man.center_y() - thick / 2.0;
+        for (column, first, left_side) in [(left, 0, true), (right, 3, false)] {
+            let into = if left_side { mega_man.x } else { mega_man.x + mega_man.width };
+            // The trunk's x and the span it covers.
+            let mut trunk: Option<(f32, f32, f32)> = None;
+            for (i, card) in column.children().filter_map(card_bounds).enumerate() {
+                if !self.linked.get(first + i).copied().unwrap_or(false) {
+                    continue;
+                }
+                let out = if left_side { card.x + card.width } else { card.x };
+                let mid = (out + into) / 2.0;
+                let y = card.center_y() - thick / 2.0;
+                quad(out, y, mid, y);
+                let (lo, hi) = trunk.map_or((y, y), |(_, lo, hi)| (lo.min(y), hi.max(y)));
+                trunk = Some((mid, lo, hi));
+            }
+            if let Some((mid, lo, hi)) = trunk {
+                quad(mid, lo.min(my), mid, hi.max(my) + thick);
+                quad(mid, my, into, my);
+            }
+        }
+    }
+}
+
+impl iced::advanced::Widget<Action, iced::Theme, iced::Renderer> for TeamLines<'_> {
+    fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+        vec![iced::advanced::widget::Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> iced::Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> iced::Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        let child = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        iced::advanced::layout::Node::with_children(child.size(), vec![child])
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        let Some(row) = layout.children().next() else {
+            return;
+        };
+        self.draw_lines(renderer, theme, row);
+        self.content
+            .as_widget()
+            .draw(&tree.children[0], renderer, theme, style, row, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        if let Some(row) = layout.children().next() {
+            self.content.as_widget_mut().operate(&mut tree.children[0], row, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Action>,
+        viewport: &iced::Rectangle,
+    ) {
+        if let Some(row) = layout.children().next() {
+            self.content
+                .as_widget_mut()
+                .update(&mut tree.children[0], event, row, cursor, renderer, clipboard, shell, viewport);
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+        renderer: &iced::Renderer,
+    ) -> iced::mouse::Interaction {
+        layout.children().next().map_or(iced::mouse::Interaction::None, |row| {
+            self.content
+                .as_widget()
+                .mouse_interaction(&tree.children[0], row, cursor, viewport, renderer)
+        })
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &iced::Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, Action, iced::Theme, iced::Renderer>> {
+        let row = layout.children().next()?;
+        self.content
+            .as_widget_mut()
+            .overlay(&mut tree.children[0], row, renderer, viewport, translation)
+    }
+}
+
 /// The Brother screen. With `editing`, each card has a Noise form picker
 /// and a pen button (its page), and copy and paste buttons outside it:
 /// left of Brothers 1-3, right of 4-6, under Mega Man.
@@ -925,15 +1112,22 @@ fn screen<'a>(
     let side = |slots: [usize; 3], beside: Beside| {
         column(slots.map(|s| wrap(s, brother_card(lang, save, cart, s, editing), beside))).spacing(12)
     };
-    container(
+    // A real Brother on Mega Man's team (the game's team bonus test) gets
+    // a line to his card.
+    let linked = std::array::from_fn(|i| {
+        let slot = i + 1;
+        matches!(save.brother_slot(slot), BrotherSlot::Brother) && save.on_players_team(slot)
+    });
+    container(team_lines(
         row![
             side([1, 2, 3], Beside::Left),
             container(wrap(0, mega_man_card(lang, save, cart, editing), Beside::Below)).center_y(Length::Shrink),
             side([4, 5, 6], Beside::Right),
         ]
-        .spacing(24)
+        .spacing(SCREEN_GAP)
         .align_y(Alignment::Center),
-    )
+        linked,
+    ))
     .center_x(Fill)
     .padding(16)
     .into()
