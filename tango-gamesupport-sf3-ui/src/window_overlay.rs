@@ -1,13 +1,15 @@
 //! A screen of its own: content drawn over the whole app window, the way
 //! a launched game takes the window, instead of inside its tab. The
 //! widget itself takes no room where it sits; its content lives in an
-//! overlay laid out at the window's size, on the theme's background, and
-//! takes the window's mouse events so nothing under it reacts.
+//! overlay laid out at the window's size, on the editor's plate color
+//! (what the tab body stands on), and takes the window's mouse events so
+//! nothing under it reacts.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
 use iced::advanced::{overlay, renderer, Clipboard, Renderer as _, Shell};
 use iced::{mouse, Element, Event, Length, Rectangle, Size, Vector};
+use tango_gamesupport_common_ui::widgets;
 
 /// `content` over the whole window, see the module docs.
 pub fn window_overlay<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -87,7 +89,7 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Screen<
         let bounds = layout.bounds();
         renderer.fill_quad(
             renderer::Quad { bounds, ..Default::default() },
-            theme.palette().background,
+            widgets::plate_color(theme),
         );
         if let Some(child) = layout.children().next() {
             self.content
