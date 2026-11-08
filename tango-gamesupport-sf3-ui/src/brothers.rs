@@ -414,8 +414,11 @@ fn card<'a>(
     let body = row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center);
     let body: Element<'a, Action> = if centred { container(body).center_y(Fill).into() } else { body.into() };
     let mut layers = stack![body].width(Fill).height(Fill);
-    // A server slot has no Noise form; its server takes that place.
+    let empty = profile >= 1 && matches!(save.brother_slot(profile), BrotherSlot::Empty);
+    // A server slot has no Noise form; its server takes that place. An
+    // empty slot shows none.
     let top_right: Element<'a, Action> = match (profile, save.brother_slot(profile.max(1))) {
+        _ if empty => Space::new().into(),
         (1.., BrotherSlot::Server(server)) if editing => card_server_input(lang, cart, save, profile, server),
         (1.., BrotherSlot::Server(server)) => caption(server_level_label(lang, cart, server)),
         _ if editing => card_noise_input(lang, save, profile),
