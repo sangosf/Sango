@@ -922,6 +922,16 @@ fn brother_row<'a>(
             .collect();
         text(names.join(", ")).size(TEXT_BODY)
     };
+    // The Brothers page's warning signs for these slots (alike, so the
+    // first's), after the row's first line.
+    let mut signs = Some(brothers::slot_signs(lang, save, first));
+    let mut with_signs = |line: Element<'a, Action>| -> Element<'a, Action> {
+        let signs = signs.take().unwrap_or_default();
+        if signs.is_empty() {
+            return line;
+        }
+        row![line].extend(signs).spacing(4).align_y(Alignment::Center).into()
+    };
     let mut lines = column![].spacing(2);
     // Each slot type drawn as the Brother tab draws it: a Brother's Noise
     // face (one screen pixel per picture pixel), an Opponent Noise's or a
@@ -929,12 +939,12 @@ fn brother_row<'a>(
     let face: Element<'a, Action> = match look.slot {
         BrotherSlot::Brother => {
             lines = lines
-                .push(names())
+                .push(with_signs(names().into()))
                 .push(caption(brothers::noise_label(lang, look.noise)));
             brothers::art(Some(cart), Art::Portrait, look.noise, 1.0 / widgets::pixel_scale())
         }
         BrotherSlot::OpponentNoise(_) => {
-            lines = lines.push(names()).push(caption(format!(
+            lines = lines.push(with_signs(names().into())).push(caption(format!(
                 "{} · {}",
                 t!(lang, "brother-slot-opponent-noise"),
                 brothers::noise_label(lang, look.noise)
@@ -943,7 +953,7 @@ fn brother_row<'a>(
         }
         BrotherSlot::Server(server) => {
             lines = lines
-                .push(text(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY))
+                .push(with_signs(text(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY).into()))
                 .push(caption(brothers::server_level_label(lang, Some(cart), server)));
             brothers::access_card(Some(cart), server)
         }

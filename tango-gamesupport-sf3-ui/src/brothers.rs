@@ -93,6 +93,23 @@ pub(crate) fn player_noise_signs<'a>(lang: &LanguageIdentifier, save: &Save) -> 
     signs
 }
 
+/// Brother slot `slot`'s warning signs, as its card's title shows them:
+/// a Rogue Brother, a Brother or Opponent Noise beside a Rogue Mega Man,
+/// a BCD Access Port past the game's limit. The Overview shows them too.
+pub(crate) fn slot_signs<'a>(lang: &LanguageIdentifier, save: &Save, slot: usize) -> Vec<Element<'a, Action>> {
+    let mut signs = vec![];
+    if rogue_brother(save, slot) {
+        signs.push(rogue_warning(lang));
+    }
+    if rogue_player_with_brothers(save) && brother_or_opponent(save, slot) {
+        signs.push(rogue_player_warning(lang));
+    }
+    if matches!(save.brother_slot(slot), BrotherSlot::Server(_)) && too_many_servers(save) {
+        signs.push(warning_sign(t!(lang, "brother-hint-too-many-servers", max = MAX_SERVER_SLOTS as i64)));
+    }
+    signs
+}
+
 /// `caption` followed by `signs` (warning signs), if any.
 fn caption_with_signs<'a>(caption_text: String, signs: Vec<Element<'a, Action>>) -> Element<'a, Action> {
     if signs.is_empty() {
@@ -774,17 +791,7 @@ fn brother_card<'a>(
     // A slot whose Brother card is off in folders (the tick under its
     // copy and paste buttons): the whole card washed out.
     let dimmed = save.has_brother_card(slot) && !save.brother_card_on(slot);
-    let mut signs = vec![];
-    if rogue_brother(save, slot) {
-        signs.push(rogue_warning(lang));
-    }
-    if rogue_player_with_brothers(save) && brother_or_opponent(save, slot) {
-        signs.push(rogue_player_warning(lang));
-    }
-    if matches!(save.brother_slot(slot), BrotherSlot::Server(_)) && too_many_servers(save) {
-        signs.push(warning_sign(t!(lang, "brother-hint-too-many-servers", max = MAX_SERVER_SLOTS as i64)));
-    }
-    let title = caption_with_signs(t!(lang, "brother-slot", slot = slot as i64), signs);
+    let title = caption_with_signs(t!(lang, "brother-slot", slot = slot as i64), slot_signs(lang, save, slot));
     let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
     let card = |version, pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>| {
         card(lang, save, cart, slot, editing, version, pictures, lines, dimmed)
