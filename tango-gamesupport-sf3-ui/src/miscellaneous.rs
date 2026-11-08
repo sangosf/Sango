@@ -48,7 +48,19 @@ const CHEAT_FLAGS: u8 = 2;
 
 /// The bar's section pills: Records, Items, then Cheat Flags.
 pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Action> {
-    let pill = |icon, label, to| widgets::tab_button(icon, label, Action::SetMiscSection(to), section == to, None);
+    // The tab pill's look at the bar's buttons' height (padding 4, not the
+    // tab strip's 6), so the sections don't make the bar taller.
+    let pill = |icon: Icon, label: String, to: u8| -> Element<'a, Action> {
+        iced::widget::button(
+            row![icon.widget().size(TEXT_BODY), text(label)]
+                .spacing(8)
+                .align_y(Alignment::Center),
+        )
+        .padding([4.0, 14.0])
+        .style(widgets::pill_tab_style(section == to))
+        .on_press(Action::SetMiscSection(to))
+        .into()
+    };
     row![
         pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS),
         pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS),
