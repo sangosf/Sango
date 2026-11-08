@@ -162,7 +162,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         }
         // Its slots' stripes make it Fill as they go in, which would leave
         // the columns' row with no height to share in a scrolling pane.
-        list.height(Length::Shrink).into()
+        widgets::hover_gaps(list.height(Length::Shrink))
     });
     container(list).width(Fill).style(widgets::pane).into()
 }
@@ -269,7 +269,7 @@ fn brothers_pane<'a>(
         }
         // Its slots' stripes make it Fill as they go in, which would leave
         // the columns' row with no height to share in a scrolling pane.
-        list.height(Length::Shrink).into()
+        widgets::hover_gaps(list.height(Length::Shrink))
     });
     let count = |class: ChipClass| brothers.len() - without_card(loaded, save, class).len();
     let clear_all = clear_all_button(

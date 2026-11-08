@@ -400,9 +400,9 @@ fn bonuses_pane<'a>(
         list = list.push(edit_row_wrap(container(inner).into(), None, i, None));
     }
     if fill {
-        return editor_pane(header, list);
+        return editor_pane(header, widgets::hover_gaps(list));
     }
-    container(column![header, list])
+    container(column![header, widgets::hover_gaps(list)])
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane)
@@ -432,7 +432,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     // Both panes say they're as tall as their rows: rows (their accent
     // stripe) ask to fill, and a row of panes that all fill has no height
     // to give them in the scrolling tab body.
-    let places = container(column![header(lang, save, &order), list])
+    let places = container(column![header(lang, save, &order), widgets::hover_gaps(list)])
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane);
@@ -565,7 +565,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .spacing(style::PANE_GAP)
         .width(Fill)
         .height(Fill);
-    editor_panes(left.into(), editor_pane(library_header, library))
+    editor_panes(left.into(), editor_pane(library_header, widgets::hover_gaps(library)))
 }
 
 /// One Purpose row: the whole row gives the Purpose to the first of

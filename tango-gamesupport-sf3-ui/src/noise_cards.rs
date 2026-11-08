@@ -427,9 +427,9 @@ fn hand_pane<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]
         list = list.push(edit_row_wrap(container(inner).into(), None, 0, None));
     }
     if fill {
-        return editor_pane(header, list);
+        return editor_pane(header, widgets::hover_gaps(list));
     }
-    container(column![header, list])
+    container(column![header, widgets::hover_gaps(list)])
         .width(Fill)
         .height(Length::Shrink)
         .style(widgets::pane)
@@ -611,7 +611,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         Action::NoiseCardSortChanged,
         Some((state.noise_card_descending, Action::NoiseCardDescendingChanged)),
     );
-    editor_panes(left.into(), editor_pane(library_header, library))
+    editor_panes(left.into(), editor_pane(library_header, widgets::hover_gaps(library)))
 }
 
 fn sort_label(sort: NoiseCardSort, lang: &LanguageIdentifier) -> String {

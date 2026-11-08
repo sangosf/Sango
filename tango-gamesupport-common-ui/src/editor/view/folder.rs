@@ -473,7 +473,7 @@ pub fn library_pane<'a>(
             .chips_are_cards()
             .then_some((descending, Action::LibraryDescendingChanged as fn(bool) -> Action)),
     );
-    editor_pane(lib_header, lib_list)
+    editor_pane(lib_header, crate::widgets::hover_gaps(lib_list))
 }
 
 /// chip's full stats (element / code / ATK / MB, like the read-only

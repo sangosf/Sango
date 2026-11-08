@@ -371,7 +371,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         bottom: 8.0,
         left: 12.0,
     });
-    editor_panes(slots_pane, editor_pane(column![library_header, cheapest_only], library))
+    editor_panes(slots_pane, editor_pane(column![library_header, cheapest_only], widgets::hover_gaps(library)))
 }
 
 fn sort_label(sort: AbilitySort, lang: &LanguageIdentifier) -> String {

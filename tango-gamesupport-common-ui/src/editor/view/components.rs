@@ -412,12 +412,13 @@ pub fn reorder_list<'a>(
     // `width(Fill)`: sweeten's `from_vec` defaults to `Shrink`, which
     // would collapse rows made of `Fill` cells to nothing.
     let rows = rows.into_iter().map(super::drag_scroll::dragged_row).collect();
-    sweeten::widget::Column::from_vec(rows)
-        .width(Fill)
-        .spacing(crate::widgets::row_gap())
-        .style(reorder_drag_style)
-        .on_drag(on_drag)
-        .into()
+    crate::widgets::hover_gaps(
+        sweeten::widget::Column::from_vec(rows)
+            .width(Fill)
+            .spacing(crate::widgets::row_gap())
+            .style(reorder_drag_style)
+            .on_drag(on_drag),
+    )
 }
 
 /// Small toggle button used for the REG / TAG columns in the folder editor
