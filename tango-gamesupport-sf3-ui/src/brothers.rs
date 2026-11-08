@@ -916,20 +916,18 @@ fn with_copy_paste<'a>(
 /// cross.
 const SCREEN_GAP: f32 = 24.0;
 /// How thick a team bar is, its dark edges included.
-const TEAM_BAR_WIDTH: f32 = 16.0;
+const TEAM_BAR_WIDTH: f32 = 20.0;
 /// The team bars' colors, the game's Brother screen's: the red and its
 /// dark edge (two screen pixels).
 const TEAM_BAR_RED: iced::Color = iced::Color::from_rgb8(0xca, 0x00, 0x00);
 const TEAM_BAR_EDGE: iced::Color = iced::Color::from_rgb8(0x79, 0x18, 0x28);
-/// How far past Mega Man's card's side a higher or lower bar turns.
-const TEAM_BAR_KNEE: f32 = 28.0;
 
 /// The Brother screen's three columns (`screen`: Brothers 1-3, Mega Man,
 /// Brothers 4-6) with a red bar from each card in `linked` (slots 1-6) to
 /// Mega Man's, after the game's Brother screen: a card level with his
-/// goes straight across; a higher or lower one goes straight out over the
-/// space above or below his card, then at 45 degrees into its top or
-/// bottom edge. Drawn under the cards.
+/// goes straight across; a higher or lower one goes straight out to the
+/// middle of the gap, then at 45 degrees into his card's top or bottom
+/// edge. Drawn under the cards.
 fn team_lines<'a>(columns: impl Into<Element<'a, Action>>, linked: [bool; 6]) -> Element<'a, Action> {
     Element::new(TeamLines { content: columns.into(), linked })
 }
@@ -983,10 +981,11 @@ impl TeamLines<'_> {
                 let tuck = 4.0;
                 let points: Vec<(f32, f32)> = if y < top + TEAM_BAR_WIDTH || y > bottom - TEAM_BAR_WIDTH {
                     // A card higher or lower than Mega Man's: straight out
-                    // over the space above or below his card, then at 45
-                    // degrees into his card's top or bottom edge.
+                    // to the middle of the gap, where the level bars
+                    // cross, then at 45 degrees over the space above or
+                    // below his card into its top or bottom edge.
                     let (edge, down) = if y < top { (top, 1.0) } else { (bottom, -1.0) };
-                    let knee = into + toward * TEAM_BAR_KNEE;
+                    let knee = (out + into) / 2.0;
                     let enter = knee + toward * (edge - y).abs();
                     vec![(out - toward * tuck, y), (knee, y), (enter, edge), (enter + toward * tuck, edge + down * tuck)]
                 } else {
