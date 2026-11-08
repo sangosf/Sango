@@ -228,22 +228,40 @@ fn profile_panel<'a>(
 ) -> Element<'a, Action> {
     let version = save.profile_version(0);
     let name = save.profile_text(0, ProfileText::Name);
-    let lines = column![
-        text(if name.is_empty() {
-            t!(lang, "brother-no-name")
-        } else {
-            name
-        })
-        .size(TEXT_BODY + 4.0),
-        text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY),
-        row![
-            brothers::version_icon(Some(cart), version, 1.0),
-            text(brothers::version_label(lang, version)).size(TEXT_BODY),
-        ]
-        .spacing(6)
-        .align_y(Alignment::Center),
+    let shown = if name.is_empty() {
+        t!(lang, "brother-no-name")
+    } else {
+        name.clone()
+    };
+    let noise = text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY);
+    let version_row = row![
+        brothers::version_icon(Some(cart), version, 1.0),
+        text(brothers::version_label(lang, version)).size(TEXT_BODY),
     ]
-    .spacing(4);
+    .spacing(6)
+    .align_y(Alignment::Center);
+    let lines: Element<'a, Action> = if editing {
+        // The name field lies over the view's lines, as wide as they are
+        // and as tall as the name, so editing moves nothing: under it the
+        // view's lines, the name in them see-through.
+        let under = column![
+            text(shown).size(TEXT_BODY + 4.0).color(iced::Color::TRANSPARENT),
+            noise,
+            version_row,
+        ]
+        .spacing(4);
+        let field = sweeten::widget::text_input("", &name)
+            .on_input(|s| brothers::set_text(0, ProfileText::Name, s))
+            // Body-size text, the padding making up the name's taller line
+            // (both 1.3 line heights), so the box is the name's height.
+            .padding([(4.0 * 1.3) / 2.0, 4.0])
+            .size(TEXT_BODY)
+            .width(Fill)
+            .style(widgets::chunky_text_input);
+        stack![under, column![field].width(Fill)].width(Length::Shrink).height(Length::Shrink).into()
+    } else {
+        column![text(shown).size(TEXT_BODY + 4.0), noise, version_row].spacing(4).into()
+    };
     // While editing, a pen left of MAX HP opens the HP Memory screen.
     let max_hp = text(param.max_hp.to_string()).size(TEXT_BODY + 8.0);
     let max_hp: Element<'a, Action> = if editing {

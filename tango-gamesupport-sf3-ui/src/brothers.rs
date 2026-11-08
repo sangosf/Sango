@@ -1399,7 +1399,7 @@ fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>
     .into()
 }
 
-fn set_text(profile: usize, field: ProfileText, value: String) -> Action {
+pub(crate) fn set_text(profile: usize, field: ProfileText, value: String) -> Action {
     Action::Game(Arc::new(SetProfileText(profile, field, value)))
 }
 
