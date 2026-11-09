@@ -757,23 +757,13 @@ impl State {
                     // in lockstep with `active_tab`.
                     self.navi_select.set(false, iced::time::Instant::now());
                 }
-                // Reset the body scroll and the sub-tab strip scroll to the
-                // start, and clear the strip's fade mirror to match. The strip's
-                // offset snaps back to 0 on a tab click anyway, but `on_scroll`
-                // only fires from event handling — never from this relayout — so
-                // `tab_scroll` would otherwise stay stale and leave the left
-                // edge fade stuck on over a strip that's actually at the start.
-                self.tab_scroll = 0.0;
-                iced::Task::batch([
-                    iced::widget::operation::snap_to(
-                        self.body_scroll_id.clone(),
-                        iced::widget::scrollable::RelativeOffset::START,
-                    ),
-                    iced::widget::operation::snap_to(
-                        self.tab_scroll_id.clone(),
-                        iced::widget::scrollable::RelativeOffset::START,
-                    ),
-                ])
+                // Reset the body scroll to the top. The sub-tab strip keeps
+                // its scroll: the clicked tab is on screen, and jumping back
+                // to the start would hide it.
+                iced::widget::operation::snap_to(
+                    self.body_scroll_id.clone(),
+                    iced::widget::scrollable::RelativeOffset::START,
+                )
             }
             Action::ToggleFolderGrouped(g) => {
                 self.folder_grouped = *g;
