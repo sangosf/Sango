@@ -167,6 +167,8 @@ pub enum Message {
     DsDisplayChanged(config::DsDisplay),
     /// The DS layout's swap toggle.
     ToggleDsSwap(bool),
+    /// The DS layout's "Swap screen emphasis" toggle.
+    ToggleDsSwapEmphasis(bool),
     /// "Screen filtering".
     ToggleDsFilter(bool),
     /// A DS rendering setting changed (the whole set, with it).
@@ -239,6 +241,7 @@ pub enum ConfigChange {
     FractionalScaling(bool),
     DsDisplay(config::DsDisplay),
     DsSwap(bool),
+    DsSwapEmphasis(bool),
     DsFilter(bool),
     DsRendering(config::DsRendering),
     DsHiresCoordinates(bool),
@@ -328,6 +331,7 @@ impl State {
             Message::ToggleFractionalScaling(b) => Some(ConfigChange::FractionalScaling(b)),
             Message::DsDisplayChanged(d) => Some(ConfigChange::DsDisplay(d)),
             Message::ToggleDsSwap(b) => Some(ConfigChange::DsSwap(b)),
+            Message::ToggleDsSwapEmphasis(b) => Some(ConfigChange::DsSwapEmphasis(b)),
             Message::ToggleDsFilter(b) => Some(ConfigChange::DsFilter(b)),
             Message::DsRenderingChanged(r) => Some(ConfigChange::DsRendering(r)),
             Message::ToggleDsHiresCoordinates(b) => Some(ConfigChange::DsHiresCoordinates(b)),

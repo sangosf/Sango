@@ -139,6 +139,10 @@ pub struct DsDisplay {
     pub sizing: ds_layout::Sizing,
     /// Swap the screens' places (in Hybrid: which one is large).
     pub swap: bool,
+    /// melonDS's "Swap screen emphasis": Emphasize top shows as Emphasize
+    /// bottom and the other way round. Like melonDS's hotkey, it leaves
+    /// every other sizing alone.
+    pub swap_emphasis: bool,
     pub aspect_top: ds_layout::Aspect,
     pub aspect_bottom: ds_layout::Aspect,
     /// melonDS's "Screen filtering": sample the screens smoothly where
@@ -154,6 +158,7 @@ impl Default for DsDisplay {
             gap: 0,
             sizing: ds_layout::Sizing::Even,
             swap: false,
+            swap_emphasis: false,
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
             filter: false,
@@ -692,6 +697,7 @@ mod tests {
                 "gap": 8,
                 "sizing": "EmphasizeBottom",
                 "swap": true,
+                "swap_emphasis": true,
                 "aspect_top": "Wide16x9",
                 "aspect_bottom": "Ds3",
                 "filter": true,

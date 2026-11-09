@@ -409,6 +409,7 @@ settings-ds-layout-vertical = Vertical
 settings-ds-layout-horizontal = Horizontal
 settings-ds-layout-hybrid = Hybrid
 settings-ds-swap = Swap screens
+settings-ds-swap-emphasis = Swap screen emphasis
 settings-ds-rotation = Screen rotation
 settings-ds-gap = Screen gap
 settings-ds-sizing = Screen sizing

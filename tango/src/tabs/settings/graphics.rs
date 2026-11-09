@@ -130,6 +130,10 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
             ),
         ),
         option_row(t!(lang, "settings-ds-swap"), toggle(d.swap, Message::ToggleDsSwap)),
+        option_row(
+            t!(lang, "settings-ds-swap-emphasis"),
+            toggle(d.swap_emphasis, Message::ToggleDsSwapEmphasis),
+        ),
         option_row::<Message>(
             t!(lang, "settings-ds-rotation"),
             ds_picker(
