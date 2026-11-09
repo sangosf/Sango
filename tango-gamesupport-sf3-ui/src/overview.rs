@@ -580,15 +580,26 @@ fn abilities_frame<'a>(
     fold: &Fold,
 ) -> Element<'a, Action> {
     // Hidden: one line, the two sections' titles and the button.
+    // Hidden: one line, the title it has shown (Param while the effect
+    // list is ticked), its Go to buttons, the tick and the chevron.
     if fold.hidden(ABILITIES_SECTION) {
-        return container(
+        let head = if shown {
+            row![
+                param_title(lang),
+                go_to_with_icon(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
+                go_to_with_icon(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
+            ]
+        } else {
             row![
                 abilities_noise_title(lang),
                 go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
                 go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
-                Space::new().width(Fill),
-                fold.button(ABILITIES_SECTION),
             ]
+        };
+        return container(
+            head.push(only_effects_tick(lang, shown))
+                .push(Space::new().width(Fill))
+                .push(fold.button(ABILITIES_SECTION))
             .spacing(8)
             .align_y(Alignment::Center),
         )
@@ -614,6 +625,29 @@ fn abilities_frame<'a>(
         .width(Fill)
         .style(widgets::pane)
         .into()
+}
+
+/// "Show only abilities effect list": on, the Param box's whole list of
+/// ability effects takes the frame's place.
+fn only_effects_tick<'a>(lang: &LanguageIdentifier, shown: bool) -> Element<'a, Action> {
+    iced::widget::checkbox(shown)
+        .label(t!(lang, "sf3-overview-only-effects"))
+        .size(TEXT_BODY)
+        .text_size(TEXT_CAPTION)
+        .style(widgets::chunky_checkbox)
+        .on_toggle(Action::SetOverviewAbilitiesShown)
+        .into()
+}
+
+/// "Param" after the LayoutList icon, the effect list's title.
+fn param_title<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    row![
+        lucide_icons::Icon::LayoutList.widget().size(TEXT_BODY),
+        text(t!(lang, "sf3-overview-param")).size(TEXT_BODY),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// "Abilities & Noise Cards", each after its tab's icon, for the frame
@@ -654,12 +688,7 @@ fn abilities_layout<'a>(
     let columns = |column: f32| if beside || width >= columns_width(column) { 2 } else { 1 };
     // The tick under the list: on, the Param box's whole list of ability
     // effects takes the section's place, as many to a line as fit.
-    let only = iced::widget::checkbox(shown)
-        .label(t!(lang, "sf3-overview-only-effects"))
-        .size(TEXT_BODY)
-        .text_size(TEXT_CAPTION)
-        .style(widgets::chunky_checkbox)
-        .on_toggle(Action::SetOverviewAbilitiesShown);
+    let only = only_effects_tick(lang, shown);
     if shown {
         let per_row = (((width + ABILITY_COLUMN_GAP) / (PARAM_COLUMN_WIDTH + ABILITY_COLUMN_GAP)).floor() as usize).max(1);
         let pads = hover_paddings(param.abilities.len(), per_row, ABILITY_COLUMN_GAP, 2.0);
@@ -677,12 +706,7 @@ fn abilities_layout<'a>(
         // The Param list stands for both sections: their Go to buttons
         // after its title.
         let head = row![
-            row![
-                lucide_icons::Icon::LayoutList.widget().size(TEXT_BODY),
-                text(t!(lang, "sf3-overview-param")).size(TEXT_BODY),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
+            param_title(lang),
             go_to_with_icon(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
             go_to_with_icon(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
         ]
