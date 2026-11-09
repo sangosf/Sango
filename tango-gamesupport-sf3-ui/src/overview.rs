@@ -1469,6 +1469,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         state.overview_collapsed,
     ))
         .style(widgets::chunky_scrollable)
+        .spacing(style::PANE_GAP)
         .width(Fill)
         .height(Fill)
         .into()

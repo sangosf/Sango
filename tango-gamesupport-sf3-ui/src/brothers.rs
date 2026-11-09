@@ -1478,6 +1478,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         // (unlike the view), so the screen brings its own.
         None => iced::widget::scrollable(screen(lang, save, cart_of(loaded), true))
             .style(widgets::chunky_scrollable)
+            .spacing(style::PANE_GAP)
             .width(Fill)
             .height(Fill)
             .into(),

@@ -487,6 +487,9 @@ pub fn view<'a>(
                     let body_scrollable = scrollable(body)
                         .id(state.body_scroll_id.clone())
                         .style(crate::widgets::chunky_scrollable)
+                        // Once it scrolls, the bar takes room of its own:
+                        // panes stop a pane gap short of it, not under it.
+                        .spacing(style::PANE_GAP)
                         .width(Fill);
                     (body_scrollable.into(), false)
                 }
