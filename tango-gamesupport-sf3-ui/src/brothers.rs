@@ -1029,13 +1029,45 @@ const TEAM_BAR_EDGE: iced::Color = iced::Color::from_rgb8(0x79, 0x18, 0x28);
 /// goes straight across; a higher or lower one goes straight out to just
 /// past his card's side, then at 45 degrees into its top or bottom edge.
 /// Drawn under the cards.
-fn team_lines<'a>(columns: impl Into<Element<'a, Action>>, linked: [bool; 6]) -> Element<'a, Action> {
-    Element::new(TeamLines { content: columns.into(), linked })
+fn team_lines<'a>(columns: impl Into<Element<'a, Action>>, linked: [bool; 6], shape: Shape) -> Element<'a, Action> {
+    Element::new(TeamLines { content: columns.into(), linked, shape })
+}
+
+/// How [`screen`] lays out the cards for the width there is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// The game's three columns: `row![1-3, Mega Man, 4-6]`.
+    Wide,
+    /// Mega Man over the two columns: `column![Mega Man, row![1-3, 4-6]]`,
+    /// each side's bars along a lane outside its column.
+    Tiers,
+    /// One column: `column![Mega Man, 1, .., 6]`, the bars along a lane on
+    /// its left.
+    Column,
+}
+
+/// The room outside a stacked column for its lane: a bar and a gap to
+/// the cards.
+const LANE_ROOM: f32 = 12.0 + TEAM_BAR_WIDTH;
+/// The room a card's copy and paste buttons take beside it while
+/// editing: a button's width and the gap.
+const BESIDE_WIDTH: f32 = BELOW_HEIGHT + 6.0;
+
+/// The least width [`screen`] takes laid out as `shape`, its padding
+/// included.
+fn shape_width(shape: Shape, editing: bool) -> f32 {
+    let beside = if editing { BESIDE_WIDTH } else { 0.0 };
+    32.0 + match shape {
+        Shape::Wide => 3.0 * CARD_WIDTH + 2.0 * SCREEN_GAP + 2.0 * beside,
+        Shape::Tiers => 2.0 * (CARD_WIDTH + beside + LANE_ROOM) + SCREEN_GAP,
+        Shape::Column => CARD_WIDTH + beside + LANE_ROOM,
+    }
 }
 
 struct TeamLines<'a> {
     content: Element<'a, Action>,
     linked: [bool; 6],
+    shape: Shape,
 }
 
 /// The bounds of the first card (a node of a card's size) in `layout`,
@@ -1051,11 +1083,13 @@ fn card_bounds(layout: iced::advanced::Layout<'_>) -> Option<iced::Rectangle> {
 }
 
 impl TeamLines<'_> {
-    /// Draw the bars for the columns' `row` layout.
+    /// Draw the bars for the cards' layout (`row`, the content's).
     fn draw_lines(&self, renderer: &mut iced::Renderer, row: iced::advanced::Layout<'_>) {
-        use iced::advanced::graphics::geometry::Renderer as _;
-        use iced::advanced::Renderer as _;
-        use iced::widget::canvas::{Frame, Path};
+        let area = row.bounds();
+        if self.shape != Shape::Wide {
+            fill_bars(renderer, area, &self.lane_bars(row));
+            return;
+        }
         let columns: Vec<_> = row.children().collect();
         let [left, middle, right] = columns[..] else {
             return;
@@ -1063,10 +1097,7 @@ impl TeamLines<'_> {
         let Some(mega_man) = card_bounds(middle) else {
             return;
         };
-        let area = row.bounds();
-        let mut frame = Frame::new(renderer, area.size());
         let scale = widgets::pixel_scale();
-        let edge = 2.0 / scale;
         // Card edges on whole screen pixels, so the cut bars meet them
         // without a blended pixel.
         let snap = |v: f32| (v * scale).round() / scale;
@@ -1121,11 +1152,102 @@ impl TeamLines<'_> {
                 bars.push((line, cuts));
             }
         }
-        if bars.is_empty() {
-            return;
+        fill_bars(renderer, area, &bars);
+    }
+
+    /// The bars of a stacked layout ([`Shape::Tiers`], [`Shape::Column`]),
+    /// in `content`'s coordinates: from Mega Man's side straight out to a
+    /// lane outside the cards, along it, and straight into each linked
+    /// card's side.
+    fn lane_bars(&self, content: iced::advanced::Layout<'_>) -> Vec<Bar> {
+        let parts: Vec<_> = content.children().collect();
+        let Some(mega_man) = parts.first().and_then(|&m| card_bounds(m)) else {
+            return vec![];
+        };
+        // Each slot's card (0 for slot 1) and whether its lane is on the left.
+        let cards: Vec<(usize, iced::Rectangle, bool)> = match self.shape {
+            Shape::Tiers => {
+                let Some(row) = parts.get(1) else {
+                    return vec![];
+                };
+                let columns: Vec<_> = row.children().collect();
+                let [left, right] = columns[..] else {
+                    return vec![];
+                };
+                let side = |column: iced::advanced::Layout<'_>, first: usize, on_left: bool| {
+                    column
+                        .children()
+                        .filter_map(card_bounds)
+                        .enumerate()
+                        .map(move |(i, b)| (first + i, b, on_left))
+                        .collect::<Vec<_>>()
+                };
+                let mut cards = side(left, 0, true);
+                cards.extend(side(right, 3, false));
+                cards
+            }
+            _ => parts[1..]
+                .iter()
+                .filter_map(|&p| card_bounds(p))
+                .enumerate()
+                .map(|(i, b)| (i, b, true))
+                .collect(),
+        };
+        let scale = widgets::pixel_scale();
+        let snap = |v: f32| (v * scale).round() / scale;
+        let area = content.bounds();
+        let (ox, oy) = (area.x, area.y);
+        let tuck = TEAM_BAR_WIDTH;
+        let mut bars = vec![];
+        for on_left in [true, false] {
+            let side: Vec<_> = cards.iter().filter(|c| c.2 == on_left).collect();
+            let edge = if on_left {
+                side.iter().map(|c| c.1.x).reduce(f32::min)
+            } else {
+                side.iter().map(|c| c.1.x + c.1.width).reduce(f32::max)
+            };
+            let Some(edge) = edge else {
+                continue;
+            };
+            // Away from the cards: -1 on the left.
+            let out = if on_left { -1.0 } else { 1.0 };
+            let lane = snap(edge + out * (LANE_ROOM - TEAM_BAR_WIDTH / 2.0));
+            let side_of = |b: &iced::Rectangle| snap(if on_left { b.x } else { b.x + b.width });
+            let into = side_of(&mega_man);
+            let my = mega_man.center_y();
+            for &&(slot, card, _) in &side {
+                if !self.linked.get(slot).copied().unwrap_or(false) {
+                    continue;
+                }
+                let at = side_of(&card);
+                let y = card.center_y();
+                // Both ends run on into the cards and are cut at their sides.
+                let points = [(into - out * tuck, my), (lane, my), (lane, y), (at - out * tuck, y)];
+                let cuts = vec![(-out, 0.0, -out * (into - ox)), (-out, 0.0, -out * (at - ox))];
+                bars.push((points.iter().map(|&(x, y)| iced::Point::new(x - ox, y - oy)).collect(), cuts));
+            }
         }
+        bars
+    }
+}
+
+/// A team bar: its middle line and the lines it is cut at (`a x + b y <=
+/// c` kept), in its area's coordinates.
+type Bar = (Vec<iced::Point>, Vec<(f32, f32, f32)>);
+
+/// Draw `bars` over `area`: their dark edges, then the red over them.
+fn fill_bars(renderer: &mut iced::Renderer, area: iced::Rectangle, bars: &[Bar]) {
+    use iced::advanced::graphics::geometry::Renderer as _;
+    use iced::advanced::Renderer as _;
+    use iced::widget::canvas::{Frame, Path};
+    if bars.is_empty() {
+        return;
+    }
+    let mut frame = Frame::new(renderer, area.size());
+    let edge = 2.0 / widgets::pixel_scale();
+    {
         // A bar `width` wide around its line, cut at the cards' edges.
-        let shape = |(line, cuts): &(Vec<iced::Point>, Vec<(f32, f32, f32)>), width: f32| {
+        let shape = |(line, cuts): &Bar, width: f32| {
             let mut polygon = thick_line(line, width / 2.0);
             for &cut in cuts {
                 polygon = cut_polygon(&polygon, cut);
@@ -1141,10 +1263,10 @@ impl TeamLines<'_> {
             })
         };
         // The dark edges, then the red over them.
-        for bar in &bars {
+        for bar in bars {
             frame.fill(&shape(bar, TEAM_BAR_WIDTH), TEAM_BAR_EDGE);
         }
-        for bar in &bars {
+        for bar in bars {
             frame.fill(&shape(bar, TEAM_BAR_WIDTH - 2.0 * edge), TEAM_BAR_RED);
         }
         let geometry = frame.into_geometry();
@@ -1336,14 +1458,14 @@ fn screen<'a>(
     cart: Option<&'a rom::Assets>,
     editing: bool,
 ) -> Element<'a, Action> {
-    let wrap = |profile: usize, card: Element<'a, Action>, beside: Beside| {
+    let wrap = move |profile: usize, card: Element<'a, Action>, beside: Beside| {
         if editing {
             with_copy_paste(lang, save, card, profile, beside)
         } else {
             card
         }
     };
-    let side = |slots: [usize; 3], beside: Beside| {
+    let side = move |slots: [usize; 3], beside: Beside| {
         column(slots.map(|s| wrap(s, brother_card(lang, save, cart, s, editing), beside))).spacing(12)
     };
     // A real Brother on Mega Man's team (the game's team bonus test) gets
@@ -1352,18 +1474,46 @@ fn screen<'a>(
         let slot = i + 1;
         matches!(save.brother_slot(slot), BrotherSlot::Brother) && save.on_players_team(slot)
     });
-    container(team_lines(
-        row![
-            side([1, 2, 3], Beside::Left),
-            container(wrap(0, mega_man_card(lang, save, cart, editing), Beside::Below)).center_y(Length::Shrink),
-            side([4, 5, 6], Beside::Right),
-        ]
-        .spacing(SCREEN_GAP)
-        .align_y(Alignment::Center),
-        linked,
-    ))
-    .center_x(Fill)
-    .padding(16)
+    // The game's three columns while they fit, else Mega Man over the two
+    // columns, else one column (the in-battle setup review is narrow).
+    iced::widget::responsive(move |size| {
+        let shape = [Shape::Wide, Shape::Tiers]
+            .into_iter()
+            .find(|&s| size.width >= shape_width(s, editing))
+            .unwrap_or(Shape::Column);
+        let mega_man = || wrap(0, mega_man_card(lang, save, cart, editing), Beside::Below);
+        let content: Element<'a, Action> = match shape {
+            Shape::Wide => row![
+                side([1, 2, 3], Beside::Left),
+                container(mega_man()).center_y(Length::Shrink),
+                side([4, 5, 6], Beside::Right),
+            ]
+            .spacing(SCREEN_GAP)
+            .align_y(Alignment::Center)
+            .into(),
+            // The copy and paste buttons between the columns, the lanes
+            // outside them.
+            Shape::Tiers => column![
+                mega_man(),
+                row![side([1, 2, 3], Beside::Right), side([4, 5, 6], Beside::Left)]
+                    .spacing(SCREEN_GAP)
+                    .padding([0.0, LANE_ROOM]),
+            ]
+            .spacing(12)
+            .align_x(Alignment::Center)
+            .into(),
+            // The buttons on the right, the lane on the left.
+            Shape::Column => column(
+                std::iter::once(mega_man())
+                    .chain((1..=6).map(|s| wrap(s, brother_card(lang, save, cart, s, editing), Beside::Right))),
+            )
+            .spacing(12)
+            .padding(iced::Padding { left: LANE_ROOM, ..iced::Padding::ZERO })
+            .into(),
+        };
+        container(team_lines(content, linked, shape)).center_x(Fill).padding(16).into()
+    })
+    .height(Length::Shrink)
     .into()
 }
 
