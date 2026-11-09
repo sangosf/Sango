@@ -343,6 +343,8 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
         let from_dx = if on_left { -width } else { width };
         anim::slide_in(pane, progress, iced::Vector::new(from_dx, 0.0))
     };
+    // No cover gate (`streamer_mode` false): opening a drawer is already
+    // the choice to see that setup, so it shows straight away.
     let mut panes: Vec<Element<'a, Message>> = Vec::new();
     if let Some(me) = s
         .local_loaded
@@ -351,7 +353,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     {
         let panel = me
             .editor
-            .view(lang, me, true, None, false, false)
+            .view(lang, me, false, None, false, false)
             .map(Message::SelfSaveView);
         let pane = setup_pane(panel, 0, state.self_panel.progress(now));
         panes.push(
@@ -369,7 +371,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     {
         let panel = opponent
             .editor
-            .view(lang, opponent, true, None, false, false)
+            .view(lang, opponent, false, None, false, false)
             .map(Message::OpponentSaveView);
         let pane = setup_pane(panel, 1, state.opponent_panel.progress(now));
         panes.push(
