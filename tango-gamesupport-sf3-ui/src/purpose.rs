@@ -472,35 +472,50 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         return placeholder(t!(lang, "save-empty"));
     };
     let cart = cart_of(loaded);
-    let order = save.purpose_order();
-    let mut list = column![].spacing(widgets::row_gap());
-    for (i, &profile) in order.iter().enumerate() {
-        let [owner, art, name] = cells(lang, loaded, cart, save, profile);
-        let inner = row![owner, art, name]
-            .spacing(8)
-            .height(Length::Fixed(ROW_HEIGHT))
-            .align_y(Alignment::Center)
-            .padding([3, 12]);
-        let row = edit_row_wrap(container(inner).into(), None, i, None);
-        let row = if save.purposes_on() { row } else { washed_out(row) };
-        list = list.push(with_description(lang, loaded, cart, save, profile, row));
-    }
-    for (i, profile) in missing(&order).into_iter().enumerate() {
-        list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None));
-    }
-    // Both panes say they're as tall as their rows: rows (their accent
-    // stripe) ask to fill, and a row of panes that all fill has no height
-    // to give them in the scrolling tab body.
-    let places = container(column![header(lang, save, &order), widgets::hover_gaps(list)])
-        .width(Fill)
-        .height(Length::Shrink)
-        .style(widgets::pane);
-    row![places, bonuses_pane(lang, cart, save, false)]
-        .spacing(style::PANE_GAP)
-        .width(Fill)
-        .align_y(Alignment::Start)
-        .into()
+    // Side by side while each pane gets its least width, else the
+    // Bonuses under the places (the in-battle setup review is narrow).
+    iced::widget::responsive(move |size| {
+        let order = save.purpose_order();
+        let mut list = column![].spacing(widgets::row_gap());
+        for (i, &profile) in order.iter().enumerate() {
+            let [owner, art, name] = cells(lang, loaded, cart, save, profile);
+            let inner = row![owner, art, name]
+                .spacing(8)
+                .height(Length::Fixed(ROW_HEIGHT))
+                .align_y(Alignment::Center)
+                .padding([3, 12]);
+            let row = edit_row_wrap(container(inner).into(), None, i, None);
+            let row = if save.purposes_on() { row } else { washed_out(row) };
+            list = list.push(with_description(lang, loaded, cart, save, profile, row));
+        }
+        for (i, profile) in missing(&order).into_iter().enumerate() {
+            list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None));
+        }
+        // Both panes say they're as tall as their rows: rows (their accent
+        // stripe) ask to fill, and a row of panes that all fill has no
+        // height to give them in the scrolling tab body.
+        let places = container(column![header(lang, save, &order), widgets::hover_gaps(list)])
+            .width(Fill)
+            .height(Length::Shrink)
+            .style(widgets::pane);
+        let bonuses = bonuses_pane(lang, cart, save, false);
+        if size.width >= 2.0 * VIEW_PANE_MIN_WIDTH + style::PANE_GAP {
+            row![places, bonuses]
+                .spacing(style::PANE_GAP)
+                .width(Fill)
+                .align_y(Alignment::Start)
+                .into()
+        } else {
+            column![places, bonuses].spacing(style::PANE_GAP).width(Fill).into()
+        }
+    })
+    .height(Length::Shrink)
+    .into()
 }
+
+/// The least width of a View pane side by side: a place's owner,
+/// picture, name and effect, and the Bonuses' title with its note.
+const VIEW_PANE_MIN_WIDTH: f32 = 420.0;
 
 fn set_purpose(profile: usize, purpose: u8) -> Action {
     Action::Game(Arc::new(SetProfilePurpose(profile, purpose)))
