@@ -172,12 +172,13 @@ pub fn strip_card_picture<'a, M: 'a>(loaded: &OpenSave, id: usize) -> Element<'a
     let fit = chip_icon_box(loaded);
     let fit = (whole(fit.0), whole(fit.1));
     match chip_icon_handle(loaded, id) {
-        Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(fit.0))
-            .height(Length::Fixed(fit.1))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
-            .content_fit(ContentFit::Fill)
-            .into(),
+        Some(h) => crate::widgets::pixel_snap(
+            Image::new(h.clone())
+                .width(Length::Fixed(fit.0))
+                .height(Length::Fixed(fit.1))
+                .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
+                .content_fit(ContentFit::Fill),
+        ),
         None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
     }
 }
@@ -288,12 +289,13 @@ fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f3
                     // The bare picture in the card's box, without the
                     // 28 px minimum a list row's icon cell keeps.
                     let icon: Element<'a, M> = match chip_icon_handle(loaded, id) {
-                        Some(h) => Image::new(h.clone())
-                            .width(Length::Fixed(fit.0))
-                            .height(Length::Fixed(fit.1))
-                            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
-                            .content_fit(ContentFit::Fill)
-                            .into(),
+                        Some(h) => crate::widgets::pixel_snap(
+                            Image::new(h.clone())
+                                .width(Length::Fixed(fit.0))
+                                .height(Length::Fixed(fit.1))
+                                .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
+                                .content_fit(ContentFit::Fill),
+                        ),
                         None => Space::new().width(Length::Fixed(fit.0)).height(Length::Fixed(fit.1)).into(),
                     };
                     (icon, mark, Length::Fixed(cell_width), (image, description, tint), off)
@@ -311,7 +313,7 @@ fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f3
                     container(match picture {
                         Some((w, h, handle)) => {
                             let whole = |n: u32| (n as f32 * times).round() / scale;
-                            Element::from(
+                            crate::widgets::pixel_snap(
                                 Image::new(handle)
                                     .width(Length::Fixed(whole(w)))
                                     .height(Length::Fixed(whole(h)))
@@ -1446,12 +1448,13 @@ fn icon_element<M: 'static>(loaded: &OpenSave, chip_id: Option<usize>) -> Elemen
 pub fn icon_cell<M: 'static>(loaded: &OpenSave, handle: Option<iced_image::Handle>) -> Element<'static, M> {
     let fit = chip_icon_box(loaded);
     let icon: Element<'static, M> = match handle {
-        Some(h) => Image::new(h.clone())
-            .width(Length::Fixed(fit.0))
-            .height(Length::Fixed(fit.1))
-            .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
-            .content_fit(ContentFit::Contain)
-            .into(),
+        Some(h) => crate::widgets::pixel_snap(
+            Image::new(h.clone())
+                .width(Length::Fixed(fit.0))
+                .height(Length::Fixed(fit.1))
+                .filter_method(card_art_filter(sprite_dimensions(&h).unwrap_or((28, 28)), fit))
+                .content_fit(ContentFit::Contain),
+        ),
         None => Space::new().into(),
     };
     container(icon)
@@ -1681,12 +1684,13 @@ fn sprite_side(source: u32) -> f32 {
 /// A small sprite (element icon, card mark) at a whole-pixel scale.
 fn sprite<M: 'static>(h: &iced_image::Handle) -> Element<'static, M> {
     let (w, h_px) = sprite_dimensions(h).unwrap_or((14, 14));
-    Image::new(h.clone())
-        .width(Length::Fixed(sprite_side(w)))
-        .height(Length::Fixed(sprite_side(h_px)))
-        .filter_method(iced_image::FilterMethod::Nearest)
-        .content_fit(ContentFit::Fill)
-        .into()
+    crate::widgets::pixel_snap(
+        Image::new(h.clone())
+            .width(Length::Fixed(sprite_side(w)))
+            .height(Length::Fixed(sprite_side(h_px)))
+            .filter_method(iced_image::FilterMethod::Nearest)
+            .content_fit(ContentFit::Fill),
+    )
 }
 
 /// The logical width of [`element_cell`] and the gap between its icons:

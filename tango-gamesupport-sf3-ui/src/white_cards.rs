@@ -11,10 +11,7 @@
 use std::sync::Arc;
 
 use iced::widget::{button, column, container, image, mouse_area, row, stack, text, Space};
-use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Tree, Widget};
-use iced::advanced::{renderer, Renderer as _};
-use iced::{mouse, Alignment, ContentFit, Element, Fill, Length, Rectangle, Vector};
+use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
     baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
@@ -193,60 +190,7 @@ pub(crate) fn art_grid_spaced<'a>(loaded: &'a OpenSave, cards: [u16; 4], gap: u3
         .spacing(gap_l)
         .into()
     };
-    stack![Element::new(PixelSnap { content: picture.into() }), hover].into()
-}
-
-/// Draws `content` moved by under a screen pixel so its top left corner
-/// sits 1/8 screen pixel past a whole one. The GPU snaps an image's
-/// corners to the pixel grid but samples it from the unsnapped spot;
-/// exactly half a pixel off, a 1:1 picture loses one row and doubles
-/// another (a 3 px gap drawn as 2). A list's scroll moves it by whole
-/// logical pixels (quarter screen pixels at the 25% UI steps), which
-/// from 1/8 never lands on a half.
-struct PixelSnap<'a> {
-    content: Element<'a, Action>,
-}
-
-impl Widget<Action, iced::Theme, iced::Renderer> for PixelSnap<'_> {
-    fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.content)]
-    }
-
-    fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.content));
-    }
-
-    fn size(&self) -> iced::Size<Length> {
-        self.content.as_widget().size()
-    }
-
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
-        let child = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits);
-        layout::Node::with_children(child.size(), vec![child])
-    }
-
-    fn draw(
-        &self,
-        tree: &Tree,
-        renderer: &mut iced::Renderer,
-        theme: &iced::Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-    ) {
-        let Some(child) = layout.children().next() else {
-            return;
-        };
-        let scale = widgets::pixel_scale();
-        let at = layout.bounds().position();
-        let nudge = |v: f32| ((v * scale).round() + 0.125 - v * scale) / scale;
-        renderer.with_translation(Vector::new(nudge(at.x), nudge(at.y)), |renderer| {
-            self.content
-                .as_widget()
-                .draw(&tree.children[0], renderer, theme, style, child, cursor, viewport);
-        });
-    }
+    stack![widgets::pixel_snap(picture), hover].into()
 }
 
 /// A set's art and, beside it, its names; the empty set says so.

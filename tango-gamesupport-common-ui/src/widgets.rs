@@ -278,3 +278,78 @@ pub fn danger_text_list_item(
         style
     }
 }
+
+/// Draws `content` moved by under a screen pixel so its top left corner
+/// sits 1/8 screen pixel past a whole one. The GPU snaps an image's
+/// corners to the pixel grid but samples it from the unsnapped spot;
+/// exactly half a pixel off, a 1:1 picture loses one row and doubles
+/// another (a 3 px gap drawn as 2). Layouts at 125% land on quarter
+/// screen pixels, which from 1/8 never round to a half. Only the drawing
+/// moves; layout and hit areas stay.
+pub fn pixel_snap<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    Element::new(PixelSnap { content: content.into() })
+}
+
+struct PixelSnap<'a, M> {
+    content: Element<'a, M>,
+}
+
+impl<M> iced::advanced::Widget<M, Theme, iced::Renderer> for PixelSnap<'_, M> {
+    fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+        vec![iced::advanced::widget::Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size()
+    }
+
+    fn size_hint(&self) -> iced::Size<iced::Length> {
+        self.content.as_widget().size_hint()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let scale = pixel_scale();
+        let at = layout.bounds().position();
+        let nudge = |v: f32| ((v * scale).round() + 0.125 - v * scale) / scale;
+        renderer.with_translation(iced::Vector::new(nudge(at.x), nudge(at.y)), |renderer| {
+            self.content
+                .as_widget()
+                .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        });
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+}
