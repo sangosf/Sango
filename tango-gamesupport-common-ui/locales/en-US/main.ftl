@@ -198,9 +198,9 @@ noise-card-hand-nothing = None
 
 # Star Force 3: the Overview tab.
 save-tab-overview = Overview
-sf3-tab-folders = Folders
 sf3-overview-max-hp = MAX HP
 sf3-overview-param = Param
+sf3-overview-folders = Folders
 sf3-overview-support-default = Default
 sf3-overview-mega = Mega
 sf3-overview-giga = Giga

@@ -1364,9 +1364,9 @@ fn folder_panel<'a>(
             TEXT_CAPTION,
         );
         let head = row![
-            tab_title(t!(lang, "sf3-tab-folders"), Tab::Folder),
+            tab_title(t!(lang, "sf3-overview-folders"), Tab::Folder),
             picker,
-            go_to(lang, t!(lang, "sf3-tab-folders"), Tab::Folder),
+            go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
         ]
             .spacing(8)
             .align_y(Alignment::Center);
@@ -1374,11 +1374,20 @@ fn folder_panel<'a>(
     }
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
     // A Transformation Archive folder's name is red, as on the Folder tab.
-    let name = match folders::name_color(save, folder) {
+    let name: Element<'a, Action> = match folders::name_color(save, folder) {
         Some(color) => name.color(color).into(),
         None => name.style(muted_text_style).into(),
     };
-    panel(t!(lang, "sf3-tab-folders"), Some(name), strip, fold, FOLDER_SECTION, Tab::Folder, vec![])
+    // Titled "Folders" (it shows any of the four), its button naming the
+    // Folder tab.
+    let head = row![
+        tab_title(t!(lang, "sf3-overview-folders"), Tab::Folder),
+        caption_on_baseline(name),
+        go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Start);
+    panel_with_head(head, strip, fold, FOLDER_SECTION, vec![])
 }
 
 fn body<'a>(

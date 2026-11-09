@@ -57,11 +57,6 @@ impl GameSaveEditor for Ui {
         tabs
     }
 
-    /// The Folder tab holds four folders.
-    fn tab_label(&self, lang: &LanguageIdentifier, tab: Tab) -> Option<String> {
-        (tab == Tab::Folder).then(|| t!(lang, "sf3-tab-folders"))
-    }
-
     /// The Folder tab's "Group by card" tick follows its folder pick.
     fn folder_group_in_controls(&self, tab: Tab) -> bool {
         tab == Tab::Folder

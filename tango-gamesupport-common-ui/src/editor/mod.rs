@@ -72,14 +72,6 @@ pub trait GameSaveEditor: Send + Sync {
         crate::editor::view::standard_tabs(loaded.save.as_ref())
     }
 
-    /// The name this game gives `tab` in the tab strip, or `None` for
-    /// the shared one. Star Force 3 names its Folder tab "Folders", as
-    /// it holds four.
-    fn tab_label(&self, lang: &LanguageIdentifier, tab: Tab) -> Option<String> {
-        let _ = (lang, tab);
-        None
-    }
-
     /// Whether this game draws `tab`'s "Group by card" tick in its own
     /// controls (its [`identity_strip`](GameSaveEditor::identity_strip))
     /// instead of the tab strip's tail. Star Force 3 puts it after the

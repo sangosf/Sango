@@ -295,7 +295,7 @@ pub fn view<'a>(
     const TAB_STRIP_HEIGHT: f32 = style::TEXT_BODY * 1.3 + 12.0;
     let mut tabs_only = row![].spacing(2).align_y(Alignment::Center);
     for tab in &available {
-        let label = loaded.save_editor.tab_label(lang, *tab).unwrap_or_else(|| match tab {
+        let label = match tab {
             Tab::Cover => t!(lang, "save-tab-cover"),
             Tab::Overview => t!(lang, "save-tab-overview"),
             Tab::Navicust => t!(lang, "save-tab-navicust"),
@@ -311,7 +311,7 @@ pub fn view<'a>(
             Tab::WhiteCards => t!(lang, "save-tab-white-cards"),
             Tab::BrotherFolders => t!(lang, "save-tab-brother-folders"),
             Tab::Miscellaneous => t!(lang, "save-tab-miscellaneous"),
-        });
+        };
         let legality_errors = build_report
             .error_tabs
             .contains(tab)
