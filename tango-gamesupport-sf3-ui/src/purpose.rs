@@ -152,14 +152,13 @@ fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> El
 }
 
 /// One place on the card: its owner's mark, the Purpose's art, then its
-/// name (with `effect`, its effect right after it).
+/// name with its effect right after it.
 fn cells<'a>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     save: &Save,
     profile: usize,
-    effect: bool,
 ) -> [Element<'a, Action>; 3] {
     let purpose = save.profile_purpose(profile);
     let name = text(purpose_name(lang, cart, purpose)).size(TEXT_BODY);
@@ -171,7 +170,7 @@ fn cells<'a>(
     [
         owner_mark(lang, profile, save.on_players_team(profile)),
         art_cell(loaded, purpose),
-        if effect { name_with_effect(lang, cart, purpose, name) } else { container(name).width(Fill).into() },
+        name_with_effect(lang, cart, purpose, name),
     ]
 }
 
@@ -245,9 +244,8 @@ fn missing_row<'a>(
     row_idx: usize,
     leading: Option<Element<'a, Action>>,
     trailing: Option<Element<'a, Action>>,
-    effect: bool,
 ) -> Element<'a, Action> {
-    let [owner, art, name] = cells(lang, loaded, cart, save, profile, effect);
+    let [owner, art, name] = cells(lang, loaded, cart, save, profile);
     let mut inner = row![owner, art, name]
         .spacing(8)
         .height(Length::Fixed(ROW_HEIGHT))
@@ -433,7 +431,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let order = save.purpose_order();
     let mut list = column![].spacing(widgets::row_gap());
     for (i, &profile) in order.iter().enumerate() {
-        let [owner, art, name] = cells(lang, loaded, cart, save, profile, true);
+        let [owner, art, name] = cells(lang, loaded, cart, save, profile);
         let inner = row![owner, art, name]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
@@ -444,7 +442,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         list = list.push(with_description(lang, loaded, cart, save, profile, row));
     }
     for (i, profile) in missing(&order).into_iter().enumerate() {
-        list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None, true));
+        list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None));
     }
     // Both panes say they're as tall as their rows: rows (their accent
     // stripe) ask to fill, and a row of panes that all fill has no height
@@ -494,7 +492,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     for place in 0..NUM_PROFILES {
         let row = match order.get(place) {
             Some(&profile) => {
-                let [owner, art, name] = cells(lang, loaded, cart, save, profile, false);
+                let [owner, art, name] = cells(lang, loaded, cart, save, profile);
                 let mut inner = row![owner, art, name]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
@@ -544,7 +542,6 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     place,
                     Some(Space::new().width(Length::Fixed(16.0)).into()),
                     Some(put_back.into()),
-                    false,
                 )
             }
         };
