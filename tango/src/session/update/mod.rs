@@ -18,6 +18,8 @@ pub enum Effect {
     PersistPaneWidths([f32; 2]),
     /// Remember how the opponent's screen is presented.
     PersistOpponentView(crate::config::OpponentView),
+    /// Keep the DS layout a display hotkey changed.
+    PersistDsDisplay(crate::config::DsDisplay),
     /// Show or hide the replay input display.
     PersistReplayInputs(bool),
     /// Remember whether open custom screens speed replays up.

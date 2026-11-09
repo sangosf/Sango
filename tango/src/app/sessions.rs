@@ -39,6 +39,7 @@ impl App {
             E::PersistFrameDelay(delay) => self.config.frame_delay = delay,
             E::PersistPaneWidths(widths) => self.config.pvp_setup_pane_widths = widths,
             E::PersistOpponentView(view) => self.config.opponent_view = view,
+            E::PersistDsDisplay(display) => self.config.ds_display = display,
             E::PersistReplayInputs(show) => self.config.show_replay_inputs = show,
             E::PersistCustomScreenSpeedup(enabled) => self.config.replay_custom_screen_speedup = enabled,
             E::SetClipExportScale(scale) => {

@@ -248,7 +248,8 @@ pub(super) fn settings_input<'a>(
     // Neither fast-forward nor the DS's mic is a key on the shell: one
     // is the host's own knob and the other is a hole in the hinge. Both
     // sit under the shell as pills sharing the key chrome, with Reset on
-    // the opposite edge.
+    // the opposite edge. melonDS's two display hotkeys sit under them:
+    // Swap screens under Fast-forward, Swap screen emphasis under the mic.
     let wide_pill = |icon: Icon, label: String, k: input::MappedKey| {
         button(
             row![icon.widget().size(TEXT_BODY), text(label).size(TEXT_BODY)]
@@ -265,6 +266,16 @@ pub(super) fn settings_input<'a>(
         input::MappedKey::SpeedUp,
     );
     let mic = wide_pill(Icon::Wind, t!(lang, "input-key-mic"), input::MappedKey::Mic);
+    let swap_screens = wide_pill(
+        Icon::ArrowUpDown,
+        t!(lang, "settings-ds-swap"),
+        input::MappedKey::SwapScreens,
+    );
+    let swap_emphasis = wide_pill(
+        Icon::Scaling,
+        t!(lang, "settings-ds-swap-emphasis"),
+        input::MappedKey::SwapEmphasis,
+    );
     let reset = widgets::labeled_icon_button(
         Icon::RefreshCw,
         t!(lang, "settings-input-reset"),
@@ -272,10 +283,15 @@ pub(super) fn settings_input<'a>(
         STANDARD_PADDING,
         widgets::neutral,
     );
-    let below = row![speed, mic, horizontal_space(), reset]
-        .spacing(8)
-        .width(Length::Fixed(GBA_SHELL_WIDTH))
-        .align_y(iced::Alignment::Center);
+    let below = row![
+        column![speed, swap_screens].spacing(8),
+        column![mic, swap_emphasis].spacing(8),
+        horizontal_space(),
+        reset
+    ]
+    .spacing(8)
+    .width(Length::Fixed(GBA_SHELL_WIDTH))
+    .align_y(iced::Alignment::Start);
 
     container(column![shell, below].spacing(14))
         .width(Fill)
@@ -302,6 +318,8 @@ fn mapped_key_label(lang: &LanguageIdentifier, k: input::MappedKey) -> String {
         input::MappedKey::Select => t!(lang, "input-key-select"),
         input::MappedKey::Mic => t!(lang, "input-key-mic"),
         input::MappedKey::SpeedUp => t!(lang, "input-key-speed-up"),
+        input::MappedKey::SwapScreens => t!(lang, "settings-ds-swap"),
+        input::MappedKey::SwapEmphasis => t!(lang, "settings-ds-swap-emphasis"),
     }
 }
 

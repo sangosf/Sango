@@ -102,6 +102,9 @@ pub struct State {
     /// detect the falling/rising edge and only call set_speed
     /// when it actually flips.
     pub speed_up_engaged: bool,
+    /// Whether the Swap screens / Swap screen emphasis hotkeys were held
+    /// at the last input, so each press flips its setting once.
+    pub display_hotkeys_held: [bool; 2],
     /// In-session Settings overlay. Toggled by the Settings
     /// icon in the status bar (`Message::OpenSettings`) and the
     /// "back to session" button on the overlay itself
@@ -204,6 +207,7 @@ impl Default for State {
             input_held: crate::platform::input::HeldState::default(),
             stylus: Stylus::default(),
             speed_up_engaged: false,
+            display_hotkeys_held: [false; 2],
             settings: anim::Overlay::new(false),
             disconnect: anim::Overlay::new(false),
             frame_delay_control: anim::Overlay::new(false),
@@ -491,6 +495,20 @@ impl State {
                     if let Some(s) = self.active.as_ref() {
                         s.set_speed(factor);
                     }
+                }
+                // melonDS's display hotkeys: a press flips the setting
+                // and the app keeps it, as melonDS does. Pure
+                // presentation, so they work in every session kind.
+                use crate::platform::input::MappedKey;
+                let held = [MappedKey::SwapScreens, MappedKey::SwapEmphasis]
+                    .map(|k| mapping.held(k, &self.input_held));
+                let pressed = [0, 1].map(|i| held[i] && !self.display_hotkeys_held[i]);
+                self.display_hotkeys_held = held;
+                if pressed.contains(&true) {
+                    let mut d = config.ds_display;
+                    d.swap ^= pressed[0];
+                    d.swap_emphasis ^= pressed[1];
+                    return Some(update::Effect::PersistDsDisplay(d));
                 }
             }
             Message::Stylus(ev) => {

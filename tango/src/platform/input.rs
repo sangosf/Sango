@@ -391,6 +391,12 @@ pub struct Mapping {
     /// the bit off like they do X and Y.
     pub mic: Vec<PhysicalInput>,
     pub speed_up: Vec<PhysicalInput>,
+    /// melonDS's "Swap screens" hotkey: each press flips the DS layout's
+    /// swap setting. Host-side like speed-up, never the console's input.
+    pub swap_screens: Vec<PhysicalInput>,
+    /// melonDS's "Swap screen emphasis" hotkey: each press flips the DS
+    /// layout's swap-emphasis setting.
+    pub swap_emphasis: Vec<PhysicalInput>,
 }
 
 impl Default for Mapping {
@@ -438,6 +444,9 @@ impl Default for Mapping {
             // spare.
             mic: vec![key(Code::KeyE)],
             speed_up: vec![key(Code::ShiftLeft)],
+            // Unbound, as in melonDS.
+            swap_screens: vec![],
+            swap_emphasis: vec![],
         }
     }
 }
@@ -461,6 +470,8 @@ impl Mapping {
             MappedKey::Select => &self.select,
             MappedKey::Mic => &self.mic,
             MappedKey::SpeedUp => &self.speed_up,
+            MappedKey::SwapScreens => &self.swap_screens,
+            MappedKey::SwapEmphasis => &self.swap_emphasis,
         }
     }
 
@@ -480,6 +491,8 @@ impl Mapping {
             MappedKey::Select => &mut self.select,
             MappedKey::Mic => &mut self.mic,
             MappedKey::SpeedUp => &mut self.speed_up,
+            MappedKey::SwapScreens => &mut self.swap_screens,
+            MappedKey::SwapEmphasis => &mut self.swap_emphasis,
         }
     }
 
@@ -516,6 +529,12 @@ impl Mapping {
     pub fn speed_up_held(&self, state: &HeldState) -> bool {
         self.speed_up.iter().any(|p| state.is_active(p))
     }
+
+    /// Whether any binding of `key` is held (for the host hotkeys, which
+    /// act on a press's rising edge).
+    pub fn held(&self, key: MappedKey, state: &HeldState) -> bool {
+        self.slot(key).iter().any(|p| state.is_active(p))
+    }
 }
 
 /// The console inputs the user can rebind, plus the host's own
@@ -538,6 +557,10 @@ pub enum MappedKey {
     /// DS only: white noise on the microphone.
     Mic,
     SpeedUp,
+    /// Host hotkey: flip the DS screens' places.
+    SwapScreens,
+    /// Host hotkey: flip which screen the Emphasize sizings enlarge.
+    SwapEmphasis,
 }
 
 /// Atomic input event fed to the held-state tracker. Carries the raw
