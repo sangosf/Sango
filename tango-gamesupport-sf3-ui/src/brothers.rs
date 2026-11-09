@@ -809,7 +809,7 @@ fn brother_card<'a>(
             let version = Some(save.profile_version(slot));
             card(version, face(save), lines)
         }
-        // An Opponent Noise lends its name, Noise and White Card; its
+        // An Opponent Noise lends its name, Noise and White Cards; its
         // version is Mega Man's.
         BrotherSlot::OpponentNoise(_) => {
             let lines = vec![
