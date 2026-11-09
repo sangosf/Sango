@@ -328,9 +328,11 @@ pub fn view<'a>(
     // tab list scrolls instead of wrapping to a second line. When the tabs
     // overflow, arrow buttons at both ends scroll it (the wheel still works);
     // the edge fades show which side has hidden tabs.
-    let tabs_only = iced::widget::sensor(tabs_only)
-        .on_show(|s| Action::TabContentSized(s.width))
-        .on_resize(|s| Action::TabContentSized(s.width));
+    // Sensors with `on_resize` alone: iced's `on_show` waits until the
+    // sensor counts as on screen, which a drawer sliding in (the in-battle
+    // setup review) can miss, and `on_resize` with it is held back until
+    // then too. Alone, it reports the first size and every change.
+    let tabs_only = iced::widget::sensor(tabs_only).on_resize(|s| Action::TabContentSized(s.width));
     let tabs_scroll = scrollable(tabs_only)
         .id(state.tab_scroll_id.clone())
         .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden()))
@@ -386,7 +388,6 @@ pub fn view<'a>(
         tabs_faded.into()
     };
     let tabs_only = iced::widget::sensor(container(tabs_only).width(Fill))
-        .on_show(|s| Action::TabStripSized(s.width))
         .on_resize(|s| Action::TabStripSized(s.width));
     // The tail carries only the active tab's contextual extras now — the
     // save-level Edit / Play / Save-Cancel actions moved to the navi header.
