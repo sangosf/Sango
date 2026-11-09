@@ -70,18 +70,17 @@ fn edge_fade(theme: &iced::Theme, angle: f32) -> container::Style {
     }
 }
 
-/// Scrollbar style for the sub-tab strip: invisible at rest (the edge fades are
-/// the resting affordance) and revealing the standard chunky scrollbar only
-/// while the strip is hovered or dragged.
-fn tab_scrollbar(theme: &iced::Theme, status: iced::widget::scrollable::Status) -> iced::widget::scrollable::Style {
-    let mut style = crate::widgets::chunky_scrollable(theme, status);
-    if matches!(status, iced::widget::scrollable::Status::Active { .. }) {
-        for rail in [&mut style.horizontal_rail, &mut style.vertical_rail] {
-            rail.background = None;
-            rail.scroller.background = iced::Background::Color(iced::Color::TRANSPARENT);
-        }
+/// The sub-tab strip's arrow buttons: an inactive tab pill, dimmed when the
+/// strip is already at that end.
+fn tab_arrow_style(theme: &iced::Theme, status: button::Status) -> button::Style {
+    let pill = crate::widgets::pill_tab_style(false);
+    if matches!(status, button::Status::Disabled) {
+        let mut style = pill(theme, button::Status::Active);
+        style.text_color.a *= 0.3;
+        style
+    } else {
+        pill(theme, status)
     }
-    style
 }
 
 /// Per-tab Lucide icon glyph used by the tab strip in [`view`] (and
@@ -324,15 +323,21 @@ pub fn view<'a>(
             legality_errors.as_deref(),
         ));
     }
-    // Horizontally scrollable strip with a hidden scrollbar, so a long /
-    // localized tab list scrolls instead of wrapping to a second line — the
-    // edge fades below are the only scroll affordance.
+    // Horizontally scrollable strip with no scrollbar, so a long / localized
+    // tab list scrolls instead of wrapping to a second line. When the tabs
+    // overflow, arrow buttons at both ends scroll it (the wheel still works);
+    // the edge fades show which side has hidden tabs.
+    let tabs_only = iced::widget::sensor(tabs_only)
+        .on_show(|s| Action::TabContentSized(s.width))
+        .on_resize(|s| Action::TabContentSized(s.width));
     let tabs_scroll = scrollable(tabs_only)
         .id(state.tab_scroll_id.clone())
-        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::new()))
+        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden()))
         .on_scroll(|v| Action::TabScrolled(v.relative_offset().x))
-        .style(tab_scrollbar)
         .width(Fill);
+    // Measured against the whole strip, arrows included, so showing the
+    // arrows can't make the tabs fit and hide them again.
+    let overflowing = state.tab_content_w > state.tab_strip_w + 0.5;
     const TAB_FADE_W: f32 = 24.0;
     // Left fade only once scrolled off the start; right fade until the end.
     let left_fade: Element<'a, Action> = if state.tab_scroll > 0.01 {
@@ -353,10 +358,34 @@ pub fn view<'a>(
     } else {
         Space::new().into()
     };
-    let tabs_only = stack![
+    let tabs_faded = stack![
         tabs_scroll,
         row![left_fade, Space::new().width(Fill), right_fade].height(Fill),
     ];
+    let tabs_only: Element<'a, Action> = if overflowing {
+        let at_start = state.tab_scroll <= 0.01;
+        let at_end = state.tab_scroll >= 0.99;
+        let arrow = |icon: lucide_icons::Icon, dir: i8, idle: bool| {
+            let btn = button(icon.widget().size(TEXT_BODY))
+                .padding([6.0, 6.0])
+                .height(Length::Fixed(TAB_STRIP_HEIGHT))
+                .style(tab_arrow_style);
+            if idle { btn } else { btn.on_press(Action::TabScrollStep(dir)) }
+        };
+        row![
+            arrow(lucide_icons::Icon::ChevronLeft, -1, at_start),
+            tabs_faded,
+            arrow(lucide_icons::Icon::ChevronRight, 1, at_end),
+        ]
+        .spacing(2)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        tabs_faded.into()
+    };
+    let tabs_only = iced::widget::sensor(container(tabs_only).width(Fill))
+        .on_show(|s| Action::TabStripSized(s.width))
+        .on_resize(|s| Action::TabStripSized(s.width));
     // The tail carries only the active tab's contextual extras now — the
     // save-level Edit / Play / Save-Cancel actions moved to the navi header.
     // Extras are read-mode only; entering edit fades them out under the same

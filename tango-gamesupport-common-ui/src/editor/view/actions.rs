@@ -43,6 +43,12 @@ pub enum Action {
     /// The sub-tab strip was scrolled; carries the new relative x offset
     /// (0..=1), used only to drive the strip's edge fades.
     TabScrolled(f32),
+    /// The sub-tab strip's arrow buttons: -1 scrolls left, 1 right.
+    TabScrollStep(i8),
+    /// Width of the whole sub-tab strip (arrows included), from its sensor.
+    TabStripSized(f32),
+    /// Natural width of the tab buttons row, from its sensor.
+    TabContentSized(f32),
     ToggleFolderGrouped(bool),
     /// Show (and edit) this folder instead of the equipped one. Only a
     /// game that offers a folder pick (Star Force 3) sends it.

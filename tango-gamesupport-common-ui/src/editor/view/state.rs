@@ -221,6 +221,11 @@ pub struct State {
     /// Horizontal scroll offset of the sub-tab strip (relative, 0..=1). Tracked
     /// so the strip's edge fades only appear on the side that has hidden tabs.
     pub tab_scroll: f32,
+    /// Width of the whole sub-tab strip, arrows included.
+    pub tab_strip_w: f32,
+    /// Natural width of the tab buttons. Wider than [`State::tab_strip_w`]
+    /// means the tabs overflow and the strip shows its arrow buttons.
+    pub tab_content_w: f32,
 }
 
 /// Everything an in-progress save edit needs that's thrown away when the
@@ -349,6 +354,8 @@ impl State {
             edit_anim: crate::anim::Transition::swap(false),
             navi_select: crate::anim::Transition::new(false),
             tab_scroll: 0.0,
+            tab_strip_w: 0.0,
+            tab_content_w: 0.0,
         };
         // A state is minted with the save it draws, so its own birth is
         // the save-switch entrance: the body rises in, the sub-tab strip
@@ -804,6 +811,26 @@ impl State {
             }
             Action::TabScrolled(x) => {
                 self.tab_scroll = *x;
+                iced::Task::none()
+            }
+            Action::TabScrollStep(dir) => {
+                // Most of a strip's width a click, so a tab cut at the edge
+                // comes fully into view without skipping the next one.
+                let step = (self.tab_strip_w * 0.6).max(120.0);
+                iced::widget::operation::scroll_by(
+                    self.tab_scroll_id.clone(),
+                    iced::widget::scrollable::AbsoluteOffset {
+                        x: step * f32::from(*dir),
+                        y: 0.0,
+                    },
+                )
+            }
+            Action::TabStripSized(w) => {
+                self.tab_strip_w = *w;
+                iced::Task::none()
+            }
+            Action::TabContentSized(w) => {
+                self.tab_content_w = *w;
                 iced::Task::none()
             }
             // Save and Cancel both leave the global edit mode; the host
