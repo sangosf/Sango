@@ -71,19 +71,6 @@ fn edge_fade(theme: &iced::Theme, angle: f32) -> container::Style {
     }
 }
 
-/// The sub-tab strip's arrow buttons: an inactive tab pill, dimmed when the
-/// strip is already at that end.
-fn tab_arrow_style(theme: &iced::Theme, status: button::Status) -> button::Style {
-    let pill = crate::widgets::pill_tab_style(false);
-    if matches!(status, button::Status::Disabled) {
-        let mut style = pill(theme, button::Status::Active);
-        style.text_color.a *= 0.3;
-        style
-    } else {
-        pill(theme, status)
-    }
-}
-
 /// Per-tab Lucide icon glyph used by the tab strip in [`view`] (and
 /// Star Force 3's Overview section heads).
 pub fn tab_icon(tab: Tab) -> lucide_icons::Icon {
@@ -366,27 +353,29 @@ pub fn view<'a>(
         tabs_scroll,
         row![left_fade, Space::new().width(Fill), right_fade].height(Fill),
     ];
-    let tabs_only: Element<'a, Action> = if overflowing {
-        let at_start = state.tab_scroll <= 0.01;
-        let at_end = state.tab_scroll >= 0.99;
-        let arrow = |icon: lucide_icons::Icon, dir: i8, idle: bool| {
-            let btn = button(icon.widget().size(TEXT_BODY))
-                .padding([6.0, 6.0])
-                .height(Length::Fixed(TAB_STRIP_HEIGHT))
-                .style(tab_arrow_style);
-            if idle { btn } else { btn.on_press(Action::TabScrollStep(dir)) }
-        };
-        row![
-            arrow(lucide_icons::Icon::ChevronLeft, -1, at_start),
-            tabs_faded,
-            arrow(lucide_icons::Icon::ChevronRight, 1, at_end),
-        ]
-        .spacing(2)
-        .align_y(Alignment::Center)
-        .into()
-    } else {
-        tabs_faded.into()
+    // An arrow shows only while the strip can scroll its way, and takes no
+    // room otherwise. The row always has its three slots (an empty slot is
+    // a zero-width space), so an arrow coming or going never shifts the
+    // strip to another slot, which would rebuild it and lose its scroll.
+    let arrow = |icon: lucide_icons::Icon, dir: i8, shown: bool| -> Element<'a, Action> {
+        if !shown {
+            return Space::new().width(Length::Shrink).into();
+        }
+        let btn = button(icon.widget().size(TEXT_BODY))
+            .padding([6.0, 6.0])
+            .height(Length::Fixed(TAB_STRIP_HEIGHT))
+            .style(crate::widgets::pill_tab_style(false))
+            .on_press(Action::TabScrollStep(dir));
+        let gap = if dir < 0 { iced::Padding::ZERO.right(2) } else { iced::Padding::ZERO.left(2) };
+        container(btn).padding(gap).into()
     };
+    let tabs_only: Element<'a, Action> = row![
+        arrow(lucide_icons::Icon::ChevronLeft, -1, overflowing && state.tab_scroll > 0.01),
+        tabs_faded,
+        arrow(lucide_icons::Icon::ChevronRight, 1, overflowing && state.tab_scroll < 0.99),
+    ]
+    .align_y(Alignment::Center)
+    .into();
     let tabs_only = iced::widget::sensor(container(tabs_only).width(Fill))
         .on_resize(|s| Action::TabStripSized(s.width));
     // The tail carries only the active tab's contextual extras now — the
