@@ -1398,30 +1398,47 @@ fn body<'a>(
     inverted: bool,
     collapsed: u8,
 ) -> Element<'a, Action> {
-    let fold = Fold { lang, collapsed };
     let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
         return placeholder(t!(lang, "save-empty"));
     };
-    let param = save.param(cart);
-    let left = column![
-        profile_panel(lang, loaded, save, cart, &param, editing),
-        folder_panel(lang, loaded, save, cart, editing, &fold),
-        abilities_frame(lang, loaded, shown, inverted, &fold),
-    ]
-    .spacing(style::PANE_GAP)
-    .width(Length::FillPortion(1));
-    let right = column![
-        brothers_panel(lang, loaded, save, cart, &fold),
-        purpose_panel(lang, loaded, save, cart, &fold),
-    ]
-    .spacing(style::PANE_GAP)
-    .width(Length::FillPortion(1));
-    row![left, right]
-        .spacing(style::PANE_GAP)
-        .width(Fill)
-        .align_y(Alignment::Start)
-        .into()
+    // Side by side while each column gets its least width, else every
+    // section in one column (the in-battle setup review is narrow), in
+    // the same order: the left column's, then the right's.
+    iced::widget::responsive(move |size| {
+        let param = save.param(cart);
+        let fold = Fold { lang, collapsed };
+        let left = column![
+            profile_panel(lang, loaded, save, cart, &param, editing),
+            folder_panel(lang, loaded, save, cart, editing, &fold),
+            abilities_frame(lang, loaded, shown, inverted, &fold),
+        ]
+        .spacing(style::PANE_GAP);
+        let right = column![
+            brothers_panel(lang, loaded, save, cart, &fold),
+            purpose_panel(lang, loaded, save, cart, &fold),
+        ]
+        .spacing(style::PANE_GAP);
+        if size.width >= 2.0 * OVERVIEW_COLUMN_MIN_WIDTH + style::PANE_GAP {
+            row![left.width(Length::FillPortion(1)), right.width(Length::FillPortion(1))]
+                .spacing(style::PANE_GAP)
+                .width(Fill)
+                .align_y(Alignment::Start)
+                .into()
+        } else {
+            column![left.width(Fill), right.width(Fill)]
+                .spacing(style::PANE_GAP)
+                .width(Fill)
+                .into()
+        }
+    })
+    .height(Length::Shrink)
+    .into()
 }
+
+/// The least width of an Overview column side by side: the Brothers
+/// head (title, two Go to buttons, chevron) and a Brother row (card
+/// column, name, White Cards, Mega and Giga) whole, nothing cut off.
+const OVERVIEW_COLUMN_MIN_WIDTH: f32 = 480.0;
 
 /// `inverted`: the Noise Cards tab's "Invert Noise Card name and effect" tick;
 /// `collapsed`: the hidden sections ([`State::overview_collapsed`]).
