@@ -226,9 +226,21 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         }
         Message::ToggleOpponentPanel => {
             state.opponent_panel.toggle();
+            // A drawer opens at its widest; a drag still narrows it.
+            if state.opponent_panel.shown() {
+                if let Some(panes) = state.pvp_panes.as_mut() {
+                    panes.pane_widths[1] = SETUP_PANE_MAX_WIDTH;
+                }
+            }
         }
         Message::ToggleSelfPanel => {
             state.self_panel.toggle();
+            // A drawer opens at its widest; a drag still narrows it.
+            if state.self_panel.shown() {
+                if let Some(panes) = state.pvp_panes.as_mut() {
+                    panes.pane_widths[0] = SETUP_PANE_MAX_WIDTH;
+                }
+            }
         }
         Message::OpponentSaveView(msg) => {
             // View-local folds only in practice (tab swaps, hovers):
