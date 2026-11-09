@@ -84,10 +84,10 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     let slots = [
         panes
             .filter(|p| p.local_loaded.is_some() && state.self_panel.shown())
-            .map(|p| p.pane_widths[0]),
+            .map(|p| p.pane_width(0)),
         panes
             .filter(|p| p.opponent_loaded.is_some() && state.opponent_panel.shown())
-            .map(|p| p.pane_widths[1]),
+            .map(|p| p.pane_width(1)),
     ];
     let body = emulator_body(ctx, frame, slots);
     let mut game_stack = stack![body];
@@ -293,7 +293,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     };
     let setup_pane = |panel: Element<'a, Message>, side: usize, progress: f32| -> Element<'a, Message> {
         let on_left = side == 0;
-        let width = s.pane_widths[side];
+        let width = s.pane_width(side);
         let body = container(panel).width(Fill).height(Fill).padding(style::PANE_PADDING);
         // The inner edge doubles as the drawer's resize grip — carved
         // out of the pane's own width, so a drag moves that edge while
@@ -306,7 +306,13 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
             .style(setup_grip_plate);
         let grip = iced::widget::mouse_area(
             container(rule)
-                .width(iced::Length::Fixed(SETUP_GRIP_W))
+                // Whole screen pixels: on the opponent drawer the grip comes
+                // before the body, and 6 px at 125% (7.5 screen px) would
+                // put the whole body half a screen pixel off the grid.
+                .width(iced::Length::Fixed({
+                    let scale = tango_ui::widgets::pixel_scale();
+                    (SETUP_GRIP_W * scale).round() / scale
+                }))
                 .height(Fill)
                 .align_x(if on_left {
                     iced::alignment::Horizontal::Right
@@ -552,7 +558,7 @@ fn setup_handles_overlay<'a>(
             true,
             state.self_panel.shown(),
             state.self_panel.progress(now),
-            panes.pane_widths[0],
+            panes.pane_width(0),
             FIELD_RED,
             t!(lang, "session-self"),
             Some(SessionMessage::Pvp(Message::ToggleSelfPanel)),
@@ -566,7 +572,7 @@ fn setup_handles_overlay<'a>(
             false,
             state.opponent_panel.shown(),
             state.opponent_panel.progress(now),
-            panes.pane_widths[1],
+            panes.pane_width(1),
             FIELD_BLUE,
             t!(lang, "session-opponent"),
             Some(SessionMessage::Pvp(Message::ToggleOpponentPanel)),

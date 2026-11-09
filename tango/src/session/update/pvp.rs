@@ -99,6 +99,16 @@ impl std::fmt::Debug for PvpPanes {
 }
 
 impl PvpPanes {
+    /// The drawer's drawn width: [`Self::pane_widths`] rounded to whole
+    /// screen pixels. A drag leaves any fraction, and the opponent drawer
+    /// docks to the right edge, so its left edge (and everything in it)
+    /// would sit between screen pixels; pixel art and the 1-screen-pixel
+    /// gaps between pictures then warp (one column doubled, a gap lost).
+    pub fn pane_width(&self, side: usize) -> f32 {
+        let scale = tango_ui::widgets::pixel_scale();
+        (self.pane_widths[side] * scale).round() / scale
+    }
+
     /// Fresh presentation state for a match: nothing dismissed or
     /// expanded, and the drawers at their remembered `widths`. Clamped on
     /// the way in: the persisted pair predates the current bounds on an
