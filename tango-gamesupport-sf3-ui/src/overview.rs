@@ -1403,29 +1403,30 @@ fn body<'a>(
     };
     // Side by side while each column gets its least width, else every
     // section in one column (the in-battle setup review is narrow), in
-    // the same order: the left column's, then the right's.
+    // the owner's order: Player, Brothers, Folders, Abilities & Noise
+    // Cards, Purposes.
     iced::widget::responsive(move |size| {
         let param = save.param(cart);
         let fold = Fold { lang, collapsed };
-        let left = column![
-            profile_panel(lang, loaded, save, cart, &param, editing),
-            folder_panel(lang, loaded, save, cart, editing, &fold),
-            abilities_frame(lang, loaded, shown, inverted, &fold),
-        ]
-        .spacing(style::PANE_GAP);
-        let right = column![
-            brothers_panel(lang, loaded, save, cart, &fold),
-            purpose_panel(lang, loaded, save, cart, &fold),
-        ]
-        .spacing(style::PANE_GAP);
+        let profile = profile_panel(lang, loaded, save, cart, &param, editing);
+        let folder = folder_panel(lang, loaded, save, cart, editing, &fold);
+        let abilities = abilities_frame(lang, loaded, shown, inverted, &fold);
+        let brothers = brothers_panel(lang, loaded, save, cart, &fold);
+        let purposes = purpose_panel(lang, loaded, save, cart, &fold);
         if size.width >= 2.0 * OVERVIEW_COLUMN_MIN_WIDTH + style::PANE_GAP {
-            row![left.width(Length::FillPortion(1)), right.width(Length::FillPortion(1))]
+            let left = column![profile, folder, abilities]
+                .spacing(style::PANE_GAP)
+                .width(Length::FillPortion(1));
+            let right = column![brothers, purposes]
+                .spacing(style::PANE_GAP)
+                .width(Length::FillPortion(1));
+            row![left, right]
                 .spacing(style::PANE_GAP)
                 .width(Fill)
                 .align_y(Alignment::Start)
                 .into()
         } else {
-            column![left.width(Fill), right.width(Fill)]
+            column![profile, brothers, folder, abilities, purposes]
                 .spacing(style::PANE_GAP)
                 .width(Fill)
                 .into()
