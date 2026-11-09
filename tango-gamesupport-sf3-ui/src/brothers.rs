@@ -1028,7 +1028,7 @@ const TEAM_BAR_EDGE: iced::Color = iced::Color::from_rgb8(0x79, 0x18, 0x28);
 /// Brothers 4-6) with a red bar from each card in `linked` (slots 1-6) to
 /// Mega Man's, after the game's Brother screen: a card level with his
 /// goes straight across; a higher or lower one goes straight out to
-/// halfway between its side and his, then at 45 degrees into his card's
+/// three quarters of the way from its side to his, then at 45 degrees into his card's
 /// top or bottom edge.
 /// Drawn under the cards.
 fn team_lines<'a>(columns: impl Into<Element<'a, Action>>, linked: [bool; 6]) -> Element<'a, Action> {
@@ -1106,14 +1106,14 @@ impl TeamLines<'_> {
                 let mut cuts = vec![(-toward, 0.0, -toward * (out - ox))];
                 let points: Vec<(f32, f32)> = if y < top + TEAM_BAR_WIDTH || y > bottom - TEAM_BAR_WIDTH {
                     // A card higher or lower than Mega Man's: straight out
-                    // to halfway between its side and his, then at 45
+                    // three quarters of the way from its side to his, then at 45
                     // degrees over the space above or below his card into
                     // its top or bottom edge (turning later if the slant
                     // would land short of his card's side).
                     let (edge, down) = if y < top { (top, 1.0) } else { (bottom, -1.0) };
                     let rise = (edge - y).abs();
                     let latest = into + toward * TEAM_BAR_KNEE;
-                    let knee = (out + into) / 2.0;
+                    let knee = out + (into - out) * 0.75;
                     let knee = if toward * (knee + toward * rise - latest) < 0.0 { latest - toward * rise } else { knee };
                     let enter = knee + toward * rise;
                     cuts.push((0.0, down, down * (edge - oy)));
