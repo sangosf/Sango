@@ -72,6 +72,23 @@ pub trait GameSaveEditor: Send + Sync {
         crate::editor::view::standard_tabs(loaded.save.as_ref())
     }
 
+    /// The name this game gives `tab` in the tab strip, or `None` for
+    /// the shared one. Star Force 3 names its Folder tab "Folders", as
+    /// it holds four.
+    fn tab_label(&self, lang: &LanguageIdentifier, tab: Tab) -> Option<String> {
+        let _ = (lang, tab);
+        None
+    }
+
+    /// Whether this game draws `tab`'s "Group by card" tick in its own
+    /// controls (its [`identity_strip`](GameSaveEditor::identity_strip))
+    /// instead of the tab strip's tail. Star Force 3 puts it after the
+    /// Folder tab's folder pick.
+    fn folder_group_in_controls(&self, tab: Tab) -> bool {
+        let _ = tab;
+        false
+    }
+
     /// A control this game puts in the editor's top bar, left of Save /
     /// Cancel: a whole-save choice, bigger than any one section's body.
     /// BN5DS's cartridge holds two in-game files, so it offers a file

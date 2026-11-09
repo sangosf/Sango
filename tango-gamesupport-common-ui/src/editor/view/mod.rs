@@ -295,7 +295,7 @@ pub fn view<'a>(
     const TAB_STRIP_HEIGHT: f32 = style::TEXT_BODY * 1.3 + 12.0;
     let mut tabs_only = row![].spacing(2).align_y(Alignment::Center);
     for tab in &available {
-        let label = match tab {
+        let label = loaded.save_editor.tab_label(lang, *tab).unwrap_or_else(|| match tab {
             Tab::Cover => t!(lang, "save-tab-cover"),
             Tab::Overview => t!(lang, "save-tab-overview"),
             Tab::Navicust => t!(lang, "save-tab-navicust"),
@@ -311,7 +311,7 @@ pub fn view<'a>(
             Tab::WhiteCards => t!(lang, "save-tab-white-cards"),
             Tab::BrotherFolders => t!(lang, "save-tab-brother-folders"),
             Tab::Miscellaneous => t!(lang, "save-tab-miscellaneous"),
-        };
+        });
         let legality_errors = build_report
             .error_tabs
             .contains(tab)
@@ -371,7 +371,10 @@ pub fn view<'a>(
         // Simple Brother Folders has no folder to group.
         let simple_brothers = active == Tab::BrotherFolders && !state.brother_folders_advanced;
         for kind in extra_kinds(active) {
-            if simple_brothers && kind == ExtraKind::FolderGroup {
+            // Some games draw the tick in their own controls.
+            if kind == ExtraKind::FolderGroup
+                && (simple_brothers || loaded.save_editor.folder_group_in_controls(active))
+            {
                 continue;
             }
             let el = render_extra(lang, state, active, kind, loaded.assets.chips_are_cards());
@@ -559,6 +562,23 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
     }
 }
 
+/// The Folder tabs' "Group by card" tick (`cards`: the cards' wording),
+/// ticked when `grouped`: the tab strip's tail draws it, or a game's own
+/// controls (see [`crate::editor::GameSaveEditor::folder_group_in_controls`]).
+pub fn folder_group_tick<'a>(lang: &LanguageIdentifier, grouped: bool, cards: bool) -> Element<'a, Action> {
+    iced::widget::checkbox(grouped)
+        .label(if cards {
+            t!(lang, "folder-group-cards")
+        } else {
+            t!(lang, "folder-group")
+        })
+        .on_toggle(Action::ToggleFolderGrouped)
+        .size(TEXT_BODY)
+        .text_size(12)
+        .style(crate::widgets::chunky_checkbox)
+        .into()
+}
+
 /// Build one tail control. `tab` parameterizes the copy actions'
 /// target.
 fn render_extra<'a>(
@@ -571,17 +591,7 @@ fn render_extra<'a>(
     use crate::widgets;
     use lucide_icons::Icon;
     match kind {
-        ExtraKind::FolderGroup => iced::widget::checkbox(state.folder_grouped)
-            .label(if cards {
-                t!(lang, "folder-group-cards")
-            } else {
-                t!(lang, "folder-group")
-            })
-            .on_toggle(Action::ToggleFolderGrouped)
-            .size(TEXT_BODY)
-            .text_size(12)
-            .style(crate::widgets::chunky_checkbox)
-            .into(),
+        ExtraKind::FolderGroup => folder_group_tick(lang, state.folder_grouped, cards),
         ExtraKind::CopyImage => widgets::copy_icon_button(
             &copy_flash_key(tab, true),
             Icon::ImageDown,

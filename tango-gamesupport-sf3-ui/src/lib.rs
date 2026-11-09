@@ -57,6 +57,16 @@ impl GameSaveEditor for Ui {
         tabs
     }
 
+    /// The Folder tab holds four folders.
+    fn tab_label(&self, lang: &LanguageIdentifier, tab: Tab) -> Option<String> {
+        (tab == Tab::Folder).then(|| t!(lang, "sf3-tab-folders"))
+    }
+
+    /// The Folder tab's "Group by card" tick follows its folder pick.
+    fn folder_group_in_controls(&self, tab: Tab) -> bool {
+        tab == Tab::Folder
+    }
+
     /// The Miscellaneous tab's Records scroll their rows themselves and
     /// keep the Brother Rankings in view, so they take the full height.
     fn render_fills(&self, tab: Tab, opts: &RenderOpts) -> bool {
@@ -158,7 +168,7 @@ impl GameSaveEditor for Ui {
         state: &'a State,
     ) -> iced::Element<'a, Action> {
         let card = match (abilities::save_of(loaded), tab) {
-            (Some(save), Some(Tab::Folder)) => folders::controls(lang, save, state.folder, editing),
+            (Some(save), Some(Tab::Folder)) => folders::controls(lang, save, state.folder, editing, state.folder_grouped, loaded),
             (Some(_), Some(Tab::BrotherFolders)) => {
                 folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
             }

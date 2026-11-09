@@ -11,7 +11,8 @@ use std::sync::Arc;
 use iced::widget::{button, checkbox, container, row, text, tooltip};
 use iced::{Alignment, Element, Length};
 use sweeten::widget::{pick_list, text_input};
-use tango_gamesupport_common_ui::editor::view::Action;
+use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use tango_gamesupport_common_ui::editor::view::{folder_group_tick, Action};
 use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -186,12 +187,15 @@ pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, ad
 }
 
 /// The bar's controls for the shown folder (`folder`, else the equipped
-/// one). `editing` adds what changes it.
+/// one). `editing` adds what changes it; viewing, the "Group by card"
+/// tick (ticked when `grouped`) follows the pick.
 pub fn controls<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
     folder: Option<usize>,
     editing: bool,
+    grouped: bool,
+    loaded: &OpenSave,
 ) -> Element<'a, Action> {
     let equipped = save.equipped_folder();
     let folder = folder.filter(|&f| f < NUM_FOLDERS).unwrap_or(equipped);
@@ -207,6 +211,9 @@ pub fn controls<'a>(
     );
 
     let mut controls = row![picker].spacing(12).align_y(Alignment::Center);
+    if !editing {
+        controls = controls.push(folder_group_tick(lang, grouped, loaded.assets.chips_are_cards()));
+    }
     if editing {
         let name_red = name_color(save, folder);
         controls = controls

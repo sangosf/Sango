@@ -1364,9 +1364,9 @@ fn folder_panel<'a>(
             TEXT_CAPTION,
         );
         let head = row![
-            tab_title(t!(lang, "save-tab-folder"), Tab::Folder),
+            tab_title(t!(lang, "sf3-tab-folders"), Tab::Folder),
             picker,
-            go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
+            go_to(lang, t!(lang, "sf3-tab-folders"), Tab::Folder),
         ]
             .spacing(8)
             .align_y(Alignment::Center);
@@ -1378,7 +1378,7 @@ fn folder_panel<'a>(
         Some(color) => name.color(color).into(),
         None => name.style(muted_text_style).into(),
     };
-    panel(t!(lang, "save-tab-folder"), Some(name), strip, fold, FOLDER_SECTION, Tab::Folder, vec![])
+    panel(t!(lang, "sf3-tab-folders"), Some(name), strip, fold, FOLDER_SECTION, Tab::Folder, vec![])
 }
 
 fn body<'a>(
