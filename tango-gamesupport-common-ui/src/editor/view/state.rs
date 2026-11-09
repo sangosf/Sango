@@ -226,6 +226,9 @@ pub struct State {
     /// Natural width of the tab buttons. Wider than [`State::tab_strip_w`]
     /// means the tabs overflow and the strip shows its arrow buttons.
     pub tab_content_w: f32,
+    /// The arrow buttons' glide request: a counter bumped per click, and the
+    /// distance. See `smooth_scroll`.
+    pub tab_scroll_nudge: (u32, f32),
 }
 
 /// Everything an in-progress save edit needs that's thrown away when the
@@ -356,6 +359,7 @@ impl State {
             tab_scroll: 0.0,
             tab_strip_w: 0.0,
             tab_content_w: 0.0,
+            tab_scroll_nudge: (0, 0.0),
         };
         // A state is minted with the save it draws, so its own birth is
         // the save-switch entrance: the body rises in, the sub-tab strip
@@ -816,14 +820,10 @@ impl State {
             Action::TabScrollStep(dir) => {
                 // Most of a strip's width a click, so a tab cut at the edge
                 // comes fully into view without skipping the next one.
+                // The strip glides there itself (`smooth_scroll`).
                 let step = (self.tab_strip_w * 0.6).max(120.0);
-                iced::widget::operation::scroll_by(
-                    self.tab_scroll_id.clone(),
-                    iced::widget::scrollable::AbsoluteOffset {
-                        x: step * f32::from(*dir),
-                        y: 0.0,
-                    },
-                )
+                self.tab_scroll_nudge = (self.tab_scroll_nudge.0.wrapping_add(1), step * f32::from(*dir));
+                iced::Task::none()
             }
             Action::TabStripSized(w) => {
                 self.tab_strip_w = *w;

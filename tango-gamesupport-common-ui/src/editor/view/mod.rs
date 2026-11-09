@@ -23,6 +23,7 @@ pub mod patch_cards;
 mod actions;
 mod components;
 mod drag_scroll;
+mod smooth_scroll;
 mod state;
 
 pub use actions::{Action, Outcome};
@@ -335,6 +336,7 @@ pub fn view<'a>(
         .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden()))
         .on_scroll(|v| Action::TabScrolled(v.relative_offset().x))
         .width(Fill);
+    let tabs_scroll = smooth_scroll::smooth_scroll(tabs_scroll, state.tab_scroll_nudge);
     // Measured against the whole strip, arrows included, so showing the
     // arrows can't make the tabs fit and hide them again.
     let overflowing = state.tab_content_w > state.tab_strip_w + 0.5;
