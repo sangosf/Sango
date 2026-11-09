@@ -292,9 +292,9 @@ fn header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Elemen
     .into()
 }
 
-/// The editor's head: [`header`]'s title and count, then a gray note on
-/// the order the Purposes apply in (the spare width, wrapping first)
-/// and Clear All, which takes every profile's Purpose off.
+/// The editor's head: [`header`]'s title and count, then a gray tip on
+/// right-clicking a Purpose (the spare width, wrapping first) and Clear
+/// All, which takes every profile's Purpose off.
 fn edit_header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Element<'a, Action> {
     let clear_all = clear_all_button(
         lang,
@@ -306,7 +306,7 @@ fn edit_header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> E
                 text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY).into(),
                 caption_on_baseline(count_caption(lang, save, order)),
                 caption_on_baseline(
-                    text(t!(lang, "purpose-edit-order-tip"))
+                    text(t!(lang, "purpose-edit-fill-tip"))
                         .size(TEXT_CAPTION)
                         .style(muted_text_style)
                         .width(Fill)
@@ -423,9 +423,21 @@ fn bonuses_pane<'a>(
     save: &Save,
     fill: bool,
 ) -> Element<'a, Action> {
-    let header = container(text(t!(lang, "purpose-bonuses")).size(TEXT_BODY))
-        .width(Fill)
-        .padding(style::HEADER_PADDING);
+    // A gray note after the title on the order the Purposes apply in.
+    let header = container(
+        baseline_row([
+            text(t!(lang, "purpose-bonuses")).size(TEXT_BODY).into(),
+            caption_on_baseline(
+                text(t!(lang, "purpose-order-tip"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style)
+                    .width(Fill),
+            ),
+        ])
+        .width(Fill),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING);
     let lines = bonus_lines(lang, cart, save);
     let mut list = column![].spacing(widgets::row_gap());
     if lines.is_empty() {
