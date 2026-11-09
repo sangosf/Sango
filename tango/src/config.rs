@@ -710,6 +710,7 @@ mod tests {
             },
             "vsync": true,
             "hide_emulator_border": true,
+            "netgraph_moves_screen": true,
             "show_replay_inputs": true,
             "opponent_view": "StackVertically",
             "pvp_setup_pane_widths": [300.0, 512.5],
