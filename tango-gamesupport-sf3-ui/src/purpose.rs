@@ -20,7 +20,7 @@ use iced::widget::{button, column, container, mouse_area, row, scrollable, stack
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    baseline_row, caption_on_baseline, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
+    baseline_row, caption_on_baseline, clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
     remove_button, reorder_list, tooltip_style, Action, DragEvent, State,
 };
 use lucide_icons::Icon;
@@ -286,6 +286,38 @@ fn header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Elemen
             text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY).into(),
             caption_on_baseline(count_caption(lang, save, order)),
         ]),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING)
+    .into()
+}
+
+/// The editor's head: [`header`]'s title and count, then a gray note on
+/// the order the Purposes apply in (the spare width, wrapping first)
+/// and Clear All, which takes every profile's Purpose off.
+fn edit_header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> Element<'a, Action> {
+    let clear_all = clear_all_button(
+        lang,
+        Action::Game(Arc::new(SetProfilePurposes((0..NUM_PROFILES).map(|p| (p, NO_PURPOSE)).collect()))),
+    );
+    container(
+        row![
+            baseline_row([
+                text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY).into(),
+                caption_on_baseline(count_caption(lang, save, order)),
+                caption_on_baseline(
+                    text(t!(lang, "purpose-edit-order-tip"))
+                        .size(TEXT_CAPTION)
+                        .style(muted_text_style)
+                        .width(Fill)
+                        .align_x(iced::alignment::Horizontal::Right),
+                ),
+            ])
+            .width(Fill),
+            clear_all,
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING)
@@ -561,7 +593,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     });
     // Only as tall as the 7 places; the bonuses under it take the rest.
     let places_pane = container(column![
-        header(lang, save, &order),
+        edit_header(lang, save, &order),
         drag_scrolling(scrollable(places).style(widgets::chunky_scrollable).width(Fill))
     ])
     .width(Fill)

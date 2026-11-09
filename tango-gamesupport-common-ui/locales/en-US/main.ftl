@@ -411,6 +411,7 @@ brother-hint-not-shown = not shown in game
 save-tab-purpose = Purpose Card
 purpose-edit-purposes = Purposes
 purpose-edit-count = { $count } / { $limit } set
+purpose-edit-order-tip = Purposes are applied top to bottom, non-stacking overlapping effects get overridden by lower Purposes
 purpose-none = No Purpose
 purpose-off-team = Not on your team: this Purpose doesn't apply.
 purpose-off-team-short = not on your team
