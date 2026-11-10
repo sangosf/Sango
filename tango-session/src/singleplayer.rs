@@ -90,6 +90,7 @@ impl SinglePlayerSession {
             stop: stop.clone(),
             screen: screen.clone(),
             wake: wake.clone(),
+            spare: Default::default(),
         };
 
         Ok((
@@ -240,6 +241,9 @@ pub struct Driver {
     stop: Arc<AtomicBool>,
     screen: Arc<crate::Framebuffer>,
     wake: Arc<tokio::sync::Notify>,
+    /// The buffer the next frame is read into, swapped with the screen's
+    /// (no per-tick allocation of a display renderer's big frame).
+    spare: std::sync::Mutex<Vec<u8>>,
 }
 
 impl crate::Drive for Driver {
@@ -269,8 +273,9 @@ impl Driver {
             self.stop.store(true, Ordering::Relaxed);
             return false;
         }
-        if let Some((scale, frame)) = self.console.frame_scaled() {
-            self.screen.write_scaled(scale, &frame);
+        let mut spare = self.spare.lock().unwrap();
+        if let Some(scale) = self.console.frame_scaled_into(&mut spare) {
+            self.screen.swap_scaled(scale, &mut spare);
             self.screen.push_main_engine(self.console.main_engine_upper());
         }
         // Wake the host's frame subscription so the UI rebuilds the

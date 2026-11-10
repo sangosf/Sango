@@ -349,6 +349,13 @@ impl Match {
         self.with_link(|link| link.side(player).frame_scaled())
     }
 
+    /// [`frame_scaled`](Self::frame_scaled) into `out`, reusing it
+    /// ([`Side::frame_scaled_into`](crate::Side::frame_scaled_into)).
+    pub fn frame_scaled_into(&mut self, out: &mut Vec<u8>) -> Option<u32> {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).frame_scaled_into(out))
+    }
+
     /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper),
     /// for the local console.
     pub fn main_engine_upper(&mut self) -> Option<bool> {

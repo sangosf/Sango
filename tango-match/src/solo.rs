@@ -100,6 +100,11 @@ impl Solo {
         self.inner.lock().unwrap().console.side().frame_scaled()
     }
 
+    /// [`frame_scaled`](Self::frame_scaled) into `out`, reusing it.
+    pub fn frame_scaled_into(&self, out: &mut Vec<u8>) -> Option<u32> {
+        self.inner.lock().unwrap().console.side().frame_scaled_into(out)
+    }
+
     /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper).
     pub fn main_engine_upper(&self) -> Option<bool> {
         self.inner.lock().unwrap().console.side().main_engine_upper()

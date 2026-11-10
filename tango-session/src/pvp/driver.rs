@@ -111,6 +111,7 @@ impl DriveContext {
             confirmed_through: 0,
             display_applied: None,
             timing,
+            spare: Vec::new(),
         })
     }
 
@@ -269,6 +270,10 @@ pub struct PvpDriver {
     display_applied: Option<u32>,
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
+    /// The buffer the next frame is read into, swapped with the screen's
+    /// as it's presented: a display renderer's frame is megabytes, too
+    /// big to allocate every tick.
+    spare: Vec<u8>,
 }
 
 /// A per-tick timing log for latency work, written only when the
@@ -531,8 +536,8 @@ impl PvpDriver {
                 .set_display_renderer(tango_match::DisplayRenderer::from_bits(renderer));
             self.display_applied = Some(renderer);
         }
-        if let Some((scale, buf)) = self.match_.frame_scaled() {
-            self.ctx.screen.write_scaled(scale, &buf);
+        if let Some(scale) = self.match_.frame_scaled_into(&mut self.spare) {
+            self.ctx.screen.swap_scaled(scale, &mut self.spare);
             self.ctx.screen.push_main_engine(self.match_.main_engine_upper());
         }
         self.ctx.tps_counter.lock().unwrap().mark();
