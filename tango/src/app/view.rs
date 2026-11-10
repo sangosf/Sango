@@ -87,6 +87,8 @@ impl App {
                     self.config.ds_rendering.display_renderer()
                 },
                 replay_rendering: self.config.replay_view_rendering,
+                replay_input_pads: self.config.replay_input_pads,
+                pad_colors: crate::replay_inputs::Colors::of(&self.theme()),
                 clip_export_scale: self.replays.export_settings.scale,
                 clip_job,
                 queued: self.replays.queue.len(),

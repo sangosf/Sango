@@ -42,6 +42,7 @@ impl App {
             E::PersistDsDisplay(display) => self.config.ds_display = display,
             E::PersistReplayInputs(show) => self.config.show_replay_inputs = show,
             E::PersistReplayRendering(r) => self.config.replay_view_rendering = r,
+            E::PersistReplayInputPads(p) => self.config.replay_input_pads = p,
             E::PersistCustomScreenSpeedup(enabled) => self.config.replay_custom_screen_speedup = enabled,
             E::SetClipExportScale(scale) => {
                 return self.update_replays(tabs::replays::Message::Export(tabs::replays::ExportMessage::SetScale(

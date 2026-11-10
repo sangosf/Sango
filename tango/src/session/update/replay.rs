@@ -64,6 +64,17 @@ pub enum Message {
     /// The player's 3D renderer and its options. Config-owned; the
     /// session picks it up on its next repaint.
     SetRendering(crate::config::DsRendering),
+    /// The cursor moved over the session pane (input display pads'
+    /// dragging; position in the pane).
+    PadCursor(iced::Point),
+    /// The cursor is over this input display pad (or none).
+    PadHover(Option<usize>),
+    /// A press on a pad (`resize`: on its corner grip) where it is now.
+    PadPress(PadPress),
+    /// The button went up: a drag ends where it is.
+    PadRelease,
+    /// Double-click: the pad goes back to its default spot and size.
+    PadReset(usize),
     /// Swap which perspective the main screen shows (the bar's swap
     /// button). Per-session, unlike the PiP — it isn't persisted.
     ToggleSwapPerspective,
@@ -160,6 +171,29 @@ pub(crate) fn keyboard_shortcut(event: &iced::keyboard::Event, speed: f32) -> Op
     }
 }
 
+/// A press on an input display pad, with what a drag from it needs.
+#[derive(Debug, Clone, Copy)]
+pub struct PadPress {
+    pub slot: usize,
+    pub resize: bool,
+    /// Where the pad is now (its default spot, if never moved).
+    pub place: config::PadPlace,
+    /// The pane's size and the pad's width at scale 1, in pane pixels.
+    pub pane: (f32, f32),
+    pub chip_w: f32,
+    pub chip_h: f32,
+}
+
+/// An input display pad being dragged.
+#[derive(Debug, Clone, Copy)]
+pub struct PadDrag {
+    pub press: PadPress,
+    /// The cursor where the press was.
+    pub from: iced::Point,
+    /// Where the pad is now.
+    pub live: config::PadPlace,
+}
+
 /// Scrub-bar interaction state for a replay session. Splits the
 /// drag/hover bookkeeping out of the game-mode-agnostic parts of
 /// [`State`]; the owning state holds one of these and the transport
@@ -201,6 +235,22 @@ pub struct Scrub {
     pub mark_in: Option<u32>,
     /// Clip-selection end mark — see [`mark_in`](Self::mark_in).
     pub mark_out: Option<u32>,
+    /// The input display pads: the cursor's last place in the pane,
+    /// the pad it's over, and a drag in progress.
+    pub pad_cursor: iced::Point,
+    pub pad_hover: Option<usize>,
+    pub pad_drag: Option<PadDrag>,
+    /// The pads' pictures, by (slot, keys, scale): drawn by the same code
+    /// as an exported video's, and only when one of those changes.
+    pub pad_images: std::cell::RefCell<PadImages>,
+}
+
+/// See [`Scrub::pad_images`].
+#[derive(Default)]
+pub struct PadImages {
+    pub colors: Option<crate::replay_inputs::Colors>,
+    pub nicks: [String; 2],
+    pub images: std::collections::HashMap<(usize, u16, u32), iced::widget::image::Handle>,
 }
 
 impl Scrub {
@@ -365,6 +415,67 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         }
         Message::SetRendering(r) => {
             return Some(Effect::PersistReplayRendering(r));
+        }
+        Message::PadCursor(p) => {
+            state.scrub.pad_cursor = p;
+            if let Some(drag) = state.scrub.pad_drag.as_mut() {
+                let PadPress {
+                    resize,
+                    place,
+                    pane: (w, h),
+                    chip_w,
+                    chip_h,
+                    ..
+                } = drag.press;
+                let (w, h) = (w.max(1.0), h.max(1.0));
+                let (dx, dy) = (p.x - drag.from.x, p.y - drag.from.y);
+                drag.live = if resize {
+                    // The corner follows the cursor across; height keeps
+                    // the pad's shape. It can't grow past the pane's edges.
+                    let width = chip_w * place.scale;
+                    let fit = ((1.0 - place.x) * w / chip_w).min((1.0 - place.y) * h / chip_h);
+                    config::PadPlace {
+                        scale: (place.scale * (width + dx) / width).min(fit).clamp(0.4, 4.0),
+                        ..place
+                    }
+                } else {
+                    // Moved, never resized: it stops at the pane's edges.
+                    let (cw, ch) = (chip_w * place.scale / w, chip_h * place.scale / h);
+                    config::PadPlace {
+                        x: (place.x + dx / w).clamp(0.0, (1.0 - cw).max(0.0)),
+                        y: (place.y + dy / h).clamp(0.0, (1.0 - ch).max(0.0)),
+                        ..place
+                    }
+                };
+            }
+        }
+        Message::PadHover(slot) => {
+            state.scrub.pad_hover = slot;
+        }
+        Message::PadPress(press) => {
+            state.scrub.pad_drag = Some(PadDrag {
+                press,
+                from: state.scrub.pad_cursor,
+                live: press.place,
+            });
+        }
+        Message::PadRelease => {
+            // A press that never moved leaves the pad where it was (a
+            // default spot stays the default, so the video keeps its
+            // own).
+            let drag = state.scrub.pad_drag.take()?;
+            if drag.live == drag.press.place {
+                return None;
+            }
+            let mut pads = config.replay_input_pads;
+            pads[drag.press.slot] = Some(drag.live);
+            return Some(Effect::PersistReplayInputPads(pads));
+        }
+        Message::PadReset(slot) => {
+            state.scrub.pad_drag = None;
+            let mut pads = config.replay_input_pads;
+            pads[slot] = None;
+            return Some(Effect::PersistReplayInputPads(pads));
         }
         Message::SetOpponentView(view) => {
             if let Some(s) = state.active_as::<ReplaySession>() {

@@ -1,155 +1,45 @@
 //! The replay input display: each side's recorded pad state at the
-//! playhead, drawn as a console face.
+//! playhead, drawn as a console face, which the viewer can drag around
+//! and resize.
+//!
+//! The pads are pictures drawn by the same code as an exported video's
+//! ([`crate::replay_inputs`]), so the viewer shows exactly what a video
+//! will. Where they are lives in the config (`replay_input_pads`), as a
+//! share of the pane and a size, which an export reads too.
 
 use super::*;
-// Explicit so these win over iced's prelude macros; see the view module.
-use sweeten::widget::{column, row};
+use crate::config::PadPlace;
+use crate::session::update::replay::PadPress;
 
-/// Width of one input-display pad: the D-pad cross (three 24px cells
-/// + 2px seams) plus the B/A cluster, spread to the edges by the
-/// shoulders' `horizontal_space`.
-const PAD_W: f32 = 160.0;
+/// The resize grip's size, in the pane's pixels.
+const GRIP: f32 = 14.0;
 
-/// One side's recorded pad state, drawn as the settings input pane's
-/// console face ([`crate::tabs::settings`]) at ~0.7 scale, minus the
-/// screen: chevron D-pad cross left with the Start/Select pills below
-/// it, B/A round keys on the console's diagonal right, L/R shoulder
-/// pills capping the top corners. Non-interactive twin of that pane's
-/// `key_btn`/`gba_key`: every key is always drawn on the shared
-/// molded plate, and a pressed key mixes toward palette primary —
-/// the same lit chrome as the settings' live binding test — so the
-/// chip never changes size or layout as inputs flip.
-fn input_pad<'a>(joyflags: u16, ds: bool) -> Element<'a, Message> {
-    use tango_session::keys;
-    let cell = 24.0;
-    let key = move |content: Element<'a, Message>, bit: u32, w: f32, h: f32, radius: iced::border::Radius| {
-        let lit = joyflags as u32 & bit != 0;
-        container(container(content).center(Fill))
-            .width(Length::Fixed(w))
-            .height(Length::Fixed(h))
-            .style(move |theme: &iced::Theme| {
-                let plate = widgets::gba_key_plate(theme);
-                iced::widget::container::Style {
-                    background: Some(iced::Background::Color(if lit {
-                        widgets::mix(plate, theme.palette().primary, 0.55)
-                    } else {
-                        plate
-                    })),
-                    text_color: Some(theme.palette().text),
-                    border: iced::Border {
-                        radius,
-                        width: 1.0,
-                        color: theme.extended_palette().background.strong.color,
-                    },
-                    ..Default::default()
-                }
-            })
-    };
+/// The margin a default spot keeps from the pane's edges.
+const MARGIN: f32 = 12.0;
 
-    let arm = |icon: Icon, bit: u32, corners: [f32; 4]| {
-        key(
-            icon.widget().size(11.0).into(),
-            bit,
-            cell,
-            cell,
-            iced::border::Radius {
-                top_left: corners[0],
-                top_right: corners[1],
-                bottom_right: corners[2],
-                bottom_left: corners[3],
-            },
-        )
-    };
-    let corner = || iced::widget::Space::new().width(cell).height(cell);
-    // Inert hub: `bit` 0 is never held, which is exactly the
-    // settings hub's always-plate look.
-    let hub = key(iced::widget::Space::new().into(), 0, cell, cell, 3.0.into());
-    let (ro, ri) = (7.0, 3.0);
-    let dpad = column![
-        row![corner(), arm(Icon::ChevronUp, keys::UP, [ro, ro, ri, ri]), corner()].spacing(2),
-        row![
-            arm(Icon::ChevronLeft, keys::LEFT, [ro, ri, ri, ro]),
-            hub,
-            arm(Icon::ChevronRight, keys::RIGHT, [ri, ro, ro, ri]),
-        ]
-        .spacing(2),
-        row![corner(), arm(Icon::ChevronDown, keys::DOWN, [ri, ri, ro, ro]), corner()].spacing(2),
-    ]
-    .spacing(2);
-
-    let pill = |label: &'static str, bit: u32| key(text(label).size(8.0).into(), bit, 44.0, 14.0, 999.0.into());
-    // Start/Select below the face cluster, plainly stacked — the DS
-    // face arrangement, same as the settings shell draws.
-    let start_select = column![pill("START", keys::START), pill("SELECT", keys::SELECT)].spacing(4);
-
-    let ab_d = 32.0;
-    let face_key =
-        |label: &'static str, bit: u32| key(text(label).size(TEXT_BODY).into(), bit, ab_d, ab_d, 999.0.into());
-    // The face cluster shows the recorded console's keys: a DS pad
-    // gets the full diamond (the settings shell's, at chip scale), a
-    // GBA pad keeps its two-key diagonal.
-    let cluster: Element<'a, Message> = if ds {
-        use iced::alignment::{Horizontal as Ax, Vertical as Ay};
-        let diamond_box = 90.0;
-        let place = |el, ax, ay| {
-            container(el)
-                .width(Length::Fixed(diamond_box))
-                .height(Length::Fixed(diamond_box))
-                .align_x(ax)
-                .align_y(ay)
-        };
-        iced::widget::stack![
-            place(face_key("X", keys::X), Ax::Center, Ay::Top),
-            place(face_key("Y", keys::Y), Ax::Left, Ay::Center),
-            place(face_key("A", keys::A), Ax::Right, Ay::Center),
-            place(face_key("B", keys::B), Ax::Center, Ay::Bottom),
-        ]
-        .into()
-    } else {
-        row![
-            column![iced::widget::Space::new().height(14.0), face_key("B", keys::B)],
-            column![face_key("A", keys::A), iced::widget::Space::new().height(14.0)],
-        ]
-        .spacing(6)
-        .into()
-    };
-    let right_col = column![cluster, start_select].spacing(10).align_x(Alignment::Center);
-
-    let shoulder = |label: &'static str, bit: u32| key(text(label).size(9.0).into(), bit, 56.0, 15.0, 999.0.into());
-    // A DS recording carries the mic, so the chip shows when the
-    // recorder was blowing into it, on the hinge between the shoulders
-    // where the console's own hole is. It is drawn whether or not it
-    // was held, like every other key here.
-    let shoulders = if ds {
-        row![
-            shoulder("L", keys::L),
-            horizontal_space(),
-            key(text("BLOW").size(9.0).into(), keys::MIC, 44.0, 15.0, 999.0.into()),
-            horizontal_space(),
-            shoulder("R", keys::R),
-        ]
-    } else {
-        row![shoulder("L", keys::L), horizontal_space(), shoulder("R", keys::R)]
-    };
-    let face = row![dpad, horizontal_space(), right_col].align_y(Alignment::Center);
-    // The diamond needs more shell than the GBA diagonal.
-    let pad_w = if ds { 176.0 } else { PAD_W };
-    column![shoulders, face].spacing(8).width(Length::Fixed(pad_w)).into()
-}
+/// How sharp the pads' pictures are drawn: twice their size, then shown
+/// smoothed, so they stay crisp on a high-density screen or a UI scale.
+const DRAW_SCALE: f32 = 2.0;
 
 /// Replay-only: the input display overlay — one pad chip per side,
-/// the recorder bottom-left and their opponent bottom-right (matching
-/// the battle screen, which renders the recording side's navi on the
-/// left), each captioned with the side's nickname and lit with the
-/// recorded buttons at the playhead. Sampled through [`playhead_tick`]
-/// so scrubbing previews inputs along with the readout. Anchored at
-/// the transport bar's popover lift so it never moves — the bar
-/// auto-hides beneath it, the chips stay. Pure presentation: no mouse
-/// handlers anywhere in the chain.
+/// the shown player's bottom-left and the other's bottom-right (the
+/// recording side's navi is on the left of the battle screen), each
+/// captioned with the side's nickname and lit with the recorded buttons
+/// at the playhead, unless dragged elsewhere. Sampled through
+/// [`playhead_tick`] so scrubbing previews inputs along with the
+/// readout.
+///
+/// A pad drags by its body, resizes by the grip on its bottom-right
+/// corner (showing while the cursor is on it), and goes back to its
+/// default spot and size on a double-click. A press on a pad doesn't
+/// reach the screen beneath (which would pause), so nothing needs
+/// unlocking first.
 pub(super) fn input_display_overlay<'a>(
     r: &'a ReplaySession,
     state: &'a State,
     show_replay_inputs: bool,
+    pads: [Option<PadPlace>; 2],
+    colors: crate::replay_inputs::Colors,
 ) -> Option<Element<'a, Message>> {
     if !show_replay_inputs {
         return None;
@@ -171,38 +61,161 @@ pub(super) fn input_display_overlay<'a>(
         use tango_session::keys;
         r.local_game().pvp.keys_mask() & (keys::X | keys::Y) != 0
     };
-    let chip = |joyflags: u16, nick: &str| -> Element<'a, Message> {
-        // The caption renders even when the nickname is empty so the
-        // two chips always match heights.
-        let name = text(nick.to_string())
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style);
-        container(
-            column![input_pad(joyflags, ds), name]
-                .spacing(4)
-                .align_x(Alignment::Center),
-        )
-        .padding([8, 10])
-        .style(hud_chip_plate)
-        .into()
-    };
+    let joys = [local, remote];
+    let nicks = [local_nick.to_string(), remote_nick.to_string()];
+    // The default spots sit above the transport bar's resting place, and
+    // ride up with the clip strip.
+    let lift = POPOVER_LIFT + clip_lift(state);
+
     Some(
-        container(row![
-            chip(local, local_nick),
-            horizontal_space(),
-            chip(remote, remote_nick)
-        ])
-        .width(Fill)
-        .height(Fill)
-        .align_y(iced::alignment::Vertical::Bottom)
-        .padding(iced::Padding {
-            top: 0.0,
-            right: 12.0,
-            // Rides up with the clip strip so the expanded bar's
-            // taller plate never slides underneath the pads.
-            bottom: POPOVER_LIFT + clip_lift(state),
-            left: 12.0,
+        iced::widget::responsive(move |size| {
+            let (pw, ph) = (size.width, size.height);
+            let (cw1, ch1) = crate::replay_inputs::chip_size(ds);
+            let mut layers = iced::widget::Stack::new().width(Fill).height(Fill);
+            for slot in 0..2 {
+                let dragging = state.scrub.pad_drag.filter(|d| d.press.slot == slot);
+                let place = dragging.map(|d| d.live).or(pads[slot]);
+                let scale = place.map_or(1.0, |p| p.scale);
+                let (cw, ch) = (cw1 * scale, ch1 * scale);
+                let (x, y) = match place {
+                    Some(p) => (p.x * pw, p.y * ph),
+                    None if slot == 0 => (MARGIN, ph - lift - ch),
+                    None => (pw - MARGIN - cw, ph - lift - ch),
+                };
+                // Always whole inside the pane (a smaller window included):
+                // past an edge, the pane would squeeze it instead.
+                let x = x.clamp(0.0, (pw - cw).max(0.0));
+                let y = y.clamp(0.0, (ph - ch).max(0.0));
+                // Where the pad is, as a place a drag starts from.
+                let here = PadPlace {
+                    x: x / pw.max(1.0),
+                    y: y / ph.max(1.0),
+                    scale,
+                };
+                let press = |resize| {
+                    Message::PadPress(PadPress {
+                        slot,
+                        resize,
+                        place: here,
+                        pane: (pw, ph),
+                        chip_w: cw1,
+                        chip_h: ch1,
+                    })
+                };
+                let picture = pad_image(state, slot, joys[slot], ds, &nicks, colors, scale);
+                let body = iced::widget::mouse_area(
+                    iced::widget::image(picture)
+                        .width(Length::Fixed(cw))
+                        .height(Length::Fixed(ch))
+                        .filter_method(iced::widget::image::FilterMethod::Linear),
+                )
+                .on_press(press(false))
+                .on_double_click(Message::PadReset(slot))
+                .interaction(if dragging.is_some() {
+                    iced::mouse::Interaction::Grabbing
+                } else {
+                    iced::mouse::Interaction::Grab
+                });
+                let active = dragging.is_some() || state.scrub.pad_hover == Some(slot);
+                // The outline and the grip are always laid out, just
+                // invisible at rest: a grip that came and went with the
+                // hover would take the hover away from the pad under it.
+                let outline = container(iced::widget::Space::new().width(Fill).height(Fill))
+                    .width(Fill)
+                    .height(Fill)
+                    .style(move |theme: &iced::Theme| iced::widget::container::Style {
+                        border: iced::Border {
+                            radius: 6.0.into(),
+                            width: 1.5,
+                            color: if active {
+                                theme.palette().primary
+                            } else {
+                                iced::Color::TRANSPARENT
+                            },
+                        },
+                        ..Default::default()
+                    });
+                let grip = container(
+                    iced::widget::mouse_area(container(iced::widget::Space::new().width(GRIP).height(GRIP)).style(
+                        move |theme: &iced::Theme| iced::widget::container::Style {
+                            background: active.then(|| theme.palette().primary.into()),
+                            border: iced::Border {
+                                radius: iced::border::Radius {
+                                    top_left: GRIP,
+                                    top_right: 0.0,
+                                    bottom_right: 6.0,
+                                    bottom_left: 0.0,
+                                },
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        },
+                    ))
+                    .on_press(press(true))
+                    .interaction(iced::mouse::Interaction::ResizingDiagonallyDown),
+                )
+                .width(Fill)
+                .height(Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .align_y(iced::alignment::Vertical::Bottom);
+                let pad = iced::widget::Stack::new()
+                    .width(Length::Fixed(cw))
+                    .height(Length::Fixed(ch))
+                    .push(body)
+                    .push(outline)
+                    .push(grip);
+                // Hover is the whole pad's, grip included, so moving onto
+                // the grip doesn't count as leaving.
+                let pad = iced::widget::mouse_area(pad)
+                    .on_enter(Message::PadHover(Some(slot)))
+                    .on_exit(Message::PadHover(None));
+                layers = layers.push(iced::widget::pin(pad).x(x).y(y));
+            }
+            // On top: follows the cursor for a drag, and ends it on the
+            // button going up anywhere in the pane. It never takes a
+            // press, so everything beneath stays clickable.
+            let mut tracker = iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
+                .on_move(Message::PadCursor);
+            if state.scrub.pad_drag.is_some() {
+                tracker = tracker.on_release(Message::PadRelease).interaction(
+                    if state.scrub.pad_drag.is_some_and(|d| d.press.resize) {
+                        iced::mouse::Interaction::ResizingDiagonallyDown
+                    } else {
+                        iced::mouse::Interaction::Grabbing
+                    },
+                );
+            }
+            layers.push(tracker).into()
         })
         .into(),
     )
+}
+
+/// The picture of `slot`'s pad with `joy` held at `scale`, drawn once and
+/// kept until the theme or the nicknames change.
+fn pad_image(
+    state: &State,
+    slot: usize,
+    joy: u16,
+    ds: bool,
+    nicks: &[String; 2],
+    colors: crate::replay_inputs::Colors,
+    scale: f32,
+) -> iced::widget::image::Handle {
+    let mut cache = state.scrub.pad_images.borrow_mut();
+    if cache.colors != Some(colors) || &cache.nicks != nicks || cache.images.len() > 1024 {
+        cache.images.clear();
+        cache.colors = Some(colors);
+        cache.nicks = nicks.clone();
+    }
+    // Scales a hair apart draw alike; a resize drag passes through many.
+    let key = (slot, joy, (scale * 100.0).round() as u32);
+    cache
+        .images
+        .entry(key)
+        .or_insert_with(|| {
+            let (w, h, px) = crate::replay_inputs::chip_rgba(joy, ds, &nicks[slot], colors, scale * DRAW_SCALE);
+            iced::widget::image::Handle::from_rgba(w, h, px)
+        })
+        .clone()
 }

@@ -161,6 +161,27 @@ pub fn input_spots(
     height: u32,
     chip: (f32, f32),
     scale: f32,
+    // Where the viewer's pads were dragged to, shown player first.
+    pads: [Option<config::PadPlace>; 2],
+) -> Vec<((f32, f32), f32)> {
+    let defaults = default_spots(layout, width, height, chip, scale);
+    defaults
+        .into_iter()
+        .zip(pads)
+        .map(|(spot, pad)| match pad {
+            Some(p) => ((p.x * width as f32, p.y * height as f32), p.scale),
+            None => (spot, 1.0),
+        })
+        .collect()
+}
+
+/// [`input_spots`] for pads that weren't moved.
+fn default_spots(
+    layout: &config::ReplayExportLayout,
+    width: u32,
+    height: u32,
+    chip: (f32, f32),
+    scale: f32,
 ) -> Vec<(f32, f32)> {
     let (w, h) = (width as f32, height as f32);
     // The player's 12 px margin, at the chips' scale.

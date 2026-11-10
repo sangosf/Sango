@@ -437,12 +437,19 @@ impl App {
                     // video's height (1080 = 1×), at the UI scale.
                     let scale = (c.height as f32 / 1080.0).max(0.5) * self.config.ui_scale;
                     let chip = crate::replay_inputs::Overlay::chip_size(ds, scale);
-                    let spots =
-                        tabs::replays::export_input_spots(&user_settings.layout, c.width, c.height, chip, scale);
+                    let spots = tabs::replays::export_input_spots(
+                        &user_settings.layout,
+                        c.width,
+                        c.height,
+                        chip,
+                        scale,
+                        self.config.replay_input_pads,
+                    );
                     let seats = spots
                         .into_iter()
                         .zip([first, 1 - first])
-                        .map(|(at, seat)| crate::replay_inputs::Seat {
+                        .map(|((at, pad_scale), seat)| crate::replay_inputs::Seat {
+                            scale: scale * pad_scale,
                             inputs: engine
                                 .config
                                 .inputs
@@ -461,7 +468,6 @@ impl App {
                         seats,
                         ds,
                         colors: crate::replay_inputs::Colors::of(&self.theme()),
-                        scale,
                         touch_screen: layout.touch,
                         cache: Default::default(),
                     }))

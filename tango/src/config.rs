@@ -220,6 +220,19 @@ impl DsRendering {
     }
 }
 
+/// Where a replay input display pad sits and how big it is, set by
+/// dragging it in the replay viewer: the same place in the viewer and in
+/// an exported video.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+pub struct PadPlace {
+    /// The pad's top-left corner as a share of the viewer's pane / the
+    /// video (0..1 across, 0..1 down).
+    pub x: f32,
+    pub y: f32,
+    /// Times its normal size.
+    pub scale: f32,
+}
+
 /// How a replay's screens are arranged in an exported video: the
 /// export's own copy of the display settings, apart from the ones the
 /// program's window uses.
@@ -367,6 +380,10 @@ pub struct Config {
     /// Draw the input display into exported videos.
     #[serde(default)]
     pub replay_export_inputs: bool,
+    /// Where the input display's pads are, shown player first; `None`
+    /// is the default spot (bottom left / bottom right).
+    #[serde(default)]
+    pub replay_input_pads: [Option<PadPlace>; 2],
     /// Present in step with the display's refresh. Taken when the window
     /// is created, so a change applies after a restart.
     #[serde(default)]
@@ -529,6 +546,7 @@ impl Default for Config {
             replay_export_rendering: DsRendering::default(),
             replay_export_layout: ReplayExportLayout::default(),
             replay_export_inputs: false,
+            replay_input_pads: [None; 2],
             vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
@@ -784,6 +802,7 @@ mod tests {
                 "opponent": "PictureInPicture",
             },
             "replay_export_inputs": true,
+            "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "vsync": true,
             "hide_emulator_border": true,
             "netgraph_moves_screen": true,

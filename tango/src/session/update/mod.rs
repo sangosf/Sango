@@ -24,6 +24,8 @@ pub enum Effect {
     PersistReplayInputs(bool),
     /// Remember the replay player's 3D renderer.
     PersistReplayRendering(crate::config::DsRendering),
+    /// Remember where the input display's pads were dragged.
+    PersistReplayInputPads([Option<crate::config::PadPlace>; 2]),
     /// Remember whether open custom screens speed replays up.
     PersistCustomScreenSpeedup(bool),
     /// Set the export quality the replays tab's form shares with the clip

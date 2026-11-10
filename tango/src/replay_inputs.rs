@@ -14,7 +14,7 @@ use crate::replay_render::Placement;
 use tango_session::keys;
 
 /// The theme colors a pad is drawn in, taken when the render starts.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Colors {
     /// An unpressed key.
     plate: Color,
@@ -78,7 +78,7 @@ mod size {
 }
 
 /// One player's chip at 1×: its size.
-fn chip_size(ds: bool) -> (f32, f32) {
+pub fn chip_size(ds: bool) -> (f32, f32) {
     use size::*;
     let pad_w = if ds { PAD_W_DS } else { PAD_W_GBA };
     let face_h = if ds {
@@ -268,6 +268,22 @@ fn rasterize_chip(joy: u16, ds: bool, nick: &str, c: Colors, k: f32) -> (u32, u3
     (w, h, px)
 }
 
+/// One chip as straight (not premultiplied) RGBA at scale `k`, for
+/// showing as an image: the replay viewer draws its pads with the same
+/// code as the video.
+pub fn chip_rgba(joy: u16, ds: bool, nick: &str, c: Colors, k: f32) -> (u32, u32, Vec<u8>) {
+    let (w, h, mut px) = rasterize_chip(joy, ds, nick, c, k);
+    for p in px.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        if a > 0 && a < 255 {
+            for v in &mut p[..3] {
+                *v = ((*v as u32 * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    (w, h, px)
+}
+
 /// Blend a premultiplied RGBA picture onto `frame` with its corner at
 /// `(x, y)`, clipped.
 fn blend(frame: &mut [u8], fw: u32, fh: u32, (w, h, px): &(u32, u32, Vec<u8>), x: i32, y: i32) {
@@ -325,6 +341,8 @@ pub struct Seat {
     pub nickname: String,
     /// The chip's top-left corner in the video.
     pub at: (f32, f32),
+    /// The chip's scale.
+    pub scale: f32,
 }
 
 /// The input display as the renderer draws it over each frame.
@@ -332,8 +350,6 @@ pub struct Overlay {
     pub seats: Vec<Seat>,
     pub ds: bool,
     pub colors: Colors,
-    /// The chips' scale.
-    pub scale: f32,
     /// Which screen index is the touch screen.
     pub touch_screen: Option<usize>,
     /// Pictures already drawn, by seat and keys.
@@ -368,7 +384,7 @@ impl crate::replay_render::Overlay for Overlay {
             let picture = self
                 .cache
                 .entry((slot, joy))
-                .or_insert_with(|| rasterize_chip(joy, self.ds, &seat.nickname, self.colors, self.scale));
+                .or_insert_with(|| rasterize_chip(joy, self.ds, &seat.nickname, self.colors, seat.scale));
             blend(frame, width, height, picture, seat.at.0.round() as i32, seat.at.1.round() as i32);
         }
     }

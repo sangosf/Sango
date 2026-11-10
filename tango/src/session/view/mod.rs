@@ -62,6 +62,10 @@ pub struct Ctx<'a> {
     /// The replay player's own 3D renderer setting, for its bar's menus
     /// (a replay session's `ds_renderer` is this one).
     pub replay_rendering: crate::config::DsRendering,
+    /// Where the replay input display's pads were dragged.
+    pub replay_input_pads: [Option<crate::config::PadPlace>; 2],
+    /// The input display pads' colors, from the active theme.
+    pub pad_colors: crate::replay_inputs::Colors,
     /// Quality mode used by replay exports: `0` is raw output at native
     /// resolution; `1..=10` is lossy at that integer upscale. Owned by
     /// the replays tab, but surfaced in the replay clip strip too.

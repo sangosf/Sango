@@ -81,7 +81,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     // Deliberately outside the floating-controls gate — the whole
     // point is reading inputs during playback, when the cursor (and
     // the bar with it) has gone idle.
-    if let Some(o) = input_display_overlay(r, state, ctx.show_replay_inputs) {
+    if let Some(o) = input_display_overlay(r, state, ctx.show_replay_inputs, ctx.replay_input_pads, ctx.pad_colors) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
     // PiP: the opponent's screen while that presentation is selected. Also
