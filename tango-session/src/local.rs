@@ -113,6 +113,11 @@ impl Surfaces {
 pub(crate) struct Pacing {
     expected_fps: f32,
     fps_bits: Arc<AtomicU32>,
+    /// The rate the drive loop is actually reaching, as f32 bits (`0` =
+    /// not measured yet): [`note_tick`](Self::note_tick)'s average.
+    achieved_bits: Arc<AtomicU32>,
+    /// When the drive loop last ticked.
+    last_tick: Arc<std::sync::Mutex<Option<web_time::Instant>>>,
 }
 
 impl Pacing {
@@ -125,16 +130,61 @@ impl Pacing {
         Self {
             expected_fps,
             fps_bits: Arc::new(AtomicU32::new(expected_fps.to_bits())),
+            achieved_bits: Arc::new(AtomicU32::new(0)),
+            last_tick: Default::default(),
         }
+    }
+
+    /// The drive loop ticked: fold it into the achieved rate, a ~0.3 s
+    /// running average. A gap longer than a quarter second (a pause, a
+    /// seek, a stall) starts it over rather than reading as a slow rate.
+    pub(crate) fn note_tick(&self) {
+        const WINDOW: f32 = 0.3;
+        let now = web_time::Instant::now();
+        let last = self.last_tick.lock().unwrap().replace(now);
+        let Some(last) = last else { return };
+        let dt = now.duration_since(last).as_secs_f32();
+        if dt <= 0.0 {
+            return;
+        }
+        if dt > 0.25 {
+            self.achieved_bits.store(0, Ordering::Relaxed);
+            return;
+        }
+        let rate = 1.0 / dt;
+        let old = f32::from_bits(self.achieved_bits.load(Ordering::Relaxed));
+        let avg = if old > 0.0 {
+            old + (rate - old) * (dt / WINDOW).min(1.0)
+        } else {
+            rate
+        };
+        self.achieved_bits.store(avg.to_bits(), Ordering::Relaxed);
     }
 
     /// An audio stream over `audio_out` whose rate control follows this
     /// dial.
     pub(crate) fn audio_stream(&self, audio_out: tango_match::AudioOut, sample_rate: u32) -> crate::audio::Stream {
+        // The sound follows the pace the loop actually reaches, not the
+        // one it was asked for: a sim that can't make its target (two
+        // DS consoles at 2x) produces less sound than the target would
+        // play, and following the target ran the queue dry every few
+        // fills — re-priming silences, the stutter.
+        let target = self.fps_bits.clone();
+        let achieved = self.achieved_bits.clone();
         crate::audio::Stream::new(
             audio_out,
             self.expected_fps,
-            crate::audio::Stream::fps_from_bits(self.fps_bits.clone()),
+            move || {
+                let target = f32::from_bits(target.load(Ordering::Relaxed));
+                let achieved = f32::from_bits(achieved.load(Ordering::Relaxed));
+                if achieved > 0.0 {
+                    // Never above the target (pacing jitter), and never
+                    // below a quarter of it (a long frame isn't a pace).
+                    achieved.clamp(target * 0.25, target)
+                } else {
+                    target
+                }
+            },
             sample_rate,
         )
     }

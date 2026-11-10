@@ -256,6 +256,7 @@ impl Driver {
         if self.stop.load(Ordering::Relaxed) {
             return false;
         }
+        self.pacing.note_tick();
         {
             // Which core the player drives this tick; the dummy takes the
             // other. A swap flips this between ticks.

@@ -734,11 +734,27 @@ impl std::hash::Hash for FrameTag {
 }
 
 fn build_frame_stream(tag: &FrameTag) -> impl futures::Stream<Item = Message> {
-    futures::stream::unfold(tag.wake.clone(), |wake| async move {
+    futures::stream::unfold((tag.wake.clone(), None), |(wake, last)| async move {
         wake.notified().await;
-        Some((Message::UpdateFramebuffer, wake))
+        // At most one a display refresh: a session producing frames
+        // faster than that (a replay at 2x) would otherwise keep the
+        // window's message queue from ever emptying, and Windows only
+        // paints a window whose queue is empty, so the picture froze
+        // while frames piled in. The frame read is the latest one, so a
+        // skipped wake loses nothing.
+        if let Some(last) = last {
+            let since = std::time::Instant::now().duration_since(last);
+            if since < MIN_FRAME_INTERVAL {
+                tokio::time::sleep(MIN_FRAME_INTERVAL - since).await;
+            }
+        }
+        Some((Message::UpdateFramebuffer, (wake, Some(std::time::Instant::now()))))
     })
 }
+
+/// The shortest gap between two frame messages: a 60 Hz refresh, a hair
+/// short so a session at its native ~59.8 fps is never held back.
+const MIN_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(16_000);
 
 /// How long the cursor has to sit still before the floating
 /// controls slide away.

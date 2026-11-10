@@ -268,6 +268,7 @@ impl Driver {
         if self.stop.load(Ordering::Relaxed) {
             return false;
         }
+        self.pacing.note_tick();
         if let Err(e) = self.console.tick(self.input.load()) {
             log::error!("single-player emulation failed: {e}");
             self.stop.store(true, Ordering::Relaxed);

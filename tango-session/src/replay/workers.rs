@@ -78,6 +78,7 @@ impl Playhead {
             return true;
         }
         let (_, [emulate, capture]) = pb.step_timed();
+        self.speed.pacing().note_tick();
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
         self.speed.set_custom_screen_active(pb.either_player_in_custom_screen());
         let publishing = web_time::Instant::now();
