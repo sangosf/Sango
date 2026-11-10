@@ -270,6 +270,8 @@ pub struct ReplayBuilds {
 pub enum Effect {
     /// `open::that(_)` — folder or rendered video.
     OpenPath(std::path::PathBuf),
+    /// The export's 3D renderer changed: remember it in the config.
+    PersistExportRendering(crate::config::DsRendering),
     /// Reveal in the OS file manager with the file selected.
     RevealPath(std::path::PathBuf),
     /// User clicked Watch on a replay; App spawns the playback

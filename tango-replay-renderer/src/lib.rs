@@ -234,8 +234,15 @@ pub struct Request<'a> {
     /// The scale doubles as the quality choice, which is how the form
     /// presents it: one slider whose leftmost stop is raw output.
     /// `None` renders raw media at native size; `Some(n)` renders an
-    /// `n`-times nearest-neighbor upscale.
+    /// `n`-times upscale of the native frame: the video's output
+    /// resolution, whatever the display renderer drew at.
     pub scale: Option<usize>,
+    /// The 3D renderer the exported picture is drawn with, presentation
+    /// only (see [`tango_match::Side::set_display_renderer`]): the re-sim
+    /// is the same either way. A renderer drawing at an internal
+    /// resolution other than the output's is resampled to it; raw output
+    /// keeps the internal resolution as drawn.
+    pub renderer: tango_match::DisplayRenderer,
 }
 
 /// Where a [`Render::pump`] left the render.
@@ -392,7 +399,17 @@ pub struct Render<W: Writer> {
     /// The console's screens, for restacking each seat's canonical
     /// (side-by-side) frame into the vertical arrangement above.
     layout: tango_match::ScreenLayout,
-    /// The composed output frame, at its native (unscaled) size.
+    /// The scale the frame is composed at, times native: the display
+    /// renderer's internal resolution, or the output resolution when the
+    /// encoder's whole-number upscale can't get there from it.
+    compose_scale: u32,
+    /// Seats a display renderer draws, by seat number.
+    display: [bool; 2],
+    /// One seat's canvas, for a frame that arrives at a scale other than
+    /// `compose_scale` (a display renderer still warming up, one that fell
+    /// back to native, or an output size the internal one doesn't divide).
+    seat_scratch: Vec<u8>,
+    /// The composed frame, at `compose_scale`.
     frame: Vec<u8>,
 
     scratch: Vec<i16>,
@@ -432,6 +449,7 @@ impl<W: Writer> Render<W> {
             scale,
             twosided,
             swap_sides,
+            renderer,
         } = request;
         canceller.check()?;
         let local_player = config.local_player;
@@ -450,13 +468,7 @@ impl<W: Writer> Render<W> {
         let layout = backend.screen_layout(tango_match::SessionMode::PvP {
             match_type: config.match_type,
         });
-        let side_size = Arrangement::STACKED.size(&layout);
-        let (width, height) = if twosided {
-            (side_size.0 * 2, side_size.1)
-        } else {
-            side_size
-        };
-
+        let native_side = Arrangement::STACKED.size(&layout);
         let raw_output = scale.is_none();
         let audio_tracks = if twosided { 2 } else { 1 };
 
@@ -476,6 +488,43 @@ impl<W: Writer> Render<W> {
         // Drop the audio the boot piled up (nothing drained during it).
         playback.discard_audio();
 
+        // The display renderer, on every seat the video shows. A seat
+        // the engine can't give it to stays native, and so does the
+        // composition if none took it.
+        let mut display = [false; 2];
+        if renderer.kind != tango_match::DisplayRendererKind::Native {
+            for (slot, seat) in [first_seat, 1 - first_seat].into_iter().enumerate() {
+                if slot == 0 || twosided {
+                    display[seat] = playback.set_display_renderer(seat, renderer, layout.composite_size());
+                }
+            }
+        }
+        let internal = if display.iter().any(|&d| d) {
+            renderer.scale.clamp(1, 16) as u32
+        } else {
+            1
+        };
+        // Compose at the internal resolution and let the encoder's
+        // nearest-neighbor upscale reach the output when it divides
+        // evenly; otherwise compose at the output resolution itself.
+        let (compose_scale, encoder_scale) = match scale {
+            None => (internal, 1),
+            Some(n) => {
+                let n = n.max(1) as u32;
+                if n % internal == 0 {
+                    (internal, n / internal)
+                } else {
+                    (n, 1)
+                }
+            }
+        };
+        let side_size = (native_side.0 * compose_scale, native_side.1 * compose_scale);
+        let (width, height) = if twosided {
+            (side_size.0 * 2, side_size.1)
+        } else {
+            side_size
+        };
+
         // A raw render copies the emulator's PCM into Matroska and
         // describes its hardware clock exactly. Encoded AAC stays at
         // 48 kHz, with the offline converter below bridging any source
@@ -486,7 +535,14 @@ impl<W: Writer> Render<W> {
             Ratio::from_integer(LOSSY_SAMPLE_RATE as u32)
         };
         let session = encoder_facade::Session::new(
-            encoder_settings(scale, width, height, backend.tps(), audio_sample_rate, audio_tracks),
+            encoder_settings(
+                scale.map(|_| encoder_scale as usize),
+                width,
+                height,
+                backend.tps(),
+                audio_sample_rate,
+                audio_tracks,
+            ),
             canceller,
         )?;
         let output = encoder_facade::Output::new(open_output()?);
@@ -522,6 +578,9 @@ impl<W: Writer> Render<W> {
             last_selected: rounds_mask.iter().rposition(|&s| s),
             side_size,
             layout,
+            compose_scale,
+            display,
+            seat_scratch: Vec::new(),
             frame: vec![0u8; (width * height * 4) as usize],
             scratch: vec![0i16; 16384 * AUDIO_CHANNELS],
             samples: Vec::new(),
@@ -646,19 +705,40 @@ impl<W: Writer> Render<W> {
                 }
             }
             if should_write {
-                if let Some(fb) = side.frame() {
+                let drawn = if self.display[seat] {
+                    side.frame_scaled()
+                } else {
+                    side.frame().map(|f| (1, f))
+                };
+                if let Some((scale, fb)) = drawn {
                     let width = if self.twosided {
                         self.side_size.0 as usize * 2
                     } else {
                         self.side_size.0 as usize
                     };
-                    blit_seat(
-                        &mut self.frame,
-                        width,
-                        slot * self.side_size.0 as usize,
-                        &self.layout,
-                        &fb,
-                    );
+                    let x = slot * self.side_size.0 as usize;
+                    if scale == self.compose_scale {
+                        blit_seat(&mut self.frame, width, x, &self.layout.scaled(scale), &fb);
+                    } else {
+                        // Restack at the frame's own scale, then resample
+                        // into the seat's column.
+                        let (sw, sh, stacked) = Arrangement::STACKED.rearrange(&fb, &self.layout.scaled(scale));
+                        let (dw, dh) = (self.side_size.0 as usize, self.side_size.1 as usize);
+                        self.seat_scratch.resize(dw * dh * 4, 0);
+                        tango_match::screens::resample(
+                            &stacked,
+                            sw as usize,
+                            sh as usize,
+                            &mut self.seat_scratch,
+                            dw,
+                            dh,
+                        );
+                        for row in 0..dh {
+                            let at = (row * width + x) * 4;
+                            self.frame[at..at + dw * 4]
+                                .copy_from_slice(&self.seat_scratch[row * dw * 4..(row + 1) * dw * 4]);
+                        }
+                    }
                 }
             }
         }

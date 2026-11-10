@@ -55,7 +55,7 @@ impl Playhead {
         }
         // Show the primed first frame while paused-at-start or still
         // spinning up.
-        self.perspective.publish_frames(&pb.frames());
+        self.perspective.publish_live(&mut pb);
         *self.playback.lock().unwrap() = Some(pb);
         true
     }
@@ -76,7 +76,7 @@ impl Playhead {
         pb.step();
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
         self.speed.set_custom_screen_active(pb.either_player_in_custom_screen());
-        self.perspective.publish_frames(&pb.frames());
+        self.perspective.publish_live(pb);
         true
     }
 }

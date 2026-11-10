@@ -59,6 +59,9 @@ pub struct Ctx<'a> {
     pub ds_display: crate::config::DsDisplay,
     /// How the presented DS console's picture is rendered (live).
     pub ds_renderer: tango_match::DisplayRenderer,
+    /// The replay player's own 3D renderer setting, for its bar's menus
+    /// (a replay session's `ds_renderer` is this one).
+    pub replay_rendering: crate::config::DsRendering,
     /// Quality mode used by replay exports: `0` is raw output at native
     /// resolution; `1..=10` is lossy at that integer upscale. Owned by
     /// the replays tab, but surfaced in the replay clip strip too.

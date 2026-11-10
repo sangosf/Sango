@@ -191,6 +191,72 @@ impl Arrangement {
     }
 }
 
+/// Resize an RGBA8 bitmap `src` (`sw`×`sh`) into `dst` (`dw`×`dh`).
+/// Each output pixel averages the source pixels its area covers, so a
+/// shrink keeps detail a point sample would alias away, while a grow
+/// (where an output pixel covers less than one source pixel) comes out
+/// as a nearest-neighbor copy: the same blocky upscale the rest of the
+/// pipeline does. A short `src` reads as black past its end.
+pub fn resample(src: &[u8], sw: usize, sh: usize, dst: &mut [u8], dw: usize, dh: usize) {
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 {
+        return;
+    }
+    if (sw, sh) == (dw, dh) {
+        let n = dst.len().min(src.len());
+        dst[..n].copy_from_slice(&src[..n]);
+        return;
+    }
+    // Source span per output column/row: [start, end), at least one.
+    let span = |i: usize, s: usize, d: usize| {
+        let start = i * s / d;
+        let end = ((i + 1) * s).div_ceil(d).clamp(start + 1, s);
+        (start, end)
+    };
+    let cols: Vec<(usize, usize)> = (0..dw).map(|x| span(x, sw, dw)).collect();
+    for y in 0..dh {
+        let (y0, y1) = span(y, sh, dh);
+        for (x, &(x0, x1)) in cols.iter().enumerate() {
+            let mut acc = [0u32; 4];
+            for sy in y0..y1 {
+                let row = sy * sw;
+                for sx in x0..x1 {
+                    let at = (row + sx) * 4;
+                    if let Some(px) = src.get(at..at + 4) {
+                        for c in 0..4 {
+                            acc[c] += px[c] as u32;
+                        }
+                    }
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            let at = (y * dw + x) * 4;
+            for c in 0..4 {
+                dst[at + c] = ((acc[c] + n / 2) / n) as u8;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod resample_tests {
+    use super::resample;
+
+    #[test]
+    fn a_shrink_averages_and_a_grow_repeats() {
+        // 2x2 → 1x1: the average.
+        let src = [0, 0, 0, 255, 100, 100, 100, 255, 200, 200, 200, 255, 100, 100, 100, 255];
+        let mut dst = [0u8; 4];
+        resample(&src, 2, 2, &mut dst, 1, 1);
+        assert_eq!(dst, [100, 100, 100, 255]);
+        // 1x2 → 3x2: each column repeats its pixel.
+        let src = [1, 2, 3, 4, 5, 6, 7, 8];
+        let mut dst = [0u8; 24];
+        resample(&src, 1, 2, &mut dst, 3, 2);
+        assert_eq!(&dst[..12], &[1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]);
+        assert_eq!(&dst[12..], &[5, 6, 7, 8, 5, 6, 7, 8, 5, 6, 7, 8]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Stacking::{Horizontal, PrimaryOnly, Vertical};

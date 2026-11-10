@@ -53,8 +53,14 @@ impl Surfaces {
     /// renderer. Either side may be absent — that surface keeps its last
     /// frame.
     pub(crate) fn publish(&self, main: Option<&[u8]>, other: Option<&[u8]>) {
-        if let Some(main) = main {
-            self.screen.write(main);
+        self.publish_scaled(main.map(|m| (1, m)), other);
+    }
+
+    /// [`publish`](Self::publish) with the main frame at a display
+    /// renderer's `scale`.
+    pub(crate) fn publish_scaled(&self, main: Option<(u32, &[u8])>, other: Option<&[u8]>) {
+        if let Some((scale, main)) = main {
+            self.screen.write_scaled(scale, main);
         }
         if self.pip_visible() {
             if let Some(other) = other {

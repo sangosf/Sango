@@ -73,6 +73,10 @@ pub struct ReplaySession {
     /// The selected transport rate plus the custom-screen override that
     /// derives the effective drive/audio rate from it.
     speed: Arc<SpeedControl>,
+    /// The host's display renderer for the shown seat
+    /// ([`DisplayRenderer::to_bits`](tango_match::DisplayRenderer::to_bits)),
+    /// applied by the drive loop on its next tick.
+    display_renderer: Arc<AtomicU32>,
     /// The playback machinery (pair, workers, seek state).
     engine: Engine,
 }
@@ -240,11 +244,15 @@ impl ReplaySession {
         // priming walk the boot runs.
         let (audio_in, audio_out) = crate::audio::ring();
 
+        let display_renderer = Arc::new(AtomicU32::new(tango_match::DisplayRenderer::default().to_bits()));
         let perspective = Perspective {
             shown_seat: shown_seat.clone(),
             surfaces: surfaces.clone(),
             swap_perspective: swap_perspective.clone(),
             local_player,
+            display_renderer: display_renderer.clone(),
+            display_applied: Arc::new(Mutex::new(None)),
+            native_size: layout.composite_size(),
         };
 
         // Audio: play the shown perspective's core, following the drive
@@ -305,6 +313,7 @@ impl ReplaySession {
             surfaces,
             swap_perspective,
             speed,
+            display_renderer,
             engine: Engine {
                 local_player,
                 cursor,
@@ -597,6 +606,10 @@ impl ReplaySession {
             surfaces: self.surfaces.clone(),
             swap_perspective: self.swap_perspective.clone(),
             local_player: snap.local_player,
+            // A snapshot blit never touches the pair's renderer.
+            display_renderer: self.display_renderer.clone(),
+            display_applied: Arc::new(Mutex::new(None)),
+            native_size: self.layout.composite_size(),
         }
         .publish_frames(&snap.frames);
         true
@@ -610,6 +623,14 @@ impl crate::Session for ReplaySession {
 
     fn frame(&self) -> Vec<u8> {
         self.surfaces.screen.read()
+    }
+
+    fn frame_scaled(&self) -> (u32, Vec<u8>) {
+        self.surfaces.screen.read_scaled()
+    }
+
+    fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
+        self.display_renderer.store(renderer.to_bits(), Ordering::Relaxed);
     }
 
     fn screen_layout(&self) -> tango_match::ScreenLayout {
@@ -668,9 +689,48 @@ struct Perspective {
     surfaces: Surfaces,
     swap_perspective: Arc<AtomicBool>,
     local_player: usize,
+    /// The host's display renderer, as [`ReplaySession::display_renderer`]
+    /// holds it, and what the pair was last set to: `(renderer bits,
+    /// seat drawing with it)`. Only the shown seat gets it; the other
+    /// stays native, which is all the PiP needs.
+    display_renderer: Arc<AtomicU32>,
+    display_applied: Arc<Mutex<Option<(u32, usize)>>>,
+    /// One seat's composite frame size at native resolution.
+    native_size: (u32, u32),
 }
 
 impl Perspective {
+    /// Put the pair's live frames up: the shown seat at its display
+    /// renderer's resolution (switching the renderer first if the host's
+    /// choice or the shown seat changed), the other seat native.
+    fn publish_live(&self, pb: &mut tango_match::Replay) {
+        let shown = self.shown();
+        let want = self.display_renderer.load(Ordering::Relaxed);
+        {
+            let mut applied = self.display_applied.lock().unwrap();
+            if *applied != Some((want, shown)) {
+                let native = tango_match::DisplayRenderer::default();
+                if let Some((_, old)) = *applied {
+                    if old != shown {
+                        pb.set_display_renderer(old, native, self.native_size);
+                    }
+                }
+                pb.set_display_renderer(shown, tango_match::DisplayRenderer::from_bits(want), self.native_size);
+                *applied = Some((want, shown));
+            }
+        }
+        let main = pb.frame_scaled(shown).filter(|(_, f)| !f.is_empty());
+        let other = if self.surfaces.pip_visible() {
+            let frames = pb.frames();
+            let [a, b] = frames.frames;
+            let f = if shown == 0 { b } else { a };
+            (!f.is_empty()).then_some(f)
+        } else {
+            None
+        };
+        self.surfaces.publish_scaled(main.as_ref().map(|(s, f)| (*s, f.as_slice())), other.as_deref());
+    }
+
     /// Which seat the main screen currently shows.
     fn shown(&self) -> usize {
         let shown = if self.swap_perspective.load(Ordering::Relaxed) {

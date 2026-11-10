@@ -22,6 +22,8 @@ pub enum Effect {
     PersistDsDisplay(crate::config::DsDisplay),
     /// Show or hide the replay input display.
     PersistReplayInputs(bool),
+    /// Remember the replay player's 3D renderer.
+    PersistReplayRendering(crate::config::DsRendering),
     /// Remember whether open custom screens speed replays up.
     PersistCustomScreenSpeedup(bool),
     /// Set the export quality the replays tab's form shares with the clip

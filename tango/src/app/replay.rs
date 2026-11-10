@@ -103,6 +103,11 @@ impl App {
         use tabs::replays::Effect as E;
         match effect {
             E::OpenPath(p) => open_path(p),
+            E::PersistExportRendering(r) => {
+                self.config.replay_export_rendering = r;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::RevealPath(p) => reveal_path(p),
             E::Watch(p) => self.watch_replay(p),
             E::CancelPatchDownload(key) => self.cancel_download(key),
@@ -403,6 +408,7 @@ impl App {
             scale: (user_settings.scale != 0).then_some(user_settings.scale as usize),
             twosided: user_settings.twosided,
             swap_sides,
+            renderer: user_settings.rendering.display_renderer(),
         };
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();

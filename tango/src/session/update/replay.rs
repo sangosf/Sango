@@ -61,6 +61,9 @@ pub enum Message {
     /// Select how the opponent screen is presented, and persist the
     /// choice.
     SetOpponentView(crate::config::OpponentView),
+    /// The player's 3D renderer and its options. Config-owned; the
+    /// session picks it up on its next repaint.
+    SetRendering(crate::config::DsRendering),
     /// Swap which perspective the main screen shows (the bar's swap
     /// button). Per-session, unlike the PiP — it isn't persisted.
     ToggleSwapPerspective,
@@ -359,6 +362,9 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         Message::ToggleInputDisplay => {
             // Config-owned flag, which the view reads from config.
             return Some(Effect::PersistReplayInputs(!config.show_replay_inputs));
+        }
+        Message::SetRendering(r) => {
+            return Some(Effect::PersistReplayRendering(r));
         }
         Message::SetOpponentView(view) => {
             if let Some(s) = state.active_as::<ReplaySession>() {

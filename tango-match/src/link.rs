@@ -297,6 +297,22 @@ impl ScreenLayout {
         ScreenLayout::new([Screen { width, height }])
     }
 
+    /// The same screens `scale` times larger each way: the shape of a
+    /// display renderer's frame ([`Side::frame_scaled`]).
+    pub fn scaled(&self, scale: u32) -> Self {
+        ScreenLayout {
+            screens: self
+                .screens
+                .iter()
+                .map(|s| Screen {
+                    width: s.width * scale,
+                    height: s.height * scale,
+                })
+                .collect(),
+            touch: self.touch,
+        }
+    }
+
     /// Size of a whole frame in bytes (RGBA8).
     pub fn buffer_len(&self) -> usize {
         self.screens.iter().map(Screen::len).sum()

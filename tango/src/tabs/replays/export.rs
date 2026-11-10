@@ -56,6 +56,8 @@ pub enum ExportMessage {
     /// Export settings widgets. `scale = 0` is the raw-output stop.
     SetScale(u8),
     SetTwosided(bool),
+    /// The export's 3D renderer and its options.
+    SetRendering(crate::config::DsRendering),
     /// Toggle the Nth round in the per-replay round mask.
     ToggleRound(usize, bool),
     /// Open / close the export-options popover. Distinct from
@@ -226,6 +228,10 @@ impl ReplaysState {
                 self.export_settings.twosided = b;
                 None
             }
+            ExportMessage::SetRendering(r) => {
+                self.export_settings.rendering = r;
+                Some(Effect::PersistExportRendering(r))
+            }
             ExportMessage::ToggleRound(idx, picked) => {
                 if let Some(entry) = self.selected.as_ref().and_then(|p| self.per.get_mut(p)) {
                     if let Some(slot) = entry.rounds.get_mut(idx) {
@@ -345,6 +351,9 @@ pub struct ExportSettings {
     /// instead of just the local POV. Passed through as the export's
     /// `twosided` flag.
     pub twosided: bool,
+    /// The 3D renderer the picture is drawn with, kept in the config
+    /// ([`crate::config::Config::replay_export_rendering`]).
+    pub rendering: crate::config::DsRendering,
 }
 
 impl Default for ExportSettings {
@@ -352,7 +361,17 @@ impl Default for ExportSettings {
         Self {
             scale: 5,
             twosided: false,
+            rendering: Default::default(),
         }
+    }
+}
+
+impl ReplaysState {
+    /// The tab's starting state, with the export's remembered renderer.
+    pub fn with_export_rendering(rendering: crate::config::DsRendering) -> Self {
+        let mut state = Self::default();
+        state.export_settings.rendering = rendering;
+        state
     }
 }
 
@@ -439,6 +458,73 @@ fn popover_shell<'a>(
         .padding(12)
         .style(widgets::panel)
         .into()
+}
+
+/// The export's 3D renderer: which one, and while an OpenGL one is
+/// picked, its internal resolution and its one option. The output
+/// resolution is the scale picker's; the two are independent.
+fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRendering) -> Element<'a, Message> {
+    use crate::config::DsRenderer3d as R;
+    let set = move |r: crate::config::DsRendering| Message::Export(ExportMessage::SetRendering(r));
+    let label = |s: String| {
+        text(s)
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style)
+    };
+    let renderers = vec![
+        widgets::Choice::new(R::Software, t!(lang, "settings-ds-renderer-software")),
+        widgets::Choice::new(R::OpenGl, t!(lang, "settings-ds-renderer-opengl")),
+        widgets::Choice::new(R::OpenGlCompute, t!(lang, "settings-ds-renderer-opengl-compute")),
+    ];
+    let selected = renderers.iter().find(|c| c.value == r.renderer).cloned();
+    let renderer_pick = widgets::picker(renderers, selected, move |c: widgets::Choice<R>| {
+        let mut r = r;
+        r.renderer = c.value;
+        set(r)
+    })
+    .text_size(TEXT_CAPTION);
+    let mut col = column![row![label(t!(lang, "settings-ds-renderer")), renderer_pick]
+        .spacing(8)
+        .align_y(Alignment::Center)]
+    .spacing(8);
+    if r.renderer != R::Software {
+        let scales: Vec<widgets::Choice<u8>> = (1..=16u8)
+            .map(|s| widgets::Choice::new(s, format!("{s}× ({}×{})", 256 * s as u32, 192 * s as u32)))
+            .collect();
+        let selected = scales.iter().find(|c| c.value == r.scale.clamp(1, 16)).cloned();
+        let scale_pick = widgets::picker(scales, selected, move |c: widgets::Choice<u8>| {
+            let mut r = r;
+            r.scale = c.value;
+            set(r)
+        })
+        .text_size(TEXT_CAPTION);
+        let (key, on) = if r.renderer == R::OpenGl {
+            (t!(lang, "settings-ds-better-polygons"), r.better_polygons)
+        } else {
+            (t!(lang, "settings-ds-hires-coordinates"), r.hires_coordinates)
+        };
+        let option = iced::widget::checkbox(on)
+            .label(key)
+            .text_size(TEXT_CAPTION)
+            .style(widgets::chunky_checkbox)
+            .on_toggle(move |v| {
+                let mut r = r;
+                if r.renderer == R::OpenGl {
+                    r.better_polygons = v;
+                } else {
+                    r.hires_coordinates = v;
+                }
+                set(r)
+            });
+        col = col
+            .push(
+                row![label(t!(lang, "settings-ds-internal-resolution")), scale_pick]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+            )
+            .push(option);
+    }
+    col.into()
 }
 
 pub(super) fn export_popover<'a>(
@@ -593,6 +679,7 @@ pub(super) fn export_popover<'a>(
     };
     let controls_row = row![scale_picker, twosided_chk,].spacing(14).align_y(Alignment::Center);
     let mut body = column![controls_row].spacing(8);
+    body = body.push(rendering_rows(lang, settings.rendering));
     if rounds_pending {
         // Where the rounds fall is the match analysis's answer, and it
         // hasn't finished. Say so rather than leaving a gap the user

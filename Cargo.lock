@@ -2303,11 +2303,11 @@ dependencies = [
 [[package]]
 name = "encoder-facade"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/encoder-facade#e4fda44c61f297eaa02768587df65aae050b18ad"
 dependencies = [
  "bytes",
  "js-sys",
  "log",
+ "matroska-demuxer",
  "mkv-element",
  "mp4-atom",
  "thiserror 1.0.69",
@@ -4428,6 +4428,12 @@ dependencies = [
  "autocfg",
  "rawpointer",
 ]
+
+[[package]]
+name = "matroska-demuxer"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4cbf36668475a45a46bf8710e927e7458b7c387e7c46ddb5457ae0c71cf5e817"
 
 [[package]]
 name = "maybe-rayon"

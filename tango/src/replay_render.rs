@@ -28,6 +28,8 @@ pub struct Job {
     pub scale: Option<usize>,
     pub twosided: bool,
     pub swap_sides: bool,
+    /// The 3D renderer the picture is drawn with (presentation only).
+    pub renderer: tango_match::DisplayRenderer,
 }
 
 /// Why a spawned render wrote no file.
@@ -91,6 +93,7 @@ pub fn spawn(
                 scale,
                 twosided,
                 swap_sides,
+                renderer,
             } = job;
             let request = Request {
                 backend: engine.backend,
@@ -101,6 +104,7 @@ pub fn spawn(
                 scale,
                 twosided,
                 swap_sides,
+                renderer,
             };
             let result = render(request, &output_path, &canceller, cb)
                 .map(|()| output_path)

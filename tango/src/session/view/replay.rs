@@ -70,6 +70,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             state,
             ctx.show_replay_inputs,
             ctx.opponent_view,
+            ctx.replay_rendering,
             ctx.clip_export_scale,
             ctx.clip_job,
             ctx.queued,
@@ -184,6 +185,7 @@ fn replay_controls<'a>(
     state: &'a State,
     show_replay_inputs: bool,
     opponent_view: crate::config::OpponentView,
+    rendering: crate::config::DsRendering,
     clip_export_scale: u8,
     clip_job: Option<ClipJob<'a>>,
     queued: usize,
@@ -196,6 +198,7 @@ fn replay_controls<'a>(
         state,
         show_replay_inputs,
         opponent_view,
+        rendering,
         clip_export_scale,
         clip_job,
         queued,
@@ -234,6 +237,7 @@ fn replay_bar<'a>(
     state: &'a State,
     show_replay_inputs: bool,
     opponent_view: crate::config::OpponentView,
+    rendering: crate::config::DsRendering,
     clip_export_scale: u8,
     clip_job: Option<ClipJob<'a>>,
     queued: usize,
@@ -360,6 +364,99 @@ fn replay_bar<'a>(
     )
     .gap(4);
 
+    // 3D renderer: the player's own choice, apart from the one matches
+    // use. One menu picks the renderer (and its one option); while an
+    // OpenGL renderer is picked, a second picks its internal resolution.
+    let renderer_menu = {
+        use crate::config::DsRenderer3d as R;
+        let with = |f: fn(&mut crate::config::DsRendering)| {
+            let mut r = rendering;
+            f(&mut r);
+            Message::SetRendering(r)
+        };
+        let kind_label = |kind: R| match kind {
+            R::Software => t!(lang, "settings-ds-renderer-software"),
+            R::OpenGl => t!(lang, "settings-ds-renderer-opengl"),
+            R::OpenGlCompute => t!(lang, "settings-ds-renderer-opengl-compute"),
+        };
+        let mut items: Vec<widgets::MenuItem<Message>> = [R::Software, R::OpenGl, R::OpenGlCompute]
+            .into_iter()
+            .map(|kind| {
+                let mut r = rendering;
+                r.renderer = kind;
+                widgets::MenuItem::toggle(kind_label(kind), Message::SetRendering(r), rendering.renderer == kind)
+            })
+            .collect();
+        match rendering.renderer {
+            R::Software => {}
+            R::OpenGl => items.push(widgets::MenuItem::toggle(
+                t!(lang, "settings-ds-better-polygons"),
+                with(|r| r.better_polygons = !r.better_polygons),
+                rendering.better_polygons,
+            )),
+            R::OpenGlCompute => items.push(widgets::MenuItem::toggle(
+                t!(lang, "settings-ds-hires-coordinates"),
+                with(|r| r.hires_coordinates = !r.hires_coordinates),
+                rendering.hires_coordinates,
+            )),
+        }
+        iced::widget::tooltip(
+            widgets::MenuButton::new(
+                container(Icon::Box.widget().size(16.0))
+                    .width(iced::Length::Fixed(18.0))
+                    .height(iced::Length::Fixed(18.0))
+                    .center(Fill),
+                items,
+                true,
+                [7.0, 7.0],
+                crate::ui::style::STANDARD_PADDING,
+                lit_plate_button(rendering.renderer != R::Software),
+            )
+            .menu_width(300.0)
+            .on_toggle(Message::BarMenuToggled),
+            widgets::tooltip_bubble(format!(
+                "{}: {}",
+                t!(lang, "settings-ds-renderer"),
+                kind_label(rendering.renderer)
+            )),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+    };
+    let resolution_menu: Option<Element<'a, Message>> =
+        (rendering.renderer != crate::config::DsRenderer3d::Software).then(|| {
+            let scale = rendering.scale.clamp(1, 16);
+            let items: Vec<widgets::MenuItem<Message>> = (1..=16u8)
+                .map(|s| {
+                    let mut r = rendering;
+                    r.scale = s;
+                    widgets::MenuItem::toggle(
+                        format!("{s}× ({}×{})", 256 * s as u32, 192 * s as u32),
+                        Message::SetRendering(r),
+                        s == scale,
+                    )
+                })
+                .collect();
+            iced::widget::tooltip(
+                widgets::MenuButton::new(
+                    container(text(format!("{scale}×")).size(TEXT_CAPTION))
+                        .height(iced::Length::Fixed(18.0))
+                        .center_y(Fill),
+                    items,
+                    true,
+                    [7.0, 9.0],
+                    crate::ui::style::STANDARD_PADDING,
+                    lit_plate_button(true),
+                )
+                .menu_width(200.0)
+                .on_toggle(Message::BarMenuToggled),
+                widgets::tooltip_bubble(format!("{}: {scale}×", t!(lang, "settings-ds-internal-resolution"))),
+                iced::widget::tooltip::Position::Top,
+            )
+            .gap(4)
+            .into()
+        });
+
     // Perspective swap: the main screen shows the opponent's re-simulated
     // view; the PiP (if on) carries the local screen. Same chip recipe.
     let swapped = r.swap_perspective();
@@ -436,7 +533,9 @@ fn replay_bar<'a>(
         .push(speed_menu)
         .push(input_toggle)
         .push(opponent_view_menu)
-        .push(swap_toggle);
+        .push(swap_toggle)
+        .push(renderer_menu)
+        .push_maybe(resolution_menu);
 
     column![]
         .spacing(4)

@@ -79,7 +79,14 @@ impl App {
                 show_replay_inputs: self.config.show_replay_inputs,
                 opponent_view: self.config.opponent_view,
                 ds_display: self.config.ds_display,
-                ds_renderer: self.config.ds_rendering.display_renderer(),
+                // A replay is drawn with the player's own renderer
+                // setting, apart from the one matches use.
+                ds_renderer: if self.session.replay_path.is_some() {
+                    self.config.replay_view_rendering.display_renderer()
+                } else {
+                    self.config.ds_rendering.display_renderer()
+                },
+                replay_rendering: self.config.replay_view_rendering,
                 clip_export_scale: self.replays.export_settings.scale,
                 clip_job,
                 queued: self.replays.queue.len(),

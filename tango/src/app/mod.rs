@@ -239,6 +239,7 @@ impl App {
             play.adopt_link_code(code.clone());
         }
 
+        let replays = ReplaysState::with_export_rendering(config.replay_export_rendering);
         let mut app = Self {
             config,
             config_writer: config::Writer::new(),
@@ -251,7 +252,7 @@ impl App {
             loaded: None,
             loadout: restored,
             play,
-            replays: ReplaysState::default(),
+            replays,
             patches: PatchesState::default(),
             session: session::State::new(),
             netplay: netplay::State::new(),

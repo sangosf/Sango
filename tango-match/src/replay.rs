@@ -242,6 +242,11 @@ pub struct Playback {
     /// Backend tick convention, learned from the first observation. See
     /// [`Self::either_player_in_custom_screen`].
     telemetry_cursor_offset: Option<u32>,
+    /// Per seat: the composite native frame size while a display renderer
+    /// draws it ([`Self::set_display_renderer`]). Such a seat's own
+    /// software picture goes dark, so its native frames are the display
+    /// renderer's, shrunk to this size.
+    display: [Option<(u32, u32)>; 2],
     /// Where the played seat's sound goes, once a host has asked for
     /// any ([`Replay::play_audio`]). Pumped at the end of every step,
     /// while the pair is still in hand — a seek chase holds this lock
@@ -259,7 +264,45 @@ impl Playback {
             cursor: 0,
             telemetry: None,
             telemetry_cursor_offset: None,
+            display: [None; 2],
             audio: None,
+        }
+    }
+
+    /// Draw `seat`'s picture with `renderer` from here on, presentation
+    /// only ([`Side::set_display_renderer`](crate::Side::set_display_renderer)).
+    /// `native` is the seat's composite frame size at native resolution
+    /// ([`ScreenLayout::composite_size`](crate::ScreenLayout::composite_size)),
+    /// which is what its captures stay at. `false` where the engine can't,
+    /// which leaves the seat native.
+    pub fn set_display_renderer(&mut self, seat: usize, renderer: crate::DisplayRenderer, native: (u32, u32)) -> bool {
+        let ok = self.link.side(seat).set_display_renderer(renderer);
+        self.display[seat] = (ok && renderer.kind != crate::DisplayRendererKind::Native).then_some(native);
+        ok
+    }
+
+    /// `seat`'s display at the display renderer's resolution: `(scale,
+    /// pixels)`, see [`Side::frame_scaled`](crate::Side::frame_scaled).
+    pub fn frame_scaled(&mut self, seat: usize) -> Option<(u32, Vec<u8>)> {
+        self.link.side(seat).frame_scaled()
+    }
+
+    /// `seat`'s display at native resolution — the display renderer's
+    /// picture shrunk back down while one draws it.
+    fn native_frame(&mut self, seat: usize) -> Vec<u8> {
+        let Some((w, h)) = self.display[seat] else {
+            return self.link.side(seat).frame().unwrap_or_default();
+        };
+        match self.link.side(seat).frame_scaled() {
+            Some((1, f)) => f,
+            Some((s, f)) => {
+                let (w, h) = (w as usize, h as usize);
+                let s = s as usize;
+                let mut out = vec![0u8; w * h * 4];
+                crate::screens::resample(&f, w * s, h * s, &mut out, w, h);
+                out
+            }
+            None => Vec::new(),
         }
     }
 
@@ -356,8 +399,8 @@ impl Playback {
     /// Capture the pair (with both frames) at the current cursor.
     pub fn capture(&mut self) -> Result<Arc<Capture>, crate::Error> {
         let snap = self.link.snapshot(None)?;
-        let f0 = self.link.side(0).frame().unwrap_or_default();
-        let f1 = self.link.side(1).frame().unwrap_or_default();
+        let f0 = self.native_frame(0);
+        let f1 = self.native_frame(1);
         Ok(Arc::new(Capture {
             snap,
             frames: LiveFrames {
@@ -377,8 +420,8 @@ impl Playback {
     /// Both seats' displays right now, as an owned capture a host can
     /// publish.
     pub fn frames(&mut self) -> LiveFrames {
-        let f0 = self.link.side(0).frame().unwrap_or_default();
-        let f1 = self.link.side(1).frame().unwrap_or_default();
+        let f0 = self.native_frame(0);
+        let f1 = self.native_frame(1);
         LiveFrames {
             tick: self.cursor,
             frames: [f0, f1],
@@ -514,6 +557,16 @@ impl Replay {
     /// Both seats' displays right now, as a capture a host can publish.
     pub fn frames(&mut self) -> LiveFrames {
         self.playback.lock().unwrap().frames()
+    }
+
+    /// See [`Playback::set_display_renderer`].
+    pub fn set_display_renderer(&self, seat: usize, renderer: crate::DisplayRenderer, native: (u32, u32)) -> bool {
+        self.playback.lock().unwrap().set_display_renderer(seat, renderer, native)
+    }
+
+    /// See [`Playback::frame_scaled`].
+    pub fn frame_scaled(&self, seat: usize) -> Option<(u32, Vec<u8>)> {
+        self.playback.lock().unwrap().frame_scaled(seat)
     }
 
     /// Play whichever seat `seat` currently names into `into` — the

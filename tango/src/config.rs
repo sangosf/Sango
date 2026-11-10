@@ -324,6 +324,14 @@ pub struct Config {
     /// settings). Applied live to the presented console.
     #[serde(default)]
     pub ds_rendering: DsRendering,
+    /// The same choice for watching a replay, apart from the one above:
+    /// set from the replay player's bar.
+    #[serde(default)]
+    pub replay_view_rendering: DsRendering,
+    /// The same choice for rendering a replay to video (the Render
+    /// popover and the player's clip export).
+    #[serde(default)]
+    pub replay_export_rendering: DsRendering,
     /// Present in step with the display's refresh. Taken when the window
     /// is created, so a change applies after a restart.
     #[serde(default)]
@@ -482,6 +490,8 @@ impl Default for Config {
             fractional_scaling: false,
             ds_display: DsDisplay::default(),
             ds_rendering: DsRendering::default(),
+            replay_view_rendering: DsRendering::default(),
+            replay_export_rendering: DsRendering::default(),
             vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
@@ -707,6 +717,18 @@ mod tests {
                 "scale": 5,
                 "hires_coordinates": false,
                 "better_polygons": true,
+            },
+            "replay_view_rendering": {
+                "renderer": "OpenGl",
+                "scale": 3,
+                "hires_coordinates": true,
+                "better_polygons": false,
+            },
+            "replay_export_rendering": {
+                "renderer": "OpenGlCompute",
+                "scale": 4,
+                "hires_coordinates": true,
+                "better_polygons": false,
             },
             "vsync": true,
             "hide_emulator_border": true,

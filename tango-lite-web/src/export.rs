@@ -138,6 +138,7 @@ async fn render(
         rounds_mask: &rounds_mask,
         round_titles: &round_titles,
         clip: &clip,
+        renderer: Default::default(),
         scale: SCALE,
         twosided: false,
         swap_sides: false,
