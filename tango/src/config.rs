@@ -220,6 +220,35 @@ impl DsRendering {
     }
 }
 
+/// How a replay's screens are arranged in an exported video: the
+/// export's own copy of the display settings, apart from the ones the
+/// program's window uses.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(default)]
+pub struct ReplayExportLayout {
+    /// The video's size in pixels. `None` fits the video to the screens
+    /// at the export's output resolution, with nothing around them; a
+    /// size lays them out in it as the program's window would, on black.
+    pub size: Option<(u32, u32)>,
+    pub display: DsDisplay,
+    /// Draw the screens at a whole multiple of their size (in a video
+    /// of a set size).
+    pub integer: bool,
+    /// Whether and how the other player's screens are in the video.
+    pub opponent: OpponentView,
+}
+
+impl Default for ReplayExportLayout {
+    fn default() -> Self {
+        Self {
+            size: None,
+            display: DsDisplay::default(),
+            integer: true,
+            opponent: OpponentView::Off,
+        }
+    }
+}
+
 /// The screen gaps offered, as melonDS offers them (plus 2 px).
 pub const DS_SCREEN_GAPS: &[u32] = &[0, 1, 2, 8, 64, 90, 128];
 
@@ -332,6 +361,9 @@ pub struct Config {
     /// popover and the player's clip export).
     #[serde(default)]
     pub replay_export_rendering: DsRendering,
+    /// The exported video's size and screen arrangement.
+    #[serde(default)]
+    pub replay_export_layout: ReplayExportLayout,
     /// Present in step with the display's refresh. Taken when the window
     /// is created, so a change applies after a restart.
     #[serde(default)]
@@ -492,6 +524,7 @@ impl Default for Config {
             ds_rendering: DsRendering::default(),
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
+            replay_export_layout: ReplayExportLayout::default(),
             vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
@@ -729,6 +762,22 @@ mod tests {
                 "scale": 4,
                 "hires_coordinates": true,
                 "better_polygons": false,
+            },
+            "replay_export_layout": {
+                "size": [1920, 1080],
+                "display": {
+                    "layout": "Horizontal",
+                    "rotation": "Deg0",
+                    "gap": 2,
+                    "sizing": "Auto",
+                    "swap": false,
+                    "swap_emphasis": false,
+                    "aspect_top": "Native",
+                    "aspect_bottom": "Native",
+                    "filter": true,
+                },
+                "integer": false,
+                "opponent": "PictureInPicture",
             },
             "vsync": true,
             "hide_emulator_border": true,

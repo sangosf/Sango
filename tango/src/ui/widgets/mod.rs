@@ -98,17 +98,9 @@ pub fn replay_export_scale_picker<'a, M: Clone + 'a>(
     if let Some(on_toggle) = on_toggle {
         picker = picker.on_toggle(on_toggle);
     }
-    tooltip(
-        picker,
-        tooltip_bubble(format!(
-            "{}: {}",
-            crate::i18n::t!(lang, "replays-export-scale"),
-            current_label
-        )),
-        tooltip::Position::Top,
-    )
-    .gap(4)
-    .into()
+    // No tooltip: the label already says it, and a bubble above the
+    // picker covers whatever sits there (the Render popover's title).
+    picker.into()
 }
 
 /// A pick_list option: a value paired with a pre-resolved display

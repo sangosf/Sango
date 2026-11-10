@@ -195,6 +195,68 @@ impl std::fmt::Debug for Clip {
     }
 }
 
+/// One screen's place on a [`Canvas`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placement {
+    /// Which of the console's screens, as an index into its
+    /// [`tango_match::ScreenLayout`].
+    pub screen: usize,
+    /// From the screen's own native pixels to canvas pixels, as
+    /// [`tango_match::screens::draw_affine`] takes it.
+    pub transform: [f32; 6],
+}
+
+/// A video of a fixed size with the screens placed on it by the host,
+/// instead of the default frame that is exactly the screens stacked.
+/// What no screen covers stays black.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Canvas {
+    pub width: u32,
+    pub height: u32,
+    /// Each exported seat's screens, shown perspective first: one entry,
+    /// or two for a two-sided render. Drawn in order.
+    pub seats: Vec<SeatPlacement>,
+    /// Interpolate where a screen is drawn larger than it is, instead
+    /// of repeating pixels.
+    pub smooth: bool,
+}
+
+/// Where one seat's screens go on a [`Canvas`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum SeatPlacement {
+    Fixed(Vec<Placement>),
+    /// melonDS's "Auto" sizing: the placement follows which screen the
+    /// console's main (3D) display engine has been drawing on
+    /// ([`tango_match::Side::main_engine_upper`]).
+    Auto {
+        /// The engine alternates between the screens.
+        even: Vec<Placement>,
+        /// It is on the upper screen.
+        upper: Vec<Placement>,
+        /// It is on the lower screen.
+        lower: Vec<Placement>,
+    },
+}
+
+impl SeatPlacement {
+    /// The placement for `history`, the last three frames' main-engine
+    /// screen, newest first (`true` = upper).
+    fn pick(&self, history: [bool; 3]) -> (u8, &[Placement]) {
+        match self {
+            SeatPlacement::Fixed(p) => (0, p),
+            SeatPlacement::Auto { even, upper, lower } => {
+                if history[0] == history[2] && history[0] != history[1] {
+                    (0, even)
+                } else if history[0] {
+                    (1, upper)
+                } else {
+                    (2, lower)
+                }
+            }
+        }
+    }
+}
+
 /// One replay render: which replay, which of it, and how it should
 /// look. Everything a render needs that isn't an encoder, an output, or
 /// a way to report back.
@@ -243,6 +305,10 @@ pub struct Request<'a> {
     /// resolution other than the output's is resampled to it; raw output
     /// keeps the internal resolution as drawn.
     pub renderer: tango_match::DisplayRenderer,
+    /// Lay the screens out on a canvas of the host's instead of stacking
+    /// them. The canvas is the video's size as it is, so `scale` then
+    /// only says raw or not.
+    pub canvas: Option<Canvas>,
 }
 
 /// Where a [`Render::pump`] left the render.
@@ -409,7 +475,13 @@ pub struct Render<W: Writer> {
     /// `compose_scale` (a display renderer still warming up, one that fell
     /// back to native, or an output size the internal one doesn't divide).
     seat_scratch: Vec<u8>,
-    /// The composed frame, at `compose_scale`.
+    /// The host's canvas, when the frame is one ([`Request::canvas`]).
+    canvas: Option<Canvas>,
+    /// Per seat: the last three frames' main-engine screen, newest
+    /// first, and which of an auto placement's variants is drawn.
+    main_engine: [[bool; 3]; 2],
+    auto_drawn: [u8; 2],
+    /// The composed frame, at `compose_scale` (or the canvas's size).
     frame: Vec<u8>,
 
     scratch: Vec<i16>,
@@ -450,6 +522,7 @@ impl<W: Writer> Render<W> {
             twosided,
             swap_sides,
             renderer,
+            canvas,
         } = request;
         canceller.check()?;
         let local_player = config.local_player;
@@ -524,6 +597,11 @@ impl<W: Writer> Render<W> {
         } else {
             side_size
         };
+        // A canvas is the frame, whatever the screens were drawn at.
+        let (width, height, encoder_scale) = match &canvas {
+            Some(c) => (c.width, c.height, 1),
+            None => (width, height, encoder_scale),
+        };
 
         // A raw render copies the emulator's PCM into Matroska and
         // describes its hardware clock exactly. Encoded AAC stays at
@@ -581,7 +659,11 @@ impl<W: Writer> Render<W> {
             compose_scale,
             display,
             seat_scratch: Vec::new(),
-            frame: vec![0u8; (width * height * 4) as usize],
+            canvas,
+            main_engine: [[true; 3]; 2],
+            auto_drawn: [0; 2],
+            // Opaque black: a canvas only ever draws its screens.
+            frame: [0, 0, 0, 0xff].repeat((width * height) as usize),
             scratch: vec![0i16; 16384 * AUDIO_CHANNELS],
             samples: Vec::new(),
             audio_converters: std::array::from_fn(|_| audio_converter(raw_output)),
@@ -683,6 +765,25 @@ impl<W: Writer> Render<W> {
         // sound left there would open the next span as a stale burst —
         // it just goes nowhere.
         let order: [usize; 2] = [self.first_seat, 1 - self.first_seat];
+        // An auto placement follows the console's 3D screen; when one
+        // moves, what it drew before has to go.
+        if let Some(canvas) = &self.canvas {
+            let mut moved = false;
+            for (slot, &seat) in order.iter().enumerate() {
+                let Some(placement) = canvas.seats.get(slot) else { continue };
+                if let Some(upper) = self.playback.side(seat).main_engine_upper() {
+                    let h = &mut self.main_engine[seat];
+                    *h = [upper, h[0], h[1]];
+                }
+                let (variant, _) = placement.pick(self.main_engine[seat]);
+                moved |= std::mem::replace(&mut self.auto_drawn[slot], variant) != variant;
+            }
+            if moved {
+                for px in self.frame.chunks_exact_mut(4) {
+                    px.copy_from_slice(&[0, 0, 0, 0xff]);
+                }
+            }
+        }
         for (slot, &seat) in order.iter().enumerate() {
             if !self.twosided && slot > 0 {
                 break;
@@ -710,7 +811,37 @@ impl<W: Writer> Render<W> {
                 } else {
                     side.frame().map(|f| (1, f))
                 };
-                if let Some((scale, fb)) = drawn {
+                if let (Some(canvas), Some((scale, fb))) = (&self.canvas, &drawn) {
+                    // The seam's frame is the screens left to right;
+                    // each goes where the host's canvas puts it.
+                    let s = *scale as usize;
+                    let stride = self.layout.composite_size().0 as usize * s;
+                    let (cw, ch) = (canvas.width as usize, canvas.height as usize);
+                    let placements = canvas
+                        .seats
+                        .get(slot)
+                        .map(|p| p.pick(self.main_engine[seat]).1)
+                        .unwrap_or(&[]);
+                    for placement in placements {
+                        let Some(screen) = self.layout.screens.get(placement.screen) else {
+                            continue;
+                        };
+                        let x0: u32 = self.layout.screens[..placement.screen].iter().map(|s| s.width).sum();
+                        let rect = tango_match::screens::SrcRect {
+                            stride,
+                            x: x0 as usize * s,
+                            y: 0,
+                            w: screen.width as usize * s,
+                            h: screen.height as usize * s,
+                        };
+                        // The transform is from native pixels.
+                        let mut m = placement.transform;
+                        for v in &mut m[..4] {
+                            *v /= s as f32;
+                        }
+                        tango_match::screens::draw_affine(fb, rect, &mut self.frame, cw, ch, &m, canvas.smooth);
+                    }
+                } else if let Some((scale, fb)) = drawn.as_ref().map(|(s, f)| (*s, f)) {
                     let width = if self.twosided {
                         self.side_size.0 as usize * 2
                     } else {

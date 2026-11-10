@@ -139,6 +139,7 @@ async fn render(
         round_titles: &round_titles,
         clip: &clip,
         renderer: Default::default(),
+        canvas: None,
         scale: SCALE,
         twosided: false,
         swap_sides: false,

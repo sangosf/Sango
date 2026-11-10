@@ -108,6 +108,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportLayout(l) => {
+                self.config.replay_export_layout = l;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::RevealPath(p) => reveal_path(p),
             E::Watch(p) => self.watch_replay(p),
             E::CancelPatchDownload(key) => self.cancel_download(key),
@@ -396,6 +401,23 @@ impl App {
                 rounds_mask,
             ),
         };
+        // The export's own screen arrangement, for a two-screen console;
+        // anything else keeps the renderer's plain frame.
+        let two_screens = {
+            let layout = engine.backend.screen_layout(tango_match::SessionMode::PvP {
+                match_type: engine.config.match_type,
+            });
+            layout.screens.len() == 2 && layout.composite_size() == (512, 192)
+        };
+        // Raw output fitted to the screens keeps them at the internal
+        // resolution they were drawn at, as before there was a layout.
+        let fit_scale = match user_settings.scale {
+            0 if user_settings.rendering.renderer != crate::config::DsRenderer3d::Software => {
+                user_settings.rendering.scale.clamp(1, 16)
+            }
+            s => s,
+        };
+        let canvas = two_screens.then(|| tabs::replays::export_canvas(&user_settings.layout, fit_scale));
         let job = crate::replay_render::Job {
             engine,
             rounds_mask,
@@ -406,9 +428,10 @@ impl App {
             // nearest-neighbor upscale. The exporter picks the codecs and
             // container to match.
             scale: (user_settings.scale != 0).then_some(user_settings.scale as usize),
-            twosided: user_settings.twosided,
+            twosided: user_settings.layout.opponent != crate::config::OpponentView::Off,
             swap_sides,
             renderer: user_settings.rendering.display_renderer(),
+            canvas,
         };
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();

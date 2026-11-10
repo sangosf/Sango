@@ -55,7 +55,16 @@ pub enum ExportMessage {
     OpenFile(std::path::PathBuf),
     /// Export settings widgets. `scale = 0` is the raw-output stop.
     SetScale(u8),
-    SetTwosided(bool),
+    /// The video's size and screen arrangement.
+    SetLayout(crate::config::ReplayExportLayout),
+    /// Take the screen arrangement from Settings → Graphics.
+    CopyGraphicsLayout,
+    /// Open or close the form's screen layout section.
+    ToggleLayoutSection,
+    /// "Custom" picked (or left) as the video size.
+    SetCustomSize(bool),
+    /// The custom video size's width (`false`) or height (`true`) field.
+    CustomSizeInput(bool, String),
     /// The export's 3D renderer and its options.
     SetRendering(crate::config::DsRendering),
     /// Toggle the Nth round in the per-replay round mask.
@@ -85,7 +94,7 @@ impl ReplaysState {
     /// [`update`](ReplaysState::update): pure per-replay state mutates
     /// in place; anything needing the App (file dialog, encode task,
     /// OS open) bubbles up as an [`Effect`].
-    pub(super) fn update_export(&mut self, msg: ExportMessage) -> Option<Effect> {
+    pub(super) fn update_export(&mut self, msg: ExportMessage, config: &crate::config::Config) -> Option<Effect> {
         match msg {
             ExportMessage::SaveAs(replay_path) => Some(Effect::OpenExportSaveDialog {
                 replay: replay_path,
@@ -224,9 +233,46 @@ impl ReplaysState {
                 self.export_settings.scale = s.clamp(0, 10);
                 None
             }
-            ExportMessage::SetTwosided(b) => {
-                self.export_settings.twosided = b;
+            ExportMessage::SetLayout(l) => {
+                self.export_settings.layout = l;
+                Some(Effect::PersistExportLayout(l))
+            }
+            ExportMessage::CopyGraphicsLayout => {
+                let l = &mut self.export_settings.layout;
+                l.display = config.ds_display;
+                l.integer = !config.fractional_scaling;
+                Some(Effect::PersistExportLayout(*l))
+            }
+            ExportMessage::ToggleLayoutSection => {
+                self.export_layout_open = !self.export_layout_open;
                 None
+            }
+            ExportMessage::SetCustomSize(on) => {
+                if !on {
+                    self.export_custom_size = None;
+                    return None;
+                }
+                // Start from the size in use, or 1080p.
+                let (w, h) = self.export_settings.layout.size.unwrap_or((1920, 1080));
+                self.export_custom_size = Some((w.to_string(), h.to_string()));
+                self.export_settings.layout.size = Some((w, h));
+                Some(Effect::PersistExportLayout(self.export_settings.layout))
+            }
+            ExportMessage::CustomSizeInput(height, s) => {
+                let s: String = s.chars().filter(char::is_ascii_digit).take(4).collect();
+                let (w, h) = self.export_custom_size.get_or_insert_with(Default::default);
+                if height {
+                    *h = s;
+                } else {
+                    *w = s;
+                }
+                // Applied once both fields hold a usable number.
+                let parse = |s: &str| s.parse::<u32>().ok().filter(|v| (64..=7680).contains(v));
+                let (Some(w), Some(h)) = (parse(w), parse(h)) else {
+                    return None;
+                };
+                self.export_settings.layout.size = Some((w, h));
+                Some(Effect::PersistExportLayout(self.export_settings.layout))
             }
             ExportMessage::SetRendering(r) => {
                 self.export_settings.rendering = r;
@@ -347,10 +393,10 @@ pub struct ExportSettings {
     /// `scale`× nearest-neighbor upscale. The form surfaces this as a
     /// single 0..=10 slider with "raw" as the leftmost stop.
     pub scale: u8,
-    /// Render both players' screens side-by-side (480x160 frame)
-    /// instead of just the local POV. Passed through as the export's
-    /// `twosided` flag.
-    pub twosided: bool,
+    /// The video's size, how the screens are arranged in it and whether
+    /// the other player's are there too, kept in the config
+    /// ([`crate::config::Config::replay_export_layout`]).
+    pub layout: crate::config::ReplayExportLayout,
     /// The 3D renderer the picture is drawn with, kept in the config
     /// ([`crate::config::Config::replay_export_rendering`]).
     pub rendering: crate::config::DsRendering,
@@ -360,17 +406,25 @@ impl Default for ExportSettings {
     fn default() -> Self {
         Self {
             scale: 5,
-            twosided: false,
+            layout: Default::default(),
             rendering: Default::default(),
         }
     }
 }
 
 impl ReplaysState {
-    /// The tab's starting state, with the export's remembered renderer.
-    pub fn with_export_rendering(rendering: crate::config::DsRendering) -> Self {
+    /// The tab's starting state, with the export's remembered settings.
+    pub fn with_export_settings(
+        rendering: crate::config::DsRendering,
+        layout: crate::config::ReplayExportLayout,
+    ) -> Self {
         let mut state = Self::default();
         state.export_settings.rendering = rendering;
+        state.export_settings.layout = layout;
+        // A remembered size that isn't one of the presets is a custom one.
+        if let Some((w, h)) = layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
+            state.export_custom_size = Some((w.to_string(), h.to_string()));
+        }
         state
     }
 }
@@ -527,6 +581,270 @@ fn rendering_rows<'a>(lang: &'a LanguageIdentifier, r: crate::config::DsRenderin
     col.into()
 }
 
+/// The fixed video sizes on offer besides "Fit the screens" and a
+/// custom one.
+const VIDEO_SIZES: [(u32, u32); 4] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
+
+/// A muted caption-size form label.
+fn form_label<'a>(s: String) -> iced::widget::Text<'a> {
+    text(s).size(TEXT_CAPTION).style(widgets::muted_text_style)
+}
+
+/// One form row: label, then control.
+fn form_row<'a>(label: String, control: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    row![form_label(label), control.into()]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
+}
+
+/// A caption-size picker over `options` that sends the layout with the
+/// pick applied.
+fn layout_picker<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+    l: crate::config::ReplayExportLayout,
+    current: T,
+    options: Vec<(T, String)>,
+    set: fn(&mut crate::config::ReplayExportLayout, T),
+) -> Element<'a, Message> {
+    let options: Vec<widgets::Choice<T>> = options
+        .into_iter()
+        .map(|(v, label)| widgets::Choice::new(v, label))
+        .collect();
+    let selected = options.iter().find(|c| c.value == current).cloned();
+    widgets::picker(options, selected, move |c: widgets::Choice<T>| {
+        let mut l = l;
+        set(&mut l, c.value);
+        Message::Export(ExportMessage::SetLayout(l))
+    })
+    .text_size(TEXT_CAPTION)
+    .into()
+}
+
+/// A form checkbox that sends the layout with the flag applied.
+fn layout_check<'a>(
+    l: crate::config::ReplayExportLayout,
+    label: String,
+    on: bool,
+    set: fn(&mut crate::config::ReplayExportLayout, bool),
+) -> Element<'a, Message> {
+    iced::widget::checkbox(on)
+        .label(label)
+        .text_size(TEXT_CAPTION)
+        .style(widgets::chunky_checkbox)
+        .on_toggle(move |v| {
+            let mut l = l;
+            set(&mut l, v);
+            Message::Export(ExportMessage::SetLayout(l))
+        })
+        .into()
+}
+
+/// The video's size and whose screens are in it.
+fn size_rows<'a>(
+    lang: &'a LanguageIdentifier,
+    l: crate::config::ReplayExportLayout,
+    custom_size: Option<&'a (String, String)>,
+) -> Element<'a, Message> {
+    use crate::config::OpponentView as V;
+    /// A video size choice: fit, a preset, or custom.
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Size {
+        Fit,
+        Fixed(u32, u32),
+        Custom,
+    }
+    let mut sizes = vec![widgets::Choice::new(Size::Fit, t!(lang, "replays-export-size-fit"))];
+    sizes.extend(
+        VIDEO_SIZES
+            .iter()
+            .map(|&(w, h)| widgets::Choice::new(Size::Fixed(w, h), format!("{w}×{h}"))),
+    );
+    sizes.push(widgets::Choice::new(Size::Custom, t!(lang, "replays-export-size-custom")));
+    let current = match (custom_size, l.size) {
+        (Some(_), _) => Size::Custom,
+        (None, None) => Size::Fit,
+        (None, Some((w, h))) => Size::Fixed(w, h),
+    };
+    let selected = sizes.iter().find(|c| c.value == current).cloned();
+    let size_pick = widgets::picker(sizes, selected, move |c: widgets::Choice<Size>| match c.value {
+        Size::Custom => Message::Export(ExportMessage::SetCustomSize(true)),
+        Size::Fit | Size::Fixed(..) => {
+            let mut l = l;
+            l.size = match c.value {
+                Size::Fixed(w, h) => Some((w, h)),
+                _ => None,
+            };
+            Message::Export(ExportMessage::SetLayout(l))
+        }
+    })
+    .text_size(TEXT_CAPTION);
+    let mut size_row = row![form_label(t!(lang, "replays-export-size")), size_pick]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if let Some((w, h)) = custom_size {
+        let field = |value: &'a str, height: bool| {
+            text_input("", value)
+                .size(TEXT_CAPTION)
+                .width(Length::Fixed(56.0))
+                .on_input(move |s| Message::Export(ExportMessage::CustomSizeInput(height, s)))
+        };
+        size_row = size_row
+            .push(field(w, false))
+            .push(form_label("×".into()))
+            .push(field(h, true));
+    }
+    let opponent = layout_picker(
+        l,
+        l.opponent,
+        vec![
+            (V::Off, t!(lang, "opponent-view-off")),
+            (V::PictureInPicture, t!(lang, "opponent-view-picture-in-picture")),
+            (V::StackHorizontally, t!(lang, "opponent-view-stack-horizontally")),
+            (V::StackVertically, t!(lang, "opponent-view-stack-vertically")),
+        ],
+        |l, v| l.opponent = v,
+    );
+    column![size_row, form_row(t!(lang, "playback-opponent-view"), opponent)]
+        .spacing(8)
+        .into()
+}
+
+/// The export's screen arrangement: the Settings → Graphics set, the
+/// export's own copy, behind a header that folds it away.
+fn layout_section<'a>(
+    lang: &'a LanguageIdentifier,
+    l: crate::config::ReplayExportLayout,
+    open: bool,
+) -> Element<'a, Message> {
+    use crate::platform::video::ds_layout::{Aspect, LayoutType, Rotation, Sizing};
+    let header = button(
+        row![
+            (if open { Icon::ChevronDown } else { Icon::ChevronRight })
+                .widget()
+                .size(14.0),
+            text(t!(lang, "settings-ds-layout")).size(TEXT_CAPTION),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding([4, 6])
+    .style(widgets::flat)
+    .on_press(Message::Export(ExportMessage::ToggleLayoutSection));
+    let mut col = column![header].spacing(8);
+    if !open {
+        return col.into();
+    }
+    let aspects = || {
+        vec![
+            (Aspect::Native, t!(lang, "settings-ds-aspect-native")),
+            (Aspect::Ds3, t!(lang, "settings-ds-aspect-3ds")),
+            (Aspect::Wide16x9, "16:9".to_string()),
+            (Aspect::Wide21x9, "21:9".to_string()),
+            (Aspect::Window, t!(lang, "settings-ds-aspect-window")),
+        ]
+    };
+    let d = l.display;
+    col = col
+        .push(
+            row![
+                form_row(
+                    t!(lang, "settings-ds-layout"),
+                    layout_picker(
+                        l,
+                        d.layout,
+                        vec![
+                            (LayoutType::Natural, t!(lang, "settings-ds-layout-natural")),
+                            (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
+                            (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
+                            (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
+                        ],
+                        |l, v| l.display.layout = v,
+                    ),
+                ),
+                form_row(
+                    t!(lang, "settings-ds-rotation"),
+                    layout_picker(
+                        l,
+                        d.rotation,
+                        vec![
+                            (Rotation::Deg0, "0°".to_string()),
+                            (Rotation::Deg90, "90°".to_string()),
+                            (Rotation::Deg180, "180°".to_string()),
+                            (Rotation::Deg270, "270°".to_string()),
+                        ],
+                        |l, v| l.display.rotation = v,
+                    ),
+                ),
+            ]
+            .spacing(14),
+        )
+        .push(
+            row![
+                form_row(
+                    t!(lang, "settings-ds-sizing"),
+                    layout_picker(
+                        l,
+                        d.sizing,
+                        vec![
+                            (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
+                            (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-top")),
+                            (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-bottom")),
+                            (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
+                            (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
+                            (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
+                        ],
+                        |l, v| l.display.sizing = v,
+                    ),
+                ),
+                form_row(
+                    t!(lang, "settings-ds-gap"),
+                    layout_picker(
+                        l,
+                        d.gap,
+                        crate::config::DS_SCREEN_GAPS
+                            .iter()
+                            .map(|&g| (g, format!("{g} px")))
+                            .collect(),
+                        |l, v| l.display.gap = v,
+                    ),
+                ),
+            ]
+            .spacing(14),
+        )
+        .push(form_row(
+            t!(lang, "settings-ds-aspect-top"),
+            layout_picker(l, d.aspect_top, aspects(), |l, v| l.display.aspect_top = v),
+        ))
+        .push(form_row(
+            t!(lang, "settings-ds-aspect-bottom"),
+            layout_picker(l, d.aspect_bottom, aspects(), |l, v| l.display.aspect_bottom = v),
+        ))
+        .push(
+            row![
+                layout_check(l, t!(lang, "settings-ds-swap"), d.swap, |l, v| l.display.swap = v),
+                layout_check(l, t!(lang, "settings-ds-swap-emphasis"), d.swap_emphasis, |l, v| l
+                    .display
+                    .swap_emphasis = v),
+            ]
+            .spacing(14),
+        )
+        .push(
+            row![
+                layout_check(l, t!(lang, "settings-ds-filter"), d.filter, |l, v| l.display.filter = v),
+                layout_check(l, t!(lang, "settings-fractional-scaling"), !l.integer, |l, v| l.integer = !v),
+            ]
+            .spacing(14),
+        )
+        .push(widgets::labeled_icon_button(
+            Icon::Import,
+            t!(lang, "replays-export-copy-graphics"),
+            Message::Export(ExportMessage::CopyGraphicsLayout),
+            [4.0, 10.0],
+            widgets::neutral,
+        ));
+    col.into()
+}
+
 pub(super) fn export_popover<'a>(
     lang: &'a LanguageIdentifier,
     settings: &'a ExportSettings,
@@ -539,6 +857,9 @@ pub(super) fn export_popover<'a>(
     rounds_pending: bool,
     job: Option<&'a ExportJob>,
     replay_path: &std::path::Path,
+    // The form's own interface state (see `ReplaysState`).
+    layout_open: bool,
+    custom_size: Option<&'a (String, String)>,
 ) -> Element<'a, Message> {
     // In-flight + finished states wrap a tighter body — render
     // them first so the rest of the fn deals only with the form.
@@ -653,10 +974,6 @@ pub(super) fn export_popover<'a>(
         |scale| Message::Export(ExportMessage::SetScale(scale)),
         None,
     );
-    let twosided_chk = iced::widget::checkbox(settings.twosided)
-        .label(t!(lang, "replays-export-twosided"))
-        .style(widgets::chunky_checkbox)
-        .on_toggle(|b| Message::Export(ExportMessage::SetTwosided(b)));
     // Save As… commits the form. Disabled when nothing is selected.
     let any_round = selected_rounds.is_empty() || selected_rounds.iter().any(|b| *b);
     let can_start = any_round;
@@ -677,9 +994,11 @@ pub(super) fn export_popover<'a>(
             widgets::flat,
         )
     };
-    let controls_row = row![scale_picker, twosided_chk,].spacing(14).align_y(Alignment::Center);
+    let controls_row = row![scale_picker].spacing(14).align_y(Alignment::Center);
     let mut body = column![controls_row].spacing(8);
+    body = body.push(size_rows(lang, settings.layout, custom_size));
     body = body.push(rendering_rows(lang, settings.rendering));
+    body = body.push(layout_section(lang, settings.layout, layout_open));
     if rounds_pending {
         // Where the rounds fall is the match analysis's answer, and it
         // hasn't finished. Say so rather than leaving a gap the user

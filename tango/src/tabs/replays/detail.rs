@@ -473,6 +473,8 @@ pub(super) fn replay_detail<'a>(
         state.hp_pending.contains(&r.path),
         state.job(&r.path),
         &r.path,
+        state.export_layout_open,
+        state.export_custom_size.as_ref(),
     );
     // Swallow presses on unused parts of the panel so they do not hit
     // the click-away layer. Child controls capture their own presses.

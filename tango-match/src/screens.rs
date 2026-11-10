@@ -237,6 +237,156 @@ pub fn resample(src: &[u8], sw: usize, sh: usize, dst: &mut [u8], dw: usize, dh:
     }
 }
 
+/// A rectangle of an RGBA8 bitmap: the bitmap's row width in pixels,
+/// and the rectangle's origin and size in it.
+#[derive(Clone, Copy, Debug)]
+pub struct SrcRect {
+    pub stride: usize,
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+/// Draw the `rect` part of `src` onto `dst` (`dw`×`dh`) through the
+/// affine transform `m`, which takes the rectangle's own pixels (origin
+/// at its corner, X right, Y down) to `dst` pixels as
+/// `(x*m[0] + y*m[2] + m[4], x*m[1] + y*m[3] + m[5])`: any scale,
+/// quarter-turn rotation or flip, clipped to `dst`.
+///
+/// Drawn smaller than it is, the source is averaged over each output
+/// pixel; otherwise it is point sampled, or interpolated when `smooth`.
+/// Pixels of a short `src` are skipped.
+pub fn draw_affine(src: &[u8], rect: SrcRect, dst: &mut [u8], dw: usize, dh: usize, m: &[f32; 6], smooth: bool) {
+    let det = m[0] * m[3] - m[2] * m[1];
+    if det == 0.0 || rect.w == 0 || rect.h == 0 || dw == 0 || dh == 0 {
+        return;
+    }
+    // dst → src.
+    let inv = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
+    let back = |x: f32, y: f32| {
+        let (dx, dy) = (x - m[4], y - m[5]);
+        (dx * inv[0] + dy * inv[2], dx * inv[1] + dy * inv[3])
+    };
+    // The rectangle's bounding box in dst.
+    let (w, h) = (rect.w as f32, rect.h as f32);
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (cx, cy) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)] {
+        let (px, py) = (cx * m[0] + cy * m[2] + m[4], cx * m[1] + cy * m[3] + m[5]);
+        (x0, y0, x1, y1) = (x0.min(px), y0.min(py), x1.max(px), y1.max(py));
+    }
+    let (bx0, by0) = (x0.floor().max(0.0) as usize, y0.floor().max(0.0) as usize);
+    let (bx1, by1) = ((x1.ceil().max(0.0) as usize).min(dw), (y1.ceil().max(0.0) as usize).min(dh));
+    // Source pixels per output pixel, each way.
+    let step = (1.0 / det.abs()).sqrt();
+    let taps = if step > 1.25 { (step.ceil() as usize).min(16) } else { 1 };
+    let fetch = |sx: usize, sy: usize| -> Option<[u8; 4]> {
+        let at = ((rect.y + sy) * rect.stride + rect.x + sx) * 4;
+        src.get(at..at + 4).map(|p| [p[0], p[1], p[2], p[3]])
+    };
+    for y in by0..by1 {
+        for x in bx0..bx1 {
+            let out = if taps > 1 {
+                // Average a grid of samples across the output pixel.
+                let mut acc = [0u32; 4];
+                let mut n = 0u32;
+                for ty in 0..taps {
+                    for tx in 0..taps {
+                        let (u, v) = back(
+                            x as f32 + (tx as f32 + 0.5) / taps as f32,
+                            y as f32 + (ty as f32 + 0.5) / taps as f32,
+                        );
+                        if u >= 0.0 && v >= 0.0 && u < w && v < h {
+                            if let Some(p) = fetch(u as usize, v as usize) {
+                                for c in 0..4 {
+                                    acc[c] += p[c] as u32;
+                                }
+                                n += 1;
+                            }
+                        }
+                    }
+                }
+                // Mostly outside the rectangle: its edge, left alone.
+                if n * 2 < (taps * taps) as u32 {
+                    continue;
+                }
+                [0, 1, 2, 3].map(|c| ((acc[c] + n / 2) / n) as u8)
+            } else {
+                let (u, v) = back(x as f32 + 0.5, y as f32 + 0.5);
+                if !(u >= 0.0 && v >= 0.0 && u < w && v < h) {
+                    continue;
+                }
+                if smooth {
+                    // Bilinear between pixel centers, clamped at the edge.
+                    let (fu, fv) = ((u - 0.5).max(0.0), (v - 0.5).max(0.0));
+                    let (ux, vy) = (fu as usize, fv as usize);
+                    let (ax, ay) = (fu - ux as f32, fv - vy as f32);
+                    let (ux1, vy1) = ((ux + 1).min(rect.w - 1), (vy + 1).min(rect.h - 1));
+                    let (Some(a), Some(b), Some(c), Some(d)) =
+                        (fetch(ux, vy), fetch(ux1, vy), fetch(ux, vy1), fetch(ux1, vy1))
+                    else {
+                        continue;
+                    };
+                    [0, 1, 2, 3].map(|i| {
+                        let top = a[i] as f32 + (b[i] as f32 - a[i] as f32) * ax;
+                        let bottom = c[i] as f32 + (d[i] as f32 - c[i] as f32) * ax;
+                        (top + (bottom - top) * ay + 0.5) as u8
+                    })
+                } else {
+                    let Some(p) = fetch(u as usize, v as usize) else {
+                        continue;
+                    };
+                    p
+                }
+            };
+            let at = (y * dw + x) * 4;
+            dst[at..at + 4].copy_from_slice(&out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod draw_affine_tests {
+    use super::{draw_affine, SrcRect};
+
+    fn px(dst: &[u8], dw: usize, x: usize, y: usize) -> u8 {
+        dst[(y * dw + x) * 4]
+    }
+
+    /// A 2×1 source, one pixel 10 and one 20, doubled and moved to (1, 1).
+    #[test]
+    fn a_scaled_translation_lands_where_the_transform_says() {
+        let src = [10, 0, 0, 255, 20, 0, 0, 255];
+        let rect = SrcRect { stride: 2, x: 0, y: 0, w: 2, h: 1 };
+        let (dw, dh) = (6, 4);
+        let mut dst = vec![0u8; dw * dh * 4];
+        draw_affine(&src, rect, &mut dst, dw, dh, &[2.0, 0.0, 0.0, 2.0, 1.0, 1.0], false);
+        assert_eq!([px(&dst, dw, 1, 1), px(&dst, dw, 2, 2), px(&dst, dw, 3, 1), px(&dst, dw, 4, 2)], [10, 10, 20, 20]);
+        assert_eq!([px(&dst, dw, 0, 1), px(&dst, dw, 5, 1), px(&dst, dw, 1, 0), px(&dst, dw, 1, 3)], [0; 4]);
+    }
+
+    /// A quarter turn clockwise: the source's left pixel ends up on top.
+    #[test]
+    fn a_quarter_turn_rotates() {
+        let src = [10, 0, 0, 255, 20, 0, 0, 255];
+        let rect = SrcRect { stride: 2, x: 0, y: 0, w: 2, h: 1 };
+        let mut dst = vec![0u8; 2 * 2 * 4];
+        // (x, y) → (1 - y, x).
+        draw_affine(&src, rect, &mut dst, 2, 2, &[0.0, 1.0, -1.0, 0.0, 1.0, 0.0], false);
+        assert_eq!([px(&dst, 2, 0, 0), px(&dst, 2, 0, 1)], [10, 20]);
+    }
+
+    /// Drawn at half size, each output pixel is the average of four.
+    #[test]
+    fn a_shrink_averages() {
+        let src = [0, 0, 0, 255, 100, 0, 0, 255, 200, 0, 0, 255, 100, 0, 0, 255];
+        let rect = SrcRect { stride: 2, x: 0, y: 0, w: 2, h: 2 };
+        let mut dst = vec![0u8; 4];
+        draw_affine(&src, rect, &mut dst, 1, 1, &[0.5, 0.0, 0.0, 0.5, 0.0, 0.0], false);
+        assert_eq!(dst[0], 100);
+    }
+}
+
 #[cfg(test)]
 mod resample_tests {
     use super::resample;

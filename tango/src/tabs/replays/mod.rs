@@ -11,12 +11,14 @@ use lucide_icons::Icon;
 use sweeten::widget::{column, text_input};
 use unic_langid::LanguageIdentifier;
 
+mod canvas;
 mod detail;
 mod export;
 mod format;
 mod list;
 use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
+pub use canvas::canvas as export_canvas;
 pub use export::{ExportError, ExportMessage, ExportSettings, PerReplay};
 use format::{format_ts, link_code_display};
 pub use list::DateFilter;
@@ -170,6 +172,11 @@ pub struct ReplaysState {
     /// (scale, raw output, mute), not per-replay choices, so they
     /// live outside `per`.
     pub export_settings: ExportSettings,
+    /// The export form's interface state: whether its screen layout
+    /// section is open, whether "Custom" is the picked video size, and
+    /// the custom size as typed.
+    pub export_layout_open: bool,
+    pub export_custom_size: Option<(String, String)>,
     /// Lazy-loaded duration/round/completion stats keyed by replay
     /// path. Populated by the App's background worker after a
     /// scan; sidebar reads it to render the second caption line.
@@ -272,6 +279,8 @@ pub enum Effect {
     OpenPath(std::path::PathBuf),
     /// The export's 3D renderer changed: remember it in the config.
     PersistExportRendering(crate::config::DsRendering),
+    /// The export's video size or screen arrangement changed: likewise.
+    PersistExportLayout(crate::config::ReplayExportLayout),
     /// Reveal in the OS file manager with the file selected.
     RevealPath(std::path::PathBuf),
     /// User clicked Watch on a replay; App spawns the playback
@@ -476,7 +485,7 @@ impl ReplaysState {
                     )),
                 }
             }
-            Message::Export(m) => self.update_export(m),
+            Message::Export(m) => self.update_export(m, config),
             Message::StatsLoaded(path, s) => {
                 self.stats.insert(path, s);
                 None
