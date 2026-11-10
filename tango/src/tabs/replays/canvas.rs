@@ -150,6 +150,33 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
     }
 }
 
+/// The input display's chips in a `width` × `height` video laid out
+/// with `layout`, each `chip` big: their top-left corners, shown player
+/// first: the shown player's in the bottom-left corner of their share of
+/// the video, the other player's in the video's bottom-right corner, as
+/// the player places them.
+pub fn input_spots(
+    layout: &config::ReplayExportLayout,
+    width: u32,
+    height: u32,
+    chip: (f32, f32),
+    scale: f32,
+) -> Vec<(f32, f32)> {
+    let (w, h) = (width as f32, height as f32);
+    // The player's 12 px margin, at the chips' scale.
+    let m = 12.0 * scale;
+    let corner = |(x, y, _pw, ph): (f32, f32, f32, f32)| (x + m, y + ph - m - chip.1);
+    // The other player's, when shown: the video's bottom-right corner,
+    // where the player puts the opponent's pad.
+    let other = (w - m - chip.0, h - m - chip.1);
+    match layout.opponent {
+        OpponentView::Off => vec![corner((0.0, 0.0, w, h))],
+        OpponentView::StackHorizontally => vec![corner((0.0, 0.0, w / 2.0, h)), other],
+        OpponentView::StackVertically => vec![corner((0.0, 0.0, w, h / 2.0)), other],
+        OpponentView::PictureInPicture => vec![corner((0.0, 0.0, w, h)), other],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

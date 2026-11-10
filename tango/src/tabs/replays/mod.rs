@@ -18,7 +18,7 @@ mod format;
 mod list;
 use crate::library::game::family_display_name_or_raw;
 use detail::replay_detail;
-pub use canvas::canvas as export_canvas;
+pub use canvas::{canvas as export_canvas, input_spots as export_input_spots};
 pub use export::{ExportError, ExportMessage, ExportSettings, PerReplay};
 use format::{format_ts, link_code_display};
 pub use list::DateFilter;
@@ -281,6 +281,8 @@ pub enum Effect {
     PersistExportRendering(crate::config::DsRendering),
     /// The export's video size or screen arrangement changed: likewise.
     PersistExportLayout(crate::config::ReplayExportLayout),
+    /// The export's input display was turned on or off: likewise.
+    PersistExportInputs(bool),
     /// Reveal in the OS file manager with the file selected.
     RevealPath(std::path::PathBuf),
     /// User clicked Watch on a replay; App spawns the playback

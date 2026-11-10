@@ -70,6 +70,8 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 # `LUCIDE_FONT_BYTES` so we don't have to maintain a hand-rolled
 # codepoint table or vendor the ttf ourselves.
 lucide-icons.workspace = true
+iced_tiny_skia.workspace = true
+tiny-skia.workspace = true
 # Unique replay file names.
 rand.workspace = true
 bytemuck.workspace = true

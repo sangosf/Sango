@@ -61,6 +61,8 @@ pub enum ExportMessage {
     CopyGraphicsLayout,
     /// Open or close the form's screen layout section.
     ToggleLayoutSection,
+    /// Draw the input display into the video.
+    SetInputDisplay(bool),
     /// "Custom" picked (or left) as the video size.
     SetCustomSize(bool),
     /// The custom video size's width (`false`) or height (`true`) field.
@@ -243,6 +245,10 @@ impl ReplaysState {
                 l.integer = !config.fractional_scaling;
                 Some(Effect::PersistExportLayout(*l))
             }
+            ExportMessage::SetInputDisplay(on) => {
+                self.export_settings.input_display = on;
+                Some(Effect::PersistExportInputs(on))
+            }
             ExportMessage::ToggleLayoutSection => {
                 self.export_layout_open = !self.export_layout_open;
                 None
@@ -397,6 +403,9 @@ pub struct ExportSettings {
     /// the other player's are there too, kept in the config
     /// ([`crate::config::Config::replay_export_layout`]).
     pub layout: crate::config::ReplayExportLayout,
+    /// Draw the input display into the video
+    /// ([`crate::config::Config::replay_export_inputs`]).
+    pub input_display: bool,
     /// The 3D renderer the picture is drawn with, kept in the config
     /// ([`crate::config::Config::replay_export_rendering`]).
     pub rendering: crate::config::DsRendering,
@@ -407,6 +416,7 @@ impl Default for ExportSettings {
         Self {
             scale: 5,
             layout: Default::default(),
+            input_display: false,
             rendering: Default::default(),
         }
     }
@@ -417,10 +427,12 @@ impl ReplaysState {
     pub fn with_export_settings(
         rendering: crate::config::DsRendering,
         layout: crate::config::ReplayExportLayout,
+        input_display: bool,
     ) -> Self {
         let mut state = Self::default();
         state.export_settings.rendering = rendering;
         state.export_settings.layout = layout;
+        state.export_settings.input_display = input_display;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
             state.export_custom_size = Some((w.to_string(), h.to_string()));
@@ -994,7 +1006,11 @@ pub(super) fn export_popover<'a>(
             widgets::flat,
         )
     };
-    let controls_row = row![scale_picker].spacing(14).align_y(Alignment::Center);
+    let inputs_chk = iced::widget::checkbox(settings.input_display)
+        .label(t!(lang, "replays-export-input-display"))
+        .style(widgets::chunky_checkbox)
+        .on_toggle(|b| Message::Export(ExportMessage::SetInputDisplay(b)));
+    let controls_row = row![scale_picker, inputs_chk].spacing(14).align_y(Alignment::Center);
     let mut body = column![controls_row].spacing(8);
     body = body.push(size_rows(lang, settings.layout, custom_size));
     body = body.push(rendering_rows(lang, settings.rendering));

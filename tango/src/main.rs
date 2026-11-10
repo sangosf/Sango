@@ -20,6 +20,7 @@ mod session;
 mod tabs;
 
 // Replay video export through tango-replay-renderer (runs on its own thread).
+mod replay_inputs;
 mod replay_render;
 
 // Side services, and the app shell that ties everything together.

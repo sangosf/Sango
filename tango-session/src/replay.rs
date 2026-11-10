@@ -77,6 +77,8 @@ pub struct ReplaySession {
     /// ([`DisplayRenderer::to_bits`](tango_match::DisplayRenderer::to_bits)),
     /// applied by the drive loop on its next tick.
     display_renderer: Arc<AtomicU32>,
+    /// The drive loop's presentation state, for redrawing a paused frame.
+    perspective: Perspective,
     /// The playback machinery (pair, workers, seek state).
     engine: Engine,
 }
@@ -251,7 +253,7 @@ impl ReplaySession {
             swap_perspective: swap_perspective.clone(),
             local_player,
             display_renderer: display_renderer.clone(),
-            display_applied: Arc::new(Mutex::new(None)),
+            display_applied: Arc::new(Mutex::new([None; 2])),
             native_size: layout.composite_size(),
         };
 
@@ -289,7 +291,7 @@ impl ReplaySession {
                 playback: playback.clone(),
                 cursor: cursor.clone(),
                 paused: paused.clone(),
-                perspective,
+                perspective: perspective.clone(),
                 speed: speed.clone(),
             },
             prefetch: PrefetchWorker {
@@ -314,6 +316,7 @@ impl ReplaySession {
             swap_perspective,
             speed,
             display_renderer,
+            perspective: perspective.clone(),
             engine: Engine {
                 local_player,
                 cursor,
@@ -371,6 +374,14 @@ impl ReplaySession {
     /// next published frame as before.
     fn refresh_paused_frame(&self) {
         if !self.is_paused() {
+            return;
+        }
+        // A display renderer's picture can't come from a capture (it
+        // holds the native one): draw the tick again instead.
+        let native = tango_match::DisplayRenderer::default().to_bits();
+        if self.display_renderer.load(Ordering::Relaxed) != native
+            && self.perspective.redraw_paused(&self.engine.playback)
+        {
             return;
         }
         let tick = self.current_tick();
@@ -608,7 +619,7 @@ impl ReplaySession {
             local_player: snap.local_player,
             // A snapshot blit never touches the pair's renderer.
             display_renderer: self.display_renderer.clone(),
-            display_applied: Arc::new(Mutex::new(None)),
+            display_applied: self.perspective.display_applied.clone(),
             native_size: self.layout.composite_size(),
         }
         .publish_frames(&snap.frames);
@@ -630,7 +641,14 @@ impl crate::Session for ReplaySession {
     }
 
     fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
-        self.display_renderer.store(renderer.to_bits(), Ordering::Relaxed);
+        let bits = renderer.to_bits();
+        if self.display_renderer.swap(bits, Ordering::Relaxed) != bits && self.is_paused() {
+            // Handed over every repaint; only a change while paused needs
+            // the frame drawn again (playing, the next tick picks it up).
+            if !self.perspective.redraw_paused(&self.engine.playback) {
+                self.refresh_paused_frame();
+            }
+        }
     }
 
     fn screen_layout(&self) -> tango_match::ScreenLayout {
@@ -645,6 +663,10 @@ impl crate::Session for ReplaySession {
     /// while the PiP is off or before its first captured frame.
     fn pip_frame(&self) -> Option<Vec<u8>> {
         self.surfaces.pip_frame()
+    }
+
+    fn pip_frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
+        self.surfaces.pip_frame_scaled()
     }
 
     /// 0.5 = slow-mo. This changes the selected base rate; an enabled
@@ -690,11 +712,11 @@ struct Perspective {
     swap_perspective: Arc<AtomicBool>,
     local_player: usize,
     /// The host's display renderer, as [`ReplaySession::display_renderer`]
-    /// holds it, and what the pair was last set to: `(renderer bits,
-    /// seat drawing with it)`. Only the shown seat gets it; the other
-    /// stays native, which is all the PiP needs.
+    /// holds it, and what each seat was last set to (renderer bits). The
+    /// shown seat gets it, and the other one too while it is on screen
+    /// (the opponent view); otherwise that one stays native.
     display_renderer: Arc<AtomicU32>,
-    display_applied: Arc<Mutex<Option<(u32, usize)>>>,
+    display_applied: Arc<Mutex<[Option<u32>; 2]>>,
     /// One seat's composite frame size at native resolution.
     native_size: (u32, u32),
 }
@@ -705,30 +727,55 @@ impl Perspective {
     /// choice or the shown seat changed), the other seat native.
     fn publish_live(&self, pb: &mut tango_match::Replay) {
         let shown = self.shown();
+        self.apply_renderers(pb, shown);
+        let frame = |pb: &mut tango_match::Replay, seat| pb.frame_scaled(seat).filter(|(_, f)| !f.is_empty());
+        let main = frame(pb, shown);
+        let other = self.surfaces.pip_visible().then(|| frame(pb, 1 - shown)).flatten();
+        self.surfaces.publish_scaled(
+            main.as_ref().map(|(s, f)| (*s, f.as_slice())),
+            other.as_ref().map(|(s, f)| (*s, f.as_slice())),
+        );
+    }
+
+    /// Give each seat the renderer it should draw with now. `true` if
+    /// any changed.
+    fn apply_renderers(&self, pb: &mut tango_match::Replay, shown: usize) -> bool {
         let want = self.display_renderer.load(Ordering::Relaxed);
-        {
-            let mut applied = self.display_applied.lock().unwrap();
-            if *applied != Some((want, shown)) {
-                let native = tango_match::DisplayRenderer::default();
-                if let Some((_, old)) = *applied {
-                    if old != shown {
-                        pb.set_display_renderer(old, native, self.native_size);
-                    }
-                }
-                pb.set_display_renderer(shown, tango_match::DisplayRenderer::from_bits(want), self.native_size);
-                *applied = Some((want, shown));
+        let native = tango_match::DisplayRenderer::default().to_bits();
+        let mut wanted = [native; 2];
+        wanted[shown] = want;
+        if self.surfaces.pip_visible() {
+            wanted[1 - shown] = want;
+        }
+        let mut applied = self.display_applied.lock().unwrap();
+        let mut changed = false;
+        for seat in 0..2 {
+            if applied[seat] != Some(wanted[seat]) {
+                pb.set_display_renderer(
+                    seat,
+                    tango_match::DisplayRenderer::from_bits(wanted[seat]),
+                    self.native_size,
+                );
+                applied[seat] = Some(wanted[seat]);
+                changed = true;
             }
         }
-        let main = pb.frame_scaled(shown).filter(|(_, f)| !f.is_empty());
-        let other = if self.surfaces.pip_visible() {
-            let frames = pb.frames();
-            let [a, b] = frames.frames;
-            let f = if shown == 0 { b } else { a };
-            (!f.is_empty()).then_some(f)
-        } else {
-            None
-        };
-        self.surfaces.publish_scaled(main.as_ref().map(|(s, f)| (*s, f.as_slice())), other.as_deref());
+        changed
+    }
+
+    /// While paused: draw the current tick again with the renderers as
+    /// they should be now, at their resolution. `false` if it couldn't
+    /// (nothing booted, or no capture to step from).
+    fn redraw_paused(&self, playback: &SharedPlayback) -> bool {
+        let mut guard = playback.lock().unwrap();
+        let Some(pb) = guard.as_mut() else { return false };
+        let shown = self.shown();
+        self.apply_renderers(pb, shown);
+        if !pb.redraw() {
+            return false;
+        }
+        self.publish_live(pb);
+        true
     }
 
     /// Which seat the main screen currently shows.

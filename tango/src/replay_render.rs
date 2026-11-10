@@ -12,7 +12,9 @@
 //! `--enable-muxer=mp4` — and a render that finds one without it says
 //! so before it starts.
 
-pub use tango_replay_renderer::{container, Canceller, Canvas, Clip, Error, Placement, Request, SeatPlacement};
+pub use tango_replay_renderer::{
+    container, Canceller, Canvas, Clip, Error, Overlay, Placement, Request, SeatPlacement,
+};
 
 /// Everything one render needs, owned so it can move onto the render
 /// thread. The app prepares it: the resolved engine replay, the section
@@ -33,6 +35,8 @@ pub struct Job {
     /// A fixed-size video with the screens laid out on it, instead of
     /// the screens stacked.
     pub canvas: Option<Canvas>,
+    /// Drawn over each frame (the input display).
+    pub overlay: Option<Box<dyn Overlay>>,
 }
 
 /// Why a spawned render wrote no file.
@@ -98,6 +102,7 @@ pub fn spawn(
                 swap_sides,
                 renderer,
                 canvas,
+                overlay,
             } = job;
             let request = Request {
                 backend: engine.backend,
@@ -110,6 +115,7 @@ pub fn spawn(
                 swap_sides,
                 renderer,
                 canvas,
+                overlay,
             };
             let result = render(request, &output_path, &canceller, cb)
                 .map(|()| output_path)

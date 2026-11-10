@@ -559,6 +559,35 @@ impl Replay {
         self.playback.lock().unwrap().frames()
     }
 
+    /// Draw the tick the pair is poised at again: restore a capture a
+    /// couple of ticks before it and step back up to it silently. What a
+    /// paused viewer needs after changing how the picture is drawn (a
+    /// display renderer, which seat it draws), since a capture only holds
+    /// the native picture. Two ticks, because a display renderer's
+    /// picture is read back a frame late. `false` when there's no capture
+    /// to step from.
+    pub fn redraw(&mut self) -> bool {
+        let mut pb = self.playback.lock().unwrap();
+        let target = pb.cursor();
+        let Some(before) = target.checked_sub(2).or(target.checked_sub(1)) else {
+            return false;
+        };
+        let capture = [self.store.best_at_or_before(before), self.rewind.best_at_or_before(before)]
+            .into_iter()
+            .flatten()
+            .find(|c| c.tick() == before);
+        let Some(capture) = capture else { return false };
+        if pb.load(&capture).is_err() {
+            return false;
+        }
+        while pb.cursor() < target {
+            if !pb.step_muted() {
+                return false;
+            }
+        }
+        true
+    }
+
     /// See [`Playback::set_display_renderer`].
     pub fn set_display_renderer(&self, seat: usize, renderer: crate::DisplayRenderer, native: (u32, u32)) -> bool {
         self.playback.lock().unwrap().set_display_renderer(seat, renderer, native)

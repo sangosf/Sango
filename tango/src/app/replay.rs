@@ -108,6 +108,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportInputs(on) => {
+                self.config.replay_export_inputs = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportLayout(l) => {
                 self.config.replay_export_layout = l;
                 self.persist_config();
@@ -340,17 +345,19 @@ impl App {
         // Decode just enough of the replay to get both sides' game
         // registrations + raw ROM bytes. Failures show up as a
         // finished job with an error — same as runtime errors.
-        let prep = (|| -> anyhow::Result<session::replay::EngineReplay> {
+        // The nicknames come along for the input display's captions.
+        let prep = (|| -> anyhow::Result<(session::replay::EngineReplay, [String; 2])> {
             let (replay, resolved) =
                 self.scanners
                     .open_replay(crate::library::storage(), &self.config, &replay_path)?;
-            Ok(session::replay::EngineReplay::new(
-                resolved.games,
-                resolved.roms,
-                &replay,
-            )?)
+            let nick = |side: Option<&tango_replay::metadata::Side>| side.map(|s| s.nickname.clone()).unwrap_or_default();
+            let nicknames = [nick(replay.local_side()), nick(replay.remote_side())];
+            Ok((
+                session::replay::EngineReplay::new(resolved.games, resolved.roms, &replay)?,
+                nicknames,
+            ))
         })();
-        let engine = match prep {
+        let (engine, nicknames) = match prep {
             Ok(p) => p,
             Err(e) => return failed(replay_path, ExportError::Prepare(std::sync::Arc::new(e))),
         };
@@ -418,6 +425,49 @@ impl App {
             s => s,
         };
         let canvas = two_screens.then(|| tabs::replays::export_canvas(&user_settings.layout, fit_scale));
+        // The input display: the exported players' pads, shown player
+        // first, in the bottom-left of their share of the video.
+        let overlay: Option<Box<dyn crate::replay_render::Overlay>> =
+            match (&canvas, user_settings.input_display) {
+                (Some(c), true) => {
+                    let local = engine.config.local_player;
+                    let first = if swap_sides { 1 - local } else { local };
+                    let ds = engine.backend.keys_mask() & (tango_session::keys::X | tango_session::keys::Y) != 0;
+                    // As big as the player draws them in a window of the
+                    // video's height (1080 = 1×), at the UI scale.
+                    let scale = (c.height as f32 / 1080.0).max(0.5) * self.config.ui_scale;
+                    let chip = crate::replay_inputs::Overlay::chip_size(ds, scale);
+                    let spots =
+                        tabs::replays::export_input_spots(&user_settings.layout, c.width, c.height, chip, scale);
+                    let seats = spots
+                        .into_iter()
+                        .zip([first, 1 - first])
+                        .map(|(at, seat)| crate::replay_inputs::Seat {
+                            inputs: engine
+                                .config
+                                .inputs
+                                .iter()
+                                .map(|row| ((row[seat].keys & tango_session::keys::MASK) as u16, row[seat].touch))
+                                .collect(),
+                            // The nicknames are local first.
+                            nickname: nicknames[if seat == local { 0 } else { 1 }].clone(),
+                            at,
+                        })
+                        .collect();
+                    let layout = engine.backend.screen_layout(tango_match::SessionMode::PvP {
+                        match_type: engine.config.match_type,
+                    });
+                    Some(Box::new(crate::replay_inputs::Overlay {
+                        seats,
+                        ds,
+                        colors: crate::replay_inputs::Colors::of(&self.theme()),
+                        scale,
+                        touch_screen: layout.touch,
+                        cache: Default::default(),
+                    }))
+                }
+                _ => None,
+            };
         let job = crate::replay_render::Job {
             engine,
             rounds_mask,
@@ -432,6 +482,7 @@ impl App {
             swap_sides,
             renderer: user_settings.rendering.display_renderer(),
             canvas,
+            overlay,
         };
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();

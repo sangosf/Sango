@@ -364,6 +364,9 @@ pub struct Config {
     /// The exported video's size and screen arrangement.
     #[serde(default)]
     pub replay_export_layout: ReplayExportLayout,
+    /// Draw the input display into exported videos.
+    #[serde(default)]
+    pub replay_export_inputs: bool,
     /// Present in step with the display's refresh. Taken when the window
     /// is created, so a change applies after a restart.
     #[serde(default)]
@@ -525,6 +528,7 @@ impl Default for Config {
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
             replay_export_layout: ReplayExportLayout::default(),
+            replay_export_inputs: false,
             vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
@@ -779,6 +783,7 @@ mod tests {
                 "integer": false,
                 "opponent": "PictureInPicture",
             },
+            "replay_export_inputs": true,
             "vsync": true,
             "hide_emulator_border": true,
             "netgraph_moves_screen": true,

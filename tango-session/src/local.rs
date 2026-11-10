@@ -53,18 +53,18 @@ impl Surfaces {
     /// renderer. Either side may be absent — that surface keeps its last
     /// frame.
     pub(crate) fn publish(&self, main: Option<&[u8]>, other: Option<&[u8]>) {
-        self.publish_scaled(main.map(|m| (1, m)), other);
+        self.publish_scaled(main.map(|m| (1, m)), other.map(|o| (1, o)));
     }
 
     /// [`publish`](Self::publish) with the main frame at a display
     /// renderer's `scale`.
-    pub(crate) fn publish_scaled(&self, main: Option<(u32, &[u8])>, other: Option<&[u8]>) {
+    pub(crate) fn publish_scaled(&self, main: Option<(u32, &[u8])>, other: Option<(u32, &[u8])>) {
         if let Some((scale, main)) = main {
             self.screen.write_scaled(scale, main);
         }
         if self.pip_visible() {
-            if let Some(other) = other {
-                self.pip.write(other);
+            if let Some((scale, other)) = other {
+                self.pip.write_scaled(scale, other);
                 self.pip_fresh.store(true, Ordering::Relaxed);
             }
         } else {
@@ -78,6 +78,12 @@ impl Surfaces {
     /// captured frame.
     pub(crate) fn pip_frame(&self) -> Option<Vec<u8>> {
         (self.show_pip.load(Ordering::Relaxed) && self.pip_fresh.load(Ordering::Relaxed)).then(|| self.pip.read())
+    }
+
+    /// [`pip_frame`](Self::pip_frame) at a display renderer's
+    /// resolution, with its scale.
+    pub(crate) fn pip_frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
+        (self.show_pip.load(Ordering::Relaxed) && self.pip_fresh.load(Ordering::Relaxed)).then(|| self.pip.read_scaled())
     }
 }
 

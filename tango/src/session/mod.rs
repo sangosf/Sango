@@ -617,14 +617,15 @@ impl State {
                         sample = session.downcast_ref::<pvp::PvpSession>().map(MetricSample::capture);
                         // Replay PiP: the opponent's screen while the bar
                         // toggle is on.
-                        self.pip_frame = session.pip_frame().map(|pixels| {
+                        self.pip_frame = session.pip_frame_scaled().map(|(pip_scale, pixels)| {
                             self.pip_revision = self.pip_revision.wrapping_add(1);
                             crate::platform::video::framebuffer::Frame {
                                 pixels: std::sync::Arc::new(pixels),
                                 // The PiP surface shares the main
-                                // screen's layout.
-                                width,
-                                height,
+                                // screen's layout, at its own renderer's
+                                // resolution.
+                                width: width * pip_scale,
+                                height: height * pip_scale,
                                 revision: self.pip_revision,
                                 // The PiP draws at a small fixed size; no
                                 // upscale filter, just the plain surface.

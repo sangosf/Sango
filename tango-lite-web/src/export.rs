@@ -140,6 +140,7 @@ async fn render(
         clip: &clip,
         renderer: Default::default(),
         canvas: None,
+        overlay: None,
         scale: SCALE,
         twosided: false,
         swap_sides: false,

@@ -209,6 +209,7 @@ replays-export-reset = Reset
 replays-export-scale = Output resolution
 replays-export-scale-raw = raw
 replays-export-size = Video size
+replays-export-input-display = Input display
 replays-export-size-fit = Fit the screens
 replays-export-size-custom = Custom
 replays-export-copy-graphics = Import from Graphics settings

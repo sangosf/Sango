@@ -239,7 +239,11 @@ impl App {
             play.adopt_link_code(code.clone());
         }
 
-        let replays = ReplaysState::with_export_settings(config.replay_export_rendering, config.replay_export_layout);
+        let replays = ReplaysState::with_export_settings(
+            config.replay_export_rendering,
+            config.replay_export_layout,
+            config.replay_export_inputs,
+        );
         let mut app = Self {
             config,
             config_writer: config::Writer::new(),

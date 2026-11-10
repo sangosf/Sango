@@ -309,6 +309,18 @@ pub struct Request<'a> {
     /// them. The canvas is the video's size as it is, so `scale` then
     /// only says raw or not.
     pub canvas: Option<Canvas>,
+    /// Drawn over every written frame, after the screens: the host's
+    /// [`Overlay`].
+    pub overlay: Option<Box<dyn Overlay>>,
+}
+
+/// Something a host draws over each written frame (an input display).
+pub trait Overlay: Send {
+    /// Draw over `frame` (RGBA8, `width` × `height`), the frame of
+    /// playhead tick `tick` (input pairs consumed, as the player counts).
+    /// `screens` is where each exported seat's screens were drawn on
+    /// it, shown perspective first — empty without a [`Canvas`].
+    fn draw(&mut self, tick: u32, frame: &mut [u8], width: u32, height: u32, screens: &[&[Placement]]);
 }
 
 /// Where a [`Render::pump`] left the render.
@@ -483,6 +495,12 @@ pub struct Render<W: Writer> {
     auto_drawn: [u8; 2],
     /// The composed frame, at `compose_scale` (or the canvas's size).
     frame: Vec<u8>,
+    /// The host's overlay, and the frame with it drawn: the composed
+    /// frame persists between ticks (a canvas only redraws its screens),
+    /// so the overlay goes on a copy.
+    overlay: Option<Box<dyn Overlay>>,
+    overlaid: Vec<u8>,
+    frame_size: (u32, u32),
 
     scratch: Vec<i16>,
     samples: Vec<i16>,
@@ -523,6 +541,7 @@ impl<W: Writer> Render<W> {
             swap_sides,
             renderer,
             canvas,
+            overlay,
         } = request;
         canceller.check()?;
         let local_player = config.local_player;
@@ -661,6 +680,9 @@ impl<W: Writer> Render<W> {
             seat_scratch: Vec::new(),
             canvas,
             main_engine: [[true; 3]; 2],
+            overlay,
+            overlaid: Vec::new(),
+            frame_size: (width, height),
             auto_drawn: [0; 2],
             // Opaque black: a canvas only ever draws its screens.
             frame: [0, 0, 0, 0xff].repeat((width * height) as usize),
@@ -874,7 +896,26 @@ impl<W: Writer> Render<W> {
             }
         }
         if should_write {
-            self.session.write_video(&self.frame)?;
+            if let Some(overlay) = self.overlay.as_mut() {
+                self.overlaid.clear();
+                self.overlaid.extend_from_slice(&self.frame);
+                let order = [self.first_seat, 1 - self.first_seat];
+                let screens: Vec<&[Placement]> = self
+                    .canvas
+                    .as_ref()
+                    .map(|c| {
+                        c.seats
+                            .iter()
+                            .enumerate()
+                            .map(|(slot, p)| p.pick(self.main_engine[order[slot]]).1)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                overlay.draw(tick, &mut self.overlaid, self.frame_size.0, self.frame_size.1, &screens);
+                self.session.write_video(&self.overlaid)?;
+            } else {
+                self.session.write_video(&self.frame)?;
+            }
             self.frames_written += 1;
         }
         // Whatever the encoders have finished goes to the output as

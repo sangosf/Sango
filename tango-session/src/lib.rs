@@ -398,6 +398,12 @@ pub trait Session: std::any::Any {
         let _ = renderer;
     }
 
+    /// [`pip_frame`](Self::pip_frame) at a display renderer's
+    /// resolution: `(scale, pixels)`.
+    fn pip_frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
+        self.pip_frame().map(|f| (1, f))
+    }
+
     /// Signalled whenever the host should take another look: a new
     /// frame landed, or state it re-checks on the same beat moved
     /// (`is_ended` after a peer-end packet, a link drop, a reconnect's
