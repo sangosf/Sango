@@ -179,6 +179,23 @@ pub trait Side {
         self.frame().map(|f| (1, f))
     }
 
+    /// [`frame_scaled`](Self::frame_scaled) into `out`, reusing its
+    /// allocation: a display renderer's frame is megabytes, and a fresh
+    /// one every tick costs more than the copy. Returns the scale.
+    fn frame_scaled_into(&mut self, out: &mut Vec<u8>) -> Option<u32> {
+        let (scale, frame) = self.frame_scaled()?;
+        *out = frame;
+        Some(scale)
+    }
+
+    /// The picture at native resolution even while a display renderer
+    /// draws it (when the console's own picture goes dark): the display
+    /// renderer's, cut down to one pixel per native pixel. What a
+    /// replay's captures keep, every tick, so it has to be cheap.
+    fn frame_native(&mut self) -> Option<Vec<u8>> {
+        self.frame()
+    }
+
     /// Turn rasterization on or off for this console.
     ///
     /// A netplay match renders only the local side — skipping the

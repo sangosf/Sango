@@ -27,6 +27,8 @@ pub(super) struct Playhead {
     /// Why the boot failed, if it did (see [`Engine::prime_error`]).
     pub(super) prime_error: Arc<Mutex<Option<tango_match::Error>>>,
     pub(super) speed: Arc<SpeedControl>,
+    /// The viewer's timing log, when diagnostics are on.
+    pub(super) timing: Mutex<Option<super::timing::TimingLog>>,
 }
 
 impl Playhead {
@@ -67,16 +69,28 @@ impl Playhead {
         if self.cancel.load(Ordering::Relaxed) {
             return false;
         }
+        let started = web_time::Instant::now();
         let mut guard = self.playback.lock().unwrap();
+        let locked = web_time::Instant::now();
         let Some(pb) = guard.as_mut() else { return false };
         if pb.at_end() {
             self.paused.set(true);
             return true;
         }
-        pb.step();
+        let (_, [emulate, capture]) = pb.step_timed();
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
         self.speed.set_custom_screen_active(pb.either_player_in_custom_screen());
+        let publishing = web_time::Instant::now();
         self.perspective.publish_live(pb);
+        let done = web_time::Instant::now();
+        drop(guard);
+        if let Some(log) = self.timing.lock().unwrap().as_mut() {
+            log.tick(
+                [locked - started, emulate, capture, done - publishing],
+                self.speed.fps_target(),
+                &self.perspective,
+            );
+        }
         true
     }
 }

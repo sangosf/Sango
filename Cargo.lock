@@ -8153,6 +8153,7 @@ dependencies = [
  "serde_repr",
  "tango-replay",
  "thiserror 1.0.69",
+ "web-time",
 ]
 
 [[package]]

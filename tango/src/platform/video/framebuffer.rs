@@ -421,7 +421,9 @@ impl shader::Primitive for PipPrimitive {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
-        self.0.prepare(&mut pipeline.0, device, queue, bounds, viewport);
+        let started = std::time::Instant::now();
+        self.0.prepare_main(&mut pipeline.0, device, queue, bounds, viewport);
+        tango_session::diag::note_host(2, started.elapsed().as_micros() as u64);
     }
 
     fn draw(&self, pipeline: &PipPipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
@@ -474,13 +476,9 @@ impl shader::Primitive for Primitive {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
-        pipeline.upload(device, queue, &self.frame);
-        pipeline.ensure(device, queue, self.frame.effect);
-        pipeline.prepare_effect(device, queue, self.frame.effect);
-        pipeline.ds_active = false;
-        if let Some(ds) = self.ds() {
-            pipeline.prepare_ds(device, queue, &self.frame, ds, bounds, viewport.scale_factor());
-        }
+        let started = std::time::Instant::now();
+        self.prepare_main(pipeline, device, queue, bounds, viewport);
+        tango_session::diag::note_host(1, started.elapsed().as_micros() as u64);
     }
 
     fn draw(&self, pipeline: &Pipeline, render_pass: &mut wgpu::RenderPass<'_>) -> bool {
@@ -491,6 +489,26 @@ impl shader::Primitive for Primitive {
         }
         // We drew into the existing pass; tell iced not to call `render`.
         true
+    }
+}
+
+impl Primitive {
+    /// [`shader::Primitive::prepare`]'s work, timed by it.
+    fn prepare_main(
+        &self,
+        pipeline: &mut Pipeline,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bounds: &Rectangle,
+        viewport: &Viewport,
+    ) {
+        pipeline.upload(device, queue, &self.frame);
+        pipeline.ensure(device, queue, self.frame.effect);
+        pipeline.prepare_effect(device, queue, self.frame.effect);
+        pipeline.ds_active = false;
+        if let Some(ds) = self.ds() {
+            pipeline.prepare_ds(device, queue, &self.frame, ds, bounds, viewport.scale_factor());
+        }
     }
 }
 

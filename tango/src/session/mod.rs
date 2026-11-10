@@ -598,6 +598,7 @@ impl State {
                         // draw time.
                         // At a display renderer's resolution when one is
                         // on (a whole multiple of the native frame).
+                        let reading = std::time::Instant::now();
                         let (scale, pixels) = session.frame_scaled();
                         // Sized by the session: a DS lays out two screens
                         // where a GBA has one.
@@ -632,6 +633,7 @@ impl State {
                                 effect: &crate::platform::video::effects::PASSTHROUGH,
                             }
                         });
+                        tango_session::diag::note_host(0, reading.elapsed().as_micros() as u64);
                     }
                 }
                 match sample {

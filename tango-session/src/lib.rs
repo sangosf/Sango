@@ -101,6 +101,32 @@ pub mod diag {
     pub(crate) static FRAME_DRAWN_US: AtomicU64 = AtomicU64::new(0);
     pub(crate) static FRAME_DRAWN: AtomicU64 = AtomicU64::new(0);
 
+    /// Host-side work for the replay viewer's timing log, per kind: 0 =
+    /// reading the session's frames (the UI thread's frame message), 1 =
+    /// preparing the main picture on the GPU, 2 = the opponent's. Summed
+    /// µs, count and max, reset by each line of the log.
+    pub static HOST_WORK: [[AtomicU64; 3]; 3] = [const { [const { AtomicU64::new(0) }; 3] }; 3];
+
+    /// Host side: note `us` of work of `kind` (see [`HOST_WORK`]).
+    pub fn note_host(kind: usize, us: u64) {
+        let Some(w) = HOST_WORK.get(kind) else { return };
+        w[0].fetch_add(us, Ordering::Relaxed);
+        w[1].fetch_add(1, Ordering::Relaxed);
+        w[2].fetch_max(us, Ordering::Relaxed);
+    }
+
+    /// Whether the diagnostics logs are on: `SANGO_DIAG_DIR` set, or a
+    /// `sango-log.on` file beside the executable. Where they go.
+    pub fn log_dir() -> Option<std::path::PathBuf> {
+        match std::env::var_os("SANGO_DIAG_DIR") {
+            Some(dir) => Some(dir.into()),
+            None => {
+                let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+                exe_dir.join("sango-log.on").exists().then(|| exe_dir.join("logs"))
+            }
+        }
+    }
+
     /// Host side: a newly read frame is being drawn now.
     pub fn note_drawn() {
         FRAME_DRAWN_US.store(now_us(), Ordering::Relaxed);
@@ -245,6 +271,20 @@ impl Framebuffer {
         } else {
             *vbuf = (scale, pixels.to_vec());
         }
+        diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Emu side: put `pixels` up by swapping buffers with the surface,
+    /// handing back the old frame's buffer in `pixels` for the next one:
+    /// no copy, no allocation. A wrong-sized frame is dropped (and left
+    /// in `pixels`) as in [`write_scaled`](Self::write_scaled).
+    pub fn swap_scaled(&self, scale: u32, pixels: &mut Vec<u8>) {
+        if scale == 0 || pixels.len() != self.2 * (scale * scale) as usize {
+            return;
+        }
+        let mut vbuf = self.0.lock().unwrap();
+        vbuf.0 = scale;
+        std::mem::swap(&mut vbuf.1, pixels);
         diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 

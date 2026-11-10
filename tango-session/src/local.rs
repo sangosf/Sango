@@ -74,6 +74,24 @@ impl Surfaces {
         self.wake.notify_one();
     }
 
+    /// [`publish_scaled`](Self::publish_scaled) swapping buffers with the
+    /// surfaces (see [`crate::Framebuffer::swap_scaled`]): each slot gets
+    /// the old frame's buffer back, for the next frame.
+    pub(crate) fn publish_swapped(&self, main: Option<(u32, &mut Vec<u8>)>, other: Option<(u32, &mut Vec<u8>)>) {
+        if let Some((scale, main)) = main {
+            self.screen.swap_scaled(scale, main);
+        }
+        if self.pip_visible() {
+            if let Some((scale, other)) = other {
+                self.pip.swap_scaled(scale, other);
+                self.pip_fresh.store(true, Ordering::Relaxed);
+            }
+        } else {
+            self.pip_fresh.store(false, Ordering::Relaxed);
+        }
+        self.wake.notify_one();
+    }
+
     /// The auxiliary screen — `None` while it is off or before its first
     /// captured frame.
     pub(crate) fn pip_frame(&self) -> Option<Vec<u8>> {

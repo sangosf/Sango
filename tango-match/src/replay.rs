@@ -287,23 +287,21 @@ impl Playback {
         self.link.side(seat).frame_scaled()
     }
 
+    /// [`frame_scaled`](Self::frame_scaled) into `out`, reusing it.
+    pub fn frame_scaled_into(&mut self, seat: usize, out: &mut Vec<u8>) -> Option<u32> {
+        self.link.side(seat).frame_scaled_into(out)
+    }
+
     /// `seat`'s display at native resolution — the display renderer's
     /// picture shrunk back down while one draws it.
     fn native_frame(&mut self, seat: usize) -> Vec<u8> {
-        let Some((w, h)) = self.display[seat] else {
-            return self.link.side(seat).frame().unwrap_or_default();
+        let mut side = self.link.side(seat);
+        let frame = if self.display[seat].is_some() {
+            side.frame_native()
+        } else {
+            side.frame()
         };
-        match self.link.side(seat).frame_scaled() {
-            Some((1, f)) => f,
-            Some((s, f)) => {
-                let (w, h) = (w as usize, h as usize);
-                let s = s as usize;
-                let mut out = vec![0u8; w * h * 4];
-                crate::screens::resample(&f, w * s, h * s, &mut out, w, h);
-                out
-            }
-            None => Vec::new(),
-        }
+        frame.unwrap_or_default()
     }
 
     fn with_telemetry(mut self, telemetry: Option<TelemetryHandle>) -> Self {
@@ -479,12 +477,22 @@ impl Replay {
     /// rewind ring (keyframes shared into the store). `false` at end of
     /// recording.
     pub fn step(&mut self) -> bool {
+        self.step_timed().0
+    }
+
+    /// [`step`](Self::step), also saying how long the emulation and the
+    /// capture took — for a viewer's timing log.
+    pub fn step_timed(&mut self) -> (bool, [std::time::Duration; 2]) {
         let mut pb = self.playback.lock().unwrap();
         if pb.at_end() {
-            return false;
+            return (false, Default::default());
         }
+        let started = web_time::Instant::now();
         pb.step();
-        match pb.capture() {
+        let stepped = web_time::Instant::now();
+        let captured = pb.capture();
+        let took = [stepped - started, stepped.elapsed()];
+        match captured {
             Ok(snap) => {
                 if self.store.snapshot_needed(snap.tick()) {
                     self.store.push(snap.tick(), snap.clone());
@@ -493,7 +501,7 @@ impl Replay {
             }
             Err(e) => log::warn!("replay: frame capture failed: {e:?}"),
         }
-        true
+        (true, took)
     }
 
     /// Input pairs consumed so far — the playhead tick.
@@ -596,6 +604,11 @@ impl Replay {
     /// See [`Playback::frame_scaled`].
     pub fn frame_scaled(&self, seat: usize) -> Option<(u32, Vec<u8>)> {
         self.playback.lock().unwrap().frame_scaled(seat)
+    }
+
+    /// See [`Playback::frame_scaled_into`].
+    pub fn frame_scaled_into(&self, seat: usize, out: &mut Vec<u8>) -> Option<u32> {
+        self.playback.lock().unwrap().frame_scaled_into(seat, out)
     }
 
     /// Play whichever seat `seat` currently names into `into` — the

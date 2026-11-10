@@ -446,6 +446,41 @@ impl tango_match::Side for DsSide<'_> {
         self.frame().map(|f| (1, f))
     }
 
+    fn frame_scaled_into(&mut self, out: &mut Vec<u8>) -> Option<u32> {
+        if self.1 == Screens::BOTH {
+            if let Some((w, _, pixels)) = self.0.console().display_frame() {
+                out.clear();
+                out.extend_from_slice(pixels);
+                return Some(w / 512);
+            }
+        }
+        *out = self.frame()?;
+        Some(1)
+    }
+
+    /// The display renderer's frame point sampled down to native (the
+    /// center of each `scale`² block): no full-size copy, a read per
+    /// native pixel.
+    fn frame_native(&mut self) -> Option<Vec<u8>> {
+        if self.1 == Screens::BOTH {
+            if let Some((w, h, pixels)) = self.0.console().display_frame() {
+                let s = (w / 512).max(1) as usize;
+                let (nw, nh) = (w as usize / s, h as usize / s);
+                let mut out = Vec::with_capacity(nw * nh * 4);
+                let stride = w as usize * 4;
+                for y in 0..nh {
+                    let row = (y * s + s / 2) * stride;
+                    for x in 0..nw {
+                        let at = row + (x * s + s / 2) * 4;
+                        out.extend_from_slice(&pixels[at..at + 4]);
+                    }
+                }
+                return Some(out);
+            }
+        }
+        self.frame()
+    }
+
     /// `POWCNT1` bit 15: the main engine (3D) drives the upper screen.
     /// Reading the register has no side effect.
     fn main_engine_upper(&mut self) -> Option<bool> {

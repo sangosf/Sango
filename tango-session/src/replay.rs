@@ -20,6 +20,7 @@ use crate::local::Surfaces;
 
 mod engine;
 mod speed;
+mod timing;
 mod workers;
 pub use engine::{analyze, ConfigError, EngineReplay};
 use speed::SpeedControl;
@@ -255,6 +256,7 @@ impl ReplaySession {
             display_renderer: display_renderer.clone(),
             display_applied: Arc::new(Mutex::new([None; 2])),
             native_size: layout.composite_size(),
+            spare: Default::default(),
         };
 
         // Audio: play the shown perspective's core, following the drive
@@ -279,6 +281,7 @@ impl ReplaySession {
                     booted: booted.clone(),
                     prime_error: prime_error.clone(),
                     speed: speed.clone(),
+                    timing: Mutex::new(timing::TimingLog::open(prefetch_progress.clone(), total_ticks)),
                 },
                 speed: speed.clone(),
                 paused: paused.clone(),
@@ -621,6 +624,7 @@ impl ReplaySession {
             display_renderer: self.display_renderer.clone(),
             display_applied: self.perspective.display_applied.clone(),
             native_size: self.layout.composite_size(),
+            spare: self.perspective.spare.clone(),
         }
         .publish_frames(&snap.frames);
         true
@@ -719,6 +723,9 @@ struct Perspective {
     display_applied: Arc<Mutex<[Option<u32>; 2]>>,
     /// One seat's composite frame size at native resolution.
     native_size: (u32, u32),
+    /// The buffers the next live frames are read into (main, other),
+    /// swapped with the surfaces' as they are published.
+    spare: Arc<Mutex<[Vec<u8>; 2]>>,
 }
 
 impl Perspective {
@@ -728,13 +735,18 @@ impl Perspective {
     fn publish_live(&self, pb: &mut tango_match::Replay) {
         let shown = self.shown();
         self.apply_renderers(pb, shown);
-        let frame = |pb: &mut tango_match::Replay, seat| pb.frame_scaled(seat).filter(|(_, f)| !f.is_empty());
-        let main = frame(pb, shown);
-        let other = self.surfaces.pip_visible().then(|| frame(pb, 1 - shown)).flatten();
-        self.surfaces.publish_scaled(
-            main.as_ref().map(|(s, f)| (*s, f.as_slice())),
-            other.as_ref().map(|(s, f)| (*s, f.as_slice())),
-        );
+        // Into buffers kept from the frames before: a display renderer's
+        // frame is megabytes, too big to allocate every tick.
+        let mut spare = self.spare.lock().unwrap();
+        let [main_buf, other_buf] = &mut *spare;
+        let main = pb.frame_scaled_into(shown, main_buf).filter(|_| !main_buf.is_empty());
+        let other = if self.surfaces.pip_visible() {
+            pb.frame_scaled_into(1 - shown, other_buf).filter(|_| !other_buf.is_empty())
+        } else {
+            None
+        };
+        self.surfaces
+            .publish_swapped(main.map(|s| (s, &mut *main_buf)), other.map(|s| (s, &mut *other_buf)));
     }
 
     /// Give each seat the renderer it should draw with now. `true` if
