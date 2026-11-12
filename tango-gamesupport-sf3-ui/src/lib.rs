@@ -202,8 +202,9 @@ impl GameSaveEditor for Ui {
             _ => iced::widget::Space::new().into(),
         };
         // The Overview's title screen marks (32 px stars, the emblem a
-        // little taller) use the strip's padding rather than growing it.
-        if tab == Some(Tab::Overview) {
+        // little taller) and the Abilities tab's ABILITY card use the
+        // strip's padding rather than growing it.
+        if matches!(tab, Some(Tab::Overview | Tab::Abilities)) {
             tango_gamesupport_common_ui::editor::view::navi::render_identity_strip_tall_card(lead, card, actions)
         } else {
             tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(lead, card, actions)
