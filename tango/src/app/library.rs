@@ -204,8 +204,19 @@ impl App {
                 iced::Task::none()
             }
             RescanFollowup::ForceRebuildLoaded => {
-                self.loaded = None;
+                // A reload of the same save keeps the view where it was
+                // (tab, sections, sorts, the tab strip's measurements), as
+                // a cancelled edit does, so the page doesn't jump back to
+                // its defaults and re-lay out a moment after it shows.
+                let previous = self.loaded.take();
                 self.refresh_loaded();
+                if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
+                    if previous.game == loaded.game && previous.save_path == loaded.save_path {
+                        loaded
+                            .editor
+                            .carry_view_position(previous.state.as_ref(), loaded.state.as_mut());
+                    }
+                }
                 iced::Task::none()
             }
         };
