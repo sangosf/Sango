@@ -90,6 +90,18 @@ pub(crate) fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
     }
 }
 
+/// The note that Ace Program (Joker Program on Red Joker, named as the
+/// cart names it) is what Noise forms and the Noise gauge need, small
+/// and gray: in the bar above the tabs, and while editing left of Clear
+/// all.
+pub(crate) fn program_note<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+    let program = name(cart, joker(save), ACE_PROGRAM);
+    text(t!(lang, "sf3-ability-program-note", program = program))
+        .size(TEXT_CAPTION)
+        .style(tango_gamesupport_common_ui::widgets::muted_text_style)
+        .into()
+}
+
 /// Whether the save is Red Joker's, where Ace Program is Joker Program.
 pub(crate) fn joker(save: &Save) -> bool {
     save.version() == Version::RedJoker
@@ -366,6 +378,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]),
     ]
     .push(Space::new().width(Fill))
+    .push(program_note(lang, save, cart))
     .push(clear_all_button(lang, set(vec![])))
     .spacing(8)
     .align_y(Alignment::Center);

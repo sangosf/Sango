@@ -203,6 +203,7 @@ save-tab-overview = Overview
 sf3-overview-max-hp = MAX HP
 sf3-overview-param = Param
 sf3-overview-folders = Folder
+sf3-ability-program-note = { $program } is required for Noise Forms and Noise Gauge.
 sf3-play-time = Play time
 sf3-play-time-tip = The play time the menu shows, in hours and minutes (the game counts 1/60 s at +0x44 of the small block next to the save, and stops at 999:59)
 sf3-main-menu-stars = Marks { $count }/8

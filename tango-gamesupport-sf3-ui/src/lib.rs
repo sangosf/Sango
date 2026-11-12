@@ -199,6 +199,12 @@ impl GameSaveEditor for Ui {
                 .spacing(12)
                 .align_y(iced::Alignment::Center)
                 .into(),
+            // Read-only, the Ace/Joker Program note (while editing it sits
+            // left of Clear all).
+            (Some(save), Some(Tab::Abilities)) => match abilities::cart_of(loaded) {
+                Some(cart) => abilities::program_note(lang, save, cart),
+                None => iced::widget::Space::new().into(),
+            },
             _ => iced::widget::Space::new().into(),
         };
         // The Overview's title screen marks (32 px stars, the emblem a
