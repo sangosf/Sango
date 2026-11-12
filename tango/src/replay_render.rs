@@ -37,6 +37,9 @@ pub struct Job {
     pub canvas: Option<Canvas>,
     /// Drawn over each frame (the input display).
     pub overlay: Option<Box<dyn Overlay>>,
+    /// Open custom screens at 2x, the sound keeping its pitch or not.
+    pub custom_screen_speedup: bool,
+    pub keep_pitch: bool,
 }
 
 /// Why a spawned render wrote no file.
@@ -103,6 +106,8 @@ pub fn spawn(
                 renderer,
                 canvas,
                 overlay,
+                custom_screen_speedup,
+                keep_pitch,
             } = job;
             let request = Request {
                 backend: engine.backend,
@@ -116,6 +121,8 @@ pub fn spawn(
                 renderer,
                 canvas,
                 overlay,
+                custom_screen_speedup,
+                keep_pitch,
             };
             let result = render(request, &output_path, &canceller, cb)
                 .map(|()| output_path)

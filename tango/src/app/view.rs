@@ -88,6 +88,7 @@ impl App {
                 },
                 replay_rendering: self.config.replay_view_rendering,
                 replay_input_pads: self.config.replay_input_pads,
+                replay_input_players: self.config.replay_input_players,
                 pad_colors: crate::replay_inputs::Colors::of(&self.theme()),
                 clip_export_scale: self.replays.export_settings.scale,
                 clip_job,

@@ -457,14 +457,14 @@ pub(super) fn replay_detail<'a>(
     // Transparent click-away layer, then the popover itself. It is
     // aligned beneath the top-right replay actions and floats over the
     // detail panes without reflowing them. An in-flight render stays
-    // pinned: its progress/cancel controls must remain reachable.
-    let dismiss = if state.is_rendering(&r.path) {
-        Message::NoOp
-    } else {
-        Message::Export(ExportMessage::PanelClose(r.path.clone()))
-    };
-    let click_away =
-        iced::widget::mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill)).on_press(dismiss);
+    // pinned: its progress/cancel controls must remain reachable. It
+    // also drops the click-away layer, which would otherwise swallow
+    // every press on the panes beneath (the save viewer's tabs among
+    // them) for the whole render; presses outside the card then reach
+    // the detail view as usual.
+    let rendering = state.is_rendering(&r.path);
+    let click_away = iced::widget::mouse_area(iced::widget::Space::new().width(Length::Fill).height(Length::Fill))
+        .on_press(Message::Export(ExportMessage::PanelClose(r.path.clone())));
     let popover = export::export_popover(
         lang,
         &state.export_settings,
@@ -490,7 +490,11 @@ pub(super) fn replay_detail<'a>(
             bottom: 0.0,
             left: 0.0,
         });
-    iced::widget::stack![content, click_away, positioned].into()
+    if rendering {
+        iced::widget::stack![content, positioned].into()
+    } else {
+        iced::widget::stack![content, click_away, positioned].into()
+    }
 }
 
 /// Height of the HP graph in the detail panel: a 54 px trace field plus

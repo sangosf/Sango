@@ -36,7 +36,7 @@ impl TimingLog {
         log::info!("sango diag: replay timing log {}", path.display());
         let _ = writeln!(
             out,
-            "# secs ticks target | lock emulate capture publish (avg/max ms) | ui: read prep_main prep_opp (avg/max ms, count) | opp renderer prefetch"
+            "# secs ticks target | lock emulate capture publish (avg/max ms) | ui: read prep_main prep_opp (avg/max ms, count) | opp renderer pitch prefetch"
         );
         let now = web_time::Instant::now();
         Some(Self {
@@ -82,10 +82,11 @@ impl TimingLog {
         let renderer = tango_match::DisplayRenderer::from_bits(perspective.display_renderer.load(Ordering::Relaxed));
         let _ = writeln!(
             self.out,
-            "{line} | opp={} {:?}x{} prefetch={}/{}",
+            "{line} | opp={} {:?}x{} pitch={} prefetch={}/{}",
             perspective.surfaces.pip_visible() as u8,
             renderer.kind,
             renderer.scale,
+            crate::audio::KEEP_PITCH.load(Ordering::Relaxed) as u8,
             self.prefetch.load(Ordering::Relaxed),
             self.total
         );

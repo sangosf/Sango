@@ -312,7 +312,89 @@ pub struct Request<'a> {
     /// Drawn over every written frame, after the screens: the host's
     /// [`Overlay`].
     pub overlay: Option<Box<dyn Overlay>>,
+    /// Play the stretches where either player's custom screen is open at
+    /// twice the speed, as the viewer's "2x during either custom screen"
+    /// does: every other frame is written, and the sound is sped up to
+    /// match (see `keep_pitch`).
+    pub custom_screen_speedup: bool,
+    /// Speed that sound up keeping its pitch (time stretched) instead of
+    /// an octave higher.
+    pub keep_pitch: bool,
 }
+
+/// A sped-up stretch's state (see [`Request::custom_screen_speedup`]).
+struct Fast {
+    /// In one now.
+    active: bool,
+    /// The next tick's frame is skipped.
+    skip: bool,
+    /// Frames written and audio frames written per track, since the
+    /// stretch began: the audio is held to exactly the frames' length.
+    frames: u64,
+    audio: [u64; 2],
+    /// Audio frames per video frame.
+    per_frame: f64,
+    keep_pitch: bool,
+    /// Per track: the stretcher (pitch kept), or the plain buffer whose
+    /// frame pairs are averaged (pitch up).
+    stretch: [tango_match::stretch::Stretcher; 2],
+    plain: [Vec<i16>; 2],
+    out: Vec<i16>,
+}
+
+impl Fast {
+    fn reset(&mut self) {
+        self.skip = false;
+        self.frames = 0;
+        self.audio = [0; 2];
+        for s in &mut self.stretch {
+            s.reset();
+        }
+        for p in &mut self.plain {
+            p.clear();
+        }
+    }
+
+    fn push(&mut self, track: usize, samples: &[i16]) {
+        if self.keep_pitch {
+            self.stretch[track].push(samples);
+        } else {
+            self.plain[track].extend_from_slice(samples);
+        }
+    }
+
+    /// The audio for one written frame of `track`: twice the time's worth
+    /// played in one frame, padded with silence while the stretcher
+    /// fills at a stretch's start.
+    fn take(&mut self, track: usize) -> &[i16] {
+        let want = ((self.frames + 1) as f64 * self.per_frame).round() as u64;
+        let frames = want.saturating_sub(self.audio[track]) as usize;
+        self.out.clear();
+        if self.keep_pitch {
+            let s = &mut self.stretch[track];
+            while s.available() < frames && s.hop(2.0) {}
+            let got = s.available().min(frames);
+            self.out.resize(got * AUDIO_CHANNELS, 0);
+            s.read(&mut self.out, got);
+        } else {
+            let p = &mut self.plain[track];
+            let got = (p.len() / (AUDIO_CHANNELS * 2)).min(frames);
+            for f in 0..got {
+                for c in 0..AUDIO_CHANNELS {
+                    let a = p[(f * 2) * AUDIO_CHANNELS + c] as i32;
+                    let b = p[(f * 2 + 1) * AUDIO_CHANNELS + c] as i32;
+                    self.out.push(((a + b) / 2) as i16);
+                }
+            }
+            p.drain(..got * 2 * AUDIO_CHANNELS);
+        }
+        self.out.resize(frames * AUDIO_CHANNELS, 0);
+        self.audio[track] += frames as u64;
+        &self.out
+    }
+}
+
+/// Where a [`Render::pump`] left the render.
 
 /// Something a host draws over each written frame (an input display).
 pub trait Overlay: Send {
@@ -500,6 +582,8 @@ pub struct Render<W: Writer> {
     /// so the overlay goes on a copy.
     overlay: Option<Box<dyn Overlay>>,
     overlaid: Vec<u8>,
+    custom_screen_speedup: bool,
+    fast: Fast,
     frame_size: (u32, u32),
 
     scratch: Vec<i16>,
@@ -542,6 +626,8 @@ impl<W: Writer> Render<W> {
             renderer,
             canvas,
             overlay,
+            custom_screen_speedup,
+            keep_pitch,
         } = request;
         canceller.check()?;
         let local_player = config.local_player;
@@ -576,7 +662,11 @@ impl<W: Writer> Render<W> {
         // sliced: the pair primes by running until its traps say it's
         // there. A jump-started clip skips the walk outright — the
         // restore replaces everything it would have reached.
-        let mut playback = backend.open_replay(config)?.linear(land_on)?;
+        // Observed when the custom screens are sped up: that's what says
+        // when one is open.
+        let mut playback = backend
+            .open_replay(config)?
+            .linear_observed(land_on, custom_screen_speedup)?;
         // Drop the audio the boot piled up (nothing drained during it).
         playback.discard_audio();
 
@@ -682,6 +772,20 @@ impl<W: Writer> Render<W> {
             main_engine: [[true; 3]; 2],
             overlay,
             overlaid: Vec::new(),
+            custom_screen_speedup,
+            fast: Fast {
+                active: false,
+                skip: false,
+                frames: 0,
+                audio: [0; 2],
+                per_frame: audio_sample_rate.to_f64().unwrap_or(48_000.0) / backend.tps().to_f64().unwrap_or(60.0),
+                keep_pitch,
+                stretch: std::array::from_fn(|_| {
+                    tango_match::stretch::Stretcher::new(audio_sample_rate.to_integer().max(1))
+                }),
+                plain: Default::default(),
+                out: Vec::new(),
+            },
             frame_size: (width, height),
             auto_drawn: [0; 2],
             // Opaque black: a canvas only ever draws its screens.
@@ -786,6 +890,18 @@ impl<W: Writer> Render<W> {
         // tick still drains — the consoles' own rings are small, and
         // sound left there would open the next span as a stale burst —
         // it just goes nowhere.
+        // A sped-up stretch (an open custom screen): every other frame,
+        // and the sound sped up to match.
+        let fast = self.custom_screen_speedup && should_write && self.playback.either_player_in_custom_screen();
+        if fast != self.fast.active {
+            self.fast.reset();
+            self.fast.active = fast;
+        }
+        let write_frame = should_write && !(fast && self.fast.skip);
+        if fast {
+            self.fast.skip = !self.fast.skip;
+        }
+
         let order: [usize; 2] = [self.first_seat, 1 - self.first_seat];
         // An auto placement follows the console's 3D screen; when one
         // moves, what it drew before has to go.
@@ -824,10 +940,18 @@ impl<W: Writer> Render<W> {
                 if should_write {
                     let drained = &self.scratch[..written * AUDIO_CHANNELS];
                     let samples = self.audio_converters[slot].convert(rate, drained, &mut self.samples);
-                    self.session.write_audio(slot, samples)?;
+                    if fast {
+                        self.fast.push(slot, samples);
+                    } else {
+                        self.session.write_audio(slot, samples)?;
+                    }
                 }
             }
-            if should_write {
+            if fast && write_frame {
+                let samples = self.fast.take(slot);
+                self.session.write_audio(slot, samples)?;
+            }
+            if write_frame {
                 let drawn = if self.display[seat] {
                     side.frame_scaled()
                 } else {
@@ -895,7 +1019,10 @@ impl<W: Writer> Render<W> {
                 }
             }
         }
-        if should_write {
+        if fast && write_frame {
+            self.fast.frames += 1;
+        }
+        if write_frame {
             if let Some(overlay) = self.overlay.as_mut() {
                 self.overlaid.clear();
                 self.overlaid.extend_from_slice(&self.frame);

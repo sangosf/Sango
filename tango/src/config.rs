@@ -35,6 +35,10 @@ fn default_frame_delay() -> u32 {
     crate::session::pvp::DEFAULT_FRAME_DELAY
 }
 
+fn both_players() -> [bool; 2] {
+    [true; 2]
+}
+
 fn default_ui_scale() -> f32 {
     1.0
 }
@@ -380,10 +384,17 @@ pub struct Config {
     /// Draw the input display into exported videos.
     #[serde(default)]
     pub replay_export_inputs: bool,
+    /// Play open custom screens at 2x in exported videos.
+    #[serde(default)]
+    pub replay_export_custom_speedup: bool,
     /// Where the input display's pads are, shown player first; `None`
     /// is the default spot (bottom left / bottom right).
     #[serde(default)]
     pub replay_input_pads: [Option<PadPlace>; 2],
+    /// Which players' pads the input display shows, by player number
+    /// (player 1, player 2): in the viewer and in exported videos.
+    #[serde(default = "both_players")]
+    pub replay_input_players: [bool; 2],
     /// Present in step with the display's refresh. Taken when the window
     /// is created, so a change applies after a restart.
     #[serde(default)]
@@ -487,6 +498,11 @@ pub struct Config {
     /// the next buffer fill.
     #[serde(default = "default_volume")]
     pub volume: f32,
+    /// Keep the music's pitch when playback runs at another speed
+    /// (replay speeds, fast-forward, a sim that can't keep up): time
+    /// stretched instead of pitched up or down.
+    #[serde(default = "default_true")]
+    pub keep_audio_pitch: bool,
     /// Local frame delay in frames for PvP — how far behind the live
     /// netcode frontier the display core renders. Purely local (not negotiated
     /// with the peer); snapshotted into the match at start.
@@ -546,7 +562,9 @@ impl Default for Config {
             replay_export_rendering: DsRendering::default(),
             replay_export_layout: ReplayExportLayout::default(),
             replay_export_inputs: false,
+            replay_export_custom_speedup: false,
             replay_input_pads: [None; 2],
+            replay_input_players: [true; 2],
             vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
@@ -564,6 +582,7 @@ impl Default for Config {
             fullscreen: false,
             ui_scale: default_ui_scale(),
             volume: default_volume(),
+            keep_audio_pitch: true,
             frame_delay: default_frame_delay(),
             relay_mode: RelayMode::default(),
             last_blind_setup: true,
@@ -802,7 +821,9 @@ mod tests {
                 "opponent": "PictureInPicture",
             },
             "replay_export_inputs": true,
+            "replay_export_custom_speedup": true,
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
+            "replay_input_players": [true, false],
             "vsync": true,
             "hide_emulator_border": true,
             "netgraph_moves_screen": true,
@@ -827,6 +848,7 @@ mod tests {
             "fullscreen": true,
             "ui_scale": 1.25,
             "volume": 0.5,
+            "keep_audio_pitch": false,
             "frame_delay": 7,
             "relay_mode": "Never",
             "last_blind_setup": true,

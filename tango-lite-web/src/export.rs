@@ -141,6 +141,8 @@ async fn render(
         renderer: Default::default(),
         canvas: None,
         overlay: None,
+        custom_screen_speedup: false,
+        keep_pitch: true,
         scale: SCALE,
         twosided: false,
         swap_sides: false,

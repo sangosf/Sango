@@ -40,6 +40,7 @@ pub mod replay;
 pub mod screens;
 pub mod seek;
 pub mod solo;
+pub mod stretch;
 pub mod telemetry;
 pub mod throttler;
 

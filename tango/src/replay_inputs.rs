@@ -336,6 +336,9 @@ fn spot(frame: &mut [u8], fw: u32, fh: u32, (cx, cy): (f32, f32), r: f32, c: Col
 
 /// One exported player's input display.
 pub struct Seat {
+    /// Which of the video's players it is (0 = the shown one): whose
+    /// screens its stylus marker goes on.
+    pub slot: usize,
     /// Recorded keys and touch per input pair, this player's.
     pub inputs: Vec<(u16, Option<(u16, u16)>)>,
     pub nickname: String,
@@ -369,7 +372,8 @@ impl crate::replay_render::Overlay for Overlay {
         // The pair behind the frame at `tick` is index `tick - 1`, as
         // the player reads it.
         let Some(i) = tick.checked_sub(1) else { return };
-        for (slot, seat) in self.seats.iter().enumerate() {
+        for seat in &self.seats {
+            let slot = seat.slot;
             let (joy, touch) = seat.inputs.get(i as usize).copied().unwrap_or((0, None));
             // The stylus, through the touch screen's placement.
             if let (Some((tx, ty)), Some(screen)) = (touch, self.touch_screen) {

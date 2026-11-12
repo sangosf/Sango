@@ -39,6 +39,8 @@ pub(super) fn input_display_overlay<'a>(
     state: &'a State,
     show_replay_inputs: bool,
     pads: [Option<PadPlace>; 2],
+    // Which players' pads show, by player number.
+    players: [bool; 2],
     colors: crate::replay_inputs::Colors,
 ) -> Option<Element<'a, Message>> {
     if !show_replay_inputs {
@@ -62,6 +64,14 @@ pub(super) fn input_display_overlay<'a>(
         r.local_game().pvp.keys_mask() & (keys::X | keys::Y) != 0
     };
     let joys = [local, remote];
+    // Slot 0 is the shown player, slot 1 the other: by player number,
+    // which each is.
+    let shown_player = if r.swap_perspective() {
+        1 - r.local_player()
+    } else {
+        r.local_player()
+    };
+    let slot_shown = [players[shown_player], players[1 - shown_player]];
     let nicks = [local_nick.to_string(), remote_nick.to_string()];
     // The default spots sit above the transport bar's resting place, and
     // ride up with the clip strip.
@@ -73,6 +83,9 @@ pub(super) fn input_display_overlay<'a>(
             let (cw1, ch1) = crate::replay_inputs::chip_size(ds);
             let mut layers = iced::widget::Stack::new().width(Fill).height(Fill);
             for slot in 0..2 {
+                if !slot_shown[slot] {
+                    continue;
+                }
                 let dragging = state.scrub.pad_drag.filter(|d| d.press.slot == slot);
                 let place = dragging.map(|d| d.live).or(pads[slot]);
                 let scale = place.map_or(1.0, |p| p.scale);

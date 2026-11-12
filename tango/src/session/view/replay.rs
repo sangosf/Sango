@@ -69,6 +69,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             r,
             state,
             ctx.show_replay_inputs,
+            ctx.replay_input_players,
             ctx.opponent_view,
             ctx.replay_rendering,
             ctx.clip_export_scale,
@@ -81,7 +82,14 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     // Deliberately outside the floating-controls gate — the whole
     // point is reading inputs during playback, when the cursor (and
     // the bar with it) has gone idle.
-    if let Some(o) = input_display_overlay(r, state, ctx.show_replay_inputs, ctx.replay_input_pads, ctx.pad_colors) {
+    if let Some(o) = input_display_overlay(
+        r,
+        state,
+        ctx.show_replay_inputs,
+        ctx.replay_input_pads,
+        ctx.replay_input_players,
+        ctx.pad_colors,
+    ) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
     // PiP: the opponent's screen while that presentation is selected. Also
@@ -184,6 +192,7 @@ fn replay_controls<'a>(
     r: &'a ReplaySession,
     state: &'a State,
     show_replay_inputs: bool,
+    input_players: [bool; 2],
     opponent_view: crate::config::OpponentView,
     rendering: crate::config::DsRendering,
     clip_export_scale: u8,
@@ -197,6 +206,7 @@ fn replay_controls<'a>(
         r,
         state,
         show_replay_inputs,
+        input_players,
         opponent_view,
         rendering,
         clip_export_scale,
@@ -236,6 +246,7 @@ fn replay_bar<'a>(
     r: &'a ReplaySession,
     state: &'a State,
     show_replay_inputs: bool,
+    input_players: [bool; 2],
     opponent_view: crate::config::OpponentView,
     rendering: crate::config::DsRendering,
     clip_export_scale: u8,
@@ -317,19 +328,48 @@ fn replay_bar<'a>(
     // Input display toggle: quiet plate at rest, lit glyph + tinted
     // hairline while the overlay is on — the setup handles'
     // "identity in the glyph" treatment, not a full CTA fill.
+    // Input display: a menu with the display itself (also `I`) and which
+    // players' pads it shows, named by player number and nickname.
     let input_toggle_style = lit_plate_button(show_replay_inputs);
+    let mut input_items = vec![widgets::MenuItem::toggle(
+        t!(lang, "playback-input-display-show"),
+        Message::ToggleInputDisplay,
+        show_replay_inputs,
+    )
+    .shortcut("I")];
+    for player in 0..2usize {
+        let name = r
+            .metadata()
+            .side(player as u8)
+            .map(|s| s.nickname.clone())
+            .filter(|n| !n.is_empty());
+        let mut label = t!(lang, "playback-input-display-player", number = (player + 1) as i64);
+        if let Some(name) = name {
+            label = format!("{label} · {name}");
+        }
+        if player == r.local_player() {
+            label = format!("{label} ({})", t!(lang, "playback-input-display-recorder"));
+        }
+        input_items.push(widgets::MenuItem::toggle(
+            label,
+            Message::SetInputPlayer(player, !input_players[player]),
+            input_players[player],
+        ));
+    }
     let input_toggle = iced::widget::tooltip(
-        button(
+        widgets::MenuButton::new(
             container(Icon::Gamepad2.widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
                 .height(iced::Length::Fixed(18.0))
                 .center(Fill),
+            input_items,
+            true,
+            [7.0, 7.0],
+            crate::ui::style::STANDARD_PADDING,
+            input_toggle_style,
         )
-        .padding(0)
-        .width(iced::Length::Fixed(32.0))
-        .height(iced::Length::Fixed(32.0))
-        .style(input_toggle_style)
-        .on_press(Message::ToggleInputDisplay),
+        .menu_width(300.0)
+        .on_toggle(Message::BarMenuToggled),
         widgets::tooltip_bubble(t!(lang, "playback-input-display")),
         iced::widget::tooltip::Position::Top,
     )

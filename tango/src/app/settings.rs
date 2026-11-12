@@ -142,6 +142,11 @@ impl App {
                 self.config.volume = v;
                 self.audio_binder.set_volume(v);
             }
+            // Live: the stream reads it every fill.
+            C::KeepAudioPitch(b) => {
+                self.config.keep_audio_pitch = b;
+                tango_session::audio::KEEP_PITCH.store(b, std::sync::atomic::Ordering::Relaxed);
+            }
             // Sampled by spawn_pvp at match start; nothing live to poke.
             // Sampled when the next PvP session is installed
             // (Message::PvpSessionBuilt); nothing live to poke.

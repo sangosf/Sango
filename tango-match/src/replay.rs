@@ -883,10 +883,17 @@ impl ReplaySet {
     /// instead of failing, exactly as [`Self::stats_reusing_playback`]
     /// does.
     pub fn linear(&self, land_on: Option<&Capture>) -> Result<Playback, crate::Error> {
+        self.linear_observed(land_on, false)
+    }
+
+    /// [`linear`](Self::linear), also observing the games' telemetry when
+    /// `observe` (so [`Playback::either_player_in_custom_screen`] can
+    /// answer, as it does for the viewer's pair).
+    pub fn linear_observed(&self, land_on: Option<&Capture>, observe: bool) -> Result<Playback, crate::Error> {
         if let Some(capture) = land_on {
-            match self.boot.boot_unprimed(false) {
+            match self.boot.boot_unprimed(observe) {
                 Ok(bare) => {
-                    let mut playback = Playback::new(bare.link, self.inputs.clone());
+                    let mut playback = Playback::new(bare.link, self.inputs.clone()).with_telemetry(bare.telemetry);
                     match playback.load(capture) {
                         Ok(()) => return Ok(playback),
                         Err(e) => log::warn!("linear pass: primed-state landing failed, repriming: {e:?}"),
@@ -895,8 +902,8 @@ impl ReplaySet {
                 Err(e) => log::warn!("linear pass: unprimed boot failed, repriming: {e:?}"),
             }
         }
-        let booted = self.boot.boot(false, &self.cancel)?;
-        Ok(Playback::new(booted.link, self.inputs.clone()))
+        let booted = self.boot.boot(observe, &self.cancel)?;
+        Ok(Playback::new(booted.link, self.inputs.clone()).with_telemetry(booted.telemetry))
     }
 
     /// Re-simulate the whole recording front to back and fold its

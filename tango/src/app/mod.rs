@@ -239,10 +239,12 @@ impl App {
             play.adopt_link_code(code.clone());
         }
 
+        tango_session::audio::KEEP_PITCH.store(config.keep_audio_pitch, std::sync::atomic::Ordering::Relaxed);
         let replays = ReplaysState::with_export_settings(
             config.replay_export_rendering,
             config.replay_export_layout,
             config.replay_export_inputs,
+            config.replay_export_custom_speedup,
         );
         let mut app = Self {
             config,

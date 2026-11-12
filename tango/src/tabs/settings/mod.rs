@@ -186,6 +186,7 @@ pub enum Message {
     ToggleEnableUpdater(bool),
     ToggleAllowPrereleaseUpgrades(bool),
     VolumeChanged(f32),
+    ToggleKeepAudioPitch(bool),
     /// User clicked "Update Now" on the About panel. App's
     /// settings handler calls `updater.finish_update()` which
     /// hands off to the installer + exits the process.
@@ -255,6 +256,7 @@ pub enum ConfigChange {
     EnableUpdater(bool),
     AllowPrereleaseUpgrades(bool),
     Volume(f32),
+    KeepAudioPitch(bool),
     Theme(config::ThemeMode),
     Accent(config::AccentColor),
     AddInputBinding(input::MappedKey, input::PhysicalInput),
@@ -345,6 +347,7 @@ impl State {
             Message::ToggleEnableUpdater(b) => Some(ConfigChange::EnableUpdater(b)),
             Message::ToggleAllowPrereleaseUpgrades(b) => Some(ConfigChange::AllowPrereleaseUpgrades(b)),
             Message::VolumeChanged(v) => Some(ConfigChange::Volume(v)),
+            Message::ToggleKeepAudioPitch(b) => Some(ConfigChange::KeepAudioPitch(b)),
             Message::ThemeChanged(t) => Some(ConfigChange::Theme(t)),
             Message::AccentChanged(a) => Some(ConfigChange::Accent(a)),
             Message::BindingSlotSelected(k) => {

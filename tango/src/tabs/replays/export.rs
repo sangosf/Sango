@@ -63,6 +63,8 @@ pub enum ExportMessage {
     ToggleLayoutSection,
     /// Draw the input display into the video.
     SetInputDisplay(bool),
+    /// Play open custom screens at 2x in the video.
+    SetCustomSpeedup(bool),
     /// "Custom" picked (or left) as the video size.
     SetCustomSize(bool),
     /// The custom video size's width (`false`) or height (`true`) field.
@@ -249,6 +251,10 @@ impl ReplaysState {
                 self.export_settings.input_display = on;
                 Some(Effect::PersistExportInputs(on))
             }
+            ExportMessage::SetCustomSpeedup(on) => {
+                self.export_settings.custom_screen_speedup = on;
+                Some(Effect::PersistExportCustomSpeedup(on))
+            }
             ExportMessage::ToggleLayoutSection => {
                 self.export_layout_open = !self.export_layout_open;
                 None
@@ -406,6 +412,9 @@ pub struct ExportSettings {
     /// Draw the input display into the video
     /// ([`crate::config::Config::replay_export_inputs`]).
     pub input_display: bool,
+    /// Play open custom screens at 2x
+    /// ([`crate::config::Config::replay_export_custom_speedup`]).
+    pub custom_screen_speedup: bool,
     /// The 3D renderer the picture is drawn with, kept in the config
     /// ([`crate::config::Config::replay_export_rendering`]).
     pub rendering: crate::config::DsRendering,
@@ -417,6 +426,7 @@ impl Default for ExportSettings {
             scale: 5,
             layout: Default::default(),
             input_display: false,
+            custom_screen_speedup: false,
             rendering: Default::default(),
         }
     }
@@ -428,11 +438,13 @@ impl ReplaysState {
         rendering: crate::config::DsRendering,
         layout: crate::config::ReplayExportLayout,
         input_display: bool,
+        custom_screen_speedup: bool,
     ) -> Self {
         let mut state = Self::default();
         state.export_settings.rendering = rendering;
         state.export_settings.layout = layout;
         state.export_settings.input_display = input_display;
+        state.export_settings.custom_screen_speedup = custom_screen_speedup;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
             state.export_custom_size = Some((w.to_string(), h.to_string()));
@@ -1010,8 +1022,12 @@ pub(super) fn export_popover<'a>(
         .label(t!(lang, "replays-export-input-display"))
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetInputDisplay(b)));
+    let speedup_chk = iced::widget::checkbox(settings.custom_screen_speedup)
+        .label(t!(lang, "replays-export-custom-screen-speedup"))
+        .style(widgets::chunky_checkbox)
+        .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b)));
     let controls_row = row![scale_picker, inputs_chk].spacing(14).align_y(Alignment::Center);
-    let mut body = column![controls_row].spacing(8);
+    let mut body = column![controls_row, speedup_chk].spacing(8);
     body = body.push(size_rows(lang, settings.layout, custom_size));
     body = body.push(rendering_rows(lang, settings.rendering));
     body = body.push(layout_section(lang, settings.layout, layout_open));

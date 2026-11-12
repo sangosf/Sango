@@ -22,6 +22,10 @@ pub(super) fn settings_audio<'a>(lang: &'a LanguageIdentifier, config: &'a confi
         ]
         .spacing(12)
         .align_y(Alignment::Center),
+    ),
+    option_row::<Message>(
+        t!(lang, "settings-keep-audio-pitch"),
+        toggle(config.keep_audio_pitch, Message::ToggleKeepAudioPitch),
     ),]
     .spacing(2)
     .padding(style::PANE_PADDING)

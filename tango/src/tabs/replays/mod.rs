@@ -283,6 +283,8 @@ pub enum Effect {
     PersistExportLayout(crate::config::ReplayExportLayout),
     /// The export's input display was turned on or off: likewise.
     PersistExportInputs(bool),
+    /// The export's custom screen speed-up was turned on or off: likewise.
+    PersistExportCustomSpeedup(bool),
     /// Reveal in the OS file manager with the file selected.
     RevealPath(std::path::PathBuf),
     /// User clicked Watch on a replay; App spawns the playback

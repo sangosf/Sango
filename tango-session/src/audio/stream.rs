@@ -96,6 +96,10 @@ const AUDIO_DISCARD_FACTOR: f64 = 3.0;
 /// count instead.
 const STARVED_FILLS_TO_REPRIME: u32 = 3;
 
+/// The least queue (in source seconds) the stream keeps while time
+/// stretching: what the stretcher reads ahead of its output.
+const STRETCH_QUEUED_SECS: f64 = 0.08;
+
 pub struct Stream {
     /// The console's audio on its way to the device rate. Owned
     /// outright: the ring underneath it is the only thing shared with
@@ -130,6 +134,12 @@ pub struct Stream {
     /// — the sustained-starvation detector behind the partial-deficit
     /// re-prime (see [`STARVED_FILLS_TO_REPRIME`]).
     starved_fills: u32,
+    /// The time stretcher, while the speed is off native and the pitch
+    /// is kept ([`super::KEEP_PITCH`]), and the device-rate audio on its
+    /// way into it.
+    stretch: tango_match::stretch::Stretcher,
+    stretching: bool,
+    scratch: Vec<i16>,
 }
 
 impl Stream {
@@ -147,6 +157,9 @@ impl Stream {
             priming: true,
             last_target: f64::INFINITY,
             starved_fills: 0,
+            stretch: tango_match::stretch::Stretcher::new(if out_rate == 0 { 48000 } else { out_rate }),
+            stretching: false,
+            scratch: Vec::new(),
         }
     }
 
@@ -200,7 +213,28 @@ impl super::Source for Stream {
         // fills* — the margin that actually rides out jitter — constant
         // at every speed (~4.7 fills at 512-frame fills), instead of
         // fast-forward thinning it toward a short fill per trough.
+        // Stretch (keep the pitch) while the speed is off native, with a
+        // little hysteresis so a pace that wobbles around native doesn't
+        // flip in and out. Leaving it drops what it held: a speed change
+        // is an edge the user caused, and a few ms of jump is all it costs.
+        let speed = 1.0 / faux_clock;
+        let off = (speed - 1.0).abs();
+        let stretch = super::KEEP_PITCH.load(Ordering::Relaxed)
+            && if self.stretching { off > 0.01 } else { off > 0.02 };
+        if stretch != self.stretching {
+            self.stretch.reset();
+            self.stretching = stretch;
+        }
         let target = source_rate * AUDIO_TARGET_QUEUED_SECS / faux_clock;
+        // The stretcher reads ahead of what it plays (two crossfades and
+        // its search window before the first one), more than a slowed
+        // target holds: at 0.5x the queue never reached it and the
+        // stream re-primed forever, silent.
+        let target = if self.stretching {
+            target.max(source_rate * STRETCH_QUEUED_SECS)
+        } else {
+            target
+        };
         // A speed-up moves the target out from under the queue in one
         // step, and the servo's authority would take seconds to deepen
         // it — riding thin (short fills, dropped audio) the whole way.
@@ -220,6 +254,7 @@ impl super::Source for Stream {
             // rather than carrying seconds of extra latency.
             pull.discard_source((queued - target) as usize);
             queued = target;
+            self.stretch.reset();
         }
 
         // Re-prime across stalls: hold silence until the queue is back
@@ -227,6 +262,7 @@ impl super::Source for Stream {
         // refill.
         if self.priming {
             if queued < target {
+                self.stretch.reset();
                 return 0;
             }
             self.priming = false;
@@ -241,15 +277,39 @@ impl super::Source for Stream {
         // fast-forwarded sim asks for fewer device frames per second of
         // production, which plays it back faster (and higher). Pitch is
         // the artifact; continuity is what it buys.
-        pull.process(
-            source_rate * (1.0 + trim),
-            self.out_rate as f64 * faux_clock,
-            frame_count,
-        );
-
-        let delivered = pull.available().min(frame_count);
         let linear_buf: &mut [i16] = bytemuck::cast_slice_mut(buf);
-        pull.read(&mut linear_buf[..delivered * super::NUM_CHANNELS], delivered);
+        let delivered = if self.stretching {
+            // Resample at the music's own pitch, then stretch to the
+            // speed: the same source consumed per device frame as the
+            // pitched path, so the servo above steers it unchanged.
+            while self.stretch.available() < frame_count {
+                let need = self.stretch.needed(speed);
+                if need > 0 {
+                    pull.process(source_rate * (1.0 + trim), self.out_rate as f64, need);
+                    let got = pull.available().min(need);
+                    self.scratch.resize(got * super::NUM_CHANNELS, 0);
+                    pull.read(&mut self.scratch, got);
+                    self.stretch.push(&self.scratch);
+                    if got < need {
+                        break;
+                    }
+                }
+                if !self.stretch.hop(speed) {
+                    break;
+                }
+            }
+            self.stretch
+                .read(&mut linear_buf[..frame_count * super::NUM_CHANNELS], frame_count)
+        } else {
+            pull.process(
+                source_rate * (1.0 + trim),
+                self.out_rate as f64 * faux_clock,
+                frame_count,
+            );
+            let delivered = pull.available().min(frame_count);
+            pull.read(&mut linear_buf[..delivered * super::NUM_CHANNELS], delivered);
+            delivered
+        };
 
         // A fill with nothing at all to give AND nothing queued is the
         // stall signature — and the moment an artifact was unavoidable
@@ -479,6 +539,24 @@ mod tests {
     /// both through: the queue deepens to the scaled target (one
     /// re-prime gap on the edge — the moment the user pressed the
     /// button), then rides there without piling into the discard cap.
+    /// Slowed playback with the pitch kept still plays: the stretcher
+    /// reads further ahead than a slowed target holds.
+    #[test]
+    fn slow_motion_keeps_playing() {
+        // A slowed drive loop ticks every three fills or so: lumps.
+        let run = run(
+            600,
+            |_| NATIVE_FPS * 0.5,
+            |i, produced, feed| {
+                if i % 3 == 2 {
+                    feed.push(3.0 * produced);
+                }
+            },
+        );
+        let short = run.short.iter().filter(|&&i| i >= 200).count();
+        assert!(short < 10, "{short} of 400 settled fills came up short");
+    }
+
     #[test]
     fn fast_forward_lands_without_a_flood() {
         // 4x from fill 1000 on, production following.

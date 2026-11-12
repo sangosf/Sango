@@ -108,6 +108,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportCustomSpeedup(on) => {
+                self.config.replay_export_custom_speedup = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportInputs(on) => {
                 self.config.replay_export_inputs = on;
                 self.persist_config();
@@ -445,10 +450,14 @@ impl App {
                         scale,
                         self.config.replay_input_pads,
                     );
+                    let players = self.config.replay_input_players;
                     let seats = spots
                         .into_iter()
                         .zip([first, 1 - first])
-                        .map(|((at, pad_scale), seat)| crate::replay_inputs::Seat {
+                        .enumerate()
+                        .filter(|(_, (_, seat))| players[*seat])
+                        .map(|(slot, ((at, pad_scale), seat))| crate::replay_inputs::Seat {
+                            slot,
                             scale: scale * pad_scale,
                             inputs: engine
                                 .config
@@ -489,6 +498,8 @@ impl App {
             renderer: user_settings.rendering.display_renderer(),
             canvas,
             overlay,
+            custom_screen_speedup: user_settings.custom_screen_speedup,
+            keep_pitch: self.config.keep_audio_pitch,
         };
         iced::Task::stream(crate::replay_render::spawn(job, output_path, canceller)).map(move |event| {
             let replay = replay_path.clone();

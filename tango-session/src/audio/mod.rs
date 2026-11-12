@@ -21,6 +21,11 @@ pub use resampler::Resampler;
 pub use stream::Stream;
 
 pub const NUM_CHANNELS: usize = tango_match::audio::CHANNELS;
+
+/// Keep the music's pitch when playback runs at another speed (time
+/// stretching) instead of letting it rise and fall with the speed. The
+/// host's setting, read every fill.
+pub static KEEP_PITCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub const SAMPLES: usize = 512;
 
 /// How much audio the ring between the simulation and the device can

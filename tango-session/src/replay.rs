@@ -484,6 +484,12 @@ impl ReplaySession {
 
     /// The recording header, retained for viewer presentation (filename
     /// lives with the host, while game/mode/players/date live here).
+    /// The recording's own player (0 = player 1): the perspective shown
+    /// unless swapped.
+    pub fn local_player(&self) -> usize {
+        self.engine.local_player
+    }
+
     pub fn metadata(&self) -> &tango_replay::Metadata {
         &self.metadata
     }

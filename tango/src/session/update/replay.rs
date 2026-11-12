@@ -75,6 +75,8 @@ pub enum Message {
     PadRelease,
     /// Double-click: the pad goes back to its default spot and size.
     PadReset(usize),
+    /// Show or hide one player's pad (by player number, 0 = player 1).
+    SetInputPlayer(usize, bool),
     /// Swap which perspective the main screen shows (the bar's swap
     /// button). Per-session, unlike the PiP — it isn't persisted.
     ToggleSwapPerspective,
@@ -470,6 +472,11 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             let mut pads = config.replay_input_pads;
             pads[drag.press.slot] = Some(drag.live);
             return Some(Effect::PersistReplayInputPads(pads));
+        }
+        Message::SetInputPlayer(player, on) => {
+            let mut players = config.replay_input_players;
+            players[player.min(1)] = on;
+            return Some(Effect::PersistReplayInputPlayers(players));
         }
         Message::PadReset(slot) => {
             state.scrub.pad_drag = None;
