@@ -598,6 +598,15 @@ impl State {
         self.white_card_descending = other.white_card_descending;
         self.ability_cheapest_only = other.ability_cheapest_only;
         self.ability_owned_only = other.ability_owned_only;
+        // The tab strip's measurements and scroll. The strip's widgets
+        // survive the swap, so their sensors don't report again (they only
+        // report a size that changed); without these the new state would
+        // read 0 wide and never show the arrow buttons.
+        self.tab_scroll_id = other.tab_scroll_id.clone();
+        self.tab_scroll = other.tab_scroll;
+        self.tab_strip_w = other.tab_strip_w;
+        self.tab_content_w = other.tab_content_w;
+        self.tab_scroll_nudge = other.tab_scroll_nudge;
     }
 
     /// Enter the global save edit mode. It's a single toggle for the whole
