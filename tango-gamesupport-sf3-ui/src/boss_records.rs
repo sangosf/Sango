@@ -308,9 +308,10 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
     column(lines).spacing(10).into()
 }
 
-/// A seconds or hundredths field. It's a time, so it keeps the digits
-/// as typed while it has focus ("0", then "01"; past `max` it takes
-/// `max`), and shows
+/// A two-digit time field (seconds, hundredths, the play time's
+/// minutes). It keeps the digits as typed while it has focus, filling
+/// from the left as a clock does ("1" is 10, "01" is 1; past `max` it
+/// takes `max`), and shows
 /// them padded ("01") once it loses focus. Emptied, it stays empty while
 /// typed in and takes 0 ("00") when it loses focus.
 pub(crate) fn two_digit_field<'a>(
@@ -334,9 +335,15 @@ pub(crate) fn two_digit_field<'a>(
             if digits.is_empty() {
                 return Action::TypeField(key, digits, None);
             }
-            // Past the field's top (a third digit, or 75 seconds): its top,
-            // as the minutes field does.
-            let typed_value = if digits.len() > 2 { u32::MAX } else { digits.parse::<u32>().unwrap_or(0) };
+            // The digits fill the field from the left, as a clock's do: a
+            // single digit is the tens ("1" is 10, not 01). Past the
+            // field's top (a third digit, or 75 seconds): its top, as the
+            // minutes field does.
+            let typed_value = match digits.len() {
+                1 => digits.parse::<u32>().unwrap_or(0) * 10,
+                2 => digits.parse::<u32>().unwrap_or(0),
+                _ => u32::MAX,
+            };
             if typed_value > max {
                 digits = max.to_string();
             }
