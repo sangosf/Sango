@@ -581,15 +581,17 @@ pub fn render_folder_edit<'a>(
     let mut header_row = super::wrap_bar()
         .push(baseline_row([text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into(), caption_on_baseline(count)]));
     if assets.chips_are_cards() {
+        for part in super::components::sort_control_parts(
+            lang,
+            &LibrarySort::CARDS,
+            state.folder_sort,
+            library_sort_label,
+            Action::FolderSortChanged,
+            Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
+        ) {
+            header_row = header_row.push_end(part);
+        }
         header_row = header_row
-            .push_end(sort_controls(
-                lang,
-                &LibrarySort::CARDS,
-                state.folder_sort,
-                library_sort_label,
-                Action::FolderSortChanged,
-                Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
-            ))
             // The tip's text wraps before anything moves to another line.
             .push_end_shrink(
                 text(t!(lang, "folder-edit-copies-tip"))

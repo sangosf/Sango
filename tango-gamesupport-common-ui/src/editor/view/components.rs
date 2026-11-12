@@ -153,10 +153,10 @@ pub fn sorted_library_header<'a, S: Copy + PartialEq + 'static>(
     // The search box takes the spare width; under SEARCH_MIN_WIDTH of
     // it, the sort controls wrap under it.
     const SEARCH_MIN_WIDTH: f32 = 120.0;
-    let strip = super::wrap_bar()
-        .spacing(10.0)
-        .push_stretch(filter_input, SEARCH_MIN_WIDTH)
-        .push_end(sort_controls(lang, sorts, current, sort_label, on_sort, direction));
+    let mut strip = super::wrap_bar().spacing(10.0).push_stretch(filter_input, SEARCH_MIN_WIDTH);
+    for part in sort_control_parts(lang, sorts, current, sort_label, on_sort, direction) {
+        strip = strip.push_end(part);
+    }
     container(strip).width(Fill).padding(style::HEADER_PADDING).into()
 }
 
@@ -194,6 +194,25 @@ pub fn sort_controls<'a, S: Copy + PartialEq + 'static>(
         strip = strip.push(sort_direction_button(lang, descending, on_direction));
     }
     strip.into()
+}
+
+/// [`sort_controls`] as the parts a [`wrap_bar`](super::wrap_bar) takes
+/// one by one, so the direction toggle can go to the next line by itself
+/// instead of being squeezed: the "Sort" label with its picker, then the
+/// toggle.
+pub fn sort_control_parts<'a, S: Copy + PartialEq + 'static>(
+    lang: &LanguageIdentifier,
+    sorts: &[S],
+    current: S,
+    sort_label: fn(S, &LanguageIdentifier) -> String,
+    on_sort: fn(S) -> Action,
+    direction: Option<(bool, fn(bool) -> Action)>,
+) -> Vec<Element<'a, Action>> {
+    let mut parts = vec![sort_controls(lang, sorts, current, sort_label, on_sort, None)];
+    if let Some((descending, on_direction)) = direction {
+        parts.push(sort_direction_button(lang, descending, on_direction));
+    }
+    parts
 }
 
 /// The ascending / descending toggle: its arrow shows the way the list
