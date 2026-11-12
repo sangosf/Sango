@@ -25,6 +25,14 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_sf3_dataview::edit::{SetNoiseCardsOn, SetPlayerWhiteCardOn, SetPurposesOn};
 use unic_langid::LanguageIdentifier;
 
+/// The height of the bar's own controls (a button: body text at 1.3
+/// line height and the control padding); a picture in the bar a little
+/// taller than this bleeds into the bar's padding ([`sv::bleed`]).
+pub(crate) const BAR_CONTROL_HEIGHT: f32 = tango_gamesupport_common_ui::style::TEXT_BODY * 1.3
+    + 2.0 * tango_gamesupport_common_ui::style::CONTROL_PADDING[0];
+/// The least width the bar's card keeps beside the Edit / Play actions.
+const CARD_MIN_WIDTH: f32 = 220.0;
+
 pub struct Ui;
 
 /// The instance tango's per-family registry hands out.
@@ -194,10 +202,14 @@ impl GameSaveEditor for Ui {
             ),
             // While editing, the Results screen's ABILITY card at half size.
             // The "Show Abilities present on the save file" tick to its left.
-            (Some(_), Some(Tab::Abilities)) if editing => iced::widget::row![abilities::owned_only_tick(lang, state.ability_owned_only)]
-                .push(abilities::cart_of(loaded).and_then(|cart| abilities::ability_card(cart, true)))
-                .spacing(12)
-                .align_y(iced::Alignment::Center)
+            (Some(_), Some(Tab::Abilities)) if editing => sv::wrap_bar()
+                .spacing(12.0)
+                .push(abilities::owned_only_tick(lang, state.ability_owned_only))
+                .push_maybe(
+                    abilities::cart_of(loaded)
+                        .and_then(|cart| abilities::ability_card(cart, true))
+                        .map(|card| sv::bleed(card, BAR_CONTROL_HEIGHT)),
+                )
                 .into(),
             // Read-only, the Ace/Joker Program note (while editing it sits
             // left of Clear all).
@@ -207,13 +219,8 @@ impl GameSaveEditor for Ui {
             },
             _ => iced::widget::Space::new().into(),
         };
-        // The Overview's title screen marks (32 px stars, the emblem a
-        // little taller) and the Abilities tab's ABILITY card use the
-        // strip's padding rather than growing it.
-        if matches!(tab, Some(Tab::Overview | Tab::Abilities)) {
-            tango_gamesupport_common_ui::editor::view::navi::render_identity_strip_tall_card(lead, card, actions)
-        } else {
-            tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(lead, card, actions)
-        }
+        // The card wraps inside the width the actions leave; under
+        // CARD_MIN_WIDTH of it, the actions take a line of their own.
+        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip_wrapping(lead, card, actions, CARD_MIN_WIDTH)
     }
 }

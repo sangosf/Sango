@@ -174,39 +174,41 @@ pub fn render_identity_strip<'a>(
     card: Element<'a, Action>,
     actions: Element<'a, Action>,
 ) -> Element<'a, Action> {
-    identity_strip(lead, card, actions, false)
+    identity_strip(lead, card, actions)
 }
 
-/// [`render_identity_strip`] for a card a little taller than the strip's
-/// controls: the card may use the strip's top and bottom padding, so it
-/// takes the room around the lead and actions instead of making the strip
-/// taller. A card no taller than the controls lays out the same.
-pub fn render_identity_strip_tall_card<'a>(
+/// [`render_identity_strip`] whose card wraps instead of being cut off:
+/// the card (a [`wrap_bar`](super::wrap_bar) of its controls, usually)
+/// takes the width the lead and actions leave and wraps inside it; once
+/// that is under `card_min_width`, the actions move to a line of their
+/// own, at the right, and the card has the whole first line.
+pub fn render_identity_strip_wrapping<'a>(
     lead: Option<Element<'a, Action>>,
     card: Element<'a, Action>,
     actions: Element<'a, Action>,
+    card_min_width: f32,
 ) -> Element<'a, Action> {
-    identity_strip(lead, card, actions, true)
+    container(
+        super::wrap_bar()
+            .spacing(0.0)
+            .push_maybe(lead.map(|lead| container(lead).padding([0.0, 4.0])))
+            .push_stretch(card, card_min_width)
+            .push_end(container(actions).padding([0.0, 4.0])),
+    )
+    .padding(6.0)
+    .width(Fill)
+    .style(crate::widgets::pane)
+    .into()
 }
 
 fn identity_strip<'a>(
     lead: Option<Element<'a, Action>>,
     card: Element<'a, Action>,
     actions: Element<'a, Action>,
-    tall_card: bool,
 ) -> Element<'a, Action> {
-    // The strip's padding: around the whole row, or, for a tall card,
-    // only around the lead and actions (the card's own room is the
-    // row's height, which they set).
-    const PAD: f32 = 6.0;
-    let (outer, inner) = if tall_card {
-        (iced::Padding::from([0.0, PAD]), PAD)
-    } else {
-        (iced::Padding::from(PAD), 0.0)
-    };
     // A little horizontal breathing room for the actions cluster (none
     // vertically — the row centers it).
-    let actions = container(actions).padding([inner, 4.0]);
+    let actions = container(actions).padding([0.0, 4.0]);
     // The card takes the Fill slot (which is what pushed the actions to the
     // right edge before) and clips: when the strip runs out of room the card
     // is what gets cut off, so Edit / Play stay reachable no matter how far
@@ -214,13 +216,13 @@ fn identity_strip<'a>(
     // mid-name or mid-stats rather than reflowing into a taller strip.
     container(
         row![]
-            .push(lead.map(|lead| container(lead).padding([inner, 4.0])))
+            .push(lead.map(|lead| container(lead).padding([0.0, 4.0])))
             .push(container(card).width(Fill).clip(true))
             .push(actions)
             .align_y(Alignment::Center)
             .width(Fill),
     )
-    .padding(outer)
+    .padding(6.0)
     .width(Fill)
     .style(crate::widgets::pane)
     .into()

@@ -61,14 +61,12 @@ pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Actio
         .on_press(Action::SetMiscSection(to))
         .into()
     };
-    row![
-        pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS),
-        pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS),
-        pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS),
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center)
-    .into()
+    tango_gamesupport_common_ui::editor::view::wrap_bar()
+        .spacing(6.0)
+        .push(pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS))
+        .push(pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS))
+        .push(pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS))
+        .into()
 }
 
 const CHOICE_WIDTH: f32 = 150.0;

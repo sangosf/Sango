@@ -1567,7 +1567,7 @@ pub(crate) fn bar_controls<'a>(
     cart: Option<&rom::Assets>,
     edit: Option<&EditState>,
 ) -> Element<'a, Action> {
-    let mut bar = row![].spacing(16).align_y(Alignment::Center);
+    let mut bar = tango_gamesupport_common_ui::editor::view::wrap_bar().spacing(16.0);
     if let Some(ticks) = save.play_time() {
         let per_hour = 3600 * PLAY_TIME_TICKS_PER_SECOND;
         let per_minute = 60 * PLAY_TIME_TICKS_PER_SECOND;
@@ -1622,27 +1622,34 @@ pub(crate) fn bar_controls<'a>(
         .into()
     };
     // The top row (gold), then the bottom row (silver), a gap between.
+    // Taller than the bar's controls, they bleed into its padding rather
+    // than make it taller.
     let marks_row = |bottom: bool| {
-        iced::widget::Row::with_children(
-            MAIN_MENU_STARS.iter().filter(|s| s.bottom_row() == bottom).map(|&s| mark(s)),
+        tango_gamesupport_common_ui::editor::view::bleed(
+            iced::widget::Row::with_children(
+                MAIN_MENU_STARS.iter().filter(|s| s.bottom_row() == bottom).map(|&s| mark(s)),
+            )
+            .spacing(2)
+            .align_y(Alignment::Center),
+            crate::BAR_CONTROL_HEIGHT,
         )
-        .spacing(2)
-        .align_y(Alignment::Center)
     };
     let count = MAIN_MENU_STARS.iter().filter(|&&s| save.main_menu_star(s)).count();
-    bar = bar.push(
-        row![
-            // As tall as the play time's line and centered the same way,
-            // so both captions sit on one line.
-            row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
-                .height(Length::Fixed(TEXT_BODY * 1.3))
-                .align_y(Alignment::Center),
-            marks_row(false),
-            marks_row(true),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
-    );
+    // The caption stays with the top row; the bottom row wraps by itself.
+    bar = bar
+        .push(
+            row![
+                // As tall as the play time's line and centered the same way,
+                // so both captions sit on one line.
+                row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
+                    .height(Length::Fixed(TEXT_BODY * 1.3))
+                    .align_y(Alignment::Center),
+                marks_row(false),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .push(marks_row(true));
     bar.into()
 }
 

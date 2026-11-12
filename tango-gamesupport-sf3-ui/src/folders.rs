@@ -12,7 +12,7 @@ use iced::widget::{button, checkbox, container, row, text, tooltip};
 use iced::{Alignment, Element, Length};
 use sweeten::widget::{pick_list, text_input};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{folder_group_tick, Action};
+use tango_gamesupport_common_ui::editor::view::{folder_group_tick, wrap_bar, Action};
 use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -151,10 +151,7 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
     .padding(CONTROL_PADDING)
     .style(widgets::neutral)
     .on_press_maybe(paste);
-    row![put, paste]
-    .spacing(12)
-    .align_y(Alignment::Center)
-    .into()
+    wrap_bar().spacing(12.0).push(put).push(paste).into()
 }
 
 /// The Brother Folders tab's bar: the Advanced Mode tick and, with it on,
@@ -166,7 +163,7 @@ pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, ad
         .size(TEXT_BODY)
         .text_size(TEXT_BODY)
         .style(widgets::chunky_checkbox);
-    let mut controls = row![mode].spacing(12).align_y(Alignment::Center);
+    let mut controls = wrap_bar().spacing(12.0).push(mode);
     if !advanced {
         return container(controls).padding([0.0, 6.0]).into();
     }
@@ -210,7 +207,7 @@ pub fn controls<'a>(
         TEXT_BODY,
     );
 
-    let mut controls = row![picker].spacing(12).align_y(Alignment::Center);
+    let mut controls = wrap_bar().spacing(12.0).push(picker);
     if !editing {
         controls = controls.push(folder_group_tick(lang, grouped, loaded.assets.chips_are_cards()));
     }
