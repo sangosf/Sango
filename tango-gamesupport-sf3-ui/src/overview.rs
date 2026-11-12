@@ -409,7 +409,9 @@ fn profile_panel<'a>(
         let over = column![field, noise_row(picker.into())].spacing(4).width(Fill);
         stack![under, over].width(Length::Shrink).height(Length::Shrink).into()
     } else {
-        column![text(shown).size(TEXT_BODY + 4.0), noise_row(noise_text().into()), version_row]
+        let shown = text(shown).size(TEXT_BODY + 4.0);
+        let shown = if name.is_empty() { shown.style(muted_text_style) } else { shown };
+        column![shown, noise_row(noise_text().into()), version_row]
             .spacing(4)
             .into()
     };
@@ -1123,19 +1125,24 @@ fn brother_row<'a>(
     look: &BrotherLook,
 ) -> Element<'a, Action> {
     let first = slots[0];
-    let names = || {
-        let names: Vec<String> = slots
-            .iter()
-            .map(|&s| {
-                let name = save.profile_text(s, ProfileText::Name);
-                if name.is_empty() {
-                    t!(lang, "brother-no-name")
-                } else {
-                    name
-                }
-            })
-            .collect();
-        text(names.join(", ")).size(TEXT_BODY)
+    // Their names, comma-separated and wrapping; a nameless one says
+    // "(no name)" in gray, as the Brothers tab does.
+    let names = || -> Element<'a, Action> {
+        let count = slots.len();
+        let words = slots.iter().enumerate().map(|(i, &s)| -> Element<'a, Action> {
+            let name = save.profile_text(s, ProfileText::Name);
+            let comma = if i + 1 < count { "," } else { "" };
+            if name.is_empty() {
+                row![
+                    text(t!(lang, "brother-no-name")).size(TEXT_BODY).style(muted_text_style),
+                    text(comma).size(TEXT_BODY),
+                ]
+                .into()
+            } else {
+                text(format!("{name}{comma}")).size(TEXT_BODY).into()
+            }
+        });
+        iced::widget::Row::with_children(words).spacing(4).wrap().into()
     };
     // The Brothers page's warning signs for these slots (alike, so the
     // first's), after the row's first line.
