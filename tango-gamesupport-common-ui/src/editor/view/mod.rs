@@ -355,7 +355,9 @@ pub fn view<'a>(
     let overflowing = state.tab_content_w > state.tab_strip_w + 0.5;
     const TAB_FADE_W: f32 = 24.0;
     // Left fade only once scrolled off the start; right fade until the end.
-    let left_fade: Element<'a, Action> = if state.tab_scroll > 0.01 {
+    // Both only while the tabs overflow, as the arrows: once the strip is
+    // wide enough the scroll offset it last reported can be stale.
+    let left_fade: Element<'a, Action> = if overflowing && state.tab_scroll > 0.01 {
         container(Space::new())
             .width(Length::Fixed(TAB_FADE_W))
             .height(Fill)
@@ -364,7 +366,7 @@ pub fn view<'a>(
     } else {
         Space::new().into()
     };
-    let right_fade: Element<'a, Action> = if state.tab_scroll < 0.99 {
+    let right_fade: Element<'a, Action> = if overflowing && state.tab_scroll < 0.99 {
         container(Space::new())
             .width(Length::Fixed(TAB_FADE_W))
             .height(Fill)
