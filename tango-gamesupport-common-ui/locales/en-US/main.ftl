@@ -273,7 +273,7 @@ sf3-check-mystery-data-description = sets the byte at +0x3D18 as either "Clean" 
 sf3-check-code-mismatch = Game code check
 sf3-check-code-mismatch-description = sets the byte at +0x3D1A as either "Clean" (0) or "Cheated" (1). The game sets it to 1 itself when 64 bytes of its code in memory no longer match the copy it took at startup
 sf3-owner-key = Crimson Meteor/Acid Arrest owner key
-sf3-owner-key-description = sets the owner keys at +0x3D1C and +0x3D20 as either "Matching" (calculated from the player ID) or "Mismatching" (any other value). Without a matching key, those 2 cards have no card art, show up as "????" and their damage is 0, and the game sets the flag at +0x92 to 0 itself when it needs their art
+sf3-owner-key-description = sets the owner keys at +0x3D1C and +0x3D20 as either "Matching" (calculated from the player ID) or "Mismatching" (any other value). Without a matching key, those 2 cards show up as "????" with no card art in menus, and in battle the game swaps them for the empty card "None" when selected: no damage shown, and they do nothing. The game also sets the flag at +0x92 to 0 itself when it needs their art
 sf3-owner-key-matching = Matching
 sf3-owner-key-mismatching = Mismatching
 
