@@ -212,16 +212,27 @@ fn rankings<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecord) 
         if i == 0 || times[i - 1].0 != time {
             rank = i + 1;
         }
-        lines.push(ranking_line(format!("{rank}:"), save.profile_text(profile, ProfileText::Name), Some(owner_label(lang, profile)), time));
+        lines.push(ranking_line(format!("{rank}:"), profile_name(lang, save, profile), Some(owner_label(lang, profile)), time));
     }
     while lines.len() < NUM_PROFILES {
-        lines.push(ranking_line("-:".into(), "-----------".into(), None, NO_BOSS_TIME));
+        lines.push(ranking_line("-:".into(), text("-----------").size(TEXT_BODY), None, NO_BOSS_TIME));
     }
     column(lines).spacing(widgets::row_gap() + 4.0).into()
 }
 
-fn ranking_line<'a>(rank: String, name: String, owner: Option<String>, time: u32) -> Element<'a, Action> {
-    let mut who = baseline_row([text(name).size(TEXT_BODY).into()]);
+/// A profile's name; a nameless one (a Brother can have none) says
+/// "(no name)" in gray, as the Brothers tab does.
+fn profile_name<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize) -> iced::widget::Text<'a, Theme> {
+    let name = save.profile_text(profile, ProfileText::Name);
+    if name.is_empty() {
+        text(t!(lang, "brother-no-name")).size(TEXT_BODY).style(muted_text_style)
+    } else {
+        text(name).size(TEXT_BODY)
+    }
+}
+
+fn ranking_line<'a>(rank: String, name: iced::widget::Text<'a, Theme>, owner: Option<String>, time: u32) -> Element<'a, Action> {
+    let mut who = baseline_row([name.into()]);
     if let Some(owner) = owner {
         who = who.push(caption_on_baseline(text(owner).size(TEXT_CAPTION).style(muted_text_style)));
     }
@@ -246,7 +257,7 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
             let time = save.boss_time(profile, record);
             let who = column![
                 text(owner_label(lang, profile)).size(TEXT_CAPTION).style(muted_text_style),
-                text(save.profile_text(profile, ProfileText::Name)).size(TEXT_BODY),
+                profile_name(lang, save, profile),
             ]
             .spacing(2)
             .width(Length::Fixed(NAME_WIDTH));
