@@ -1385,7 +1385,7 @@ fn folder_panel<'a>(
         Some(color) => name.color(color).into(),
         None => name.style(muted_text_style).into(),
     };
-    // Titled "Folders" (it shows any of the four), its button naming the
+    // Titled "Folder", as the Folder tab, its button naming the
     // Folder tab.
     let head = row![
         tab_title(t!(lang, "sf3-overview-folders"), Tab::Folder),
