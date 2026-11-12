@@ -461,15 +461,12 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, inverted: 
     let equipped = packed(save, cart);
     let hand = hand_pane(lang, cart, &equipped, false);
     let header = container(
-        row![
-            baseline_row([
+        tango_gamesupport_common_ui::editor::view::wrap_bar()
+            .push(baseline_row([
                 text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
                 caption_on_baseline(count_caption(lang, equipped.len())),
-            ]),
-            invert_tick(lang, inverted),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+            ]))
+            .push(invert_tick(lang, inverted)),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
@@ -585,17 +582,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         }
         _ => Action::Game(Arc::new(Unchanged)),
     });
-    let header = row![
-        baseline_row([
+    let header = tango_gamesupport_common_ui::editor::view::wrap_bar()
+        .push(baseline_row([
             text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
             caption_on_baseline(count_caption(lang, equipped.len())),
-        ]),
-        invert_tick(lang, state.noise_card_inverted),
-        Space::new().width(Fill),
-        clear_all_button(lang, set(vec![])),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+        ]))
+        .push(invert_tick(lang, state.noise_card_inverted))
+        .push_end(clear_all_button(lang, set(vec![])));
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![
         container(header).width(Fill).padding(style::HEADER_PADDING),

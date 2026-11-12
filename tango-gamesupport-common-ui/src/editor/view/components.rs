@@ -150,12 +150,13 @@ pub fn sorted_library_header<'a, S: Copy + PartialEq + 'static>(
         .size(TEXT_BODY)
         .width(Fill)
         .style(crate::widgets::chunky_text_input);
-    let strip = row![
-        filter_input,
-        sort_controls(lang, sorts, current, sort_label, on_sort, direction),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+    // The search box takes the spare width; under SEARCH_MIN_WIDTH of
+    // it, the sort controls wrap under it.
+    const SEARCH_MIN_WIDTH: f32 = 120.0;
+    let strip = super::wrap_bar()
+        .spacing(10.0)
+        .push_stretch(filter_input, SEARCH_MIN_WIDTH)
+        .push_end(sort_controls(lang, sorts, current, sort_label, on_sort, direction));
     container(strip).width(Fill).padding(style::HEADER_PADDING).into()
 }
 
@@ -281,11 +282,9 @@ pub fn editor_header<'a>(
     clear_action: Action,
 ) -> Element<'a, Action> {
     let title: Element<'a, Action> = text(title).size(TEXT_BODY).into();
-    let header = row![baseline_row(std::iter::once(title).chain(extras.into_iter().map(caption_on_baseline)))]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .push(Space::new().width(Fill))
-        .push(clear_all_button(lang, clear_action));
+    let header = super::wrap_bar()
+        .push(baseline_row(std::iter::once(title).chain(extras.into_iter().map(caption_on_baseline))))
+        .push_end(clear_all_button(lang, clear_action));
     container(header).width(Fill).padding(style::HEADER_PADDING).into()
 }
 

@@ -574,41 +574,32 @@ pub fn render_folder_edit<'a>(
         ),
         filled < folder_size && chips_view.folder_checked(folder_idx),
     );
-    let mut header_row = row![baseline_row([text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into(), caption_on_baseline(count)])]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    // Picking a sort re-orders the folder itself, as the game's does.
-    // The two sit together on the right, in the row's spare width, the
-    // tip wrapping before anything else.
-    header_row = if assets.chips_are_cards() {
-        let sort_and_tip = row![
-            sort_controls(
+    // The title and count, then at the right the sort (picking one
+    // re-orders the folder itself, as the game's does), the tip and Clear
+    // all. What doesn't fit wraps onto further lines, whole.
+    let mut header_row = super::wrap_bar()
+        .push(baseline_row([text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into(), caption_on_baseline(count)]));
+    if assets.chips_are_cards() {
+        header_row = header_row
+            .push_end(sort_controls(
                 lang,
                 &LibrarySort::CARDS,
                 state.folder_sort,
                 library_sort_label,
                 Action::FolderSortChanged,
                 Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
-            ),
-            text(t!(lang, "folder-edit-copies-tip"))
-                .size(TEXT_CAPTION)
-                .style(muted_text_style),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
-        header_row.push(
-            container(sort_and_tip)
-                .width(Fill)
-                .align_x(iced::alignment::Horizontal::Right),
-        )
-    } else {
-        header_row.push(Space::new().width(Fill))
-    };
-    let header_row = header_row.push(clear_all);
+            ))
+            .push_end(
+                text(t!(lang, "folder-edit-copies-tip"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style),
+            );
+    }
+    let header_row = header_row.push_end(clear_all);
     // Second line (only for navis with folder limits): mega/dark/giga usage vs
     // their caps (red when over) plus the Regular/Tag memory budgets.
     let stats_row = {
-        let mut r = row![].spacing(12).align_y(Alignment::Center);
+        let mut r = super::wrap_bar().spacing(12.0).line_spacing(2.0);
         // Per-class usage vs cap, red when over. Labels are resolved
         // up front so every `t!` key stays a literal.
         let mega_stat = |l: usize| {

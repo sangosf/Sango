@@ -374,14 +374,10 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         }
         _ => Action::Game(Arc::new(Unchanged)),
     });
-    let header = row![
-        baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]),
-    ]
-    .push(Space::new().width(Fill))
-    .push(program_note(lang, save, cart))
-    .push(clear_all_button(lang, set(vec![])))
-    .spacing(8)
-    .align_y(Alignment::Center);
+    let header = tango_gamesupport_common_ui::editor::view::wrap_bar()
+        .push(baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]))
+        .push_end(program_note(lang, save, cart))
+        .push_end(clear_all_button(lang, set(vec![])));
     let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
 
     // ----- Right pane: the library -----

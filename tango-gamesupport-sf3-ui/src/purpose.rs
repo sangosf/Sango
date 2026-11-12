@@ -300,24 +300,24 @@ fn edit_header<'a>(lang: &LanguageIdentifier, save: &Save, order: &[usize]) -> E
         lang,
         Action::Game(Arc::new(SetProfilePurposes((0..NUM_PROFILES).map(|p| (p, NO_PURPOSE)).collect()))),
     );
+    // The tip takes the spare width, its text wrapping there; under
+    // TIP_MIN_WIDTH of it, it moves to a line of its own.
+    const TIP_MIN_WIDTH: f32 = 140.0;
     container(
-        row![
-            baseline_row([
+        tango_gamesupport_common_ui::editor::view::wrap_bar()
+            .push(baseline_row([
                 text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY).into(),
                 caption_on_baseline(count_caption(lang, save, order)),
-                caption_on_baseline(
-                    text(t!(lang, "purpose-edit-fill-tip"))
-                        .size(TEXT_CAPTION)
-                        .style(muted_text_style)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Right),
-                ),
-            ])
-            .width(Fill),
-            clear_all,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+            ]))
+            .push_stretch(
+                text(t!(lang, "purpose-edit-fill-tip"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Right),
+                TIP_MIN_WIDTH,
+            )
+            .push_end(clear_all),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING)

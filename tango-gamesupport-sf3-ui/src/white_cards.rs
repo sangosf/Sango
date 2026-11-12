@@ -14,7 +14,7 @@ use iced::widget::{button, column, container, image, mouse_area, row, stack, tex
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
+    clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
     sorted_library_header, Action, State, WhiteCardSort,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -404,24 +404,21 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // Clear all empties every profile's set (set 0).
     let holders = (0..NUM_PROFILES).filter(|&p| editable_profile(save, p));
     let clear_all = clear_all_button(lang, set_white_cards(holders.map(|p| (p, 0)).collect()));
+    // The tip takes the spare width, its text wrapping there; under
+    // TIP_MIN_WIDTH of it, it moves to a line of its own.
+    const TIP_MIN_WIDTH: f32 = 140.0;
     let profiles_header = container(
-        row![
-            baseline_row([
-                text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY).into(),
-                // The spare width: it wraps before anything else does.
-                caption_on_baseline(
-                    text(t!(lang, "white-cards-fill-tip"))
-                        .size(TEXT_CAPTION)
-                        .style(muted_text_style)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Right),
-                ),
-            ])
-            .width(Fill),
-            clear_all
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+        tango_gamesupport_common_ui::editor::view::wrap_bar()
+            .push(text(t!(lang, "white-cards-edit-profiles")).size(TEXT_BODY))
+            .push_stretch(
+                text(t!(lang, "white-cards-fill-tip"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Right),
+                TIP_MIN_WIDTH,
+            )
+            .push_end(clear_all),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);

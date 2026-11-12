@@ -282,27 +282,28 @@ fn brothers_pane<'a>(
         ))),
     );
     let tally = |class: ChipClass| limit_caption(format!("{} / {}", count(class), brothers.len()), false);
+    // The tip takes the spare width, its text wrapping there; under
+    // TIP_MIN_WIDTH of it, it moves to a line of its own.
+    const TIP_MIN_WIDTH: f32 = 140.0;
     let header = container(
-        row![
-            baseline_row([
+        tango_gamesupport_common_ui::editor::view::wrap_bar()
+            .push(baseline_row([
                 text(t!(lang, "sf3-brother-folders-mega")).size(TEXT_BODY).into(),
                 caption_on_baseline(tally(ChipClass::Mega)),
+            ]))
+            .push(baseline_row([
                 text(t!(lang, "sf3-brother-folders-giga")).size(TEXT_BODY).into(),
                 caption_on_baseline(tally(ChipClass::Giga)),
-                // The spare width: it wraps before anything else does.
-                caption_on_baseline(
-                    text(t!(lang, "sf3-brother-folders-fill-tip"))
-                        .size(TEXT_CAPTION)
-                        .style(muted_text_style)
-                        .width(Fill)
-                        .align_x(iced::alignment::Horizontal::Right),
-                ),
-            ])
-            .width(Fill),
-            clear_all,
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+            ]))
+            .push_stretch(
+                text(t!(lang, "sf3-brother-folders-fill-tip"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style)
+                    .width(Fill)
+                    .align_x(iced::alignment::Horizontal::Right),
+                TIP_MIN_WIDTH,
+            )
+            .push_end(clear_all),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
