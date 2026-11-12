@@ -292,8 +292,9 @@ pub enum Effect {
     PersistExportRendering(crate::config::DsRendering),
     /// The export's video size or screen arrangement changed: likewise.
     PersistExportLayout(crate::config::ReplayExportLayout),
-    /// The export's input display was turned on or off: likewise.
-    PersistExportInputs(bool),
+    /// The export's input display pick changed (on or off, and whose
+    /// pads): likewise.
+    PersistExportInputs(bool, [bool; 2]),
     /// The export's custom screen speed-up was turned on or off: likewise.
     PersistExportCustomSpeedup(bool),
     /// Reveal in the OS file manager with the file selected.

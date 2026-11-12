@@ -61,8 +61,9 @@ pub enum ExportMessage {
     CopyGraphicsLayout,
     /// Open or close the form's screen layout section.
     ToggleLayoutSection,
-    /// Draw the input display into the video.
-    SetInputDisplay(bool),
+    /// The input display's pick: `None` leaves it out of the video,
+    /// `Some` draws it with those players' pads, by player number.
+    SetInputs(Option<[bool; 2]>),
     /// Play open custom screens at 2x in the video.
     SetCustomSpeedup(bool),
     /// "Custom" picked (or left) as the video size.
@@ -247,9 +248,14 @@ impl ReplaysState {
                 l.integer = !config.fractional_scaling;
                 Some(Effect::PersistExportLayout(*l))
             }
-            ExportMessage::SetInputDisplay(on) => {
-                self.export_settings.input_display = on;
-                Some(Effect::PersistExportInputs(on))
+            ExportMessage::SetInputs(pick) => {
+                let s = &mut self.export_settings;
+                s.input_display = pick.is_some();
+                // Off keeps the players, for when it comes back on.
+                if let Some(players) = pick {
+                    s.input_players = players;
+                }
+                Some(Effect::PersistExportInputs(s.input_display, s.input_players))
             }
             ExportMessage::SetCustomSpeedup(on) => {
                 self.export_settings.custom_screen_speedup = on;
@@ -271,7 +277,13 @@ impl ReplaysState {
                 Some(Effect::PersistExportLayout(self.export_settings.layout))
             }
             ExportMessage::CustomSizeInput(height, s) => {
-                let s: String = s.chars().filter(char::is_ascii_digit).take(4).collect();
+                let mut s: String = s.chars().filter(char::is_ascii_digit).take(5).collect();
+                // Past the largest side, the field becomes that side. A
+                // number under the smallest stays as typed, since it may
+                // be on its way to a bigger one (the 8 of 800).
+                if s.parse::<u32>().is_ok_and(|v| v > *CUSTOM_SIDE.end()) {
+                    s = CUSTOM_SIDE.end().to_string();
+                }
                 let (w, h) = self.export_custom_size.get_or_insert_with(Default::default);
                 if height {
                     *h = s;
@@ -279,8 +291,7 @@ impl ReplaysState {
                     *w = s;
                 }
                 // Applied once both fields hold a usable number.
-                let parse = |s: &str| s.parse::<u32>().ok().filter(|v| (64..=7680).contains(v));
-                let (Some(w), Some(h)) = (parse(w), parse(h)) else {
+                let (Some(w), Some(h)) = (parse_custom_side(w), parse_custom_side(h)) else {
                     return None;
                 };
                 self.export_settings.layout.size = Some((w, h));
@@ -412,6 +423,9 @@ pub struct ExportSettings {
     /// Draw the input display into the video
     /// ([`crate::config::Config::replay_export_inputs`]).
     pub input_display: bool,
+    /// Whose pads it shows, by player number
+    /// ([`crate::config::Config::replay_export_input_players`]).
+    pub input_players: [bool; 2],
     /// Play open custom screens at 2x
     /// ([`crate::config::Config::replay_export_custom_speedup`]).
     pub custom_screen_speedup: bool,
@@ -426,6 +440,7 @@ impl Default for ExportSettings {
             scale: 5,
             layout: Default::default(),
             input_display: false,
+            input_players: [true; 2],
             custom_screen_speedup: false,
             rendering: Default::default(),
         }
@@ -438,12 +453,14 @@ impl ReplaysState {
         rendering: crate::config::DsRendering,
         layout: crate::config::ReplayExportLayout,
         input_display: bool,
+        input_players: [bool; 2],
         custom_screen_speedup: bool,
     ) -> Self {
         let mut state = Self::default();
         state.export_settings.rendering = rendering;
         state.export_settings.layout = layout;
         state.export_settings.input_display = input_display;
+        state.export_settings.input_players = input_players;
         state.export_settings.custom_screen_speedup = custom_screen_speedup;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
@@ -663,6 +680,55 @@ fn layout_check<'a>(
         .into()
 }
 
+/// A player as the input display pickers name them: number, nickname
+/// when the replay has one, and whether they recorded it.
+pub(crate) fn player_label(lang: &LanguageIdentifier, player: usize, nickname: Option<&str>, recorder: bool) -> String {
+    let mut label = t!(lang, "playback-input-display-player", number = (player + 1) as i64);
+    if let Some(name) = nickname.filter(|n| !n.is_empty()) {
+        label = format!("{label} · {name}");
+    }
+    if recorder {
+        label = format!("{label} ({})", t!(lang, "playback-input-display-recorder"));
+    }
+    label
+}
+
+/// The input display in the video: off, or whose pads it shows, by
+/// player number (both, or either one).
+fn input_players_row<'a>(
+    lang: &'a LanguageIdentifier,
+    on: bool,
+    players: [bool; 2],
+    [first, second]: [String; 2],
+) -> Element<'a, Message> {
+    let options: Vec<widgets::Choice<Option<[bool; 2]>>> = [
+        (None, t!(lang, "replays-export-input-display-off")),
+        (Some([true, true]), t!(lang, "replays-export-input-players-both")),
+        (Some([true, false]), first),
+        (Some([false, true]), second),
+    ]
+    .into_iter()
+    .map(|(v, label)| widgets::Choice::new(v, label))
+    .collect();
+    let current = on.then_some(players);
+    let selected = options.iter().find(|c| c.value == current).cloned();
+    let pick = widgets::picker(options, selected, |c: widgets::Choice<Option<[bool; 2]>>| {
+        Message::Export(ExportMessage::SetInputs(c.value))
+    })
+    .text_size(TEXT_CAPTION);
+    form_row(t!(lang, "replays-export-input-display"), pick)
+}
+
+/// The sides a custom video size may have: x264's own ceiling for a
+/// frame side at its highest level (8192), which is also as far as
+/// players go.
+const CUSTOM_SIDE: std::ops::RangeInclusive<u32> = 64..=8192;
+
+/// One custom size field's value, when it is a usable side.
+fn parse_custom_side(s: &str) -> Option<u32> {
+    s.parse::<u32>().ok().filter(|v| CUSTOM_SIDE.contains(v))
+}
+
 /// The video's size and whose screens are in it.
 fn size_rows<'a>(
     lang: &'a LanguageIdentifier,
@@ -716,6 +782,21 @@ fn size_rows<'a>(
             .push(field(w, false))
             .push(form_label("×".into()))
             .push(field(h, true));
+        // A side under the smallest isn't applied: the render keeps the last
+        // usable size, so say so instead of leaving the old one silently
+        // in force.
+        if parse_custom_side(w).is_none() || parse_custom_side(h).is_none() {
+            size_row = size_row.push(
+                text(t!(
+                    lang,
+                    "replays-export-size-range",
+                    min = CUSTOM_SIDE.start().to_string(),
+                    max = CUSTOM_SIDE.end().to_string()
+                ))
+                .size(TEXT_CAPTION)
+                .style(widgets::danger_text_style),
+            );
+        }
     }
     let opponent = layout_picker(
         l,
@@ -884,6 +965,9 @@ pub(super) fn export_popover<'a>(
     // The form's own interface state (see `ReplaysState`).
     layout_open: bool,
     custom_size: Option<&'a (String, String)>,
+    // The replay's players by player number, named as the viewer's
+    // input display menu names them (see [`player_label`]).
+    player_labels: [String; 2],
 ) -> Element<'a, Message> {
     // In-flight + finished states wrap a tighter body — render
     // them first so the rest of the fn deals only with the form.
@@ -1018,16 +1102,18 @@ pub(super) fn export_popover<'a>(
             widgets::flat,
         )
     };
-    let inputs_chk = iced::widget::checkbox(settings.input_display)
-        .label(t!(lang, "replays-export-input-display"))
-        .style(widgets::chunky_checkbox)
-        .on_toggle(|b| Message::Export(ExportMessage::SetInputDisplay(b)));
     let speedup_chk = iced::widget::checkbox(settings.custom_screen_speedup)
         .label(t!(lang, "replays-export-custom-screen-speedup"))
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b)));
-    let controls_row = row![scale_picker, inputs_chk].spacing(14).align_y(Alignment::Center);
+    let controls_row = row![scale_picker].spacing(14).align_y(Alignment::Center);
     let mut body = column![controls_row, speedup_chk].spacing(8);
+    body = body.push(input_players_row(
+        lang,
+        settings.input_display,
+        settings.input_players,
+        player_labels,
+    ));
     body = body.push(size_rows(lang, settings.layout, custom_size));
     body = body.push(rendering_rows(lang, settings.rendering));
     body = body.push(layout_section(lang, settings.layout, layout_open));

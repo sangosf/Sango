@@ -113,8 +113,9 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
-            E::PersistExportInputs(on) => {
+            E::PersistExportInputs(on, players) => {
                 self.config.replay_export_inputs = on;
+                self.config.replay_export_input_players = players;
                 self.persist_config();
                 iced::Task::none()
             }
@@ -450,7 +451,7 @@ impl App {
                         scale,
                         self.config.replay_input_pads,
                     );
-                    let players = self.config.replay_input_players;
+                    let players = user_settings.input_players;
                     let seats = spots
                         .into_iter()
                         .zip([first, 1 - first])

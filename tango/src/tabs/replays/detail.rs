@@ -523,6 +523,14 @@ pub(super) fn replay_detail<'a>(
         &r.path,
         state.export_layout_open,
         state.export_custom_size.as_ref(),
+        [0usize, 1].map(|player| {
+            export::player_label(
+                lang,
+                player,
+                r.metadata.side(player as u8).map(|s| s.nickname.as_str()),
+                player == r.local_player_index as usize,
+            )
+        }),
     );
     // Swallow presses on unused parts of the panel so they do not hit
     // the click-away layer. Child controls capture their own presses.

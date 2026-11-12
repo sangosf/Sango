@@ -384,6 +384,11 @@ pub struct Config {
     /// Draw the input display into exported videos.
     #[serde(default)]
     pub replay_export_inputs: bool,
+    /// Which players' pads exported videos show, by player number
+    /// (player 1, player 2). The export's own pick, apart from the
+    /// viewer's [`Self::replay_input_players`].
+    #[serde(default = "both_players")]
+    pub replay_export_input_players: [bool; 2],
     /// Play open custom screens at 2x in exported videos.
     #[serde(default)]
     pub replay_export_custom_speedup: bool,
@@ -391,8 +396,8 @@ pub struct Config {
     /// is the default spot (bottom left / bottom right).
     #[serde(default)]
     pub replay_input_pads: [Option<PadPlace>; 2],
-    /// Which players' pads the input display shows, by player number
-    /// (player 1, player 2): in the viewer and in exported videos.
+    /// Which players' pads the viewer's input display shows, by player
+    /// number (player 1, player 2).
     #[serde(default = "both_players")]
     pub replay_input_players: [bool; 2],
     /// Present in step with the display's refresh. Taken when the window
@@ -562,6 +567,7 @@ impl Default for Config {
             replay_export_rendering: DsRendering::default(),
             replay_export_layout: ReplayExportLayout::default(),
             replay_export_inputs: false,
+            replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
             replay_input_pads: [None; 2],
             replay_input_players: [true; 2],
@@ -821,6 +827,7 @@ mod tests {
                 "opponent": "PictureInPicture",
             },
             "replay_export_inputs": true,
+            "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "replay_input_players": [true, false],

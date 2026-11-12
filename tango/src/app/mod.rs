@@ -244,6 +244,7 @@ impl App {
             config.replay_export_rendering,
             config.replay_export_layout,
             config.replay_export_inputs,
+            config.replay_export_input_players,
             config.replay_export_custom_speedup,
         );
         let mut app = Self {
