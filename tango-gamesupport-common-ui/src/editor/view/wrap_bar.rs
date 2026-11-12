@@ -14,6 +14,8 @@ use iced::{mouse, Element, Event, Length, Rectangle, Size, Vector};
 enum Kind {
     Start,
     End,
+    /// An end part that may be squeezed down to this width.
+    EndShrink(f32),
     Stretch(f32),
 }
 
@@ -65,6 +67,16 @@ impl<'a, Message: 'a> WrapBar<'a, Message> {
         self
     }
 
+    /// An end part (a tip's text) that gives way before anything moves:
+    /// it is squeezed, its text wrapping, down to `min_width`, and only
+    /// then do parts go to further lines. With room it has its natural
+    /// width.
+    pub fn push_end_shrink(mut self, item: impl Into<Element<'a, Message>>, min_width: f32) -> Self {
+        self.items.push(item.into());
+        self.kinds.push(Kind::EndShrink(min_width));
+        self
+    }
+
     /// A part that takes the spare width of its line, and wraps once it
     /// would get less than `min_width`.
     pub fn push_stretch(mut self, item: impl Into<Element<'a, Message>>, min_width: f32) -> Self {
@@ -113,11 +125,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WrapBar<'_, Messa
         let fixed = |w: f32| layout::Limits::new(Size::new(w, 0.0), Size::new(w, f32::INFINITY));
 
         let mut nodes: Vec<layout::Node> = Vec::with_capacity(self.items.len());
+        // Each part's natural width (what a squeezed part grows back to).
+        let mut natural: Vec<f32> = Vec::with_capacity(self.items.len());
         // The lines as ranges of `nodes`, with the width they use.
         let mut lines: Vec<(std::ops::Range<usize>, f32)> = vec![];
         let (mut start, mut x) = (0, 0.0f32);
         for (i, (item, state)) in self.items.iter_mut().zip(&mut tree.children).enumerate() {
             let mut node = item.as_widget_mut().layout(state, renderer, &loose);
+            natural.push(node.size().width);
+            // A squeezable part counts as its least width (or less, when
+            // it is narrower) while the lines are made up.
+            if let Kind::EndShrink(min) = self.kinds[i] {
+                if node.size().width > min {
+                    node = item.as_widget_mut().layout(state, renderer, &fixed(min.min(width)));
+                }
+            }
             // A stretching part with something in it counts as its least
             // width while the lines are made up.
             if let Kind::Stretch(min) = self.kinds[i] {
@@ -148,13 +170,32 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WrapBar<'_, Messa
 
         let mut y = 0.0f32;
         for (range, used) in lines {
-            let spare = (width - used).max(0.0);
+            let mut spare = (width - used).max(0.0);
+            // The squeezed parts grow back first, as far as the spare
+            // width goes.
+            for i in range.clone() {
+                let have = nodes[i].size().width;
+                let grow = (natural[i] - have).min(spare);
+                if matches!(self.kinds[i], Kind::EndShrink(_)) && grow > 0.0 {
+                    let at = nodes[i].bounds().position();
+                    nodes[i] = self.items[i]
+                        .as_widget_mut()
+                        .layout(&mut tree.children[i], renderer, &fixed(have + grow))
+                        .move_to(at);
+                    for node in &mut nodes[i + 1..range.end] {
+                        node.translate_mut(Vector::new(grow, 0.0));
+                    }
+                    spare -= grow;
+                }
+            }
             // The spare width goes to the line's stretching part, or
             // before its first end part.
             let stretch = range
                 .clone()
                 .find(|&i| matches!(self.kinds[i], Kind::Stretch(_)) && nodes[i].size().width > 0.0);
-            let first_end = range.clone().find(|&i| self.kinds[i] == Kind::End);
+            let first_end = range
+                .clone()
+                .find(|&i| matches!(self.kinds[i], Kind::End | Kind::EndShrink(_)));
             if let Some(i) = stretch {
                 let at = nodes[i].bounds().position();
                 let w = nodes[i].size().width + spare;

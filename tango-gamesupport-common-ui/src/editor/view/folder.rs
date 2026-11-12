@@ -577,6 +577,7 @@ pub fn render_folder_edit<'a>(
     // The title and count, then at the right the sort (picking one
     // re-orders the folder itself, as the game's does), the tip and Clear
     // all. What doesn't fit wraps onto further lines, whole.
+    const TIP_MIN_WIDTH: f32 = 140.0;
     let mut header_row = super::wrap_bar()
         .push(baseline_row([text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into(), caption_on_baseline(count)]));
     if assets.chips_are_cards() {
@@ -589,10 +590,12 @@ pub fn render_folder_edit<'a>(
                 Action::FolderSortChanged,
                 Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
             ))
-            .push_end(
+            // The tip's text wraps before anything moves to another line.
+            .push_end_shrink(
                 text(t!(lang, "folder-edit-copies-tip"))
                     .size(TEXT_CAPTION)
                     .style(muted_text_style),
+                TIP_MIN_WIDTH,
             );
     }
     let header_row = header_row.push_end(clear_all);

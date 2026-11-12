@@ -376,7 +376,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     });
     let header = tango_gamesupport_common_ui::editor::view::wrap_bar()
         .push(baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]))
-        .push_end(program_note(lang, save, cart))
+        // The note's text wraps before anything moves to another line.
+        .push_end_shrink(program_note(lang, save, cart), 140.0)
         .push_end(clear_all_button(lang, set(vec![])));
     let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
 
