@@ -254,6 +254,22 @@ const METEOR_ACCESS_CARD: usize = 11;
 /// 14): 57 servers (0 empty) of 35 card IDs, 7 rows of 5.
 const SERVERS_ENTRY: usize = 14;
 pub const SERVER_ROWS: usize = 7;
+/// The folder table (`subscreen_infotbl.bin` entry 1, the same in all
+/// four carts): 64 entries of 30 card IDs and a Noise form byte. Entries
+/// 0-3 are the default folders, 4-33 the 30 Transformation Archives
+/// (Taurus, Cygnus, Libra, Ophiuca, Gemini, Cancer, Wolf, Crown, Virgo,
+/// Corvus; F1, F2, F3 each), the rest unused Cannon filler.
+const FOLDERS_ENTRY: usize = 1;
+const FOLDER_RECORD: usize = 0x3e;
+/// The folder names in `mess_static.bin`, by folder table entry (US
+/// "TaurusF1", JP "オックスF1").
+const FOLDER_NAMES_BLOCK: usize = 12;
+/// The first archive's folder table entry, and how many there are.
+const FIRST_ARCHIVE_ENTRY: usize = 4;
+pub const NUM_ARCHIVES: usize = 30;
+/// An archive's ID, as a folder entry holds it: item list 6 (0x3000) plus
+/// its folder table entry.
+pub const FIRST_ARCHIVE_ID: u16 = 0x3000 + FIRST_ARCHIVE_ENTRY as u16;
 pub const SERVER_COLUMNS: usize = 5;
 const SERVER_CARDS: usize = SERVER_ROWS * SERVER_COLUMNS;
 /// The size a Standard card's picture shows at (see [`picture`]).
@@ -904,6 +920,31 @@ pub struct NoiseArt {
     pub symbol: Picture,
 }
 
+/// A Transformation Archive: a premade folder that replaces one of the
+/// three customizable folders while its ID is in the folder's entry.
+#[derive(Clone, Debug)]
+pub struct Archive {
+    /// The ID a folder entry holds ([`FIRST_ARCHIVE_ID`] up).
+    pub id: u16,
+    pub name: String,
+    pub cards: [u16; 30],
+    /// The Noise form Mega Man fights in (1 Libra ... 10 Wolf).
+    pub noise: u8,
+}
+
+impl Archive {
+    /// 0 F1, 1 F2, 2 F3 (`TransformationArchive_GetLevel`).
+    pub fn level(&self) -> u8 {
+        ((self.id - FIRST_ARCHIVE_ID) % 3) as u8
+    }
+
+    /// The base max HP the game wants before it lets you put the archive
+    /// on (`FolderScreen_EquipArchive`): 200 for F2, 350 for F3.
+    pub fn min_base_hp(&self) -> u32 {
+        [0, 200, 350][self.level() as usize]
+    }
+}
+
 pub struct Assets {
     offsets: &'static Offsets,
     cards: Vec<[u8; 16]>,
@@ -959,6 +1000,8 @@ pub struct Assets {
     battle_server_cards: [Option<Picture>; 2],
     /// By server number.
     servers: Vec<[u16; SERVER_CARDS]>,
+    /// The Transformation Archives, in ID order.
+    archives: Vec<Archive>,
     /// Ace Program's name on Red Joker, from the ability names' table.
     joker_program: String,
     /// The cart's version and its DS menu icon.
@@ -1150,6 +1193,20 @@ impl Assets {
             .map(|s| std::array::from_fn(|i| u16_at(s, 2 * i)))
             .collect();
 
+        let folder_names = text((offsets.names.0, FOLDER_NAMES_BLOCK));
+        let archives = infotbl(FOLDERS_ENTRY)
+            .chunks_exact(FOLDER_RECORD)
+            .enumerate()
+            .skip(FIRST_ARCHIVE_ENTRY)
+            .take(NUM_ARCHIVES)
+            .map(|(entry, r)| Archive {
+                id: 0x3000 + entry as u16,
+                name: folder_names.get(entry).map(|n| n.trim().to_string()).unwrap_or_default(),
+                cards: std::array::from_fn(|i| u16_at(r, 2 * i)),
+                noise: r[0x3c],
+            })
+            .collect();
+
         let (fieldobj, none, libra) = offsets.portraits;
         let (subscreen, cards_entry, symbols_entry) = offsets.noise_art;
         let noise_cards_file = archive_entry(cart.file(subscreen), cards_entry).unwrap_or_default();
@@ -1252,6 +1309,7 @@ impl Assets {
                 .1
                 .map(|entry| battle_server_card(cart.file(BATTLE_SERVER_CARDS.0), entry)),
             servers,
+            archives,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
             version_icon: version_icon(cart.rom()),
             title_marks: MAIN_MENU_STARS
@@ -1386,6 +1444,17 @@ impl Assets {
     /// Meteor Server one, 80x48.
     pub fn access_card(&self, meteor: bool) -> Option<&Picture> {
         self.brother_cards.get(if meteor { METEOR_ACCESS_CARD } else { SATELLITE_ACCESS_CARD })
+    }
+
+    /// The 30 Transformation Archives, in ID order; empty if the cart's
+    /// files don't decode.
+    pub fn archives(&self) -> &[Archive] {
+        &self.archives
+    }
+
+    /// The archive with ID `id`, if it is one of the 30.
+    pub fn archive(&self, id: u16) -> Option<&Archive> {
+        self.archives.iter().find(|a| a.id == id)
     }
 
     /// Server `server`'s 35 cards (1-56), row by row.
@@ -1877,6 +1946,17 @@ mod tests {
         let lv1 = assets.server_cards(1).unwrap();
         assert_eq!(&lv1[..2], &[0x0ac, 0x015]);
         assert!(assets.server_cards(0).is_none() && assets.server_cards(57).is_none());
+        // The 30 Transformation Archives (RE notes
+        // data/transformation_archive.tsv): TaurusF1 first, CorvusF3 last.
+        let archives = assets.archives();
+        assert_eq!(archives.len(), NUM_ARCHIVES);
+        let first = &archives[0];
+        assert_eq!((first.id, first.noise, first.level()), (0x3004, 7, 0));
+        assert_eq!(&first.cards[..5], &[0x002, 0x002, 0x002, 0x002, 0x009]);
+        let last = &archives[NUM_ARCHIVES - 1];
+        assert_eq!((last.id, last.noise, last.level(), last.cards[29]), (0x3021, 2, 2, 0x0a4));
+        assert_eq!(assets.archive(0x3010).map(|a| (a.noise, a.cards[29])), Some((4, 0x150)), "GeminiF1");
+        assert!(archives.iter().all(|a| a.name.ends_with(['1', '2', '3', '１', '２', '３'])), "{:?}", archives.iter().map(|a| &a.name).collect::<Vec<_>>());
         for server in 1..=56 {
             for &id in assets.server_cards(server).unwrap() {
                 let picture = assets.standard_size_picture(id as usize);

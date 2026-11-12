@@ -358,6 +358,9 @@ const FOLDER_TAGS: usize = 0x4e;
 const FOLDER_DEFAULT: usize = 0x50;
 const NO_SLOT: u8 = 0xff;
 pub const NUM_FOLDERS: usize = 4;
+/// The folders that can hold a Transformation Archive: the three
+/// customizable ones, not Folder 4 (XtraFldr).
+pub const NUM_ARCHIVE_FOLDERS: usize = 3;
 /// The Brothers' folders follow the save's own in the folder numbering:
 /// profile +0x604, 30 card IDs copied from the sender's equipped folder,
 /// with no name, default card or tag cards.
@@ -512,8 +515,11 @@ pub const NUM_NOISE_SLOTS: usize = 5;
 pub const NUM_NOISE_CARDS: u16 = 100;
 pub const NO_NOISE_CARD: u16 = NUM_NOISE_CARDS;
 
-/// A folder entry's uneditable flag (+2 of the entry, before the
-/// folders): a folder with it set isn't held to the folder rules.
+/// The folder entries (4 bytes each, before the folders): the folder's
+/// ID, then its Transformation Archive ID (0 none). A folder whose +2 isn't
+/// 0 can't be edited and isn't held to the folder rules; an ID from
+/// 0x3000-0x303f also swaps in that ROM folder (`Folder_SetArchive`), the
+/// save's cards staying under it.
 const FOLDER_ENTRIES: usize = 0xb24;
 
 /// A profile's text fields.
@@ -1239,6 +1245,22 @@ impl Save {
     pub fn set_folder_checked(&mut self, folder: usize, checked: bool) {
         put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, if checked { 0 } else { 1 });
         self.edited = true;
+    }
+
+    /// The folder entry's +2 as stored: 0, a Transformation Archive ID
+    /// (0x3004-0x3021), or the 1 the "Mark as Transformation Archive
+    /// folder" tick writes.
+    pub fn folder_archive(&self, folder: usize) -> u16 {
+        u16_at(&self.data, FOLDER_ENTRIES + folder * 4 + 2)
+    }
+
+    /// Put archive `id` on the folder, or take it off with 0. Only the
+    /// three customizable folders can hold one (`func_0202c958`).
+    pub fn set_folder_archive(&mut self, folder: usize, id: u16) {
+        if folder < NUM_ARCHIVE_FOLDERS {
+            put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, id);
+            self.edited = true;
+        }
     }
 
     /// How many of the equipped abilities are among `ids`.
@@ -3389,6 +3411,12 @@ mod tests {
         assert!(tango_gamesupport_common_dataview::build::folder_violations(&save, &NoAssets).is_empty(), "may be short");
         let limits = tango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 1);
         assert_eq!(limits.mega_limit, Some(7), "the flag is the folder's own");
+        assert_eq!(save.folder_archive(2), 1);
+        save.set_folder_archive(2, 0x3010);
+        assert_eq!(save.folder_archive(2), 0x3010);
+        assert!(!save.folder_checked(2), "an archive is unchecked too");
+        save.set_folder_archive(3, 0x3010);
+        assert_eq!(save.folder_archive(3), 0, "Folder 4 holds none");
         save.set_folder_checked(2, true);
         assert!(save.folder_checked(2));
         assert!(matches!(

@@ -2,6 +2,7 @@
 //! - Records: the boss times behind the Galaxy Advances' damage
 //!   ([`crate::boss_records`]).
 //! - Items: the Sub Cards' counts and the Opponent Noise records.
+//! - Transformation Archive: which archive each customizable folder holds.
 //! - Cheat Flags: a dropdown for each of the six checks the game's
 //!   anti-cheat combines ([`SaveCheck`]), and one for the owner key of
 //!   Crimson Meteor and Acid Arrest ([`Save::set_owner_keys`]), which
@@ -20,12 +21,12 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
+    SetFolderArchive, SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
     SetSaveCheck, SetSubCardCount,
 };
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{
-    Save, SaveCheck, MAX_SUB_CARD_COUNT, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
+    Save, SaveCheck, MAX_SUB_CARD_COUNT, NUM_ARCHIVE_FOLDERS, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
 };
 use unic_langid::LanguageIdentifier;
 
@@ -45,8 +46,10 @@ const NUMBER_WIDTH: f32 = 80.0;
 pub(crate) const RECORDS: u8 = 0;
 const ITEMS: u8 = 1;
 const CHEAT_FLAGS: u8 = 2;
+const TRANSFORMATION_ARCHIVE: u8 = 3;
 
-/// The bar's section pills: Records, Items, then Cheat Flags.
+/// The bar's section pills: Records, Items, Transformation Archive, then
+/// Cheat Flags.
 pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Action> {
     // The tab pill's look at the bar's buttons' height (padding 4, not the
     // tab strip's 6), so the sections don't make the bar taller.
@@ -65,6 +68,7 @@ pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Actio
         .spacing(6.0)
         .push(pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS))
         .push(pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS))
+        .push(pill(Icon::Layers, t!(lang, "sf3-misc-transformation-archive"), TRANSFORMATION_ARCHIVE))
         .push(pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS))
         .into()
 }
@@ -359,9 +363,91 @@ fn items<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, edit: Op
         .into()
 }
 
+const ARCHIVE_WIDTH: f32 = 220.0;
+
+/// An archive's name, from the cart, else its ID.
+fn archive_name(cart: Option<&rom::Assets>, id: u16) -> String {
+    cart.and_then(|c| c.archive(id))
+        .map(|a| a.name.clone())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| format!("0x{id:04X}"))
+}
+
+/// Each customizable folder's archive: a dropdown of None and the 30
+/// archives while editing (plus "Locked, no archive" when the entry holds
+/// another value, as the Folder tab's tick writes), then the Noise form
+/// the archive fights in and, for F2 and F3, the base HP the game wants
+/// before it lets you put it on.
+fn transformation_archives<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    editing: bool,
+) -> Element<'a, Action> {
+    let ids: Vec<u16> = match cart.map(|c| c.archives()).filter(|a| !a.is_empty()) {
+        Some(archives) => archives.iter().map(|a| a.id).collect(),
+        None => (0..rom::NUM_ARCHIVES as u16).map(|k| rom::FIRST_ARCHIVE_ID + k).collect(),
+    };
+    let rows = (0..NUM_ARCHIVE_FOLDERS)
+        .map(|folder| {
+            let held = save.folder_archive(folder);
+            let archive = cart.and_then(|c| c.archive(held));
+            let known = held == 0 || ids.contains(&held);
+            let mut labels = vec![t!(lang, "sf3-archive-none")];
+            labels.extend(ids.iter().map(|&id| archive_name(cart, id)));
+            let locked = t!(lang, "sf3-archive-locked", value = format!("0x{held:04X}"));
+            let selected = match ids.iter().position(|&id| id == held) {
+                Some(i) => i + 1,
+                None if held == 0 => 0,
+                None => {
+                    labels.push(locked.clone());
+                    labels.len() - 1
+                }
+            };
+            let value: Element<'a, Action> = if editing {
+                let ids = ids.clone();
+                edit_choice(labels, selected, Length::Fixed(ARCHIVE_WIDTH), move |i| {
+                    match i {
+                        0 => Action::Game(Arc::new(SetFolderArchive(folder, 0))),
+                        i if i <= ids.len() => Action::Game(Arc::new(SetFolderArchive(folder, ids[i - 1]))),
+                        // "Locked, no archive": as it is.
+                        _ => Action::Game(Arc::new(Unchanged)),
+                    }
+                })
+            } else {
+                text(labels[selected].clone()).size(TEXT_BODY).width(Length::Fixed(ARCHIVE_WIDTH)).into()
+            };
+            let mut notes: Vec<String> = Vec::new();
+            if let Some(archive) = archive {
+                notes.push(t!(lang, "sf3-archive-noise", noise = noise_label(lang, archive.noise)));
+                if save.base_hp() < archive.min_base_hp() {
+                    notes.push(t!(
+                        lang,
+                        "sf3-archive-hp",
+                        needed = archive.min_base_hp() as i64,
+                        hp = save.base_hp() as i64
+                    ));
+                }
+            } else if !known {
+                notes.push(t!(lang, "sf3-archive-locked-note"));
+            }
+            row![
+                text(crate::folders::name(lang, save, folder)).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)),
+                value,
+                text(notes.join(" · ")).size(TEXT_CAPTION).style(muted_text_style).width(Fill),
+            ]
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
+        })
+        .collect();
+    section(t!(lang, "sf3-archive-title"), t!(lang, "sf3-archive-hint"), rows)
+}
+
 pub fn render<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, section: u8, boss: usize) -> Element<'a, Action> {
     match save_of(loaded) {
         Some(save) if section == CHEAT_FLAGS => settings(lang, save, false),
+        Some(save) if section == TRANSFORMATION_ARCHIVE => transformation_archives(lang, save, cart_of(loaded), false),
         Some(save) if section == RECORDS => crate::boss_records::render(lang, loaded, save, cart_of(loaded), boss, None),
         Some(save) => items(lang, loaded, save, None),
         None => placeholder(t!(lang, "save-empty")),
@@ -376,6 +462,7 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
     };
     let body = match state.misc_section {
         CHEAT_FLAGS => settings(lang, save, true),
+        TRANSFORMATION_ARCHIVE => transformation_archives(lang, save, cart_of(loaded), true),
         // Scrolls its rows itself, keeping the times pane in view.
         RECORDS => return crate::boss_records::render(lang, loaded, save, cart_of(loaded), state.misc_boss, Some(edit)),
         _ => items(lang, loaded, save, Some(edit)),

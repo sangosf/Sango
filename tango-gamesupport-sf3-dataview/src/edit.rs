@@ -128,6 +128,20 @@ impl GameEdit for SetFolderChecked {
     }
 }
 
+/// Put a Transformation Archive on a folder, or take it off with 0
+/// ([`Save::set_folder_archive`]).
+#[derive(Debug)]
+pub struct SetFolderArchive(pub usize, pub u16);
+
+impl GameEdit for SetFolderArchive {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_folder_archive(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Equip a folder ([`Save::set_equipped_folder`]).
 #[derive(Debug)]
 pub struct EquipFolder(pub usize);
