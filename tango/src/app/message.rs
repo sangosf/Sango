@@ -17,9 +17,14 @@ impl Tab {
     /// scanner-backed tabs, it must discard the same-key loaded bundle so
     /// staged save edits and already-decoded ROM/patch assets are rebuilt
     /// from the newly scanned disk state.
-    pub(super) fn rescan_followup(self) -> Option<RescanFollowup> {
+    /// Only a click on Play while already on it reloads: coming back to
+    /// Play from another tab (Settings, Replays, Patches) keeps the
+    /// loaded save as it was, staged edits and the viewer's state with
+    /// it, and only re-validates it against the scan.
+    pub(super) fn rescan_followup(self, from: Tab) -> Option<RescanFollowup> {
         match self {
-            Self::Play => Some(RescanFollowup::ForceRebuildLoaded),
+            Self::Play if from == Self::Play => Some(RescanFollowup::ForceRebuildLoaded),
+            Self::Play => Some(RescanFollowup::Refresh),
             Self::Replays => Some(RescanFollowup::RefreshAndReplayStats),
             Self::Patches => Some(RescanFollowup::Refresh),
             Self::Settings => None,

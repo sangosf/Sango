@@ -73,6 +73,7 @@ impl App {
             Message::Quit => self.quit(),
             Message::Exit => iced::exit(),
             Message::TabSelected(t) => {
+                let from = self.tab;
                 self.tab = t;
                 // A tab switch unmounts the input settings pane's capture
                 // wrapper, so key/button releases stop arriving — drop the
@@ -87,13 +88,16 @@ impl App {
                 // the tab you are already on is what a user reaches for
                 // when they have just dropped a file in, and it is the
                 // only gesture left that means "look again".
-                // Play additionally throws away the loaded bundle after
-                // the scan, even when the selected paths did not change:
-                // the click is an explicit reload from disk, including
-                // discarding staged edits and rebuilding ROM/patch assets.
+                // A click on Play while already on Play additionally
+                // throws away the loaded bundle after the scan, even when
+                // the selected paths did not change: the click is an
+                // explicit reload from disk, including discarding staged
+                // edits and rebuilding ROM/patch assets. Coming back to
+                // Play from another tab only re-validates it, so the save
+                // viewer/editor stays as it was left.
                 // Settings doesn't read the scanners, so skip it there.
                 if !self.is_rescanning() {
-                    if let Some(followup) = t.rescan_followup() {
+                    if let Some(followup) = t.rescan_followup(from) {
                         return self.rescan_off_thread(followup);
                     }
                 }

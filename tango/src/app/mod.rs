@@ -380,8 +380,11 @@ mod tests {
 
     #[test]
     fn clicking_play_forces_the_loaded_selection_to_be_rebuilt() {
-        assert_eq!(Tab::Play.rescan_followup(), Some(RescanFollowup::ForceRebuildLoaded));
-        assert_eq!(Tab::Patches.rescan_followup(), Some(RescanFollowup::Refresh));
-        assert_eq!(Tab::Settings.rescan_followup(), None);
+        assert_eq!(Tab::Play.rescan_followup(Tab::Play), Some(RescanFollowup::ForceRebuildLoaded));
+        // Coming back from another tab keeps the loaded save.
+        assert_eq!(Tab::Play.rescan_followup(Tab::Settings), Some(RescanFollowup::Refresh));
+        assert_eq!(Tab::Play.rescan_followup(Tab::Replays), Some(RescanFollowup::Refresh));
+        assert_eq!(Tab::Patches.rescan_followup(Tab::Play), Some(RescanFollowup::Refresh));
+        assert_eq!(Tab::Settings.rescan_followup(Tab::Play), None);
     }
 }
