@@ -611,6 +611,18 @@ fn server_preview<'a>(cart: Option<&rom::Assets>, server: u8, zoom: u32) -> Elem
     .into()
 }
 
+/// [`server_preview`]'s size in logical pixels: 5 by 7 Standard card
+/// pictures at its scale.
+fn server_preview_size(zoom: u32) -> (f32, f32) {
+    let times = zoom * if widgets::pixel_scale() >= 1.625 { 2 } else { 1 };
+    let scale = times as f32 / widgets::pixel_scale();
+    let (w, h) = rom::CARD_PICTURE_SIZE;
+    (
+        (w as usize * SERVER_COLUMNS) as f32 * scale,
+        (h as usize * rom::SERVER_ROWS) as f32 * scale,
+    )
+}
+
 /// A card on the Brother screen for `profile`: `pictures` (if any) beside
 /// `lines`. Its Noise form sits over the top right corner (a picker while
 /// `editing`, else its name) and, while `editing`, a pen button that opens
@@ -1498,11 +1510,26 @@ fn server_screen<'a>(lang: &'a LanguageIdentifier, cart: Option<&'a rom::Assets>
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    // The cards in the middle of the window, under the header.
-    column![
-        container(header).width(Fill).padding(style::HEADER_PADDING),
-        container(server_preview(cart, server, 2)).center(Fill).padding(16),
-    ]
+    // The cards in the middle of the window, under the header; when they
+    // don't fit (a big UI scale), they scroll both ways instead.
+    const PAD: f32 = 16.0;
+    let cards = iced::widget::responsive(move |size| {
+        let (w, h) = server_preview_size(2);
+        let (w, h) = (w + 2.0 * PAD, h + 2.0 * PAD);
+        let scrollbar = iced::widget::scrollable::Scrollbar::new();
+        iced::widget::scrollable(
+            container(server_preview(cart, server, 2))
+                .padding(PAD)
+                .center_x(Length::Fixed(w.max(size.width)))
+                .center_y(Length::Fixed(h.max(size.height))),
+        )
+        .direction(iced::widget::scrollable::Direction::Both { vertical: scrollbar, horizontal: scrollbar })
+        .style(widgets::chunky_scrollable)
+        .width(Fill)
+        .height(Fill)
+        .into()
+    });
+    column![container(header).width(Fill).padding(style::HEADER_PADDING), cards]
     .width(Fill)
     .height(Fill)
     .into()
