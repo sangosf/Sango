@@ -79,8 +79,8 @@ fn card_hover<'a>(loaded: &'a OpenSave, card: u16, width: f32, height: f32) -> E
 }
 
 /// The gap between a set's four pictures, across and down, in screen
-/// pixels: the Overview's Folder strip's gap (2 at 100%, 3 at
-/// 125%-150%, 4 from 175%).
+/// pixels: the Overview's Folder strip's gap (3 up to 125%, 4 at
+/// 150%-175%, 5 from 200%).
 fn art_gap_px() -> u32 {
     (folder::strip_gap() * widgets::pixel_scale()).round() as u32
 }
