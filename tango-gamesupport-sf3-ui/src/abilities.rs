@@ -225,8 +225,10 @@ pub(crate) fn ability_card<'a>(cart: &rom::Assets, half: bool) -> Option<Element
     })
 }
 
-/// "n / 20" and the P values against the Link Power, red when over.
-fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+/// The header's parts, each of which wraps to the next line whole: the
+/// title with "n / 20", then the P values against the Link Power (red
+/// when over).
+fn title_parts<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> [Element<'a, Action>; 2] {
     let equipped = packed(save);
     let used = total_p(cart, &equipped);
     let capacity = save.computed_link_power() as u32;
@@ -251,21 +253,24 @@ fn captions<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> E
     } else {
         wave.into()
     };
-    row![
-        caption_on_baseline(limit_caption(
-            t!(
-                lang,
-                "ability-edit-count",
-                count = equipped.len() as i64,
-                limit = NUM_ABILITY_SLOTS as i64
-            ),
-            false
-        )),
-        baseline_row([text(t!(lang, "ability-link-power")).size(TEXT_BODY).into(), caption_on_baseline(wave)]).spacing(6),
+    [
+        baseline_row([
+            text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(),
+            caption_on_baseline(limit_caption(
+                t!(
+                    lang,
+                    "ability-edit-count",
+                    count = equipped.len() as i64,
+                    limit = NUM_ABILITY_SLOTS as i64
+                ),
+                false,
+            )),
+        ])
+        .into(),
+        baseline_row([text(t!(lang, "ability-link-power")).size(TEXT_BODY).into(), caption_on_baseline(wave)])
+            .spacing(6)
+            .into(),
     ]
-    .spacing(12)
-    .align_y(Alignment::Start)
-    .into()
 }
 
 /// The read-only tab: the equipped abilities, one row each, the way the
@@ -275,7 +280,9 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         return placeholder(t!(lang, "save-empty"));
     };
     let header = container(
-        baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]),
+        tango_gamesupport_common_ui::editor::view::wrap_bar()
+            .spacing(12.0)
+            .extend(title_parts(lang, save, cart)),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
@@ -375,7 +382,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         _ => Action::Game(Arc::new(Unchanged)),
     });
     let header = tango_gamesupport_common_ui::editor::view::wrap_bar()
-        .push(baseline_row([text(t!(lang, "ability-edit-abilities")).size(TEXT_BODY).into(), captions(lang, save, cart)]))
+        .spacing(12.0)
+        .extend(title_parts(lang, save, cart))
         // The note's text wraps before anything moves to another line.
         .push_end_shrink(program_note(lang, save, cart), 140.0)
         .push_end(clear_all_button(lang, set(vec![])));
