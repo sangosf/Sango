@@ -42,12 +42,14 @@ const FILE_REGIONS: [usize; 2] = [0x0, 0xf500];
 const SMALL_REGIONS: [usize; 2] = [0xef00, 0x1e400];
 const SMALL_SIZE: usize = 0x50;
 
-/// The play time in the small region: a u32 count of 1/30 s ticks
-/// (RJ US `0x021002a8`). The tick (ITCM `func_01ff8000`) stops it at
-/// [`MAX_PLAY_TIME`]; the clock (`func_020091e4`) splits it into hours
-/// (108000 ticks), minutes (1800) and seconds (30).
+/// The play time in the small region: a u32 count of 1/60 s ticks
+/// (RJ US `0x021002a8`, +1 per frame). The tick (ITCM `func_01ff8000`)
+/// stops it at [`MAX_PLAY_TIME`], 999:59:59.99. The menu's status page
+/// (ov003 `func_ov003_0212cfb4`) reads it through `func_02009170`, which
+/// splits it into hours (216000 ticks), minutes (3600), seconds (60), and
+/// shows only hours and minutes; anything past the cap reads 999:59.
 const PLAY_TIME: usize = 0x44;
-pub const PLAY_TIME_TICKS_PER_SECOND: u32 = 30;
+pub const PLAY_TIME_TICKS_PER_SECOND: u32 = 60;
 pub const MAX_PLAY_TIME: u32 = 0xcdfe5ff;
 
 /// The main menu's 8 stars, as the title screen (ov012, RJ US
@@ -1089,7 +1091,7 @@ impl Save {
         self.version
     }
 
-    /// The play time in 1/30 s ticks, if the small region reads.
+    /// The play time in 1/60 s ticks, if the small region reads.
     pub fn play_time(&self) -> Option<u32> {
         self.small.as_ref().map(|small| u32_at(small, PLAY_TIME))
     }

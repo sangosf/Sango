@@ -1553,7 +1553,7 @@ const HP_MEMORY_FIELD_KEY: u32 = 0x2800;
 
 /// The play time fields' keys: hours, minutes, seconds.
 const PLAY_TIME_FIELD_KEY: u32 = 0x2810;
-/// The clock's top hour: [`MAX_PLAY_TIME`] ticks are 1999:59:59.
+/// The clock's top hour: [`MAX_PLAY_TIME`] ticks are 999:59:59.99.
 const MAX_PLAY_HOURS: u32 = MAX_PLAY_TIME / (3600 * PLAY_TIME_TICKS_PER_SECOND);
 /// A lit star, the title screen's gold.
 const STAR_LIT: iced::Color = iced::Color::from_rgb(0.97, 0.78, 0.19);
@@ -1566,39 +1566,28 @@ pub(crate) fn bar_controls<'a>(lang: &LanguageIdentifier, save: &Save, edit: Opt
     if let Some(ticks) = save.play_time() {
         let per_hour = 3600 * PLAY_TIME_TICKS_PER_SECOND;
         let per_minute = 60 * PLAY_TIME_TICKS_PER_SECOND;
-        let (h, m, s) = (
-            ticks / per_hour,
-            ticks % per_hour / per_minute,
-            ticks % per_minute / PLAY_TIME_TICKS_PER_SECOND,
-        );
+        // Hours and minutes, as the game's menu shows it (no seconds).
+        let (h, m) = (ticks / per_hour, ticks % per_hour / per_minute);
         let label = caption(t!(lang, "sf3-play-time"));
         let clock: Element<'a, Action> = match edit {
             Some(edit) => {
-                // Each field keeps the other two and the ticks under a second.
+                // Each field keeps the other and the ticks under a minute.
                 let set = move |part: usize| {
                     move |v: u32| {
-                        let (mut h, mut m, mut s) = (h, m, s);
-                        match part {
-                            0 => h = v,
-                            1 => m = v,
-                            _ => s = v,
-                        }
-                        let ticks = h * per_hour + m * per_minute + s * PLAY_TIME_TICKS_PER_SECOND + ticks % PLAY_TIME_TICKS_PER_SECOND;
-                        Action::Game(Arc::new(SetPlayTime(ticks)))
+                        let (h, m) = if part == 0 { (v, m) } else { (h, v) };
+                        Action::Game(Arc::new(SetPlayTime(h * per_hour + m * per_minute + ticks % per_minute)))
                     }
                 };
                 row![
                     edit_number_field(PLAY_TIME_FIELD_KEY, h, MAX_PLAY_HOURS, edit, Length::Fixed(64.0), set(0)),
                     text(":").size(TEXT_BODY),
                     crate::boss_records::two_digit_field(PLAY_TIME_FIELD_KEY + 1, m, 59, edit, set(1)),
-                    text(":").size(TEXT_BODY),
-                    crate::boss_records::two_digit_field(PLAY_TIME_FIELD_KEY + 2, s, 59, edit, set(2)),
                 ]
                 .spacing(4)
                 .align_y(Alignment::Center)
                 .into()
             }
-            None => text(format!("{h}:{m:02}:{s:02}")).size(TEXT_BODY).into(),
+            None => text(format!("{h}:{m:02}")).size(TEXT_BODY).into(),
         };
         let time = row![label, clock].spacing(8).align_y(Alignment::Center);
         bar = bar.push(iced::widget::tooltip(
