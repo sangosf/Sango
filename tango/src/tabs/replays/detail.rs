@@ -292,64 +292,81 @@ pub(super) fn replay_detail<'a>(
             // read as one block (matches the patches detail-card
             // density at .spacing(3)), with the outer column still
             // breathing at .spacing(6) between sections.
-            column![
-                text(format!("{parent_str}{filename}"))
-                    .size(TEXT_CAPTION)
-                    .style(widgets::muted_text_style),
-                text(ts_str).size(TEXT_CAPTION).style(widgets::muted_text_style),
-                {
-                    let family = r
-                        .local_side()
-                        .and_then(|s| s.game_info.as_ref())
-                        .map(|g| g.rom_family.clone())
-                        .unwrap_or_default();
-                    let type_name = crate::library::game::match_type_name(
-                        lang,
-                        &family,
-                        md.match_type as u8,
-                        md.match_subtype as u8,
-                    );
-                    // "Triple (2 rounds)" for a replay whose telemetry
-                    // analysis is cached — a recording doesn't say how
-                    // many rounds it holds. Just "Triple" otherwise.
-                    let value = match state.stats.get(&r.path).and_then(|s| s.round_count) {
-                        Some(n) => {
-                            let rounds = t!(lang, "replays-round-count", count = n as i64);
-                            format!("{type_name} · {rounds}")
-                        }
-                        None => type_name,
-                    };
-                    row![
-                        text(t!(lang, "replays-match-type"))
-                            .size(TEXT_CAPTION)
-                            .style(widgets::muted_text_style),
-                        text(value).size(TEXT_CAPTION),
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center)
-                },
-                // Duration row, matching the match-type styling.
-                // Value fills in once the lazy stats worker has
-                // tallied the tick count for this path; em-dash
-                // placeholder until then so the row doesn't pop
-                // into existence.
-                row![
-                    text(t!(lang, "replays-duration"))
+            // The metadata block, with the HP graph toggle at the pane's
+            // bottom-right corner, right above the graph it hides.
+            row![
+                column![
+                    text(format!("{parent_str}{filename}"))
                         .size(TEXT_CAPTION)
                         .style(widgets::muted_text_style),
-                    text(
-                        state
-                            .stats
-                            .get(&r.path)
-                            .map(|s| crate::session::format_tick(s.tick_count))
-                            .unwrap_or_else(|| "—".to_string())
-                    )
-                    .size(TEXT_CAPTION),
+                    text(ts_str).size(TEXT_CAPTION).style(widgets::muted_text_style),
+                    {
+                        let family = r
+                            .local_side()
+                            .and_then(|s| s.game_info.as_ref())
+                            .map(|g| g.rom_family.clone())
+                            .unwrap_or_default();
+                        let type_name = crate::library::game::match_type_name(
+                            lang,
+                            &family,
+                            md.match_type as u8,
+                            md.match_subtype as u8,
+                        );
+                        // "Triple (2 rounds)" for a replay whose telemetry
+                        // analysis is cached — a recording doesn't say how
+                        // many rounds it holds. Just "Triple" otherwise.
+                        let value = match state.stats.get(&r.path).and_then(|s| s.round_count) {
+                            Some(n) => {
+                                let rounds = t!(lang, "replays-round-count", count = n as i64);
+                                format!("{type_name} · {rounds}")
+                            }
+                            None => type_name,
+                        };
+                        row![
+                            text(t!(lang, "replays-match-type"))
+                                .size(TEXT_CAPTION)
+                                .style(widgets::muted_text_style),
+                            text(value).size(TEXT_CAPTION),
+                        ]
+                        .spacing(6)
+                        .align_y(Alignment::Center)
+                    },
+                    // Duration row, matching the match-type styling.
+                    // Value fills in once the lazy stats worker has
+                    // tallied the tick count for this path; em-dash
+                    // placeholder until then so the row doesn't pop
+                    // into existence.
+                    row![
+                        text(t!(lang, "replays-duration"))
+                            .size(TEXT_CAPTION)
+                            .style(widgets::muted_text_style),
+                        text(
+                            state
+                                .stats
+                                .get(&r.path)
+                                .map(|s| crate::session::format_tick(s.tick_count))
+                                .unwrap_or_else(|| "—".to_string())
+                        )
+                        .size(TEXT_CAPTION),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
                 ]
-                .spacing(6)
-                .align_y(Alignment::Center),
+                .spacing(3)
+                .width(Fill),
+                {
+                    // Lucide's chart-bar, which this icon set still carries under
+                    // its older name.
+                    let tip = if state.hp_hidden {
+                        t!(lang, "replays-hp-graph-show")
+                    } else {
+                        t!(lang, "replays-hp-graph-hide")
+                    };
+                    widgets::icon_button(Icon::BarChartHorizontal, tip, Message::ToggleHpGraph, STANDARD_PADDING)
+                },
             ]
-            .spacing(3),
+            .spacing(6)
+            .align_y(Alignment::End),
         ]
         .spacing(6),
     )
@@ -452,7 +469,11 @@ pub(super) fn replay_detail<'a>(
         .into()
     };
 
-    let panes = column![title_pane, hp_pane, matchup_pane]
+    // Hidden, the graph's pane leaves the column outright, so the save
+    // view below (the column's one Fill child) takes its height.
+    let panes = column![title_pane]
+        .push((!state.hp_hidden).then_some(hp_pane))
+        .push(matchup_pane)
         .spacing(style::PANE_GAP)
         .width(Fill);
     // Selection entrance: the detail rises up into place. Widened, only

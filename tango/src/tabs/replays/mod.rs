@@ -37,6 +37,9 @@ pub enum Message {
     /// link code, game, patch, date, file path) — see
     /// [`search_haystack`].
     SearchChanged(String),
+    /// The title pane's HP graph toggle: hide the graph (the save view
+    /// takes its room) or bring it back.
+    ToggleHpGraph,
     /// User toggled the "show incomplete" checkbox in the top
     /// filter row. Off by default — incomplete replays (the
     /// recorded stream didn't reach `END_OF_REPLAY`) are hidden
@@ -154,6 +157,9 @@ pub struct ReplaysState {
     /// the panes beside it. Flipped by the save view's own widen button;
     /// for this run of the app only.
     pub build_wide: bool,
+    /// The HP graph pane is hidden and the save view takes its height.
+    /// Flipped from the title pane; for this run of the app only.
+    pub hp_hidden: bool,
     /// Path the cached `loaded` was built for. Used to invalidate the
     /// cache when the selection changes.
     pub loaded_cache_path: Option<std::path::PathBuf>,
@@ -465,6 +471,10 @@ impl ReplaysState {
                     .expect("availability checked above");
                     data.editor.restart_view_entrance(data.state.as_mut());
                 }
+                None
+            }
+            Message::ToggleHpGraph => {
+                self.hp_hidden = !self.hp_hidden;
                 None
             }
             Message::RevealReplay(p) => Some(Effect::RevealPath(p)),
