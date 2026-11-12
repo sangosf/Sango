@@ -18,7 +18,7 @@
 //! `docs/card_art.md`. The game's lists draw no per-card icon, so a
 //! card's icon is its picture, scaled down.
 
-use crate::save::Version;
+use crate::save::{MainMenuStar, Version, MAIN_MENU_STARS};
 use tango_gamesupport_common_dataview::nds;
 use tango_gamesupport_common_dataview::rom::ChipClass;
 
@@ -783,6 +783,46 @@ fn menu_sprite_placed(
     Some((img, (-left, -top)))
 }
 
+/// A title screen mark (ov012 RJ US `0x0212e3e0` on sets each one's
+/// animation): the stars are the language's `title_local.bin` entry 3,
+/// animations S COMP 0, M COMP 1, G COMP 2, SS 3, AJ 4, Σ 5, Rogue 7
+/// (gold palette 0 on the top row, silver 1 on the bottom, from the
+/// animations); the version emblem is `title.bin` entry 17, animation 0.
+fn title_mark(cart: &nds::Cart, offsets: &Offsets, star: MainMenuStar) -> Option<Picture> {
+    let (data, animation) = match star {
+        MainMenuStar::Emblem => (archive_entry(cart.file("/datbin/com/title.bin"), 17)?, 0),
+        star => {
+            let local = offsets.marks.0.replace("subscreen_local", "title_local");
+            let animation = match star {
+                MainMenuStar::StandardComplete => 0,
+                MainMenuStar::MegaComplete => 1,
+                MainMenuStar::GigaComplete => 2,
+                MainMenuStar::Sirius => 3,
+                MainMenuStar::AceJoker => 4,
+                MainMenuStar::Sigma => 5,
+                _ => 7,
+            };
+            (archive_entry(cart.file(&local), 3)?, animation)
+        }
+    };
+    let (cell, palette) = first_cell(&data, animation)?;
+    menu_sprite_placed(&data, 0, cell, palette).map(|(img, _)| img)
+}
+
+/// A menu sprite file's animation (the section at header word 2: u32
+/// count, then a u32 offset per animation from the section; 4-byte steps
+/// of u8 cell, u8 duration, u8 flags, u8 palette): its first step's cell
+/// and palette.
+fn first_cell(data: &[u8], animation: usize) -> Option<(usize, usize)> {
+    let word = |at: usize| data.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let section = word(8)?;
+    if animation >= word(section)? {
+        return None;
+    }
+    let step = section + word(section + 4 + 4 * animation)?;
+    Some((*data.get(step)? as usize, *data.get(step + 3)? as usize))
+}
+
 /// The folder screen's card panel (the language's `subscreen_local.bin`
 /// entry 0, cell 0, frame 0; ov112 resource slot 0x1e), whose palette is
 /// the card's frame style: 6 for a Black Ace Brother's card, 9 for a Red
@@ -923,6 +963,9 @@ pub struct Assets {
     joker_program: String,
     /// The cart's version and its DS menu icon.
     version_icon: Option<(Version, image::RgbaImage)>,
+    /// The title screen's marks, in [`MAIN_MENU_STARS`] order
+    /// ([`title_mark`]).
+    title_marks: Vec<Option<Picture>>,
     boss_records: Vec<BossRecord>,
     ga_time_limits: [u32; NUM_GA_TIME_LIMITS],
     /// By row: the boss record it reads (0 none) and its 12 values.
@@ -1211,6 +1254,10 @@ impl Assets {
             servers,
             joker_program: ability_names.get(JOKER_PROGRAM_NAME).cloned().unwrap_or_default(),
             version_icon: version_icon(cart.rom()),
+            title_marks: MAIN_MENU_STARS
+                .iter()
+                .map(|&star| title_mark(&cart, offsets, star))
+                .collect(),
             boss_records,
             ga_time_limits,
             galaxy_advances,
@@ -1241,6 +1288,13 @@ impl Assets {
     }
 
     /// The cart's version and its DS menu icon, 32x32.
+    /// A title screen mark as the game draws it, if the cart's files
+    /// decode.
+    pub fn title_mark(&self, star: MainMenuStar) -> Option<&Picture> {
+        let at = MAIN_MENU_STARS.iter().position(|&s| s == star)?;
+        self.title_marks.get(at)?.as_ref()
+    }
+
     pub fn version_icon(&self) -> Option<(Version, &image::RgbaImage)> {
         self.version_icon.as_ref().map(|(v, icon)| (*v, icon))
     }
@@ -1909,6 +1963,16 @@ mod tests {
         assert_eq!((version, icon.dimensions()), (crate::save::Version::RedJoker, (32, 32)));
         let card = |id| assets.chip(id).unwrap();
         assert_eq!(card(0x001).name().as_deref(), Some("Cannon"));
+        // The title screen's marks: 32x32 stars, the 48x48 emblem; with
+        // SF3_TITLE_MARKS_OUT set, written there as PNGs.
+        for (i, &star) in crate::save::MAIN_MENU_STARS.iter().enumerate() {
+            let mark = assets.title_mark(star).unwrap();
+            let size = if star == crate::save::MainMenuStar::Emblem { 48 } else { 32 };
+            assert_eq!(mark.dimensions(), (size, size), "{star:?}");
+            if let Ok(dir) = std::env::var("SF3_TITLE_MARKS_OUT") {
+                mark.save(format!("{dir}/mark_{i}_{star:?}.png")).unwrap();
+            }
+        }
         // The Noise pictures, and with SF3_NOISE_ART_OUT set, written
         // there as PNGs to set beside the RE notes' tools/noise_art.py.
         for form in 0..NUM_NOISE_FORMS {

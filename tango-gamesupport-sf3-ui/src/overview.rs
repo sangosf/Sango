@@ -1561,7 +1561,12 @@ const STAR_LIT: iced::Color = iced::Color::from_rgb(0.97, 0.78, 0.19);
 /// The bar above the tabs on the Overview: the play time and the main
 /// menu's 8 stars, both editable while editing (the stars as toggles,
 /// each naming what lights it).
-pub(crate) fn bar_controls<'a>(lang: &LanguageIdentifier, save: &Save, edit: Option<&EditState>) -> Element<'a, Action> {
+pub(crate) fn bar_controls<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    edit: Option<&EditState>,
+) -> Element<'a, Action> {
     let mut bar = row![].spacing(16).align_y(Alignment::Center);
     if let Some(ticks) = save.play_time() {
         let per_hour = 3600 * PLAY_TIME_TICKS_PER_SECOND;
@@ -1597,18 +1602,17 @@ pub(crate) fn bar_controls<'a>(lang: &LanguageIdentifier, save: &Save, edit: Opt
         ));
     }
     let version = save.version();
-    let stars = MAIN_MENU_STARS.iter().map(|&star| -> Element<'a, Action> {
+    let mark = |star: MainMenuStar| -> Element<'a, Action> {
         let lit = save.main_menu_star(star);
-        let icon = lucide_icons::Icon::Star.widget().size(TEXT_BODY + 2.0);
-        let icon = if lit { icon.color(STAR_LIT) } else { icon.style(muted_text_style) };
+        let icon = title_mark(cart, star, lit);
         let inner: Element<'a, Action> = if edit.is_some() {
             iced::widget::button(icon)
                 .on_press(Action::Game(Arc::new(SetMainMenuStar(star, !lit))))
-                .padding(2)
+                .padding(0)
                 .style(widgets::flat)
                 .into()
         } else {
-            container(icon).padding(2).into()
+            container(icon).into()
         };
         iced::widget::tooltip(
             inner,
@@ -1616,15 +1620,75 @@ pub(crate) fn bar_controls<'a>(lang: &LanguageIdentifier, save: &Save, edit: Opt
             iced::widget::tooltip::Position::Bottom,
         )
         .into()
-    });
+    };
+    // The top row (gold), then the bottom row (silver), a gap between.
+    let marks_row = |bottom: bool| {
+        iced::widget::Row::with_children(
+            MAIN_MENU_STARS.iter().filter(|s| s.bottom_row() == bottom).map(|&s| mark(s)),
+        )
+        .spacing(2)
+        .align_y(Alignment::Center)
+    };
     let count = MAIN_MENU_STARS.iter().filter(|&&s| save.main_menu_star(s)).count();
     bar = bar.push(
-        row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
-            .extend(stars)
-            .spacing(2)
-            .align_y(Alignment::Center),
+        row![
+            caption(t!(lang, "sf3-main-menu-stars", count = count as i64)),
+            marks_row(false),
+            marks_row(true),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
     );
     bar.into()
+}
+
+/// Not obtained, a mark is drawn at this opacity.
+const MARK_DIMMED: f32 = 0.3;
+
+/// A title screen mark as the cart draws it (the stars 32x32, the version
+/// emblem cropped to its pixels), one screen pixel per sprite pixel,
+/// dimmed when not obtained; a plain star when the cart's files don't
+/// decode. Made once per picture and kept.
+fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit: bool) -> Element<'a, Action> {
+    use iced::widget::image;
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, (u32, u32, image::Handle)>>> = LazyLock::new(Default::default);
+    let Some(picture) = cart.and_then(|c| c.title_mark(star)) else {
+        let icon = lucide_icons::Icon::Star.widget().size(TEXT_BODY + 2.0);
+        let icon = if lit { icon.color(STAR_LIT) } else { icon.style(muted_text_style) };
+        return container(icon).padding(2).into();
+    };
+    let (w, h, handle) = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(picture.as_raw().clone())
+        .or_insert_with(|| {
+            let crop = opaque_crop(picture);
+            (crop.width(), crop.height(), image::Handle::from_rgba(crop.width(), crop.height(), crop.into_raw()))
+        })
+        .clone();
+    let scale = 1.0 / widgets::pixel_scale();
+    image(handle)
+        .width(Length::Fixed(w as f32 * scale))
+        .height(Length::Fixed(h as f32 * scale))
+        .filter_method(image::FilterMethod::Nearest)
+        .opacity(if lit { 1.0 } else { MARK_DIMMED })
+        .into()
+}
+
+/// A picture cut to the box of its non-transparent pixels.
+fn opaque_crop(picture: &rom::Picture) -> rom::Picture {
+    let opaque = |x: u32, y: u32| picture.get_pixel(x, y).0[3] != 0;
+    let (w, h) = picture.dimensions();
+    let xs: Vec<u32> = (0..w).filter(|&x| (0..h).any(|y| opaque(x, y))).collect();
+    let ys: Vec<u32> = (0..h).filter(|&y| (0..w).any(|x| opaque(x, y))).collect();
+    match (xs.first(), xs.last(), ys.first(), ys.last()) {
+        (Some(&l), Some(&r), Some(&t), Some(&b)) => {
+            ::image::imageops::crop_imm(picture, l, t, r - l + 1, b - t + 1).to_image()
+        }
+        _ => picture.clone(),
+    }
 }
 
 /// What lights a main menu star, with its flags.
