@@ -2,7 +2,7 @@
 
 use crate::rom;
 use crate::save::{
-    BrotherSlot, ProfileNumber, ProfileText, Save, SaveCheck, Version, FIRST_BROTHER_FOLDER, FOLDER_SIZE,
+    BrotherSlot, MainMenuStar, ProfileNumber, ProfileText, Save, SaveCheck, Version, FIRST_BROTHER_FOLDER, FOLDER_SIZE,
 };
 use tango_gamesupport_common_dataview::model::edit::{GameEdit, Invalidation};
 use tango_gamesupport_common_dataview::rom::{Assets, ChipClass};
@@ -16,6 +16,32 @@ impl GameEdit for SetSaveCheck {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
             save.set_check_clean(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set the play time in 1/30 s ticks ([`Save::set_play_time`]).
+#[derive(Debug)]
+pub struct SetPlayTime(pub u32);
+
+impl GameEdit for SetPlayTime {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_play_time(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Light a main menu star or put it out ([`Save::set_main_menu_star`]).
+#[derive(Debug)]
+pub struct SetMainMenuStar(pub MainMenuStar, pub bool);
+
+impl GameEdit for SetMainMenuStar {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_main_menu_star(self.0, self.1);
         }
         Invalidation::default()
     }

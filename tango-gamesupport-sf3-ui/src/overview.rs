@@ -22,11 +22,12 @@ use tango_gamesupport_common_ui::editor::view::tab_icon;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetHpMemories, SetMegaWeapon};
+use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetHpMemories, SetMainMenuStar, SetMegaWeapon, SetPlayTime};
 use tango_gamesupport_sf3_dataview::noise;
 use tango_gamesupport_sf3_dataview::rom::{self, FIRST_MEGA_WEAPON, NUM_MEGA_WEAPONS};
 use tango_gamesupport_sf3_dataview::save::{
-    BrotherSlot, Param, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_METEOR_SERVER, FOLDER_SIZE, HP_MEMORY_HP,
+    BrotherSlot, MainMenuStar, Param, ProfileText, Save, Version, FIRST_BROTHER_FOLDER, MAIN_MENU_STARS, MAX_PLAY_TIME,
+    PLAY_TIME_TICKS_PER_SECOND, FIRST_METEOR_SERVER, FOLDER_SIZE, HP_MEMORY_HP,
     MAX_HP_MEMORIES, NO_PURPOSE, NUM_FOLDERS, NUM_HP_MEMORY_KINDS,
 };
 use unic_langid::LanguageIdentifier;
@@ -1549,6 +1550,114 @@ const HP_MEMORY_LABEL_WIDTH: f32 = 220.0;
 /// Its number fields' keys (each field's own, for its emptied state),
 /// apart from the Brother pages' (profile * 8 + field).
 const HP_MEMORY_FIELD_KEY: u32 = 0x2800;
+
+/// The play time fields' keys: hours, minutes, seconds.
+const PLAY_TIME_FIELD_KEY: u32 = 0x2810;
+/// The clock's top hour: [`MAX_PLAY_TIME`] ticks are 1999:59:59.
+const MAX_PLAY_HOURS: u32 = MAX_PLAY_TIME / (3600 * PLAY_TIME_TICKS_PER_SECOND);
+/// A lit star, the title screen's gold.
+const STAR_LIT: iced::Color = iced::Color::from_rgb(0.97, 0.78, 0.19);
+
+/// The bar above the tabs on the Overview: the play time and the main
+/// menu's 8 stars, both editable while editing (the stars as toggles,
+/// each naming what lights it).
+pub(crate) fn bar_controls<'a>(lang: &LanguageIdentifier, save: &Save, edit: Option<&EditState>) -> Element<'a, Action> {
+    let mut bar = row![].spacing(16).align_y(Alignment::Center);
+    if let Some(ticks) = save.play_time() {
+        let per_hour = 3600 * PLAY_TIME_TICKS_PER_SECOND;
+        let per_minute = 60 * PLAY_TIME_TICKS_PER_SECOND;
+        let (h, m, s) = (
+            ticks / per_hour,
+            ticks % per_hour / per_minute,
+            ticks % per_minute / PLAY_TIME_TICKS_PER_SECOND,
+        );
+        let label = caption(t!(lang, "sf3-play-time"));
+        let clock: Element<'a, Action> = match edit {
+            Some(edit) => {
+                // Each field keeps the other two and the ticks under a second.
+                let set = move |part: usize| {
+                    move |v: u32| {
+                        let (mut h, mut m, mut s) = (h, m, s);
+                        match part {
+                            0 => h = v,
+                            1 => m = v,
+                            _ => s = v,
+                        }
+                        let ticks = h * per_hour + m * per_minute + s * PLAY_TIME_TICKS_PER_SECOND + ticks % PLAY_TIME_TICKS_PER_SECOND;
+                        Action::Game(Arc::new(SetPlayTime(ticks)))
+                    }
+                };
+                row![
+                    edit_number_field(PLAY_TIME_FIELD_KEY, h, MAX_PLAY_HOURS, edit, Length::Fixed(64.0), set(0)),
+                    text(":").size(TEXT_BODY),
+                    crate::boss_records::two_digit_field(PLAY_TIME_FIELD_KEY + 1, m, 59, edit, set(1)),
+                    text(":").size(TEXT_BODY),
+                    crate::boss_records::two_digit_field(PLAY_TIME_FIELD_KEY + 2, s, 59, edit, set(2)),
+                ]
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .into()
+            }
+            None => text(format!("{h}:{m:02}:{s:02}")).size(TEXT_BODY).into(),
+        };
+        let time = row![label, clock].spacing(8).align_y(Alignment::Center);
+        bar = bar.push(iced::widget::tooltip(
+            time,
+            container(text(t!(lang, "sf3-play-time-tip")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        ));
+    }
+    let version = save.version();
+    let stars = MAIN_MENU_STARS.iter().map(|&star| -> Element<'a, Action> {
+        let lit = save.main_menu_star(star);
+        let icon = lucide_icons::Icon::Star.widget().size(TEXT_BODY + 2.0);
+        let icon = if lit { icon.color(STAR_LIT) } else { icon.style(muted_text_style) };
+        let inner: Element<'a, Action> = if edit.is_some() {
+            iced::widget::button(icon)
+                .on_press(Action::Game(Arc::new(SetMainMenuStar(star, !lit))))
+                .padding(2)
+                .style(widgets::flat)
+                .into()
+        } else {
+            container(icon).padding(2).into()
+        };
+        iced::widget::tooltip(
+            inner,
+            container(text(star_label(lang, star, version)).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .into()
+    });
+    let count = MAIN_MENU_STARS.iter().filter(|&&s| save.main_menu_star(s)).count();
+    bar = bar.push(
+        row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
+            .extend(stars)
+            .spacing(2)
+            .align_y(Alignment::Center),
+    );
+    bar.into()
+}
+
+/// What lights a main menu star, with its flags.
+fn star_label(lang: &LanguageIdentifier, star: MainMenuStar, version: Version) -> String {
+    let flags = star
+        .flags(version)
+        .iter()
+        .map(|f| format!("{f:#05X}").replace("0X", "0x"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let key = match star {
+        MainMenuStar::StoryCleared => "sf3-star-story",
+        MainMenuStar::Top(0) => "sf3-star-top-1",
+        MainMenuStar::Top(1) => "sf3-star-top-2",
+        MainMenuStar::Top(2) => "sf3-star-top-3",
+        MainMenuStar::Top(_) => "sf3-star-top-4",
+        MainMenuStar::Bottom(0) => "sf3-star-bottom-1",
+        MainMenuStar::Bottom(1) => "sf3-star-bottom-2",
+        MainMenuStar::Bottom(_) => "sf3-star-bottom-3",
+    };
+    tango_gamesupport_common_ui::i18n::t_args(lang, key, &[("flags", flags.into())])
+}
 
 /// The tab as text: the profile, the Param box, the Mega Weapon, the
 /// abilities, Noise Cards, Purposes and Brothers.

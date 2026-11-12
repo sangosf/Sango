@@ -169,6 +169,7 @@ impl GameSaveEditor for Ui {
                 folders::brother_controls(lang, state.folder, state.brother_folders_advanced)
             }
             (Some(save), Some(Tab::Brothers)) => folders::brother_team_control(lang, save, editing),
+            (Some(save), Some(Tab::Overview)) => overview::bar_controls(lang, save, state.editing.as_ref().filter(|_| editing)),
             (Some(_), Some(Tab::Miscellaneous)) => miscellaneous::controls(lang, state.misc_section),
             (Some(save), Some(Tab::Purpose)) => folders::switch_control(
                 t!(lang, "sf3-turned-on"),

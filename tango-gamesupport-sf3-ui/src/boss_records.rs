@@ -313,7 +313,7 @@ fn time_editor<'a>(lang: &LanguageIdentifier, save: &Save, boss: &rom::BossRecor
 /// `max`), and shows
 /// them padded ("01") once it loses focus. Emptied, it stays empty while
 /// typed in and takes 0 ("00") when it loses focus.
-fn two_digit_field<'a>(
+pub(crate) fn two_digit_field<'a>(
     key: u32,
     value: u32,
     max: u32,

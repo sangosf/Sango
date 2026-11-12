@@ -6,8 +6,9 @@
 //! halfway leaves the other bank whole. A bank is a 0x100-byte header and
 //! the file's data, Nintendo LZ77 (type 0x10) when it is shorter that
 //! way. Every header and every bank's data carries a CRC32. Next to each
-//! file sits a small region of the same shape holding 0x50 raw bytes
-//! (what they are isn't mapped yet; they ride along untouched).
+//! file sits a small region of the same shape holding 0x50 raw bytes:
+//! RAM `0x02100264` (RJ US), right after `gSaveData`, with the play time
+//! at +0x44 ([`Save::play_time`]); the rest rides along untouched.
 //!
 //! Decoded, a file is 0x7564 bytes: the game's live `gSaveData` struct
 //! (RJ US `0x020f8d00`), so an offset here is that address's offset into
@@ -35,6 +36,64 @@ pub const DATA_SIZE: usize = 0x7564;
 
 /// Where each file's region header sits: DATA01, DATA02.
 const FILE_REGIONS: [usize; 2] = [0x0, 0xf500];
+
+/// Where each file's small region header sits: DATA01, DATA02. Its 0x50
+/// bytes are RJ US `0x02100264`, the struct after `gSaveData`.
+const SMALL_REGIONS: [usize; 2] = [0xef00, 0x1e400];
+const SMALL_SIZE: usize = 0x50;
+
+/// The play time in the small region: a u32 count of 1/30 s ticks
+/// (RJ US `0x021002a8`). The tick (ITCM `func_01ff8000`) stops it at
+/// [`MAX_PLAY_TIME`]; the clock (`func_020091e4`) splits it into hours
+/// (108000 ticks), minutes (1800) and seconds (30).
+const PLAY_TIME: usize = 0x44;
+pub const PLAY_TIME_TICKS_PER_SECOND: u32 = 30;
+pub const MAX_PLAY_TIME: u32 = 0xcdfe5ff;
+
+/// The main menu's 8 stars, as the title screen (ov012, RJ US
+/// `0x0212e3e0` on) draws them, each lit by its game flags: all of them
+/// when there are several, the version's own for the one the versions
+/// split (Black Ace 0x18c5, Red Joker 0x18c6, checked on the 12 dumps).
+/// `func_02009574` counts them the same way.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MainMenuStar {
+    /// 0x89f, story cleared (its own sprite).
+    StoryCleared,
+    /// Top row, left to right.
+    Top(usize),
+    /// Bottom row, left to right.
+    Bottom(usize),
+}
+
+pub const MAIN_MENU_STARS: [MainMenuStar; 8] = [
+    MainMenuStar::StoryCleared,
+    MainMenuStar::Top(0),
+    MainMenuStar::Top(1),
+    MainMenuStar::Top(2),
+    MainMenuStar::Top(3),
+    MainMenuStar::Bottom(0),
+    MainMenuStar::Bottom(1),
+    MainMenuStar::Bottom(2),
+];
+
+impl MainMenuStar {
+    /// The flags that light it, for `version`.
+    pub fn flags(self, version: Version) -> &'static [usize] {
+        match self {
+            MainMenuStar::StoryCleared => &[0x89f],
+            MainMenuStar::Top(0) => &[0x15c1],
+            MainMenuStar::Top(1) => &[0x15c0],
+            MainMenuStar::Top(2) => &[0x15c2],
+            MainMenuStar::Top(_) => &[0x1888],
+            MainMenuStar::Bottom(0) => match version {
+                Version::BlackAce => &[0x18c5],
+                Version::RedJoker => &[0x18c6],
+            },
+            MainMenuStar::Bottom(1) => &[0x18cb, 0x18cf, 0x18c8],
+            MainMenuStar::Bottom(_) => &[0x18ca],
+        }
+    }
+}
 
 const BANK_MAGIC: u32 = u32::from_le_bytes(*b"BANK");
 const HEADER_SIZE: usize = 0x100;
@@ -152,12 +211,12 @@ fn bank_data(flash: &[u8], offset: usize, bank: &Bank) -> Option<Vec<u8>> {
 /// Write `data` the way the game does: into the bank after the current
 /// one, with the counter one past it. A crash between the two writes
 /// would leave the old bank current, which is the point of having two.
-fn write_bank(flash: &mut [u8], region: &Region, data: &[u8]) {
+fn write_bank(flash: &mut [u8], region: &Region, data: &[u8], compress: bool) {
     let (index, counter) = match current_bank(flash, region) {
         Some((offset, bank)) => (((offset - region.first) / region.stride + 1) % region.banks, bank.counter + 1),
         None => (0, 0),
     };
-    let compressed = lz77(data);
+    let compressed = if compress { lz77(data) } else { data.to_vec() };
     let stored = if HEADER_SIZE + compressed.len() <= region.stride && compressed.len() < data.len() {
         compressed
     } else {
@@ -970,6 +1029,10 @@ pub struct Save {
     /// Whether `data` changed since it was read: an untouched save goes
     /// back out as the same bytes it came in as.
     edited: bool,
+    /// The small region's 0x50 bytes, when it reads; written back with
+    /// the file when `small_edited`.
+    small: Option<Vec<u8>>,
+    small_edited: bool,
     /// What [`Save::set_card_list_fixed`] overwrote, so marking the list
     /// as cheated puts it back: each entry's count and check byte as they
     /// were.
@@ -1006,11 +1069,17 @@ impl Save {
         let data = bank_data(&flash, offset, &bank)
             .filter(|d| d.len() == DATA_SIZE)
             .ok_or(Error::InvalidSize(buf.len()))?;
+        let small = Region::read(&flash, SMALL_REGIONS[file]).and_then(|region| {
+            let (offset, bank) = current_bank(&flash, &region)?;
+            bank_data(&flash, offset, &bank).filter(|d| d.len() == SMALL_SIZE)
+        });
         Ok(Save {
             flash,
             version,
             file,
             data,
+            small,
+            small_edited: false,
             edited: false,
             card_list_before_fix: None,
         })
@@ -1018,6 +1087,38 @@ impl Save {
 
     pub fn version(&self) -> Version {
         self.version
+    }
+
+    /// The play time in 1/30 s ticks, if the small region reads.
+    pub fn play_time(&self) -> Option<u32> {
+        self.small.as_ref().map(|small| u32_at(small, PLAY_TIME))
+    }
+
+    /// Set the play time, at most [`MAX_PLAY_TIME`] as the game's tick
+    /// stops it. Nothing when the small region doesn't read.
+    pub fn set_play_time(&mut self, ticks: u32) {
+        if let Some(small) = self.small.as_mut() {
+            put_u32(small, PLAY_TIME, ticks.min(MAX_PLAY_TIME));
+            self.small_edited = true;
+        }
+    }
+
+    /// Whether a main menu star is lit.
+    pub fn main_menu_star(&self, star: MainMenuStar) -> bool {
+        star.flags(self.version).iter().all(|&f| self.flag(f))
+    }
+
+    /// Light a main menu star (all its flags) or put it out. Putting out
+    /// the split star clears both versions' flags.
+    pub fn set_main_menu_star(&mut self, star: MainMenuStar, on: bool) {
+        let flags: &[usize] = match (star, on) {
+            (MainMenuStar::Bottom(0), false) => &[0x18c5, 0x18c6],
+            _ => star.flags(self.version),
+        };
+        for &f in flags {
+            self.set_flag(f, on);
+        }
+        self.edited = true;
     }
 
     /// The decoded file (`gSaveData`).
@@ -2416,12 +2517,20 @@ impl Save {
 
 impl save::Save for Save {
     fn to_sram_dump(&self) -> Vec<u8> {
-        if !self.edited {
+        if !self.edited && !self.small_edited {
             return self.flash.clone();
         }
         let mut flash = self.flash.clone();
-        if let Some(region) = Region::read(&flash, FILE_REGIONS[self.file]) {
-            write_bank(&mut flash, &region, &self.data);
+        if self.edited {
+            if let Some(region) = Region::read(&flash, FILE_REGIONS[self.file]) {
+                write_bank(&mut flash, &region, &self.data, true);
+            }
+        }
+        if let (true, Some(small)) = (self.small_edited, self.small.as_ref()) {
+            // Raw, as the game stores it.
+            if let Some(region) = Region::read(&flash, SMALL_REGIONS[self.file]) {
+                write_bank(&mut flash, &region, small, false);
+            }
         }
         flash
     }
@@ -2733,6 +2842,8 @@ mod tests {
             version: Version::RedJoker,
             file: 0,
             data: vec![0; DATA_SIZE],
+            small: None,
+            small_edited: false,
             edited: false,
             card_list_before_fix: None,
         };
@@ -2976,12 +3087,20 @@ mod tests {
                 (0..NUM_FOLDERS).map(|f| save.folder_name(f)).collect::<Vec<_>>(),
                 save.card_list_clean()
             );
+            // Every dump has a play time and all 8 main menu stars.
+            let time = save.play_time().expect("play time");
+            assert!(time > 0 && time <= MAX_PLAY_TIME, "{path:?}");
+            assert!(MAIN_MENU_STARS.iter().all(|&s| save.main_menu_star(s)), "{path:?}");
             save.set_zenny(123456);
             save.set_folder_card(0, 0, 0x001);
             save.set_card_count(0x001, 7);
+            save.set_play_time(time + 30);
+            save.set_main_menu_star(MAIN_MENU_STARS[5], false);
             let out = save.to_sram_dump();
             let back = Save::new(&out).unwrap();
             assert_eq!(back.data(), save.data());
+            assert_eq!(back.play_time(), Some(time + 30));
+            assert!(!back.main_menu_star(MAIN_MENU_STARS[5]));
             if i == 0 {
                 if let Ok(to) = std::env::var("SF3_EDIT_OUT") {
                     std::fs::write(to, &out).unwrap();
@@ -3638,7 +3757,7 @@ mod tests {
             let check = crc32fast::hash(&header[..0x2c]);
             put_u32(header, 0x28, check);
             let region = Region::read(&flash, start).unwrap();
-            write_bank(&mut flash, &region, data);
+            write_bank(&mut flash, &region, data, true);
         }
         flash
     }
