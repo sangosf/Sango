@@ -121,6 +121,12 @@ pub(super) fn replay_detail<'a>(
     netplay_active: bool,
     streamer_mode: bool,
     downloads: &'a crate::library::patch::Downloads,
+    // The replay list, handed in while the build view is widened: the
+    // detail then lays it out beside its upper panes, and the save view
+    // runs under both at the full width.
+    list: Option<Element<'a, Message>>,
+    // The selection entrance's progress (see `ReplaysState::detail_enter`).
+    enter: Option<f32>,
 ) -> Element<'a, Message> {
     // Playback needs a scanned ROM for the local-side game; without
     // one the emulator session would error on construction. Resolve
@@ -432,7 +438,7 @@ pub(super) fn replay_detail<'a>(
         let viewed_build = state.viewed_build;
         loaded
             .editor
-            .view(lang, loaded, streamer_mode, None, true, false)
+            .view(lang, loaded, streamer_mode, None, Some(state.build_wide), true, false)
             .map(move |msg| Message::SaveEditor(viewed_build, msg))
     } else {
         container(
@@ -449,7 +455,28 @@ pub(super) fn replay_detail<'a>(
     let panes = column![title_pane, hp_pane, matchup_pane]
         .spacing(style::PANE_GAP)
         .width(Fill);
-    let content: Element<'a, Message> = panes.push(preview).height(Fill).into();
+    // Selection entrance: the detail rises up into place. Widened, only
+    // the detail's own parts move; the list beside them stays put.
+    let slide = |el: Element<'a, Message>| crate::ui::anim::slide_in_opt(el, enter, iced::Vector::new(0.0, 28.0));
+    let content: Element<'a, Message> = match list {
+        // The list keeps the height of the panes beside it (a Fill
+        // child of a shrink row takes the row's height) and the save
+        // view takes the rest of the tab, under both: the same height
+        // it has unwidened, only wider.
+        Some(list) => column![
+            // Shrink, set after the children: a row takes Fill from a
+            // Fill child, and would then split the height with the save
+            // view instead of fitting the panes.
+            row![list, slide(panes.into())]
+                .spacing(style::PANE_GAP)
+                .height(Length::Shrink),
+            slide(preview),
+        ]
+        .spacing(style::PANE_GAP)
+        .height(Fill)
+        .into(),
+        None => slide(panes.push(preview).height(Fill).into()),
+    };
     if !state.is_panel_open(&r.path) {
         return content;
     }

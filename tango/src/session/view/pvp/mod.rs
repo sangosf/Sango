@@ -353,7 +353,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     {
         let panel = me
             .editor
-            .view(lang, me, false, None, false, false)
+            .view(lang, me, false, None, None, false, false)
             .map(Message::SelfSaveView);
         let pane = setup_pane(panel, 0, state.self_panel.progress(now));
         panes.push(
@@ -371,7 +371,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     {
         let panel = opponent
             .editor
-            .view(lang, opponent, false, None, false, false)
+            .view(lang, opponent, false, None, None, false, false)
             .map(Message::OpponentSaveView);
         let pane = setup_pane(panel, 1, state.opponent_panel.progress(now));
         panes.push(

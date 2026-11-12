@@ -361,6 +361,8 @@ impl State {
                     Some(tango_gamesupport::SaveEditorEvent::Training) => Some(Effect::StartTraining),
                     Some(tango_gamesupport::SaveEditorEvent::Commit { sram }) => Some(Effect::SaveEditCommit { sram }),
                     Some(tango_gamesupport::SaveEditorEvent::Cancel) => Some(Effect::SaveEditCancel),
+                    // The Play tab renders no widen button.
+                    Some(tango_gamesupport::SaveEditorEvent::Widen) => None,
                     None => Some(Effect::SaveEditorTask(sv_task.map(Message::SaveEditor))),
                 }
             }
@@ -648,6 +650,7 @@ impl State {
                 loaded,
                 streamer_mode,
                 play_button,
+                None,
                 true,
                 // The save editor is always available (no longer experimental).
                 true,

@@ -158,6 +158,7 @@ impl GameSaveEditor for Ui {
         loaded: &'a OpenSave,
         _edit: Option<Action>,
         editing: bool,
+        lead: Option<iced::Element<'a, Action>>,
         actions: iced::Element<'a, Action>,
         tab: Option<Tab>,
         state: &'a State,
@@ -199,6 +200,6 @@ impl GameSaveEditor for Ui {
                 .into(),
             _ => iced::widget::Space::new().into(),
         };
-        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(card, actions)
+        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip(lead, card, actions)
     }
 }

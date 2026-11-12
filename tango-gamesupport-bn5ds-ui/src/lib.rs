@@ -1031,19 +1031,20 @@ impl GameSaveEditor for Ui {
         loaded: &'a OpenSave,
         edit: Option<Action>,
         editing: bool,
+        lead: Option<iced::Element<'a, Action>>,
         actions: iced::Element<'a, Action>,
         _tab: Option<Tab>,
         _state: &'a State,
     ) -> iced::Element<'a, Action> {
         let Some(save) = file_of(loaded) else {
-            return sv::navi::render_navi_strip(lang, loaded, edit, actions);
+            return sv::navi::render_navi_strip(lang, loaded, edit, lead, actions);
         };
         let card = if editing {
             cross_picker(lang, loaded, save)
         } else {
             cross_card(lang, loaded, save)
         };
-        sv::navi::render_identity_strip(card, actions)
+        sv::navi::render_identity_strip(lead, card, actions)
     }
 
     /// There is always something to edit on this cartridge: the cross

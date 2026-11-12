@@ -128,6 +128,7 @@ pub fn render_navi_strip<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
     edit: Option<Action>,
+    lead: Option<Element<'a, Action>>,
     actions: Element<'a, Action>,
 ) -> Element<'a, Action> {
     // The pane pads its content off the edges with a uniform `6`; the card
@@ -150,7 +151,7 @@ pub fn render_navi_strip<'a>(
                 .into(),
         }
     };
-    render_identity_strip(card, actions)
+    render_identity_strip(lead, card, actions)
 }
 
 /// The strip itself, around whatever card identifies the save: the shared navi
@@ -165,7 +166,14 @@ pub fn render_navi_strip<'a>(
 /// here — the navi card's edit mode is a press target, and that room has to be
 /// inside its hover highlight. It must not wrap, or the strip grows when it
 /// runs out of room.
-pub fn render_identity_strip<'a>(card: Element<'a, Action>, actions: Element<'a, Action>) -> Element<'a, Action> {
+///
+/// `lead` is the embedder's own control at the strip's left edge, ahead of
+/// the card (the replay viewer's widen button); it never clips.
+pub fn render_identity_strip<'a>(
+    lead: Option<Element<'a, Action>>,
+    card: Element<'a, Action>,
+    actions: Element<'a, Action>,
+) -> Element<'a, Action> {
     // A little horizontal breathing room for the actions cluster (none
     // vertically — the row centers it).
     let actions = container(actions).padding([0.0, 4.0]);
@@ -175,7 +183,10 @@ pub fn render_identity_strip<'a>(card: Element<'a, Action>, actions: Element<'a,
     // in the drawer is dragged. Its content doesn't wrap, so the cut lands
     // mid-name or mid-stats rather than reflowing into a taller strip.
     container(
-        row![container(card).width(Fill).clip(true), actions]
+        row![]
+            .push(lead.map(|lead| container(lead).padding([0.0, 4.0])))
+            .push(container(card).width(Fill).clip(true))
+            .push(actions)
             .align_y(Alignment::Center)
             .width(Fill),
     )

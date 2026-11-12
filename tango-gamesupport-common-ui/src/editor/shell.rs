@@ -91,6 +91,7 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
         data: &'a LoadedSave,
         streamer_mode: bool,
         play_button: Option<bool>,
+        widen_button: Option<bool>,
         inline_actions: bool,
         editable: bool,
     ) -> iced::Element<'a, std::sync::Arc<dyn tango_gamesupport::SaveEditorMessage>> {
@@ -100,6 +101,7 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
             view_state(&*data.state),
             streamer_mode,
             play_button,
+            widen_button,
             inline_actions,
             editable,
         )
@@ -158,6 +160,7 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
             Some(Outcome::CopyImage(img)) => Some(Out::CopyImage(img)),
             Some(Outcome::Play) => Some(Out::Play),
             Some(Outcome::Training) => Some(Out::Training),
+            Some(Outcome::Widen) => Some(Out::Widen),
             None => None,
         };
         (task.map(wrap), outcome)

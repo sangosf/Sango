@@ -100,6 +100,9 @@ pub enum SaveEditorEvent {
     Play,
     /// The embedder-defined Training button was pressed.
     Training,
+    /// The embedder-defined widen button was pressed: the embedder
+    /// flips how much room it gives the save view.
+    Widen,
     /// The edit session committed: write `sram` to the data's
     /// [`save_path`](LoadedSave::save_path) (the in-memory save is
     /// already the committed state).
@@ -131,6 +134,9 @@ pub trait SaveEditor: Send + Sync {
         data: &'a LoadedSave,
         streamer_mode: bool,
         play_button: Option<bool>,
+        // `None` hides the widen button; `Some(wide)` renders it, `wide`
+        // saying whether the embedder's view is widened right now.
+        widen_button: Option<bool>,
         inline_actions: bool,
         editable: bool,
     ) -> iced::Element<'a, std::sync::Arc<dyn SaveEditorMessage>>;

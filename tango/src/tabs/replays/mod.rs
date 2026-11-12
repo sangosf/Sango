@@ -149,6 +149,11 @@ pub struct ReplaysState {
     pub opponent_loaded: Option<crate::selection::LoadedSave>,
     /// Which participant currently feeds the read-only save viewer.
     pub viewed_build: BuildSide,
+    /// The build view is widened: the save viewer runs under the replay
+    /// list as well as the detail, and the list keeps only the height of
+    /// the panes beside it. Flipped by the save view's own widen button;
+    /// for this run of the app only.
+    pub build_wide: bool,
     /// Path the cached `loaded` was built for. Used to invalidate the
     /// cache when the selection changes.
     pub loaded_cache_path: Option<std::path::PathBuf>,
@@ -483,6 +488,10 @@ impl ReplaysState {
                         Some(Effect::CopyHtml { text, html })
                     }
                     Some(tango_gamesupport::SaveEditorEvent::CopyImage(img)) => Some(Effect::CopyImage(img)),
+                    Some(tango_gamesupport::SaveEditorEvent::Widen) => {
+                        self.build_wide = !self.build_wide;
+                        None
+                    }
                     Some(_) => None,
                     None => Some(Effect::SaveEditorTask(
                         sv_task.map(move |msg| Message::SaveEditor(side, msg)),
@@ -717,13 +726,36 @@ impl ReplaysState {
 
         // Right panel: replay_detail returns a column of panes
         // when something is selected; the empty-state collapses to
-        // a single centered pane.
-        let right: Element<'_, Message> = if let Some(r) = self
+        // a single centered pane. Widened (with a save to show), the
+        // detail takes the list in and lays out the whole area below
+        // the filter strip itself.
+        let selected = self
             .selected
             .as_ref()
-            .and_then(|sel_path| filtered.iter().find(|r| &r.path == sel_path))
-        {
-            let detail = replay_detail(
+            .and_then(|sel_path| filtered.iter().find(|r| &r.path == sel_path));
+        let wide = self.build_wide && (self.loaded.is_some() || self.opponent_loaded.is_some());
+        let enter = self.detail_enter.progress(iced::time::Instant::now());
+        let right: Element<'_, Message> = match selected {
+            Some(r) if wide => {
+                let detail = replay_detail(
+                    lang,
+                    r,
+                    &replays_path,
+                    self,
+                    scanners,
+                    netplay_active,
+                    config.streamer_mode,
+                    downloads,
+                    Some(left),
+                    enter,
+                );
+                return column![top, detail]
+                    .spacing(style::PANE_GAP)
+                    .padding(style::PANE_GAP)
+                    .height(Fill)
+                    .into();
+            }
+            Some(r) => replay_detail(
                 lang,
                 r,
                 &replays_path,
@@ -732,16 +764,10 @@ impl ReplaysState {
                 netplay_active,
                 config.streamer_mode,
                 downloads,
-            );
-            // Selection entrance: the detail panel rises up into
-            // place.
-            crate::ui::anim::slide_in_opt(
-                detail,
-                self.detail_enter.progress(iced::time::Instant::now()),
-                iced::Vector::new(0.0, 28.0),
-            )
-        } else {
-            widgets::pane_prompt(t!(lang, "replays-select-prompt"))
+                None,
+                enter,
+            ),
+            None => widgets::pane_prompt(t!(lang, "replays-select-prompt")),
         };
 
         widgets::top_split_pane(top, left, right)

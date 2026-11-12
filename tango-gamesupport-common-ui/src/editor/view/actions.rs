@@ -22,6 +22,8 @@ pub enum Outcome {
     Play,
     /// The embedder-defined Training button was pressed.
     Training,
+    /// The embedder-defined widen button was pressed.
+    Widen,
     /// Write every staged edit (folder + navicust + patch cards + auto
     /// battle data) to the .sav on disk in one shot, first arranging the
     /// game's Card Box in the order given, if any.
@@ -76,6 +78,10 @@ pub enum Action {
     /// other embedders (replay, opponent panel) pass `None` and
     /// the button isn't rendered.
     PlayClicked,
+    /// Embedder-defined "give the save view more room" action, from
+    /// the widen button [`super::view`] renders when called with
+    /// `widen_button = Some(_)` (the replay viewer).
+    WidenClicked,
     /// Embedder-defined "start training here" action, routed by the
     /// play tab to `Effect::StartTraining`. Nothing raises it while the
     /// Training button is hidden (see the actions row in [`super::view`]); the

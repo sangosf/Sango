@@ -123,12 +123,13 @@ pub trait GameSaveEditor: Send + Sync {
         loaded: &'a OpenSave,
         edit: Option<Action>,
         editing: bool,
+        lead: Option<Element<'a, Action>>,
         actions: Element<'a, Action>,
         tab: Option<Tab>,
         state: &'a State,
     ) -> Element<'a, Action> {
         let _ = (editing, tab, state);
-        crate::editor::view::navi::render_navi_strip(lang, loaded, edit, actions)
+        crate::editor::view::navi::render_navi_strip(lang, loaded, edit, lead, actions)
     }
 
     /// Whether this save has something to edit that the shared

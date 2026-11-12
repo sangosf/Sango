@@ -1157,6 +1157,7 @@ impl State {
             | Action::CopyTab(_)
             | Action::CopyTabImage(_)
             | Action::PlayClicked
+            | Action::WidenClicked
             | Action::TrainingClicked => iced::Task::none(),
         }
     }
@@ -1216,6 +1217,7 @@ impl State {
                 Some(Outcome::CopyImage(img))
             }
             Action::PlayClicked => Some(Outcome::Play),
+            Action::WidenClicked => Some(Outcome::Widen),
             Action::TrainingClicked => Some(Outcome::Training),
             // ----- Folder editor -----
             // EnterEdit needs the read view to seed tag state + build the

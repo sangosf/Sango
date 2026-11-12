@@ -119,6 +119,7 @@ pub fn view<'a>(
     state: &'a State,
     streamer_mode: bool,
     play_button: Option<bool>,
+    widen_button: Option<bool>,
     inline_actions: bool,
     editable: bool,
 ) -> Element<'a, Action> {
@@ -201,6 +202,28 @@ pub fn view<'a>(
             actions = actions.push(btn);
         }
     }
+    // The widen toggle leads the strip, on the side the view grows
+    // toward. It is about the room the view gets, not the save, so the
+    // edit-mode swap leaves it be. The icon shows which way the panel
+    // will move.
+    let widen: Option<Element<'a, Action>> = widen_button.map(|wide| {
+        let (icon, tip) = if wide {
+            (lucide_icons::Icon::PanelLeftOpen, t!(lang, "save-view-narrow"))
+        } else {
+            (lucide_icons::Icon::PanelLeftClose, t!(lang, "save-view-widen"))
+        };
+        let btn = button(icon.widget().size(TEXT_BODY))
+            .padding([4, 8])
+            .style(widgets::neutral)
+            .on_press(Action::WidenClicked);
+        tooltip(
+            btn,
+            container(text(tip).size(TEXT_CAPTION)).padding(6).style(components::tooltip_style),
+            tooltip::Position::Right,
+        )
+        .gap(4)
+        .into()
+    });
     let mut actions_tail: Element<'a, Action> = actions.into();
     if let Some(phase) = edit_swap {
         actions_tail = crate::anim::swap_transform(
@@ -246,6 +269,7 @@ pub fn view<'a>(
         loaded,
         navi_edit,
         editing_session,
+        widen,
         actions_tail,
         strip_tab,
         state,
