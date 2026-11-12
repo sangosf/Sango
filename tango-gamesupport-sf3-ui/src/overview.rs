@@ -1636,14 +1636,15 @@ fn star_label(lang: &LanguageIdentifier, star: MainMenuStar, version: Version) -
         .collect::<Vec<_>>()
         .join(", ");
     let key = match star {
-        MainMenuStar::StoryCleared => "sf3-star-story",
-        MainMenuStar::Top(0) => "sf3-star-top-1",
-        MainMenuStar::Top(1) => "sf3-star-top-2",
-        MainMenuStar::Top(2) => "sf3-star-top-3",
-        MainMenuStar::Top(_) => "sf3-star-top-4",
-        MainMenuStar::Bottom(0) => "sf3-star-bottom-1",
-        MainMenuStar::Bottom(1) => "sf3-star-bottom-2",
-        MainMenuStar::Bottom(_) => "sf3-star-bottom-3",
+        MainMenuStar::Emblem if version == Version::BlackAce => "sf3-star-emblem-ba",
+        MainMenuStar::Emblem => "sf3-star-emblem-rj",
+        MainMenuStar::StandardComplete => "sf3-star-s-comp",
+        MainMenuStar::MegaComplete => "sf3-star-m-comp",
+        MainMenuStar::GigaComplete => "sf3-star-g-comp",
+        MainMenuStar::Sirius => "sf3-star-ss",
+        MainMenuStar::AceJoker => "sf3-star-aj",
+        MainMenuStar::Sigma => "sf3-star-sigma",
+        MainMenuStar::Rogue => "sf3-star-rogue",
     };
     tango_gamesupport_common_ui::i18n::t_args(lang, key, &[("flags", flags.into())])
 }

@@ -52,48 +52,69 @@ const PLAY_TIME: usize = 0x44;
 pub const PLAY_TIME_TICKS_PER_SECOND: u32 = 60;
 pub const MAX_PLAY_TIME: u32 = 0xcdfe5ff;
 
-/// The main menu's 8 stars, as the title screen (ov012, RJ US
-/// `0x0212e3e0` on) draws them, each lit by its game flags: all of them
+/// The title screen's 8 marks, each lit by its game flags: all of them
 /// when there are several, the version's own for the one the versions
 /// split (Black Ace 0x18c5, Red Joker 0x18c6, checked on the 12 dumps).
-/// `func_02009574` counts them the same way.
+/// The title screen (ov012, RJ US `0x0212e3e0` on) draws them, and
+/// `func_02009574` counts them the same way. Which mark is which: the
+/// sprite each one shows (`title_local.bin` entry 3, animations 0-5 and
+/// 7: S, M, G, SS, AJ, Σ, Rogue; the version emblem is `title.bin` entry
+/// 17), and The Rockman EXE Zone's list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MainMenuStar {
-    /// 0x89f, story cleared (its own sprite).
-    StoryCleared,
-    /// Top row, left to right.
-    Top(usize),
-    /// Bottom row, left to right.
-    Bottom(usize),
+    /// The Black Ace / Red Joker emblem: the story's final boss beaten.
+    Emblem,
+    /// S COMP: Standard Class cards complete in the Library.
+    StandardComplete,
+    /// M COMP: Mega Class cards complete in the Library.
+    MegaComplete,
+    /// G COMP: Giga Class cards complete in the Library.
+    GigaComplete,
+    /// SS: Sirius beaten in the Black Hole Server.
+    Sirius,
+    /// AJ: AcidAceBB (Black Ace) or DreadJokerRR (Red Joker) beaten.
+    AceJoker,
+    /// Σ: MoonDestroyerΣ, ApolloFlameΣ and SiriusΣ beaten.
+    Sigma,
+    /// Rogue: RogueZZ beaten.
+    Rogue,
 }
 
+/// The marks as the title screen places them, left to right: the top
+/// row (gold) M, S, the emblem, G, SS; the bottom row (silver) AJ, Σ,
+/// Rogue.
 pub const MAIN_MENU_STARS: [MainMenuStar; 8] = [
-    MainMenuStar::StoryCleared,
-    MainMenuStar::Top(0),
-    MainMenuStar::Top(1),
-    MainMenuStar::Top(2),
-    MainMenuStar::Top(3),
-    MainMenuStar::Bottom(0),
-    MainMenuStar::Bottom(1),
-    MainMenuStar::Bottom(2),
+    MainMenuStar::MegaComplete,
+    MainMenuStar::StandardComplete,
+    MainMenuStar::Emblem,
+    MainMenuStar::GigaComplete,
+    MainMenuStar::Sirius,
+    MainMenuStar::AceJoker,
+    MainMenuStar::Sigma,
+    MainMenuStar::Rogue,
 ];
 
 impl MainMenuStar {
     /// The flags that light it, for `version`.
     pub fn flags(self, version: Version) -> &'static [usize] {
         match self {
-            MainMenuStar::StoryCleared => &[0x89f],
-            MainMenuStar::Top(0) => &[0x15c1],
-            MainMenuStar::Top(1) => &[0x15c0],
-            MainMenuStar::Top(2) => &[0x15c2],
-            MainMenuStar::Top(_) => &[0x1888],
-            MainMenuStar::Bottom(0) => match version {
+            MainMenuStar::Emblem => &[0x89f],
+            MainMenuStar::StandardComplete => &[0x15c0],
+            MainMenuStar::MegaComplete => &[0x15c1],
+            MainMenuStar::GigaComplete => &[0x15c2],
+            MainMenuStar::Sirius => &[0x1888],
+            MainMenuStar::AceJoker => match version {
                 Version::BlackAce => &[0x18c5],
                 Version::RedJoker => &[0x18c6],
             },
-            MainMenuStar::Bottom(1) => &[0x18cb, 0x18cf, 0x18c8],
-            MainMenuStar::Bottom(_) => &[0x18ca],
+            MainMenuStar::Sigma => &[0x18cb, 0x18cf, 0x18c8],
+            MainMenuStar::Rogue => &[0x18ca],
         }
+    }
+
+    /// On the bottom row (silver)?
+    pub fn bottom_row(self) -> bool {
+        matches!(self, MainMenuStar::AceJoker | MainMenuStar::Sigma | MainMenuStar::Rogue)
     }
 }
 
@@ -1114,7 +1135,7 @@ impl Save {
     /// the split star clears both versions' flags.
     pub fn set_main_menu_star(&mut self, star: MainMenuStar, on: bool) {
         let flags: &[usize] = match (star, on) {
-            (MainMenuStar::Bottom(0), false) => &[0x18c5, 0x18c6],
+            (MainMenuStar::AceJoker, false) => &[0x18c5, 0x18c6],
             _ => star.flags(self.version),
         };
         for &f in flags {
