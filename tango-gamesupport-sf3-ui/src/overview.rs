@@ -1632,7 +1632,11 @@ pub(crate) fn bar_controls<'a>(
     let count = MAIN_MENU_STARS.iter().filter(|&&s| save.main_menu_star(s)).count();
     bar = bar.push(
         row![
-            caption(t!(lang, "sf3-main-menu-stars", count = count as i64)),
+            // As tall as the play time's line and centered the same way,
+            // so both captions sit on one line.
+            row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
+                .height(Length::Fixed(TEXT_BODY * 1.3))
+                .align_y(Alignment::Center),
             marks_row(false),
             marks_row(true),
         ]
