@@ -222,13 +222,17 @@ pub(crate) fn holds_profile(save: &Save, profile: usize) -> bool {
     }
 }
 
-/// Whether a profile's set can be edited: one the game reads, or one it
-/// keeps but doesn't read (washed out, see [`washed_out`]): Mega Man's
-/// with the White Card switch off, a BCD Access Port slot's for when the
-/// slot holds a Brother again.
+/// Whether a profile's set is shown and can be edited: one the game
+/// reads, or one it keeps but doesn't read (washed out, see
+/// [`washed_out`]): Mega Man's with the White Card switch off, a BCD
+/// Access Port slot's or an empty slot's for when the slot holds a
+/// Brother again.
 fn editable_profile(save: &Save, profile: usize) -> bool {
-    profile == 0 || holds_profile(save, profile) || save.brother_kind(profile) == SERVER
+    profile == 0 || holds_profile(save, profile) || matches!(save.brother_kind(profile), SERVER | EMPTY_SLOT)
 }
+
+/// An empty Brother slot's kind byte.
+const EMPTY_SLOT: u8 = 0;
 
 /// `content` washed out the way a set row nothing can take is.
 fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action> {
