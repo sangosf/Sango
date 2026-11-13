@@ -96,10 +96,26 @@ pub(crate) fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
 /// all.
 pub(crate) fn program_note<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
     let program = name(cart, joker(save), ACE_PROGRAM);
-    text(t!(lang, "sf3-ability-program-note", program = program))
+    let note = text(t!(lang, "sf3-ability-program-note", program = program))
         .size(TEXT_CAPTION)
-        .style(tango_gamesupport_common_ui::widgets::muted_text_style)
-        .into()
+        .style(tango_gamesupport_common_ui::widgets::muted_text_style);
+    // A check before it once the program is equipped.
+    let equipped = packed(save)
+        .iter()
+        .any(|&id| cart.ability(id).is_some_and(|a| a.effect == ACE_PROGRAM));
+    if !equipped {
+        return note.into();
+    }
+    row![
+        lucide_icons::Icon::Check
+            .widget()
+            .size(TEXT_CAPTION)
+            .style(tango_gamesupport_common_ui::widgets::success_text_style),
+        note,
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// Whether the save is Red Joker's, where Ace Program is Joker Program.
