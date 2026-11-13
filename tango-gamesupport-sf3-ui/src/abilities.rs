@@ -612,7 +612,7 @@ fn library_row<'a>(
                 .style(|theme: &iced::Theme| container::Style {
                     background: Some(iced::Background::Color(iced::Color {
                         a: 0.6,
-                        ..theme.palette().background
+                        ..widgets::plate_color(theme)
                     })),
                     ..Default::default()
                 }),
