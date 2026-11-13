@@ -22,7 +22,9 @@ use tango_gamesupport_common_ui::editor::view::tab_icon;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
-use tango_gamesupport_sf3_dataview::edit::{EquipFolder, SetHpMemories, SetMainMenuStar, SetMegaWeapon, SetPlayTime};
+use tango_gamesupport_sf3_dataview::edit::{
+    EquipFolder, SetHpMemories, SetMainMenuStar, SetMegaWeapon, SetPlayTime, SetZenny, MAX_ZENNY,
+};
 use tango_gamesupport_sf3_dataview::noise;
 use tango_gamesupport_sf3_dataview::rom::{self, FIRST_MEGA_WEAPON, NUM_MEGA_WEAPONS};
 use tango_gamesupport_sf3_dataview::save::{
@@ -1553,6 +1555,7 @@ const HP_MEMORY_FIELD_KEY: u32 = 0x2800;
 
 /// The play time fields' keys: hours, minutes, seconds.
 const PLAY_TIME_FIELD_KEY: u32 = 0x2810;
+const ZENNY_FIELD_KEY: u32 = 0x2818;
 /// The clock's top hour: [`MAX_PLAY_TIME`] ticks are 999:59:59.99.
 const MAX_PLAY_HOURS: u32 = MAX_PLAY_TIME / (3600 * PLAY_TIME_TICKS_PER_SECOND);
 /// A lit star, the title screen's gold.
@@ -1653,6 +1656,18 @@ pub(crate) fn bar_controls<'a>(
                 .align_y(Alignment::Center),
             )
             .push(marks_row(true)),
+    );
+    // The Zenny, after the marks: a number field while editing.
+    let zenny: Element<'a, Action> = match edit {
+        Some(edit) => edit_number_field(ZENNY_FIELD_KEY, save.zenny(), MAX_ZENNY, edit, Length::Fixed(88.0), |z| {
+            Action::Game(Arc::new(SetZenny(z)))
+        }),
+        None => text(save.zenny().to_string()).size(TEXT_BODY).into(),
+    };
+    bar = bar.push(
+        row![caption(t!(lang, "sf3-zenny")), zenny]
+            .spacing(8)
+            .align_y(Alignment::Center),
     );
     bar.into()
 }

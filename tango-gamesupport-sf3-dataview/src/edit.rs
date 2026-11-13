@@ -21,7 +21,28 @@ impl GameEdit for SetSaveCheck {
     }
 }
 
-/// Set the play time in 1/30 s ticks ([`Save::set_play_time`]).
+/// The most Zenny the game holds (`ZennyList_SetCount`).
+pub const MAX_ZENNY: u32 = 999_999;
+
+/// Set the Zenny, at most [`MAX_ZENNY`]. The Zenny check stays as it
+/// was: passing if it passed, failing if it was marked as cheated.
+#[derive(Debug)]
+pub struct SetZenny(pub u32);
+
+impl GameEdit for SetZenny {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            let clean = save.check_clean(SaveCheck::Zenny);
+            save.set_zenny(self.0.min(MAX_ZENNY));
+            if !clean {
+                save.set_check_clean(SaveCheck::Zenny, false);
+            }
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set the play time in 1/60 s ticks ([`Save::set_play_time`]).
 #[derive(Debug)]
 pub struct SetPlayTime(pub u32);
 
