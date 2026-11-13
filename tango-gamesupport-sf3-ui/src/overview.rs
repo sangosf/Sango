@@ -1604,6 +1604,18 @@ pub(crate) fn bar_controls<'a>(
             iced::widget::tooltip::Position::Bottom,
         ));
     }
+    // The Zenny, before the marks: a number field while editing.
+    let zenny: Element<'a, Action> = match edit {
+        Some(edit) => edit_number_field(ZENNY_FIELD_KEY, save.zenny(), MAX_ZENNY, edit, Length::Fixed(88.0), |z| {
+            Action::Game(Arc::new(SetZenny(z)))
+        }),
+        None => text(save.zenny().to_string()).size(TEXT_BODY).into(),
+    };
+    bar = bar.push(
+        row![caption(t!(lang, "sf3-zenny")), zenny]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    );
     let version = save.version();
     let mark = |star: MainMenuStar| -> Element<'a, Action> {
         let lit = save.main_menu_star(star);
@@ -1656,18 +1668,6 @@ pub(crate) fn bar_controls<'a>(
                 .align_y(Alignment::Center),
             )
             .push(marks_row(true)),
-    );
-    // The Zenny, after the marks: a number field while editing.
-    let zenny: Element<'a, Action> = match edit {
-        Some(edit) => edit_number_field(ZENNY_FIELD_KEY, save.zenny(), MAX_ZENNY, edit, Length::Fixed(88.0), |z| {
-            Action::Game(Arc::new(SetZenny(z)))
-        }),
-        None => text(save.zenny().to_string()).size(TEXT_BODY).into(),
-    };
-    bar = bar.push(
-        row![caption(t!(lang, "sf3-zenny")), zenny]
-            .spacing(8)
-            .align_y(Alignment::Center),
     );
     bar.into()
 }
