@@ -559,11 +559,13 @@ fn compose_frame(top: &[melonds::UnpackedBgr666], bottom: &[melonds::UnpackedBgr
 
 /// Expand one of melonDS's native six-bit compositor pixels to the
 /// RGBA8 presentation format the backend seam promises hosts. Each
-/// component is mapped proportionally with `value * 255 / 63`, the
-/// six-bit counterpart of the mGBA backend's BGR555 conversion.
+/// component is bit-replicated, `(value << 2) | (value >> 4)`: what
+/// melonDS 1.1's own Software output (`ExpandColor`) and its OpenGL /
+/// Compute compositor shaders do, so all renderers present the same
+/// bytes (5-bit 31 -> 251, not the truncated `value * 255 / 63` = 250).
 #[inline]
 pub fn unpacked_bgr666_to_rgba8(pixel: melonds::UnpackedBgr666) -> [u8; 4] {
-    let expand = |value: u8| (u16::from(value) * 0xff / 0x3f) as u8;
+    let expand = |value: u8| (value << 2) | (value >> 4);
     [expand(pixel.red()), expand(pixel.green()), expand(pixel.blue()), 0xff]
 }
 
@@ -625,6 +627,21 @@ pub(crate) fn rtc_parts(rtc: std::time::SystemTime) -> (i32, i32, i32, i32, i32,
 #[cfg(test)]
 mod tests {
     use num_traits::ToPrimitive;
+
+    /// Six-bit components expand by bit replication, as melonDS 1.1's
+    /// Software and OpenGL outputs do (2D levels are 5-bit doubled).
+    #[test]
+    fn six_bit_components_expand_like_melonds() {
+        let rgba = |c: u32| super::unpacked_bgr666_to_rgba8(melonds::UnpackedBgr666::from_raw(c | c << 8 | c << 16));
+        assert_eq!(rgba(0), [0, 0, 0, 0xff]);
+        assert_eq!(rgba(31 * 2), [251, 251, 251, 0xff]);
+        assert_eq!(rgba(8 * 2), [65, 65, 65, 0xff]);
+        assert_eq!(rgba(63), [255, 255, 255, 0xff]);
+        for c in 0..64u32 {
+            let v = rgba(c)[0] as u32;
+            assert_eq!(v, (c << 2) | (c >> 4));
+        }
+    }
 
     #[test]
     fn the_spu_rate_keeps_the_hardware_ratio() {
