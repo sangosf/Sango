@@ -122,12 +122,11 @@ fn panel<'a>(
     right: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
     // A caption beside the title sits on its baseline (see `baseline_row`).
-    let mut head = row![tab_title(title.clone(), tab)].spacing(8).align_y(Alignment::Start);
+    let mut name = row![tab_title(title.clone(), tab)].spacing(8).align_y(Alignment::Start);
     if let Some(extra) = extra {
-        head = head.push(caption_on_baseline(extra));
+        name = name.push(caption_on_baseline(extra));
     }
-    let head = head.push(go_to(fold.lang, title, tab));
-    panel_with_head(head, body, fold, bit, right)
+    panel_with_head(vec![name.into(), go_to(fold.lang, title, tab)], body, fold, bit, right)
 }
 
 /// A section's title after its tab's icon (the tab strip's), both
@@ -230,17 +229,29 @@ fn dropdown_plate(theme: &iced::Theme, status: iced::widget::button::Status) -> 
     }
 }
 
-/// [`panel`] with its own head row, for one with a control in it. The
+/// A section head's parts side by side, 8 apart, wrapping whole onto
+/// further lines.
+fn head_bar<'a>(parts: Vec<Element<'a, Action>>) -> tango_gamesupport_common_ui::editor::view::WrapBar<'a, Action> {
+    tango_gamesupport_common_ui::editor::view::wrap_bar().spacing(8.0).line_spacing(4.0).extend(parts)
+}
+
+/// [`panel`] with its own head parts, for one with a control in it. The
 /// section's button ends the head, `right` (more "Go to" buttons) just
-/// before it; hidden, the head is all it shows.
+/// before it; hidden, the head is all it shows. The head's parts (the
+/// title, each "Go to" button) wrap onto further lines, whole, when the
+/// section is too narrow for them.
 fn panel_with_head<'a>(
-    head: iced::widget::Row<'a, Action>,
+    head: Vec<Element<'a, Action>>,
     body: Element<'a, Action>,
     fold: &Fold,
     bit: u8,
     right: Vec<Element<'a, Action>>,
 ) -> Element<'a, Action> {
-    let head = head.push(Space::new().width(Fill)).extend(right).push(fold.button(bit));
+    let mut head = head_bar(head);
+    for button in right {
+        head = head.push_end(button);
+    }
+    let head = head.push_end(fold.button(bit));
     if fold.hidden(bit) {
         return container(container(head).width(Fill).padding(style::HEADER_PADDING))
             .width(Fill)
@@ -589,24 +600,22 @@ fn abilities_frame<'a>(
     // list is ticked), its Go to buttons, the tick and the chevron.
     if fold.hidden(ABILITIES_SECTION) {
         let head = if shown {
-            row![
+            vec![
                 param_title(lang),
                 go_to_with_icon(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
                 go_to_with_icon(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
             ]
         } else {
-            row![
+            vec![
                 abilities_noise_title(lang),
                 go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
                 go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
             ]
         };
         return container(
-            head.push(only_effects_tick(lang, shown))
-                .push(Space::new().width(Fill))
-                .push(fold.button(ABILITIES_SECTION))
-            .spacing(8)
-            .align_y(Alignment::Center),
+            head_bar(head)
+                .push(only_effects_tick(lang, shown))
+                .push_end(fold.button(ABILITIES_SECTION)),
         )
         .width(Fill)
         .padding([10, 12])
@@ -710,13 +719,11 @@ fn abilities_layout<'a>(
         };
         // The Param list stands for both sections: their Go to buttons
         // after its title.
-        let head = row![
+        let head = head_bar(vec![
             param_title(lang),
             go_to_with_icon(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
             go_to_with_icon(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
+        ]);
         return column![head, list, only]
             .spacing(8)
             .into();
@@ -887,13 +894,16 @@ fn abilities_section<'a>(
     };
     column![
         // On one baseline, as in a panel's head.
-        row![
-            tab_title(t!(lang, "save-tab-abilities"), Tab::Abilities),
-            caption_on_baseline(total),
+        head_bar(vec![
+            row![
+                tab_title(t!(lang, "save-tab-abilities"), Tab::Abilities),
+                caption_on_baseline(total),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Start)
+            .into(),
             go_to(lang, t!(lang, "save-tab-abilities"), Tab::Abilities),
-        ]
-        .spacing(8)
-            .align_y(Alignment::Start),
+        ]),
         body
     ]
     // The ABILITY card under the list, at half size.
@@ -972,7 +982,7 @@ fn noise_section<'a>(
     if let Some(off) = off_mark(lang, on) {
         head = head.push(caption_on_baseline(off));
     }
-    let head = head.push(go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards));
+    let head = head_bar(vec![head.into(), go_to(lang, t!(lang, "save-tab-noise-cards"), Tab::NoiseCards)]);
     column![
         container(head).padding(iced::Padding {
             top: 0.0,
@@ -1376,10 +1386,10 @@ fn folder_panel<'a>(
         let head = row![
             tab_title(t!(lang, "sf3-overview-folders"), Tab::Folder),
             picker,
-            go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
         ]
             .spacing(8)
             .align_y(Alignment::Center);
+        let head = vec![head.into(), go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder)];
         return panel_with_head(head, strip, fold, FOLDER_SECTION, vec![]);
     }
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
@@ -1393,10 +1403,10 @@ fn folder_panel<'a>(
     let head = row![
         tab_title(t!(lang, "sf3-overview-folders"), Tab::Folder),
         caption_on_baseline(name),
-        go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder),
     ]
     .spacing(8)
     .align_y(Alignment::Start);
+    let head = vec![head.into(), go_to(lang, t!(lang, "save-tab-folder"), Tab::Folder)];
     panel_with_head(head, strip, fold, FOLDER_SECTION, vec![])
 }
 
