@@ -1635,21 +1635,25 @@ pub(crate) fn bar_controls<'a>(
         )
     };
     let count = MAIN_MENU_STARS.iter().filter(|&&s| save.main_menu_star(s)).count();
-    // The caption stays with the top row; the bottom row wraps by itself.
-    bar = bar
-        .push(
-            row![
-                // As tall as the play time's line and centered the same way,
-                // so both captions sit on one line.
-                row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
-                    .height(Length::Fixed(TEXT_BODY * 1.3))
-                    .align_y(Alignment::Center),
-                marks_row(false),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .push(marks_row(true));
+    // The caption stays with the top row; the bottom row follows it as
+    // close as the marks are to each other, and wraps by itself.
+    bar = bar.push(
+        tango_gamesupport_common_ui::editor::view::wrap_bar()
+            .spacing(2.0)
+            .push(
+                row![
+                    // As tall as the play time's line and centered the same
+                    // way, so both captions sit on one line.
+                    row![caption(t!(lang, "sf3-main-menu-stars", count = count as i64))]
+                        .height(Length::Fixed(TEXT_BODY * 1.3))
+                        .align_y(Alignment::Center),
+                    marks_row(false),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )
+            .push(marks_row(true)),
+    );
     bar.into()
 }
 

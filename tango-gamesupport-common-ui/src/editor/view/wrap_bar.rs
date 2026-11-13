@@ -220,7 +220,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for WrapBar<'_, Messa
             y += line_height + self.line_spacing;
         }
         let height = (y - self.line_spacing).max(0.0);
-        layout::Node::with_children(Size::new(width, height), nodes)
+        // A bar with end or stretching parts spans the width; one of plain
+        // parts is as wide as its widest line, so it can be a part of
+        // another bar (a group that wraps by itself, closer together).
+        let spans = self.kinds.iter().any(|k| *k != Kind::Start);
+        let used = nodes.iter().map(|n| n.bounds().x + n.bounds().width).fold(0.0, f32::max);
+        layout::Node::with_children(Size::new(if spans { width } else { used.min(width) }, height), nodes)
     }
 
     fn draw(
