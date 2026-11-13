@@ -359,16 +359,15 @@ impl std::fmt::Display for PresetChoice {
 /// first three hands, as the owner listed them.
 const FLUSH_LINE: usize = 3;
 
-/// The Presets controls of the editor's header, each a part of its own
-/// (they wrap one by one): "Presets:" with the dropdown of hands (named
-/// as the cart names them, the last the MoveBug set), for the Flush a
-/// dropdown of the four suits, then Apply, which equips the picked
-/// preset's five cards.
-fn presets<'a>(
+/// The Presets controls, in the bar above the tabs after the "Turned
+/// On" tick while editing, each a part of its own (they wrap one by
+/// one): "Presets:" with the dropdown of hands (named as the cart names
+/// them, the last the MoveBug set), for the Flush a dropdown of the four
+/// suits, then Apply, which equips the picked preset's five cards.
+pub(crate) fn presets<'a>(
     lang: &LanguageIdentifier,
     cart: &rom::Assets,
     edit: &tango_gamesupport_common_ui::editor::view::EditState,
-    set: &impl Fn(Vec<u16>) -> Action,
 ) -> Vec<Element<'a, Action>> {
     use sweeten::widget::pick_list;
     let hand_label = |hand: Hand| match hand.game_name(cart.japanese()) {
@@ -680,7 +679,6 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             caption_on_baseline(count_caption(lang, equipped.len())),
         ]))
         .push(invert_tick(lang, state.noise_card_inverted))
-        .extend(presets(lang, cart, edit, &set))
         .push_end(clear_all_button(lang, set(vec![])));
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![
