@@ -1050,7 +1050,7 @@ const TEAM_BAR_WIDTH: f32 = 20.0;
 const TEAM_BAR_KNEE: f32 = 4.0;
 /// The team bars' colors, the game's Brother screen's: the red and its
 /// dark edge (two screen pixels).
-const TEAM_BAR_RED: iced::Color = iced::Color::from_rgb8(0xca, 0x00, 0x00);
+const TEAM_BAR_RED: iced::Color = iced::Color::from_rgb8(0xcb, 0x00, 0x00);
 const TEAM_BAR_EDGE: iced::Color = iced::Color::from_rgb8(0x79, 0x18, 0x28);
 
 /// The Brother screen's three columns (`screen`: Brothers 1-3, Mega Man,
