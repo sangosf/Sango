@@ -472,7 +472,7 @@ pub(crate) fn hand_line(lang: &LanguageIdentifier, cart: &rom::Assets, equipped:
 }
 
 /// The hand's name as a mark beside the header, drawn like the folder's
-/// DEF and TAG marks: orange for the top three, blue for 2 Pair, gray
+/// DEF and TAG marks: orange for the top three, blue for 2 Pair and 3 of a Kind, gray
 /// with no hand, green for the rest (the owner's colors).
 pub(crate) fn hand_mark<'a>(name: String, hand: Hand) -> Element<'a, Action> {
     let color = match hand {
@@ -480,7 +480,7 @@ pub(crate) fn hand_mark<'a>(name: String, hand: Hand) -> Element<'a, Action> {
         Hand::StraightFlush | Hand::RoyalStraightFlush | Hand::FiveOfAKind => {
             iced::Color::from_rgb8(0xfb, 0x59, 0x00)
         }
-        Hand::TwoPair => iced::Color::from_rgb8(0x00, 0x20, 0x92),
+        Hand::TwoPair | Hand::ThreeOfAKind => iced::Color::from_rgb8(0x00, 0x20, 0x92),
         _ => iced::Color::from_rgb8(0x10, 0x9a, 0x49),
     };
     container(text(name).size(10).color(iced::Color::WHITE))
