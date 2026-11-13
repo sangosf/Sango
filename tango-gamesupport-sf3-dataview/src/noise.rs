@@ -53,7 +53,7 @@ impl Hand {
     pub fn game_name(self, japanese: bool) -> Option<&'static str> {
         let (us, jp) = match self {
             Self::Nothing => return None,
-            Self::TwoPair => ("Two Pair", "ツーペア"),
+            Self::TwoPair => ("2 Pair", "２ ペア"),
             // The hands with a number in their name show it as a number
             // in Japanese too, the game's own way (３カード).
             Self::ThreeOfAKind => ("3 of a Kind", "３ カード"),
@@ -325,7 +325,8 @@ mod tests {
         assert_eq!(Hand::ThreeOfAKind.game_name(false), Some("3 of a Kind"));
         assert_eq!(Hand::Flush.game_name(true), Some("フラッシュ"));
         assert_eq!(Hand::RoyalStraightFlush.game_name(false), Some("Royal Straight Flush"));
-        assert_eq!(Hand::TwoPair.game_name(true), Some("ツーペア"));
+        assert_eq!(Hand::TwoPair.game_name(true), Some("２ ペア"));
+        assert_eq!(Hand::TwoPair.game_name(false), Some("2 Pair"));
     }
 
     #[test]
