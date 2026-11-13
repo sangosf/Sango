@@ -92,30 +92,24 @@ pub(crate) fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
 
 /// The note that Ace Program (Joker Program on Red Joker, named as the
 /// cart names it) is what Noise forms and the Noise gauge need, small
-/// and gray: in the bar above the tabs, and while editing left of Clear
-/// all.
+/// and gray, after the title screen's version mark: in the bar above the
+/// tabs, and while editing left of Clear all.
 pub(crate) fn program_note<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
     let program = name(cart, joker(save), ACE_PROGRAM);
     let note = text(t!(lang, "sf3-ability-program-note", program = program))
         .size(TEXT_CAPTION)
         .style(tango_gamesupport_common_ui::widgets::muted_text_style);
-    // A check before it once the program is equipped.
-    let equipped = packed(save)
-        .iter()
-        .any(|&id| cart.ability(id).is_some_and(|a| a.effect == ACE_PROGRAM));
-    if !equipped {
-        return note.into();
-    }
-    row![
-        lucide_icons::Icon::Check
-            .widget()
-            .size(TEXT_CAPTION)
-            .style(tango_gamesupport_common_ui::widgets::success_text_style),
-        note,
-    ]
-    .spacing(4)
-    .align_y(Alignment::Center)
-    .into()
+    // Before it, the title screen's Black Ace / Red Joker mark (the
+    // cart's own), which bleeds over the line instead of making it taller.
+    let mark = tango_gamesupport_common_ui::editor::view::bleed(
+        crate::overview::title_mark(
+            Some(cart),
+            tango_gamesupport_sf3_dataview::save::MainMenuStar::Emblem,
+            true,
+        ),
+        TEXT_BODY * 1.3,
+    );
+    row![mark, note].spacing(6).align_y(Alignment::Center).into()
 }
 
 /// Whether the save is Red Joker's, where Ace Program is Joker Program.

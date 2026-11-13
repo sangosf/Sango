@@ -1664,7 +1664,7 @@ const MARK_DIMMED: f32 = 0.3;
 /// emblem cropped to its pixels), one screen pixel per sprite pixel,
 /// dimmed when not obtained; a plain star when the cart's files don't
 /// decode. Made once per picture and kept.
-fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit: bool) -> Element<'a, Action> {
+pub(crate) fn title_mark<'a>(cart: Option<&rom::Assets>, star: MainMenuStar, lit: bool) -> Element<'a, Action> {
     use iced::widget::image;
     use std::collections::HashMap;
     use std::sync::{LazyLock, Mutex};
