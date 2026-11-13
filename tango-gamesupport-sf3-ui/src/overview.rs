@@ -1198,7 +1198,9 @@ fn brother_row<'a>(
                     .size(TEXT_BODY)
                     .style(muted_text_style),
             );
-            Space::new().into()
+            // As wide as a Brother's face (40 px), so the count before it
+            // sits where a Brother row's does.
+            Space::new().width(Length::Fixed(40.0 / widgets::pixel_scale())).into()
         }
     };
     if look.off_in_folder {
