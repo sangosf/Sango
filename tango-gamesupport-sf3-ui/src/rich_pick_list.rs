@@ -19,10 +19,13 @@ use sweeten::widget::pick_list;
 use tango_gamesupport_common_ui::editor::view::Action;
 use tango_gamesupport_common_ui::widgets;
 
+/// A color that follows the theme (light or dark).
+pub type ThemeColor = fn(&iced::Theme) -> iced::Color;
+
 /// A run of a line's text, in `color` or the line's own.
 pub struct Span {
     pub text: String,
-    pub color: Option<iced::Color>,
+    pub color: Option<ThemeColor>,
 }
 
 /// The empty label the field's pick_list shows.
@@ -39,11 +42,23 @@ fn spans<'a>(line: Vec<Span>, size: f32) -> Element<'a, Action> {
     row(line.into_iter().map(|s| {
         let t = text(s.text).size(size);
         match s.color {
-            Some(c) => t.color(c).into(),
+            Some(c) => t.style(move |theme: &iced::Theme| iced::widget::text::Style { color: Some(c(theme)) }).into(),
             None => t.into(),
         }
     }))
     .into()
+}
+
+/// A width that fits the longest of `lines` at `text_size`, with the
+/// field's padding and arrow: an estimate (wide CJK characters a full
+/// em, others about 0.6 of one), so a long name or "(Equipped)" isn't cut.
+pub fn fit_width(lines: &[Vec<Span>], text_size: f32, padding: [f32; 2]) -> f32 {
+    let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.6 };
+    let longest = lines
+        .iter()
+        .map(|line| line.iter().flat_map(|s| s.text.chars()).map(em).sum::<f32>())
+        .fold(0.0, f32::max);
+    (longest * text_size + 2.0 * padding[1] + text_size * 2.0).ceil()
 }
 
 /// A dropdown of `lines`, `selected` shown in the field; a line picked

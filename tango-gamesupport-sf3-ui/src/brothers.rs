@@ -662,8 +662,8 @@ fn card<'a>(
         _ if empty => Space::new().into(),
         (1.., BrotherSlot::Server(server)) if editing => card_server_input(lang, cart, save, profile, server),
         (1.., BrotherSlot::Server(server)) => caption(server_level_label(lang, cart, server)),
-        _ if editing => card_noise_input(lang, save, profile),
-        _ => caption(noise_label(lang, save.profile_noise(profile))),
+        _ if editing => archive_override_tip(lang, save, cart, profile, card_noise_input(lang, save, profile)),
+        _ => archive_override_tip(lang, save, cart, profile, shown_noise_text(lang, save, profile, TEXT_CAPTION, true)),
     };
     layers = layers.push(container(top_right).align_right(Fill));
     // The version icon and pen, bottom right. On a switched-off card they
@@ -722,6 +722,57 @@ pub(crate) fn wash<'a>() -> Element<'a, Action> {
             ..Default::default()
         })
         .into()
+}
+
+/// The Noise form a profile's pictures show: for Mega Man, the equipped
+/// folder's Transformation Archive's when it has one (the form he fights
+/// in), else the saved one. The pickers keep the saved one.
+pub(crate) fn shown_noise(save: &Save, profile: usize) -> u8 {
+    match (profile, save.archive_noise()) {
+        (0, Some(noise)) => noise,
+        _ => save.profile_noise(profile),
+    }
+}
+
+/// A profile's Noise form as text in view mode, in the Transformation
+/// Archive red while an archive's form stands in for Mega Man's.
+pub(crate) fn shown_noise_text<'a>(lang: &LanguageIdentifier, save: &Save, profile: usize, size: f32, muted: bool) -> iced::widget::Text<'a> {
+    let label = text(noise_label(lang, shown_noise(save, profile))).size(size);
+    if profile == 0 && save.archive_noise().is_some() {
+        label.style(|theme: &iced::Theme| iced::widget::text::Style {
+            color: Some(crate::folders::transformation_archive_color(theme)),
+        })
+    } else if muted {
+        label.style(muted_text_style)
+    } else {
+        label
+    }
+}
+
+/// `content` (Mega Man's Noise text or picker) with an "Overridden by
+/// <archive>" tip, the archive's name red, while the equipped folder's
+/// Transformation Archive's form stands in for his; else as it is.
+pub(crate) fn archive_override_tip<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    profile: usize,
+    content: impl Into<Element<'a, Action>>,
+) -> Element<'a, Action> {
+    let archive = (profile == 0 && save.archive_noise().is_some())
+        .then(|| crate::folders::archive_name(save, cart, save.equipped_folder()))
+        .flatten();
+    let Some(archive) = archive else {
+        return content.into();
+    };
+    let tip = row![
+        text(format!("{} ", t!(lang, "sf3-noise-overridden-by"))).size(TEXT_CAPTION),
+        text(archive).size(TEXT_CAPTION).style(|_: &iced::Theme| iced::widget::text::Style {
+            // The dark mode red: the tip is black in both themes.
+            color: Some(crate::folders::transformation_archive_color(&iced::Theme::Dark)),
+        }),
+    ];
+    tooltip(content, container(tip).padding(6).style(tooltip_style), tooltip::Position::Top).into()
 }
 
 pub(crate) fn caption<'a>(label: String) -> Element<'a, Action> {
@@ -888,7 +939,8 @@ fn mega_man_card<'a>(
         0,
         editing,
         Some(save.profile_version(0)),
-        vec![art(cart, Art::Portrait, save.profile_noise(0), 1.0)],
+        // Editing, his own form, as the picker has it.
+        vec![art(cart, Art::Portrait, if editing { save.profile_noise(0) } else { shown_noise(save, 0) }, 1.0)],
         vec![
             caption_with_signs(
                 t!(lang, "brother-player"),
@@ -2025,7 +2077,7 @@ fn page<'a>(
         noise_label_col.width(Length::Fixed(LABEL_WIDTH)),
         // The picker, then the form's face and page 2 symbol.
         row![
-            noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH)),
+            archive_override_tip(lang, save, cart, profile, noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH))),
             row![
                 art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
                 art(cart, Art::Symbol, save.profile_noise(profile), 2.0),

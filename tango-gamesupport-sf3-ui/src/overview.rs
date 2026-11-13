@@ -420,12 +420,20 @@ fn profile_panel<'a>(
             .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0])
             .text_size(TEXT_CAPTION)
             .width(Fill);
-        let over = column![field, noise_row(picker.into())].spacing(4).width(Fill);
+        let picker = brothers::archive_override_tip(lang, save, Some(cart), 0, picker);
+        let over = column![field, noise_row(picker)].spacing(4).width(Fill);
         stack![under, over].width(Length::Shrink).height(Length::Shrink).into()
     } else {
         let shown = text(shown).size(TEXT_BODY + 4.0);
         let shown = if name.is_empty() { shown.style(muted_text_style) } else { shown };
-        column![shown, noise_row(noise_text().into()), version_row]
+        let noise = brothers::archive_override_tip(
+            lang,
+            save,
+            Some(cart),
+            0,
+            brothers::shown_noise_text(lang, save, 0, TEXT_BODY, false),
+        );
+        column![shown, noise_row(noise), version_row]
             .spacing(4)
             .into()
     };
@@ -529,7 +537,13 @@ fn profile_panel<'a>(
         row![
             crate::flow::flow(
                 vec![
-                    brothers::art(Some(cart), Art::Portrait, save.profile_noise(0), 1.0),
+                    // Editing, his own form, as the picker has it.
+                    brothers::art(
+                        Some(cart),
+                        Art::Portrait,
+                        if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
+                        1.0,
+                    ),
                     lines.into(),
                     limits.into(),
                 ],
@@ -1377,11 +1391,13 @@ fn folder_panel<'a>(
         // equips it. Caption-size text, the padding making up the title's
         // taller line (both 1.3 line heights), so the head keeps its
         // height.
+        let lines: Vec<_> = (0..NUM_FOLDERS).map(|f| folders::label(lang, save, Some(cart), f)).collect();
+        let width = crate::rich_pick_list::fit_width(&lines, TEXT_CAPTION, [0.0, 4.0]).max(FOLDER_PICKER_WIDTH);
         let picker = rich_pick_list(
-            (0..NUM_FOLDERS).map(|f| folders::label(lang, save, f)).collect(),
-            folders::label(lang, save, folder),
+            lines,
+            folders::label(lang, save, Some(cart), folder),
             |f| Action::Game(Arc::new(EquipFolder(f))),
-            FOLDER_PICKER_WIDTH,
+            width,
             [((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0],
             TEXT_CAPTION,
         );
@@ -1397,8 +1413,22 @@ fn folder_panel<'a>(
     let name = text(folders::name(lang, save, folder)).size(TEXT_CAPTION);
     // A Transformation Archive folder's name is red, as on the Folder tab.
     let name: Element<'a, Action> = match folders::name_color(save, folder) {
-        Some(color) => name.color(color).into(),
+        Some(color) => name.style(move |theme: &iced::Theme| iced::widget::text::Style { color: Some(color(theme)) }).into(),
         None => name.style(muted_text_style).into(),
+    };
+    // Its Transformation Archive after it in brackets, the archive's name
+    // red, as in the Folder tab's picker.
+    let name: Element<'a, Action> = match folders::archive_name(save, Some(cart), folder) {
+        Some(archive) => row![
+            name,
+            text(" [").size(TEXT_CAPTION).style(muted_text_style),
+            text(archive).size(TEXT_CAPTION).style(|theme: &iced::Theme| iced::widget::text::Style {
+                color: Some(folders::transformation_archive_color(theme)),
+            }),
+            text("]").size(TEXT_CAPTION).style(muted_text_style),
+        ]
+        .into(),
+        None => name,
     };
     // Titled "Folder", as the Folder tab, its button naming the
     // Folder tab.

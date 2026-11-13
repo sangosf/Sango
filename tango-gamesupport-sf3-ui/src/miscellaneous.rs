@@ -2,7 +2,7 @@
 //! - Records: the boss times behind the Galaxy Advances' damage
 //!   ([`crate::boss_records`]).
 //! - Items: the Sub Cards' counts and the Opponent Noise records.
-//! - Transformation Archive: which archive each customizable folder holds.
+//! - Transformation Archive: which archive each folder holds.
 //! - Cheat Flags: a dropdown for each of the six checks the game's
 //!   anti-cheat combines ([`SaveCheck`]), and one for the owner key of
 //!   Crimson Meteor and Acid Arrest ([`Save::set_owner_keys`]), which
@@ -373,7 +373,7 @@ fn archive_name(cart: Option<&rom::Assets>, id: u16) -> String {
         .unwrap_or_else(|| format!("0x{id:04X}"))
 }
 
-/// Each customizable folder's archive: a dropdown of None and the 30
+/// Each folder's archive: a dropdown of None and the 30
 /// archives while editing (plus "Locked, no archive" when the entry holds
 /// another value, as the Folder tab's tick writes), then the Noise form
 /// the archive fights in and, for F2 and F3, the base HP the game wants

@@ -359,14 +359,29 @@ const FOLDER_DEFAULT: usize = 0x50;
 const NO_SLOT: u8 = 0xff;
 pub const NUM_FOLDERS: usize = 4;
 /// The folders that can hold a Transformation Archive: the three
-/// customizable ones, not Folder 4 (XtraFldr).
-pub const NUM_ARCHIVE_FOLDERS: usize = 3;
+/// all four. The game's Folder screen only adds one to Folders 1-3
+/// (`func_0202c958`), but the load (`func_0202a2d0`) reloads an archive on
+/// any folder, Folder 4 (XtraFldr) too, and battle uses it there.
+pub const NUM_ARCHIVE_FOLDERS: usize = 4;
 /// The Brothers' folders follow the save's own in the folder numbering:
 /// profile +0x604, 30 card IDs copied from the sender's equipped folder,
 /// with no name, default card or tag cards.
 pub const FIRST_BROTHER_FOLDER: usize = NUM_FOLDERS;
 pub const NUM_BROTHER_FOLDERS: usize = 6;
 const ALL_FOLDERS: usize = FIRST_BROTHER_FOLDER + NUM_BROTHER_FOLDERS;
+/// The folder view's indexes for Folders 1-3's own cards, the ones the
+/// save keeps under a Transformation Archive: the plain index shows the
+/// archive's cards while the folder holds one.
+pub const FIRST_OWN_CARDS_FOLDER: usize = ALL_FOLDERS;
+
+/// The save folder a folder view index stands for, and whether it is
+/// that folder's own-cards view ([`FIRST_OWN_CARDS_FOLDER`]).
+pub fn view_folder(index: usize) -> (usize, bool) {
+    match index.checked_sub(FIRST_OWN_CARDS_FOLDER) {
+        Some(folder) => (folder, true),
+        None => (index, false),
+    }
+}
 const PROFILE_FOLDER: usize = 0x604;
 pub const FOLDER_SIZE: usize = 30;
 
@@ -1254,8 +1269,25 @@ impl Save {
         u16_at(&self.data, FOLDER_ENTRIES + folder * 4 + 2)
     }
 
+    /// The Transformation Archive the folder holds, if its entry names one
+    /// of the 30 (needs a cart read once, [`rom::archive_table`]).
+    pub fn folder_archive_loaded(&self, folder: usize) -> Option<&'static rom::Archive> {
+        if folder >= NUM_ARCHIVE_FOLDERS {
+            return None;
+        }
+        let id = self.folder_archive(folder);
+        rom::archive_table().iter().find(|a| a.id == id)
+    }
+
+    /// The Noise form the equipped folder's Transformation Archive gives
+    /// Mega Man in battle, over his own (`func_0202cd54`); `None` without
+    /// one.
+    pub fn archive_noise(&self) -> Option<u8> {
+        self.folder_archive_loaded(self.equipped_folder()).map(|a| a.noise).filter(|&n| n != 0)
+    }
+
     /// Put archive `id` on the folder, or take it off with 0. Only the
-    /// three customizable folders can hold one (`func_0202c958`).
+    /// any of the four folders loads one ([`NUM_ARCHIVE_FOLDERS`]).
     pub fn set_folder_archive(&mut self, folder: usize, id: u16) {
         if folder < NUM_ARCHIVE_FOLDERS {
             put_u16(&mut self.data, FOLDER_ENTRIES + folder * 4 + 2, id);
@@ -2654,7 +2686,7 @@ impl save::NaviView for NaviView<'_> {
         folder_idx: usize,
     ) -> save::FolderLimits {
         let mut limits = self.folder_limits(assets);
-        if folder_idx >= FIRST_BROTHER_FOLDER {
+        if (FIRST_BROTHER_FOLDER..ALL_FOLDERS).contains(&folder_idx) {
             let usage = tango_gamesupport_common_dataview::build::FolderUsage::scan(self.save, assets, folder_idx);
             let (mega, giga) = legit_class_limits(usage.mega, usage.giga);
             limits.mega_limit = Some(mega);
@@ -2689,9 +2721,30 @@ struct ChipsView<S> {
     save: S,
 }
 
+impl<S: std::ops::Deref<Target = Save>> ChipsView<S> {
+    /// The archive whose cards `folder_index` shows: a folder's own index
+    /// while it holds one, not its own-cards index.
+    fn archive_shown(&self, folder_index: usize) -> Option<&'static rom::Archive> {
+        match view_folder(folder_index) {
+            (folder, false) => self.save.folder_archive_loaded(folder),
+            (_, true) => None,
+        }
+    }
+
+    /// The save folder `folder_index` writes to, unless it shows an
+    /// archive's cards or names none.
+    fn writable(&self, folder_index: usize) -> Option<usize> {
+        let (folder, own) = view_folder(folder_index);
+        let in_range = if own { folder < NUM_ARCHIVE_FOLDERS } else { folder < ALL_FOLDERS };
+        (in_range && self.archive_shown(folder_index).is_none()).then_some(folder)
+    }
+}
+
 impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
+    /// Mega Man's 4, the 6 Brothers', then Folders 1-3's own cards
+    /// ([`FIRST_OWN_CARDS_FOLDER`]).
     fn num_folders(&self) -> usize {
-        ALL_FOLDERS
+        ALL_FOLDERS + NUM_ARCHIVE_FOLDERS
     }
 
     fn folder_size(&self) -> usize {
@@ -2704,7 +2757,8 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
 
     /// Not while the folder's uneditable flag is set.
     fn folder_checked(&self, folder_index: usize) -> bool {
-        folder_index >= NUM_FOLDERS || self.save.folder_checked(folder_index)
+        let (folder, _) = view_folder(folder_index);
+        folder >= NUM_FOLDERS || self.save.folder_checked(folder)
     }
 
     /// Cards stay where they were put; a removal leaves its slot empty.
@@ -2713,20 +2767,32 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     }
 
     /// The default card.
+    /// An archive has none (the game sets its working copy's to 0xff).
     fn regular_chip_index(&self, folder_index: usize) -> Option<Option<usize>> {
-        (folder_index < NUM_FOLDERS).then(|| self.save.folder_default(folder_index))
+        let (folder, _) = view_folder(folder_index);
+        (folder < NUM_FOLDERS)
+            .then(|| self.archive_shown(folder_index).map_or(self.save.folder_default(folder), |_| None))
     }
 
     /// The tag cards, shown only while the game uses them (Gemini Noise).
     fn tag_chip_indexes(&self, folder_index: usize) -> Option<Option<[usize; 2]>> {
-        (folder_index < NUM_FOLDERS && self.save.tags_in_use()).then(|| self.save.folder_tags(folder_index))
+        let (folder, _) = view_folder(folder_index);
+        (folder < NUM_FOLDERS && self.save.tags_in_use())
+            .then(|| self.archive_shown(folder_index).map_or(self.save.folder_tags(folder), |_| None))
     }
 
+    /// A folder holding an archive shows the archive's cards, as the game
+    /// uses them; its own-cards index shows the save's.
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<save::Chip> {
-        if folder_index >= ALL_FOLDERS || chip_index >= FOLDER_SIZE {
+        let (folder, _) = view_folder(folder_index);
+        if folder_index >= ALL_FOLDERS + NUM_ARCHIVE_FOLDERS || chip_index >= FOLDER_SIZE {
             return None;
         }
-        match self.save.folder_card(folder_index, chip_index) {
+        let id = match self.archive_shown(folder_index) {
+            Some(archive) => archive.cards[chip_index],
+            None => self.save.folder_card(folder, chip_index),
+        };
+        match id {
             0 | 0xffff => None,
             id => Some(save::Chip {
                 id: id as usize,
@@ -2744,9 +2810,11 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
     /// the Card Box shows what's left (`func_ov112_02166e10`).
     fn box_counts(&self) -> Vec<usize> {
         let mut counts: Vec<usize> = (0..NUM_LISTED_CARDS).map(|card| self.save.card_count(card)).collect();
+        // The save's own cards, under an archive too.
         for folder in 0..NUM_FOLDERS {
             for slot in 0..FOLDER_SIZE {
-                if let Some(count) = self.chip(folder, slot).and_then(|chip| counts.get_mut(chip.id)) {
+                let id = self.save.folder_card(folder, slot) as usize;
+                if let (false, Some(count)) = (id == 0 || id == 0xffff, counts.get_mut(id)) {
                     *count = count.saturating_sub(1);
                 }
             }
@@ -2763,7 +2831,7 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         id: usize,
     ) -> u32 {
         match assets.underlying_any().downcast_ref::<rom::Assets>() {
-            Some(cart) if folder_index < NUM_FOLDERS => self.save.card_attack_bonus(cart, id),
+            Some(cart) if view_folder(folder_index).0 < NUM_FOLDERS => self.save.card_attack_bonus(cart, id),
             _ => 0,
         }
     }
@@ -2778,11 +2846,15 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
         true
     }
 
+    /// Not while an archive's cards are shown: they're the ROM's.
     fn set_chip(&mut self, folder_index: usize, chip_index: usize, chip: save::Chip) -> bool {
-        if folder_index >= ALL_FOLDERS || chip_index >= FOLDER_SIZE || chip.id > u16::MAX as usize {
+        let Some(folder) = self.writable(folder_index) else {
+            return false;
+        };
+        if chip_index >= FOLDER_SIZE || chip.id > u16::MAX as usize {
             return false;
         }
-        self.save.set_folder_card(folder_index, chip_index, chip.id as u16);
+        self.save.set_folder_card(folder, chip_index, chip.id as u16);
         true
     }
 
@@ -2792,31 +2864,40 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
     /// even while the tags are hidden (not Gemini), so it can't pass to
     /// the card put there next.
     fn clear_chip(&mut self, folder_index: usize, chip_index: usize) -> bool {
-        if folder_index >= ALL_FOLDERS || chip_index >= FOLDER_SIZE {
+        let Some(folder) = self.writable(folder_index) else {
+            return false;
+        };
+        if chip_index >= FOLDER_SIZE {
             return false;
         }
-        self.save.set_folder_card(folder_index, chip_index, 0);
-        if folder_index < NUM_FOLDERS && self.save.folder_tags(folder_index).is_some_and(|t| t.contains(&chip_index)) {
-            self.save.set_folder_tags(folder_index, None);
+        self.save.set_folder_card(folder, chip_index, 0);
+        if folder < NUM_FOLDERS && self.save.folder_tags(folder).is_some_and(|t| t.contains(&chip_index)) {
+            self.save.set_folder_tags(folder, None);
         }
         true
     }
 
     fn set_regular_chip_index(&mut self, folder_index: usize, chip_index: Option<usize>) -> bool {
-        if folder_index >= NUM_FOLDERS || chip_index.is_some_and(|s| s >= FOLDER_SIZE) {
+        let Some(folder) = self.writable(folder_index).filter(|&f| f < NUM_FOLDERS) else {
+            return false;
+        };
+        if chip_index.is_some_and(|s| s >= FOLDER_SIZE) {
             return false;
         }
-        self.save.set_folder_default(folder_index, chip_index);
+        self.save.set_folder_default(folder, chip_index);
         true
     }
 
     /// `None` clears the pair. A folder rewrite clears it while the tags
     /// are hidden too: they'd no longer follow their cards.
     fn set_tag_chip_indexes(&mut self, folder_index: usize, chip_indexes: Option<[usize; 2]>) -> bool {
-        if folder_index >= NUM_FOLDERS || chip_indexes.is_some_and(|t| t.iter().any(|&s| s >= FOLDER_SIZE)) {
+        let Some(folder) = self.writable(folder_index).filter(|&f| f < NUM_FOLDERS) else {
+            return false;
+        };
+        if chip_indexes.is_some_and(|t| t.iter().any(|&s| s >= FOLDER_SIZE)) {
             return false;
         }
-        self.save.set_folder_tags(folder_index, chip_indexes);
+        self.save.set_folder_tags(folder, chip_indexes);
         true
     }
 
@@ -3338,7 +3419,7 @@ mod tests {
         assert_eq!(save::ChipsView::chip(&view, brother, 29), None);
         assert!(!save::ChipsViewMut::set_chip(
             &mut view,
-            ALL_FOLDERS,
+            ALL_FOLDERS + NUM_ARCHIVE_FOLDERS,
             0,
             save::Chip { id: 1, code: save::ChipCode::Star },
         ));
@@ -3423,7 +3504,7 @@ mod tests {
         assert_eq!(save.folder_archive(2), 0x3010);
         assert!(!save.folder_checked(2), "an archive is unchecked too");
         save.set_folder_archive(3, 0x3010);
-        assert_eq!(save.folder_archive(3), 0, "Folder 4 holds none");
+        assert_eq!(save.folder_archive(3), 0x3010, "Folder 4 loads one too");
         save.set_folder_checked(2, true);
         assert!(save.folder_checked(2));
         assert!(matches!(

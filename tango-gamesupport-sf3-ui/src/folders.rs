@@ -2,7 +2,10 @@
 //! the tabs: a dropdown of the save's four folders, whose pick the shared
 //! folder view shows and edits. In edit mode the bar also renames the
 //! folder, equips it, and marks it as a Transformation Archive folder,
-//! which the game doesn't let you edit or hold to the folder rules. The
+//! which the game doesn't let you edit or hold to the folder rules. A
+//! folder holding a Transformation Archive shows the archive's cards with
+//! a "Replaced by" note, and a "Show original cards" tick for the save's
+//! own cards under it ([`FIRST_OWN_CARDS_FOLDER`]). The
 //! Brother Folders tab's bar turns on Advanced Mode, which then picks the
 //! Brother.
 
@@ -19,14 +22,16 @@ use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::view::brother_clipboard;
 use tango_gamesupport_sf3_dataview::edit::{
-    EquipFolder, PasteBrother, PutBrothersOnTeam, SetFolderChecked, SetFolderName,
+    EquipFolder, PasteBrother, PutBrothersOnTeam, SetFolderArchive, SetFolderChecked, SetFolderName,
 };
 use tango_gamesupport_sf3_dataview::save::{
-    ProfileText, Save, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS, NUM_FOLDERS,
+    view_folder, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_OWN_CARDS_FOLDER, NUM_ARCHIVE_FOLDERS,
+    NUM_BROTHER_FOLDERS, NUM_FOLDERS,
 };
 use unic_langid::LanguageIdentifier;
 
-use crate::rich_pick_list::{rich_pick_list, Span};
+use crate::rich_pick_list::{fit_width, rich_pick_list, Span, ThemeColor};
+use tango_gamesupport_sf3_dataview::rom;
 
 const PICKER_WIDTH: f32 = 210.0;
 const NAME_FIELD_WIDTH: f32 = 130.0;
@@ -51,8 +56,26 @@ impl std::fmt::Display for Choice {
 }
 
 /// The color of a Transformation Archive folder's name, in the folder
-/// picker and on the Overview.
-pub(crate) const TRANSFORMATION_ARCHIVE_COLOR: iced::Color = iced::Color::from_rgb8(0xd2, 0x48, 0x48);
+/// picker and on the Overview: #d34949 in light mode; in dark mode
+/// #f25c5c, the same hue lighter and more saturated (about 5:1 on
+/// #202020, where #d34949 gets about 3.8:1).
+pub(crate) fn transformation_archive_color(theme: &iced::Theme) -> iced::Color {
+    if theme.extended_palette().is_dark {
+        iced::Color::from_rgb8(0xf2, 0x5c, 0x5c)
+    } else {
+        iced::Color::from_rgb8(0xd3, 0x49, 0x49)
+    }
+}
+
+/// Whether the Folder tab's pick (`folder`, else the equipped one) shows a
+/// Transformation Archive's cards rather than the save's.
+pub(crate) fn shows_archive(loaded: &OpenSave, folder: Option<usize>) -> bool {
+    let Some(save) = crate::abilities::save_of(loaded) else {
+        return false;
+    };
+    let shown = folder.filter(|&f| f < FIRST_OWN_CARDS_FOLDER + NUM_FOLDERS).unwrap_or(save.equipped_folder());
+    matches!(view_folder(shown), (f, false) if save.folder_archive_loaded(f).is_some())
+}
 
 /// A folder's name, or "Folder n" for one without.
 pub(crate) fn name(lang: &LanguageIdentifier, save: &Save, folder: usize) -> String {
@@ -62,21 +85,77 @@ pub(crate) fn name(lang: &LanguageIdentifier, save: &Save, folder: usize) -> Str
     }
 }
 
-/// The color a folder's name is drawn in: red for a Transformation
-/// Archive folder, else the text's own.
-pub(crate) fn name_color(save: &Save, folder: usize) -> Option<iced::Color> {
-    (!save.folder_checked(folder)).then_some(TRANSFORMATION_ARCHIVE_COLOR)
+/// The color a folder's name is drawn in: red for a folder marked as a
+/// Transformation Archive folder that holds no archive, else the text's
+/// own (with an archive, only the archive's name is red).
+pub(crate) fn name_color(save: &Save, folder: usize) -> Option<ThemeColor> {
+    (!save.folder_checked(folder) && save.folder_archive_loaded(folder).is_none())
+        .then_some(transformation_archive_color as ThemeColor)
 }
 
-/// A folder's line in the picker: its name, then " (Equipped)" for the
-/// equipped one, which keeps the normal color. The Overview's folder
-/// picker uses it too.
-pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, folder: usize) -> Vec<Span> {
+/// The name of the archive the folder holds, in the loaded cart's
+/// language.
+pub(crate) fn archive_name(save: &Save, cart: Option<&rom::Assets>, folder: usize) -> Option<String> {
+    let archive = save.folder_archive_loaded(folder)?;
+    Some(
+        cart.and_then(|c| c.archive(archive.id))
+            .map(|a| a.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| archive.name.clone()),
+    )
+}
+
+/// A folder's line in the picker: its name, the archive it holds in
+/// brackets and red, then " (Equipped)" for the equipped one. The
+/// Overview's folder picker uses it too.
+pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>, folder: usize) -> Vec<Span> {
     let mut line = vec![Span { text: name(lang, save, folder), color: name_color(save, folder) }];
+    if let Some(archive) = archive_name(save, cart, folder) {
+        line.push(Span { text: " [".into(), color: None });
+        line.push(Span { text: archive, color: Some(transformation_archive_color) });
+        line.push(Span { text: "]".into(), color: None });
+    }
     if folder == save.equipped_folder() {
         line.push(Span { text: format!(" ({})", t!(lang, "sf3-folder-equipped")), color: None });
     }
     line
+}
+
+/// The marked folder's archive: "No Archive" (entry +2 = 1, only
+/// marked) or one of the 30, their names red as in the folder picker.
+fn archive_picker<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    folder: usize,
+) -> Element<'a, Action> {
+    let ids: Vec<u16> = (0..rom::NUM_ARCHIVES as u16).map(|k| rom::FIRST_ARCHIVE_ID + k).collect();
+    let archive_label = |id: u16| {
+        let name = cart
+            .and_then(|c| c.archive(id))
+            .or_else(|| rom::archive_table().iter().find(|a| a.id == id))
+            .map(|a| a.name.clone())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| format!("0x{id:04X}"));
+        vec![Span { text: name, color: Some(transformation_archive_color) }]
+    };
+    let mut lines = vec![vec![Span { text: t!(lang, "sf3-folder-no-archive"), color: None }]];
+    lines.extend(ids.iter().map(|&id| archive_label(id)));
+    let held = save.folder_archive(folder);
+    let selected = ids.iter().position(|&id| id == held).map_or(0, |i| i + 1);
+    let shown = lines[selected].iter().map(|s| Span { text: s.text.clone(), color: s.color }).collect();
+    let width = fit_width(&lines, TEXT_BODY, CONTROL_PADDING);
+    rich_pick_list(
+        lines,
+        shown,
+        move |i| {
+            let id = if i == 0 { 1 } else { ids[i - 1] };
+            Action::Game(Arc::new(SetFolderArchive(folder, id)))
+        },
+        width,
+        CONTROL_PADDING,
+        TEXT_BODY,
+    )
 }
 
 /// A game switch's tick for a tab's bar (the Purpose Card's and Noise
@@ -195,14 +274,22 @@ pub fn controls<'a>(
     loaded: &OpenSave,
 ) -> Element<'a, Action> {
     let equipped = save.equipped_folder();
-    let folder = folder.filter(|&f| f < NUM_FOLDERS).unwrap_or(equipped);
+    // The own-cards view of a folder is that folder in the picker.
+    let (folder, own_cards) = match folder.map(view_folder) {
+        Some((f, own)) if f < NUM_FOLDERS => (f, own),
+        _ => (equipped, false),
+    };
     let checked = save.folder_checked(folder);
+    let cart = crate::abilities::cart_of(loaded);
+    let archive = archive_name(save, cart, folder);
 
+    let lines: Vec<Vec<Span>> = (0..NUM_FOLDERS).map(|f| label(lang, save, cart, f)).collect();
+    let width = fit_width(&lines, TEXT_BODY, CONTROL_PADDING).max(PICKER_WIDTH);
     let picker = rich_pick_list(
-        (0..NUM_FOLDERS).map(|f| label(lang, save, f)).collect(),
-        label(lang, save, folder),
+        lines,
+        label(lang, save, cart, folder),
         Action::ShowFolder,
-        PICKER_WIDTH,
+        width,
         CONTROL_PADDING,
         TEXT_BODY,
     );
@@ -227,7 +314,7 @@ pub fn controls<'a>(
                         .style(move |theme: &iced::Theme, status| {
                             let mut style = widgets::chunky_text_input(theme, status);
                             if let Some(color) = name_red {
-                                style.value = color;
+                                style.value = color(theme);
                             }
                             style
                         }),
@@ -255,6 +342,24 @@ pub fn controls<'a>(
                     tooltip::Position::FollowCursor,
                 )
                 .gap(8),
+            );
+        // Marked (any folder; Folder 4 too, though the game only adds
+        // archives to 1-3): which archive it
+        // holds, "No Archive" (the tick's plain mark) first.
+        if !checked && folder < NUM_ARCHIVE_FOLDERS {
+            controls = controls.push(archive_picker(lang, save, cart, folder));
+        }
+    }
+
+    if archive.is_some() {
+        controls = controls
+            .push(
+                checkbox(own_cards)
+                    .label(t!(lang, "sf3-folder-show-original"))
+                    .on_toggle(move |on| Action::ShowFolder(if on { FIRST_OWN_CARDS_FOLDER + folder } else { folder }))
+                    .size(TEXT_BODY)
+                    .text_size(TEXT_BODY)
+                    .style(widgets::chunky_checkbox),
             );
     }
 

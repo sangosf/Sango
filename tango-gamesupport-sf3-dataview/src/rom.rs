@@ -921,7 +921,7 @@ pub struct NoiseArt {
 }
 
 /// A Transformation Archive: a premade folder that replaces one of the
-/// three customizable folders while its ID is in the folder's entry.
+/// four folders while its ID is in the folder's entry.
 #[derive(Clone, Debug)]
 pub struct Archive {
     /// The ID a folder entry holds ([`FIRST_ARCHIVE_ID`] up).
@@ -943,6 +943,17 @@ impl Archive {
     pub fn min_base_hp(&self) -> u32 {
         [0, 200, 350][self.level() as usize]
     }
+}
+
+/// The archives of the first cart read: the table is the same in all
+/// four carts, and the save's folder view needs it without a cart at hand
+/// ([`archive_table`]).
+static ARCHIVE_TABLE: std::sync::OnceLock<Vec<Archive>> = std::sync::OnceLock::new();
+
+/// The Transformation Archives as read from a cart (any; the four hold
+/// the same table), empty until one is read.
+pub fn archive_table() -> &'static [Archive] {
+    ARCHIVE_TABLE.get().map_or(&[], Vec::as_slice)
 }
 
 pub struct Assets {
@@ -1205,7 +1216,10 @@ impl Assets {
                 cards: std::array::from_fn(|i| u16_at(r, 2 * i)),
                 noise: r[0x3c],
             })
-            .collect();
+            .collect::<Vec<_>>();
+        if archives.len() == NUM_ARCHIVES {
+            let _ = ARCHIVE_TABLE.set(archives.clone());
+        }
 
         let (fieldobj, none, libra) = offsets.portraits;
         let (subscreen, cards_entry, symbols_entry) = offsets.noise_art;

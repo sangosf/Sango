@@ -137,6 +137,28 @@ impl GameSaveEditor for Ui {
             }
             Tab::BrotherFolders => brother_folders::render_edit(lang, loaded, state),
             Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded, state),
+            // A folder showing its Transformation Archive's cards: they're
+            // the ROM's, so read-only ("Show original cards" edits the
+            // save's own).
+            Tab::Folder if folders::shows_archive(loaded, state.folder) => iced::widget::scrollable(sv::render_standard(
+                lang,
+                Tab::Folder,
+                loaded,
+                RenderOpts {
+                    folder_grouped: state.folder_grouped,
+                    brother_folders_advanced: state.brother_folders_advanced,
+                    misc_section: state.misc_section,
+                    misc_boss: state.misc_boss,
+                    overview_abilities_shown: state.overview_abilities_shown,
+                    overview_collapsed: state.overview_collapsed,
+                    folder: state.folder,
+                    noise_card_inverted: state.noise_card_inverted,
+                },
+            ))
+            .style(tango_gamesupport_common_ui::widgets::chunky_scrollable)
+            .width(iced::Fill)
+            .height(iced::Fill)
+            .into(),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }
