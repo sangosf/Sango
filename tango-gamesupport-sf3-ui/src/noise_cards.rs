@@ -342,6 +342,98 @@ fn count_caption<'a>(lang: &LanguageIdentifier, count: usize) -> Element<'a, Act
     .into()
 }
 
+/// A line of a preset dropdown.
+#[derive(Clone, PartialEq)]
+struct PresetChoice {
+    index: usize,
+    label: String,
+}
+
+impl std::fmt::Display for PresetChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// Where the Flush sits among the preset dropdown's lines: after the
+/// first three hands, as the owner listed them.
+const FLUSH_LINE: usize = 3;
+
+/// The Presets controls of the editor's header, each a part of its own
+/// (they wrap one by one): "Presets:" with the dropdown of hands (named
+/// as the cart names them, the last the MoveBug set), for the Flush a
+/// dropdown of the four suits, then Apply, which equips the picked
+/// preset's five cards.
+fn presets<'a>(
+    lang: &LanguageIdentifier,
+    cart: &rom::Assets,
+    edit: &tango_gamesupport_common_ui::editor::view::EditState,
+    set: &impl Fn(Vec<u16>) -> Action,
+) -> Vec<Element<'a, Action>> {
+    use sweeten::widget::pick_list;
+    let hand_label = |hand: Hand| match hand.game_name(cart.japanese()) {
+        Some(name) => name.to_string(),
+        None => t!(lang, "noise-card-preset-move-bug"),
+    };
+    // The dropdown's lines: the presets with the Flush put in at its place.
+    let mut lines: Vec<(String, Option<usize>)> =
+        noise::PRESETS.iter().enumerate().map(|(i, p)| (hand_label(p.hand), Some(i))).collect();
+    lines.insert(FLUSH_LINE, (hand_label(Hand::Flush), None));
+    let choices: Vec<PresetChoice> =
+        lines.iter().enumerate().map(|(index, (label, _))| PresetChoice { index, label: label.clone() }).collect();
+    let picked = edit.noise_card_preset.filter(|&line| line < lines.len());
+    let picker = pick_list(choices.clone(), picked.map(|line| choices[line].clone()), |c: PresetChoice| {
+        Action::NoiseCardPresetPicked(c.index)
+    })
+    .placeholder(t!(lang, "noise-card-preset-pick"))
+    .padding(style::CONTROL_PADDING)
+    .text_size(TEXT_BODY)
+    .style(widgets::chunky_pick_list);
+    let mut parts: Vec<Element<'a, Action>> = vec![row![
+        text(t!(lang, "noise-card-presets")).size(TEXT_CAPTION).style(muted_text_style),
+        picker,
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into()];
+    let is_flush = picked == Some(FLUSH_LINE);
+    if is_flush {
+        // Hearts, Diamonds, Spades, Clubs, each after its suit's sign.
+        let suits: Vec<PresetChoice> = [
+            t!(lang, "noise-card-suit-hearts"),
+            t!(lang, "noise-card-suit-diamonds"),
+            t!(lang, "noise-card-suit-spades"),
+            t!(lang, "noise-card-suit-clubs"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| PresetChoice { index, label: format!("{} {name}", SUITS[index]) })
+        .collect();
+        let suit = edit.noise_card_preset_suit.min(suits.len() - 1);
+        parts.push(
+            pick_list(suits.clone(), Some(suits[suit].clone()), |c: PresetChoice| {
+                Action::NoiseCardPresetSuitPicked(c.index)
+            })
+            .padding(style::CONTROL_PADDING)
+            .text_size(TEXT_BODY)
+            .style(widgets::chunky_pick_list)
+            .into(),
+        );
+    }
+    let cards = picked.map(|line| match lines[line].1 {
+        Some(preset) => noise::PRESETS[preset].cards.to_vec(),
+        None => noise::FLUSH_PRESETS[edit.noise_card_preset_suit.min(noise::FLUSH_PRESETS.len() - 1)].cards.to_vec(),
+    });
+    parts.push(
+        button(text(t!(lang, "noise-card-preset-apply")).size(TEXT_BODY))
+            .padding(style::CONTROL_PADDING)
+            .style(widgets::neutral)
+            .on_press_maybe(cards.map(|cards| set(cards)))
+            .into(),
+    );
+    parts
+}
+
 /// The hand's name in the loaded cart's language (like ability names,
 /// English or Japanese); no hand is the UI's "None".
 pub(crate) fn hand_name(lang: &LanguageIdentifier, cart: &rom::Assets, hand: &noise::NoiseHand) -> String {
@@ -588,6 +680,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             caption_on_baseline(count_caption(lang, equipped.len())),
         ]))
         .push(invert_tick(lang, state.noise_card_inverted))
+        .extend(presets(lang, cart, edit, &set))
         .push_end(clear_all_button(lang, set(vec![])));
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![

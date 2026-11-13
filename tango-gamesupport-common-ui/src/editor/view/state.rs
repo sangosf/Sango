@@ -261,6 +261,10 @@ pub struct EditState {
     pub ability_filter: String,
     /// Star Force 3 Noise Card editor: library filter text.
     pub noise_card_filter: String,
+    /// Star Force 3 Noise Card editor: the preset picked in the Presets
+    /// dropdown, if any, and the Flush preset's suit.
+    pub noise_card_preset: Option<usize>,
+    pub noise_card_preset_suit: usize,
     /// Slot-targeted editors (BCC's program deck board): the deck slot
     /// the library pane is currently aimed at, or `None` when no slot is
     /// picked. Slot indexes are the game's `ChipsView` slot indexes.
@@ -979,6 +983,18 @@ impl State {
             }
             Action::AutoBattleDataSortChanged(s) => {
                 self.auto_battle_data_sort = *s;
+                iced::Task::none()
+            }
+            Action::NoiseCardPresetPicked(preset) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.noise_card_preset = Some(*preset);
+                }
+                iced::Task::none()
+            }
+            Action::NoiseCardPresetSuitPicked(suit) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.noise_card_preset_suit = *suit;
+                }
                 iced::Task::none()
             }
             // ----- Star Force ability editor: state-local folds -----

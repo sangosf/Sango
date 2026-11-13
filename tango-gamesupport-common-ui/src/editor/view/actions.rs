@@ -269,6 +269,11 @@ pub enum Action {
     /// Show each Noise Card's effect first and its name small and gray
     /// after it, or the other way round.
     ToggleNoiseCardInverted(bool),
+    /// Star Force 3 Noise Card editor: the preset picked in the Presets
+    /// dropdown (its index in the game crate's list).
+    NoiseCardPresetPicked(usize),
+    /// Star Force 3 Noise Card editor: the Flush preset's suit.
+    NoiseCardPresetSuitPicked(usize),
     /// Star Force 3 Overview editor: open the HP Memory screen, or go back
     /// to the Overview with `false`.
     OverviewHpMemory(bool),

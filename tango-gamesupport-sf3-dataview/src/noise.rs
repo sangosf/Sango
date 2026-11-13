@@ -61,6 +61,45 @@ impl Hand {
     }
 }
 
+/// A Noise Card preset: five cards (their numbers, in slot order) that
+/// make `hand`.
+pub struct Preset {
+    pub hand: Hand,
+    pub cards: [u16; 5],
+}
+
+/// The editor's presets, the owner's picks, in its order. The Flush is
+/// [`FLUSH_PRESETS`], one per suit; the last, no hand at all, is the
+/// MoveBug set (HP Bug1 and MoveBug1).
+pub const PRESETS: [Preset; 7] = [
+    // ★ CrimsonDragnN, ♣ 9 FokxN, ♠ 9 HollowN, ♣ 13 ArachnidN, ♠ 13 MageraN
+    Preset { hand: Hand::FullHouse, cards: [0x63, 0x5a, 0x43, 0x52, 0x46] },
+    // ♠ 9 HollowN, ★ CrimsonDragnN, ♦ 11 GooeyN, ♣ 12 QnOphiucaN, ♠ 13 MageraN
+    Preset { hand: Hand::Straight, cards: [0x43, 0x63, 0x20, 0x5c, 0x46] },
+    // ★ CrimsonDragnN, ♥ 13 ApolloFlmN, ♦ 13 AirSquiggleN, ♣ 13 ArachnidN, ♠ 13 MageraN
+    Preset { hand: Hand::FiveOfAKind, cards: [0x63, 0x17, 0x2e, 0x52, 0x46] },
+    // ♦ 8 MalWizardN, ★ CrimsonDragnN, ♦ 10 PiranN, ♦ 11 GooeyN, ♦ 12 QueenVrgoN
+    Preset { hand: Hand::StraightFlush, cards: [0x2a, 0x63, 0x1f, 0x20, 0x2d] },
+    // ♠ 1 McCleaverN, ★ CrimsonDragnN, ♠ 11 GreatAxN, ♠ 12 PeekabooN, ♠ 13 MageraN
+    Preset { hand: Hand::RoyalStraightFlush, cards: [0x3c, 0x63, 0x39, 0x3a, 0x46] },
+    // ★ CrimsonDragnN, ♦ 12 QueenVrgoN, ♦ 13 AirSquiggleN, ♣ 13 ArachnidN, ♠ 13 MageraN
+    Preset { hand: Hand::FourOfAKind, cards: [0x63, 0x2d, 0x2e, 0x52, 0x46] },
+    // ★ CrimsonDragnN, ♥ 8 LibraSclsN, ♠ 9 HollowN, ♥ 11 RockyGN, ♠ 13 MageraN
+    Preset { hand: Hand::Nothing, cards: [0x63, 0x11, 0x43, 0x14, 0x46] },
+];
+
+/// The Flush presets by suit: Hearts, Diamonds, Spades, Clubs.
+pub const FLUSH_PRESETS: [Preset; 4] = [
+    // ★ CrimsonDragnN, ♥ 1 BoodachN, ♥ 4 RaidN, ♥ 8 LibraSclsN, ♥ 13 ApolloFlmN
+    Preset { hand: Hand::Flush, cards: [0x63, 0x0c, 0x03, 0x11, 0x17] },
+    // ★ CrimsonDragnN, ♦ 2 CancrBublN, ♦ 6 YetiBlzrdN, ♦ 10 PiranN, ♦ 11 GooeyN
+    Preset { hand: Hand::Flush, cards: [0x63, 0x2f, 0x28, 0x1f, 0x20] },
+    // ★ CrimsonDragnN, ♠ 3 MoonDstryN, ♠ 9 HollowN, ♠ 11 GreatAxN, ♠ 13 MageraN
+    Preset { hand: Hand::Flush, cards: [0x63, 0x31, 0x43, 0x39, 0x46] },
+    // ★ DreadJokrN, ♣ 2 PrivateMopN, ♣ 4 FlitN, ♣ 9 ClubStrngN, ♣ 12 QnOphiucaN
+    Preset { hand: Hand::Flush, cards: [0x5f, 0x49, 0x56, 0x4f, 0x5c] },
+];
+
 /// The hand kind by how many other cards match one: none, a pair, three,
 /// four, five of a kind (`data_020dc894`).
 const KIND_BY_MATCHES: [u8; 5] = [0, 1, 3, 4, 5];
@@ -309,6 +348,50 @@ mod tests {
         assert_eq!(h.hand, Hand::Straight);
         assert_eq!(h.bonus, vec![0x386c]);
         assert_eq!(cart.ability(0x386c).unwrap().name, "HP+300");
+    }
+
+    /// Every preset makes its hand and bonus on a real cart (the owner's
+    /// list), and each Flush is of its suit.
+    #[test]
+    #[ignore = "needs SF3_ROM"]
+    fn presets_on_a_real_cart() {
+        let cart = rom::Assets::new(&rom::CRRE_00, std::fs::read(std::env::var("SF3_ROM").unwrap()).unwrap());
+        let rated = |p: &Preset| {
+            let cards: Vec<_> = p.cards.iter().map(|&n| cart.noise_card(n as usize).unwrap()).collect();
+            let h = noise_hand(&cards);
+            assert_eq!(h.hand, p.hand, "{:?}", p.cards);
+            let bonus: Vec<String> = h.bonus.iter().map(|&a| cart.ability(a).unwrap().name.clone()).collect();
+            (cards.iter().map(|c| c.name.clone()).collect::<Vec<_>>(), bonus)
+        };
+        let bonuses: Vec<Vec<String>> = PRESETS.iter().map(|p| rated(p).1).collect();
+        let expected: [&[&str]; 7] = [
+            &["HP+500"],
+            &["HP+300"],
+            &["StatGrd"],
+            &["GigCls+1", "MegCls+1"],
+            &["AutoLock"],
+            &["MegCls+2"],
+            &["HP Bug1", "MoveBug1"],
+        ];
+        for (got, want) in bonuses.iter().zip(expected) {
+            let mut got = got.clone();
+            got.sort();
+            let mut want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+            want.sort();
+            assert_eq!(got, want);
+        }
+        assert_eq!(rated(&PRESETS[0]).0, ["CrimsonDragnN", "FokxN", "HollowN", "ArachnidN", "MageraN"]);
+        let flush: [&[&str]; 4] = [&["SprArmr"], &["AirShoes"], &["FlotShoe"], &["AntiDmg", "HP+200"]];
+        for (suit, (p, want)) in FLUSH_PRESETS.iter().zip(flush).enumerate() {
+            let mut got = rated(p).1;
+            got.sort();
+            let mut want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+            want.sort();
+            assert_eq!(got, want, "suit {suit}");
+            for &n in &p.cards[1..] {
+                assert_eq!(cart.noise_card(n as usize).unwrap().suit as usize, suit);
+            }
+        }
     }
 
     #[test]
