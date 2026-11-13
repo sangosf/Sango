@@ -1810,6 +1810,8 @@ impl Save {
     /// folder ...) stays as it is.
     /// - The slot's Brother card entry is marked used, or unused for an
     ///   empty slot.
+    /// - An emptied slot's team byte goes to 0, so the Purpose its
+    ///   profile keeps no longer counts.
     /// - A server slot leaving gives up its server's in-a-slot flag.
     /// - A new server slot takes the first server no other slot holds,
     ///   and its team byte goes to 0 (a server is in no team).
@@ -1868,6 +1870,11 @@ impl Save {
                     self.data[profile + PROFILE_NOISE] = *OPPONENT_NOISE_FORMS.start();
                 }
             }
+            // An emptied slot keeps its profile, Purpose and place in the
+            // card's order, and the game goes on counting that Purpose
+            // while the team byte is set (it doesn't look at the slot):
+            // out of the team, as a server or an Opponent Noise.
+            BrotherSlot::Empty => self.data[Self::profile(slot) + PROFILE_TEAM_BONUS] = 0,
             _ => {}
         }
         let card = BROTHER_CARDS + 4 * (slot - 1);
@@ -3530,6 +3537,12 @@ mod tests {
         assert_eq!(save.profile_text(1, ProfileText::Name), "A");
         assert_eq!(save.profile_white_card(1), 7);
         assert!(!save.profile_team_bonus(1), "an Opponent Noise is in no team");
+        // Emptied, a Brother leaves the team too; a Brother again, it is back.
+        save.set_brother_kind(1, BrotherSlot::Brother);
+        assert!(save.profile_team_bonus(1));
+        save.set_brother_kind(1, BrotherSlot::Empty);
+        assert!(!save.profile_team_bonus(1), "an empty slot is in no team");
+        save.set_brother_kind(1, BrotherSlot::OpponentNoise(0));
         assert_eq!(u16_at(&save.data, BROTHER_CARDS), 0x500);
         save.set_brother_opponent_noise(1, 4);
         assert_eq!(save.profile_text(1, ProfileText::Name), "A", "record 4 isn't owned");
