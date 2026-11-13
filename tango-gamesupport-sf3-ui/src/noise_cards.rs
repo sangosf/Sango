@@ -372,6 +372,7 @@ pub(crate) fn presets<'a>(
     use sweeten::widget::pick_list;
     let hand_label = |hand: Hand| match hand.game_name(cart.japanese()) {
         Some(name) => name.to_string(),
+        None if cart.japanese() => Hand::MOVE_BUG_JP.to_string(),
         None => t!(lang, "noise-card-preset-move-bug"),
     };
     // The dropdown's lines: the presets with the Flush put in at its place.
@@ -438,6 +439,7 @@ pub(crate) fn presets<'a>(
 pub(crate) fn hand_name(lang: &LanguageIdentifier, cart: &rom::Assets, hand: &noise::NoiseHand) -> String {
     match hand.hand.game_name(cart.japanese()) {
         Some(name) => name.to_string(),
+        None if cart.japanese() => Hand::NO_HAND_JP.to_string(),
         None => t!(lang, "noise-card-hand-nothing"),
     }
 }

@@ -24,6 +24,11 @@ pub enum Hand {
 }
 
 impl Hand {
+    /// What a JP cart's editor calls no hand at all, and the preset that
+    /// makes none (HP Bug1 and MoveBug1) after its bug.
+    pub const NO_HAND_JP: &'static str = "なし";
+    pub const MOVE_BUG_JP: &'static str = "いどうバグ";
+
     fn from_kind(kind: u8) -> Self {
         match kind {
             2 => Self::TwoPair,
@@ -43,14 +48,17 @@ impl Hand {
     /// carts (the user's list, 2026-11-04). The game itself names hands
     /// only in the Noise Card dealer's lines (US `mess_sub.bin` block 63,
     /// JP block 66, messages 11-22), with suit Flushes ("Heart Flush"),
-    /// "Royal Flush" and ３カード-style JP names. No hand has no name.
+    /// "Royal Flush" and ３カード-style JP names. No hand has no name
+    /// (see [`Hand::NO_HAND_JP`]).
     pub fn game_name(self, japanese: bool) -> Option<&'static str> {
         let (us, jp) = match self {
             Self::Nothing => return None,
             Self::TwoPair => ("Two Pair", "ツーペア"),
-            Self::ThreeOfAKind => ("3 of a Kind", "スリーカード"),
-            Self::FourOfAKind => ("4 of a Kind", "フォーカード"),
-            Self::FiveOfAKind => ("5 of a Kind", "ファイブカード"),
+            // The hands with a number in their name show it as a number
+            // in Japanese too, the game's own way (３カード).
+            Self::ThreeOfAKind => ("3 of a Kind", "３ カード"),
+            Self::FourOfAKind => ("4 of a Kind", "４ カード"),
+            Self::FiveOfAKind => ("5 of a Kind", "５ カード"),
             Self::Straight => ("Straight", "ストレート"),
             Self::Flush => ("Flush", "フラッシュ"),
             Self::FullHouse => ("Full House", "フルハウス"),
