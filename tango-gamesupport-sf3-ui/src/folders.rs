@@ -214,21 +214,26 @@ pub fn controls<'a>(
     if editing {
         let name_red = name_color(save, folder);
         controls = controls
-            .push(text(t!(lang, "sf3-folder-name")).size(TEXT_BODY))
+            // The "Name" label and its field are one part: they wrap together.
             .push(
-                text_input("", &save.folder_name(folder))
-                    .on_input(move |s| Action::Game(Arc::new(SetFolderName(folder, s))))
-                    .padding(CONTROL_PADDING)
-                    .size(TEXT_BODY)
-                    .width(Length::Fixed(NAME_FIELD_WIDTH))
-                    // A Transformation Archive folder's name is red here too.
-                    .style(move |theme: &iced::Theme, status| {
-                        let mut style = widgets::chunky_text_input(theme, status);
-                        if let Some(color) = name_red {
-                            style.value = color;
-                        }
-                        style
-                    }),
+                row![
+                    text(t!(lang, "sf3-folder-name")).size(TEXT_BODY),
+                    text_input("", &save.folder_name(folder))
+                        .on_input(move |s| Action::Game(Arc::new(SetFolderName(folder, s))))
+                        .padding(CONTROL_PADDING)
+                        .size(TEXT_BODY)
+                        .width(Length::Fixed(NAME_FIELD_WIDTH))
+                        // A Transformation Archive folder's name is red here too.
+                        .style(move |theme: &iced::Theme, status| {
+                            let mut style = widgets::chunky_text_input(theme, status);
+                            if let Some(color) = name_red {
+                                style.value = color;
+                            }
+                            style
+                        }),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
             )
             .push(
                 button(text(t!(lang, "sf3-folder-equip")).size(TEXT_BODY))
