@@ -232,6 +232,14 @@ pub(crate) fn washed_out<'a>(content: Element<'a, Action>) -> Element<'a, Action
     .into()
 }
 
+/// Whether a place's profile is one whose Purpose is in play: Mega
+/// Man's, or a slot that holds a Brother. Any other slot type (empty,
+/// Opponent Noise, a BCD Access Port) keeps its place and Purpose in the
+/// save, dimmed.
+fn counts(save: &Save, profile: usize) -> bool {
+    profile == 0 || save.brother_kind(profile) == crate::brothers::REAL_BROTHER
+}
+
 /// A profile missing from the card's order: its place's cells, then
 /// `trailing`, in a list row washed out from edge to edge; hovered, its
 /// Purpose and why it doesn't count.
@@ -485,7 +493,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
                 .align_y(Alignment::Center)
                 .padding([3, 12]);
             let row = edit_row_wrap(container(inner).into(), None, i, None);
-            let row = if save.purposes_on() { row } else { washed_out(row) };
+            let row = if save.purposes_on() && counts(save, profile) { row } else { washed_out(row) };
             list = list.push(with_description(lang, loaded, cart, save, profile, row));
         }
         for (i, profile) in missing(&order).into_iter().enumerate() {
@@ -574,7 +582,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     _ => inner,
                 };
                 let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
-                if save.purposes_on() { row } else { washed_out(row) }
+                if save.purposes_on() && counts(save, profile) { row } else { washed_out(row) }
             }
             // The 7 places hold every profile once, so each place past
             // the order is a profile it leaves out.
