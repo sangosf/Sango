@@ -448,6 +448,16 @@ const PROFILE_PLAYER_ID: usize = 0x454;
 const COPY_HEADER: usize = 4;
 /// The most Brother slots that can hold a BCD Access Port server at once.
 pub const MAX_SERVER_SLOTS: usize = 3;
+/// Won battles: the total (u16 +0x14), then one counter per Noise form
+/// (u16 +0x16 + 2 * form, forms 0-11), each stopping at 9999.
+const TOTAL_WINS: usize = 0x14;
+const NOISE_FORM_WINS: usize = 0x16;
+pub const NUM_NOISE_FORM_COUNTERS: usize = 12;
+pub const MAX_NOISE_FORM_WINS: u16 = 9999;
+/// A card's Library "seen" flag is this + its ID; any card got sets
+/// [`FLAG_CARD_OBTAINED`] too.
+const FLAG_CARD_SEEN: usize = 0xa80;
+const FLAG_CARD_OBTAINED: usize = 0x323;
 /// The game's flags: flag n is bit n & 15 of the u16 n >> 4.
 const FLAGS: usize = 0x3d4c;
 const FLAG_DISTRIBUTION_CARD: usize = 0x339;
@@ -580,7 +590,16 @@ const FIRST_OPPONENT_NOISE_ITEM: u16 = 0x100e;
 /// The Noise forms an Opponent Noise can have, Libra to Wolf: the game
 /// stores any other as Libra (`func_0202a374`).
 pub const OPPONENT_NOISE_FORMS: std::ops::RangeInclusive<u8> = 1..=10;
-const OPPONENT_NOISE_OWNED: usize = 0x6f0 + 0x0e;
+const OPPONENT_NOISE_OWNED: usize = KEY_ITEMS + 0x0e;
+/// Item list 2 (items 0x1000 + n): a count byte per item, 0-99
+/// (`ItemList2_SetCount`).
+const KEY_ITEMS: usize = 0x6f0;
+pub const MAX_KEY_ITEM_COUNT: u8 = 99;
+/// Item list 2's Mr. Hertz (item 0x1008, the Hertzes saved, which Mr.
+/// Hertz's square counts) and Noise Frag (0x100d, the Noise Frag
+/// Trader's currency).
+pub const MR_HERTZ: usize = 8;
+pub const NOISE_FRAG: usize = 13;
 /// What a slot just made an Opponent Noise one holds: no record yet.
 const NO_OPPONENT_NOISE: u16 = 0;
 /// The MegaClass+1 and GigaClass+1 abilities (each capacity cost has an
@@ -1349,6 +1368,38 @@ impl Save {
     /// Whether a main menu star is lit.
     pub fn main_menu_star(&self, star: MainMenuStar) -> bool {
         star.flags(self.version).iter().all(|&f| self.flag(f))
+    }
+
+    /// Wins in Noise form `form` (0 No Noise, 1 Libra ... 11 Rogue): the
+    /// u16 at +0x16 + 2 * form, which the game raises after a won kind-0
+    /// battle that isn't wireless, for the form it started in, up to
+    /// [`MAX_NOISE_FORM_WINS`]. A form's Noise Form rewards come on set
+    /// wins (RE notes `docs/noise_forms.md`).
+    pub fn noise_form_wins(&self, form: usize) -> u16 {
+        u16_at(&self.data, NOISE_FORM_WINS + 2 * form)
+    }
+
+    /// Set a form's wins, and the total (+0x14) to the sum of all twelve,
+    /// as the game keeps it.
+    pub fn set_noise_form_wins(&mut self, form: usize, wins: u16) {
+        if form >= NUM_NOISE_FORM_COUNTERS {
+            return;
+        }
+        put_u16(&mut self.data, NOISE_FORM_WINS + 2 * form, wins.min(MAX_NOISE_FORM_WINS));
+        let total: u32 = (0..NUM_NOISE_FORM_COUNTERS).map(|f| self.noise_form_wins(f) as u32).sum();
+        put_u16(&mut self.data, TOTAL_WINS, total.min(MAX_NOISE_FORM_WINS as u32) as u16);
+        self.edited = true;
+    }
+
+    /// Mark a card got, as the game does on every gain
+    /// (`CardList_MarkObtained`): its Library "seen" flag 0xa80 + ID and
+    /// flag 0x323.
+    pub fn mark_card_obtained(&mut self, card: usize) {
+        if card < NUM_LISTED_CARDS {
+            self.set_flag(FLAG_CARD_SEEN + card, true);
+            self.set_flag(FLAG_CARD_OBTAINED, true);
+            self.edited = true;
+        }
     }
 
     /// Light a main menu star (all its flags) or put it out. Putting out
@@ -2813,6 +2864,18 @@ impl Save {
             SaveCheck::MysteryData => self.data[MYSTERY_DATA_CHEATED] != 1,
             SaveCheck::CodeMismatch => self.data[CODE_MISMATCH] != 1,
         }
+    }
+
+    /// How many of item list 2's item `n` (item 0x1000 + n; see
+    /// [`MR_HERTZ`], [`NOISE_FRAG`]) the save holds.
+    pub fn key_item_count(&self, n: usize) -> u8 {
+        self.data[KEY_ITEMS + n]
+    }
+
+    /// Set it, at most [`MAX_KEY_ITEM_COUNT`] as the game keeps it.
+    pub fn set_key_item_count(&mut self, n: usize, count: u8) {
+        self.data[KEY_ITEMS + n] = count.min(MAX_KEY_ITEM_COUNT);
+        self.edited = true;
     }
 
     /// How many of Sub Card `n` (0-5: SmEnrgy, LrgEnrgy, D.Enrgy,

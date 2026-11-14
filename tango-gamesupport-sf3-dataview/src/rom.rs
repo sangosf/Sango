@@ -229,6 +229,9 @@ const NOISE_SYMBOL_FRAMES: [usize; NUM_NOISE_FORMS] = [0, 2, 3, 1, 5, 6, 7, 9, 1
 const BROTHER_CARDS_FIRST: usize = 5;
 /// The message block of the Sub Cards' names in `mess_static.bin`.
 const SUB_CARD_NAMES_BLOCK: usize = 10;
+/// The message block of item list 2's names (items 0x1000 up) in
+/// `mess_static.bin`: entry 8 Mr. Hertz, 13 Noise Frag.
+const KEY_ITEM_NAMES_BLOCK: usize = 8;
 /// The message block of the HP Memories' names in `mess_static.bin`:
 /// entry 0 HPMem10 (item 0x2800), 1 HPMem20 (0x2801).
 const HP_MEMORY_NAMES_BLOCK: usize = 11;
@@ -1026,6 +1029,8 @@ pub struct Assets {
     /// The Sub Cards' names (SmEnrgy ... SrchEye).
     sub_card_names: Vec<String>,
     hp_memory_names: Vec<String>,
+    /// Item list 2's names ([`KEY_ITEM_NAMES_BLOCK`]).
+    key_item_names: Vec<String>,
     /// The servers' names by server number ([`SERVER_NAMES_BLOCK`]).
     server_names: Vec<String>,
     /// [`BROTHER_CARDS_FIRST`]'s cards; empty if the cart's files don't
@@ -1181,6 +1186,7 @@ impl Assets {
         // are mess_static block 10 in both languages.
         let sub_card_names = text((offsets.names.0, SUB_CARD_NAMES_BLOCK));
         let hp_memory_names = text((offsets.names.0, HP_MEMORY_NAMES_BLOCK));
+        let key_item_names = text((offsets.names.0, KEY_ITEM_NAMES_BLOCK));
         let server_names = text((offsets.names.0, SERVER_NAMES_BLOCK));
         let noise_table = arm9.get(offsets.noise_cards);
         let noise_cards = (0..NUM_NOISE_CARDS)
@@ -1370,6 +1376,7 @@ impl Assets {
             noise_art,
             sub_card_names,
             hp_memory_names,
+            key_item_names,
             server_names,
             brother_cards,
             rogue_empty_card,
@@ -1472,6 +1479,12 @@ impl Assets {
     /// HP Memory kind `n`'s name (0 HPMem10, 1 HPMem20).
     pub fn hp_memory_name(&self, n: usize) -> Option<&str> {
         self.hp_memory_names.get(n).map(String::as_str).filter(|s| !s.is_empty())
+    }
+
+    /// Item list 2's item `n`'s name (item 0x1000 + n; 8 Mr. Hertz, 13
+    /// Noise Frag).
+    pub fn key_item_name(&self, n: usize) -> Option<&str> {
+        self.key_item_names.get(n).map(String::as_str).filter(|s| !s.is_empty())
     }
 
     /// Sub Card `n`'s name (0 SmEnrgy ... 5 SrchEye).

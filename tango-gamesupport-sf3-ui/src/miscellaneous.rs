@@ -22,11 +22,11 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
     SetFolderArchive, SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
-    SetSaveCheck, SetSubCardCount,
+    SetKeyItemCount, SetSaveCheck, SetSubCardCount,
 };
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{
-    Save, SaveCheck, MAX_SUB_CARD_COUNT, NUM_ARCHIVE_FOLDERS, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
+    Save, SaveCheck, MAX_KEY_ITEM_COUNT, MAX_SUB_CARD_COUNT, MR_HERTZ, NOISE_FRAG, NUM_ARCHIVE_FOLDERS, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
 };
 use unic_langid::LanguageIdentifier;
 
@@ -38,6 +38,10 @@ use crate::noise_cards::Unchanged;
 const SUB_CARD_NAMES: [&str; NUM_SUB_CARDS] = ["SmEnrgy", "LrgEnrgy", "D.Enrgy", "Unlocker", "Cloaker", "SrchEye"];
 /// Number field keys ([`edit_number_field`]): one per field on the page.
 const SUB_CARD_KEY: u32 = 0x1000;
+const KEY_ITEM_KEY: u32 = 0x1100;
+/// The Hertzes and Noise Frags section's items, with the names to show
+/// when the cart's aren't loaded (the US carts').
+const KEY_ITEMS: [(usize, &str); 2] = [(MR_HERTZ, "Mr. Hertz"), (NOISE_FRAG, "Noise Frag")];
 const NAME_WIDTH: f32 = 160.0;
 const NUMBER_WIDTH: f32 = 80.0;
 
@@ -356,9 +360,44 @@ fn opponent_noise<'a>(
     section(t!(lang, "sf3-items-opponent-noise"), t!(lang, "sf3-items-opponent-noise-hint"), rows)
 }
 
+/// Mr. Hertz (the Hertzes saved) and Noise Frags: a name and a count each.
+fn key_items<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>, edit: Option<&EditState>) -> Element<'a, Action> {
+    let rows = KEY_ITEMS
+        .iter()
+        .map(|&(n, fallback)| {
+            let count = save.key_item_count(n);
+            let value: Element<'a, Action> = match edit {
+                Some(edit) => edit_number_field(
+                    KEY_ITEM_KEY + n as u32,
+                    count as u32,
+                    MAX_KEY_ITEM_COUNT as u32,
+                    edit,
+                    Length::Fixed(NUMBER_WIDTH),
+                    move |c| Action::Game(Arc::new(SetKeyItemCount(n, c as u8))),
+                ),
+                None => text(count.to_string()).size(TEXT_BODY).into(),
+            };
+            let name = cart.and_then(|c| c.key_item_name(n)).unwrap_or(fallback).to_string();
+            row![text(name).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)), value]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into()
+        })
+        .collect();
+    section(
+        t!(lang, "sf3-items-key-items"),
+        t!(lang, "sf3-items-key-items-hint", max = MAX_KEY_ITEM_COUNT as i64),
+        rows,
+    )
+}
+
 fn items<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, edit: Option<&EditState>) -> Element<'a, Action> {
     let cart = cart_of(loaded);
-    column![sub_cards(lang, save, cart, edit), opponent_noise(lang, loaded, save, cart, edit)]
+    column![
+        sub_cards(lang, save, cart, edit),
+        key_items(lang, save, cart, edit),
+        opponent_noise(lang, loaded, save, cart, edit)
+    ]
         .spacing(style::PANE_GAP)
         .into()
 }

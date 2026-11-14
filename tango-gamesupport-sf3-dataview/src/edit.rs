@@ -299,6 +299,19 @@ impl GameEdit for SetBrotherCardOn {
 #[derive(Debug)]
 pub struct SetSubCardCount(pub usize, pub u8);
 
+/// Set item list 2's item `n`'s count ([`Save::set_key_item_count`]).
+#[derive(Debug)]
+pub struct SetKeyItemCount(pub usize, pub u8);
+
+impl GameEdit for SetKeyItemCount {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_key_item_count(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 impl GameEdit for SetSubCardCount {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
