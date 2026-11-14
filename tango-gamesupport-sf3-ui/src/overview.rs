@@ -459,16 +459,13 @@ fn profile_panel<'a>(
     } else {
         max_hp.into()
     };
-    // While editing, a pen the caption's size left of Link Power opens
-    // the Link Power screen.
-    let link_power = caption(t!(lang, "brother-link-power", power = save.computed_link_power() as i64));
+    // While editing, Link Power is a button, with a pen the caption's
+    // size before it, that opens the Link Power screen.
+    let link_power_label = t!(lang, "brother-link-power", power = save.computed_link_power() as i64);
     let link_power: Element<'a, Action> = if editing {
-        row![crate::link_power::open_button(lang, TEXT_CAPTION, [0.0, 2.0]), link_power]
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .into()
+        crate::link_power::open_button_labelled(lang, link_power_label)
     } else {
-        link_power
+        caption(link_power_label)
     };
     let hp = column![
         caption(t!(lang, "sf3-overview-max-hp")),

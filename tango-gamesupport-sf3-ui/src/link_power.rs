@@ -45,6 +45,24 @@ pub(crate) fn open_button<'a>(lang: &LanguageIdentifier, size: f32, padding: [f3
     .into()
 }
 
+/// [`open_button`] with `label` after the pen, both the caption's size,
+/// with no more padding than the caption's own line.
+pub(crate) fn open_button_labelled<'a>(lang: &LanguageIdentifier, label: String) -> Element<'a, Action> {
+    tooltip(
+        button(
+            row![Icon::Pencil.widget().size(TEXT_CAPTION), text(label).size(TEXT_CAPTION)]
+                .spacing(4)
+                .align_y(Alignment::Center),
+        )
+        .on_press(Action::LinkPowerPage(true))
+        .padding([0.0, 4.0])
+        .style(widgets::neutral),
+        container(text(t!(lang, "sf3-link-power-edit")).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
 fn caption<'a>(label: String) -> Element<'a, Action> {
     text(label).size(TEXT_CAPTION).style(muted_text_style).into()
 }

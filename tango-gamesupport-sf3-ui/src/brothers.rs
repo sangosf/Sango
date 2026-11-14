@@ -1009,7 +1009,7 @@ fn mega_man_card<'a>(
             ),
             name(lang, save.profile_text(0, ProfileText::Name)),
             caption(save.profile_text(0, ProfileText::Team)),
-            text(t!(lang, "brother-link-power", power = save.link_power() as i64)).size(TEXT_BODY).into(),
+            text(t!(lang, "brother-link-power", power = save.computed_link_power() as i64)).size(TEXT_BODY).into(),
         ],
         false,
     )
