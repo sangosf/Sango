@@ -89,11 +89,16 @@ fn copy_saves(loadout: &Selection, scanners: &Catalog) -> Vec<CopySave> {
     dsts.sort_by(|a, b| {
         (a.1.path != path, a.1.path.file_stem(), &a.1.path).cmp(&(b.1.path != path, b.1.path.file_stem(), &b.1.path))
     });
+    // A US and a JP cart of a version read the same saves, so the scan
+    // files each save under both: one entry per file. Its DATA slots are
+    // named the way the selected save's cart names them.
+    dsts.dedup_by(|a, b| a.1.path == b.1.path);
+    let japanese = game.region() == tango_gamesupport::Region::JP;
     dsts.into_iter()
-        .map(|(dst_game, dst)| CopySave {
+        .map(|(_, dst)| CopySave {
             path: dst.path.clone(),
             files: dst.save.files().len() as u8,
-            japanese: dst_game.region() == tango_gamesupport::Region::JP,
+            japanese,
             label: dst.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         })
         .collect()
