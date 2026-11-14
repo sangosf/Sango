@@ -40,8 +40,10 @@ impl std::fmt::Display for Blank {
 
 /// A picture `size` logical pixels square, centred on the line, or the
 /// width of one when there is no picture but other lines have one. It
-/// takes no height in the line: it reaches over the padding instead of
-/// making the field and the menu rows thicker than the other pickers.
+/// takes (almost) no height in the line: it reaches over the padding
+/// instead of making the field and the menu rows thicker than the other
+/// pickers. One pixel, not zero: a row draws only the children whose
+/// bounds meet the viewport, and an empty rectangle meets nothing.
 fn icon_cell<'a, M: 'a>(icon: Option<image::Handle>, size: Option<f32>) -> Option<Element<'a, M>> {
     Some(Element::new(IconCell { handle: icon, size: size? }))
 }
@@ -57,7 +59,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
     }
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, _limits: &layout::Limits) -> layout::Node {
-        layout::Node::new(Size::new(self.size, 0.0))
+        layout::Node::new(Size::new(self.size, 1.0))
     }
 
     fn draw(
@@ -75,7 +77,8 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
             return;
         };
         let at = layout.bounds();
-        let bounds = Rectangle::new(Point::new(at.x, at.y - self.size / 2.0), Size::new(self.size, self.size));
+        let centre = at.y + at.height / 2.0;
+        let bounds = Rectangle::new(Point::new(at.x, centre - self.size / 2.0), Size::new(self.size, self.size));
         renderer.draw_image(
             iced::advanced::image::Image {
                 handle: handle.clone(),

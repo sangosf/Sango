@@ -553,22 +553,25 @@ pub fn save_picker<'a>(
     // patch — switch/clear the patch first. `None` (no patch) disables
     // nothing on this axis.
     let patch_supported = loadout.patch_supported_games(scanners);
+    // No banners at all when one doesn't fit the field (see banner_size).
+    let size = banner_size();
+    let icon = |game| size.and_then(|_| banner(game, scanners));
     let selected = loadout
         .save()
         .and_then(|p| options.iter().find(|s| s.path == p))
-        .map(|s| (banner(s.game, scanners), s.display.clone()));
+        .map(|s| (icon(s.game), s.display.clone()));
     let lines = options
         .into_iter()
         .map(|o| {
             let pickable = o.available && patch_supported.as_ref().is_none_or(|s| s.contains(&o.game));
             widgets::IconLine {
-                icon: banner(o.game, scanners),
+                icon: icon(o.game),
                 label: o.display.clone(),
                 on_select: pickable.then(|| Message::SaveSelected(o)),
             }
         })
         .collect();
-    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), banner_size())
+    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), size.unwrap_or(0.0))
 }
 
 /// A game's DS cartridge banner icon, from its scanned ROM; `None` for a
@@ -590,11 +593,14 @@ fn banner(game: rom::GameRef, scanners: &Catalog) -> Option<iced::widget::image:
 }
 
 /// The banner icon's size in logical pixels: a whole number of screen
-/// pixels per icon pixel, the most that fit a picker's height, at least 1.
-fn banner_size() -> f32 {
+/// pixels per icon pixel, the most that fit a picker's height. `None`
+/// when even one screen pixel per icon pixel doesn't fit (100% UI
+/// scale: 32 px in a ~30 px field); the pickers then show no banners and
+/// keep no room for them.
+fn banner_size() -> Option<f32> {
     let scale = widgets::pixel_scale();
-    let times = (crate::ui::style::PICKER_HEIGHT * scale / 32.0).floor().max(1.0);
-    32.0 * times / scale
+    let times = (crate::ui::style::PICKER_HEIGHT * scale / 32.0).floor();
+    (times >= 1.0).then(|| 32.0 * times / scale)
 }
 
 /// One file of a multi-file dump, as the file picker offers it.
