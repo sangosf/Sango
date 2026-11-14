@@ -193,21 +193,23 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
     )
 }
 
-/// The screen laid over `under` (the screen it was opened from), which
-/// stays in place underneath so its scroll position is its own and is
-/// where it was when the screen closes. The screen stands on the plate
-/// color, hiding what is under it, and claims the mouse everywhere, so
-/// the wheel and clicks never reach the screen under it.
-pub(crate) fn over<'a>(under: Element<'a, Action>, screen: Element<'a, Action>) -> Element<'a, Action> {
-    let cover = container(screen)
-        .width(Fill)
-        .height(Fill)
-        .style(|theme: &iced::Theme| container::Style {
-            background: Some(widgets::plate_color(theme).into()),
-            ..Default::default()
-        });
-    iced::widget::stack![under, mouse_area(cover).interaction(iced::mouse::Interaction::Idle)]
-        .width(Fill)
-        .height(Fill)
-        .into()
+/// `under` (a screen the Link Power screen opens from), with the screen
+/// laid over it while open. `under` is always the stack's first layer,
+/// open or not, so iced keeps its widget state (its scroll position)
+/// across opening and closing. The screen stands on the plate color,
+/// hiding what is under it, and claims the mouse everywhere, so the
+/// wheel and clicks never reach the screen under it.
+pub(crate) fn over<'a>(under: Element<'a, Action>, screen: Option<Element<'a, Action>>) -> Element<'a, Action> {
+    let mut layers = iced::widget::Stack::new().width(Fill).height(Fill).push(under);
+    if let Some(screen) = screen {
+        let cover = container(screen)
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(widgets::plate_color(theme).into()),
+                ..Default::default()
+            });
+        layers = layers.push(mouse_area(cover).interaction(iced::mouse::Interaction::Idle));
+    }
+    layers.into()
 }

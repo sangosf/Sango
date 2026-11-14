@@ -1533,10 +1533,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .height(Fill)
         .into();
     // The Link Power screen, over the Overview.
-    match state.editing.as_ref().filter(|e| e.link_power_page) {
-        Some(edit) => crate::link_power::over(overview, crate::link_power::page(lang, loaded, edit)),
-        None => overview,
-    }
+    let screen = state
+        .editing
+        .as_ref()
+        .filter(|e| e.link_power_page)
+        .map(|edit| crate::link_power::page(lang, loaded, edit));
+    crate::link_power::over(overview, screen)
 }
 
 /// The HP Memory screen (editing): how many HP Memories of each kind are
