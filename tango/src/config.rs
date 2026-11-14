@@ -852,6 +852,7 @@ mod tests {
                 "saves/falzar.sav": ["exe6_pvp", "1.2.3"],
                 "saves/gregar.sav": null,
             },
+            "save_file_per_save": { "saves/falzar.sav": 1 },
             "last_match_type_per_family": { "bn6": [1, 0] },
             "favorite_patches": ["exe6_pvp"],
             "last_window_size": [1280.0, 720.0],

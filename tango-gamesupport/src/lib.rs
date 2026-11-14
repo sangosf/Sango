@@ -103,6 +103,20 @@ pub trait SaveData: std::any::Any + Send + Sync {
         snapshot.rebuild_checksum();
         snapshot.to_sram_dump()
     }
+    /// The files the dump holds, whether each one reads. One for a game
+    /// with a single save file.
+    fn files(&self) -> Vec<bool> {
+        vec![true]
+    }
+    /// Which of [`files`](Self::files) this save shows and plays.
+    fn selected_file(&self) -> usize {
+        0
+    }
+    /// Show and play another file of the same dump. False, and nothing
+    /// changes, when that file doesn't read.
+    fn select_file(&mut self, file: usize) -> bool {
+        file == 0
+    }
 }
 
 /// Parsed ROM assets, as [`Game::load_rom_assets`] hands them out.

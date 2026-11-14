@@ -22,6 +22,8 @@ use unic_langid::LanguageIdentifier;
 pub enum Message {
     FamilySelected(FamilyOption),
     SaveSelected(SaveOption),
+    /// A file of a multi-file dump (Star Force 3's DATA01 / DATA02).
+    DataFileSelected(DataFileOption),
     /// Real patch name; empty string is the "no patch" sentinel.
     PatchSelected(String),
     PatchVersionSelected(semver::Version),
@@ -40,6 +42,9 @@ pub enum Effect {
     /// App should rebuild its `LoadedSave` cache, persist config, and
     /// resend lobby settings if one is live.
     SelectionChanged,
+    /// The selected save's file was picked: remember it for the save
+    /// and rebuild the `LoadedSave`.
+    DataFileSelected(u8),
     /// Start a failed patch download again.
     RetryDownload,
     /// Stop the download the play strip is reporting on.
@@ -56,6 +61,7 @@ pub fn update(selection: &mut Selection, msg: Message, scanners: &Catalog, confi
         Message::PatchVersionSelected(v) => selection.pick_patch_version(v),
         Message::RetryPatchDownload(_) => return Some(Effect::RetryDownload),
         Message::CancelPatchDownload(_) => return Some(Effect::CancelDownload),
+        Message::DataFileSelected(f) => return Some(Effect::DataFileSelected(f.file)),
     }
     Some(Effect::SelectionChanged)
 }
@@ -557,6 +563,48 @@ pub fn save_picker<'a>(
                 .collect()
         })
         .placeholder(t!(lang, "play-no-save"))
+}
+
+/// One file of a multi-file dump, as the file picker offers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataFileOption {
+    pub file: u8,
+}
+
+impl std::fmt::Display for DataFileOption {
+    /// The game's own name for it: DATA01, DATA02.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "DATA{:02}", self.file + 1)
+    }
+}
+
+/// Which file of the selected save is shown and played, for a dump
+/// holding more than one (Star Force 3's DATA01 / DATA02). `None` for
+/// every other save. A file that doesn't read is greyed out.
+pub fn data_file_picker<'a>(
+    loadout: &Selection,
+    scanners: &Catalog,
+    config: &config::Config,
+) -> Option<Element<'a, Message>> {
+    let (game, path) = (loadout.game()?, loadout.save()?);
+    let files = {
+        let saves = scanners.saves.read();
+        saves.get(&game)?.iter().find(|s| s.path == path)?.save.files()
+    };
+    if files.len() < 2 {
+        return None;
+    }
+    let picked = config
+        .data_relative_string(path)
+        .and_then(|rel| config.save_file_per_save.get(&rel).copied())
+        .filter(|&f| files.get(f as usize) == Some(&true))
+        .unwrap_or(0);
+    let options: Vec<DataFileOption> = (0..files.len() as u8).map(|file| DataFileOption { file }).collect();
+    Some(
+        widgets::picker(options, Some(DataFileOption { file: picked }), Message::DataFileSelected)
+            .disabled(move |opts: &[DataFileOption]| opts.iter().map(|o| !files[o.file as usize]).collect())
+            .into(),
+    )
 }
 
 fn patch_picker<'a>(

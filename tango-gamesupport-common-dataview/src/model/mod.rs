@@ -153,7 +153,7 @@ pub fn from_prepared(prepared: tango_gamesupport::PreparedSave) -> SaveModel {
 pub fn session_sram(save: &(dyn crate::save::Save + Send + Sync)) -> Vec<u8> {
     let mut snapshot = save.clone_box();
     snapshot.rebuild_checksum();
-    snapshot.to_sram_dump()
+    snapshot.session_sram_dump()
 }
 
 #[cfg(test)]

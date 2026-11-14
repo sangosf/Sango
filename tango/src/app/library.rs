@@ -117,7 +117,7 @@ impl App {
             self.loaded = None;
             return;
         }
-        let save = {
+        let mut save = {
             let saves = self.scanners.saves.read();
             match saves.get(&game).and_then(|v| v.iter().find(|s| s.path == save_path)) {
                 Some(scanned) => scanned.save.clone_box(),
@@ -133,6 +133,15 @@ impl App {
             }
         };
 
+        // The file of the dump picked for this save (DATA01 when none
+        // is, or the picked one no longer reads).
+        if let Some(file) = self
+            .config
+            .data_relative_string(&save_path)
+            .and_then(|rel| self.config.save_file_per_save.get(&rel).copied())
+        {
+            save.select_file(file as usize);
+        }
         log::info!(
             "loading selection: {:?} {} {}",
             game.family_and_variant(),

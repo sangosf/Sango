@@ -96,6 +96,28 @@ where
 
     fn rebuild_checksum(&mut self);
 
+    /// The SRAM image a session boots: what [`to_sram_dump`](Self::to_sram_dump)
+    /// writes to disk, unless the game boots a picked file some other way.
+    fn session_sram_dump(&self) -> Vec<u8> {
+        self.to_sram_dump()
+    }
+
+    /// The files the dump holds, whether each one reads.
+    fn files(&self) -> Vec<bool> {
+        vec![true]
+    }
+
+    /// Which of [`files`](Self::files) this save shows and plays.
+    fn selected_file(&self) -> usize {
+        0
+    }
+
+    /// Show and play another file of the same dump. False, and nothing
+    /// changes, when that file doesn't read.
+    fn select_file(&mut self, file: usize) -> bool {
+        file == 0
+    }
+
     fn uses_common_rules(&self) -> bool {
         true
     }

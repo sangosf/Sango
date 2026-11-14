@@ -36,6 +36,17 @@ impl App {
                 };
                 return self.install_patch(key);
             }
+            loadout_strip::Effect::DataFileSelected(file) => {
+                let Some(rel) = self.loadout.save().and_then(|p| self.config.data_relative_string(p)) else {
+                    return iced::Task::none();
+                };
+                self.config.save_file_per_save.insert(rel, file);
+                self.persist_config();
+                // Same game, save and patch, so the cache would be kept.
+                self.loaded = None;
+                self.refresh_loaded();
+                iced::Task::none()
+            }
             loadout_strip::Effect::SelectionChanged => {
                 self.refresh_loaded();
                 self.persist_selection();

@@ -612,8 +612,16 @@ impl State {
         let gate = move |m: loadout_strip::Message| if inert { Message::Noop } else { Message::Loadout(m) };
         let game_row: Element<'a, Message> =
             loadout_strip::game_row(loadout, lang, scanners, config, downloads).map(gate);
-        let save_picker: Element<'a, Message> =
+        let mut save_picker: Element<'a, Message> =
             Element::from(loadout_strip::save_picker(loadout, lang, scanners, config).width(Length::Fill)).map(gate);
+        // A dump with more than one file gets its file picker beside it.
+        if let Some(files) = loadout_strip::data_file_picker(loadout, scanners, config) {
+            save_picker = row![save_picker, files.map(gate)]
+                .spacing(8)
+                .width(Length::Fill)
+                .align_y(Alignment::Center)
+                .into();
+        }
         let save_row = self.save_action_row(lang, scanners, loadout, save_picker);
 
         container(column![game_row, save_row].spacing(6))

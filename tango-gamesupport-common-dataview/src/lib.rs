@@ -43,6 +43,22 @@ impl tango_gamesupport::SaveData for SaveHandle {
     fn clone_box(&self) -> tango_gamesupport::BoxedSave {
         Box::new(SaveHandle(self.0.clone_box()))
     }
+
+    fn snapshot_sram(&self) -> Vec<u8> {
+        model::session_sram(self.0.as_ref())
+    }
+
+    fn files(&self) -> Vec<bool> {
+        self.0.files()
+    }
+
+    fn selected_file(&self) -> usize {
+        self.0.selected_file()
+    }
+
+    fn select_file(&mut self, file: usize) -> bool {
+        self.0.select_file(file)
+    }
 }
 
 /// Seal a parsed save into the public opaque envelope — for the game

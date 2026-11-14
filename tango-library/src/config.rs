@@ -63,6 +63,12 @@ pub struct Config {
     /// exists.
     #[serde(default)]
     pub last_patch_per_save: std::collections::BTreeMap<String, Option<(String, semver::Version)>>,
+    /// Per-save memory of which file of a multi-file dump is picked
+    /// (Star Force 3's DATA01 = 0, DATA02 = 1). Key: the save's
+    /// data-relative path, as in `last_patch_per_save`. A missing entry
+    /// is the first file.
+    #[serde(default)]
+    pub save_file_per_save: std::collections::BTreeMap<String, u8>,
     /// Per-family memory of the link-battle mode last picked. Key: the
     /// gamedb family string (`"bn6"`), the same thing
     /// [`last_family`](Self::last_family) holds; value: `(mode,
@@ -103,6 +109,7 @@ impl Default for Config {
             last_family: None,
             last_save_per_family: std::collections::BTreeMap::new(),
             last_patch_per_save: std::collections::BTreeMap::new(),
+            save_file_per_save: std::collections::BTreeMap::new(),
             last_match_type_per_family: std::collections::BTreeMap::new(),
             favorite_patches: std::collections::BTreeSet::new(),
             cache_dir: None,

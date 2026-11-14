@@ -1060,6 +1060,19 @@ fn hp_bonus(data: &[u8], cart: &rom::Assets) -> u32 {
     abilities + noise
 }
 
+/// One file of the flash (0 DATA01, 1 DATA02), decoded: its data, and
+/// its small region's bytes when they read. None when the data doesn't.
+fn read_file(flash: &[u8], file: usize) -> Option<(Vec<u8>, Option<Vec<u8>>)> {
+    let region = Region::read(flash, FILE_REGIONS[file])?;
+    let (offset, bank) = current_bank(flash, &region)?;
+    let data = bank_data(flash, offset, &bank).filter(|d| d.len() == DATA_SIZE)?;
+    let small = Region::read(flash, SMALL_REGIONS[file]).and_then(|region| {
+        let (offset, bank) = current_bank(flash, &region)?;
+        bank_data(flash, offset, &bank).filter(|d| d.len() == SMALL_SIZE)
+    });
+    Some((data, small))
+}
+
 #[derive(Clone)]
 pub struct Save {
     /// The whole flash, as loaded; a file that is edited is written back
@@ -1108,15 +1121,7 @@ impl Save {
         } else {
             return Err(Error::InvalidGameName(flash[..TAG_RED_JOKER.len()].to_vec()));
         };
-        let region = Region::read(&flash, FILE_REGIONS[file]).ok_or(Error::InvalidSize(buf.len()))?;
-        let (offset, bank) = current_bank(&flash, &region).ok_or(Error::InvalidSize(buf.len()))?;
-        let data = bank_data(&flash, offset, &bank)
-            .filter(|d| d.len() == DATA_SIZE)
-            .ok_or(Error::InvalidSize(buf.len()))?;
-        let small = Region::read(&flash, SMALL_REGIONS[file]).and_then(|region| {
-            let (offset, bank) = current_bank(&flash, &region)?;
-            bank_data(&flash, offset, &bank).filter(|d| d.len() == SMALL_SIZE)
-        });
+        let (data, small) = read_file(&flash, file).ok_or(Error::InvalidSize(buf.len()))?;
         Ok(Save {
             flash,
             version,
@@ -2619,6 +2624,47 @@ impl save::Save for Save {
         flash
     }
 
+    /// A match always boots DATA01 (the walk picks its row on the file
+    /// select), so a picked DATA02 is written into DATA01's place, its
+    /// small region too. The file on disk keeps both as they are.
+    fn session_sram_dump(&self) -> Vec<u8> {
+        let mut flash = self.to_sram_dump();
+        if self.file == 0 {
+            return flash;
+        }
+        if let Some(region) = Region::read(&flash, FILE_REGIONS[0]) {
+            write_bank(&mut flash, &region, &self.data, true);
+        }
+        if let (Some(small), Some(region)) = (self.small.as_ref(), Region::read(&flash, SMALL_REGIONS[0])) {
+            write_bank(&mut flash, &region, small, false);
+        }
+        flash
+    }
+
+    fn files(&self) -> Vec<bool> {
+        (0..FILE_REGIONS.len()).map(|f| read_file(&self.flash, f).is_some()).collect()
+    }
+
+    fn selected_file(&self) -> usize {
+        self.file
+    }
+
+    fn select_file(&mut self, file: usize) -> bool {
+        if file == self.file {
+            return true;
+        }
+        let Some((data, small)) = (file < FILE_REGIONS.len()).then(|| read_file(&self.flash, file)).flatten() else {
+            return false;
+        };
+        self.file = file;
+        self.data = data;
+        self.small = small;
+        self.edited = false;
+        self.small_edited = false;
+        self.card_list_before_fix = None;
+        true
+    }
+
     fn as_raw_wram(&self) -> std::borrow::Cow<'_, [u8]> {
         std::borrow::Cow::Borrowed(&self.data)
     }
@@ -3976,5 +4022,32 @@ mod tests {
         assert_eq!(u16_at(&save.data, CARD_LIST), order(&save, 4) - 1);
         assert_eq!(save.card_count(5), 1, "counts stay");
         assert!(save.card_count_valid(4));
+    }
+    /// Picking DATA02 shows its data, keeps the dump on disk as it was,
+    /// and boots a session with DATA02's data and small block in
+    /// DATA01's place.
+    #[test]
+    #[ignore = "needs SF3_SAVE_DIR"]
+    fn picked_file_boots_as_data01() {
+        let dir = std::env::var("SF3_SAVE_DIR").unwrap();
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.extension().is_none_or(|e| e != "sav") {
+                continue;
+            }
+            let dump = std::fs::read(&path).unwrap();
+            let first = Save::new(&dump).unwrap();
+            let second = Save::open(&dump, 1).unwrap();
+            assert_eq!(first.files(), vec![true, true]);
+            let mut save = first.clone();
+            assert!(save.select_file(1));
+            assert_eq!(save.selected_file(), 1);
+            assert_eq!(save.data, second.data);
+            assert_eq!(save.to_sram_dump(), dump, "disk image unchanged");
+            assert_eq!(first.session_sram_dump(), dump, "DATA01 boots as is");
+            let booted = Save::new(&save.session_sram_dump()).unwrap();
+            assert_eq!(booted.data, second.data);
+            assert_eq!(booted.small, second.small);
+            assert_eq!(Save::open(&save.session_sram_dump(), 1).unwrap().data, second.data);
+        }
     }
 }
