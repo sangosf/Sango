@@ -187,8 +187,13 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
     .spacing(12)
     .align_y(Alignment::Center);
 
-    editor_pane(
+    // One container more than the profile page's pane, so iced doesn't
+    // take this screen for the page and share its scroll position.
+    container(editor_pane(
         container(header).width(Fill).padding(style::HEADER_PADDING),
         container(column![sums, npcs, battles].spacing(28)).width(Fill).padding([8, 12]),
-    )
+    ))
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
