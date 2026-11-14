@@ -13,9 +13,9 @@
 use crate::platform::video::ds_layout;
 use serde::{Deserialize, Serialize};
 
-/// The folder a fresh install keeps its data in, under the user's
-/// documents directory.
-const DATA_DIR_NAME: &str = "Tango";
+/// The folder a fresh install keeps its data in, under the platform's
+/// per-user app data directory (see [`default_data_path`]).
+const DATA_DIR_NAME: &str = "Sango";
 /// File name of the config within the platform config directory.
 const FILE_NAME: &str = "config.json";
 
@@ -753,13 +753,16 @@ fn cache_dir() -> Option<std::path::PathBuf> {
     directories_next::ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).map(|d| d.cache_dir().to_path_buf())
 }
 
-/// Where a fresh install puts its data. Falls back to `./tango-data` if
-/// the user-dirs lookup fails, so the app still runs in degraded form
-/// rather than panicking.
+/// Where a fresh install puts its data: `%APPDATA%\Sango` on Windows,
+/// `~/.local/share/Sango` (`$XDG_DATA_HOME`) on Linux and
+/// `~/Library/Application Support/Sango` on macOS. An existing config
+/// keeps the `data_path` it saved, so this only picks a new install's
+/// folder. Falls back to `./sango-data` if the lookup fails, so the app
+/// still runs in degraded form rather than panicking.
 fn default_data_path() -> std::path::PathBuf {
-    directories_next::UserDirs::new()
-        .and_then(|u| u.document_dir().map(|d| d.join(DATA_DIR_NAME)))
-        .unwrap_or_else(|| std::path::PathBuf::from("./tango-data"))
+    directories_next::BaseDirs::new()
+        .map(|b| b.data_dir().join(DATA_DIR_NAME))
+        .unwrap_or_else(|| std::path::PathBuf::from("./sango-data"))
 }
 
 fn config_path() -> Option<std::path::PathBuf> {
