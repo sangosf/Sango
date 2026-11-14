@@ -823,6 +823,10 @@ pub const EMBLEM_SIZE: (u32, u32) = (40, 48);
 /// the game doesn't refill it from the team's default.
 const PROFILE_CUSTOM: usize = 0x16;
 const CUSTOM_EMBLEM: u8 = 1;
+/// Profile +0x18: the team logo number. 0 draws the save's own picture
+/// (+0x70); 1-10 draw that team's logo from the cart instead
+/// (`func_0202c0e0`; RE notes docs/save.md profile table).
+const PROFILE_LOGO: usize = 0x18;
 /// The most colors a team emblem holds besides transparent.
 pub const MAX_EMBLEM_COLORS: usize = 15;
 
@@ -2470,9 +2474,25 @@ impl Save {
         let bytes = encode_emblem(rgba)?;
         let at = Self::profile(profile) + PROFILE_EMBLEM;
         self.data[at..at + bytes.len()].copy_from_slice(&bytes);
+        self.data[Self::profile(profile) + PROFILE_LOGO] = 0;
         self.data[Self::profile(profile) + PROFILE_CUSTOM] |= CUSTOM_EMBLEM;
         self.edited = true;
         Ok(())
+    }
+
+    /// A profile's team logo number (+0x18): 0 for its own picture,
+    /// 1-10 for a team's logo from the cart.
+    pub fn profile_logo(&self, profile: usize) -> u8 {
+        self.data[Self::profile(profile) + PROFILE_LOGO]
+    }
+
+    /// Set a profile's team logo number and mark it as set by hand, as
+    /// the game's logo pick does (`func_020284e4`), so it isn't refilled
+    /// from the team's default. The save's own picture is kept.
+    pub fn set_profile_logo(&mut self, profile: usize, logo: u8) {
+        self.data[Self::profile(profile) + PROFILE_LOGO] = logo;
+        self.data[Self::profile(profile) + PROFILE_CUSTOM] |= CUSTOM_EMBLEM;
+        self.edited = true;
     }
 
     /// The real Brothers (slot kind 2) not on Mega Man's team by their

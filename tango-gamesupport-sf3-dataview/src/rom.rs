@@ -83,6 +83,11 @@ pub struct Offsets {
     /// boss record, the Galaxy Advance card and the game flag that shows
     /// the row.
     boss_records: u32,
+    /// The team logos' sprite files (RAM, `func_0202c0e0`): 11 file IDs
+    /// in the menu sprite archive ([`Offsets::noise_art`]), by the
+    /// profile's logo number (+0x18). 0 is the frame a hand-drawn logo
+    /// is drawn into; 1-10 are the ten teams' logos.
+    team_logos: u32,
 }
 
 /// Mega Man Star Force 3: Red Joker, US.
@@ -109,6 +114,7 @@ pub static CRRE_00: Offsets = Offsets {
     purpose_card_labels: ("/datbin/eng/mess_sub.bin", 72),
     galaxy_advances: 0x020d107c,
     boss_records: 0x020d9b28,
+    team_logos: 0x020d9910,
 };
 
 /// Mega Man Star Force 3: Black Ace, US. The same files and tables as
@@ -121,6 +127,7 @@ pub static CRBE_00: Offsets = Offsets {
     purposes: 0x020e4324,
     galaxy_advances: 0x020d1064,
     boss_records: 0x020d9b10,
+    team_logos: 0x020d98f8,
     ..CRRE_00
 };
 
@@ -153,6 +160,7 @@ pub static CRRJ_01: Offsets = Offsets {
     purpose_card_labels: ("/datbin/jpn/mess_sub.bin", 75),
     galaxy_advances: 0x020ca0d4,
     boss_records: 0x020d2b80,
+    team_logos: 0x020d2968,
 };
 
 /// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1): JP Red Joker's files,
@@ -165,6 +173,7 @@ pub static CRBJ_01: Offsets = Offsets {
     purposes: 0x020dd3a0,
     galaxy_advances: 0x020ca0bc,
     boss_records: 0x020d2b68,
+    team_logos: 0x020d2950,
     ..CRRJ_01
 };
 
@@ -868,6 +877,44 @@ fn card_panel_window(data: &[u8], palette: usize) -> Option<image::RgbaImage> {
 /// A decoded picture.
 pub type Picture = image::RgbaImage;
 
+/// How many team logo numbers the game knows (`func_0202c0e0` reads any
+/// other number as 0).
+pub const NUM_TEAM_LOGOS: usize = 11;
+/// The team logos' file IDs: the menu sprite archive's (`subscreen.bin`).
+const TEAM_LOGO_ARCHIVE: u32 = 0x5003;
+/// The block of `mess_static.bin` with each team's Purpose text, by the
+/// team's number (the same as its logo's; both languages).
+const TEAM_PURPOSES_BLOCK: usize = 1;
+/// The box every team logo is drawn in, so a hand-drawn one (40x48) and
+/// the teams' (up to 52x56) sit where the game puts them: the sprite's
+/// origin goes at [`TEAM_LOGO_ORIGIN`].
+pub const TEAM_LOGO_CANVAS: (u32, u32) = (56, 56);
+pub const TEAM_LOGO_ORIGIN: (i32, i32) = (28, 29);
+/// Where a hand-drawn logo's top left corner falls from the origin (its
+/// frame, logo 0's sprite, is drawn from (-20, -24)).
+pub const HAND_DRAWN_LOGO_AT: (i32, i32) = (-20, -24);
+
+/// A sprite placed on the [`TEAM_LOGO_CANVAS`] with its origin at
+/// [`TEAM_LOGO_ORIGIN`]; whatever falls outside is cut.
+fn team_logo_canvas(sprite: &Picture, origin: (i32, i32)) -> Picture {
+    let (w, h) = TEAM_LOGO_CANVAS;
+    let mut canvas = Picture::new(w, h);
+    let (dx, dy) = (TEAM_LOGO_ORIGIN.0 - origin.0, TEAM_LOGO_ORIGIN.1 - origin.1);
+    for (x, y, p) in sprite.enumerate_pixels() {
+        let (cx, cy) = (x as i32 + dx, y as i32 + dy);
+        if p.0[3] != 0 && (0..w as i32).contains(&cx) && (0..h as i32).contains(&cy) {
+            canvas.put_pixel(cx as u32, cy as u32, *p);
+        }
+    }
+    canvas
+}
+
+/// A hand-drawn team logo (40x48, from the save) on the
+/// [`TEAM_LOGO_CANVAS`], where the game draws it.
+pub fn hand_drawn_logo_canvas(logo: &Picture) -> Picture {
+    team_logo_canvas(logo, (-HAND_DRAWN_LOGO_AT.0, -HAND_DRAWN_LOGO_AT.1))
+}
+
 /// The Custom Screen's server cards (a Brother slot that holds a BCD
 /// Access Port server): `btl_custom_local.bin` entries 6 (Satellite
 /// Server) and 7 (Meteor Server), menu sprites of 72x64 whose drawn part
@@ -1007,6 +1054,11 @@ pub struct Assets {
     ga_time_limits: [u32; NUM_GA_TIME_LIMITS],
     /// By row: the boss record it reads (0 none) and its 12 values.
     galaxy_advances: Vec<(u16, [u16; NUM_GA_DAMAGES])>,
+    /// The ten teams' logos by logo number (0 has none), each on the
+    /// [`TEAM_LOGO_CANVAS`].
+    team_logos: Vec<Option<Picture>>,
+    /// Each team's Purpose text, by logo number.
+    team_purposes: Vec<String>,
 }
 
 /// A row of the Record screen.
@@ -1272,6 +1324,22 @@ impl Assets {
             })
             .collect();
 
+        // The team logos: the file table must point into the menu sprite
+        // archive, or there are none.
+        let logo_table = arm9.get(offsets.team_logos);
+        let team_logos = (0..NUM_TEAM_LOGOS)
+            .map(|n| {
+                let id = logo_table.get(4 * n..4 * n + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()))?;
+                if n == 0 || id >> 16 != TEAM_LOGO_ARCHIVE {
+                    return None;
+                }
+                let (sprite, origin) =
+                    menu_sprite_placed(&archive_entry(cart.file(subscreen), (id & 0xffff) as usize)?, 0, 0, 0)?;
+                Some(team_logo_canvas(&sprite, origin))
+            })
+            .collect();
+        let team_purposes = text((offsets.names.0, TEAM_PURPOSES_BLOCK));
+
         Self {
             offsets,
             cards,
@@ -1316,7 +1384,22 @@ impl Assets {
             boss_records,
             ga_time_limits,
             galaxy_advances,
+            team_logos,
+            team_purposes,
         }
+    }
+
+    /// Team logo `n` (1-10, the profile's logo number) on the
+    /// [`TEAM_LOGO_CANVAS`]; `None` for 0 (hand-drawn), unknown numbers
+    /// or a cart it can't be read from.
+    pub fn team_logo(&self, n: u8) -> Option<&Picture> {
+        self.team_logos.get(n as usize)?.as_ref()
+    }
+
+    /// The Purpose text of the team whose logo is `n` (1-10), as the cart
+    /// writes it ("Luna for SBPrez").
+    pub fn team_purpose(&self, n: u8) -> Option<&str> {
+        self.team_purposes.get(n as usize).map(|t| t.trim()).filter(|t| !t.is_empty() && n != 0)
     }
 
     /// The Record screen's 12 rows, in its order.
@@ -1837,6 +1920,40 @@ mod tests {
         }
         assert!(assets.element_icon(3).is_some());
         assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
+    }
+
+    /// Every cart's ten team logos and their Purpose texts; with
+    /// SF3_TEAM_LOGOS_OUT set, each cart's logos written there side by
+    /// side as one PNG.
+    #[test]
+    #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
+    fn team_logos_in_every_cart() {
+        let mut first: Option<Vec<Picture>> = None;
+        for (offsets, var) in
+            [(&CRRE_00, "SF3_ROM"), (&CRBE_00, "SF3_ROM_BA_US"), (&CRRJ_01, "SF3_ROM_RJ_JP"), (&CRBJ_01, "SF3_ROM_BA_JP")]
+        {
+            let assets = Assets::new(offsets, std::fs::read(std::env::var(var).unwrap()).unwrap());
+            assert!(assets.team_logo(0).is_none());
+            assert!(assets.team_logo(NUM_TEAM_LOGOS as u8).is_none());
+            let logos: Vec<Picture> = (1..NUM_TEAM_LOGOS as u8).map(|n| assets.team_logo(n).unwrap().clone()).collect();
+            for (n, logo) in logos.iter().enumerate() {
+                assert!(logo.pixels().filter(|p| p.0[3] != 0).count() > 500, "{var} logo {}", n + 1);
+                eprintln!("{var} {}: {}", n + 1, assets.team_purpose(n as u8 + 1).unwrap());
+            }
+            // The same pictures in all four carts.
+            match &first {
+                None => first = Some(logos.clone()),
+                Some(f) => assert!(f == &logos, "{var}"),
+            }
+            if let Ok(dir) = std::env::var("SF3_TEAM_LOGOS_OUT") {
+                let (w, h) = TEAM_LOGO_CANVAS;
+                let mut sheet = Picture::from_pixel(w * logos.len() as u32, h, image::Rgba([96, 96, 96, 255]));
+                for (n, logo) in logos.iter().enumerate() {
+                    image::imageops::overlay(&mut sheet, logo, (w * n as u32) as i64, 0);
+                }
+                sheet.save(format!("{dir}/team_logos_{var}.png")).unwrap();
+            }
+        }
     }
 
     /// Every cart holds both versions' Gigas (0x0c4-0x0c8 Black Ace's,

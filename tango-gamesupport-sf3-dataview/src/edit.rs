@@ -476,6 +476,19 @@ impl GameEdit for SetProfileVersion {
     }
 }
 
+/// Set a profile's team logo number ([`Save::set_profile_logo`]).
+#[derive(Debug)]
+pub struct SetProfileLogo(pub usize, pub u8);
+
+impl GameEdit for SetProfileLogo {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_profile_logo(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a profile's Purpose ([`Save::set_profile_purpose`]).
 #[derive(Debug)]
 pub struct SetProfilePurpose(pub usize, pub u8);

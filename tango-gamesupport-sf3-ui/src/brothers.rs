@@ -23,7 +23,7 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
     PasteBrother, SetBrotherCardOn, SetBrotherKind, SetBrotherOpponentNoise, SetBrotherServer, SetProfileNoise, SetProfileNumber,
-    SetProfileEmblem, SetProfileTeamBonus, SetProfileText, SetProfileVersion,
+    SetProfileEmblem, SetProfileLogo, SetProfileTeamBonus, SetProfileText, SetProfileVersion,
 };
 use tango_gamesupport_sf3_dataview::rom::{self, SERVER_COLUMNS};
 use tango_gamesupport_sf3_dataview::save::{
@@ -270,30 +270,81 @@ pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, tim
         .into()
 }
 
-/// A profile's team logo (the save's team emblem, 40x48) at `times` screen
-/// pixels per logo pixel, whatever the display and UI scale. Made
-/// once per logo and kept (iced uploads an image once per handle).
-pub(crate) fn team_logo<'a>(save: &Save, profile: usize, times: f32) -> Element<'a, Action> {
-    static HANDLES: LazyLock<Mutex<HashMap<Vec<u8>, image::Handle>>> = LazyLock::new(Default::default);
-    let (w, h) = EMBLEM_SIZE;
+/// A profile's team logo at `times` screen pixels per logo pixel,
+/// whatever the display and UI scale, on the [`rom::TEAM_LOGO_CANVAS`] so
+/// its own picture (the save's, 40x48) and a team's logo from the cart
+/// (logo number 1-10) take the same space and sit where the game draws
+/// them. A team's logo without its cart, or a number the game doesn't
+/// know, leaves the space empty. Made once per logo and kept (iced
+/// uploads an image once per handle).
+pub(crate) fn team_logo<'a>(save: &Save, cart: Option<&rom::Assets>, profile: usize, times: f32) -> Element<'a, Action> {
+    static HANDLES: LazyLock<Mutex<HashMap<(usize, u8, Vec<u8>), image::Handle>>> = LazyLock::new(Default::default);
+    let (w, h) = rom::TEAM_LOGO_CANVAS;
+    let scale = times / widgets::pixel_scale();
+    let (width, height) = (Length::Fixed(w as f32 * scale), Length::Fixed(h as f32 * scale));
+    let logo = save.profile_logo(profile);
+    let picture = if logo == 0 {
+        let (ew, eh) = EMBLEM_SIZE;
+        ::image::RgbaImage::from_raw(ew, eh, save.profile_emblem_rgba(profile)).map(|p| rom::hand_drawn_logo_canvas(&p))
+    } else {
+        cart.and_then(|c| c.team_logo(logo)).cloned()
+    };
+    let Some(picture) = picture else {
+        return Space::new().width(width).height(height).into();
+    };
+    // Keyed by the cart for its logos, by the saved bytes for its own.
+    let key = if logo == 0 {
+        (0, 0, save.profile_emblem_bytes(profile).to_vec())
+    } else {
+        (cart.map_or(0, |c| c as *const rom::Assets as usize), logo, Vec::new())
+    };
     let handle = HANDLES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry(save.profile_emblem_bytes(profile).to_vec())
-        .or_insert_with(|| image::Handle::from_rgba(w, h, save.profile_emblem_rgba(profile)))
+        .entry(key)
+        .or_insert_with(|| image::Handle::from_rgba(w, h, picture.into_raw()))
         .clone();
-    let scale = times / widgets::pixel_scale();
-    image(handle)
-        .width(Length::Fixed(w as f32 * scale))
-        .height(Length::Fixed(h as f32 * scale))
-        .filter_method(image::FilterMethod::Nearest)
-        .into()
+    image(handle).width(width).height(height).filter_method(image::FilterMethod::Nearest).into()
 }
 
-/// The profile page's Team logo at 2x, then Import PNG and Export PNG,
-/// and under them why the last import or export failed, if it did (until
-/// the logo changes or the page is left).
-fn team_logo_input<'a>(lang: &LanguageIdentifier, save: &Save, edit: &EditState, profile: usize) -> Element<'a, Action> {
+/// The team logo picker: the profile's own picture, then the ten teams'
+/// logos by their Purpose text from the cart. A number the game doesn't
+/// know is listed while the profile holds it.
+fn team_logo_pick<'a>(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>, profile: usize) -> Element<'a, Action> {
+    let current = save.profile_logo(profile);
+    let mut logos: Vec<u8> = (0..rom::NUM_TEAM_LOGOS as u8).collect();
+    if !logos.contains(&current) {
+        logos.push(current);
+    }
+    let labels = logos
+        .iter()
+        .map(|&n| match n {
+            0 => t!(lang, "brother-logo-own"),
+            n if (n as usize) < rom::NUM_TEAM_LOGOS => match cart.and_then(|c| c.team_purpose(n)) {
+                Some(purpose) => purpose.to_string(),
+                None => t!(lang, "brother-logo-team", number = n as i64),
+            },
+            n => t!(lang, "brother-logo-unknown", number = n as i64),
+        })
+        .collect();
+    let selected = logos.iter().position(|&n| n == current).unwrap_or(0);
+    edit_choice(labels, selected, Length::Fixed(TEXT_FIELD_WIDTH), move |i| {
+        Action::Game(Arc::new(SetProfileLogo(profile, logos[i])))
+    })
+}
+
+/// The profile page's Team logo at 2x, its picker, then Import PNG and
+/// Export PNG, and under them why the last import or export failed, if it
+/// did (until the logo changes or the page is left). Import makes the
+/// picture the shown logo; Export saves the profile's own picture, so it
+/// is off while a team's logo is picked.
+fn team_logo_input<'a>(
+    lang: &LanguageIdentifier,
+    save: &Save,
+    cart: Option<&rom::Assets>,
+    edit: &EditState,
+    profile: usize,
+) -> Element<'a, Action> {
     let bytes = save.profile_emblem_bytes(profile).to_vec();
     let import_lang = lang.clone();
     let import_bytes = bytes.clone();
@@ -305,11 +356,15 @@ fn team_logo_input<'a>(lang: &LanguageIdentifier, save: &Save, edit: &EditState,
     let rgba = save.profile_emblem_rgba(profile);
     let name = save.profile_text(profile, ProfileText::Name);
     let export_bytes = bytes.clone();
-    let export = button(text(t!(lang, "brother-logo-export")).size(TEXT_BODY))
-        .on_press_with(move || export_team_logo(&export_lang, profile, &name, &rgba, &export_bytes))
+    let mut export = button(text(t!(lang, "brother-logo-export")).size(TEXT_BODY))
         .padding(style::CONTROL_PADDING)
         .style(widgets::neutral);
-    let line = row![team_logo(save, profile, 2.0), import, export].spacing(12).align_y(Alignment::Center);
+    if save.profile_logo(profile) == 0 {
+        export = export.on_press_with(move || export_team_logo(&export_lang, profile, &name, &rgba, &export_bytes));
+    }
+    let line = row![team_logo(save, cart, profile, 2.0), team_logo_pick(lang, save, cart, profile), import, export]
+        .spacing(12)
+        .align_y(Alignment::Center);
     let notice = edit
         .brother_logo_notice
         .as_ref()
@@ -2111,7 +2166,7 @@ fn page<'a>(
     }
     let fields = fields.extend([
         field_row(t!(lang, "brother-field-team"), chars(ProfileText::Team), team_input(lang, save, profile)),
-        field_row(t!(lang, "brother-field-team-logo"), t!(lang, "brother-hint-team-logo"), team_logo_input(lang, save, edit, profile)),
+        field_row(t!(lang, "brother-field-team-logo"), t!(lang, "brother-hint-team-logo"), team_logo_input(lang, save, cart, edit, profile)),
         field_row(
             t!(lang, "brother-field-purpose"),
             chars(ProfileText::Purpose),
