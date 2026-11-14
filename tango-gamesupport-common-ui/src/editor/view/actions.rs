@@ -277,6 +277,9 @@ pub enum Action {
     /// Star Force 3 Overview editor: open the HP Memory screen, or go back
     /// to the Overview with `false`.
     OverviewHpMemory(bool),
+    /// Open the Star Force 3 Link Power screen (NPC Brothers, Brother
+    /// battles) from the Overview or Mega Man's page, or close it.
+    LinkPowerPage(bool),
     // ----- Star Force 3 Brother editor (only emitted when `editable` is set) -----
     /// Open a profile's page (0 Mega Man's, 1-6 a Brother slot's), or go
     /// back to the Brother screen with `None`.

@@ -271,6 +271,9 @@ pub struct EditState {
     pub selected_deck_slot: Option<usize>,
     /// Star Force 3 Overview editor: the HP Memory screen is open.
     pub overview_hp_memory: bool,
+    /// Star Force 3 Overview and Brother editors: the Link Power screen
+    /// (NPC Brothers, Brother battles) is open.
+    pub link_power_page: bool,
     /// Star Force 3 Brother editor: the profile whose page is open (0
     /// Mega Man's, 1-6 a Brother slot's), or `None` for the Brother
     /// screen.
@@ -1072,11 +1075,18 @@ impl State {
                 }
                 iced::Task::none()
             }
+            Action::LinkPowerPage(open) => {
+                if let Some(e) = self.editing.as_mut() {
+                    e.link_power_page = *open;
+                }
+                iced::Task::none()
+            }
             // The Brother editor: opening a profile's page is view-local.
             Action::SelectBrother(profile) => {
                 if let Some(e) = self.editing.as_mut() {
                     e.selected_brother = *profile;
                     e.zoomed_server_cards = false;
+                    e.link_power_page = false;
                     e.brother_menu = None;
                     e.brother_logo_notice = None;
                 }

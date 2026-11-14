@@ -907,22 +907,61 @@ const TEAM_FLAG: usize = 0x3e5e;
 const TEAM_LINK_POWER: [u16; 7] = [0, 50, 60, 70, 80, 90, 100];
 /// The NPC Brothers the story adds: 15 u32 character IDs, 0 empty.
 const NPC_BROTHERS: usize = 0x3ab4;
-const NUM_NPC_BROTHERS: usize = 15;
+pub const NUM_NPC_BROTHERS: usize = 15;
 /// Brother battles' Link Power (a byte, at most 120).
 const BROTHER_BATTLE_LINK_POWER: usize = 0x3d19;
-const MAX_BROTHER_BATTLE_LINK_POWER: u16 = 120;
+pub const MAX_BROTHER_BATTLE_LINK_POWER: u16 = 120;
 
-/// The Link Power an NPC Brother gives (`subscreen_infotbl.bin` entry 6):
-/// Luna, Bud, Zack and Sonia 60, or 100 once their help quest's flag is set.
+/// The NPC Brothers that give Link Power (`subscreen_infotbl.bin` entry
+/// 6), by character ID (the game's name table, `mess_static.bin` block 3):
+/// the help quest flag that raises it, the Link Power without it and with
+/// it. Luna, Bud, Zack and Sonia give 60, or 100 once their help quest's
+/// flag is set; A.C. Eos 100; the rest 40. 900 all together.
+pub const LINK_POWER_NPC_BROTHERS: [(u32, Option<usize>, u16, u16); 15] = [
+    (3, Some(0x1615), 60, 100),
+    (4, Some(0x1627), 60, 100),
+    (5, Some(0x1617), 60, 100),
+    (6, Some(0x1621), 60, 100),
+    (13, None, 100, 100),
+    (17, None, 40, 40),
+    (19, None, 40, 40),
+    (23, None, 40, 40),
+    (35, None, 40, 40),
+    (36, None, 40, 40),
+    (57, None, 40, 40),
+    (58, None, 40, 40),
+    (64, None, 40, 40),
+    (100, None, 40, 40),
+    (122, None, 40, 40),
+];
+
+/// The Link Power an NPC Brother gives ([`LINK_POWER_NPC_BROTHERS`]); any
+/// other character gives none.
 fn npc_brother_link_power(id: u32, flag: impl Fn(usize) -> bool) -> u16 {
-    match id {
-        3 => if flag(0x1615) { 100 } else { 60 },
-        4 => if flag(0x1627) { 100 } else { 60 },
-        5 => if flag(0x1617) { 100 } else { 60 },
-        6 => if flag(0x1621) { 100 } else { 60 },
-        13 => 100,
-        17 | 19 | 23 | 35 | 36 | 57 | 58 | 64 | 100 | 122 => 40,
-        _ => 0,
+    LINK_POWER_NPC_BROTHERS
+        .iter()
+        .find(|n| n.0 == id)
+        .map_or(0, |&(_, quest, without, with)| if quest.is_some_and(&flag) { with } else { without })
+}
+
+/// Where Mega Man's Link Power comes from (`LinkPower_Compute`), each part
+/// as the game counts it; [`LinkPowerParts::total`] is what it stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkPowerParts {
+    /// The real Brothers' given Link Power, at most 130 each.
+    pub brothers: u16,
+    /// The team bonus: 0, 50 ... 100 for 0-6 real Brothers on his team.
+    pub team: u16,
+    /// The NPC Brothers'.
+    pub npcs: u16,
+    /// Brother battles', at most 120.
+    pub battles: u16,
+}
+
+impl LinkPowerParts {
+    /// All of them, at most 1900.
+    pub fn total(&self) -> u16 {
+        (self.brothers + self.team + self.npcs + self.battles).min(ProfileNumber::LinkPowerShown.max())
     }
 }
 
@@ -1632,6 +1671,11 @@ impl Save {
     /// Link Power (at most 130 each), the team bonus, the NPC Brothers and
     /// Brother battles, at most 1900.
     pub fn computed_link_power(&self) -> u16 {
+        self.link_power_parts().total()
+    }
+
+    /// [`Save::computed_link_power`]'s parts.
+    pub fn link_power_parts(&self) -> LinkPowerParts {
         let real = (1..=6).filter(|&slot| self.brother_kind(slot) == 2);
         let brothers: u16 = real
             .clone()
@@ -1645,7 +1689,75 @@ impl Save {
             .map(|i| npc_brother_link_power(u32_at(&self.data, NPC_BROTHERS + 4 * i), |f| self.flag(f)))
             .sum();
         let battles = (self.data[BROTHER_BATTLE_LINK_POWER] as u16).min(MAX_BROTHER_BATTLE_LINK_POWER);
-        (brothers + team + npcs + battles).min(ProfileNumber::LinkPowerShown.max())
+        LinkPowerParts { brothers, team, npcs, battles }
+    }
+
+    /// Write [`Save::computed_link_power`] as Mega Man's stored Link Power
+    /// (+0x60), as the game does when the Ability Wave opens.
+    pub fn store_computed_link_power(&mut self) {
+        let total = self.computed_link_power();
+        put_u16(&mut self.data, LINK_POWER, total);
+        self.edited = true;
+    }
+
+    /// The NPC Brothers list (+0x3ab4): 15 character IDs, 0 empty.
+    pub fn npc_brothers(&self) -> [u32; NUM_NPC_BROTHERS] {
+        std::array::from_fn(|i| u32_at(&self.data, NPC_BROTHERS + 4 * i))
+    }
+
+    /// Whether character `id` is an NPC Brother.
+    pub fn has_npc_brother(&self, id: u32) -> bool {
+        id != 0 && self.npc_brothers().contains(&id)
+    }
+
+    /// Make character `id` an NPC Brother or not, the way the story does
+    /// (`NpcBrotherList_Add` / `_Remove`): added to the first empty place
+    /// unless already there (nothing when the list is full), removed by
+    /// clearing every place that holds it, the others staying put. Then
+    /// Mega Man's stored Link Power is brought up to date.
+    pub fn set_npc_brother(&mut self, id: u32, on: bool) {
+        if id == 0 {
+            return;
+        }
+        let list = self.npc_brothers();
+        if on {
+            if let Some(i) = (!list.contains(&id)).then(|| list.iter().position(|&n| n == 0)).flatten() {
+                put_u32(&mut self.data, NPC_BROTHERS + 4 * i, id);
+            }
+        } else {
+            for (i, _) in list.iter().enumerate().filter(|(_, &n)| n == id) {
+                put_u32(&mut self.data, NPC_BROTHERS + 4 * i, 0);
+            }
+        }
+        self.store_computed_link_power();
+    }
+
+    /// Whether NPC Brother help quest flag `flag` is set.
+    pub fn help_quest_done(&self, flag: usize) -> bool {
+        self.flag(flag)
+    }
+
+    /// Set or clear an NPC Brother's help quest flag (a story flag; only
+    /// the ones in [`LINK_POWER_NPC_BROTHERS`] are taken), then bring Mega
+    /// Man's stored Link Power up to date.
+    pub fn set_help_quest_done(&mut self, flag: usize, on: bool) {
+        if LINK_POWER_NPC_BROTHERS.iter().any(|n| n.1 == Some(flag)) {
+            self.set_flag(flag, on);
+            self.store_computed_link_power();
+        }
+    }
+
+    /// The Brother battles byte (+0x3d19) as saved; the game counts at
+    /// most [`MAX_BROTHER_BATTLE_LINK_POWER`] of it.
+    pub fn brother_battle_link_power(&self) -> u8 {
+        self.data[BROTHER_BATTLE_LINK_POWER]
+    }
+
+    /// Set the Brother battles byte (at most 120), then bring Mega Man's
+    /// stored Link Power up to date.
+    pub fn set_brother_battle_link_power(&mut self, value: u8) {
+        self.data[BROTHER_BATTLE_LINK_POWER] = value.min(MAX_BROTHER_BATTLE_LINK_POWER as u8);
+        self.store_computed_link_power();
     }
 
     fn ability_entry(id: u16) -> Option<usize> {
@@ -4101,6 +4213,32 @@ mod tests {
         data[BROTHER_BATTLE_LINK_POWER] = 200;
         let save = Save::new(&flash_with(&data)).unwrap();
         assert_eq!(save.computed_link_power(), 100 + 130 + 50 + 100 + 60 + 40 + 120);
+    }
+
+    /// NPC Brothers go in the first empty place and come out without
+    /// moving the others; quests and battles count; the stored total
+    /// follows every change.
+    #[test]
+    fn npc_brother_edits_follow_the_game_and_store_link_power() {
+        let mut data = vec![0u8; DATA_SIZE];
+        put_u32(&mut data, NPC_BROTHERS, 3);
+        put_u32(&mut data, NPC_BROTHERS + 8, 17);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        save.set_npc_brother(4, true);
+        save.set_npc_brother(4, true);
+        assert_eq!(&save.npc_brothers()[..4], &[3, 4, 17, 0]);
+        save.set_npc_brother(3, false);
+        assert_eq!(&save.npc_brothers()[..4], &[0, 4, 17, 0]);
+        assert_eq!(save.link_power(), 60 + 40);
+        save.set_help_quest_done(0x1627, true);
+        assert!(save.help_quest_done(0x1627));
+        save.set_help_quest_done(0x10, true);
+        assert!(!save.flag(0x10), "only the help quest flags");
+        save.set_brother_battle_link_power(250);
+        assert_eq!(save.brother_battle_link_power(), 120);
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        assert_eq!(back.link_power(), 100 + 40 + 120);
+        assert_eq!(back.link_power_parts(), LinkPowerParts { brothers: 0, team: 0, npcs: 140, battles: 120 });
     }
 
     #[test]

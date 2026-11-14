@@ -885,6 +885,9 @@ const TEAM_LOGO_ARCHIVE: u32 = 0x5003;
 /// The block of `mess_static.bin` with each team's Purpose text, by the
 /// team's number (the same as its logo's; both languages).
 const TEAM_PURPOSES_BLOCK: usize = 1;
+/// The block of `mess_static.bin` with the characters' names, by
+/// character ID (3 Luna; both languages).
+const CHARACTER_NAMES_BLOCK: usize = 3;
 /// The box every team logo is drawn in, so a hand-drawn one (40x48) and
 /// the teams' (up to 52x56) sit where the game puts them: the sprite's
 /// origin goes at [`TEAM_LOGO_ORIGIN`].
@@ -1059,6 +1062,8 @@ pub struct Assets {
     team_logos: Vec<Option<Picture>>,
     /// Each team's Purpose text, by logo number.
     team_purposes: Vec<String>,
+    /// The characters' names, by character ID.
+    character_names: Vec<String>,
 }
 
 /// A row of the Record screen.
@@ -1386,6 +1391,7 @@ impl Assets {
             galaxy_advances,
             team_logos,
             team_purposes,
+            character_names: text((offsets.names.0, CHARACTER_NAMES_BLOCK)),
         }
     }
 
@@ -1400,6 +1406,11 @@ impl Assets {
     /// writes it ("Luna for SBPrez").
     pub fn team_purpose(&self, n: u8) -> Option<&str> {
         self.team_purposes.get(n as usize).map(|t| t.trim()).filter(|t| !t.is_empty() && n != 0)
+    }
+
+    /// Character `id`'s name, as the cart writes it (3 "Luna Platz").
+    pub fn character_name(&self, id: u32) -> Option<&str> {
+        self.character_names.get(id as usize).map(|t| t.trim()).filter(|t| !t.is_empty())
     }
 
     /// The Record screen's 12 rows, in its order.

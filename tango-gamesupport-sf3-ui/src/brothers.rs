@@ -1582,6 +1582,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     };
     match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
         // The zoomed cards take the whole window, over the page.
+        // The Link Power screen, opened from Mega Man's page.
+        Some((edit, _)) if edit.link_power_page => crate::link_power::page(lang, loaded, edit),
         Some((edit, profile)) if edit.zoomed_server_cards => match save.brother_slot(profile) {
             // Not over the page: its zoom button's tooltip and hand
             // cursor would stay up under the screen until the mouse moved.
@@ -2172,11 +2174,27 @@ fn page<'a>(
             chars(ProfileText::Purpose),
             text_input(save, profile, ProfileText::Purpose),
         ),
-        field_row(
-            t!(lang, "brother-field-link-power-shown"),
-            t!(lang, "brother-hint-link-power-shown", max = ProfileNumber::LinkPowerShown.max() as i64),
-            number_input(save, edit, profile, ProfileNumber::LinkPowerShown)
-        ),
+        // Mega Man's is never shown in game (the game recomputes it when
+        // the Ability Wave opens); beside it, the Link Power screen.
+        if profile == 0 {
+            field_row(
+                t!(lang, "brother-field-link-power-shown"),
+                t!(lang, "brother-hint-link-power-stored", max = ProfileNumber::LinkPowerShown.max() as i64),
+                row![
+                    number_input(save, edit, profile, ProfileNumber::LinkPowerShown),
+                    crate::link_power::open_button(lang, TEXT_BODY, style::CONTROL_PADDING),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into(),
+            )
+        } else {
+            field_row(
+                t!(lang, "brother-field-link-power-shown"),
+                t!(lang, "brother-hint-link-power-shown", max = ProfileNumber::LinkPowerShown.max() as i64),
+                number_input(save, edit, profile, ProfileNumber::LinkPowerShown)
+            )
+        },
         field_row(
             t!(lang, "brother-field-link-power-given"),
             t!(lang, "brother-hint-link-power-given", max = ProfileNumber::LinkPowerGiven.max() as i64),

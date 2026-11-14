@@ -459,14 +459,21 @@ fn profile_panel<'a>(
     } else {
         max_hp.into()
     };
+    // While editing, a pen the caption's size left of Link Power opens
+    // the Link Power screen.
+    let link_power = caption(t!(lang, "brother-link-power", power = save.computed_link_power() as i64));
+    let link_power: Element<'a, Action> = if editing {
+        row![crate::link_power::open_button(lang, TEXT_CAPTION, [0.0, 2.0]), link_power]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+    } else {
+        link_power
+    };
     let hp = column![
         caption(t!(lang, "sf3-overview-max-hp")),
         max_hp,
-        caption(t!(
-            lang,
-            "brother-link-power",
-            power = save.computed_link_power() as i64
-        )),
+        link_power,
     ]
     .spacing(2)
     .align_x(Alignment::End);
@@ -1511,6 +1518,9 @@ pub fn render<'a>(
 pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
     if let Some(edit) = state.editing.as_ref().filter(|e| e.overview_hp_memory) {
         return hp_memory_page(lang, loaded, edit);
+    }
+    if let Some(edit) = state.editing.as_ref().filter(|e| e.link_power_page) {
+        return crate::link_power::page(lang, loaded, edit);
     }
     scrollable(body(
         lang,

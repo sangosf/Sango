@@ -10,6 +10,7 @@ mod brother_folders;
 mod brothers;
 mod flow;
 mod folders;
+mod link_power;
 mod miscellaneous;
 mod noise_cards;
 mod overview;

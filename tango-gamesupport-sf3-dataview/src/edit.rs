@@ -489,6 +489,45 @@ impl GameEdit for SetProfileLogo {
     }
 }
 
+/// Make a character an NPC Brother or not ([`Save::set_npc_brother`]).
+#[derive(Debug)]
+pub struct SetNpcBrother(pub u32, pub bool);
+
+impl GameEdit for SetNpcBrother {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_npc_brother(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set an NPC Brother's help quest flag ([`Save::set_help_quest_done`]).
+#[derive(Debug)]
+pub struct SetHelpQuestDone(pub usize, pub bool);
+
+impl GameEdit for SetHelpQuestDone {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_help_quest_done(self.0, self.1);
+        }
+        Invalidation::default()
+    }
+}
+
+/// Set the Brother battles' Link Power ([`Save::set_brother_battle_link_power`]).
+#[derive(Debug)]
+pub struct SetBrotherBattleLinkPower(pub u8);
+
+impl GameEdit for SetBrotherBattleLinkPower {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_brother_battle_link_power(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set a profile's Purpose ([`Save::set_profile_purpose`]).
 #[derive(Debug)]
 pub struct SetProfilePurpose(pub usize, pub u8);
