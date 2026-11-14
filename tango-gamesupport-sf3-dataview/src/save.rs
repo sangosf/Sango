@@ -254,14 +254,26 @@ fn region_or_copy(flash: &mut [u8], offset: usize, from: usize) -> Option<Region
 const FILE_REGION_LEN: usize = 0xef00;
 const SMALL_REGION_LEN: usize = 0x600;
 
-/// The flash with `file` erased, both its regions back to 0xff, the way a
-/// cart that never saved there reads. The title screen then offers only
-/// NEW GAME on that row, and the other file still loads (checked in
-/// melonDS on RJ US, either file blanked).
+/// The flash with `file` erased: both its regions' banks back to 0xff,
+/// the way a cart that never saved there reads. A region header that
+/// reads is kept, so the dump still carries its build tag (its version)
+/// even with every file erased. The title screen then offers only NEW
+/// GAME on that row, and the other file still loads (checked in melonDS
+/// on RJ US: either file erased, with or without its headers, and both
+/// erased with headers kept).
 pub fn erase_file(flash: &[u8], file: usize) -> Vec<u8> {
     let mut flash = flash.to_vec();
-    flash[FILE_REGIONS[file]..FILE_REGIONS[file] + FILE_REGION_LEN].fill(0xff);
-    flash[SMALL_REGIONS[file]..SMALL_REGIONS[file] + SMALL_REGION_LEN].fill(0xff);
+    for (region, len) in [
+        (FILE_REGIONS[file], FILE_REGION_LEN),
+        (SMALL_REGIONS[file], SMALL_REGION_LEN),
+    ] {
+        let start = if Region::read(&flash, region).is_some() {
+            region + HEADER_SIZE
+        } else {
+            region
+        };
+        flash[start..region + len].fill(0xff);
+    }
     flash
 }
 
@@ -1156,16 +1168,31 @@ pub struct Save {
 
 impl Save {
     /// Recognize a dump and decode its DATA01, or its DATA02 when DATA01
-    /// was erased. Shorter dumps are padded
+    /// was erased; with both erased, an empty DATA01 (zeroed data, no
+    /// file that [`files`](save::Save::files) reports). Shorter dumps are padded
     /// with erased flash, the way a trimmed dump would be. Longer dumps
     /// (emulators that give the cart a bigger chip) are taken when all
     /// they hold past the flash is erased, and keep their length.
     pub fn new(buf: &[u8]) -> Result<Self, Error> {
-        Self::open(buf, 0).or_else(|e| Self::open(buf, 1).map_err(|_| e))
+        let (flash, version) = Self::flash_and_version(buf)?;
+        if let Some(save) = (0..FILE_REGIONS.len()).find_map(|file| Self::open(buf, file).ok()) {
+            return Ok(save);
+        }
+        Ok(Save {
+            flash,
+            version,
+            file: 0,
+            data: vec![0; DATA_SIZE],
+            small: None,
+            small_edited: false,
+            edited: false,
+            card_list_before_fix: None,
+        })
     }
 
-    /// Recognize a dump and decode one of its files (0 DATA01, 1 DATA02).
-    pub fn open(buf: &[u8], file: usize) -> Result<Self, Error> {
+    /// The flash a dump is (padded to the chip's size), and the version
+    /// its build tag names.
+    fn flash_and_version(buf: &[u8]) -> Result<(Vec<u8>, Version), Error> {
         if buf.get(SIZE..).is_some_and(|rest| rest.iter().any(|&b| b != 0xff)) {
             return Err(Error::InvalidSize(buf.len()));
         }
@@ -1173,8 +1200,14 @@ impl Save {
         if flash.len() < SIZE {
             flash.resize(SIZE, 0xff);
         }
-        // Any file's header carries the tag; an erased file's is blank.
-        let tag = |t: &[u8]| FILE_REGIONS.iter().any(|&r| flash[r..].starts_with(t));
+        // Any region's header carries the tag; one erased with Sango
+        // before headers were kept is blank.
+        let tag = |t: &[u8]| {
+            FILE_REGIONS
+                .iter()
+                .chain(SMALL_REGIONS.iter())
+                .any(|&r| flash[r..].starts_with(t))
+        };
         let version = if tag(TAG_RED_JOKER) {
             Version::RedJoker
         } else if tag(TAG_BLACK_ACE) {
@@ -1182,6 +1215,12 @@ impl Save {
         } else {
             return Err(Error::InvalidGameName(flash[..TAG_RED_JOKER.len()].to_vec()));
         };
+        Ok((flash, version))
+    }
+
+    /// Recognize a dump and decode one of its files (0 DATA01, 1 DATA02).
+    pub fn open(buf: &[u8], file: usize) -> Result<Self, Error> {
+        let (flash, version) = Self::flash_and_version(buf)?;
         let (data, small) = read_file(&flash, file).ok_or(Error::InvalidSize(buf.len()))?;
         Ok(Save {
             flash,
@@ -2705,14 +2744,10 @@ impl save::Save for Save {
         flash
     }
 
-    /// The dump as loaded with `file` erased, unless it is the only file
-    /// that reads (a dump with none isn't a save Tango can open).
+    /// The dump as loaded with `file` erased, the last one too: the
+    /// headers keep the version tag, so the dump still opens.
     fn erase_file(&self, file: usize) -> Option<Vec<u8>> {
-        let files = self.files();
-        if !files.get(file).copied()? || files.iter().filter(|&&f| f).count() < 2 {
-            return None;
-        }
-        Some(erase_file(&self.flash, file))
+        self.files().get(file).copied()?.then(|| erase_file(&self.flash, file))
     }
 
     /// Another SF3 dump of the same version: the build tag is the
@@ -4057,7 +4092,7 @@ mod tests {
         let region = Region::read(&out, 0).unwrap();
         let (offset, bank) = current_bank(&out, &region).unwrap();
         assert_eq!(offset, region.bank(1), "written to the bank after the current one");
-        assert_eq!(bank.counter, 1);
+        assert_eq!(bank.counter, 2, "one past the first write's 1");
 
         let back = Save::new(&out).unwrap();
         assert_eq!(back.zenny(), 123456);
@@ -4151,7 +4186,10 @@ mod tests {
         let second = Save::open(&dump, 1).unwrap();
         let no_first = save.erase_file(0).unwrap();
         let no_second = save.erase_file(1).unwrap();
-        assert_eq!(no_first[..0xf500], vec![0xff; 0xf500][..]);
+        assert_eq!(no_first[..0x100], dump[..0x100], "header kept");
+        assert_eq!(no_first[0x100..0xef00], vec![0xff; 0xee00][..]);
+        assert_eq!(no_first[0xef00..0xf000], dump[0xef00..0xf000], "small header kept");
+        assert_eq!(no_first[0xf000..0xf500], vec![0xff; 0x500][..]);
         assert_eq!(no_first[0xf500..], dump[0xf500..]);
         assert_eq!(no_second[..0xf500], dump[..0xf500]);
 
@@ -4159,7 +4197,10 @@ mod tests {
         assert_eq!(only_second.files(), vec![false, true]);
         assert_eq!(only_second.selected_file(), 1);
         assert_eq!(only_second.data, second.data);
-        assert_eq!(only_second.erase_file(1), None, "the last file stays");
+        let none = Save::new(&only_second.erase_file(1).unwrap()).unwrap();
+        assert_eq!(none.files(), vec![false, false], "the last file goes too");
+        assert_eq!(none.version(), Version::RedJoker, "the tag stays");
+        assert_eq!(none.erase_file(0), None);
         assert!(!only_second.clone().select_file(0));
         assert_eq!(Save::new(&no_second).unwrap().files(), vec![true, false]);
 

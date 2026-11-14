@@ -117,8 +117,8 @@ pub trait SaveData: std::any::Any + Send + Sync {
     fn select_file(&mut self, file: usize) -> bool {
         file == 0
     }
-    /// The dump as loaded, with `file` erased. None when it can't be:
-    /// one file only, or the last file that reads.
+    /// The dump as loaded, with `file` erased. None when it can't be
+    /// (one file only, or that file doesn't read).
     fn erase_file(&self, _file: usize) -> Option<Vec<u8>> {
         None
     }

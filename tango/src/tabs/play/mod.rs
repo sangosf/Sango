@@ -90,7 +90,8 @@ pub enum Message {
     /// Copy one file of the selected save over a file of it or of
     /// another save of the same version: pick where, then do.
     SaveCopyFileStart(u8),
-    SaveCopyFileTargetPicked(save_manage::CopyTarget),
+    SaveCopyFileSavePicked(save_manage::CopySave),
+    SaveCopyFileSlotPicked(loadout_strip::DataFileOption),
     SaveCopyFileConfirm,
     SaveActionCancel,
     SaveNewStart,
@@ -397,7 +398,8 @@ impl State {
             | Message::SaveDeleteFileStart(_)
             | Message::SaveDeleteFileConfirm
             | Message::SaveCopyFileStart(_)
-            | Message::SaveCopyFileTargetPicked(_)
+            | Message::SaveCopyFileSavePicked(_)
+            | Message::SaveCopyFileSlotPicked(_)
             | Message::SaveCopyFileConfirm
             | Message::SaveActionCancel
             | Message::SaveNewStart
@@ -610,6 +612,16 @@ impl State {
                 );
             }
         }
+        // The picked DATA file of the save is empty: nothing to show.
+        if loaded.is_none() {
+            if let Some(files) = loadout_strip::data_files(loadout, scanners, config).filter(|f| !f.picked_reads()) {
+                return empty_state_card(
+                    t!(lang, "empty-data-slot-title", data = files.option(files.picked).to_string()),
+                    vec![t!(lang, "empty-data-slot-body")],
+                    None,
+                );
+            }
+        }
         self.save_editor(
             lang,
             loaded,
@@ -645,7 +657,7 @@ impl State {
                 .align_y(Alignment::Center)
                 .into();
         }
-        let save_row = self.save_action_row(lang, scanners, loadout, save_picker);
+        let save_row = self.save_action_row(lang, scanners, loadout, config, save_picker);
 
         container(column![game_row, save_row].spacing(6))
             .padding(style::PANE_PADDING)

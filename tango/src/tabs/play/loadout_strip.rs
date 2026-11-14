@@ -587,40 +587,66 @@ impl std::fmt::Display for DataFileOption {
     }
 }
 
-/// The selected save's files as on disk (whether each reads), and
-/// whether its cart is Japanese, for a dump holding more than one file.
-/// `None` for every other save.
-pub fn data_files(loadout: &Selection, scanners: &Catalog) -> Option<(Vec<bool>, bool)> {
+/// The selected save's files as on disk, for a dump holding more than
+/// one (Star Force 3's DATA01 / DATA02). `None` for every other save.
+pub struct DataFiles {
+    /// Whether each file reads; one that doesn't is empty.
+    pub files: Vec<bool>,
+    /// A Japanese cart, which names its files in full-width text.
+    pub japanese: bool,
+    /// The file shown and played: the one picked for this save, or the
+    /// first that reads when none is.
+    pub picked: u8,
+}
+
+impl DataFiles {
+    pub fn option(&self, file: u8) -> DataFileOption {
+        DataFileOption {
+            file,
+            japanese: self.japanese,
+        }
+    }
+
+    /// Whether the picked file has anything in it.
+    pub fn picked_reads(&self) -> bool {
+        self.files.get(self.picked as usize).copied().unwrap_or(false)
+    }
+}
+
+pub fn data_files(loadout: &Selection, scanners: &Catalog, config: &config::Config) -> Option<DataFiles> {
     let (game, path) = (loadout.game()?, loadout.save()?);
-    let files = {
+    let (files, first) = {
         let saves = scanners.saves.read();
-        saves.get(&game)?.iter().find(|s| s.path == path)?.save.files()
+        let save = &saves.get(&game)?.iter().find(|s| s.path == path)?.save;
+        (save.files(), save.selected_file() as u8)
     };
-    (files.len() > 1).then(|| (files, game.region() == tango_gamesupport::Region::JP))
+    if files.len() < 2 {
+        return None;
+    }
+    let picked = config
+        .data_relative_string(path)
+        .and_then(|rel| config.save_file_per_save.get(&rel).copied())
+        .filter(|&f| (f as usize) < files.len())
+        .unwrap_or(first);
+    Some(DataFiles {
+        files,
+        japanese: game.region() == tango_gamesupport::Region::JP,
+        picked,
+    })
 }
 
 /// Which file of the selected save is shown and played, for a dump
 /// holding more than one (Star Force 3's DATA01 / DATA02). `None` for
-/// every other save. A file that doesn't read is greyed out.
+/// every other save. An empty file can be picked too: the Play tab then
+/// says it's empty.
 pub fn data_file_picker<'a>(
     loadout: &Selection,
     scanners: &Catalog,
     config: &config::Config,
 ) -> Option<Element<'a, Message>> {
-    let (files, japanese) = data_files(loadout, scanners)?;
-    let path = loadout.save()?;
-    let picked = config
-        .data_relative_string(path)
-        .and_then(|rel| config.save_file_per_save.get(&rel).copied())
-        .filter(|&f| files.get(f as usize) == Some(&true))
-        .unwrap_or(0);
-    let options: Vec<DataFileOption> =
-        (0..files.len() as u8).map(|file| DataFileOption { file, japanese }).collect();
-    Some(
-        widgets::picker(options, Some(DataFileOption { file: picked, japanese }), Message::DataFileSelected)
-            .disabled(move |opts: &[DataFileOption]| opts.iter().map(|o| !files[o.file as usize]).collect())
-            .into(),
-    )
+    let files = data_files(loadout, scanners, config)?;
+    let options: Vec<DataFileOption> = (0..files.files.len() as u8).map(|f| files.option(f)).collect();
+    Some(widgets::picker(options, Some(files.option(files.picked)), Message::DataFileSelected).into())
 }
 
 fn patch_picker<'a>(

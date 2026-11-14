@@ -24,12 +24,13 @@ pub enum SaveAction {
     ConfirmDelete,
     /// Erasing one file (DATA01 / DATA02) of the selected save.
     ConfirmDeleteFile(u8),
-    /// Copying file `file` of the selected save: where to, from
-    /// `targets` (worked out once, when the form opens).
+    /// Copying file `file` of the selected save over file `slot` of
+    /// `save`, one of `saves` (worked out once, when the form opens).
     CopyFile {
         file: u8,
-        targets: Vec<CopyTarget>,
-        picked: Option<CopyTarget>,
+        saves: Vec<CopySave>,
+        save: Option<CopySave>,
+        slot: u8,
     },
     /// Creating a new save. `template` is the template name (empty
     /// string is the default unnamed template); `draft` is the user's
@@ -52,25 +53,27 @@ pub enum SaveAction {
     },
 }
 
-/// A file a save's file can be copied over: one of the same save's
-/// other files, or one of another save of the same game and version.
+/// A save a file can be copied into: the selected save itself, or
+/// another save of the same game and version, any region.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CopyTarget {
+pub struct CopySave {
     pub path: std::path::PathBuf,
-    pub file: u8,
+    /// How many files it holds, and whether its cart is Japanese (how
+    /// they are named).
+    files: u8,
+    japanese: bool,
     label: String,
 }
 
-impl std::fmt::Display for CopyTarget {
+impl std::fmt::Display for CopySave {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.label)
     }
 }
 
-/// Every file `file` of the selected save can be copied over: the
-/// selected save's other files first, then the other saves' by name.
-/// A file that doesn't read is offered too, marked empty.
-fn copy_targets(lang: &LanguageIdentifier, loadout: &Selection, scanners: &Catalog, file: u8) -> Vec<CopyTarget> {
+/// Every save the selected save's files can be copied into: the
+/// selected save first, then the others by name.
+fn copy_saves(loadout: &Selection, scanners: &Catalog) -> Vec<CopySave> {
     let (Some(game), Some(path)) = (loadout.game(), loadout.save()) else {
         return vec![];
     };
@@ -81,34 +84,19 @@ fn copy_targets(lang: &LanguageIdentifier, loadout: &Selection, scanners: &Catal
     let mut dsts: Vec<(rom::GameRef, &save::ScannedSave)> = saves
         .iter()
         .flat_map(|(g, v)| v.iter().map(move |s| (*g, s)))
-        .filter(|(_, s)| src.save.can_copy_into(s.save.as_ref()))
+        .filter(|(_, s)| src.save.can_copy_into(s.save.as_ref()) && s.save.files().len() > 1)
         .collect();
     dsts.sort_by(|a, b| {
         (a.1.path != path, a.1.path.file_stem(), &a.1.path).cmp(&(b.1.path != path, b.1.path.file_stem(), &b.1.path))
     });
-    let mut targets = vec![];
-    for (dst_game, dst) in dsts {
-        let files = dst.save.files();
-        let japanese = dst_game.region() == tango_gamesupport::Region::JP;
-        let stem = dst.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        for (f, reads) in files.iter().enumerate() {
-            let f = f as u8;
-            if dst.path == path && f == file {
-                continue;
-            }
-            let data = loadout_strip::DataFileOption { file: f, japanese }.to_string();
-            let mut label = format!("{stem} – {data}");
-            if !reads {
-                label = format!("{label} {}", t!(lang, "save-copy-file-empty"));
-            }
-            targets.push(CopyTarget {
-                path: dst.path.clone(),
-                file: f,
-                label,
-            });
-        }
-    }
-    targets
+    dsts.into_iter()
+        .map(|(dst_game, dst)| CopySave {
+            path: dst.path.clone(),
+            files: dst.save.files().len() as u8,
+            japanese: dst_game.region() == tango_gamesupport::Region::JP,
+            label: dst.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        })
+        .collect()
 }
 
 impl State {
@@ -202,27 +190,38 @@ impl State {
                 }
             }
             Message::SaveCopyFileStart(file) => {
-                let targets = copy_targets(&config.language, loadout, scanners, file);
-                // The other file of the same save is the likely pick.
-                let picked = targets.first().filter(|t| Some(t.path.as_path()) == loadout.save()).cloned();
-                self.save_action = SaveAction::CopyFile { file, targets, picked };
+                let saves = copy_saves(loadout, scanners);
+                // The same save's other file is the likely pick.
+                let save = saves.first().cloned();
+                let slot = if file == 0 { 1 } else { 0 };
+                self.save_action = SaveAction::CopyFile { file, saves, save, slot };
                 None
             }
-            Message::SaveCopyFileTargetPicked(target) => {
-                if let SaveAction::CopyFile { picked, .. } = &mut self.save_action {
-                    *picked = Some(target);
+            Message::SaveCopyFileSavePicked(picked) => {
+                if let SaveAction::CopyFile { save, slot, .. } = &mut self.save_action {
+                    if *slot >= picked.files {
+                        *slot = 0;
+                    }
+                    *save = Some(picked);
+                }
+                None
+            }
+            Message::SaveCopyFileSlotPicked(picked) => {
+                if let SaveAction::CopyFile { slot, .. } = &mut self.save_action {
+                    *slot = picked.file;
                 }
                 None
             }
             Message::SaveCopyFileConfirm => match std::mem::take(&mut self.save_action) {
                 SaveAction::CopyFile {
                     file,
-                    picked: Some(target),
+                    save: Some(target),
+                    slot,
                     ..
-                } => Some(Effect::SaveCopyFile {
+                } if !(Some(target.path.as_path()) == loadout.save() && slot == file) => Some(Effect::SaveCopyFile {
                     file,
                     dst: target.path,
-                    dst_file: target.file,
+                    dst_file: slot,
                 }),
                 other => {
                     self.save_action = other;
@@ -347,6 +346,7 @@ impl State {
         lang: &'a LanguageIdentifier,
         scanners: &'a Catalog,
         loadout: &'a Selection,
+        config: &'a config::Config,
         save_picker: Element<'a, Message>,
     ) -> Element<'a, Message> {
         // The picker row fade-through morphs into whichever form
@@ -362,7 +362,7 @@ impl State {
             &self.save_action
         };
         let mut row_el: Element<'a, Message> =
-            self.save_action_row_inner(lang, scanners, loadout, save_picker, render_form, action);
+            self.save_action_row_inner(lang, scanners, loadout, config, save_picker, render_form, action);
         if let Some(phase) = form_swap {
             row_el = crate::ui::anim::swap_transform(row_el, phase, iced::Vector::new(24.0, 0.0), widgets::plate_color);
         }
@@ -374,6 +374,7 @@ impl State {
         lang: &'a LanguageIdentifier,
         scanners: &'a Catalog,
         loadout: &'a Selection,
+        config: &'a config::Config,
         save_picker: Element<'a, Message>,
         render_form: bool,
         action: &'a SaveAction,
@@ -382,7 +383,7 @@ impl State {
             return row![
                 self.new_save_button(lang, scanners, loadout),
                 save_picker,
-                save_actions_menu(lang, loadout, scanners),
+                save_actions_menu(lang, loadout, scanners, config),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -396,7 +397,7 @@ impl State {
                 row![
                     self.new_save_button(lang, scanners, loadout),
                     save_picker,
-                    save_actions_menu(lang, loadout, scanners),
+                    save_actions_menu(lang, loadout, scanners, config),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)
@@ -471,7 +472,7 @@ impl State {
                     .save()
                     .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
                     .unwrap_or_default();
-                let japanese = loadout_strip::data_files(loadout, scanners).is_some_and(|(_, jp)| jp);
+                let japanese = loadout_strip::data_files(loadout, scanners, config).is_some_and(|f| f.japanese);
                 let data = loadout_strip::DataFileOption { file: *file, japanese }.to_string();
                 row![
                     text(t!(lang, "save-delete-file-prompt", data = data, name = name))
@@ -490,16 +491,23 @@ impl State {
                 .align_y(Alignment::Center)
                 .into()
             }
-            SaveAction::CopyFile { file, targets, picked } => {
-                let japanese = loadout_strip::data_files(loadout, scanners).is_some_and(|(_, jp)| jp);
+            SaveAction::CopyFile {
+                file,
+                saves,
+                save,
+                slot,
+            } => {
+                let japanese = loadout_strip::data_files(loadout, scanners, config).is_some_and(|f| f.japanese);
                 let data = loadout_strip::DataFileOption { file: *file, japanese }.to_string();
+                // A file can't go over itself.
+                let onto_itself = save.as_ref().is_some_and(|t| Some(t.path.as_path()) == loadout.save()) && slot == file;
                 // Same look as Duplicate's confirm; the tip says what it
                 // overwrites.
                 let confirm = iced::widget::tooltip(
                     widgets::labeled_icon_button_maybe(
                         Icon::Files,
                         t!(lang, "save-copy-confirm"),
-                        picked.is_some().then_some(Message::SaveCopyFileConfirm),
+                        (save.is_some() && !onto_itself).then_some(Message::SaveCopyFileConfirm),
                         STANDARD_PADDING,
                         widgets::primary_button,
                     ),
@@ -507,11 +515,24 @@ impl State {
                     iced::widget::tooltip::Position::Top,
                 )
                 .gap(4);
+                let slots: Vec<loadout_strip::DataFileOption> = save
+                    .as_ref()
+                    .map(|t| {
+                        (0..t.files)
+                            .map(|f| loadout_strip::DataFileOption {
+                                file: f,
+                                japanese: t.japanese,
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let picked_slot = slots.iter().find(|o| o.file == *slot).copied();
                 row![
                     text(t!(lang, "save-copy-file-to", data = data)).style(widgets::muted_text_style),
-                    widgets::picker(targets.as_slice(), picked.as_ref(), Message::SaveCopyFileTargetPicked)
+                    widgets::picker(saves.as_slice(), save.as_ref(), Message::SaveCopyFileSavePicked)
                         .placeholder(t!(lang, "save-copy-file-pick"))
                         .width(Length::Fill),
+                    widgets::picker(slots, picked_slot, Message::SaveCopyFileSlotPicked),
                     save_action_cancel_button(lang),
                     confirm,
                 ]
@@ -602,34 +623,32 @@ impl State {
 /// there isn't one. Each row wears the icon its standalone button
 /// used to, Delete in danger red — and its inline confirm still
 /// stands between the click and the file.
-fn save_actions_menu<'a>(lang: &LanguageIdentifier, loadout: &Selection, scanners: &Catalog) -> Element<'a, Message> {
+fn save_actions_menu<'a>(
+    lang: &LanguageIdentifier,
+    loadout: &Selection,
+    scanners: &Catalog,
+    config: &config::Config,
+) -> Element<'a, Message> {
     let mut items = vec![
         widgets::MenuItem::new(Icon::FolderOpen, t!(lang, "save-open-folder"), Message::SaveOpenFolder),
         widgets::MenuItem::new(Icon::Files, t!(lang, "save-duplicate"), Message::SaveDuplicateStart),
         widgets::MenuItem::new(Icon::PencilLine, t!(lang, "save-rename"), Message::SaveRenameStart),
         widgets::MenuItem::danger(Icon::Trash, t!(lang, "save-delete"), Message::SaveDeleteStart),
     ];
-    // A dump of several files (DATA01 / DATA02) can lose one, as long
-    // as another still reads.
-    if let Some((files, japanese)) = loadout_strip::data_files(loadout, scanners) {
-        for file in (0..files.len() as u8).filter(|&f| files[f as usize]) {
-            let data = loadout_strip::DataFileOption { file, japanese }.to_string();
-            items.push(widgets::MenuItem::new(
-                Icon::Files,
-                t!(lang, "save-copy-file", data = data),
-                Message::SaveCopyFileStart(file),
-            ));
-        }
-        if files.iter().filter(|&&f| f).count() > 1 {
-            for file in (0..files.len() as u8).filter(|&f| files[f as usize]) {
-                let data = loadout_strip::DataFileOption { file, japanese }.to_string();
-                items.push(widgets::MenuItem::danger(
-                    Icon::Trash,
-                    t!(lang, "save-delete-file", data = data),
-                    Message::SaveDeleteFileStart(file),
-                ));
-            }
-        }
+    // A dump of several files (DATA01 / DATA02): copy or erase the one
+    // picked, when it has anything in it.
+    if let Some(files) = loadout_strip::data_files(loadout, scanners, config).filter(|f| f.picked_reads()) {
+        let data = files.option(files.picked).to_string();
+        items.push(widgets::MenuItem::new(
+            Icon::Files,
+            t!(lang, "save-copy-file", data = data.clone()),
+            Message::SaveCopyFileStart(files.picked),
+        ));
+        items.push(widgets::MenuItem::danger(
+            Icon::Trash,
+            t!(lang, "save-delete-file", data = data),
+            Message::SaveDeleteFileStart(files.picked),
+        ));
     }
     widgets::menu_button(
         Icon::EllipsisVertical,

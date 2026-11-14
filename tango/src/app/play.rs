@@ -251,13 +251,11 @@ impl App {
                     log::error!("erase file {file} of {}: {e}", src.display());
                     return iced::Task::none();
                 }
-                // A pick of the erased file falls back to the first
-                // one that reads.
+                // The erased file stays picked, so the Play tab shows it
+                // empty rather than jumping to the other one.
                 if let Some(rel) = self.config.data_relative_string(&src) {
-                    if self.config.save_file_per_save.get(&rel) == Some(&file) {
-                        self.config.save_file_per_save.remove(&rel);
-                        self.persist_config();
-                    }
+                    self.config.save_file_per_save.insert(rel, file);
+                    self.persist_config();
                 }
                 self.loaded = None;
                 self.rescan_off_thread(RescanFollowup::Refresh)

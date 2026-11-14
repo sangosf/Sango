@@ -133,14 +133,21 @@ impl App {
             }
         };
 
-        // The file of the dump picked for this save (DATA01 when none
-        // is, or the picked one no longer reads).
-        if let Some(file) = self
+        // The file of the dump picked for this save (the first that
+        // reads when none is). An empty one has nothing to show or play:
+        // no LoadedSave, and the Play tab says the file is empty.
+        let picked = self
             .config
             .data_relative_string(&save_path)
             .and_then(|rel| self.config.save_file_per_save.get(&rel).copied())
-        {
-            save.select_file(file as usize);
+            .map(usize::from);
+        if let Some(file) = picked {
+            save.select_file(file);
+        }
+        let wanted = picked.unwrap_or(save.selected_file());
+        if !save.files().get(wanted).copied().unwrap_or(false) {
+            self.loaded = None;
+            return;
         }
         log::info!(
             "loading selection: {:?} {} {}",
