@@ -273,8 +273,8 @@ impl App {
                 }
                 self.rescan_off_thread(RescanFollowup::Refresh)
             }
-            E::SaveConvert { new_stem } => {
-                match self.convert_save(&new_stem) {
+            E::SaveConvert => {
+                match self.convert_save() {
                     Ok((game, dst)) => {
                         log::info!("converted save to {:?}: {}", game.family_and_variant(), dst.display());
                         self.loadout.adopt_created_save(game, dst, &self.scanners);
@@ -437,10 +437,10 @@ impl App {
         Ok(())
     }
 
-    /// Write the selected save, made the family's other variant's, as a
-    /// new file `new_stem` beside it: the save off disk, the original
-    /// untouched. The new file's game and path.
-    fn convert_save(&self, new_stem: &str) -> anyhow::Result<(crate::library::rom::GameRef, std::path::PathBuf)> {
+    /// Make the selected save the family's other variant's, in place:
+    /// the save off disk (not the editor's copy), backed up first. The
+    /// save's new game and its path.
+    fn convert_save(&self) -> anyhow::Result<(crate::library::rom::GameRef, std::path::PathBuf)> {
         let storage = crate::library::storage();
         let src = self.loadout.save().ok_or_else(|| anyhow::anyhow!("no save"))?;
         let game = self.loadout.game().ok_or_else(|| anyhow::anyhow!("no game"))?;
@@ -450,8 +450,11 @@ impl App {
             .converted()
             .ok_or_else(|| anyhow::anyhow!("this save can't be converted"))?;
         target.parse_save(&converted)?;
-        let dst = save::create_sibling(storage, src, new_stem, &converted)?;
-        Ok((target, dst))
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();
+        let backup = save::backup(storage, &self.config.save_backups_path(), src, &stamp)?;
+        log::info!("backed up {} to {}", src.display(), backup.display());
+        storage.write(src, &converted)?;
+        Ok((target, src.to_path_buf()))
     }
 
     pub(super) fn persist_selection(&mut self) {

@@ -38,6 +38,7 @@ save-open-folder = Open folder
 save-duplicate = Duplicate
 save-convert = Convert to { $version }…
 save-convert-confirm = Convert
+save-convert-prompt = Convert { $name } to { $version }? A backup of the save goes to the save-backups folder.
 save-rename = Rename
 save-delete = Delete
 save-rename-confirm = Rename

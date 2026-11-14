@@ -21,11 +21,8 @@ pub enum SaveAction {
     Duplicating {
         draft: String,
     },
-    /// Making the selected save the other version's as a new file
-    /// named `draft`.
-    Converting {
-        draft: String,
-    },
+    /// Making the selected save the other version's, in place.
+    ConfirmConvert,
     ConfirmDelete,
     /// Erasing one file (DATA01 / DATA02) of the selected save.
     ConfirmDeleteFile(u8),
@@ -164,32 +161,12 @@ impl State {
                 }
             }
             Message::SaveConvertStart => {
-                let stem = loadout
-                    .save()
-                    .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-                    .unwrap_or_default();
-                let target = convert_target(loadout, scanners)
-                    .map(|g| game::variant_short_name(&config.language, g))
-                    .unwrap_or_default();
-                self.save_action = SaveAction::Converting {
-                    draft: format!("{stem} ({target})"),
-                };
-                None
-            }
-            Message::SaveConvertDraftChanged(s) => {
-                if let SaveAction::Converting { draft } = &mut self.save_action {
-                    *draft = s;
-                }
+                self.save_action = SaveAction::ConfirmConvert;
                 None
             }
             Message::SaveConvertConfirm => {
-                let new_stem = if let SaveAction::Converting { draft } = &self.save_action {
-                    draft.trim().to_string()
-                } else {
-                    String::new()
-                };
                 self.save_action = SaveAction::None;
-                (!new_stem.is_empty()).then_some(Effect::SaveConvert { new_stem })
+                Some(Effect::SaveConvert)
             }
             Message::SaveRenameStart => {
                 let draft = loadout
@@ -490,25 +467,31 @@ impl State {
             .spacing(8)
             .align_y(Alignment::Center)
             .into(),
-            SaveAction::Converting { draft } => row![
-                save_name_input(
-                    lang,
-                    draft,
-                    Message::SaveConvertDraftChanged,
-                    Message::SaveConvertConfirm
-                ),
-                save_action_cancel_button(lang),
-                widgets::labeled_icon_button(
-                    Icon::Files,
-                    t!(lang, "save-convert-confirm"),
-                    Message::SaveConvertConfirm,
-                    STANDARD_PADDING,
-                    widgets::primary_button,
-                ),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .into(),
+            SaveAction::ConfirmConvert => {
+                let name = loadout
+                    .save()
+                    .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                    .unwrap_or_default();
+                let version = convert_target(loadout, scanners)
+                    .map(|g| game::variant_short_name(lang, g))
+                    .unwrap_or_default();
+                row![
+                    text(t!(lang, "save-convert-prompt", name = name, version = version))
+                        .style(widgets::muted_text_style)
+                        .width(Length::Fill),
+                    save_action_cancel_button(lang),
+                    widgets::labeled_icon_button(
+                        Icon::Files,
+                        t!(lang, "save-convert-confirm"),
+                        Message::SaveConvertConfirm,
+                        STANDARD_PADDING,
+                        widgets::primary_button,
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into()
+            }
             SaveAction::ConfirmDelete => {
                 // Name the target — "Delete BN3 White?" reads as a
                 // decision; "Delete this save?" reads as a riddle
