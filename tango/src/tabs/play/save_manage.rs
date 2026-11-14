@@ -616,7 +616,7 @@ impl State {
             Icon::FilePlus,
             t!(lang, "save-new"),
             can_new.then_some(Message::SaveNewStart),
-            STANDARD_PADDING,
+            loadout_strip::STRIP_PADDING,
         )
     }
 }
@@ -660,7 +660,7 @@ fn save_actions_menu<'a>(
         t!(lang, "save-actions"),
         items,
         loadout.save().is_some(),
-        STANDARD_PADDING,
+        loadout_strip::STRIP_PADDING,
     )
 }
 

@@ -109,13 +109,14 @@ fn line_content<'a, M: 'a>(icon: Option<image::Handle>, label: String, icon_size
 /// A dropdown of `lines`, `selected` (icon and label) shown in the field,
 /// `placeholder` when nothing is. Icons are drawn at `icon_size` logical
 /// pixels; every line gets that much room when any line has an icon.
+/// `padding` is the field's and each menu line's, as a pick_list's.
 pub fn icon_pick_list<'a, M: Clone + 'a>(
     lines: Vec<Line<M>>,
     selected: Option<(Option<image::Handle>, String)>,
     placeholder: String,
     icon_size: f32,
+    padding: [f32; 2],
 ) -> Element<'a, M> {
-    let padding = crate::ui::style::STANDARD_PADDING;
     let any_icon = lines.iter().any(|l| l.icon.is_some()) || selected.as_ref().is_some_and(|(i, _)| i.is_some());
     let icon_size = any_icon.then_some(icon_size);
     let field = pick_list(vec![Blank], Some(Blank), |_: Blank| -> M { unreachable!("the field gets no events") })

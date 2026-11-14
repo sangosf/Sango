@@ -365,6 +365,15 @@ pub fn version_options(loadout: &Selection, scanners: &Catalog) -> Vec<widgets::
 
 // ---------- Views ----------
 
+/// The selector strip's controls (game, patch, version, save, DATA slot
+/// pickers and the buttons beside them): one pixel more top and bottom
+/// padding than elsewhere, so a save's DS banner (32 screen pixels)
+/// sits inside the save picker with room to spare at 125% UI scale.
+pub const STRIP_PADDING: [f32; 2] = [crate::ui::style::STANDARD_PADDING[0] + 1.0, crate::ui::style::STANDARD_PADDING[1]];
+/// The height a strip picker lays out to (see [`crate::ui::style::PICKER_HEIGHT`]).
+pub const STRIP_PICKER_HEIGHT: f32 = crate::ui::style::TEXT_BODY * 1.3 + STRIP_PADDING[0] * 2.0;
+
+
 /// The full game row for the Play tab's selector strip: family
 /// picker, patch + version pickers. The patch controls are always
 /// visible. No rescan button — scans re-run on their own (tab
@@ -435,7 +444,7 @@ fn patch_download<'a>(
         Element::from(
             container(content)
                 .width(width)
-                .height(Length::Fixed(crate::ui::style::PICKER_HEIGHT))
+                .height(Length::Fixed(STRIP_PICKER_HEIGHT))
                 .align_y(Alignment::Center),
         )
     };
@@ -534,6 +543,7 @@ fn family_picker<'a>(
         .family()
         .and_then(|fam| options.iter().find(|opt| opt.family == fam).cloned());
     widgets::picker(options, selected, Message::FamilySelected)
+        .padding(STRIP_PADDING)
         .disabled(|opts: &[FamilyOption]| opts.iter().map(|o| !o.available).collect())
         .placeholder(t!(lang, "play-no-game"))
 }
@@ -571,7 +581,7 @@ pub fn save_picker<'a>(
             }
         })
         .collect();
-    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), size.unwrap_or(0.0))
+    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), size.unwrap_or(0.0), STRIP_PADDING)
 }
 
 /// A game's DS cartridge banner icon, from its scanned ROM; `None` for a
@@ -593,13 +603,14 @@ fn banner(game: rom::GameRef, scanners: &Catalog) -> Option<iced::widget::image:
 }
 
 /// The banner icon's size in logical pixels: a whole number of screen
-/// pixels per icon pixel, the most that fit a picker's height. `None`
-/// when even one screen pixel per icon pixel doesn't fit (100% UI
-/// scale: 32 px in a ~30 px field); the pickers then show no banners and
-/// keep no room for them.
+/// pixels per icon pixel, the most that fit the save picker with 2
+/// screen pixels clear above and below. `None` when even one screen
+/// pixel per icon pixel doesn't (100% UI scale: 32 + 4 px against a
+/// ~31 px field); the pickers then show no banners and keep no room for
+/// them.
 fn banner_size() -> Option<f32> {
     let scale = widgets::pixel_scale();
-    let times = (crate::ui::style::PICKER_HEIGHT * scale / 32.0).floor();
+    let times = ((STRIP_PICKER_HEIGHT * scale - 4.0) / 32.0).floor();
     (times >= 1.0).then(|| 32.0 * times / scale)
 }
 
@@ -684,7 +695,11 @@ pub fn data_file_picker<'a>(
 ) -> Option<Element<'a, Message>> {
     let files = data_files(loadout, scanners, config)?;
     let options: Vec<DataFileOption> = (0..files.files.len() as u8).map(|f| files.option(f)).collect();
-    Some(widgets::picker(options, Some(files.option(files.picked)), Message::DataFileSelected).into())
+    Some(
+        widgets::picker(options, Some(files.option(files.picked)), Message::DataFileSelected)
+            .padding(STRIP_PADDING)
+            .into(),
+    )
 }
 
 fn patch_picker<'a>(
@@ -703,6 +718,7 @@ fn patch_picker<'a>(
     widgets::picker(options, selected, |c: widgets::Choice<String>| {
         Message::PatchSelected(c.value)
     })
+    .padding(STRIP_PADDING)
 }
 
 /// No patch selected (or none with matching versions) → render the
@@ -716,6 +732,7 @@ fn version_picker<'a>(
     let options = version_options(loadout, scanners);
     if options.is_empty() {
         return widgets::disabled_pick_list(t!(lang, "play-version-placeholder"))
+            .padding(STRIP_PADDING)
             .width(Length::Fixed(VERSION_PICKER_WIDTH))
             .into();
     }
@@ -728,6 +745,7 @@ fn version_picker<'a>(
         Message::PatchVersionSelected(c.value)
     })
     .placeholder(t!(lang, "play-version-placeholder"))
+    .padding(STRIP_PADDING)
     .width(Length::Fixed(VERSION_PICKER_WIDTH))
     .into()
 }
