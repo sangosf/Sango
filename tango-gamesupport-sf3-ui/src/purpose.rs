@@ -478,7 +478,7 @@ fn bonuses_pane<'a>(
 /// Screen pixels per art pixel for the mugshot (`banner` false) and the
 /// METEOR SERVER ACCESS banner, by zoom (DPI scale times UI scale): both
 /// 1 up to 100%; at 125% the mugshot 2, the banner 1; both 2 at 150%;
-/// both 3 from 175%.
+/// at 175% the mugshot 3, the banner 2; both 3 from 200%.
 fn version_art_times(banner: bool) -> f32 {
     let zoom = widgets::pixel_scale();
     match zoom {
@@ -491,6 +491,13 @@ fn version_art_times(banner: bool) -> f32 {
             }
         }
         z if z < 1.75 - 1e-3 => 2.0,
+        z if z <= 1.75 + 1e-3 => {
+            if banner {
+                2.0
+            } else {
+                3.0
+            }
+        }
         _ => 3.0,
     }
 }
