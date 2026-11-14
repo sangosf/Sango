@@ -21,6 +21,11 @@ pub enum SaveAction {
     Duplicating {
         draft: String,
     },
+    /// Making the selected save the other version's as a new file
+    /// named `draft`.
+    Converting {
+        draft: String,
+    },
     ConfirmDelete,
     /// Erasing one file (DATA01 / DATA02) of the selected save.
     ConfirmDeleteFile(u8),
@@ -104,6 +109,16 @@ fn copy_saves(loadout: &Selection, scanners: &Catalog) -> Vec<CopySave> {
         .collect()
 }
 
+/// The game the selected save can be converted to: the family's other
+/// variant, when the save's game knows how.
+fn convert_target(loadout: &Selection, scanners: &Catalog) -> Option<rom::GameRef> {
+    let (game, path) = (loadout.game()?, loadout.save()?);
+    let saves = scanners.saves.read();
+    let save = saves.get(&game)?.iter().find(|s| s.path == path)?;
+    save.save.can_convert().then_some(())?;
+    game::other_variant(game)
+}
+
 impl State {
     /// Apply one of the save-management messages (duplicate / rename /
     /// delete / create + the folder-opening conveniences). Routed here
@@ -147,6 +162,34 @@ impl State {
                 } else {
                     Some(Effect::SaveDuplicate { new_stem })
                 }
+            }
+            Message::SaveConvertStart => {
+                let stem = loadout
+                    .save()
+                    .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                    .unwrap_or_default();
+                let target = convert_target(loadout, scanners)
+                    .map(|g| game::variant_short_name(&config.language, g))
+                    .unwrap_or_default();
+                self.save_action = SaveAction::Converting {
+                    draft: format!("{stem} ({target})"),
+                };
+                None
+            }
+            Message::SaveConvertDraftChanged(s) => {
+                if let SaveAction::Converting { draft } = &mut self.save_action {
+                    *draft = s;
+                }
+                None
+            }
+            Message::SaveConvertConfirm => {
+                let new_stem = if let SaveAction::Converting { draft } = &self.save_action {
+                    draft.trim().to_string()
+                } else {
+                    String::new()
+                };
+                self.save_action = SaveAction::None;
+                (!new_stem.is_empty()).then_some(Effect::SaveConvert { new_stem })
             }
             Message::SaveRenameStart => {
                 let draft = loadout
@@ -447,6 +490,25 @@ impl State {
             .spacing(8)
             .align_y(Alignment::Center)
             .into(),
+            SaveAction::Converting { draft } => row![
+                save_name_input(
+                    lang,
+                    draft,
+                    Message::SaveConvertDraftChanged,
+                    Message::SaveConvertConfirm
+                ),
+                save_action_cancel_button(lang),
+                widgets::labeled_icon_button(
+                    Icon::Files,
+                    t!(lang, "save-convert-confirm"),
+                    Message::SaveConvertConfirm,
+                    STANDARD_PADDING,
+                    widgets::primary_button,
+                ),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
             SaveAction::ConfirmDelete => {
                 // Name the target — "Delete BN3 White?" reads as a
                 // decision; "Delete this save?" reads as a riddle
@@ -640,6 +702,15 @@ fn save_actions_menu<'a>(
         widgets::MenuItem::new(Icon::PencilLine, t!(lang, "save-rename"), Message::SaveRenameStart),
         widgets::MenuItem::danger(Icon::Trash, t!(lang, "save-delete"), Message::SaveDeleteStart),
     ];
+    // A save the family's other variant can take (Star Force 3: Red
+    // Joker and Black Ace), made into a new file.
+    if let Some(target) = convert_target(loadout, scanners) {
+        items.push(widgets::MenuItem::new(
+            Icon::Files,
+            t!(lang, "save-convert", version = game::variant_short_name(lang, target)),
+            Message::SaveConvertStart,
+        ));
+    }
     // A dump of several files (DATA01 / DATA02): copy or erase the one
     // picked, when it has anything in it.
     if let Some(files) = loadout_strip::data_files(loadout, scanners, config).filter(|f| f.picked_reads()) {

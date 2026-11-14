@@ -281,6 +281,15 @@ pub fn match_type_name(
 /// All registered games belonging to a family (e.g. "bn3" → US White + US
 /// Blue). The family string is region-specific (`exe3` JP vs `bn3` US
 /// are distinct families), so the members differ only by color variant.
+/// The other variant of a two-variant family (Red Joker for Black Ace),
+/// `None` for a family of one or of more than two.
+pub fn other_variant(game: GameRef) -> Option<GameRef> {
+    let family = game.family_and_variant().0;
+    let mut others = games_in_family(family).filter(|g| *g != game);
+    let other = others.next()?;
+    others.next().is_none().then_some(other)
+}
+
 pub fn games_in_family(family: &str) -> impl Iterator<Item = GameRef> + '_ {
     GAMES
         .iter()

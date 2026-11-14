@@ -273,6 +273,18 @@ impl App {
                 }
                 self.rescan_off_thread(RescanFollowup::Refresh)
             }
+            E::SaveConvert { new_stem } => {
+                match self.convert_save(&new_stem) {
+                    Ok((game, dst)) => {
+                        log::info!("converted save to {:?}: {}", game.family_and_variant(), dst.display());
+                        self.loadout.adopt_created_save(game, dst, &self.scanners);
+                        self.persist_selection();
+                        return self.rescan_off_thread(RescanFollowup::Refresh);
+                    }
+                    Err(e) => log::error!("convert save: {e}"),
+                }
+                iced::Task::none()
+            }
             E::SaveNew { name, template, game } => {
                 // The new save is created for `game` (the variant the
                 // user picked), which may differ from the currently
@@ -423,6 +435,23 @@ impl App {
         storage.write(dst, &copied)?;
         log::info!("copied file {file} of {} to file {dst_file} of {}", src.display(), dst.display());
         Ok(())
+    }
+
+    /// Write the selected save, made the family's other variant's, as a
+    /// new file `new_stem` beside it: the save off disk, the original
+    /// untouched. The new file's game and path.
+    fn convert_save(&self, new_stem: &str) -> anyhow::Result<(crate::library::rom::GameRef, std::path::PathBuf)> {
+        let storage = crate::library::storage();
+        let src = self.loadout.save().ok_or_else(|| anyhow::anyhow!("no save"))?;
+        let game = self.loadout.game().ok_or_else(|| anyhow::anyhow!("no game"))?;
+        let target = crate::library::game::other_variant(game).ok_or_else(|| anyhow::anyhow!("no other variant"))?;
+        let converted = game
+            .parse_save(&storage.read(src)?)?
+            .converted()
+            .ok_or_else(|| anyhow::anyhow!("this save can't be converted"))?;
+        target.parse_save(&converted)?;
+        let dst = save::create_sibling(storage, src, new_stem, &converted)?;
+        Ok((target, dst))
     }
 
     pub(super) fn persist_selection(&mut self) {

@@ -79,6 +79,10 @@ pub enum Message {
     SaveDuplicateStart,
     SaveDuplicateDraftChanged(String),
     SaveDuplicateConfirm,
+    /// Make the selected save the other version's, as a new file.
+    SaveConvertStart,
+    SaveConvertDraftChanged(String),
+    SaveConvertConfirm,
     SaveRenameStart,
     SaveRenameDraftChanged(String),
     SaveRenameConfirm,
@@ -199,6 +203,9 @@ pub enum Effect {
     /// Duplicate the currently-selected save file as `new_stem` (no
     /// extension; the handler keeps the source's).
     SaveDuplicate { new_stem: String },
+    /// Write the currently-selected save made the family's other
+    /// variant's as a new file `new_stem` beside it.
+    SaveConvert { new_stem: String },
     /// Rename the currently-selected save to `new_stem` (no
     /// extension; rename_save adds `.sav`).
     SaveRename { new_stem: String },
@@ -390,6 +397,9 @@ impl State {
             | Message::SaveDuplicateStart
             | Message::SaveDuplicateDraftChanged(_)
             | Message::SaveDuplicateConfirm
+            | Message::SaveConvertStart
+            | Message::SaveConvertDraftChanged(_)
+            | Message::SaveConvertConfirm
             | Message::SaveRenameStart
             | Message::SaveRenameDraftChanged(_)
             | Message::SaveRenameConfirm

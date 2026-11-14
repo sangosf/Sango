@@ -134,6 +134,18 @@ where
         None
     }
 
+    /// Whether [`converted`](Self::converted) gives anything, cheaply.
+    fn can_convert(&self) -> bool {
+        false
+    }
+
+    /// The dump made the family's other variant's (Star Force 3: Red
+    /// Joker to Black Ace and back), as a new dump. None when the game
+    /// has no such conversion.
+    fn converted(&self) -> Option<Vec<u8>> {
+        None
+    }
+
     fn uses_common_rules(&self) -> bool {
         true
     }

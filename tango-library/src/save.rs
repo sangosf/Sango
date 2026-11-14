@@ -299,6 +299,18 @@ pub fn duplicate(storage: &dyn Storage, src: &Path, new_stem: &str) -> Result<Pa
     Ok(dst)
 }
 
+/// Write `bytes` as a new sibling of `src` named `new_stem` (`src`'s
+/// extension). Refuses invalid names and existing destinations.
+pub fn create_sibling(storage: &dyn Storage, src: &Path, new_stem: &str, bytes: &[u8]) -> Result<PathBuf, Error> {
+    validate_stem(new_stem)?;
+    let dst = sibling(src.parent().ok_or(Error::NoParent)?, src, new_stem);
+    if dst == src || storage.is_file(&dst) {
+        return Err(Error::Exists);
+    }
+    storage.write(&dst, bytes)?;
+    Ok(dst)
+}
+
 /// Rename `src` to use `new_stem` (extension preserved). Renaming to the
 /// same name is a no-op; any other existing destination is refused.
 pub fn rename(storage: &dyn Storage, src: &Path, new_stem: &str) -> Result<PathBuf, Error> {

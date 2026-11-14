@@ -71,6 +71,14 @@ impl tango_gamesupport::SaveData for SaveHandle {
     fn copy_file_into(&self, file: usize, dst: &dyn tango_gamesupport::SaveData, dst_file: usize) -> Option<Vec<u8>> {
         self.0.copy_file_into(file, save_ref(dst), dst_file)
     }
+
+    fn can_convert(&self) -> bool {
+        self.0.can_convert()
+    }
+
+    fn converted(&self) -> Option<Vec<u8>> {
+        self.0.converted()
+    }
 }
 
 /// Seal a parsed save into the public opaque envelope — for the game

@@ -277,6 +277,54 @@ pub fn erase_file(flash: &[u8], file: usize) -> Vec<u8> {
     flash
 }
 
+/// The Gigas only one version holds, as (Black Ace, Red Joker) pairs:
+/// each version's Giga library numbers 1-5 (RE notes
+/// `build/<version>/card_order.tsv`). WingBlade / DreadLazer,
+/// DrknssHole / DestrMissl, MilliKick / BusterMax, BrkTmeBmb / OxTackle
+/// (both Fire), MuBarrier / MirrorsEdg.
+pub const VERSION_GIGAS: [(u16, u16); 5] = [(0x0c4, 0x0c9), (0x0c5, 0x0ca), (0x0c6, 0x0cb), (0x0c7, 0x0cc), (0x0c8, 0x0cd)];
+
+/// The game flags a card has (RE notes `docs/save.md`): 0xa80 + ID the
+/// Library's "seen" mark, and 0x1080 + ID and 0x1a00 + ID.
+const CARD_FLAGS: [usize; 3] = [0xa80, 0x1080, 0x1a00];
+
+/// The title screen star each version lights for its own final boss
+/// (Black Ace's, Red Joker's; see [`MainMenuStar`]).
+const VERSION_STAR_FLAGS: (usize, usize) = (0x18c5, 0x18c6);
+
+/// The dump made into the other version's (`to`): every file that reads
+/// gets [`Save::convert_version`], then every region header the other
+/// build tag (its CRC32 redone). None when it is `to`'s already.
+pub fn convert_version(flash: &[u8], to: Version) -> Option<Vec<u8>> {
+    let save = Save::new(flash).ok()?;
+    if save.version == to {
+        return None;
+    }
+    let mut out = save.flash.clone();
+    for file in 0..FILE_REGIONS.len() {
+        let Ok(mut save) = Save::open(&out, file) else {
+            continue;
+        };
+        save.convert_version(to);
+        out = save::Save::to_sram_dump(&save);
+    }
+    let tag = match to {
+        Version::RedJoker => TAG_RED_JOKER,
+        Version::BlackAce => TAG_BLACK_ACE,
+    };
+    for &region in FILE_REGIONS.iter().chain(SMALL_REGIONS.iter()) {
+        if Region::read(&out, region).is_none() {
+            continue;
+        }
+        let header = &mut out[region..region + HEADER_SIZE];
+        header[..tag.len()].copy_from_slice(tag);
+        put_u32(header, 0x28, 0);
+        let check = crc32fast::hash(&header[..0x2c]);
+        put_u32(header, 0x28, check);
+    }
+    Some(out)
+}
+
 /// `dst` with its file `dst_file` replaced by `src`'s file `file`: the
 /// data and the small region, written as the game writes a save (into
 /// the bank after the current one). An erased `dst_file` gets its region
@@ -1706,6 +1754,58 @@ impl Save {
         }
     }
 
+    /// Make this file the other version's (`to`): Mega Man's own game
+    /// version, each version-only Giga swapped for its pair (the card
+    /// list entries with their check bytes and Card Box places, the four
+    /// folders, the folder sent to Brothers, the cards' flags), and the
+    /// version's title screen star moved over. The Brothers' profiles and
+    /// folders are theirs and stay as they are.
+    pub fn convert_version(&mut self, to: Version) {
+        if self.version == to {
+            return;
+        }
+        self.set_profile_version(0, to);
+        for (ba, rj) in VERSION_GIGAS {
+            let (ba, rj) = (ba as usize, rj as usize);
+            let (a, b) = (CARD_LIST_ENTRIES + ba * 4, CARD_LIST_ENTRIES + rj * 4);
+            for i in 0..4 {
+                self.data.swap(a + i, b + i);
+            }
+            for card in [ba, rj] {
+                let entry = CARD_LIST_ENTRIES + card * 4;
+                self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+            }
+            let swap = |id: u16| match id as usize {
+                id if id == ba => rj as u16,
+                id if id == rj => ba as u16,
+                _ => id,
+            };
+            for folder in 0..NUM_FOLDERS {
+                for slot in 0..FOLDER_SIZE {
+                    let at = Self::folder_card_at(folder, slot);
+                    let id = swap(u16_at(&self.data, at));
+                put_u16(&mut self.data, at, id);
+                }
+            }
+            for slot in 0..FOLDER_SIZE {
+                let at = Self::profile(0) + PROFILE_FOLDER + slot * 2;
+                let id = swap(u16_at(&self.data, at));
+                put_u16(&mut self.data, at, id);
+            }
+            for base in CARD_FLAGS {
+                let (x, y) = (self.flag(base + ba), self.flag(base + rj));
+                self.set_flag(base + ba, y);
+                self.set_flag(base + rj, x);
+            }
+        }
+        let (ba, rj) = VERSION_STAR_FLAGS;
+        let (x, y) = (self.flag(ba), self.flag(rj));
+        self.set_flag(ba, y);
+        self.set_flag(rj, x);
+        self.version = to;
+        self.edited = true;
+    }
+
     /// A profile's game version ([`PROFILE_VERSION`]).
     pub fn profile_version(&self, profile: usize) -> Version {
         if self.data[Self::profile(profile) + PROFILE_VERSION] == 0 {
@@ -2762,6 +2862,19 @@ impl save::Save for Save {
         }
         let dst = dst.as_any().downcast_ref::<Save>()?;
         copy_file(&self.flash, file, &dst.flash, dst_file)
+    }
+
+    fn can_convert(&self) -> bool {
+        true
+    }
+
+    /// The dump as loaded, made the other version's ([`convert_version`]).
+    fn converted(&self) -> Option<Vec<u8>> {
+        let to = match self.version {
+            Version::RedJoker => Version::BlackAce,
+            Version::BlackAce => Version::RedJoker,
+        };
+        convert_version(&self.flash, to)
     }
 
     fn files(&self) -> Vec<bool> {
@@ -4258,6 +4371,51 @@ mod tests {
 
         if let Ok(out_dir) = std::env::var("SF3_OUT") {
             std::fs::write(std::path::PathBuf::from(out_dir).join("copy_into_no_data01.sav"), &out).unwrap();
+        }
+    }
+
+    /// A Red Joker dump made Black Ace's and back: Gigas, folders, flags
+    /// and version follow, and converting back gives the same data.
+    #[test]
+    #[ignore = "needs SF3_SAVE_DIR"]
+    fn converted_version() {
+        let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
+        let dump = std::fs::read(dir.join("rj_us_libra.sav")).unwrap();
+        let before = Save::new(&dump).unwrap();
+        assert_eq!(convert_version(&dump, Version::RedJoker), None);
+        let ba = convert_version(&dump, Version::BlackAce).unwrap();
+        let after = Save::new(&ba).unwrap();
+        assert_eq!(after.version(), Version::BlackAce);
+        assert_eq!(after.profile_version(0), Version::BlackAce);
+        assert_eq!(Save::open(&ba, 1).unwrap().version(), Version::BlackAce);
+        for (b, r) in VERSION_GIGAS {
+            assert_eq!(after.card_count(b as usize), before.card_count(r as usize));
+            assert_eq!(after.card_count(r as usize), before.card_count(b as usize));
+            assert!(after.card_count_valid(b as usize) && after.card_count_valid(r as usize));
+            assert_eq!(after.flag(0xa80 + b as usize), before.flag(0xa80 + r as usize));
+        }
+        for folder in 0..NUM_FOLDERS {
+            for slot in 0..FOLDER_SIZE {
+                let card = before.folder_card(folder, slot);
+                let want = VERSION_GIGAS
+                    .iter()
+                    .find_map(|&(b, r)| (card == r).then_some(b).or((card == b).then_some(r)))
+                    .unwrap_or(card);
+                assert_eq!(after.folder_card(folder, slot), want);
+            }
+        }
+        assert_eq!(after.flag(0x18c5), before.flag(0x18c6));
+        // Back and forth again gives the same file (the first pass also
+        // redid the swapped entries' check bytes, so compare from there).
+        let rj = convert_version(&ba, Version::RedJoker).unwrap();
+        let ba_again = Save::new(&convert_version(&rj, Version::BlackAce).unwrap()).unwrap();
+        assert_eq!(ba_again.data, after.data, "and back again");
+        if let Ok(out) = std::env::var("SF3_OUT") {
+            std::fs::write(std::path::PathBuf::from(&out).join("libra_as_ba.sav"), &ba).unwrap();
+            let ophiuca = std::fs::read(dir.join("ba_us_ophiuca.sav")).unwrap();
+            let as_rj = convert_version(&ophiuca, Version::RedJoker).unwrap();
+            assert_eq!(Save::new(&as_rj).unwrap().version(), Version::RedJoker);
+            std::fs::write(std::path::PathBuf::from(out).join("ophiuca_as_rj.sav"), &as_rj).unwrap();
         }
     }
 }
