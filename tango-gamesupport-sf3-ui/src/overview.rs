@@ -1519,10 +1519,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     if let Some(edit) = state.editing.as_ref().filter(|e| e.overview_hp_memory) {
         return hp_memory_page(lang, loaded, edit);
     }
-    if let Some(edit) = state.editing.as_ref().filter(|e| e.link_power_page) {
-        return crate::link_power::page(lang, loaded, edit);
-    }
-    scrollable(body(
+    let overview: Element<'a, Action> = scrollable(body(
         lang,
         loaded,
         true,
@@ -1534,7 +1531,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .spacing(style::PANE_GAP)
         .width(Fill)
         .height(Fill)
-        .into()
+        .into();
+    // The Link Power screen, over the Overview.
+    match state.editing.as_ref().filter(|e| e.link_power_page) {
+        Some(edit) => crate::link_power::over(overview, crate::link_power::page(lang, loaded, edit)),
+        None => overview,
+    }
 }
 
 /// The HP Memory screen (editing): how many HP Memories of each kind are

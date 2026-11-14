@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use iced::widget::{button, column, container, row, text, tooltip};
+use iced::widget::{button, column, container, mouse_area, row, text, tooltip};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
@@ -187,13 +187,27 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
     .spacing(12)
     .align_y(Alignment::Center);
 
-    // One container more than the profile page's pane, so iced doesn't
-    // take this screen for the page and share its scroll position.
-    container(editor_pane(
+    editor_pane(
         container(header).width(Fill).padding(style::HEADER_PADDING),
         container(column![sums, npcs, battles].spacing(28)).width(Fill).padding([8, 12]),
-    ))
-    .width(Fill)
-    .height(Fill)
-    .into()
+    )
+}
+
+/// The screen laid over `under` (the screen it was opened from), which
+/// stays in place underneath so its scroll position is its own and is
+/// where it was when the screen closes. The screen stands on the plate
+/// color, hiding what is under it, and claims the mouse everywhere, so
+/// the wheel and clicks never reach the screen under it.
+pub(crate) fn over<'a>(under: Element<'a, Action>, screen: Element<'a, Action>) -> Element<'a, Action> {
+    let cover = container(screen)
+        .width(Fill)
+        .height(Fill)
+        .style(|theme: &iced::Theme| container::Style {
+            background: Some(widgets::plate_color(theme).into()),
+            ..Default::default()
+        });
+    iced::widget::stack![under, mouse_area(cover).interaction(iced::mouse::Interaction::Idle)]
+        .width(Fill)
+        .height(Fill)
+        .into()
 }

@@ -1582,8 +1582,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     };
     match state.editing.as_ref().and_then(|e| Some((e, e.selected_brother?))) {
         // The zoomed cards take the whole window, over the page.
-        // The Link Power screen, opened from Mega Man's page.
-        Some((edit, _)) if edit.link_power_page => crate::link_power::page(lang, loaded, edit),
+        // The Link Power screen, opened from Mega Man's page, over it.
+        Some((edit, profile)) if edit.link_power_page => crate::link_power::over(
+            page(lang, save, cart_of(loaded), edit, profile),
+            crate::link_power::page(lang, loaded, edit),
+        ),
         Some((edit, profile)) if edit.zoomed_server_cards => match save.brother_slot(profile) {
             // Not over the page: its zoom button's tooltip and hand
             // cursor would stay up under the screen until the mouse moved.
