@@ -401,10 +401,10 @@ pub struct Mapping {
 
 impl Default for Mapping {
     fn default() -> Self {
-        // Matches the legacy app's defaults: arrows + WASD-ish
-        // for L/R, Z/X for A/B, Enter/Space for Start/Select.
-        // Speed-up = LShift. Controller defaults track the
-        // legacy app's Xbox-layout bindings.
+        // Sango's keyboard defaults: arrows, Z/X for A/B, LShift/C for
+        // X/Y, LCtrl/Space for L/R, Enter/RShift for Start/Select, Tab
+        // to speed up, A/S to swap screens / emphasis. Controller
+        // defaults track the legacy app's Xbox-layout bindings.
         let key = |c| PhysicalInput::Key(KeyPhysical(Physical::Code(c)));
         let btn = PhysicalInput::Button;
         let axis = |axis, dir| PhysicalInput::Axis { axis, dir };
@@ -433,20 +433,19 @@ impl Default for Mapping {
             b: vec![key(Code::KeyX), btn(GamepadButton::East)],
             // DS face pair; pad positions complete the diamond (DS X
             // on top, Y on the left).
-            x: vec![key(Code::KeyQ), btn(GamepadButton::North)],
-            y: vec![key(Code::KeyW), btn(GamepadButton::West)],
-            l: vec![key(Code::KeyA), btn(GamepadButton::LeftShoulder)],
-            r: vec![key(Code::KeyS), btn(GamepadButton::RightShoulder)],
+            x: vec![key(Code::ShiftLeft), btn(GamepadButton::North)],
+            y: vec![key(Code::KeyC), btn(GamepadButton::West)],
+            l: vec![key(Code::ControlLeft), btn(GamepadButton::LeftShoulder)],
+            r: vec![key(Code::Space), btn(GamepadButton::RightShoulder)],
             start: vec![key(Code::Enter), btn(GamepadButton::Start)],
-            select: vec![key(Code::Space), btn(GamepadButton::Select)],
+            select: vec![key(Code::ShiftRight), btn(GamepadButton::Select)],
             // No pad default: the DS's mic has no button to inherit, and
             // a face button spent on it would be one a DS player can't
             // spare.
             mic: vec![key(Code::KeyE)],
-            speed_up: vec![key(Code::ShiftLeft)],
-            // Unbound, as in melonDS.
-            swap_screens: vec![],
-            swap_emphasis: vec![],
+            speed_up: vec![key(Code::Tab)],
+            swap_screens: vec![key(Code::KeyA)],
+            swap_emphasis: vec![key(Code::KeyS)],
         }
     }
 }
