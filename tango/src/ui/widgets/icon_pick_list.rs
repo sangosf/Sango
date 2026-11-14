@@ -12,7 +12,7 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{overlay, renderer, Clipboard, Renderer as _, Shell};
-use iced::widget::{button, column, image, row, scrollable, text, Space};
+use iced::widget::{button, column, image, row, scrollable, text};
 use iced::{keyboard, mouse, Alignment, Element, Event, Length, Point, Rectangle, Size, Vector};
 use sweeten::widget::overlay::menu;
 use sweeten::widget::pick_list;
@@ -38,18 +38,57 @@ impl std::fmt::Display for Blank {
     }
 }
 
-/// A picture `size` logical pixels square, or the space of one when
-/// there is no picture but other lines have one.
+/// A picture `size` logical pixels square, centred on the line, or the
+/// width of one when there is no picture but other lines have one. It
+/// takes no height in the line: it reaches over the padding instead of
+/// making the field and the menu rows thicker than the other pickers.
 fn icon_cell<'a, M: 'a>(icon: Option<image::Handle>, size: Option<f32>) -> Option<Element<'a, M>> {
-    let size = size?;
-    Some(match icon {
-        Some(handle) => image(handle)
-            .width(Length::Fixed(size))
-            .height(Length::Fixed(size))
-            .filter_method(image::FilterMethod::Nearest)
-            .into(),
-        None => Space::new().width(Length::Fixed(size)).height(Length::Fixed(size)).into(),
-    })
+    Some(Element::new(IconCell { handle: icon, size: size? }))
+}
+
+struct IconCell {
+    handle: Option<image::Handle>,
+    size: f32,
+}
+
+impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(self.size), Length::Shrink)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, _limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(Size::new(self.size, 0.0))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut iced::Renderer,
+        _theme: &iced::Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::image::Renderer as _;
+        let Some(handle) = &self.handle else {
+            return;
+        };
+        let at = layout.bounds();
+        let bounds = Rectangle::new(Point::new(at.x, at.y - self.size / 2.0), Size::new(self.size, self.size));
+        renderer.draw_image(
+            iced::advanced::image::Image {
+                handle: handle.clone(),
+                filter_method: image::FilterMethod::Nearest,
+                rotation: iced::Radians(0.0),
+                border_radius: Default::default(),
+                opacity: 1.0,
+                snap: true,
+            },
+            bounds,
+            *viewport,
+        );
+    }
 }
 
 fn line_content<'a, M: 'a>(icon: Option<image::Handle>, label: String, icon_size: Option<f32>, muted: bool) -> Element<'a, M> {
@@ -151,10 +190,9 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for IconPickList<'_, M> {
             renderer,
             &layout::Limits::new(Size::ZERO, Size::new(width, f32::INFINITY)),
         );
-        // Tall enough for an icon taller than the text.
-        let height = field.size().height.max(label.size().height + 2.0 * self.padding[0]);
-        let size = Size::new(width, height);
-        let y = ((height - label.size().height) / 2.0).max(0.0);
+        // The pick_list's own height: the icon reaches over the padding.
+        let size = field.size();
+        let y = (size.height - label.size().height) / 2.0;
         let label = label.move_to(Point::new(self.padding[1], y));
         layout::Node::with_children(size, vec![layout::Node::new(size), label])
     }
