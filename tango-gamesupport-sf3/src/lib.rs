@@ -18,6 +18,17 @@ pub mod pvp;
 
 use tango_gamesupport::{Family, Game, Region};
 
+/// The "New save" templates: one save per version, the same for the US
+/// and JP carts (they read the same saves). Dumps of real saves, to be
+/// fixed up into proper starting saves later; the editor opens each on
+/// the file that reads, and a session plays that one.
+static RED_JOKER_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
+    vec![("", parse_save_red_joker(include_bytes!("saves/red_joker.sav")).unwrap())]
+});
+static BLACK_ACE_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
+    vec![("", parse_save_black_ace(include_bytes!("saves/black_ace.sav")).unwrap())]
+});
+
 /// What the WaveBattle menu offers, as two modes of two subtypes each:
 /// mode 0 Practice, mode 1 Battle; subtype 0 one match, subtype 1 best
 /// of three. That is the menu's own row order, row = mode * 2 + subtype
@@ -72,7 +83,7 @@ pub static SF3_RJ_US: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRRE_00,
-    save_templates: None,
+    save_templates: Some(&RED_JOKER_T),
     logo_image: None,
     background: None,
 };
@@ -96,7 +107,7 @@ pub static SF3_BA_US: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRBE_00,
-    save_templates: None,
+    save_templates: Some(&BLACK_ACE_T),
     logo_image: None,
     background: None,
 };
@@ -122,7 +133,7 @@ pub static RNR3_RJ: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRRJ_01,
-    save_templates: None,
+    save_templates: Some(&RED_JOKER_T),
     logo_image: None,
     background: None,
 };
@@ -146,7 +157,7 @@ pub static RNR3_BA: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRBJ_01,
-    save_templates: None,
+    save_templates: Some(&BLACK_ACE_T),
     logo_image: None,
     background: None,
 };
