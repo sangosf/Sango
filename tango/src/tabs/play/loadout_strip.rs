@@ -546,23 +546,55 @@ pub fn save_picker<'a>(
     lang: &'a LanguageIdentifier,
     scanners: &'a Catalog,
     config: &'a config::Config,
-) -> sweeten::widget::PickList<'a, SaveOption, Vec<SaveOption>, SaveOption, Message> {
+) -> Element<'a, Message> {
     let options = save_options(loadout, lang, scanners, config);
-    let selected = loadout
-        .save()
-        .and_then(|p| options.iter().find(|s| s.path == p).cloned());
     // Grey out saves the active patch can't run (alongside saves whose
     // ROM isn't owned) so an incompatible save can't be picked under a
     // patch — switch/clear the patch first. `None` (no patch) disables
     // nothing on this axis.
     let patch_supported = loadout.patch_supported_games(scanners);
-    widgets::picker(options, selected, Message::SaveSelected)
-        .disabled(move |opts: &[SaveOption]| {
-            opts.iter()
-                .map(|o| !o.available || patch_supported.as_ref().map(|s| !s.contains(&o.game)).unwrap_or(false))
-                .collect()
+    let selected = loadout
+        .save()
+        .and_then(|p| options.iter().find(|s| s.path == p))
+        .map(|s| (banner(s.game, scanners), s.display.clone()));
+    let lines = options
+        .into_iter()
+        .map(|o| {
+            let pickable = o.available && patch_supported.as_ref().is_none_or(|s| s.contains(&o.game));
+            widgets::IconLine {
+                icon: banner(o.game, scanners),
+                label: o.display.clone(),
+                on_select: pickable.then(|| Message::SaveSelected(o)),
+            }
         })
-        .placeholder(t!(lang, "play-no-save"))
+        .collect();
+    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), banner_size())
+}
+
+/// A game's DS cartridge banner icon, from its scanned ROM; `None` for a
+/// cart with none (every GBA game) or a ROM that isn't owned. Made once
+/// per game and kept (iced uploads an image once per handle).
+fn banner(game: rom::GameRef, scanners: &Catalog) -> Option<iced::widget::image::Handle> {
+    static HANDLES: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<rom::GameRef, iced::widget::image::Handle>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = handles.get(&game) {
+        return Some(handle.clone());
+    }
+    let icon = tango_library::rom::banner_icon(scanners.roms.read().get(&game)?)?;
+    let (w, h) = icon.dimensions();
+    let handle = iced::widget::image::Handle::from_rgba(w, h, icon.into_raw());
+    handles.insert(game, handle.clone());
+    Some(handle)
+}
+
+/// The banner icon's size in logical pixels: a whole number of screen
+/// pixels per icon pixel, the most that fit a picker's height, at least 1.
+fn banner_size() -> f32 {
+    let scale = widgets::pixel_scale();
+    let times = (crate::ui::style::PICKER_HEIGHT * scale / 32.0).floor().max(1.0);
+    32.0 * times / scale
 }
 
 /// One file of a multi-file dump, as the file picker offers it.

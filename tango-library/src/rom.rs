@@ -1,4 +1,6 @@
 use crate::scanner;
+/// A DS cart's menu icon, for the pickers that show one.
+pub use tango_gamesupport_common_dataview::nds::banner_icon;
 use crate::storage::{Listing, Storage};
 
 pub type GameRef = tango_gamesupport::GameRef;

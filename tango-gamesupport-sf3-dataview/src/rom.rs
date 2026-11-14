@@ -656,24 +656,7 @@ pub fn version_of(rom: &[u8]) -> Option<Version> {
 /// first transparent.
 pub fn version_icon(rom: &[u8]) -> Option<(Version, image::RgbaImage)> {
     let version = version_of(rom)?;
-    let banner = u32::from_le_bytes(rom.get(0x68..0x6c)?.try_into().unwrap()) as usize;
-    let tiles = rom.get(banner + 0x20..banner + 0x220)?;
-    let palette = rom.get(banner + 0x220..banner + 0x240)?;
-    let colour = |i: usize| {
-        let c = u16::from_le_bytes([palette[2 * i], palette[2 * i + 1]]) as u32;
-        let channel = |shift: u32| ((c >> shift & 0x1f) * 255 / 31) as u8;
-        image::Rgba([channel(0), channel(5), channel(10), if i == 0 { 0 } else { 0xff }])
-    };
-    let mut icon = image::RgbaImage::new(32, 32);
-    for (tile, data) in tiles.chunks_exact(32).enumerate() {
-        let (x0, y0) = (tile as u32 % 4 * 8, tile as u32 / 4 * 8);
-        for (i, byte) in data.iter().enumerate() {
-            let (x, y) = (i as u32 % 4 * 2, i as u32 / 4);
-            icon.put_pixel(x0 + x, y0 + y, colour((byte & 0xf) as usize));
-            icon.put_pixel(x0 + x + 1, y0 + y, colour((byte >> 4) as usize));
-        }
-    }
-    Some((version, icon))
+    Some((version, tango_gamesupport_common_dataview::nds::banner_icon(rom)?))
 }
 
 /// The list icon: the picture at half size, 36 px wide (36x27 for the

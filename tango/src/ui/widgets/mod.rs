@@ -22,6 +22,9 @@ pub use match_graph::*;
 mod styles;
 pub use styles::*;
 
+mod icon_pick_list;
+pub use icon_pick_list::{icon_pick_list, Line as IconLine};
+
 mod menu_button;
 pub use menu_button::{MenuButton, MenuItem};
 
