@@ -48,6 +48,7 @@ save-copy-file-to = Copy { $data } over
 save-copy-file-pick = Pick a save file…
 save-copy-file-empty = (empty)
 save-copy-confirm = Copy
+save-copy-overwrites = Copying overwrites the existing DATA slot on the save.
 save-delete-file-prompt = Delete { $data } of { $name }? A backup of the save goes to the save-backups folder.
 save-name-placeholder = New name
 save-new = New save

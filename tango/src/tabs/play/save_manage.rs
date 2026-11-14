@@ -493,13 +493,20 @@ impl State {
             SaveAction::CopyFile { file, targets, picked } => {
                 let japanese = loadout_strip::data_files(loadout, scanners).is_some_and(|(_, jp)| jp);
                 let data = loadout_strip::DataFileOption { file: *file, japanese }.to_string();
-                let confirm = widgets::labeled_icon_button_maybe(
-                    Icon::Files,
-                    t!(lang, "save-copy-confirm"),
-                    picked.is_some().then_some(Message::SaveCopyFileConfirm),
-                    STANDARD_PADDING,
-                    widgets::danger_button,
-                );
+                // Same look as Duplicate's confirm; the tip says what it
+                // overwrites.
+                let confirm = iced::widget::tooltip(
+                    widgets::labeled_icon_button_maybe(
+                        Icon::Files,
+                        t!(lang, "save-copy-confirm"),
+                        picked.is_some().then_some(Message::SaveCopyFileConfirm),
+                        STANDARD_PADDING,
+                        widgets::primary_button,
+                    ),
+                    widgets::tooltip_bubble(t!(lang, "save-copy-overwrites")),
+                    iced::widget::tooltip::Position::Top,
+                )
+                .gap(4);
                 row![
                     text(t!(lang, "save-copy-file-to", data = data)).style(widgets::muted_text_style),
                     widgets::picker(targets.as_slice(), picked.as_ref(), Message::SaveCopyFileTargetPicked)
