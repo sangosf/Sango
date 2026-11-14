@@ -84,6 +84,9 @@ pub enum Message {
     SaveRenameConfirm,
     SaveDeleteStart,
     SaveDeleteConfirm,
+    /// Erase one file of a multi-file dump (DATA01 / DATA02): ask, then do.
+    SaveDeleteFileStart(u8),
+    SaveDeleteFileConfirm,
     SaveActionCancel,
     SaveNewStart,
     SaveNewDraftChanged(String),
@@ -195,6 +198,9 @@ pub enum Effect {
     SaveRename { new_stem: String },
     /// Delete the currently-selected save file.
     SaveDelete,
+    /// Erase one file of the currently-selected save, after backing the
+    /// save up.
+    SaveDeleteFile(u8),
     /// Create a fresh save in the saves dir from a bundled
     /// template.
     SaveNew {
@@ -376,6 +382,8 @@ impl State {
             | Message::SaveRenameConfirm
             | Message::SaveDeleteStart
             | Message::SaveDeleteConfirm
+            | Message::SaveDeleteFileStart(_)
+            | Message::SaveDeleteFileConfirm
             | Message::SaveActionCancel
             | Message::SaveNewStart
             | Message::SaveNewDraftChanged(_)

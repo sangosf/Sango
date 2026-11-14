@@ -22,6 +22,8 @@ pub enum SaveAction {
         draft: String,
     },
     ConfirmDelete,
+    /// Erasing one file (DATA01 / DATA02) of the selected save.
+    ConfirmDeleteFile(u8),
     /// Creating a new save. `template` is the template name (empty
     /// string is the default unnamed template); `draft` is the user's
     /// chosen filename. `game` is the concrete variant the save is
@@ -121,6 +123,17 @@ impl State {
             Message::SaveDeleteConfirm => {
                 self.save_action = SaveAction::None;
                 Some(Effect::SaveDelete)
+            }
+            Message::SaveDeleteFileStart(file) => {
+                self.save_action = SaveAction::ConfirmDeleteFile(file);
+                None
+            }
+            Message::SaveDeleteFileConfirm => {
+                let action = std::mem::take(&mut self.save_action);
+                match action {
+                    SaveAction::ConfirmDeleteFile(file) => Some(Effect::SaveDeleteFile(file)),
+                    _ => None,
+                }
             }
             Message::SaveActionCancel => {
                 self.save_action = SaveAction::None;
@@ -275,7 +288,7 @@ impl State {
             return row![
                 self.new_save_button(lang, scanners, loadout),
                 save_picker,
-                save_actions_menu(lang, loadout),
+                save_actions_menu(lang, loadout, scanners),
             ]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -289,7 +302,7 @@ impl State {
                 row![
                     self.new_save_button(lang, scanners, loadout),
                     save_picker,
-                    save_actions_menu(lang, loadout),
+                    save_actions_menu(lang, loadout, scanners),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center)
@@ -351,6 +364,30 @@ impl State {
                         Icon::Trash,
                         t!(lang, "save-delete-confirm"),
                         Message::SaveDeleteConfirm,
+                        STANDARD_PADDING,
+                        widgets::danger_button,
+                    ),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into()
+            }
+            SaveAction::ConfirmDeleteFile(file) => {
+                let name = loadout
+                    .save()
+                    .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+                    .unwrap_or_default();
+                let japanese = loadout_strip::data_files(loadout, scanners).is_some_and(|(_, jp)| jp);
+                let data = loadout_strip::DataFileOption { file: *file, japanese }.to_string();
+                row![
+                    text(t!(lang, "save-delete-file-prompt", data = data, name = name))
+                        .style(widgets::muted_text_style)
+                        .width(Length::Fill),
+                    save_action_cancel_button(lang),
+                    widgets::labeled_icon_button(
+                        Icon::Trash,
+                        t!(lang, "save-delete-confirm"),
+                        Message::SaveDeleteFileConfirm,
                         STANDARD_PADDING,
                         widgets::danger_button,
                     ),
@@ -442,13 +479,27 @@ impl State {
 /// there isn't one. Each row wears the icon its standalone button
 /// used to, Delete in danger red — and its inline confirm still
 /// stands between the click and the file.
-fn save_actions_menu<'a>(lang: &LanguageIdentifier, loadout: &Selection) -> Element<'a, Message> {
-    let items = vec![
+fn save_actions_menu<'a>(lang: &LanguageIdentifier, loadout: &Selection, scanners: &Catalog) -> Element<'a, Message> {
+    let mut items = vec![
         widgets::MenuItem::new(Icon::FolderOpen, t!(lang, "save-open-folder"), Message::SaveOpenFolder),
         widgets::MenuItem::new(Icon::Files, t!(lang, "save-duplicate"), Message::SaveDuplicateStart),
         widgets::MenuItem::new(Icon::PencilLine, t!(lang, "save-rename"), Message::SaveRenameStart),
         widgets::MenuItem::danger(Icon::Trash, t!(lang, "save-delete"), Message::SaveDeleteStart),
     ];
+    // A dump of several files (DATA01 / DATA02) can lose one, as long
+    // as another still reads.
+    if let Some((files, japanese)) = loadout_strip::data_files(loadout, scanners) {
+        if files.iter().filter(|&&f| f).count() > 1 {
+            for file in (0..files.len() as u8).filter(|&f| files[f as usize]) {
+                let data = loadout_strip::DataFileOption { file, japanese }.to_string();
+                items.push(widgets::MenuItem::danger(
+                    Icon::Trash,
+                    t!(lang, "save-delete-file", data = data),
+                    Message::SaveDeleteFileStart(file),
+                ));
+            }
+        }
+    }
     widgets::menu_button(
         Icon::EllipsisVertical,
         t!(lang, "save-actions"),

@@ -243,6 +243,25 @@ impl App {
                 }
                 iced::Task::none()
             }
+            E::SaveDeleteFile(file) => {
+                let Some(src) = self.loadout.save().map(std::path::Path::to_path_buf) else {
+                    return iced::Task::none();
+                };
+                if let Err(e) = self.erase_save_file(&src, file as usize) {
+                    log::error!("erase file {file} of {}: {e}", src.display());
+                    return iced::Task::none();
+                }
+                // A pick of the erased file falls back to the first
+                // one that reads.
+                if let Some(rel) = self.config.data_relative_string(&src) {
+                    if self.config.save_file_per_save.get(&rel) == Some(&file) {
+                        self.config.save_file_per_save.remove(&rel);
+                        self.persist_config();
+                    }
+                }
+                self.loaded = None;
+                self.rescan_off_thread(RescanFollowup::Refresh)
+            }
             E::SaveNew { name, template, game } => {
                 // The new save is created for `game` (the variant the
                 // user picked), which may differ from the currently
@@ -344,6 +363,25 @@ impl App {
 
     /// Record the current selection back to config; called after any
     /// selection change so the next launch restores it.
+    /// Erase one file of the save at `src` (DATA01 / DATA02), backing
+    /// the save up first: the bytes come off disk, not the editor, so
+    /// unsaved edits play no part.
+    fn erase_save_file(&self, src: &std::path::Path, file: usize) -> anyhow::Result<()> {
+        let storage = crate::library::storage();
+        let game = self.loadout.game().ok_or_else(|| anyhow::anyhow!("no game"))?;
+        let bytes = storage.read(src)?;
+        let erased = game
+            .parse_save(&bytes)?
+            .erase_file(file)
+            .ok_or_else(|| anyhow::anyhow!("file {file} can't be erased"))?;
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();
+        let backup = save::backup(storage, &self.config.save_backups_path(), src, &stamp)?;
+        log::info!("backed up {} to {}", src.display(), backup.display());
+        storage.write(src, &erased)?;
+        log::info!("erased file {file} of {}", src.display());
+        Ok(())
+    }
+
     pub(super) fn persist_selection(&mut self) {
         self.loadout.persist(&mut self.config);
         self.persist_config();

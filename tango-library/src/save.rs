@@ -314,6 +314,23 @@ pub fn rename(storage: &dyn Storage, src: &Path, new_stem: &str) -> Result<PathB
     Ok(dst)
 }
 
+/// Copy `src` into `dir` as `<stem> <stamp>.<ext>` before it is
+/// changed in place. `dir` must sit outside the saves folder, whose scan
+/// would offer the copy as one more save.
+pub fn backup(storage: &dyn Storage, dir: &Path, src: &Path, stamp: &str) -> Result<PathBuf, Error> {
+    let stem = src.file_stem().ok_or(Error::NoParent)?.to_string_lossy();
+    let mut name = format!("{stem} {stamp}");
+    if let Some(ext) = src.extension() {
+        name = format!("{name}.{}", ext.to_string_lossy());
+    }
+    let dst = dir.join(name);
+    if storage.is_file(&dst) {
+        return Err(Error::Exists);
+    }
+    storage.write(&dst, &storage.read(src)?)?;
+    Ok(dst)
+}
+
 /// Delete a save file.
 pub fn delete(storage: &dyn Storage, path: &Path) -> Result<(), Error> {
     Ok(storage.remove_file(path)?)

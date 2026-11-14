@@ -124,6 +124,12 @@ impl Config {
     pub fn saves_path(&self) -> std::path::PathBuf {
         self.data_path.join("saves")
     }
+    /// Where a save is copied before Tango changes it in place (erasing
+    /// one of its files). Beside `saves`, not in it, so the scan never
+    /// offers a backup as a save.
+    pub fn save_backups_path(&self) -> std::path::PathBuf {
+        self.data_path.join("save-backups")
+    }
     /// The configured patch repo, or the default when the setting is
     /// blank (which is how the settings field spells "use the default").
     pub fn patch_repo_url(&self) -> String {

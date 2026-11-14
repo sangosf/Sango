@@ -569,13 +569,34 @@ pub fn save_picker<'a>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DataFileOption {
     pub file: u8,
+    /// A Japanese cart, which names its files in full-width text.
+    pub japanese: bool,
 }
 
 impl std::fmt::Display for DataFileOption {
-    /// The game's own name for it: DATA01, DATA02.
+    /// The game's own name for it: DATA01, DATA02 (データ０１, データ０２
+    /// on a Japanese cart).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "DATA{:02}", self.file + 1)
+        if self.japanese {
+            let n = self.file + 1;
+            let digit = |d: u8| char::from_u32(0xff10 + d as u32).unwrap_or('?');
+            write!(f, "データ{}{}", digit(n / 10), digit(n % 10))
+        } else {
+            write!(f, "DATA{:02}", self.file + 1)
+        }
     }
+}
+
+/// The selected save's files as on disk (whether each reads), and
+/// whether its cart is Japanese, for a dump holding more than one file.
+/// `None` for every other save.
+pub fn data_files(loadout: &Selection, scanners: &Catalog) -> Option<(Vec<bool>, bool)> {
+    let (game, path) = (loadout.game()?, loadout.save()?);
+    let files = {
+        let saves = scanners.saves.read();
+        saves.get(&game)?.iter().find(|s| s.path == path)?.save.files()
+    };
+    (files.len() > 1).then(|| (files, game.region() == tango_gamesupport::Region::JP))
 }
 
 /// Which file of the selected save is shown and played, for a dump
@@ -586,22 +607,17 @@ pub fn data_file_picker<'a>(
     scanners: &Catalog,
     config: &config::Config,
 ) -> Option<Element<'a, Message>> {
-    let (game, path) = (loadout.game()?, loadout.save()?);
-    let files = {
-        let saves = scanners.saves.read();
-        saves.get(&game)?.iter().find(|s| s.path == path)?.save.files()
-    };
-    if files.len() < 2 {
-        return None;
-    }
+    let (files, japanese) = data_files(loadout, scanners)?;
+    let path = loadout.save()?;
     let picked = config
         .data_relative_string(path)
         .and_then(|rel| config.save_file_per_save.get(&rel).copied())
         .filter(|&f| files.get(f as usize) == Some(&true))
         .unwrap_or(0);
-    let options: Vec<DataFileOption> = (0..files.len() as u8).map(|file| DataFileOption { file }).collect();
+    let options: Vec<DataFileOption> =
+        (0..files.len() as u8).map(|file| DataFileOption { file, japanese }).collect();
     Some(
-        widgets::picker(options, Some(DataFileOption { file: picked }), Message::DataFileSelected)
+        widgets::picker(options, Some(DataFileOption { file: picked, japanese }), Message::DataFileSelected)
             .disabled(move |opts: &[DataFileOption]| opts.iter().map(|o| !files[o.file as usize]).collect())
             .into(),
     )

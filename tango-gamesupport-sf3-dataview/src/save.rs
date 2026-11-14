@@ -231,13 +231,50 @@ fn bank_data(flash: &[u8], offset: usize, bank: &Bank) -> Option<Vec<u8>> {
     (data.len() == bank.decoded).then_some(data)
 }
 
+/// The region header at `offset`, made from the matching header at
+/// `from` (the other file's) when the flash there is blank: same fields,
+/// moved to `offset`, its CRC32 redone. Its banks are left as they are.
+fn region_or_copy(flash: &mut [u8], offset: usize, from: usize) -> Option<Region> {
+    if let Some(region) = Region::read(flash, offset) {
+        return Some(region);
+    }
+    let source = Region::read(flash, from)?;
+    let mut header = flash[from..from + HEADER_SIZE].to_vec();
+    put_u32(&mut header, 0x10, offset as u32);
+    put_u32(&mut header, 0x20, (source.first - from + offset) as u32);
+    put_u32(&mut header, 0x28, 0);
+    let check = crc32fast::hash(&header[..0x2c]);
+    put_u32(&mut header, 0x28, check);
+    flash[offset..offset + HEADER_SIZE].copy_from_slice(&header);
+    Region::read(flash, offset)
+}
+
+/// How far each file's regions reach: the file's own (header and two
+/// 0x7700 banks) and its small one (header and two 0x200 banks).
+const FILE_REGION_LEN: usize = 0xef00;
+const SMALL_REGION_LEN: usize = 0x600;
+
+/// The flash with `file` erased, both its regions back to 0xff, the way a
+/// cart that never saved there reads. The title screen then offers only
+/// NEW GAME on that row, and the other file still loads (checked in
+/// melonDS on RJ US, either file blanked).
+pub fn erase_file(flash: &[u8], file: usize) -> Vec<u8> {
+    let mut flash = flash.to_vec();
+    flash[FILE_REGIONS[file]..FILE_REGIONS[file] + FILE_REGION_LEN].fill(0xff);
+    flash[SMALL_REGIONS[file]..SMALL_REGIONS[file] + SMALL_REGION_LEN].fill(0xff);
+    flash
+}
+
 /// Write `data` the way the game does: into the bank after the current
 /// one, with the counter one past it. A crash between the two writes
 /// would leave the old bank current, which is the point of having two.
 fn write_bank(flash: &mut [u8], region: &Region, data: &[u8], compress: bool) {
     let (index, counter) = match current_bank(flash, region) {
         Some((offset, bank)) => (((offset - region.first) / region.stride + 1) % region.banks, bank.counter + 1),
-        None => (0, 0),
+        // An erased region's first bank. The game passes over a bank
+        // whose counter is 0 (melonDS, RJ US: an erased DATA01 written
+        // with counter 0 offers only NEW GAME, with 1 it continues).
+        None => (0, 1),
     };
     let compressed = if compress { lz77(data) } else { data.to_vec() };
     let stored = if HEADER_SIZE + compressed.len() <= region.stride && compressed.len() < data.len() {
@@ -1097,12 +1134,13 @@ pub struct Save {
 }
 
 impl Save {
-    /// Recognize a dump and decode its DATA01. Shorter dumps are padded
+    /// Recognize a dump and decode its DATA01, or its DATA02 when DATA01
+    /// was erased. Shorter dumps are padded
     /// with erased flash, the way a trimmed dump would be. Longer dumps
     /// (emulators that give the cart a bigger chip) are taken when all
     /// they hold past the flash is erased, and keep their length.
     pub fn new(buf: &[u8]) -> Result<Self, Error> {
-        Self::open(buf, 0)
+        Self::open(buf, 0).or_else(|e| Self::open(buf, 1).map_err(|_| e))
     }
 
     /// Recognize a dump and decode one of its files (0 DATA01, 1 DATA02).
@@ -1114,9 +1152,11 @@ impl Save {
         if flash.len() < SIZE {
             flash.resize(SIZE, 0xff);
         }
-        let version = if flash.starts_with(TAG_RED_JOKER) {
+        // Any file's header carries the tag; an erased file's is blank.
+        let tag = |t: &[u8]| FILE_REGIONS.iter().any(|&r| flash[r..].starts_with(t));
+        let version = if tag(TAG_RED_JOKER) {
             Version::RedJoker
-        } else if flash.starts_with(TAG_BLACK_ACE) {
+        } else if tag(TAG_BLACK_ACE) {
             Version::BlackAce
         } else {
             return Err(Error::InvalidGameName(flash[..TAG_RED_JOKER.len()].to_vec()));
@@ -2632,13 +2672,26 @@ impl save::Save for Save {
         if self.file == 0 {
             return flash;
         }
-        if let Some(region) = Region::read(&flash, FILE_REGIONS[0]) {
+        // An erased DATA01 gets its region headers back first.
+        if let Some(region) = region_or_copy(&mut flash, FILE_REGIONS[0], FILE_REGIONS[self.file]) {
             write_bank(&mut flash, &region, &self.data, true);
         }
-        if let (Some(small), Some(region)) = (self.small.as_ref(), Region::read(&flash, SMALL_REGIONS[0])) {
-            write_bank(&mut flash, &region, small, false);
+        if let Some(small) = self.small.as_ref() {
+            if let Some(region) = region_or_copy(&mut flash, SMALL_REGIONS[0], SMALL_REGIONS[self.file]) {
+                write_bank(&mut flash, &region, small, false);
+            }
         }
         flash
+    }
+
+    /// The dump as loaded with `file` erased, unless it is the only file
+    /// that reads (a dump with none isn't a save Tango can open).
+    fn erase_file(&self, file: usize) -> Option<Vec<u8>> {
+        let files = self.files();
+        if !files.get(file).copied()? || files.iter().filter(|&&f| f).count() < 2 {
+            return None;
+        }
+        Some(erase_file(&self.flash, file))
     }
 
     fn files(&self) -> Vec<bool> {
@@ -4048,6 +4101,47 @@ mod tests {
             assert_eq!(booted.data, second.data);
             assert_eq!(booted.small, second.small);
             assert_eq!(Save::open(&save.session_sram_dump(), 1).unwrap().data, second.data);
+        }
+    }
+
+    /// Erasing a file leaves the other one opening, and a dump whose
+    /// DATA01 was erased boots its DATA02 in DATA01's place, region
+    /// headers and all. `SF3_OUT` gets the erased dumps and that image.
+    #[test]
+    #[ignore = "needs SF3_SAVE_DIR"]
+    fn erased_file() {
+        let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
+        let dump = std::fs::read(dir.join("rj_us_libra.sav")).unwrap();
+        let save = Save::new(&dump).unwrap();
+        let second = Save::open(&dump, 1).unwrap();
+        let no_first = save.erase_file(0).unwrap();
+        let no_second = save.erase_file(1).unwrap();
+        assert_eq!(no_first[..0xf500], vec![0xff; 0xf500][..]);
+        assert_eq!(no_first[0xf500..], dump[0xf500..]);
+        assert_eq!(no_second[..0xf500], dump[..0xf500]);
+
+        let only_second = Save::new(&no_first).unwrap();
+        assert_eq!(only_second.files(), vec![false, true]);
+        assert_eq!(only_second.selected_file(), 1);
+        assert_eq!(only_second.data, second.data);
+        assert_eq!(only_second.erase_file(1), None, "the last file stays");
+        assert!(!only_second.clone().select_file(0));
+        assert_eq!(Save::new(&no_second).unwrap().files(), vec![true, false]);
+
+        let image = only_second.session_sram_dump();
+        let booted = Save::open(&image, 0).unwrap();
+        assert_eq!(booted.data, second.data);
+        assert_eq!(booted.small, second.small);
+        assert_eq!(only_second.to_sram_dump(), no_first, "disk image unchanged");
+
+        if let Ok(out) = std::env::var("SF3_OUT") {
+            let out = std::path::PathBuf::from(out);
+            std::fs::write(out.join("no_data01.sav"), &no_first).unwrap();
+            std::fs::write(out.join("no_data02.sav"), &no_second).unwrap();
+            std::fs::write(out.join("no_data01_session.sav"), &image).unwrap();
+            let mut picked = save.clone();
+            picked.select_file(1);
+            std::fs::write(out.join("pick02_session.sav"), picked.session_sram_dump()).unwrap();
         }
     }
 }

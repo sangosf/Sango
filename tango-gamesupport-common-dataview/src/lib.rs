@@ -59,6 +59,10 @@ impl tango_gamesupport::SaveData for SaveHandle {
     fn select_file(&mut self, file: usize) -> bool {
         self.0.select_file(file)
     }
+
+    fn erase_file(&self, file: usize) -> Option<Vec<u8>> {
+        self.0.erase_file(file)
+    }
 }
 
 /// Seal a parsed save into the public opaque envelope — for the game
