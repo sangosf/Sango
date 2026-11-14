@@ -71,7 +71,7 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
     let part = |label: String, hint: String, value: u16| -> Element<'a, Action> {
         row![
             column![text(label).size(TEXT_BODY), caption(hint)].spacing(2).width(Length::Fixed(LABEL_WIDTH)),
-            text(format!("{value}P")).size(TEXT_BODY),
+            text(value.to_string()).size(TEXT_BODY),
         ]
         .spacing(12)
         .align_y(Alignment::Center)
@@ -89,7 +89,7 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
             ]
             .spacing(2)
             .width(Length::Fixed(LABEL_WIDTH)),
-            text(format!("{}P", parts.total())).size(TEXT_BODY + 8.0),
+            text(parts.total().to_string()).size(TEXT_BODY + 8.0),
         ]
         .spacing(12)
         .align_y(Alignment::Center),
@@ -128,7 +128,7 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
         let power = if on { if done { with } else { without } } else { 0 };
         let mut line = row![
             container(tick(on, Some(name), toggle)).width(Length::Fixed(NAME_WIDTH)),
-            text(format!("{power}P")).size(TEXT_BODY).width(Length::Fixed(POWER_WIDTH)),
+            text(power.to_string()).size(TEXT_BODY).width(Length::Fixed(POWER_WIDTH)),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
@@ -159,7 +159,7 @@ pub(crate) fn page<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, edit:
             row![
                 container(tick(true, Some(name), Some(Box::new(move |on| Action::Game(Arc::new(SetNpcBrother(id, on)))))))
                     .width(Length::Fixed(NAME_WIDTH)),
-                text("0P").size(TEXT_BODY).width(Length::Fixed(POWER_WIDTH)),
+                text("0").size(TEXT_BODY).width(Length::Fixed(POWER_WIDTH)),
                 caption(t!(lang, "sf3-link-power-other-character")),
             ]
             .spacing(12)

@@ -2183,7 +2183,7 @@ fn page<'a>(
                     t!(lang, "brother-field-link-power-calculated"),
                     t!(lang, "brother-hint-link-power-calculated"),
                     row![
-                        container(text(save.computed_link_power().to_string()).size(TEXT_BODY))
+                        container(text(save.computed_link_power().to_string()).size(TEXT_BODY + 8.0))
                             .width(Length::Fixed(80.0)),
                         crate::link_power::open_button(lang, TEXT_BODY, style::CONTROL_PADDING),
                     ]
