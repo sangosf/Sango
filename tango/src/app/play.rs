@@ -262,6 +262,19 @@ impl App {
                 self.loaded = None;
                 self.rescan_off_thread(RescanFollowup::Refresh)
             }
+            E::SaveCopyFile { file, dst, dst_file } => {
+                let Some(src) = self.loadout.save().map(std::path::Path::to_path_buf) else {
+                    return iced::Task::none();
+                };
+                if let Err(e) = self.copy_save_file(&src, file as usize, &dst, dst_file as usize) {
+                    log::error!("copy file {file} of {} to file {dst_file} of {}: {e}", src.display(), dst.display());
+                    return iced::Task::none();
+                }
+                if dst == src {
+                    self.loaded = None;
+                }
+                self.rescan_off_thread(RescanFollowup::Refresh)
+            }
             E::SaveNew { name, template, game } => {
                 // The new save is created for `game` (the variant the
                 // user picked), which may differ from the currently
@@ -379,6 +392,38 @@ impl App {
         log::info!("backed up {} to {}", src.display(), backup.display());
         storage.write(src, &erased)?;
         log::info!("erased file {file} of {}", src.display());
+        Ok(())
+    }
+
+    /// Copy file `file` of the save at `src` over file `dst_file` of the
+    /// save at `dst`, backing `dst` up first. Both come off disk.
+    fn copy_save_file(
+        &self,
+        src: &std::path::Path,
+        file: usize,
+        dst: &std::path::Path,
+        dst_file: usize,
+    ) -> anyhow::Result<()> {
+        let storage = crate::library::storage();
+        let game = self.loadout.game().ok_or_else(|| anyhow::anyhow!("no game"))?;
+        let dst_game = self
+            .scanners
+            .saves
+            .read()
+            .iter()
+            .find(|(_, v)| v.iter().any(|s| s.path == dst))
+            .map(|(g, _)| *g)
+            .ok_or_else(|| anyhow::anyhow!("{} is not a known save", dst.display()))?;
+        let from = game.parse_save(&storage.read(src)?)?;
+        let into = dst_game.parse_save(&storage.read(dst)?)?;
+        let copied = from
+            .copy_file_into(file, into.as_ref(), dst_file)
+            .ok_or_else(|| anyhow::anyhow!("file {file} can't be copied there"))?;
+        let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();
+        let backup = save::backup(storage, &self.config.save_backups_path(), dst, &stamp)?;
+        log::info!("backed up {} to {}", dst.display(), backup.display());
+        storage.write(dst, &copied)?;
+        log::info!("copied file {file} of {} to file {dst_file} of {}", src.display(), dst.display());
         Ok(())
     }
 

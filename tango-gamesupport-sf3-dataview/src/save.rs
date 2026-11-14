@@ -265,6 +265,27 @@ pub fn erase_file(flash: &[u8], file: usize) -> Vec<u8> {
     flash
 }
 
+/// `dst` with its file `dst_file` replaced by `src`'s file `file`: the
+/// data and the small region, written as the game writes a save (into
+/// the bank after the current one). An erased `dst_file` gets its region
+/// headers back from `dst`'s other file. None when `file` doesn't read.
+pub fn copy_file(src: &[u8], file: usize, dst: &[u8], dst_file: usize) -> Option<Vec<u8>> {
+    if file >= FILE_REGIONS.len() || dst_file >= FILE_REGIONS.len() {
+        return None;
+    }
+    let (data, small) = read_file(src, file)?;
+    let mut flash = dst.to_vec();
+    let other = 1 - dst_file;
+    let region = region_or_copy(&mut flash, FILE_REGIONS[dst_file], FILE_REGIONS[other])?;
+    write_bank(&mut flash, &region, &data, true);
+    if let Some(small) = small {
+        if let Some(region) = region_or_copy(&mut flash, SMALL_REGIONS[dst_file], SMALL_REGIONS[other]) {
+            write_bank(&mut flash, &region, &small, false);
+        }
+    }
+    Some(flash)
+}
+
 /// Write `data` the way the game does: into the bank after the current
 /// one, with the counter one past it. A crash between the two writes
 /// would leave the old bank current, which is the point of having two.
@@ -2694,6 +2715,20 @@ impl save::Save for Save {
         Some(erase_file(&self.flash, file))
     }
 
+    /// Another SF3 dump of the same version: the build tag is the
+    /// version, and either region's cart writes the same one.
+    fn can_copy_into(&self, dst: &(dyn save::Save + Send + Sync)) -> bool {
+        dst.as_any().downcast_ref::<Save>().is_some_and(|dst| dst.version == self.version)
+    }
+
+    fn copy_file_into(&self, file: usize, dst: &(dyn save::Save + Send + Sync), dst_file: usize) -> Option<Vec<u8>> {
+        if !self.can_copy_into(dst) || dst_file >= FILE_REGIONS.len() {
+            return None;
+        }
+        let dst = dst.as_any().downcast_ref::<Save>()?;
+        copy_file(&self.flash, file, &dst.flash, dst_file)
+    }
+
     fn files(&self) -> Vec<bool> {
         (0..FILE_REGIONS.len()).map(|f| read_file(&self.flash, f).is_some()).collect()
     }
@@ -4142,6 +4177,46 @@ mod tests {
             let mut picked = save.clone();
             picked.select_file(1);
             std::fs::write(out.join("pick02_session.sav"), picked.session_sram_dump()).unwrap();
+        }
+    }
+
+    /// Copying a file over the other one, over an erased one, and into
+    /// another dump of the same version; never across versions.
+    #[test]
+    #[ignore = "needs SF3_SAVE_DIR"]
+    fn copied_file() {
+        let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
+        let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+        let (libra, gemini, ba) = (read("rj_us_libra.sav"), read("rj_us_gemini.sav"), read("ba_us_ophiuca.sav"));
+        let libra_save = Save::new(&libra).unwrap();
+        let first = Save::open(&libra, 0).unwrap();
+
+        // DATA01 over DATA02 of the same dump: DATA01 stays as it was.
+        let out = libra_save.copy_file_into(0, &libra_save, 1).unwrap();
+        assert_eq!(out[..0xf500], libra[..0xf500]);
+        assert_eq!(Save::open(&out, 1).unwrap().data, first.data);
+        assert_eq!(Save::open(&out, 1).unwrap().small, first.small);
+
+        // Into an erased DATA02 of another dump.
+        let gemini_erased = Save::new(&erase_file(&gemini, 1)).unwrap();
+        let out = libra_save.copy_file_into(0, &gemini_erased, 1).unwrap();
+        let back = Save::new(&out).unwrap();
+        assert_eq!(back.files(), vec![true, true]);
+        assert_eq!(Save::open(&out, 1).unwrap().data, first.data);
+        assert_eq!(out[..0xf500], gemini[..0xf500]);
+
+        // Into an erased DATA01.
+        let gemini_no_first = Save::new(&erase_file(&gemini, 0)).unwrap();
+        let out = libra_save.copy_file_into(0, &gemini_no_first, 0).unwrap();
+        assert_eq!(Save::open(&out, 0).unwrap().data, first.data);
+
+        // Red Joker into Black Ace: no.
+        let ba_save = Save::new(&ba).unwrap();
+        assert!(!libra_save.can_copy_into(&ba_save));
+        assert_eq!(libra_save.copy_file_into(0, &ba_save, 0), None);
+
+        if let Ok(out_dir) = std::env::var("SF3_OUT") {
+            std::fs::write(std::path::PathBuf::from(out_dir).join("copy_into_no_data01.sav"), &out).unwrap();
         }
     }
 }

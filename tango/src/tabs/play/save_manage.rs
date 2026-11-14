@@ -24,6 +24,13 @@ pub enum SaveAction {
     ConfirmDelete,
     /// Erasing one file (DATA01 / DATA02) of the selected save.
     ConfirmDeleteFile(u8),
+    /// Copying file `file` of the selected save: where to, from
+    /// `targets` (worked out once, when the form opens).
+    CopyFile {
+        file: u8,
+        targets: Vec<CopyTarget>,
+        picked: Option<CopyTarget>,
+    },
     /// Creating a new save. `template` is the template name (empty
     /// string is the default unnamed template); `draft` is the user's
     /// chosen filename. `game` is the concrete variant the save is
@@ -43,6 +50,65 @@ pub enum SaveAction {
         /// their value alone.
         auto_default: Option<String>,
     },
+}
+
+/// A file a save's file can be copied over: one of the same save's
+/// other files, or one of another save of the same game and version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyTarget {
+    pub path: std::path::PathBuf,
+    pub file: u8,
+    label: String,
+}
+
+impl std::fmt::Display for CopyTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// Every file `file` of the selected save can be copied over: the
+/// selected save's other files first, then the other saves' by name.
+/// A file that doesn't read is offered too, marked empty.
+fn copy_targets(lang: &LanguageIdentifier, loadout: &Selection, scanners: &Catalog, file: u8) -> Vec<CopyTarget> {
+    let (Some(game), Some(path)) = (loadout.game(), loadout.save()) else {
+        return vec![];
+    };
+    let saves = scanners.saves.read();
+    let Some(src) = saves.get(&game).and_then(|v| v.iter().find(|s| s.path == path)) else {
+        return vec![];
+    };
+    let mut dsts: Vec<(rom::GameRef, &save::ScannedSave)> = saves
+        .iter()
+        .flat_map(|(g, v)| v.iter().map(move |s| (*g, s)))
+        .filter(|(_, s)| src.save.can_copy_into(s.save.as_ref()))
+        .collect();
+    dsts.sort_by(|a, b| {
+        (a.1.path != path, a.1.path.file_stem(), &a.1.path).cmp(&(b.1.path != path, b.1.path.file_stem(), &b.1.path))
+    });
+    let mut targets = vec![];
+    for (dst_game, dst) in dsts {
+        let files = dst.save.files();
+        let japanese = dst_game.region() == tango_gamesupport::Region::JP;
+        let stem = dst.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        for (f, reads) in files.iter().enumerate() {
+            let f = f as u8;
+            if dst.path == path && f == file {
+                continue;
+            }
+            let data = loadout_strip::DataFileOption { file: f, japanese }.to_string();
+            let mut label = format!("{stem} – {data}");
+            if !reads {
+                label = format!("{label} {}", t!(lang, "save-copy-file-empty"));
+            }
+            targets.push(CopyTarget {
+                path: dst.path.clone(),
+                file: f,
+                label,
+            });
+        }
+    }
+    targets
 }
 
 impl State {
@@ -135,6 +201,34 @@ impl State {
                     _ => None,
                 }
             }
+            Message::SaveCopyFileStart(file) => {
+                let targets = copy_targets(&config.language, loadout, scanners, file);
+                // The other file of the same save is the likely pick.
+                let picked = targets.first().filter(|t| Some(t.path.as_path()) == loadout.save()).cloned();
+                self.save_action = SaveAction::CopyFile { file, targets, picked };
+                None
+            }
+            Message::SaveCopyFileTargetPicked(target) => {
+                if let SaveAction::CopyFile { picked, .. } = &mut self.save_action {
+                    *picked = Some(target);
+                }
+                None
+            }
+            Message::SaveCopyFileConfirm => match std::mem::take(&mut self.save_action) {
+                SaveAction::CopyFile {
+                    file,
+                    picked: Some(target),
+                    ..
+                } => Some(Effect::SaveCopyFile {
+                    file,
+                    dst: target.path,
+                    dst_file: target.file,
+                }),
+                other => {
+                    self.save_action = other;
+                    None
+                }
+            },
             Message::SaveActionCancel => {
                 self.save_action = SaveAction::None;
                 None
@@ -396,6 +490,28 @@ impl State {
                 .align_y(Alignment::Center)
                 .into()
             }
+            SaveAction::CopyFile { file, targets, picked } => {
+                let japanese = loadout_strip::data_files(loadout, scanners).is_some_and(|(_, jp)| jp);
+                let data = loadout_strip::DataFileOption { file: *file, japanese }.to_string();
+                let confirm = widgets::labeled_icon_button_maybe(
+                    Icon::Files,
+                    t!(lang, "save-copy-confirm"),
+                    picked.is_some().then_some(Message::SaveCopyFileConfirm),
+                    STANDARD_PADDING,
+                    widgets::danger_button,
+                );
+                row![
+                    text(t!(lang, "save-copy-file-to", data = data)).style(widgets::muted_text_style),
+                    widgets::picker(targets.as_slice(), picked.as_ref(), Message::SaveCopyFileTargetPicked)
+                        .placeholder(t!(lang, "save-copy-file-pick"))
+                        .width(Length::Fill),
+                    save_action_cancel_button(lang),
+                    confirm,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into()
+            }
             SaveAction::NewSave {
                 draft, game, template, ..
             } => {
@@ -489,6 +605,14 @@ fn save_actions_menu<'a>(lang: &LanguageIdentifier, loadout: &Selection, scanner
     // A dump of several files (DATA01 / DATA02) can lose one, as long
     // as another still reads.
     if let Some((files, japanese)) = loadout_strip::data_files(loadout, scanners) {
+        for file in (0..files.len() as u8).filter(|&f| files[f as usize]) {
+            let data = loadout_strip::DataFileOption { file, japanese }.to_string();
+            items.push(widgets::MenuItem::new(
+                Icon::Files,
+                t!(lang, "save-copy-file", data = data),
+                Message::SaveCopyFileStart(file),
+            ));
+        }
         if files.iter().filter(|&&f| f).count() > 1 {
             for file in (0..files.len() as u8).filter(|&f| files[f as usize]) {
                 let data = loadout_strip::DataFileOption { file, japanese }.to_string();

@@ -63,6 +63,14 @@ impl tango_gamesupport::SaveData for SaveHandle {
     fn erase_file(&self, file: usize) -> Option<Vec<u8>> {
         self.0.erase_file(file)
     }
+
+    fn can_copy_into(&self, dst: &dyn tango_gamesupport::SaveData) -> bool {
+        self.0.can_copy_into(save_ref(dst))
+    }
+
+    fn copy_file_into(&self, file: usize, dst: &dyn tango_gamesupport::SaveData, dst_file: usize) -> Option<Vec<u8>> {
+        self.0.copy_file_into(file, save_ref(dst), dst_file)
+    }
 }
 
 /// Seal a parsed save into the public opaque envelope — for the game

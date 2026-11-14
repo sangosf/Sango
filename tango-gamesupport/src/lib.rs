@@ -122,6 +122,16 @@ pub trait SaveData: std::any::Any + Send + Sync {
     fn erase_file(&self, _file: usize) -> Option<Vec<u8>> {
         None
     }
+    /// Whether this save's files can be copied into `dst`'s (same game
+    /// and version, any region).
+    fn can_copy_into(&self, _dst: &dyn SaveData) -> bool {
+        false
+    }
+    /// `dst`'s dump as loaded, with `dst_file` replaced by this dump's
+    /// `file` as loaded. None when that can't be done.
+    fn copy_file_into(&self, _file: usize, _dst: &dyn SaveData, _dst_file: usize) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// Parsed ROM assets, as [`Game::load_rom_assets`] hands them out.

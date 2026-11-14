@@ -123,6 +123,17 @@ where
         None
     }
 
+    /// Whether this save's files can be copied into `dst`'s.
+    fn can_copy_into(&self, _dst: &(dyn Save + Send + Sync)) -> bool {
+        false
+    }
+
+    /// `dst`'s dump as loaded, with `dst_file` replaced by this dump's
+    /// `file` as loaded. None when that can't be done.
+    fn copy_file_into(&self, _file: usize, _dst: &(dyn Save + Send + Sync), _dst_file: usize) -> Option<Vec<u8>> {
+        None
+    }
+
     fn uses_common_rules(&self) -> bool {
         true
     }

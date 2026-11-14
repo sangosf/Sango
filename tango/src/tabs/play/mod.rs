@@ -87,6 +87,11 @@ pub enum Message {
     /// Erase one file of a multi-file dump (DATA01 / DATA02): ask, then do.
     SaveDeleteFileStart(u8),
     SaveDeleteFileConfirm,
+    /// Copy one file of the selected save over a file of it or of
+    /// another save of the same version: pick where, then do.
+    SaveCopyFileStart(u8),
+    SaveCopyFileTargetPicked(save_manage::CopyTarget),
+    SaveCopyFileConfirm,
     SaveActionCancel,
     SaveNewStart,
     SaveNewDraftChanged(String),
@@ -201,6 +206,13 @@ pub enum Effect {
     /// Erase one file of the currently-selected save, after backing the
     /// save up.
     SaveDeleteFile(u8),
+    /// Copy file `file` of the currently-selected save over file
+    /// `dst_file` of the save at `dst`, after backing `dst` up.
+    SaveCopyFile {
+        file: u8,
+        dst: std::path::PathBuf,
+        dst_file: u8,
+    },
     /// Create a fresh save in the saves dir from a bundled
     /// template.
     SaveNew {
@@ -384,6 +396,9 @@ impl State {
             | Message::SaveDeleteConfirm
             | Message::SaveDeleteFileStart(_)
             | Message::SaveDeleteFileConfirm
+            | Message::SaveCopyFileStart(_)
+            | Message::SaveCopyFileTargetPicked(_)
+            | Message::SaveCopyFileConfirm
             | Message::SaveActionCancel
             | Message::SaveNewStart
             | Message::SaveNewDraftChanged(_)
