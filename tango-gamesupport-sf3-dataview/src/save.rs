@@ -743,11 +743,12 @@ impl ProfileNumber {
         }
     }
 
-    /// The most the game keeps (Link Power shown) or counts (given, and
-    /// the battle counts).
+    /// The most a field takes: all a u16 holds for Link Power shown (the
+    /// game itself computes at most [`MAX_LINK_POWER`]), else the most
+    /// the game counts (given, and the battle counts).
     pub const fn max(self) -> u16 {
         match self {
-            ProfileNumber::LinkPowerShown => 1900,
+            ProfileNumber::LinkPowerShown => u16::MAX,
             ProfileNumber::LinkPowerGiven => 130,
             _ => 9999,
         }
@@ -911,6 +912,8 @@ pub const NUM_NPC_BROTHERS: usize = 15;
 /// Brother battles' Link Power (a byte, at most 120).
 const BROTHER_BATTLE_LINK_POWER: usize = 0x3d19;
 pub const MAX_BROTHER_BATTLE_LINK_POWER: u16 = 120;
+/// The most Link Power the game computes (`LinkPower_Compute`).
+pub const MAX_LINK_POWER: u16 = 1900;
 
 /// The NPC Brothers that give Link Power (`subscreen_infotbl.bin` entry
 /// 6), by character ID (the game's name table, `mess_static.bin` block 3):
@@ -961,7 +964,7 @@ pub struct LinkPowerParts {
 impl LinkPowerParts {
     /// All of them, at most 1900.
     pub fn total(&self) -> u16 {
-        (self.brothers + self.team + self.npcs + self.battles).min(ProfileNumber::LinkPowerShown.max())
+        (self.brothers + self.team + self.npcs + self.battles).min(MAX_LINK_POWER)
     }
 }
 

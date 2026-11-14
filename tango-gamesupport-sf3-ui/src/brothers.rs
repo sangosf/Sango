@@ -2174,20 +2174,31 @@ fn page<'a>(
             chars(ProfileText::Purpose),
             text_input(save, profile, ProfileText::Purpose),
         ),
-        // Mega Man's is never shown in game (the game recomputes it when
-        // the Ability Wave opens); beside it, the Link Power screen.
+        // Mega Man's: first the Link Power the game computes, with the
+        // Link Power screen's pen beside it, then the stored one, which
+        // is never shown in game (recomputed when the Ability Wave opens).
         if profile == 0 {
-            field_row(
-                t!(lang, "brother-field-link-power-shown"),
-                t!(lang, "brother-hint-link-power-stored", max = ProfileNumber::LinkPowerShown.max() as i64),
-                row![
+            column![
+                field_row(
+                    t!(lang, "brother-field-link-power-calculated"),
+                    t!(lang, "brother-hint-link-power-calculated"),
+                    row![
+                        container(text(save.computed_link_power().to_string()).size(TEXT_BODY))
+                            .width(Length::Fixed(80.0)),
+                        crate::link_power::open_button(lang, TEXT_BODY, style::CONTROL_PADDING),
+                    ]
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .into(),
+                ),
+                field_row(
+                    t!(lang, "brother-field-link-power-shown"),
+                    t!(lang, "brother-hint-link-power-stored", max = ProfileNumber::LinkPowerShown.max() as i64),
                     number_input(save, edit, profile, ProfileNumber::LinkPowerShown),
-                    crate::link_power::open_button(lang, TEXT_BODY, style::CONTROL_PADDING),
-                ]
-                .spacing(12)
-                .align_y(Alignment::Center)
-                .into(),
-            )
+                ),
+            ]
+            .spacing(12)
+            .into()
         } else {
             field_row(
                 t!(lang, "brother-field-link-power-shown"),
