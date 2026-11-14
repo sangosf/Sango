@@ -1142,8 +1142,10 @@ fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize)
     BrotherLook {
         slot: save.brother_slot(slot),
         noise: if with_profile { save.profile_noise(slot) } else { 0 },
+        // A Brother's empty set shows the Roulette's fallback cards, as the
+        // White Cards tab does.
         white_card: white_cards::holds_profile(save, slot)
-            .then(|| white_cards::set_cards(cart, save.profile_white_card(slot))),
+            .then(|| white_cards::profile_cards(cart, slot, save.profile_white_card(slot)).0),
         class_cards: if real { class_cards(loaded, save, slot) } else { vec![] },
         off_in_folder: save.has_brother_card(slot) && !save.brother_card_on(slot),
     }

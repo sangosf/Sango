@@ -506,6 +506,7 @@ purpose-effect-9 = Finalize Turn +2, Access Lv +1, Cannon CS
 save-tab-white-cards = White Cards
 save-tab-brother-folders = Brother Folders
 white-cards-none = No White Cards
+white-cards-fallback = If the Brother slot has an invalid or no White Cards set, the game defaults to these cards. 
 white-cards-edit-profiles = Profiles
 white-cards-edit-search = Search card names or set numbers
 white-cards-sort-hex = Hex

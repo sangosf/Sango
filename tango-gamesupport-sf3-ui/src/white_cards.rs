@@ -46,6 +46,27 @@ pub(crate) fn is_empty(cards: &[u16; 4]) -> bool {
     cards.iter().all(|&c| c == 0)
 }
 
+/// The cards a Brother card's Roulette uses in place of the empty set
+/// 0x00 (and every number past the table, which reads as set 0): Sword,
+/// Cannon, AirSpread1, Recover30. The battle code (RJ US ov008
+/// `func_ov008_02130c30`) puts the card at the same place in this table
+/// into each slot whose card is 0; the table (RJ US 0x0217D3CC) holds the
+/// same four cards in all four versions. Mega Man's own folder has no
+/// such table: his set 0x00 gives no White Cards.
+pub(crate) const BROTHER_FALLBACK_CARDS: [u16; 4] = [0x013, 0x001, 0x005, 0x07f];
+
+/// The cards profile `profile`'s set `set` gives in game, and whether
+/// they are the Roulette's fallback ([`BROTHER_FALLBACK_CARDS`]): a
+/// Brother's empty set gives the fallback cards, Mega Man's gives none.
+pub(crate) fn profile_cards(cart: &rom::Assets, profile: usize, set: u8) -> ([u16; 4], bool) {
+    let cards = set_cards(cart, set);
+    if profile != 0 && is_empty(&cards) {
+        (BROTHER_FALLBACK_CARDS, true)
+    } else {
+        (cards, false)
+    }
+}
+
 fn card_name(loaded: &OpenSave, card: u16) -> String {
     loaded
         .assets
@@ -193,13 +214,23 @@ pub(crate) fn art_grid_spaced<'a>(loaded: &'a OpenSave, cards: [u16; 4], gap: u3
     stack![widgets::pixel_snap(picture), hover].into()
 }
 
-/// A set's art and, beside it, its names; the empty set says so.
-fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4]) -> Element<'a, Action> {
+/// A set's art and, beside it, its names; the empty set says so. With
+/// `fallback`, the cards are the Roulette's fallback for the empty set,
+/// said under the names.
+fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4], fallback: bool) -> Element<'a, Action> {
     let names: Element<'a, Action> = if is_empty(&cards) {
         text(t!(lang, "white-cards-none")).size(TEXT_BODY).style(muted_text_style).into()
     } else {
         let [top, bottom] = name_lines(loaded, &cards);
-        column![text(top).size(TEXT_BODY), text(bottom).size(TEXT_BODY)].spacing(2).into()
+        let mut lines = column![text(top).size(TEXT_BODY), text(bottom).size(TEXT_BODY)].spacing(2);
+        if fallback {
+            lines = lines.push(
+                text(t!(lang, "white-cards-fallback"))
+                    .size(TEXT_CAPTION)
+                    .style(muted_text_style),
+            );
+        }
+        lines.into()
     };
     row![art_grid(loaded, cards), container(names).width(Fill)]
         .spacing(12)
@@ -207,9 +238,17 @@ fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4
         .into()
 }
 
-/// Set `set`'s cells (the empty set says so).
-fn set_cards_or_none<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cart: &rom::Assets, set: u8) -> Element<'a, Action> {
-    set_cells(lang, loaded, set_cards(cart, set))
+/// Profile `profile`'s set `set` as cells: a Brother's empty set shows
+/// the Roulette's fallback cards, Mega Man's says it is empty.
+fn set_cards_or_none<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    cart: &rom::Assets,
+    profile: usize,
+    set: u8,
+) -> Element<'a, Action> {
+    let (cards, fallback) = profile_cards(cart, profile, set);
+    set_cells(lang, loaded, cards, fallback)
 }
 
 /// Whether a profile holds a White Card the game reads: Mega Man's
@@ -273,7 +312,7 @@ fn profile_row<'a>(
             .width(Fill)
             .into()
     } else {
-        set_cards_or_none(lang, loaded, cart, save.profile_white_card(profile))
+        set_cards_or_none(lang, loaded, cart, profile, save.profile_white_card(profile))
     };
     row![owner, body].spacing(8).align_y(Alignment::Center).into()
 }
@@ -439,9 +478,26 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .size(TEXT_CAPTION)
             .style(muted_text_style)
             .width(Length::Fixed(NUMBER_WIDTH));
-        let inner = row![number, set_cells(lang, loaded, cards)]
+        let fallback = n == 0;
+        let inner = row![number, set_cells(lang, loaded, cards, fallback)]
             .spacing(8)
             .align_y(Alignment::Center);
+        if fallback {
+            // Set 0x00 is what a profile without a set already holds, so
+            // it gives nothing; it is listed for its fallback cards.
+            let row = container(
+                row![
+                    Space::new().width(Length::Fixed(6.0)),
+                    container(inner).width(Fill).padding([6, 12])
+                ]
+                .align_y(Alignment::Center),
+            )
+            .width(Fill)
+            .style(widgets::zebra_row(shown));
+            library = library.push(row);
+            shown += 1;
+            continue;
+        }
         let on_add = open.map(|p| set_white_card(p, n as u8));
         let on_fill = open.map(|_| set_white_cards(empty.iter().map(|&p| (p, n as u8)).collect()));
         library = library.push(library_row(lang, inner.into(), shown, on_add, on_fill));
@@ -471,12 +527,16 @@ fn sort_label(sort: WhiteCardSort, lang: &LanguageIdentifier) -> String {
     }
 }
 
-/// Every set but the empty set 0, with its cards, in `sort` order, back
-/// to front when `descending`: by set number, or by the name of the
-/// set's first card, ties by number.
+/// Every set with its cards, in `sort` order, back to front when
+/// `descending`: by set number, or by the name of the set's first card,
+/// ties by number. The empty set 0x00 is listed with the Roulette's
+/// fallback cards ([`BROTHER_FALLBACK_CARDS`]).
 fn sorted_sets(loaded: &OpenSave, cart: &rom::Assets, sort: WhiteCardSort, descending: bool) -> Vec<(usize, [u16; 4])> {
-    let mut sets: Vec<(usize, [u16; 4])> = (1..cart.num_white_card_sets())
-        .map(|n| (n, set_cards(cart, n as u8)))
+    let mut sets: Vec<(usize, [u16; 4])> = (0..cart.num_white_card_sets())
+        .map(|n| match set_cards(cart, n as u8) {
+            cards if n == 0 && is_empty(&cards) => (n, BROTHER_FALLBACK_CARDS),
+            cards => (n, cards),
+        })
         .collect();
     if sort == WhiteCardSort::Name {
         sets.sort_by_cached_key(|&(n, cards)| {
@@ -499,12 +559,16 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
         if !holds_profile(save, profile) {
             continue;
         }
-        let cards = set_cards(cart, save.profile_white_card(profile));
+        let (cards, fallback) = profile_cards(cart, profile, save.profile_white_card(profile));
         let set = if is_empty(&cards) {
             t!(lang, "white-cards-none")
         } else {
             let [top, bottom] = name_lines(loaded, &cards);
-            format!("{top}, {bottom}")
+            if fallback {
+                format!("{top}, {bottom} ({})", t!(lang, "white-cards-fallback"))
+            } else {
+                format!("{top}, {bottom}")
+            }
         };
         out.push_str(&format!("{}: {set}\n", owner_label(lang, profile)));
     }
