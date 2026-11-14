@@ -895,6 +895,14 @@ const CHARACTER_NAMES_BLOCK: usize = 3;
 /// the teams' (up to 52x56) sit where the game puts them: the sprite's
 /// origin goes at [`TEAM_LOGO_ORIGIN`].
 pub const TEAM_LOGO_CANVAS: (u32, u32) = (56, 56);
+/// Black Ace's and Red Joker's mugshots in the field sprite archive,
+/// counted from the Noise-less portrait ([`Offsets::portraits`]).
+const VERSION_MUGSHOT_BLACK_ACE: usize = 62;
+const VERSION_MUGSHOT_RED_JOKER: usize = 63;
+/// The Custom Screen's METEOR SERVER ACCESS banners (shown when Finalize
+/// can be used): `btl_custom_local.bin` entries 4 (Black Ace) and 5 (Red
+/// Joker), 128x64, the same in all four carts.
+const VERSION_BANNERS: (&str, [usize; 2]) = ("/datbin/com/btl_custom_local.bin", [4, 5]);
 pub const TEAM_LOGO_ORIGIN: (i32, i32) = (28, 29);
 /// Where a hand-drawn logo's top left corner falls from the origin (its
 /// frame, logo 0's sprite, is drawn from (-20, -24)).
@@ -1039,6 +1047,11 @@ pub struct Assets {
     /// The Brother screen's card for an empty slot while Mega Man has
     /// Rogue Noise ([`Assets::rogue_empty_card`]).
     rogue_empty_card: Option<Picture>,
+    /// The field's talking mugshots of Black Ace and Red Joker, 40x48.
+    version_mugshots: [Option<Picture>; 2],
+    /// The Custom Screen's METEOR SERVER ACCESS banners of Black Ace and
+    /// Red Joker, 128x64.
+    version_banners: [Option<Picture>; 2],
     /// The folder screen's Brother card backgrounds, Black Ace's and Red
     /// Joker's ([`card_panel_background`]).
     brother_card_backgrounds: [Option<Picture>; 2],
@@ -1288,6 +1301,12 @@ impl Assets {
         let rogue_empty_card =
             archive_entry(cart.file(subscreen), cards_entry + 1).and_then(|data| menu_sprite(&data, 0, 0));
 
+        // Black Ace's and Red Joker's mugshots: the field sprite archive's
+        // entries 62 and 63 after the Noise-less portrait (US 584/585,
+        // JP 585/586), cell 0 the still face, the same in all four carts.
+        let version_mugshots = [VERSION_MUGSHOT_BLACK_ACE, VERSION_MUGSHOT_RED_JOKER]
+            .map(|after| menu_sprite(&archive_entry(cart.file(fieldobj), none + after)?, 0, 0));
+
         // The two cards whose own entries are "????" are named in the
         // next tables, the ones for IDs 0x500 up (Brother and server
         // cards): mess_static 16 / mess_sub 2, as the game's lists show
@@ -1380,6 +1399,10 @@ impl Assets {
             server_names,
             brother_cards,
             rogue_empty_card,
+            version_mugshots,
+            version_banners: VERSION_BANNERS
+                .1
+                .map(|entry| menu_sprite(&archive_entry(cart.file(VERSION_BANNERS.0), entry)?, 0, 0)),
             brother_card_backgrounds,
             brother_card_windows,
             battle_server_cards: BATTLE_SERVER_CARDS
@@ -1418,6 +1441,16 @@ impl Assets {
     /// Character `id`'s name, as the cart writes it (3 "Luna Platz").
     pub fn character_name(&self, id: u32) -> Option<&str> {
         self.character_names.get(id as usize).map(|t| t.trim()).filter(|t| !t.is_empty())
+    }
+
+    /// Black Ace's or Red Joker's mugshot (the field's still face, 40x48).
+    pub fn version_mugshot(&self, version: crate::save::Version) -> Option<&Picture> {
+        self.version_mugshots[(version == crate::save::Version::RedJoker) as usize].as_ref()
+    }
+
+    /// Black Ace's or Red Joker's METEOR SERVER ACCESS banner (128x64).
+    pub fn version_banner(&self, version: crate::save::Version) -> Option<&Picture> {
+        self.version_banners[(version == crate::save::Version::RedJoker) as usize].as_ref()
     }
 
     /// The Record screen's 12 rows, in its order.
@@ -1958,6 +1991,13 @@ mod tests {
         {
             let assets = Assets::new(offsets, std::fs::read(std::env::var(var).unwrap()).unwrap());
             assert!(assets.team_logo(0).is_none());
+            for version in [crate::save::Version::BlackAce, crate::save::Version::RedJoker] {
+                assert_eq!(assets.version_mugshot(version).unwrap().dimensions(), (40, 48), "{var} {version:?}");
+                assert_eq!(assets.version_banner(version).unwrap().dimensions(), (128, 64), "{var} {version:?}");
+                if let Ok(dir) = std::env::var("SF3_TEAM_LOGOS_OUT") {
+                    assets.version_banner(version).unwrap().save(format!("{dir}/banner_{var}_{version:?}.png")).unwrap();
+                }
+            }
             assert!(assets.team_logo(NUM_TEAM_LOGOS as u8).is_none());
             let logos: Vec<Picture> = (1..NUM_TEAM_LOGOS as u8).map(|n| assets.team_logo(n).unwrap().clone()).collect();
             for (n, logo) in logos.iter().enumerate() {

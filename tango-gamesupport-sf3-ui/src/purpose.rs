@@ -29,7 +29,7 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{SetProfilePurpose, SetProfilePurposes, SetPurposeOrder};
 use tango_gamesupport_sf3_dataview::rom::{self, PURPOSE_LABEL_ACCESS, PURPOSE_LABEL_TURN};
-use tango_gamesupport_sf3_dataview::save::{Save, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES};
+use tango_gamesupport_sf3_dataview::save::{Save, Version, NO_PURPOSE, NUM_PROFILES, NUM_PURPOSES};
 use unic_langid::LanguageIdentifier;
 
 use crate::abilities::{cart_of, save_of};
@@ -475,6 +475,80 @@ fn bonuses_pane<'a>(
         .into()
 }
 
+/// Screen pixels per art pixel for the mugshot (`banner` false) and the
+/// METEOR SERVER ACCESS banner, by zoom (DPI scale times UI scale): both
+/// 1 up to 100%; at 125% the mugshot 2, the banner 1; both 2 at 150%;
+/// both 3 from 175%.
+fn version_art_times(banner: bool) -> f32 {
+    let zoom = widgets::pixel_scale();
+    match zoom {
+        z if z <= 1.0 + 1e-3 => 1.0,
+        z if z <= 1.25 + 1e-3 => {
+            if banner {
+                1.0
+            } else {
+                2.0
+            }
+        }
+        z if z < 1.75 - 1e-3 => 2.0,
+        _ => 3.0,
+    }
+}
+
+/// `picture` without its fully transparent rows and columns at the edges.
+fn drawn(picture: &rom::Picture) -> rom::Picture {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in picture.enumerate_pixels() {
+        if p.0[3] != 0 {
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+        }
+    }
+    if left >= right {
+        return picture.clone();
+    }
+    image::imageops::crop_imm(picture, left, top, right - left, bottom - top).to_image()
+}
+
+/// Black Ace's or Red Joker's mugshot from the cart, at
+/// [`version_art_times`].
+fn version_mugshot<'a>(cart: &rom::Assets, version: Version) -> Option<Element<'a, Action>> {
+    version_art(cart, (version == Version::RedJoker) as u8, |c| c.version_mugshot(version).cloned())
+}
+
+/// Black Ace's or Red Joker's METEOR SERVER ACCESS banner from the
+/// Custom Screen (128x64), at [`version_art_times`].
+fn version_banner<'a>(cart: &rom::Assets, version: Version) -> Option<Element<'a, Action>> {
+    version_art(cart, 2 + (version == Version::RedJoker) as u8, |c| c.version_banner(version).cloned())
+}
+
+/// A cart picture (`key` tells them apart; 2 and up are banners) at
+/// [`version_art_times`], whole screen pixels per art pixel, cut to
+/// the part that is drawn (the banners have empty space around them), so
+/// spacing and alignment go by what shows.
+fn version_art<'a>(cart: &rom::Assets, key: u8, picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>) -> Option<Element<'a, Action>> {
+    static HANDLES: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<(usize, u8), Option<(u32, u32, iced::widget::image::Handle)>>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let (w, h, handle) = HANDLES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((cart as *const rom::Assets as usize, key))
+        .or_insert_with(|| {
+            let picture = drawn(&picture(cart)?);
+            let (w, h) = picture.dimensions();
+            Some((w, h, iced::widget::image::Handle::from_rgba(w, h, picture.into_raw())))
+        })
+        .clone()?;
+    let scale = version_art_times(key >= 2) / widgets::pixel_scale();
+    Some(
+        iced::widget::image(handle)
+            .width(Length::Fixed(w as f32 * scale))
+            .height(Length::Fixed(h as f32 * scale))
+            .filter_method(iced::widget::image::FilterMethod::Nearest)
+            .into(),
+    )
+}
+
 pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element<'a, Action> {
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
@@ -502,7 +576,19 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         // Both panes say they're as tall as their rows: rows (their accent
         // stripe) ask to fill, and a row of panes that all fill has no
         // height to give them in the scrolling tab body.
-        let places = container(column![header(lang, save, &order), widgets::hover_gaps(list)])
+        // Under the list, Mega Man's version's mugshot (Black Ace or Red
+        // Joker, from the cart) at 1x or 2x, placed as the Abilities tab's
+        // ABILITY card.
+        // The version's METEOR SERVER ACCESS banner right of it.
+        let mugshot = cart.and_then(|c| {
+            let version = save.profile_version(0);
+            let pictures: Vec<Element<'a, Action>> =
+                [version_mugshot(c, version), version_banner(c, version)].into_iter().flatten().collect();
+            (!pictures.is_empty()).then(|| {
+                container(iced::widget::Row::with_children(pictures).spacing(12).align_y(Alignment::Center)).padding([10, 12])
+            })
+        });
+        let places = container(column![header(lang, save, &order), widgets::hover_gaps(list)].push(mugshot))
             .width(Fill)
             .height(Length::Shrink)
             .style(widgets::pane);

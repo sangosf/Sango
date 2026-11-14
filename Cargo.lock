@@ -2877,7 +2877,6 @@ dependencies = [
 [[package]]
 name = "getgud"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/getgud#aeceaae69f0f62998596649a406422e54cf61e89"
 
 [[package]]
 name = "gethostname"
@@ -4454,7 +4453,6 @@ checksum = "60302e4db3a61da70c0cb7991976248362f30319e88850c487b9b95bbf059e00"
 [[package]]
 name = "melonds"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/melonds-rs#4978cc7ca6ebf11ca8221cb6d9255ef9ba34da31"
 dependencies = [
  "log",
  "melonds-sys",
@@ -4464,7 +4462,6 @@ dependencies = [
 [[package]]
 name = "melonds-rollback"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/melonds-rollback#e8567dbeb3698a86ad010f77df8591f29b2bbe9c"
 dependencies = [
  "getgud",
  "js-sys",
@@ -4476,7 +4473,6 @@ dependencies = [
 [[package]]
 name = "melonds-sys"
 version = "0.1.0"
-source = "git+https://github.com/tangobattle/melonds-rs#4978cc7ca6ebf11ca8221cb6d9255ef9ba34da31"
 dependencies = [
  "bindgen",
  "cc",
