@@ -26,6 +26,7 @@ mod drag_scroll;
 mod smooth_scroll;
 mod state;
 mod wrap_bar;
+mod on_top;
 
 pub use actions::{Action, Outcome};
 pub use components::{
@@ -35,6 +36,7 @@ pub use components::{
     reorder_drag_style, reorder_list, sort_controls, sorted_library_header, stat, tooltip_style,
 };
 pub use drag_scroll::drag_scrolling;
+pub use on_top::on_top;
 pub use wrap_bar::{bleed, wrap_bar, WrapBar};
 /// The drag gesture a [`reorder_list`] reports, for a game's UI crate to
 /// read the drop out of.

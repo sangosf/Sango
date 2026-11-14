@@ -1575,7 +1575,9 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     }
     tooltip(
         inner,
-        container(tip).padding(8).style(chip_tooltip_style(accent)),
+        // In a layer of its own, so an open dropdown's text doesn't show
+        // through it (see `on_top`).
+        super::on_top::on_top(container(tip).padding(8).style(chip_tooltip_style(accent))),
         tooltip::Position::FollowCursor,
     )
     .gap(8)
