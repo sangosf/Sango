@@ -18,15 +18,12 @@ pub mod pvp;
 
 use tango_gamesupport::{Family, Game, Region};
 
-/// The "New save" templates: one save per version, the same for the US
-/// and JP carts (they read the same saves). Dumps of real saves, to be
-/// fixed up into proper starting saves later; the editor opens each on
-/// the file that reads, and a session plays that one.
+/// The "New save" template: the project owner's maxed-out Red Joker
+/// save, for the US and JP Red Joker carts (they read the same saves).
+/// Black Ace has none (a Red Joker save converts, see the save actions
+/// menu).
 static RED_JOKER_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
     vec![("", parse_save_red_joker(include_bytes!("saves/red_joker.sav")).unwrap())]
-});
-static BLACK_ACE_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
-    vec![("", parse_save_black_ace(include_bytes!("saves/black_ace.sav")).unwrap())]
 });
 
 /// What the WaveBattle menu offers, as two modes of two subtypes each:
@@ -107,7 +104,7 @@ pub static SF3_BA_US: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRBE_00,
-    save_templates: Some(&BLACK_ACE_T),
+    save_templates: None,
     logo_image: None,
     background: None,
 };
@@ -157,7 +154,7 @@ pub static RNR3_BA: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRBJ_01,
-    save_templates: Some(&BLACK_ACE_T),
+    save_templates: None,
     logo_image: None,
     background: None,
 };
