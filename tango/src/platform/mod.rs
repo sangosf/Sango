@@ -11,6 +11,7 @@
 //!   hooks it installs in the child UI.
 //! * `mac_quit` (macOS): routes the app menu's Quit (⌘Q) through the
 //!   window's close request, so `App::quit` runs.
+//! * `win_icon` (Windows): sets the exe's multi-size icon on the window.
 
 pub mod audio;
 pub mod crash;
@@ -20,3 +21,5 @@ pub mod input_capture;
 pub mod mac_quit;
 pub mod pad_poll;
 pub mod video;
+#[cfg(target_os = "windows")]
+pub mod win_icon;

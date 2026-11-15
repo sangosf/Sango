@@ -177,3 +177,5 @@ objc2 = "0.5"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-core = "0.61"
+# WM_SETICON with the exe's embedded multi-size icon (platform/win_icon.rs).
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }

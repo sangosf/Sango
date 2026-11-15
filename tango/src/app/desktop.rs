@@ -156,7 +156,15 @@ impl App {
                 // displays, say), and the only size we're in a
                 // position to refuse is one that can't be drawn
                 // at all.
-                return iced::window::scale_factor(id).map(move |scale| Message::WindowScaleQueried { id, scale });
+                let scale = iced::window::scale_factor(id).map(move |scale| Message::WindowScaleQueried { id, scale });
+                // Swap iced's single 512 px icon for the exe's hand-made
+                // small sizes (title bar, taskbar); see `win_icon`.
+                #[cfg(target_os = "windows")]
+                let scale = iced::Task::batch([
+                    scale,
+                    iced::window::run(id, |w| crate::platform::win_icon::apply_exe_icon(w)).discard(),
+                ]);
+                return scale;
             }
             iced::window::Event::Resized(size) => {
                 tango_ui::widgets::set_window_size(size);
