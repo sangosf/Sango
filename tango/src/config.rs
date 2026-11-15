@@ -13,15 +13,12 @@
 use crate::platform::video::ds_layout;
 use serde::{Deserialize, Serialize};
 
-/// The folder a fresh install keeps its data in, under the platform's
-/// per-user app data directory (see [`default_data_path`]).
+/// The folder Sango keeps its config, cache and (on a fresh install)
+/// data in, under each of the platform's per-user directories (see
+/// [`config_dir`], [`cache_dir`] and [`default_data_path`]).
 const DATA_DIR_NAME: &str = "Sango";
 /// File name of the config within the platform config directory.
 const FILE_NAME: &str = "config.json";
-
-const QUALIFIER: &str = "net";
-const ORGANIZATION: &str = "n1gp";
-const APPLICATION: &str = "tango";
 
 fn default_true() -> bool {
     true
@@ -635,6 +632,7 @@ impl Config {
             log::warn!("could not resolve config dir, using defaults");
             return Self::default();
         };
+        move_old_config(&path);
         let mut config = tango_library::config::load_json_or_create(crate::library::storage(), &path, Self::defaults);
         // Host locations aren't persisted (see `cache_dir`), so bind
         // them on every load rather than only on a fresh default.
@@ -744,18 +742,78 @@ impl Drop for Writer {
     }
 }
 
-/// The platform config directory Tango stores `config.json` under.
-/// `None` only when the OS user-dirs lookup fails, the same degraded
-/// case [`Config::load_or_create`] already tolerates.
+/// The platform config directory Sango stores `config.json` under:
+/// `%APPDATA%\Sango` on Windows, `~/.config/Sango` on Linux and
+/// `~/Library/Application Support/Sango` on macOS. `None` only when the
+/// OS user-dirs lookup fails, the same degraded case
+/// [`Config::load_or_create`] already tolerates.
 pub fn config_dir() -> Option<std::path::PathBuf> {
-    directories_next::ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).map(|d| d.config_dir().to_path_buf())
+    directories_next::BaseDirs::new().map(|b| b.config_dir().join(DATA_DIR_NAME))
 }
 
-/// The platform cache directory (e.g. `~/Library/Caches/net.n1gp.tango`
-/// on macOS, `~/.cache/tango` on Linux) for derived data the app can
-/// always recompute.
+/// The platform cache directory (`%LOCALAPPDATA%\Sango` on Windows,
+/// `~/.cache/Sango` on Linux, `~/Library/Caches/Sango` on macOS) for
+/// derived data the app can always recompute.
 fn cache_dir() -> Option<std::path::PathBuf> {
-    directories_next::ProjectDirs::from(QUALIFIER, ORGANIZATION, APPLICATION).map(|d| d.cache_dir().to_path_buf())
+    directories_next::BaseDirs::new().map(|b| b.cache_dir().join(DATA_DIR_NAME))
+}
+
+/// Moves a `config.json` left by builds that still used upstream's
+/// `net.n1gp.tango` project dirs (`%APPDATA%\n1gp\tango\config` on
+/// Windows) into [`config_dir`], unless a config is already there, and
+/// then deletes the old folders. The old cache is derived data, so it
+/// goes without being moved. Folders under one named after `n1gp` (Windows,
+/// macOS) are removed outright, along with an emptied `n1gp` folder;
+/// Linux's old `~/.config/tango` and `~/.cache/tango` carry no `n1gp`
+/// and may be upstream Tango's, so there only an emptied config folder
+/// is removed. Failures are logged and leave things as they were.
+fn move_old_config(new_path: &std::path::Path) {
+    let Some(old) = directories_next::ProjectDirs::from("net", "n1gp", "tango") else {
+        return;
+    };
+    let old_path = old.config_dir().join(FILE_NAME);
+    if old_path.is_file() && !new_path.exists() {
+        let moved = new_path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| {
+                std::fs::rename(&old_path, new_path)
+                    .or_else(|_| std::fs::copy(&old_path, new_path).and_then(|_| std::fs::remove_file(&old_path)))
+            });
+        match moved {
+            Ok(()) => log::info!("moved {} to {}", old_path.display(), new_path.display()),
+            Err(e) => {
+                log::warn!("could not move {} to {}: {e}", old_path.display(), new_path.display());
+                return;
+            }
+        }
+    }
+    for dir in [old.config_dir(), old.cache_dir()] {
+        if !dir.exists() {
+            continue;
+        }
+        // The nearest folder named after n1gp: `%APPDATA%\n1gp` on
+        // Windows, `net.n1gp.tango` itself on macOS. Only folder names
+        // count, so a user name containing "n1gp" can't widen this.
+        let n1gp_dir = dir
+            .ancestors()
+            .find(|a| a.file_name().is_some_and(|n| n.to_string_lossy().contains("n1gp")));
+        if let Some(n1gp_dir) = n1gp_dir {
+            // Windows nests `tango\config` / `tango\cache` under the
+            // `n1gp` folder: remove that `tango` folder, then `n1gp`
+            // once it's empty.
+            let app_dir = dir.ancestors().find(|a| a.parent() == Some(n1gp_dir)).unwrap_or(dir);
+            if let Err(e) = std::fs::remove_dir_all(app_dir) {
+                log::warn!("could not remove {}: {e}", app_dir.display());
+                continue;
+            }
+            if app_dir != n1gp_dir {
+                let _ = std::fs::remove_dir(n1gp_dir); // only when empty
+            }
+        } else if dir == old.config_dir() {
+            let _ = std::fs::remove_dir(dir); // only when empty
+        }
+    }
 }
 
 /// Where a fresh install puts its data: `%APPDATA%\Sango` on Windows,
