@@ -225,8 +225,10 @@ impl App {
         // Apply any installer left over from a previous
         // session BEFORE the UI comes up — if it succeeds,
         // do_update exits the process here.
-        updater.finish_update();
-        if config.enable_updater {
+        if updater::AVAILABLE {
+            updater.finish_update();
+        }
+        if updater::AVAILABLE && config.enable_updater {
             updater.set_enabled(true);
         }
 

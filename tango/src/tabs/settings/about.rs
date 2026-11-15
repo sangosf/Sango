@@ -59,7 +59,7 @@ pub(super) fn settings_about<'a>(
     column![
         emblem,
         body,
-        updater_section(lang, updater_status, config.enable_updater)
+        updater_section(lang, updater_status, config.enable_updater && crate::updater::AVAILABLE)
     ]
     .spacing(12)
     // Symmetric inner padding so the emblem doesn't rub

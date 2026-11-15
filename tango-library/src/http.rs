@@ -120,7 +120,7 @@ mod reqwest_impl {
                 let mut req = self
                     .client
                     .get(request.url)
-                    .header("User-Agent", "tango")
+                    .header("User-Agent", "sango")
                     .timeout(TIMEOUT);
                 if let Some(etag) = request.if_none_match {
                     req = req.header(reqwest::header::IF_NONE_MATCH, etag);

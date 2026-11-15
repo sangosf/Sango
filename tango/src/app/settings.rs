@@ -14,7 +14,9 @@ impl App {
             Some(E::OpenUrl(url)) => return open_url(&url),
             // Kicks the installer and exits the process on success.
             Some(E::InstallUpdate) => {
-                self.updater.finish_update();
+                if crate::updater::AVAILABLE {
+                    self.updater.finish_update();
+                }
                 return iced::Task::none();
             }
             // The data-folder "Change…" button opens a native folder
@@ -129,7 +131,7 @@ impl App {
             }
             C::EnableUpdater(b) => {
                 self.config.enable_updater = b;
-                self.updater.set_enabled(b);
+                self.updater.set_enabled(b && crate::updater::AVAILABLE);
             }
             C::AllowPrereleaseUpgrades(b) => {
                 // Sampled by Updater at start; takes effect on

@@ -33,7 +33,7 @@ fn accent_choice(lang: &LanguageIdentifier, accent: config::AccentColor) -> Choi
 }
 
 pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
-    column![
+    let page = column![
         settings_group(
             t!(lang, "settings-group-profile"),
             vec![
@@ -131,7 +131,11 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                 ),
             ],
         ),
-        settings_group(
+    ];
+    // No Updates group while Sango has no release feed of its own
+    // (see `updater::AVAILABLE`).
+    let page = if crate::updater::AVAILABLE {
+        page.push(settings_group(
             t!(lang, "settings-group-updates"),
             vec![
                 option_row(
@@ -143,9 +147,11 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                     toggle(config.allow_prerelease_upgrades, Message::ToggleAllowPrereleaseUpgrades),
                 ),
             ],
-        ),
-    ]
-    .spacing(24)
+        ))
+    } else {
+        page
+    };
+    page.spacing(24)
     .padding(style::PANE_PADDING)
     .into()
 }

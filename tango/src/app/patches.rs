@@ -66,7 +66,7 @@ impl App {
                     async move {
                         reqwest::Client::new()
                             .get(format!("{}/{path}", url.trim_end_matches('/')))
-                            .header("User-Agent", "tango")
+                            .header("User-Agent", "sango")
                             .timeout(std::time::Duration::from_secs(30))
                             .send()
                             .await

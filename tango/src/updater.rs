@@ -23,6 +23,12 @@ use tokio::io::AsyncWriteExt;
 // only ever act on the newest release we can run (the page would have
 // to be all-prereleases-newer-than-latest-stable to hide anything
 // from a stable-channel user, and then only until the next stable).
+/// Off until Sango has a release feed of its own: the URL below is
+/// upstream Tango's, so updating would replace Sango with Tango. While
+/// false the updater never starts, a downloaded installer is never run
+/// and Settings/About don't show updater controls.
+pub const AVAILABLE: bool = false;
+
 const GITHUB_RELEASES_URL: &str = "https://api.github.com/repos/tangobattle/tango/releases?per_page=10";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -204,7 +210,7 @@ impl Updater {
                 let res = async {
                     let client = reqwest::Client::new();
                     let resp = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-                        let mut req = client.get(GITHUB_RELEASES_URL).header("User-Agent", "tango");
+                        let mut req = client.get(GITHUB_RELEASES_URL).header("User-Agent", "sango");
                         if let Some(etag) = etag.as_deref() {
                             req = req.header("If-None-Match", etag);
                         }
