@@ -7,7 +7,7 @@ publish = false
 build = "build.rs"
 
 [[bin]]
-name = "tango"
+name = "sango"
 path = "src/main.rs"
 
 [build-dependencies]

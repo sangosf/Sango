@@ -27,7 +27,7 @@ BEGIN
         VALUE "FileDescription", "Sango\0"
         VALUE "ProductVersion", "{major}.{minor}.{patch}.0\0"
         VALUE "FileVersion", "{major}.{minor}.{patch}.0\0"
-        VALUE "OriginalFilename", "tango.exe\0"
+        VALUE "OriginalFilename", "sango.exe\0"
         VALUE "Info", "https://tango.n1gp.net\0"
     END
 END

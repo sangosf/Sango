@@ -78,7 +78,7 @@ jobs:
       # melonDS's JIT is GCC/Clang-only code — a GAS-syntax linkage stub,
       # inline asm, VLAs — that cl.exe rejects, so melonds-sys builds the
       # DS core with clang targeting the MSVC ABI and links it statically
-      # into tango.exe (see its build.rs). The runner image already ships
+      # into sango.exe (see its build.rs). The runner image already ships
       # LLVM at C:\Program Files\LLVM, which is where the build script
       # looks; only the CMake generator has to be added.
       - name: Install Ninja (CMake generator for the melonDS core)

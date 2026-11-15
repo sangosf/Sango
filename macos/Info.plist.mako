@@ -15,7 +15,7 @@ version = semver.Version.parse(cargo_toml["package"]["version"])
 		<key>CFBundleDevelopmentRegion</key>
 		<string>en</string>
 		<key>CFBundleExecutable</key>
-		<string>tango</string>
+		<string>sango</string>
 		<key>CFBundleIdentifier</key>
 		<string>net.n1gp.Tango</string>
 		<key>CFBundleInfoDictionaryVersion</key>

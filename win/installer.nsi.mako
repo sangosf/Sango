@@ -86,7 +86,7 @@ Function un.onGUIInit
 FunctionEnd
 
 Function .onInstSuccess
-    Exec "$INSTDIR\\tango.exe"
+    Exec "$INSTDIR\\sango.exe"
 FunctionEnd
 
 Section
@@ -95,10 +95,10 @@ Section
     File "libEGL.dll"
     File "libGLESv2.dll"
     File "ffmpeg.exe"
-    File "tango.exe"
+    File "sango.exe"
     WriteUninstaller "$INSTDIR\\uninstall.exe"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayName" "<%text>$</%text>{NAME}"
-    WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayIcon" "$INSTDIR\\tango.exe,0"
+    WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayIcon" "$INSTDIR\\sango.exe,0"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "Publisher" "The Tango Developers"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "InstallLocation" "$INSTDIR"
 
@@ -118,8 +118,8 @@ Section
 
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoModify" 1
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoRepair" 1
-    CreateShortcut "$SMPROGRAMS\\Tango.lnk" "$INSTDIR\\tango.exe"
-    CreateShortcut "$DESKTOP\\Tango.lnk" "$INSTDIR\\tango.exe"
+    CreateShortcut "$SMPROGRAMS\\Tango.lnk" "$INSTDIR\\sango.exe"
+    CreateShortcut "$DESKTOP\\Tango.lnk" "$INSTDIR\\sango.exe"
 SectionEnd
 
 Section "uninstall"
@@ -128,12 +128,12 @@ Section "uninstall"
     Delete "$SMPROGRAMS\\Tango.lnk"
     Delete "$INSTDIR\\libEGL.dll"
     Delete "$INSTDIR\\libGLESv2.dll"
-    ; The melonDS core is linked into tango.exe now, but earlier versions
+    ; The melonDS core is linked into sango.exe now, but earlier versions
     ; installed it alongside; deleting a file that isn't there is a no-op,
     ; so this stays behind to clean up after them.
     Delete "$INSTDIR\\melonds_shim.dll"
     Delete "$INSTDIR\\ffmpeg.exe"
-    Delete "$INSTDIR\\tango.exe"
+    Delete "$INSTDIR\\sango.exe"
     Delete "$INSTDIR\\uninstall.exe"
     RMDir $INSTDIR
     DeleteRegKey HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}"

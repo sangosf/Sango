@@ -11,17 +11,17 @@ built from source. Platform package lists and release setup are in
 [the native CI workflow](.github/workflows/ci.yaml).
 
 ```sh
-cargo run --release --bin tango
+cargo run --release --bin sango
 ```
 
 The desktop app enables all supported games by default. For a build with
 only one game, disable the defaults explicitly:
 
 ```sh
-cargo run --release --bin tango --no-default-features --features gamesupport-bn6
+cargo run --release --bin sango --no-default-features --features gamesupport-bn6
 ```
 
-Use `cargo build --release --bin tango` to build without launching.
+Use `cargo build --release --bin sango` to build without launching.
 Platform packaging scripts in `linux/`, `macos/`, and `win/` use the
 optimized `release-dist` profile. The browser has a separate toolchain
 and server requirements; see [its build instructions](tango-lite-web/README.md).

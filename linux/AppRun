@@ -10,4 +10,4 @@ export PATH
 
 export WINIT_X11_SCALE_FACTOR="${WINIT_X11_SCALE_FACTOR:-1}"
 
-exec "${tango_bin_path}/tango"
+exec "${tango_bin_path}/sango"

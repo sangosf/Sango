@@ -9,7 +9,7 @@ updating dependencies as part of unrelated changes.
 ```sh
 python3 tools/check_workspace.py --resolved
 cargo fmt --all -- --check
-cargo check --locked --bin tango --all-features
+cargo check --locked --bin sango --all-features
 ```
 
 The portable core can be tested without native library adapters or a ROM:
@@ -42,7 +42,7 @@ For wider native coverage, including every game, use:
 
 ```sh
 cargo test --locked --workspace --exclude tango-lite-web --all-features --lib
-cargo test --locked --bin tango --all-features
+cargo test --locked --bin sango --all-features
 ```
 
 Patch integration tests start a local HTTP server and use temporary
