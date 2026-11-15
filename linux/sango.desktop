@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Tango
-Icon=tango
+Name=Sango
+Icon=sango
 Exec=sango
 Categories=Game;
 Terminal=false

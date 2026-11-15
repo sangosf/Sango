@@ -9,7 +9,7 @@ with open(os.path.join(os.path.dirname(__file__), "..", "tango", "Cargo.toml")) 
 
 version = semver.Version.parse(cargo_toml["package"]["version"])
 
-%>!define NAME "Tango"
+%>!define NAME "Sango"
 !define REGPATH_UNINSTSUBKEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\<%text>$</%text>{NAME}"
 
 LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\English.nlf"
@@ -24,8 +24,8 @@ OutFile "installer.exe"
 VIProductVersion "${version.major}.${version.minor}.${version.patch}.0"
 VIAddVersionKey "ProductName" "<%text>$</%text>{NAME}"
 VIAddVersionKey "FileVersion" "${version.major}.${version.minor}.${version.patch}.0"
-VIAddVersionKey "FileDescription" "Tango Installer"
-VIAddVersionKey "LegalCopyright" "© Copyright The Tango Developers"
+VIAddVersionKey "FileDescription" "Sango Installer"
+VIAddVersionKey "LegalCopyright" "© Copyright The Tango Developers and the Sango contributors"
 
 SetCompressor /solid /final lzma
 Unicode true
@@ -81,7 +81,8 @@ LangString MessageDeleteConfig <%text>$</%text>{LANG_TRADCHINESE} "您是否也�
 Function un.onGUIInit
     MessageBox MB_YESNO "$(MessageDeleteConfig)" /SD IDNO IDYES true IDNO false
     true:
-        Delete "$APPDATA\\Tango\\config\\config.json"
+        ; Sango's own config only; Tango's files are never touched.
+        Delete "$APPDATA\\Sango\\config.json"
     false:
 FunctionEnd
 
@@ -99,7 +100,7 @@ Section
     WriteUninstaller "$INSTDIR\\uninstall.exe"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayName" "<%text>$</%text>{NAME}"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayIcon" "$INSTDIR\\sango.exe,0"
-    WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "Publisher" "The Tango Developers"
+    WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "Publisher" "The Sango contributors"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "InstallLocation" "$INSTDIR"
 
     IntFmt $0 "0x%08X" "{version.major}"
@@ -118,14 +119,14 @@ Section
 
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoModify" 1
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoRepair" 1
-    CreateShortcut "$SMPROGRAMS\\Tango.lnk" "$INSTDIR\\sango.exe"
-    CreateShortcut "$DESKTOP\\Tango.lnk" "$INSTDIR\\sango.exe"
+    CreateShortcut "$SMPROGRAMS\\Sango.lnk" "$INSTDIR\\sango.exe"
+    CreateShortcut "$DESKTOP\\Sango.lnk" "$INSTDIR\\sango.exe"
 SectionEnd
 
 Section "uninstall"
     SetDetailsPrint none
-    Delete "$DESKTOP\\Tango.lnk"
-    Delete "$SMPROGRAMS\\Tango.lnk"
+    Delete "$DESKTOP\\Sango.lnk"
+    Delete "$SMPROGRAMS\\Sango.lnk"
     Delete "$INSTDIR\\libEGL.dll"
     Delete "$INSTDIR\\libGLESv2.dll"
     ; The melonDS core is linked into sango.exe now, but earlier versions

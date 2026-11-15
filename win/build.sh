@@ -21,7 +21,7 @@ fi
 
 # Cleanup.
 function cleanup {
-    rm -rf Tango.iconset tango_win_workdir
+    rm -rf Sango.iconset sango_win_workdir
 }
 trap cleanup EXIT
 cleanup
@@ -29,23 +29,23 @@ cleanup
 # Create icon. `resource.rc` (which references icon.ico) is rendered by
 # tango's build.rs, which only embeds the resource when icon.ico exists,
 # so the icon must be in place before `cargo build` below.
-mkdir Tango.iconset
-magick tango/src/icon.png -resize 16x16 -depth 32 Tango.iconset/icon_16x16.png
-magick tango/src/icon.png -resize 32x32 -depth 32 Tango.iconset/icon_32x32.png
-magick tango/src/icon.png -resize 128x128 -depth 32 Tango.iconset/icon_128x128.png
-magick tango/src/icon.png -resize 256x256 -depth 32 Tango.iconset/icon_256x256.png
-magick Tango.iconset/*.png tango/icon.ico
-rm -rf Tango.iconset
+mkdir Sango.iconset
+magick tango/src/icon.png -resize 16x16 -depth 32 Sango.iconset/icon_16x16.png
+magick tango/src/icon.png -resize 32x32 -depth 32 Sango.iconset/icon_32x32.png
+magick tango/src/icon.png -resize 128x128 -depth 32 Sango.iconset/icon_128x128.png
+magick tango/src/icon.png -resize 256x256 -depth 32 Sango.iconset/icon_256x256.png
+magick Sango.iconset/*.png tango/icon.ico
+rm -rf Sango.iconset
 
 # Build Windows binaries. MSVC target — statically links the MSVC
 # runtime so no mingw DLL bundling is needed.
 cargo build --bin sango --features gamesupport-all --profile release-dist --target x86_64-pc-windows-msvc
 
 # Build installer.
-mkdir tango_win_workdir
-tools/mako_generate.py "$(dirname "${BASH_SOURCE[0]}")/installer.nsi.mako" >tango_win_workdir/installer.nsi
+mkdir sango_win_workdir
+tools/mako_generate.py "$(dirname "${BASH_SOURCE[0]}")/installer.nsi.mako" >sango_win_workdir/installer.nsi
 
-pushd tango_win_workdir
+pushd sango_win_workdir
 
 cp ../tango/icon.ico .
 cp ../target/x86_64-pc-windows-msvc/release-dist/sango.exe .
@@ -62,9 +62,9 @@ makensis installer.nsi
 popd
 
 mkdir -p dist
-mv tango_win_workdir/installer.exe "dist/tango-x86_64-windows.exe"
+mv sango_win_workdir/installer.exe "dist/sango-x86_64-windows.exe"
 # Publish the standalone PDB as a release asset so crash-log
 # `module+offset` frames resolve offline (release-dist builds with
 # debug = 1).
-cp target/x86_64-pc-windows-msvc/release-dist/sango.pdb "dist/tango-x86_64-windows.pdb"
-rm -rf tango_win_workdir
+cp target/x86_64-pc-windows-msvc/release-dist/sango.pdb "dist/sango-x86_64-windows.pdb"
+rm -rf sango_win_workdir

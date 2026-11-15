@@ -21,9 +21,9 @@ version = semver.Version.parse(cargo_toml["package"]["version"])
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>Tango</string>
+		<string>Sango</string>
 		<key>CFBundleIconFile</key>
-		<string>Tango.icns</string>
+		<string>Sango.icns</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
