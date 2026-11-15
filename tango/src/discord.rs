@@ -9,7 +9,7 @@ pub use rpc::activity;
 
 use crate::i18n;
 
-const APP_ID: u64 = 974089681333534750;
+const APP_ID: u64 = 1571321443529130225;
 
 pub struct GameInfo {
     pub title: String,
