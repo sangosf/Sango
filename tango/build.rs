@@ -43,10 +43,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS")?;
 
     if target_os == "windows" {
-        // Always embed a VERSIONINFO resource. `icon.ico` is produced by
-        // `win/build.sh` at release time and isn't checked in, so the
-        // taskbar icon is only included when present — local source builds
-        // get the version info but no icon.
+        // Always embed a VERSIONINFO resource, and the checked-in
+        // `icon.ico` (16-256 px, each size made for its size) as resource 1;
+        // `platform::win_icon` also sets it on the window at runtime.
         let icon_file = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("icon.ico");
         // Render `resource.rc` into OUT_DIR to keep the source tree clean.
         // Since the .rc no longer sits next to the icon, it references it by

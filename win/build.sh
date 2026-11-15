@@ -21,21 +21,14 @@ fi
 
 # Cleanup.
 function cleanup {
-    rm -rf Sango.iconset sango_win_workdir
+    rm -rf sango_win_workdir
 }
 trap cleanup EXIT
 cleanup
 
-# Create icon. `resource.rc` (which references icon.ico) is rendered by
-# tango's build.rs, which only embeds the resource when icon.ico exists,
-# so the icon must be in place before `cargo build` below.
-mkdir Sango.iconset
-magick tango/src/icon.png -resize 16x16 -depth 32 Sango.iconset/icon_16x16.png
-magick tango/src/icon.png -resize 32x32 -depth 32 Sango.iconset/icon_32x32.png
-magick tango/src/icon.png -resize 128x128 -depth 32 Sango.iconset/icon_128x128.png
-magick tango/src/icon.png -resize 256x256 -depth 32 Sango.iconset/icon_256x256.png
-magick Sango.iconset/*.png tango/icon.ico
-rm -rf Sango.iconset
+# The icon (tango/icon.ico) is checked in: its 16-256 px entries are each
+# rendered at their own size (and the 16 px one is hand-made), so it is
+# not regenerated from icon.png here. tango's build.rs embeds it.
 
 # Build Windows binaries. MSVC target — statically links the MSVC
 # runtime so no mingw DLL bundling is needed.
