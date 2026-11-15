@@ -2,17 +2,17 @@
 # Endonym for this locale; shown in the language picker.
 LANGUAGE = 日本語
 
-window-title = Tango
+window-title = Sango
 # Tooltip on the top bar's close button (fullscreen only).
-window-quit = Tango を終了
+window-quit = Sango を終了
 
 # Crash handler dialogs (parent process)
-crash = Tango がエラーで終了しました。
+crash = Sango がエラーで終了しました。
 
     報告の際は次のログファイルを添付してください：
 
     { $path }
-crash-no-log = Tango がエラーで終了しました。
+crash-no-log = Sango がエラーで終了しました。
 
     { $error }
 
@@ -83,15 +83,15 @@ play-status-waiting-opponent = 対戦相手を待っています…
 play-status-negotiating = ネゴシエーション中…
 play-status-failed = 接続失敗: { $error }
 play-status-peer-disconnected = 相手が退出しました。
-play-status-signaling-version-too-old = このバージョンのTangoはオンライン対戦には古すぎます。Tangoを更新してください。
-play-status-signaling-version-too-new = マッチメイキングサーバーがこのバージョンのTangoに対応していません。
+play-status-signaling-version-too-old = このバージョンのSangoはオンライン対戦には古すぎます。Sangoを更新してください。
+play-status-signaling-version-too-new = マッチメイキングサーバーがこのバージョンのSangoに対応していません。
 play-status-signaling-rejected = マッチメイキングサーバーに接続を拒否されました: { $reason }
 play-status-signaling-unreachable = マッチメイキングサーバーに接続できませんでした: { $error }
 play-status-signaling-failed = マッチメイキングに失敗しました: { $error }
 play-status-peer-connection-failed = 相手に接続できませんでした: { $error }
 play-status-negotiate-expected-hello = 相手から想定したハンドシェイクが届きませんでした。
-play-status-negotiate-version-too-old = 相手は古いバージョンのTangoを使用しています。
-play-status-negotiate-version-too-new = 相手は新しいバージョンのTangoを使用しています。
+play-status-negotiate-version-too-old = 相手は古いバージョンのSangoを使用しています。
+play-status-negotiate-version-too-new = 相手は新しいバージョンのSangoを使用しています。
 play-status-negotiate-failed = ネゴシエーション中にエラーが発生しました: { $error }
 lobby-waiting = 待機中…
 lobby-no-game = （ゲーム未選択）
@@ -119,8 +119,8 @@ lobby-compat-fetching-patch = この対戦のパッチをダウンロードし�
 lobby-compat-fetching-patch-progress = この対戦のパッチをダウンロードしています… { $percent }%
 lobby-compat-patch-failed = この対戦のパッチをダウンロードできませんでした
 lobby-compat-version-mismatch = ゲームのバージョンが一致しません（パッチ／ROM が異なる）。
-lobby-compat-sim-too-old = このゲームのネットプレイは相手のTangoのバージョン以降に変更されました — 相手の更新が必要です。
-lobby-compat-sim-too-new = このゲームのネットプレイはあなたのTangoのバージョン以降に変更されました — 更新が必要です。
+lobby-compat-sim-too-old = このゲームのネットプレイは相手のSangoのバージョン以降に変更されました — 相手の更新が必要です。
+lobby-compat-sim-too-new = このゲームのネットプレイはあなたのSangoのバージョン以降に変更されました — 更新が必要です。
 lobby-compat-match-mismatch = 対戦モードが一致しません。
 lobby-ready = 準備完了
 lobby-unready = 取消
@@ -399,7 +399,7 @@ updater-ready-to-update = 更新の準備が完了しました。
 updater-update-now = 今すぐ更新
 
 # Welcome screen
-welcome-title = Tango へようこそ！
+welcome-title = Sango へようこそ！
 welcome-subtitle = 対戦できる前にいくつかの初期設定をしてください。
 welcome-continue = 続ける
 welcome-step-roms = ROM を追加

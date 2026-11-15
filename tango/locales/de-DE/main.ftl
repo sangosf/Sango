@@ -2,19 +2,19 @@
 LANGUAGE = Deutsch
 
 crash =
-    Oops, Tango ist auf einen Fehler gestoßen und ist abgestürzt!
+    Oops, Sango ist auf einen Fehler gestoßen und ist abgestürzt!
 
     Wenn Sie diesen Absturz melden, fügen Sie bitte die folgende Protokolldatei bei:
 
     { $path }
 crash-no-log =
-    Oops, Tango ist auf einen Fehler gestoßen und abgestürzt!
+    Oops, Sango ist auf einen Fehler gestoßen und abgestürzt!
 
     { $error }
-window-title = Tango
-    .running = Tango (läuft)
+window-title = Sango
+    .running = Sango (läuft)
 # Tooltip on the top bar's close button (fullscreen only).
-window-quit = Tango beenden
+window-quit = Sango beenden
 play-training = Training
 training-pip = Gegnerbildschirm
 training-opponent-view = Gegneransicht
@@ -163,15 +163,15 @@ play-status-waiting-opponent = Warte auf Gegner…
 play-status-negotiating = Verhandle…
 play-status-failed = Verbindung fehlgeschlagen: { $error }
 play-status-peer-disconnected = Der andere Spieler hat das Spiel verlassen.
-play-status-signaling-version-too-old = Diese Version von Tango ist zu alt für das Online-Spiel. Bitte aktualisiere Tango.
-play-status-signaling-version-too-new = Der Matchmaking-Server ist für diese Version von Tango veraltet.
+play-status-signaling-version-too-old = Diese Version von Sango ist zu alt für das Online-Spiel. Bitte aktualisiere Sango.
+play-status-signaling-version-too-new = Der Matchmaking-Server ist für diese Version von Sango veraltet.
 play-status-signaling-rejected = Der Matchmaking-Server hat die Verbindung abgelehnt: { $reason }
 play-status-signaling-unreachable = Matchmaking-Server nicht erreichbar: { $error }
 play-status-signaling-failed = Matchmaking fehlgeschlagen: { $error }
 play-status-peer-connection-failed = Verbindung zum anderen Spieler fehlgeschlagen: { $error }
 play-status-negotiate-expected-hello = Der andere Spieler hat den erwarteten Handshake nicht gesendet.
-play-status-negotiate-version-too-old = Der andere Spieler verwendet eine ältere Version von Tango.
-play-status-negotiate-version-too-new = Der andere Spieler verwendet eine neuere Version von Tango.
+play-status-negotiate-version-too-old = Der andere Spieler verwendet eine ältere Version von Sango.
+play-status-negotiate-version-too-new = Der andere Spieler verwendet eine neuere Version von Sango.
 play-status-negotiate-failed = Bei der Verhandlung ist ein Fehler aufgetreten: { $error }
 lobby-waiting = Warten…
 lobby-no-game = (kein Spiel gewählt)
@@ -199,8 +199,8 @@ lobby-compat-fetching-patch = Patch für dieses Match wird heruntergeladen…
 lobby-compat-fetching-patch-progress = Patch für dieses Match wird heruntergeladen… { $percent }%
 lobby-compat-patch-failed = Patch für dieses Match konnte nicht heruntergeladen werden
 lobby-compat-version-mismatch = Spielversionen stimmen nicht überein (anderer Patch / ROM).
-lobby-compat-sim-too-old = Das Netplay dieses Spiels hat sich seit der Tango-Version deines Gegners geändert — er muss aktualisieren.
-lobby-compat-sim-too-new = Das Netplay dieses Spiels hat sich seit deiner Tango-Version geändert — du musst aktualisieren.
+lobby-compat-sim-too-old = Das Netplay dieses Spiels hat sich seit der Sango-Version deines Gegners geändert — er muss aktualisieren.
+lobby-compat-sim-too-new = Das Netplay dieses Spiels hat sich seit deiner Sango-Version geändert — du musst aktualisieren.
 lobby-compat-match-mismatch = Match-Typ stimmt nicht überein.
 lobby-ready = Bereit
 lobby-unready = Nicht bereit
@@ -389,7 +389,7 @@ updater-up-to-date = v{ $version } (aktuell)
 updater-downloading = Wird heruntergeladen: { $pct }%
 updater-ready-to-update = Update heruntergeladen und bereit zur Installation.
 updater-update-now = Jetzt aktualisieren
-welcome-title = Willkommen bei Tango!
+welcome-title = Willkommen bei Sango!
 welcome-subtitle = Es gibt nur ein paar Schritte zu erledigen, bevor du spielen kannst.
 welcome-step-roms = ROMs hinzufügen
 welcome-step-roms-description = Lege deine Battle Network / Rockman EXE .gba-Dateien hier ab:

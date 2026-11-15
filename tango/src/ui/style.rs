@@ -4,7 +4,7 @@
 
 pub use tango_ui::style::*;
 
-/// Splash titles ("Welcome to Tango") — the top of the typographic
+/// Splash titles ("Welcome to Sango") — the top of the typographic
 /// scale in [`tango_ui::style`], which the rest of the app draws from.
 pub const TEXT_DISPLAY: f32 = 22.0;
 

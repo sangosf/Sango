@@ -2,17 +2,17 @@
 # Endonym for this locale; shown in the language picker.
 LANGUAGE = 繁體中文（台灣、香港、澳門）
 
-window-title = Tango
+window-title = Sango
 # Tooltip on the top bar's close button (fullscreen only).
-window-quit = 結束 Tango
+window-quit = 結束 Sango
 
 # Crash handler dialogs (parent process)
-crash = 糟糕，Tango 遇到錯誤並已當機！
+crash = 糟糕，Sango 遇到錯誤並已當機！
 
     回報此當機時，請附上以下記錄檔：
 
     { $path }
-crash-no-log = 糟糕，Tango 遇到錯誤並已當機！
+crash-no-log = 糟糕，Sango 遇到錯誤並已當機！
 
     { $error }
 
@@ -83,15 +83,15 @@ play-status-waiting-opponent = 正在等待對手…
 play-status-negotiating = 正在協商…
 play-status-failed = 連線失敗：{ $error }
 play-status-peer-disconnected = 對方已離開。
-play-status-signaling-version-too-old = 此版本的 Tango 過舊，無法進行連線對戰。請更新 Tango。
-play-status-signaling-version-too-new = 配對伺服器版本過舊，不支援此版本的 Tango。
+play-status-signaling-version-too-old = 此版本的 Sango 過舊，無法進行連線對戰。請更新 Sango。
+play-status-signaling-version-too-new = 配對伺服器版本過舊，不支援此版本的 Sango。
 play-status-signaling-rejected = 配對伺服器拒絕了連線：{ $reason }
 play-status-signaling-unreachable = 無法連線至配對伺服器：{ $error }
 play-status-signaling-failed = 配對失敗：{ $error }
 play-status-peer-connection-failed = 無法連線至對方：{ $error }
 play-status-negotiate-expected-hello = 對方未傳送預期的交握訊息。
-play-status-negotiate-version-too-old = 對方執行的是較舊版本的 Tango。
-play-status-negotiate-version-too-new = 對方執行的是較新版本的 Tango。
+play-status-negotiate-version-too-old = 對方執行的是較舊版本的 Sango。
+play-status-negotiate-version-too-new = 對方執行的是較新版本的 Sango。
 play-status-negotiate-failed = 協商過程中發生錯誤：{ $error }
 lobby-waiting = 等待中…
 lobby-no-game = （未選擇遊戲）
@@ -114,8 +114,8 @@ lobby-compat-fetching-patch = 正在下載本場對戰的補丁…
 lobby-compat-fetching-patch-progress = 正在下載本場對戰的補丁… { $percent }%
 lobby-compat-patch-failed = 無法下載本場對戰的補丁
 lobby-compat-version-mismatch = 遊戲版本不一致（補丁 / ROM 不同）。
-lobby-compat-sim-too-old = 本遊戲的連線對戰在對方的 Tango 版本之後有所變更 — 對方需要更新。
-lobby-compat-sim-too-new = 本遊戲的連線對戰在你的 Tango 版本之後有所變更 — 你需要更新。
+lobby-compat-sim-too-old = 本遊戲的連線對戰在對方的 Sango 版本之後有所變更 — 對方需要更新。
+lobby-compat-sim-too-new = 本遊戲的連線對戰在你的 Sango 版本之後有所變更 — 你需要更新。
 lobby-compat-match-mismatch = 對戰類型不一致。
 lobby-ready = 準備
 lobby-unready = 取消準備
@@ -413,7 +413,7 @@ updater-ready-to-update = 更新已下載，準備安裝。
 updater-update-now = 立即更新
 
 # Welcome screen
-welcome-title = 歡迎使用 Tango！
+welcome-title = 歡迎使用 Sango！
 welcome-subtitle = 開始遊玩前，你只需完成幾個步驟。
 welcome-continue = 繼續
 welcome-step-roms = 新增你的 ROM

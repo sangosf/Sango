@@ -24,7 +24,7 @@ BLOCK "StringFileInfo"
 BEGIN
     BLOCK "040904b0"
     BEGIN
-        VALUE "FileDescription", "Tango\0"
+        VALUE "FileDescription", "Sango\0"
         VALUE "ProductVersion", "{major}.{minor}.{patch}.0\0"
         VALUE "FileVersion", "{major}.{minor}.{patch}.0\0"
         VALUE "OriginalFilename", "tango.exe\0"

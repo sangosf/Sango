@@ -2,19 +2,19 @@
 LANGUAGE = Tiếng Việt
 
 crash =
-    Tango đã gặp lỗi và ngừng hoạt động!
+    Sango đã gặp lỗi và ngừng hoạt động!
 
     Khi báo lỗi, hãy đính kèm file log sau đây:
 
     {$path}
 crash-no-log =
-    Tango đã gặp lỗi và ngừng hoạt động!
+    Sango đã gặp lỗi và ngừng hoạt động!
 
     {$error}
-window-title = Tango
-    .running = Tango (đang chạy)
+window-title = Sango
+    .running = Sango (đang chạy)
 # Tooltip on the top bar's close button (fullscreen only).
-window-quit = Thoát Tango
+window-quit = Thoát Sango
 play-training = Luyện tập
 training-pip = Màn hình đối thủ
 training-opponent-view = Hiển thị đối thủ
@@ -163,15 +163,15 @@ play-status-waiting-opponent = Đang đợi đối thủ…
 play-status-negotiating = Đang thương lượng…
 play-status-failed = Kết nối thất bại: { $error }
 play-status-peer-disconnected = Người chơi kia đã rời đi.
-play-status-signaling-version-too-old = Phiên bản Tango này quá cũ để chơi trực tuyến. Vui lòng cập nhật Tango.
-play-status-signaling-version-too-new = Máy chủ ghép trận đã lỗi thời so với phiên bản Tango này.
+play-status-signaling-version-too-old = Phiên bản Sango này quá cũ để chơi trực tuyến. Vui lòng cập nhật Sango.
+play-status-signaling-version-too-new = Máy chủ ghép trận đã lỗi thời so với phiên bản Sango này.
 play-status-signaling-rejected = Máy chủ ghép trận đã từ chối kết nối: { $reason }
 play-status-signaling-unreachable = Không thể kết nối tới máy chủ ghép trận: { $error }
 play-status-signaling-failed = Ghép trận thất bại: { $error }
 play-status-peer-connection-failed = Không thể kết nối tới người chơi kia: { $error }
 play-status-negotiate-expected-hello = Người chơi kia không gửi tín hiệu bắt tay mong đợi.
-play-status-negotiate-version-too-old = Người chơi kia đang dùng phiên bản Tango cũ hơn.
-play-status-negotiate-version-too-new = Người chơi kia đang dùng phiên bản Tango mới hơn.
+play-status-negotiate-version-too-old = Người chơi kia đang dùng phiên bản Sango cũ hơn.
+play-status-negotiate-version-too-new = Người chơi kia đang dùng phiên bản Sango mới hơn.
 play-status-negotiate-failed = Đã xảy ra lỗi trong khi đàm phán: { $error }
 lobby-waiting = Đang đợi…
 lobby-no-game = (chưa chọn game)
@@ -199,8 +199,8 @@ lobby-compat-fetching-patch = Đang tải bản vá cho trận này…
 lobby-compat-fetching-patch-progress = Đang tải bản vá cho trận này… { $percent }%
 lobby-compat-patch-failed = Không tải được bản vá cho trận này
 lobby-compat-version-mismatch = Phiên bản game không khớp (khác bản vá / ROM).
-lobby-compat-sim-too-old = Netplay của game này đã thay đổi kể từ phiên bản Tango của đối thủ — họ cần cập nhật.
-lobby-compat-sim-too-new = Netplay của game này đã thay đổi kể từ phiên bản Tango của bạn — bạn cần cập nhật.
+lobby-compat-sim-too-old = Netplay của game này đã thay đổi kể từ phiên bản Sango của đối thủ — họ cần cập nhật.
+lobby-compat-sim-too-new = Netplay của game này đã thay đổi kể từ phiên bản Sango của bạn — bạn cần cập nhật.
 lobby-compat-match-mismatch = Kiểu trận không khớp.
 lobby-ready = Sẵn sàng
 lobby-unready = Chưa sẵn sàng
@@ -383,7 +383,7 @@ updater-up-to-date = v{ $version } (đã cập nhật)
 updater-downloading = Đang tải: { $pct }%
 updater-ready-to-update = Đã tải xong, sẵn sàng cài.
 updater-update-now = Cập nhật ngay
-welcome-title = Chào mừng đến với Tango!
+welcome-title = Chào mừng đến với Sango!
 welcome-subtitle = Còn vài bước nữa trước khi bạn bắt đầu chơi.
 welcome-step-roms = Thêm ROM của bạn
 welcome-step-roms-description = Đặt các tệp .gba Battle Network / Rockman EXE của bạn vào:
