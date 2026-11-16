@@ -31,20 +31,28 @@ impl App {
         // Sits on the same cyberworld backdrop as the main shell so
         // the first thing a new user sees is already the PET screen.
         if self.config.shows_first_launch() {
-            // Only Star Force 3 ROMs (both versions, US and JP) count
-            // toward the ROM step: a Battle Network ROM alone can't get
-            // a new player past it.
-            let roms_count = self
-                .scanners
-                .roms
-                .read()
-                .keys()
-                .filter(|g| matches!(g.family.id, "sf3" | "rnr3"))
-                .count();
+            // Only Star Force 3 ROMs (US or JP) count toward the ROM
+            // step: a Battle Network ROM alone can't get a new player
+            // past it. Variant 0 is Red Joker, 1 Black Ace, in both
+            // families.
+            let roms = {
+                let roms = self.scanners.roms.read();
+                let has = |variant: u8| {
+                    roms.keys()
+                        .any(|g| matches!(g.family.id, "sf3" | "rnr3") && g.variant == variant)
+                };
+                let [sf1, sf2] = crate::library::rom::older_star_force_found();
+                tabs::welcome::RomChecklist {
+                    black_ace: has(1),
+                    red_joker: has(0),
+                    sf1,
+                    sf2,
+                }
+            };
             let welcome = tabs::welcome::view(
                 lang,
                 &self.welcome,
-                roms_count,
+                roms,
                 &self.config.roms_path(),
                 self.is_rescanning(),
             )

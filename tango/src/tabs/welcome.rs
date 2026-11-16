@@ -45,6 +45,36 @@ impl State {
     }
 }
 
+/// Which games the ROM scan found, for the ROM step's checklist. One
+/// SF3 version is enough to continue; the rest only add art: the other
+/// SF3 version (its icon), Star Force 1 and 2 (the older card pictures
+/// some Noise Cards borrow).
+#[derive(Debug, Clone, Copy)]
+pub struct RomChecklist {
+    pub black_ace: bool,
+    pub red_joker: bool,
+    pub sf1: bool,
+    pub sf2: bool,
+}
+
+impl RomChecklist {
+    fn can_play(&self) -> bool {
+        self.black_ace || self.red_joker
+    }
+
+    fn all_found(&self) -> bool {
+        self.black_ace && self.red_joker && self.sf1 && self.sf2
+    }
+}
+
+/// The theme's warning color, for a missing game and the note under the
+/// checklist.
+fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(theme.palette().warning),
+    }
+}
+
 /// Two-step welcome: drop ROMs in the data folder, then pick a
 /// nickname. Mirrors the legacy app's `gui/welcome.rs` layout —
 /// language picker at top, step rows with status glyphs, gated
@@ -52,11 +82,11 @@ impl State {
 pub fn view<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
-    roms_count: usize,
+    roms: RomChecklist,
     roms_path: &std::path::Path,
     rescanning: bool,
 ) -> Element<'a, Message> {
-    let has_roms = roms_count > 0;
+    let has_roms = roms.can_play();
 
     // Language selector — lets the user switch before nickname so the
     // rest of the welcome flow shows in the language they picked.
@@ -109,11 +139,68 @@ pub fn view<'a>(
         .spacing(8),
     ]
     .spacing(6);
-    if has_roms {
-        roms_block = roms_block.push(
-            text(t!(lang, "welcome-step-roms-detected", count = roms_count as i64))
+    // One row per game: a check when found, a warning sign when
+    // missing, and what the game is needed for. A missing SF3 version
+    // is "Required" only while no SF3 ROM is there at all; next to the
+    // other version it only adds art.
+    let rom_row = |found: bool, name: String, note: String| {
+        let icon = if found {
+            Icon::Check.widget().size(14.0).style(widgets::success_text_style)
+        } else {
+            Icon::TriangleAlert.widget().size(14.0).style(warning_text_style)
+        };
+        row![
+            icon,
+            text(name).size(TEXT_CAPTION),
+            text(note)
                 .size(TEXT_CAPTION)
-                .style(widgets::success_text_style),
+                .style(if found {
+                    widgets::muted_text_style as fn(&iced::Theme) -> iced::widget::text::Style
+                } else {
+                    warning_text_style
+                }),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+    };
+    let sf3_note = |other_found: bool| {
+        if other_found {
+            t!(lang, "welcome-rom-required-art")
+        } else {
+            t!(lang, "welcome-rom-required")
+        }
+    };
+    roms_block = roms_block.push(
+        column![
+            rom_row(
+                roms.black_ace,
+                t!(lang, "welcome-rom-sf3-black-ace"),
+                if roms.black_ace {
+                    t!(lang, "welcome-rom-required")
+                } else {
+                    sf3_note(roms.red_joker)
+                },
+            ),
+            rom_row(
+                roms.red_joker,
+                t!(lang, "welcome-rom-sf3-red-joker"),
+                if roms.red_joker {
+                    t!(lang, "welcome-rom-required")
+                } else {
+                    sf3_note(roms.black_ace)
+                },
+            ),
+            rom_row(roms.sf1, t!(lang, "welcome-rom-sf1"), t!(lang, "welcome-rom-required-art")),
+            rom_row(roms.sf2, t!(lang, "welcome-rom-sf2"), t!(lang, "welcome-rom-required-art")),
+        ]
+        .spacing(4)
+        .padding([4, 0]),
+    );
+    if !roms.all_found() {
+        roms_block = roms_block.push(
+            text(t!(lang, "welcome-roms-art-missing"))
+                .size(TEXT_CAPTION)
+                .style(warning_text_style),
         );
     }
 

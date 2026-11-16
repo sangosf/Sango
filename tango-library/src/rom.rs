@@ -55,6 +55,21 @@ pub fn scan_roots(roms_path: &std::path::Path) -> Vec<std::path::PathBuf> {
     vec![roms_path.to_path_buf()]
 }
 
+/// Whether the last ROM scan found a Star Force 1 and a Star Force 2
+/// cart (any version or region): the source of the older Battle Card
+/// pictures some SF3 Noise Cards borrow. Both false without SF3 support.
+pub fn older_star_force_found() -> [bool; 2] {
+    #[cfg(feature = "gamesupport-sf3")]
+    {
+        use tango_gamesupport_sf3::dataview::older::{found, Game};
+        [found(Game::Sf1), found(Game::Sf2)]
+    }
+    #[cfg(not(feature = "gamesupport-sf3"))]
+    {
+        [false, false]
+    }
+}
+
 /// Discover ROMs in the library's roms directory.
 ///
 /// `listing` is the snapshot of [`scan_roots`] the caller already

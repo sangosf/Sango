@@ -234,6 +234,11 @@ pub fn picture(game: Game, id: u16) -> Option<image::RgbaImage> {
     found.1[slot(game)].as_ref()?.get(&id).cloned()
 }
 
+/// Whether the last scan found a `game` cart (any version or region).
+pub fn found(game: Game) -> bool {
+    FOUND.read().unwrap_or_else(|e| e.into_inner()).1[slot(game)].is_some()
+}
+
 /// Goes up with every scan, so a cache of [`picture`]s knows to refresh.
 pub fn generation() -> u64 {
     FOUND.read().unwrap_or_else(|e| e.into_inner()).0
