@@ -121,7 +121,6 @@ settings-hide-emulator-border = Ocultar borda do emulador
 
 # Auto Battle Data editor
 welcome-open-folder = Abrir pasta
-welcome-continue = Terminei!
 discord-presence-looking = Procurando Partida
 discord-presence-in-single-player = No singleplayer
 discord-presence-in-lobby = Na sala de espera
@@ -393,6 +392,12 @@ updater-ready-to-update = Atualização baixada e pronta para instalar.
 updater-update-now = Atualizar agora
 welcome-title = Bem-vindo ao Sango!
 welcome-subtitle = Faltam só alguns passos antes de começar a jogar.
+welcome-step-intro = Introdução
+welcome-intro-description = Sango é netplay com rollback para Mega Man Star Force 3 / Ryuusei no Rockman 3, com um editor de saves.
+welcome-intro-display = Sango fica melhor em uma tela 1920×1080 com a escala da interface em 125%. Você pode mudar a escala aqui ou depois nas Configurações.
+welcome-next = Próximo
+welcome-back = Voltar
+welcome-finish = Concluir
 welcome-step-roms = Adicione suas ROMs
 welcome-step-roms-description = Coloque seus arquivos .nds de Mega Man Star Force / Ryuusei no Rockman em:
 welcome-rom-sf3-black-ace = Star Force 3 / Ryuusei no Rockman 3: Black Ace

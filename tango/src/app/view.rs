@@ -55,6 +55,7 @@ impl App {
                 roms,
                 &self.config.roms_path(),
                 self.is_rescanning(),
+                self.config.ui_scale,
             )
             .map(Message::Welcome);
             return anim::slide_in_opt(

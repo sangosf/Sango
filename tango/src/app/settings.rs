@@ -210,6 +210,20 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            M::UiScaleChanged(s) => {
+                self.config.ui_scale = s;
+                tango_ui::widgets::set_ui_scale(s);
+                self.persist_config();
+                iced::Task::none()
+            }
+            M::Next => {
+                self.welcome.page = self.welcome.page.next();
+                iced::Task::none()
+            }
+            M::Back => {
+                self.welcome.page = self.welcome.page.back();
+                iced::Task::none()
+            }
             M::OpenRomsFolder => {
                 let p = self.config.roms_path();
                 let _ = std::fs::create_dir_all(&p);

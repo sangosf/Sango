@@ -478,7 +478,12 @@ updater-update-now = Update now
 # Welcome screen
 welcome-title = Welcome to Sango!
 welcome-subtitle = There's just a few steps you'll need to complete before you can start playing.
-welcome-continue = Continue
+welcome-step-intro = Introduction
+welcome-intro-description = Sango is rollback netplay for Mega Man Star Force 3 / Ryuusei no Rockman 3, with a save editor.
+welcome-intro-display = Sango is best experienced on a 1920×1080 screen at 125% UI scale. You can change the UI scale here or later in Settings.
+welcome-next = Next
+welcome-back = Back
+welcome-finish = Finish
 welcome-step-roms = Add your ROMs
 welcome-step-roms-description = Drop your Mega Man Star Force / Ryuusei no Rockman .nds files into:
 welcome-rom-sf3-black-ace = Star Force 3 / Ryuusei no Rockman 3: Black Ace

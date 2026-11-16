@@ -403,7 +403,12 @@ updater-update-now = 今すぐ更新
 # Welcome screen
 welcome-title = Sango へようこそ！
 welcome-subtitle = 対戦できる前にいくつかの初期設定をしてください。
-welcome-continue = 続ける
+welcome-step-intro = はじめに
+welcome-intro-description = Sango は流星のロックマン3 / Mega Man Star Force 3 のロールバック対戦と、セーブデータエディターを備えたアプリです。
+welcome-intro-display = Sango は 1920×1080 の画面、UI の拡大率 125% での使用をおすすめします。拡大率はここか、あとから設定で変更できます。
+welcome-next = 次へ
+welcome-back = 戻る
+welcome-finish = 完了
 welcome-step-roms = ROM を追加
 welcome-step-roms-description = 流星のロックマン／Mega Man Star Force の .nds ファイルを次の場所に置いてください：
 welcome-rom-sf3-black-ace = 流星のロックマン3 ブラックエース

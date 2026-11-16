@@ -417,7 +417,12 @@ updater-update-now = 立即更新
 # Welcome screen
 welcome-title = 歡迎使用 Sango！
 welcome-subtitle = 開始遊玩前，你只需完成幾個步驟。
-welcome-continue = 繼續
+welcome-step-intro = 簡介
+welcome-intro-description = Sango 是 Mega Man Star Force 3 / 流星洛克人3 的回滾連線工具，並附帶存檔編輯器。
+welcome-intro-display = 建議在 1920×1080 的螢幕上以 125% 的介面縮放使用 Sango。你可以在這裡或稍後在設定中變更介面縮放。
+welcome-next = 下一步
+welcome-back = 返回
+welcome-finish = 完成
 welcome-step-roms = 新增你的 ROM
 welcome-step-roms-description = 將你的 Mega Man Star Force / 流星洛克人 .nds 檔案放入：
 welcome-rom-sf3-black-ace = Star Force 3 / Ryuusei no Rockman 3: Black Ace

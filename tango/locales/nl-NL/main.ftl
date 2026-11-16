@@ -121,7 +121,6 @@ settings-hide-emulator-border = Emulator-rand verbergen
 
 # Auto Battle Data editor
 welcome-open-folder = Map openen
-welcome-continue = Ik ben klaar!
 discord-presence-looking = Op zoek naar een spel
 discord-presence-in-single-player = In de singleplayer
 discord-presence-in-lobby = In de lobby
@@ -393,6 +392,12 @@ updater-ready-to-update = Update gedownload en klaar om te installeren.
 updater-update-now = Nu bijwerken
 welcome-title = Welkom bij Sango!
 welcome-subtitle = Nog een paar stappen voor je kunt beginnen met spelen.
+welcome-step-intro = Introductie
+welcome-intro-description = Sango is rollback-netplay voor Mega Man Star Force 3 / Ryuusei no Rockman 3, met een save-editor.
+welcome-intro-display = Sango werkt het best op een 1920×1080-scherm met 125% UI-schaal. Je kunt de UI-schaal hier of later in Instellingen wijzigen.
+welcome-next = Volgende
+welcome-back = Terug
+welcome-finish = Voltooien
 welcome-step-roms = Voeg je ROMs toe
 welcome-step-roms-description = Plaats je Mega Man Star Force / Ryuusei no Rockman .nds-bestanden in:
 welcome-rom-sf3-black-ace = Star Force 3 / Ryuusei no Rockman 3: Black Ace

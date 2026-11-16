@@ -193,13 +193,13 @@ fn resolution_choice(width: f32, height: f32) -> Choice<(f32, f32)> {
 
 /// UI scale presets surfaced in the graphics-settings pick-list.
 /// Multiplies on top of the OS DPI scale.
-const UI_SCALE_PRESETS: &[f32] = &[0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+pub(crate) const UI_SCALE_PRESETS: &[f32] = &[0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
 /// A UI scale multiplier as a pick_list [`Choice`]. Integer percent —
 /// 25%-step decimals would just clutter the dropdown. `PartialEq` is
 /// exact on f32, which is fine since values come from the
 /// `UI_SCALE_PRESETS` constants and matched by equality.
-fn ui_scale_choice(scale: f32) -> Choice<f32> {
+pub(crate) fn ui_scale_choice(scale: f32) -> Choice<f32> {
     Choice::new(scale, format!("{}%", (scale * 100.0).round() as u32))
 }
 

@@ -11,25 +11,62 @@ use unic_langid::LanguageIdentifier;
 #[derive(Debug, Clone)]
 pub enum Message {
     NicknameChanged(String),
+    /// Finish on the last page (its button, or Enter in the nickname box).
     Continue,
     LanguageSelected(LanguageIdentifier),
+    UiScaleChanged(f32),
     OpenRomsFolder,
     RescanRoms,
+    Next,
+    Back,
 }
 
-/// Welcome-screen state: just the in-progress nickname draft until
-/// the user hits Continue, at which point App copies it into
-/// `config.nickname` and the welcome screen is never shown again.
+/// The setup screen's pages, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Intro,
+    Roms,
+    Nickname,
+}
+
+impl Page {
+    const ALL: [Page; 3] = [Page::Intro, Page::Roms, Page::Nickname];
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|&p| p == self).unwrap_or(0)
+    }
+
+    pub fn next(self) -> Self {
+        Self::ALL.get(self.index() + 1).copied().unwrap_or(self)
+    }
+
+    pub fn back(self) -> Self {
+        self.index().checked_sub(1).map_or(self, |i| Self::ALL[i])
+    }
+}
+
+/// Setup-screen state: the page shown and the in-progress nickname
+/// draft until the user hits Finish, at which point App copies it into
+/// `config.nickname` and the screen isn't shown again (unless Settings'
+/// "Show first launch screen" brings it back).
 #[derive(Default)]
 pub struct State {
+    pub page: Page,
     pub nickname_draft: String,
 }
 
 impl State {
     pub fn from_nickname(nickname: Option<&str>) -> Self {
         Self {
+            page: Page::Intro,
             nickname_draft: nickname.unwrap_or_default().to_string(),
         }
+    }
+
+    /// Whether Next may leave `page`: the ROM page needs one SF3 ROM.
+    pub fn can_leave(page: Page, roms: RomChecklist) -> bool {
+        page != Page::Roms || roms.can_play()
     }
 
     /// Returns Some(trimmed_nickname) if the user finalized the
@@ -58,7 +95,7 @@ pub struct RomChecklist {
 }
 
 impl RomChecklist {
-    fn can_play(&self) -> bool {
+    pub fn can_play(&self) -> bool {
         self.black_ace || self.red_joker
     }
 
@@ -75,16 +112,17 @@ fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
     }
 }
 
-/// Two-step welcome: drop ROMs in the data folder, then pick a
-/// nickname. Mirrors the legacy app's `gui/welcome.rs` layout —
-/// language picker at top, step rows with status glyphs, gated
-/// Continue button.
+/// The first-launch setup screen, one page at a time: an introduction
+/// (with the UI scale), the ROMs, then the nickname. The title,
+/// language picker and page indicator stay on top of every page, the
+/// Back / Next (Finish) buttons at the bottom.
 pub fn view<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
     roms: RomChecklist,
     roms_path: &std::path::Path,
     rescanning: bool,
+    ui_scale: f32,
 ) -> Element<'a, Message> {
     let has_roms = roms.can_play();
 
@@ -111,7 +149,32 @@ pub fn view<'a>(
             .align_y(Alignment::Center)
     };
 
-    // Step 1 — ROMs.
+    // Introduction, with the UI scale picker beside its advice.
+    let scale_options: Vec<widgets::Choice<f32>> = crate::tabs::settings::UI_SCALE_PRESETS
+        .iter()
+        .copied()
+        .map(crate::tabs::settings::ui_scale_choice)
+        .collect();
+    let scale_selected = scale_options
+        .iter()
+        .find(|c| (c.value - ui_scale).abs() < f32::EPSILON)
+        .cloned();
+    let intro_block = column![
+        text(t!(lang, "welcome-step-intro")).size(TEXT_TITLE),
+        text(t!(lang, "welcome-intro-description")).size(TEXT_BODY),
+        text(t!(lang, "welcome-intro-display"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        labeled::<Message>(
+            t!(lang, "settings-ui-scale"),
+            widgets::picker(scale_options, scale_selected, |c: widgets::Choice<f32>| {
+                Message::UiScaleChanged(c.value)
+            }),
+        ),
+    ]
+    .spacing(6);
+
+    // ROMs.
     let mut roms_block = column![
         step_header(has_roms, t!(lang, "welcome-step-roms")),
         text(t!(lang, "welcome-step-roms-description"))
@@ -203,17 +266,16 @@ pub fn view<'a>(
                 .style(warning_text_style),
         );
     }
-
-    // Step 2 — nickname. Gated until at least one ROM is detected.
-    let can_continue = has_roms && !state.nickname_draft.trim().is_empty();
-    let mut continue_btn = button(text(t!(lang, "welcome-continue"))).padding(STANDARD_PADDING);
-    if can_continue {
-        continue_btn = continue_btn.style(widgets::primary_button).on_press(Message::Continue);
-    } else {
-        continue_btn = continue_btn.style(widgets::neutral);
+    if !has_roms {
+        roms_block = roms_block.push(
+            text(t!(lang, "welcome-roms-needed"))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        );
     }
 
-    let mut nickname_block = column![
+    // Nickname.
+    let nickname_block = column![
         step_header(
             !state.nickname_draft.trim().is_empty(),
             t!(lang, "welcome-step-nickname")
@@ -232,14 +294,61 @@ pub fn view<'a>(
         ),
     ]
     .spacing(6);
-    if !has_roms {
-        nickname_block = nickname_block.push(
-            text(t!(lang, "welcome-roms-needed"))
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
+
+    let page: Element<'a, Message> = match state.page {
+        Page::Intro => intro_block.into(),
+        Page::Roms => roms_block.into(),
+        Page::Nickname => nickname_block.into(),
+    };
+
+    // Page indicator: the current page's number in the accent color,
+    // the others muted.
+    let indicator = Page::ALL
+        .iter()
+        .enumerate()
+        .fold(row![].spacing(10), |r, (i, &p)| {
+            let current = p == state.page;
+            r.push(
+                text(format!("{}", i + 1))
+                    .size(TEXT_BODY)
+                    .style(if current {
+                        accent_text_style as fn(&iced::Theme) -> iced::widget::text::Style
+                    } else {
+                        widgets::muted_text_style
+                    }),
+            )
+        });
+
+    // Back (not on the first page) and Next, or Finish on the last.
+    let last = state.page == Page::Nickname;
+    let forward_enabled = if last {
+        !state.nickname_draft.trim().is_empty() && roms.can_play()
+    } else {
+        State::can_leave(state.page, roms)
+    };
+    let mut forward = button(text(if last {
+        t!(lang, "welcome-finish")
+    } else {
+        t!(lang, "welcome-next")
+    }))
+    .padding(STANDARD_PADDING);
+    forward = if forward_enabled {
+        forward
+            .style(widgets::primary_button)
+            .on_press(if last { Message::Continue } else { Message::Next })
+    } else {
+        forward.style(widgets::neutral)
+    };
+    let mut nav = row![].spacing(8).align_y(Alignment::Center);
+    if state.page != Page::Intro {
+        nav = nav.push(
+            button(text(t!(lang, "welcome-back")))
+                .padding(STANDARD_PADDING)
+                .style(widgets::neutral)
+                .on_press(Message::Back),
         );
     }
-    nickname_block = nickname_block.push(Space::new().height(8)).push(continue_btn);
+    nav = nav.push(Space::new().width(Fill)).push(forward);
 
     container(
         column![
@@ -252,10 +361,11 @@ pub fn view<'a>(
             text(t!(lang, "welcome-subtitle"))
                 .size(TEXT_BODY)
                 .style(widgets::muted_text_style),
+            indicator,
             Space::new().height(16),
-            roms_block,
+            page,
             Space::new().height(20),
-            nickname_block,
+            nav,
         ]
         .spacing(8)
         .align_x(Alignment::Start)
@@ -264,4 +374,11 @@ pub fn view<'a>(
     )
     .center(Fill)
     .into()
+}
+
+/// The theme's accent color, for the current page's number.
+fn accent_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(theme.palette().primary),
+    }
 }

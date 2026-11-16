@@ -121,7 +121,6 @@ settings-hide-emulator-border = Скрыть рамку эмулятора
 
 # Auto Battle Data editor
 welcome-open-folder = Открыть папку
-welcome-continue = Я Готов!
 discord-presence-looking = Поиск матча
 discord-presence-in-single-player = В одиночной игре
 discord-presence-in-lobby = В лобби
@@ -395,6 +394,12 @@ updater-ready-to-update = Обновление загружено и готов�
 updater-update-now = Обновить сейчас
 welcome-title = Добро пожаловать в Sango!
 welcome-subtitle = Осталось пару шагов до начала игры.
+welcome-step-intro = Введение
+welcome-intro-description = Sango — сетевая игра с откатом (rollback) для Mega Man Star Force 3 / Ryuusei no Rockman 3 с редактором сохранений.
+welcome-intro-display = Sango лучше всего смотрится на экране 1920×1080 с масштабом интерфейса 125%. Масштаб можно изменить здесь или позже в настройках.
+welcome-next = Далее
+welcome-back = Назад
+welcome-finish = Готово
 welcome-step-roms = Добавьте свои ROM
 welcome-step-roms-description = Поместите ваши файлы .nds от Mega Man Star Force / Ryuusei no Rockman в:
 welcome-rom-sf3-black-ace = Star Force 3 / Ryuusei no Rockman 3: Black Ace

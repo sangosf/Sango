@@ -121,7 +121,6 @@ settings-hide-emulator-border = Ẩn viền giả lập
 
 # Auto Battle Data editor
 welcome-open-folder = Mở thư mục
-welcome-continue = Đã xong!
 discord-presence-looking = Đang tìm trận
 discord-presence-in-single-player = Trong chế độ 1 người chơi
 discord-presence-in-lobby = Trong hàng chờ
@@ -387,6 +386,12 @@ updater-ready-to-update = Đã tải xong, sẵn sàng cài.
 updater-update-now = Cập nhật ngay
 welcome-title = Chào mừng đến với Sango!
 welcome-subtitle = Còn vài bước nữa trước khi bạn bắt đầu chơi.
+welcome-step-intro = Giới thiệu
+welcome-intro-description = Sango là netplay rollback cho Mega Man Star Force 3 / Ryuusei no Rockman 3, kèm trình chỉnh sửa save.
+welcome-intro-display = Sango hiển thị tốt nhất trên màn hình 1920×1080 với tỉ lệ giao diện 125%. Bạn có thể đổi tỉ lệ giao diện ở đây hoặc sau trong Cài đặt.
+welcome-next = Tiếp
+welcome-back = Quay lại
+welcome-finish = Hoàn tất
 welcome-step-roms = Thêm ROM của bạn
 welcome-step-roms-description = Đặt các tệp .nds Mega Man Star Force / Ryuusei no Rockman của bạn vào:
 welcome-rom-sf3-black-ace = Star Force 3 / Ryuusei no Rockman 3: Black Ace

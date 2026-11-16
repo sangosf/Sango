@@ -17,6 +17,8 @@ mod audio;
 mod bindings;
 mod general;
 mod graphics;
+/// The UI scale dropdown's choices, shared with the first-launch screen.
+pub(crate) use graphics::{ui_scale_choice, UI_SCALE_PRESETS};
 mod netplay;
 use about::settings_about;
 pub use about::AboutMarkdown;
