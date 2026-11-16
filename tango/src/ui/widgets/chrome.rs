@@ -113,13 +113,14 @@ pub fn body_surface(theme: &Theme) -> iced::widget::container::Style {
 
 /// The cyberworld backdrop — the Legacy Collection's PET menu
 /// background, drawn instead of shipped as a bitmap: a vertical
-/// wash that's lit at the top and falls toward black, two big
-/// soft ring clusters (the de-focused "net" circles behind BNLC's
-/// menus), a dashed orbit ring, and a loose scatter of hexagons.
-/// Static — no animation — and cached; the geometry only
-/// re-tessellates when the canvas resizes or the theme flips.
+/// wash that's lit at the top and falls toward black, five star
+/// patterns from the SF1 bosses' constellations (a fresh pick each
+/// launch, see [`super::constellations::picks`]), and a loose
+/// scatter of hexagons. Static — no animation — and cached; the
+/// geometry only re-tessellates when the canvas resizes or the
+/// theme flips.
 pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
-    use iced::widget::canvas::{self, gradient, Canvas, LineDash, Path, Stroke, Style};
+    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
     struct Backdrop;
@@ -180,53 +181,59 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                         .add_stop(1.0, mix(bg, iced::Color::BLACK, if dark { 0.28 } else { 0.06 })),
                 );
 
-                // One "net ring" cluster: a fat blurry-reading band
-                // (low alpha, huge stroke), a mid ring, a crisp thin
-                // rim, and a dashed orbit — the de-focused circle
-                // stacks behind every BNLC menu.
-                let cluster = |frame: &mut canvas::Frame, c: Point, s: f32, boost: f32| {
+                // SF1 boss constellations: stick-figure lines with a
+                // dot per star, sized by magnitude, the brightest
+                // ones haloed. Five slots in the spots the old ring
+                // clusters held, clear of the hexes, traces and the
+                // honeycomb; which constellation lands where is
+                // picked once per launch.
+                let sky = |frame: &mut canvas::Frame, c: &super::constellations::Constellation, at: Point, s: f32, boost: f32| {
                     let g = |a: f32| glow(a * boost);
-                    frame.fill(&Path::circle(c, s * 0.20), g(0.05));
+                    let pts: Vec<(Point, f32)> = super::constellations::projected(c)
+                        .into_iter()
+                        .map(|(x, y, mag)| (Point::new(at.x + x * s, at.y + y * s), mag))
+                        .collect();
+                    let lines = Path::new(|b| {
+                        for &(a, z) in c.lines {
+                            b.move_to(pts[a as usize].0);
+                            b.line_to(pts[z as usize].0);
+                        }
+                    });
                     frame.stroke(
-                        &Path::circle(c, s * 0.46),
-                        Stroke {
-                            style: Style::Solid(g(0.05)),
-                            width: s * 0.16,
-                            ..Stroke::default()
-                        },
-                    );
-                    frame.stroke(
-                        &Path::circle(c, s * 0.62),
-                        Stroke {
-                            style: Style::Solid(g(0.08)),
-                            width: s * 0.05,
-                            ..Stroke::default()
-                        },
-                    );
-                    frame.stroke(
-                        &Path::circle(c, s * 0.72),
+                        &lines,
                         Stroke {
                             style: Style::Solid(g(0.16)),
-                            width: 1.5,
+                            width: 1.2,
                             ..Stroke::default()
                         },
                     );
-                    frame.stroke(
-                        &Path::circle(c, s * 0.54),
-                        Stroke {
-                            style: Style::Solid(g(0.13)),
-                            width: 2.0,
-                            line_dash: LineDash {
-                                segments: &[18.0, 12.0],
-                                offset: 0,
-                            },
-                            ..Stroke::default()
-                        },
-                    );
+                    for &(p, mag) in &pts {
+                        let r = (3.4 - 0.5 * mag).clamp(1.2, 3.4);
+                        if mag < 2.2 {
+                            frame.fill(&Path::circle(p, r * 4.0), g(0.04));
+                            frame.stroke(
+                                &Path::circle(p, r * 2.4),
+                                Stroke {
+                                    style: Style::Solid(g(0.12)),
+                                    width: 1.0,
+                                    ..Stroke::default()
+                                },
+                            );
+                        }
+                        frame.fill(&Path::circle(p, r), g(0.45));
+                    }
                 };
-                cluster(frame, Point::new(w * 0.16, h * 0.40), h * 0.85, 1.0);
-                cluster(frame, Point::new(w * 0.88, h * 0.74), h * 0.55, 0.8);
-                cluster(frame, Point::new(w * 0.60, h * 0.08), h * 0.30, 0.6);
+                let slots = [
+                    (Point::new(w * 0.15, h * 0.36), h * 0.40, 1.0),
+                    (Point::new(w * 0.86, h * 0.62), h * 0.34, 0.9),
+                    (Point::new(w * 0.45, h * 0.20), h * 0.22, 0.7),
+                    (Point::new(w * 0.34, h * 0.78), h * 0.24, 0.75),
+                    (Point::new(w * 0.70, h * 0.40), h * 0.26, 0.8),
+                ];
+                let all = super::constellations::ALL;
+                for (&i, &(at, s, boost)) in super::constellations::picks(slots.len()).iter().zip(&slots) {
+                    sky(frame, &all[i], at, s, boost);
+                }
 
                 // Hexagon drift — the collection's other signature
                 // motif, scattered loosely toward the corners the

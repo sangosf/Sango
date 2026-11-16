@@ -16,6 +16,8 @@ use sweeten::widget::{column, row};
 mod chrome;
 pub use chrome::*;
 
+mod constellations;
+
 mod match_graph;
 pub use match_graph::*;
 
