@@ -282,8 +282,8 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 let glow = move |a: f32| iced::Color { a: a * lvl, ..primary };
 
                 // Heartbeat traces, after the MMSF2 title screen's
-                // EM wave: each runs in from a window edge (a dotted
-                // lead-in, then solid), flat, one beat — down, up to
+                // EM wave: each runs solid in from a window edge,
+                // flat, one beat — down, up to
                 // a tall peak, down past the baseline, back up — then
                 // flat again to a glowing node dot. Every diagonal
                 // has the same steepness, like a monitor trace. Two
@@ -295,16 +295,15 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                     const SLOPE: f32 = 2.4;
                     const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
                     let x_at = |d: f32| if dir > 0.0 { d } else { w - d };
-                    let dots_end = w * 0.05;
-                    let beat_at = w * 0.10;
-                    let mut pts = vec![Point::new(x_at(dots_end), y), Point::new(x_at(beat_at), y)];
+                    let beat_at = w * 0.04;
+                    let mut pts = vec![Point::new(x_at(0.0), y), Point::new(x_at(beat_at), y)];
                     let (mut d, mut lift) = (beat_at, 0.0);
                     for rise in STEPS {
                         d += rise.abs() * amp / SLOPE;
                         lift += rise;
                         pts.push(Point::new(x_at(d), y - lift * amp));
                     }
-                    let end = Point::new(x_at(d + w * 0.09), y);
+                    let end = Point::new(x_at(d + w * 0.05), y);
                     pts.push(end);
                     let line = Path::new(|b| {
                         b.move_to(pts[0]);
@@ -322,14 +321,6 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                                 ..Stroke::default()
                             },
                         );
-                    }
-                    // Dotted lead-in from the edge, brightening
-                    // toward the solid run.
-                    let mut x = 2.0;
-                    while x < dots_end {
-                        let t = x / dots_end;
-                        frame.fill_rectangle(Point::new(x_at(x) - 1.0, y - 1.0), iced::Size::new(2.0, 2.0), glow(a * (0.2 + 0.6 * t)));
-                        x += 5.0;
                     }
                     frame.fill(&Path::circle(end, amp * 0.22), glow(a * 0.25));
                     frame.fill(&Path::circle(end, 3.5), glow((a * 2.2).min(1.0)));
