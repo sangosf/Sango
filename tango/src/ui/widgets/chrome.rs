@@ -364,10 +364,10 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 }
 
 /// The header's heartbeat trace (in place of the old hexagon
-/// burst): the backdrop's EM-wave beat, repeated — a flat lead-in,
-/// four beats of different heights, every diagonal at the same
-/// steepness, bright on the left and fading toward the right, ending
-/// in a node dot. Decorative only; `height` pins the canvas so it
+/// burst): the backdrop's EM-wave beat, twice — a flat lead-in, a
+/// tall beat and a smaller one, every diagonal at the same
+/// steepness, bright on the left and fading out to nothing on the
+/// right. Decorative only; `height` pins the canvas so it
 /// slots into the nav row without affecting the strip's height.
 pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
@@ -379,10 +379,10 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     /// down, up to the peak, down past the baseline, back up.
     const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
     /// Each beat's amplitude as a fraction of the tallest.
-    const BEATS: [f32; 4] = [1.0, 0.7, 0.9, 0.55];
+    const BEATS: [f32; 2] = [1.0, 0.65];
     const LEAD: f32 = 8.0;
-    const GAP: f32 = 9.0;
-    const TAIL: f32 = 16.0;
+    const GAP: f32 = 14.0;
+    const TAIL: f32 = 36.0;
 
     fn amp_max(height: f32) -> f32 {
         // Peak sits 1.4 amp above the baseline: keep it inside.
@@ -435,15 +435,19 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
                     b.line_to(*p);
                 }
             });
+            // Full strength through the beats, then out to zero
+            // along the tail.
+            let tail_from = (x / end.x).clamp(0.0, 1.0);
             let fade = |a0: f32, a1: f32| {
                 gradient::Linear::new(Point::new(0.0, cy), end)
                     .add_stop(0.0, iced::Color { a: a0, ..primary })
-                    .add_stop(1.0, iced::Color { a: a1, ..primary })
+                    .add_stop(tail_from, iced::Color { a: a1, ..primary })
+                    .add_stop(1.0, iced::Color { a: 0.0, ..primary })
             };
             frame.stroke(
                 &line,
                 Stroke {
-                    style: Style::Gradient(fade(0.22, 0.08).into()),
+                    style: Style::Gradient(fade(0.22, 0.14).into()),
                     width: 5.0,
                     line_join: canvas::LineJoin::Round,
                     ..Stroke::default()
@@ -452,14 +456,12 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
             frame.stroke(
                 &line,
                 Stroke {
-                    style: Style::Gradient(fade(0.95, 0.40).into()),
+                    style: Style::Gradient(fade(0.95, 0.70).into()),
                     width: 1.5,
                     line_join: canvas::LineJoin::Round,
                     ..Stroke::default()
                 },
             );
-            frame.fill(&Path::circle(end, 4.5), iced::Color { a: 0.15, ..primary });
-            frame.fill(&Path::circle(end, 2.2), iced::Color { a: 0.85, ..primary });
 
             vec![frame.into_geometry()]
         }
