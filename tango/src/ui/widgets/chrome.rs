@@ -364,9 +364,9 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 }
 
 /// The header's heartbeat trace (in place of the old hexagon
-/// burst): the backdrop's EM-wave beat, twice — a flat lead-in, a
-/// tall beat and a smaller one, every diagonal at the same
-/// steepness. Laid out right to left: bright at the right (next to
+/// burst): the backdrop's EM-wave beat, once — a flat lead-in, one
+/// continuous spike (dip, peak, dip: three vertices), every diagonal
+/// at the same steepness. Laid out right to left: bright at the right (next to
 /// the utility tabs), the tail fading out to nothing on the left. Decorative only; `height` pins the canvas so it
 /// slots into the nav row without affecting the strip's height.
 pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
@@ -379,7 +379,7 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     /// down, up to the peak, down past the baseline, back up.
     const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
     /// Each beat's amplitude as a fraction of the tallest.
-    const BEATS: [f32; 2] = [1.0, 0.65];
+    const BEATS: [f32; 1] = [1.0];
     const LEAD: f32 = 8.0;
     const GAP: f32 = 14.0;
     const TAIL: f32 = 36.0;
