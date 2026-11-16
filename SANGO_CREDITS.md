@@ -1,35 +1,31 @@
-[Tango](https://tango.n1gp.net) would not be a reality without the work of the many people who have helped make this possible.
+[Sango](https://TBA) would not be a reality without the work of the many people who have helped make this possible.
 
 ## Development
 
-- Emulation: [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)
-- Reverse engineering: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)
-- 100% saves: [ore4545](https://github.com/ore4545)
-- Porting: [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)
-- Game support: [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)
-- Odds and ends: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)
-- [Countless open source projects](https://tango.n1gp.net/licenses)
+- Emulation: [Arisotura](https://github.com/Arisotura) (melonDS)
+- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RNR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)
+- 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RNR3)
+- Build presets: TBA
+- Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RNR3)
+- Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
+- [Countless open source projects](https://tango.n1gp.net/licenses) (need to change this, this page is outdated, might as well make our own)
 
-## Translation
+## Translation (TBD)
 
-- Japanese: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)
-- Mandarin (mainland China): [weenie](https://github.com/bigfarts)
-- Mandarin (Taiwan): [weenie](https://github.com/bigfarts)
-- Spanish (Latin America): [Karate_Bugman](https://twitter.com/Karate_Bugman)
-- Portuguese (Brazil): [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)
-- French (France): [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)
-- German (Germany): [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)
-- Vietnamese: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)
-- Russian (Russia): Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)
-- Dutch (Netherlands): [Virillion](https://twitter.com/Virillion)
+- TBD
 
 ## Art
 
-- Logo: [saladdammit](https://twitter.com/saladdammit)
+- Logo: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 
 ## Special thanks
 
-- Playtesting: [N1GP](https://n1gp.net)
-- #1 fan: [playerzero](https://twitter.com/Playerzero_exe)
+- Playtesting: [F-00](https://f-00.xyz), TBA
+- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Community Discord server
+- The Japanese community
+- What this project is based on: [Tango](https://github.com/tangobattle)
+- [CAPCOM](https://www.capcom.com) for creating Mega Man Star Force.
 
-And, of course, a huge thank you to [CAPCOM](https://www.capcom.com) for making Mega Man Battle Network!
+Thank you all for keeping this series alive throughout the years and for making this project possible.
+
+And last but not least, everyone that made what this project is based on possible, multiple things here apply to varying extents:
