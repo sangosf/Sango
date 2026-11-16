@@ -57,6 +57,6 @@ how to add a game or dependency.
 
 ## License
 
-GPL-3.0-or-later — see [LICENSE](LICENSE) and [CREDITS.md](CREDITS.md).
+GPL-3.0-or-later — see [LICENSE](LICENSE) and [TANGO_CREDITS.md](TANGO_CREDITS.md).
 Tango links GPL-licensed [melonDS](https://melonds.kuribo64.net/).
 The game-support crates in this repository use the same license.

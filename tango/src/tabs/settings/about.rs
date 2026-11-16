@@ -32,7 +32,7 @@ impl AboutMarkdown {
     /// Tango's credits, kept as they were (Sango is built on Tango).
     fn tango(&self) -> &iced::widget::markdown::Content {
         self.tango.get_or_init(|| {
-            iced::widget::markdown::Content::parse(&format!("# Tango\n{}", include_str!("../../../../CREDITS.md")))
+            iced::widget::markdown::Content::parse(&format!("# Tango\n{}", include_str!("../../../../TANGO_CREDITS.md")))
         })
     }
 }
