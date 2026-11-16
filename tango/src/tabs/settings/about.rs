@@ -1,26 +1,38 @@
-//! About pane: credits markdown and updater status.
+//! About pane: Sango's logo and credits, Tango's emblem and credits
+//! below them, and the updater status.
 
 use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
 use sweeten::widget::{column, row};
 
-/// Holder for the parsed-once markdown Content. Tab state field
-/// because `markdown::Content` is `!Sync` (interior mutability
-/// for incremental parsing) and the parsed Items must outlive
-/// the `Element<'_>` that `markdown::view` borrows from.
-/// `OnceCell` so the parse only runs the first time the About
-/// tab renders.
+/// Holder for the parsed-once markdown Contents (Sango's credits, then
+/// Tango's). Tab state field because `markdown::Content` is `!Sync`
+/// (interior mutability for incremental parsing) and the parsed Items
+/// must outlive the `Element<'_>` that `markdown::view` borrows from.
+/// `OnceCell` so each parse only runs the first time the About tab
+/// renders.
 #[derive(Default)]
-pub struct AboutMarkdown(std::cell::OnceCell<iced::widget::markdown::Content>);
+pub struct AboutMarkdown {
+    sango: std::cell::OnceCell<iced::widget::markdown::Content>,
+    tango: std::cell::OnceCell<iced::widget::markdown::Content>,
+}
 
 impl AboutMarkdown {
-    fn content(&self) -> &iced::widget::markdown::Content {
-        self.0.get_or_init(|| {
+    /// Sango's own credits, headed by its version.
+    fn sango(&self) -> &iced::widget::markdown::Content {
+        self.sango.get_or_init(|| {
             iced::widget::markdown::Content::parse(&format!(
                 "# Sango {}\n{}",
                 env!("CARGO_PKG_VERSION"),
-                include_str!("../../../../CREDITS.md")
+                include_str!("../../../../SANGO_CREDITS.md")
             ))
+        })
+    }
+
+    /// Tango's credits, kept as they were (Sango is built on Tango).
+    fn tango(&self) -> &iced::widget::markdown::Content {
+        self.tango.get_or_init(|| {
+            iced::widget::markdown::Content::parse(&format!("# Tango\n{}", include_str!("../../../../CREDITS.md")))
         })
     }
 }
@@ -35,6 +47,10 @@ pub(super) fn settings_about<'a>(
     use iced::widget::markdown;
     use std::sync::LazyLock;
 
+    static LOGO: LazyLock<Handle> = LazyLock::new(|| {
+        let raw: &'static [u8] = include_bytes!("../../icon.png");
+        Handle::from_bytes(raw)
+    });
     static EMBLEM: LazyLock<Handle> = LazyLock::new(|| {
         let raw: &'static [u8] = include_bytes!("../../emblem.png");
         Handle::from_bytes(raw)
@@ -42,9 +58,11 @@ pub(super) fn settings_about<'a>(
 
     let _ = lang; // about screen is English-only, matching legacy.
 
-    let emblem = iced::widget::container(Image::new(EMBLEM.clone()).width(Length::Fixed(200.0)))
-        .width(Fill)
-        .align_x(iced::alignment::Horizontal::Center);
+    let centered = |handle: &Handle| {
+        iced::widget::container(Image::new(handle.clone()).width(Length::Fixed(200.0)))
+            .width(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+    };
 
     // Pull the live Theme from the same `crate::ui::theme::theme_for` the
     // App's theme callback uses — keeps link color in sync with
@@ -54,11 +72,17 @@ pub(super) fn settings_about<'a>(
     let theme = crate::ui::theme::theme_for(config);
     let style = crate::ui::theme::markdown_style(&theme);
     let settings = markdown::Settings::with_text_size(TEXT_BODY, style);
-    let body: Element<'a, Message> = markdown::view(about.content().items(), settings).map(Message::OpenUrl);
+    let sango: Element<'a, Message> = markdown::view(about.sango().items(), settings).map(Message::OpenUrl);
+    let tango: Element<'a, Message> = markdown::view(about.tango().items(), settings).map(Message::OpenUrl);
 
+    // Sango's logo and credits first, then Tango's (its emblem and
+    // credits, untouched) underneath.
     column![
-        emblem,
-        body,
+        centered(&LOGO),
+        sango,
+        iced::widget::Space::new().height(Length::Fixed(24.0)),
+        centered(&EMBLEM),
+        tango,
         updater_section(lang, updater_status, config.enable_updater && crate::updater::AVAILABLE)
     ]
     .spacing(12)
