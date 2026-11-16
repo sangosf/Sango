@@ -115,8 +115,8 @@ pub fn body_surface(theme: &Theme) -> iced::widget::container::Style {
 /// background, drawn instead of shipped as a bitmap: a vertical
 /// wash that's lit at the top and falls toward black, five star
 /// patterns from the SF1 bosses' constellations (a fresh pick each
-/// launch, see [`super::constellations::picks`]), a heartbeat
-/// monitor line across the middle and a few twinkle stars. Static — no
+/// launch, see [`super::constellations::picks`]), two short
+/// heartbeat traces in from the edges and a few twinkle stars. Static — no
 /// animation — and cached; the geometry only re-tessellates when
 /// the canvas resizes, the theme flips or the pick is rerolled.
 /// One constellation as the backdrop draws it: stick-figure lines
@@ -281,65 +281,61 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 
                 let glow = move |a: f32| iced::Color { a: a * lvl, ..primary };
 
-                // Heartbeat line — a monitor trace running the full
-                // width, like the EM wave across MMSF2's main menu:
-                // flat runs broken by P-QRS-T beats, fading out at
-                // both window edges. A wide faint pass under a thin
-                // bright one gives it the glow.
-                let base = h * 0.58;
-                let amp = h * 0.09;
-                let beat_w = (w * 0.07).max(48.0);
-                let beats = [0.10_f32, 0.33, 0.56, 0.79];
-                // (x along the beat 0..1, y in units of amp, up = +)
-                const BEAT: &[(f32, f32)] = &[
-                    (0.00, 0.0),
-                    (0.10, 0.12),
-                    (0.20, 0.0),
-                    (0.30, 0.0),
-                    (0.36, -0.18),
-                    (0.44, 1.0),
-                    (0.52, -0.45),
-                    (0.58, 0.0),
-                    (0.70, 0.0),
-                    (0.82, 0.22),
-                    (0.94, 0.0),
-                    (1.00, 0.0),
-                ];
-                let ecg = Path::new(|b| {
-                    b.move_to(Point::new(0.0, base));
-                    for &bx in &beats {
-                        let x0 = w * bx - beat_w / 2.0;
-                        for &(t, v) in BEAT {
-                            b.line_to(Point::new(x0 + t * beat_w, base - v * amp));
-                        }
+                // Heartbeat traces, after the MMSF2 title screen's
+                // EM wave: each runs in from a window edge (a dotted
+                // lead-in, then solid), flat, one beat — down, up to
+                // a tall peak, down past the baseline, back up — then
+                // flat again to a glowing node dot. Every diagonal
+                // has the same steepness, like a monitor trace. Two
+                // of them, short, one from each side.
+                let heartbeat = |frame: &mut canvas::Frame, y: f32, dir: f32, a: f32| {
+                    let amp = h * 0.05;
+                    // Beat steps as rises in units of amp (up = +);
+                    // every step's run is |rise| / SLOPE.
+                    const SLOPE: f32 = 2.4;
+                    const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
+                    let x_at = |d: f32| if dir > 0.0 { d } else { w - d };
+                    let dots_end = w * 0.05;
+                    let beat_at = w * 0.10;
+                    let mut pts = vec![Point::new(x_at(dots_end), y), Point::new(x_at(beat_at), y)];
+                    let (mut d, mut lift) = (beat_at, 0.0);
+                    for rise in STEPS {
+                        d += rise.abs() * amp / SLOPE;
+                        lift += rise;
+                        pts.push(Point::new(x_at(d), y - lift * amp));
                     }
-                    b.line_to(Point::new(w, base));
-                });
-                let fade = |a: f32| {
-                    gradient::Linear::new(Point::new(0.0, base), Point::new(w, base))
-                        .add_stop(0.0, glow(0.0))
-                        .add_stop(0.15, glow(a))
-                        .add_stop(0.85, glow(a))
-                        .add_stop(1.0, glow(0.0))
+                    let end = Point::new(x_at(d + w * 0.09), y);
+                    pts.push(end);
+                    let line = Path::new(|b| {
+                        b.move_to(pts[0]);
+                        for p in &pts[1..] {
+                            b.line_to(*p);
+                        }
+                    });
+                    for (width, alpha) in [(6.0, a * 0.25), (1.5, a)] {
+                        frame.stroke(
+                            &line,
+                            Stroke {
+                                style: Style::Solid(glow(alpha)),
+                                width,
+                                line_join: canvas::LineJoin::Round,
+                                ..Stroke::default()
+                            },
+                        );
+                    }
+                    // Dotted lead-in from the edge, brightening
+                    // toward the solid run.
+                    let mut x = 2.0;
+                    while x < dots_end {
+                        let t = x / dots_end;
+                        frame.fill_rectangle(Point::new(x_at(x) - 1.0, y - 1.0), iced::Size::new(2.0, 2.0), glow(a * (0.2 + 0.6 * t)));
+                        x += 5.0;
+                    }
+                    frame.fill(&Path::circle(end, amp * 0.22), glow(a * 0.25));
+                    frame.fill(&Path::circle(end, 3.5), glow((a * 2.2).min(1.0)));
                 };
-                frame.stroke(
-                    &ecg,
-                    Stroke {
-                        style: Style::Gradient(fade(0.05).into()),
-                        width: 7.0,
-                        line_join: canvas::LineJoin::Round,
-                        ..Stroke::default()
-                    },
-                );
-                frame.stroke(
-                    &ecg,
-                    Stroke {
-                        style: Style::Gradient(fade(0.22).into()),
-                        width: 1.5,
-                        line_join: canvas::LineJoin::Round,
-                        ..Stroke::default()
-                    },
-                );
+                heartbeat(frame, h * 0.66, 1.0, 0.24);
+                heartbeat(frame, h * 0.48, -1.0, 0.18);
 
                 // Twinkle stars — four-point sparkles with a soft
                 // core, scattered in the corners the constellations
