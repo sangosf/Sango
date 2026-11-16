@@ -366,9 +366,11 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 /// The header's heartbeat trace (in place of the old hexagon
 /// burst): the backdrop's EM-wave beat, once — a flat lead-in, one
 /// continuous spike (dip, peak, dip: three vertices), every diagonal
-/// at the same steepness. Laid out right to left: bright at the right (next to
-/// the utility tabs), the tail fading out to nothing on the left. Decorative only; `height` pins the canvas so it
-/// slots into the nav row without affecting the strip's height.
+/// at the same steepness. Laid out right to left: bright at the
+/// right (next to the utility tabs), the tail fading out to nothing
+/// on the left, with two twinkle stars over the tail. Decorative
+/// only; `height` pins the canvas so it slots into the nav row
+/// without affecting the strip's height.
 pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
@@ -380,9 +382,11 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
     /// Each beat's amplitude as a fraction of the tallest.
     const BEATS: [f32; 1] = [1.0];
-    const LEAD: f32 = 14.0;
+    const LEAD: f32 = 18.0;
     const GAP: f32 = 14.0;
-    const TAIL: f32 = 80.0;
+    /// Sized so the whole strip spans what the old hexagon burst did
+    /// (~170 px at the nav's 32 px height).
+    const TAIL: f32 = 123.0;
 
     fn amp_max(height: f32) -> f32 {
         // Peak sits 1.4 amp above the baseline: keep it inside.
@@ -454,7 +458,7 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
                 &line,
                 Stroke {
                     style: Style::Gradient(fade(0.22, 0.14).into()),
-                    width: 5.0,
+                    width: 6.0,
                     line_join: canvas::LineJoin::Round,
                     ..Stroke::default()
                 },
@@ -463,11 +467,34 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
                 &line,
                 Stroke {
                     style: Style::Gradient(fade(0.95, 0.70).into()),
-                    width: 1.5,
+                    width: 2.0,
                     line_join: canvas::LineJoin::Round,
                     ..Stroke::default()
                 },
             );
+
+            // Twinkle stars over the fading tail, the backdrop's
+            // four-point sparkle: one bright above the line, one
+            // small and dim below it further out.
+            let sparkle = |frame: &mut canvas::Frame, c: Point, r: f32, a: f32| {
+                let k = r * 0.22;
+                let star = Path::new(|b| {
+                    b.move_to(Point::new(c.x, c.y - r));
+                    b.line_to(Point::new(c.x + k, c.y - k));
+                    b.line_to(Point::new(c.x + r, c.y));
+                    b.line_to(Point::new(c.x + k, c.y + k));
+                    b.line_to(Point::new(c.x, c.y + r));
+                    b.line_to(Point::new(c.x - k, c.y + k));
+                    b.line_to(Point::new(c.x - r, c.y));
+                    b.line_to(Point::new(c.x - k, c.y - k));
+                    b.close();
+                });
+                frame.fill(&Path::circle(c, r * 0.9), iced::Color { a: a * 0.2, ..primary });
+                frame.fill(&star, iced::Color { a, ..primary });
+            };
+            let tail_x = |t: f32| (span - x) * t;
+            sparkle(&mut frame, Point::new(tail_x(0.55), cy - amp * 0.85), amp * 0.75, 0.9);
+            sparkle(&mut frame, Point::new(tail_x(0.25), cy + amp * 0.75), amp * 0.38, 0.45);
 
             vec![frame.into_geometry()]
         }
