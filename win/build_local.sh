@@ -1,8 +1,10 @@
 #!/bin/bash
-# Local Windows installer: packages the sango.exe the local build already
-# made (the gnullvm release build in $CARGO_TARGET_DIR/release, with the
-# ref/ melonDS and getgud patches) instead of rebuilding with MSVC like
-# win/build.sh does. For testing the installer on this PC.
+# Local Windows playtest installer. Runs the normal local build
+# ($CARGO_TARGET_DIR/release/build.sh: the gnullvm release build with the
+# ref/ melonDS and getgud patches, SF3 only) unless --no-build is given,
+# then packages that same sango.exe instead of rebuilding with MSVC like
+# win/build.sh does. A running release sango.exe is closed first so the
+# build can replace it.
 #
 # Needs: makensis (NSIS 3) and Python with mako, semver and toml.
 # Output: $CARGO_TARGET_DIR/installer/sango-x86_64-windows.exe
@@ -18,6 +20,12 @@ work="${out_dir}/work"
 makensis="makensis"
 if ! command -v makensis >/dev/null 2>&1; then
     makensis="/c/Program Files (x86)/NSIS/makensis.exe"
+fi
+
+if [ "${1:-}" != "--no-build" ]; then
+    [ -f "${release}/build.sh" ] || { echo "missing ${release}/build.sh" >&2; exit 1; }
+    taskkill //IM sango.exe //F >/dev/null 2>&1 || true
+    bash "${release}/build.sh"
 fi
 
 for f in sango.exe libc++.dll libunwind.dll; do
