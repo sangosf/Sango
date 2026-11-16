@@ -2,7 +2,7 @@
 //!
 //! Nothing here touches the link protocol: the two consoles negotiate
 //! for real over emulated local wireless. Priming is PC redirects into
-//! the game's own code, as BN5DS's and EXE OSS's are: every menu state,
+//! the game's own code: every menu state,
 //! sound and byte of the save is written by the game itself.
 //!
 //! The route, power-on to a Wave Battle: the logo and notice (timed),

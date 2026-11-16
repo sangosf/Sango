@@ -235,8 +235,8 @@ pub fn region_to_language(region: Region) -> unic_langid::LanguageIdentifier {
     }
 }
 
-/// Best-effort full display name (e.g. "Mega Man Battle Network 6:
-/// Cybeast Gregar"). Looks up the family's `variant-<variant>` string;
+/// Best-effort full display name (e.g. "Mega Man Star Force 3: Red
+/// Joker"). Looks up the family's `variant-<variant>` string;
 /// falls back to the family `name`, then to "<family> v<variant>".
 pub fn display_name(lang: &unic_langid::LanguageIdentifier, game: GameRef) -> String {
     let (family, variant) = game.family_and_variant();
@@ -245,14 +245,14 @@ pub fn display_name(lang: &unic_langid::LanguageIdentifier, game: GameRef) -> St
         .unwrap_or_else(|| format!("{family} v{variant}"))
 }
 
-/// Short tag (e.g. "BN6") via the family's `short` string; falls back to
+/// Short tag (e.g. "SF3") via the family's `short` string; falls back to
 /// `<family> v<variant>` so unknowns still produce something identifying.
 pub fn short_name(lang: &unic_langid::LanguageIdentifier, game: GameRef) -> String {
     let (family, variant) = game.family_and_variant();
     family_str(family, lang, "short").unwrap_or_else(|| format!("{family} v{variant}"))
 }
 
-/// Short *variant* tag (e.g. "White", "Blue Moon") via the family's
+/// Short *variant* tag (e.g. "Red Joker", "Black Ace") via the family's
 /// `variant-<variant>-short` string — the bare color/team name without
 /// the series title, for disambiguating saves/templates within a family.
 /// Falls back to the family short tag for single-variant families.
@@ -262,7 +262,7 @@ pub fn variant_short_name(lang: &unic_langid::LanguageIdentifier, game: GameRef)
 }
 
 /// Localized match-type label for a (mode, subtype) pair (e.g.
-/// "Single" / "Triple" / "Lightweight"). Falls back to "M.S" for
+/// "Single" / "Triple"). Falls back to "M.S" for
 /// pairs the locale doesn't name.
 pub fn match_type_name(
     lang: &unic_langid::LanguageIdentifier,
@@ -274,8 +274,8 @@ pub fn match_type_name(
         .unwrap_or_else(|| format!("{match_type}.{match_subtype}"))
 }
 
-/// All registered games belonging to a family (e.g. "bn3" → US White + US
-/// Blue). The family string is region-specific (`exe3` JP vs `bn3` US
+/// All registered games belonging to a family (e.g. "sf3" → US Red Joker +
+/// US Black Ace). The family string is region-specific (`rnr3` JP vs `sf3` US
 /// are distinct families), so the members differ only by color variant.
 /// The other variant of a two-variant family (Red Joker for Black Ace),
 /// `None` for a family of one or of more than two.
@@ -293,7 +293,7 @@ pub fn games_in_family(family: &str) -> impl Iterator<Item = GameRef> + '_ {
         .filter(move |g| g.family_and_variant().0 == family)
 }
 
-/// Best-effort family display name (e.g. "Mega Man Battle Network 3") via
+/// Best-effort family display name (e.g. "Mega Man Star Force 3") via
 /// the family's `name` string; falls back to the raw family string.
 pub fn family_display_name(lang: &unic_langid::LanguageIdentifier, family: &str) -> String {
     family_str(family, lang, "name").unwrap_or_else(|| family.to_string())

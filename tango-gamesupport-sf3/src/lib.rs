@@ -5,8 +5,8 @@
 //! Battle was mapped first; the other builds are ports of the same walk
 //! (see `pvp::priming`'s layouts).
 //!
-//! Netplay runs on melonDS the way BN5DS's and EXE OSS's does: two
-//! emulated DSes talking over emulated local wireless, with the pair as
+//! Netplay runs on melonDS: two emulated DSes talking over emulated
+//! local wireless, with the pair as
 //! the rollback unit. The game runs its real DS Wireless Play protocol,
 //! so a Wave Battle behaves exactly as it does on hardware.
 

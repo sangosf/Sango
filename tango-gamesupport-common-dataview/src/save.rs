@@ -13,8 +13,8 @@ where
 
 /// `Any`-upcast, blanket-implemented for every concrete type so trait
 /// objects ([`Save`], [`crate::rom::Assets`]) can be downcast to their
-/// game's concrete type. This is how game-specific model surface (BN4's
-/// patch cards, BN3's styles) stays out of the shared traits: the
+/// game's concrete type. This is how game-specific model surface (Star
+/// Force 3's Brothers, abilities, Noise Cards) stays out of the shared traits: the
 /// game's own UI crate downcasts and uses the concrete API.
 ///
 /// Careful with boxes: the blanket impl covers `Box<dyn Save>` itself

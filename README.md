@@ -1,6 +1,6 @@
 # Tango
 
-Tango provides rollback netplay for Mega Man Battle Network, with desktop
+Sango provides rollback netplay for Mega Man Star Force 3, with desktop
 and browser frontends, save editors, and replay playback and video export.
 
 ## Build and run
@@ -18,7 +18,7 @@ The desktop app enables all supported games by default. For a build with
 only one game, disable the defaults explicitly:
 
 ```sh
-cargo run --release --bin sango --no-default-features --features gamesupport-bn6
+cargo run --release --bin sango --no-default-features --features gamesupport-sf3
 ```
 
 Use `cargo build --release --bin sango` to build without launching.

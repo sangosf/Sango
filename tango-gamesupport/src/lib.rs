@@ -154,8 +154,8 @@ pub struct Game {
     /// The [`Family`] this game is a variant of — the back half of the
     /// families-own-their-games link, so anything holding a [`GameRef`]
     /// can reach its siblings (the other color version) without a
-    /// registry to search. Its id is region-specific (`exe3` JP vs
-    /// `bn3` US).
+    /// registry to search. Its id is region-specific (`rnr3` JP vs
+    /// `sf3` US).
     pub family: &'static Family,
     /// Which variant of [`family`](Self::family) this is, e.g. 0 for
     /// Gregar and 1 for Falzar.
@@ -261,20 +261,20 @@ impl std::fmt::Debug for Game {
 /// A reference to a registered game. Cheap to copy and used as a map key.
 pub type GameRef = &'static Game;
 
-/// A game family — a region/title grouping (e.g. `"bn6"` / `"exe6"`) that
+/// A game family — a region/title grouping (e.g. `"sf3"` / `"rnr3"`) that
 /// owns its variant [`Game`]s and its localized strings. Each
 /// `tango-gamesupport-<game>` crate exports its families as `FAMILIES`;
 /// the app aggregates those into the single registry and the game-name
 /// localizer, so games and their translations stay together and are
 /// enabled by one feature.
 pub struct Family {
-    /// Family id, e.g. `"bn6"` / `"exe6"`. Equal to the `family` field of
+    /// Family id, e.g. `"sf3"` / `"rnr3"`. Equal to the `family` field of
     /// every game in [`games`](Self::games).
     pub id: &'static str,
     /// The variants in this family (its `Game` registrations).
     pub games: &'static [GameRef],
     /// Length-per-mode list. Entry `i` is how many subtypes mode `i` has —
-    /// e.g. BN6 is `[1, 1]`. Drives the match-type pick_list in the lobby.
+    /// e.g. `[1, 1]` for two modes with one subtype each. Drives the match-type pick_list in the lobby.
     ///
     /// A family property, not a per-version one: the two versions of a
     /// family offer the same modes, and the lobby's picker is offered

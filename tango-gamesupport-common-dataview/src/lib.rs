@@ -1,8 +1,7 @@
 //! The save/ROM dataview substrate — formerly the public
 //! `tango-dataview` crate. The traits every game crate's `dataview`
 //! module implements (`save::Save`, `rom::Assets`) plus the shared
-//! derived views (navicust composition, auto-battle data, msg
-//! decoding). No UI dependencies anywhere below this crate, so headless
+//! helpers (msg decoding, NDS images). No UI dependencies anywhere below this crate, so headless
 //! game builds (pvp probes, engine hosts) get save parsing with no UI
 //! toolkit linked.
 //!

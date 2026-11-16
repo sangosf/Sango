@@ -33,7 +33,7 @@ pub struct Config {
 
     pub last_game: Option<(String, u8)>,
     /// Last selected game *family* (region-specific gamedb family string,
-    /// e.g. `"bn3"`). The family drives the picker; the concrete game is
+    /// e.g. `"sf3"`). The family drives the picker; the concrete game is
     /// re-derived from the chosen save. Persisted separately from
     /// `last_game` so a family selected with no owned ROM still restores.
     #[serde(default)]

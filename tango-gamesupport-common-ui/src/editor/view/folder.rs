@@ -1292,8 +1292,8 @@ pub fn chip_popover_with_issue<'a, M: 'a>(
 }
 
 /// Shared artwork/description popover with the save editor's standard plain
-/// red legality dot. Chips, patch cards, NaviCust parts, and BCC deck cards all
-/// use this so every red subject explains itself the same way on hover.
+/// red legality dot. Every editor row uses this so every red subject explains
+/// itself the same way on hover.
 pub fn detail_popover_with_issue<'a, M: 'a>(
     inner: Element<'a, M>,
     image_handle: Option<(u32, u32, iced_image::Handle)>,
@@ -1317,7 +1317,7 @@ pub fn detail_popover_with_issue<'a, M: 'a>(
     if let Some(desc) = description {
         // One text widget per line: a single widget can swallow the
         // newlines depending on shaping, and a description's line
-        // breaks are authored (BCC's card text).
+        // breaks are authored.
         for line in desc.lines() {
             tip = tip.push(text(line.to_string()).size(TEXT_CAPTION));
         }

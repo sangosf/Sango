@@ -50,8 +50,7 @@ pub fn edit_choice<'a>(
         .into()
 }
 
-/// The filter box + sort picker strip shared by all four editor library
-/// panes (folder, navicust palette, patch cards, auto battle data).
+/// The filter box + sort picker strip shared by the editor library panes.
 /// A one-line field for a game's own editor: `value` is what the save
 /// holds now, and each keystroke goes straight to `on_input`, so there is
 /// no draft state to keep.
@@ -278,8 +277,7 @@ pub fn editor_panes<'a>(left: Element<'a, Action>, right: Element<'a, Action>) -
 }
 
 /// The red "Clear" button atop every save-editor pane — identical across the
-/// folder / navicust / patch-card / auto-battle-data panes apart from the
-/// action it fires.
+/// panes apart from the action it fires.
 pub fn clear_all_button<'a>(lang: &LanguageIdentifier, action: Action) -> Element<'a, Action> {
     crate::widgets::labeled_icon_button(
         lucide_icons::Icon::Trash2,
@@ -291,9 +289,8 @@ pub fn clear_all_button<'a>(lang: &LanguageIdentifier, action: Action) -> Elemen
 }
 
 /// Standard editor-pane header chrome: a body-size title, any inline stat
-/// captions (`extras`), a flexible spacer, then the clear-all button. Shared
-/// by the navicust / patch-card / auto-battle-data panes; the folder pane adds
-/// a second stats line and builds its own column.
+/// captions (`extras`), a flexible spacer, then the clear-all button. The
+/// folder pane adds a second stats line and builds its own column.
 pub fn editor_header<'a>(
     lang: &LanguageIdentifier,
     title: String,
@@ -577,10 +574,7 @@ pub fn badge<M: 'static>(label: &'static str, color: iced::Color) -> Element<'st
 }
 
 pub fn colored_badge<M: 'static>(label: String, bg: iced::Color, text_color: iced::Color) -> Element<'static, M> {
-    // Same dimensions as the NaviCust parts badges so the
-    // patch-card effect chips and the NCP parts read as
-    // family — chunkier than a chrome chip but smaller than a
-    // CTA button.
+    // Chunkier than a chrome chip but smaller than a CTA button.
     colored_badge_sized(label, bg, text_color, TEXT_BODY, [3.0, 8.0], Fill)
 }
 
@@ -602,9 +596,8 @@ pub fn colored_badge_sized<M: 'static>(
     colored_badge_sized_with_danger(label, bg, text_color, size, padding, width, false)
 }
 
-/// A colored content badge with an optional theme-aware danger border. Used
-/// for NaviCust pieces whose stored grid materialization is illegal without
-/// discarding the piece's own program color.
+/// A colored content badge with an optional theme-aware danger border, which
+/// marks it illegal without discarding its own color.
 pub fn colored_badge_sized_with_danger<M: 'static>(
     label: String,
     bg: iced::Color,

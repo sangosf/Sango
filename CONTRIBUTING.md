@@ -27,13 +27,13 @@ session drivers, and save editor together:
 
 ```sh
 cargo test --locked --lib -p tango-library \
-  --features tango-library/gamesupport-bn6 \
+  --features tango-library/gamesupport-sf3 \
   -p tango-session -p tango-gamesupport-common-ui
 cargo test --locked --lib -p tango-library \
-  --features tango-library/ui,tango-library/gamesupport-bn6
+  --features tango-library/ui,tango-library/gamesupport-sf3
 ```
 
-The first command deliberately combines headless BN6 registrations with
+The first command deliberately combines headless SF3 registrations with
 an editor consumer. `Game` and `Family` have the same shape regardless of
 UI features, so Cargo feature unification must not break this combination.
 The second checks the library's optional game-to-editor registration.
@@ -46,8 +46,8 @@ cargo test --locked --bin sango --all-features
 ```
 
 Patch integration tests start a local HTTP server and use temporary
-directories. Only tests that require BN6's registry entries are gated by
-`gamesupport-bn6`; native adapter tests are gated by `native`. The browser
+directories. Only tests that require SF3's registry entries are gated by
+`gamesupport-sf3`; native adapter tests are gated by `native`. The browser
 build is checked separately using its documented nightly toolchain.
 
 The `checks` workflow runs formatting, workspace conventions, an unused

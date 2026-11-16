@@ -4,9 +4,9 @@
 //!
 //! Everything here answers by *name* — a file's path, an overlay's id —
 //! rather than by position in the image. The distinction is load-
-//! bearing: a patched cart is routinely rebuilt outright (the BN5DS
-//! undub repacks the whole image to swap one sound archive, and every
-//! other file lands somewhere new, byte-identical but moved), and a
+//! bearing: a patched cart is routinely rebuilt outright (an undub
+//! repacks the whole image to swap one sound archive, and every other
+//! file lands somewhere new, byte-identical but moved), and a
 //! rebuild rewrites these tables because the game itself reads through
 //! them. An asset reached the way the game reaches it survives any
 //! repack; one reached at a raw image offset reads whatever happens to
@@ -56,8 +56,7 @@ impl Cart {
     }
 
     /// The whole image, for the header fields the filesystem doesn't
-    /// cover — BN5DS maps its ARM9 static image off the load
-    /// parameters at 0x20.
+    /// cover, such as the ARM9 load parameters at 0x20.
     pub fn rom(&self) -> &[u8] {
         &self.rom
     }

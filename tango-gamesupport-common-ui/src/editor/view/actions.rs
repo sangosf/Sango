@@ -24,8 +24,8 @@ pub enum Outcome {
     Training,
     /// The embedder-defined widen button was pressed.
     Widen,
-    /// Write every staged edit (folder + navicust + patch cards + auto
-    /// battle data) to the .sav on disk in one shot, first arranging the
+    /// Write every staged edit to the .sav on disk in one shot, first
+    /// arranging the
     /// game's Card Box in the order given, if any.
     Commit { box_order: Option<Vec<usize>> },
     /// Discard all staged edits, reloading the on-disk original.
