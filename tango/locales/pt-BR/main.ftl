@@ -237,20 +237,8 @@ session-results-draws = { $count ->
 }
 session-results-watch-replay = Assistir replay
 session-results-done = Concluído
-navi-style = Estilo
 save-copy = Copiar
 copied = Copiado!
-navi-id = ID do Navi
-navi-link-navi = Link Navi
-navi-buster = Buster
-navi-power-attack = Ataque poderoso
-navi-style-unset = (sem estilo)
-navicust-parts = Peças instaladas
-navicust-empty = (nenhuma instalada)
-
-# Folder editor
-
-# Navicust editor
 
 # Patch card editor
 save-empty = Este save não tem dados para esta visualização.

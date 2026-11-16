@@ -162,41 +162,7 @@ where
         None
     }
 
-    /// The BN5/BN6 patch-card list. BN4's slot-based Mod Cards are that
-    /// game's own model — its save exposes them concretely (reach it via
-    /// [`AsAny`]), not through the shared trait.
-    fn view_patch_card56s(&self) -> Option<Box<dyn PatchCard56sView + '_>> {
-        None
-    }
-
-    fn view_patch_card56s_mut(&mut self) -> Option<Box<dyn PatchCard56sViewMut + '_>> {
-        None
-    }
-
     fn view_navi(&self) -> Option<Box<dyn NaviView + '_>> {
-        None
-    }
-
-    fn view_navi_mut(&mut self) -> Option<Box<dyn NaviViewMut + '_>> {
-        None
-    }
-
-    /// The navicust customizer, or `None` when the save has no navicust —
-    /// either the game has none at all, or a link navi is equipped (see
-    /// [`NaviView`]).
-    fn view_navicust(&self) -> Option<Box<dyn NavicustView + '_>> {
-        None
-    }
-
-    fn view_navicust_mut(&mut self) -> Option<Box<dyn NavicustViewMut + '_>> {
-        None
-    }
-
-    fn view_auto_battle_data(&self) -> Option<Box<dyn AutoBattleDataView + '_>> {
-        None
-    }
-
-    fn view_auto_battle_data_mut(&mut self) -> Option<Box<dyn AutoBattleDataViewMut + '_>> {
         None
     }
 }
@@ -454,46 +420,16 @@ pub trait ChipsViewMut: ChipsView {
     fn rebuild_anticheat(&mut self);
 }
 
-#[derive(Clone, Debug, std::hash::Hash, Eq, PartialEq)]
-pub struct PatchCard {
-    pub id: usize,
-    pub enabled: bool,
-}
-
-pub trait PatchCard56sView {
-    fn count(&self) -> usize;
-    fn patch_card(&self, slot: usize) -> Option<PatchCard>;
-}
-
-pub trait PatchCard56sViewMut: PatchCard56sView {
-    fn set_count(&mut self, count: usize);
-    fn set_patch_card(&mut self, slot: usize, patch_card: PatchCard) -> bool;
-    fn rebuild_anticheat(&mut self);
-}
-
-/// The save's navi: which navi is equipped (a link navi when `navi() != 0`,
-/// the player's own navi otherwise). Deliberately its own view, separate
-/// from [`NavicustView`], so it can grow more navi-level fields without
-/// being entangled with the navicust. When a link navi is equipped the
-/// save has no editable navicust, so [`Save::view_navicust`] returns `None`.
+/// The player character (Star Force 3: Mega Man): its max HP and the
+/// folder rules the shared editor checks folders against.
 pub trait NaviView {
     fn navi(&self) -> usize;
 
-    /// The navi's base max HP — from HP Memories / leveling only, excluding
-    /// NaviCust and Mod-Code HP bonuses. For the games without a link-navi
-    /// roster (BN1–4) this is the player navi's HP.
+    /// The player's max HP.
     fn max_hp(&self, assets: &dyn crate::rom::Assets) -> u16;
 
-    /// The navi's live MegaBuster levels and B-button power attack, or `None`
-    /// for games that don't expose them. See [`NaviBusterStats`].
-    fn buster_stats(&self, _assets: &dyn crate::rom::Assets) -> Option<NaviBusterStats> {
-        None
-    }
-
-    /// The folder-construction limits for this navi — the class caps (navi/
-    /// mega/giga/dark), the per-chip copy cap, and the Regular/Tag memory
-    /// budgets. These depend on the equipped navi (its style, NaviCust, and
-    /// Patch Cards all feed in), which is why they live on the navi view.
+    /// The folder-construction limits: the class caps, the per-card copy
+    /// cap and the DEF/TAG rules.
     fn folder_limits(&self, assets: &dyn crate::rom::Assets) -> crate::save::FolderLimits;
 
     /// The limits folder `folder_idx` is built to: [`Self::folder_limits`],
@@ -502,77 +438,6 @@ pub trait NaviView {
         let _ = folder_idx;
         self.folder_limits(assets)
     }
-}
-
-/// A navi's MegaBuster loadout, as the game's MegaBuster status screen shows it.
-///
-/// `attack`/`speed`/`charge` are the displayed levels (1–5). For the player's
-/// own navi they fold in NaviCust programs and Patch Cards; a link navi reports
-/// the fixed levels from its stats block.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NaviBusterStats {
-    /// MegaBuster Attack level (1–5).
-    pub attack: u8,
-    /// MegaBuster Rapid/Speed level (1–5).
-    pub speed: u8,
-    /// MegaBuster Charge level (1–5).
-    pub charge: u8,
-    /// B-button power attack: the charged-shot attack id, or 0 for the plain
-    /// MegaBuster charge shot. Link navis carry a signature attack here.
-    pub b_power_attack: u8,
-}
-
-pub trait NaviViewMut: NaviView {
-    /// Set the equipped navi index. Returns `false` (no write) if `navi`
-    /// is out of range for this game.
-    fn set_navi(&mut self, navi: usize) -> bool;
-}
-
-#[derive(Clone, Debug, std::hash::Hash, Eq, PartialEq)]
-pub struct NavicustPart {
-    pub id: usize,
-    pub col: u8,
-    pub row: u8,
-    pub rot: u8,
-    pub compressed: bool,
-}
-
-pub trait NavicustView {
-    fn count(&self) -> usize {
-        25
-    }
-    /// The equipped style's id, for games whose navicust carries one
-    /// (BN3). The id resolves to a display name via
-    /// [`crate::rom::Assets::style_name`]; everything else about the
-    /// style system is the game's own model.
-    fn style(&self) -> Option<usize> {
-        None
-    }
-    fn size(&self) -> [usize; 2];
-    fn navicust_part(&self, i: usize) -> Option<NavicustPart>;
-    fn materialized(&self) -> crate::navicust::MaterializedNavicust;
-    fn navicust_color_bar(&self) -> Vec<Option<crate::rom::NavicustPartColor>>;
-}
-
-pub trait NavicustViewMut: NavicustView {
-    /// Write slot `i`. `None` empties the slot. Returns `false` (no
-    /// write) if `i` is out of range or the part id is invalid.
-    fn set_navicust_part(&mut self, i: usize, part: Option<NavicustPart>) -> bool;
-    fn clear_materialized(&mut self);
-    fn rebuild_materialized(&mut self, assets: &dyn crate::rom::Assets);
-}
-
-pub trait AutoBattleDataView {
-    fn chip_use_count(&self, id: usize) -> Option<usize>;
-    fn secondary_chip_use_count(&self, id: usize) -> Option<usize>;
-    fn materialized(&self) -> crate::auto_battle_data::MaterializedAutoBattleData;
-}
-
-pub trait AutoBattleDataViewMut: AutoBattleDataView {
-    fn set_chip_use_count(&mut self, id: usize, count: usize) -> bool;
-    fn set_secondary_chip_use_count(&mut self, id: usize, count: usize) -> bool;
-    fn clear_materialized(&mut self);
-    fn rebuild_materialized(&mut self, assets: &dyn crate::rom::Assets);
 }
 
 #[derive(thiserror::Error, Debug)]

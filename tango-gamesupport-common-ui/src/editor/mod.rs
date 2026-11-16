@@ -64,8 +64,8 @@ pub trait GameSaveEditor: Send + Sync {
     /// Streamer mode's Cover is owned by the shell as a full-view gate and
     /// never appears in this list.
     /// Called per frame — must stay cheap. Capability that genuinely
-    /// varies at runtime (a BN6 link navi has no navicust) is this
-    /// method's to probe; everything else should be declared statically.
+    /// varies at runtime is this method's to probe; everything else
+    /// should be declared statically.
     /// The default is [`view::standard_tabs`], which probes the shared
     /// views.
     fn tabs(&self, loaded: &OpenSave) -> Vec<Tab> {
@@ -83,9 +83,6 @@ pub trait GameSaveEditor: Send + Sync {
 
     /// A control this game puts in the editor's top bar, left of Save /
     /// Cancel: a whole-save choice, bigger than any one section's body.
-    /// BN5DS's cartridge holds two in-game files, so it offers a file
-    /// switcher there — picking one both points the editor at that file
-    /// and stages the cartridge edit that makes it the played one.
     ///
     /// Rendered only **while an edit session is open**: what it changes
     /// is an edit like any other, staged now and written on Save. A
@@ -102,13 +99,9 @@ pub trait GameSaveEditor: Send + Sync {
     /// left, the `actions` cluster (Edit / Play, or Save / Cancel while
     /// editing) on the right.
     ///
-    /// The default is the shared navi strip — the card BN5/BN6 name
-    /// their navi in, becoming the change-navi button when `edit` is
-    /// `Some`. A game whose identity is not a navi off that roster
-    /// overrides this and builds its own card instead, handing it to
-    /// [`view::navi::render_identity_strip`] so the strip stays one
-    /// strip: BN5DS names the GBA-slot cross there, and a save with no
-    /// cross is plain MegaMan, which is exactly what the slot is for.
+    /// The default is the strip with an empty card. A game builds its
+    /// own card and hands it to [`view::identity::render_identity_strip`]
+    /// (or its wrapping form) so the strip stays one strip.
     ///
     /// `editing` is whether the global edit session is open, so an
     /// override can read as a name while the view is a viewer and become
@@ -116,7 +109,7 @@ pub trait GameSaveEditor: Send + Sync {
     /// the editor's, for a strip that follows them: Star Force 3 keeps
     /// its folder pick there on the Folder tab.
     ///
-    /// [`view::navi::render_identity_strip`]: crate::editor::view::navi::render_identity_strip
+    /// [`view::identity::render_identity_strip`]: crate::editor::view::identity::render_identity_strip
     fn identity_strip<'a>(
         &self,
         lang: &'a LanguageIdentifier,
@@ -128,8 +121,8 @@ pub trait GameSaveEditor: Send + Sync {
         tab: Option<Tab>,
         state: &'a State,
     ) -> Element<'a, Action> {
-        let _ = (editing, tab, state);
-        crate::editor::view::navi::render_navi_strip(lang, loaded, edit, lead, actions)
+        let _ = (lang, loaded, edit, editing, tab, state);
+        crate::editor::view::identity::render_identity_strip(lead, iced::widget::Space::new().into(), actions)
     }
 
     /// Whether this save has something to edit that the shared
@@ -163,7 +156,7 @@ pub trait GameSaveEditor: Send + Sync {
     /// is open *and* the tab's section is editable on this save (per
     /// [`crate::model::Editability`]). The default routes the standard
     /// tabs ([`view::render_standard_edit`]); a game that keeps one of
-    /// them read-only (BN3's navicust) overrides this to leave it out.
+    /// them read-only overrides this to leave it out.
     fn render_edit<'a>(
         &self,
         lang: &'a LanguageIdentifier,
@@ -184,8 +177,8 @@ pub trait GameSaveEditor: Send + Sync {
     /// Whether `tab`'s section participates in the global edit session
     /// on this save. The default maps the shared
     /// [`crate::model::Editability`] capability probe; a game whose
-    /// section lives outside the shared model (BN4's Mod Cards)
-    /// overrides the answer for that tab.
+    /// section lives outside the shared model overrides the answer for
+    /// that tab.
     fn tab_editable(&self, tab: Tab, loaded: &OpenSave) -> bool {
         tab.editable_on(&loaded.editability)
     }
@@ -223,7 +216,7 @@ pub trait GameSaveEditor: Send + Sync {
 
 /// The editor of a game that models nothing behind its save (netplay
 /// only): no section tabs, nothing editable. The shell renders its
-/// empty state — which still carries the navi strip and its Play
+/// empty state — which still carries the identity strip and its Play
 /// button — so such a game reaches a session through the same editor
 /// path as every other one instead of needing an editor-less one.
 pub struct EmptyEditor;

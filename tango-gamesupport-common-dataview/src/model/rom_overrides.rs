@@ -4,33 +4,7 @@
 //! package format, and the bundler validates it at pack time). This
 //! module is only the runtime layering.
 
-use tango_patch::overrides::{ChipOverride, NavicustPartOverride, PatchCard56Override};
-
-/// A patch card effect name template, resolved against an effect's
-/// parameter. The format stores parts as `{ t = "text" }` or
-/// `{ p = 1 }`; `p == 1` is the effect's parameter, doubled by ten for
-/// the two id's that record it in tens.
-fn render_effect_name(
-    parts: &[tango_patch::overrides::TemplatePart],
-    effect: &crate::rom::PatchCard56Effect,
-) -> String {
-    parts
-        .iter()
-        .map(|part| {
-            if let Some(t) = &part.t {
-                t.clone()
-            } else if part.p == Some(1) {
-                let mut parameter = effect.parameter as u32;
-                if effect.id == 0x00 || effect.id == 0x02 {
-                    parameter *= 10;
-                }
-                format!("{parameter}")
-            } else {
-                String::new()
-            }
-        })
-        .collect()
-}
+use tango_patch::overrides::ChipOverride;
 
 pub struct OverridenAssets {
     assets: Box<dyn crate::rom::Assets + Send + Sync>,
@@ -101,69 +75,6 @@ impl<'a> crate::rom::Chip for OverridenChip<'a> {
     }
 }
 
-pub struct OverridenNavicustPart<'a> {
-    navicust_part: Box<dyn crate::rom::NavicustPart + 'a>,
-    id: usize,
-    overrides: Option<&'a Vec<NavicustPartOverride>>,
-}
-
-impl<'a> crate::rom::NavicustPart for OverridenNavicustPart<'a> {
-    fn name(&self) -> Option<String> {
-        self.overrides
-            .and_then(|v| v.get(self.id).and_then(|v| v.name.clone()))
-            .or_else(|| self.navicust_part.name())
-    }
-    fn description(&self) -> Option<String> {
-        self.overrides
-            .and_then(|v| v.get(self.id).and_then(|v| v.description.clone()))
-            .or_else(|| self.navicust_part.description())
-    }
-    fn color(&self) -> Option<crate::rom::NavicustPartColor> {
-        self.navicust_part.color()
-    }
-    fn is_solid(&self) -> bool {
-        self.navicust_part.is_solid()
-    }
-    fn compressed_bitmap(&self) -> Option<crate::rom::NavicustBitmap> {
-        self.navicust_part.compressed_bitmap()
-    }
-    fn uncompressed_bitmap(&self) -> crate::rom::NavicustBitmap {
-        self.navicust_part.uncompressed_bitmap()
-    }
-}
-
-pub struct OverridenPatchCard56<'a> {
-    patch_card56: Box<dyn crate::rom::PatchCard56 + 'a>,
-    id: usize,
-    overrides: Option<&'a Vec<PatchCard56Override>>,
-    effect_overrides: Option<&'a Vec<tango_patch::overrides::PatchCard56EffectOverride>>,
-}
-
-impl<'a> crate::rom::PatchCard56 for OverridenPatchCard56<'a> {
-    fn name(&self) -> Option<String> {
-        self.overrides
-            .and_then(|v| v.get(self.id).and_then(|v| v.name.clone()))
-            .or_else(|| self.patch_card56.name())
-    }
-    fn mb(&self) -> u8 {
-        self.patch_card56.mb()
-    }
-    fn effects(&self) -> Vec<crate::rom::PatchCard56Effect> {
-        self.patch_card56
-            .effects()
-            .into_iter()
-            .map(|e| crate::rom::PatchCard56Effect {
-                name: self
-                    .effect_overrides
-                    .and_then(|v| v.get(e.id).and_then(|v| v.name_template.as_ref()))
-                    .map(|parts| render_effect_name(parts, &e))
-                    .or_else(|| e.name.clone()),
-                ..e
-            })
-            .collect()
-    }
-}
-
 impl crate::rom::Assets for OverridenAssets {
     fn chip_is_legal(&self, id: usize) -> bool {
         chip_is_legal_with_override(
@@ -191,50 +102,6 @@ impl crate::rom::Assets for OverridenAssets {
     fn chip_marks(&self, id: usize) -> Vec<image::RgbaImage> {
         self.assets.chip_marks(id)
     }
-    fn patch_card56<'a>(&'a self, id: usize) -> Option<Box<dyn crate::rom::PatchCard56 + 'a>> {
-        self.assets.patch_card56(id).map(|patch_card56| {
-            Box::new(OverridenPatchCard56 {
-                patch_card56,
-                id,
-                overrides: self.overrides.patch_card56s.as_ref(),
-                effect_overrides: self.overrides.patch_card56_effects.as_ref(),
-            }) as Box<dyn crate::rom::PatchCard56 + 'a>
-        })
-    }
-    fn num_patch_card56s(&self) -> usize {
-        self.assets.num_patch_card56s()
-    }
-    fn navicust_part<'a>(&'a self, id: usize) -> Option<Box<dyn crate::rom::NavicustPart + 'a>> {
-        self.assets.navicust_part(id).map(|navicust_part| {
-            Box::new(OverridenNavicustPart {
-                navicust_part,
-                id,
-                overrides: self.overrides.navicust_parts.as_ref(),
-            }) as Box<dyn crate::rom::NavicustPart + 'a>
-        })
-    }
-    fn num_navicust_parts(&self) -> usize {
-        self.assets.num_navicust_parts()
-    }
-    fn style_name(&self, id: usize) -> Option<String> {
-        self.overrides
-            .styles
-            .as_ref()
-            .and_then(|v| v.get(id).and_then(|v| v.name.clone()))
-            .or_else(|| self.assets.style_name(id))
-    }
-    fn navi<'a>(&'a self, id: usize) -> Option<Box<dyn crate::rom::Navi + 'a>> {
-        self.assets.navi(id)
-    }
-    fn num_navis(&self) -> usize {
-        self.assets.num_navis()
-    }
-    fn navi_order(&self) -> &[&[usize]] {
-        self.assets.navi_order()
-    }
-    fn navicust_layout(&self) -> Option<crate::rom::NavicustLayout> {
-        self.assets.navicust_layout()
-    }
     fn chips_have_mb(&self) -> bool {
         self.assets.chips_have_mb()
     }
@@ -246,7 +113,7 @@ impl crate::rom::Assets for OverridenAssets {
     }
     fn underlying_any(&self) -> &dyn std::any::Any {
         // Game-specific UIs downcast through this to the game's own
-        // assets (BN4's Mod Card catalog). Only name-override-able
+        // assets. Only name-override-able
         // entities live on the shared trait, so skipping this layer
         // loses nothing a patch could have overridden.
         self.assets.underlying_any()

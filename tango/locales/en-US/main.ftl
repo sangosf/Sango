@@ -167,31 +167,9 @@ session-results-draws = { $count ->
 session-results-watch-replay = Watch replay
 session-results-done = Done
 
-# Save view sub-tabs
-
-# Navi pane
-navi-style = Style
-
 # Folder pane
 save-copy = Copy
 copied = Copied!
-
-# Navi pane
-navi-id = Navi ID
-navi-link-navi = Link Navi
-navi-buster = Buster
-navi-power-attack = Power Attack
-navi-style-unset = (no style)
-navicust-parts = Installed parts
-navicust-empty = (none installed)
-
-# Navicust editor
-
-# Patch card editor
-
-# Auto Battle Data pane
-
-# Auto Battle Data editor
 
 # Common
 save-empty = This save has no data for this view.
@@ -508,7 +486,3 @@ welcome-roms-needed = Add at least one ROM before continuing.
 
 # Common actions
 rescan = Rescan
-
-# Game names live in games.ftl — same Fluent attribute scheme the
-# legacy app uses (game-<family> = base name; .variant-N for each
-# regional/colour variant; .match-type-X-Y for per-mode labels).

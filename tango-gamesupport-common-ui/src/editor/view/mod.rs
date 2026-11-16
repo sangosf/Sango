@@ -6,19 +6,16 @@
 
 use crate::editor::loaded::OpenSave;
 use crate::i18n::t;
-use crate::style::{self, BADGE_COLUMN_WIDTH, TEXT_BODY, TEXT_CAPTION};
+use crate::style::{self, TEXT_BODY, TEXT_CAPTION};
 use crate::widgets::muted_text_style;
 use iced::widget::{button, container, image as iced_image, scrollable, stack, text, tooltip, Image, Space};
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use sweeten::widget::{column, row};
 use unic_langid::LanguageIdentifier;
 
-pub mod abd;
 pub mod cover;
 pub mod folder;
-pub mod navi;
-pub mod navicust;
-pub mod patch_cards;
+pub mod identity;
 
 mod actions;
 mod components;
@@ -42,8 +39,7 @@ pub use wrap_bar::{bleed, wrap_bar, WrapBar};
 /// read the drop out of.
 pub use sweeten::widget::drag::DragEvent;
 pub use state::{
-    AbilitySort, AutoBattleDataSort, EditState, HeldPart, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort,
-    RenderOpts, State, Tab, WhiteCardSort, brother_clipboard,
+    AbilitySort, EditState, LibrarySort, NoiseCardSort, RenderOpts, State, Tab, WhiteCardSort, brother_clipboard,
 };
 
 /// Left edge fade for the scrollable sub-tab strip: opaque pane plate at the
@@ -82,12 +78,7 @@ pub fn tab_icon(tab: Tab) -> lucide_icons::Icon {
     match tab {
         Tab::Cover => Icon::Eye,
         Tab::Overview => Icon::LayoutDashboard,
-        Tab::Navicust => Icon::Puzzle,
         Tab::Folder => Icon::FolderOpen,
-        Tab::PatchCards => Icon::CreditCard,
-        Tab::AutoBattleData => Icon::Bot,
-        Tab::ProgramDeck => Icon::Network,
-        Tab::Party => Icon::Users,
         Tab::Abilities => Icon::FileText,
         Tab::NoiseCards => Icon::PlayingCardsFan,
         Tab::Brothers => Icon::Users,
@@ -154,25 +145,24 @@ pub fn view<'a>(
     let extras_dx = if enter_from.x != 0.0 { enter_from.x } else { 24.0 };
     let extras_entered =
         move |el: Element<'a, Action>| crate::anim::slide_in_opt(el, tail_slide, iced::Vector::new(extras_dx, 0.0));
-    // Edit-mode morph: the navi header's Edit / Play and the Save / Cancel pair
+    // Edit-mode morph: the identity strip's Edit / Play and the Save / Cancel pair
     // fade-through swap in both directions, so Edit visibly turns into Save /
     // Cancel and back.
     let (edit_side, edit_swap) = crate::anim::swap_phase(&state.edit_anim, now);
     let render_edit_buttons = editable && edit_side;
     // One global edit session covers the whole save (entered from the Edit button
-    // in the navi header); `editing_session` is on whenever it's open and selects
+    // in the identity strip); `editing_session` is on whenever it's open and selects
     // each section's editable body below. It also suppresses the Play button
     // (single-player would fight the open session); one Save / Cancel commits /
     // discards every section at once.
     let editing_session = editable && state.editing.is_some();
     // The single Edit button covers the whole save: shown whenever *any* section
     // is editable, not per-tab. Once open, the user navigates tabs to edit each
-    // section (and clicks the navi header to swap navi). A game whose editable
-    // thing lives outside the shared sections — BN5DS's file and cross picks,
-    // which are its own top-bar control — says so itself.
+    // section. A game whose editable thing lives outside the shared sections
+    // says so itself.
     let save_editable = editable && (loaded.editability.any() || loaded.save_editor.extra_editable(loaded));
 
-    // The save-level actions live at the navi header's right edge (not the tab
+    // The save-level actions live at the identity strip's right edge (not the tab
     // strip): Edit + Play in read mode, Save / Cancel while editing, swapping
     // between the two as one unit.
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
@@ -237,7 +227,7 @@ pub fn view<'a>(
             crate::widgets::plate_color,
         );
     }
-    // The game's own bar control (BN5DS's file + cross picks) rides at
+    // The game's own bar control rides at
     // the left of the cluster, so Save / Cancel keep the right edge. It
     // sits outside the edit-mode swap above: what it selects isn't an
     // action, and it must not fade with Save/Cancel turning back into
@@ -251,27 +241,17 @@ pub fn view<'a>(
         }
     }
 
-    // The equipped navi (emblem / name / HP / buster) rides in a slim header
-    // strip above the body on every tab — it used to be a tab of its own, but
-    // it's a single row of stats, so a tab spent the whole body on it. The
-    // save-level actions sit at its right edge. While editing (and the navi is
-    // editable) the card itself becomes the change-navi affordance — clicking it
-    // opens the picker as the body.
-    // Always rendered, navi or not: the strip is where Play lives, and Play
-    // is the only way to start the game.
-    let navi_edit = (editing_session && loaded.editability.navi).then_some(Action::EnterEditNavi);
-    // The game's own, which by default *is* the navi strip — a game whose
-    // identity isn't a navi off the shared roster (BN5DS's cross) overrides it
-    // and gets told whether the session is open so it can name what the save
-    // brings while reading and offer the pick while editing.
+    // The game's identity strip rides above the body on every tab, with the
+    // save-level actions at its right edge. Always rendered: the strip is
+    // where Play lives, and Play is the only way to start the game.
     let strip_tab = state
         .active_tab
         .filter(|t| available.contains(t))
         .or(available.first().copied());
-    let navi_strip = loaded.save_editor.identity_strip(
+    let identity_strip = loaded.save_editor.identity_strip(
         lang,
         loaded,
-        navi_edit,
+        None,
         editing_session,
         widen,
         actions_tail,
@@ -282,7 +262,7 @@ pub fn view<'a>(
     if available.is_empty() {
         // No section tabs (an unsupported / empty save) — the strip still
         // goes up, since it carries Play.
-        return column![navi_strip, placeholder(t!(lang, "save-empty"))]
+        return column![identity_strip, placeholder(t!(lang, "save-empty"))]
             .spacing(style::PANE_GAP)
             .width(Fill)
             .into();
@@ -292,12 +272,8 @@ pub fn view<'a>(
         .filter(|t| available.contains(t))
         .unwrap_or(available[0]);
 
-    // The global edit session selects each section's editable body below.
-    let navi_editing = editing_session && loaded.editability.navi;
-
     // Tab strip: tabs left, the active tab's contextual extras (copy, folder
-    // group toggle, copy-as-image) right — the save-level actions live in the
-    // navi header now. We split into two rows so the tab list can wrap/scroll
+    // group toggle) right — the save-level actions live in the identity strip. We split into two rows so the tab list can wrap/scroll
     // without dragging the extras tail with it. The tail is a separate row,
     // sized to its content and capped to the tab button height so the strip's
     // overall height doesn't grow when the extras change.
@@ -313,12 +289,7 @@ pub fn view<'a>(
         let label = match tab {
             Tab::Cover => t!(lang, "save-tab-cover"),
             Tab::Overview => t!(lang, "save-tab-overview"),
-            Tab::Navicust => t!(lang, "save-tab-navicust"),
             Tab::Folder => t!(lang, "save-tab-folder"),
-            Tab::PatchCards => t!(lang, "save-tab-patch-cards"),
-            Tab::AutoBattleData => t!(lang, "save-tab-auto-battle-data"),
-            Tab::ProgramDeck => t!(lang, "save-tab-program-deck"),
-            Tab::Party => t!(lang, "save-tab-party"),
             Tab::Abilities => t!(lang, "save-tab-abilities"),
             Tab::NoiseCards => t!(lang, "save-tab-noise-cards"),
             Tab::Brothers => t!(lang, "save-tab-brothers"),
@@ -453,22 +424,11 @@ pub fn view<'a>(
 
     let tab_pane = container(tab_row.padding([4, 8])).width(Fill).style(widgets::pane);
 
-    // The navi picker shows over the [tab strip + body] region, reached via the
-    // header's change-navi card. It isn't a tab — `navi_select` alone says
-    // whether it's up, and `active_tab` stays on whatever it's covering; the
-    // incoming side slides up into place on open/dismiss — a plain vertical
-    // slide like every tab/screen transition. The equipped navi stays visible in
-    // the header above throughout.
-    let show_picker = navi_editing && state.navi_select.shown();
-    let navi_sliding = navi_editing && state.navi_select.is_animating(now);
-
-    // The region below the header. The navi picker, the in-place editors and the
-    // Cover logo banner each claim the full available height; the read-only
+    // The region below the header. The in-place editors and the Cover logo
+    // banner each claim the full available height; the read-only
     // section views hug their content inside a shrink-height scrollable so a
     // short tab doesn't stretch. `fill` carries that distinction to the column.
-    let (region, mut fill): (Element<'a, Action>, bool) = if show_picker {
-        (navi::render_navi_edit(lang, loaded), true)
-    } else {
+    let (region, fill): (Element<'a, Action>, bool) = {
         let (body, body_fill): (Element<'a, Action>, bool) =
             if editing_session && loaded.save_editor.tab_editable(active, loaded) {
                 // The editors lay out side-by-side panes, each with its own
@@ -513,10 +473,7 @@ pub fn view<'a>(
                     (body_scrollable.into(), false)
                 }
             };
-        // The whole region (tab strip + body) slides as one while the picker
-        // animates; the tab-switch slide is suppressed then (the navi slide owns
-        // the motion), and the tab strip rides along instead of popping.
-        let body = if navi_sliding { body } else { entered(body) };
+        let body = entered(body);
         let mut tab_col = column![tab_pane, body].spacing(style::PANE_GAP).width(Fill);
         if body_fill {
             tab_col = tab_col.height(Fill);
@@ -524,33 +481,16 @@ pub fn view<'a>(
         (tab_col.into(), body_fill)
     };
 
-    // Slide the incoming side up into place. While sliding, keep the region
-    // full-height so it doesn't change the column's height mid-motion.
-    let region = if navi_sliding {
-        fill = true;
-        let progress = state.navi_select.progress(now);
-        // Entrance progress of the side actually on screen (the target): the
-        // picker on open, the tab content on dismiss.
-        let entrance = if state.navi_select.shown() {
-            progress
-        } else {
-            1.0 - progress
-        };
-        crate::anim::slide_in(region, entrance, iced::Vector::new(0.0, 20.0))
-    } else {
-        region
-    };
-
     // Assemble: the persistent strip, then the body region.
-    let mut col = column![navi_strip, region].spacing(style::PANE_GAP).width(Fill);
+    let mut col = column![identity_strip, region].spacing(style::PANE_GAP).width(Fill);
     if fill {
         col = col.height(Fill);
     }
     col.into()
 }
 
-/// The global edit mode's Save / Cancel pair, shown at the navi
-/// header's right edge while edit mode is on (or sliding out). One
+/// The global edit mode's Save / Cancel pair, shown at the identity
+/// strip's right edge while edit mode is on (or sliding out). One
 /// pair for the whole save: they commit / discard the edits on *all*
 /// tabs at once. Any save-editor error disables Save until it is resolved.
 fn edit_buttons(lang: &LanguageIdentifier, can_save: bool) -> Element<'_, Action> {
@@ -586,10 +526,6 @@ fn edit_buttons(lang: &LanguageIdentifier, can_save: bool) -> Element<'_, Action
 enum ExtraKind {
     /// Folder-only: the group-by-identity toggle.
     FolderGroup,
-    /// Navi-only, and only for saves with an actual navicust grid
-    /// (LinkNavi BN4.5 navis have nothing to render): copy the
-    /// grid as an image.
-    CopyImage,
     /// Copy the tab as text — present on every tab except Cover.
     Copy,
 }
@@ -599,14 +535,7 @@ enum ExtraKind {
 fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
     match tab {
         Tab::Folder | Tab::BrotherFolders => vec![ExtraKind::FolderGroup, ExtraKind::Copy],
-        // The navi card copies as text only; the navicust grid also
-        // copies as an image.
-        Tab::Navicust => vec![ExtraKind::CopyImage, ExtraKind::Copy],
         Tab::Overview
-        | Tab::PatchCards
-        | Tab::AutoBattleData
-        | Tab::ProgramDeck
-        | Tab::Party
         | Tab::Abilities
         | Tab::NoiseCards
         | Tab::Brothers
@@ -646,15 +575,6 @@ fn render_extra<'a>(
     use lucide_icons::Icon;
     match kind {
         ExtraKind::FolderGroup => folder_group_tick(lang, state.folder_grouped, cards),
-        ExtraKind::CopyImage => widgets::copy_icon_button(
-            &copy_flash_key(tab, true),
-            Icon::ImageDown,
-            TEXT_BODY,
-            t!(lang, "save-copy-image"),
-            t!(lang, "copied"),
-            Some(Action::CopyTabImage(tab)),
-            [4.0, 10.0],
-        ),
         ExtraKind::Copy => widgets::copy_icon_button(
             &copy_flash_key(tab, false),
             Icon::ClipboardCopy,
@@ -670,31 +590,17 @@ fn render_extra<'a>(
 /// The tab list for this save: only the game's data sections (via its
 /// [`crate::editor::GameSaveEditor`]). Streamer mode's Cover is a full-view
 /// privacy gate rendered before this list, never a tab inside it.
-/// The equipped navi (emblem / name / HP / buster) is not a tab — it
-/// lives in the persistent strip above the body (see [`view`]), so it's
-/// always on screen regardless of the active section.
 pub fn available_tabs(loaded: &OpenSave, _streamer_mode: bool) -> Vec<Tab> {
     loaded.save_editor.tabs(loaded)
 }
 
 /// The standard section tabs, in display order, for whichever of the
 /// shared views `save` hands out — the default
-/// [`crate::editor::GameSaveEditor::tabs`]. A BN6 link navi has no
-/// navicust or patch cards, so probing (rather than declaring) drops
-/// those tabs at runtime.
+/// [`crate::editor::GameSaveEditor::tabs`].
 pub fn standard_tabs(save: &dyn crate::dataview::save::Save) -> Vec<Tab> {
     let mut tabs = vec![];
-    if save.view_navicust().is_some() {
-        tabs.push(Tab::Navicust);
-    }
     if save.view_chips().is_some() {
         tabs.push(Tab::Folder);
-    }
-    if save.view_patch_card56s().is_some() {
-        tabs.push(Tab::PatchCards);
-    }
-    if save.view_auto_battle_data().is_some() {
-        tabs.push(Tab::AutoBattleData);
     }
     tabs
 }
@@ -711,10 +617,7 @@ pub fn render_standard<'a>(
 ) -> Element<'a, Action> {
     match tab {
         Tab::Cover => cover::render_cover(lang, loaded),
-        Tab::Navicust => navicust::render_navicust_tab(lang, loaded),
         Tab::Folder => folder::render_folder(lang, loaded, opts),
-        Tab::PatchCards => patch_cards::render_patch_cards56(lang, loaded),
-        Tab::AutoBattleData => abd::render_auto_battle_data(lang, loaded),
         _ => placeholder(t!(lang, "save-empty")),
     }
 }
@@ -729,33 +632,25 @@ pub fn render_standard_edit<'a>(
     state: &'a State,
 ) -> Element<'a, Action> {
     match tab {
-        Tab::Navicust => navicust::render_navicust_edit(lang, loaded, state),
         Tab::Folder => folder::render_folder_edit(lang, loaded, state),
-        Tab::PatchCards => patch_cards::render_patch_cards56_edit(lang, loaded, state),
-        Tab::AutoBattleData => abd::render_auto_battle_data_edit(lang, loaded, state),
         _ => placeholder(t!(lang, "save-empty")),
     }
 }
 
 /// Clipboard text for one of the standard tabs — the default
 /// [`crate::editor::GameSaveEditor::tab_as_text`].
-pub fn standard_as_text(lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
+pub fn standard_as_text(_lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
     match tab {
-        Tab::Navicust => navicust::navicust_as_text(loaded),
         Tab::Folder => folder::as_text(loaded, opts),
-        Tab::PatchCards => patch_cards::as_text56(loaded),
-        Tab::AutoBattleData => abd::as_text(lang, loaded),
         _ => None,
     }
 }
 
-/// Clipboard image for one of the standard tabs (only the navicust grid
-/// has one) — the default [`crate::editor::GameSaveEditor::tab_as_image`].
+/// Clipboard image for one of the standard tabs (none has one) — the
+/// default [`crate::editor::GameSaveEditor::tab_as_image`].
 pub fn standard_as_image(tab: Tab, loaded: &OpenSave) -> Option<image::RgbaImage> {
-    match tab {
-        Tab::Navicust => navicust::as_image(loaded),
-        _ => None,
-    }
+    let _ = (tab, loaded);
+    None
 }
 
 /// Stable copy-feedback key for a tab's copy buttons — shared between

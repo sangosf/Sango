@@ -234,20 +234,8 @@ session-results-round = Vòng { $number }
 session-results-draws = { $count } vòng kết thúc với kết quả hòa
 session-results-watch-replay = Xem replay
 session-results-done = Xong
-navi-style = Style
 save-copy = Sao chép
 copied = Đã sao chép!
-navi-id = Navi ID
-navi-link-navi = Link Navi
-navi-buster = Buster
-navi-power-attack = Đòn đánh mạnh
-navi-style-unset = (không có style)
-navicust-parts = Bộ phận đã lắp
-navicust-empty = (chưa lắp gì)
-
-# Folder editor
-
-# Navicust editor
 
 # Patch card editor
 save-empty = Save này không có dữ liệu cho mục này.

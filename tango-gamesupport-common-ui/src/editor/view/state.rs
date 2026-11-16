@@ -13,21 +13,11 @@ pub enum Tab {
     /// bring, like the game's Mega Man screen; answered by its UI crate
     /// like [`Tab::Abilities`].
     Overview,
-    Navicust,
     Folder,
-    PatchCards,
-    AutoBattleData,
-    /// Battle Chip Challenge's wired deck board — BCC's replacement for
-    /// the flat Folder list.
-    ProgramDeck,
-    /// The navis brought into battle beside the player's own — BN5DS's
-    /// NAVI CHANGE pair. The section is that game's alone, so its
-    /// editability is answered by its UI crate
-    /// ([`crate::editor::GameSaveEditor::tab_editable`]), not the
-    /// shared model.
-    Party,
-    /// Star Force's equipped abilities (the Ability Wave). That game's
-    /// alone, answered by its UI crate like [`Tab::Party`].
+    /// Star Force's equipped abilities (the Ability Wave). The section is
+    /// that game's alone, so its editability is answered by its UI crate
+    /// ([`crate::editor::GameSaveEditor::tab_editable`]), not the shared
+    /// model.
     Abilities,
     /// Star Force 3's five equipped Noise Cards, answered by its UI crate
     /// like [`Tab::Abilities`].
@@ -58,15 +48,16 @@ impl Tab {
     /// there.
     pub fn editable_on(self, e: &crate::model::Editability) -> bool {
         match self {
-            Tab::Cover | Tab::Overview | Tab::Party | Tab::Abilities | Tab::NoiseCards | Tab::Brothers
+            Tab::Cover
+            | Tab::Overview
+            | Tab::Abilities
+            | Tab::NoiseCards
+            | Tab::Brothers
             | Tab::Purpose
             | Tab::WhiteCards
             | Tab::BrotherFolders
             | Tab::Miscellaneous => false,
-            Tab::Navicust => e.navicust,
-            Tab::Folder | Tab::ProgramDeck => e.folder,
-            Tab::PatchCards => e.patch_cards,
-            Tab::AutoBattleData => e.auto_battle_data,
+            Tab::Folder => e.folder,
         }
     }
 }
@@ -154,14 +145,6 @@ pub struct State {
     pub folder_sort: LibrarySort,
     /// That sort ran back to front.
     pub folder_descending: bool,
-    /// Sort order for the navicust palette pane (persistent preference).
-    pub navicust_sort: NavicustSort,
-    /// Sort order for the BN5/BN6 patch-card library pane (persistent
-    /// preference).
-    pub patch_card56_sort: PatchCard56Sort,
-    /// Sort order for the auto-battle-data chip library pane (persistent
-    /// preference).
-    pub auto_battle_data_sort: AutoBattleDataSort,
     /// Sort order for the Star Force ability library pane (persistent
     /// preference).
     pub ability_sort: AbilitySort,
@@ -211,13 +194,6 @@ pub struct State {
     /// is keyed on the mode (not the sub-tab), they stay planted
     /// while the user flips between editor tabs.
     pub edit_anim: crate::anim::Transition,
-    /// Show/hide transition for the navi picker over the [tab strip + body]
-    /// region, and the authority on whether the picker is open at all — the
-    /// change-navi card toggles it, and `active_tab` stays put underneath (the
-    /// picker isn't a tab). The incoming side (the picker on open, the tab
-    /// strip + body on dismiss) slides up into place — a plain vertical slide,
-    /// matching every other screen/tab transition (no fade).
-    pub navi_select: crate::anim::Transition,
     /// Horizontal scroll offset of the sub-tab strip (relative, 0..=1). Tracked
     /// so the strip's edge fades only appear on the side that has hidden tabs.
     pub tab_scroll: f32,
@@ -243,20 +219,6 @@ pub struct EditState {
     pub tags: Vec<usize>,
     /// Folder editor: chip library filter text.
     pub library_filter: String,
-    /// Navicust editor: the part currently picked up from the palette
-    /// (id + orientation + compression), drawn as a ghost under the cursor.
-    pub held_part: Option<HeldPart>,
-    /// Navicust editor: per-part picker orientation (`id -> (rot,
-    /// compressed)`). Each palette row's rotate / (de)compress buttons edit
-    /// this; picking a part up keeps it in sync, so a part is always picked
-    /// up in the orientation shown. Missing id = default (rot 0, compressed).
-    pub part_orient: std::collections::HashMap<usize, (u8, bool)>,
-    /// Navicust editor: palette filter text.
-    pub navicust_filter: String,
-    /// BN5/BN6 patch-card editor: library filter text.
-    pub patch_card56_filter: String,
-    /// Auto-battle-data editor: chip library filter text.
-    pub auto_battle_data_filter: String,
     /// Star Force ability editor: library filter text.
     pub ability_filter: String,
     /// Star Force 3 Noise Card editor: library filter text.
@@ -265,10 +227,6 @@ pub struct EditState {
     /// dropdown, if any, and the Flush preset's suit.
     pub noise_card_preset: Option<usize>,
     pub noise_card_preset_suit: usize,
-    /// Slot-targeted editors (BCC's program deck board): the deck slot
-    /// the library pane is currently aimed at, or `None` when no slot is
-    /// picked. Slot indexes are the game's `ChipsView` slot indexes.
-    pub selected_deck_slot: Option<usize>,
     /// Star Force 3 Overview editor: the HP Memory screen is open.
     pub overview_hp_memory: bool,
     /// Star Force 3 Overview and Brother editors: the Link Power screen
@@ -300,12 +258,6 @@ pub struct EditState {
 }
 
 impl EditState {
-    /// The orientation a palette part is shown / picked up in: an explicit
-    /// per-part override, else the default (rotation 0, compressed — the
-    /// smaller shape parts are usually placed in).
-    pub fn orient_of(&self, id: usize) -> (u8, bool) {
-        self.part_orient.get(&id).copied().unwrap_or((0, true))
-    }
 }
 
 /// The Brother last copied ([`Action::CopyBrother`]), shared by every open
@@ -344,9 +296,6 @@ impl State {
             library_sort_picked: false,
             folder_sort: LibrarySort::Id,
             folder_descending: false,
-            navicust_sort: NavicustSort::Id,
-            patch_card56_sort: PatchCard56Sort::Id,
-            auto_battle_data_sort: AutoBattleDataSort::Id,
             ability_sort: AbilitySort::Id,
             ability_descending: false,
             ability_cheapest_only: true,
@@ -362,7 +311,6 @@ impl State {
             enter_from: iced::Vector::new(0.0, 20.0),
             prev_tab: None,
             edit_anim: crate::anim::Transition::swap(false),
-            navi_select: crate::anim::Transition::new(false),
             tab_scroll: 0.0,
             tab_strip_w: 0.0,
             tab_content_w: 0.0,
@@ -443,46 +391,6 @@ impl LibrarySort {
     }
 }
 
-/// Sort order for the navicust editor's palette pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NavicustSort {
-    Id,
-    Name,
-    Color,
-}
-
-impl NavicustSort {
-    pub const ALL: [NavicustSort; 3] = [NavicustSort::Id, NavicustSort::Name, NavicustSort::Color];
-}
-
-/// Sort order for the BN5/BN6 patch-card editor's library pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PatchCard56Sort {
-    Id,
-    Name,
-    Mb,
-}
-
-impl PatchCard56Sort {
-    pub const ALL: [PatchCard56Sort; 3] = [PatchCard56Sort::Id, PatchCard56Sort::Name, PatchCard56Sort::Mb];
-}
-
-/// Sort order for the auto-battle-data editor's chip library pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AutoBattleDataSort {
-    Id,
-    Name,
-    Used,
-}
-
-impl AutoBattleDataSort {
-    pub const ALL: [AutoBattleDataSort; 3] = [
-        AutoBattleDataSort::Id,
-        AutoBattleDataSort::Name,
-        AutoBattleDataSort::Used,
-    ];
-}
-
 /// Sort order for the Star Force ability editor's library pane: by ID
 /// (the game's own order), by raw ID, by P value (what an ability takes
 /// of the Ability Wave) or by name. The direction is a separate toggle.
@@ -538,36 +446,6 @@ impl WhiteCardSort {
     pub const ALL: [WhiteCardSort; 2] = [WhiteCardSort::Hex, WhiteCardSort::Name];
 }
 
-/// A navicust part picked up from the palette: its id plus the
-/// orientation + compression it'll be dropped with. Lives in the
-/// save-view state because the palette (which sets it) and the editor
-/// canvas (which draws its ghost) are separate widgets.
-#[derive(Debug, Clone, Copy)]
-pub struct HeldPart {
-    pub id: usize,
-    pub rot: u8,
-    pub compressed: bool,
-    /// Where on the part it was grabbed: the offset (in the *current*
-    /// orientation) of the grabbed cell from the part's center anchor,
-    /// as `(row, col)`. Keeps that cell under the cursor as it's dragged
-    /// instead of snapping the center there. `(0, 0)` for palette
-    /// pick-ups (no meaningful grab point).
-    pub grab_row: i8,
-    pub grab_col: i8,
-}
-
-impl HeldPart {
-    /// Rotate the grab point 90° clockwise to track [`Self::rot`] being
-    /// advanced — keeps the grabbed cell under the cursor through a
-    /// rotate. Mirrors the clockwise cell map in the navicust editor's
-    /// `rotated_offsets`: `(dy, dx) -> (dx, -dy)`.
-    pub fn rotate_grab_cw(&mut self) {
-        let (r, c) = (self.grab_row, self.grab_col);
-        self.grab_row = c;
-        self.grab_col = -r;
-    }
-}
-
 impl State {
     /// Take where `other` was looking: the open tab and the sort
     /// preferences a reader chose, which outlive the save they were
@@ -590,9 +468,6 @@ impl State {
         self.overview_abilities_shown = other.overview_abilities_shown;
         self.overview_collapsed = other.overview_collapsed;
         self.library_sort = other.library_sort;
-        self.navicust_sort = other.navicust_sort;
-        self.patch_card56_sort = other.patch_card56_sort;
-        self.auto_battle_data_sort = other.auto_battle_data_sort;
         self.ability_sort = other.ability_sort;
         self.noise_card_sort = other.noise_card_sort;
         self.library_descending = other.library_descending;
@@ -769,9 +644,6 @@ impl State {
                     self.prev_tab = self.active_tab;
                     self.active_tab = Some(*t);
                     self.enter.start(iced::time::Instant::now());
-                    // Picking a real tab is never the navi picker; keep the swap
-                    // in lockstep with `active_tab`.
-                    self.navi_select.set(false, iced::time::Instant::now());
                 }
                 // Reset the body scroll to the top. The sub-tab strip keeps
                 // its scroll: the clicked tab is on screen, and jumping back
@@ -851,9 +723,6 @@ impl State {
                 self.enter_from = iced::Vector::new(0.0, 20.0);
                 self.enter.start(now);
                 self.edit_anim.set(false, now);
-                // Leaving edit mode closes the navi picker too (the whole edit
-                // session is ending, so this snaps rather than swaps).
-                self.navi_select.set(false, now);
                 iced::Task::none()
             }
             Action::LibraryFilterChanged(s) => {
@@ -884,108 +753,6 @@ impl State {
             }
             Action::FolderDescendingChanged(d) => {
                 self.folder_descending = *d;
-                iced::Task::none()
-            }
-            // ----- Navicust editor: state-local folds -----
-            Action::PickUpPalettePart { id } => {
-                if let Some(e) = self.editing.as_mut() {
-                    // Toggle: clicking the held part deselects it; otherwise
-                    // pick it up in the orientation set in the picker.
-                    if e.held_part.is_some_and(|h| h.id == *id) {
-                        e.held_part = None;
-                    } else {
-                        let (rot, compressed) = e.orient_of(*id);
-                        e.held_part = Some(HeldPart {
-                            id: *id,
-                            rot,
-                            compressed,
-                            grab_row: 0,
-                            grab_col: 0,
-                        });
-                    }
-                }
-                iced::Task::none()
-            }
-            Action::RotateHeld => {
-                // Scroll-wheel rotate over the grid: rotates the held part
-                // and the picker entry together (so they stay in sync).
-                if let Some(e) = self.editing.as_mut() {
-                    if let Some(mut h) = e.held_part {
-                        h.rot = (h.rot + 1) % 4;
-                        h.rotate_grab_cw();
-                        e.held_part = Some(h);
-                        e.part_orient.insert(h.id, (h.rot, h.compressed));
-                    }
-                }
-                iced::Task::none()
-            }
-            Action::RotatePart { id } => {
-                if let Some(e) = self.editing.as_mut() {
-                    let (rot, compressed) = e.orient_of(*id);
-                    let rot = (rot + 1) % 4;
-                    e.part_orient.insert(*id, (rot, compressed));
-                    if let Some(h) = e.held_part.as_mut() {
-                        if h.id == *id {
-                            h.rot = rot;
-                            h.rotate_grab_cw();
-                        }
-                    }
-                }
-                iced::Task::none()
-            }
-            Action::ToggleCompressPart { id } => {
-                if let Some(e) = self.editing.as_mut() {
-                    let (rot, compressed) = e.orient_of(*id);
-                    let compressed = !compressed;
-                    e.part_orient.insert(*id, (rot, compressed));
-                    if let Some(h) = e.held_part.as_mut() {
-                        if h.id == *id {
-                            h.compressed = compressed;
-                            // The shape changes entirely, so the old grab
-                            // point no longer maps to a cell — re-center.
-                            h.grab_row = 0;
-                            h.grab_col = 0;
-                        }
-                    }
-                }
-                iced::Task::none()
-            }
-            Action::ClearHeld => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.held_part = None;
-                }
-                iced::Task::none()
-            }
-            Action::NavicustFilterChanged(s) => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.navicust_filter = s.clone();
-                }
-                iced::Task::none()
-            }
-            Action::NavicustSortChanged(s) => {
-                self.navicust_sort = *s;
-                iced::Task::none()
-            }
-            // ----- BN5/BN6 patch-card editor: state-local folds -----
-            Action::PatchCard56FilterChanged(s) => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.patch_card56_filter = s.clone();
-                }
-                iced::Task::none()
-            }
-            Action::PatchCard56SortChanged(s) => {
-                self.patch_card56_sort = *s;
-                iced::Task::none()
-            }
-            // ----- Auto-battle-data editor: state-local folds -----
-            Action::AutoBattleDataFilterChanged(s) => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.auto_battle_data_filter = s.clone();
-                }
-                iced::Task::none()
-            }
-            Action::AutoBattleDataSortChanged(s) => {
-                self.auto_battle_data_sort = *s;
                 iced::Task::none()
             }
             Action::NoiseCardPresetPicked(preset) => {
@@ -1040,32 +807,6 @@ impl State {
             }
             Action::NoiseCardDescendingChanged(d) => {
                 self.noise_card_descending = *d;
-                iced::Task::none()
-            }
-            // Toggle the navi picker, which shows over the [tab strip + body]
-            // region: it slides up while the tab content drops, and clicking
-            // the card again drops it back to the tab underneath — `active_tab`
-            // never moves, the picker just covers it. The host opens the edit
-            // session on the way in — it needs `&OpenSave` to seed tag state,
-            // same as `EnterEdit`.
-            Action::EnterEditNavi => {
-                let now = iced::time::Instant::now();
-                self.navi_select.set(!self.navi_select.shown(), now);
-                iced::Task::none()
-            }
-            // Picking a navi closes the picker (still inside the edit session):
-            // it drops away while the tab strip + body rise back in. The host
-            // stages the chosen navi via its own Effect.
-            Action::SetNavi(_) => {
-                self.navi_select.set(false, iced::time::Instant::now());
-                iced::Task::none()
-            }
-            // Slot-targeted editors (the BCC program deck board): picking a
-            // slot is view-local — the library pane re-aims at it.
-            Action::SelectDeckSlot(slot) => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.selected_deck_slot = *slot;
-                }
                 iced::Task::none()
             }
             // The Overview's HP Memory screen is view-local too.
@@ -1170,8 +911,6 @@ impl State {
             // mutation / copy actions surface as host [`Outcome`]s —
             // all are computed in `outcome`, so they're no-ops here.
             Action::EnterEdit
-            | Action::SetDeckChip { .. }
-            | Action::ClearDeckChip { .. }
             | Action::AddChip { .. }
             | Action::AddChipCopies { .. }
             | Action::RemoveChip { .. }
@@ -1179,16 +918,6 @@ impl State {
             | Action::ClearFolder
             | Action::ToggleRegular { .. }
             | Action::ToggleTag { .. }
-            | Action::PlaceHeld { .. }
-            | Action::PickUpInstalledPart { .. }
-            | Action::ClearNavicust
-            | Action::AddPatchCard56 { .. }
-            | Action::RemovePatchCard56 { .. }
-            | Action::ReorderPatchCard56s(_)
-            | Action::ClearPatchCard56s
-            | Action::SetChipUseCount { .. }
-            | Action::SetSecondaryChipUseCount { .. }
-            | Action::ClearAutoBattleData
             | Action::CopyTab(_)
             | Action::CopyTabImage(_)
             | Action::PlayClicked
@@ -1214,11 +943,11 @@ impl State {
 
     /// The host-side work an action implies — staged edits, clipboard
     /// copies, session launches — plus the edit-session scratch updates
-    /// (staged tags, held part) that must stay aligned with the edit.
+    /// (staged tags) that must stay aligned with the edit.
     /// `None` means the action was fully folded into view state; hosts
     /// forward [`fold`](Self::fold)'s task instead.
     fn outcome(&mut self, lang: &LanguageIdentifier, action: &Action, loaded: Option<&OpenSave>) -> Option<Outcome> {
-        use crate::model::{AutoBattleDataEdit, ChipEdit, Edit, NaviEdit, NavicustEdit, PatchCard56Edit};
+        use crate::model::{ChipEdit, Edit};
         match action {
             Action::CopyTab(tab) => {
                 let opts = RenderOpts {
@@ -1260,19 +989,6 @@ impl State {
             Action::EnterEdit => {
                 if let Some(l) = loaded {
                     self.enter_edit(l);
-                }
-                None
-            }
-            // Same global edit session as EnterEdit, but reached from the
-            // navi strip's change-navi button (`fold` already pointed the
-            // body at the picker). Don't re-seed if a session is already
-            // open — that would wipe in-progress scratch (staged tags, a
-            // held navicust part); the user is just hopping to the navi.
-            Action::EnterEditNavi => {
-                if self.editing.is_none() {
-                    if let Some(l) = loaded {
-                        self.enter_edit(l);
-                    }
                 }
                 None
             }
@@ -1376,18 +1092,6 @@ impl State {
                 }
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::ClearFolder)))
             }
-            // ----- Slot-targeted deck editor (BCC program deck) -----
-            Action::SetDeckChip { slot, chip_id, code } => Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::SetChip {
-                slot: *slot,
-                chip: Some(crate::dataview::save::Chip {
-                    id: *chip_id,
-                    code: *code,
-                }),
-            }))),
-            Action::ClearDeckChip { slot } => Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::SetChip {
-                slot: *slot,
-                chip: None,
-            }))),
             Action::ToggleRegular { slot } => Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::ToggleRegular { slot: *slot }))),
             Action::ToggleTag { slot } => {
                 // `toggle_tag` updates the in-progress UI selection and
@@ -1396,99 +1100,10 @@ impl State {
                 let pair = self.toggle_tag(*slot);
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::SetTags(pair))))
             }
-            // ----- Navicust editor -----
-            Action::PlaceHeld { col, row } => {
-                // Build the part from the held state (already folded), then
-                // drop it so the cursor is free again.
-                let edit = self.editing.as_mut();
-                let part = edit.and_then(|e| {
-                    let p = e.held_part.map(|h| crate::dataview::save::NavicustPart {
-                        id: h.id,
-                        col: *col,
-                        row: *row,
-                        rot: h.rot,
-                        compressed: h.compressed,
-                    });
-                    e.held_part = None;
-                    p
-                });
-                part.map(|p| Outcome::Edit(Edit::Navicust(NavicustEdit::AddPart(p))))
-            }
-            Action::PickUpInstalledPart { slot, col, row } => {
-                // Read the part being removed so it becomes the held part —
-                // the user can re-place / rotate it.
-                let held = loaded.and_then(|l| {
-                    if let Some(v) = l.save.view_navicust() {
-                        v.navicust_part(*slot)
-                    } else {
-                        None
-                    }
-                });
-                if let (Some(p), Some(e)) = (held, self.editing.as_mut()) {
-                    // Grab the part at the clicked cell: store that cell's
-                    // offset from the part's center anchor so it stays
-                    // under the cursor while dragging.
-                    e.held_part = Some(HeldPart {
-                        id: p.id,
-                        rot: p.rot,
-                        compressed: p.compressed,
-                        grab_row: *row as i8 - p.row as i8,
-                        grab_col: *col as i8 - p.col as i8,
-                    });
-                    // Keep the picker entry in sync so picking is
-                    // consistent: the part now shows this rotation /
-                    // compression in the palette too.
-                    e.part_orient.insert(p.id, (p.rot, p.compressed));
-                }
-                Some(Outcome::Edit(Edit::Navicust(NavicustEdit::RemovePart { slot: *slot })))
-            }
-            Action::ClearNavicust => {
-                if let Some(e) = self.editing.as_mut() {
-                    e.held_part = None;
-                }
-                Some(Outcome::Edit(Edit::Navicust(NavicustEdit::ClearAll)))
-            }
-            // ----- BN5/BN6 patch-card editor -----
-            Action::AddPatchCard56 { id } => {
-                Some(Outcome::Edit(Edit::PatchCard56s(PatchCard56Edit::AddCard { id: *id })))
-            }
-            Action::RemovePatchCard56 { slot } => {
-                Some(Outcome::Edit(Edit::PatchCard56s(PatchCard56Edit::RemoveCard {
-                    slot: *slot,
-                })))
-            }
-            Action::ClearPatchCard56s => Some(Outcome::Edit(Edit::PatchCard56s(PatchCard56Edit::ClearAll))),
-            Action::ReorderPatchCard56s(ev) => {
-                // Registered list is dense, so any drop is a valid ordered
-                // move; pick-up / cancel are visual-only.
-                use sweeten::widget::drag::DragEvent;
-                match ev {
-                    DragEvent::Dropped { index, target_index } if index != target_index => {
-                        Some(Outcome::Edit(Edit::PatchCard56s(PatchCard56Edit::MoveCard {
-                            from: *index,
-                            to: *target_index,
-                        })))
-                    }
-                    _ => None,
-                }
-            }
             // ----- Game-specific editors -----
             Action::Game(e) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             Action::FieldBlurred(_, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             Action::TypeField(_, _, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
-            // ----- Auto Battle Data editor -----
-            Action::SetChipUseCount { id, count } => {
-                Some(Outcome::Edit(Edit::AutoBattleData(AutoBattleDataEdit::SetUseCount {
-                    id: *id,
-                    count: *count,
-                })))
-            }
-            Action::SetSecondaryChipUseCount { id, count } => Some(Outcome::Edit(Edit::AutoBattleData(
-                AutoBattleDataEdit::SetSecondaryUseCount { id: *id, count: *count },
-            ))),
-            Action::ClearAutoBattleData => Some(Outcome::Edit(Edit::AutoBattleData(AutoBattleDataEdit::ClearAll))),
-            // ----- Navi editor -----
-            Action::SetNavi(navi) => Some(Outcome::Edit(Edit::Navi(NaviEdit::SetNavi(*navi)))),
             _ => None,
         }
     }

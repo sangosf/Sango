@@ -252,6 +252,6 @@ impl GameSaveEditor for Ui {
         };
         // The card wraps inside the width the actions leave; under
         // CARD_MIN_WIDTH of it, the actions take a line of their own.
-        tango_gamesupport_common_ui::editor::view::navi::render_identity_strip_wrapping(lead, card, actions, CARD_MIN_WIDTH)
+        tango_gamesupport_common_ui::editor::view::identity::render_identity_strip_wrapping(lead, card, actions, CARD_MIN_WIDTH)
     }
 }

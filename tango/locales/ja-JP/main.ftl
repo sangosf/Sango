@@ -154,33 +154,9 @@ session-results-draws = { $count }ラウンドが引き分けに終わりまし�
 session-results-watch-replay = リプレイを再生
 session-results-done = 完了
 
-# Save view sub-tabs
-
-# Navi pane
-navi-style = スタイル
-
 # Folder pane
 save-copy = コピー
 copied = コピーしました！
-
-# Navi pane
-navi-id = ナビID
-navi-link-navi = リンクナビ
-navi-buster = バスター
-navi-power-attack = パワーアタック
-navi-style-unset = （スタイルなし）
-navicust-parts = 設定済みパーツ
-navicust-empty = （未設定）
-
-# Folder editor
-
-# Navicust editor
-
-# Patch card editor
-
-# Auto Battle Data pane
-
-# Auto Battle Data editor
 
 # Common
 save-empty = このセーブにはこのビューのデータがありません。
@@ -433,9 +409,6 @@ welcome-roms-needed = 続行するには ROM を 1 つ以上追加してくだ�
 
 # Common actions
 rescan = 再スキャン
-
-# Game names live in games.ftl (Fluent attribute scheme shared with
-# the legacy app: game-<family>.variant-N, .short, .match-type-X-Y).
 
 # Reconnect / data folder / save-view tabs
 session-stat-lead = リード

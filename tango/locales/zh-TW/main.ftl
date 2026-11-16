@@ -150,31 +150,9 @@ session-results-draws = { $count } 個回合以平手作收
 session-results-watch-replay = 觀看重播
 session-results-done = 完成
 
-# Save view sub-tabs
-
-# Navi pane
-navi-style = 樣式
-
 # Folder pane
 save-copy = 複製
 copied = 已複製！
-
-# Navi pane
-navi-id = 領航員 ID
-navi-link-navi = 連結領航員
-navi-buster = 洛克砲
-navi-power-attack = 強力攻擊
-navi-style-unset = （無樣式）
-navicust-parts = 已安裝的程式零件
-navicust-empty = （未安裝）
-
-# Navicust editor
-
-# Patch card editor
-
-# Auto Battle Data pane
-
-# Auto Battle Data editor
 
 # Common
 save-empty = 此存檔沒有此檢視的資料。
@@ -447,7 +425,3 @@ welcome-roms-needed = 繼續前請至少新增一個 ROM。
 
 # Common actions
 rescan = 重新掃描
-
-# Game names live in games.ftl — same Fluent attribute scheme the
-# legacy app uses (game-<family> = base name; .variant-N for each
-# regional/colour variant; .match-type-X-Y for per-mode labels).

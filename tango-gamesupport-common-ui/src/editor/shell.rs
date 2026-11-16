@@ -132,10 +132,7 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
             // Staged edits land in the loaded bundle right here — the
             // app never sees them, it just keeps rendering.
             Some(Outcome::Edit(edit)) => {
-                let invalidated = crate::model::apply_edit(&mut open.model, edit);
-                if invalidated.navicust_render {
-                    crate::editor::loaded::rebuild_navicust_render(open);
-                }
+                let _ = crate::model::apply_edit(&mut open.model, edit);
                 None
             }
             Some(Outcome::Commit { box_order }) => {
@@ -144,12 +141,8 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
                 }
                 // Every staged edit already kept its derived caches in
                 // sync; commit recomputes the whole-SRAM checksum and
-                // hands the app the bytes to write. Re-bake the
-                // navi-view image too — commit keeps this in-memory
-                // bundle, so without it the read-only grid would lag
-                // until reselection.
+                // hands the app the bytes to write.
                 open.save.rebuild_checksum();
-                crate::editor::loaded::rebuild_navicust_render(open);
                 Some(Out::Commit {
                     sram: open.save.to_sram_dump(),
                 })

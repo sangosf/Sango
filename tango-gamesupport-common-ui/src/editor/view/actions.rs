@@ -1,7 +1,7 @@
 //! Save-editor inputs and effects returned to the host.
 
 use super::{
-    AbilitySort, AutoBattleDataSort, LibrarySort, NavicustSort, NoiseCardSort, PatchCard56Sort, Tab, WhiteCardSort,
+    AbilitySort, LibrarySort, NoiseCardSort, Tab, WhiteCardSort,
 };
 
 /// What the host must do in response to an applied [`Action`] —
@@ -94,12 +94,6 @@ pub enum Action {
     /// Edits are staged live in the loaded save but not written to disk
     /// until [`Action::SaveEdit`].
     EnterEdit,
-    /// Focus the navi picker as the edit body — fired by clicking the navi
-    /// strip's card, which is only a button while the global edit session is
-    /// open. The navi has no tab of its own, so this points the body at the
-    /// picker (handled in [`super::State::apply`]); the host opens the session if it
-    /// somehow isn't already (it needs `&OpenSave`, like [`Action::EnterEdit`]).
-    EnterEditNavi,
     /// Finish editing: commit the staged folder to the save file on
     /// disk, then leave edit mode.
     SaveEdit,
@@ -141,112 +135,17 @@ pub enum Action {
     ToggleTag {
         slot: usize,
     },
-    // ----- Slot-targeted deck editor (BCC program deck; only emitted
-    // when `editable` is set) -----
-    /// Board pane: aim the library at this deck slot (`None` clears the
-    /// selection).
-    SelectDeckSlot(Option<usize>),
-    /// Library pane: install this chip into deck slot `slot`, replacing
-    /// whatever occupied it.
-    SetDeckChip {
-        slot: usize,
-        chip_id: usize,
-        code: crate::dataview::save::ChipCode,
-    },
-    /// Board pane: empty deck slot `slot`.
-    ClearDeckChip {
-        slot: usize,
-    },
     /// Library pane: the filter text changed.
     LibraryFilterChanged(String),
     /// Library pane: the sort order changed.
     LibrarySortChanged(LibrarySort),
     /// Library pane: list the sort order back to front, or not.
     LibraryDescendingChanged(bool),
-    // ----- Navicust editor (only emitted when `editable` is set) -----
-    /// Palette: pick up part `id` in the orientation shown in the picker.
-    PickUpPalettePart {
-        id: usize,
-    },
-    /// Rotate the held part 90° clockwise (grid scroll-wheel).
-    RotateHeld,
-    /// Palette: rotate this part's picker entry 90° clockwise.
-    RotatePart {
-        id: usize,
-    },
-    /// Palette: toggle this part's picker entry between its compressed
-    /// and uncompressed shape.
-    ToggleCompressPart {
-        id: usize,
-    },
-    /// Drop the held part without placing it.
-    ClearHeld,
-    /// Place the held part with its center on grid cell `(col, row)`.
-    PlaceHeld {
-        col: u8,
-        row: u8,
-    },
-    /// Pick an installed part back up — it's removed and becomes held.
-    /// `(col, row)` is the cell that was clicked, so the part can be
-    /// grabbed at that point rather than re-centered on the cursor.
-    PickUpInstalledPart {
-        slot: usize,
-        col: u8,
-        row: u8,
-    },
-    /// Remove every installed part.
-    ClearNavicust,
-    // ----- Navi editor (only emitted when `editable` is set) -----
-    /// Set the equipped navi to this index.
-    SetNavi(usize),
-    /// Palette: the filter text changed.
-    NavicustFilterChanged(String),
-    /// Palette: the sort order changed.
-    NavicustSortChanged(NavicustSort),
-    // ----- BN5/BN6 patch-card editor (only emitted when `editable` is set) -----
-    /// Library pane: register patch card `id` (appended to the list,
-    /// enabled).
-    AddPatchCard56 {
-        id: usize,
-    },
-    /// List pane: unregister the patch card in `slot`.
-    RemovePatchCard56 {
-        slot: usize,
-    },
-    /// List pane: a drag-reorder gesture (carries sweeten's raw [`sweeten::widget::drag::DragEvent`];
-    /// only a completed drop reorders — see the play tab's handler).
-    ReorderPatchCard56s(sweeten::widget::drag::DragEvent),
-    /// List pane: unregister every patch card.
-    ClearPatchCard56s,
-    /// Library pane: the filter text changed.
-    PatchCard56FilterChanged(String),
-    /// Library pane: the sort order changed.
-    PatchCard56SortChanged(PatchCard56Sort),
     // ----- Game-specific editors (only emitted when `editable` is set) -----
-    /// A staged edit whose model belongs to one game (BN4's Mod Cards):
-    /// the game's UI crate builds a [`crate::model::edit::GameEdit`]
+    /// A staged edit whose model belongs to one game: the game's UI crate builds a [`crate::model::edit::GameEdit`]
     /// and this carries it to the host unchanged. `Arc` keeps the
     /// message `Clone`.
     Game(std::sync::Arc<dyn crate::model::edit::GameEdit>),
-    // ----- Auto Battle Data editor (only emitted when `editable` is set) -----
-    /// Library pane: set chip `id`'s primary use count (the count that
-    /// drives the materialized deck for every section).
-    SetChipUseCount {
-        id: usize,
-        count: usize,
-    },
-    /// Library pane: set chip `id`'s secondary use count (drives the
-    /// secondary-standard section — only meaningful for Standard chips).
-    SetSecondaryChipUseCount {
-        id: usize,
-        count: usize,
-    },
-    /// Deck pane: zero every chip's use counts, emptying the deck.
-    ClearAutoBattleData,
-    /// Library pane: the filter text changed.
-    AutoBattleDataFilterChanged(String),
-    /// Library pane: the sort order changed.
-    AutoBattleDataSortChanged(AutoBattleDataSort),
     // ----- Star Force ability editor (only emitted when `editable` is set) -----
     /// Library pane: the filter text changed.
     AbilityFilterChanged(String),

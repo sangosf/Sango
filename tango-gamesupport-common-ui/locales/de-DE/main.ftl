@@ -2,30 +2,9 @@ play-play = Spielen
 save-tab-cover = Deckel
 save-review = Ansehen
 save-tab-folder = Ordner
-save-tab-patch-cards = Patch Cards
-save-tab-auto-battle-data = Auto Battle Data
-save-file = Datei { $num }
-auto-battle-data-secondary-standard-chips = Standard-Karten (sekundär)
-auto-battle-data-standard-chips = Standard-Karten
-auto-battle-data-mega-chips = Mega-Karten
-auto-battle-data-giga-chip = Giga-Karte
-auto-battle-data-combos = Kombos
-auto-battle-data-program-advance = Program Advance
-auto-battle-data-edit-used = Verwendet
-auto-battle-data-edit-secondary = Sek.
-auto-battle-data-edit-count = { $count ->
-    [one] { $count } Karte
-   *[other] { $count } Karten
-}
 folder-group = Nach Karte gruppieren
 save-copy = Kopieren
 copied = Kopiert!
-save-copy-image = Als Bild kopieren
-navi-base-hp = HP
-navi-buster-attack = Angriff
-navi-buster-rapid = Rapid
-navi-buster-charge = Charge
-navicust-grid-size = Raster: { $cols } × { $rows }
 save-edit = Bearbeiten
 save-edit-save = Speichern
 save-edit-cancel = Abbrechen
@@ -39,17 +18,7 @@ folder-edit-dark = Dark { $used } / { $limit }
 folder-edit-reg-memory = Reg { $mb }MB
 folder-edit-tag-memory = Tag { $mb }MB
 build-chip-unknown = Karte Nr. { $id }
-build-patch-card-unknown = Patch-Karte Nr. { $id }
-build-navicust-part-unknown = NaviCust-Teil Nr. { $id }
-build-violation-navicust-materialization = Das materialisierte NaviCust-Raster stimmt nicht mit den installierten Teilen überein.
-build-violation-chip-illegal-for-program-deck = Keine zulässige Programm-Karte für diesen Deckplatz.
-build-violation-program-deck-exceeds-memory = Das verkabelte Deck nutzt { $used }MB; seine Kapazität beträgt { $limit }MB.
-build-violation-slot-in-chip-exceeds-memory = Diese SLOT-IN-Karte nutzt { $used }MB; das Limit beträgt { $limit }MB.
-build-violation-program-deck-missing-navi = Im Programmdeck fehlt eine zulässige Navi-Karte.
 build-violation = { $subject }: { $reason }
-build-violation-patch-cards-exceed-memory = Gesamter Patch-Card-Speicher: { $used }MB; das Limit beträgt { $limit }MB.
-build-violation-patch-card4-wrong-slot-reason = An Mod-Card-Platz { $actual_slot } installiert; gehört aber auf { $expected_slot }.
-build-violation-patch-card4-not-in-catalog-reason = Mod-Card-Platz { $actual_slot } ist nicht im Katalog dieses Spiels enthalten.
 build-violation-folder-not-full = { $required ->
     [one] Der Ordner enthält { $used } von 1 erforderlichen Karte.
    *[other] Der Ordner enthält { $used } der erforderlichen { $required } Karten.
@@ -78,8 +47,6 @@ build-violation-too-many-dark-chips = { $used ->
 }
 build-violation-regular-chip-exceeds-memory = Die Reg-Karte belegt { $used }MB; das Limit beträgt { $limit }MB.
 build-violation-tag-chips-exceed-memory = Die Tag-Karten belegen { $used }MB; das Limit beträgt { $limit }MB.
-build-violation-navicust-invalid-shape-reason = Mit einer ungültigen Form im Raster platziert.
-build-violation-patch-card-exceeds-memory-with-contribution = Diese Patch Card belegt { $mb }MB; insgesamt sind es { $used }MB; das Limit beträgt { $limit }MB.
 folder-cannot-add-full = Hinzufügen nicht möglich: Der Ordner ist voll.
 save-edit-sort = Sortieren
 save-edit-clear = Alle löschen
@@ -87,54 +54,7 @@ folder-sort-id = ID
 folder-sort-name = Name
 folder-sort-code = Code
 folder-sort-attack = Angriff
-folder-sort-ap = AP
 folder-sort-element = Element
 folder-sort-mb = MB
 folder-sort-hp = HP
-navicust-edit-grid = NaviCust
-navicust-edit-count = { $count ->
-    [one] { $count } Teil
-   *[other] { $count } Teile
-}
-navicust-edit-rotate = Drehen
-navicust-edit-compress = Komprimieren
-navicust-edit-uncompress = Dekomprimieren
-navicust-edit-search = Teile suchen…
-navicust-sort-id = ID
-navicust-sort-name = Name
-navicust-sort-color = Farbe
-patch-card-edit-search = Karten suchen …
-patch-card-edit-count = { $count ->
-    [one] { $count } Karte
-   *[other] { $count } Karten
-}
-patch-card-edit-mb = { $mb }MB / { $limit }MB
-patch-card-sort-id = ID
-patch-card-sort-name = Name
-patch-card-sort-mb = MB
-patch-card4-none = Keine
 save-empty = Dieser Speicherstand hat keine Daten für diese Ansicht.
-save-tab-navicust = NaviCust
-save-tab-program-deck = Program Deck
-save-tab-party = Party
-deck-mb = { $used }/{ $capacity }MB
-deck-mb-uncapped = { $used }MB
-deck-slot-in = Slot-in { $max }MB
-bn5ds-leader = Anführer
-bn5ds-team-none = (keiner)
-bn5ds-chip-attack = Karte
-bn5ds-partycust-add = Programm hinzufügen
-bn5ds-partycust-empty = Keine Programme
-build-violation-partycust-gauge = { $used ->
-    [one] Die Customizer-Leiste belegt 1 Block; das Limit beträgt { $limit }.
-   *[other] Die Customizer-Leiste belegt { $used } Blöcke; das Limit beträgt { $limit }.
-}
-build-violation-partycust-gauge-with-program = { $cost ->
-    [one] Dieses Programm belegt 1 Block; insgesamt sind es { $used }; das Limit beträgt { $limit }.
-   *[other] Dieses Programm belegt { $cost } Blöcke; insgesamt sind es { $used }; das Limit beträgt { $limit }.
-}
-build-violation-partycust-copies = { $used ->
-    [one] 1 Kopie ausgerüstet; das Limit beträgt { $limit }.
-   *[other] { $used } Kopien ausgerüstet; das Limit beträgt { $limit }.
-}
-navi-edit-select = Navi

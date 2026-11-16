@@ -12,11 +12,9 @@
 //! [`wrap_save`] / [`wrap_assets`]; this crate is the only place that
 //! looks back inside them.
 
-pub mod auto_battle_data;
 pub mod build;
 pub mod model;
 pub mod msg;
-pub mod navicust;
 pub mod nds;
 pub mod rom;
 pub mod save;

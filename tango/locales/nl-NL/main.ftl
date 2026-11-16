@@ -237,20 +237,8 @@ session-results-draws = { $count ->
 }
 session-results-watch-replay = Replay bekijken
 session-results-done = Klaar
-navi-style = Stijl
 save-copy = Kopiëren
 copied = Gekopieerd!
-navi-id = Navi-ID
-navi-link-navi = Link Navi
-navi-buster = Buster
-navi-power-attack = Krachtaanval
-navi-style-unset = (geen stijl)
-navicust-parts = Geïnstalleerde onderdelen
-navicust-empty = (geen geïnstalleerd)
-
-# Folder editor
-
-# Navicust editor
 
 # Patch card editor
 save-empty = Deze save heeft geen gegevens voor deze weergave.
