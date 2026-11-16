@@ -1,5 +1,5 @@
 //! The HUD chrome: the top bar and its scanlines, the cyberworld
-//! backdrop and EM wave, framed panels and modals, and the VS
+//! backdrop and mini constellation, framed panels and modals, and the VS
 //! matchup splitter.
 
 use super::*;
@@ -363,25 +363,26 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     Canvas::new(Backdrop).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The header ornament (in place of the old hexagon burst): an EM
-/// wave — a smooth ripple whose swells are tallest at the right
-/// (next to the utility tabs) and shrink and fade out to the left,
-/// with a fainter second wave at a different wavelength woven
-/// through it. Decorative only; `height` pins the canvas so it slots
+/// The header ornament (in place of the old hexagon burst): a small,
+/// bright copy of this launch's lead backdrop constellation (the
+/// first of [`super::constellations::picks`], so it follows a Debug
+/// tab reroll), fitted into the nav row. Same look as the backdrop —
+/// lines, magnitude-sized dots, halos on the brightest — at full
+/// strength. Decorative only; `height` pins the canvas so it slots
 /// into the nav row without affecting the strip's height.
-pub fn em_wave<'a, M: 'a>(height: f32) -> Element<'a, M> {
-    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
+pub fn mini_constellation<'a, M: 'a>(height: f32) -> Element<'a, M> {
+    use iced::widget::canvas::{self, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
     /// Canvas width — what the old hexagon burst spanned at the
     /// nav's 32 px height.
     const WIDTH: f32 = 170.0;
+    /// Inset from the canvas edges, leaving room for the halos.
+    const PAD: f32 = 5.0;
 
-    struct Wave {
-        height: f32,
-    }
+    struct Mini;
 
-    impl<M> canvas::Program<M> for Wave {
+    impl<M> canvas::Program<M> for Mini {
         type State = ();
 
         fn draw(
@@ -394,62 +395,69 @@ pub fn em_wave<'a, M: 'a>(height: f32) -> Element<'a, M> {
         ) -> Vec<canvas::Geometry> {
             let mut frame = canvas::Frame::new(renderer, bounds.size());
             let primary = theme.palette().primary;
-            let w = bounds.width;
-            let cy = bounds.height / 2.0;
-            // Room for the stroke and its glow at the crests.
-            let amp = self.height / 2.0 - 3.5;
-            // `wavelength` in px; `scale` of the full amplitude;
-            // `phase` in radians. The envelope swells left → right
-            // and eases off in the last few px so the wave lands on
-            // the centerline instead of being cut mid-crest.
-            let wave = |wavelength: f32, scale: f32, phase: f32| {
-                Path::new(|b| {
-                    let steps = w as usize;
-                    for i in 0..=steps {
-                        let x = w * i as f32 / steps as f32;
-                        let u = x / w;
-                        let env = u.powf(1.6) * ((1.0 - u) * 14.0).min(1.0);
-                        let y = cy - amp * scale * env * (std::f32::consts::TAU * x / wavelength + phase).sin();
-                        if i == 0 {
-                            b.move_to(Point::new(x, y));
-                        } else {
-                            b.line_to(Point::new(x, y));
-                        }
-                    }
+            let col = |a: f32| iced::Color { a, ..primary };
+            let Some(&i) = super::constellations::picks(1).first() else {
+                return vec![];
+            };
+            let c = &super::constellations::ALL[i];
+            let raw = super::constellations::projected(c);
+            let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+            for &(x, y, _) in &raw {
+                x0 = x0.min(x);
+                x1 = x1.max(x);
+                y0 = y0.min(y);
+                y1 = y1.max(y);
+            }
+            // Uniform scale that fits both ways, centered.
+            let (bw, bh) = (bounds.width - 2.0 * PAD, bounds.height - 2.0 * PAD);
+            let s = (bw / (x1 - x0).max(1e-3)).min(bh / (y1 - y0).max(1e-3));
+            let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let pts: Vec<(Point, f32)> = raw
+                .iter()
+                .map(|&(x, y, mag)| {
+                    (
+                        Point::new(bounds.width / 2.0 + (x - mx) * s, bounds.height / 2.0 + (y - my) * s),
+                        mag,
+                    )
                 })
-            };
-            let fade = |a: f32| {
-                gradient::Linear::new(Point::new(0.0, cy), Point::new(w, cy))
-                    .add_stop(0.0, iced::Color { a: 0.0, ..primary })
-                    .add_stop(0.75, iced::Color { a: a * 0.8, ..primary })
-                    .add_stop(1.0, iced::Color { a, ..primary })
-            };
-            let stroke = |frame: &mut canvas::Frame, path: &Path, width: f32, a: f32| {
-                frame.stroke(
-                    path,
-                    Stroke {
-                        style: Style::Gradient(fade(a).into()),
-                        width,
-                        line_cap: canvas::LineCap::Round,
-                        line_join: canvas::LineJoin::Round,
-                        ..Stroke::default()
-                    },
-                );
-            };
-            // Second, fainter wave underneath.
-            let back = wave(31.0, 0.6, 1.9);
-            stroke(&mut frame, &back, 4.0, 0.10);
-            stroke(&mut frame, &back, 1.2, 0.45);
-            // Main wave: wide glow, then the bright line.
-            let main = wave(22.0, 1.0, 0.0);
-            stroke(&mut frame, &main, 6.0, 0.20);
-            stroke(&mut frame, &main, 2.0, 0.95);
+                .collect();
+            let lines = Path::new(|b| {
+                for &(a, z) in c.lines {
+                    b.move_to(pts[a as usize].0);
+                    b.line_to(pts[z as usize].0);
+                }
+            });
+            frame.stroke(
+                &lines,
+                Stroke {
+                    style: Style::Solid(col(0.18)),
+                    width: 4.0,
+                    line_cap: canvas::LineCap::Round,
+                    ..Stroke::default()
+                },
+            );
+            frame.stroke(
+                &lines,
+                Stroke {
+                    style: Style::Solid(col(0.55)),
+                    width: 1.2,
+                    line_cap: canvas::LineCap::Round,
+                    ..Stroke::default()
+                },
+            );
+            for &(p, mag) in &pts {
+                let r = (2.9 - 0.4 * mag).clamp(1.3, 2.9);
+                if mag < 2.2 {
+                    frame.fill(&Path::circle(p, r * 2.3), col(0.18));
+                }
+                frame.fill(&Path::circle(p, r), mix(primary, iced::Color::WHITE, 0.3));
+            }
 
             vec![frame.into_geometry()]
         }
     }
 
-    Canvas::new(Wave { height })
+    Canvas::new(Mini)
         .width(Length::Fixed(WIDTH))
         .height(Length::Fixed(height))
         .into()

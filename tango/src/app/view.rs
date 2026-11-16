@@ -443,9 +443,10 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
         tab(Icon::Bug, "Debug".to_string(), Tab::Debug),
         horizontal_space(),
-        // Decorative EM wave, swelling toward the utility tabs.
-        // Sized just shy of the chips so it fills the band.
-        widgets::em_wave(32.0),
+        // Decorative mini constellation (this launch's lead
+        // backdrop pick), ahead of the utility tabs. Sized just
+        // shy of the chips so it fills the band.
+        widgets::mini_constellation(32.0),
         // Patches + Settings = low-emphasis utility tabs.
         // Patch management is an occasional maintenance chore,
         // not a destination, so it doesn't get equal billing
