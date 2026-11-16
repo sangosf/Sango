@@ -1,5 +1,5 @@
 //! The HUD chrome: the top bar and its scanlines, the cyberworld
-//! backdrop and heartbeat chain, framed panels and modals, and the VS
+//! backdrop and satellite orbit, framed panels and modals, and the VS
 //! matchup splitter.
 
 use super::*;
@@ -363,46 +363,32 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     Canvas::new(Backdrop).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The header's heartbeat trace (in place of the old hexagon
-/// burst): the backdrop's EM-wave beat, once — a flat lead-in, one
-/// continuous spike (dip, peak, dip: three vertices), every diagonal
-/// at the same steepness. Laid out right to left: bright at the
-/// right (next to the utility tabs), the tail fading out to nothing
-/// on the left, with two twinkle stars over the tail. Decorative
-/// only; `height` pins the canvas so it slots into the nav row
-/// without affecting the strip's height.
-pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
-    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
+/// The header ornament (in place of the old hexagon burst): a small
+/// planet ringed by a tilted orbit with three satellites on it — a
+/// nod to the Satellite Admins. The orbit's far half passes behind
+/// the planet (drawn first, dimmer), the near half in front; a
+/// satellite on the far side is dimmer too. Decorative only;
+/// `height` pins the canvas so it slots into the nav row without
+/// affecting the strip's height.
+pub fn satellite_orbit<'a, M: 'a>(height: f32) -> Element<'a, M> {
+    use iced::widget::canvas::{self, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
-    /// Rise per diagonal over its run — same for every stroke.
-    const SLOPE: f32 = 2.4;
-    /// One beat as rises in units of the beat's amplitude (up = +):
-    /// down, up to the peak, down past the baseline, back up.
-    const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
-    /// Each beat's amplitude as a fraction of the tallest.
-    const BEATS: [f32; 1] = [1.0];
-    const LEAD: f32 = 18.0;
-    const GAP: f32 = 14.0;
-    /// Sized so the whole strip spans what the old hexagon burst did
-    /// (~170 px at the nav's 32 px height).
-    const TAIL: f32 = 123.0;
+    /// Orbit half-width as a multiple of the canvas height.
+    const RX: f32 = 1.45;
+    /// Orbit half-height (the tilt's foreshortening), same units.
+    const RY: f32 = 0.26;
+    /// Orbit plane rotation, radians (right side raised).
+    const TILT: f32 = -0.21;
+    /// Satellites' positions on the orbit, radians: sin > 0 is the
+    /// near side (in front of the planet).
+    const SATS: [f32; 3] = [0.35, 2.8, 5.25];
 
-    fn amp_max(height: f32) -> f32 {
-        // Peak sits 1.4 amp above the baseline: keep it inside.
-        height * 0.32
-    }
-    fn width(height: f32) -> f32 {
-        let run: f32 = STEPS.iter().map(|r| r.abs()).sum::<f32>() / SLOPE;
-        let beats: f32 = BEATS.iter().map(|k| run * k * amp_max(height)).sum();
-        LEAD + beats + GAP * (BEATS.len() - 1) as f32 + TAIL + 4.0
-    }
-
-    struct Heartbeat {
+    struct Orbit {
         height: f32,
     }
 
-    impl<M> canvas::Program<M> for Heartbeat {
+    impl<M> canvas::Program<M> for Orbit {
         type State = ();
 
         fn draw(
@@ -415,93 +401,108 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
         ) -> Vec<canvas::Geometry> {
             let mut frame = canvas::Frame::new(renderer, bounds.size());
             let primary = theme.palette().primary;
-            let cy = bounds.height / 2.0;
-            let amp = amp_max(self.height);
-            let mut pts = vec![Point::new(0.0, cy)];
-            let mut x = LEAD;
-            for (n, k) in BEATS.iter().enumerate() {
-                if n > 0 {
-                    x += GAP;
-                }
-                pts.push(Point::new(x, cy));
-                let mut lift = 0.0;
-                for rise in STEPS {
-                    x += rise.abs() * k * amp / SLOPE;
-                    lift += rise;
-                    pts.push(Point::new(x, cy - lift * k * amp));
-                }
-            }
-            let end = Point::new(x + TAIL, cy);
-            pts.push(end);
-            // Built left to right, drawn mirrored: the lead sits on
-            // the right and the fading tail runs off to the left.
-            let span = end.x;
-            for p in &mut pts {
-                p.x = span - p.x;
-            }
-            let line = Path::new(|b| {
-                b.move_to(pts[0]);
-                for p in &pts[1..] {
-                    b.line_to(*p);
-                }
-            });
-            // Full strength through the beats, then out to zero
-            // along the tail.
-            let tail_from = (x / span).clamp(0.0, 1.0);
-            let fade = |a0: f32, a1: f32| {
-                gradient::Linear::new(Point::new(span, cy), Point::new(0.0, cy))
-                    .add_stop(0.0, iced::Color { a: a0, ..primary })
-                    .add_stop(tail_from, iced::Color { a: a1, ..primary })
-                    .add_stop(1.0, iced::Color { a: 0.0, ..primary })
+            let col = |a: f32| iced::Color { a, ..primary };
+            let h = self.height;
+            let c = Point::new(bounds.width / 2.0, bounds.height / 2.0);
+            let (rx, ry) = (RX * h, RY * h);
+            let (st, ct) = TILT.sin_cos();
+            let at = |t: f32| {
+                let (x, y) = (rx * t.cos(), ry * t.sin());
+                Point::new(c.x + x * ct - y * st, c.y + x * st + y * ct)
             };
-            frame.stroke(
-                &line,
-                Stroke {
-                    style: Style::Gradient(fade(0.22, 0.14).into()),
-                    width: 6.0,
-                    line_join: canvas::LineJoin::Round,
-                    ..Stroke::default()
-                },
-            );
-            frame.stroke(
-                &line,
-                Stroke {
-                    style: Style::Gradient(fade(0.95, 0.70).into()),
-                    width: 2.0,
-                    line_join: canvas::LineJoin::Round,
-                    ..Stroke::default()
-                },
-            );
+            // Half the orbit as a polyline: far side t in π..2π,
+            // near side 0..π.
+            let half = |from: f32| {
+                Path::new(|b| {
+                    const N: usize = 40;
+                    for i in 0..=N {
+                        let p = at(from + std::f32::consts::PI * i as f32 / N as f32);
+                        if i == 0 {
+                            b.move_to(p);
+                        } else {
+                            b.line_to(p);
+                        }
+                    }
+                })
+            };
+            let ring = |frame: &mut canvas::Frame, path: &Path, a: f32| {
+                frame.stroke(
+                    path,
+                    Stroke {
+                        style: Style::Solid(col(a * 0.25)),
+                        width: 4.0,
+                        ..Stroke::default()
+                    },
+                );
+                frame.stroke(
+                    path,
+                    Stroke {
+                        style: Style::Solid(col(a)),
+                        width: 1.3,
+                        ..Stroke::default()
+                    },
+                );
+            };
+            let satellite = |frame: &mut canvas::Frame, t: f32| {
+                let near = t.sin() > 0.0;
+                let a = if near { 0.95 } else { 0.5 };
+                let p = at(t);
+                // Solar panels: a bar along the orbit's direction,
+                // body on top, faint halo under both.
+                let d = Point::new(-rx * t.sin() * ct - ry * t.cos() * st, -rx * t.sin() * st + ry * t.cos() * ct);
+                let len = (d.x * d.x + d.y * d.y).sqrt().max(1e-3);
+                let (ux, uy) = (d.x / len, d.y / len);
+                let wing = h * 0.17;
+                frame.fill(&Path::circle(p, h * 0.13), col(a * 0.15));
+                frame.stroke(
+                    &Path::line(
+                        Point::new(p.x - ux * wing, p.y - uy * wing),
+                        Point::new(p.x + ux * wing, p.y + uy * wing),
+                    ),
+                    Stroke {
+                        style: Style::Solid(col(a * 0.7)),
+                        width: 2.4,
+                        ..Stroke::default()
+                    },
+                );
+                frame.fill(&Path::circle(p, h * 0.065), mix(col(a), iced::Color::WHITE, 0.3));
+            };
 
-            // Twinkle stars over the fading tail, the backdrop's
-            // four-point sparkle: one bright above the line, one
-            // small and dim below it further out.
-            let sparkle = |frame: &mut canvas::Frame, c: Point, r: f32, a: f32| {
-                let k = r * 0.22;
-                let star = Path::new(|b| {
-                    b.move_to(Point::new(c.x, c.y - r));
-                    b.line_to(Point::new(c.x + k, c.y - k));
-                    b.line_to(Point::new(c.x + r, c.y));
-                    b.line_to(Point::new(c.x + k, c.y + k));
-                    b.line_to(Point::new(c.x, c.y + r));
-                    b.line_to(Point::new(c.x - k, c.y + k));
-                    b.line_to(Point::new(c.x - r, c.y));
-                    b.line_to(Point::new(c.x - k, c.y - k));
-                    b.close();
-                });
-                frame.fill(&Path::circle(c, r * 0.9), iced::Color { a: a * 0.2, ..primary });
-                frame.fill(&star, iced::Color { a, ..primary });
-            };
-            let tail_x = |t: f32| (span - x) * t;
-            sparkle(&mut frame, Point::new(tail_x(0.55), cy - amp * 0.85), amp * 0.75, 0.9);
-            sparkle(&mut frame, Point::new(tail_x(0.25), cy + amp * 0.75), amp * 0.38, 0.45);
+            let r = h * 0.30;
+            // Far side first: ring and any satellites back there.
+            ring(&mut frame, &half(std::f32::consts::PI), 0.35);
+            for &t in SATS.iter().filter(|t| t.sin() <= 0.0) {
+                satellite(&mut frame, t);
+            }
+            // The planet: halo, body, a lit limb toward the upper
+            // left, and a crisp rim.
+            frame.fill(&Path::circle(c, r * 1.55), col(0.08));
+            frame.fill(&Path::circle(c, r), mix(theme.palette().background, primary, 0.35));
+            frame.fill(
+                &Path::circle(Point::new(c.x - r * 0.28, c.y - r * 0.28), r * 0.62),
+                col(0.35),
+            );
+            frame.stroke(
+                &Path::circle(c, r),
+                Stroke {
+                    style: Style::Solid(col(0.9)),
+                    width: 1.3,
+                    ..Stroke::default()
+                },
+            );
+            // Near side over the planet.
+            ring(&mut frame, &half(0.0), 0.8);
+            for &t in SATS.iter().filter(|t| t.sin() > 0.0) {
+                satellite(&mut frame, t);
+            }
 
             vec![frame.into_geometry()]
         }
     }
 
-    Canvas::new(Heartbeat { height })
-        .width(Length::Fixed(width(height)))
+    let w = (2.0 * RX + 0.5) * height;
+    Canvas::new(Orbit { height })
+        .width(Length::Fixed(w))
         .height(Length::Fixed(height))
         .into()
 }
