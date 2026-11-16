@@ -175,15 +175,16 @@ pub fn view<'a>(
     let intro_block = column![
         text(t!(lang, "welcome-step-intro")).size(TEXT_TITLE),
         text(t!(lang, "welcome-intro-description")).size(TEXT_BODY),
-        text(t!(lang, "welcome-intro-display"))
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style),
-        labeled::<Message>(
-            t!(lang, "settings-ui-scale"),
+        text(t!(lang, "welcome-intro-display")).size(TEXT_BODY),
+        // The "UI scale" label in body text, not `labeled`'s small gray
+        // caption.
+        column![
+            text(t!(lang, "settings-ui-scale")).size(TEXT_BODY),
             widgets::picker(scale_options, scale_selected, |c: widgets::Choice<f32>| {
                 Message::UiScaleChanged(c.value)
             }),
-        ),
+        ]
+        .spacing(4),
     ]
     .spacing(6);
 
