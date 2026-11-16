@@ -443,10 +443,9 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
         tab(Icon::Bug, "Debug".to_string(), Tab::Debug),
         horizontal_space(),
-        // Decorative satellite orbit (a nod to the Satellite
-        // Admins), ahead of the utility tabs. Sized just shy of
-        // the chips so it fills the band.
-        widgets::satellite_orbit(32.0),
+        // Decorative EM wave, swelling toward the utility tabs.
+        // Sized just shy of the chips so it fills the band.
+        widgets::em_wave(32.0),
         // Patches + Settings = low-emphasis utility tabs.
         // Patch management is an occasional maintenance chore,
         // not a destination, so it doesn't get equal billing

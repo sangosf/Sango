@@ -1,5 +1,5 @@
 //! The HUD chrome: the top bar and its scanlines, the cyberworld
-//! backdrop and satellite orbit, framed panels and modals, and the VS
+//! backdrop and EM wave, framed panels and modals, and the VS
 //! matchup splitter.
 
 use super::*;
@@ -363,32 +363,25 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     Canvas::new(Backdrop).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The header ornament (in place of the old hexagon burst): a small
-/// planet ringed by a tilted orbit with three satellites on it — a
-/// nod to the Satellite Admins. The orbit's far half passes behind
-/// the planet (drawn first, dimmer), the near half in front; a
-/// satellite on the far side is dimmer too. Decorative only;
-/// `height` pins the canvas so it slots into the nav row without
-/// affecting the strip's height.
-pub fn satellite_orbit<'a, M: 'a>(height: f32) -> Element<'a, M> {
-    use iced::widget::canvas::{self, Canvas, Path, Stroke, Style};
+/// The header ornament (in place of the old hexagon burst): an EM
+/// wave — a smooth ripple whose swells are tallest at the right
+/// (next to the utility tabs) and shrink and fade out to the left,
+/// with a fainter second wave at a different wavelength woven
+/// through it. Decorative only; `height` pins the canvas so it slots
+/// into the nav row without affecting the strip's height.
+pub fn em_wave<'a, M: 'a>(height: f32) -> Element<'a, M> {
+    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
-    /// Orbit half-width as a multiple of the canvas height.
-    const RX: f32 = 1.45;
-    /// Orbit half-height (the tilt's foreshortening), same units.
-    const RY: f32 = 0.26;
-    /// Orbit plane rotation, radians (right side raised).
-    const TILT: f32 = -0.21;
-    /// Satellites' positions on the orbit, radians: sin > 0 is the
-    /// near side (in front of the planet).
-    const SATS: [f32; 3] = [0.35, 2.8, 5.25];
+    /// Canvas width — what the old hexagon burst spanned at the
+    /// nav's 32 px height.
+    const WIDTH: f32 = 170.0;
 
-    struct Orbit {
+    struct Wave {
         height: f32,
     }
 
-    impl<M> canvas::Program<M> for Orbit {
+    impl<M> canvas::Program<M> for Wave {
         type State = ();
 
         fn draw(
@@ -401,108 +394,63 @@ pub fn satellite_orbit<'a, M: 'a>(height: f32) -> Element<'a, M> {
         ) -> Vec<canvas::Geometry> {
             let mut frame = canvas::Frame::new(renderer, bounds.size());
             let primary = theme.palette().primary;
-            let col = |a: f32| iced::Color { a, ..primary };
-            let h = self.height;
-            let c = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-            let (rx, ry) = (RX * h, RY * h);
-            let (st, ct) = TILT.sin_cos();
-            let at = |t: f32| {
-                let (x, y) = (rx * t.cos(), ry * t.sin());
-                Point::new(c.x + x * ct - y * st, c.y + x * st + y * ct)
-            };
-            // Half the orbit as a polyline: far side t in π..2π,
-            // near side 0..π.
-            let half = |from: f32| {
+            let w = bounds.width;
+            let cy = bounds.height / 2.0;
+            // Room for the stroke and its glow at the crests.
+            let amp = self.height / 2.0 - 3.5;
+            // `wavelength` in px; `scale` of the full amplitude;
+            // `phase` in radians. The envelope swells left → right
+            // and eases off in the last few px so the wave lands on
+            // the centerline instead of being cut mid-crest.
+            let wave = |wavelength: f32, scale: f32, phase: f32| {
                 Path::new(|b| {
-                    const N: usize = 40;
-                    for i in 0..=N {
-                        let p = at(from + std::f32::consts::PI * i as f32 / N as f32);
+                    let steps = w as usize;
+                    for i in 0..=steps {
+                        let x = w * i as f32 / steps as f32;
+                        let u = x / w;
+                        let env = u.powf(1.6) * ((1.0 - u) * 14.0).min(1.0);
+                        let y = cy - amp * scale * env * (std::f32::consts::TAU * x / wavelength + phase).sin();
                         if i == 0 {
-                            b.move_to(p);
+                            b.move_to(Point::new(x, y));
                         } else {
-                            b.line_to(p);
+                            b.line_to(Point::new(x, y));
                         }
                     }
                 })
             };
-            let ring = |frame: &mut canvas::Frame, path: &Path, a: f32| {
+            let fade = |a: f32| {
+                gradient::Linear::new(Point::new(0.0, cy), Point::new(w, cy))
+                    .add_stop(0.0, iced::Color { a: 0.0, ..primary })
+                    .add_stop(0.75, iced::Color { a: a * 0.8, ..primary })
+                    .add_stop(1.0, iced::Color { a, ..primary })
+            };
+            let stroke = |frame: &mut canvas::Frame, path: &Path, width: f32, a: f32| {
                 frame.stroke(
                     path,
                     Stroke {
-                        style: Style::Solid(col(a * 0.25)),
-                        width: 4.0,
-                        ..Stroke::default()
-                    },
-                );
-                frame.stroke(
-                    path,
-                    Stroke {
-                        style: Style::Solid(col(a)),
-                        width: 1.3,
+                        style: Style::Gradient(fade(a).into()),
+                        width,
+                        line_cap: canvas::LineCap::Round,
+                        line_join: canvas::LineJoin::Round,
                         ..Stroke::default()
                     },
                 );
             };
-            let satellite = |frame: &mut canvas::Frame, t: f32| {
-                let near = t.sin() > 0.0;
-                let a = if near { 0.95 } else { 0.5 };
-                let p = at(t);
-                // Solar panels: a bar along the orbit's direction,
-                // body on top, faint halo under both.
-                let d = Point::new(-rx * t.sin() * ct - ry * t.cos() * st, -rx * t.sin() * st + ry * t.cos() * ct);
-                let len = (d.x * d.x + d.y * d.y).sqrt().max(1e-3);
-                let (ux, uy) = (d.x / len, d.y / len);
-                let wing = h * 0.17;
-                frame.fill(&Path::circle(p, h * 0.13), col(a * 0.15));
-                frame.stroke(
-                    &Path::line(
-                        Point::new(p.x - ux * wing, p.y - uy * wing),
-                        Point::new(p.x + ux * wing, p.y + uy * wing),
-                    ),
-                    Stroke {
-                        style: Style::Solid(col(a * 0.7)),
-                        width: 2.4,
-                        ..Stroke::default()
-                    },
-                );
-                frame.fill(&Path::circle(p, h * 0.065), mix(col(a), iced::Color::WHITE, 0.3));
-            };
-
-            let r = h * 0.30;
-            // Far side first: ring and any satellites back there.
-            ring(&mut frame, &half(std::f32::consts::PI), 0.35);
-            for &t in SATS.iter().filter(|t| t.sin() <= 0.0) {
-                satellite(&mut frame, t);
-            }
-            // The planet: halo, body, a lit limb toward the upper
-            // left, and a crisp rim.
-            frame.fill(&Path::circle(c, r * 1.55), col(0.08));
-            frame.fill(&Path::circle(c, r), mix(theme.palette().background, primary, 0.35));
-            frame.fill(
-                &Path::circle(Point::new(c.x - r * 0.28, c.y - r * 0.28), r * 0.62),
-                col(0.35),
-            );
-            frame.stroke(
-                &Path::circle(c, r),
-                Stroke {
-                    style: Style::Solid(col(0.9)),
-                    width: 1.3,
-                    ..Stroke::default()
-                },
-            );
-            // Near side over the planet.
-            ring(&mut frame, &half(0.0), 0.8);
-            for &t in SATS.iter().filter(|t| t.sin() > 0.0) {
-                satellite(&mut frame, t);
-            }
+            // Second, fainter wave underneath.
+            let back = wave(31.0, 0.6, 1.9);
+            stroke(&mut frame, &back, 4.0, 0.10);
+            stroke(&mut frame, &back, 1.2, 0.45);
+            // Main wave: wide glow, then the bright line.
+            let main = wave(22.0, 1.0, 0.0);
+            stroke(&mut frame, &main, 6.0, 0.20);
+            stroke(&mut frame, &main, 2.0, 0.95);
 
             vec![frame.into_geometry()]
         }
     }
 
-    let w = (2.0 * RX + 0.5) * height;
-    Canvas::new(Orbit { height })
-        .width(Length::Fixed(w))
+    Canvas::new(Wave { height })
+        .width(Length::Fixed(WIDTH))
         .height(Length::Fixed(height))
         .into()
 }
