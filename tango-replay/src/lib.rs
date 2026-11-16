@@ -28,10 +28,11 @@ pub type Metadata = protos::replay11::Metadata;
 
 pub const HEADER: &[u8] = b"TOOT";
 
-/// The file extension recordings carry, without the dot. Named here
-/// rather than spelled out at each site so a recorder and a scanner
-/// can't disagree about it.
-pub const EXTENSION: &str = "tangoreplay";
+/// The file extension new recordings get, without the dot. Sango's own
+/// (2026-11-15); recordings made before then are `.tangoreplay`, and they
+/// still load: the library scan and playback go by the `TOOT` header and
+/// metadata, never by the extension.
+pub const EXTENSION: &str = "sangoreplay";
 /// SIO-engine replays. The input stream is one continuous run of pair
 /// ticks from session start, replayed by rebooting and re-priming a
 /// link and feeding it the (p1, p2) stream verbatim. Trap-engine

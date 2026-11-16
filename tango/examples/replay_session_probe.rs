@@ -4,7 +4,7 @@
 //! (ReplaySet, the engines) already have their own probes; this one
 //! exists for whatever only the session layer does.
 //!
-//! Usage: replay_session_probe <replay.tangoreplay>:<rom> ...
+//! Usage: replay_session_probe <replay.sangoreplay>:<rom> ...
 //!
 //! With --churn and exactly two entries, the first session keeps
 //! playing on its own thread while the second boots, and is torn down

@@ -2,7 +2,7 @@
 //! variant / patch), match type, completeness, and the round structure
 //! the ROUND_START markers encode.
 //!
-//! Usage: replay_inspect <path.tangoreplay>...
+//! Usage: replay_inspect <path.sangoreplay>...
 
 fn main() {
     for path in std::env::args().skip(1) {

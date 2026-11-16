@@ -65,7 +65,7 @@ mod tests {
         let (cache, root, replay) = (
             Path::new("/cache"),
             Path::new("/replays"),
-            Path::new("/replays/nested/match.tangoreplay"),
+            Path::new("/replays/nested/match.sangoreplay"),
         );
         let path = stats_path(cache, root, replay);
         assert!(load_match_stats(&store, cache, root, replay).is_none());

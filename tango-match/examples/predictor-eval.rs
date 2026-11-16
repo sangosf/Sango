@@ -264,7 +264,7 @@ fn load_corpus(paths: &[std::path::PathBuf]) -> Corpus {
             };
             for entry in entries.flatten() {
                 let p = entry.path();
-                if p.extension().is_some_and(|e| e == "tangoreplay") {
+                if p.extension().is_some_and(|e| e == "sangoreplay" || e == "tangoreplay") {
                     files.push(p);
                 }
             }
