@@ -10,12 +10,12 @@ pub mod supervisor;
 /// process. Presence of this env var (set to `"1"`) tells
 /// `main` to skip the supervisor branch and just run the iced
 /// app.
-const CHILD_ENV_VAR: &str = "TANGO_CHILD";
+const CHILD_ENV_VAR: &str = "SANGO_CHILD";
 
 /// Set by the supervisor to the `minidumper` IPC socket path the child
 /// connects to for out-of-process crash dumps. Absent when the child is
 /// launched directly (then native crashes just get a stderr note).
-const CRASH_SOCKET_ENV_VAR: &str = "TANGO_CRASH_SOCKET";
+const CRASH_SOCKET_ENV_VAR: &str = "SANGO_CRASH_SOCKET";
 
 /// Whether this process is the supervised child UI rather than the
 /// supervisor.

@@ -5,13 +5,13 @@
 use crate::t;
 
 /// How many rotated copies of each log-dir file to keep, i.e.
-/// `tango.log` plus `tango.log.1` ..= `tango.log.{MAX_ROTATED_LOGS}`.
+/// `sango.log` plus `sango.log.1` ..= `sango.log.{MAX_ROTATED_LOGS}`.
 const MAX_ROTATED_LOGS: usize = 5;
 
 /// Shift `base` → `base.1` → `base.2` → …, dropping the oldest copy,
 /// so `base` is free for this session. The crash dump rotates through
-/// the same scheme as the log, so `tango.dmp.N` (if that session
-/// crashed) always pairs with `tango.log.N`.
+/// the same scheme as the log, so `sango.dmp.N` (if that session
+/// crashed) always pairs with `sango.log.N`.
 fn rotate_logs(dir: &std::path::Path, base: &str) {
     let numbered = |n: usize| {
         if n == 0 {
@@ -28,8 +28,8 @@ fn rotate_logs(dir: &std::path::Path, base: &str) {
 
 /// Parent half of crash handling:
 ///   1. Make sure the logs dir exists; rotate the previous
-///      sessions' logs and open a fresh `tango.log` inside it.
-///   2. Spawn `current_exe()` again with `TANGO_CHILD=1` +
+///      sessions' logs and open a fresh `sango.log` inside it.
+///   2. Spawn `current_exe()` again with `SANGO_CHILD=1` +
 ///      `RUST_BACKTRACE=1`, redirecting the child's stderr into
 ///      the log file so panics + datachannel/mgba C-side stderr
 ///      get captured.
@@ -44,10 +44,10 @@ pub fn run() -> anyhow::Result<i32> {
 
     let logs_dir = config.logs_path();
     let _ = std::fs::create_dir_all(&logs_dir);
-    rotate_logs(&logs_dir, "tango.log");
-    rotate_logs(&logs_dir, "tango.dmp");
-    let log_path = logs_dir.join("tango.log");
-    let dump_path = logs_dir.join("tango.dmp");
+    rotate_logs(&logs_dir, "sango.log");
+    rotate_logs(&logs_dir, "sango.dmp");
+    let log_path = logs_dir.join("sango.log");
+    let dump_path = logs_dir.join("sango.dmp");
 
     let mut log_file = match std::fs::File::create(&log_path) {
         Ok(f) => f,
@@ -110,7 +110,7 @@ pub fn run() -> anyhow::Result<i32> {
 /// Absolute AF_UNIX socket path for the crash IPC channel. Per-pid so
 /// concurrent instances don't collide.
 fn crash_socket_path() -> std::path::PathBuf {
-    let name = format!("tango-crash-{}.sock", std::process::id());
+    let name = format!("sango-crash-{}.sock", std::process::id());
     // macOS's `$TMPDIR` is a long per-user path (`/var/folders/…/T/`), but
     // this path doubles as the mach port service name and the AF_UNIX
     // `sun_path`, which caps at ~104 bytes — so use short, always-present

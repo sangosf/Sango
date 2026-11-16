@@ -100,7 +100,7 @@ impl Default for Config {
         // A relative fallback keeps `Default` usable with no host
         // lookup; the frontend passes the real root to
         // `with_data_path` / `load_or_create`.
-        let data_path = std::path::PathBuf::from("./tango-data");
+        let data_path = std::path::PathBuf::from("./sango-data");
         Self {
             data_path,
             matchmaking_endpoint: default_matchmaking_endpoint(),
