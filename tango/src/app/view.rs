@@ -443,10 +443,10 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
         tab(Icon::Bug, "Debug".to_string(), Tab::Debug),
         horizontal_space(),
-        // Decorative hexagon burst — the Legacy Collection's
-        // header motif, trailing off ahead of the utility tabs.
+        // Decorative heartbeat trace (the backdrop's EM-wave
+        // beat, repeated), trailing off ahead of the utility tabs.
         // Sized just shy of the chips so it fills the band.
-        widgets::hex_chain(32.0),
+        widgets::heartbeat_chain(32.0),
         // Patches + Settings = low-emphasis utility tabs.
         // Patch management is an occasional maintenance chore,
         // not a destination, so it doesn't get equal billing

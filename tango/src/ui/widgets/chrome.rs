@@ -1,5 +1,5 @@
 //! The HUD chrome: the top bar and its scanlines, the cyberworld
-//! backdrop and hex chain, framed panels and modals, and the VS
+//! backdrop and heartbeat chain, framed panels and modals, and the VS
 //! matchup splitter.
 
 use super::*;
@@ -363,29 +363,42 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     Canvas::new(Backdrop).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The Legacy Collection's header hexagon motif, upgraded from a
-/// flat row of pips to a honeycomb burst: a zigzag cluster whose
-/// lead hex burns hot (halo + bright core + rim) and whose tail
-/// decays through dimmer fills into bare outlines, with a circuit
-/// trace carrying the energy off to the right and terminating in
-/// a node dot. Decorative only; `height` pins the canvas so it
+/// The header's heartbeat trace (in place of the old hexagon
+/// burst): the backdrop's EM-wave beat, repeated — a flat lead-in,
+/// four beats of different heights, every diagonal at the same
+/// steepness, bright on the left and fading toward the right, ending
+/// in a node dot. Decorative only; `height` pins the canvas so it
 /// slots into the nav row without affecting the strip's height.
-pub fn hex_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
-    use iced::widget::canvas::{self, Canvas, Path, Stroke, Style};
+pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
+    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
-    /// Hexes in the honeycomb cluster (zigzag, alternating above /
-    /// below the centerline).
-    const COUNT: usize = 7;
-    /// Length of the circuit trace running out of the last hex,
-    /// including the terminal node.
-    const TRACE: f32 = 30.0;
+    /// Rise per diagonal over its run — same for every stroke.
+    const SLOPE: f32 = 2.4;
+    /// One beat as rises in units of the beat's amplitude (up = +):
+    /// down, up to the peak, down past the baseline, back up.
+    const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
+    /// Each beat's amplitude as a fraction of the tallest.
+    const BEATS: [f32; 4] = [1.0, 0.7, 0.9, 0.55];
+    const LEAD: f32 = 8.0;
+    const GAP: f32 = 9.0;
+    const TAIL: f32 = 16.0;
 
-    struct HexChain {
+    fn amp_max(height: f32) -> f32 {
+        // Peak sits 1.4 amp above the baseline: keep it inside.
+        height * 0.32
+    }
+    fn width(height: f32) -> f32 {
+        let run: f32 = STEPS.iter().map(|r| r.abs()).sum::<f32>() / SLOPE;
+        let beats: f32 = BEATS.iter().map(|k| run * k * amp_max(height)).sum();
+        LEAD + beats + GAP * (BEATS.len() - 1) as f32 + TAIL + 4.0
+    }
+
+    struct Heartbeat {
         height: f32,
     }
 
-    impl<M> canvas::Program<M> for HexChain {
+    impl<M> canvas::Program<M> for Heartbeat {
         type State = ();
 
         fn draw(
@@ -399,104 +412,61 @@ pub fn hex_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
             let mut frame = canvas::Frame::new(renderer, bounds.size());
             let primary = theme.palette().primary;
             let cy = bounds.height / 2.0;
-            // Hex circumradius sized so the zigzag (hex height
-            // √3·r plus the ±0.433r row stagger) fills the canvas.
-            let r = self.height / 2.6;
-
-            // Flat-top hexagon (points left/right), like BNLC's.
-            let hex = |c: Point, r: f32| {
-                Path::new(|b| {
-                    for k in 0..6 {
-                        let ang = std::f32::consts::FRAC_PI_3 * k as f32;
-                        let pt = Point::new(c.x + r * ang.cos(), c.y + r * ang.sin());
-                        if k == 0 {
-                            b.move_to(pt);
-                        } else {
-                            b.line_to(pt);
-                        }
-                    }
-                    b.close();
-                })
-            };
-
-            let center = |i: usize| {
-                Point::new(
-                    r + 1.0 + 1.5 * r * i as f32,
-                    // True honeycomb stagger: adjacent columns sit
-                    // ±(√3/4)·r off the centerline.
-                    cy + if i.is_multiple_of(2) { 0.433 * r } else { -0.433 * r },
-                )
-            };
-
-            for i in 0..COUNT {
-                let c = center(i);
-                match i {
-                    // Lead hex: soft halo underneath, hot core fill,
-                    // bright rim on top — the "live node".
-                    0 => {
-                        frame.fill(&hex(c, r * 1.55), iced::Color { a: 0.12, ..primary });
-                        frame.fill(&hex(c, r), mix(primary, iced::Color::WHITE, 0.25));
-                        frame.stroke(
-                            &hex(c, r),
-                            Stroke {
-                                style: Style::Solid(mix(primary, iced::Color::WHITE, 0.6)),
-                                width: 1.2,
-                                ..Stroke::default()
-                            },
-                        );
-                    }
-                    // Decaying solid tail.
-                    1 => frame.fill(&hex(c, r), iced::Color { a: 0.85, ..primary }),
-                    2 => frame.fill(&hex(c, r), iced::Color { a: 0.40, ..primary }),
-                    // Outline fade-out, floored so the tail never
-                    // quite vanishes (or goes negative).
-                    _ => frame.stroke(
-                        &hex(c, r),
-                        Stroke {
-                            style: Style::Solid(iced::Color {
-                                a: (0.50 - 0.12 * (i - 3) as f32).max(0.10),
-                                ..primary
-                            }),
-                            width: 1.5,
-                            ..Stroke::default()
-                        },
-                    ),
+            let amp = amp_max(self.height);
+            let mut pts = vec![Point::new(0.0, cy)];
+            let mut x = LEAD;
+            for (n, k) in BEATS.iter().enumerate() {
+                if n > 0 {
+                    x += GAP;
+                }
+                pts.push(Point::new(x, cy));
+                let mut lift = 0.0;
+                for rise in STEPS {
+                    x += rise.abs() * k * amp / SLOPE;
+                    lift += rise;
+                    pts.push(Point::new(x, cy - lift * k * amp));
                 }
             }
-
-            // Circuit trace out of the last hex: a short run at the
-            // hex's row, a 45° jog back to the centerline, then on
-            // to a terminal node dot.
-            let last = center(COUNT - 1);
-            let jog = (last.y - cy).abs();
-            let x0 = last.x + r + 1.0;
-            let trace = Path::new(|b| {
-                b.move_to(Point::new(x0, last.y));
-                b.line_to(Point::new(x0 + 5.0, last.y));
-                b.line_to(Point::new(x0 + 5.0 + jog, cy));
-                b.line_to(Point::new(x0 + TRACE - 5.0, cy));
+            let end = Point::new(x + TAIL, cy);
+            pts.push(end);
+            let line = Path::new(|b| {
+                b.move_to(pts[0]);
+                for p in &pts[1..] {
+                    b.line_to(*p);
+                }
             });
+            let fade = |a0: f32, a1: f32| {
+                gradient::Linear::new(Point::new(0.0, cy), end)
+                    .add_stop(0.0, iced::Color { a: a0, ..primary })
+                    .add_stop(1.0, iced::Color { a: a1, ..primary })
+            };
             frame.stroke(
-                &trace,
+                &line,
                 Stroke {
-                    style: Style::Solid(iced::Color { a: 0.45, ..primary }),
-                    width: 1.5,
+                    style: Style::Gradient(fade(0.22, 0.08).into()),
+                    width: 5.0,
+                    line_join: canvas::LineJoin::Round,
                     ..Stroke::default()
                 },
             );
-            frame.fill(
-                &Path::circle(Point::new(x0 + TRACE - 2.0, cy), 2.0),
-                iced::Color { a: 0.8, ..primary },
+            frame.stroke(
+                &line,
+                Stroke {
+                    style: Style::Gradient(fade(0.95, 0.40).into()),
+                    width: 1.5,
+                    line_join: canvas::LineJoin::Round,
+                    ..Stroke::default()
+                },
             );
+            frame.fill(&Path::circle(end, 4.5), iced::Color { a: 0.15, ..primary });
+            frame.fill(&Path::circle(end, 2.2), iced::Color { a: 0.85, ..primary });
 
             vec![frame.into_geometry()]
         }
     }
 
-    let r = height / 2.6;
-    let w = (r + 1.0 + 1.5 * r * (COUNT - 1) as f32) + r + 1.0 + TRACE + 2.0;
-    Canvas::new(HexChain { height })
-        .width(Length::Fixed(w))
+    Canvas::new(Heartbeat { height })
+        .width(Length::Fixed(width(height)))
         .height(Length::Fixed(height))
         .into()
 }
