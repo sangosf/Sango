@@ -225,52 +225,52 @@ fn reconcile_drops_what_a_rescan_retired() {
 }
 
 /// Restoring and family picks resolve through the game registry.
-#[cfg(feature = "gamesupport-bn6")]
+#[cfg(feature = "gamesupport-sf3")]
 #[test]
 fn a_persisted_selection_restores_once_scanned() {
-    let games: Vec<rom::GameRef> = game::games_in_family("bn6").collect();
-    let (gregar, falzar) = (games[0], games[1]);
+    let games: Vec<rom::GameRef> = game::games_in_family("sf3").collect();
+    let (red_joker, black_ace) = (games[0], games[1]);
     let catalog = Catalog::new();
     catalog
         .roms
-        .rescan(|| Some([(gregar, b"rom".to_vec()), (falzar, b"rom".to_vec())].into()));
+        .rescan(|| Some([(red_joker, b"rom".to_vec()), (black_ace, b"rom".to_vec())].into()));
     rescan_saves(
         &catalog,
         &[
-            (gregar, "/saves/e.sav"),
-            (falzar, "/saves/f.sav"),
-            (gregar, "/saves/g.sav"),
+            (red_joker, "/saves/e.sav"),
+            (black_ace, "/saves/f.sav"),
+            (red_joker, "/saves/g.sav"),
         ],
     );
     let mut config = Config::with_data_path("/".into());
     let mut selection = Selection::default();
-    selection.pick_save(falzar, "/saves/f.sav".into(), &catalog, &config);
+    selection.pick_save(black_ace, "/saves/f.sav".into(), &catalog, &config);
     selection.persist(&mut config);
 
     // Before the first scan only the family comes back.
     let mut restored = Selection::default();
     restored.restore(&config, &Catalog::new());
-    assert_eq!(restored.family(), Some("bn6"));
+    assert_eq!(restored.family(), Some("sf3"));
     assert_eq!(restored.game(), None);
     restored.restore(&config, &catalog);
     assert!(restored == selection);
 
     // A family pick lands on the remembered save, else the first one.
     let mut picked = Selection::default();
-    picked.pick_family("bn6", &catalog, &config);
+    picked.pick_family("sf3", &catalog, &config);
     assert_eq!(picked.save(), Some(Path::new("/saves/f.sav")));
-    assert_eq!(picked.game(), Some(falzar));
+    assert_eq!(picked.game(), Some(black_ace));
     config.last_save_per_family.clear();
-    picked.pick_family("bn6", &catalog, &config);
+    picked.pick_family("sf3", &catalog, &config);
     assert_eq!(picked.save(), Some(Path::new("/saves/e.sav")));
-    assert_eq!(picked.game(), Some(gregar));
+    assert_eq!(picked.game(), Some(red_joker));
 
     // Deleting the save lands on the family's next one.
-    rescan_saves(&catalog, &[(falzar, "/saves/f.sav"), (gregar, "/saves/g.sav")]);
+    rescan_saves(&catalog, &[(black_ace, "/saves/f.sav"), (red_joker, "/saves/g.sav")]);
     picked.clear_save();
     picked.pick_first_family_save(&catalog, &config);
     assert_eq!(picked.save(), Some(Path::new("/saves/f.sav")));
-    assert_eq!(picked.game(), Some(falzar));
+    assert_eq!(picked.game(), Some(black_ace));
 }
 
 #[test]

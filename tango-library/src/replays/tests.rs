@@ -18,8 +18,8 @@ impl Fixture {
         let patches = std::env::temp_dir().join(format!("tango-resolve-{}-{seq}", std::process::id()));
         std::fs::create_dir_all(&patches).unwrap();
         let games = [
-            game::find_by_rom_info(b"BR5E", 0).unwrap(),
-            game::find_by_rom_info(b"BR6E", 0).unwrap(),
+            game::find_by_rom_info(b"CRRE", 0).unwrap(),
+            game::find_by_rom_info(b"CRBE", 0).unwrap(),
         ];
         let roms = rom::Scanner::new();
         roms.rescan(|| Some([(games[0], b"rom".to_vec()), (games[1], b"rom".to_vec())].into()));

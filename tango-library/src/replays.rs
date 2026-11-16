@@ -230,5 +230,5 @@ pub fn format_rel_path(replays_path: &std::path::Path, path: &std::path::Path) -
     }
 }
 
-#[cfg(all(test, feature = "native", feature = "gamesupport-bn6", not(target_arch = "wasm32")))]
+#[cfg(all(test, feature = "native", feature = "gamesupport-sf3", not(target_arch = "wasm32")))]
 mod tests;

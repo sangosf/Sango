@@ -70,7 +70,7 @@ pub struct Config {
     #[serde(default)]
     pub save_file_per_save: std::collections::BTreeMap<String, u8>,
     /// Per-family memory of the link-battle mode last picked. Key: the
-    /// gamedb family string (`"bn6"`), the same thing
+    /// gamedb family string (`"sf3"`), the same thing
     /// [`last_family`](Self::last_family) holds; value: `(mode,
     /// subtype)` in the encoding of the game's own `match_types` table.
     /// Written whenever the user picks one, read when the lobby's game
@@ -271,14 +271,14 @@ mod tests {
             "frame_delay": 5,
             "data_path": "/tango",
             "patch_repo": "https://example.invalid/patches",
-            "last_family": "bn6",
+            "last_family": "sf3",
             "favorite_patches": ["exe6_pvp"],
         }))
         .unwrap();
 
         assert_eq!(config.data_path, std::path::Path::new("/tango"));
         assert_eq!(config.patch_repo_url(), "https://example.invalid/patches");
-        assert_eq!(config.last_family.as_deref(), Some("bn6"));
+        assert_eq!(config.last_family.as_deref(), Some("sf3"));
         assert!(config.favorite_patches.contains("exe6_pvp"));
         assert_eq!(config.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);
     }

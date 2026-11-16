@@ -741,7 +741,7 @@ mod tests {
     /// entry advertises a README sidecar.
     fn offered_with_readme() -> Catalog {
         let mut index = tango_patch::Index::default();
-        index.patches.entry("bn6_test".to_owned()).or_default().insert(
+        index.patches.entry("sf3_test".to_owned()).or_default().insert(
             v("1.0.0"),
             tango_patch::index::Entry {
                 title: "Test".into(),
@@ -749,11 +749,11 @@ mod tests {
                 license: None,
                 source: None,
                 netplay: tango_patch::Compatibility::Isolated,
-                games: vec!["BR6E_00".parse().unwrap()],
-                path: "bn6_test/bn6_test-1.0.0.tangopatch".into(),
+                games: vec!["CRBE_00".parse().unwrap()],
+                path: "sf3_test/sf3_test-1.0.0.tangopatch".into(),
                 size: 1,
                 sha256: "0".repeat(64),
-                readme: Some("bn6_test/bn6_test-1.0.0.README.md".into()),
+                readme: Some("sf3_test/sf3_test-1.0.0.README.md".into()),
             },
         );
         Catalog {
@@ -766,9 +766,9 @@ mod tests {
     fn selecting_an_undownloaded_patch_asks_for_its_readme() {
         let patches = offered_with_readme();
         let mut state = PatchesState::default();
-        let effect = state.update(Message::Selected("bn6_test".into()), &patches);
+        let effect = state.update(Message::Selected("sf3_test".into()), &patches);
         assert!(
-            matches!(&effect, Some(Effect::FetchReadme(key)) if key == &("bn6_test".to_owned(), v("1.0.0"))),
+            matches!(&effect, Some(Effect::FetchReadme(key)) if key == &("sf3_test".to_owned(), v("1.0.0"))),
             "{effect:?}"
         );
         // Nothing to show yet, and the version resolved from the index.
@@ -780,9 +780,9 @@ mod tests {
     fn a_fetched_readme_renders_without_reselecting() {
         let patches = offered_with_readme();
         let mut state = PatchesState::default();
-        state.update(Message::Selected("bn6_test".into()), &patches);
+        state.update(Message::Selected("sf3_test".into()), &patches);
 
-        let key = ("bn6_test".to_owned(), v("1.0.0"));
+        let key = ("sf3_test".to_owned(), v("1.0.0"));
         state.update(Message::ReadmeFetched(key, Some("# hello".into())), &patches);
         assert!(
             !state.readme_items.is_empty(),
@@ -794,10 +794,10 @@ mod tests {
     fn a_patch_with_no_published_readme_is_only_asked_about_once() {
         let patches = offered_with_readme();
         let mut state = PatchesState::default();
-        state.update(Message::Selected("bn6_test".into()), &patches);
+        state.update(Message::Selected("sf3_test".into()), &patches);
 
         // The repo had nothing after all.
-        let key = ("bn6_test".to_owned(), v("1.0.0"));
+        let key = ("sf3_test".to_owned(), v("1.0.0"));
         state.update(Message::ReadmeFetched(key.clone(), None), &patches);
         assert!(state.readme_items.is_empty());
 
@@ -805,7 +805,7 @@ mod tests {
         state.selected = None;
         state.version = None;
         state.readme_cache_key = None;
-        let effect = state.update(Message::Selected("bn6_test".into()), &patches);
+        let effect = state.update(Message::Selected("sf3_test".into()), &patches);
         assert!(effect.is_none(), "{effect:?}");
     }
 }

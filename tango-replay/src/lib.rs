@@ -285,7 +285,7 @@ mod tests {
         Some(metadata::Side {
             nickname: nickname.to_owned(),
             game_info: Some(metadata::GameInfo {
-                rom_family: "bn6".to_owned(),
+                rom_family: "sf3".to_owned(),
                 sim_version: 7,
                 ..Default::default()
             }),

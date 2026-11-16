@@ -150,28 +150,8 @@ tango-platform = { path = "../tango-platform" }
 # Unlike the desktop app, no games are enabled by default. Each feature
 # also switches the game on in tango-library, which owns the registry.
 default = []
-gamesupport-bcc = ["tango-library/gamesupport-bcc"]
-gamesupport-bn1 = ["tango-library/gamesupport-bn1"]
-gamesupport-bn2 = ["tango-library/gamesupport-bn2"]
-gamesupport-bn3 = ["tango-library/gamesupport-bn3"]
-gamesupport-bn4 = ["tango-library/gamesupport-bn4"]
-gamesupport-bn5 = ["tango-library/gamesupport-bn5"]
-gamesupport-bn5ds = ["tango-library/gamesupport-bn5ds"]
-gamesupport-bn6 = ["tango-library/gamesupport-bn6"]
-gamesupport-exe45 = ["tango-library/gamesupport-exe45"]
-gamesupport-exeoss = ["tango-library/gamesupport-exeoss"]
 gamesupport-sf3 = ["tango-library/gamesupport-sf3"]
 gamesupport-all = [
-    "gamesupport-bcc",
-    "gamesupport-bn1",
-    "gamesupport-bn2",
-    "gamesupport-bn3",
-    "gamesupport-bn4",
-    "gamesupport-bn5",
-    "gamesupport-bn5ds",
-    "gamesupport-bn6",
-    "gamesupport-exe45",
-    "gamesupport-exeoss",
     "gamesupport-sf3",
 ]
 
