@@ -53,6 +53,7 @@ empty-scanning-body = 正在读取 ROM、存档和补丁。
 # Empty-state hints
 empty-no-roms-title = 未找到游戏 ROM
 empty-no-roms-body = 将你的 Battle Network / Rockman EXE .gba 文件放入：
+play-rom-unclean = 此游戏的 ROM（{ $file }）不是干净的转储。Sango 仍会使用它，但可能与对手的副本不一致。
 empty-no-saves-title = 此游戏没有存档文件
 empty-no-saves-body = 将此游戏的 .sav 文件放入：
 play-patch-downloading = ↓ …
@@ -432,6 +433,7 @@ welcome-rom-sf2 = Star Force 2 / Ryuusei no Rockman 2（任意版本）
 welcome-rom-required = 必需
 welcome-rom-required-art = 部分图像需要
 welcome-roms-art-missing = 缺少这些游戏时，部分卡片图片将无法显示。你可以稍后再添加。
+welcome-rom-unclean = { $file }：不是干净的转储。Sango 仍会使用它，但可能与其他玩家的副本不一致。
 welcome-step-saves = 添加存档
 welcome-step-saves-description = 将你的 Mega Man Star Force 3 / 流星洛克人3 存档文件放入：
 welcome-open-saves-folder = 打开存档文件夹

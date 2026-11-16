@@ -88,6 +88,7 @@ fn is_rom_file(path: &std::path::Path) -> bool {
 
 fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::HashMap<GameRef, Vec<u8>> {
     let mut roms = std::collections::HashMap::new();
+    let mut unclean = std::collections::HashMap::new();
     // Star Force 1 and 2 aren't playable, but SF3's editor draws some of
     // their Battle Card art, read from their ROMs here.
     #[cfg(feature = "gamesupport-sf3")]
@@ -110,13 +111,36 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
                 continue;
             }
         };
-        let Some(game) = crate::game::detect(&mut buf) else {
+        // A clean dump (header and CRC32 match), or else one whose
+        // header names a supported game: used anyway, with a warning.
+        let (game, clean) = if let Some(game) = crate::game::detect(&mut buf) {
+            (game, true)
+        } else if let Some(game) = crate::game::detect_by_header(&mut buf) {
+            (game, false)
+        } else {
             log::debug!("rom scan: {}: not a recognized rom", entry.path.display());
             #[cfg(feature = "gamesupport-sf3")]
             older.offer(&buf);
             continue;
         };
-        log::info!("rom scan: {}: {:?}", entry.path.display(), game.family_and_variant());
+        if clean {
+            log::info!("rom scan: {}: {:?}", entry.path.display(), game.family_and_variant());
+        } else {
+            log::warn!(
+                "rom scan: {}: {:?}, but not a clean dump (CRC32 mismatch); used anyway",
+                entry.path.display(),
+                game.family_and_variant(),
+            );
+        }
+        // A clean dump of a game wins over an unclean one, whatever
+        // order the files come in.
+        if clean {
+            unclean.remove(&game);
+        } else if roms.contains_key(&game) {
+            continue;
+        } else {
+            unclean.insert(game, entry.path.clone());
+        }
         #[cfg(feature = "gamesupport-sf3")]
         sf3_icons.offer(&buf);
         roms.insert(game, buf);
@@ -126,5 +150,17 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
         older.finish();
         sf3_icons.finish();
     }
+    *UNCLEAN.write().unwrap_or_else(|e| e.into_inner()) = unclean;
     roms
+}
+
+/// The games whose ROM in the last scan isn't a clean dump, with its file.
+static UNCLEAN: std::sync::LazyLock<std::sync::RwLock<std::collections::HashMap<GameRef, std::path::PathBuf>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The file of `game`'s ROM when the last scan found only an unclean
+/// dump of it (its header names the game but the CRC32 isn't the clean
+/// dump's). Sango plays it anyway; the UI warns.
+pub fn unclean_rom(game: GameRef) -> Option<std::path::PathBuf> {
+    UNCLEAN.read().unwrap_or_else(|e| e.into_inner()).get(&game).cloned()
 }

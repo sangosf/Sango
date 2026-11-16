@@ -53,6 +53,7 @@ empty-scanning-body = ROM・セーブ・パッチを読み込んでいます。
 # Empty-state hints
 empty-no-roms-title = ROMが見つかりません
 empty-no-roms-body = バトルネットワーク／ロックマンエグゼの .gba ファイルを次の場所に置いてください：
+play-rom-unclean = このゲームの ROM（{ $file }）は正規のダンプではありません。Sango はこのまま使いますが、対戦相手のものと一致しない場合があります。
 empty-no-saves-title = このゲームのセーブがありません
 empty-no-saves-body = このゲームの .sav ファイルを次の場所に置いてください：
 play-patch-downloading = ↓ …
@@ -418,6 +419,7 @@ welcome-rom-sf2 = 流星のロックマン2（どのバージョンでも可）
 welcome-rom-required = 必須
 welcome-rom-required-art = 一部の画像に必要
 welcome-roms-art-missing = 足りないゲームがあると、一部のカードの画像が表示されません。あとから追加することもできます。
+welcome-rom-unclean = { $file }：正規のダンプではありません。Sango はこのまま使いますが、ほかのプレイヤーのものと一致しない場合があります。
 welcome-step-saves = セーブデータを追加
 welcome-step-saves-description = 流星のロックマン3 / Mega Man Star Force 3 のセーブデータを次の場所に置いてください：
 welcome-open-saves-folder = セーブフォルダを開く

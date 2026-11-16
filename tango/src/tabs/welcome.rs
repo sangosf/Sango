@@ -131,6 +131,7 @@ pub fn view<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
     roms: RomChecklist,
+    unclean_roms: Vec<String>,
     roms_path: &std::path::Path,
     saves: SaveCounts,
     saves_path: &std::path::Path,
@@ -273,6 +274,14 @@ pub fn view<'a>(
         .spacing(4)
         .padding([4, 0]),
     );
+    // A ROM that isn't a clean dump is used anyway, with a warning.
+    for file in unclean_roms {
+        roms_block = roms_block.push(
+            text(t!(lang, "welcome-rom-unclean", file = file))
+                .size(TEXT_CAPTION)
+                .style(warning_text_style),
+        );
+    }
     if !roms.all_found() {
         roms_block = roms_block.push(
             text(t!(lang, "welcome-roms-art-missing"))

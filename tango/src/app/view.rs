@@ -63,10 +63,27 @@ impl App {
                     red_joker: count(0),
                 }
             };
+            // SF3 ROMs found only as unclean dumps, by file name.
+            let unclean_roms: Vec<String> = {
+                let roms = self.scanners.roms.read();
+                let mut files: Vec<String> = roms
+                    .keys()
+                    .filter(|g| matches!(g.family.id, "sf3" | "rnr3"))
+                    .filter_map(|&g| crate::library::rom::unclean_rom(g))
+                    .map(|p| {
+                        p.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| p.display().to_string())
+                    })
+                    .collect();
+                files.sort();
+                files
+            };
             let welcome = tabs::welcome::view(
                 lang,
                 &self.welcome,
                 roms,
+                unclean_roms,
                 &self.config.roms_path(),
                 saves,
                 &self.config.saves_path(),

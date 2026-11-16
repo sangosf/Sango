@@ -356,6 +356,21 @@ const HEADER_LAYOUTS: &[(usize, usize)] = &[
     (0x0c, 0x1e),
 ];
 
+/// Identify a dump by its header alone, for one [`detect`] turned down:
+/// the `code`/`revision` bytes name a registered game but the CRC32
+/// doesn't match (a patched, modified or bad dump). A trimmed dump is
+/// grown back to the game's size with 0xff, as [`detect`] does.
+pub fn detect_by_header(games: &[GameRef], rom: &mut Vec<u8>) -> Option<GameRef> {
+    let entry = HEADER_LAYOUTS.iter().find_map(|&(code_at, revision_at)| {
+        let code: &[u8; 4] = rom.get(code_at..code_at + 4)?.try_into().ok()?;
+        find_by_rom_info(games, code, *rom.get(revision_at)?)
+    })?;
+    if rom.len() < entry.rom_size() {
+        rom.resize(entry.rom_size(), 0xff);
+    }
+    Some(entry)
+}
+
 /// Identify a ROM dump: match the `code`/`revision` header bytes, then
 /// confirm the CRC32. Returns `None` if unrecognized or corrupted.
 ///

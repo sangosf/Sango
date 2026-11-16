@@ -108,6 +108,12 @@ pub fn detect(rom: &mut Vec<u8>) -> Option<GameRef> {
     tango_gamesupport::detect(&GAMES, rom)
 }
 
+/// A dump whose header names a registered game but whose CRC32 isn't the
+/// clean dump's (see [`tango_gamesupport::detect_by_header`]).
+pub fn detect_by_header(rom: &mut Vec<u8>) -> Option<GameRef> {
+    tango_gamesupport::detect_by_header(&GAMES, rom)
+}
+
 /// Look a registered game up by `(family, variant)`.
 pub fn find_by_family_and_variant(family: &str, variant: u8) -> Option<GameRef> {
     tango_gamesupport::find_by_family_and_variant(&GAMES, family, variant)
