@@ -380,9 +380,9 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     const STEPS: [f32; 4] = [-1.0, 2.4, -1.9, 0.5];
     /// Each beat's amplitude as a fraction of the tallest.
     const BEATS: [f32; 1] = [1.0];
-    const LEAD: f32 = 8.0;
+    const LEAD: f32 = 14.0;
     const GAP: f32 = 14.0;
-    const TAIL: f32 = 36.0;
+    const TAIL: f32 = 80.0;
 
     fn amp_max(height: f32) -> f32 {
         // Peak sits 1.4 amp above the baseline: keep it inside.
