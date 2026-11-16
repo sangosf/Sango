@@ -66,7 +66,6 @@ static GAME: Game = Game {
     pvp: &NoEmulator,
     save_templates: None,
     logo_image: None,
-    background: None,
 };
 static OTHER_VARIANT: Game = Game { variant: 1, ..GAME };
 

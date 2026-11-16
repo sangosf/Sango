@@ -46,7 +46,6 @@ pub struct Ctx<'a> {
     pub lang: &'a LanguageIdentifier,
     pub state: &'a State,
     pub fractional_scaling: bool,
-    pub hide_emulator_border: bool,
     /// Whether the PvP telemetry bar may push the game screen up (see
     /// [`crate::config::Config::netgraph_moves_screen`]).
     pub netgraph_moves_screen: bool,
@@ -205,33 +204,19 @@ fn main_frame_alignment(view: crate::config::OpponentView) -> (iced::alignment::
         _ => (iced::alignment::Horizontal::Center, iced::alignment::Vertical::Center),
     }
 }
-/// Body: framebuffer + optional setup panes layered over the game's
-/// BNLC background art (cover-fit, crops as needed) or a pure-black
-/// backdrop when BNLC isn't installed. The backdrop spans the full
-/// body width so the setup panes float on top of the same bezel art.
+/// Body: framebuffer + optional setup panes over a pure-black backdrop
+/// that spans the full body width.
 /// `slots` are the PvP setup-drawer slots (`[left, right]`), each
 /// `Some(width)` while that drawer holds the row open — see the
 /// comment on `drawer_slot` below; always `[None, None]` outside PvP.
-fn emulator_body<'a>(ctx: Ctx<'a>, frame: Element<'a, Message>, slots: [Option<f32>; 2]) -> Element<'a, Message> {
+fn emulator_body<'a>(frame: Element<'a, Message>, slots: [Option<f32>; 2]) -> Element<'a, Message> {
     let frame_container = container(frame).center(Fill);
-    let bnlc_bg = if ctx.hide_emulator_border {
-        None
-    } else {
-        ctx.state.backdrop.clone()
-    };
-    let backdrop: Element<'a, Message> = match bnlc_bg {
-        Some(bg_handle) => iced::widget::image(bg_handle)
-            .width(Fill)
-            .height(Fill)
-            .content_fit(iced::ContentFit::Cover)
-            .into(),
-        None => container(iced::widget::Space::new().width(Fill).height(Fill))
-            .style(|_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(iced::Color::BLACK)),
-                ..Default::default()
-            })
-            .into(),
-    };
+    let backdrop: Element<'a, Message> = container(iced::widget::Space::new().width(Fill).height(Fill))
+        .style(|_: &iced::Theme| iced::widget::container::Style {
+            background: Some(iced::Background::Color(iced::Color::BLACK)),
+            ..Default::default()
+        })
+        .into();
 
     // Left/right drawer SLOTS for PvP. The panes themselves render
     // as overlay layers in [`view`] (`setup_drawers_overlay`) so

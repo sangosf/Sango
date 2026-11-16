@@ -412,12 +412,6 @@ pub struct Config {
     pub ds_screen_stacking: Option<DsScreenStacking>,
     #[serde(default, skip_serializing)]
     pub ds_primary_screen: Option<DsPrimaryScreen>,
-    /// When true, hide the BNLC per-game background art that
-    /// sits behind the framebuffer — fall back to a plain black
-    /// backdrop instead. Default (false) shows the BNLC border
-    /// when the corresponding volume is installed.
-    #[serde(default)]
-    pub hide_emulator_border: bool,
     /// When true, the PvP telemetry bar (the netgraph) takes its height
     /// off the bottom of the game region only, moving the game screen up.
     /// Default (false) keeps the same space free at the top so the screen
@@ -587,7 +581,6 @@ impl Default for Config {
             vsync: false,
             ds_screen_stacking: None,
             ds_primary_screen: None,
-            hide_emulator_border: false,
             netgraph_moves_screen: false,
             show_replay_inputs: false,
             opponent_view: OpponentView::Off,
@@ -859,7 +852,6 @@ mod tests {
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "replay_input_players": [true, false],
             "vsync": true,
-            "hide_emulator_border": true,
             "netgraph_moves_screen": true,
             "show_replay_inputs": true,
             "opponent_view": "StackVertically",

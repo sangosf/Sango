@@ -36,11 +36,10 @@ fluent-templates.workspace = true
 tango-gamesupport-sf3 = { path = "../tango-gamesupport-sf3", optional = true }
 
 # The `native` feature's std implementations only. Nothing outside
-# `storage::std_impl` / `http::reqwest_impl` / `bnlc` may reference these,
+# `storage::std_impl` / `http::reqwest_impl` may reference these,
 # or the wasm32 build breaks.
 futures = { workspace = true, optional = true }
 reqwest = { workspace = true, features = ["stream"], optional = true }
-steamlocate = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }
 walkdir = { workspace = true, optional = true }
 # Preserve the archive formats supported by the desktop library.
@@ -61,9 +60,9 @@ ui = [
     "tango-gamesupport/ui",
     "tango-gamesupport-sf3?/ui",
 ]
-# std filesystem + reqwest HTTP + Steam (BNLC) discovery. A wasm build
+# std filesystem + reqwest HTTP. A wasm build
 # turns this off and supplies its own IndexedDB / fetch implementations.
-native = ["dep:futures", "dep:reqwest", "dep:steamlocate", "dep:tokio", "dep:walkdir", "dep:zip", "reqwest/native-tls"]
+native = ["dep:futures", "dep:reqwest", "dep:tokio", "dep:walkdir", "dep:zip", "reqwest/native-tls"]
 gamesupport-sf3 = ["dep:tango-gamesupport-sf3"]
 gamesupport-all = [
     "gamesupport-sf3",

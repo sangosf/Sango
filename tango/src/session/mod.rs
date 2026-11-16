@@ -9,7 +9,6 @@
 //! `update` holds each session kind's controls and the [`update::Effect`]s
 //! they hand the App; `view` only renders.
 
-mod backdrop;
 mod launch;
 mod recording;
 mod results;
@@ -70,10 +69,6 @@ pub struct State {
     /// itself lives in the Replays tab, keyed by path). Set alongside
     /// `active` on watch, cleared on close.
     pub replay_path: Option<std::path::PathBuf>,
-    /// The active game's background art the emulator surface sits on,
-    /// loaded by the launch. `None` without a Legacy Collection install
-    /// to borrow it from.
-    pub backdrop: Option<iced::widget::image::Handle>,
     /// Post-match results, `Some` from a PvP session's natural end until the
     /// user dismisses the results screen. Deliberately not cleared by
     /// [`close_session`](State::close_session): watching the recorded replay
@@ -200,7 +195,6 @@ impl Default for State {
             session_seq: 0,
             pvp_panes: None,
             replay_path: None,
-            backdrop: None,
             results: None,
             opponent_panel: anim::Overlay::new(false),
             self_panel: anim::Overlay::new(false),
@@ -415,7 +409,6 @@ impl State {
         self.push_input(&config.input_mapping);
         self.pvp_panes = launch.pvp_panes;
         self.replay_path = launch.replay_path;
-        self.backdrop = launch.backdrop;
         if config.show_opponent_setup && self.pvp_panes.as_ref().is_some_and(|p| p.opponent_loaded.is_some()) {
             self.opponent_panel.open();
         }

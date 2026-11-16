@@ -117,7 +117,6 @@ settings-ds-screen-stacking-primary-only = Alleen primair scherm
 settings-ds-primary-screen = Primair scherm
 settings-ds-primary-screen-upper = Bovenste scherm
 settings-ds-primary-screen-touch = Aanraakscherm
-settings-hide-emulator-border = Emulator-rand verbergen
 
 # Auto Battle Data editor
 welcome-open-folder = Map openen

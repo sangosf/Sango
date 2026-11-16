@@ -82,7 +82,6 @@ pub static SF3_RJ_US: Game = Game {
     pvp: &ENGINE_PVP_CRRE_00,
     save_templates: Some(&RED_JOKER_T),
     logo_image: None,
-    background: None,
 };
 
 /// Mega Man Star Force 3: Black Ace, US.
@@ -106,7 +105,6 @@ pub static SF3_BA_US: Game = Game {
     pvp: &ENGINE_PVP_CRBE_00,
     save_templates: None,
     logo_image: None,
-    background: None,
 };
 
 /// Ryuusei no Rockman 3: Red Joker, Japan (Rev 1). Its own family, as
@@ -132,7 +130,6 @@ pub static RNR3_RJ: Game = Game {
     pvp: &ENGINE_PVP_CRRJ_01,
     save_templates: Some(&RED_JOKER_T),
     logo_image: None,
-    background: None,
 };
 
 /// Ryuusei no Rockman 3: Black Ace, Japan (Rev 1).
@@ -156,7 +153,6 @@ pub static RNR3_BA: Game = Game {
     pvp: &ENGINE_PVP_CRBJ_01,
     save_templates: None,
     logo_image: None,
-    background: None,
 };
 
 pub static SF3_FAMILY: Family = Family {

@@ -384,7 +384,6 @@ settings-ds-screen-stacking-primary-only = 僅主螢幕
 settings-ds-primary-screen = 主螢幕
 settings-ds-primary-screen-upper = 上螢幕
 settings-ds-primary-screen-touch = 觸控螢幕
-settings-hide-emulator-border = 隱藏模擬器邊框
 updater-current-version = 目前版本：{ $version }
 updater-latest-version = 最新版本：{ $version }
 updater-loading = 檢查中…

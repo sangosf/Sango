@@ -270,10 +270,6 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
                 ),
                 option_row(
-                    t!(lang, "settings-hide-emulator-border"),
-                    toggle(config.hide_emulator_border, Message::ToggleHideEmulatorBorder),
-                ),
-                option_row(
                     t!(lang, "settings-netgraph-moves-screen"),
                     toggle(config.netgraph_moves_screen, Message::ToggleNetgraphMovesScreen),
                 ),

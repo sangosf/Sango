@@ -84,7 +84,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_repr = "0.1"
 sha3 = "0.10"
-steamlocate = "2"
 subtle = "2"
 sweeten = "0.14"
 tango-patch = { git = "https://github.com/tangobattle/tango-patch" }

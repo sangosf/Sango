@@ -117,7 +117,6 @@ settings-ds-screen-stacking-primary-only = Écran principal uniquement
 settings-ds-primary-screen = Écran principal
 settings-ds-primary-screen-upper = Écran supérieur
 settings-ds-primary-screen-touch = Écran tactile
-settings-hide-emulator-border = Masquer la bordure de l'émulateur
 
 # Auto Battle Data editor
 welcome-open-folder = Ouvrir le dossier

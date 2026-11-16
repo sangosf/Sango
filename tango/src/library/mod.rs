@@ -16,7 +16,7 @@
 
 pub mod autoupdate;
 pub mod replays;
-pub use tango_library::{bnlc, game, patch, rom, save, Catalog};
+pub use tango_library::{game, patch, rom, save, Catalog};
 
 use tango_library::http::Http;
 use tango_library::storage::Storage;

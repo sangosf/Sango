@@ -117,7 +117,6 @@ settings-ds-screen-stacking-primary-only = Chỉ màn hình chính
 settings-ds-primary-screen = Màn hình chính
 settings-ds-primary-screen-upper = Màn hình trên
 settings-ds-primary-screen-touch = Màn hình cảm ứng
-settings-hide-emulator-border = Ẩn viền giả lập
 
 # Auto Battle Data editor
 welcome-open-folder = Mở thư mục

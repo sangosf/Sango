@@ -117,7 +117,6 @@ settings-ds-screen-stacking-primary-only = Somente tela principal
 settings-ds-primary-screen = Tela principal
 settings-ds-primary-screen-upper = Tela superior
 settings-ds-primary-screen-touch = Tela de toque
-settings-hide-emulator-border = Ocultar borda do emulador
 
 # Auto Battle Data editor
 welcome-open-folder = Abrir pasta

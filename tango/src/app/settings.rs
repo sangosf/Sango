@@ -100,7 +100,6 @@ impl App {
             C::DsBetterPolygons(b) => self.config.ds_rendering.better_polygons = b,
             // Taken when the window is made: applies after a restart.
             C::Vsync(b) => self.config.vsync = b,
-            C::HideEmulatorBorder(b) => self.config.hide_emulator_border = b,
             C::NetgraphMovesScreen(b) => self.config.netgraph_moves_screen = b,
             C::Fullscreen(b) => {
                 self.config.fullscreen = b;

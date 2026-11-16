@@ -117,7 +117,6 @@ settings-ds-screen-stacking-primary-only = Только основной экр�
 settings-ds-primary-screen = Основной экран
 settings-ds-primary-screen-upper = Верхний экран
 settings-ds-primary-screen-touch = Сенсорный экран
-settings-hide-emulator-border = Скрыть рамку эмулятора
 
 # Auto Battle Data editor
 welcome-open-folder = Открыть папку
