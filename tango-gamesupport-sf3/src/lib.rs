@@ -66,7 +66,7 @@ pub static SF3_RJ_US: Game = Game {
     variant: 0,
     rom_code: b"CRRE",
     revision: 0x00,
-    crc32: 0x35b3_d11c,
+    crc32: 0x8714_a7f5,
     rom_size: 0x0200_0000,
     region: Region::US,
 
