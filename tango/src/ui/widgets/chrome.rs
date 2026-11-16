@@ -115,7 +115,8 @@ pub fn body_surface(theme: &Theme) -> iced::widget::container::Style {
 /// background, drawn instead of shipped as a bitmap: a vertical
 /// wash that's lit at the top and falls toward black, five star
 /// patterns from the SF1 bosses' constellations (a fresh pick each
-/// launch, see [`super::constellations::picks`]). Static — no
+/// launch, see [`super::constellations::picks`]), a heartbeat
+/// monitor line across the middle and a few twinkle stars. Static — no
 /// animation — and cached; the geometry only re-tessellates when
 /// the canvas resizes, the theme flips or the pick is rerolled.
 /// One constellation as the backdrop draws it: stick-figure lines
@@ -201,7 +202,7 @@ pub fn constellation_preview<'a, M: 'a>(index: usize, boost: f32) -> Element<'a,
 }
 
 pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
-    use iced::widget::canvas::{self, gradient, Canvas};
+    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
     struct Backdrop;
@@ -277,6 +278,96 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 for (&i, &(at, s, boost)) in super::constellations::picks(slots.len()).iter().zip(&slots) {
                     draw_constellation(frame, &all[i], at, s, iced::Color { a: lvl * boost, ..primary });
                 }
+
+                let glow = move |a: f32| iced::Color { a: a * lvl, ..primary };
+
+                // Heartbeat line — a monitor trace running the full
+                // width, like the EM wave across MMSF2's main menu:
+                // flat runs broken by P-QRS-T beats, fading out at
+                // both window edges. A wide faint pass under a thin
+                // bright one gives it the glow.
+                let base = h * 0.58;
+                let amp = h * 0.09;
+                let beat_w = (w * 0.07).max(48.0);
+                let beats = [0.10_f32, 0.33, 0.56, 0.79];
+                // (x along the beat 0..1, y in units of amp, up = +)
+                const BEAT: &[(f32, f32)] = &[
+                    (0.00, 0.0),
+                    (0.10, 0.12),
+                    (0.20, 0.0),
+                    (0.30, 0.0),
+                    (0.36, -0.18),
+                    (0.44, 1.0),
+                    (0.52, -0.45),
+                    (0.58, 0.0),
+                    (0.70, 0.0),
+                    (0.82, 0.22),
+                    (0.94, 0.0),
+                    (1.00, 0.0),
+                ];
+                let ecg = Path::new(|b| {
+                    b.move_to(Point::new(0.0, base));
+                    for &bx in &beats {
+                        let x0 = w * bx - beat_w / 2.0;
+                        for &(t, v) in BEAT {
+                            b.line_to(Point::new(x0 + t * beat_w, base - v * amp));
+                        }
+                    }
+                    b.line_to(Point::new(w, base));
+                });
+                let fade = |a: f32| {
+                    gradient::Linear::new(Point::new(0.0, base), Point::new(w, base))
+                        .add_stop(0.0, glow(0.0))
+                        .add_stop(0.15, glow(a))
+                        .add_stop(0.85, glow(a))
+                        .add_stop(1.0, glow(0.0))
+                };
+                frame.stroke(
+                    &ecg,
+                    Stroke {
+                        style: Style::Gradient(fade(0.05).into()),
+                        width: 7.0,
+                        line_join: canvas::LineJoin::Round,
+                        ..Stroke::default()
+                    },
+                );
+                frame.stroke(
+                    &ecg,
+                    Stroke {
+                        style: Style::Gradient(fade(0.22).into()),
+                        width: 1.5,
+                        line_join: canvas::LineJoin::Round,
+                        ..Stroke::default()
+                    },
+                );
+
+                // Twinkle stars — four-point sparkles with a soft
+                // core, scattered in the corners the constellations
+                // leave open.
+                let sparkle = |frame: &mut canvas::Frame, c: Point, r: f32, a: f32| {
+                    let k = r * 0.22;
+                    let star = Path::new(|b| {
+                        b.move_to(Point::new(c.x, c.y - r));
+                        b.line_to(Point::new(c.x + k, c.y - k));
+                        b.line_to(Point::new(c.x + r, c.y));
+                        b.line_to(Point::new(c.x + k, c.y + k));
+                        b.line_to(Point::new(c.x, c.y + r));
+                        b.line_to(Point::new(c.x - k, c.y + k));
+                        b.line_to(Point::new(c.x - r, c.y));
+                        b.line_to(Point::new(c.x - k, c.y - k));
+                        b.close();
+                    });
+                    frame.fill(&Path::circle(c, r * 0.9), glow(a * 0.18));
+                    frame.fill(&star, glow(a));
+                };
+                sparkle(frame, Point::new(w * 0.90, h * 0.16), 11.0, 0.30);
+                sparkle(frame, Point::new(w * 0.94, h * 0.27), 6.0, 0.22);
+                sparkle(frame, Point::new(w * 0.855, h * 0.30), 4.5, 0.18);
+                sparkle(frame, Point::new(w * 0.10, h * 0.82), 9.0, 0.26);
+                sparkle(frame, Point::new(w * 0.16, h * 0.90), 5.0, 0.18);
+                sparkle(frame, Point::new(w * 0.28, h * 0.08), 6.0, 0.20);
+                sparkle(frame, Point::new(w * 0.60, h * 0.90), 7.0, 0.22);
+                sparkle(frame, Point::new(w * 0.54, h * 0.40), 4.0, 0.16);
             });
             vec![geom]
         }
