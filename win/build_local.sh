@@ -1,0 +1,52 @@
+#!/bin/bash
+# Local Windows installer: packages the sango.exe the local build already
+# made (the gnullvm release build in $CARGO_TARGET_DIR/release, with the
+# ref/ melonDS and getgud patches) instead of rebuilding with MSVC like
+# win/build.sh does. For testing the installer on this PC.
+#
+# Needs: makensis (NSIS 3) and Python with mako, semver and toml.
+# Output: $CARGO_TARGET_DIR/installer/sango-x86_64-windows.exe
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+target_dir="${CARGO_TARGET_DIR:-~/.sango-target}"
+release="${target_dir}/release"
+out_dir="${target_dir}/installer"
+cache="${out_dir}/downloads"
+work="${out_dir}/work"
+
+makensis="makensis"
+if ! command -v makensis >/dev/null 2>&1; then
+    makensis="/c/Program Files (x86)/NSIS/makensis.exe"
+fi
+
+for f in sango.exe libc++.dll libunwind.dll; do
+    [ -f "${release}/${f}" ] || { echo "missing ${release}/${f}: build first" >&2; exit 1; }
+done
+
+mkdir -p "$cache"
+rm -rf "$work"
+mkdir -p "$work"
+
+# Same pinned downloads as win/build.sh, cached between runs.
+angle_zip_url="https://github.com/google/gfbuild-angle/releases/download/github%2Fgoogle%2Fgfbuild-angle%2Ff810e998993290f049bbdad4fae975e4867100ad/gfbuild-angle-f810e998993290f049bbdad4fae975e4867100ad-Windows_x64_Release.zip"
+ffmpeg_version="8.1.2"
+if [ ! -f "${cache}/libEGL.dll" ] || [ ! -f "${cache}/libGLESv2.dll" ]; then
+    curl -fL -o "${cache}/angle.zip" "${angle_zip_url}"
+    unzip -o -j "${cache}/angle.zip" "lib/libEGL.dll" "lib/libGLESv2.dll" -d "$cache"
+    rm "${cache}/angle.zip"
+fi
+if [ ! -f "${cache}/ffmpeg-${ffmpeg_version}.exe" ]; then
+    curl -fL -o "${cache}/ffmpeg-${ffmpeg_version}.exe" \
+        "https://github.com/tangobattle/ffmpeg-build/releases/download/ffmpeg-${ffmpeg_version}/ffmpeg-windows-x86_64.exe"
+fi
+
+python tools/mako_generate.py win/installer.nsi.mako >"${work}/installer.nsi"
+cp tango/icon.ico "${release}/sango.exe" "${release}/libc++.dll" "${release}/libunwind.dll" "$work/"
+cp "${cache}/libEGL.dll" "${cache}/libGLESv2.dll" "$work/"
+cp "${cache}/ffmpeg-${ffmpeg_version}.exe" "${work}/ffmpeg.exe"
+
+(cd "$work" && "$makensis" -V2 installer.nsi)
+mv "${work}/installer.exe" "${out_dir}/sango-x86_64-windows.exe"
+rm -rf "$work"
+echo "built ${out_dir}/sango-x86_64-windows.exe"

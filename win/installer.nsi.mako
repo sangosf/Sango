@@ -113,6 +113,10 @@ Section
     File "libGLESv2.dll"
     File "ffmpeg.exe"
     File "sango.exe"
+    ; The LLVM-MinGW runtime a gnullvm build (the local build) needs
+    ; beside sango.exe; an MSVC build has none, so they're optional.
+    File /nonfatal "libc++.dll"
+    File /nonfatal "libunwind.dll"
     WriteUninstaller "$INSTDIR\\uninstall.exe"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayName" "<%text>$</%text>{NAME}"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayIcon" "$INSTDIR\\sango.exe,0"
@@ -151,6 +155,8 @@ Section "uninstall"
     Delete "$INSTDIR\\melonds_shim.dll"
     Delete "$INSTDIR\\ffmpeg.exe"
     Delete "$INSTDIR\\sango.exe"
+    Delete "$INSTDIR\\libc++.dll"
+    Delete "$INSTDIR\\libunwind.dll"
     Delete "$INSTDIR\\uninstall.exe"
     RMDir $INSTDIR
     DeleteRegKey HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}"
