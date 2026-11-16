@@ -504,7 +504,7 @@ pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
         }
     }
 
-    let w = radius(height) * 1.6 + step(height) * (COUNT - 1) as f32 + radius(height) + TRACE;
+    let w = radius(height) * 1.6 + step(height) * (COUNT - 1) as f32 + radius(height) * 1.35 + TRACE;
     Canvas::new(Band { height })
         .width(Length::Fixed(w))
         .height(Length::Fixed(height))
