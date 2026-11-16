@@ -52,7 +52,7 @@ empty-scanning-body = 正在读取 ROM、存档和补丁。
 
 # Empty-state hints
 empty-no-roms-title = 未找到游戏 ROM
-empty-no-roms-body = 将你的 Battle Network / Rockman EXE .gba 文件放入：
+empty-no-roms-body = 将你的 Mega Man Star Force / 流星洛克人 .nds 文件放入：
 play-rom-unclean = 此游戏的 ROM（{ $file }）不是干净的转储。Sango 仍会使用它，但可能与对手的副本不一致。
 empty-no-saves-title = 此游戏没有存档文件
 empty-no-saves-body = 将此游戏的 .sav 文件放入：
