@@ -12,10 +12,19 @@ version = semver.Version.parse(cargo_toml["package"]["version"])
 %>!define NAME "Sango"
 !define REGPATH_UNINSTSUBKEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\<%text>$</%text>{NAME}"
 
+; The app's 11 languages. With several loaded, NSIS picks the one
+; matching the Windows display language (English otherwise).
 LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\English.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\German.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\SpanishInternational.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\French.nlf"
 LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\Japanese.nlf"
-LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\TradChinese.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\Dutch.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\PortugueseBR.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\Russian.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\Vietnamese.nlf"
 LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\SimpChinese.nlf"
+LoadLanguageFile "<%text>$</%text>{NSISDIR}\Contrib\Language files\TradChinese.nlf"
 
 Name "<%text>$</%text>{NAME}"
 Icon "icon.ico"
@@ -74,7 +83,14 @@ Function un.onInit
 FunctionEnd
 
 LangString MessageDeleteConfig <%text>$</%text>{LANG_ENGLISH} "Would you also like to delete configuration settings?"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_GERMAN} "Möchtest du auch die Einstellungen löschen?"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_SPANISHINTERNATIONAL} "¿También quieres eliminar la configuración?"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_FRENCH} "Voulez-vous également supprimer les paramètres de configuration ?"
 LangString MessageDeleteConfig <%text>$</%text>{LANG_JAPANESE} "コンフィギュレーション設定も削除しますか？"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_DUTCH} "Wil je ook de instellingen verwijderen?"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_PORTUGUESEBR} "Deseja também excluir as configurações?"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_RUSSIAN} "Удалить также файл настроек?"
+LangString MessageDeleteConfig <%text>$</%text>{LANG_VIETNAMESE} "Bạn có muốn xóa cả phần cài đặt không?"
 LangString MessageDeleteConfig <%text>$</%text>{LANG_SIMPCHINESE} "您是否也想删除配置设置？"
 LangString MessageDeleteConfig <%text>$</%text>{LANG_TRADCHINESE} "您是否也想刪除配置設置？"
 
