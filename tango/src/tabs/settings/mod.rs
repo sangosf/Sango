@@ -138,6 +138,7 @@ pub enum Message {
     LanguageSelected(LanguageIdentifier),
     NicknameChanged(String),
     ToggleStreamerMode(bool),
+    ToggleShowFirstLaunch(bool),
     MatchmakingEndpointChanged(String),
     /// Relay (TURN) usage policy picked: auto / always / never.
     /// Sampled at the next Connect; doesn't affect an in-flight
@@ -228,6 +229,7 @@ pub enum ConfigChange {
     Language(LanguageIdentifier),
     Nickname(String),
     StreamerMode(bool),
+    ShowFirstLaunch(bool),
     MatchmakingEndpoint(String),
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
@@ -318,6 +320,7 @@ impl State {
             Message::LanguageSelected(l) => Some(ConfigChange::Language(l)),
             Message::NicknameChanged(s) => Some(ConfigChange::Nickname(s)),
             Message::ToggleStreamerMode(b) => Some(ConfigChange::StreamerMode(b)),
+            Message::ToggleShowFirstLaunch(b) => Some(ConfigChange::ShowFirstLaunch(b)),
             Message::MatchmakingEndpointChanged(s) => Some(ConfigChange::MatchmakingEndpoint(s)),
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),

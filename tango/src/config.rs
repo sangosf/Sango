@@ -332,6 +332,11 @@ pub struct Config {
     pub library: tango_library::config::Config,
 
     pub nickname: Option<String>,
+    /// Settings > General > Other "Show first launch screen": when on,
+    /// the first-launch setup screen shows again on top of an existing
+    /// config (for testing it). Passing that screen turns it back off.
+    /// A config with no nickname shows the screen regardless.
+    pub show_first_launch: bool,
     #[serde(serialize_with = "ser_language", deserialize_with = "de_language")]
     pub language: unic_langid::LanguageIdentifier,
     pub streamer_mode: bool,
@@ -556,6 +561,7 @@ impl Default for Config {
         Self {
             library: tango_library::config::Config::default(),
             nickname: None,
+            show_first_launch: false,
             language: default_language(),
             streamer_mode: false,
             theme: ThemeMode::default(),
@@ -622,6 +628,13 @@ impl std::ops::DerefMut for Config {
 }
 
 impl Config {
+    /// Whether the first-launch setup screen covers the app: always
+    /// before a nickname is set, and again while the Settings tick
+    /// asks for it.
+    pub fn shows_first_launch(&self) -> bool {
+        self.nickname.is_none() || self.show_first_launch
+    }
+
     /// Where the crash supervisor rotates its session logs.
     pub fn logs_path(&self) -> std::path::PathBuf {
         self.data_path.join("logs")
@@ -784,6 +797,7 @@ mod tests {
     fn every_key() -> serde_json::Value {
         serde_json::json!({
             "nickname": "someone",
+            "show_first_launch": true,
             "language": "ja-JP",
             "streamer_mode": true,
             "theme": "Light",

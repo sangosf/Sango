@@ -40,6 +40,13 @@ impl App {
             C::Language(l) => self.config.language = l,
             C::Nickname(s) => self.config.nickname = if s.is_empty() { None } else { Some(s) },
             C::StreamerMode(b) => self.config.streamer_mode = b,
+            C::ShowFirstLaunch(b) => {
+                self.config.show_first_launch = b;
+                if b {
+                    // Start the screen over from the saved nickname.
+                    self.welcome = tabs::welcome::State::from_nickname(self.config.nickname.as_deref());
+                }
+            }
             C::MatchmakingEndpoint(s) => self.config.matchmaking_endpoint = s,
             C::RelayMode(m) => self.config.relay_mode = m,
             C::PatchRepo(s) => self.config.patch_repo = s,
@@ -193,6 +200,7 @@ impl App {
             M::Continue => {
                 if let Some(nickname) = self.welcome.finalize_nickname() {
                     self.config.nickname = Some(nickname);
+                    self.config.show_first_launch = false;
                     self.persist_config();
                 }
                 iced::Task::none()

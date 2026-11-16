@@ -1,4 +1,4 @@
-//! General pane: profile, interface, storage, updates, patches.
+//! General pane: profile, interface, storage, patches, other, updates.
 
 use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
@@ -130,6 +130,13 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                     toggle(config.enable_patch_autoupdate, Message::TogglePatchAutoupdate),
                 ),
             ],
+        ),
+        settings_group(
+            t!(lang, "settings-group-other"),
+            vec![option_row(
+                t!(lang, "settings-show-first-launch"),
+                toggle(config.show_first_launch, Message::ToggleShowFirstLaunch),
+            )],
         ),
     ];
     // No Updates group while Sango has no release feed of its own

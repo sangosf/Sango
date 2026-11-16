@@ -304,7 +304,7 @@ impl App {
     /// across an `update` dispatch means the screen was swapped
     /// wholesale — the trigger for [`App::screen_enter`].
     fn screen_key(&self) -> ScreenKey {
-        if self.config.nickname.is_none() {
+        if self.config.shows_first_launch() {
             ScreenKey::Welcome
         } else if self.session.is_active() {
             ScreenKey::Session

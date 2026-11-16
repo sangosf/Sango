@@ -30,7 +30,7 @@ impl App {
         // First-run gate: no main UI until the user picks a nickname.
         // Sits on the same cyberworld backdrop as the main shell so
         // the first thing a new user sees is already the PET screen.
-        if self.config.nickname.is_none() {
+        if self.config.shows_first_launch() {
             // Only Star Force 3 ROMs (both versions, US and JP) count
             // toward the ROM step: a Battle Network ROM alone can't get
             // a new player past it.
