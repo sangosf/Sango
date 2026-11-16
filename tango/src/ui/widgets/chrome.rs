@@ -364,10 +364,10 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 }
 
 /// The header ornament (in place of the old hexagon burst): a
-/// Brother Band link — a zigzag chain of round nodes joined by link
-/// lines, laid out like the old hexagon burst. The lead node burns
-/// hot (halo + bright core + rim), the next two are dimmer fills, the
-/// rest fade through bare rings, and a short trace carries on to the
+/// Brother Band link — a zigzag chain of four-point stars (the
+/// backdrop's sparkle) joined by link lines, laid out like the old
+/// hexagon burst. The lead star burns hot (halo + bright core + rim),
+/// the next two are dimmer fills, the rest fade through bare outlines, and a short trace carries on to the
 /// right into a node dot. Decorative only; `height` pins the canvas
 /// so it slots into the nav row without affecting the strip's height.
 pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
@@ -422,7 +422,9 @@ pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
                 let (a, b) = (center(i), center(i + 1));
                 let (dx, dy) = (b.x - a.x, b.y - a.y);
                 let len = (dx * dx + dy * dy).sqrt();
-                let (ux, uy) = (dx / len * r, dy / len * r);
+                // Links meet the stars between arm tips and waist.
+                let trim = r * 0.75;
+                let (ux, uy) = (dx / len * trim, dy / len * trim);
                 frame.stroke(
                     &Path::line(Point::new(a.x + ux, a.y + uy), Point::new(b.x - ux, b.y - uy)),
                     Stroke {
@@ -435,7 +437,7 @@ pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
             // Trace out of the last node: back to the centerline,
             // then on to an end dot.
             let last = center(COUNT - 1);
-            let x0 = last.x + r;
+            let x0 = last.x + r * 1.35;
             let end = Point::new(x0 + TRACE - 3.0, cy);
             let trace = Path::new(|b| {
                 b.move_to(Point::new(x0, last.y));
@@ -452,14 +454,31 @@ pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
             );
             frame.fill(&Path::circle(end, 2.0), col(0.75));
 
+            // Four-point star, arm tips at `r * 1.35` so it reads as
+            // big as the old round node; a fuller waist than the
+            // backdrop's so the bare outlines still read as stars.
+            let star = |c: Point| {
+                let (tip, k) = (r * 1.35, r * 0.38);
+                Path::new(|b| {
+                    b.move_to(Point::new(c.x, c.y - tip));
+                    b.line_to(Point::new(c.x + k, c.y - k));
+                    b.line_to(Point::new(c.x + tip, c.y));
+                    b.line_to(Point::new(c.x + k, c.y + k));
+                    b.line_to(Point::new(c.x, c.y + tip));
+                    b.line_to(Point::new(c.x - k, c.y + k));
+                    b.line_to(Point::new(c.x - tip, c.y));
+                    b.line_to(Point::new(c.x - k, c.y - k));
+                    b.close();
+                })
+            };
             for i in 0..COUNT {
                 let c = center(i);
                 match i {
                     0 => {
-                        frame.fill(&Path::circle(c, r * 1.7), col(0.14));
-                        frame.fill(&Path::circle(c, r), mix(primary, iced::Color::WHITE, 0.25));
+                        frame.fill(&Path::circle(c, r * 1.5), col(0.14));
+                        frame.fill(&star(c), mix(primary, iced::Color::WHITE, 0.25));
                         frame.stroke(
-                            &Path::circle(c, r),
+                            &star(c),
                             Stroke {
                                 style: Style::Solid(mix(primary, iced::Color::WHITE, 0.6)),
                                 width: 1.2,
@@ -467,13 +486,14 @@ pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
                             },
                         );
                     }
-                    1 => frame.fill(&Path::circle(c, r), col(0.85)),
-                    2 => frame.fill(&Path::circle(c, r), col(0.45)),
+                    1 => frame.fill(&star(c), col(0.85)),
+                    2 => frame.fill(&star(c), col(0.45)),
                     _ => frame.stroke(
-                        &Path::circle(c, r),
+                        &star(c),
                         Stroke {
                             style: Style::Solid(col((0.55 - 0.13 * (i - 3) as f32).max(0.15))),
-                            width: 1.5,
+                            width: 1.3,
+                            line_join: canvas::LineJoin::Round,
                             ..Stroke::default()
                         },
                     ),
