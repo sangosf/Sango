@@ -1,5 +1,5 @@
 //! The HUD chrome: the top bar and its scanlines, the cyberworld
-//! backdrop and mini constellation, framed panels and modals, and the VS
+//! backdrop and constellation strip, framed panels and modals, and the VS
 //! matchup splitter.
 
 use super::*;
@@ -363,22 +363,24 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     Canvas::new(Backdrop).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The header ornament (in place of the old hexagon burst): a small,
-/// bright copy of this launch's lead backdrop constellation (the
-/// first of [`super::constellations::picks`], so it follows a Debug
-/// tab reroll), fitted into the nav row. Same look as the backdrop —
-/// lines, magnitude-sized dots, halos on the brightest — at full
-/// strength. Decorative only; `height` pins the canvas so it slots
-/// into the nav row without affecting the strip's height.
-pub fn mini_constellation<'a, M: 'a>(height: f32) -> Element<'a, M> {
+/// The header ornament (in place of the old hexagon burst): small,
+/// bright copies of the constellations the backdrop is showing (the
+/// same [`super::constellations::picks`], in slot order, so they
+/// follow a Debug-tab reroll), side by side, each fitted into a
+/// square cell. Same look as the backdrop — lines, magnitude-sized
+/// dots, halos on the brightest — at full strength. Decorative only;
+/// `height` pins the canvas so it slots into the nav row without
+/// affecting the strip's height.
+pub fn constellation_strip<'a, M: 'a>(height: f32) -> Element<'a, M> {
     use iced::widget::canvas::{self, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
-    /// Canvas width — what the old hexagon burst spanned at the
-    /// nav's 32 px height.
-    const WIDTH: f32 = 170.0;
-    /// Inset from the canvas edges, leaving room for the halos.
-    const PAD: f32 = 5.0;
+    /// How many — the backdrop's slot count.
+    const COUNT: usize = 5;
+    /// Space between cells.
+    const GAP: f32 = 4.0;
+    /// Inset inside each cell, leaving room for the halos.
+    const PAD: f32 = 3.0;
 
     struct Mini;
 
@@ -396,61 +398,57 @@ pub fn mini_constellation<'a, M: 'a>(height: f32) -> Element<'a, M> {
             let mut frame = canvas::Frame::new(renderer, bounds.size());
             let primary = theme.palette().primary;
             let col = |a: f32| iced::Color { a, ..primary };
-            let Some(&i) = super::constellations::picks(1).first() else {
-                return vec![];
-            };
-            let c = &super::constellations::ALL[i];
-            let raw = super::constellations::projected(c);
-            let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-            for &(x, y, _) in &raw {
-                x0 = x0.min(x);
-                x1 = x1.max(x);
-                y0 = y0.min(y);
-                y1 = y1.max(y);
-            }
-            // Uniform scale that fits both ways, centered.
-            let (bw, bh) = (bounds.width - 2.0 * PAD, bounds.height - 2.0 * PAD);
-            let s = (bw / (x1 - x0).max(1e-3)).min(bh / (y1 - y0).max(1e-3));
-            let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-            let pts: Vec<(Point, f32)> = raw
-                .iter()
-                .map(|&(x, y, mag)| {
-                    (
-                        Point::new(bounds.width / 2.0 + (x - mx) * s, bounds.height / 2.0 + (y - my) * s),
-                        mag,
-                    )
-                })
-                .collect();
-            let lines = Path::new(|b| {
-                for &(a, z) in c.lines {
-                    b.move_to(pts[a as usize].0);
-                    b.line_to(pts[z as usize].0);
+            let cell = bounds.height;
+            for (n, &i) in super::constellations::picks(COUNT).iter().enumerate() {
+                let c = &super::constellations::ALL[i];
+                let raw = super::constellations::projected(c);
+                let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+                for &(x, y, _) in &raw {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
                 }
-            });
-            frame.stroke(
-                &lines,
-                Stroke {
-                    style: Style::Solid(col(0.18)),
-                    width: 4.0,
-                    line_cap: canvas::LineCap::Round,
-                    ..Stroke::default()
-                },
-            );
-            frame.stroke(
-                &lines,
-                Stroke {
-                    style: Style::Solid(col(0.55)),
-                    width: 1.2,
-                    line_cap: canvas::LineCap::Round,
-                    ..Stroke::default()
-                },
-            );
-            for &(p, mag) in &pts {
-                let r = (2.9 - 0.4 * mag).clamp(1.3, 2.9);
-                if mag < 2.2 {
-                    frame.fill(&Path::circle(p, r * 2.3), col(0.18));
+                // Uniform scale that fits the cell both ways, centered.
+                let inner = cell - 2.0 * PAD;
+                let s = (inner / (x1 - x0).max(1e-3)).min(inner / (y1 - y0).max(1e-3));
+                let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                let cx = n as f32 * (cell + GAP) + cell / 2.0;
+                let pts: Vec<(Point, f32)> = raw
+                    .iter()
+                    .map(|&(x, y, mag)| (Point::new(cx + (x - mx) * s, cell / 2.0 + (y - my) * s), mag))
+                    .collect();
+                let lines = Path::new(|b| {
+                    for &(a, z) in c.lines {
+                        b.move_to(pts[a as usize].0);
+                        b.line_to(pts[z as usize].0);
+                    }
+                });
+                frame.stroke(
+                    &lines,
+                    Stroke {
+                        style: Style::Solid(col(0.15)),
+                        width: 3.0,
+                        line_cap: canvas::LineCap::Round,
+                        ..Stroke::default()
+                    },
+                );
+                frame.stroke(
+                    &lines,
+                    Stroke {
+                        style: Style::Solid(col(0.55)),
+                        width: 1.0,
+                        line_cap: canvas::LineCap::Round,
+                        ..Stroke::default()
+                    },
+                );
+                for &(p, mag) in &pts {
+                    let r = (2.2 - 0.3 * mag).clamp(1.0, 2.2);
+                    if mag < 2.2 {
+                        frame.fill(&Path::circle(p, r * 2.2), col(0.18));
+                    }
+                    frame.fill(&Path::circle(p, r), mix(primary, iced::Color::WHITE, 0.3));
                 }
-                frame.fill(&Path::circle(p, r), mix(primary, iced::Color::WHITE, 0.3));
             }
 
             vec![frame.into_geometry()]
@@ -458,7 +456,7 @@ pub fn mini_constellation<'a, M: 'a>(height: f32) -> Element<'a, M> {
     }
 
     Canvas::new(Mini)
-        .width(Length::Fixed(WIDTH))
+        .width(Length::Fixed(COUNT as f32 * (height + GAP) - GAP))
         .height(Length::Fixed(height))
         .into()
 }
