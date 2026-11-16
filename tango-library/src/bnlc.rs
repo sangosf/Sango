@@ -1,8 +1,9 @@
 //! Battle Network Legacy Collection (Steam) discovery + asset access.
 //!
 //! Both BNLC volumes ship the games + shared chrome assets under
-//! `<app_dir>/exe/data/`. Per-game ROMs live in `exeN.dat` zips; the
-//! shared assets (backgrounds, etc.) live in `exe.dat`.
+//! `<app_dir>/exe/data/`. Only the shared assets (backgrounds, etc.) in
+//! `exe.dat` are read; Sango doesn't take ROMs from the per-game
+//! `exeN.dat` zips.
 //!
 //! [`Bnlc`] locates a volume's install via Steam and keeps the shared
 //! `exe.dat` zip open for the process lifetime, so repeated reads
@@ -26,7 +27,6 @@ pub use tango_gamesupport::Volume;
 /// reuses the same `ZipArchive`.
 pub struct Bnlc {
     volume: Volume,
-    app_dir: PathBuf,
     /// `exe.dat` archive kept open for the lifetime of this Bnlc.
     /// `ZipArchive::by_name` seeks the underlying file, so we need
     /// exclusive access for every read.
@@ -49,36 +49,8 @@ impl Bnlc {
             .ok()?;
         Some(Bnlc {
             volume,
-            app_dir,
             shared: Mutex::new(za),
         })
-    }
-
-    /// Paths of the per-game `exeN.dat` archives in the volume's
-    /// `<root>/exe/data/`. Excludes the shared `exe.dat`. Returned
-    /// as a Vec rather than an iterator so the underlying ReadDir
-    /// closes immediately.
-    pub fn rom_archives(&self) -> Vec<PathBuf> {
-        let data_path = self.app_dir.join("exe").join("data");
-        let read_dir = match std::fs::read_dir(&data_path) {
-            Ok(rd) => rd,
-            Err(e) => {
-                log::warn!("bnlc {:?}: read {}: {e}", self.volume, data_path.display());
-                return Vec::new();
-            }
-        };
-        let mut out = Vec::new();
-        for entry in read_dir.flatten() {
-            let p = entry.path();
-            let Some(file_name) = p.file_name() else { continue };
-            if file_name != std::ffi::OsStr::new("exe.dat")
-                && file_name.to_string_lossy().starts_with("exe")
-                && p.extension() == Some(std::ffi::OsStr::new("dat"))
-            {
-                out.push(p);
-            }
-        }
-        out
     }
 
     /// Read a single file out of the cached shared `exe.dat`.
@@ -96,77 +68,6 @@ impl Bnlc {
             .ok()?;
         Some(buf)
     }
-}
-
-/// Pull every recognized `.srl` ROM out of each installed volume's
-/// per-game `exeN.dat` archives.
-///
-/// This reads Steam's install directories, not the library's own
-/// storage — which is exactly why it stays native-only and outside
-/// [`crate::storage::Storage`]: there is no browser equivalent to
-/// abstract over.
-pub fn scan_steam_roms() -> std::collections::HashMap<crate::rom::GameRef, Vec<u8>> {
-    let mut roms = std::collections::HashMap::new();
-    for volume in [Volume::Vol1, Volume::Vol2] {
-        let Some(b) = get(volume) else {
-            continue;
-        };
-        for archive in b.rom_archives() {
-            roms.extend(scan_rom_archive(&archive));
-        }
-    }
-    roms
-}
-
-fn scan_rom_archive(path: &std::path::Path) -> std::collections::HashMap<crate::rom::GameRef, Vec<u8>> {
-    log::info!("scanning bnlc archive: {}", path.display());
-    let mut roms = std::collections::HashMap::new();
-    let f = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(e) => {
-            log::error!("failed to open lc archive {}: {e}", path.display());
-            return roms;
-        }
-    };
-    let mut za = match zip::ZipArchive::new(f) {
-        Ok(za) => za,
-        Err(e) => {
-            log::error!("failed to open lc archive {}: {e}", path.display());
-            return roms;
-        }
-    };
-    for i in 0..za.len() {
-        let mut entry = match za.by_index(i) {
-            Ok(e) => e,
-            Err(e) => {
-                log::warn!("bnlc: {}({}): {e}", path.display(), i);
-                continue;
-            }
-        };
-        let Some(entry_path) = entry.enclosed_name().map(|p| p.to_owned()) else {
-            continue;
-        };
-        if entry_path.extension() != Some(std::ffi::OsStr::new("srl")) {
-            continue;
-        }
-        let mut rom = vec![];
-        if let Err(e) = entry.read_to_end(&mut rom) {
-            log::warn!("bnlc: {}/{}: {e}", path.display(), entry_path.display());
-            continue;
-        }
-        let Some(game) = crate::game::detect(&mut rom) else {
-            log::warn!("bnlc: {}/{}: not recognized", path.display(), entry_path.display());
-            continue;
-        };
-        log::info!(
-            "bnlc: {}/{}: {:?}",
-            path.display(),
-            entry_path.display(),
-            game.family_and_variant()
-        );
-        roms.insert(game, rom);
-    }
-    roms
 }
 
 /// Process-lifetime cached [`Bnlc`] for a volume. The first call
