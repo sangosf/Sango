@@ -296,7 +296,7 @@ pub fn controls<'a>(
 
     let mut controls = wrap_bar().spacing(12.0).push(picker);
     if !editing {
-        controls = controls.push(folder_group_tick(lang, grouped, loaded.assets.chips_are_cards()));
+        controls = controls.push(folder_group_tick(lang, grouped));
     }
     if editing {
         let name_red = name_color(save, folder);

@@ -40,20 +40,11 @@ impl<'a> crate::rom::Chip for OverridenChip<'a> {
     fn image(&self) -> image::RgbaImage {
         self.chip.image()
     }
-    fn codes(&self) -> Vec<char> {
-        self.chip.codes()
-    }
     fn element(&self) -> usize {
         self.chip.element()
     }
     fn class(&self) -> crate::rom::ChipClass {
         self.chip.class()
-    }
-    fn dark(&self) -> bool {
-        self.chip.dark()
-    }
-    fn mb(&self) -> u8 {
-        self.chip.mb()
     }
     fn attack_power(&self) -> u32 {
         self.chip.attack_power()
@@ -101,12 +92,6 @@ impl crate::rom::Assets for OverridenAssets {
     }
     fn chip_marks(&self, id: usize) -> Vec<image::RgbaImage> {
         self.assets.chip_marks(id)
-    }
-    fn chips_have_mb(&self) -> bool {
-        self.assets.chips_have_mb()
-    }
-    fn chips_are_cards(&self) -> bool {
-        self.assets.chips_are_cards()
     }
     fn regular_chip_label(&self) -> &'static str {
         self.assets.regular_chip_label()

@@ -32,87 +32,32 @@ impl Names {
 struct Warnings {
     violations: Vec<RawBuildViolation>,
     names: Names,
-    /// The chips are Star Force cards (see `Assets::chips_are_cards`).
-    cards: bool,
 }
 
-/// A chip as a warning names it: its name and code, or for Star Force's
-/// cards (which have no codes) its name alone.
-fn chip_label(lang: &unic_langid::LanguageIdentifier, id: usize, code: &str, name: Option<&str>, cards: bool) -> String {
-    let name = name.map(str::to_owned).unwrap_or_else(|| {
-        if cards {
-            t!(lang, "build-card-unknown", id = id as i64)
-        } else {
-            t!(lang, "build-chip-unknown", id = id as i64)
-        }
-    });
-    if code.is_empty() || cards {
-        name
-    } else {
-        format!("{name} {code}")
-    }
+/// A card as a warning names it: its name, or its ID when it has none.
+fn chip_label(lang: &unic_langid::LanguageIdentifier, id: usize, name: Option<&str>) -> String {
+    name.map(str::to_owned)
+        .unwrap_or_else(|| t!(lang, "build-card-unknown", id = id as i64))
 }
 
 pub fn violation_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind) -> String {
-    violation_reason_for(lang, kind, false)
-}
-
-/// [`violation_reason`], worded for Star Force's cards when `cards`.
-pub fn violation_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind, cards: bool) -> String {
     match kind {
-        BuildViolationKind::TooManyMegaChips { used, limit } if cards => t!(
+        BuildViolationKind::TooManyMegaChips { used, limit } => t!(
             lang,
             "build-violation-too-many-mega-cards",
             used = used as i64,
             limit = limit as i64
         ),
-        BuildViolationKind::TooManyGigaChips { used, limit } if cards => t!(
+        BuildViolationKind::TooManyGigaChips { used, limit } => t!(
             lang,
             "build-violation-too-many-giga-cards",
             used = used as i64,
             limit = limit as i64
         ),
         BuildViolationKind::ChipIllegalForGame => t!(lang, "build-violation-chip-illegal-for-game"),
-        BuildViolationKind::ChipCodeUnavailable => t!(lang, "build-violation-chip-code-unavailable"),
         BuildViolationKind::TooManyCopiesOfChip { used, limit } => t!(
             lang,
             "build-violation-too-many-copies-of-chip",
-            used = used as i64,
-            limit = limit as i64
-        ),
-        BuildViolationKind::TooManyNaviChips { used, limit } => t!(
-            lang,
-            "build-violation-too-many-navi-chips",
-            used = used as i64,
-            limit = limit as i64
-        ),
-        BuildViolationKind::TooManyMegaChips { used, limit } => t!(
-            lang,
-            "build-violation-too-many-mega-chips",
-            used = used as i64,
-            limit = limit as i64
-        ),
-        BuildViolationKind::TooManyGigaChips { used, limit } => t!(
-            lang,
-            "build-violation-too-many-giga-chips",
-            used = used as i64,
-            limit = limit as i64
-        ),
-        BuildViolationKind::TooManyDarkChips { used, limit } => t!(
-            lang,
-            "build-violation-too-many-dark-chips",
-            used = used as i64,
-            limit = limit as i64
-        ),
-        BuildViolationKind::RegularChipExceedsMemory { used, limit } => t!(
-            lang,
-            "build-violation-regular-chip-exceeds-memory",
-            used = used as i64,
-            limit = limit as i64
-        ),
-        BuildViolationKind::TagChipsExceedMemory { used, limit } => t!(
-            lang,
-            "build-violation-tag-chips-exceed-memory",
             used = used as i64,
             limit = limit as i64
         ),
@@ -131,22 +76,13 @@ pub fn format_violation(lang: &unic_langid::LanguageIdentifier, subject: Option<
 /// The reason attached directly to one editor slot. It preserves useful
 /// limit details while leaving the already-visible item label out.
 pub fn slot_violation_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind) -> String {
-    slot_violation_reason_for(lang, kind, false)
+    format_violation(lang, None, violation_reason(lang, kind))
 }
 
-/// [`slot_violation_reason`], worded for Star Force's cards when `cards`.
-pub fn slot_violation_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind, cards: bool) -> String {
-    format_violation(lang, None, violation_reason_for(lang, kind, cards))
-}
-
-/// Why the library can't add one more of a chip, from the issues
-/// `FolderUsage::chip_issues` found with that one addition counted. Star
-/// Force's cards name what the folder holds now, without the hovered card;
-/// other games keep the slot wording.
-pub fn library_add_reason_for(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind, cards: bool) -> String {
-    if !cards {
-        return slot_violation_reason_for(lang, kind, cards);
-    }
+/// Why the library can't add one more of a card, from the issues
+/// `FolderUsage::chip_issues` found with that one addition counted. It
+/// names what the folder holds now, without the hovered card.
+pub fn library_add_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildViolationKind) -> String {
     // Class totals name the class; a copy limit is about the hovered card.
     match kind {
         BuildViolationKind::TooManyMegaChips { used, limit } => t!(
@@ -161,39 +97,23 @@ pub fn library_add_reason_for(lang: &unic_langid::LanguageIdentifier, kind: Buil
             current = used.saturating_sub(1) as i64,
             limit = limit as i64
         ),
-        BuildViolationKind::TooManyCopiesOfChip { used, limit }
-        | BuildViolationKind::TooManyNaviChips { used, limit }
-        | BuildViolationKind::TooManyDarkChips { used, limit } => t!(
+        BuildViolationKind::TooManyCopiesOfChip { used, limit } => t!(
             lang,
             "folder-cannot-add-card-limit",
             current = used.saturating_sub(1) as i64,
             limit = limit as i64
         ),
-        _ => slot_violation_reason_for(lang, kind, cards),
+        BuildViolationKind::ChipIllegalForGame => slot_violation_reason(lang, kind),
     }
 }
 
 pub fn folder_not_full(lang: &unic_langid::LanguageIdentifier, used: usize, required: usize) -> String {
-    folder_not_full_for(lang, used, required, false)
-}
-
-/// [`folder_not_full`], worded for Star Force's cards when `cards`.
-pub fn folder_not_full_for(lang: &unic_langid::LanguageIdentifier, used: usize, required: usize, cards: bool) -> String {
-    if cards {
-        t!(
-            lang,
-            "build-violation-folder-not-full-cards",
-            used = used as i64,
-            required = required as i64
-        )
-    } else {
-        t!(
-            lang,
-            "build-violation-folder-not-full",
-            used = used as i64,
-            required = required as i64
-        )
-    }
+    t!(
+        lang,
+        "build-violation-folder-not-full-cards",
+        used = used as i64,
+        required = required as i64
+    )
 }
 
 fn group_by_kind<'a, K: Copy + PartialEq>(
@@ -216,11 +136,7 @@ fn group_by_kind<'a, K: Copy + PartialEq>(
 impl Warnings {
     fn new(violations: Vec<RawBuildViolation>, assets: &dyn crate::dataview::rom::Assets) -> Self {
         let names = Names::from_violations(&violations, assets);
-        Self {
-            violations,
-            names,
-            cards: assets.chips_are_cards(),
-        }
+        Self { violations, names }
     }
 
     fn chip_warnings(&self, lang: &unic_langid::LanguageIdentifier) -> Vec<String> {
@@ -245,26 +161,18 @@ impl Warnings {
             let subject = findings
                 .into_iter()
                 .filter_map(|finding| {
-                    let RawBuildViolation::Chip { id, code, .. } = finding else {
+                    let RawBuildViolation::Chip { id, .. } = finding else {
                         return None;
                     };
-                    seen.insert((*id, *code)).then(|| {
-                        chip_label(
-                            lang,
-                            *id,
-                            &code.to_string(),
-                            self.names.chips.get(id).map(String::as_str),
-                            self.cards,
-                        )
-                    })
+                    seen.insert(*id)
+                        .then(|| chip_label(lang, *id, self.names.chips.get(id).map(String::as_str)))
                 })
                 .collect::<Vec<_>>()
                 .join(", ");
-            format_violation(lang, Some(&subject), violation_reason_for(lang, kind, self.cards))
+            format_violation(lang, Some(&subject), violation_reason(lang, kind))
         })
         .collect()
     }
-
 }
 
 impl tango_gamesupport::BuildWarnings for Warnings {
@@ -274,7 +182,7 @@ impl tango_gamesupport::BuildWarnings for Warnings {
             .iter()
             .filter_map(|violation| match violation {
                 RawBuildViolation::FolderNotFull { used, required } => {
-                    Some(folder_not_full_for(lang, *used, *required, self.cards))
+                    Some(folder_not_full(lang, *used, *required))
                 }
                 _ => None,
             })
@@ -347,21 +255,13 @@ mod tests {
     use super::*;
     use tango_gamesupport::BuildWarnings as _;
 
-    fn slot_warning_texts(lang: &unic_langid::LanguageIdentifier) -> Vec<String> {
+    fn kinds() -> [BuildViolationKind; 4] {
         [
             BuildViolationKind::ChipIllegalForGame,
-            BuildViolationKind::ChipCodeUnavailable,
             BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 },
-            BuildViolationKind::TooManyNaviChips { used: 6, limit: 5 },
             BuildViolationKind::TooManyMegaChips { used: 6, limit: 5 },
             BuildViolationKind::TooManyGigaChips { used: 2, limit: 1 },
-            BuildViolationKind::TooManyDarkChips { used: 4, limit: 3 },
-            BuildViolationKind::RegularChipExceedsMemory { used: 45, limit: 40 },
-            BuildViolationKind::TagChipsExceedMemory { used: 65, limit: 60 },
         ]
-        .into_iter()
-        .map(|kind| slot_violation_reason(lang, kind))
-        .collect()
     }
 
     #[test]
@@ -373,67 +273,36 @@ mod tests {
         );
         assert_eq!(format_violation(&english, None, "Reason.".to_string()), "Reason.");
         assert_eq!(
-            folder_not_full(&english, 0, 1),
-            "Folder contains 0 of the required 1 card."
-        );
-        assert_eq!(
             violation_reason(&english, BuildViolationKind::TooManyCopiesOfChip { used: 1, limit: 0 }),
             "1 copy is installed; the limit is 0."
         );
-        assert_eq!(
-            violation_reason(&english, BuildViolationKind::TooManyNaviChips { used: 1, limit: 0 }),
-            "The folder contains 1 Navi card; the limit is 0."
-        );
-        let english_texts = slot_warning_texts(&english);
+        let english_texts: Vec<String> = kinds().into_iter().map(|kind| slot_violation_reason(&english, kind)).collect();
         assert_eq!(
             english_texts,
             [
                 "Not legal for this game or version.",
-                "This code is not available for this card.",
                 "6 copies are installed; the limit is 5.",
-                "The folder contains 6 Navi cards; the limit is 5.",
                 "The folder contains 6 Mega cards; the limit is 5.",
                 "The folder contains 2 Giga cards; the limit is 1.",
-                "The folder contains 4 Dark cards; the limit is 3.",
-                "The Regular card uses 45MB; the limit is 40MB.",
-                "The Tag cards use 65MB; the limit is 60MB.",
             ]
         );
-
-        for language in [
-            "de-DE", "es-419", "fr-FR", "ja-JP", "nl-NL", "pt-BR", "ru-RU", "vi-VN", "zh-CN", "zh-TW",
-        ] {
-            for (localized, english) in slot_warning_texts(&language.parse().unwrap())
-                .into_iter()
-                .zip(&english_texts)
-            {
-                assert_ne!(localized, *english);
-            }
-        }
     }
 
+    /// The card-worded strings are en-US only for now; the rest have every
+    /// language.
     #[test]
-    fn every_supported_language_formats_build_violations_without_english_fallback() {
+    fn every_supported_language_formats_the_translated_violations() {
         let english: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
-        let english_text = folder_not_full(&english, 29, 30);
-        let kinds = [
+        let translated = [
             BuildViolationKind::ChipIllegalForGame,
-            BuildViolationKind::ChipCodeUnavailable,
             BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 },
-            BuildViolationKind::TooManyNaviChips { used: 6, limit: 5 },
-            BuildViolationKind::TooManyMegaChips { used: 6, limit: 5 },
-            BuildViolationKind::TooManyGigaChips { used: 2, limit: 1 },
-            BuildViolationKind::TooManyDarkChips { used: 4, limit: 3 },
-            BuildViolationKind::RegularChipExceedsMemory { used: 45, limit: 40 },
-            BuildViolationKind::TagChipsExceedMemory { used: 65, limit: 60 },
         ];
-        let english_reasons = kinds.map(|kind| violation_reason(&english, kind));
+        let english_reasons = translated.map(|kind| violation_reason(&english, kind));
         for language in [
             "de-DE", "es-419", "fr-FR", "ja-JP", "nl-NL", "pt-BR", "ru-RU", "vi-VN", "zh-CN", "zh-TW",
         ] {
             let language = language.parse().unwrap();
-            assert_ne!(folder_not_full(&language, 29, 30), english_text);
-            for (kind, english_reason) in kinds.iter().copied().zip(&english_reasons) {
+            for (kind, english_reason) in translated.into_iter().zip(&english_reasons) {
                 assert_ne!(violation_reason(&language, kind), *english_reason);
             }
         }
@@ -441,16 +310,12 @@ mod tests {
 
     #[test]
     fn editor_metadata_is_adapted_from_headless_violations() {
-        let error_tabs = report_metadata(&[
-            RawBuildViolation::FolderNotFull { used: 29, required: 30 },
-        ]);
-
+        let error_tabs = report_metadata(&[RawBuildViolation::FolderNotFull { used: 29, required: 30 }]);
         assert!(error_tabs.contains(&crate::editor::view::Tab::Folder));
 
         let error_tabs = report_metadata(&[RawBuildViolation::Chip {
             slot: 0,
             id: 1,
-            code: crate::dataview::save::ChipCode::A,
             kind: BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 },
         }]);
         assert!(error_tabs.contains(&crate::editor::view::Tab::Folder));
@@ -461,18 +326,15 @@ mod tests {
     #[test]
     fn chip_warnings_are_grouped_and_ordered_by_id() {
         let warnings = Warnings {
-            cards: false,
             violations: vec![
                 RawBuildViolation::Chip {
                     slot: 0,
                     id: 2,
-                    code: crate::dataview::save::ChipCode::L,
                     kind: BuildViolationKind::ChipIllegalForGame,
                 },
                 RawBuildViolation::Chip {
                     slot: 20,
                     id: 1,
-                    code: crate::dataview::save::ChipCode::A,
                     kind: BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 },
                 },
             ],
@@ -485,27 +347,27 @@ mod tests {
         let english = "en-US".parse().unwrap();
         let warnings = warnings.format(&english);
 
-        assert!(warnings[0].starts_with("Cannon A:"));
-        assert!(warnings[1].starts_with("HiCannon L:"));
+        assert!(warnings[0].starts_with("Cannon:"));
+        assert!(warnings[1].starts_with("HiCannon:"));
     }
 
     #[test]
     fn card_library_reason_counts_the_folder_without_the_hovered_card() {
         let english = "en-US".parse().unwrap();
         assert_eq!(
-            library_add_reason_for(&english, BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 }, true),
+            library_add_reason(&english, BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 }),
             "Cannot add: the folder already contains 5; the limit is 5."
         );
         assert_eq!(
-            library_add_reason_for(&english, BuildViolationKind::TooManyMegaChips { used: 6, limit: 5 }, true),
+            library_add_reason(&english, BuildViolationKind::TooManyMegaChips { used: 6, limit: 5 }),
             "Cannot add: the folder already contains 5 Mega cards; the limit is 5."
         );
         assert_eq!(
-            library_add_reason_for(&english, BuildViolationKind::TooManyGigaChips { used: 2, limit: 1 }, true),
+            library_add_reason(&english, BuildViolationKind::TooManyGigaChips { used: 2, limit: 1 }),
             "Cannot add: the folder already contains 1 Giga card; the limit is 1."
         );
         assert_eq!(
-            library_add_reason_for(&english, BuildViolationKind::TooManyCopiesOfChip { used: 2, limit: 1 }, true),
+            library_add_reason(&english, BuildViolationKind::TooManyCopiesOfChip { used: 2, limit: 1 }),
             "Cannot add: the folder already contains 1; the limit is 1."
         );
     }
@@ -514,7 +376,7 @@ mod tests {
     fn formatting_uses_the_language_passed_by_the_current_view() {
         let english = "en-US".parse().unwrap();
         let japanese = "ja-JP".parse().unwrap();
-        let kind = BuildViolationKind::TooManyNaviChips { used: 6, limit: 5 };
+        let kind = BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 };
 
         assert_ne!(violation_reason(&english, kind), violation_reason(&japanese, kind));
     }

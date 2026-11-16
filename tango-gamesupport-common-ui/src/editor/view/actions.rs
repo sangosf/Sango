@@ -100,16 +100,14 @@ pub enum Action {
     /// Discard all staged edits (reverts the loaded save to the
     /// on-disk original) and leave edit mode.
     CancelEdit,
-    /// Library pane: add this chip+code to the first empty folder slot.
+    /// Library pane: put this card in the first empty folder slot.
     AddChip {
         chip_id: usize,
-        code: crate::dataview::save::ChipCode,
     },
-    /// Library pane: add this chip+code until the folder holds `copies`
-    /// of it or is full.
+    /// Library pane: add this card until the folder holds `copies` of it
+    /// or is full.
     AddChipCopies {
         chip_id: usize,
-        code: crate::dataview::save::ChipCode,
         copies: usize,
     },
     /// Folder pane: empty `slot`.

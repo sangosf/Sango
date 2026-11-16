@@ -18,24 +18,16 @@ use crate::model::SaveModel;
 /// Save (the host's save-edit commit).
 #[derive(Debug, Clone)]
 pub enum ChipEdit {
-    /// Add chip `chip_id` with `code` to the first empty folder slot.
-    AddChip {
-        chip_id: usize,
-        code: crate::save::ChipCode,
-    },
-    /// Fill empty slots of a fixed-slot folder with chip `chip_id` until
-    /// it holds `copies` of it or has no empty slot left.
-    AddChipCopies {
-        chip_id: usize,
-        code: crate::save::ChipCode,
-        copies: usize,
-    },
+    /// Put card `chip_id` in the first empty folder slot.
+    AddChip { chip_id: usize },
+    /// Fill empty slots with card `chip_id` until the folder holds
+    /// `copies` of it or has no empty slot left.
+    AddChipCopies { chip_id: usize, copies: usize },
     /// Empty `slot`.
     RemoveChip { slot: usize },
-    /// Reorder: move the chip at `from` to `to` (an ordered move that shifts
-    /// the chips in between). Both slots must be filled, unless the folder
-    /// has fixed slots, where a gap moves like any chip. REG/TAG slot pointers
-    /// follow the moved chips.
+    /// Reorder: move the card at `from` to `to` (an ordered move that shifts
+    /// the slots in between; a gap moves like any card). REG/TAG slot
+    /// pointers follow the moved cards.
     MoveChip { from: usize, to: usize },
     /// Re-order the whole folder: slot `i` takes what slot `order[i]` held.
     /// `order` names every slot once. REG/TAG slot pointers follow the chips.
@@ -96,8 +88,8 @@ pub fn apply_edit(save: &mut SaveModel, edit: Edit) -> Invalidation {
 }
 
 /// Apply one staged [`ChipEdit`] to a save save's folder `folder`
-/// (`None` the equipped one), in memory. Guards that need the ROM assets (folder
-/// limits, chip MB) resolve against `save` first; the edit itself then
+/// (`None` the equipped one), in memory. Guards that need the ROM assets
+/// (folder limits) resolve against `save` first; the edit itself then
 /// reads and writes through one [`ChipsViewMut`] and rebuilds the
 /// anti-cheat folder/library mirror so it stays in sync with the edit.
 /// No disk I/O — the commit path only checksums and writes.
@@ -146,8 +138,9 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
     // editor warns about them but still permits the addition.
     match &edit {
         ChipEdit::ToggleRegular { slot } => {
-            // Setting a new Regular requires its MB to fit Regular memory
-            // (the editor greys the toggle out otherwise). Clearing is free.
+            // Setting a new Regular needs a Standard card where the folder
+            // asks for one (the editor greys the toggle out otherwise).
+            // Clearing is free.
             let current = save
                 .save
                 .view_chips()
@@ -158,41 +151,18 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
                 if limits.reg_tag_standard_only && !slot_is_standard(save, folder_idx, *slot) {
                     return;
                 }
-                if let Some(cap) = limits.reg_memory {
-                    let fits = save
-                        .save
-                        .view_chips()
-                        .and_then(|v| v.chip(folder_idx, *slot))
-                        .and_then(|c| save.assets.chip(c.id))
-                        .is_none_or(|c| c.mb() <= cap);
-                    if !fits {
-                        return;
-                    }
-                }
             }
         }
         ChipEdit::SetTags(Some([a, b])) => {
-            // Reject a pair whose combined MB busts Tag memory (the editor
-            // greys out the toggle that would form it, so this is a
-            // backstop). `None` clears the pair and is always allowed.
+            // Reject a pair that isn't two Standard cards where the folder
+            // asks for that (the editor greys out the toggle that would
+            // form it, so this is a backstop). `None` clears the pair and
+            // is always allowed.
             let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
             if limits.reg_tag_standard_only
                 && !(slot_is_standard(save, folder_idx, *a) && slot_is_standard(save, folder_idx, *b))
             {
                 return;
-            }
-            if let Some(budget) = limits.tag_memory {
-                let lr: &SaveModel = save;
-                let mb_of = |slot: usize| {
-                    lr.save
-                        .view_chips()
-                        .and_then(|v| v.chip(folder_idx, slot))
-                        .and_then(|c| lr.assets.chip(c.id))
-                        .map_or(0u32, |c| c.mb() as u32)
-                };
-                if mb_of(*a) + mb_of(*b) > budget {
-                    return;
-                }
             }
         }
         _ => {}
@@ -207,82 +177,41 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
     let tags = chips.tag_chip_indexes(folder_idx).flatten();
 
     match edit {
-        ChipEdit::AddChip { chip_id, code } => {
-            // First empty slot; no-op if the folder is full. New chips go in at
-            // the top, sliding the chips above the gap down into it. REG/TAG
-            // slot pointers shift down with them.
+        ChipEdit::AddChip { chip_id } => {
+            // The first empty slot takes the card; nothing else moves. No-op
+            // if the folder is full.
             let Some(gap) = (0..folder_size).find(|&i| folder[i].is_none()) else {
                 return;
             };
-            if chips.fixed_slots() {
-                // The chip takes the gap itself; nothing else moves.
-                chips.set_chip(folder_idx, gap, Chip { id: chip_id, code });
-                return;
-            }
-            let mut new_chips = folder;
-            new_chips.insert(0, Some(Chip { id: chip_id, code }));
-            new_chips.remove(gap + 1);
-
-            let remap = |i: usize| if i < gap { i + 1 } else { i };
-            write_folder(
-                &mut *chips,
-                folder_idx,
-                &new_chips,
-                regular.map(remap),
-                tags.map(|[a, b]| [remap(a), remap(b)]),
-            );
+            chips.set_chip(folder_idx, gap, Chip { id: chip_id });
+            return;
         }
-        ChipEdit::AddChipCopies { chip_id, code, copies } => {
+        ChipEdit::AddChipCopies { chip_id, copies } => {
             let held = folder.iter().flatten().filter(|c| c.id == chip_id).count();
             let gaps = (0..folder_size).filter(|&i| folder[i].is_none());
             for slot in gaps.take(copies.saturating_sub(held)) {
-                chips.set_chip(folder_idx, slot, Chip { id: chip_id, code });
+                chips.set_chip(folder_idx, slot, Chip { id: chip_id });
             }
         }
         ChipEdit::RemoveChip { slot } => {
-            if chips.fixed_slots() {
-                // The slot empties in place; nothing else moves.
-                if slot >= folder_size || folder[slot].is_none() {
-                    return;
-                }
-                chips.clear_chip(folder_idx, slot);
-                if regular == Some(slot) {
-                    chips.set_regular_chip_index(folder_idx, None);
-                }
-                if tags.is_some_and(|t| t.contains(&slot)) {
-                    chips.set_tag_chip_indexes(folder_idx, None);
-                }
+            // The slot empties in place; nothing else moves.
+            if slot >= folder_size || folder[slot].is_none() {
                 return;
             }
-            // Remove the chip and shift everything below it up one so the
-            // folder has no gap (the freed slot ends up empty at the end).
-            // REG/TAG indexes are remapped to follow the shift, and
-            // cleared if they pointed at the removed chip.
-            let mut new_chips = folder;
-            new_chips.remove(slot);
-            new_chips.push(None);
-
-            let new_regular = match regular {
-                Some(r) if r == slot => None,
-                Some(r) if r > slot => Some(r - 1),
-                other => other,
-            };
-            let new_tags = match tags {
-                Some([a, b]) if a == slot || b == slot => None,
-                Some([a, b]) => Some([if a > slot { a - 1 } else { a }, if b > slot { b - 1 } else { b }]),
-                None => None,
-            };
-            write_folder(&mut *chips, folder_idx, &new_chips, new_regular, new_tags);
+            chips.clear_chip(folder_idx, slot);
+            if regular == Some(slot) {
+                chips.set_regular_chip_index(folder_idx, None);
+            }
+            if tags.is_some_and(|t| t.contains(&slot)) {
+                chips.set_tag_chip_indexes(folder_idx, None);
+            }
+            return;
         }
         ChipEdit::MoveChip { from, to } => {
-            // Ordered move (remove at `from`, insert at `to`). Both ends must
-            // be filled in a packed folder, where gaps only sit at the end; in
-            // a fixed-slot one a gap keeps its place in line like a chip.
-            // REG/TAG slot pointers follow the permutation.
+            // Ordered move (remove at `from`, insert at `to`); a gap keeps
+            // its place in line like a card. REG/TAG slot pointers follow
+            // the permutation.
             if from == to || from >= folder_size || to >= folder_size {
-                return;
-            }
-            if !chips.fixed_slots() && (folder[from].is_none() || folder[to].is_none()) {
                 return;
             }
             let mut new_chips = folder;

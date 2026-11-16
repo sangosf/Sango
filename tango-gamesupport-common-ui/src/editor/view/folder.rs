@@ -16,13 +16,8 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
     // flatten the outer Option away.
     let regular_idx = chips_view.regular_chip_index(folder_idx).flatten();
     let tag_idxs = chips_view.tag_chip_indexes(folder_idx).flatten();
-    let chips_have_mb = assets.chips_have_mb();
     let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
-    let selections = FolderSelections {
-        regular: regular_idx,
-        tags: tag_idxs,
-    };
 
     // Pull the 30-chip folder. The Regular chip is stored at its real
     // grid slot in every game that has one, so `regular_idx` already is
@@ -75,7 +70,7 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
     };
 
     // No column header. The rows themselves carry enough visual info
-    // (icon, name+code, element icon, ATK value, MB value) that a label
+    // (icon, name, element icon, ATK value) that a label
     // strip would be redundant — and labels are what make it read as a
     // spreadsheet. When ungrouped, skip empty slots so we don't waste
     // a full-height row on each "—".
@@ -89,20 +84,9 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
             continue;
         }
         let chip_id = chip.as_ref().map(|c| c.id);
-        let code = chip
-            .as_ref()
-            .filter(|_| !assets.chips_are_cards())
-            .map(|c| c.code.to_string());
         let mut issues = vec![];
         for slot in &g.slots {
-            for issue in usage.issues_for_slot(
-                loaded.save.as_ref(),
-                loaded.assets.as_ref(),
-                folder_idx,
-                *slot,
-                &limits,
-                selections,
-            ) {
+            for issue in usage.issues_for_slot(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx, *slot, &limits) {
                 if !issues.contains(&issue) {
                     issues.push(issue);
                 }
@@ -112,10 +96,8 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
             lang,
             loaded,
             chip_id,
-            code,
             g,
             grouped,
-            chips_have_mb,
             visible_idx,
             issues,
             Some(folder_idx),
@@ -214,12 +196,12 @@ pub fn icon_strip<'a, M: 'a>(
     let tags = view.tag_chip_indexes(folder_idx).flatten();
     let regular_mark = StripMark {
         label: assets.regular_chip_label(),
-        color: regular_color(assets),
+        color: REGULAR_COLOR,
         text: iced::Color::WHITE,
     };
     let tag_mark = StripMark {
         label: "TAG",
-        color: tag_color(assets),
+        color: TAG_COLOR,
         text: iced::Color::WHITE,
     };
     let mut items: Vec<StripItem> = (0..view.folder_size())
@@ -440,31 +422,12 @@ pub fn render_folder_edit<'a>(
     let regular_supported = reg.is_some();
     let regular_idx = reg.flatten();
     let tag_supported = chips_view.tag_chip_indexes(folder_idx).is_some();
-    let fixed_slots = chips_view.fixed_slots();
 
-    // Folder-construction limits for the equipped navi (mega/giga class
-    // caps, per-chip copy cap, Regular/Tag memory budgets). `None` for
-    // games that don't define them — those stay unrestricted.
+    // Folder-construction limits (Mega/Giga class caps, per-card copy cap,
+    // Standard-only DEF/TAG). A folder the game doesn't check has none.
     let assets = loaded.assets.as_ref();
     let limits = crate::dataview::build::folder_limits(loaded.save.as_ref(), assets, folder_idx);
     let usage = FolderUsage::scan(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx);
-    // If exactly one Tag chip is picked, a second can only join if the
-    // pair's combined MB fits Tag memory; capture the partner's MB so each
-    // slot can test its own addition.
-    let tag_partner_mb: Option<u32> = match edit.tags.as_slice() {
-        [only] => chips_view
-            .chip(folder_idx, *only)
-            .and_then(|c| assets.chip(c.id))
-            .map(|c| c.mb() as u32),
-        _ => None,
-    };
-    let selections = FolderSelections {
-        regular: regular_idx,
-        tags: match edit.tags.as_slice() {
-            [a, b] => Some([*a, *b]),
-            _ => None,
-        },
-    };
 
     // ----- Left pane: the folder -----
     let folder_size = chips_view.folder_size();
@@ -476,53 +439,29 @@ pub fn render_folder_edit<'a>(
         let chip = chips_view.chip(folder_idx, slot);
         let is_regular = regular_idx == Some(slot);
         let is_tag = edit.tags.contains(&slot);
-        // This slot's chip MB, for the Regular / Tag memory gates.
-        let this_mb = chip.as_ref().and_then(|c| assets.chip(c.id)).map(|c| c.mb());
-        // Where the game allows only Standard chips as the Regular or a Tag
-        // chip (Star Force), any other chip can't be newly marked.
+        // Where the folder allows only Standard cards as the default or a
+        // tag card, any other card can't be newly marked.
         let class_ok = !limits.reg_tag_standard_only
             || chip
                 .as_ref()
                 .and_then(|c| assets.chip(c.id))
                 .is_some_and(|c| matches!(c.class(), crate::dataview::rom::ChipClass::Standard));
-        // A chip can be made Regular only if its MB fits Regular memory and
-        // it isn't already a Tag chip (a chip can't be both); clearing the
-        // current Regular is always allowed.
-        let reg_fits = match limits.reg_memory {
-            Some(cap) => this_mb.is_none_or(|mb| mb <= cap),
-            None => true,
-        };
-        let reg_allowed = is_regular || (!is_tag && reg_fits && class_ok);
-        // It can join the Tag pair only if it fits Tag memory on its own
-        // (a chip bigger than the whole budget can never be tagged), the
-        // pair's combined MB still fits once a partner is picked, and it
-        // isn't the Regular chip. Deselecting is always allowed.
-        let tag_fits = match limits.tag_memory {
-            Some(budget) => {
-                let this = this_mb.map(|m| m as u32).unwrap_or(0);
-                this <= budget && tag_partner_mb.is_none_or(|partner| partner + this <= budget)
-            }
-            None => true,
-        };
-        // A third tag can't be added: once two are picked, only the
-        // already-tagged chips stay toggleable (so one can be deselected).
-        let tag_allowed = is_tag || (!is_regular && tag_fits && class_ok && edit.tags.len() < 2);
-        // A navi/navicust change can lower limits beneath a folder that was
-        // legal when it was built. Mark every equivalent chip that
-        // contributes to the violation; no arbitrary copy becomes "the" bad
-        // one merely because the folder was reordered.
-        let issues = usage.issues_for_slot(
-            loaded.save.as_ref(),
-            loaded.assets.as_ref(),
-            folder_idx,
-            slot,
-            &limits,
-            selections,
-        );
+        // A card can be the default only if it isn't already a tag card (a
+        // card can't be both); clearing the current default is always
+        // allowed.
+        let reg_allowed = is_regular || (!is_tag && class_ok);
+        // It can join the tag pair only if it isn't the default card. A
+        // third tag can't be added: once two are picked, only the
+        // already-tagged cards stay toggleable (so one can be deselected).
+        let tag_allowed = is_tag || (!is_regular && class_ok && edit.tags.len() < 2);
+        // Mark every equivalent card that contributes to a violation; no
+        // arbitrary copy becomes "the" bad one merely because the folder
+        // was reordered.
+        let issues = usage.issues_for_slot(loaded.save.as_ref(), loaded.assets.as_ref(), folder_idx, slot, &limits);
         // A card in the folder adds a copy of itself the way its library
         // row does (another click, another copy; right-clicked, a Standard
         // up to 5), under the same limits.
-        let more = chip.as_ref().filter(|_| assets.chips_are_cards()).and_then(|c| {
+        let more = chip.as_ref().and_then(|c| {
             let addable = filled < folder_size
                 && limits.id_is_legal(assets, c.id)
                 && usage.chip_issues(assets, c.id, &limits, 1).is_empty();
@@ -531,10 +470,9 @@ pub fn render_folder_edit<'a>(
                 .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
             addable.then(|| {
                 (
-                    Action::AddChip { chip_id: c.id, code: c.code },
+                    Action::AddChip { chip_id: c.id },
                     standard.then_some(Action::AddChipCopies {
                         chip_id: c.id,
-                        code: c.code,
                         copies: STANDARD_CARD_COPIES,
                     }),
                 )
@@ -552,18 +490,15 @@ pub fn render_folder_edit<'a>(
             is_tag,
             reg_allowed,
             tag_allowed,
-            fixed_slots,
             issues,
             more,
         ));
     }
-    // Draggable list: grab a chip row and drop it to reorder. In a packed
-    // folder the handler ignores dragging a gap and sends a drop on one to the
-    // end of the chips; in a fixed-slot folder gaps move like chips.
+    // Draggable list: grab a card row (or a gap) and drop it to reorder.
     let folder_list = reorder_list(folder_rows, Action::ReorderChips);
     let clear_all = clear_all_button(lang, Action::ClearFolder);
     // "Folder" label, then a smaller count that turns red while the
-    // folder is short of the 30 chips a legal folder needs (a folder the
+    // folder is short of the 30 cards a legal folder needs (a folder the
     // game doesn't check can stay short).
     let count = limit_caption(
         t!(
@@ -580,29 +515,27 @@ pub fn render_folder_edit<'a>(
     const TIP_MIN_WIDTH: f32 = 140.0;
     let mut header_row = super::wrap_bar()
         .push(baseline_row([text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into(), caption_on_baseline(count)]));
-    if assets.chips_are_cards() {
-        for part in super::components::sort_control_parts(
-            lang,
-            &LibrarySort::CARDS,
-            state.folder_sort,
-            library_sort_label,
-            Action::FolderSortChanged,
-            Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
-        ) {
-            header_row = header_row.push_end(part);
-        }
-        header_row = header_row
-            // The tip's text wraps before anything moves to another line.
-            .push_end_shrink(
-                text(t!(lang, "folder-edit-copies-tip"))
-                    .size(TEXT_CAPTION)
-                    .style(muted_text_style),
-                TIP_MIN_WIDTH,
-            );
+    for part in super::components::sort_control_parts(
+        lang,
+        &LibrarySort::CARDS,
+        state.folder_sort,
+        library_sort_label,
+        Action::FolderSortChanged,
+        Some((state.folder_descending, Action::FolderDescendingChanged as fn(bool) -> Action)),
+    ) {
+        header_row = header_row.push_end(part);
     }
+    header_row = header_row
+        // The tip's text wraps before anything moves to another line.
+        .push_end_shrink(
+            text(t!(lang, "folder-edit-copies-tip"))
+                .size(TEXT_CAPTION)
+                .style(muted_text_style),
+            TIP_MIN_WIDTH,
+        );
     let header_row = header_row.push_end(clear_all);
-    // Second line (only for navis with folder limits): mega/dark/giga usage vs
-    // their caps (red when over) plus the Regular/Tag memory budgets.
+    // Second line (only for folders with limits): Mega/Giga usage vs their
+    // caps, red when over.
     let stats_row = {
         let mut r = super::wrap_bar().spacing(12.0).line_spacing(2.0);
         // Per-class usage vs cap, red when over. Labels are resolved
@@ -620,20 +553,8 @@ pub fn render_folder_edit<'a>(
             )
         };
         let class_stats = [
-            limits.navi_limit.map(|l| {
-                (
-                    t!(lang, "folder-edit-navi", used = usage.navi as i64, limit = l as i64),
-                    usage.navi > l,
-                )
-            }),
             limits.mega_limit.filter(|_| limits.class_limit_choices.is_none()).map(mega_stat),
             limits.giga_limit.filter(|_| limits.class_limit_choices.is_none()).map(giga_stat),
-            limits.dark_limit.map(|l| {
-                (
-                    t!(lang, "folder-edit-dark", used = usage.dark as i64, limit = l as i64),
-                    usage.dark > l,
-                )
-            }),
         ];
         for (label, over) in class_stats.into_iter().flatten() {
             r = r.push(limit_caption(label, over));
@@ -651,30 +572,15 @@ pub fn render_folder_edit<'a>(
                 r = r.push(limit_caption(label, over));
             }
         }
-        if let Some(reg) = limits.reg_memory {
-            r = r.push(
-                text(t!(lang, "folder-edit-reg-memory", mb = reg as i64))
-                    .size(TEXT_CAPTION)
-                    .style(muted_text_style),
-            );
-        }
-        if let Some(tag) = limits.tag_memory {
-            r = r.push(
-                text(t!(lang, "folder-edit-tag-memory", mb = tag as i64))
-                    .size(TEXT_CAPTION)
-                    .style(muted_text_style),
-            );
-        }
         r
     };
     let header_col = column![header_row, stats_row].spacing(4);
     let folder_header = container(header_col).width(Fill).padding(style::HEADER_PADDING);
     let folder_pane = editor_pane(folder_header, folder_list);
 
-    // ----- Right pane: the chip library -----
-    let chips_have_mb = loaded.assets.chips_have_mb();
+    // ----- Right pane: the card library -----
     let legal = |id| limits.id_is_legal(assets, id);
-    let library = library_pane(lang, loaded, state, legal, |id, name, code, shown| {
+    let library = library_pane(lang, loaded, state, legal, |id, name, shown| {
         // A full folder and any addition that would violate a folder limit are
         // disabled with the same gray wash. The tooltip explains the reason.
         let full = filled >= folder_size;
@@ -690,9 +596,7 @@ pub fn render_folder_edit<'a>(
             folder_idx,
             id,
             name,
-            code,
             shown,
-            chips_have_mb,
             issues,
             addable,
         ))
@@ -700,15 +604,15 @@ pub fn render_folder_edit<'a>(
     editor_panes(folder_pane, library)
 }
 
-/// The editors' chip library pane: the search and sort header over the
+/// The editors' card library pane: the search and sort header over the
 /// matching entries, the IDs `legal` lets in, each row what `row` (id,
-/// name, code, row number) makes of it, `None` leaving it out.
+/// name, row number) makes of it, `None` leaving it out.
 pub fn library_pane<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
     state: &'a State,
     legal: impl Fn(usize) -> bool,
-    row: impl Fn(usize, String, crate::dataview::save::ChipCode, usize) -> Option<Element<'a, Action>>,
+    row: impl Fn(usize, String, usize) -> Option<Element<'a, Action>>,
 ) -> Element<'a, Action> {
     let Some(edit) = state.editing.as_ref() else {
         return placeholder(t!(lang, "save-empty"));
@@ -716,41 +620,33 @@ pub fn library_pane<'a>(
     let filter = edit.library_filter.to_lowercase();
     let mut lib_list = column![].spacing(crate::widgets::row_gap()).padding(0);
     let mut shown = 0usize;
-    // Only Star Force's card library offers the direction toggle.
-    let descending = state.library_descending && loaded.assets.chips_are_cards();
-    for (id, name, code) in sorted_library_entries(loaded, &legal, state.library_sort, descending) {
+    let descending = state.library_descending;
+    for (id, name) in sorted_library_entries(loaded, &legal, state.library_sort, descending) {
         if !filter.is_empty() && !name.to_lowercase().contains(filter.as_str()) {
             continue;
         }
-        if let Some(entry) = row(id, name, code, shown) {
+        if let Some(entry) = row(id, name, shown) {
             lib_list = lib_list.push(entry);
             shown += 1;
         }
     }
     let lib_header = sorted_library_header(
         lang,
-        if loaded.assets.chips_are_cards() {
-            t!(lang, "folder-edit-search-cards")
-        } else {
-            t!(lang, "folder-edit-search")
-        },
+        t!(lang, "folder-edit-search-cards"),
         &edit.library_filter,
         Action::LibraryFilterChanged,
-        &library_sorts(loaded.assets.as_ref()),
+        &LibrarySort::CARDS,
         state.library_sort,
         library_sort_label,
         Action::LibrarySortChanged,
-        loaded
-            .assets
-            .chips_are_cards()
-            .then_some((descending, Action::LibraryDescendingChanged as fn(bool) -> Action)),
+        Some((descending, Action::LibraryDescendingChanged as fn(bool) -> Action)),
     );
     editor_pane(lib_header, crate::widgets::hover_gaps(lib_list))
 }
 
-/// chip's full stats (element / code / ATK / MB, like the read-only
-/// list) plus Remove / REG / TAG controls (REG/TAG only where the game
-/// supports them); empty slots show a muted placeholder.
+/// One folder slot in the editor: the card's stats (element / ATK, like
+/// the read-only list) plus Remove / DEF / TAG controls (DEF/TAG only
+/// where the folder has them); empty slots show a muted placeholder.
 fn folder_slot_row<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
@@ -763,12 +659,10 @@ fn folder_slot_row<'a>(
     is_tag: bool,
     reg_allowed: bool,
     tag_allowed: bool,
-    fixed_slots: bool,
     issues: Vec<BuildViolationKind>,
     more: Option<(Action, Option<Action>)>,
 ) -> Element<'a, Action> {
     let assets = loaded.assets.as_ref();
-    let chips_have_mb = assets.chips_have_mb();
     let chip_id = chip.as_ref().map(|c| c.id);
     let info = chip_id.and_then(|id| assets.chip(id));
     let accent = chip_accent(info.as_deref());
@@ -781,32 +675,24 @@ fn folder_slot_row<'a>(
                 .as_ref()
                 .and_then(|i| i.name())
                 .unwrap_or_else(|| "???".to_string());
-            let [element, atk, mb] = chip_stat_cells(loaded, Some(folder_idx), c.id, chips_have_mb);
-            inner = inner.push(text(name).size(TEXT_BODY).width(Fill)).push(element);
-            if !assets.chips_are_cards() {
-                inner = inner.push(
-                    container(text(c.code.to_string()).size(TEXT_BODY).font(iced::Font::MONOSPACE))
-                        .width(Length::Fixed(22.0))
-                        .align_x(iced::alignment::Horizontal::Right),
-                );
-            }
-            inner = inner.push(atk).push(mb);
+            let [element, atk] = chip_stat_cells(loaded, Some(folder_idx), c.id);
+            inner = inner.push(text(name).size(TEXT_BODY).width(Fill)).push(element).push(atk);
             if regular_supported {
-                // Greyed out (no message) when the chip's MB won't fit
-                // Regular memory; see render_folder_edit.
+                // Greyed out (no message) when the card can't be the
+                // default; see render_folder_edit.
                 inner = inner.push(edit_toggle_maybe(
                     assets.regular_chip_label(),
                     is_regular,
-                    regular_color(assets),
+                    REGULAR_COLOR,
                     reg_allowed.then_some(Action::ToggleRegular { slot }),
                 ));
             }
             if tag_supported {
-                // Greyed out when joining the Tag pair would bust Tag memory.
+                // Greyed out when the card can't join the tag pair.
                 inner = inner.push(edit_toggle_maybe(
                     "TAG",
                     is_tag,
-                    tag_color(assets),
+                    TAG_COLOR,
                     tag_allowed.then_some(Action::ToggleTag { slot }),
                 ));
             }
@@ -817,14 +703,9 @@ fn folder_slot_row<'a>(
             inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill));
         }
     }
-    // Drag handle in the far-left gutter (left of the accent stripe) on rows
-    // that can be dragged; empty slots of a packed folder can't, and get a
-    // same-width spacer so the stripes stay aligned.
-    let leading: Option<Element<'a, Action>> = Some(if chip.is_some() || fixed_slots {
-        drag_handle()
-    } else {
-        Space::new().width(Length::Fixed(16.0)).into()
-    });
+    // Drag handle in the far-left gutter (left of the accent stripe); an
+    // empty slot drags like a card.
+    let leading: Option<Element<'a, Action>> = Some(drag_handle());
     // Tooltip wraps only the chip content — not the leading grip gutter — so
     // hovering the drag handle doesn't pop the chip card.
     let illegal = !issues.is_empty();
@@ -847,10 +728,9 @@ fn folder_slot_row<'a>(
     edit_row_wrap_maybe_danger_text(tipped, accent, slot, leading, illegal)
 }
 
-/// One chip+code in the editor's right pane (the library / palette).
-/// Shows the chip's stats (element / code / ATK / MB, like the read-only
-/// list). The whole row is a click-to-add button that drops this
-/// chip+code into the folder. A full folder or a folder-limit violation
+/// One card in the editor's right pane (the library). Shows the card's
+/// stats (element / ATK, like the read-only list). The whole row is a
+/// click-to-add button that drops this card into the folder. A full folder or a folder-limit violation
 /// grays it out and makes it unavailable.
 fn library_entry_row<'a>(
     lang: &'a LanguageIdentifier,
@@ -858,20 +738,14 @@ fn library_entry_row<'a>(
     folder_idx: usize,
     chip_id: usize,
     name: String,
-    code: crate::dataview::save::ChipCode,
     row_idx: usize,
-    chips_have_mb: bool,
     issues: Vec<BuildViolationKind>,
     addable: bool,
 ) -> Element<'a, Action> {
     let info = loaded.assets.chip(chip_id);
     let issue = if !issues.is_empty() {
-        let cards = loaded.assets.chips_are_cards();
         let mut reasons: Vec<String> = vec![];
-        for reason in issues
-            .iter()
-            .map(|&issue| crate::build::library_add_reason_for(lang, issue, cards))
-        {
+        for reason in issues.iter().map(|&issue| crate::build::library_add_reason(lang, issue)) {
             if !reasons.contains(&reason) {
                 reasons.push(reason);
             }
@@ -885,9 +759,8 @@ fn library_entry_row<'a>(
     let standard = info
         .as_ref()
         .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
-    let on_right = (addable && standard && loaded.assets.chips_are_cards()).then_some(Action::AddChipCopies {
+    let on_right = (addable && standard).then_some(Action::AddChipCopies {
         chip_id,
-        code,
         copies: STANDARD_CARD_COPIES,
     });
     library_row(
@@ -895,11 +768,9 @@ fn library_entry_row<'a>(
         Some(folder_idx),
         chip_id,
         name,
-        code,
         row_idx,
-        chips_have_mb,
         issue,
-        addable.then_some(Action::AddChip { chip_id, code }),
+        addable.then_some(Action::AddChip { chip_id }),
         on_right,
     )
 }
@@ -912,9 +783,7 @@ pub fn library_row<'a>(
     folder: Option<usize>,
     chip_id: usize,
     name: String,
-    code: crate::dataview::save::ChipCode,
     row_idx: usize,
-    chips_have_mb: bool,
     issue: Option<String>,
     on_press: Option<Action>,
     on_right: Option<Action>,
@@ -923,34 +792,25 @@ pub fn library_row<'a>(
     let info = loaded.assets.chip(chip_id);
     let accent = chip_accent(info.as_deref());
     let tint = chip_tint(info.as_deref());
-    let [element, atk, mb] = chip_stat_cells(loaded, folder, chip_id, chips_have_mb);
+    let [element, atk] = chip_stat_cells(loaded, folder, chip_id);
     let addable = on_press.is_some();
 
-    let mut inner = row![
+    let inner = row![
         chip_icon(loaded, Some(chip_id)),
         text(name).size(TEXT_BODY).width(Fill),
-        element
-    ];
-    if !loaded.assets.chips_are_cards() {
-        inner = inner.push(
-            container(text(code.to_string()).size(TEXT_BODY).font(iced::Font::MONOSPACE))
-                .width(Length::Fixed(22.0))
-                .align_x(iced::alignment::Horizontal::Right),
-        );
-    }
-    let inner = inner
-        .push(atk)
-        .push(mb)
-        .spacing(8)
+        element,
+        atk,
+    ]
+    .spacing(8)
     .align_y(Alignment::Center);
 
     // The whole row is the add control: clicking anywhere drops this
-    // chip+code into the folder. The class-accent stripe rides inside the
+    // card into the folder. The class-accent stripe rides inside the
     // button as its leading column (flush left — the button carries no
     // padding of its own), so `list_item`'s zebra base paints the full
     // width behind it and the gutter stays tinted even when a chip has no
     // accent. Same composition as `edit_row_wrap` / `card_wrap`, so the
-    // library row isn't a bespoke wrapper. ChipCode is Copy.
+    // library row isn't a bespoke wrapper.
     let stripe: Element<'a, Action> = container(Space::new())
         .width(Length::Fixed(6.0))
         .height(Length::Fill)
@@ -995,28 +855,15 @@ fn render_build_violation_reasons(
     loaded: &OpenSave,
     issues: &[BuildViolationKind],
 ) -> Option<String> {
-    let cards = loaded.assets.chips_are_cards();
+    let _ = loaded;
     (!issues.is_empty()).then(|| {
         issues
             .iter()
             .copied()
-            .map(|issue| crate::build::slot_violation_reason_for(lang, issue, cards))
+            .map(|issue| crate::build::slot_violation_reason(lang, issue))
             .collect::<Vec<_>>()
             .join("\n")
     })
-}
-
-/// The orders the library offers: not by code when the chips have
-/// none, nor by MB when they carry none. Star Force's cards offer the
-/// game's Card Box orders.
-fn library_sorts(assets: &crate::editor::Assets) -> Vec<LibrarySort> {
-    if assets.chips_are_cards() {
-        return LibrarySort::CARDS.to_vec();
-    }
-    LibrarySort::ALL
-        .into_iter()
-        .filter(|s| *s != LibrarySort::Mb || assets.chips_have_mb())
-        .collect()
 }
 
 /// Localized label for a [`LibrarySort`] picker entry. A free function
@@ -1026,11 +873,8 @@ pub fn library_sort_label(sort: LibrarySort, lang: &LanguageIdentifier) -> Strin
     match sort {
         LibrarySort::Id => t!(lang, "folder-sort-id"),
         LibrarySort::Name => t!(lang, "folder-sort-name"),
-        LibrarySort::Code => t!(lang, "folder-sort-code"),
         LibrarySort::Attack => t!(lang, "folder-sort-attack"),
         LibrarySort::Element => t!(lang, "folder-sort-element"),
-        LibrarySort::Mb => t!(lang, "folder-sort-mb"),
-        LibrarySort::Hp => t!(lang, "folder-sort-hp"),
         LibrarySort::Hex => t!(lang, "folder-sort-hex"),
         LibrarySort::Abcd => t!(lang, "folder-sort-abcd"),
         LibrarySort::Color => t!(lang, "folder-sort-color"),
@@ -1042,63 +886,48 @@ pub fn library_sort_label(sort: LibrarySort, lang: &LanguageIdentifier) -> Strin
 pub(super) fn library_order(loaded: &OpenSave, sort: LibrarySort, descending: bool) -> Vec<usize> {
     sorted_library_entries(loaded, &|id| loaded.chip_is_legal(id), sort, descending)
         .into_iter()
-        .map(|(id, _, _)| id)
+        .map(|(id, _)| id)
         .collect()
 }
 
-/// What a [`LibrarySort`] compares chips by.
+/// What a [`LibrarySort`] compares cards by.
 struct SortEntry {
     id: usize,
     /// The game's own "ID" order, where the ROM gives one.
     order: usize,
     name_order: usize,
     name: String,
-    code: crate::dataview::save::ChipCode,
     atk: u32,
     elem: usize,
-    mb: u8,
     color: usize,
     count: usize,
 }
 
 impl SortEntry {
-    fn new(
-        id: usize,
-        info: &dyn crate::dataview::rom::Chip,
-        name: String,
-        code: crate::dataview::save::ChipCode,
-        count: usize,
-    ) -> Self {
+    fn new(id: usize, info: &dyn crate::dataview::rom::Chip, name: String, count: usize) -> Self {
         SortEntry {
             id,
             order: info.library_sort_order().unwrap_or(id),
             name_order: info.library_name_order().unwrap_or(id),
             name,
-            code,
             atk: info.library_attack(),
             elem: info.element(),
-            mb: info.mb(),
             color: info.library_color(),
             count,
         }
     }
 }
 
-/// Sort chips by `sort`, high to low when `descending`. All ties fall back
-/// to the game's ID order, then (id, code), so the order stays stable. Like
+/// Sort cards by `sort`, high to low when `descending`. All ties fall back
+/// to the game's ID order, then the ID, so the order stays stable. Like
 /// the game's, they stay that way round when `descending`.
 fn sort_entries<T>(entries: &mut [T], entry: impl Fn(&T) -> &SortEntry, sort: LibrarySort, descending: bool) {
     type E = SortEntry;
     let cmp: fn(&E, &E) -> Ordering = match sort {
         LibrarySort::Id => |a, b| a.order.cmp(&b.order),
-        // The BN folders have no chip HP to sort on; only BCC offers
-        // the option, and it sorts its own library.
-        LibrarySort::Hp => |_a, _b| Ordering::Equal,
         LibrarySort::Name => |a, b| a.name.cmp(&b.name),
-        LibrarySort::Code => |a, b| a.code.cmp(&b.code),
         LibrarySort::Attack => |a, b| a.atk.cmp(&b.atk),
         LibrarySort::Element => |a, b| a.elem.cmp(&b.elem),
-        LibrarySort::Mb => |a, b| a.mb.cmp(&b.mb),
         LibrarySort::Hex => |a, b| a.id.cmp(&b.id),
         LibrarySort::Abcd => |a, b| a.name_order.cmp(&b.name_order),
         LibrarySort::Color => |a, b| a.color.cmp(&b.color),
@@ -1107,10 +936,7 @@ fn sort_entries<T>(entries: &mut [T], entry: impl Fn(&T) -> &SortEntry, sort: Li
     entries.sort_by(|a, b| {
         let (a, b) = (entry(a), entry(b));
         let ordered = if descending { cmp(b, a) } else { cmp(a, b) };
-        ordered
-            .then(a.order.cmp(&b.order))
-            .then(a.id.cmp(&b.id))
-            .then(a.code.cmp(&b.code))
+        ordered.then(a.order.cmp(&b.order)).then(a.id.cmp(&b.id))
     });
 }
 
@@ -1135,7 +961,7 @@ pub(super) fn folder_order(
         let Some(info) = loaded.assets.chip(chip.id) else { continue };
         let copies = chips.iter().flatten().filter(|c| c.id == chip.id).count();
         let name = info.name().unwrap_or_default();
-        rows.push((slot, SortEntry::new(chip.id, &*info, name, chip.code, copies)));
+        rows.push((slot, SortEntry::new(chip.id, &*info, name, copies)));
     }
     sort_entries(&mut rows, |(_, entry)| entry, sort, descending);
     let mut order: Vec<usize> = rows.into_iter().map(|(slot, _)| slot).collect();
@@ -1151,8 +977,7 @@ fn sorted_library_entries(
     legal: &dyn Fn(usize) -> bool,
     sort: LibrarySort,
     descending: bool,
-) -> Vec<(usize, String, crate::dataview::save::ChipCode)> {
-    use crate::dataview::save::ChipCode;
+) -> Vec<(usize, String)> {
     let assets = loaded.assets.as_ref();
     let box_counts = match (sort, loaded.save.view_chips()) {
         (LibrarySort::Number, Some(chips_view)) => chips_view.box_counts(),
@@ -1165,44 +990,26 @@ fn sorted_library_entries(
         }
         let Some(info) = assets.chip(id) else { continue };
         let Some(name) = info.name() else { continue };
-        // One row per valid code (e.g. Cannon A / Cannon B / Cannon *).
-        // The game/patch legality ranges decide which chip ids are offered;
-        // inventory counts do not constrain the editor palette.
-        for ch in info.codes() {
-            let Some(code) = ChipCode::from_char(ch) else { continue };
-            let count = box_counts.get(id).copied().unwrap_or(0);
-            rows.push(SortEntry::new(id, &*info, name.clone(), code, count));
-        }
+        // The game/patch legality ranges decide which card IDs are offered;
+        // inventory counts do not constrain the editor's library.
+        let count = box_counts.get(id).copied().unwrap_or(0);
+        rows.push(SortEntry::new(id, &*info, name, count));
     }
     sort_entries(&mut rows, |entry| entry, sort, descending);
-    rows.into_iter().map(|e| (e.id, e.name, e.code)).collect()
+    rows.into_iter().map(|e| (e.id, e.name)).collect()
 }
 
 // The folder's class/copy tallies and structured legality answers live with
 // the model, in `tango_gamesupport::model::rules`. Re-exported here because
 // this is where the panes that render them look.
 pub use crate::build::BuildViolationKind;
-pub use crate::model::rules::{FolderSelections, FolderUsage};
+pub use crate::model::rules::FolderUsage;
 
-/// The Regular chip's mark color: Star Force's default card is red, BN's
-/// Regular chip pink.
-fn regular_color(assets: &dyn crate::dataview::rom::Assets) -> iced::Color {
-    if assets.chips_are_cards() {
-        iced::Color::from_rgb8(0xfb, 0x18, 0x08)
-    } else {
-        iced::Color::from_rgb8(0xff, 0x42, 0xa5)
-    }
-}
+/// The default card's mark color.
+const REGULAR_COLOR: iced::Color = iced::Color::from_rgb8(0xfb, 0x18, 0x08);
 
-/// The Tag chips' mark color: blue for Star Force's tag cards, green for
-/// BN's Tag chips.
-fn tag_color(assets: &dyn crate::dataview::rom::Assets) -> iced::Color {
-    if assets.chips_are_cards() {
-        iced::Color::from_rgb8(0x41, 0xa2, 0xe3)
-    } else {
-        iced::Color::from_rgb8(0x29, 0xa1, 0x21)
-    }
-}
+/// The tag cards' mark color.
+const TAG_COLOR: iced::Color = iced::Color::from_rgb8(0x41, 0xa2, 0xe3);
 
 #[derive(Default)]
 pub struct GroupedChip {
@@ -1210,29 +1017,24 @@ pub struct GroupedChip {
     pub is_regular: bool,
     pub has_tag1: bool,
     pub has_tag2: bool,
-    /// Raw folder slots represented by this row. Empty for non-folder users
-    /// such as Auto Battle Data.
+    /// Raw folder slots represented by this row. Empty for rows that aren't
+    /// a folder's own (a Brother's Mega and Giga list).
     pub slots: Vec<usize>,
 }
 
-// `code = None` skips the code badge (Auto Battle Data slots
-// have a chip id but no code). `show_count_cell` toggles the
-// leading "N×" column — on for the folder's grouped mode, off
-// for ABD.
+// `show_count_cell` toggles the leading "N×" column — on for the
+// folder's grouped mode.
 pub fn chip_row<M: 'static>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     chip_id: Option<usize>,
-    code: Option<String>,
     g: &folder::GroupedChip,
     show_count_cell: bool,
-    chips_have_mb: bool,
     row_idx: usize,
     issues: Vec<BuildViolationKind>,
     folder: Option<usize>,
 ) -> Element<'static, M> {
     let info = chip_id.and_then(|id| loaded.assets.chip(id));
-    let chip_class = info.as_ref().map(|i| i.class());
     let accent = chip_accent(info.as_deref());
     let tint = chip_tint(info.as_deref());
     let is_empty_slot = chip_id.is_none();
@@ -1253,11 +1055,7 @@ pub fn chip_row<M: 'static>(
         .and_then(|i| i.name())
         .unwrap_or_else(|| "???".to_string());
     let power = info.as_ref().map(|i| i.attack_power()).unwrap_or(0);
-    let mb = info.as_ref().map(|i| i.mb()).unwrap_or(0);
 
-    // Name only — chip code lives in its own right-aligned
-    // column below so every row's letters line up cleanly with
-    // the element / power / MB stats.
     let title: Element<'static, M> = if is_empty_slot {
         text("—").size(TEXT_BODY).style(muted_text_style).into()
     } else {
@@ -1271,46 +1069,26 @@ pub fn chip_row<M: 'static>(
     if g.is_regular {
         indicator_row = indicator_row.push(badge(
             loaded.assets.regular_chip_label(),
-            regular_color(loaded.assets.as_ref()),
+            REGULAR_COLOR,
         ));
     }
     // Tag chips come in pairs (tag1 + tag2). For the chip list
     // it's the chip-IS-a-tag-chip status the user cares about,
     // not which slot — collapse both flags into a single "TAG".
     if g.has_tag1 {
-        indicator_row = indicator_row.push(badge("TAG1", tag_color(loaded.assets.as_ref())));
+        indicator_row = indicator_row.push(badge("TAG1", TAG_COLOR));
     }
     if g.has_tag2 {
-        indicator_row = indicator_row.push(badge("TAG2", tag_color(loaded.assets.as_ref())));
+        indicator_row = indicator_row.push(badge("TAG2", TAG_COLOR));
     }
 
-    // Right-side stats: fixed-width right-aligned columns so the
-    // numbers line up vertically across rows. Both inherit the theme's
-    // text color — no hard-coded white/yellow that breaks on light.
-    // `code.filter().map(...)` consumes the String into the
-    // Text widget so the resulting Element is `'static` (a
-    // `&String` borrow would tie the Element to this stack
-    // frame). The filter drops empty codes so we don't render a
-    // blank fixed-width slot.
-    let code_text: Option<Element<'static, M>> = code.filter(|s| !s.is_empty()).map(|code| {
-        container(text(code).size(TEXT_BODY).font(iced::Font::MONOSPACE))
-            .width(Length::Fixed(22.0))
-            .align_x(iced::alignment::Horizontal::Right)
-            .into()
-    });
+    // The attack sits in a fixed-width right-aligned column so the numbers
+    // line up vertically across rows, in the theme's text color.
     let bonus = chip_id.map_or(0, |id| attack_bonus(loaded, folder, id));
     let power_text: Element<'static, M> = container(text(attack_label(power, bonus)).size(TEXT_BODY))
         .width(Length::Fixed(50.0))
         .align_x(iced::alignment::Horizontal::Right)
         .into();
-    let mb_text: Element<'static, M> = if chips_have_mb {
-        container(text(if mb > 0 { format!("{mb}MB") } else { String::new() }).size(TEXT_CAPTION))
-            .width(Length::Fixed(50.0))
-            .align_x(iced::alignment::Horizontal::Right)
-            .into()
-    } else {
-        Space::new().width(Length::Fixed(0.0)).into()
-    };
 
     // Count column on the left for grouped mode. Theme-aware text:
     // full strength for count > 1, muted for count == 1 (since "1×" is
@@ -1336,36 +1114,25 @@ pub fn chip_row<M: 'static>(
     r = r
         .push(icon)
         .push(container(row![title, indicator_row].spacing(8).align_y(Alignment::Center)).width(Length::Fill))
-        .push(element_icon);
-    if let Some(code_text) = code_text {
-        r = r.push(code_text);
-    }
-    r = r.push(power_text).push(mb_text);
+        .push(element_icon)
+        .push(power_text);
 
-    // With no MB column the damage ends the row: keep it as far off the
-    // scrollbar as the editors' rows keep theirs.
+    // The damage ends the row: keep it as far off the scrollbar as the
+    // editors' rows keep theirs.
     let padding = iced::Padding {
         top: 3.0,
-        right: if chips_have_mb { 12.0 } else { 20.0 },
+        right: 20.0,
         bottom: 3.0,
         left: 12.0,
     };
     let card = card_wrap_maybe_danger_text(r.padding(padding).into(), accent, row_idx, illegal);
-    // Hover tooltip with chip image preview + description.
-    // Always rendered when the chip has either; the folder list
-    // and Auto Battle Data both want this affordance, so it
-    // lives at the bottom of chip_row instead of as a wrapper
-    // the callers have to remember to use.
+    // Hover tooltip with card image preview + description, whenever the
+    // card has either.
     let Some(id) = chip_id else {
         return card;
     };
     let description = loaded.assets.chip(id).and_then(|info| info.description());
-    // Program advances show description only — no standalone chip image.
-    let image_handle = if chip_class == Some(crate::dataview::rom::ChipClass::ProgramAdvance) {
-        None
-    } else {
-        loaded.chip_images.get(id).cloned().flatten()
-    };
+    let image_handle = loaded.chip_images.get(id).cloned().flatten();
     let issue = render_build_violation_reasons(lang, loaded, &issues);
     chip_popover_with_issue(card, image_handle, description, tint, issue)
 }
@@ -1469,10 +1236,7 @@ fn popover_art_multiple() -> f32 {
 
 /// Accent color for the left edge of a chip row. None = no accent (the
 /// row reads as a default chip with no class adornment).
-pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>, dark: bool) -> Option<iced::Color> {
-    if dark {
-        return Some(iced::Color::from_rgb8(0x4a, 0x55, 0x82));
-    }
+pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>) -> Option<iced::Color> {
     match class {
         Some(crate::dataview::rom::ChipClass::Mega) => Some(iced::Color::from_rgb8(0x44, 0x7f, 0xa4)),
         Some(crate::dataview::rom::ChipClass::Giga) => Some(iced::Color::from_rgb8(0xc7, 0x53, 0x53)),
@@ -1492,7 +1256,7 @@ pub fn chip_accent(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Opti
 /// The popover tint for a chip from the ROM: its class color only, so
 /// Standard chips keep the plain popover even where they're striped.
 pub fn chip_tint(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
-    class_accent(info.map(|i| i.class()), info.is_some_and(|i| i.dark()))
+    class_accent(info.map(|i| i.class()))
 }
 
 /// 28×28 chip icon. Empty (`None`) renders a same-sized spacer so empty
@@ -1650,16 +1414,7 @@ pub fn with_chip_tooltip_issue<'a>(
     let Some(id) = chip_id else { return inner };
     let info = loaded.assets.chip(id);
     let description = info.as_ref().and_then(|i| i.description());
-    // Program advances have no meaningful standalone artwork, so their
-    // popover is description-only.
-    let is_pa = info
-        .as_ref()
-        .is_some_and(|i| i.class() == crate::dataview::rom::ChipClass::ProgramAdvance);
-    let image_handle = if is_pa {
-        None
-    } else {
-        loaded.chip_images.get(id).cloned().flatten()
-    };
+    let image_handle = loaded.chip_images.get(id).cloned().flatten();
     detail_popover_with_issue(inner, image_handle, description, accent, issue)
 }
 
@@ -1764,34 +1519,19 @@ fn attack_label(power: u32, bonus: u32) -> String {
     }
 }
 
-/// Element-icon / ATK / MB stat cells shared by both editor panes,
-/// matching the read-only chip list's columns. The MB cell collapses to
-/// nothing when the game doesn't use MB. `folder` is the folder the chip
+/// Element-icon / ATK stat cells shared by both editor panes, matching
+/// the read-only card list's columns. `folder` is the folder the card
 /// sits in or would go in, for the attack's bonus.
-pub fn chip_stat_cells<'a>(
-    loaded: &'a OpenSave,
-    folder: Option<usize>,
-    chip_id: usize,
-    chips_have_mb: bool,
-) -> [Element<'a, Action>; 3] {
+pub fn chip_stat_cells<'a>(loaded: &'a OpenSave, folder: Option<usize>, chip_id: usize) -> [Element<'a, Action>; 2] {
     let info = loaded.assets.chip(chip_id);
     let element = element_cell(loaded, info.as_ref().map(|i| i.element()), Some(chip_id));
     let power = info.as_ref().map(|i| i.attack_power()).unwrap_or(0);
-    let mb = info.as_ref().map(|i| i.mb()).unwrap_or(0);
     let bonus = attack_bonus(loaded, folder, chip_id);
     let atk: Element<'a, Action> = container(text(attack_label(power, bonus)).size(TEXT_BODY))
         .width(Length::Fixed(46.0))
         .align_x(iced::alignment::Horizontal::Right)
         .into();
-    let mb_cell: Element<'a, Action> = if chips_have_mb {
-        container(text(if mb > 0 { format!("{mb}MB") } else { String::new() }).size(TEXT_CAPTION))
-            .width(Length::Fixed(42.0))
-            .align_x(iced::alignment::Horizontal::Right)
-            .into()
-    } else {
-        Space::new().into()
-    };
-    [element, atk, mb_cell]
+    [element, atk]
 }
 
 /// Tooltip chrome for chip hovers — same shape as
@@ -1920,11 +1660,7 @@ pub fn as_text(loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
             out.push('\t');
         }
         out.push_str(&row.name);
-        if let Some(chip) = row.chip {
-            if !loaded.assets.chips_are_cards() {
-                out.push('\t');
-                out.push_str(&chip.code.to_string());
-            }
+        if row.chip.is_some() {
             if !row.suffix.is_empty() {
                 out.push('\t');
                 out.push_str(&row.suffix);
@@ -1967,13 +1703,7 @@ pub fn as_html(loaded: &OpenSave, opts: RenderOpts) -> Option<String> {
         out.push_str(&html_escape(&row.name));
         out.push_str("</td>");
 
-        if let Some(chip) = row.chip {
-            if !loaded.assets.chips_are_cards() {
-                out.push_str(r#"<td>"#);
-                out.push_str(&html_escape(&chip.code.to_string()));
-                out.push_str("</td>");
-            }
-
+        if row.chip.is_some() {
             out.push_str(r#"<td>"#);
             out.push_str(&row.suffix);
             out.push_str("</td>");

@@ -1776,16 +1776,6 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
         FIRST_SPECIAL_ID + NUM_CARDS_500
     }
 
-    /// Star Force cards have no MB.
-    fn chips_have_mb(&self) -> bool {
-        false
-    }
-
-    /// Battle Cards, without codes.
-    fn chips_are_cards(&self) -> bool {
-        true
-    }
-
     /// The default card: DEF on the US carts, REG (as the JP carts'
     /// own text has it) on the JP ones.
     fn regular_chip_label(&self) -> &'static str {
@@ -1852,10 +1842,6 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
             .unwrap_or_else(|| image::RgbaImage::new(72, 54))
     }
 
-    fn codes(&self) -> Vec<char> {
-        vec!['*']
-    }
-
     /// The game's own numbering: 0 none, 1 fire, 2 aqua, 3 elec, 4 wood.
     fn element(&self) -> usize {
         (self.raw()[0] >> 2 & 0x7) as usize
@@ -1868,14 +1854,6 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
             3 => ChipClass::Giga,
             _ => unreachable!(),
         }
-    }
-
-    fn dark(&self) -> bool {
-        false
-    }
-
-    fn mb(&self) -> u8 {
-        0
     }
 
     fn attack_power(&self) -> u32 {

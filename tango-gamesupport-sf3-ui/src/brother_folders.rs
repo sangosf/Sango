@@ -149,9 +149,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
                     lang,
                     loaded,
                     card,
-                    None,
                     &shown,
-                    false,
                     false,
                     row_idx,
                     vec![],
@@ -179,13 +177,13 @@ fn slot_row<'a>(
     card: Option<u16>,
     row_idx: usize,
 ) -> Element<'a, Action> {
-    let accent = folder::class_accent(Some(class), false);
+    let accent = folder::class_accent(Some(class));
     let id = card.map(|c| c as usize);
     let mut inner = row![folder::chip_icon(loaded, id)].spacing(8).align_y(Alignment::Center);
     match id {
         Some(id) => {
             let name = loaded.assets.chip(id).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string());
-            let [element, atk, _] = folder::chip_stat_cells(loaded, None, id, false);
+            let [element, atk] = folder::chip_stat_cells(loaded, None, id);
             inner = inner
                 .push(text(name).size(TEXT_BODY).width(Fill))
                 .push(element)
@@ -332,7 +330,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // A card some Brother can hold: a Giga of either version while
     // Brothers play both.
     let legal = move |id| (0..NUM_BROTHER_FOLDERS).any(|b| brother_can_hold(save, assets, b, id));
-    let library = folder::library_pane(lang, loaded, state, legal, move |id, name, code, shown| {
+    let library = folder::library_pane(lang, loaded, state, legal, move |id, name, shown| {
         let class = loaded.assets.chip(id)?.class();
         let without = match class {
             ChipClass::Mega => &no_mega,
@@ -358,7 +356,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         });
         let on_press = open.first().map(|&b| set_cards([b], class, card));
         let on_right = (!open.is_empty()).then(|| set_cards(open.iter().copied(), class, card));
-        Some(folder::library_row(loaded, None, id, name, code, shown, false, issue, on_press, on_right))
+        Some(folder::library_row(loaded, None, id, name, shown, issue, on_press, on_right))
     });
     editor_panes(brothers.into(), library)
 }

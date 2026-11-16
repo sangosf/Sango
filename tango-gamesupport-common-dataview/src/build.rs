@@ -3,18 +3,12 @@
 
 use crate::{rom, save};
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildViolationKind {
     ChipIllegalForGame,
-    ChipCodeUnavailable,
     TooManyCopiesOfChip { used: usize, limit: usize },
-    TooManyNaviChips { used: usize, limit: usize },
     TooManyMegaChips { used: usize, limit: usize },
     TooManyGigaChips { used: usize, limit: usize },
-    TooManyDarkChips { used: usize, limit: usize },
-    RegularChipExceedsMemory { used: u32, limit: u32 },
-    TagChipsExceedMemory { used: u32, limit: u32 },
 }
 
 /// One headless legality finding. Subjects retain their save/ROM facts, but no
@@ -29,39 +23,21 @@ pub enum BuildViolation {
     Chip {
         slot: usize,
         id: usize,
-        code: save::ChipCode,
         kind: BuildViolationKind,
     },
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct FolderSelections {
-    pub regular: Option<usize>,
-    pub tags: Option<[usize; 2]>,
-}
-
 pub struct FolderUsage {
-    pub navi: usize,
     pub mega: usize,
     pub giga: usize,
-    pub dark: usize,
     pub copies: std::collections::HashMap<usize, usize>,
-}
-
-fn chip_code_available(codes: impl IntoIterator<Item = char>, code: save::ChipCode) -> bool {
-    codes
-        .into_iter()
-        .filter_map(save::ChipCode::from_char)
-        .any(|available| available == code)
 }
 
 impl FolderUsage {
     pub fn scan(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx: usize) -> Self {
         use rom::ChipClass;
-        let mut navi = 0;
         let mut mega = 0;
         let mut giga = 0;
-        let mut dark = 0;
         let mut copies = std::collections::HashMap::new();
         if let Some(view) = save.view_chips() {
             for slot in 0..view.folder_size() {
@@ -72,25 +48,14 @@ impl FolderUsage {
                 let Some(info) = assets.chip(chip.id) else {
                     continue;
                 };
-                if info.dark() {
-                    dark += 1;
-                    continue;
-                }
                 match info.class() {
-                    ChipClass::Navi => navi += 1,
                     ChipClass::Mega => mega += 1,
                     ChipClass::Giga => giga += 1,
-                    _ => {}
+                    ChipClass::Standard => {}
                 }
             }
         }
-        Self {
-            navi,
-            mega,
-            giga,
-            dark,
-            copies,
-        }
+        Self { mega, giga, copies }
     }
 
     pub fn chip_issues(
@@ -116,40 +81,24 @@ impl FolderUsage {
                 limit: copy_limit,
             });
         }
-        if info.dark() {
-            let used = self.dark + additional;
-            if let Some(limit) = limits.dark_limit.filter(|&limit| used > limit) {
-                issues.push(BuildViolationKind::TooManyDarkChips { used, limit });
+        let issue = match info.class() {
+            ChipClass::Mega => {
+                let used = self.mega + additional;
+                limits
+                    .mega_limit
+                    .filter(|&limit| used > limit)
+                    .map(|limit| BuildViolationKind::TooManyMegaChips { used, limit })
             }
-        } else {
-            let issue = match info.class() {
-                ChipClass::Navi => {
-                    let used = self.navi + additional;
-                    limits
-                        .navi_limit
-                        .filter(|&limit| used > limit)
-                        .map(|limit| BuildViolationKind::TooManyNaviChips { used, limit })
-                }
-                ChipClass::Mega => {
-                    let used = self.mega + additional;
-                    limits
-                        .mega_limit
-                        .filter(|&limit| used > limit)
-                        .map(|limit| BuildViolationKind::TooManyMegaChips { used, limit })
-                }
-                ChipClass::Giga => {
-                    let used = self.giga + additional;
-                    limits
-                        .giga_limit
-                        .filter(|&limit| used > limit)
-                        .map(|limit| BuildViolationKind::TooManyGigaChips { used, limit })
-                }
-                _ => None,
-            };
-            if let Some(issue) = issue {
-                issues.push(issue);
+            ChipClass::Giga => {
+                let used = self.giga + additional;
+                limits
+                    .giga_limit
+                    .filter(|&limit| used > limit)
+                    .map(|limit| BuildViolationKind::TooManyGigaChips { used, limit })
             }
-        }
+            ChipClass::Standard => None,
+        };
+        issues.extend(issue);
         issues
     }
 
@@ -160,7 +109,6 @@ impl FolderUsage {
         folder_idx: usize,
         slot: usize,
         limits: &save::FolderLimits,
-        selections: FolderSelections,
     ) -> Vec<BuildViolationKind> {
         let Some(view) = save.view_chips() else {
             return vec![];
@@ -168,39 +116,11 @@ impl FolderUsage {
         let Some(chip) = view.chip(folder_idx, slot) else {
             return vec![];
         };
-        let mut issues = self.chip_issues(assets, chip.id, limits, 0);
-        let Some(info) = assets.chip(chip.id) else {
-            return issues;
-        };
-        if !chip_code_available(info.codes(), chip.code) {
-            issues.push(BuildViolationKind::ChipCodeUnavailable);
-        }
-        let mb_at = |slot: usize| {
-            view.chip(folder_idx, slot)
-                .and_then(|chip| assets.chip(chip.id))
-                .map_or(0u32, |chip| chip.mb() as u32)
-        };
-        if selections.regular == Some(slot) {
-            if let Some(limit) = limits.reg_memory.map(u32::from) {
-                let used = info.mb() as u32;
-                if used > limit {
-                    issues.push(BuildViolationKind::RegularChipExceedsMemory { used, limit });
-                }
-            }
-        }
-        if let Some(tags) = selections.tags.filter(|tags| tags.contains(&slot)) {
-            if let Some(limit) = limits.tag_memory {
-                let used = mb_at(tags[0]) + mb_at(tags[1]);
-                if used > limit {
-                    issues.push(BuildViolationKind::TagChipsExceedMemory { used, limit });
-                }
-            }
-        }
-        issues
+        self.chip_issues(assets, chip.id, limits, 0)
     }
 }
 
-/// The rules folder `folder_idx` is built to: the navi's limits, or none
+/// The rules folder `folder_idx` is built to: the player's limits, or none
 /// at all for a folder the game doesn't check
 /// ([`save::ChipsView::folder_checked`]).
 pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx: usize) -> save::FolderLimits {
@@ -220,10 +140,6 @@ pub fn folder_violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec
     let folder_size = view.folder_size();
     let limits = folder_limits(save, assets, folder_idx);
     let usage = FolderUsage::scan(save, assets, folder_idx);
-    let selections = FolderSelections {
-        regular: view.regular_chip_index(folder_idx).flatten(),
-        tags: view.tag_chip_indexes(folder_idx).flatten(),
-    };
     let mut violations = vec![];
     let used = (0..folder_size)
         .filter(|&slot| view.chip(folder_idx, slot).is_some())
@@ -238,13 +154,8 @@ pub fn folder_violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec
         let Some(chip) = view.chip(folder_idx, slot) else {
             continue;
         };
-        for kind in usage.issues_for_slot(save, assets, folder_idx, slot, &limits, selections) {
-            violations.push(BuildViolation::Chip {
-                slot,
-                id: chip.id,
-                code: chip.code,
-                kind,
-            });
+        for kind in usage.issues_for_slot(save, assets, folder_idx, slot, &limits) {
+            violations.push(BuildViolation::Chip { slot, id: chip.id, kind });
         }
     }
     violations
@@ -254,19 +165,6 @@ pub fn folder_violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec
 /// effective (already patch-overridden) ROM dataview.
 pub fn violations(save: &dyn save::Save, assets: &dyn rom::Assets) -> Vec<BuildViolation> {
     folder_violations(save, assets)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn chip_code_must_be_in_the_chip_record() {
-        assert!(chip_code_available(['A', 'B', '*'], save::ChipCode::A));
-        assert!(chip_code_available(['A', 'B', '*'], save::ChipCode::Star));
-        assert!(!chip_code_available(['A', 'B', '*'], save::ChipCode::C));
-        assert!(!chip_code_available(['?'], save::ChipCode::Star));
-    }
 }
 
 /// Common findings plus a game's own typed findings, without display state.

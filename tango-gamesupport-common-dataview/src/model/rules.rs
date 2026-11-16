@@ -1,7 +1,7 @@
 //! UI-facing re-exports of the headless legality model, plus the one
 //! editor-only slot-reordering helper.
 
-pub use crate::build::{FolderSelections, FolderUsage};
+pub use crate::build::FolderUsage;
 
 /// New index of an element originally at `i` after an ordered move that takes
 /// the element at `from` and reinserts it at `to`.

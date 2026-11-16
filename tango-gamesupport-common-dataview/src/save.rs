@@ -37,22 +37,16 @@ impl<T: std::any::Any> AsAny for T {
 }
 
 pub struct FolderLimits {
-    pub navi_limit: Option<usize>,
     pub mega_limit: Option<usize>,
     pub giga_limit: Option<usize>,
-    pub dark_limit: Option<usize>,
     /// Mega and Giga limit pairs the folder can still pick between,
     /// shown in place of [`Self::mega_limit`] and [`Self::giga_limit`],
     /// which stay what's enforced.
     pub class_limit_choices: Option<[(usize, usize); 2]>,
-    /// Regular Memory capacity, or `None` if the game has no Regular chip.
-    pub reg_memory: Option<u8>,
-    /// Combined-MB budget for the Tag pair, or `None` if no Tag chips.
-    pub tag_memory: Option<u32>,
     /// Only Standard chips may be the Regular or a Tag chip (Star Force's
     /// default and tag cards); clearing a mark is always allowed.
     pub reg_tag_standard_only: bool,
-    /// Max copies of one chip given its MB.
+    /// Max copies of one card.
     pub max_copies: fn(&dyn crate::rom::Chip) -> usize,
     /// Which IDs this folder may hold, by ID, in place of the ROM's
     /// legality: a Star Force Brother's folder follows the version that
@@ -73,13 +67,9 @@ impl FolderLimits {
 impl Default for FolderLimits {
     fn default() -> Self {
         Self {
-            navi_limit: Default::default(),
             mega_limit: Default::default(),
             giga_limit: Default::default(),
-            dark_limit: Default::default(),
             class_limit_choices: Default::default(),
-            reg_memory: Default::default(),
-            tag_memory: Default::default(),
             reg_tag_standard_only: false,
             max_copies: |_| usize::MAX,
             legal_ids: None,
@@ -238,94 +228,14 @@ pub fn sram_dump(image: &[u8], start: usize, mask_offset: Option<usize>) -> Vec<
     buf
 }
 
-// Discriminant order is A..Z then Star — the order the games list codes
-// in, so the derived Ord is the sort order.
-#[derive(num_derive::FromPrimitive, Clone, Copy, Debug, std::hash::Hash, Eq, PartialEq, Ord, PartialOrd)]
-pub enum ChipCode {
-    A = 0,
-    B = 1,
-    C = 2,
-    D = 3,
-    E = 4,
-    F = 5,
-    G = 6,
-    H = 7,
-    I = 8,
-    J = 9,
-    K = 10,
-    L = 11,
-    M = 12,
-    N = 13,
-    O = 14,
-    P = 15,
-    Q = 16,
-    R = 17,
-    S = 18,
-    T = 19,
-    U = 20,
-    V = 21,
-    W = 22,
-    X = 23,
-    Y = 24,
-    Z = 25,
-    Star = 26,
-}
-
-impl std::fmt::Display for ChipCode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            ChipCode::A => "A",
-            ChipCode::B => "B",
-            ChipCode::C => "C",
-            ChipCode::D => "D",
-            ChipCode::E => "E",
-            ChipCode::F => "F",
-            ChipCode::G => "G",
-            ChipCode::H => "H",
-            ChipCode::I => "I",
-            ChipCode::J => "J",
-            ChipCode::K => "K",
-            ChipCode::L => "L",
-            ChipCode::M => "M",
-            ChipCode::N => "N",
-            ChipCode::O => "O",
-            ChipCode::P => "P",
-            ChipCode::Q => "Q",
-            ChipCode::R => "R",
-            ChipCode::S => "S",
-            ChipCode::T => "T",
-            ChipCode::U => "U",
-            ChipCode::V => "V",
-            ChipCode::W => "W",
-            ChipCode::X => "X",
-            ChipCode::Y => "Y",
-            ChipCode::Z => "Z",
-            ChipCode::Star => "*",
-        })
-    }
-}
-
-impl ChipCode {
-    /// Maps a code letter (`'A'..='Z'` or `'*'`) — as returned by
-    /// [`crate::rom::Chip::codes`] — to its [`ChipCode`]. The letter's
-    /// position in `A..Z*` is exactly the enum discriminant, so this is
-    /// a lookup + `FromPrimitive`. Returns `None` for any other char.
-    pub fn from_char(c: char) -> Option<ChipCode> {
-        let idx = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ*".iter().position(|&b| b as char == c)?;
-        num_traits::FromPrimitive::from_usize(idx)
-    }
-}
-
 #[derive(Clone, Debug, std::hash::Hash, Eq, PartialEq)]
 pub struct Chip {
     pub id: usize,
-    pub code: ChipCode,
 }
 
 pub trait ChipsView {
     fn num_folders(&self) -> usize;
-    /// How many chip slots a folder holds. Thirty in the Battle Network
-    /// games; Battle Chip Challenge's program deck is twelve.
+    /// How many card slots a folder holds.
     fn folder_size(&self) -> usize {
         30
     }
@@ -335,12 +245,6 @@ pub trait ChipsView {
     /// flag that turns them off; elsewhere every folder is checked.
     fn folder_checked(&self, _folder_index: usize) -> bool {
         true
-    }
-    /// Whether each chip keeps its own slot: removing one leaves a gap
-    /// where it was, and adding fills the first gap from the top. The
-    /// default (`false`) keeps the folder packed, new chips at the top.
-    fn fixed_slots(&self) -> bool {
-        false
     }
     /// The folder's Regular chip slot. Outer `None` means the game has
     /// no Regular chip feature; inner `None` means it has one but none
@@ -355,11 +259,6 @@ pub trait ChipsView {
         None
     }
     fn chip(&self, folder_index: usize, chip_index: usize) -> Option<Chip>;
-    fn pack_count(&self, id: usize, variant: usize) -> Option<usize> {
-        let _ = id;
-        let _ = variant;
-        None
-    }
     /// How many of each chip sit outside the folders, by chip ID, where
     /// the game counts them that way (empty elsewhere).
     fn box_counts(&self) -> Vec<usize> {
@@ -404,12 +303,6 @@ pub trait ChipsViewMut: ChipsView {
     fn set_regular_chip_index(&mut self, folder_index: usize, chip_index: Option<usize>) -> bool {
         let _ = folder_index;
         let _ = chip_index;
-        false
-    }
-    fn set_pack_count(&mut self, id: usize, variant: usize, count: usize) -> bool {
-        let _ = id;
-        let _ = variant;
-        let _ = count;
         false
     }
     /// Make the game's box list these chips in this order, where it

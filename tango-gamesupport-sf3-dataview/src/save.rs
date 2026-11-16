@@ -3241,11 +3241,6 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         folder >= NUM_FOLDERS || self.save.folder_checked(folder)
     }
 
-    /// Cards stay where they were put; a removal leaves its slot empty.
-    fn fixed_slots(&self) -> bool {
-        true
-    }
-
     /// The default card.
     /// An archive has none (the game sets its working copy's to 0xff).
     fn regular_chip_index(&self, folder_index: usize) -> Option<Option<usize>> {
@@ -3274,16 +3269,8 @@ impl<S: std::ops::Deref<Target = Save>> save::ChipsView for ChipsView<S> {
         };
         match id {
             0 | 0xffff => None,
-            id => Some(save::Chip {
-                id: id as usize,
-                // Star Force cards have no codes.
-                code: save::ChipCode::Star,
-            }),
+            id => Some(save::Chip { id: id as usize }),
         }
-    }
-
-    fn pack_count(&self, id: usize, variant: usize) -> Option<usize> {
-        (variant == 0 && id < NUM_LISTED_CARDS).then(|| self.save.card_count(id))
     }
 
     /// The card list counts the copies in the save's four folders too;
@@ -3378,14 +3365,6 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
             return false;
         }
         self.save.set_folder_tags(folder, chip_indexes);
-        true
-    }
-
-    fn set_pack_count(&mut self, id: usize, variant: usize, count: usize) -> bool {
-        if variant != 0 || id >= NUM_LISTED_CARDS {
-            return false;
-        }
-        self.save.set_card_count(id, count);
         true
     }
 
@@ -3892,7 +3871,7 @@ mod tests {
         let mut view = ChipsView { save: &mut save };
         assert_eq!(save::ChipsView::regular_chip_index(&view, brother), None, "no default card");
         assert_eq!(save::ChipsView::tag_chip_indexes(&view, brother), None, "no tag cards");
-        let card = save::Chip { id: 0x123, code: save::ChipCode::Star };
+        let card = save::Chip { id: 0x123 };
         assert!(save::ChipsViewMut::set_chip(&mut view, brother, 29, card.clone()));
         assert_eq!(save::ChipsView::chip(&view, brother, 29), Some(card));
         assert!(save::ChipsViewMut::clear_chip(&mut view, brother, 29));
@@ -3901,7 +3880,7 @@ mod tests {
             &mut view,
             ALL_FOLDERS + NUM_ARCHIVE_FOLDERS,
             0,
-            save::Chip { id: 1, code: save::ChipCode::Star },
+            save::Chip { id: 1 },
         ));
         save.set_folder_card(brother, 29, 0x123);
         assert_eq!(u16_at(&save.data, Save::profile(3) + 0x604 + 29 * 2), 0x123);

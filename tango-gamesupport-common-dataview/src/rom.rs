@@ -42,11 +42,8 @@ mod legal_chips_tests {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChipClass {
     Standard,
-    Navi, // Only used for BN1 and 2.
     Mega,
     Giga,
-    None,
-    ProgramAdvance,
 }
 
 /// The color a game draws a Standard-class chip in, where it colors them
@@ -63,11 +60,8 @@ pub trait Chip {
     fn description(&self) -> Option<String>;
     fn icon(&self) -> image::RgbaImage;
     fn image(&self) -> image::RgbaImage;
-    fn codes(&self) -> Vec<char>;
     fn element(&self) -> usize;
     fn class(&self) -> ChipClass;
-    fn dark(&self) -> bool;
-    fn mb(&self) -> u8;
     fn attack_power(&self) -> u32;
     fn library_sort_order(&self) -> Option<usize>;
     /// Where the game's own name sort lists the chip, if it has one.
@@ -108,14 +102,6 @@ pub trait Assets: crate::save::AsAny {
     }
     fn num_chips(&self) -> usize {
         0
-    }
-    fn chips_have_mb(&self) -> bool {
-        true
-    }
-    /// The chips are Star Force's Battle Cards: they have no codes, and
-    /// the editor calls them cards.
-    fn chips_are_cards(&self) -> bool {
-        false
     }
     /// The short label the editor gives the folder's Regular chip (its
     /// toggle, badge and copy-as-text mark): "REG" unless the game names

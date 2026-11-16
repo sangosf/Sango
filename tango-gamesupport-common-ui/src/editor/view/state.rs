@@ -339,41 +339,25 @@ impl State {
 // because they're state the shell carries; the label strings for the
 // sort pickers stay with the components, which own the i18n bundle.
 
-/// Sort order for the folder editor's chip-library (right) pane.
+/// Sort order for the folder editor's card-library (right) pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibrarySort {
+    /// The game's own Card Box order.
     Id,
     Name,
-    Code,
     Attack,
     Element,
-    Mb,
-    /// Chip HP — only the games whose chips carry one (BCC) offer it.
-    Hp,
-    /// The raw chip index, where [`LibrarySort::Id`] is the game's own
-    /// library order — only Star Force's cards offer it.
+    /// The raw card index.
     Hex,
-    /// The game's own name order — only Star Force's cards.
+    /// The game's own name order.
     Abcd,
-    /// White, Standard, Mega, Giga — only Star Force's cards.
+    /// White, Standard, Mega, Giga.
     Color,
-    /// Copies in the Card Box — only Star Force's cards.
+    /// Copies in the Card Box.
     Number,
 }
 
 impl LibrarySort {
-    /// The orders a chip folder offers. [`LibrarySort::Hp`] is not
-    /// among them: only BCC's chips carry HP, and its deck editor
-    /// names the orders it offers itself.
-    pub const ALL: [LibrarySort; 6] = [
-        LibrarySort::Id,
-        LibrarySort::Name,
-        LibrarySort::Code,
-        LibrarySort::Attack,
-        LibrarySort::Element,
-        LibrarySort::Mb,
-    ];
-
     /// The orders Star Force's Card Box offers, with Hex after ID.
     pub const CARDS: [LibrarySort; 7] = [
         LibrarySort::Id,
@@ -996,49 +980,25 @@ impl State {
             Action::SaveEdit => loaded
                 .filter(|loaded| !loaded_save_has_build_issue(loaded))
                 .map(|loaded| Outcome::Commit {
-                    box_order: (self.library_sort_picked && loaded.assets.chips_are_cards())
+                    box_order: self.library_sort_picked
                         .then(|| folder::library_order(loaded, self.library_sort, self.library_descending)),
                 }),
             Action::CancelEdit => Some(Outcome::Cancel),
-            Action::AddChip { chip_id, code } => {
-                // New chips are inserted at the top, sliding the existing
-                // run down into the first empty slot — so shift the staged
-                // TAG selection to match. A fixed-slot folder fills the gap
-                // in place, so nothing moves.
-                if let Some(gap) = loaded.and_then(|l| l.save.view_chips()).and_then(|v| {
-                    let fi = crate::dataview::save::shown_folder(&*v, self.folder);
-                    (!v.fixed_slots())
-                        .then(|| (0..v.folder_size()).find(|&i| v.chip(fi, i).is_none()))
-                        .flatten()
-                }) {
-                    self.shift_tags_for_top_insert(gap);
-                }
-                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::AddChip {
-                    chip_id: *chip_id,
-                    code: *code,
-                })))
+            // A card fills the first gap in place, so the staged TAG
+            // selection stays put.
+            Action::AddChip { chip_id } => {
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::AddChip { chip_id: *chip_id })))
             }
-            Action::AddChipCopies { chip_id, code, copies } => {
+            Action::AddChipCopies { chip_id, copies } => {
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::AddChipCopies {
                     chip_id: *chip_id,
-                    code: *code,
                     copies: *copies,
                 })))
             }
             Action::RemoveChip { slot } => {
-                // Mirror the save-side compaction in the in-progress tag
-                // selection (drop + shift), so the TAG toggles stay
-                // aligned with the shifted chips. A fixed-slot folder only
-                // empties the slot, so only its tag goes.
-                let fixed = loaded
-                    .and_then(|l| l.save.view_chips())
-                    .is_some_and(|v| v.fixed_slots());
-                if fixed {
-                    if let Some(e) = self.editing.as_mut() {
-                        e.tags.retain(|&s| s != *slot);
-                    }
-                } else {
-                    self.compact_tags(*slot);
+                // The slot empties in place, so only its tag goes.
+                if let Some(e) = self.editing.as_mut() {
+                    e.tags.retain(|&s| s != *slot);
                 }
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::RemoveChip { slot: *slot })))
             }
@@ -1050,29 +1010,9 @@ impl State {
                     return None;
                 };
                 let from = index;
-                // Live folder occupancy, to validate + resolve the drop.
-                let (fixed, filled) = loaded.and_then(|l| l.save.view_chips()).map(|v| {
-                    let fi = crate::dataview::save::shown_folder(&*v, self.folder);
-                    let filled = (0..v.folder_size())
-                        .map(|i| v.chip(fi, i).is_some())
-                        .collect::<Vec<bool>>();
-                    (v.fixed_slots(), filled)
-                })?;
-                // In a fixed-slot folder an empty slot holds its place like a
-                // chip: it can be dragged, and a drop lands right on it.
-                let to = if fixed {
-                    target_index
-                } else if !filled.get(from).copied().unwrap_or(false) {
-                    // Can't drag an empty slot.
-                    return None;
-                } else if filled.get(target_index).copied().unwrap_or(false) {
-                    target_index
-                } else {
-                    // Dropping onto an empty slot drops the chip in at the end
-                    // of the packed list (the first empty slot above the target
-                    // = right after the last chip), never leaving a gap.
-                    filled.iter().rposition(|&f| f)?
-                };
+                // An empty slot holds its place like a card: it can be
+                // dragged, and a drop lands right on it.
+                let to = target_index;
                 if from == to {
                     return None;
                 }

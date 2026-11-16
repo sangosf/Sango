@@ -84,8 +84,8 @@ pub(crate) fn name(cart: &rom::Assets, joker: bool, id: u16) -> String {
 /// card's, Giga Class +1 the Giga card's, nothing for the rest.
 pub(crate) fn accent(cart: &rom::Assets, id: u16) -> Option<iced::Color> {
     match cart.ability(id).map(|a| a.effect) {
-        Some(MEGA_CLASS) => folder::class_accent(Some(ChipClass::Mega), false),
-        Some(GIGA_CLASS) => folder::class_accent(Some(ChipClass::Giga), false),
+        Some(MEGA_CLASS) => folder::class_accent(Some(ChipClass::Mega)),
+        Some(GIGA_CLASS) => folder::class_accent(Some(ChipClass::Giga)),
         _ => None,
     }
 }

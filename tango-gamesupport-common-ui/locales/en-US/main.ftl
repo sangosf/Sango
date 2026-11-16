@@ -2,7 +2,6 @@ play-play = Play
 save-tab-cover = Cover
 save-review = Review
 save-tab-folder = Folder
-folder-group = Group by card
 folder-group-cards = Group by card
 save-copy = Copy
 copied = Copied!
@@ -11,46 +10,23 @@ save-edit-save = Save
 save-edit-cancel = Cancel
 save-view-widen = Extend build view
 save-view-narrow = Unextend build view
-folder-edit-search = Search cards…
 folder-edit-search-cards = Search cards…
 folder-edit-folder = Folder
 folder-edit-count = { $count } / { $limit }
-folder-edit-navi = Navi { $used } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
 folder-edit-limits-or = or
 folder-edit-copies-tip = Pro tip: Right-clicking a Standard card adds 5 copies of it
-folder-edit-dark = Dark { $used } / { $limit }
-folder-edit-reg-memory = Reg { $mb }MB
-folder-edit-tag-memory = Tag { $mb }MB
-build-chip-unknown = Card #{ $id }
 build-card-unknown = Card #{ $id }
 build-violation = { $subject }: { $reason }
-build-violation-folder-not-full = { $required ->
-    [one] Folder contains { $used } of the required 1 card.
-   *[other] Folder contains { $used } of the required { $required } cards.
-}
 build-violation-folder-not-full-cards = { $required ->
     [one] Folder contains { $used } of the required 1 card.
    *[other] Folder contains { $used } of the required { $required } cards.
 }
 build-violation-chip-illegal-for-game = Not legal for this game or version.
-build-violation-chip-code-unavailable = This code is not available for this card.
 build-violation-too-many-copies-of-chip = { $used ->
     [one] 1 copy is installed; the limit is { $limit }.
    *[other] { $used } copies are installed; the limit is { $limit }.
-}
-build-violation-too-many-navi-chips = { $used ->
-    [one] The folder contains 1 Navi card; the limit is { $limit }.
-   *[other] The folder contains { $used } Navi cards; the limit is { $limit }.
-}
-build-violation-too-many-mega-chips = { $used ->
-    [one] The folder contains 1 Mega card; the limit is { $limit }.
-   *[other] The folder contains { $used } Mega cards; the limit is { $limit }.
-}
-build-violation-too-many-giga-chips = { $used ->
-    [one] The folder contains 1 Giga card; the limit is { $limit }.
-   *[other] The folder contains { $used } Giga cards; the limit is { $limit }.
 }
 build-violation-too-many-mega-cards = { $used ->
     [one] The folder contains 1 Mega card; the limit is { $limit }.
@@ -60,12 +36,6 @@ build-violation-too-many-giga-cards = { $used ->
     [one] The folder contains 1 Giga card; the limit is { $limit }.
    *[other] The folder contains { $used } Giga cards; the limit is { $limit }.
 }
-build-violation-too-many-dark-chips = { $used ->
-    [one] The folder contains 1 Dark card; the limit is { $limit }.
-   *[other] The folder contains { $used } Dark cards; the limit is { $limit }.
-}
-build-violation-regular-chip-exceeds-memory = The Regular card uses { $used }MB; the limit is { $limit }MB.
-build-violation-tag-chips-exceed-memory = The Tag cards use { $used }MB; the limit is { $limit }MB.
 folder-cannot-add-full = Cannot add: the folder is full.
 folder-cannot-add-card-limit = Cannot add: the folder already contains { $current }; the limit is { $limit }.
 folder-cannot-add-mega-card-limit = { $current ->
@@ -82,11 +52,8 @@ save-edit-sort-descending = Descending
 save-edit-clear = Clear all
 folder-sort-id = ID
 folder-sort-name = ABCDE
-folder-sort-code = Code
 folder-sort-attack = Attack
 folder-sort-element = Element
-folder-sort-mb = MB
-folder-sort-hp = HP
 folder-sort-hex = Hex
 folder-sort-abcd = ABCD
 folder-sort-color = Color

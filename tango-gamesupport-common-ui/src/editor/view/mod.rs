@@ -399,7 +399,7 @@ pub fn view<'a>(
             {
                 continue;
             }
-            let el = render_extra(lang, state, active, kind, loaded.assets.chips_are_cards());
+            let el = render_extra(lang, state, active, kind);
             let carried = enter_from.x != 0.0 && prev_kinds.contains(&kind);
             let el = if edit_swap.is_some() || carried {
                 el
@@ -545,16 +545,11 @@ fn extra_kinds(tab: Tab) -> Vec<ExtraKind> {
     }
 }
 
-/// The Folder tabs' "Group by card" tick (`cards`: the cards' wording),
-/// ticked when `grouped`: the tab strip's tail draws it, or a game's own
+/// The Folder tabs' "Group by card" tick, ticked when `grouped`: the tab strip's tail draws it, or a game's own
 /// controls (see [`crate::editor::GameSaveEditor::folder_group_in_controls`]).
-pub fn folder_group_tick<'a>(lang: &LanguageIdentifier, grouped: bool, cards: bool) -> Element<'a, Action> {
+pub fn folder_group_tick<'a>(lang: &LanguageIdentifier, grouped: bool) -> Element<'a, Action> {
     iced::widget::checkbox(grouped)
-        .label(if cards {
-            t!(lang, "folder-group-cards")
-        } else {
-            t!(lang, "folder-group")
-        })
+        .label(t!(lang, "folder-group-cards"))
         .on_toggle(Action::ToggleFolderGrouped)
         .size(TEXT_BODY)
         .text_size(12)
@@ -569,12 +564,11 @@ fn render_extra<'a>(
     state: &'a State,
     tab: Tab,
     kind: ExtraKind,
-    cards: bool,
 ) -> Element<'a, Action> {
     use crate::widgets;
     use lucide_icons::Icon;
     match kind {
-        ExtraKind::FolderGroup => folder_group_tick(lang, state.folder_grouped, cards),
+        ExtraKind::FolderGroup => folder_group_tick(lang, state.folder_grouped),
         ExtraKind::Copy => widgets::copy_icon_button(
             &copy_flash_key(tab, false),
             Icon::ClipboardCopy,
