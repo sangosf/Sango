@@ -232,6 +232,14 @@ impl App {
                 }
                 iced::Task::none()
             }
+            M::OpenSavesFolder => {
+                let p = self.config.saves_path();
+                let _ = std::fs::create_dir_all(&p);
+                if let Err(e) = open::that(&p) {
+                    log::error!("open saves folder: {e}");
+                }
+                iced::Task::none()
+            }
             M::RescanRoms => self.rescan_off_thread(RescanFollowup::Refresh),
         }
     }

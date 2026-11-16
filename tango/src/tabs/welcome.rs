@@ -16,6 +16,8 @@ pub enum Message {
     LanguageSelected(LanguageIdentifier),
     UiScaleChanged(f32),
     OpenRomsFolder,
+    OpenSavesFolder,
+    /// Rescan the roms and saves folders.
     RescanRoms,
     Next,
     Back,
@@ -27,11 +29,12 @@ pub enum Page {
     #[default]
     Intro,
     Roms,
+    Saves,
     Nickname,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::Intro, Page::Roms, Page::Nickname];
+    const ALL: [Page; 4] = [Page::Intro, Page::Roms, Page::Saves, Page::Nickname];
 
     fn index(self) -> usize {
         Self::ALL.iter().position(|&p| p == self).unwrap_or(0)
@@ -104,6 +107,13 @@ impl RomChecklist {
     }
 }
 
+/// How many saves of each SF3 version (US or JP) the save scan found.
+#[derive(Debug, Clone, Copy)]
+pub struct SaveCounts {
+    pub black_ace: usize,
+    pub red_joker: usize,
+}
+
 /// The theme's warning color, for a missing game and the note under the
 /// checklist.
 fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
@@ -113,7 +123,8 @@ fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 }
 
 /// The first-launch setup screen, one page at a time: an introduction
-/// (with the UI scale), the ROMs, then the nickname. The title,
+/// (with the UI scale), the ROMs, the saves (optional), then the
+/// nickname. The title,
 /// language picker and page indicator stay on top of every page, the
 /// Back / Next (Finish) buttons at the bottom.
 pub fn view<'a>(
@@ -121,6 +132,8 @@ pub fn view<'a>(
     state: &'a State,
     roms: RomChecklist,
     roms_path: &std::path::Path,
+    saves: SaveCounts,
+    saves_path: &std::path::Path,
     rescanning: bool,
     ui_scale: f32,
 ) -> Element<'a, Message> {
@@ -274,6 +287,54 @@ pub fn view<'a>(
         );
     }
 
+    // Saves: optional to continue, but a game needs a save to play
+    // (Sango can't make a new SF3 save).
+    let has_saves = saves.black_ace + saves.red_joker > 0;
+    let saves_block = column![
+        step_header(has_saves, t!(lang, "welcome-step-saves")),
+        text(t!(lang, "welcome-step-saves-description"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        text(saves_path.display().to_string())
+            .size(TEXT_CAPTION)
+            .font(iced::Font::MONOSPACE),
+        row![
+            widgets::labeled_icon_button(
+                Icon::Folder,
+                t!(lang, "welcome-open-saves-folder"),
+                Message::OpenSavesFolder,
+                STANDARD_PADDING,
+                widgets::neutral,
+            ),
+            widgets::labeled_icon_button_maybe(
+                Icon::RefreshCw,
+                t!(lang, "rescan"),
+                (!rescanning).then_some(Message::RescanRoms),
+                STANDARD_PADDING,
+                widgets::neutral,
+            ),
+        ]
+        .spacing(8),
+        text(t!(lang, "welcome-saves-format"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        if has_saves {
+            text(t!(
+                lang,
+                "welcome-saves-found",
+                black_ace = saves.black_ace as i64,
+                red_joker = saves.red_joker as i64
+            ))
+            .size(TEXT_CAPTION)
+            .style(widgets::success_text_style)
+        } else {
+            text(t!(lang, "welcome-saves-none"))
+                .size(TEXT_CAPTION)
+                .style(warning_text_style)
+        },
+    ]
+    .spacing(6);
+
     // Nickname.
     let nickname_block = column![
         step_header(
@@ -298,6 +359,7 @@ pub fn view<'a>(
     let page: Element<'a, Message> = match state.page {
         Page::Intro => intro_block.into(),
         Page::Roms => roms_block.into(),
+        Page::Saves => saves_block.into(),
         Page::Nickname => nickname_block.into(),
     };
 

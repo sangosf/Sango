@@ -49,11 +49,27 @@ impl App {
                     sf2,
                 }
             };
+            let saves = {
+                let saves = self.scanners.saves.read();
+                let count = |variant: u8| {
+                    saves
+                        .iter()
+                        .filter(|(g, _)| matches!(g.family.id, "sf3" | "rnr3") && g.variant == variant)
+                        .map(|(_, list)| list.len())
+                        .sum()
+                };
+                tabs::welcome::SaveCounts {
+                    black_ace: count(1),
+                    red_joker: count(0),
+                }
+            };
             let welcome = tabs::welcome::view(
                 lang,
                 &self.welcome,
                 roms,
                 &self.config.roms_path(),
+                saves,
+                &self.config.saves_path(),
                 self.is_rescanning(),
                 self.config.ui_scale,
             )
