@@ -325,8 +325,8 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                     frame.fill(&Path::circle(end, amp * 0.22), glow(a * 0.25));
                     frame.fill(&Path::circle(end, 3.5), glow((a * 2.2).min(1.0)));
                 };
-                heartbeat(frame, h * 0.74, 1.0, 0.24);
-                heartbeat(frame, h * 0.38, -1.0, 0.18);
+                heartbeat(frame, h * 0.74, 1.0, 0.15);
+                heartbeat(frame, h * 0.38, -1.0, 0.11);
 
                 // Twinkle stars — four-point sparkles with a soft
                 // core, scattered in the corners the constellations
