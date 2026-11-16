@@ -1,8 +1,10 @@
 # Architecture
 
-Tango has two hosts over the same library, lobby, session drivers, and
-match engine. The desktop owns threads and native devices. The browser
-pumps drivers from its event loop and supplies browser storage and audio.
+Sango has one host, the desktop app, over the library, lobby, session
+drivers, and match engine; it owns threads and native devices. Upstream
+Tango also had a browser host (`tango-lite-web`), which Sango removed. The
+shared crates keep their wasm32-portable seams (storage, HTTP, timers), so
+the browser notes below describe that design rather than a shipped host.
 
 ## Dependencies
 
@@ -18,18 +20,13 @@ lobby and the session drive the transport.
 ```mermaid
 flowchart TD
     Desktop[tango: desktop host] --> Library[tango-library]
-    Browser[tango-lite-web: browser host] --> Library
     Desktop --> Lobby[tango-lobby]
-    Browser --> Lobby
     Desktop --> Session[tango-session]
-    Browser --> Session
-    Browser --> Platform[tango-platform]
     Desktop --> Protocol[tango-net-protocol]
-    Browser --> Protocol
     Lobby --> Net[tango-net]
     Session --> Net
     Net --> Protocol
-    Net --> Platform
+    Net --> Platform[tango-platform]
     Lobby --> Platform
     Lobby --> Protocol
     Session --> Platform

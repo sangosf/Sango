@@ -41,19 +41,18 @@ The second checks the library's optional game-to-editor registration.
 For wider native coverage, including every game, use:
 
 ```sh
-cargo test --locked --workspace --exclude tango-lite-web --all-features --lib
+cargo test --locked --workspace --all-features --lib
 cargo test --locked --bin sango --all-features
 ```
 
 Patch integration tests start a local HTTP server and use temporary
 directories. Only tests that require SF3's registry entries are gated by
-`gamesupport-sf3`; native adapter tests are gated by `native`. The browser
-build is checked separately using its documented nightly toolchain.
+`gamesupport-sf3`; native adapter tests are gated by `native`.
 
 The `checks` workflow runs formatting, workspace conventions, an unused
 dependency audit (`cargo machete`), and the portable/native test suites for pull requests and pushes to `main`.
 The `ci` workflow builds platform checks on `main` to warm release caches.
-`release` packages native tags; `web` builds and deploys the browser app.
+`release` packages native tags.
 
 ## Ownership and boundaries
 
@@ -111,8 +110,6 @@ Within the larger modules:
   it.
 - `tango/src/app/downloads.rs` owns download attempts and cancellation;
   `replay_controller.rs` owns deferred playback and analysis jobs.
-- `tango-lite-web/src/host.rs` composes explicit state handles. Core
-  browser operations take a handle instead of using global state.
 - `tango-library::rom::load` prepares a clean or patched ROM;
   `tango-library::replays::open` decodes a recording and applies its
   recorded versions, checking simulation compatibility, for playback,
