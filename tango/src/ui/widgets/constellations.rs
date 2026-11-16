@@ -8,6 +8,8 @@
 pub struct Star(pub f32, pub f32, pub f32);
 
 pub struct Constellation {
+    /// Constellation and the SF1 boss it belongs to (debug gallery).
+    pub name: &'static str,
     pub stars: &'static [Star],
     /// Stick-figure lines, as index pairs into `stars`.
     pub lines: &'static [(u8, u8)],
@@ -16,6 +18,7 @@ pub struct Constellation {
 pub const ALL: &[Constellation] = &[
     // Taurus (Taurus Fire)
     Constellation {
+        name: "Taurus · Taurus Fire",
         stars: &[
             Star(4.598, 16.51, 0.85), // 0 Aldebaran
             Star(5.438, 28.61, 1.65), // 1 Elnath
@@ -32,6 +35,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Cygnus (Cygnus Wing)
     Constellation {
+        name: "Cygnus · Cygnus Wing",
         stars: &[
             Star(20.690, 45.28, 1.25), // 0 Deneb
             Star(20.370, 40.26, 2.2),  // 1 Sadr
@@ -47,6 +51,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Lyra (Harp Note)
     Constellation {
+        name: "Lyra · Harp Note",
         stars: &[
             Star(18.616, 38.78, 0.03), // 0 Vega
             Star(18.739, 39.61, 4.6),  // 1 epsilon
@@ -59,6 +64,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Libra (Libra Scales)
     Constellation {
+        name: "Libra · Libra Scales",
         stars: &[
             Star(14.848, -16.04, 2.75), // 0 Zubenelgenubi
             Star(15.283, -9.38, 2.6),   // 1 Zubeneschamali
@@ -71,6 +77,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Ophiuchus (Queen Ophiuca)
     Constellation {
+        name: "Ophiuchus · Queen Ophiuca",
         stars: &[
             Star(17.582, 12.56, 2.08),  // 0 Rasalhague
             Star(17.725, 4.57, 2.75),   // 1 Cebalrai
@@ -85,6 +92,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Gemini (Gemini Spark)
     Constellation {
+        name: "Gemini · Gemini Spark",
         stars: &[
             Star(7.577, 31.89, 1.58), // 0 Castor
             Star(7.755, 28.03, 1.14), // 1 Pollux
@@ -101,6 +109,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Cancer (Cancer Bubble)
     Constellation {
+        name: "Cancer · Cancer Bubble",
         stars: &[
             Star(8.275, 9.19, 3.5),   // 0 beta
             Star(8.745, 18.15, 3.9),  // 1 delta
@@ -112,6 +121,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Lupus (Wolf Woods)
     Constellation {
+        name: "Lupus · Wolf Woods",
         stars: &[
             Star(14.699, -47.39, 2.3),  // 0 alpha
             Star(14.976, -43.13, 2.7),  // 1 beta
@@ -126,6 +136,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Corona Borealis (Crown Thunder)
     Constellation {
+        name: "Corona Borealis · Crown Thunder",
         stars: &[
             Star(15.549, 31.36, 4.1),  // 0 theta
             Star(15.464, 29.11, 3.65), // 1 beta
@@ -139,6 +150,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Andromeda (Andromeda)
     Constellation {
+        name: "Andromeda · Andromeda",
         stars: &[
             Star(0.140, 29.09, 2.06), // 0 Alpheratz
             Star(0.655, 30.86, 3.27), // 1 delta
@@ -152,6 +164,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Pegasus (Pegasus Magic)
     Constellation {
+        name: "Pegasus · Pegasus Magic",
         stars: &[
             Star(23.079, 15.21, 2.5),  // 0 Markab
             Star(23.063, 28.08, 2.4),  // 1 Scheat
@@ -179,6 +192,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Leo (Leo Kingdom)
     Constellation {
+        name: "Leo · Leo Kingdom",
         stars: &[
             Star(10.139, 11.97, 1.35), // 0 Regulus
             Star(11.818, 14.57, 2.1),  // 1 Denebola
@@ -194,6 +208,7 @@ pub const ALL: &[Constellation] = &[
     },
     // Draco (Dragon Sky)
     Constellation {
+        name: "Draco · Dragon Sky",
         stars: &[
             Star(17.943, 51.49, 2.2),  // 0 Eltanin
             Star(17.507, 52.30, 2.8),  // 1 Rastaban
@@ -262,29 +277,49 @@ pub fn projected(c: &Constellation) -> Vec<(f32, f32, f32)> {
         .collect()
 }
 
-/// Which constellations this launch shows: `n` distinct indices into
-/// [`ALL`], shuffled once per process from the clock and then fixed,
-/// so the backdrop redraws identically until the next launch.
-pub fn picks(n: usize) -> &'static [usize] {
-    static PICKS: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
-    PICKS.get_or_init(|| {
-        let mut seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0x9e37_79b9_7f4a_7c15)
-            | 1;
-        let mut next = || {
-            // xorshift64
-            seed ^= seed << 13;
-            seed ^= seed >> 7;
-            seed ^= seed << 17;
-            seed
-        };
-        let mut idx: Vec<usize> = (0..ALL.len()).collect();
-        for i in (1..idx.len()).rev() {
-            idx.swap(i, (next() % (i as u64 + 1)) as usize);
-        }
-        idx.truncate(n.min(ALL.len()));
-        idx
-    })
+static SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The current pick's seed: drawn from the clock on first use, then
+/// fixed until [`reroll`]. The backdrop folds it into its cache key.
+pub fn seed() -> u64 {
+    use std::sync::atomic::Ordering;
+    let s = SEED.load(Ordering::Relaxed);
+    if s != 0 {
+        return s;
+    }
+    let fresh = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15)
+        | 1;
+    match SEED.compare_exchange(0, fresh, Ordering::Relaxed, Ordering::Relaxed) {
+        Ok(_) => fresh,
+        Err(won) => won,
+    }
+}
+
+/// New random pick (Debug tab). Takes effect on the next backdrop draw.
+pub fn reroll() {
+    let next = seed().wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(0x632b_e59b_d9b4_e019) | 1;
+    SEED.store(next, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Which constellations the backdrop shows: `n` distinct indices into
+/// [`ALL`], shuffled from [`seed`] — so the same pick holds for the
+/// whole launch unless the Debug tab rerolls it.
+pub fn picks(n: usize) -> Vec<usize> {
+    let mut x = seed();
+    let mut next = || {
+        // xorshift64
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    let mut idx: Vec<usize> = (0..ALL.len()).collect();
+    for i in (1..idx.len()).rev() {
+        idx.swap(i, (next() % (i as u64 + 1)) as usize);
+    }
+    idx.truncate(n.min(ALL.len()));
+    idx
 }

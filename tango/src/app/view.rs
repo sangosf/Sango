@@ -347,6 +347,7 @@ impl App {
                     !self.library_scanned,
                 )
                 .map(Message::Patches),
+            Tab::Debug => debug_view(self.debug_gallery),
             Tab::Settings => {
                 tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
                     .map(Message::Settings)
@@ -440,6 +441,7 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
             lobby_badge,
         ),
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
+        tab(Icon::Bug, "Debug".to_string(), Tab::Debug),
         horizontal_space(),
         // Decorative hexagon burst — the Legacy Collection's
         // header motif, trailing off ahead of the utility tabs.
@@ -481,4 +483,67 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         .width(Fill)
         .style(widgets::hud_bar)
         .into()
+}
+
+/// Debug tab: look-testing for drawn art. A strip of controls, then
+/// every SF1 boss constellation in a grid, drawn exactly as the
+/// backdrop draws them; hide the grid to see the backdrop alone.
+fn debug_view<'a>(gallery: bool) -> Element<'a, Message> {
+    use iced::widget::{checkbox, scrollable, text};
+    use lucide_icons::Icon;
+    use widgets::constellations::{picks, ALL};
+
+    let on_backdrop: Vec<&str> = picks(5).into_iter().map(|i| ALL[i].name).collect();
+    let controls = container(
+        column![
+            text("Backdrop constellations").size(18),
+            text(format!("On the backdrop now: {}", on_backdrop.join(", "))).size(13),
+            row![
+                tango_ui::widgets::labeled_icon_button(
+                    Icon::Shuffle,
+                    "Reroll".to_string(),
+                    Message::DebugReroll,
+                    [6.0, 12.0],
+                    tango_ui::widgets::primary_button,
+                ),
+                checkbox(gallery).label("Show all 13").on_toggle(Message::DebugGallery),
+            ]
+            .spacing(16)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![controls].spacing(14).padding(16);
+    if gallery {
+        let mut grid = column![].spacing(12);
+        for chunk in (0..ALL.len()).collect::<Vec<_>>().chunks(5) {
+            let mut r = row![].spacing(12);
+            for &i in chunk {
+                r = r.push(
+                    container(
+                        column![
+                            container(widgets::constellation_preview(i, 1.6)).width(Fill).height(170),
+                            text(ALL[i].name).size(13),
+                        ]
+                        .spacing(6)
+                        .align_x(Alignment::Center),
+                    )
+                    .padding(10)
+                    .width(Fill)
+                    .style(widgets::panel),
+                );
+            }
+            // Pad the last row so its cards keep the same width.
+            for _ in chunk.len()..5 {
+                r = r.push(iced::widget::space::horizontal());
+            }
+            grid = grid.push(r);
+        }
+        page = page.push(grid);
+    }
+    scrollable(page).height(Fill).into()
 }

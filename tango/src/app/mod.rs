@@ -60,6 +60,8 @@ pub struct App {
     replay_controller: replay_controller::Controller,
     patches: PatchesState,
     settings: tabs::settings::State,
+    /// Debug tab: constellation gallery shown over the backdrop.
+    debug_gallery: bool,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -255,6 +257,7 @@ impl App {
             tab: Tab::Play,
             welcome,
             settings: tabs::settings::State::default(),
+            debug_gallery: true,
             scanners,
             audio_binder,
             _audio_backend: audio_backend,

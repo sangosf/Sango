@@ -119,6 +119,88 @@ pub fn body_surface(theme: &Theme) -> iced::widget::container::Style {
 /// scatter of hexagons. Static — no animation — and cached; the
 /// geometry only re-tessellates when the canvas resizes or the
 /// theme flips.
+/// One constellation as the backdrop draws it: stick-figure lines
+/// with a dot per star, sized by magnitude, the brightest haloed.
+/// Centered on `at`, longer side `s` across; `color`'s alpha scales
+/// every layer (the backdrop's light-theme dimming and slot boost).
+fn draw_constellation(
+    frame: &mut iced::widget::canvas::Frame,
+    c: &super::constellations::Constellation,
+    at: iced::Point,
+    s: f32,
+    color: iced::Color,
+) {
+    use iced::widget::canvas::{Path, Stroke, Style};
+    let g = |a: f32| iced::Color { a: a * color.a, ..color };
+    let pts: Vec<(iced::Point, f32)> = super::constellations::projected(c)
+        .into_iter()
+        .map(|(x, y, mag)| (iced::Point::new(at.x + x * s, at.y + y * s), mag))
+        .collect();
+    let lines = Path::new(|b| {
+        for &(a, z) in c.lines {
+            b.move_to(pts[a as usize].0);
+            b.line_to(pts[z as usize].0);
+        }
+    });
+    frame.stroke(
+        &lines,
+        Stroke {
+            style: Style::Solid(g(0.16)),
+            width: 1.2,
+            ..Stroke::default()
+        },
+    );
+    for &(p, mag) in &pts {
+        let r = (3.4 - 0.5 * mag).clamp(1.2, 3.4);
+        if mag < 2.2 {
+            frame.fill(&Path::circle(p, r * 4.0), g(0.04));
+            frame.stroke(
+                &Path::circle(p, r * 2.4),
+                Stroke {
+                    style: Style::Solid(g(0.12)),
+                    width: 1.0,
+                    ..Stroke::default()
+                },
+            );
+        }
+        frame.fill(&Path::circle(p, r), g(0.45));
+    }
+}
+
+/// A single constellation from [`super::constellations::ALL`] drawn
+/// the way the backdrop draws it, filling its own box (Debug tab
+/// gallery). `boost` multiplies the alpha, to look at it brighter.
+pub fn constellation_preview<'a, M: 'a>(index: usize, boost: f32) -> Element<'a, M> {
+    use iced::widget::canvas::{self, Canvas};
+    struct Preview(usize, f32);
+    impl<M> canvas::Program<M> for Preview {
+        type State = ();
+        fn draw(
+            &self,
+            _state: &(),
+            renderer: &iced::Renderer,
+            theme: &Theme,
+            bounds: iced::Rectangle,
+            _cursor: iced::mouse::Cursor,
+        ) -> Vec<canvas::Geometry> {
+            let mut frame = canvas::Frame::new(renderer, bounds.size());
+            let lvl = if theme.extended_palette().is_dark { 1.0 } else { 0.40 };
+            let c = &super::constellations::ALL[self.0];
+            let s = bounds.width.min(bounds.height) * 0.8;
+            let at = iced::Point::new(bounds.width / 2.0, bounds.height / 2.0);
+            draw_constellation(
+                &mut frame,
+                c,
+                at,
+                s,
+                iced::Color { a: (lvl * self.1).min(2.2), ..theme.palette().primary },
+            );
+            vec![frame.into_geometry()]
+        }
+    }
+    Canvas::new(Preview(index, boost)).width(Length::Fill).height(Length::Fill).into()
+}
+
 pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
@@ -154,7 +236,9 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
             let fp = |c: iced::Color| {
                 (((c.r * 255.0) as u64) << 16) | (((c.g * 255.0) as u64) << 8) | ((c.b * 255.0) as u64)
             };
-            let key = fp(bg) | (fp(primary) << 24) | ((dark as u64) << 63);
+            // The constellation pick's seed too, so a Debug-tab
+            // reroll redraws.
+            let key = (fp(bg) | (fp(primary) << 24) | ((dark as u64) << 63)) ^ super::constellations::seed();
             if state.key.replace(key) != key {
                 state.cache.clear();
             }
@@ -187,42 +271,6 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 // clusters held, clear of the hexes, traces and the
                 // honeycomb; which constellation lands where is
                 // picked once per launch.
-                let sky = |frame: &mut canvas::Frame, c: &super::constellations::Constellation, at: Point, s: f32, boost: f32| {
-                    let g = |a: f32| glow(a * boost);
-                    let pts: Vec<(Point, f32)> = super::constellations::projected(c)
-                        .into_iter()
-                        .map(|(x, y, mag)| (Point::new(at.x + x * s, at.y + y * s), mag))
-                        .collect();
-                    let lines = Path::new(|b| {
-                        for &(a, z) in c.lines {
-                            b.move_to(pts[a as usize].0);
-                            b.line_to(pts[z as usize].0);
-                        }
-                    });
-                    frame.stroke(
-                        &lines,
-                        Stroke {
-                            style: Style::Solid(g(0.16)),
-                            width: 1.2,
-                            ..Stroke::default()
-                        },
-                    );
-                    for &(p, mag) in &pts {
-                        let r = (3.4 - 0.5 * mag).clamp(1.2, 3.4);
-                        if mag < 2.2 {
-                            frame.fill(&Path::circle(p, r * 4.0), g(0.04));
-                            frame.stroke(
-                                &Path::circle(p, r * 2.4),
-                                Stroke {
-                                    style: Style::Solid(g(0.12)),
-                                    width: 1.0,
-                                    ..Stroke::default()
-                                },
-                            );
-                        }
-                        frame.fill(&Path::circle(p, r), g(0.45));
-                    }
-                };
                 let slots = [
                     (Point::new(w * 0.15, h * 0.36), h * 0.40, 1.0),
                     (Point::new(w * 0.86, h * 0.62), h * 0.34, 0.9),
@@ -232,7 +280,7 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 ];
                 let all = super::constellations::ALL;
                 for (&i, &(at, s, boost)) in super::constellations::picks(slots.len()).iter().zip(&slots) {
-                    sky(frame, &all[i], at, s, boost);
+                    draw_constellation(frame, &all[i], at, s, iced::Color { a: lvl * boost, ..primary });
                 }
 
                 // Hexagon drift — the collection's other signature

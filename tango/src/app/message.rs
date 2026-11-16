@@ -7,6 +7,8 @@ pub enum Tab {
     #[default]
     Play,
     Replays,
+    /// Look-testing for drawn art (the backdrop's constellations).
+    Debug,
     Patches,
     Settings,
 }
@@ -27,7 +29,7 @@ impl Tab {
             Self::Play => Some(RescanFollowup::Refresh),
             Self::Replays => Some(RescanFollowup::RefreshAndReplayStats),
             Self::Patches => Some(RescanFollowup::Refresh),
-            Self::Settings => None,
+            Self::Settings | Self::Debug => None,
         }
     }
 }
@@ -48,6 +50,11 @@ pub enum Message {
     /// animation can sample a fresh `Instant`.
     AnimTick,
     TabSelected(Tab),
+    /// Debug tab: new random pick of backdrop constellations.
+    DebugReroll,
+    /// Debug tab: show / hide the constellation gallery (hidden
+    /// leaves the backdrop on its own).
+    DebugGallery(bool),
     Play(tabs::play::Message),
     Patches(tabs::patches::Message),
     Replays(tabs::replays::Message),

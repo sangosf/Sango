@@ -72,6 +72,14 @@ impl App {
             Message::AnimTick => iced::Task::none(),
             Message::Quit => self.quit(),
             Message::Exit => iced::exit(),
+            Message::DebugReroll => {
+                crate::ui::widgets::constellations::reroll();
+                iced::Task::none()
+            }
+            Message::DebugGallery(on) => {
+                self.debug_gallery = on;
+                iced::Task::none()
+            }
             Message::TabSelected(t) => {
                 let from = self.tab;
                 self.tab = t;
