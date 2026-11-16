@@ -79,6 +79,13 @@ pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::
     scan_stored_roms(storage, listing)
 }
 
+/// A file the ROM scan reads: a DS ROM, `.nds` or `.srl` (any case).
+fn is_rom_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("nds") || e.eq_ignore_ascii_case("srl"))
+}
+
 fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::HashMap<GameRef, Vec<u8>> {
     let mut roms = std::collections::HashMap::new();
     // Star Force 1 and 2 aren't playable, but SF3's editor draws some of
@@ -90,6 +97,12 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
     #[cfg(feature = "gamesupport-sf3")]
     let mut sf3_icons = tango_gamesupport_sf3::dataview::version_icons::Scan::default();
     for entry in listing.entries() {
+        // Only DS ROM files are read: anything else in the folder (a
+        // video, an archive) is never loaded into memory.
+        if !is_rom_file(&entry.path) {
+            log::debug!("rom scan: {}: not a .nds / .srl file, skipped", entry.path.display());
+            continue;
+        }
         let mut buf = match storage.read(&entry.path) {
             Ok(b) => b,
             Err(e) => {
