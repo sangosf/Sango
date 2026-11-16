@@ -1,5 +1,5 @@
 //! The HUD chrome: the top bar and its scanlines, the cyberworld
-//! backdrop and constellation strip, framed panels and modals, and the VS
+//! backdrop and Brother Band chain, framed panels and modals, and the VS
 //! matchup splitter.
 
 use super::*;
@@ -363,28 +363,34 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
     Canvas::new(Backdrop).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The header ornament (in place of the old hexagon burst): small,
-/// bright copies of the constellations the backdrop is showing (the
-/// same [`super::constellations::picks`], in slot order, so they
-/// follow a Debug-tab reroll), side by side, each fitted into a
-/// square cell. Same look as the backdrop — lines, magnitude-sized
-/// dots, halos on the brightest — at full strength. Decorative only;
-/// `height` pins the canvas so it slots into the nav row without
-/// affecting the strip's height.
-pub fn constellation_strip<'a, M: 'a>(height: f32) -> Element<'a, M> {
+/// The header ornament (in place of the old hexagon burst): a
+/// Brother Band link — a zigzag chain of round nodes joined by link
+/// lines, laid out like the old hexagon burst. The lead node burns
+/// hot (halo + bright core + rim), the next two are dimmer fills, the
+/// rest fade through bare rings, and a short trace carries on to the
+/// right into a node dot. Decorative only; `height` pins the canvas
+/// so it slots into the nav row without affecting the strip's height.
+pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
     use iced::widget::canvas::{self, Canvas, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
-    /// How many — the backdrop's slot count.
-    const COUNT: usize = 5;
-    /// Space between cells.
-    const GAP: f32 = 4.0;
-    /// Inset inside each cell, leaving room for the halos.
-    const PAD: f32 = 3.0;
+    /// Nodes in the chain.
+    const COUNT: usize = 6;
+    /// Run of the trace past the last node, including its end dot.
+    const TRACE: f32 = 26.0;
 
-    struct Mini;
+    fn radius(height: f32) -> f32 {
+        height / 4.4
+    }
+    fn step(height: f32) -> f32 {
+        radius(height) * 3.0
+    }
 
-    impl<M> canvas::Program<M> for Mini {
+    struct Band {
+        height: f32,
+    }
+
+    impl<M> canvas::Program<M> for Band {
         type State = ();
 
         fn draw(
@@ -398,56 +404,79 @@ pub fn constellation_strip<'a, M: 'a>(height: f32) -> Element<'a, M> {
             let mut frame = canvas::Frame::new(renderer, bounds.size());
             let primary = theme.palette().primary;
             let col = |a: f32| iced::Color { a, ..primary };
-            let cell = bounds.height;
-            for (n, &i) in super::constellations::picks(COUNT).iter().enumerate() {
-                let c = &super::constellations::ALL[i];
-                let raw = super::constellations::projected(c);
-                let (mut x0, mut x1, mut y0, mut y1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-                for &(x, y, _) in &raw {
-                    x0 = x0.min(x);
-                    x1 = x1.max(x);
-                    y0 = y0.min(y);
-                    y1 = y1.max(y);
-                }
-                // Uniform scale that fits the cell both ways, centered.
-                let inner = cell - 2.0 * PAD;
-                let s = (inner / (x1 - x0).max(1e-3)).min(inner / (y1 - y0).max(1e-3));
-                let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-                let cx = n as f32 * (cell + GAP) + cell / 2.0;
-                let pts: Vec<(Point, f32)> = raw
-                    .iter()
-                    .map(|&(x, y, mag)| (Point::new(cx + (x - mx) * s, cell / 2.0 + (y - my) * s), mag))
-                    .collect();
-                let lines = Path::new(|b| {
-                    for &(a, z) in c.lines {
-                        b.move_to(pts[a as usize].0);
-                        b.line_to(pts[z as usize].0);
-                    }
-                });
+            let cy = bounds.height / 2.0;
+            let r = radius(self.height);
+            let off = r * 0.75;
+            let center = |i: usize| {
+                Point::new(
+                    r * 1.6 + step(self.height) * i as f32,
+                    cy + if i.is_multiple_of(2) { off } else { -off },
+                )
+            };
+            // Link strength per node, lead first.
+            let strength = |i: usize| (1.0 - 0.17 * i as f32).max(0.15);
+
+            // Links rim to rim (so they never show through a bare
+            // ring), each as bright as the dimmer of its two ends.
+            for i in 0..COUNT - 1 {
+                let (a, b) = (center(i), center(i + 1));
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let len = (dx * dx + dy * dy).sqrt();
+                let (ux, uy) = (dx / len * r, dy / len * r);
                 frame.stroke(
-                    &lines,
+                    &Path::line(Point::new(a.x + ux, a.y + uy), Point::new(b.x - ux, b.y - uy)),
                     Stroke {
-                        style: Style::Solid(col(0.15)),
-                        width: 3.0,
-                        line_cap: canvas::LineCap::Round,
+                        style: Style::Solid(col(0.6 * strength(i + 1))),
+                        width: 1.5,
                         ..Stroke::default()
                     },
                 );
-                frame.stroke(
-                    &lines,
-                    Stroke {
-                        style: Style::Solid(col(0.55)),
-                        width: 1.0,
-                        line_cap: canvas::LineCap::Round,
-                        ..Stroke::default()
-                    },
-                );
-                for &(p, mag) in &pts {
-                    let r = (2.2 - 0.3 * mag).clamp(1.0, 2.2);
-                    if mag < 2.2 {
-                        frame.fill(&Path::circle(p, r * 2.2), col(0.18));
+            }
+            // Trace out of the last node: back to the centerline,
+            // then on to an end dot.
+            let last = center(COUNT - 1);
+            let x0 = last.x + r;
+            let end = Point::new(x0 + TRACE - 3.0, cy);
+            let trace = Path::new(|b| {
+                b.move_to(Point::new(x0, last.y));
+                b.line_to(Point::new(x0 + (last.y - cy).abs(), cy));
+                b.line_to(end);
+            });
+            frame.stroke(
+                &trace,
+                Stroke {
+                    style: Style::Solid(col(0.4)),
+                    width: 1.5,
+                    ..Stroke::default()
+                },
+            );
+            frame.fill(&Path::circle(end, 2.0), col(0.75));
+
+            for i in 0..COUNT {
+                let c = center(i);
+                match i {
+                    0 => {
+                        frame.fill(&Path::circle(c, r * 1.7), col(0.14));
+                        frame.fill(&Path::circle(c, r), mix(primary, iced::Color::WHITE, 0.25));
+                        frame.stroke(
+                            &Path::circle(c, r),
+                            Stroke {
+                                style: Style::Solid(mix(primary, iced::Color::WHITE, 0.6)),
+                                width: 1.2,
+                                ..Stroke::default()
+                            },
+                        );
                     }
-                    frame.fill(&Path::circle(p, r), mix(primary, iced::Color::WHITE, 0.3));
+                    1 => frame.fill(&Path::circle(c, r), col(0.85)),
+                    2 => frame.fill(&Path::circle(c, r), col(0.45)),
+                    _ => frame.stroke(
+                        &Path::circle(c, r),
+                        Stroke {
+                            style: Style::Solid(col((0.55 - 0.13 * (i - 3) as f32).max(0.15))),
+                            width: 1.5,
+                            ..Stroke::default()
+                        },
+                    ),
                 }
             }
 
@@ -455,8 +484,9 @@ pub fn constellation_strip<'a, M: 'a>(height: f32) -> Element<'a, M> {
         }
     }
 
-    Canvas::new(Mini)
-        .width(Length::Fixed(COUNT as f32 * (height + GAP) - GAP))
+    let w = radius(height) * 1.6 + step(height) * (COUNT - 1) as f32 + radius(height) + TRACE;
+    Canvas::new(Band { height })
+        .width(Length::Fixed(w))
         .height(Length::Fixed(height))
         .into()
 }
