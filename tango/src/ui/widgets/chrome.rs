@@ -115,10 +115,9 @@ pub fn body_surface(theme: &Theme) -> iced::widget::container::Style {
 /// background, drawn instead of shipped as a bitmap: a vertical
 /// wash that's lit at the top and falls toward black, five star
 /// patterns from the SF1 bosses' constellations (a fresh pick each
-/// launch, see [`super::constellations::picks`]), and a loose
-/// scatter of hexagons. Static — no animation — and cached; the
-/// geometry only re-tessellates when the canvas resizes or the
-/// theme flips.
+/// launch, see [`super::constellations::picks`]). Static — no
+/// animation — and cached; the geometry only re-tessellates when
+/// the canvas resizes, the theme flips or the pick is rerolled.
 /// One constellation as the backdrop draws it: stick-figure lines
 /// with a dot per star, sized by magnitude, the brightest haloed.
 /// Centered on `at`, longer side `s` across; `color`'s alpha scales
@@ -202,7 +201,7 @@ pub fn constellation_preview<'a, M: 'a>(index: usize, boost: f32) -> Element<'a,
 }
 
 pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
-    use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
+    use iced::widget::canvas::{self, gradient, Canvas};
     use iced::{Point, Rectangle, Renderer};
 
     struct Backdrop;
@@ -247,11 +246,8 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 let h = frame.height();
                 // Master intensity — the whole backdrop runs at a
                 // fraction of this on light so it stays a texture,
-                // not a watermark fighting dark text. Dialed down a
-                // notch from 0.45 when the lattice + traces landed:
-                // more geometry at the same alpha reads busier.
+                // not a watermark fighting dark text.
                 let lvl = if dark { 1.0 } else { 0.40 };
-                let glow = move |a: f32| iced::Color { a: a * lvl, ..primary };
 
                 // Base wash: a faint screen-glow at the top falling
                 // to a darker floor, so the page reads as a lit PET
@@ -267,10 +263,9 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 
                 // SF1 boss constellations: stick-figure lines with a
                 // dot per star, sized by magnitude, the brightest
-                // ones haloed. Five slots in the spots the old ring
-                // clusters held, clear of the hexes, traces and the
-                // honeycomb; which constellation lands where is
-                // picked once per launch.
+                // ones haloed. Five slots spread over the window;
+                // which constellation lands where is picked once per
+                // launch.
                 let slots = [
                     (Point::new(w * 0.15, h * 0.36), h * 0.40, 1.0),
                     (Point::new(w * 0.86, h * 0.62), h * 0.34, 0.9),
@@ -282,133 +277,6 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
                 for (&i, &(at, s, boost)) in super::constellations::picks(slots.len()).iter().zip(&slots) {
                     draw_constellation(frame, &all[i], at, s, iced::Color { a: lvl * boost, ..primary });
                 }
-
-                // Hexagon drift — the collection's other signature
-                // motif, scattered loosely toward the corners the
-                // rings leave empty.
-                let hex = |c: Point, r: f32| {
-                    Path::new(|b| {
-                        for i in 0..6 {
-                            let ang = std::f32::consts::FRAC_PI_3 * i as f32;
-                            let pt = Point::new(c.x + r * ang.cos(), c.y + r * ang.sin());
-                            if i == 0 {
-                                b.move_to(pt);
-                            } else {
-                                b.line_to(pt);
-                            }
-                        }
-                        b.close();
-                    })
-                };
-                let outline = |frame: &mut canvas::Frame, c: Point, r: f32, a: f32| {
-                    frame.stroke(
-                        &hex(c, r),
-                        Stroke {
-                            style: Style::Solid(glow(a)),
-                            width: 1.5,
-                            ..Stroke::default()
-                        },
-                    );
-                };
-                outline(frame, Point::new(w * 0.90, h * 0.18), 18.0, 0.12);
-                frame.fill(&hex(Point::new(w * 0.94, h * 0.27), 11.0), glow(0.08));
-                outline(frame, Point::new(w * 0.855, h * 0.295), 9.0, 0.08);
-                outline(frame, Point::new(w * 0.105, h * 0.80), 15.0, 0.10);
-                frame.fill(&hex(Point::new(w * 0.155, h * 0.875), 9.0), glow(0.06));
-
-                // Honeycomb lattice sunk into the bottom edge — a
-                // patch of the cyberworld's floor grid showing
-                // through between the ring clusters. Alpha falls
-                // off away from the center column and a few cells
-                // are skipped (deterministically — the cached
-                // geometry must redraw identically) so it reads as
-                // a ragged lit floor, not wallpaper tiling.
-                let lat_r = 16.0_f32;
-                let lat = Point::new(w * 0.52, h * 1.02);
-                for col in -4i32..=4 {
-                    for row in -1i32..=1 {
-                        if (col * 7 + row * 5).rem_euclid(5) == 0 {
-                            continue;
-                        }
-                        let c = Point::new(
-                            lat.x + 1.5 * lat_r * col as f32,
-                            lat.y + 3f32.sqrt() * lat_r * (row as f32 + if col.rem_euclid(2) == 1 { 0.5 } else { 0.0 }),
-                        );
-                        let fall = 1.0 - (col.abs() as f32 / 4.0) * 0.75;
-                        frame.stroke(
-                            &hex(c, lat_r),
-                            Stroke {
-                                style: Style::Solid(glow((0.10 * fall).max(0.02))),
-                                width: 1.0,
-                                ..Stroke::default()
-                            },
-                        );
-                    }
-                }
-                // One lit cell in the patch — the grid's "live node",
-                // same trick as the hex chain's lead hex.
-                frame.fill(
-                    &hex(
-                        Point::new(lat.x + 1.5 * lat_r, lat.y - 3f32.sqrt() * lat_r * 0.5),
-                        lat_r,
-                    ),
-                    glow(0.05),
-                );
-
-                // Circuit traces — the 45°-jog runs the HUD's hex
-                // chain ends in, etched big and faint across the
-                // flanks the rings leave empty, each terminating in
-                // a haloed node dot.
-                let trace = |frame: &mut canvas::Frame, pts: &[Point], a: f32| {
-                    let path = Path::new(|b| {
-                        b.move_to(pts[0]);
-                        for pt in &pts[1..] {
-                            b.line_to(*pt);
-                        }
-                    });
-                    frame.stroke(
-                        &path,
-                        Stroke {
-                            style: Style::Solid(glow(a)),
-                            width: 1.5,
-                            ..Stroke::default()
-                        },
-                    );
-                    let end = pts[pts.len() - 1];
-                    frame.fill(&Path::circle(end, 2.5), glow(a * 1.8));
-                    frame.stroke(
-                        &Path::circle(end, 5.5),
-                        Stroke {
-                            style: Style::Solid(glow(a)),
-                            width: 1.0,
-                            ..Stroke::default()
-                        },
-                    );
-                };
-                // Left flank, running in from the window edge; the
-                // jogs keep equal dx/dy so the diagonals hold 45°.
-                trace(
-                    frame,
-                    &[
-                        Point::new(0.0, h * 0.66),
-                        Point::new(w * 0.05, h * 0.66),
-                        Point::new(w * 0.05 + h * 0.06, h * 0.60),
-                        Point::new(w * 0.22, h * 0.60),
-                    ],
-                    0.10,
-                );
-                // Down from the top edge between the HUD and the
-                // small ring cluster.
-                trace(
-                    frame,
-                    &[
-                        Point::new(w * 0.70, 0.0),
-                        Point::new(w * 0.70, h * 0.10),
-                        Point::new(w * 0.70 - h * 0.05, h * 0.15),
-                        Point::new(w * 0.70 - h * 0.05, h * 0.24),
-                    ],
-                    0.08,
-                );
             });
             vec![geom]
         }
