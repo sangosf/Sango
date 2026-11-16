@@ -366,8 +366,8 @@ pub fn cyber_backdrop<'a, M: 'a>() -> Element<'a, M> {
 /// The header's heartbeat trace (in place of the old hexagon
 /// burst): the backdrop's EM-wave beat, twice — a flat lead-in, a
 /// tall beat and a smaller one, every diagonal at the same
-/// steepness, bright on the left and fading out to nothing on the
-/// right. Decorative only; `height` pins the canvas so it
+/// steepness. Laid out right to left: bright at the right (next to
+/// the utility tabs), the tail fading out to nothing on the left. Decorative only; `height` pins the canvas so it
 /// slots into the nav row without affecting the strip's height.
 pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
     use iced::widget::canvas::{self, gradient, Canvas, Path, Stroke, Style};
@@ -429,6 +429,12 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
             }
             let end = Point::new(x + TAIL, cy);
             pts.push(end);
+            // Built left to right, drawn mirrored: the lead sits on
+            // the right and the fading tail runs off to the left.
+            let span = end.x;
+            for p in &mut pts {
+                p.x = span - p.x;
+            }
             let line = Path::new(|b| {
                 b.move_to(pts[0]);
                 for p in &pts[1..] {
@@ -437,9 +443,9 @@ pub fn heartbeat_chain<'a, M: 'a>(height: f32) -> Element<'a, M> {
             });
             // Full strength through the beats, then out to zero
             // along the tail.
-            let tail_from = (x / end.x).clamp(0.0, 1.0);
+            let tail_from = (x / span).clamp(0.0, 1.0);
             let fade = |a0: f32, a1: f32| {
-                gradient::Linear::new(Point::new(0.0, cy), end)
+                gradient::Linear::new(Point::new(span, cy), Point::new(0.0, cy))
                     .add_stop(0.0, iced::Color { a: a0, ..primary })
                     .add_stop(tail_from, iced::Color { a: a1, ..primary })
                     .add_stop(1.0, iced::Color { a: 0.0, ..primary })
