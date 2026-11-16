@@ -6,10 +6,8 @@ license = "GPL-3.0-or-later"
 
 # Mega Man Star Force 3 (Red Joker / Black Ace).
 #
-# The first Star Force cart, and the third DS cart on melonDS: netplay is
-# a pair of emulated DSes on emulated local wireless, primed into the
-# game's own Wave Battle by PC redirects, as `tango-gamesupport-bn5ds`
-# and `tango-gamesupport-exeoss` do it.
+# Netplay is a pair of emulated DSes on emulated local wireless, primed
+# into the game's own Wave Battle by PC redirects.
 
 [features]
 # Pairs with the app's UI build: the shared editor over the save's

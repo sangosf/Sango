@@ -70,7 +70,7 @@ def check(root: Path) -> list[str]:
     return errors
 
 
-# A game's registration crate (`tango-gamesupport-bn6`), as opposed to its
+# A game's registration crate (`tango-gamesupport-sf3`), as opposed to its
 # `-dataview`/`-ui` halves or the shared `-common*` crates.
 GAME_REGISTRATION = re.compile(r"tango-gamesupport-(?!common$)[a-z0-9]+")
 
