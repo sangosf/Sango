@@ -391,95 +391,106 @@ fn profile_panel<'a>(
             .into()
     };
     let noise_text = || text(brothers::noise_label(lang, save.profile_noise(0))).size(TEXT_BODY);
-    let version_row = row![
+    let version_row = || row![
         brothers::version_icon(Some(cart), version, 1.0),
         text(brothers::version_label(lang, version)).size(TEXT_BODY),
     ]
     .spacing(6)
     .align_y(Alignment::Center);
-    let lines: Element<'a, Action> = if editing {
-        // The name field and Noise picker lie over the view's lines, as
-        // wide as they are and each as tall as its line, so editing moves
-        // nothing: under them the view's lines, see-through where covered.
-        let under = column![
-            text(shown).size(TEXT_BODY + 4.0).color(iced::Color::TRANSPARENT),
-            noise_row(noise_text().color(iced::Color::TRANSPARENT).into()),
-            version_row,
-        ]
-        .spacing(4);
-        // Text a size down from the line's, the padding making up the
-        // taller line (both 1.3 line heights), so each box is its line's
-        // height.
-        let field = sweeten::widget::text_input("", &name)
-            .on_input(|s| brothers::set_text(0, ProfileText::Name, s))
-            .padding([(4.0 * 1.3) / 2.0, 4.0])
-            .size(TEXT_BODY)
-            .width(Fill)
-            .style(widgets::chunky_text_input);
-        let picker = brothers::noise_pick_list(lang, save, 0)
-            .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0])
-            .text_size(TEXT_CAPTION)
-            .width(Fill);
-        let picker = brothers::archive_override_tip(lang, save, Some(cart), 0, picker);
-        let over = column![field, noise_row(picker)].spacing(4).width(Fill);
-        stack![under, over].width(Length::Shrink).height(Length::Shrink).into()
-    } else {
-        let shown = text(shown).size(TEXT_BODY + 4.0);
-        let shown = if name.is_empty() { shown.style(muted_text_style) } else { shown };
-        let noise = brothers::archive_override_tip(
-            lang,
-            save,
-            Some(cart),
-            0,
-            brothers::shown_noise_text(lang, save, 0, TEXT_BODY, false),
-        );
-        column![shown, noise_row(noise), version_row]
-            .spacing(4)
-            .into()
+    let lines_of = |editing: bool| -> Element<'a, Action> {
+        if editing {
+            // The name field and Noise picker lie over the view's lines, as
+            // wide as they are and each as tall as its line, so editing moves
+            // nothing: under them the view's lines, see-through where covered.
+            let under = column![
+                text(shown.clone()).size(TEXT_BODY + 4.0).color(iced::Color::TRANSPARENT),
+                noise_row(noise_text().color(iced::Color::TRANSPARENT).into()),
+                version_row(),
+            ]
+            .spacing(4);
+            // Text a size down from the line's, the padding making up the
+            // taller line (both 1.3 line heights), so each box is its line's
+            // height.
+            let field = sweeten::widget::text_input("", &name)
+                .on_input(|s| brothers::set_text(0, ProfileText::Name, s))
+                .padding([(4.0 * 1.3) / 2.0, 4.0])
+                .size(TEXT_BODY)
+                .width(Fill)
+                .style(widgets::chunky_text_input);
+            let picker = brothers::noise_pick_list(lang, save, 0)
+                .padding([((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0])
+                .text_size(TEXT_CAPTION)
+                .width(Fill);
+            let picker = brothers::archive_override_tip(lang, save, Some(cart), 0, picker);
+            let over = column![field, noise_row(picker)].spacing(4).width(Fill);
+            stack![under, over].width(Length::Shrink).height(Length::Shrink).into()
+        } else {
+            let shown = text(shown.clone()).size(TEXT_BODY + 4.0);
+            let shown = if name.is_empty() { shown.style(muted_text_style) } else { shown };
+            let noise = brothers::archive_override_tip(
+                lang,
+                save,
+                Some(cart),
+                0,
+                brothers::shown_noise_text(lang, save, 0, TEXT_BODY, false),
+            );
+            column![shown, noise_row(noise), version_row()]
+                .spacing(4)
+                .into()
+        }
     };
+    // As wide in both modes (the wider's width), so editing moves nothing
+    // after them.
+    let lines = crate::flow::reserve(lines_of(editing), lines_of(!editing), false);
     // While editing, a pen left of MAX HP opens the HP Memory screen.
-    let max_hp = text(param.max_hp.to_string()).size(TEXT_BODY + 8.0);
-    let max_hp: Element<'a, Action> = if editing {
-        row![
-            iced::widget::tooltip(
-                iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
-                    .on_press(Action::OverviewHpMemory(true))
-                    .padding(style::CONTROL_PADDING)
-                    .style(widgets::neutral),
-                container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
-                    .padding(6)
-                    .style(tooltip_style),
-                iced::widget::tooltip::Position::Bottom,
-            ),
+    let hp_of = |editing: bool| -> Element<'a, Action> {
+        let max_hp = text(param.max_hp.to_string()).size(TEXT_BODY + 8.0);
+        let max_hp: Element<'a, Action> = if editing {
+            row![
+                iced::widget::tooltip(
+                    iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
+                        .on_press(Action::OverviewHpMemory(true))
+                        .padding(style::CONTROL_PADDING)
+                        .style(widgets::neutral),
+                    container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
+                        .padding(6)
+                        .style(tooltip_style),
+                    iced::widget::tooltip::Position::Bottom,
+                ),
+                max_hp,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            max_hp.into()
+        };
+        // While editing, the words Link Power are a button, with a pen the
+        // caption's size before them, that opens the Link Power screen; the
+        // number stays outside it.
+        let link_power: Element<'a, Action> = if editing {
+            row![
+                crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title")),
+                caption(save.computed_link_power().to_string()),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            caption(t!(lang, "brother-link-power", power = save.computed_link_power() as i64))
+        };
+        column![
+            caption(t!(lang, "sf3-overview-max-hp")),
             max_hp,
+            link_power,
         ]
-        .spacing(8)
-        .align_y(Alignment::Center)
+        .spacing(2)
+        .align_x(Alignment::End)
         .into()
-    } else {
-        max_hp.into()
     };
-    // While editing, the words Link Power are a button, with a pen the
-    // caption's size before them, that opens the Link Power screen; the
-    // number stays outside it.
-    let link_power: Element<'a, Action> = if editing {
-        row![
-            crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title")),
-            caption(save.computed_link_power().to_string()),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .into()
-    } else {
-        caption(t!(lang, "brother-link-power", power = save.computed_link_power() as i64))
-    };
-    let hp = column![
-        caption(t!(lang, "sf3-overview-max-hp")),
-        max_hp,
-        link_power,
-    ]
-    .spacing(2)
-    .align_x(Alignment::End);
+    // As wide in both modes, so the pens editing adds don't squeeze the
+    // Mega Weapon onto another line.
+    let hp = crate::flow::reserve(hp_of(editing), hp_of(!editing), true);
     // One line: face, name, Noise and version; the Mega and Giga limits
     // and the Support card; the Mega Weapon; max HP and Link Power at the
     // end.
@@ -554,7 +565,7 @@ fn profile_panel<'a>(
                         if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
                         player_portrait_times(),
                     ),
-                    lines.into(),
+                    lines,
                     limits.into(),
                 ],
                 weapon_body(lang, loaded, save, cart, editing, true),

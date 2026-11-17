@@ -178,3 +178,136 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Flow<'_, Message>
         overlay::from_children(&mut self.items, tree, layout, renderer, viewport, translation)
     }
 }
+
+/// `shown` in a box as wide as the wider of it and `ghost` (its height
+/// `shown`'s), so swapping the two (view and edit mode) moves nothing
+/// beside them. `ghost` is laid out to be measured and never drawn nor
+/// given events. `shown` sits at the box's left, or its right with `end`.
+pub fn reserve<'a, Message: 'a>(
+    shown: Element<'a, Message>,
+    ghost: Element<'a, Message>,
+    end: bool,
+) -> Element<'a, Message> {
+    Element::new(Reserve { shown, ghost, end })
+}
+
+struct Reserve<'a, Message> {
+    shown: Element<'a, Message>,
+    ghost: Element<'a, Message>,
+    end: bool,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Reserve<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.shown), Tree::new(&self.ghost)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.shown, &self.ghost]);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+        let loose = limits.loose();
+        let ghost = self
+            .ghost
+            .as_widget_mut()
+            .layout(&mut tree.children[1], renderer, &loose)
+            .size();
+        let node = self
+            .shown
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, &loose);
+        let size = node.size();
+        let width = size.width.max(ghost.width).min(limits.max().width);
+        let x = if self.end { (width - size.width).max(0.0) } else { 0.0 };
+        layout::Node::with_children(Size::new(width, size.height), vec![node.move_to((x, 0.0))])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let Some(child) = layout.children().next() else { return };
+        self.shown
+            .as_widget()
+            .draw(&tree.children[0], renderer, theme, style, child, cursor, viewport);
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.shown
+                .as_widget_mut()
+                .operate(&mut tree.children[0], child, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.shown.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                child,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        layout.children().next().map_or_else(Default::default, |child| {
+            self.shown
+                .as_widget()
+                .mouse_interaction(&tree.children[0], child, cursor, viewport, renderer)
+        })
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        let child = layout.children().next()?;
+        self.shown
+            .as_widget_mut()
+            .overlay(&mut tree.children[0], child, renderer, viewport, translation)
+    }
+}
