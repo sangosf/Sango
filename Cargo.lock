@@ -6250,6 +6250,7 @@ name = "tango-library"
 version = "0.1.0"
 dependencies = [
  "bps",
+ "crc32fast",
  "fluent-templates",
  "futures",
  "log",

@@ -16,6 +16,7 @@ publish = false
 tango-match = { path = "../tango-match" }
 tango-net-protocol = { path = "../tango-net-protocol" }
 tango-gamesupport-common-dataview = { path = "../tango-gamesupport-common-dataview" }
+crc32fast.workspace = true
 log.workspace = true
 mailparse.workspace = true
 semver.workspace = true
