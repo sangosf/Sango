@@ -1152,14 +1152,14 @@ pub fn card_art_filter(source: (u32, u32), fit: (f32, f32)) -> iced_image::Filte
 
 /// Which of [`crate::editor::loaded::ART_ICON_FACTORS`] the list draws
 /// card art at for the current display scale, and the whole multiple it
-/// is drawn at: 3/8 below 100%, half at 100%-125%, 3/4 at 150%-175%,
+/// is drawn at: 3/8 below 100%, half at 100%-150%, 3/4 at 175%,
 /// the whole art from 200% (2x from 400%, ...). Each is shown one screen
 /// pixel per art pixel, so nothing is enlarged.
 fn art_icon_level() -> (usize, f32) {
     let scale = crate::widgets::pixel_scale() + 1e-3;
     if scale < 1.0 {
         (0, 1.0)
-    } else if scale < 1.5 {
+    } else if scale < 1.75 {
         (1, 1.0)
     } else if scale < 2.0 {
         (2, 1.0)
