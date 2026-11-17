@@ -201,7 +201,7 @@ impl std::fmt::Display for SaveOption {
 
 /// Every supported family — not just the ones we have ROMs for, so
 /// users can see what tango knows about. sweeten's `.disabled()` greys
-/// out families that don't have every game's ROM owned; available
+/// out families with no game's ROM owned; available
 /// families stable-sort to the top (then own-region first) so the live
 /// ones lead.
 ///
@@ -225,7 +225,11 @@ pub fn family_options(lang: &LanguageIdentifier, scanners: &Catalog) -> Vec<Fami
         .map(|fam| FamilyOption {
             family: fam,
             display: game::family_display_name(lang, fam),
-            available: game::games_in_family(fam).all(|g| roms.contains_key(&g)),
+            // One owned version is enough to pick the game (Black Ace
+            // alone, say): its saves of the other version stay greyed
+            // out, and the lobby says so if an opponent picks a version
+            // whose ROM isn't here.
+            available: game::games_in_family(fam).any(|g| roms.contains_key(&g)),
         })
         .collect();
     family_options.sort_by(|a, b| {
