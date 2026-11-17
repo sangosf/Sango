@@ -552,7 +552,7 @@ fn profile_panel<'a>(
                         Some(cart),
                         Art::Portrait,
                         if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
-                        brothers::portrait_times(),
+                        player_portrait_times(),
                     ),
                     lines.into(),
                     limits.into(),
@@ -572,6 +572,14 @@ fn profile_panel<'a>(
     .padding([10, 12])
     .style(widgets::pane)
     .into()
+}
+
+/// The `times` [`brothers::art`] draws Mega Man's face at in the Param
+/// box: as the Brother tab's faces (1x at 100%, 2x from 125%), but 3x
+/// from 175% (the owner's pick).
+fn player_portrait_times() -> f32 {
+    let scale = widgets::pixel_scale();
+    if scale >= 1.75 - 1e-3 { 3.0 / scale } else { brothers::portrait_times() }
 }
 
 /// One of the Param box's ability lines: its name, gray when it is the
@@ -1194,10 +1202,9 @@ fn brother_row<'a>(
         row![line].extend(signs).spacing(4).align_y(Alignment::Center).into()
     };
     let mut lines = column![].spacing(2);
-    // Screen pixels per picture pixel for the faces and cards: the whole
-    // multiple nearest the display and UI scale, 1 up to 125% and 2 from
-    // 150%, so they grow with the text around them.
-    let times = widgets::pixel_scale().round().max(1.0);
+    // Screen pixels per picture pixel for the faces and cards: 1 up to
+    // 150% display and UI scale, 2 from 175% (the owner's pick).
+    let times = if widgets::pixel_scale() >= 1.75 - 1e-3 { 2.0 } else { 1.0 };
     // Each slot type drawn as the Brother tab draws it: a Brother's Noise
     // face, an Opponent Noise's or a server's card from the Brother screen.
     let face: Element<'a, Action> = match look.slot {
