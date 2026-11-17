@@ -569,7 +569,8 @@ fn profile_panel<'a>(
                     limits.into(),
                 ],
                 weapon_body(lang, loaded, save, cart, editing, true),
-                // Measured as in view mode, so editing never moves it down.
+                // The least it needs, as in view mode, so editing never
+                // moves it down.
                 weapon_body(lang, loaded, save, cart, false, false),
                 16.0,
                 10.0,
@@ -781,7 +782,9 @@ fn abilities_layout<'a>(
 }
 
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
-/// and what it does (without, the part that can't wrap).
+/// and what it does, the name, levels and description wrapping in a
+/// narrow line. Without `with_description`, the least it needs, the
+/// parts that can't wrap: the label and picture, and its widest level.
 fn weapon_body<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
@@ -831,11 +834,37 @@ fn weapon_body<'a>(
         Some(image) => folder::detail_popover_with_issue(cell, Some(image), None, None, None),
         None => cell,
     };
-    // The label only as wide as itself, so the weapon sits close to it.
-    let mut body = column![row![
+    let label = || {
         text(t!(lang, "sf3-overview-mega-weapon"))
             .size(TEXT_BODY)
-            .style(muted_text_style),
+            .style(muted_text_style)
+    };
+    let level = |label: String, n: u8| -> Element<'a, Action> {
+        row![
+            text(label).size(TEXT_BODY).style(muted_text_style),
+            text(n.to_string()).size(TEXT_BODY)
+        ]
+        .spacing(6)
+        .into()
+    };
+    let levels = |w: &rom::MegaWeapon| -> [Element<'a, Action>; 3] {
+        [
+            level(t!(lang, "sf3-overview-weapon-attack"), w.attack),
+            level(t!(lang, "sf3-overview-weapon-rapid"), w.rapid),
+            level(t!(lang, "sf3-overview-weapon-charge"), w.charge),
+        ]
+    };
+    if !with_description {
+        // The levels stacked, so the column is as wide as the widest.
+        let least = column![row![label(), cell].spacing(8).align_y(Alignment::Center)];
+        return match cart.mega_weapon(save.mega_weapon_in_battle()) {
+            Some(w) => least.extend(levels(w)).into(),
+            None => least.into(),
+        };
+    }
+    // The label only as wide as itself, so the weapon sits close to it.
+    let mut body = column![row![
+        label(),
         cell,
         name
     ]
@@ -852,22 +881,8 @@ fn weapon_body<'a>(
         );
     }
     if let Some(w) = cart.mega_weapon(save.mega_weapon_in_battle()) {
-        let level = |label: String, n: u8| -> Element<'a, Action> {
-            row![
-                text(label).size(TEXT_BODY).style(muted_text_style),
-                text(n.to_string()).size(TEXT_BODY)
-            ]
-            .spacing(6)
-            .into()
-        };
-        body = body.push(
-            row![
-                level(t!(lang, "sf3-overview-weapon-attack"), w.attack),
-                level(t!(lang, "sf3-overview-weapon-rapid"), w.rapid),
-                level(t!(lang, "sf3-overview-weapon-charge"), w.charge),
-            ]
-            .spacing(16),
-        );
+        // Onto more lines when the Weapon's line is narrow.
+        body = body.push(row(levels(w)).spacing(16).wrap().vertical_spacing(2));
         if with_description && !w.description.is_empty() {
             body = body.push(
                 text(w.description.replace('\n', " "))
