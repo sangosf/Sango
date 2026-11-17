@@ -626,7 +626,12 @@ const BROTHER_CARD_SIZE: (u32, u32) = (80, 48);
 
 /// An Opponent Noise slot's card for Noise `form`.
 pub(crate) fn opponent_card<'a>(cart: Option<&rom::Assets>, form: u8) -> Element<'a, Action> {
-    cart_picture(cart, (0, form as usize), BROTHER_CARD_SIZE, |c| c.opponent_card(form).cloned())
+    opponent_card_times(cart, form, 1.0)
+}
+
+/// [`opponent_card`] at `times` screen pixels per picture pixel.
+pub(crate) fn opponent_card_times<'a>(cart: Option<&rom::Assets>, form: u8, times: f32) -> Element<'a, Action> {
+    cart_picture_times(cart, (0, form as usize), BROTHER_CARD_SIZE, times, |c| c.opponent_card(form).cloned())
 }
 
 /// The purple Rogue card of an empty slot while Mega Man has Rogue Noise.
@@ -642,8 +647,13 @@ fn rogue_player(save: &Save) -> bool {
 
 /// A server slot's ACCESS card.
 pub(crate) fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
+    access_card_times(cart, server, 1.0)
+}
+
+/// [`access_card`] at `times` screen pixels per picture pixel.
+pub(crate) fn access_card_times<'a>(cart: Option<&rom::Assets>, server: u8, times: f32) -> Element<'a, Action> {
     let meteor = server >= FIRST_METEOR_SERVER;
-    cart_picture(cart, (1, meteor as usize), BROTHER_CARD_SIZE, |c| c.access_card(meteor).cloned())
+    cart_picture_times(cart, (1, meteor as usize), BROTHER_CARD_SIZE, times, |c| c.access_card(meteor).cloned())
 }
 
 /// A server's 35 cards as the game lists them, 7 rows of 5, each at a

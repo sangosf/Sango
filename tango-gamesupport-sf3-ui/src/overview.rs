@@ -1194,15 +1194,18 @@ fn brother_row<'a>(
         row![line].extend(signs).spacing(4).align_y(Alignment::Center).into()
     };
     let mut lines = column![].spacing(2);
+    // Screen pixels per picture pixel for the faces and cards: the whole
+    // multiple nearest the display and UI scale, 1 up to 125% and 2 from
+    // 150%, so they grow with the text around them.
+    let times = widgets::pixel_scale().round().max(1.0);
     // Each slot type drawn as the Brother tab draws it: a Brother's Noise
-    // face (one screen pixel per picture pixel), an Opponent Noise's or a
-    // server's card from the Brother screen.
+    // face, an Opponent Noise's or a server's card from the Brother screen.
     let face: Element<'a, Action> = match look.slot {
         BrotherSlot::Brother => {
             lines = lines
                 .push(with_signs(names().into()))
                 .push(caption(brothers::noise_label(lang, look.noise)));
-            brothers::art(Some(cart), Art::Portrait, look.noise, 1.0 / widgets::pixel_scale())
+            brothers::art(Some(cart), Art::Portrait, look.noise, times / widgets::pixel_scale())
         }
         BrotherSlot::OpponentNoise(_) => {
             lines = lines.push(with_signs(names().into())).push(caption(format!(
@@ -1210,13 +1213,13 @@ fn brother_row<'a>(
                 t!(lang, "brother-slot-opponent-noise"),
                 brothers::noise_label(lang, look.noise)
             )));
-            brothers::opponent_card(Some(cart), look.noise)
+            brothers::opponent_card_times(Some(cart), look.noise, times)
         }
         BrotherSlot::Server(server) => {
             lines = lines
                 .push(with_signs(text(brothers::server_kind_label(lang, server >= FIRST_METEOR_SERVER)).size(TEXT_BODY).into()))
                 .push(caption(brothers::server_level_label(lang, Some(cart), server)));
-            brothers::access_card(Some(cart), server)
+            brothers::access_card_times(Some(cart), server, times)
         }
         _ => {
             lines = lines.push(
@@ -1226,7 +1229,7 @@ fn brother_row<'a>(
             );
             // As wide as a Brother's face (40 px), so the count before it
             // sits where a Brother row's does.
-            Space::new().width(Length::Fixed(40.0 / widgets::pixel_scale())).into()
+            Space::new().width(Length::Fixed(40.0 * times / widgets::pixel_scale())).into()
         }
     };
     if look.off_in_folder {
@@ -1247,7 +1250,7 @@ fn brother_row<'a>(
             .unwrap_or(p.width());
         (p.width(), visible)
     });
-    let scale = widgets::pixel_scale();
+    let scale = widgets::pixel_scale() / times;
     let column_width = Length::Fixed(card_width as f32 / scale);
     let face: Element<'a, Action> = match look.slot {
         BrotherSlot::OpponentNoise(_) | BrotherSlot::Server(_) => container(face).width(column_width).into(),
