@@ -552,7 +552,7 @@ fn profile_panel<'a>(
                         Some(cart),
                         Art::Portrait,
                         if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
-                        1.0,
+                        brothers::portrait_times(),
                     ),
                     lines.into(),
                     limits.into(),

@@ -165,8 +165,17 @@ const CARD_RADIUS: f32 = 4.0;
 /// A card's height: [`CARD_HEIGHT`], or as tall as a face needs at a
 /// display scale where its whole pixel size outgrows that.
 fn card_height() -> f32 {
-    let face = widgets::whole_pixel_size(40, 40.0) * 48.0 / 40.0;
+    let face = 48.0 * portrait_times();
     CARD_HEIGHT.max(face + 2.0 * CARD_PADDING)
+}
+
+/// The `times` [`art`] draws a large Noise face at (the Brother tab's,
+/// Mega Man's on the Overview): the smallest whole multiple of its pixels
+/// at least as big as at 100%, but 3 from 200% (the owner's pick).
+pub(crate) fn portrait_times() -> f32 {
+    let scale = widgets::pixel_scale();
+    let times = if scale >= 2.0 - 1e-3 { 3.0 } else { (scale - 1e-3).ceil().max(1.0) };
+    times / scale
 }
 /// The width of a page's field labels, and of its text fields.
 const LABEL_WIDTH: f32 = 200.0;
@@ -921,7 +930,7 @@ fn brother_card<'a>(
     // copy and paste buttons): the whole card washed out.
     let dimmed = save.has_brother_card(slot) && !save.brother_card_on(slot);
     let title = caption_with_signs(t!(lang, "brother-slot", slot = slot as i64), slot_signs(lang, save, slot));
-    let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), 1.0)];
+    let face = |save: &Save| vec![art(cart, Art::Portrait, save.profile_noise(slot), portrait_times())];
     let card = |version, pictures: Vec<Element<'a, Action>>, lines: Vec<Element<'a, Action>>| {
         card(lang, save, cart, slot, editing, version, pictures, lines, dimmed)
     };
@@ -1005,7 +1014,7 @@ fn mega_man_card<'a>(
         editing,
         Some(save.profile_version(0)),
         // Editing, his own form, as the picker has it.
-        vec![art(cart, Art::Portrait, if editing { save.profile_noise(0) } else { shown_noise(save, 0) }, 1.0)],
+        vec![art(cart, Art::Portrait, if editing { save.profile_noise(0) } else { shown_noise(save, 0) }, portrait_times())],
         vec![
             caption_with_signs(
                 t!(lang, "brother-player"),
@@ -2149,7 +2158,7 @@ fn page<'a>(
         row![
             archive_override_tip(lang, save, cart, profile, noise_input(lang, save, profile, Length::Fixed(TEXT_FIELD_WIDTH))),
             row![
-                art(cart, Art::Portrait, save.profile_noise(profile), 1.0),
+                art(cart, Art::Portrait, save.profile_noise(profile), portrait_times()),
                 art(cart, Art::Symbol, save.profile_noise(profile), 2.0),
             ]
             .spacing(12)
