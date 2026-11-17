@@ -784,7 +784,8 @@ fn abilities_layout<'a>(
 /// The Mega Weapon: its name (a picker while editing), its Buster levels
 /// and what it does, the name, levels and description wrapping in a
 /// narrow line. Without `with_description`, the least it needs, the
-/// parts that can't wrap: the label and picture, and its widest level.
+/// parts that can't wrap: the label, picture and picker, and its widest
+/// level.
 fn weapon_body<'a>(
     lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
@@ -795,17 +796,18 @@ fn weapon_body<'a>(
 ) -> Element<'a, Action> {
     let equipped = save.mega_weapon();
     let weapons = cart.mega_weapons();
-    let name: Element<'a, Action> = if editing {
+    // The picker as wide as the longest name, never cut: the least the
+    // Weapon needs (in view mode too, so editing moves nothing) holds it.
+    let picker = || -> Element<'a, Action> {
         let labels: Vec<String> = weapons.iter().map(|w| w.name.clone()).collect();
         let ids: Vec<u16> = weapons.iter().map(|w| w.id).collect();
         let selected = ids.iter().position(|&id| id == equipped).unwrap_or(0);
-        // Up to 200 px, narrower when its line has less room: the Weapon
-        // keeps the place it has in view mode.
-        container(edit_choice(labels, selected, Length::Fill, move |i| {
+        edit_choice(labels, selected, Length::Shrink, move |i| {
             Action::Game(Arc::new(SetMegaWeapon(ids[i])))
-        }))
-        .max_width(200.0)
-        .into()
+        })
+    };
+    let name: Element<'a, Action> = if editing {
+        picker()
     } else {
         let label = cart
             .mega_weapon(equipped)
@@ -856,7 +858,7 @@ fn weapon_body<'a>(
     };
     if !with_description {
         // The levels stacked, so the column is as wide as the widest.
-        let least = column![row![label(), cell].spacing(8).align_y(Alignment::Center)];
+        let least = column![row![label(), cell, picker()].spacing(8).align_y(Alignment::Center)];
         return match cart.mega_weapon(save.mega_weapon_in_battle()) {
             Some(w) => least.extend(levels(w)).into(),
             None => least.into(),
