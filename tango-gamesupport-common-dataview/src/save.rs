@@ -129,6 +129,12 @@ where
         false
     }
 
+    /// Which picture the save picker draws before `file` (see
+    /// `tango_gamesupport::SaveData::picker_icon_id`).
+    fn picker_icon_id(&self, _file: usize) -> Option<u32> {
+        None
+    }
+
     /// The dump made the family's other variant's (Star Force 3: Red
     /// Joker to Black Ace and back), as a new dump. None when the game
     /// has no such conversion.

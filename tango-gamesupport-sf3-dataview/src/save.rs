@@ -3066,6 +3066,18 @@ impl save::Save for Save {
         true
     }
 
+    /// Mega Man's Noise form in `file`: the save picker draws its face
+    /// ([`crate::noise_portraits::portrait`]).
+    fn picker_icon_id(&self, file: usize) -> Option<u32> {
+        let at = Self::profile(0) + PROFILE_NOISE;
+        let form = if file == self.file {
+            *self.data.get(at)?
+        } else {
+            *read_file(&self.flash, file)?.0.get(at)?
+        };
+        Some(form as u32)
+    }
+
     /// The dump as loaded, made the other version's ([`convert_version`]).
     fn converted(&self) -> Option<Vec<u8>> {
         let to = match self.version {

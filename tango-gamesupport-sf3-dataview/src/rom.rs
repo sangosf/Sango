@@ -671,6 +671,28 @@ pub fn version_icon(rom: &[u8]) -> Option<(Version, image::RgbaImage)> {
     Some((version, tango_gamesupport_common_dataview::nds::banner_icon(rom)?))
 }
 
+/// An SF3 cart's Noise faces by form (None, Libra, ... Rogue), 40x48
+/// each: the faces the Brother tab draws ([`NoiseArt::portrait`]),
+/// without building the whole [`Assets`]. None for a cart that isn't a
+/// supported SF3 one, or whose faces don't all read.
+pub fn noise_portraits(rom: &[u8]) -> Option<Vec<image::RgbaImage>> {
+    let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
+        b"CRRE" => &CRRE_00,
+        b"CRBE" => &CRBE_00,
+        b"CRRJ" => &CRRJ_01,
+        b"CRBJ" => &CRBJ_01,
+        _ => return None,
+    };
+    let cart = nds::Cart::new(rom.to_vec());
+    let (fieldobj, none, libra) = offsets.portraits;
+    (0..NUM_NOISE_FORMS)
+        .map(|form| {
+            let entry = if form == 0 { none } else { libra + 2 * (form - 1) };
+            menu_sprite(&archive_entry(cart.file(fieldobj), entry)?, 0, 0)
+        })
+        .collect()
+}
+
 /// The list icon: the picture at half size, 36 px wide (36x27 for the
 /// 72x54 art), the size the folder rows draw it at, one pixel for one.
 fn icon(picture: &image::RgbaImage) -> image::RgbaImage {
@@ -1955,6 +1977,24 @@ mod tests {
         }
         assert!(assets.element_icon(3).is_some());
         assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
+    }
+
+    /// The save picker's faces ([`noise_portraits`]) are the Brother
+    /// tab's, in every cart.
+    #[test]
+    #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
+    fn save_picker_faces_are_the_brother_tabs() {
+        for (offsets, var) in
+            [(&CRRE_00, "SF3_ROM"), (&CRBE_00, "SF3_ROM_BA_US"), (&CRRJ_01, "SF3_ROM_RJ_JP"), (&CRBJ_01, "SF3_ROM_BA_JP")]
+        {
+            let rom = std::fs::read(std::env::var(var).unwrap()).unwrap();
+            let faces = noise_portraits(&rom).unwrap();
+            let assets = Assets::new(offsets, rom);
+            assert_eq!(faces.len(), NUM_NOISE_FORMS);
+            for (form, face) in faces.iter().enumerate() {
+                assert_eq!(*face, assets.noise_art(form).unwrap().portrait, "{var} form {form}");
+            }
+        }
     }
 
     /// Every cart's ten team logos and their Purpose texts; with

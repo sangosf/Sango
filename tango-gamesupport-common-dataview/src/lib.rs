@@ -73,6 +73,10 @@ impl tango_gamesupport::SaveData for SaveHandle {
         self.0.can_convert()
     }
 
+    fn picker_icon_id(&self, file: usize) -> Option<u32> {
+        self.0.picker_icon_id(file)
+    }
+
     fn converted(&self) -> Option<Vec<u8>> {
         self.0.converted()
     }

@@ -613,25 +613,90 @@ pub fn save_picker<'a>(
     // patch — switch/clear the patch first. `None` (no patch) disables
     // nothing on this axis.
     let patch_supported = loadout.patch_supported_games(scanners);
-    // No banners at all when one doesn't fit the field (see banner_size).
-    let size = banner_size();
-    let icon = |game| size.and_then(|_| banner(game, scanners));
+    // Each save leads with what the game draws for it (Star Force 3: the
+    // face of Mega Man's Noise form), in the file it plays.
+    let (size, side) = save_icon_size();
+    let icon = |o: &SaveOption| {
+        let id = {
+            let saves = scanners.saves.read();
+            let save = &saves.get(&o.game)?.iter().find(|s| s.path == o.path)?.save;
+            save.picker_icon_id(picked_file(config, &o.path, save.as_ref()))?
+        };
+        save_icon(id, side)
+    };
     let selected = loadout
         .save()
         .and_then(|p| options.iter().find(|s| s.path == p))
-        .map(|s| (icon(s.game), s.display.clone()));
+        .map(|s| (icon(s), s.display.clone()));
     let lines = options
         .into_iter()
         .map(|o| {
             let pickable = o.available && patch_supported.as_ref().is_none_or(|s| s.contains(&o.game));
             widgets::IconLine {
-                icon: icon(o.game),
+                icon: icon(&o),
                 label: o.display.clone(),
                 on_select: pickable.then(|| Message::SaveSelected(o)),
             }
         })
         .collect();
-    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), size.unwrap_or(0.0), STRIP_PADDING)
+    widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), size, STRIP_PADDING)
+}
+
+/// The file of `save` that is shown and played: the one picked for it,
+/// or the save's own first readable one.
+fn picked_file(config: &config::Config, path: &std::path::Path, save: &dyn tango_gamesupport::SaveData) -> usize {
+    config
+        .data_relative_string(path)
+        .and_then(|rel| config.save_file_per_save.get(&rel).copied())
+        .map(|f| f as usize)
+        .filter(|&f| f < save.files().len())
+        .unwrap_or_else(|| save.selected_file())
+}
+
+/// A save row's picture's square, in logical pixels and in screen
+/// pixels: as tall as fits the save picker with 2 screen pixels clear
+/// above and below, and at 48 screen pixels or more a whole multiple of
+/// the 48 px picture so it stays sharp.
+fn save_icon_size() -> (f32, u32) {
+    let scale = widgets::pixel_scale();
+    let room = (STRIP_PICKER_HEIGHT * scale - 4.0).floor().max(1.0) as u32;
+    let side = if room >= 48 { room / 48 * 48 } else { room };
+    (side as f32 / scale, side)
+}
+
+/// Picture `id` (see `tango_library::rom::save_picker_icon`) in a
+/// transparent square, `side` screen pixels: scaled down smoothly
+/// below its own size, kept at its own size above it (the field draws
+/// it larger, pixel for pixel). Made once per picture and size and kept
+/// (iced uploads an image once per handle).
+fn save_icon(id: u32, side: u32) -> Option<iced::widget::image::Handle> {
+    static HANDLES: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<(u32, u32), Option<iced::widget::image::Handle>>>,
+    > = std::sync::LazyLock::new(Default::default);
+    let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(handle) = handles.get(&(id, side)) {
+        return handle.clone();
+    }
+    let handle = (|| {
+        let (w, h, pixels) = tango_library::rom::save_picker_icon(id)?;
+        let picture = image::RgbaImage::from_raw(w, h, pixels)?;
+        let square = w.max(h);
+        let mut padded = image::RgbaImage::new(square, square);
+        image::imageops::overlay(&mut padded, &picture, ((square - w) / 2) as i64, ((square - h) / 2) as i64);
+        let padded = if side < square {
+            image::imageops::resize(&padded, side, side, image::imageops::FilterType::Lanczos3)
+        } else {
+            padded
+        };
+        let (pw, ph) = padded.dimensions();
+        Some(iced::widget::image::Handle::from_rgba(pw, ph, padded.into_raw()))
+    })();
+    // A miss isn't kept: the ROM scan that brings the faces may not
+    // have landed yet.
+    if handle.is_some() {
+        handles.insert((id, side), handle.clone());
+    }
+    handle
 }
 
 /// A game's DS cartridge banner icon, from its scanned ROM; `None` for a
