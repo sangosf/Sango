@@ -212,27 +212,25 @@ fn ability_art(
         .clone()
 }
 
-/// The ABILITY card, one art pixel to one screen pixel (`half`: its
-/// half-size icon, one icon pixel to one screen pixel, with the whole
-/// picture on hover); nothing when the cart has none.
-pub(crate) fn ability_card<'a>(cart: &rom::Assets, half: bool) -> Option<Element<'a, Action>> {
+/// The ABILITY card (`small`: as the battle cards' list icons draw their
+/// pictures, with the whole picture on hover; else the whole picture, 1
+/// screen pixel per art pixel up to 150%, 2 from 175%, the owner's pick);
+/// nothing when the cart has none.
+pub(crate) fn ability_card<'a>(loaded: &OpenSave, cart: &rom::Assets, small: bool) -> Option<Element<'a, Action>> {
     let ((w, h, full), icons) = ability_art(cart)?;
-    let (handle, (iw, ih)) = if half {
-        (icons[1].clone(), ((w as f32 / 2.0).round(), (h as f32 / 2.0).round()))
-    } else {
-        (full.clone(), (w as f32, h as f32))
-    };
+    if small {
+        let cell = folder::icon_cell(loaded, Some(folder::art_icon_handle(&icons)));
+        return Some(folder::detail_popover_with_issue(cell, Some((w, h, full)), None, None, None));
+    }
     let scale = widgets::pixel_scale();
-    let image: Element<'a, Action> = iced::widget::image(handle)
-        .width(Length::Fixed(iw / scale))
-        .height(Length::Fixed(ih / scale))
-        .filter_method(iced::widget::image::FilterMethod::Nearest)
-        .into();
-    Some(if half {
-        folder::detail_popover_with_issue(image, Some((w, h, full)), None, None, None)
-    } else {
-        image
-    })
+    let times = if scale >= 1.75 - 1e-3 { 2.0 } else { 1.0 };
+    Some(
+        iced::widget::image(full)
+            .width(Length::Fixed(w as f32 * times / scale))
+            .height(Length::Fixed(h as f32 * times / scale))
+            .filter_method(iced::widget::image::FilterMethod::Nearest)
+            .into(),
+    )
 }
 
 /// The header's parts, each of which wraps to the next line whole: the
@@ -307,9 +305,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let row = edit_row_wrap(container(inner).into(), accent(cart, id), i, None);
         list = list.push(with_description(cart, id, None, None, row));
     }
-    // The Results screen's ABILITY card under the list, one art pixel to
-    // one screen pixel.
-    let card = ability_card(cart, false).map(|card| container(card).padding([10, 12]));
+    // The Results screen's ABILITY card under the list.
+    let card = ability_card(loaded, cart, false).map(|card| container(card).padding([10, 12]));
     container(column![header, widgets::hover_gaps(list)].push(card))
         .width(Fill)
         .style(widgets::pane)

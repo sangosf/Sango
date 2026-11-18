@@ -859,7 +859,7 @@ fn abilities_layout<'a>(
             .spacing(8)
             .into();
     }
-    let left = column![abilities_section(lang, save, cart, columns(ABILITY_COLUMN_WIDTH)), only].spacing(8);
+    let left = column![abilities_section(lang, loaded, save, cart, columns(ABILITY_COLUMN_WIDTH)), only].spacing(8);
     let noise = container(noise_section(lang, loaded, save, cart, inverted)).width(Fill);
     if beside {
         row![left, noise].spacing(NOISE_BESIDE_GAP).align_y(Alignment::Start).into()
@@ -987,6 +987,7 @@ fn weapon_body<'a>(
 /// Link Power.
 fn abilities_section<'a>(
     lang: &LanguageIdentifier,
+    loaded: &OpenSave,
     save: &Save,
     cart: &rom::Assets,
     per_row: usize,
@@ -1053,8 +1054,8 @@ fn abilities_section<'a>(
         ]),
         body
     ]
-    // The ABILITY card under the list, at half size.
-    .push(abilities::ability_card(cart, true).map(|card| container(card).padding(iced::Padding { top: 4.0, ..Default::default() })))
+    // The ABILITY card under the list, as the battle cards' icons.
+    .push(abilities::ability_card(loaded, cart, true).map(|card| container(card).padding(iced::Padding { top: 4.0, ..Default::default() })))
     .spacing(4)
     .into()
 }

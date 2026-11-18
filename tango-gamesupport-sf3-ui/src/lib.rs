@@ -231,14 +231,15 @@ impl GameSaveEditor for Ui {
                 t!(lang, "sf3-player-white-card-turned-on-tip"),
                 |on| Action::Game(std::sync::Arc::new(SetPlayerWhiteCardOn(on))),
             ),
-            // While editing, the Results screen's ABILITY card at half size.
+            // While editing, the Results screen's ABILITY card as the battle
+            // cards' list icons draw theirs.
             // The "Show Abilities present on the save file" tick to its left.
             (Some(_), Some(Tab::Abilities)) if editing => sv::wrap_bar()
                 .spacing(12.0)
                 .push(abilities::owned_only_tick(lang, state.ability_owned_only))
                 .push_maybe(
                     abilities::cart_of(loaded)
-                        .and_then(|cart| abilities::ability_card(cart, true))
+                        .and_then(|cart| abilities::ability_card(loaded, cart, true))
                         .map(|card| sv::bleed(card, BAR_CONTROL_HEIGHT)),
                 )
                 .into(),
