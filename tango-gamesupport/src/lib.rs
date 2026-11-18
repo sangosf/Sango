@@ -109,7 +109,7 @@ pub trait SaveData: std::any::Any + Send + Sync {
     }
 
     /// Which picture the save picker draws before `file` of this dump
-    /// (Star Force 3: Mega Man's Noise form, whose face the ROM scan
+    /// (Star Force 3: Mega Man's Noise form, whose symbol the ROM scan
     /// keeps). None for a game with no such picture, or a file that
     /// doesn't read.
     fn picker_icon_id(&self, _file: usize) -> Option<u32> {

@@ -3066,8 +3066,8 @@ impl save::Save for Save {
         true
     }
 
-    /// Mega Man's Noise form in `file`: the save picker draws its face
-    /// ([`crate::noise_portraits::portrait`]).
+    /// Mega Man's Noise form in `file`: the save picker draws its symbol
+    /// ([`crate::noise_symbols::symbol`]).
     fn picker_icon_id(&self, file: usize) -> Option<u32> {
         let at = Self::profile(0) + PROFILE_NOISE;
         let form = if file == self.file {

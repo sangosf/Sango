@@ -7,7 +7,7 @@
 
 pub mod edit;
 pub mod noise;
-pub mod noise_portraits;
+pub mod noise_symbols;
 pub mod older;
 pub mod rom;
 pub mod save;

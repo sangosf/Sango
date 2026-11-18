@@ -72,12 +72,12 @@ pub fn older_star_force_found() -> [bool; 2] {
 
 /// The picture a save's `SaveData::picker_icon_id` names, from the last
 /// ROM scan, as (width, height, RGBA pixels): Star Force 3's Noise
-/// faces, 40x48. None without it.
+/// symbols. None without it.
 pub fn save_picker_icon(id: u32) -> Option<(u32, u32, Vec<u8>)> {
     #[cfg(feature = "gamesupport-sf3")]
     {
-        tango_gamesupport_sf3::dataview::noise_portraits::portrait(id as usize)
-            .map(|face| (face.width(), face.height(), face.into_raw()))
+        tango_gamesupport_sf3::dataview::noise_symbols::symbol(id as usize)
+            .map(|symbol| (symbol.width(), symbol.height(), symbol.into_raw()))
     }
     #[cfg(not(feature = "gamesupport-sf3"))]
     {
@@ -129,10 +129,10 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
     // the SF3 ROMs here.
     #[cfg(feature = "gamesupport-sf3")]
     let mut sf3_icons = tango_gamesupport_sf3::dataview::version_icons::Scan::default();
-    // The save picker draws the Noise face of each save's Mega Man,
+    // The save picker draws the Noise symbol of each save's Mega Man,
     // read from an SF3 ROM here.
     #[cfg(feature = "gamesupport-sf3")]
-    let mut sf3_faces = tango_gamesupport_sf3::dataview::noise_portraits::Scan::default();
+    let mut sf3_symbols = tango_gamesupport_sf3::dataview::noise_symbols::Scan::default();
     log::info!("rom scan: {} file(s) listed", listing.entries().len());
     if listing.is_empty() {
         log::warn!("rom scan: no files found: the roms folder is empty or missing");
@@ -212,7 +212,7 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
         #[cfg(feature = "gamesupport-sf3")]
         {
             sf3_icons.offer(&buf);
-            sf3_faces.offer(&buf);
+            sf3_symbols.offer(&buf);
         }
         sources.insert(game, entry.path.clone());
         roms.insert(game, buf);
@@ -221,7 +221,7 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
     {
         older.finish();
         sf3_icons.finish();
-        sf3_faces.finish();
+        sf3_symbols.finish();
     }
     let mut summary: Vec<String> = sources
         .iter()

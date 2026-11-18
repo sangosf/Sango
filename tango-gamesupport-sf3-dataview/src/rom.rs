@@ -671,11 +671,13 @@ pub fn version_icon(rom: &[u8]) -> Option<(Version, image::RgbaImage)> {
     Some((version, tango_gamesupport_common_dataview::nds::banner_icon(rom)?))
 }
 
-/// An SF3 cart's Noise faces by form (None, Libra, ... Rogue), 40x48
-/// each: the faces the Brother tab draws ([`NoiseArt::portrait`]),
-/// without building the whole [`Assets`]. None for a cart that isn't a
-/// supported SF3 one, or whose faces don't all read.
-pub fn noise_portraits(rom: &[u8]) -> Option<Vec<image::RgbaImage>> {
+/// An SF3 cart's Noise symbols by form (None, Libra, ... Rogue): the
+/// symbol the Brother page draws right of the face
+/// ([`NoiseArt::symbol`]), cut to the part that isn't transparent, as
+/// that page does. Read without building the whole [`Assets`]. None for
+/// a cart that isn't a supported SF3 one, or whose symbols don't all
+/// read.
+pub fn noise_symbols(rom: &[u8]) -> Option<Vec<image::RgbaImage>> {
     let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
         b"CRRE" => &CRRE_00,
         b"CRBE" => &CRBE_00,
@@ -684,13 +686,25 @@ pub fn noise_portraits(rom: &[u8]) -> Option<Vec<image::RgbaImage>> {
         _ => return None,
     };
     let cart = nds::Cart::new(rom.to_vec());
-    let (fieldobj, none, libra) = offsets.portraits;
+    let (subscreen, _, symbols_entry) = offsets.noise_art;
+    let symbols_file = archive_entry(cart.file(subscreen), symbols_entry)?;
     (0..NUM_NOISE_FORMS)
-        .map(|form| {
-            let entry = if form == 0 { none } else { libra + 2 * (form - 1) };
-            menu_sprite(&archive_entry(cart.file(fieldobj), entry)?, 0, 0)
-        })
+        .map(|form| Some(opaque_part(&menu_sprite(&symbols_file, NOISE_SYMBOL_FRAMES[form], 0)?)))
         .collect()
+}
+
+/// The part of `picture` that isn't transparent (all of it when none is).
+pub fn opaque_part(picture: &image::RgbaImage) -> image::RgbaImage {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in picture.enumerate_pixels() {
+        if p.0[3] != 0 {
+            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+        }
+    }
+    if left >= right {
+        return picture.clone();
+    }
+    image::imageops::crop_imm(picture, left, top, right - left, bottom - top).to_image()
 }
 
 /// The list icon: the picture at half size, 36 px wide (36x27 for the
@@ -1979,20 +1993,21 @@ mod tests {
         assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
     }
 
-    /// The save picker's faces ([`noise_portraits`]) are the Brother
-    /// tab's, in every cart.
+    /// The save picker's Noise symbols ([`noise_symbols`]) are the
+    /// Brother page's, in every cart.
     #[test]
     #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
-    fn save_picker_faces_are_the_brother_tabs() {
+    fn save_picker_symbols_are_the_brother_pages() {
         for (offsets, var) in
             [(&CRRE_00, "SF3_ROM"), (&CRBE_00, "SF3_ROM_BA_US"), (&CRRJ_01, "SF3_ROM_RJ_JP"), (&CRBJ_01, "SF3_ROM_BA_JP")]
         {
             let rom = std::fs::read(std::env::var(var).unwrap()).unwrap();
-            let faces = noise_portraits(&rom).unwrap();
+            let symbols = noise_symbols(&rom).unwrap();
             let assets = Assets::new(offsets, rom);
-            assert_eq!(faces.len(), NUM_NOISE_FORMS);
-            for (form, face) in faces.iter().enumerate() {
-                assert_eq!(*face, assets.noise_art(form).unwrap().portrait, "{var} form {form}");
+            assert_eq!(symbols.len(), NUM_NOISE_FORMS);
+            for (form, symbol) in symbols.iter().enumerate() {
+                assert_eq!(*symbol, opaque_part(&assets.noise_art(form).unwrap().symbol), "{var} form {form}");
+                eprintln!("{var} form {form}: {:?}", symbol.dimensions());
             }
         }
     }

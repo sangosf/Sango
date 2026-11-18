@@ -614,7 +614,7 @@ pub fn save_picker<'a>(
     // nothing on this axis.
     let patch_supported = loadout.patch_supported_games(scanners);
     // Each save leads with what the game draws for it (Star Force 3: the
-    // face of Mega Man's Noise form), in the file it plays.
+    // symbol of Mega Man's Noise form), in the file it plays.
     let (size, side) = save_icon_size();
     let icon = |o: &SaveOption| {
         let id = {
@@ -654,21 +654,23 @@ fn picked_file(config: &config::Config, path: &std::path::Path, save: &dyn tango
 }
 
 /// A save row's picture's square, in logical pixels and in screen
-/// pixels: as tall as fits the save picker with 2 screen pixels clear
-/// above and below, and at 48 screen pixels or more a whole multiple of
-/// the 48 px picture so it stays sharp.
+/// pixels: the pictures' own square (the same for all of them) at the
+/// largest whole multiple that fits the save picker with 2 screen pixels
+/// clear above and below, so it stays sharp; scaled down only where even
+/// one screen pixel per picture pixel doesn't fit.
 fn save_icon_size() -> (f32, u32) {
     let scale = widgets::pixel_scale();
     let room = (STRIP_PICKER_HEIGHT * scale - 4.0).floor().max(1.0) as u32;
-    let side = if room >= 48 { room / 48 * 48 } else { room };
+    let own = tango_library::rom::save_picker_icon(0).map(|(w, h, _)| w.max(h)).unwrap_or(room).max(1);
+    let side = if room >= own { room / own * own } else { room };
     (side as f32 / scale, side)
 }
 
 /// Picture `id` (see `tango_library::rom::save_picker_icon`) in a
-/// transparent square, `side` screen pixels: scaled down smoothly
+/// transparent square for `side` screen pixels: scaled down smoothly
 /// below its own size, kept at its own size above it (the field draws
-/// it larger, pixel for pixel). Made once per picture and size and kept
-/// (iced uploads an image once per handle).
+/// it larger, pixel for pixel, see [`save_icon_size`]). Made once per
+/// picture and size and kept (iced uploads an image once per handle).
 fn save_icon(id: u32, side: u32) -> Option<iced::widget::image::Handle> {
     static HANDLES: std::sync::LazyLock<
         std::sync::Mutex<std::collections::HashMap<(u32, u32), Option<iced::widget::image::Handle>>>,
@@ -691,7 +693,7 @@ fn save_icon(id: u32, side: u32) -> Option<iced::widget::image::Handle> {
         let (pw, ph) = padded.dimensions();
         Some(iced::widget::image::Handle::from_rgba(pw, ph, padded.into_raw()))
     })();
-    // A miss isn't kept: the ROM scan that brings the faces may not
+    // A miss isn't kept: the ROM scan that brings the pictures may not
     // have landed yet.
     if handle.is_some() {
         handles.insert((id, side), handle.clone());
