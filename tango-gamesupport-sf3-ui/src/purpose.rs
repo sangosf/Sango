@@ -36,7 +36,9 @@ use crate::abilities::{cart_of, save_of};
 use crate::noise_cards::{art_icon, art_image, Art, Unchanged};
 use Art::{Sf2, Sf3};
 
-/// Rows keep the Noise Cards tab's row height.
+/// Rows keep the Noise Cards tab's row height: 28 px inside their 3 px
+/// of padding top and bottom (rows with a picture add the padding to it, so
+/// the picture isn't squeezed).
 const ROW_HEIGHT: f32 = 28.0;
 /// "Brother 6" as a caption (about 47 px, kept on one line), so the gap
 /// after it to the Purpose matches the pane's edge to the caption.
@@ -256,7 +258,7 @@ fn missing_row<'a>(
     let [owner, art, name] = cells(lang, loaded, cart, save, profile);
     let mut inner = row![owner, art, name]
         .spacing(8)
-        .height(Length::Fixed(ROW_HEIGHT))
+        .height(Length::Fixed(ROW_HEIGHT + 6.0))
         .align_y(Alignment::Center)
         .padding([3, 12]);
     if let Some(t) = trailing {
@@ -570,7 +572,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             let [owner, art, name] = cells(lang, loaded, cart, save, profile);
             let inner = row![owner, art, name]
                 .spacing(8)
-                .height(Length::Fixed(ROW_HEIGHT))
+                .height(Length::Fixed(ROW_HEIGHT + 6.0))
                 .align_y(Alignment::Center)
                 .padding([3, 12]);
             let row = edit_row_wrap(container(inner).into(), None, i, None);
@@ -655,7 +657,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 let [owner, art, name] = cells(lang, loaded, cart, save, profile);
                 let mut inner = row![owner, art, name]
                     .spacing(8)
-                    .height(Length::Fixed(ROW_HEIGHT))
+                    .height(Length::Fixed(ROW_HEIGHT + 6.0))
                     .align_y(Alignment::Center)
                     .padding([3, 12]);
                 let purpose = save.profile_purpose(profile);
