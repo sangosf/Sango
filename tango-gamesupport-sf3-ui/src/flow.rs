@@ -180,6 +180,35 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Flow<'_, Message>
             // 2. The end part below them; 3. the dropped part too, before
             // it on its line when both fit; 4. the rest on a line of its own.
             let (nodes, h, moved) = self.place(tree, renderer, &loose, width, probe, &all);
+            // 2. Below, at the left: when it ends before the rest starts,
+            // under the others only, the rest centred on all of it.
+            if !moved {
+                let rest_x = nodes.iter().find(|(i, _)| *i == rest).map_or(0.0, |(_, n)| n.bounds().x);
+                if below_size.width + self.spacing <= rest_x {
+                    let left = nodes.iter().filter(|(i, _)| *i != rest);
+                    let top = left.clone().map(|(_, n)| n.bounds().y).fold(f32::INFINITY, f32::min);
+                    let bottom = left.map(|(_, n)| n.bounds().y + n.bounds().height).fold(0.0, f32::max);
+                    let top = if top.is_finite() { top } else { 0.0 };
+                    let block = bottom - top + self.line_spacing + below_size.height;
+                    let rest_height = nodes.iter().find(|(i, _)| *i == rest).map_or(0.0, |(_, n)| n.bounds().height);
+                    let height = block.max(rest_height);
+                    let shift = (height - block) / 2.0;
+                    for (i, node) in nodes {
+                        let b = node.bounds();
+                        out[i] = Some(if i == rest {
+                            node.move_to((b.x, (height - b.height) / 2.0))
+                        } else {
+                            node.move_to((b.x, b.y - top + shift))
+                        });
+                    }
+                    out[below] = Some(below_node.move_to((0.0, shift + bottom - top + self.line_spacing)));
+                    out[shared] = Some(shared_node);
+                    hidden[shared] = true;
+                    self.hidden = hidden;
+                    let nodes = out.into_iter().map(|n| n.unwrap_or_else(|| layout::Node::new(Size::ZERO))).collect();
+                    return layout::Node::with_children(Size::new(width, height), nodes);
+                }
+            }
             let (nodes, h, dropped_too) = if !moved {
                 (nodes, h, false)
             } else {
