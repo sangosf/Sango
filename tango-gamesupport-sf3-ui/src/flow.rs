@@ -184,7 +184,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Flow<'_, Message>
             // under the others only, the rest centred on all of it.
             if !moved {
                 let rest_x = nodes.iter().find(|(i, _)| *i == rest).map_or(0.0, |(_, n)| n.bounds().x);
-                if below_size.width + self.spacing <= rest_x {
+                // Half the parts' spacing between them is enough: the pens the
+                // line keeps room for in view mode would otherwise push it under.
+                if below_size.width + self.spacing / 2.0 <= rest_x {
                     let left = nodes.iter().filter(|(i, _)| *i != rest);
                     let top = left.clone().map(|(_, n)| n.bounds().y).fold(f32::INFINITY, f32::min);
                     let bottom = left.map(|(_, n)| n.bounds().y + n.bounds().height).fold(0.0, f32::max);
