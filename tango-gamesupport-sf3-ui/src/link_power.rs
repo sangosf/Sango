@@ -45,12 +45,12 @@ pub(crate) fn open_button<'a>(lang: &LanguageIdentifier, size: f32, padding: [f3
     .into()
 }
 
-/// [`open_button`] with `label` after the pen, both the caption's size,
-/// with no more padding than the caption's own line.
-pub(crate) fn open_button_labelled<'a>(lang: &LanguageIdentifier, label: String) -> Element<'a, Action> {
+/// [`open_button`] with `label` after the pen, the pen the caption's size
+/// and the label `size`, with no more padding than the label's own line.
+pub(crate) fn open_button_labelled<'a>(lang: &LanguageIdentifier, label: String, size: f32) -> Element<'a, Action> {
     tooltip(
         button(
-            row![Icon::Pencil.widget().size(TEXT_CAPTION), text(label).size(TEXT_CAPTION)]
+            row![Icon::Pencil.widget().size(TEXT_CAPTION), text(label).size(size)]
                 .spacing(4)
                 .align_y(Alignment::Center),
         )

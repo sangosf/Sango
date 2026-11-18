@@ -443,6 +443,8 @@ fn profile_panel<'a>(
     // after them.
     let lines = crate::flow::reserve(lines_of(editing), lines_of(!editing), false);
     // While editing, a pen left of MAX HP opens the HP Memory screen.
+    // MAX HP, and Link Power beside it, gray at the body text's size.
+    let body_label = |label: String| -> Element<'a, Action> { text(label).size(TEXT_BODY).style(muted_text_style).into() };
     let hp_pen = || {
         iced::widget::tooltip(
             iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
@@ -470,20 +472,24 @@ fn profile_panel<'a>(
         };
         // While editing, the words Link Power are a button, with a pen the
         // caption's size before them, that opens the Link Power screen; the
-        // number stays outside it.
+        // number, white, stays outside it.
+        let number = text(save.computed_link_power().to_string()).size(TEXT_CAPTION);
         let link_power: Element<'a, Action> = if editing {
             row![
-                crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title")),
-                caption(save.computed_link_power().to_string()),
+                crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title"), TEXT_CAPTION),
+                number,
             ]
             .spacing(4)
             .align_y(Alignment::Center)
             .into()
         } else {
-            caption(t!(lang, "brother-link-power", power = save.computed_link_power() as i64))
+            row![caption(t!(lang, "sf3-link-power-title")), number]
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .into()
         };
         column![
-            caption(t!(lang, "sf3-overview-max-hp")),
+            body_label(t!(lang, "sf3-overview-max-hp")),
             max_hp,
             link_power,
         ]
@@ -499,7 +505,7 @@ fn profile_panel<'a>(
     // layout).
     let hp_line_of = |editing: bool| -> Element<'a, Action> {
         let part = |label: String, number: String, pen: Element<'a, Action>| -> Element<'a, Action> {
-            let mut part = row![caption(label), text(number).size(TEXT_BODY + 8.0)]
+            let mut part = row![body_label(label), text(number).size(TEXT_BODY + 8.0)]
                 .spacing(8)
                 .align_y(Alignment::Center);
             if editing {
@@ -541,7 +547,7 @@ fn profile_panel<'a>(
                 iced::widget::button(
                     row![
                         lucide_icons::Icon::Pencil.widget().size(TEXT_CAPTION),
-                        text(t!(lang, "sf3-overview-max-hp")).size(TEXT_CAPTION)
+                        text(t!(lang, "sf3-overview-max-hp")).size(TEXT_BODY)
                     ]
                     .spacing(4)
                     .align_y(Alignment::Center),
@@ -556,12 +562,12 @@ fn profile_panel<'a>(
             )
             .into()
         } else {
-            caption(t!(lang, "sf3-overview-max-hp"))
+            body_label(t!(lang, "sf3-overview-max-hp"))
         };
         let link_power_label = if editing {
-            crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title"))
+            crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title"), TEXT_BODY)
         } else {
-            caption(t!(lang, "sf3-link-power-title"))
+            body_label(t!(lang, "sf3-link-power-title"))
         };
         row![
             part(max_hp_label, param.max_hp.to_string()),
