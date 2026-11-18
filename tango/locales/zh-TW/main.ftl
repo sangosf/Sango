@@ -31,6 +31,7 @@ tab-settings = 設定
 # Play selectors
 play-no-game = 未選擇遊戲
 play-no-save = 選擇存檔
+play-no-version = 選擇版本
 save-actions = 存檔操作
 
 # Save management

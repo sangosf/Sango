@@ -131,6 +131,7 @@ tab-replays = Replay
 tab-patches = Bản vá
 tab-settings = Cài đặt
 play-no-save = Chọn save
+play-no-version = Chọn phiên bản
 save-actions = Thao tác với bản lưu
 save-open-folder = Mở thư mục
 save-duplicate = Nhân đôi

@@ -31,6 +31,7 @@ tab-settings = Settings
 # Play selectors
 play-no-game = No game selected
 play-no-save = Select save
+play-no-version = Select version
 
 # Save management
 save-actions = Save actions

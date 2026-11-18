@@ -131,6 +131,7 @@ tab-replays = Повторы
 tab-patches = Патчи
 tab-settings = Настройки
 play-no-save = Выбрать сохранение
+play-no-version = Выбрать версию
 save-actions = Действия с сохранением
 save-open-folder = Открыть папку
 save-duplicate = Дублировать

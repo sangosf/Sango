@@ -131,6 +131,7 @@ tab-replays = Herhalingen
 tab-patches = Patches
 tab-settings = Instellingen
 play-no-save = Save kiezen
+play-no-version = Versie kiezen
 save-actions = Save-acties
 save-open-folder = Map openen
 save-duplicate = Dupliceren

@@ -197,7 +197,19 @@ impl Selection {
                 self.save = Some(path);
             }
             None => {
-                self.game = None;
+                // No save anywhere: still land on a version whose ROM is
+                // here (the last one used, else the first), so the version
+                // picker has one picked and New save knows what to make.
+                let roms = catalog.roms.read();
+                let last = config
+                    .last_game
+                    .as_ref()
+                    .and_then(|(f, v)| game::find_by_family_and_variant(f, *v))
+                    .filter(|g| g.family_and_variant().0 == family);
+                self.game = last
+                    .into_iter()
+                    .chain(game::games_in_family(family))
+                    .find(|g| roms.contains_key(g));
                 self.save = None;
             }
         }

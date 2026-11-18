@@ -21,6 +21,8 @@ use unic_langid::LanguageIdentifier;
 #[derive(Debug, Clone)]
 pub enum Message {
     FamilySelected(FamilyOption),
+    /// One version of the selected game (Red Joker / Black Ace).
+    VersionSelected(rom::GameRef),
     SaveSelected(SaveOption),
     /// A file of a multi-file dump (Star Force 3's DATA01 / DATA02).
     DataFileSelected(DataFileOption),
@@ -55,6 +57,7 @@ pub enum Effect {
 pub fn update(selection: &mut Selection, msg: Message, scanners: &Catalog, config: &config::Config) -> Option<Effect> {
     match msg {
         Message::FamilySelected(f) => selection.pick_family(f.family, scanners, config),
+        Message::VersionSelected(game) => selection.pick_game(game, scanners, config),
         Message::SaveSelected(s) => selection.pick_save(s.game, s.path, scanners, config),
         // Empty string is the "no patch" sentinel.
         Message::PatchSelected(name) => selection.pick_patch((!name.is_empty()).then_some(name), scanners, config),
@@ -397,6 +400,7 @@ pub fn game_row<'a>(
     // picker never moves.
     let gap = || iced::widget::space::horizontal().width(Length::Fixed(8.0));
     let download = patch_download(loadout, lang, downloads);
+    let downloading = download.is_some();
     // The game the download belongs to can't be changed out from under
     // it, so its picker goes inert for the duration -- same footprint,
     // same name on it, just not something you can open. Cancelling the
@@ -419,6 +423,11 @@ pub fn game_row<'a>(
     };
 
     let mut strip = row![game, gap()].spacing(0).align_y(Alignment::Center);
+    // The version beside the game it belongs to, inert with the game
+    // picker while a download runs.
+    if let Some(version) = game_version_picker(loadout, lang, scanners, downloading) {
+        strip = strip.push(version).push(gap());
+    }
     for element in rest {
         strip = strip.push(element);
     }
@@ -550,6 +559,53 @@ fn family_picker<'a>(
         .padding(STRIP_PADDING)
         .disabled(|opts: &[FamilyOption]| opts.iter().map(|o| !o.available).collect())
         .placeholder(t!(lang, "play-no-game"))
+}
+
+/// The version picker beside the game picker (Red Joker / Black Ace),
+/// each version with its DS banner, in the game's own order. A version
+/// whose ROM isn't here is greyed out. `None` for a game of one version,
+/// and with no game picked.
+fn game_version_picker<'a>(
+    loadout: &'a Selection,
+    lang: &'a LanguageIdentifier,
+    scanners: &'a Catalog,
+    inert: bool,
+) -> Option<Element<'a, Message>> {
+    let family = loadout.family()?;
+    let games: Vec<rom::GameRef> = game::games_in_family(family).collect();
+    if games.len() < 2 {
+        return None;
+    }
+    let owned: Vec<bool> = {
+        let roms = scanners.roms.read();
+        games.iter().map(|g| roms.contains_key(g)).collect()
+    };
+    let size = banner_size();
+    let icon = |game| size.and_then(|_| banner(game, scanners));
+    let selected = loadout
+        .game()
+        .filter(|g| games.contains(g))
+        .map(|g| (icon(g), game::variant_short_name(lang, g)));
+    let lines = games
+        .iter()
+        .zip(owned)
+        .map(|(&g, owned)| widgets::IconLine {
+            icon: icon(g),
+            label: game::variant_short_name(lang, g),
+            on_select: (owned && !inert).then_some(Message::VersionSelected(g)),
+        })
+        .collect();
+    Some(
+        container(widgets::icon_pick_list(
+            lines,
+            selected,
+            t!(lang, "play-no-version"),
+            size.unwrap_or(0.0),
+            STRIP_PADDING,
+        ))
+        .width(Length::FillPortion(2))
+        .into(),
+    )
 }
 
 /// The save picker on its own — the Play tab embeds it in its
