@@ -727,7 +727,15 @@ fn card<'a>(
     let centred = !pictures.is_empty();
     let body = row(pictures).push(column(lines).spacing(4)).spacing(8).align_y(Alignment::Center);
     let body: Element<'a, Action> = if centred { container(body).center_y(Fill).into() } else { body.into() };
+    let mut layers = stack![body].width(Fill).height(Fill);
+    // An empty slot says so across its middle, in big gray letters
+    // (with a Rogue Mega Man it shows the game's Rogue card instead).
     let empty = profile >= 1 && matches!(save.brother_slot(profile), BrotherSlot::Empty);
+    if empty && !rogue_player(save) {
+        layers = layers.push(
+            container(text(t!(lang, "brother-no-access")).size(EMPTY_TEXT_SIZE).style(muted_text_style)).center(Fill),
+        );
+    }
     // A server slot has no Noise form; its server takes that place. An
     // empty slot shows none.
     let top_right: Element<'a, Action> = match (profile, save.brother_slot(profile.max(1))) {
@@ -737,16 +745,7 @@ fn card<'a>(
         _ if editing => archive_override_tip(lang, save, cart, profile, card_noise_input(lang, save, profile)),
         _ => archive_override_tip(lang, save, cart, profile, shown_noise_text(lang, save, profile, TEXT_CAPTION, true)),
     };
-    // The top right part at the top of what the body shows, so it stays
-    // on the title's line however tall the card is.
-    let mut layers = stack![crate::flow::top_right(body, top_right, centred)].width(Fill).height(Fill);
-    // An empty slot says so across its middle, in big gray letters
-    // (with a Rogue Mega Man it shows the game's Rogue card instead).
-    if empty && !rogue_player(save) {
-        layers = layers.push(
-            container(text(t!(lang, "brother-no-access")).size(EMPTY_TEXT_SIZE).style(muted_text_style)).center(Fill),
-        );
-    }
+    layers = layers.push(container(top_right).align_right(Fill));
     // The version icon and pen, bottom right. On a switched-off card they
     // go over the wash, only the icon washed out: the pen stays usable.
     let mut corner = row![].spacing(6).align_y(Alignment::Center);
