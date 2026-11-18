@@ -408,12 +408,16 @@ pub fn game_row<'a>(
         ],
     };
 
-    let mut strip = row![game, gap()].spacing(0).align_y(Alignment::Center);
     // The version beside the game it belongs to, inert with the game
-    // picker while a download runs.
+    // picker while a download runs. The two share the game picker's old
+    // slot, so the patch pickers keep their width.
+    let mut game_slot = row![game].spacing(0).align_y(Alignment::Center);
     if let Some(version) = game_version_picker(loadout, lang, scanners, downloading) {
-        strip = strip.push(version).push(gap());
+        game_slot = game_slot.push(gap()).push(version);
     }
+    let mut strip = row![game_slot.width(Length::FillPortion(3)), gap()]
+        .spacing(0)
+        .align_y(Alignment::Center);
     for element in rest {
         strip = strip.push(element);
     }
