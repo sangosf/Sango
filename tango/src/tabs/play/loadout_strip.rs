@@ -245,18 +245,14 @@ pub fn family_options(lang: &LanguageIdentifier, scanners: &Catalog) -> Vec<Fami
     family_options
 }
 
-/// Every save across the selected family's color variants, grouped by
-/// variant. Each save is tagged with the concrete game it resolves to
-/// and whether that game's ROM is owned (so the row can grey out), and —
-/// for families with more than one variant — labelled with that
-/// variant's short name. A path appears under exactly one variant within
-/// a family, but de-dup defensively. The list itself isn't trimmed by
-/// the active patch — `save_picker` instead greys out (disables) saves
-/// the active patch can't run, so the set stays stable while the
-/// patch comes and goes.
+/// Every save of the selected version (the concrete game), tagged with
+/// that game and whether its ROM is owned (so the row can grey out).
+/// De-duped defensively. The list itself isn't trimmed by the active
+/// patch — `save_picker` instead greys out (disables) saves the active
+/// patch can't run, so the set stays stable while the patch comes and
+/// goes.
 pub fn save_options(
     loadout: &Selection,
-    lang: &LanguageIdentifier,
     scanners: &Catalog,
     config: &config::Config,
 ) -> Vec<SaveOption> {
@@ -264,25 +260,15 @@ pub fn save_options(
     let roms = scanners.roms.read();
     let saves = scanners.saves.read();
     let mut save_options: Vec<SaveOption> = Vec::new();
-    if let Some(family) = loadout.family() {
-        // Single-variant families (bn1, bn2, exe45) have nothing to tell
-        // apart, so their rows carry no tag.
-        let multi_variant = game::games_in_family(family).count() > 1;
+    // Only the picked version's saves: the version picker beside the
+    // game says which, so the rows need no version tag.
+    if let Some(g) = loadout.game() {
+        let available = roms.contains_key(&g);
         let mut seen: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
-        for g in game::games_in_family(family) {
-            let available = roms.contains_key(&g);
-            let variant = multi_variant.then(|| game::variant_short_name(lang, g));
-            if let Some(saves_for_game) = saves.get(&g) {
-                for s in saves_for_game {
-                    if seen.insert(s.path.clone()) {
-                        save_options.push(SaveOption::new(
-                            &saves_path,
-                            s.path.clone(),
-                            g,
-                            available,
-                            variant.as_deref(),
-                        ));
-                    }
+        if let Some(saves_for_game) = saves.get(&g) {
+            for s in saves_for_game {
+                if seen.insert(s.path.clone()) {
+                    save_options.push(SaveOption::new(&saves_path, s.path.clone(), g, available, None));
                 }
             }
         }
@@ -617,7 +603,7 @@ pub fn save_picker<'a>(
     scanners: &'a Catalog,
     config: &'a config::Config,
 ) -> Element<'a, Message> {
-    let options = save_options(loadout, lang, scanners, config);
+    let options = save_options(loadout, scanners, config);
     // Grey out saves the active patch can't run (alongside saves whose
     // ROM isn't owned) so an incompatible save can't be picked under a
     // patch — switch/clear the patch first. `None` (no patch) disables

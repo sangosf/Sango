@@ -211,11 +211,9 @@ impl App {
                 self.refresh_replay_stats().map(Message::Replays)
             }
             RescanFollowup::RefreshAndPickFirstSave => {
-                // Land on the next available save anywhere in the
-                // family (a sibling color variant is fine), not just
-                // the deleted save's own game, and fix the loadout's
-                // game to whatever that save resolves to.
-                self.loadout.pick_first_family_save(&self.scanners, &self.config);
+                // Land on the next save of the same version; the
+                // version picker keeps its version even with none left.
+                self.loadout.pick_first_save(&self.scanners, &self.config);
                 self.refresh_loaded();
                 iced::Task::none()
             }

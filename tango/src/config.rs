@@ -861,6 +861,7 @@ mod tests {
             "last_game": ["sf3", 1],
             "last_family": "sf3",
             "last_save_per_family": { "sf3": "saves/black_ace.sav" },
+            "last_save_per_version": { "sf3/0": "saves/red_joker.sav", "sf3/1": "saves/black_ace.sav" },
             "last_patch_per_save": {
                 "saves/black_ace.sav": ["sf3_pvp", "1.2.3"],
                 "saves/red_joker.sav": null,

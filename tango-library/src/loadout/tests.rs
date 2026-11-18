@@ -264,12 +264,35 @@ fn a_persisted_selection_restores_once_scanned() {
     assert_eq!(picked.save(), Some(Path::new("/saves/e.sav")));
     assert_eq!(picked.game(), Some(red_joker));
 
-    // Deleting the save lands on the family's next one.
+    // Deleting the save lands on the same version's next one.
     rescan_saves(&catalog, &[(black_ace, "/saves/f.sav"), (red_joker, "/saves/g.sav")]);
     picked.clear_save();
-    picked.pick_first_family_save(&catalog, &config);
-    assert_eq!(picked.save(), Some(Path::new("/saves/f.sav")));
-    assert_eq!(picked.game(), Some(black_ace));
+    picked.pick_first_save(&catalog, &config);
+    assert_eq!(picked.save(), Some(Path::new("/saves/g.sav")));
+    assert_eq!(picked.game(), Some(red_joker));
+
+    // With none of that version left, the version stays, with no save.
+    rescan_saves(&catalog, &[(black_ace, "/saves/f.sav")]);
+    picked.clear_save();
+    picked.pick_first_save(&catalog, &config);
+    assert_eq!(picked.save(), None);
+    assert_eq!(picked.game(), Some(red_joker));
+
+    // Each version comes back to its own last save.
+    rescan_saves(
+        &catalog,
+        &[
+            (red_joker, "/saves/e.sav"),
+            (black_ace, "/saves/f.sav"),
+            (red_joker, "/saves/g.sav"),
+        ],
+    );
+    picked.pick_save(red_joker, "/saves/g.sav".into(), &catalog, &config);
+    picked.persist(&mut config);
+    picked.pick_save(black_ace, "/saves/f.sav".into(), &catalog, &config);
+    picked.persist(&mut config);
+    picked.pick_game(red_joker, &catalog, &config);
+    assert_eq!(picked.save(), Some(Path::new("/saves/g.sav")));
 }
 
 #[test]

@@ -178,9 +178,11 @@ impl Selection {
             .map(|g| (g.family_and_variant().0.to_owned(), g.family_and_variant().1));
         if let (Some(game), Some(path)) = (self.game, self.save.as_ref()) {
             if let Some(rel) = config.data_relative_string(path) {
+                let (family, variant) = game.family_and_variant();
+                config.last_save_per_family.insert(family.to_owned(), rel.clone());
                 config
-                    .last_save_per_family
-                    .insert(game.family_and_variant().0.to_owned(), rel.clone());
+                    .last_save_per_version
+                    .insert(Config::version_key(family, variant), rel.clone());
                 let overlay = self.patch().map(|(name, version)| (name.to_owned(), version.clone()));
                 config.last_patch_per_save.insert(rel, overlay);
             }
@@ -312,11 +314,19 @@ impl Selection {
         self.save = None;
     }
 
-    /// With no save selected, land on the first available save anywhere
-    /// in the family (a sibling variant is fine), fixing the game to
-    /// whatever that save resolves to.
-    pub fn pick_first_family_save(&mut self, catalog: &Catalog, config: &Config) {
+    /// With no save selected, land on the picked version's remembered
+    /// (or first) save; the version is the user's own pick, so it stays
+    /// even with no save of it left. With no version picked, the first
+    /// available save anywhere in the family, fixing the game to whatever
+    /// that save resolves to.
+    pub fn pick_first_save(&mut self, catalog: &Catalog, config: &Config) {
         if self.save.is_some() {
+            return;
+        }
+        if let Some(game) = self.game {
+            if let Some(path) = remembered_save_for_game(config, catalog, game) {
+                self.pick_save(game, path, catalog, config);
+            }
             return;
         }
         if let Some((game, path)) = self
@@ -444,16 +454,21 @@ fn has_save(catalog: &Catalog, game: rom::GameRef, path: &Path) -> bool {
         .is_some_and(|saves| saves.iter().any(|s| s.path == path))
 }
 
-/// The remembered save for `game` if it's still in the scan, otherwise
-/// the first save listed for it.
+/// The save `game` (this version) was last used with if it's still in
+/// the scan, then the family's last save if it is of this version,
+/// otherwise the first save listed for it.
 fn remembered_save_for_game(config: &Config, catalog: &Catalog, game: rom::GameRef) -> Option<PathBuf> {
     let saves = catalog.saves.read();
     let saves_for_game = saves.get(&game);
-    let remembered = config
-        .last_save_per_family
-        .get(game.family_and_variant().0)
-        .map(|rel| config.data_relative_to_absolute(rel))
-        .filter(|p| saves_for_game.is_some_and(|v| v.iter().any(|s| s.path == *p)));
+    let (family, variant) = game.family_and_variant();
+    let remembered = [
+        config.last_save_per_version.get(&Config::version_key(family, variant)),
+        config.last_save_per_family.get(family),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|rel| config.data_relative_to_absolute(rel))
+    .find(|p| saves_for_game.is_some_and(|v| v.iter().any(|s| s.path == *p)));
     remembered.or_else(|| saves_for_game.and_then(|v| v.first().map(|s| s.path.clone())))
 }
 

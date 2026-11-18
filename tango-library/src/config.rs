@@ -45,12 +45,18 @@ pub struct Config {
     /// the selection at startup and when the user switches back to a
     /// family.
     ///
-    /// Keyed by family, not by game, because the family is what the
-    /// picker offers — the concrete game is re-derived from whichever
-    /// save is chosen, so remembering one save per family is
-    /// remembering the version too.
+    /// The save names its version, so picking the game lands on the
+    /// version last played too; [`last_save_per_version`]
+    /// (Self::last_save_per_version) is what picking a version reads.
     #[serde(default)]
     pub last_save_per_family: std::collections::BTreeMap<String, String>,
+    /// Per-version memory of the save each version (Red Joker / Black
+    /// Ace) was last used with, so switching versions back and forth
+    /// lands on each one's own save. Key: `"<family>/<variant>"` (see
+    /// [`version_key`](Self::version_key)); value: the save's
+    /// data-relative path.
+    #[serde(default)]
+    pub last_save_per_version: std::collections::BTreeMap<String, String>,
     /// Per-save memory of the patch each save was last used with — the
     /// patch is an *overlay* on a loadout (game + save), dynamically
     /// selectable and remembered per save. Key: the save's data-relative
@@ -108,6 +114,7 @@ impl Default for Config {
             last_game: None,
             last_family: None,
             last_save_per_family: std::collections::BTreeMap::new(),
+            last_save_per_version: std::collections::BTreeMap::new(),
             last_patch_per_save: std::collections::BTreeMap::new(),
             save_file_per_save: std::collections::BTreeMap::new(),
             last_match_type_per_family: std::collections::BTreeMap::new(),
@@ -151,6 +158,12 @@ impl Config {
     /// one; otherwise this falls back under the data path.
     pub fn cache_path(&self) -> std::path::PathBuf {
         self.cache_dir.clone().unwrap_or_else(|| self.data_path.join("cache"))
+    }
+
+    /// The [`last_save_per_version`](Self::last_save_per_version) key of
+    /// one version of a game: `"<family>/<variant>"`.
+    pub fn version_key(family: &str, variant: u8) -> String {
+        format!("{family}/{variant}")
     }
 
     /// Convert an absolute path under `data_path` to the
