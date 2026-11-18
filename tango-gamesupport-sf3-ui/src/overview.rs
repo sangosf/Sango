@@ -443,8 +443,8 @@ fn profile_panel<'a>(
     // after them.
     let lines = crate::flow::reserve(lines_of(editing), lines_of(!editing), false);
     // While editing, a pen left of MAX HP opens the HP Memory screen.
-    // MAX HP, and Link Power beside it, gray at the body text's size.
-    let body_label = |label: String| -> Element<'a, Action> { text(label).size(TEXT_BODY).style(muted_text_style).into() };
+    // MAX HP, and Link Power beside it: gray, the caption's size (the owner's pick).
+    let gray_label = |label: String| -> Element<'a, Action> { text(label).size(TEXT_CAPTION).style(muted_text_style).into() };
     let hp_pen = || {
         iced::widget::tooltip(
             iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
@@ -489,7 +489,7 @@ fn profile_panel<'a>(
                 .into()
         };
         column![
-            body_label(t!(lang, "sf3-overview-max-hp")),
+            gray_label(t!(lang, "sf3-overview-max-hp")),
             max_hp,
             link_power,
         ]
@@ -505,7 +505,7 @@ fn profile_panel<'a>(
     // layout).
     let hp_line_of = |editing: bool| -> Element<'a, Action> {
         let part = |label: String, number: String, pen: Element<'a, Action>| -> Element<'a, Action> {
-            let mut part = row![body_label(label), text(number).size(TEXT_BODY + 8.0)]
+            let mut part = row![gray_label(label), text(number).size(TEXT_BODY + 8.0)]
                 .spacing(8)
                 .align_y(Alignment::Center);
             if editing {
@@ -547,7 +547,7 @@ fn profile_panel<'a>(
                 iced::widget::button(
                     row![
                         lucide_icons::Icon::Pencil.widget().size(TEXT_CAPTION),
-                        text(t!(lang, "sf3-overview-max-hp")).size(TEXT_BODY)
+                        text(t!(lang, "sf3-overview-max-hp")).size(TEXT_CAPTION)
                     ]
                     .spacing(4)
                     .align_y(Alignment::Center),
@@ -562,12 +562,12 @@ fn profile_panel<'a>(
             )
             .into()
         } else {
-            body_label(t!(lang, "sf3-overview-max-hp"))
+            gray_label(t!(lang, "sf3-overview-max-hp"))
         };
         let link_power_label = if editing {
-            crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title"), TEXT_BODY)
+            crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title"), TEXT_CAPTION)
         } else {
-            body_label(t!(lang, "sf3-link-power-title"))
+            gray_label(t!(lang, "sf3-link-power-title"))
         };
         row![
             part(max_hp_label, param.max_hp.to_string()),
