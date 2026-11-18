@@ -176,7 +176,7 @@ pub fn view<'a>(
                 lucide_icons::Icon::Pencil,
                 t!(lang, "save-edit"),
                 Action::EnterEdit,
-                [4.0, 10.0],
+                style::CONTROL_PADDING,
                 widgets::neutral,
             ));
         }
@@ -187,7 +187,7 @@ pub fn view<'a>(
             let label = row![lucide_icons::Icon::Play.widget(), text(t!(lang, "play-play"))]
                 .spacing(6)
                 .align_y(Alignment::Center);
-            let mut btn = button(label).padding([4, 10]);
+            let mut btn = button(label).padding(style::CONTROL_PADDING);
             if enabled {
                 btn = btn.style(widgets::primary_button).on_press(Action::PlayClicked);
             } else {
@@ -207,7 +207,7 @@ pub fn view<'a>(
             (lucide_icons::Icon::PanelLeftClose, t!(lang, "save-view-widen"))
         };
         let btn = button(icon.widget().size(TEXT_BODY))
-            .padding([4, 8])
+            .padding([style::CONTROL_PADDING[0], 8.0])
             .style(widgets::neutral)
             .on_press(Action::WidenClicked);
         tooltip(
@@ -501,14 +501,14 @@ fn edit_buttons(lang: &LanguageIdentifier, can_save: bool) -> Element<'_, Action
             Icon::X,
             t!(lang, "save-edit-cancel"),
             Action::CancelEdit,
-            [4.0, 10.0],
+            style::CONTROL_PADDING,
             widgets::neutral,
         ),
         widgets::labeled_icon_button_maybe(
             Icon::Check,
             t!(lang, "save-edit-save"),
             can_save.then_some(Action::SaveEdit),
-            [4.0, 10.0],
+            style::CONTROL_PADDING,
             widgets::primary_button,
         ),
     ]

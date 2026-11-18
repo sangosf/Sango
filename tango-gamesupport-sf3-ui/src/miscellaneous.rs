@@ -55,15 +55,15 @@ const TRANSFORMATION_ARCHIVE: u8 = 3;
 /// The bar's section pills: Records, Items, Transformation Archive, then
 /// Cheat Flags.
 pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Action> {
-    // The tab pill's look at the bar's buttons' height (padding 4, not the
-    // tab strip's 6), so the sections don't make the bar taller.
+    // The tab pill's look at the bar's controls' height (the control padding, not
+    // the tab strip's 6), so the sections don't make the bar taller.
     let pill = |icon: Icon, label: String, to: u8| -> Element<'a, Action> {
         iced::widget::button(
             row![icon.widget().size(TEXT_BODY), text(label)]
                 .spacing(8)
                 .align_y(Alignment::Center),
         )
-        .padding([4.0, 14.0])
+        .padding([style::CONTROL_PADDING[0], 14.0])
         .style(widgets::pill_tab_style(section == to))
         .on_press(Action::SetMiscSection(to))
         .into()
