@@ -633,9 +633,15 @@ fn draw_cart_handle<'a>(made: Option<(u32, u32, image::Handle)>, size: (u32, u32
 /// The Brother screen's cards for slots that hold no Brother.
 const BROTHER_CARD_SIZE: (u32, u32) = (80, 48);
 
+/// Screen pixels per picture pixel for the Brother screen's cards on the
+/// Brother tab: 1 up to 150%, 2 from 175% (the owner's pick).
+fn brother_card_times() -> f32 {
+    if widgets::pixel_scale() >= 1.75 - 1e-3 { 2.0 } else { 1.0 }
+}
+
 /// An Opponent Noise slot's card for Noise `form`.
 pub(crate) fn opponent_card<'a>(cart: Option<&rom::Assets>, form: u8) -> Element<'a, Action> {
-    opponent_card_times(cart, form, 1.0)
+    opponent_card_times(cart, form, brother_card_times())
 }
 
 /// [`opponent_card`] at `times` screen pixels per picture pixel.
@@ -645,7 +651,7 @@ pub(crate) fn opponent_card_times<'a>(cart: Option<&rom::Assets>, form: u8, time
 
 /// The purple Rogue card of an empty slot while Mega Man has Rogue Noise.
 pub(crate) fn rogue_empty_card<'a>(cart: Option<&rom::Assets>) -> Element<'a, Action> {
-    cart_picture(cart, (30, 0), BROTHER_CARD_SIZE, |c| c.rogue_empty_card().cloned())
+    cart_picture_times(cart, (30, 0), BROTHER_CARD_SIZE, brother_card_times(), |c| c.rogue_empty_card().cloned())
 }
 
 /// Whether Mega Man has Rogue Noise: the Brother screen then shows the
@@ -656,7 +662,7 @@ fn rogue_player(save: &Save) -> bool {
 
 /// A server slot's ACCESS card.
 pub(crate) fn access_card<'a>(cart: Option<&rom::Assets>, server: u8) -> Element<'a, Action> {
-    access_card_times(cart, server, 1.0)
+    access_card_times(cart, server, brother_card_times())
 }
 
 /// [`access_card`] at `times` screen pixels per picture pixel.
