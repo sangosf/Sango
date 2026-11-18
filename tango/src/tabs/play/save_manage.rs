@@ -759,29 +759,21 @@ fn suggest_save_name(lang: &unic_langid::LanguageIdentifier, game: rom::GameRef,
     save::suggest_name(&game_name, label.as_deref())
 }
 
-/// Owned-ROM games in the selected family, ascending variant order —
-/// the candidate targets for creating a new save. Empty when no family
-/// is selected or no ROM is owned. Independent of the resolved game, so
-/// the new-save flow works even before any save exists in the family.
-/// When a patch is selected, variants it doesn't support are dropped
-/// (so their templates don't show) — creating a save under an active
-/// patch is a patch-specific flow.
+/// The target for creating a new save: the picked version (it is picked
+/// even before any save of it exists), when its ROM is owned and the
+/// selected patch, if any, supports it — creating a save under an
+/// active patch is a patch-specific flow. Empty otherwise.
 fn creation_games(loadout: &Selection, scanners: &Catalog) -> Vec<rom::GameRef> {
-    let Some(family) = loadout.family() else {
+    let Some(game) = loadout.game() else {
         return Vec::new();
     };
-    let patch_supported = loadout.patch_supported_games(scanners);
-    let roms = scanners.roms.read();
-    game::games_in_family(family)
-        .filter(|g| roms.contains_key(g))
-        .filter(|g| patch_supported.as_ref().map(|s| s.contains(g)).unwrap_or(true))
-        .collect()
+    let owned = scanners.roms.read().contains_key(&game);
+    let supported = loadout.patch_supports(scanners, game);
+    if owned && supported { vec![game] } else { Vec::new() }
 }
 
-/// Picker entries for the new-save dialog: every (owned-ROM variant ×
-/// template) across the selected family, patch-provided templates
-/// first. Each label is prefixed with the short variant tag (e.g.
-/// "Blue – Heat Guts") in all cases.
+/// Picker entries for the new-save dialog: the picked version's
+/// templates, patch-provided templates first.
 fn creation_template_options(
     lang: &unic_langid::LanguageIdentifier,
     loadout: &Selection,
@@ -814,25 +806,16 @@ fn template_label(lang: &unic_langid::LanguageIdentifier, family: &str, raw: &st
 
 /// One entry in the "new save" template pick_list: a concrete variant
 /// plus a raw template name, with a display label resolved via
-/// `game-<family>.save-<name>` (prefixed with the game name when the
-/// family has more than one owned variant). The value is `(variant,
-/// raw template name)` — the two together pick a unique creation
-/// target.
+/// `game-<family>.save-<name>`. No version tag: only the picked
+/// version's templates are offered. The value is `(variant, raw
+/// template name)` — the two together pick a unique creation target.
 fn save_template_choice(
     lang: &unic_langid::LanguageIdentifier,
     game: rom::GameRef,
     raw: &str,
 ) -> widgets::Choice<(rom::GameRef, String)> {
     let label = template_label(lang, game.family_and_variant().0, raw);
-    // Always prefix with the short variant tag (e.g. "Blue – Heat
-    // Guts"), even for single-owned-variant or single-variant
-    // families, so the picker reads consistently.
-    let display = format!(
-        "{} \u{2013} {}",
-        crate::library::game::variant_short_name(lang, game),
-        label
-    );
-    widgets::Choice::new((game, raw.to_string()), display)
+    widgets::Choice::new((game, raw.to_string()), label)
 }
 
 // ---------- "Commit to a match" CTA chrome ----------
