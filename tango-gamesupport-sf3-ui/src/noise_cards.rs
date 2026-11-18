@@ -681,11 +681,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
             caption_on_baseline(count_caption(lang, equipped.len())),
         ]))
-        .push(invert_tick(lang, state.noise_card_inverted));
-    // The presets left of Clear all, at the right edge (the owner's place).
-    let header = presets(lang, cart, edit)
-        .into_iter()
-        .fold(header, |header, part| header.push_end(part))
+        .push(invert_tick(lang, state.noise_card_inverted))
         .push_end(clear_all_button(lang, set(vec![])));
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![
