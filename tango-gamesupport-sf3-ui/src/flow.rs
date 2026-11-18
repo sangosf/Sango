@@ -480,3 +480,109 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Reserve<'_, Messa
             .overlay(&mut tree.children[0], child, renderer, viewport, translation)
     }
 }
+
+/// `content` (a shrinking pick list) laid out `trim` narrower than it
+/// asks for. A pick list counts its left padding twice in its width,
+/// leaving that much more room between its longest entry and its arrow
+/// than at its left; trimmed by the left padding, the room is even.
+pub fn trim<'a, Message: 'a>(content: impl Into<Element<'a, Message>>, trim: f32) -> Element<'a, Message> {
+    Element::new(Trim {
+        content: content.into(),
+        trim,
+    })
+}
+
+struct Trim<'a, Message> {
+    content: Element<'a, Message>,
+    trim: f32,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Trim<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+        let natural = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits).size();
+        let max = Size::new((natural.width - self.trim).max(0.0), limits.max().height);
+        let narrower = layout::Limits::new(limits.min(), max);
+        let node = self.content.as_widget_mut().layout(&mut tree.children[0], renderer, &narrower);
+        layout::Node::with_children(node.size(), vec![node])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.content
+                .as_widget()
+                .draw(&tree.children[0], renderer, theme, style, child, cursor, viewport);
+        }
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
+        if let Some(child) = layout.children().next() {
+            self.content.as_widget_mut().operate(&mut tree.children[0], child, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.content
+                .as_widget_mut()
+                .update(&mut tree.children[0], event, child, cursor, renderer, clipboard, shell, viewport);
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        layout.children().next().map_or_else(Default::default, |child| {
+            self.content.as_widget().mouse_interaction(&tree.children[0], child, cursor, viewport, renderer)
+        })
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        let child = layout.children().next()?;
+        self.content
+            .as_widget_mut()
+            .overlay(&mut tree.children[0], child, renderer, viewport, translation)
+    }
+}

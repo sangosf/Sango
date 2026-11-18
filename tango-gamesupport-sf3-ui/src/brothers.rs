@@ -1944,13 +1944,17 @@ fn card_server_input<'a>(
     }
     let choice = |s: u8| ServerChoice { server: s, label: server_level_label(lang, cart, s) };
     let choices: Vec<ServerChoice> = servers.into_iter().map(choice).collect();
-    pick_list(choices, Some(choice(server)), move |c: ServerChoice| {
-        Action::Game(Arc::new(SetBrotherServer(slot, c.server)))
-    })
-    .style(widgets::chunky_pick_list)
-    .padding(CARD_NOISE_PADDING)
-    .text_size(TEXT_CAPTION + 1.0)
-    .into()
+    // Without the room a pick list adds before its arrow (its left padding
+    // counted twice), so it clears the card's title at 175%.
+    crate::flow::trim(
+        pick_list(choices, Some(choice(server)), move |c: ServerChoice| {
+            Action::Game(Arc::new(SetBrotherServer(slot, c.server)))
+        })
+        .style(widgets::chunky_pick_list)
+        .padding(CARD_NOISE_PADDING)
+        .text_size(TEXT_CAPTION + 1.0),
+        CARD_NOISE_PADDING[1],
+    )
 }
 
 /// An Opponent Noise record's line in the picker: its name and Noise.
