@@ -4,8 +4,10 @@
 //! rest's `probe` (the part of it that can't wrap) doesn't fit, the end
 //! part goes below first (in its `below` form), then the droppable part;
 //! the rest moves to a line of its own only when it doesn't fit even
-//! then. The probe is laid out to be measured and never drawn; so is the
-//! end part's unused form.
+//! then. Below, the end part sits at the left of a line of its own, or
+//! in its `shared` form at the right of the dropped part's line when both
+//! fit. The probe is laid out to be measured and never drawn; so are the
+//! end part's unused forms.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, Widget};
@@ -14,7 +16,8 @@ use iced::{mouse, Element, Event, Length, Rectangle, Size, Vector};
 
 /// `head` then `dropped` then `rest`, `spacing` apart and `line_spacing`
 /// between lines, each line's parts centred on each other; `beside` at
-/// the right edge centred on all lines, or `below` on a line under them.
+/// the right edge centred on all lines, `below` on a line under them, or
+/// `shared` beside the dropped part under them.
 #[allow(clippy::too_many_arguments)]
 pub fn flow<'a, Message: 'a>(
     head: Vec<Element<'a, Message>>,
@@ -23,12 +26,13 @@ pub fn flow<'a, Message: 'a>(
     probe: Element<'a, Message>,
     beside: Element<'a, Message>,
     below: Element<'a, Message>,
+    shared: Element<'a, Message>,
     spacing: f32,
     line_spacing: f32,
 ) -> Element<'a, Message> {
     let heads = head.len();
     let mut items = head;
-    items.extend([dropped, rest, beside, below]);
+    items.extend([dropped, rest, beside, below, shared]);
     let hidden = vec![false; items.len()];
     Element::new(Flow {
         items,
@@ -42,7 +46,7 @@ pub fn flow<'a, Message: 'a>(
 
 struct Flow<'a, Message> {
     /// The head parts, then the dropped part, the rest, and the end
-    /// part's two forms.
+    /// part's three forms.
     items: Vec<Element<'a, Message>>,
     heads: usize,
     probe: Element<'a, Message>,
@@ -139,14 +143,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Flow<'_, Message>
             .layout(&mut tree.children[n], renderer, &loose)
             .size()
             .width;
-        let (dropped, rest, beside, below) = (self.heads, self.heads + 1, self.heads + 2, self.heads + 3);
+        let (dropped, rest, beside, below, shared) =
+            (self.heads, self.heads + 1, self.heads + 2, self.heads + 3, self.heads + 4);
         let beside_node = self.items[beside]
             .as_widget_mut()
             .layout(&mut tree.children[beside], renderer, &loose);
         let below_node = self.items[below]
             .as_widget_mut()
             .layout(&mut tree.children[below], renderer, &loose);
-        let (beside_size, below_size) = (beside_node.size(), below_node.size());
+        let shared_node = self.items[shared]
+            .as_widget_mut()
+            .layout(&mut tree.children[shared], renderer, &loose);
+        let (beside_size, below_size, shared_size) = (beside_node.size(), below_node.size(), shared_node.size());
         let all: Vec<usize> = (0..self.heads).chain([dropped, rest]).collect();
         let short: Vec<usize> = (0..self.heads).chain([rest]).collect();
         let right = |w: f32| (width - w).max(0.0);
@@ -163,7 +171,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Flow<'_, Message>
             }
             out[beside] = Some(beside_node.move_to((right(beside_size.width), (height - beside_size.height) / 2.0)));
             out[below] = Some(below_node);
+            out[shared] = Some(shared_node);
             hidden[below] = true;
+            hidden[shared] = true;
         } else {
             out[beside] = Some(beside_node);
             hidden[beside] = true;
@@ -190,19 +200,25 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Flow<'_, Message>
                     .as_widget_mut()
                     .layout(&mut tree.children[dropped], renderer, &loose);
                 let size = node.size();
-                if size.width + self.spacing + below_size.width <= width {
-                    let line = size.height.max(below_size.height);
+                if size.width + self.spacing + shared_size.width <= width {
+                    let line = size.height.max(shared_size.height);
                     out[dropped] = Some(node.move_to((0.0, y + (line - size.height) / 2.0)));
-                    out[below] = Some(below_node.move_to((right(below_size.width), y + (line - below_size.height) / 2.0)));
+                    out[shared] = Some(shared_node.move_to((right(shared_size.width), y + (line - shared_size.height) / 2.0)));
+                    out[below] = Some(below_node);
+                    hidden[below] = true;
                     y += line;
                 } else {
                     out[dropped] = Some(node.move_to((0.0, y)));
                     y += size.height + self.line_spacing;
-                    out[below] = Some(below_node.move_to((right(below_size.width), y)));
+                    out[below] = Some(below_node.move_to((0.0, y)));
+                    out[shared] = Some(shared_node);
+                    hidden[shared] = true;
                     y += below_size.height;
                 }
             } else {
-                out[below] = Some(below_node.move_to((right(below_size.width), y)));
+                out[below] = Some(below_node.move_to((0.0, y)));
+                out[shared] = Some(shared_node);
+                hidden[shared] = true;
                 y += below_size.height;
             }
             height = y;

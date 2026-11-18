@@ -494,9 +494,9 @@ fn profile_panel<'a>(
     // As wide in both modes, so the pens editing adds don't squeeze the
     // Mega Weapon onto another line.
     let hp = crate::flow::reserve(hp_of(editing), hp_of(!editing), true);
-    // On a line of their own below the others: each label, then its
-    // number big, its pen under the number while editing, so editing only
-    // makes the line taller (the owner's layout).
+    // On a line of their own below the others, at its left: each label,
+    // then its number big, its pen under the number while editing, so
+    // editing only makes the line taller (the owner's layout).
     let hp_line_of = |editing: bool| -> Element<'a, Action> {
         let part = |label: String, number: String, pen: Element<'a, Action>| -> Element<'a, Action> {
             let size = TEXT_BODY + 8.0;
@@ -520,7 +520,53 @@ fn profile_panel<'a>(
         .align_y(Alignment::Start)
         .into()
     };
-    let hp_line = crate::flow::reserve(hp_line_of(editing), hp_line_of(!editing), true);
+    let hp_line = crate::flow::reserve(hp_line_of(editing), hp_line_of(!editing), false);
+    // Beside the Mega/Giga and Support part: each number big after its
+    // label, the label a button with a small pen before it while editing
+    // (the owner's layout), so editing adds little width.
+    let hp_shared_of = |editing: bool| -> Element<'a, Action> {
+        let part = |label: Element<'a, Action>, number: String| -> Element<'a, Action> {
+            row![label, text(number).size(TEXT_BODY + 8.0)]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        let max_hp_label: Element<'a, Action> = if editing {
+            iced::widget::tooltip(
+                iced::widget::button(
+                    row![
+                        lucide_icons::Icon::Pencil.widget().size(TEXT_CAPTION),
+                        text(t!(lang, "sf3-overview-max-hp")).size(TEXT_CAPTION)
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                )
+                .on_press(Action::OverviewHpMemory(true))
+                .padding([0.0, 4.0])
+                .style(widgets::neutral),
+                container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
+                    .padding(6)
+                    .style(tooltip_style),
+                iced::widget::tooltip::Position::Bottom,
+            )
+            .into()
+        } else {
+            caption(t!(lang, "sf3-overview-max-hp"))
+        };
+        let link_power_label = if editing {
+            crate::link_power::open_button_labelled(lang, t!(lang, "sf3-link-power-title"))
+        } else {
+            caption(t!(lang, "sf3-link-power-title"))
+        };
+        row![
+            part(max_hp_label, param.max_hp.to_string()),
+            part(link_power_label, save.computed_link_power().to_string()),
+        ]
+        .spacing(24)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let hp_shared = crate::flow::reserve(hp_shared_of(editing), hp_shared_of(!editing), true);
     // One line: face, name, Noise and version; the Mega and Giga limits
     // and the Support card; the Mega Weapon; max HP and Link Power at the
     // end.
@@ -605,6 +651,7 @@ fn profile_panel<'a>(
             weapon_body(lang, loaded, save, cart, false, false),
             hp,
             hp_line,
+            hp_shared,
             16.0,
             10.0,
         ),
