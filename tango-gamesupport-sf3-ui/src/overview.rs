@@ -521,7 +521,8 @@ fn profile_panel<'a>(
                 crate::link_power::open_button(lang, TEXT_BODY, style::CONTROL_PADDING),
             ),
         ]
-        .spacing(24)
+        // 16 apart, not 24 (the owner's pick), so the Weapon centres more often.
+        .spacing(16)
         .align_y(Alignment::Center)
         .into()
     };
