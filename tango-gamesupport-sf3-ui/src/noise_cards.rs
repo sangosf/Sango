@@ -390,7 +390,7 @@ pub(crate) fn presets<'a>(
     .text_size(TEXT_BODY)
     .style(widgets::chunky_pick_list);
     let mut parts: Vec<Element<'a, Action>> = vec![row![
-        text(t!(lang, "noise-card-presets")).size(TEXT_CAPTION).style(muted_text_style),
+        text(t!(lang, "noise-card-presets")).size(TEXT_BODY),
         picker,
     ]
     .spacing(8)
