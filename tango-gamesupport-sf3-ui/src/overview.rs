@@ -552,33 +552,31 @@ fn profile_panel<'a>(
     }
     container(
         // The parts wrap onto another line when they don't fit side by
-        // side, nothing shrunk; max HP and Link Power stay at the end.
-        // The Weapon takes the rest of its line, its description wrapping
-        // there; it moves down only when its name and levels don't fit.
-        row![
-            crate::flow::flow(
-                vec![
-                    // Editing, his own form, as the picker has it.
-                    brothers::art(
-                        Some(cart),
-                        Art::Portrait,
-                        if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
-                        player_portrait_times(),
-                    ),
-                    lines,
-                    limits.into(),
-                ],
-                weapon_body(lang, loaded, save, cart, editing, true),
-                // The least it needs, as in view mode, so editing never
-                // moves it down.
-                weapon_body(lang, loaded, save, cart, false, false),
-                16.0,
-                10.0,
-            ),
-            hp,
-        ]
-        .spacing(16)
-        .align_y(Alignment::Center),
+        // side, nothing shrunk. The Weapon takes the rest of its line, its
+        // description wrapping there. Max HP and Link Power stay at the
+        // right edge, going below the others first when the Weapon's least
+        // doesn't fit beside them; the Weapon moves down only when it
+        // doesn't fit even without them.
+        crate::flow::flow(
+            vec![
+                // Editing, his own form, as the picker has it.
+                brothers::art(
+                    Some(cart),
+                    Art::Portrait,
+                    if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
+                    player_portrait_times(),
+                ),
+                lines,
+                limits.into(),
+            ],
+            weapon_body(lang, loaded, save, cart, editing, true),
+            // The least it needs, as in view mode, so editing never
+            // moves it down.
+            weapon_body(lang, loaded, save, cart, false, false),
+            Some(hp),
+            16.0,
+            10.0,
+        ),
     )
     .width(Fill)
     .padding([10, 12])
