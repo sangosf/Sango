@@ -495,18 +495,17 @@ fn profile_panel<'a>(
     // Mega Weapon onto another line.
     let hp = crate::flow::reserve(hp_of(editing), hp_of(!editing), true);
     // On a line of their own below the others, at its left: each label,
-    // then its number big, its pen under the number while editing, so
-    // editing only makes the line taller (the owner's layout).
+    // then its number big, then its pen while editing (the owner's
+    // layout).
     let hp_line_of = |editing: bool| -> Element<'a, Action> {
         let part = |label: String, number: String, pen: Element<'a, Action>| -> Element<'a, Action> {
-            let size = TEXT_BODY + 8.0;
-            // The label centred on the number's line, not on the pen.
-            let label = container(caption(label)).height(Length::Fixed(size * 1.3)).align_y(Alignment::Center);
-            let mut number = column![text(number).size(size)].spacing(2).align_x(Alignment::Center);
+            let mut part = row![caption(label), text(number).size(TEXT_BODY + 8.0)]
+                .spacing(8)
+                .align_y(Alignment::Center);
             if editing {
-                number = number.push(pen);
+                part = part.push(pen);
             }
-            row![label, number].spacing(8).align_y(Alignment::Start).into()
+            part.into()
         };
         row![
             part(t!(lang, "sf3-overview-max-hp"), param.max_hp.to_string(), hp_pen().into()),
@@ -517,7 +516,7 @@ fn profile_panel<'a>(
             ),
         ]
         .spacing(24)
-        .align_y(Alignment::Start)
+        .align_y(Alignment::Center)
         .into()
     };
     let hp_line = crate::flow::reserve(hp_line_of(editing), hp_line_of(!editing), false);
