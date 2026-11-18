@@ -209,21 +209,14 @@ impl GameSaveEditor for Ui {
                 t!(lang, "sf3-purposes-turned-on-tip"),
                 |on| Action::Game(std::sync::Arc::new(SetPurposesOn(on))),
             ),
-            // The "Turned On" tick and, while editing, the presets.
-            (Some(save), Some(Tab::NoiseCards)) => sv::wrap_bar()
-                .spacing(12.0)
-                .push(folders::switch_control(
-                    t!(lang, "sf3-turned-on"),
-                    save.noise_cards_on(),
-                    editing,
-                    t!(lang, "sf3-noise-cards-turned-on-tip"),
-                    |on| Action::Game(std::sync::Arc::new(SetNoiseCardsOn(on))),
-                ))
-                .extend(match (abilities::cart_of(loaded), state.editing.as_ref()) {
-                    (Some(cart), Some(edit)) if editing => noise_cards::presets(lang, cart, edit),
-                    _ => vec![],
-                })
-                .into(),
+            // The "Turned On" tick (the presets are in the editor's header).
+            (Some(save), Some(Tab::NoiseCards)) => folders::switch_control(
+                t!(lang, "sf3-turned-on"),
+                save.noise_cards_on(),
+                editing,
+                t!(lang, "sf3-noise-cards-turned-on-tip"),
+                |on| Action::Game(std::sync::Arc::new(SetNoiseCardsOn(on))),
+            ),
             (Some(save), Some(Tab::WhiteCards)) => folders::switch_control(
                 t!(lang, "sf3-player-white-card-turned-on"),
                 save.player_white_card_on(),
