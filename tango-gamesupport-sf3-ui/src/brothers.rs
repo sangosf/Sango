@@ -171,10 +171,10 @@ fn card_height() -> f32 {
 
 /// The `times` [`art`] draws a large Noise face at (the Brother tab's,
 /// Mega Man's on the Overview): the smallest whole multiple of its pixels
-/// at least as big as at 100%, but 3 from 200% (the owner's pick).
+/// at least as big as at 100%, but 3 from 175% (the owner's pick).
 pub(crate) fn portrait_times() -> f32 {
     let scale = widgets::pixel_scale();
-    let times = if scale >= 2.0 - 1e-3 { 3.0 } else { (scale - 1e-3).ceil().max(1.0) };
+    let times = if scale >= 1.75 - 1e-3 { 3.0 } else { (scale - 1e-3).ceil().max(1.0) };
     times / scale
 }
 /// The width of a page's field labels, and of its text fields.

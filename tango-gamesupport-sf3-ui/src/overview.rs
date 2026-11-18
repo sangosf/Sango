@@ -651,7 +651,7 @@ fn profile_panel<'a>(
                     Some(cart),
                     Art::Portrait,
                     if editing { save.profile_noise(0) } else { brothers::shown_noise(save, 0) },
-                    player_portrait_times(),
+                    brothers::portrait_times(),
                 ),
                 lines,
             ],
@@ -671,14 +671,6 @@ fn profile_panel<'a>(
     .padding([10, 12])
     .style(widgets::pane)
     .into()
-}
-
-/// The `times` [`brothers::art`] draws Mega Man's face at in the Param
-/// box: as the Brother tab's faces (1x at 100%, 2x from 125%), but 3x
-/// from 175% (the owner's pick).
-fn player_portrait_times() -> f32 {
-    let scale = widgets::pixel_scale();
-    if scale >= 1.75 - 1e-3 { 3.0 / scale } else { brothers::portrait_times() }
 }
 
 /// One of the Param box's ability lines: its name, gray when it is the
