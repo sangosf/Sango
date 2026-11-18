@@ -523,10 +523,16 @@ fn profile_panel<'a>(
     // Beside the Mega/Giga and Support part: each number big after its
     // label, the label a button with a small pen before it while editing
     // (the owner's layout), so editing adds little width.
+    // While editing, the gaps shrink by what the buttons add (4 px of
+    // padding after a label; padding, pen and 4 px before Link Power's), so
+    // every label and number stays where view mode has it and only MAX
+    // HP's pen sticks out on the left; view mode keeps room for it there.
+    let (label_gap, part_gap) = (8.0, 24.0);
+    let button_pre = 4.0 + TEXT_CAPTION + 4.0;
     let hp_shared_of = |editing: bool| -> Element<'a, Action> {
         let part = |label: Element<'a, Action>, number: String| -> Element<'a, Action> {
             row![label, text(number).size(TEXT_BODY + 8.0)]
-                .spacing(8)
+                .spacing(if editing { label_gap - 4.0 } else { label_gap })
                 .align_y(Alignment::Center)
                 .into()
         };
@@ -561,7 +567,7 @@ fn profile_panel<'a>(
             part(max_hp_label, param.max_hp.to_string()),
             part(link_power_label, save.computed_link_power().to_string()),
         ]
-        .spacing(24)
+        .spacing(if editing { (part_gap - button_pre).max(0.0) } else { part_gap })
         .align_y(Alignment::Center)
         .into()
     };
