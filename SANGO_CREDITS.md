@@ -1,12 +1,12 @@
-[Sango](https://TBA) would not be a reality without the work of the many people who have helped make this possible.
+[Sango](https://TBA) would not be a reality without the work of the many people who have (directly or indirectly) helped make this possible.
 
 ## Development
 
 - Emulation: [Arisotura](https://github.com/Arisotura) (melonDS)
-- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RNR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)
-- 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RNR3)
+- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)
+- 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Build presets: TBA
-- Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RNR3)
+- Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - [Countless open source projects](https://tango.n1gp.net/licenses) (need to change this, this page is outdated, might as well make our own)
 
@@ -28,4 +28,4 @@
 
 Thank you all for keeping this series alive throughout the years and for making this project possible.
 
-And last but not least, everyone that made what this project is based on possible, multiple things here apply to varying extents:
+And last but not least, everyone that helped make what this project is based on possible, multiple entries here are applicable for [Sango](https://TBA) to varying extents:
