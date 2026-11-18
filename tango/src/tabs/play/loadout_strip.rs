@@ -590,7 +590,7 @@ fn game_version_picker<'a>(
             lines,
             selected,
             t!(lang, "play-no-version"),
-            size.unwrap_or(0.0),
+            iced::Size::new(size.unwrap_or(0.0), size.unwrap_or(0.0)),
             STRIP_PADDING,
         ))
         .width(Length::FillPortion(2))
@@ -614,15 +614,16 @@ pub fn save_picker<'a>(
     // nothing on this axis.
     let patch_supported = loadout.patch_supported_games(scanners);
     // Each save leads with what the game draws for it (Star Force 3: the
-    // symbol of Mega Man's Noise form), in the file it plays.
-    let (size, side) = save_icon_size();
+    // card with the most copies in its equipped folder), in the file it
+    // plays.
+    let (size, height) = save_icon_size();
     let icon = |o: &SaveOption| {
         let id = {
             let saves = scanners.saves.read();
             let save = &saves.get(&o.game)?.iter().find(|s| s.path == o.path)?.save;
             save.picker_icon_id(picked_file(config, &o.path, save.as_ref()))?
         };
-        save_icon(id, side)
+        save_icon(id, height)
     };
     let selected = loadout
         .save()
@@ -653,52 +654,49 @@ fn picked_file(config: &config::Config, path: &std::path::Path, save: &dyn tango
         .unwrap_or_else(|| save.selected_file())
 }
 
-/// A save row's picture's square, in logical pixels and in screen
-/// pixels: the pictures' own square (the same for all of them) at the
-/// largest whole multiple that fits the save picker with 2 screen pixels
-/// clear above and below, so it stays sharp; scaled down only where even
-/// one screen pixel per picture pixel doesn't fit.
-fn save_icon_size() -> (f32, u32) {
+/// The pictures save rows lead with: Star Force 3's Battle Card list
+/// icons, the folder rows'.
+const SAVE_ICON: (u32, u32) = (36, 27);
+
+/// A save row's picture's size in logical pixels, and its height in
+/// screen pixels: [`SAVE_ICON`] at the largest whole multiple that fits
+/// the save picker with 2 screen pixels clear above and below, so it
+/// stays sharp; scaled down only where even one screen pixel per
+/// picture pixel doesn't fit.
+fn save_icon_size() -> (iced::Size, u32) {
     let scale = widgets::pixel_scale();
+    let (w, h) = SAVE_ICON;
     let room = (STRIP_PICKER_HEIGHT * scale - 4.0).floor().max(1.0) as u32;
-    let own = tango_library::rom::save_picker_icon(0).map(|(w, h, _)| w.max(h)).unwrap_or(room).max(1);
-    let side = if room >= own { room / own * own } else { room };
-    (side as f32 / scale, side)
+    let height = if room >= h { room / h * h } else { room };
+    let width = (w as f32 * height as f32 / h as f32).round();
+    (iced::Size::new(width / scale, height as f32 / scale), height)
 }
 
-/// Picture `id` (see `tango_library::rom::save_picker_icon`) in a
-/// transparent square for `side` screen pixels: scaled down smoothly
-/// below its own size, kept at its own size above it (the field draws
-/// it larger, pixel for pixel, see [`save_icon_size`]). Made once per
-/// picture and size and kept (iced uploads an image once per handle).
-fn save_icon(id: u32, side: u32) -> Option<iced::widget::image::Handle> {
+/// Picture `id` (see `tango_library::rom::save_picker_icon`) for
+/// `height` screen pixels: scaled down smoothly below its own height,
+/// kept at its own size above it (the field draws it larger, pixel for
+/// pixel, see [`save_icon_size`]). Made once per picture and height and
+/// kept (iced uploads an image once per handle).
+fn save_icon(id: u32, height: u32) -> Option<iced::widget::image::Handle> {
     static HANDLES: std::sync::LazyLock<
-        std::sync::Mutex<std::collections::HashMap<(u32, u32), Option<iced::widget::image::Handle>>>,
+        std::sync::Mutex<std::collections::HashMap<(u32, u32), iced::widget::image::Handle>>,
     > = std::sync::LazyLock::new(Default::default);
     let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(handle) = handles.get(&(id, side)) {
-        return handle.clone();
+    if let Some(handle) = handles.get(&(id, height)) {
+        return Some(handle.clone());
     }
-    let handle = (|| {
-        let (w, h, pixels) = tango_library::rom::save_picker_icon(id)?;
-        let picture = image::RgbaImage::from_raw(w, h, pixels)?;
-        let square = w.max(h);
-        let mut padded = image::RgbaImage::new(square, square);
-        image::imageops::overlay(&mut padded, &picture, ((square - w) / 2) as i64, ((square - h) / 2) as i64);
-        let padded = if side < square {
-            image::imageops::resize(&padded, side, side, image::imageops::FilterType::Lanczos3)
-        } else {
-            padded
-        };
-        let (pw, ph) = padded.dimensions();
-        Some(iced::widget::image::Handle::from_rgba(pw, ph, padded.into_raw()))
-    })();
+    let (w, h, pixels) = tango_library::rom::save_picker_icon(id)?;
+    let mut picture = image::RgbaImage::from_raw(w, h, pixels)?;
+    if height < h {
+        let width = (w as f32 * height as f32 / h as f32).round().max(1.0) as u32;
+        picture = image::imageops::resize(&picture, width, height, image::imageops::FilterType::Lanczos3);
+    }
+    let (pw, ph) = picture.dimensions();
+    let handle = iced::widget::image::Handle::from_rgba(pw, ph, picture.into_raw());
     // A miss isn't kept: the ROM scan that brings the pictures may not
     // have landed yet.
-    if handle.is_some() {
-        handles.insert((id, side), handle.clone());
-    }
-    handle
+    handles.insert((id, height), handle.clone());
+    Some(handle)
 }
 
 /// A game's DS cartridge banner icon, from its scanned ROM; `None` for a

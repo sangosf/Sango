@@ -671,13 +671,22 @@ pub fn version_icon(rom: &[u8]) -> Option<(Version, image::RgbaImage)> {
     Some((version, tango_gamesupport_common_dataview::nds::banner_icon(rom)?))
 }
 
-/// An SF3 cart's Noise symbols by form (None, Libra, ... Rogue): the
-/// symbol the Brother page draws right of the face
-/// ([`NoiseArt::symbol`]), cut to the part that isn't transparent, as
-/// that page does. Read without building the whole [`Assets`]. None for
-/// a cart that isn't a supported SF3 one, or whose symbols don't all
-/// read.
-pub fn noise_symbols(rom: &[u8]) -> Option<Vec<image::RgbaImage>> {
+/// What the save picker needs from an SF3 cart to lead each save's row
+/// with a card of its folder ([`crate::picker_cards`]).
+pub struct PickerCards {
+    /// Each card's element (0 none, 1 fire, 2 aqua, 3 elec, 4 wood) and
+    /// list icon (36x27, the folder rows'), by card ID; `None` for an ID
+    /// with no card or no picture.
+    pub cards: Vec<Option<(u8, image::RgbaImage)>>,
+    /// The White Card sets' four cards, by set number.
+    pub white_cards: Vec<[u16; 4]>,
+}
+
+/// [`PickerCards`] from an SF3 cart. Builds the whole [`Assets`] once and
+/// keeps only that (which also loads [`archive_table`]). None for a cart
+/// that isn't a supported SF3 one.
+pub fn picker_cards(rom: &[u8]) -> Option<PickerCards> {
+    use tango_gamesupport_common_dataview::rom::Assets as _;
     let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
         b"CRRE" => &CRRE_00,
         b"CRBE" => &CRBE_00,
@@ -685,26 +694,14 @@ pub fn noise_symbols(rom: &[u8]) -> Option<Vec<image::RgbaImage>> {
         b"CRBJ" => &CRBJ_01,
         _ => return None,
     };
-    let cart = nds::Cart::new(rom.to_vec());
-    let (subscreen, _, symbols_entry) = offsets.noise_art;
-    let symbols_file = archive_entry(cart.file(subscreen), symbols_entry)?;
-    (0..NUM_NOISE_FORMS)
-        .map(|form| Some(opaque_part(&menu_sprite(&symbols_file, NOISE_SYMBOL_FRAMES[form], 0)?)))
-        .collect()
-}
-
-/// The part of `picture` that isn't transparent (all of it when none is).
-pub fn opaque_part(picture: &image::RgbaImage) -> image::RgbaImage {
-    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
-    for (x, y, p) in picture.enumerate_pixels() {
-        if p.0[3] != 0 {
-            (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
-        }
-    }
-    if left >= right {
-        return picture.clone();
-    }
-    image::imageops::crop_imm(picture, left, top, right - left, bottom - top).to_image()
+    let assets = Assets::new(offsets, rom.to_vec());
+    let cards = (0..assets.num_chips())
+        .map(|id| Some((assets.raw(id)?[0] >> 2 & 0x7, assets.pictures(id)?.1.clone())))
+        .collect();
+    Some(PickerCards {
+        cards,
+        white_cards: assets.white_cards.clone(),
+    })
 }
 
 /// The list icon: the picture at half size, 36 px wide (36x27 for the
@@ -1993,22 +1990,18 @@ mod tests {
         assert_eq!(check_purposes(&assets)[7], "UltmteGuardMstr");
     }
 
-    /// The save picker's Noise symbols ([`noise_symbols`]) are the
-    /// Brother page's, in every cart.
+    /// The save picker's card table ([`picker_cards`]) reads in every
+    /// cart, with the folder rows' icons.
     #[test]
     #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
-    fn save_picker_symbols_are_the_brother_pages() {
-        for (offsets, var) in
-            [(&CRRE_00, "SF3_ROM"), (&CRBE_00, "SF3_ROM_BA_US"), (&CRRJ_01, "SF3_ROM_RJ_JP"), (&CRBJ_01, "SF3_ROM_BA_JP")]
-        {
+    fn save_picker_cards_read() {
+        for var in ["SF3_ROM", "SF3_ROM_BA_US", "SF3_ROM_RJ_JP", "SF3_ROM_BA_JP"] {
             let rom = std::fs::read(std::env::var(var).unwrap()).unwrap();
-            let symbols = noise_symbols(&rom).unwrap();
-            let assets = Assets::new(offsets, rom);
-            assert_eq!(symbols.len(), NUM_NOISE_FORMS);
-            for (form, symbol) in symbols.iter().enumerate() {
-                assert_eq!(*symbol, opaque_part(&assets.noise_art(form).unwrap().symbol), "{var} form {form}");
-                eprintln!("{var} form {form}: {:?}", symbol.dimensions());
-            }
+            let cards = picker_cards(&rom).unwrap();
+            let with_art = cards.cards.iter().flatten().count();
+            assert_eq!(cards.cards[1].as_ref().unwrap().1.dimensions(), (36, 27));
+            assert!(cards.white_cards.len() > 1);
+            eprintln!("{var}: {with_art} cards with art of {}", cards.cards.len());
         }
     }
 

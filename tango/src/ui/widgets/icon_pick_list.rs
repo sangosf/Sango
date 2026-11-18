@@ -38,28 +38,28 @@ impl std::fmt::Display for Blank {
     }
 }
 
-/// A picture `size` logical pixels square, centred on the line, or the
+/// A picture `size` logical pixels (width, height), centred on the line, or the
 /// width of one when there is no picture but other lines have one. It
 /// takes (almost) no height in the line: it reaches over the padding
 /// instead of making the field and the menu rows thicker than the other
 /// pickers. One pixel, not zero: a row draws only the children whose
 /// bounds meet the viewport, and an empty rectangle meets nothing.
-fn icon_cell<'a, M: 'a>(icon: Option<image::Handle>, size: Option<f32>) -> Option<Element<'a, M>> {
+fn icon_cell<'a, M: 'a>(icon: Option<image::Handle>, size: Option<Size>) -> Option<Element<'a, M>> {
     Some(Element::new(IconCell { handle: icon, size: size? }))
 }
 
 struct IconCell {
     handle: Option<image::Handle>,
-    size: f32,
+    size: Size,
 }
 
 impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(self.size), Length::Shrink)
+        Size::new(Length::Fixed(self.size.width), Length::Shrink)
     }
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, _limits: &layout::Limits) -> layout::Node {
-        layout::Node::new(Size::new(self.size, 1.0))
+        layout::Node::new(Size::new(self.size.width, 1.0))
     }
 
     fn draw(
@@ -78,7 +78,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
         };
         let at = layout.bounds();
         let centre = at.y + at.height / 2.0;
-        let bounds = Rectangle::new(Point::new(at.x, centre - self.size / 2.0), Size::new(self.size, self.size));
+        let bounds = Rectangle::new(Point::new(at.x, centre - self.size.height / 2.0), self.size);
         renderer.draw_image(
             iced::advanced::image::Image {
                 handle: handle.clone(),
@@ -94,7 +94,7 @@ impl<M> Widget<M, iced::Theme, iced::Renderer> for IconCell {
     }
 }
 
-fn line_content<'a, M: 'a>(icon: Option<image::Handle>, label: String, icon_size: Option<f32>, muted: bool) -> Element<'a, M> {
+fn line_content<'a, M: 'a>(icon: Option<image::Handle>, label: String, icon_size: Option<Size>, muted: bool) -> Element<'a, M> {
     let mut label = text(label).size(crate::ui::style::TEXT_BODY).wrapping(text::Wrapping::None);
     if muted {
         label = label.style(super::muted_text_style);
@@ -114,7 +114,7 @@ pub fn icon_pick_list<'a, M: Clone + 'a>(
     lines: Vec<Line<M>>,
     selected: Option<(Option<image::Handle>, String)>,
     placeholder: String,
-    icon_size: f32,
+    icon_size: Size,
     padding: [f32; 2],
 ) -> Element<'a, M> {
     let any_icon = lines.iter().any(|l| l.icon.is_some()) || selected.as_ref().is_some_and(|(i, _)| i.is_some());

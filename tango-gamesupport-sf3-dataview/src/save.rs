@@ -1912,6 +1912,58 @@ impl Save {
     }
 
     /// A profile's Noise form (0 none, 1 Libra ... 11 Rogue).
+    /// The card a file (`data`, its `gSaveData`) leads with in the save
+    /// picker: the one with the most copies in the equipped folder (a
+    /// Transformation Archive's cards when it holds one), Mega Man's own
+    /// White Cards counted in while they're switched on. A tie goes to
+    /// the first such card whose element is one Mega Man's Noise form
+    /// powers up (Libra Fire and Aqua, Corvus, Taurus Fire, Cancer,
+    /// Virgo Aqua, Gemini, Crown Elec, Ophiuca, Wolf Wood; the others
+    /// none), else to the first of them in the folder. None for an empty
+    /// folder.
+    pub fn lead_card(data: &[u8], cards: &rom::PickerCards) -> Option<u16> {
+        let folder = match *data.get(EQUIPPED_FOLDER)? as usize {
+            folder if folder < NUM_FOLDERS => folder,
+            _ => 0,
+        };
+        let archive = (folder < NUM_ARCHIVE_FOLDERS)
+            .then(|| u16_at(data, FOLDER_ENTRIES + folder * 4 + 2))
+            .and_then(|id| rom::archive_table().iter().find(|a| a.id == id));
+        let mut ids: Vec<u16> = match archive {
+            Some(archive) => archive.cards.to_vec(),
+            None => (0..FOLDER_SIZE)
+                .map(|slot| u16_at(data, FOLDERS + folder * FOLDER_STRIDE + FOLDER_CARDS + slot * 2))
+                .collect(),
+        };
+        if *data.get(WHITE_CARD_ON)? != 0 {
+            let set = *data.get(Self::profile(0) + PROFILE_WHITE_CARD)? as usize;
+            ids.extend(cards.white_cards.get(set).into_iter().flatten());
+        }
+        // Copies by card, in the order each card first shows up.
+        let mut counts: Vec<(u16, usize)> = Vec::new();
+        for id in ids.into_iter().filter(|&id| id != 0 && id != 0xffff) {
+            match counts.iter_mut().find(|(c, _)| *c == id) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((id, 1)),
+            }
+        }
+        let most = counts.iter().map(|&(_, n)| n).max()?;
+        let tied: Vec<u16> = counts.iter().filter(|&&(_, n)| n == most).map(|&(id, _)| id).collect();
+        let elements: &[u8] = match data.get(Self::profile(0) + PROFILE_NOISE)? {
+            1 => &[1, 2],
+            2 | 7 => &[1],
+            3 | 8 => &[2],
+            4 | 9 => &[3],
+            5 | 10 => &[4],
+            _ => &[],
+        };
+        let element = |id: u16| cards.cards.get(id as usize).and_then(|c| c.as_ref()).map(|(e, _)| *e);
+        tied.iter()
+            .copied()
+            .find(|&id| element(id).is_some_and(|e| elements.contains(&e)))
+            .or_else(|| tied.first().copied())
+    }
+
     pub fn profile_noise(&self, profile: usize) -> u8 {
         self.data[Self::profile(profile) + PROFILE_NOISE]
     }
@@ -3066,16 +3118,16 @@ impl save::Save for Save {
         true
     }
 
-    /// Mega Man's Noise form in `file`: the save picker draws its symbol
-    /// ([`crate::noise_symbols::symbol`]).
+    /// The card `file` leads with in the save picker
+    /// ([`Save::lead_card`]).
     fn picker_icon_id(&self, file: usize) -> Option<u32> {
-        let at = Self::profile(0) + PROFILE_NOISE;
-        let form = if file == self.file {
-            *self.data.get(at)?
+        let cards = crate::picker_cards::cards()?;
+        let card = if file == self.file {
+            Save::lead_card(&self.data, &cards)
         } else {
-            *read_file(&self.flash, file)?.0.get(at)?
+            Save::lead_card(&read_file(&self.flash, file)?.0, &cards)
         };
-        Some(form as u32)
+        card.map(u32::from)
     }
 
     /// The dump as loaded, made the other version's ([`convert_version`]).
@@ -3402,6 +3454,35 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
 mod tests {
     use super::*;
     use tango_gamesupport_common_dataview::save::Save as _;
+
+    /// The card every SF3 save in `SF3_SAVES_DIR` leads with in the save
+    /// picker, each file, against the cart in `SF3_ROM` (printed; a save
+    /// with cards in its equipped folder must lead with one).
+    #[test]
+    #[ignore = "needs SF3_ROM and SF3_SAVES_DIR"]
+    fn lead_cards_of_real_saves() {
+        use tango_gamesupport_common_dataview::rom::Assets as _;
+        let rom = std::fs::read(std::env::var("SF3_ROM").unwrap()).unwrap();
+        let cards = rom::picker_cards(&rom).unwrap();
+        let assets = rom::Assets::new(&rom::CRRE_00, rom);
+        for entry in std::fs::read_dir(std::env::var("SF3_SAVES_DIR").unwrap()).unwrap() {
+            let path = entry.unwrap().path();
+            let Ok(save) = Save::new(&std::fs::read(&path).unwrap()) else { continue };
+            for file in 0..FILE_REGIONS.len() {
+                let Some((data, _)) = read_file(&save.flash, file) else { continue };
+                let lead = Save::lead_card(&data, &cards);
+                let name = lead.and_then(|id| assets.chip(id as usize)?.name());
+                eprintln!(
+                    "{} DATA0{}: noise {} -> {:?} {:?}",
+                    path.file_name().unwrap().to_string_lossy(),
+                    file + 1,
+                    data[Save::profile(0) + PROFILE_NOISE],
+                    lead.map(|id| format!("{id:#x}")),
+                    name
+                );
+            }
+        }
+    }
 
     #[test]
     fn text_chars_round_trip() {
