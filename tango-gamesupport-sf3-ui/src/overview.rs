@@ -443,20 +443,23 @@ fn profile_panel<'a>(
     // after them.
     let lines = crate::flow::reserve(lines_of(editing), lines_of(!editing), false);
     // While editing, a pen left of MAX HP opens the HP Memory screen.
+    let hp_pen = || {
+        iced::widget::tooltip(
+            iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
+                .on_press(Action::OverviewHpMemory(true))
+                .padding(style::CONTROL_PADDING)
+                .style(widgets::neutral),
+            container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
+                .padding(6)
+                .style(tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        )
+    };
     let hp_of = |editing: bool| -> Element<'a, Action> {
         let max_hp = text(param.max_hp.to_string()).size(TEXT_BODY + 8.0);
         let max_hp: Element<'a, Action> = if editing {
             row![
-                iced::widget::tooltip(
-                    iced::widget::button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
-                        .on_press(Action::OverviewHpMemory(true))
-                        .padding(style::CONTROL_PADDING)
-                        .style(widgets::neutral),
-                    container(text(t!(lang, "sf3-overview-hp-memory-edit")).size(TEXT_CAPTION))
-                        .padding(6)
-                        .style(tooltip_style),
-                    iced::widget::tooltip::Position::Bottom,
-                ),
+                hp_pen(),
                 max_hp,
             ]
             .spacing(8)
@@ -491,6 +494,26 @@ fn profile_panel<'a>(
     // As wide in both modes, so the pens editing adds don't squeeze the
     // Mega Weapon onto another line.
     let hp = crate::flow::reserve(hp_of(editing), hp_of(!editing), true);
+    // On a line of their own below the others: each label, its number
+    // big, then its pen while editing (the owner's layout).
+    let hp_line_of = |editing: bool| -> Element<'a, Action> {
+        let big = |n: String| text(n).size(TEXT_BODY + 8.0);
+        let mut max_hp = row![caption(t!(lang, "sf3-overview-max-hp")), big(param.max_hp.to_string())]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        let mut link_power = row![
+            caption(t!(lang, "sf3-link-power-title")),
+            big(save.computed_link_power().to_string())
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if editing {
+            max_hp = max_hp.push(hp_pen());
+            link_power = link_power.push(crate::link_power::open_button(lang, TEXT_BODY, style::CONTROL_PADDING));
+        }
+        row![max_hp, link_power].spacing(24).align_y(Alignment::Center).into()
+    };
+    let hp_line = crate::flow::reserve(hp_line_of(editing), hp_line_of(!editing), true);
     // One line: face, name, Noise and version; the Mega and Giga limits
     // and the Support card; the Mega Weapon; max HP and Link Power at the
     // end.
@@ -553,10 +576,10 @@ fn profile_panel<'a>(
     container(
         // The parts wrap onto another line when they don't fit side by
         // side, nothing shrunk. The Weapon takes the rest of its line, its
-        // description wrapping there. Max HP and Link Power stay at the
-        // right edge, going below the others first when the Weapon's least
-        // doesn't fit beside them; the Weapon moves down only when it
-        // doesn't fit even without them.
+        // description wrapping there. When the Weapon's least doesn't fit,
+        // Max HP and Link Power go below the others first (on one line),
+        // then the Mega/Giga and Support part; the Weapon moves down only
+        // when it doesn't fit even then.
         crate::flow::flow(
             vec![
                 // Editing, his own form, as the picker has it.
@@ -567,13 +590,14 @@ fn profile_panel<'a>(
                     player_portrait_times(),
                 ),
                 lines,
-                limits.into(),
             ],
+            limits.into(),
             weapon_body(lang, loaded, save, cart, editing, true),
             // The least it needs, as in view mode, so editing never
             // moves it down.
             weapon_body(lang, loaded, save, cart, false, false),
-            Some(hp),
+            hp,
+            hp_line,
             16.0,
             10.0,
         ),
