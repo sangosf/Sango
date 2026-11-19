@@ -233,18 +233,18 @@ impl GameSaveEditor for Ui {
             ),
             // While editing, the Results screen's ABILITY card as the battle
             // cards' list icons draw theirs.
-            // The "Show Abilities present on the save file" tick to its left,
-            // the Ace/Joker Program note after it, as in view mode.
-            (Some(save), Some(Tab::Abilities)) if editing => sv::wrap_bar()
-                .spacing(12.0)
-                .push(abilities::owned_only_tick(lang, state.ability_owned_only))
-                .push_maybe(
-                    abilities::cart_of(loaded)
-                        .and_then(|cart| abilities::ability_card(loaded, cart, true))
-                        .map(|card| sv::bleed(card, BAR_CONTROL_HEIGHT)),
-                )
-                .push_maybe(abilities::cart_of(loaded).map(|cart| abilities::program_note(lang, save, cart)))
-                .into(),
+            // The Ace/Joker Program note on the left, as in view mode; at the
+            // right edge the ABILITY card, then the "Show Abilities present
+            // on the save file" tick (the owner's order).
+            (Some(save), Some(Tab::Abilities)) if editing => {
+                let mut bar = sv::wrap_bar()
+                    .spacing(12.0)
+                    .push_maybe(abilities::cart_of(loaded).map(|cart| abilities::program_note(lang, save, cart)));
+                if let Some(card) = abilities::cart_of(loaded).and_then(|cart| abilities::ability_card(loaded, cart, true)) {
+                    bar = bar.push_end(sv::bleed(card, BAR_CONTROL_HEIGHT));
+                }
+                bar.push_end(abilities::owned_only_tick(lang, state.ability_owned_only)).into()
+            }
             // Read-only, the Ace/Joker Program note (while editing it sits
             // left of Clear all).
             (Some(save), Some(Tab::Abilities)) => match abilities::cart_of(loaded) {
