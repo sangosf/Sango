@@ -718,109 +718,109 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // Built for a picture scale ("Compact images").
     let open_library = open.clone();
     let left_for = move |scale: f32| -> Element<'a, Action> {
-    let missing = missing(&order);
-    let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_PROFILES);
-    for place in 0..NUM_PROFILES {
-        let row = match order.get(place) {
-            Some(&profile) => {
-                let (height, pad) = place_metrics(scale);
-                let mut inner = cells(lang, loaded, cart, save, profile, scale)
-                    .spacing(8)
-                    .height(Length::Fixed(height))
-                    .align_y(Alignment::Center)
-                    .padding([pad, 12.0]);
-                let purpose = save.profile_purpose(profile);
-                if purpose < NO_PURPOSE {
-                    // Right-clicked, the ✕ takes this Purpose from every
-                    // place holding it.
-                    let holders: Vec<usize> = order.iter().copied().filter(|&p| save.profile_purpose(p) == purpose).collect();
-                    inner = inner.push(remove_button_right(
-                        set_purpose(profile, NO_PURPOSE),
-                        Some(Action::Game(Arc::new(SetProfilePurposes(
-                            holders.into_iter().map(|p| (p, NO_PURPOSE)).collect(),
-                        )))),
-                    ));
+        let missing = missing(&order);
+        let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_PROFILES);
+        for place in 0..NUM_PROFILES {
+            let row = match order.get(place) {
+                Some(&profile) => {
+                    let (height, pad) = place_metrics(scale);
+                    let mut inner = cells(lang, loaded, cart, save, profile, scale)
+                        .spacing(8)
+                        .height(Length::Fixed(height))
+                        .align_y(Alignment::Center)
+                        .padding([pad, 12.0]);
+                    let purpose = save.profile_purpose(profile);
+                    if purpose < NO_PURPOSE {
+                        // Right-clicked, the ✕ takes this Purpose from every
+                        // place holding it.
+                        let holders: Vec<usize> = order.iter().copied().filter(|&p| save.profile_purpose(p) == purpose).collect();
+                        inner = inner.push(remove_button_right(
+                            set_purpose(profile, NO_PURPOSE),
+                            Some(Action::Game(Arc::new(SetProfilePurposes(
+                                holders.into_iter().map(|p| (p, NO_PURPOSE)).collect(),
+                            )))),
+                        ));
+                    }
+                    let inner = with_description(lang, loaded, cart, save, profile, inner.into());
+                    // A Purpose goes to the first place without one when
+                    // clicked, to all of them when right-clicked; the press is
+                    // its, so the row drags only by its grip.
+                    let inner = match open.first() {
+                        Some(&first) if purpose < NO_PURPOSE => mouse_area(inner)
+                            .on_press(set_purpose(first, purpose))
+                            .on_right_press(fill_purpose(&open, purpose))
+                            .interaction(iced::mouse::Interaction::Pointer)
+                            .into(),
+                        _ => inner,
+                    };
+                    let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
+                    if save.purposes_on() && counts(save, profile) { row } else { washed_out(row) }
                 }
-                let inner = with_description(lang, loaded, cart, save, profile, inner.into());
-                // A Purpose goes to the first place without one when
-                // clicked, to all of them when right-clicked; the press is
-                // its, so the row drags only by its grip.
-                let inner = match open.first() {
-                    Some(&first) if purpose < NO_PURPOSE => mouse_area(inner)
-                        .on_press(set_purpose(first, purpose))
-                        .on_right_press(fill_purpose(&open, purpose))
-                        .interaction(iced::mouse::Interaction::Pointer)
-                        .into(),
-                    _ => inner,
-                };
-                let row = edit_row_wrap(inner, None, place, Some(drag_handle()));
-                if save.purposes_on() && counts(save, profile) { row } else { washed_out(row) }
-            }
-            // The 7 places hold every profile once, so each place past
-            // the order is a profile it leaves out.
-            None => {
-                let profile = missing[place - order.len()];
-                let mut back = order.clone();
-                back.push(profile);
-                let put_back = tooltip(
-                    button(Icon::Plus.widget().size(TEXT_BODY))
-                        .on_press(Action::Game(Arc::new(SetPurposeOrder(back))))
-                        .padding(style::CONTROL_PADDING)
-                        .style(widgets::neutral),
-                    container(text(t!(lang, "purpose-put-back")).size(TEXT_CAPTION))
-                        .padding(6)
-                        .style(tooltip_style),
-                    tooltip::Position::Bottom,
-                );
-                missing_row(
-                    lang,
-                    loaded,
-                    cart,
-                    save,
-                    profile,
-                    place,
-                    Some(Space::new().width(Length::Fixed(16.0)).into()),
-                    Some(put_back.into()),
-                    scale,
-                )
-            }
-        };
-        rows.push(row);
-    }
-    // A drop moves an owner; a drop on an empty place moves it to the end.
-    let moving = order.clone();
-    let places = reorder_list(rows, move |ev| match ev {
-        DragEvent::Dropped { index, target_index } if index < moving.len() => {
-            let to = target_index.min(moving.len() - 1);
-            let mut moved = moving.clone();
-            let p = moved.remove(index);
-            moved.insert(to, p);
-            Action::Game(Arc::new(SetPurposeOrder(moved)))
+                // The 7 places hold every profile once, so each place past
+                // the order is a profile it leaves out.
+                None => {
+                    let profile = missing[place - order.len()];
+                    let mut back = order.clone();
+                    back.push(profile);
+                    let put_back = tooltip(
+                        button(Icon::Plus.widget().size(TEXT_BODY))
+                            .on_press(Action::Game(Arc::new(SetPurposeOrder(back))))
+                            .padding(style::CONTROL_PADDING)
+                            .style(widgets::neutral),
+                        container(text(t!(lang, "purpose-put-back")).size(TEXT_CAPTION))
+                            .padding(6)
+                            .style(tooltip_style),
+                        tooltip::Position::Bottom,
+                    );
+                    missing_row(
+                        lang,
+                        loaded,
+                        cart,
+                        save,
+                        profile,
+                        place,
+                        Some(Space::new().width(Length::Fixed(16.0)).into()),
+                        Some(put_back.into()),
+                        scale,
+                    )
+                }
+            };
+            rows.push(row);
         }
-        _ => Action::Game(Arc::new(Unchanged)),
-    });
-    // Only as tall as the 7 places; the bonuses under it take the rest.
-    let places_pane = container(column![
-        edit_header(lang, save, &order),
-        drag_scrolling(scrollable(places).style(widgets::chunky_scrollable).width(Fill))
-    ])
-    .width(Fill)
-    .height(Length::Shrink)
-    .style(widgets::pane);
-    // Editing, the bonuses go under the places, keeping the two panes; the
-    // gap between them drags, giving the bonuses more room and the places
-    // less (they scroll), down to their header and one row.
-    // Too short for 3 whole rows (or all, when fewer), the bonuses become
-    // one wrapping line, as the Overview's Purpose Card section shows them.
-    let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
-    crate::split::split(
-        places_pane.into(),
-        bonuses_pane(lang, cart, save, true),
-        bonuses_inline(lang, cart, save),
-        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (ROW_HEIGHT + widgets::row_gap()),
-        style::PANE_GAP,
-        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + place_metrics(scale).0,
-    )
+        // A drop moves an owner; a drop on an empty place moves it to the end.
+        let moving = order.clone();
+        let places = reorder_list(rows, move |ev| match ev {
+            DragEvent::Dropped { index, target_index } if index < moving.len() => {
+                let to = target_index.min(moving.len() - 1);
+                let mut moved = moving.clone();
+                let p = moved.remove(index);
+                moved.insert(to, p);
+                Action::Game(Arc::new(SetPurposeOrder(moved)))
+            }
+            _ => Action::Game(Arc::new(Unchanged)),
+        });
+        // Only as tall as the 7 places; the bonuses under it take the rest.
+        let places_pane = container(column![
+            edit_header(lang, save, &order),
+            drag_scrolling(scrollable(places).style(widgets::chunky_scrollable).width(Fill))
+        ])
+        .width(Fill)
+        .height(Length::Shrink)
+        .style(widgets::pane);
+        // Editing, the bonuses go under the places, keeping the two panes; the
+        // gap between them drags, giving the bonuses more room and the places
+        // less (they scroll), down to their header and one row.
+        // Too short for 3 whole rows (or all, when fewer), the bonuses become
+        // one wrapping line, as the Overview's Purpose Card section shows them.
+        let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
+        crate::split::split(
+            places_pane.into(),
+            bonuses_pane(lang, cart, save, true),
+            bonuses_inline(lang, cart, save),
+            TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (ROW_HEIGHT + widgets::row_gap()),
+            style::PANE_GAP,
+            TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + place_metrics(scale).0,
+        )
     };
 
     // ----- Right pane: the Purposes -----
