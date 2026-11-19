@@ -138,6 +138,44 @@ pub(crate) fn owned_only_tick<'a>(lang: &LanguageIdentifier, on: bool) -> Elemen
 }
 
 /// The equipped abilities, empty slots dropped.
+/// What in the equipped abilities keeps the game from starting with the
+/// save, one line each: more P than the Link Power, an ability the game
+/// gives only one of equipped twice, or more than [`MAX_COPIES`] of one.
+/// These block Save (see `GameSaveEditor::build_report`).
+pub(crate) fn errors(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<String> {
+    let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+        return vec![];
+    };
+    let equipped = packed(save);
+    let joker = joker(save);
+    let mut out = vec![];
+    let used = total_p(cart, &equipped);
+    let capacity = save.computed_link_power() as u32;
+    if used > capacity {
+        out.push(t!(lang, "ability-over-capacity", used = used as i64, capacity = capacity as i64));
+    }
+    let mut seen: Vec<u16> = vec![];
+    for &id in &equipped {
+        if seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let count = equipped.iter().filter(|&&e| e == id).count();
+        if UNIQUE.contains(&id) && count > 1 {
+            out.push(t!(lang, "ability-error-unique", ability = name(cart, joker, id), count = count as i64));
+        } else if count > MAX_COPIES {
+            out.push(t!(
+                lang,
+                "ability-error-copies",
+                ability = name(cart, joker, id),
+                count = count as i64,
+                max = MAX_COPIES as i64
+            ));
+        }
+    }
+    out
+}
+
 fn packed(save: &Save) -> Vec<u16> {
     save.equipped_abilities().into_iter().filter(|&a| a != 0).collect()
 }

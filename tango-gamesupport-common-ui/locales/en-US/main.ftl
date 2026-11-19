@@ -84,6 +84,8 @@ ability-max-copies = Cannot add: the game holds at most { $max } of an ability.
 ability-cheapest-only = Show cheapest P Cost only
 ability-owned-only = Show Abilities present on the save file
 ability-over-capacity = The equipped abilities take { $used }p; the Link Power is { $capacity }p.
+ability-error-unique = { $ability } is equipped { $count } times; the game gives only one.
+ability-error-copies = { $ability } is equipped { $count } times; the game holds at most { $max }.
 
 save-tab-noise-cards = Noise Cards
 

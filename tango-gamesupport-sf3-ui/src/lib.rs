@@ -244,4 +244,25 @@ impl GameSaveEditor for Ui {
         // CARD_MIN_WIDTH of it, the actions take a line of their own.
         tango_gamesupport_common_ui::editor::view::identity::render_identity_strip_wrapping(lead, card, actions, CARD_MIN_WIDTH)
     }
+
+    /// The shared folder rules, plus the Abilities tab when its abilities
+    /// would keep the game from starting ([`abilities::errors`]).
+    fn build_report(&self, loaded: &OpenSave) -> tango_gamesupport_common_ui::editor::BuildReport {
+        let save = loaded.save.as_ref();
+        let assets = loaded.assets.as_ref();
+        let violations = tango_gamesupport_common_ui::dataview::build::violations(save, assets);
+        let mut report = tango_gamesupport_common_ui::build::report(&violations);
+        if !abilities::errors(&LanguageIdentifier::default(), loaded).is_empty() {
+            report.error_tabs.insert(Tab::Abilities);
+        }
+        report
+    }
+
+    fn tab_errors(&self, lang: &LanguageIdentifier, tab: Tab, loaded: &OpenSave) -> Vec<String> {
+        let mut errors = tango_gamesupport_common_ui::build::tab_errors(lang, tab, loaded.save.as_ref(), loaded.assets.as_ref());
+        if tab == Tab::Abilities {
+            errors.extend(abilities::errors(lang, loaded));
+        }
+        errors
+    }
 }
