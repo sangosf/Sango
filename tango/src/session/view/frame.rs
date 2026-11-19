@@ -42,14 +42,9 @@ impl Presentation {
                     .unwrap_or(ds_layout::Sizing::Even),
                 s => s,
             };
-            // melonDS's "Swap screen emphasis" flips only the two
-            // Emphasize settings, never Auto's guess or a one-screen one.
-            let sizing = match (d.swap_emphasis, d.sizing, sizing) {
-                (true, ds_layout::Sizing::EmphasizeTop, _) => ds_layout::Sizing::EmphasizeBottom,
-                (true, ds_layout::Sizing::EmphasizeBottom, _) => ds_layout::Sizing::EmphasizeTop,
-                (_, _, s) => s,
-            };
+            let (sizing, max_ratio) = d.resolve(sizing);
             ds_layout::Params {
+                max_ratio,
                 layout: d.layout,
                 rotation: d.rotation,
                 sizing,

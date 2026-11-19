@@ -1089,6 +1089,7 @@ mod tests {
 
     fn params() -> ds_layout::Params {
         ds_layout::Params {
+            max_ratio: None,
             layout: ds_layout::LayoutType::Natural,
             rotation: ds_layout::Rotation::Deg0,
             sizing: ds_layout::Sizing::Even,

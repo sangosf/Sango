@@ -149,6 +149,32 @@ pub struct DsDisplay {
     /// melonDS's "Screen filtering": sample the screens smoothly where
     /// they aren't drawn at a whole multiple.
     pub filter: bool,
+    /// The Custom sizing's ratio, in percent: the emphasized screen this
+    /// many hundredths of the other's size at most.
+    pub custom_ratio: u32,
+}
+
+/// The Custom sizing's ratios offered, in percent.
+pub const DS_CUSTOM_RATIOS: &[u32] = &[110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 225, 250, 275, 300];
+
+impl DsDisplay {
+    /// `sizing` (Auto already guessed) with "Swap screen emphasis"
+    /// applied, Custom resolved to its Emphasize sizing, and the ratio
+    /// cap Custom sets.
+    pub fn resolve(&self, sizing: ds_layout::Sizing) -> (ds_layout::Sizing, Option<f32>) {
+        use ds_layout::Sizing::*;
+        let custom = self.sizing == Custom;
+        let sizing = if sizing == Custom { EmphasizeTop } else { sizing };
+        // melonDS's "Swap screen emphasis" flips only the Emphasize
+        // settings (and Custom), never Auto's guess or a one-screen one.
+        let flips = matches!(self.sizing, EmphasizeTop | EmphasizeBottom | Custom);
+        let sizing = match (self.swap_emphasis && flips, sizing) {
+            (true, EmphasizeTop) => EmphasizeBottom,
+            (true, EmphasizeBottom) => EmphasizeTop,
+            (_, s) => s,
+        };
+        (sizing, custom.then(|| self.custom_ratio as f32 / 100.0))
+    }
 }
 
 impl Default for DsDisplay {
@@ -163,6 +189,7 @@ impl Default for DsDisplay {
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
             filter: false,
+            custom_ratio: 150,
         }
     }
 }

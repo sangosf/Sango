@@ -51,6 +51,10 @@ pub enum Sizing {
     Auto,
     TopOnly,
     BottomOnly,
+    /// Sango's own: Emphasize top, the top screen kept to a set ratio of
+    /// the bottom one's size (see [`Params::max_ratio`]); resolved to it
+    /// before [`setup`].
+    Custom,
 }
 
 /// A screen's horizontal stretch, as melonDS offers it.
@@ -93,6 +97,10 @@ pub struct Params {
     pub swap: bool,
     pub aspect_top: Aspect,
     pub aspect_bottom: Aspect,
+    /// With an Emphasize sizing, the emphasized screen at most this many
+    /// times the other's size (Sango's Custom sizing); `None`, as large as
+    /// it fits (melonDS).
+    pub max_ratio: Option<f32>,
 }
 
 /// Which DS screen a transform draws.
@@ -207,7 +215,7 @@ impl Layout {
 /// melonDS's `ScreenLayout::Setup` for a pane of `w` × `h` pixels.
 pub fn setup(w: f32, h: f32, p: Params) -> Layout {
     let mut layout_type = p.layout;
-    let mut sizing = p.sizing;
+    let mut sizing = if p.sizing == Sizing::Custom { Sizing::EmphasizeTop } else { p.sizing };
     let mut swap = p.swap;
     let (mut top_aspect, mut bot_aspect) = (p.aspect_top.ratio(w, h), p.aspect_bottom.ratio(w, h));
     let rotation = p.rotation.index();
@@ -433,6 +441,19 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
             } else {
                 sec_scale = ((w - p_h * prim_scale) / s_h).min(h / s_v);
             }
+            // Custom: the emphasized screen no more than `ratio` times the
+            // other, both as large as that leaves room for.
+            if let Some(ratio) = p.max_ratio.filter(|&r| r > 0.0) {
+                if prim_scale > ratio * sec_scale {
+                    let sec = if layout == 0 {
+                        (h / (p_v * ratio + s_v)).min(w / (p_h * ratio)).min(w / s_h)
+                    } else {
+                        (w / (p_h * ratio + s_h)).min(h / (p_v * ratio)).min(h / s_v)
+                    };
+                    sec_scale = sec;
+                    prim_scale = sec * ratio;
+                }
+            }
             if p.integer {
                 prim_scale = prim_scale.floor();
                 sec_scale = sec_scale.floor();
@@ -550,6 +571,7 @@ mod tests {
 
     fn params() -> Params {
         Params {
+            max_ratio: None,
             layout: LayoutType::Natural,
             rotation: Rotation::Deg0,
             sizing: Sizing::Even,
@@ -660,6 +682,28 @@ mod tests {
         };
         let r = rect(&l, 1);
         assert!(tw > r.2 - r.0);
+    }
+
+    #[test]
+    fn custom_ratio_caps_the_emphasized_screen() {
+        // Wide and short: Emphasize top alone leaves the bottom tiny.
+        let (w, h) = (1920.0, 1000.0);
+        let width = |l: &Layout, i: usize| {
+            let r = rect(l, i);
+            r.2 - r.0
+        };
+        let free = setup(w, h, Params { sizing: Sizing::EmphasizeTop, integer: false, ..params() });
+        assert!(width(&free, 0) / width(&free, 1) > 2.0);
+        let capped = setup(
+            w,
+            h,
+            Params { sizing: Sizing::Custom, integer: false, max_ratio: Some(1.5), ..params() },
+        );
+        let ratio = width(&capped, 0) / width(&capped, 1);
+        assert!((ratio - 1.5).abs() < 0.01, "{ratio}");
+        // Both fit the pane's height, stacked.
+        let (top, bot) = (rect(&capped, 0), rect(&capped, 1));
+        assert!((top.3 - top.1) + (bot.3 - bot.1) <= h + 0.5);
     }
 
     #[test]

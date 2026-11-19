@@ -110,7 +110,7 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
 /// sizing, each screen's aspect and screen filtering.
 fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<Element<'a, Message>> {
     let d = config.ds_display;
-    vec![
+    let mut rows = vec![
         option_row(
             t!(lang, "settings-ds-filter"),
             toggle(d.filter, Message::ToggleDsFilter),
@@ -169,10 +169,28 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
                     (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
                     (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
                     (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
+                    (Sizing::Custom, t!(lang, "settings-ds-sizing-custom")),
                 ],
                 |d, v| d.sizing = v,
             ),
         ),
+    ];
+    // Custom: how much larger the emphasized screen is, right under it.
+    if d.sizing == Sizing::Custom {
+        rows.push(option_row::<Message>(
+            t!(lang, "settings-ds-custom-ratio"),
+            ds_picker(
+                d,
+                d.custom_ratio,
+                config::DS_CUSTOM_RATIOS
+                    .iter()
+                    .map(|&r| (r, format!("{}.{:02}×", r / 100, r % 100)))
+                    .collect(),
+                |d, v| d.custom_ratio = v,
+            ),
+        ));
+    }
+    rows.extend(vec![
         option_row::<Message>(
             t!(lang, "settings-ds-aspect-top"),
             ds_picker(d, d.aspect_top, aspect_options(lang), |d, v| d.aspect_top = v),
@@ -181,7 +199,8 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
             t!(lang, "settings-ds-aspect-bottom"),
             ds_picker(d, d.aspect_bottom, aspect_options(lang), |d, v| d.aspect_bottom = v),
         ),
-    ]
+    ]);
+    rows
 }
 
 /// A window resolution as a pick_list [`Choice`]. PartialEq is exact

@@ -16,13 +16,10 @@ use crate::replay_render::{Canvas, Placement, SeatPlacement};
 /// `sizing` standing in for an Auto guess.
 fn params(layout: &config::ReplayExportLayout, auto: ds_layout::Sizing) -> ds_layout::Params {
     let d = layout.display;
-    let sizing = match (d.swap_emphasis, d.sizing) {
-        (_, ds_layout::Sizing::Auto) => auto,
-        (true, ds_layout::Sizing::EmphasizeTop) => ds_layout::Sizing::EmphasizeBottom,
-        (true, ds_layout::Sizing::EmphasizeBottom) => ds_layout::Sizing::EmphasizeTop,
-        (_, s) => s,
-    };
+    let sizing = if d.sizing == ds_layout::Sizing::Auto { auto } else { d.sizing };
+    let (sizing, max_ratio) = d.resolve(sizing);
     ds_layout::Params {
+        max_ratio,
         layout: d.layout,
         rotation: d.rotation,
         sizing,
