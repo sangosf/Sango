@@ -425,16 +425,10 @@ pub(crate) fn bonus_lines(lang: &LanguageIdentifier, cart: Option<&rom::Assets>,
     lines
 }
 
-/// The bonuses, under their own header: as tall as they need, or with
-/// `fill` the rest of the column's height.
-fn bonuses_pane<'a>(
-    lang: &LanguageIdentifier,
-    cart: Option<&rom::Assets>,
-    save: &Save,
-    fill: bool,
-) -> Element<'a, Action> {
-    // A gray note after the title on the order the Purposes apply in.
-    let header = container(
+/// The bonuses' header: the title, then a gray note on the order the
+/// Purposes apply in.
+fn bonuses_header<'a>(lang: &LanguageIdentifier) -> Element<'a, Action> {
+    container(
         baseline_row([
             text(t!(lang, "purpose-bonuses")).size(TEXT_BODY).into(),
             caption_on_baseline(
@@ -447,7 +441,32 @@ fn bonuses_pane<'a>(
         .width(Fill),
     )
     .width(Fill)
-    .padding(style::HEADER_PADDING);
+    .padding(style::HEADER_PADDING)
+    .into()
+}
+
+/// The bonuses in one wrapping line under their header, as the
+/// Overview's Purpose Card section lists them: the editor's bonuses pane
+/// when it is too short for rows.
+fn bonuses_inline<'a>(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, save: &Save) -> Element<'a, Action> {
+    let lines = bonus_lines(lang, cart, save);
+    let line = if lines.is_empty() {
+        text(t!(lang, "purpose-bonuses-none")).size(TEXT_CAPTION).style(muted_text_style)
+    } else {
+        text(lines.join(", ")).size(TEXT_CAPTION)
+    };
+    editor_pane(bonuses_header(lang), container(line).width(Fill).padding([0, 12]))
+}
+
+/// The bonuses, under their own header: as tall as they need, or with
+/// `fill` the rest of the column's height.
+fn bonuses_pane<'a>(
+    lang: &LanguageIdentifier,
+    cart: Option<&rom::Assets>,
+    save: &Save,
+    fill: bool,
+) -> Element<'a, Action> {
+    let header = bonuses_header(lang);
     let lines = bonus_lines(lang, cart, save);
     let mut list = column![].spacing(widgets::row_gap());
     if lines.is_empty() {
@@ -741,9 +760,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // Editing, the bonuses go under the places, keeping the two panes; the
     // gap between them drags, giving the bonuses more room and the places
     // less (they scroll), down to their header and one row.
+    // Too short for 3 whole rows (or all, when fewer), the bonuses become
+    // one wrapping line, as the Overview's Purpose Card section shows them.
+    let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
     let left = crate::split::split(
         places_pane.into(),
         bonuses_pane(lang, cart, save, true),
+        bonuses_inline(lang, cart, save),
+        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (ROW_HEIGHT + widgets::row_gap()),
         style::PANE_GAP,
         TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + ROW_HEIGHT + 6.0,
     );

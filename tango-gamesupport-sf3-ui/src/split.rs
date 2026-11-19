@@ -2,7 +2,9 @@
 //! gives the bottom pane more of the height and the top one less (its
 //! content scrolls). Undragged, the top pane is as tall as it needs and
 //! the bottom one takes the rest. The dragged height lives in the
-//! widget's own state, kept while the panes are on screen.
+//! widget's own state, kept while the panes are on screen. A bottom
+//! pane given less than its `compact_below` height shows its compact
+//! form instead.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
@@ -11,24 +13,33 @@ use iced::advanced::{overlay, Clipboard, Shell};
 use iced::{mouse, Border, Color, Element, Event, Length, Rectangle, Size, Vector};
 
 /// `top` over `bottom`, `gap` apart, the top pane kept at least
-/// `min_top` tall when the handle is dragged up.
+/// `min_top` tall when the handle is dragged up; `compact` in the bottom
+/// pane's place while it is under `compact_below` tall.
 pub fn split<'a, Message: 'a>(
     top: Element<'a, Message>,
     bottom: Element<'a, Message>,
+    compact: Element<'a, Message>,
+    compact_below: f32,
     gap: f32,
     min_top: f32,
 ) -> Element<'a, Message> {
     Element::new(Split {
-        items: vec![top, bottom],
+        items: vec![top, bottom, compact],
+        compact_below,
         gap,
         min_top,
+        compact_shown: false,
     })
 }
 
 struct Split<'a, Message> {
+    /// The top pane, the bottom one and its compact form.
     items: Vec<Element<'a, Message>>,
+    compact_below: f32,
     gap: f32,
     min_top: f32,
+    /// Whether the last layout showed the compact form.
+    compact_shown: bool,
 }
 
 #[derive(Default)]
@@ -40,12 +51,19 @@ struct State {
     drag: Option<(f32, f32)>,
     /// The bottom pane's height range the last layout allowed.
     range: (f32, f32),
+    /// The bottom pane's height in the last layout.
+    shown: f32,
 }
 
 /// How far past the gap, up and down, the handle can be grabbed.
 const GRAB: f32 = 3.0;
 
 impl<Message> Split<'_, Message> {
+    /// Whether item `i` is the bottom form the last layout didn't use.
+    fn hidden(&self, i: usize) -> bool {
+        i == if self.compact_shown { 1 } else { 2 }
+    }
+
     /// The handle's area: the gap under the top pane, a little wider.
     fn handle(&self, layout: Layout<'_>) -> Option<Rectangle> {
         let top = layout.children().next()?.bounds();
@@ -97,18 +115,23 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
         let state = tree.state.downcast_mut::<State>();
         state.range = (least, most);
         let bottom = state.bottom.unwrap_or(least).clamp(least, most);
+        state.shown = bottom;
         let top_height = free - bottom;
         let top = self.items[0].as_widget_mut().layout(
             &mut tree.children[0],
             renderer,
             &layout::Limits::new(Size::new(width, 0.0), Size::new(width, top_height)),
         );
-        let bottom_node = self.items[1].as_widget_mut().layout(
-            &mut tree.children[1],
+        self.compact_shown = bottom < self.compact_below;
+        let shown = if self.compact_shown { 2 } else { 1 };
+        let bottom_node = self.items[shown].as_widget_mut().layout(
+            &mut tree.children[shown],
             renderer,
             &layout::Limits::new(Size::new(width, bottom), Size::new(width, bottom)),
         );
-        layout::Node::with_children(size, vec![top, bottom_node.move_to((0.0, top_height + self.gap))])
+        let mut nodes = vec![top, layout::Node::new(Size::ZERO), layout::Node::new(Size::ZERO)];
+        nodes[shown] = bottom_node.move_to((0.0, top_height + self.gap));
+        layout::Node::with_children(size, nodes)
     }
 
     fn draw(
@@ -121,8 +144,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        for ((item, state), layout) in self.items.iter().zip(&tree.children).zip(layout.children()) {
-            item.as_widget().draw(state, renderer, theme, style, layout, cursor, viewport);
+        for (i, ((item, state), layout)) in self.items.iter().zip(&tree.children).zip(layout.children()).enumerate() {
+            if !self.hidden(i) {
+                item.as_widget().draw(state, renderer, theme, style, layout, cursor, viewport);
+            }
         }
         // A short grip in the middle of the gap, brighter under the cursor.
         let Some(handle) = self.handle(layout) else { return };
@@ -154,10 +179,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
     }
 
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
+        let hidden = if self.compact_shown { 1 } else { 2 };
         operation.container(None, layout.bounds());
         operation.traverse(&mut |operation| {
-            for ((item, state), layout) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()) {
-                item.as_widget_mut().operate(state, layout, renderer, operation);
+            for (i, ((item, state), layout)) in
+                self.items.iter_mut().zip(&mut tree.children).zip(layout.children()).enumerate()
+            {
+                if i != hidden {
+                    item.as_widget_mut().operate(state, layout, renderer, operation);
+                }
             }
         });
     }
@@ -174,8 +204,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
         viewport: &Rectangle,
     ) {
         let handle = self.handle(layout);
-        let bottom_now = layout.children().nth(1).map_or(0.0, |b| b.bounds().height);
         let state = tree.state.downcast_mut::<State>();
+        let bottom_now = state.shown;
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 if let (Some(handle), Some(at)) = (handle, cursor.position()) {
@@ -209,9 +239,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
             }
             _ => {}
         }
-        for ((item, state), layout) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()) {
-            item.as_widget_mut()
-                .update(state, event, layout, cursor, renderer, clipboard, shell, viewport);
+        let hidden = if self.compact_shown { 1 } else { 2 };
+        for (i, ((item, state), layout)) in self.items.iter_mut().zip(&mut tree.children).zip(layout.children()).enumerate() {
+            if i != hidden {
+                item.as_widget_mut()
+                    .update(state, event, layout, cursor, renderer, clipboard, shell, viewport);
+            }
         }
     }
 
@@ -231,7 +264,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
             .iter()
             .zip(&tree.children)
             .zip(layout.children())
-            .map(|((item, state), layout)| item.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer))
+            .enumerate()
+            .filter(|(i, _)| !self.hidden(*i))
+            .map(|(_, ((item, state), layout))| item.as_widget().mouse_interaction(state, layout, cursor, viewport, renderer))
             .max()
             .unwrap_or_default()
     }
@@ -244,6 +279,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Split<'_, Message
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        overlay::from_children(&mut self.items, tree, layout, renderer, viewport, translation)
+        let hidden = if self.compact_shown { 1 } else { 2 };
+        let children: Vec<_> = self
+            .items
+            .iter_mut()
+            .zip(&mut tree.children)
+            .zip(layout.children())
+            .enumerate()
+            .filter(|(i, _)| *i != hidden)
+            .filter_map(|(_, ((item, state), layout))| item.as_widget_mut().overlay(state, layout, renderer, viewport, translation))
+            .collect();
+        (!children.is_empty()).then(|| overlay::Group::with_children(children).overlay())
     }
 }
