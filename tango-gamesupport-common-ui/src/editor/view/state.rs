@@ -154,6 +154,9 @@ pub struct State {
     /// Star Force ability library: list only each ability's cheapest P
     /// value (persistent preference).
     pub ability_cheapest_only: bool,
+    /// Star Force 3 Purpose library: rows without their pictures
+    /// (persistent preference).
+    pub purpose_hide_images: bool,
     /// Star Force 3 ability library: list only the abilities the save
     /// holds unequipped, with their counts (persistent preference).
     pub ability_owned_only: bool,
@@ -299,6 +302,7 @@ impl State {
             ability_sort: AbilitySort::Id,
             ability_descending: false,
             ability_cheapest_only: true,
+            purpose_hide_images: false,
             ability_owned_only: false,
             noise_card_sort: NoiseCardSort::Suit,
             noise_card_descending: false,
@@ -463,6 +467,7 @@ impl State {
         self.white_card_sort = other.white_card_sort;
         self.white_card_descending = other.white_card_descending;
         self.ability_cheapest_only = other.ability_cheapest_only;
+        self.purpose_hide_images = other.purpose_hide_images;
         self.ability_owned_only = other.ability_owned_only;
         // The tab strip's measurements and scroll. The strip's widgets
         // survive the swap, so their sensors don't report again (they only
@@ -768,6 +773,10 @@ impl State {
             }
             Action::ToggleAbilityCheapestOnly(on) => {
                 self.ability_cheapest_only = *on;
+                iced::Task::none()
+            }
+            Action::TogglePurposeHideImages(on) => {
+                self.purpose_hide_images = *on;
                 iced::Task::none()
             }
             Action::ToggleAbilityOwnedOnly(on) => {

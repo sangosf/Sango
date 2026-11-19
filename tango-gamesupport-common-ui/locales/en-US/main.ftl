@@ -381,6 +381,7 @@ brother-hint-not-shown = not shown in game
 
 # Star Force 3: the Purpose Card, the profiles' Purposes in their order.
 save-tab-purpose = Purpose Card
+purpose-hide-images = Hide images
 purpose-edit-purposes = Purposes
 purpose-edit-count = { $count } / { $limit } set
 purpose-edit-fill-tip = Pro tip: Right-clicking a Purpose fills every empty slot with it

@@ -752,11 +752,24 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // ----- Right pane: the Purposes -----
     let mut library = column![].spacing(widgets::row_gap());
     for purpose in 0..NUM_PURPOSES {
-        library = library.push(library_row(lang, loaded, cart, purpose, &open));
+        library = library.push(library_row(lang, loaded, cart, purpose, &open, state.purpose_hide_images));
     }
-    let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
-        .width(Fill)
-        .padding(style::HEADER_PADDING);
+    // "Purposes", then the "Hide images" tick.
+    let library_header = container(
+        row![
+            text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY),
+            iced::widget::checkbox(state.purpose_hide_images)
+                .label(t!(lang, "purpose-hide-images"))
+                .on_toggle(Action::TogglePurposeHideImages)
+                .size(TEXT_BODY)
+                .text_size(12)
+                .style(widgets::chunky_checkbox),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center),
+    )
+    .width(Fill)
+    .padding(style::HEADER_PADDING);
     // Editing, the bonuses go under the places, keeping the two panes; the
     // gap between them drags, giving the bonuses more room and the places
     // less (they scroll), down to their header and one row.
@@ -784,14 +797,14 @@ fn library_row<'a>(
     cart: Option<&rom::Assets>,
     purpose: u8,
     open: &[usize],
+    hide_images: bool,
 ) -> Element<'a, Action> {
-    let inner = row![
-        art_cell(loaded, purpose),
-        name_with_effect(lang, cart, purpose, text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).into()),
-    ]
-    .spacing(8)
-    .height(Length::Fixed(ROW_HEIGHT))
-    .align_y(Alignment::Center);
+    let inner = row![]
+        .push((!hide_images).then(|| art_cell(loaded, purpose)))
+        .push(name_with_effect(lang, cart, purpose, text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).into()))
+        .spacing(8)
+        .height(Length::Fixed(ROW_HEIGHT))
+        .align_y(Alignment::Center);
     let content = row![
         Space::new().width(Length::Fixed(6.0)),
         container(inner).width(Fill).padding([3, 12])
