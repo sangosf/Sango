@@ -5,7 +5,10 @@ use crate::i18n::t;
 use crate::style::{self, TEXT_BODY, TEXT_CAPTION};
 use crate::widgets::{muted_color, muted_text_style};
 use iced::widget::{button, container, scrollable, text, Space};
-use iced::{Alignment, Element, Fill, Length};
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{layout, overlay, renderer, Clipboard, Layout, Shell, Widget};
+use iced::mouse;
+use iced::{Alignment, Element, Fill, Length, Point, Rectangle, Size, Vector};
 use sweeten::widget::{column, pick_list, row, text_input};
 use unic_langid::LanguageIdentifier;
 
@@ -374,13 +377,177 @@ pub fn limit_caption<'a>(label: String, over: bool) -> iced::widget::Text<'a> {
 
 /// The "✕" button that removes a chip / patch-card from its slot, backing the
 /// row out to the library. Identical across the folder and patch-card editors
-/// apart from the action it fires.
+/// apart from the action it fires. See [`remove_button_right`].
 pub fn remove_button<'a>(action: Action) -> Element<'a, Action> {
-    button(lucide_icons::Icon::X.widget().size(TEXT_BODY))
+    remove_button_right(action, None)
+}
+
+/// [`remove_button`] whose right-click sends `on_right`: the reverse of
+/// what right-clicking the row does (a row that fills slots with its
+/// entry, right-clicked on its ✕, takes them all out again).
+///
+/// The button takes the presses just above and below it too, across its
+/// width ([`REMOVE_GUARD`]): rows that add a copy of themselves when
+/// clicked would otherwise add one when a quick remove misses the ✕ by a
+/// few pixels. A left press there removes, a right press there sends
+/// `on_right`, and neither reaches the row.
+pub fn remove_button_right<'a>(action: Action, on_right: Option<Action>) -> Element<'a, Action> {
+    let button = button(lucide_icons::Icon::X.widget().size(TEXT_BODY))
         .padding([3, 8])
         .style(crate::widgets::neutral)
-        .on_press(action)
-        .into()
+        .on_press(action.clone());
+    Element::new(RemoveGuard {
+        content: button.into(),
+        on_press: action,
+        on_right,
+    })
+}
+
+/// How far above and below the ✕ a press still counts as one, in logical
+/// pixels: the row's padding and the room the ✕ leaves in a row, so a
+/// press never reaches the next row's ✕.
+pub const REMOVE_GUARD: f32 = 6.0;
+
+struct RemoveGuard<'a> {
+    content: Element<'a, Action>,
+    on_press: Action,
+    on_right: Option<Action>,
+}
+
+/// The button's bounds grown by [`REMOVE_GUARD`] above and below.
+fn guard_band(layout: Layout<'_>) -> Rectangle {
+    let b = layout.bounds();
+    Rectangle {
+        y: b.y - REMOVE_GUARD,
+        height: b.height + 2.0 * REMOVE_GUARD,
+        ..b
+    }
+}
+
+/// The cursor as the button sees it: inside the band, moved onto the
+/// button, so the two hover as one control.
+fn guard_cursor(layout: Layout<'_>, cursor: mouse::Cursor) -> mouse::Cursor {
+    match cursor.position() {
+        Some(p) if guard_band(layout).contains(p) => {
+            let b = layout.bounds();
+            mouse::Cursor::Available(Point::new(p.x, p.y.clamp(b.y, b.y + b.height - 0.01)))
+        }
+        _ => cursor,
+    }
+}
+
+impl Widget<Action, iced::Theme, iced::Renderer> for RemoveGuard<'_> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+        self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &iced::Renderer, operation: &mut dyn Operation) {
+        self.content
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &iced::Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Action>,
+        viewport: &Rectangle,
+    ) {
+        let in_band = cursor.position().is_some_and(|p| guard_band(layout).contains(p));
+        let on_button = cursor.is_over(layout.bounds());
+        match event {
+            // A right press anywhere on the ✕ or its band is the ✕'s.
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if in_band => {
+                if let Some(action) = &self.on_right {
+                    shell.publish(action.clone());
+                }
+                shell.capture_event();
+                return;
+            }
+            // A left press in the band but off the button removes, as the
+            // button would.
+            iced::Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if in_band && !on_button => {
+                shell.publish(self.on_press.clone());
+                shell.capture_event();
+                return;
+            }
+            _ => {}
+        }
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        self.content
+            .as_widget()
+            .mouse_interaction(&tree.children[0], layout, guard_cursor(layout, cursor), viewport, renderer)
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            guard_cursor(layout, cursor),
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Action, iced::Theme, iced::Renderer>> {
+        self.content
+            .as_widget_mut()
+            .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+    }
 }
 
 /// Wrap an editor row's content with the class-accent stripe + zebra
