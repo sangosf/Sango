@@ -231,22 +231,8 @@ impl GameSaveEditor for Ui {
                 t!(lang, "sf3-player-white-card-turned-on-tip"),
                 |on| Action::Game(std::sync::Arc::new(SetPlayerWhiteCardOn(on))),
             ),
-            // While editing, the Results screen's ABILITY card as the battle
-            // cards' list icons draw theirs.
-            // The Ace/Joker Program note on the left, as in view mode; at the
-            // right edge the ABILITY card, then the "Show Abilities present
-            // on the save file" tick (the owner's order).
-            (Some(save), Some(Tab::Abilities)) if editing => {
-                let mut bar = sv::wrap_bar()
-                    .spacing(12.0)
-                    .push_maybe(abilities::cart_of(loaded).map(|cart| abilities::program_note(lang, save, cart)));
-                if let Some(card) = abilities::cart_of(loaded).and_then(|cart| abilities::ability_card(loaded, cart, true)) {
-                    bar = bar.push_end(sv::bleed(card, BAR_CONTROL_HEIGHT));
-                }
-                bar.push_end(abilities::owned_only_tick(lang, state.ability_owned_only)).into()
-            }
-            // Read-only, the Ace/Joker Program note (while editing it sits
-            // left of Clear all).
+            // The Ace/Joker Program note, in both modes (the editor's ticks
+            // and ABILITY card are over its library).
             (Some(save), Some(Tab::Abilities)) => match abilities::cart_of(loaded) {
                 Some(cart) => abilities::program_note(lang, save, cart),
                 None => iced::widget::Space::new().into(),

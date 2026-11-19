@@ -485,13 +485,21 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         Action::AbilitySortChanged,
         Some((state.ability_descending, Action::AbilityDescendingChanged)),
     );
+    // The ABILITY card, then the two ticks (the owner's order).
     let cheapest_only = container(
-        iced::widget::checkbox(state.ability_cheapest_only)
-            .label(t!(lang, "ability-cheapest-only"))
-            .on_toggle(Action::ToggleAbilityCheapestOnly)
-            .size(TEXT_BODY)
-            .text_size(12)
-            .style(widgets::chunky_checkbox),
+        row![]
+            .push(ability_card(loaded, cart, true))
+            .push(
+                iced::widget::checkbox(state.ability_cheapest_only)
+                    .label(t!(lang, "ability-cheapest-only"))
+                    .on_toggle(Action::ToggleAbilityCheapestOnly)
+                    .size(TEXT_BODY)
+                    .text_size(12)
+                    .style(widgets::chunky_checkbox),
+            )
+            .push(owned_only_tick(lang, state.ability_owned_only))
+            .spacing(12)
+            .align_y(Alignment::Center),
     )
     .width(Fill)
     .padding(iced::Padding {
