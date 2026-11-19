@@ -211,7 +211,8 @@ fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config,
             })
             .into()
     };
-    let note: Option<Element<'a, Message>> = if !custom {
+    // An empty box keeps the last size, quietly.
+    let note: Option<Element<'a, Message>> = if !custom || typed.trim().is_empty() {
         None
     } else if config::parse_ds_multiplier(typed, config.fractional_scaling).is_none() {
         Some(if config.fractional_scaling {

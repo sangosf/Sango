@@ -91,6 +91,13 @@ impl App {
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
             C::DsDisplay(d) => self.config.ds_display = d,
             C::DsCustomSize(top, s) => {
+                // Only a number goes in: digits, and one point with
+                // Fractional scaling on.
+                let mut point = !self.config.fractional_scaling;
+                let s: String = s
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || (*c == '.' && !std::mem::replace(&mut point, true)))
+                    .collect();
                 if let Some(v) = crate::config::parse_ds_multiplier(&s, self.config.fractional_scaling) {
                     if top {
                         self.config.ds_display.custom_top = v;
