@@ -114,6 +114,11 @@ pub enum Action {
     RemoveChip {
         slot: usize,
     },
+    /// Folder pane: empty every slot in `slots` (a card's ✕ right-clicked
+    /// takes out all its copies, the reverse of its row's right-click).
+    RemoveChips {
+        slots: Vec<usize>,
+    },
     /// Folder pane: a drag-reorder gesture from the draggable folder list
     /// (carries sweeten's raw [`sweeten::widget::drag::DragEvent`]; only a completed drop between two
     /// filled slots actually moves a chip — see the play tab's handler).

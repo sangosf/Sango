@@ -21,7 +21,7 @@ use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
     baseline_row, caption_on_baseline, clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder,
-    remove_button, reorder_list, tooltip_style, Action, DragEvent, State,
+    remove_button_right, reorder_list, tooltip_style, Action, DragEvent, State,
 };
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -41,15 +41,33 @@ use Art::{Sf2, Sf3};
 /// the picture isn't squeezed).
 const ROW_HEIGHT: f32 = 28.0;
 
-/// A place's row height and vertical padding: with "Compact images" as
-/// tall as a bonus's row (the owner's pick), the padding what its remove
+/// The least the "Compact images" pictures shrink to: half their size.
+const MIN_SCALE: f32 = 0.5;
+
+/// A place's (and a library row's) height and vertical padding with its
+/// picture at `scale` of its list size: 34 and 3 at full size, down to a
+/// bonus's row height (28) at half, the padding what a place's remove
 /// button leaves.
-fn place_metrics(compact: bool) -> (f32, f32) {
-    if compact {
-        (ROW_HEIGHT, ((ROW_HEIGHT - (TEXT_BODY * 1.3 + 6.0)) / 2.0).max(0.0))
-    } else {
-        (ROW_HEIGHT + 6.0, 3.0)
-    }
+fn place_metrics(scale: f32) -> (f32, f32) {
+    let t = ((scale - MIN_SCALE) / (1.0 - MIN_SCALE)).clamp(0.0, 1.0);
+    let least_pad = ((ROW_HEIGHT - (TEXT_BODY * 1.3 + 6.0)) / 2.0).max(0.0);
+    (ROW_HEIGHT + 6.0 * t, least_pad + (3.0 - least_pad) * t)
+}
+
+/// "Compact images": the pictures' scale (1 down to [`MIN_SCALE`]) that
+/// lets the editor's 7 places and its bonuses' `bonus_rows` rows all show
+/// in `height`, the pictures and rows shrinking only as far as needed.
+fn compact_scale(height: f32, bonus_rows: usize) -> f32 {
+    let gap = widgets::row_gap();
+    let n = bonus_rows.max(1) as f32;
+    // The places' header holds Clear all (a control-padded button).
+    let places_header = 2.0 * style::HEADER_PADDING[0] + TEXT_BODY * 1.3 + 2.0 * style::CONTROL_PADDING[0];
+    let bonuses_header = 2.0 * style::HEADER_PADDING[0] + TEXT_BODY * 1.3;
+    let bonuses = bonuses_header + n * ROW_HEIGHT + (n - 1.0) * gap;
+    let per_row = (height - style::PANE_GAP - bonuses - places_header - (NUM_PROFILES as f32 - 1.0) * gap)
+        / NUM_PROFILES as f32;
+    // Row height is linear in the scale (place_metrics).
+    (MIN_SCALE + (per_row - ROW_HEIGHT) / 6.0 * (1.0 - MIN_SCALE)).clamp(MIN_SCALE, 1.0)
 }
 /// "Brother 6" as a caption (about 47 px, kept on one line), so the gap
 /// after it to the Purpose matches the pane's edge to the caption.
@@ -80,14 +98,14 @@ pub(crate) fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action
     )
 }
 
-/// [`art_cell`], or with `compact` the same picture at half its size
-/// (smoothed), in a cell as wide (the "Compact images" tick).
-fn art_cell_sized<'a>(loaded: &OpenSave, purpose: u8, compact: bool) -> Element<'a, Action> {
-    if !compact {
+/// [`art_cell`], or under a `scale` of 1 the same picture that much
+/// smaller (smoothed), in a cell as wide (the "Compact images" tick).
+fn art_cell_sized<'a>(loaded: &OpenSave, purpose: u8, scale: f32) -> Element<'a, Action> {
+    if scale >= 1.0 {
         return art_cell(loaded, purpose);
     }
     let (w, h) = folder::chip_icon_box(loaded);
-    let (w, h) = (w / 2.0, h / 2.0);
+    let (w, h) = (w * scale, h * scale);
     let picture: Element<'a, Action> = match PURPOSE_ART.get(purpose as usize).and_then(|&art| art_icon(loaded, art)) {
         Some(handle) => iced::widget::image(handle)
             .width(Length::Fixed(w))
@@ -183,15 +201,15 @@ fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> El
     }
 }
 
-/// One place on the card: its owner's mark, the Purpose's art (half size
-/// with `compact_images`), then its name with its effect right after it.
+/// One place on the card: its owner's mark, the Purpose's art (at
+/// `scale`), then its name with its effect right after it.
 fn cells<'a>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     save: &Save,
     profile: usize,
-    compact_images: bool,
+    scale: f32,
 ) -> iced::widget::Row<'a, Action> {
     let purpose = save.profile_purpose(profile);
     let name = text(purpose_name(lang, cart, purpose)).size(TEXT_BODY);
@@ -201,7 +219,7 @@ fn cells<'a>(
         name.into()
     };
     row![owner_mark(lang, profile, save.on_players_team(profile))]
-        .push(art_cell_sized(loaded, purpose, compact_images))
+        .push(art_cell_sized(loaded, purpose, scale))
         .push(name_with_effect(lang, cart, purpose, name))
 }
 
@@ -283,10 +301,10 @@ fn missing_row<'a>(
     row_idx: usize,
     leading: Option<Element<'a, Action>>,
     trailing: Option<Element<'a, Action>>,
-    compact_images: bool,
+    scale: f32,
 ) -> Element<'a, Action> {
-    let (height, pad) = place_metrics(compact_images);
-    let mut inner = cells(lang, loaded, cart, save, profile, compact_images)
+    let (height, pad) = place_metrics(scale);
+    let mut inner = cells(lang, loaded, cart, save, profile, scale)
         .spacing(8)
         .height(Length::Fixed(height))
         .align_y(Alignment::Center)
@@ -618,7 +636,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
         let order = save.purpose_order();
         let mut list = column![].spacing(widgets::row_gap());
         for (i, &profile) in order.iter().enumerate() {
-            let inner = cells(lang, loaded, cart, save, profile, false)
+            let inner = cells(lang, loaded, cart, save, profile, 1.0)
                 .spacing(8)
                 .height(Length::Fixed(ROW_HEIGHT + 6.0))
                 .align_y(Alignment::Center)
@@ -628,7 +646,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             list = list.push(with_description(lang, loaded, cart, save, profile, row));
         }
         for (i, profile) in missing(&order).into_iter().enumerate() {
-            list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None, false));
+            list = list.push(missing_row(lang, loaded, cart, save, profile, order.len() + i, None, None, 1.0));
         }
         // Both panes say they're as tall as their rows: rows (their accent
         // stripe) ask to fill, and a row of panes that all fill has no
@@ -697,20 +715,31 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .collect();
 
     // ----- Left pane: the card's places, then the profiles it leaves out -----
+    // Built for a picture scale ("Compact images").
+    let open_library = open.clone();
+    let left_for = move |scale: f32| -> Element<'a, Action> {
     let missing = missing(&order);
     let mut rows: Vec<Element<'a, Action>> = Vec::with_capacity(NUM_PROFILES);
     for place in 0..NUM_PROFILES {
         let row = match order.get(place) {
             Some(&profile) => {
-                let (height, pad) = place_metrics(state.purpose_compact_images);
-                let mut inner = cells(lang, loaded, cart, save, profile, state.purpose_compact_images)
+                let (height, pad) = place_metrics(scale);
+                let mut inner = cells(lang, loaded, cart, save, profile, scale)
                     .spacing(8)
                     .height(Length::Fixed(height))
                     .align_y(Alignment::Center)
                     .padding([pad, 12.0]);
                 let purpose = save.profile_purpose(profile);
                 if purpose < NO_PURPOSE {
-                    inner = inner.push(remove_button(set_purpose(profile, NO_PURPOSE)));
+                    // Right-clicked, the ✕ takes this Purpose from every
+                    // place holding it.
+                    let holders: Vec<usize> = order.iter().copied().filter(|&p| save.profile_purpose(p) == purpose).collect();
+                    inner = inner.push(remove_button_right(
+                        set_purpose(profile, NO_PURPOSE),
+                        Some(Action::Game(Arc::new(SetProfilePurposes(
+                            holders.into_iter().map(|p| (p, NO_PURPOSE)).collect(),
+                        )))),
+                    ));
                 }
                 let inner = with_description(lang, loaded, cart, save, profile, inner.into());
                 // A Purpose goes to the first place without one when
@@ -752,7 +781,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     place,
                     Some(Space::new().width(Length::Fixed(16.0)).into()),
                     Some(put_back.into()),
-                    state.purpose_compact_images,
+                    scale,
                 )
             }
         };
@@ -778,14 +807,32 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     .width(Fill)
     .height(Length::Shrink)
     .style(widgets::pane);
+    // Editing, the bonuses go under the places, keeping the two panes; the
+    // gap between them drags, giving the bonuses more room and the places
+    // less (they scroll), down to their header and one row.
+    // Too short for 3 whole rows (or all, when fewer), the bonuses become
+    // one wrapping line, as the Overview's Purpose Card section shows them.
+    let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
+    crate::split::split(
+        places_pane.into(),
+        bonuses_pane(lang, cart, save, true),
+        bonuses_inline(lang, cart, save),
+        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (ROW_HEIGHT + widgets::row_gap()),
+        style::PANE_GAP,
+        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + place_metrics(scale).0,
+    )
+    };
 
     // ----- Right pane: the Purposes -----
-    let mut library = column![].spacing(widgets::row_gap());
-    for purpose in 0..NUM_PURPOSES {
-        library = library.push(library_row(lang, loaded, cart, purpose, &open, state.purpose_compact_images));
-    }
+    let library_for = move |scale: f32| -> Element<'a, Action> {
+        let mut library = column![].spacing(widgets::row_gap());
+        for purpose in 0..NUM_PURPOSES {
+            library = library.push(library_row(lang, loaded, cart, purpose, &open_library, scale));
+        }
+        widgets::hover_gaps(library)
+    };
     // "Purposes", then the "Compact images" tick.
-    let library_header = container(
+    let library_header_for = move || container(
         row![
             text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY),
             iced::widget::checkbox(state.purpose_compact_images)
@@ -800,22 +847,20 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
-    // Editing, the bonuses go under the places, keeping the two panes; the
-    // gap between them drags, giving the bonuses more room and the places
-    // less (they scroll), down to their header and one row.
-    // Too short for 3 whole rows (or all, when fewer), the bonuses become
-    // one wrapping line, as the Overview's Purpose Card section shows them.
-    let compact = state.purpose_compact_images;
-    let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
-    let left = crate::split::split(
-        places_pane.into(),
-        bonuses_pane(lang, cart, save, true),
-        bonuses_inline(lang, cart, save),
-        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (ROW_HEIGHT + widgets::row_gap()),
-        style::PANE_GAP,
-        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + place_metrics(compact).0,
-    );
-    editor_panes(left, editor_pane(library_header, widgets::hover_gaps(library)))
+    // "Compact images": the pictures shrink, from the pane's height, as far
+    // as the places and all the bonuses need to show at once, to half at
+    // most (the owner's rule); the library's rows follow.
+    if !state.purpose_compact_images {
+        return editor_panes(left_for(1.0), editor_pane(library_header_for(), library_for(1.0)));
+    }
+    let bonus_rows = bonus_lines(lang, cart, save).len();
+    let left = iced::widget::responsive(move |size| left_for(compact_scale(size.height, bonus_rows)));
+    // The library pane is as tall as the left one: the same scale.
+    let library = iced::widget::responsive(move |size| {
+        let scale = compact_scale(size.height, bonus_rows);
+        editor_pane(library_header_for(), library_for(scale))
+    });
+    editor_panes(left.into(), library.into())
 }
 
 /// One Purpose row: the whole row gives the Purpose to the first of
@@ -828,14 +873,14 @@ fn library_row<'a>(
     cart: Option<&rom::Assets>,
     purpose: u8,
     open: &[usize],
-    compact_images: bool,
+    scale: f32,
 ) -> Element<'a, Action> {
     let inner = row![]
-        .push(art_cell_sized(loaded, purpose, compact_images))
+        .push(art_cell_sized(loaded, purpose, scale))
         .push(name_with_effect(lang, cart, purpose, text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).into()))
         .spacing(8)
-        // With "Compact images", as tall as a bonus's row (28 with padding).
-        .height(Length::Fixed(if compact_images { ROW_HEIGHT - 6.0 } else { ROW_HEIGHT }))
+        // As tall as a place's row at this scale (34 down to 28 with padding).
+        .height(Length::Fixed(place_metrics(scale).0 - 6.0))
         .align_y(Alignment::Center);
     let pad = 3.0;
     let content = row![

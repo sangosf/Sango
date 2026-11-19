@@ -29,7 +29,7 @@ pub use actions::{Action, Outcome};
 pub use components::{
     badge, baseline_row, caption_on_baseline, card_wrap, card_wrap_maybe_danger_text, clear_all_button, colored_badge, colored_badge_sized,
     colored_badge_sized_with_danger, drag_handle, edit_row_wrap, edit_row_wrap_maybe_danger_text, edit_toggle_maybe,
-    edit_choice, edit_field, edit_number_field, editor_header, editor_pane, editor_panes, library_header, limit_caption, placeholder, remove_button,
+    edit_choice, edit_field, edit_number_field, editor_header, editor_pane, editor_panes, library_header, limit_caption, placeholder, remove_button, remove_button_right,
     reorder_drag_style, reorder_list, sort_controls, sorted_library_header, stat, tooltip_style,
 };
 pub use drag_scroll::drag_scrolling;

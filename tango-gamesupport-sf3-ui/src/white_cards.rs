@@ -14,7 +14,7 @@ use iced::widget::{button, column, container, image, mouse_area, row, stack, tex
 use iced::{Alignment, ContentFit, Element, Fill, Length};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button,
+    clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, placeholder, remove_button_right,
     sorted_library_header, Action, State, WhiteCardSort,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -430,7 +430,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let mut inner = row![profile_row(lang, loaded, save, cart, profile)].align_y(Alignment::Center);
         let holds_set = editable_profile(save, profile) && has_set(profile);
         if holds_set {
-            inner = inner.push(remove_button(set_white_card(profile, 0)));
+            // Right-clicked, the ✕ takes this set from every profile
+            // holding it.
+            let set = save.profile_white_card(profile);
+            let holders = (0..NUM_PROFILES).filter(|&p| editable_profile(save, p) && save.profile_white_card(p) == set);
+            inner = inner.push(remove_button_right(
+                set_white_card(profile, 0),
+                Some(set_white_cards(holders.map(|p| (p, 0)).collect())),
+            ));
         }
         let inner = container(inner).padding([6, 12]);
         let row = profile_list_row(save, profile, inner.into());

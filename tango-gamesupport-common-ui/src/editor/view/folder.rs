@@ -478,6 +478,15 @@ pub fn render_folder_edit<'a>(
                 )
             })
         });
+        // The slots holding this card, which its ✕ right-clicked empties.
+        let copies_of: Vec<usize> = chip
+            .as_ref()
+            .map(|c| {
+                (0..folder_size)
+                    .filter(|&i| chips_view.chip(folder_idx, i).is_some_and(|o| o.id == c.id))
+                    .collect()
+            })
+            .unwrap_or_default();
         folder_rows.push(folder_slot_row(
             lang,
             loaded,
@@ -492,6 +501,7 @@ pub fn render_folder_edit<'a>(
             tag_allowed,
             issues,
             more,
+            copies_of,
         ));
     }
     // Draggable list: grab a card row (or a gap) and drop it to reorder.
@@ -661,6 +671,7 @@ fn folder_slot_row<'a>(
     tag_allowed: bool,
     issues: Vec<BuildViolationKind>,
     more: Option<(Action, Option<Action>)>,
+    copies_of: Vec<usize>,
 ) -> Element<'a, Action> {
     let assets = loaded.assets.as_ref();
     let chip_id = chip.as_ref().map(|c| c.id);
@@ -696,8 +707,12 @@ fn folder_slot_row<'a>(
                     tag_allowed.then_some(Action::ToggleTag { slot }),
                 ));
             }
-            // ✕ → remove this chip (back out to the library).
-            inner = inner.push(remove_button(Action::RemoveChip { slot }));
+            // ✕ → remove this chip (back out to the library);
+            // right-clicked, every copy of it in the folder.
+            inner = inner.push(remove_button_right(
+                Action::RemoveChip { slot },
+                Some(Action::RemoveChips { slots: copies_of.clone() }),
+            ));
         }
         None => {
             inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill));

@@ -25,6 +25,10 @@ pub enum ChipEdit {
     AddChipCopies { chip_id: usize, copies: usize },
     /// Empty `slot`.
     RemoveChip { slot: usize },
+    /// Empty every slot in `slots` (each in place, as [`RemoveChip`]).
+    ///
+    /// [`RemoveChip`]: ChipEdit::RemoveChip
+    RemoveChips { slots: Vec<usize> },
     /// Reorder: move the card at `from` to `to` (an ordered move that shifts
     /// the slots in between; a gap moves like any card). REG/TAG slot
     /// pointers follow the moved cards.
@@ -204,6 +208,18 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
             }
             if tags.is_some_and(|t| t.contains(&slot)) {
                 chips.set_tag_chip_indexes(folder_idx, None);
+            }
+            return;
+        }
+        ChipEdit::RemoveChips { slots } => {
+            for slot in slots.into_iter().filter(|&s| s < folder_size && folder[s].is_some()) {
+                chips.clear_chip(folder_idx, slot);
+                if regular == Some(slot) {
+                    chips.set_regular_chip_index(folder_idx, None);
+                }
+                if tags.is_some_and(|t| t.contains(&slot)) {
+                    chips.set_tag_chip_indexes(folder_idx, None);
+                }
             }
             return;
         }

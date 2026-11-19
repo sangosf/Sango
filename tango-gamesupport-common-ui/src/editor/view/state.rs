@@ -907,6 +907,7 @@ impl State {
             | Action::AddChip { .. }
             | Action::AddChipCopies { .. }
             | Action::RemoveChip { .. }
+            | Action::RemoveChips { .. }
             | Action::ReorderChips(_)
             | Action::ClearFolder
             | Action::ToggleRegular { .. }
@@ -1010,6 +1011,13 @@ impl State {
                     e.tags.retain(|&s| s != *slot);
                 }
                 Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::RemoveChip { slot: *slot })))
+            }
+            Action::RemoveChips { slots } => {
+                // Each slot empties in place, so only their tags go.
+                if let Some(e) = self.editing.as_mut() {
+                    e.tags.retain(|s| !slots.contains(s));
+                }
+                Some(Outcome::Edit(Edit::Chips(self.folder, ChipEdit::RemoveChips { slots: slots.clone() })))
             }
             Action::ReorderChips(ev) => {
                 // Only a completed drop reorders; pick-up / cancel are

@@ -18,7 +18,7 @@ use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
+    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button_right,
     Action, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -188,7 +188,16 @@ fn slot_row<'a>(
                 .push(text(name).size(TEXT_BODY).width(Fill))
                 .push(element)
                 .push(atk)
-                .push(remove_button(set_cards([brother], class, None)));
+                // Right-clicked, the ✕ takes this card from every Brother
+                // holding it as its card of the class.
+                .push(remove_button_right(
+                    set_cards([brother], class, None),
+                    Some(set_cards(
+                        (0..NUM_BROTHER_FOLDERS).filter(|&b| class_card(loaded, save, b, class) == card),
+                        class,
+                        None,
+                    )),
+                ));
         }
         None => inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)),
     }
