@@ -233,8 +233,9 @@ pub(crate) fn ability_card<'a>(loaded: &OpenSave, cart: &rom::Assets, small: boo
     )
 }
 
-/// "Remaining" (white) and the Link Power the equipped abilities leave
-/// (gray, #f30000 when they go over it: the owner's colors).
+/// "Remaining" (white, as the title) and the Link Power the equipped
+/// abilities leave (gray, #f30000 when they go over it: the owner's
+/// colors).
 fn remaining_part<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
     let used = total_p(cart, &packed(save)) as i64;
     let remaining = save.computed_link_power() as i64 - used;
@@ -244,12 +245,12 @@ fn remaining_part<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets
     } else {
         number.style(muted_text_style)
     };
-    row![
-        text(t!(lang, "ability-remaining")).size(TEXT_CAPTION),
-        number,
-    ]
-    .spacing(4)
-    .align_y(Alignment::Center)
+    // As the title and its count beside it: the word at the body's size,
+    // the number a caption on its baseline.
+    baseline_row([
+        text(t!(lang, "ability-remaining")).size(TEXT_BODY).into(),
+        caption_on_baseline(number),
+    ])
     .into()
 }
 
