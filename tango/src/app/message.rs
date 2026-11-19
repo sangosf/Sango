@@ -55,6 +55,8 @@ pub enum Message {
     /// Debug tab: show / hide the constellation gallery (hidden
     /// leaves the backdrop on its own).
     DebugGallery(bool),
+    /// Debug tab: the save editor's "Ignore editor limits" tick.
+    DebugIgnoreLimits(bool),
     Play(tabs::play::Message),
     Patches(tabs::patches::Message),
     Replays(tabs::replays::Message),

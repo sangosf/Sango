@@ -485,6 +485,9 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let issue = match &next {
             None => Some(t!(lang, "ability-cannot-add-full")),
             Some(_) if replaced == Some(a.id) => Some(t!(lang, "ability-equipped")),
+            // The Debug tab's "Ignore editor limits" lifts the game's rules
+            // (one-only, copies, Link Power); a full list stays full.
+            Some(_) if tango_gamesupport_common_ui::widgets::ignore_editor_limits() => None,
             Some(_) if UNIQUE.contains(&a.id) && equipped.contains(&a.id) => Some(t!(lang, "ability-unique-equipped")),
             Some(_) if equipped.iter().filter(|&&e| e == a.id).count() >= MAX_COPIES => {
                 Some(t!(lang, "ability-max-copies", max = MAX_COPIES as i64))

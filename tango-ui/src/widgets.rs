@@ -1036,6 +1036,21 @@ pub fn chunky_pick_list(
 /// The window's DPI scale and the user's UI scale, kept by the app (see
 /// [`set_window_scale`] / [`set_ui_scale`]) so [`whole_pixel_size`] can
 /// tell how many physical pixels a logical one is.
+/// The Debug tab's "Ignore editor limits" tick (not saved: off at every
+/// launch).
+static IGNORE_EDITOR_LIMITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the save editor lets Save through with errors and lifts the
+/// game's rules its lists enforce (the Abilities' Link Power, one-only and
+/// copy limits), for testing what the game does with such a save.
+pub fn ignore_editor_limits() -> bool {
+    IGNORE_EDITOR_LIMITS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_ignore_editor_limits(on: bool) {
+    IGNORE_EDITOR_LIMITS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 static WINDOW_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 

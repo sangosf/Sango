@@ -485,9 +485,10 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         .into()
 }
 
-/// Debug tab: look-testing for drawn art. A strip of controls, then
-/// every SF1 boss constellation in a grid, drawn exactly as the
-/// backdrop draws them; hide the grid to see the backdrop alone.
+/// Debug tab: first the save editor's testing switches, then look-testing
+/// for drawn art: a strip of controls, then every SF1 boss constellation
+/// in a grid, drawn exactly as the backdrop draws them; hide the grid to
+/// see the backdrop alone.
 fn debug_view<'a>(gallery: bool) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
@@ -517,7 +518,26 @@ fn debug_view<'a>(gallery: bool) -> Element<'a, Message> {
     .width(Fill)
     .style(widgets::panel);
 
-    let mut page = column![controls].spacing(14).padding(16);
+    // Off at every launch: a save that breaks the game's rules is for
+    // testing only.
+    let editor = container(
+        column![
+            text("Save editor").size(18),
+            checkbox(tango_ui::widgets::ignore_editor_limits())
+                .label("Ignore editor limits")
+                .on_toggle(Message::DebugIgnoreLimits),
+            text(
+                "Save stays clickable while a tab has errors (they still show in red), and the Abilities                  list stops enforcing Link Power, one-only abilities and the 9-copy limit. Off at every launch."
+            )
+            .size(13),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![editor, controls].spacing(14).padding(16);
     if gallery {
         let mut grid = column![].spacing(12);
         for chunk in (0..ALL.len()).collect::<Vec<_>>().chunks(5) {

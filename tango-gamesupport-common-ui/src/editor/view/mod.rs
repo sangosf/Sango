@@ -129,7 +129,9 @@ pub fn view<'a>(
 
     let available = available_tabs(loaded, streamer_mode);
     let build_report = loaded.save_editor.build_report(loaded);
-    let can_save = !build_report.has_errors();
+    // The Debug tab's "Ignore editor limits" lets Save through anyway;
+    // the red tabs still say what's wrong.
+    let can_save = !build_report.has_errors() || tango_ui::widgets::ignore_editor_limits();
 
     // Body entrance — restarted on sub-tab switches (sliding along the strip's
     // direction of travel), edit-mode toggles and game/save swaps (rising in

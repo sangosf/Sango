@@ -80,6 +80,10 @@ impl App {
                 self.debug_gallery = on;
                 iced::Task::none()
             }
+            Message::DebugIgnoreLimits(on) => {
+                tango_ui::widgets::set_ignore_editor_limits(on);
+                iced::Task::none()
+            }
             Message::TabSelected(t) => {
                 let from = self.tab;
                 self.tab = t;
