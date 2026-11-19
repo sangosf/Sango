@@ -311,7 +311,8 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let header = container(
         tango_gamesupport_common_ui::editor::view::wrap_bar()
             .spacing(12.0)
-            .extend(title_parts(lang, save, cart)),
+            .extend(title_parts(lang, save, cart))
+            .push(remaining_part(lang, save, cart)),
     )
     .width(Fill)
     .padding(style::HEADER_PADDING);
