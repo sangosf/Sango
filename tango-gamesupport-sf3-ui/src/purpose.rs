@@ -41,7 +41,7 @@ use Art::{Sf2, Sf3};
 /// the picture isn't squeezed).
 const ROW_HEIGHT: f32 = 28.0;
 
-/// A place's row height and vertical padding: with "Hide images" as
+/// A place's row height and vertical padding: with "Compact images" as
 /// tall as a bonus's row (the owner's pick), the padding what its remove
 /// button leaves.
 fn place_metrics(compact: bool) -> (f32, f32) {
@@ -78,6 +78,25 @@ pub(crate) fn art_cell<'a>(loaded: &OpenSave, purpose: u8) -> Element<'a, Action
         loaded,
         PURPOSE_ART.get(purpose as usize).and_then(|&art| art_icon(loaded, art)),
     )
+}
+
+/// [`art_cell`], or with `compact` the same picture at half its size
+/// (smoothed), in a cell as wide (the "Compact images" tick).
+fn art_cell_sized<'a>(loaded: &OpenSave, purpose: u8, compact: bool) -> Element<'a, Action> {
+    if !compact {
+        return art_cell(loaded, purpose);
+    }
+    let (w, h) = folder::chip_icon_box(loaded);
+    let (w, h) = (w / 2.0, h / 2.0);
+    let picture: Element<'a, Action> = match PURPOSE_ART.get(purpose as usize).and_then(|&art| art_icon(loaded, art)) {
+        Some(handle) => iced::widget::image(handle)
+            .width(Length::Fixed(w))
+            .height(Length::Fixed(h))
+            .filter_method(iced::widget::image::FilterMethod::Linear)
+            .into(),
+        None => Space::new().into(),
+    };
+    container(picture).width(Length::Fixed(w)).center_x(Length::Fixed(w)).into()
 }
 
 /// The Purpose's art for the hover popover.
@@ -164,15 +183,15 @@ fn owner_mark<'a>(lang: &LanguageIdentifier, profile: usize, counts: bool) -> El
     }
 }
 
-/// One place on the card: its owner's mark, the Purpose's art (none with
-/// `hide_images`), then its name with its effect right after it.
+/// One place on the card: its owner's mark, the Purpose's art (half size
+/// with `compact_images`), then its name with its effect right after it.
 fn cells<'a>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     cart: Option<&rom::Assets>,
     save: &Save,
     profile: usize,
-    hide_images: bool,
+    compact_images: bool,
 ) -> iced::widget::Row<'a, Action> {
     let purpose = save.profile_purpose(profile);
     let name = text(purpose_name(lang, cart, purpose)).size(TEXT_BODY);
@@ -182,7 +201,7 @@ fn cells<'a>(
         name.into()
     };
     row![owner_mark(lang, profile, save.on_players_team(profile))]
-        .push((!hide_images).then(|| art_cell(loaded, purpose)))
+        .push(art_cell_sized(loaded, purpose, compact_images))
         .push(name_with_effect(lang, cart, purpose, name))
 }
 
@@ -264,10 +283,10 @@ fn missing_row<'a>(
     row_idx: usize,
     leading: Option<Element<'a, Action>>,
     trailing: Option<Element<'a, Action>>,
-    hide_images: bool,
+    compact_images: bool,
 ) -> Element<'a, Action> {
-    let (height, pad) = place_metrics(hide_images);
-    let mut inner = cells(lang, loaded, cart, save, profile, hide_images)
+    let (height, pad) = place_metrics(compact_images);
+    let mut inner = cells(lang, loaded, cart, save, profile, compact_images)
         .spacing(8)
         .height(Length::Fixed(height))
         .align_y(Alignment::Center)
@@ -683,8 +702,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     for place in 0..NUM_PROFILES {
         let row = match order.get(place) {
             Some(&profile) => {
-                let (height, pad) = place_metrics(state.purpose_hide_images);
-                let mut inner = cells(lang, loaded, cart, save, profile, state.purpose_hide_images)
+                let (height, pad) = place_metrics(state.purpose_compact_images);
+                let mut inner = cells(lang, loaded, cart, save, profile, state.purpose_compact_images)
                     .spacing(8)
                     .height(Length::Fixed(height))
                     .align_y(Alignment::Center)
@@ -733,7 +752,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                     place,
                     Some(Space::new().width(Length::Fixed(16.0)).into()),
                     Some(put_back.into()),
-                    state.purpose_hide_images,
+                    state.purpose_compact_images,
                 )
             }
         };
@@ -763,15 +782,15 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // ----- Right pane: the Purposes -----
     let mut library = column![].spacing(widgets::row_gap());
     for purpose in 0..NUM_PURPOSES {
-        library = library.push(library_row(lang, loaded, cart, purpose, &open, state.purpose_hide_images));
+        library = library.push(library_row(lang, loaded, cart, purpose, &open, state.purpose_compact_images));
     }
-    // "Purposes", then the "Hide images" tick.
+    // "Purposes", then the "Compact images" tick.
     let library_header = container(
         row![
             text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY),
-            iced::widget::checkbox(state.purpose_hide_images)
-                .label(t!(lang, "purpose-hide-images"))
-                .on_toggle(Action::TogglePurposeHideImages)
+            iced::widget::checkbox(state.purpose_compact_images)
+                .label(t!(lang, "purpose-compact-images"))
+                .on_toggle(Action::TogglePurposeCompactImages)
                 .size(TEXT_BODY)
                 .text_size(12)
                 .style(widgets::chunky_checkbox),
@@ -786,7 +805,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // less (they scroll), down to their header and one row.
     // Too short for 3 whole rows (or all, when fewer), the bonuses become
     // one wrapping line, as the Overview's Purpose Card section shows them.
-    let compact = state.purpose_hide_images;
+    let compact = state.purpose_compact_images;
     let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
     let left = crate::split::split(
         places_pane.into(),
@@ -809,14 +828,14 @@ fn library_row<'a>(
     cart: Option<&rom::Assets>,
     purpose: u8,
     open: &[usize],
-    hide_images: bool,
+    compact_images: bool,
 ) -> Element<'a, Action> {
     let inner = row![]
-        .push((!hide_images).then(|| art_cell(loaded, purpose)))
+        .push(art_cell_sized(loaded, purpose, compact_images))
         .push(name_with_effect(lang, cart, purpose, text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).into()))
         .spacing(8)
-        // With "Hide images", as tall as a bonus's row (28 with padding).
-        .height(Length::Fixed(if hide_images { ROW_HEIGHT - 6.0 } else { ROW_HEIGHT }))
+        // With "Compact images", as tall as a bonus's row (28 with padding).
+        .height(Length::Fixed(if compact_images { ROW_HEIGHT - 6.0 } else { ROW_HEIGHT }))
         .align_y(Alignment::Center);
     let pad = 3.0;
     let content = row![

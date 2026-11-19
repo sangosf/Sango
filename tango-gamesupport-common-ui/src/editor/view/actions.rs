@@ -153,9 +153,9 @@ pub enum Action {
     AbilityDescendingChanged(bool),
     /// Library pane: list only each ability's cheapest P value, or all.
     ToggleAbilityCheapestOnly(bool),
-    /// Star Force 3 Purpose library: list the Purposes without their
-    /// pictures, or with.
-    TogglePurposeHideImages(bool),
+    /// Star Force 3 Purpose editor: draw the Purposes' pictures at half
+    /// size, their rows shorter, or at full size.
+    TogglePurposeCompactImages(bool),
     /// Library pane: list only the abilities the save holds unequipped,
     /// each with its count, or all.
     ToggleAbilityOwnedOnly(bool),
