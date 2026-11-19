@@ -1416,17 +1416,21 @@ pub fn sprite_dimensions(h: &iced_image::Handle) -> Option<(u32, u32)> {
 }
 
 /// The logical size that draws `source` sprite pixels at the whole
-/// multiple that is at least native size, but 3 from 175% (the owner's
-/// pick): 1x at 100%, 2x at 125% and 150%, 3x from 175% to 300%, so
-/// nearest filtering keeps every pixel the same size at any UI scale.
+/// multiple that is at least native size, but 2 from 100% and 3 from
+/// 175% (the owner's picks): 1x below 100%, 2x at 100% to 150%, 3x from
+/// 175% to 300%, so nearest filtering keeps every pixel the same size at
+/// any UI scale.
 fn sprite_side(source: u32) -> f32 {
     let scale = crate::widgets::pixel_scale();
     let native = crate::widgets::whole_pixel_size(source, source as f32);
-    if scale >= 1.75 - 1e-3 {
-        native.max(crate::widgets::whole_pixel_size(source, source as f32 * 3.0 / scale))
+    let times = if scale >= 1.75 - 1e-3 {
+        3.0
+    } else if scale >= 1.0 - 1e-3 {
+        2.0
     } else {
-        native
-    }
+        return native;
+    };
+    native.max(crate::widgets::whole_pixel_size(source, source as f32 * times / scale))
 }
 
 /// A small sprite (element icon, card mark) at a whole-pixel scale.
