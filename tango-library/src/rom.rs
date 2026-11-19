@@ -72,7 +72,7 @@ pub fn older_star_force_found() -> [bool; 2] {
 
 /// The picture a save's `SaveData::picker_icon_id` names, from the last
 /// ROM scan, as (width, height, RGBA pixels): Star Force 3's Battle Card
-/// list icons (36x27). None without it.
+/// pictures (72x54). None without it.
 pub fn save_picker_icon(id: u32) -> Option<(u32, u32, Vec<u8>)> {
     #[cfg(feature = "gamesupport-sf3")]
     {

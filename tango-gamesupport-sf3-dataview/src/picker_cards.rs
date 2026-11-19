@@ -49,7 +49,7 @@ pub fn cards() -> Option<Arc<PickerCards>> {
     FOUND.read().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(_, cards)| cards.clone())
 }
 
-/// Card `id`'s list icon (36x27).
+/// Card `id`'s picture (72x54).
 pub fn icon(id: u16) -> Option<image::RgbaImage> {
     Some(cards()?.cards.get(id as usize)?.as_ref()?.1.clone())
 }

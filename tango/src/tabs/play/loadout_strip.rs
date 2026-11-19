@@ -616,14 +616,14 @@ pub fn save_picker<'a>(
     // Each save leads with what the game draws for it (Star Force 3: the
     // card with the most copies in its equipped folder), in the file it
     // plays.
-    let (size, height) = save_icon_size();
+    let (size, factor) = save_icon_size();
     let icon = |o: &SaveOption| {
         let id = {
             let saves = scanners.saves.read();
             let save = &saves.get(&o.game)?.iter().find(|s| s.path == o.path)?.save;
             save.picker_icon_id(picked_file(config, &o.path, save.as_ref()))?
         };
-        save_icon(id, height)
+        save_icon(id, factor)
     };
     let selected = loadout
         .save()
@@ -654,48 +654,69 @@ fn picked_file(config: &config::Config, path: &std::path::Path, save: &dyn tango
         .unwrap_or_else(|| save.selected_file())
 }
 
-/// The pictures save rows lead with: Star Force 3's Battle Card list
-/// icons, the folder rows'.
-const SAVE_ICON: (u32, u32) = (36, 27);
+/// The pictures save rows lead with: Star Force 3's Battle Card art.
+const SAVE_ICON: (u32, u32) = (72, 54);
 
-/// A save row's picture's size in logical pixels, and its height in
-/// screen pixels: [`SAVE_ICON`] at the largest whole multiple that fits
-/// the save picker with 2 screen pixels clear above and below, so it
-/// stays sharp; scaled down only where even one screen pixel per
-/// picture pixel doesn't fit.
-fn save_icon_size() -> (iced::Size, u32) {
-    let scale = widgets::pixel_scale();
-    let (w, h) = SAVE_ICON;
-    let room = (STRIP_PICKER_HEIGHT * scale - 4.0).floor().max(1.0) as u32;
-    let height = if room >= h { room / h * h } else { room };
-    let width = (w as f32 * height as f32 / h as f32).round();
-    (iced::Size::new(width / scale, height as f32 / scale), height)
+/// How much of [`SAVE_ICON`] a save row keeps at the current display
+/// scale, and the whole multiple it is drawn at: the editor's folder rows'
+/// rule (common-ui `art_icon_level`), so the card grows with the UI
+/// scale the same way there and here. 3/8 below 100%, half at 100%-125%,
+/// 5/8 at 150%, 3/4 at 175%, the whole art from 200% (2x from 400%, ...),
+/// each one screen pixel per art pixel.
+fn save_icon_level() -> (f32, u32) {
+    let scale = widgets::pixel_scale() + 1e-3;
+    if scale < 1.0 {
+        (0.375, 1)
+    } else if scale < 1.5 {
+        (0.5, 1)
+    } else if scale < 1.75 {
+        (0.625, 1)
+    } else if scale < 2.0 {
+        (0.75, 1)
+    } else {
+        (1.0, (scale / 2.0).floor().max(1.0) as u32)
+    }
 }
 
-/// Picture `id` (see `tango_library::rom::save_picker_icon`) for
-/// `height` screen pixels: scaled down smoothly below its own height,
-/// kept at its own size above it (the field draws it larger, pixel for
-/// pixel, see [`save_icon_size`]). Made once per picture and height and
-/// kept (iced uploads an image once per handle).
-fn save_icon(id: u32, height: u32) -> Option<iced::widget::image::Handle> {
+/// The scaled-down picture's size in screen pixels at `factor`.
+fn save_icon_pixels(factor: f32) -> (u32, u32) {
+    let (w, h) = SAVE_ICON;
+    (((w as f32 * factor).round() as u32).max(1), ((h as f32 * factor).round() as u32).max(1))
+}
+
+/// A save row's picture's size in logical pixels, and the factor its art
+/// is scaled down by ([`save_icon_level`]).
+fn save_icon_size() -> (iced::Size, u32) {
+    let scale = widgets::pixel_scale();
+    let (factor, multiple) = save_icon_level();
+    let (w, h) = save_icon_pixels(factor);
+    let size = iced::Size::new((w * multiple) as f32 / scale, (h * multiple) as f32 / scale);
+    (size, (factor * 1000.0).round() as u32)
+}
+
+/// Picture `id` (see `tango_library::rom::save_picker_icon`) scaled down
+/// (Lanczos) by `factor` thousandths, never enlarged; the field draws it
+/// at the whole multiple [`save_icon_size`] gives, pixel for pixel. Made
+/// once per picture and size and kept (iced uploads an image once per
+/// handle).
+fn save_icon(id: u32, factor: u32) -> Option<iced::widget::image::Handle> {
     static HANDLES: std::sync::LazyLock<
         std::sync::Mutex<std::collections::HashMap<(u32, u32), iced::widget::image::Handle>>,
     > = std::sync::LazyLock::new(Default::default);
     let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(handle) = handles.get(&(id, height)) {
+    if let Some(handle) = handles.get(&(id, factor)) {
         return Some(handle.clone());
     }
     let (w, h, pixels) = tango_library::rom::save_picker_icon(id)?;
     let mut picture = image::RgbaImage::from_raw(w, h, pixels)?;
-    if height < h {
-        let width = (w as f32 * height as f32 / h as f32).round().max(1.0) as u32;
-        picture = image::imageops::resize(&picture, width, height, image::imageops::FilterType::Lanczos3);
+    let (pw, ph) = save_icon_pixels(factor as f32 / 1000.0);
+    if (pw, ph) != picture.dimensions() {
+        picture = image::imageops::resize(&picture, pw, ph, image::imageops::FilterType::Lanczos3);
     }
-    let (pw, ph) = picture.dimensions();
     let handle = iced::widget::image::Handle::from_rgba(pw, ph, picture.into_raw());
     // A miss isn't kept: the ROM scan that brings the pictures may not
     // have landed yet.
-    handles.insert((id, height), handle.clone());
+    handles.insert((id, factor), handle.clone());
     Some(handle)
 }
 

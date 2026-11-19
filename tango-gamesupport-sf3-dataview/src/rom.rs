@@ -675,7 +675,8 @@ pub fn version_icon(rom: &[u8]) -> Option<(Version, image::RgbaImage)> {
 /// with a card of its folder ([`crate::picker_cards`]).
 pub struct PickerCards {
     /// Each card's element (0 none, 1 fire, 2 aqua, 3 elec, 4 wood) and
-    /// list icon (36x27, the folder rows'), by card ID; `None` for an ID
+    /// picture (72x54, the folder rows' list icons are scaled from it),
+    /// by card ID; `None` for an ID
     /// with no card or no picture.
     pub cards: Vec<Option<(u8, image::RgbaImage)>>,
     /// The White Card sets' four cards, by set number.
@@ -696,7 +697,7 @@ pub fn picker_cards(rom: &[u8]) -> Option<PickerCards> {
     };
     let assets = Assets::new(offsets, rom.to_vec());
     let cards = (0..assets.num_chips())
-        .map(|id| Some((assets.raw(id)?[0] >> 2 & 0x7, assets.pictures(id)?.1.clone())))
+        .map(|id| Some((assets.raw(id)?[0] >> 2 & 0x7, assets.pictures(id)?.0.clone())))
         .collect();
     Some(PickerCards {
         cards,
@@ -1991,7 +1992,7 @@ mod tests {
     }
 
     /// The save picker's card table ([`picker_cards`]) reads in every
-    /// cart, with the folder rows' icons.
+    /// cart, with the cards' whole pictures.
     #[test]
     #[ignore = "needs SF3_ROM, SF3_ROM_BA_US, SF3_ROM_RJ_JP and SF3_ROM_BA_JP"]
     fn save_picker_cards_read() {
@@ -1999,7 +2000,7 @@ mod tests {
             let rom = std::fs::read(std::env::var(var).unwrap()).unwrap();
             let cards = picker_cards(&rom).unwrap();
             let with_art = cards.cards.iter().flatten().count();
-            assert_eq!(cards.cards[1].as_ref().unwrap().1.dimensions(), (36, 27));
+            assert_eq!(cards.cards[1].as_ref().unwrap().1.dimensions(), CARD_PICTURE_SIZE);
             assert!(cards.white_cards.len() > 1);
             eprintln!("{var}: {with_art} cards with art of {}", cards.cards.len());
         }
