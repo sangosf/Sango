@@ -111,10 +111,6 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
 fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<Element<'a, Message>> {
     let d = config.ds_display;
     let mut rows = vec![
-        option_row(
-            t!(lang, "settings-ds-filter"),
-            toggle(d.filter, Message::ToggleDsFilter),
-        ),
         option_row::<Message>(
             t!(lang, "settings-ds-layout"),
             ds_picker(
@@ -133,29 +129,6 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
         option_row(
             t!(lang, "settings-ds-swap-emphasis"),
             toggle(d.swap_emphasis, Message::ToggleDsSwapEmphasis),
-        ),
-        option_row::<Message>(
-            t!(lang, "settings-ds-rotation"),
-            ds_picker(
-                d,
-                d.rotation,
-                vec![
-                    (Rotation::Deg0, "0°".into()),
-                    (Rotation::Deg90, "90°".into()),
-                    (Rotation::Deg180, "180°".into()),
-                    (Rotation::Deg270, "270°".into()),
-                ],
-                |d, v| d.rotation = v,
-            ),
-        ),
-        option_row::<Message>(
-            t!(lang, "settings-ds-gap"),
-            ds_picker(
-                d,
-                d.gap,
-                config::DS_SCREEN_GAPS.iter().map(|&g| (g, format!("{g} px"))).collect(),
-                |d, v| d.gap = v,
-            ),
         ),
         option_row::<Message>(
             t!(lang, "settings-ds-sizing"),
@@ -200,6 +173,29 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
         ));
     }
     rows.extend(vec![
+        option_row::<Message>(
+            t!(lang, "settings-ds-rotation"),
+            ds_picker(
+                d,
+                d.rotation,
+                vec![
+                    (Rotation::Deg0, "0°".into()),
+                    (Rotation::Deg90, "90°".into()),
+                    (Rotation::Deg180, "180°".into()),
+                    (Rotation::Deg270, "270°".into()),
+                ],
+                |d, v| d.rotation = v,
+            ),
+        ),
+        option_row::<Message>(
+            t!(lang, "settings-ds-gap"),
+            ds_picker(
+                d,
+                d.gap,
+                config::DS_SCREEN_GAPS.iter().map(|&g| (g, format!("{g} px"))).collect(),
+                |d, v| d.gap = v,
+            ),
+        ),
         option_row::<Message>(
             t!(lang, "settings-ds-aspect-top"),
             ds_picker(d, d.aspect_top, aspect_options(lang), |d, v| d.aspect_top = v),
@@ -270,13 +266,17 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-fullscreen"),
                     toggle(config.fullscreen, Message::ToggleFullscreen),
                 ),
-                option_row(t!(lang, "settings-vsync"), toggle(config.vsync, Message::ToggleVsync)),
                 option_row::<Message>(
                     t!(lang, "settings-ui-scale"),
                     widgets::picker(ui_scale_options, selected_ui_scale, |c: Choice<f32>| {
                         Message::UiScaleChanged(c.value)
                     }),
                 ),
+                option_row(
+                    t!(lang, "settings-netgraph-moves-screen"),
+                    toggle(config.netgraph_moves_screen, Message::ToggleNetgraphMovesScreen),
+                ),
+                option_row(t!(lang, "settings-vsync"), toggle(config.vsync, Message::ToggleVsync)),
             ],
         ),
         settings_group(
@@ -294,16 +294,18 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     })
                 }),
                 option_row(
+                    t!(lang, "settings-ds-filter"),
+                    toggle(config.ds_display.filter, Message::ToggleDsFilter),
+                ),
+                option_row(
                     t!(lang, "settings-fractional-scaling"),
                     toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
                 ),
-                option_row(
-                    t!(lang, "settings-netgraph-moves-screen"),
-                    toggle(config.netgraph_moves_screen, Message::ToggleNetgraphMovesScreen),
-                ),
-            ],
+            ]
+            .into_iter()
+            .chain(ds_rows(lang, config))
+            .collect(),
         ),
-        settings_group(t!(lang, "settings-group-ds"), ds_rows(lang, config)),
         settings_group(t!(lang, "settings-group-ds-rendering"), ds_rendering_rows(lang, config)),
     ]
     .spacing(24)
