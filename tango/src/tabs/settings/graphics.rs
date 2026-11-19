@@ -196,7 +196,7 @@ fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config,
     let d = config.ds_display;
     let custom = d.sizing == Sizing::Custom;
     let typed = if top { &config.ds_custom_top } else { &config.ds_custom_bottom };
-    let mut field = text_input(if top { "3" } else { "2" }, typed)
+    let mut field = text_input(if top { "5" } else { "2" }, typed)
         .padding(STANDARD_PADDING)
         .width(Length::Fixed(80.0))
         .style(widgets::chunky_text_input);
@@ -214,11 +214,15 @@ fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config,
     let note: Option<Element<'a, Message>> = if !custom {
         None
     } else if config::parse_ds_multiplier(typed, config.fractional_scaling).is_none() {
-        Some(red(if config.fractional_scaling {
-            t!(lang, "settings-ds-custom-invalid")
+        Some(if config.fractional_scaling {
+            red(t!(lang, "settings-ds-custom-invalid"))
         } else {
-            t!(lang, "settings-ds-custom-invalid-whole")
-        }))
+            // A hint, gray: whole numbers are all it takes.
+            text(t!(lang, "settings-ds-custom-invalid-whole"))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style)
+                .into()
+        })
     } else {
         // The game view as last drawn, laid out as the game would.
         crate::platform::video::ds_layout::last_game_pane().and_then(|(w, h)| {
@@ -254,7 +258,10 @@ fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config,
         })
     };
     let label = if top { t!(lang, "settings-ds-custom-top") } else { t!(lang, "settings-ds-custom-bottom") };
-    let content = iced::widget::row![].push(note).push(field).spacing(10).align_y(Alignment::Center);
+    // The note's slot is always there (empty without one), so the box
+    // keeps its place in the widget tree and its focus while typing.
+    let note = note.unwrap_or_else(|| Space::new().into());
+    let content = iced::widget::row![note, field].spacing(10).align_y(Alignment::Center);
     let row = option_row::<Message>(label, content);
     if custom {
         row

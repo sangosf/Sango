@@ -211,7 +211,7 @@ pub fn smart_custom_sizes(w: f32, h: f32, display: &DsDisplay) -> Option<(f32, f
 }
 
 fn default_ds_custom_top() -> String {
-    "3".to_string()
+    "5".to_string()
 }
 
 fn default_ds_custom_bottom() -> String {
@@ -254,7 +254,7 @@ impl Default for DsDisplay {
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
             filter: false,
-            custom_top: 3.0,
+            custom_top: 5.0,
             custom_bottom: 2.0,
         }
     }
