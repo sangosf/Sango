@@ -233,8 +233,9 @@ impl GameSaveEditor for Ui {
             ),
             // While editing, the Results screen's ABILITY card as the battle
             // cards' list icons draw theirs.
-            // The "Show Abilities present on the save file" tick to its left.
-            (Some(_), Some(Tab::Abilities)) if editing => sv::wrap_bar()
+            // The "Show Abilities present on the save file" tick to its left,
+            // the Ace/Joker Program note after it, as in view mode.
+            (Some(save), Some(Tab::Abilities)) if editing => sv::wrap_bar()
                 .spacing(12.0)
                 .push(abilities::owned_only_tick(lang, state.ability_owned_only))
                 .push_maybe(
@@ -242,6 +243,7 @@ impl GameSaveEditor for Ui {
                         .and_then(|cart| abilities::ability_card(loaded, cart, true))
                         .map(|card| sv::bleed(card, BAR_CONTROL_HEIGHT)),
                 )
+                .push_maybe(abilities::cart_of(loaded).map(|cart| abilities::program_note(lang, save, cart)))
                 .into(),
             // Read-only, the Ace/Joker Program note (while editing it sits
             // left of Clear all).
