@@ -1069,14 +1069,14 @@ pub fn pixel_scale() -> f32 {
 }
 
 /// How much of a Battle Card's art (72x54) a card picture in a list
-/// keeps, by size step: 1/3 (24x18), 7/18 (28x21), 1/2 (36x27), 5/8
-/// (45x34), 3/4 (54x40) and the whole art. They keep the art's 4:3 shape
-/// exactly where they can, and the card about 28-32 UI pixels wide up to
-/// 175%. Every list card (the editor's rows, the save picker) uses these.
-pub const CARD_ART_FACTORS: [f32; 6] = [1.0 / 3.0, 7.0 / 18.0, 0.5, 0.625, 0.75, 1.0];
+/// keeps, by size step: 1/3 (24x18), 5/12 (30x23, the height rounded
+/// from 22.5), 1/2 (36x27), 5/8 (45x34), 3/4 (54x40) and the whole art:
+/// the card about 29-32 UI pixels wide up to 175%, 30 at 100% (the
+/// owner's pick). Every list card (the editor's rows, the save picker) uses these.
+pub const CARD_ART_FACTORS: [f32; 6] = [1.0 / 3.0, 5.0 / 12.0, 0.5, 0.625, 0.75, 1.0];
 
 /// Which of [`CARD_ART_FACTORS`] a list card is drawn at for the current
-/// display scale, and the whole multiple of it: 1/3 below 100%, 7/18 at
+/// display scale, and the whole multiple of it: 1/3 below 100%, 5/12 at
 /// 100%, half at 125%, 5/8 at 150% (the owner's in-between), 3/4 at
 /// 175%, the whole art from 200% (2x from 400%, ...). Each is shown one
 /// screen pixel per art pixel, so nothing is enlarged.
