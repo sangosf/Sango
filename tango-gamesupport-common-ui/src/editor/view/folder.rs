@@ -1152,23 +1152,9 @@ pub fn card_art_filter(source: (u32, u32), fit: (f32, f32)) -> iced_image::Filte
 
 /// Which of [`crate::editor::loaded::ART_ICON_FACTORS`] the list draws
 /// card art at for the current display scale, and the whole multiple it
-/// is drawn at: 3/8 below 100%, half at 100%-125%, 5/8 at 150% (the
-/// owner's in-between), 3/4 at 175%, the whole art from 200% (2x from
-/// 400%, ...). Each is shown one screen pixel per art pixel, so nothing
-/// is enlarged.
+/// is drawn at (`tango_ui::widgets::card_art_level`).
 fn art_icon_level() -> (usize, f32) {
-    let scale = crate::widgets::pixel_scale() + 1e-3;
-    if scale < 1.0 {
-        (0, 1.0)
-    } else if scale < 1.5 {
-        (1, 1.0)
-    } else if scale < 1.75 {
-        (2, 1.0)
-    } else if scale < 2.0 {
-        (3, 1.0)
-    } else {
-        (4, (scale / 2.0).floor().max(1.0))
-    }
+    tango_ui::widgets::card_art_level()
 }
 
 /// The handle a chip's list icon draws: its card art at the size for the
@@ -1183,7 +1169,7 @@ pub fn chip_icon_handle(loaded: &OpenSave, id: usize) -> Option<iced_image::Hand
 /// The one of card art's list icons (see
 /// [`crate::editor::loaded::art_icons`]) drawn at the current display
 /// scale.
-pub fn art_icon_handle(icons: &[iced_image::Handle; 5]) -> iced_image::Handle {
+pub fn art_icon_handle(icons: &crate::editor::loaded::ArtIcons) -> iced_image::Handle {
     icons[art_icon_level().0].clone()
 }
 

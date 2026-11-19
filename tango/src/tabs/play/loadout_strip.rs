@@ -658,24 +658,11 @@ fn picked_file(config: &config::Config, path: &std::path::Path, save: &dyn tango
 const SAVE_ICON: (u32, u32) = (72, 54);
 
 /// How much of [`SAVE_ICON`] a save row keeps at the current display
-/// scale, and the whole multiple it is drawn at: the editor's folder rows'
-/// rule (common-ui `art_icon_level`), so the card grows with the UI
-/// scale the same way there and here. 3/8 below 100%, half at 100%-125%,
-/// 5/8 at 150%, 3/4 at 175%, the whole art from 200% (2x from 400%, ...),
-/// each one screen pixel per art pixel.
+/// scale, and the whole multiple it is drawn at: the same steps as every
+/// list card (`tango_ui::widgets::card_art_level`).
 fn save_icon_level() -> (f32, u32) {
-    let scale = widgets::pixel_scale() + 1e-3;
-    if scale < 1.0 {
-        (0.375, 1)
-    } else if scale < 1.5 {
-        (0.5, 1)
-    } else if scale < 1.75 {
-        (0.625, 1)
-    } else if scale < 2.0 {
-        (0.75, 1)
-    } else {
-        (1.0, (scale / 2.0).floor().max(1.0) as u32)
-    }
+    let (level, multiple) = tango_ui::widgets::card_art_level();
+    (tango_ui::widgets::CARD_ART_FACTORS[level], multiple as u32)
 }
 
 /// The scaled-down picture's size in screen pixels at `factor`.

@@ -1068,6 +1068,35 @@ pub fn pixel_scale() -> f32 {
     (load(&WINDOW_SCALE) * load(&UI_SCALE)).max(0.01)
 }
 
+/// How much of a Battle Card's art (72x54) a card picture in a list
+/// keeps, by size step: 1/3 (24x18), 7/18 (28x21), 1/2 (36x27), 5/8
+/// (45x34), 3/4 (54x40) and the whole art. They keep the art's 4:3 shape
+/// exactly where they can, and the card about 28-32 UI pixels wide up to
+/// 175%. Every list card (the editor's rows, the save picker) uses these.
+pub const CARD_ART_FACTORS: [f32; 6] = [1.0 / 3.0, 7.0 / 18.0, 0.5, 0.625, 0.75, 1.0];
+
+/// Which of [`CARD_ART_FACTORS`] a list card is drawn at for the current
+/// display scale, and the whole multiple of it: 1/3 below 100%, 7/18 at
+/// 100%, half at 125%, 5/8 at 150% (the owner's in-between), 3/4 at
+/// 175%, the whole art from 200% (2x from 400%, ...). Each is shown one
+/// screen pixel per art pixel, so nothing is enlarged.
+pub fn card_art_level() -> (usize, f32) {
+    let scale = pixel_scale() + 1e-3;
+    if scale < 1.0 {
+        (0, 1.0)
+    } else if scale < 1.25 {
+        (1, 1.0)
+    } else if scale < 1.5 {
+        (2, 1.0)
+    } else if scale < 1.75 {
+        (3, 1.0)
+    } else if scale < 2.0 {
+        (4, 1.0)
+    } else {
+        (5, (scale / 2.0).floor().max(1.0))
+    }
+}
+
 /// The gap between the rows of a list, in logical pixels: a whole
 /// number of screen pixels, 1 up to 125% and 2 from 150%, so every
 /// separator in a list is as wide as the next. A 1 px logical gap at

@@ -265,7 +265,7 @@ const NOISE_CARD_ART: [&[Art]; 100] = [
 ];
 
 /// An older game's card picture, as the popover and the list draw it.
-type OlderArt = Option<((u32, u32, image::Handle), [image::Handle; 5])>;
+type OlderArt = Option<((u32, u32, image::Handle), loaded::ArtIcons)>;
 
 /// `art`'s picture from the last ROM scan's carts, made into handles
 /// once per scan.

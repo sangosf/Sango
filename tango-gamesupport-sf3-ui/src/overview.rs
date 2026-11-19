@@ -84,11 +84,11 @@ fn zenny_art(
     cart: &rom::Assets,
 ) -> Option<(
     (u32, u32, iced::widget::image::Handle),
-    [iced::widget::image::Handle; 5],
+    tango_gamesupport_common_ui::editor::loaded::ArtIcons,
 )> {
     type Art = Option<(
         (u32, u32, iced::widget::image::Handle),
-        [iced::widget::image::Handle; 5],
+        tango_gamesupport_common_ui::editor::loaded::ArtIcons,
     )>;
     static HANDLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, Art>>> =
         std::sync::LazyLock::new(Default::default);
