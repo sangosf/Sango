@@ -233,8 +233,8 @@ pub(crate) fn ability_card<'a>(loaded: &OpenSave, cart: &rom::Assets, small: boo
     )
 }
 
-/// "Remaining" and the Link Power the equipped abilities leave, in
-/// #f30000 when they go over it (the owner's color).
+/// "Remaining" (white) and the Link Power the equipped abilities leave
+/// (gray, #f30000 when they go over it: the owner's colors).
 fn remaining_part<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
     let used = total_p(cart, &packed(save)) as i64;
     let remaining = save.computed_link_power() as i64 - used;
@@ -242,10 +242,10 @@ fn remaining_part<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets
     let number = if remaining < 0 {
         number.color(iced::Color::from_rgb8(0xf3, 0x00, 0x00))
     } else {
-        number
+        number.style(muted_text_style)
     };
     row![
-        text(t!(lang, "ability-remaining")).size(TEXT_CAPTION).style(muted_text_style),
+        text(t!(lang, "ability-remaining")).size(TEXT_CAPTION),
         number,
     ]
     .spacing(4)
@@ -412,7 +412,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         .spacing(12.0)
         .extend(title_parts(lang, save, cart))
         .push(remaining_part(lang, save, cart))
-        // The Ace/Joker Program note stays in view mode's bar only.
+        // The Ace/Joker Program note is in the top bar, both modes.
         .push_end(clear_all_button(lang, set(vec![])));
     let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
 
