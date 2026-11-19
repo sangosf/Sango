@@ -63,7 +63,9 @@ fn compact_scale(height: f32, bonus_rows: usize) -> f32 {
     // The places' header holds Clear all (a control-padded button).
     let places_header = 2.0 * style::HEADER_PADDING[0] + TEXT_BODY * 1.3 + 2.0 * style::CONTROL_PADDING[0];
     let bonuses_header = 2.0 * style::HEADER_PADDING[0] + TEXT_BODY * 1.3;
-    let bonuses = bonuses_header + n * ROW_HEIGHT + (n - 1.0) * gap;
+    // 2 px spare: rounding to whole screen pixels left the scrollbar
+    // showing a pixel short.
+    let bonuses = bonuses_header + n * ROW_HEIGHT + (n - 1.0) * gap + 2.0;
     let per_row = (height - style::PANE_GAP - bonuses - places_header - (NUM_PROFILES as f32 - 1.0) * gap)
         / NUM_PROFILES as f32;
     // Row height is linear in the scale (place_metrics).
