@@ -165,6 +165,50 @@ pub fn parse_ds_multiplier(text: &str, fractional: bool) -> Option<f32> {
     (v.is_finite() && v > 0.0 && v <= DS_CUSTOM_MAX && (fractional || v.fract() == 0.0)).then_some(v)
 }
 
+/// The default screen sizing's sizes for a `w` × `h` pane (the
+/// monitor, fullscreen), with whole scaling: `None` when Emphasize top
+/// keeps the top screen at most twice the bottom one's size; else the
+/// largest top size that fits at no more than twice the bottom, the
+/// bottom as large as fits beside it (the owner's rule: 6 and 3 at
+/// 2560×1440).
+pub fn smart_custom_sizes(w: f32, h: f32, display: &DsDisplay) -> Option<(f32, f32)> {
+    let params = |sizing, custom| ds_layout::Params {
+        layout: display.layout,
+        rotation: display.rotation,
+        sizing,
+        gap: display.gap,
+        integer: true,
+        swap: display.swap,
+        aspect_top: display.aspect_top,
+        aspect_bottom: display.aspect_bottom,
+        custom,
+    };
+    let scales = |p| {
+        let laid = ds_layout::setup(w, h, p);
+        Some((laid.screen_scale(ds_layout::Screen::Top)?, laid.screen_scale(ds_layout::Screen::Bottom)?))
+    };
+    let (top, bottom) = scales(params(ds_layout::Sizing::EmphasizeTop, None))?;
+    if top <= 2.0 * bottom {
+        return None;
+    }
+    let fits = |t: f32, b: f32| {
+        scales(params(ds_layout::Sizing::Custom, Some((t, b)))).is_some_and(|(gt, gb)| gt >= t && gb >= b)
+    };
+    let mut t = top.floor();
+    while t >= 1.0 {
+        let least = (t / 2.0).ceil().max(1.0);
+        if fits(t, least) {
+            let mut b = least;
+            while b < t && fits(t, b + 1.0) {
+                b += 1.0;
+            }
+            return Some((t, b));
+        }
+        t -= 1.0;
+    }
+    None
+}
+
 fn default_ds_custom_top() -> String {
     "3".to_string()
 }
@@ -729,13 +773,24 @@ impl Config {
 
     /// Defaults with this platform's directories filled in.
     fn defaults() -> Self {
-        Self {
+        let mut config = Self {
             library: tango_library::config::Config {
                 cache_dir: cache_dir(),
                 ..tango_library::config::Config::with_data_path(default_data_path())
             },
             ..Self::default()
+        };
+        // A new setup's screen sizing fits the monitor (fullscreen).
+        if let Some((w, h)) = crate::platform::primary_monitor_size() {
+            if let Some((top, bottom)) = smart_custom_sizes(w as f32, h as f32, &config.ds_display) {
+                config.ds_display.sizing = ds_layout::Sizing::Custom;
+                config.ds_display.custom_top = top;
+                config.ds_display.custom_bottom = bottom;
+                config.ds_custom_top = format!("{top}");
+                config.ds_custom_bottom = format!("{bottom}");
+            }
         }
+        config
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -954,6 +1009,13 @@ mod tests {
     /// half must not change what lands on disk: a full config loads into
     /// the two halves and writes back out as the same flat object, key
     /// for key and value for value.
+    #[test]
+    fn smart_default_at_1440p_is_six_and_three() {
+        // The new-setup DS arrangement: side by side, an 8 px gap.
+        let display = Config::default().ds_display;
+        assert_eq!(smart_custom_sizes(2560.0, 1440.0, &display), Some((6.0, 3.0)));
+    }
+
     #[test]
     fn ds_multiplier_whole_unless_fractional() {
         assert_eq!(parse_ds_multiplier(" 6 ", false), Some(6.0));

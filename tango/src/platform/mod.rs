@@ -23,3 +23,25 @@ pub mod pad_poll;
 pub mod video;
 #[cfg(target_os = "windows")]
 pub mod win_icon;
+
+/// The primary monitor's resolution in physical pixels (what fullscreen
+/// covers), where the platform tells.
+pub fn primary_monitor_size() -> Option<(u32, u32)> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+        // SAFETY: a zeroed DEVMODEW with its size set is what the call
+        // fills; a null device name is the primary display.
+        let mut mode: DEVMODEW = unsafe { std::mem::zeroed() };
+        mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+        let ok = unsafe { EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+        if ok != 0 && mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0 {
+            return Some((mode.dmPelsWidth, mode.dmPelsHeight));
+        }
+        None
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
