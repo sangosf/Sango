@@ -41,18 +41,15 @@ use Art::{Sf2, Sf3};
 /// the picture isn't squeezed).
 const ROW_HEIGHT: f32 = 28.0;
 
-/// With "Hide images", rows shrink to their tallest control (a place's
-/// remove button) or text line, with 1 px of padding top and bottom, so
-/// the places, the bonuses and the library fit at once.
-const COMPACT_PADDING: f32 = 1.0;
-/// A place's row with "Hide images": its remove button's height.
-const COMPACT_PLACE_HEIGHT: f32 = TEXT_BODY * 1.3 + 6.0 + 2.0 * COMPACT_PADDING;
-/// A bonus's or the library's row with "Hide images": a text line.
-const COMPACT_LINE_HEIGHT: f32 = TEXT_BODY * 1.3 + 2.0 + 2.0 * COMPACT_PADDING;
-
-/// A place's row height and vertical padding.
+/// A place's row height and vertical padding: with "Hide images" as
+/// tall as a bonus's row (the owner's pick), the padding what its remove
+/// button leaves.
 fn place_metrics(compact: bool) -> (f32, f32) {
-    if compact { (COMPACT_PLACE_HEIGHT, COMPACT_PADDING) } else { (ROW_HEIGHT + 6.0, 3.0) }
+    if compact {
+        (ROW_HEIGHT, ((ROW_HEIGHT - (TEXT_BODY * 1.3 + 6.0)) / 2.0).max(0.0))
+    } else {
+        (ROW_HEIGHT + 6.0, 3.0)
+    }
 }
 /// "Brother 6" as a caption (about 47 px, kept on one line), so the gap
 /// after it to the Purpose matches the pane's edge to the caption.
@@ -479,7 +476,6 @@ fn bonuses_pane<'a>(
     cart: Option<&rom::Assets>,
     save: &Save,
     fill: bool,
-    compact: bool,
 ) -> Element<'a, Action> {
     let header = bonuses_header(lang);
     let lines = bonus_lines(lang, cart, save);
@@ -494,12 +490,11 @@ fn bonuses_pane<'a>(
             .padding([3, 12]),
         );
     }
-    let (height, pad) = if compact { (COMPACT_LINE_HEIGHT, COMPACT_PADDING) } else { (ROW_HEIGHT, 3.0) };
     for (i, line) in lines.into_iter().enumerate() {
         let inner = row![text(line).size(TEXT_BODY).width(Fill)]
-            .height(Length::Fixed(height))
+            .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center)
-            .padding([pad, 12.0]);
+            .padding([3, 12]);
         list = list.push(edit_row_wrap(container(inner).into(), None, i, None));
     }
     if fill {
@@ -635,7 +630,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
             .width(Fill)
             .height(Length::Shrink)
             .style(widgets::pane);
-        let bonuses = bonuses_pane(lang, cart, save, false, false);
+        let bonuses = bonuses_pane(lang, cart, save, false);
         if size.width >= 2.0 * VIEW_PANE_MIN_WIDTH + style::PANE_GAP {
             row![places, bonuses]
                 .spacing(style::PANE_GAP)
@@ -793,12 +788,11 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     // one wrapping line, as the Overview's Purpose Card section shows them.
     let compact = state.purpose_hide_images;
     let rows = bonus_lines(lang, cart, save).len().clamp(1, 3) as f32;
-    let bonus_row = if compact { COMPACT_LINE_HEIGHT } else { ROW_HEIGHT };
     let left = crate::split::split(
         places_pane.into(),
-        bonuses_pane(lang, cart, save, true, compact),
+        bonuses_pane(lang, cart, save, true),
         bonuses_inline(lang, cart, save),
-        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (bonus_row + widgets::row_gap()),
+        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + rows * (ROW_HEIGHT + widgets::row_gap()),
         style::PANE_GAP,
         TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + place_metrics(compact).0,
     );
@@ -821,9 +815,10 @@ fn library_row<'a>(
         .push((!hide_images).then(|| art_cell(loaded, purpose)))
         .push(name_with_effect(lang, cart, purpose, text(purpose_name(lang, cart, purpose)).size(TEXT_BODY).into()))
         .spacing(8)
-        .height(Length::Fixed(if hide_images { COMPACT_LINE_HEIGHT - 2.0 * COMPACT_PADDING } else { ROW_HEIGHT }))
+        // With "Hide images", as tall as a bonus's row (28 with padding).
+        .height(Length::Fixed(if hide_images { ROW_HEIGHT - 6.0 } else { ROW_HEIGHT }))
         .align_y(Alignment::Center);
-    let pad = if hide_images { COMPACT_PADDING } else { 3.0 };
+    let pad = 3.0;
     let content = row![
         Space::new().width(Length::Fixed(6.0)),
         container(inner).width(Fill).padding([pad, 12.0])
