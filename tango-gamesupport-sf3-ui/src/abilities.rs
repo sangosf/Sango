@@ -188,11 +188,11 @@ fn ability_art(
     cart: &rom::Assets,
 ) -> Option<(
     (u32, u32, iced::widget::image::Handle),
-    [iced::widget::image::Handle; 4],
+    [iced::widget::image::Handle; 5],
 )> {
     type Art = Option<(
         (u32, u32, iced::widget::image::Handle),
-        [iced::widget::image::Handle; 4],
+        [iced::widget::image::Handle; 5],
     )>;
     static HANDLES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<usize, Art>>> =
         std::sync::LazyLock::new(Default::default);

@@ -21,7 +21,7 @@ pub struct OpenSave {
     /// For chips whose icon is made from their card art (Star Force),
     /// that art scaled down from the original to each of
     /// [`ART_ICON_FACTORS`], so the list never enlarges a small copy.
-    pub chip_art_icons: Vec<Option<[iced_image::Handle; 4]>>,
+    pub chip_art_icons: Vec<Option<[iced_image::Handle; 5]>>,
     /// Full-size chip images (variable dimensions) for hover previews.
     pub chip_images: Vec<Option<(u32, u32, iced_image::Handle)>>,
     pub element_icons: HashMap<usize, iced_image::Handle>,
@@ -92,7 +92,7 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
     // load time.
     let mut chip_icons: Vec<Option<iced_image::Handle>> = Vec::with_capacity(assets.num_chips());
     let mut chip_images: Vec<Option<(u32, u32, iced_image::Handle)>> = Vec::with_capacity(assets.num_chips());
-    let mut chip_art_icons: Vec<Option<[iced_image::Handle; 4]>> = Vec::with_capacity(assets.num_chips());
+    let mut chip_art_icons: Vec<Option<[iced_image::Handle; 5]>> = Vec::with_capacity(assets.num_chips());
     for id in 0..assets.num_chips() {
         let chip = assets.chip(id);
         // An icon wider than the 28 px sprite box is made from the art.
@@ -177,11 +177,11 @@ fn sprite_handle(img: &image::RgbaImage) -> iced_image::Handle {
 }
 
 /// How much of the original card art each list icon size keeps:
-/// 3/8, 1/2, 3/4 and the whole art.
-pub const ART_ICON_FACTORS: [f32; 4] = [0.375, 0.5, 0.75, 1.0];
+/// 3/8, 1/2, 5/8, 3/4 and the whole art.
+pub const ART_ICON_FACTORS: [f32; 5] = [0.375, 0.5, 0.625, 0.75, 1.0];
 
 /// `art` scaled down (Lanczos) to each of [`ART_ICON_FACTORS`].
-pub fn art_icons(art: &image::RgbaImage) -> [iced_image::Handle; 4] {
+pub fn art_icons(art: &image::RgbaImage) -> [iced_image::Handle; 5] {
     ART_ICON_FACTORS.map(|f| {
         let (w, h) = (
             ((art.width() as f32 * f).round() as u32).max(1),
