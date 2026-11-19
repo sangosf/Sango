@@ -17,9 +17,9 @@ use crate::replay_render::{Canvas, Placement, SeatPlacement};
 fn params(layout: &config::ReplayExportLayout, auto: ds_layout::Sizing) -> ds_layout::Params {
     let d = layout.display;
     let sizing = if d.sizing == ds_layout::Sizing::Auto { auto } else { d.sizing };
-    let (sizing, max_ratio) = d.resolve(sizing);
+    let (sizing, custom) = d.resolve(sizing);
     ds_layout::Params {
-        max_ratio,
+        custom,
         layout: d.layout,
         rotation: d.rotation,
         sizing,

@@ -51,9 +51,8 @@ pub enum Sizing {
     Auto,
     TopOnly,
     BottomOnly,
-    /// Sango's own: Emphasize top, the top screen kept to a set ratio of
-    /// the bottom one's size (see [`Params::max_ratio`]); resolved to it
-    /// before [`setup`].
+    /// Sango's own: each screen at its own size multiplier
+    /// ([`Params::custom`]), shrunk only as far as the pane needs.
     Custom,
 }
 
@@ -97,10 +96,24 @@ pub struct Params {
     pub swap: bool,
     pub aspect_top: Aspect,
     pub aspect_bottom: Aspect,
-    /// With an Emphasize sizing, the emphasized screen at most this many
-    /// times the other's size (Sango's Custom sizing); `None`, as large as
-    /// it fits (melonDS).
-    pub max_ratio: Option<f32>,
+    /// Sango's Custom sizing: the top and bottom screens' size
+    /// multipliers (times native). With [`Sizing::Custom`] they pick the
+    /// sizing (the larger one emphasized, Even when equal) and cap it.
+    pub custom: Option<(f32, f32)>,
+}
+
+/// The game view's drawn area, in physical pixels, the last time it was
+/// drawn: what the Graphics settings measure the Custom sizing against.
+static LAST_GAME_PANE: std::sync::Mutex<Option<(f32, f32)>> = std::sync::Mutex::new(None);
+
+/// Remembers the game view's drawn area (see [`last_game_pane`]).
+pub fn remember_game_pane(w: f32, h: f32) {
+    *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner()) = Some((w, h));
+}
+
+/// The game view's drawn area the last time it was drawn, if it has been.
+pub fn last_game_pane() -> Option<(f32, f32)> {
+    *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Which DS screen a transform draws.
@@ -202,6 +215,12 @@ impl Layout {
         None
     }
 
+    /// How many pane pixels a pixel of `screen` takes (vertically, which
+    /// no aspect stretches), if it is drawn.
+    pub fn screen_scale(&self, screen: Screen) -> Option<f32> {
+        self.screens.iter().find(|(s, _)| *s == screen).map(|(_, m)| m[2].hypot(m[3]))
+    }
+
     /// Where a touch-screen pixel shows in the pane: on the bottom
     /// screen's transform (the first, when hybrid draws it twice).
     pub fn touch_spot(&self, (x, y): (u16, u16)) -> Option<(f32, f32)> {
@@ -215,7 +234,19 @@ impl Layout {
 /// melonDS's `ScreenLayout::Setup` for a pane of `w` × `h` pixels.
 pub fn setup(w: f32, h: f32, p: Params) -> Layout {
     let mut layout_type = p.layout;
-    let mut sizing = if p.sizing == Sizing::Custom { Sizing::EmphasizeTop } else { p.sizing };
+    // Custom: whole multipliers without fractional scaling, the larger
+    // screen emphasized, Even when they match.
+    let custom = (p.sizing == Sizing::Custom)
+        .then_some(p.custom)
+        .flatten()
+        .map(|(t, b)| if p.integer { (t.floor().max(1.0), b.floor().max(1.0)) } else { (t, b) });
+    let mut sizing = match custom {
+        Some((t, b)) if t > b => Sizing::EmphasizeTop,
+        Some((t, b)) if t < b => Sizing::EmphasizeBottom,
+        Some(_) => Sizing::Even,
+        None if p.sizing == Sizing::Custom => Sizing::EmphasizeTop,
+        None => p.sizing,
+    };
     let mut swap = p.swap;
     let (mut top_aspect, mut bot_aspect) = (p.aspect_top.ratio(w, h), p.aspect_bottom.ratio(w, h));
     let rotation = p.rotation.index();
@@ -351,6 +382,10 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
                 }
             }
             let mut s = (w / h_size).min(h / v_size);
+            // Custom with equal multipliers: no larger than them.
+            if let Some((t, _)) = custom {
+                s = s.min(t);
+            }
             if p.integer {
                 s = s.floor();
             }
@@ -441,17 +476,29 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
             } else {
                 sec_scale = ((w - p_h * prim_scale) / s_h).min(h / s_v);
             }
-            // Custom: the emphasized screen no more than `ratio` times the
-            // other, both as large as that leaves room for.
-            if let Some(ratio) = p.max_ratio.filter(|&r| r > 0.0) {
-                if prim_scale > ratio * sec_scale {
-                    let sec = if layout == 0 {
-                        (h / (p_v * ratio + s_v)).min(w / (p_h * ratio)).min(w / s_h)
+            // Custom: the smaller screen at its multiplier where it fits,
+            // the larger one at its own or what that leaves; when that
+            // would make it the smaller, both shrink together (as Even).
+            if let Some((t, b)) = custom {
+                let (want_prim, want_sec) = if emph_top { (t, b) } else { (b, t) };
+                let whole = |v: f32| if p.integer { v.floor() } else { v };
+                let sec = whole(want_sec.min((w / s_h).min(h / s_v)));
+                let room = if layout == 0 {
+                    (w / p_h).min((h - s_v * sec) / p_v)
+                } else {
+                    ((w - s_h * sec) / p_h).min(h / p_v)
+                };
+                let prim = whole(want_prim.min(room));
+                if prim >= sec {
+                    (prim_scale, sec_scale) = (prim, sec);
+                } else {
+                    let even = if layout == 0 {
+                        (h / (p_v + s_v)).min(w / p_h).min(w / s_h)
                     } else {
-                        (w / (p_h * ratio + s_h)).min(h / (p_v * ratio)).min(h / s_v)
+                        (w / (p_h + s_h)).min(h / p_v).min(h / s_v)
                     };
-                    sec_scale = sec;
-                    prim_scale = sec * ratio;
+                    let both = even.min(want_sec);
+                    (prim_scale, sec_scale) = (both, both);
                 }
             }
             if p.integer {
@@ -571,7 +618,7 @@ mod tests {
 
     fn params() -> Params {
         Params {
-            max_ratio: None,
+            custom: None,
             layout: LayoutType::Natural,
             rotation: Rotation::Deg0,
             sizing: Sizing::Even,
@@ -685,25 +732,24 @@ mod tests {
     }
 
     #[test]
-    fn custom_ratio_caps_the_emphasized_screen() {
-        // Wide and short: Emphasize top alone leaves the bottom tiny.
-        let (w, h) = (1920.0, 1000.0);
-        let width = |l: &Layout, i: usize| {
-            let r = rect(l, i);
-            r.2 - r.0
+    fn custom_sizes_each_screen_and_shrinks_only_as_needed() {
+        let custom = |t: f32, b: f32, w: f32, h: f32| {
+            let l = setup(
+                w,
+                h,
+                Params { layout: LayoutType::Vertical, sizing: Sizing::Custom, custom: Some((t, b)), integer: true, ..params() },
+            );
+            (l.screen_scale(Screen::Top).unwrap(), l.screen_scale(Screen::Bottom).unwrap())
         };
-        let free = setup(w, h, Params { sizing: Sizing::EmphasizeTop, integer: false, ..params() });
-        assert!(width(&free, 0) / width(&free, 1) > 2.0);
-        let capped = setup(
-            w,
-            h,
-            Params { sizing: Sizing::Custom, integer: false, max_ratio: Some(1.5), ..params() },
-        );
-        let ratio = width(&capped, 0) / width(&capped, 1);
-        assert!((ratio - 1.5).abs() < 0.01, "{ratio}");
-        // Both fit the pane's height, stacked.
-        let (top, bot) = (rect(&capped, 0), rect(&capped, 1));
-        assert!((top.3 - top.1) + (bot.3 - bot.1) <= h + 0.5);
+        // Room for both: exactly as asked.
+        assert_eq!(custom(3.0, 2.0, 1920.0, 1000.0), (3.0, 2.0));
+        assert_eq!(custom(2.0, 3.0, 1920.0, 1000.0), (2.0, 3.0));
+        // The larger one gives way first: the bottom keeps its 2.
+        assert_eq!(custom(5.0, 2.0, 1920.0, 1000.0), (3.0, 2.0));
+        // Not even room for that: both shrink together.
+        assert_eq!(custom(6.0, 4.0, 1920.0, 1000.0), (2.0, 2.0));
+        // Equal: Even, capped.
+        assert_eq!(custom(2.0, 2.0, 1920.0, 1000.0), (2.0, 2.0));
     }
 
     #[test]

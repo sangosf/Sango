@@ -42,9 +42,9 @@ impl Presentation {
                     .unwrap_or(ds_layout::Sizing::Even),
                 s => s,
             };
-            let (sizing, max_ratio) = d.resolve(sizing);
+            let (sizing, custom) = d.resolve(sizing);
             ds_layout::Params {
-                max_ratio,
+                custom,
                 layout: d.layout,
                 rotation: d.rotation,
                 sizing,
@@ -222,6 +222,7 @@ pub(super) fn framebuffer_view<'a>(
                 params,
                 smooth: filter,
                 published: published.clone(),
+                game_view: true,
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(
                 base_frame.clone(),
@@ -295,6 +296,7 @@ fn opponent_framebuffer_view<'a>(
             params,
             smooth: ctx.ds_display.filter,
             published: published.clone(),
+            game_view: false,
         };
         let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(base_frame, ds))
             .width(Fill)
@@ -401,6 +403,7 @@ pub(crate) fn pip_overlay<'a>(
                 },
                 smooth: ctx.ds_display.filter,
                 published: published.clone(),
+                game_view: false,
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(frame, ds))
                 .width(Length::Fixed(w))

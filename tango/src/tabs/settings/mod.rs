@@ -168,8 +168,8 @@ pub enum Message {
     /// Applied at draw time, so an active session re-lays out
     /// immediately.
     DsDisplayChanged(config::DsDisplay),
-    /// The Custom sizing's ratio as typed.
-    DsCustomRatioChanged(String),
+    /// A Custom sizing multiplier as typed: the top screen's or not.
+    DsCustomSizeChanged(bool, String),
     /// The DS layout's swap toggle.
     ToggleDsSwap(bool),
     /// The DS layout's "Swap screen emphasis" toggle.
@@ -246,8 +246,9 @@ pub enum ConfigChange {
     VideoFilter(String),
     FractionalScaling(bool),
     DsDisplay(config::DsDisplay),
-    /// The Custom sizing's ratio as typed; applied when it parses.
-    DsCustomRatio(String),
+    /// A Custom sizing multiplier as typed (the top screen's or not);
+    /// applied when it parses.
+    DsCustomSize(bool, String),
     DsSwap(bool),
     DsSwapEmphasis(bool),
     DsFilter(bool),
@@ -339,7 +340,7 @@ impl State {
             Message::VideoFilterChanged(s) => Some(ConfigChange::VideoFilter(s)),
             Message::ToggleFractionalScaling(b) => Some(ConfigChange::FractionalScaling(b)),
             Message::DsDisplayChanged(d) => Some(ConfigChange::DsDisplay(d)),
-            Message::DsCustomRatioChanged(s) => Some(ConfigChange::DsCustomRatio(s)),
+            Message::DsCustomSizeChanged(top, s) => Some(ConfigChange::DsCustomSize(top, s)),
             Message::ToggleDsSwap(b) => Some(ConfigChange::DsSwap(b)),
             Message::ToggleDsSwapEmphasis(b) => Some(ConfigChange::DsSwapEmphasis(b)),
             Message::ToggleDsFilter(b) => Some(ConfigChange::DsFilter(b)),

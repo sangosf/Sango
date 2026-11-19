@@ -317,6 +317,9 @@ pub struct DsPresent {
     /// Sample smoothly where a screen's scale isn't whole.
     pub smooth: bool,
     pub published: Arc<Mutex<Option<Published>>>,
+    /// The main game view's: its drawn area is remembered for the
+    /// Graphics settings ([`ds_layout::remember_game_pane`]).
+    pub game_view: bool,
 }
 
 /// The layout a [`DsPresent`] widget was last drawn with.
@@ -747,6 +750,9 @@ impl Pipeline {
             ((bounds.y + bounds.height) * scale).floor(),
         );
         let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+        if ds.game_view {
+            ds_layout::remember_game_pane(w, h);
+        }
         let layout = ds_layout::setup(w, h, ds.params);
 
         let mut data = [0f32; 3 * 8 + 4];
@@ -993,6 +999,7 @@ mod tests {
                 params,
                 smooth: false,
                 published: published.clone(),
+                game_view: false,
             }),
         };
         let mut pipeline = Pipeline::new(&device, &queue, format);
@@ -1089,7 +1096,7 @@ mod tests {
 
     fn params() -> ds_layout::Params {
         ds_layout::Params {
-            max_ratio: None,
+            custom: None,
             layout: ds_layout::LayoutType::Natural,
             rotation: ds_layout::Rotation::Deg0,
             sizing: ds_layout::Sizing::Even,

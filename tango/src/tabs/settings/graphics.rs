@@ -148,30 +148,10 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
             ),
         ),
     ];
-    // Custom: how much larger the emphasized screen is, right under it.
-    if d.sizing == Sizing::Custom {
-        // Typed as top:bottom (3:2) or a number (1.5); a ratio that
-        // doesn't parse keeps the last good one, and says so.
-        let valid = config::parse_ds_ratio(&config.ds_custom_ratio).is_some();
-        let field = text_input("3:2", &config.ds_custom_ratio)
-            .on_input(Message::DsCustomRatioChanged)
-            .padding(STANDARD_PADDING)
-            .width(Length::Fixed(120.0))
-            .style(widgets::chunky_text_input);
-        let note = if valid {
-            text(t!(lang, "settings-ds-custom-ratio-hint")).size(TEXT_CAPTION).style(widgets::muted_text_style)
-        } else {
-            text(t!(lang, "settings-ds-custom-ratio-invalid"))
-                .size(TEXT_CAPTION)
-                .style(|theme: &iced::Theme| iced::widget::text::Style {
-                    color: Some(theme.palette().danger),
-                })
-        };
-        rows.push(option_row::<Message>(
-            t!(lang, "settings-ds-custom-ratio"),
-            iced::widget::row![note, field].spacing(10).align_y(Alignment::Center),
-        ));
-    }
+    // Custom's two size multipliers, right under it: always shown, grayed
+    // out unless Custom is picked.
+    rows.push(custom_size_row(lang, config, true));
+    rows.push(custom_size_row(lang, config, false));
     rows.extend(vec![
         option_row::<Message>(
             t!(lang, "settings-ds-rotation"),
@@ -206,6 +186,85 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
         ),
     ]);
     rows
+}
+
+/// A Custom sizing multiplier's row (`top`: the top screen's): its box,
+/// and on its left a red note when what is typed isn't a size, or when
+/// the game view (as last drawn) has no room for it: "Not enough
+/// space, currently reduced to n".
+fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, top: bool) -> Element<'a, Message> {
+    let d = config.ds_display;
+    let custom = d.sizing == Sizing::Custom;
+    let typed = if top { &config.ds_custom_top } else { &config.ds_custom_bottom };
+    let mut field = text_input(if top { "3" } else { "2" }, typed)
+        .padding(STANDARD_PADDING)
+        .width(Length::Fixed(80.0))
+        .style(widgets::chunky_text_input);
+    if custom {
+        field = field.on_input(move |s| Message::DsCustomSizeChanged(top, s));
+    }
+    let red = |label: String| -> Element<'a, Message> {
+        text(label)
+            .size(TEXT_CAPTION)
+            .style(|theme: &iced::Theme| iced::widget::text::Style {
+                color: Some(theme.palette().danger),
+            })
+            .into()
+    };
+    let note: Option<Element<'a, Message>> = if !custom {
+        None
+    } else if config::parse_ds_multiplier(typed, config.fractional_scaling).is_none() {
+        Some(red(if config.fractional_scaling {
+            t!(lang, "settings-ds-custom-invalid")
+        } else {
+            t!(lang, "settings-ds-custom-invalid-whole")
+        }))
+    } else {
+        // The game view as last drawn, laid out as the game would.
+        crate::platform::video::ds_layout::last_game_pane().and_then(|(w, h)| {
+            let (sizing, custom) = d.resolve(Sizing::Custom);
+            let params = crate::platform::video::ds_layout::Params {
+                layout: d.layout,
+                rotation: d.rotation,
+                sizing: if d.sizing == Sizing::Custom { Sizing::Custom } else { sizing },
+                gap: d.gap,
+                integer: !config.fractional_scaling,
+                swap: d.swap,
+                aspect_top: d.aspect_top,
+                aspect_bottom: d.aspect_bottom,
+                custom,
+            };
+            let laid = crate::platform::video::ds_layout::setup(w, h, params);
+            let screen = if top {
+                crate::platform::video::ds_layout::Screen::Top
+            } else {
+                crate::platform::video::ds_layout::Screen::Bottom
+            };
+            let got = laid.screen_scale(screen)?;
+            let wanted = if top { d.custom_top } else { d.custom_bottom };
+            let wanted = if config.fractional_scaling { wanted } else { wanted.floor().max(1.0) };
+            (got < wanted - 0.005).then(|| {
+                let size = if config.fractional_scaling {
+                    format!("{:.2}", (got * 100.0).floor() / 100.0)
+                } else {
+                    format!("{}", got.floor())
+                };
+                red(t!(lang, "settings-ds-custom-reduced", size = size))
+            })
+        })
+    };
+    let label = if top { t!(lang, "settings-ds-custom-top") } else { t!(lang, "settings-ds-custom-bottom") };
+    let content = iced::widget::row![].push(note).push(field).spacing(10).align_y(Alignment::Center);
+    let row = option_row::<Message>(label, content);
+    if custom {
+        row
+    } else {
+        container(row).style(|theme: &iced::Theme| container::Style {
+            text_color: Some(widgets::muted_color(theme)),
+            ..container::Style::default()
+        })
+        .into()
+    }
 }
 
 /// A window resolution as a pick_list [`Choice`]. PartialEq is exact

@@ -149,47 +149,51 @@ pub struct DsDisplay {
     /// melonDS's "Screen filtering": sample the screens smoothly where
     /// they aren't drawn at a whole multiple.
     pub filter: bool,
-    /// The Custom sizing's ratio: the emphasized screen at most this many
-    /// times the other's size. Parsed from [`Config::ds_custom_ratio`].
-    pub custom_size_ratio: f32,
+    /// The Custom sizing's top and bottom screen size multipliers (times
+    /// native). Parsed from [`Config::ds_custom_top`] / `ds_custom_bottom`.
+    pub custom_top: f32,
+    pub custom_bottom: f32,
 }
 
-/// The ratios the Custom sizing takes (top over bottom).
-pub const DS_CUSTOM_RATIO_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
+/// The largest size multiplier the Custom sizing takes.
+pub const DS_CUSTOM_MAX: f32 = 64.0;
 
-/// A ratio as typed: `3:2`, `3/2` or `1.5`, both sides above 0 and the
-/// result in [`DS_CUSTOM_RATIO_RANGE`].
-pub fn parse_ds_ratio(text: &str) -> Option<f32> {
-    let number = |s: &str| s.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0);
-    let text = text.trim();
-    let ratio = match text.split_once([':', '/']) {
-        Some((a, b)) => number(a)? / number(b)?,
-        None => number(text)?,
-    };
-    DS_CUSTOM_RATIO_RANGE.contains(&ratio).then_some(ratio)
+/// A size multiplier as typed: a number above 0 up to [`DS_CUSTOM_MAX`],
+/// whole unless `fractional` (Fractional scaling on).
+pub fn parse_ds_multiplier(text: &str, fractional: bool) -> Option<f32> {
+    let v = text.trim().parse::<f32>().ok()?;
+    (v.is_finite() && v > 0.0 && v <= DS_CUSTOM_MAX && (fractional || v.fract() == 0.0)).then_some(v)
 }
 
-fn default_ds_custom_ratio() -> String {
-    "3:2".to_string()
+fn default_ds_custom_top() -> String {
+    "3".to_string()
+}
+
+fn default_ds_custom_bottom() -> String {
+    "2".to_string()
 }
 
 impl DsDisplay {
     /// `sizing` (Auto already guessed) with "Swap screen emphasis"
-    /// applied, Custom resolved to its Emphasize sizing, and the ratio
-    /// cap Custom sets.
-    pub fn resolve(&self, sizing: ds_layout::Sizing) -> (ds_layout::Sizing, Option<f32>) {
+    /// applied, and Custom's multipliers (swapped with it).
+    pub fn resolve(&self, sizing: ds_layout::Sizing) -> (ds_layout::Sizing, Option<(f32, f32)>) {
         use ds_layout::Sizing::*;
-        let custom = self.sizing == Custom;
-        let sizing = if sizing == Custom { EmphasizeTop } else { sizing };
         // melonDS's "Swap screen emphasis" flips only the Emphasize
-        // settings (and Custom), never Auto's guess or a one-screen one.
-        let flips = matches!(self.sizing, EmphasizeTop | EmphasizeBottom | Custom);
-        let sizing = match (self.swap_emphasis && flips, sizing) {
+        // settings (and Custom's sizes), never Auto's guess or a
+        // one-screen one.
+        let sizing = match (self.swap_emphasis && matches!(self.sizing, EmphasizeTop | EmphasizeBottom), sizing) {
             (true, EmphasizeTop) => EmphasizeBottom,
             (true, EmphasizeBottom) => EmphasizeTop,
             (_, s) => s,
         };
-        (sizing, custom.then_some(self.custom_size_ratio))
+        let custom = (self.sizing == Custom).then(|| {
+            if self.swap_emphasis {
+                (self.custom_bottom, self.custom_top)
+            } else {
+                (self.custom_top, self.custom_bottom)
+            }
+        });
+        (sizing, custom)
     }
 }
 
@@ -205,7 +209,8 @@ impl Default for DsDisplay {
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
             filter: false,
-            custom_size_ratio: 1.5,
+            custom_top: 3.0,
+            custom_bottom: 2.0,
         }
     }
 }
@@ -411,10 +416,12 @@ pub struct Config {
     /// out immediately. Ignored for single-screen consoles.
     #[serde(default)]
     pub ds_display: DsDisplay,
-    /// The Custom sizing's ratio as typed (`3:2`); each valid edit sets
-    /// [`DsDisplay::custom_size_ratio`].
-    #[serde(default = "default_ds_custom_ratio")]
-    pub ds_custom_ratio: String,
+    /// The Custom sizing's size multipliers as typed; each valid edit
+    /// sets [`DsDisplay::custom_top`] / `custom_bottom`.
+    #[serde(default = "default_ds_custom_top")]
+    pub ds_custom_top: String,
+    #[serde(default = "default_ds_custom_bottom")]
+    pub ds_custom_bottom: String,
     /// How a DS's picture is rendered for display (melonDS's video
     /// settings). Applied live to the presented console.
     #[serde(default)]
@@ -616,7 +623,8 @@ impl Default for Config {
                 sizing: ds_layout::Sizing::EmphasizeTop,
                 ..DsDisplay::default()
             },
-            ds_custom_ratio: default_ds_custom_ratio(),
+            ds_custom_top: default_ds_custom_top(),
+            ds_custom_bottom: default_ds_custom_bottom(),
             ds_rendering: DsRendering::default(),
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
@@ -859,9 +867,11 @@ mod tests {
                 "aspect_top": "Wide16x9",
                 "aspect_bottom": "Ds3",
                 "filter": true,
-                "custom_size_ratio": 1.5,
+                "custom_top": 3.0,
+                "custom_bottom": 2.0,
             },
-            "ds_custom_ratio": "3:2",
+            "ds_custom_top": "3",
+            "ds_custom_bottom": "2",
             "ds_rendering": {
                 "renderer": "OpenGlCompute",
                 "scale": 5,
@@ -892,7 +902,8 @@ mod tests {
                     "aspect_top": "Native",
                     "aspect_bottom": "Native",
                     "filter": true,
-                    "custom_size_ratio": 1.5,
+                    "custom_top": 3.0,
+                    "custom_bottom": 2.0,
                 },
                 "integer": false,
                 "opponent": "PictureInPicture",
@@ -944,14 +955,12 @@ mod tests {
     /// the two halves and writes back out as the same flat object, key
     /// for key and value for value.
     #[test]
-    fn ds_ratio_parses_colon_slash_and_numbers() {
-        assert_eq!(parse_ds_ratio("3:2"), Some(1.5));
-        assert_eq!(parse_ds_ratio(" 4 / 3 "), Some(4.0 / 3.0));
-        assert_eq!(parse_ds_ratio("1.25"), Some(1.25));
-        assert_eq!(parse_ds_ratio("3:"), None);
-        assert_eq!(parse_ds_ratio("0:1"), None);
-        assert_eq!(parse_ds_ratio("9:1"), None);
-        assert_eq!(parse_ds_ratio("abc"), None);
+    fn ds_multiplier_whole_unless_fractional() {
+        assert_eq!(parse_ds_multiplier(" 6 ", false), Some(6.0));
+        assert_eq!(parse_ds_multiplier("2.5", false), None);
+        assert_eq!(parse_ds_multiplier("2.5", true), Some(2.5));
+        assert_eq!(parse_ds_multiplier("0", true), None);
+        assert_eq!(parse_ds_multiplier("x", true), None);
     }
 
     #[test]
