@@ -233,6 +233,26 @@ pub(crate) fn ability_card<'a>(loaded: &OpenSave, cart: &rom::Assets, small: boo
     )
 }
 
+/// "Remaining" and the Link Power the equipped abilities leave, in
+/// #f30000 when they go over it (the owner's color).
+fn remaining_part<'a>(lang: &LanguageIdentifier, save: &Save, cart: &rom::Assets) -> Element<'a, Action> {
+    let used = total_p(cart, &packed(save)) as i64;
+    let remaining = save.computed_link_power() as i64 - used;
+    let number = text(t!(lang, "ability-remaining-value", remaining = remaining)).size(TEXT_CAPTION);
+    let number = if remaining < 0 {
+        number.color(iced::Color::from_rgb8(0xf3, 0x00, 0x00))
+    } else {
+        number
+    };
+    row![
+        text(t!(lang, "ability-remaining")).size(TEXT_CAPTION).style(muted_text_style),
+        number,
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center)
+    .into()
+}
+
 /// The header's parts, each of which wraps to the next line whole: the
 /// title with "n / 20", then the P values against the Link Power (red
 /// when over).
@@ -391,8 +411,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let header = tango_gamesupport_common_ui::editor::view::wrap_bar()
         .spacing(12.0)
         .extend(title_parts(lang, save, cart))
-        // The note's text wraps before anything moves to another line.
-        .push_end_shrink(program_note(lang, save, cart), 140.0)
+        .push(remaining_part(lang, save, cart))
+        // The Ace/Joker Program note stays in view mode's bar only.
         .push_end(clear_all_button(lang, set(vec![])));
     let slots_pane = editor_pane(container(header).width(Fill).padding(style::HEADER_PADDING), slots);
 
