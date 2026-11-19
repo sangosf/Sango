@@ -16,6 +16,7 @@ mod noise_cards;
 mod overview;
 mod purpose;
 mod rich_pick_list;
+mod split;
 mod white_cards;
 mod window_overlay;
 

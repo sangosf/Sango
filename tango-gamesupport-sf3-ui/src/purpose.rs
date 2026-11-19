@@ -738,12 +738,16 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     let library_header = container(text(t!(lang, "purpose-edit-purposes")).size(TEXT_BODY))
         .width(Fill)
         .padding(style::HEADER_PADDING);
-    // Editing, the bonuses go under the places, keeping the two panes.
-    let left = column![places_pane, bonuses_pane(lang, cart, save, true)]
-        .spacing(style::PANE_GAP)
-        .width(Fill)
-        .height(Fill);
-    editor_panes(left.into(), editor_pane(library_header, widgets::hover_gaps(library)))
+    // Editing, the bonuses go under the places, keeping the two panes; the
+    // gap between them drags, giving the bonuses more room and the places
+    // less (they scroll), down to their header and one row.
+    let left = crate::split::split(
+        places_pane.into(),
+        bonuses_pane(lang, cart, save, true),
+        style::PANE_GAP,
+        TEXT_BODY * 1.3 + 2.0 * style::HEADER_PADDING[0] + ROW_HEIGHT + 6.0,
+    );
+    editor_panes(left, editor_pane(library_header, widgets::hover_gaps(library)))
 }
 
 /// One Purpose row: the whole row gives the Purpose to the first of
