@@ -149,13 +149,29 @@ pub struct DsDisplay {
     /// melonDS's "Screen filtering": sample the screens smoothly where
     /// they aren't drawn at a whole multiple.
     pub filter: bool,
-    /// The Custom sizing's ratio, in percent: the emphasized screen this
-    /// many hundredths of the other's size at most.
-    pub custom_ratio: u32,
+    /// The Custom sizing's ratio: the emphasized screen at most this many
+    /// times the other's size. Parsed from [`Config::ds_custom_ratio`].
+    pub custom_size_ratio: f32,
 }
 
-/// The Custom sizing's ratios offered, in percent.
-pub const DS_CUSTOM_RATIOS: &[u32] = &[110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 225, 250, 275, 300];
+/// The ratios the Custom sizing takes (top over bottom).
+pub const DS_CUSTOM_RATIO_RANGE: std::ops::RangeInclusive<f32> = 0.25..=4.0;
+
+/// A ratio as typed: `3:2`, `3/2` or `1.5`, both sides above 0 and the
+/// result in [`DS_CUSTOM_RATIO_RANGE`].
+pub fn parse_ds_ratio(text: &str) -> Option<f32> {
+    let number = |s: &str| s.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0);
+    let text = text.trim();
+    let ratio = match text.split_once([':', '/']) {
+        Some((a, b)) => number(a)? / number(b)?,
+        None => number(text)?,
+    };
+    DS_CUSTOM_RATIO_RANGE.contains(&ratio).then_some(ratio)
+}
+
+fn default_ds_custom_ratio() -> String {
+    "3:2".to_string()
+}
 
 impl DsDisplay {
     /// `sizing` (Auto already guessed) with "Swap screen emphasis"
@@ -173,7 +189,7 @@ impl DsDisplay {
             (true, EmphasizeBottom) => EmphasizeTop,
             (_, s) => s,
         };
-        (sizing, custom.then(|| self.custom_ratio as f32 / 100.0))
+        (sizing, custom.then_some(self.custom_size_ratio))
     }
 }
 
@@ -189,7 +205,7 @@ impl Default for DsDisplay {
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
             filter: false,
-            custom_ratio: 150,
+            custom_size_ratio: 1.5,
         }
     }
 }
@@ -395,6 +411,10 @@ pub struct Config {
     /// out immediately. Ignored for single-screen consoles.
     #[serde(default)]
     pub ds_display: DsDisplay,
+    /// The Custom sizing's ratio as typed (`3:2`); each valid edit sets
+    /// [`DsDisplay::custom_size_ratio`].
+    #[serde(default = "default_ds_custom_ratio")]
+    pub ds_custom_ratio: String,
     /// How a DS's picture is rendered for display (melonDS's video
     /// settings). Applied live to the presented console.
     #[serde(default)]
@@ -596,6 +616,7 @@ impl Default for Config {
                 sizing: ds_layout::Sizing::EmphasizeTop,
                 ..DsDisplay::default()
             },
+            ds_custom_ratio: default_ds_custom_ratio(),
             ds_rendering: DsRendering::default(),
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
@@ -838,7 +859,9 @@ mod tests {
                 "aspect_top": "Wide16x9",
                 "aspect_bottom": "Ds3",
                 "filter": true,
+                "custom_size_ratio": 1.5,
             },
+            "ds_custom_ratio": "3:2",
             "ds_rendering": {
                 "renderer": "OpenGlCompute",
                 "scale": 5,
@@ -869,6 +892,7 @@ mod tests {
                     "aspect_top": "Native",
                     "aspect_bottom": "Native",
                     "filter": true,
+                    "custom_size_ratio": 1.5,
                 },
                 "integer": false,
                 "opponent": "PictureInPicture",
@@ -919,6 +943,17 @@ mod tests {
     /// half must not change what lands on disk: a full config loads into
     /// the two halves and writes back out as the same flat object, key
     /// for key and value for value.
+    #[test]
+    fn ds_ratio_parses_colon_slash_and_numbers() {
+        assert_eq!(parse_ds_ratio("3:2"), Some(1.5));
+        assert_eq!(parse_ds_ratio(" 4 / 3 "), Some(4.0 / 3.0));
+        assert_eq!(parse_ds_ratio("1.25"), Some(1.25));
+        assert_eq!(parse_ds_ratio("3:"), None);
+        assert_eq!(parse_ds_ratio("0:1"), None);
+        assert_eq!(parse_ds_ratio("9:1"), None);
+        assert_eq!(parse_ds_ratio("abc"), None);
+    }
+
     #[test]
     fn a_full_config_round_trips_unchanged() {
         let raw = every_key();

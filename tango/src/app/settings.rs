@@ -90,6 +90,12 @@ impl App {
             C::VideoFilter(s) => self.config.video_filter = s,
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
             C::DsDisplay(d) => self.config.ds_display = d,
+            C::DsCustomRatio(s) => {
+                if let Some(ratio) = crate::config::parse_ds_ratio(&s) {
+                    self.config.ds_display.custom_size_ratio = ratio;
+                }
+                self.config.ds_custom_ratio = s;
+            }
             C::DsSwap(b) => self.config.ds_display.swap = b,
             C::DsSwapEmphasis(b) => self.config.ds_display.swap_emphasis = b,
             C::DsFilter(b) => self.config.ds_display.filter = b,

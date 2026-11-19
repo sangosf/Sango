@@ -177,17 +177,26 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
     ];
     // Custom: how much larger the emphasized screen is, right under it.
     if d.sizing == Sizing::Custom {
+        // Typed as top:bottom (3:2) or a number (1.5); a ratio that
+        // doesn't parse keeps the last good one, and says so.
+        let valid = config::parse_ds_ratio(&config.ds_custom_ratio).is_some();
+        let field = text_input("3:2", &config.ds_custom_ratio)
+            .on_input(Message::DsCustomRatioChanged)
+            .padding(STANDARD_PADDING)
+            .width(Length::Fixed(120.0))
+            .style(widgets::chunky_text_input);
+        let note = if valid {
+            text(t!(lang, "settings-ds-custom-ratio-hint")).size(TEXT_CAPTION).style(widgets::muted_text_style)
+        } else {
+            text(t!(lang, "settings-ds-custom-ratio-invalid"))
+                .size(TEXT_CAPTION)
+                .style(|theme: &iced::Theme| iced::widget::text::Style {
+                    color: Some(theme.palette().danger),
+                })
+        };
         rows.push(option_row::<Message>(
             t!(lang, "settings-ds-custom-ratio"),
-            ds_picker(
-                d,
-                d.custom_ratio,
-                config::DS_CUSTOM_RATIOS
-                    .iter()
-                    .map(|&r| (r, format!("{}.{:02}×", r / 100, r % 100)))
-                    .collect(),
-                |d, v| d.custom_ratio = v,
-            ),
+            iced::widget::row![note, field].spacing(10).align_y(Alignment::Center),
         ));
     }
     rows.extend(vec![
