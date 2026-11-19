@@ -464,19 +464,6 @@ fn export_team_logo(lang: &LanguageIdentifier, profile: usize, name: &str, rgba:
     }
 }
 
-/// A cart picture at one screen pixel per picture pixel, whatever the
-/// display and UI scale. iced uploads an image once per handle, so each
-/// is made once and kept by `key` (with the cart). Without the picture,
-/// an empty space of `size`.
-fn cart_picture<'a>(
-    cart: Option<&rom::Assets>,
-    key: (u8, usize),
-    size: (u32, u32),
-    picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
-) -> Element<'a, Action> {
-    cart_picture_times(cart, key, size, 1.0, picture)
-}
-
 /// A Brother slot's card in the folder (`None` for a slot that holds
 /// nothing), at `times` screen pixels per picture pixel, the scale the
 /// folder's card pictures are drawn at. As the game's folder screen
@@ -579,8 +566,10 @@ pub(crate) fn folder_card(cart: &rom::Assets, save: &Save, slot: usize, times: f
     }
 }
 
-/// [`cart_picture`] at `times` screen pixels per picture pixel (below 1,
-/// smoothed).
+/// A cart picture at `times` screen pixels per picture pixel (below 1,
+/// smoothed), whatever the display and UI scale. iced uploads an image
+/// once per handle, so each is made once and kept by `key` (with the
+/// cart). Without the picture, an empty space of `size`.
 fn cart_picture_times<'a>(
     cart: Option<&rom::Assets>,
     key: (u8, usize),
