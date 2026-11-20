@@ -984,6 +984,7 @@ mod tests {
                 "saves/black_ace.sav": ["sf3_pvp", "1.2.3"],
                 "saves/red_joker.sav": null,
             },
+            "last_mods_per_version": { "sf3/1": [["sf3_jp_sound", "1.0.0"]] },
             "save_file_per_save": { "saves/black_ace.sav": 1 },
             "last_match_type_per_family": { "sf3": [1, 0] },
             "favorite_patches": ["sf3_pvp"],

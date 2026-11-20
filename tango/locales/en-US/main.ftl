@@ -73,15 +73,7 @@ play-patch-downloading = ↓ …
 play-patch-downloading-progress = ↓ { $percent }%
 play-patch-download-failed = ↓ failed
 play-no-patch = No patch
-play-mods-none = No Mods or Patches
-play-mods-summary-many = { $first } + { $more } more
-play-mods-heading-mod = Mod
-play-mods-heading-patches = Patches
 play-mods-no-mod = No Mod
-play-mods-nothing = No Mods or Patches for this version yet.
-play-mods-no-mods-yet = No Mods for this version yet.
-play-mods-shared = Both players need it.
-play-mods-local = Only you run it. Your opponent needs it installed.
 play-patch-toggle = Use a patch…
 play-version-placeholder = —
 

@@ -22,7 +22,7 @@ impl App {
         };
         // A new Mods & Patches stack is taken only if it builds: clashes
         // and a missing source ROM are found by building it.
-        if let loadout_strip::Message::ModsChanged(stack) = &msg {
+        if let loadout_strip::Message::ModsChanged(stack) | loadout_strip::Message::SangoPatchPicked(stack) = &msg {
             let Some(game) = self.loadout.game() else {
                 return iced::Task::none();
             };
@@ -32,6 +32,9 @@ impl App {
                 self.play.set_mods_error(Some(e));
                 return iced::Task::none();
             }
+            self.play.set_mods_error(None);
+        } else {
+            // Any other pick moves on from a refused one.
             self.play.set_mods_error(None);
         }
         let Some(effect) = loadout_strip::update(&mut self.loadout, msg, &self.scanners, &self.config) else {
@@ -49,10 +52,6 @@ impl App {
                     return iced::Task::none();
                 };
                 return self.install_patch(key);
-            }
-            loadout_strip::Effect::ToggleModsPanel => {
-                self.play.toggle_mods_panel();
-                return iced::Task::none();
             }
             loadout_strip::Effect::DataFileSelected(file) => {
                 let Some(rel) = self.loadout.save().and_then(|p| self.config.data_relative_string(p)) else {

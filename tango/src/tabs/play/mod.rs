@@ -11,7 +11,6 @@
 
 pub mod loadout_strip;
 mod lobby;
-mod mods_panel;
 mod save_manage;
 
 pub use save_manage::SaveAction;
@@ -137,8 +136,6 @@ pub struct State {
     /// render (the live form — including the rename draft — is
     /// already gone).
     save_action_exit: SaveAction,
-    /// The Mods & Patches panel under the game row is open.
-    mods_open: bool,
     /// Why the last Mods & Patches pick was refused, until the next one.
     mods_error: Option<String>,
 }
@@ -152,7 +149,6 @@ impl Default for State {
             save_body_enter: crate::ui::anim::Enter::default(),
             save_form: crate::ui::anim::Transition::swap(false),
             save_action_exit: SaveAction::None,
-            mods_open: false,
             mods_error: None,
         }
     }
@@ -252,11 +248,6 @@ pub enum Effect {
 }
 
 impl State {
-    pub fn toggle_mods_panel(&mut self) {
-        self.mods_open = !self.mods_open;
-        self.mods_error = None;
-    }
-
     /// Record why a Mods & Patches pick was refused (`None` once one
     /// goes through).
     pub fn set_mods_error(&mut self, error: Option<String>) {
@@ -699,9 +690,27 @@ impl State {
         // shape.
         let gate = move |m: loadout_strip::Message| if inert { Message::Noop } else { Message::Loadout(m) };
         let game_row: Element<'a, Message> =
-            loadout_strip::game_row(loadout, lang, scanners, config, downloads, self.mods_open).map(gate);
-        let mods_panel: Option<Element<'a, Message>> = (self.mods_open && loadout.game().is_some())
-            .then(|| mods_panel::panel(loadout, lang, self.mods_error.as_deref()).map(gate));
+            loadout_strip::game_row(loadout, lang, scanners, config, downloads).map(gate);
+        // Why the last Mod or Patch pick was refused, or why the current
+        // stack no longer builds.
+        let mods_problem: Option<Element<'a, Message>> = self
+            .mods_error
+            .clone()
+            .or_else(|| loadout.game().and_then(|g| crate::library::mods::problem(g, loadout.mods())))
+            .map(|problem| {
+                row![
+                    lucide_icons::Icon::AlertTriangle
+                        .widget()
+                        .size(crate::ui::style::TEXT_CAPTION)
+                        .style(widgets::danger_text_style),
+                    text(problem)
+                        .size(crate::ui::style::TEXT_CAPTION)
+                        .style(widgets::danger_text_style),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .into()
+            });
         let mut save_picker: Element<'a, Message> =
             loadout_strip::save_picker(loadout, lang, scanners, config).map(gate);
         // A dump with more than one file gets its file picker beside it.
@@ -714,7 +723,7 @@ impl State {
         }
         let save_row = self.save_action_row(lang, scanners, loadout, config, save_picker);
 
-        container(column![game_row].push_maybe(mods_panel).push(save_row).spacing(6))
+        container(column![game_row].push_maybe(mods_problem).push(save_row).spacing(6))
             .padding(style::PANE_PADDING)
             .width(Fill)
             .style(widgets::pane)

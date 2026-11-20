@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn every_locale_loads() {
         for lang in super::SUPPORTED_LANGS.iter() {
-            assert!(super::t_opt(lang, "play-mods-none").is_some(), "{lang}");
+            assert!(super::t_opt(lang, "play-mods-no-mod").is_some(), "{lang}");
         }
     }
 }
