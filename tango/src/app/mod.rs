@@ -50,6 +50,8 @@ pub struct App {
     /// also what booting and readying up run on — a netplay-only game
     /// loads through the shared empty editor like everyone else.
     loaded: Option<selection::LoadedSave>,
+    /// The Sango Mod and Patches `loaded` was built with.
+    loaded_mods: Vec<crate::library::mods::ModKey>,
 
     /// The local loadout (family / game / save + patch overlay) —
     /// App-level so the lobby settings-resend sees every change the
@@ -263,6 +265,7 @@ impl App {
             audio_binder,
             _audio_backend: audio_backend,
             loaded: None,
+            loaded_mods: Vec::new(),
             loadout: restored,
             play,
             replays,

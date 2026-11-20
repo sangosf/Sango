@@ -369,6 +369,7 @@ fn broken_selection_fails_before_launch_and_missing_patch_never_falls_back() {
             PathBuf::new(),
             GAME.parse_save(&[1, 1]).unwrap(),
             selection.patch(),
+            &[],
         )
         .unwrap();
     assert!(preview.patch.is_none());

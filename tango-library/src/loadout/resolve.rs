@@ -84,13 +84,13 @@ impl Resolver<'_> {
         save_path: PathBuf,
         save: tango_gamesupport::BoxedSave,
         patch: Option<(&str, &semver::Version)>,
+        mods: &[crate::mods::ModKey],
     ) -> Result<tango_gamesupport::PreparedSave, rom::LoadError> {
-        // The preview reads the clean ROM's own data under the patch: no
-        // Sango Mod or Patch changes anything the editor shows yet, and
-        // rebuilding the cart on every preview would be wasted work.
-        let (rom, applied_patch) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch, &[]) {
+        // The editor reads the ROM the match would run, Sango Mod and
+        // Patches included, so a changed card shows changed.
+        let (rom, applied_patch) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch, mods) {
             Ok(rom) => (rom, patch.map(|patch| self.applied_patch(game, patch))),
-            Err(e @ rom::LoadError::Patch { .. }) => {
+            Err(e @ (rom::LoadError::Patch { .. } | rom::LoadError::Mods(_))) => {
                 log::warn!("{e} for {:?}; previewing the clean ROM", game.family_and_variant());
                 (
                     rom::load(self.storage, self.roms, &self.patches_path, game, None, &[])?,
@@ -134,11 +134,17 @@ impl Resolver<'_> {
             .patch
             .as_ref()
             .and_then(|p| Some((p.name.as_str(), semver::Version::parse(&p.version).ok()?)));
+        let mods: Vec<crate::mods::ModKey> = info
+            .mods
+            .iter()
+            .filter_map(|m| Some((m.name.clone(), semver::Version::parse(&m.version).ok()?)))
+            .collect();
         Ok(self.preview(
             game,
             PathBuf::new(),
             save,
             patch.as_ref().map(|(name, version)| (*name, version)),
+            &mods,
         )?)
     }
 

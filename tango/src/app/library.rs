@@ -109,11 +109,20 @@ impl App {
         Some((game, save_path, patch))
     }
 
+    /// Forget the built save view when the Mod and Patches stack moved,
+    /// so the next refresh reads the newly modded ROM.
+    fn invalidate_loaded_for_mods(&mut self) {
+        if self.loaded_mods.as_slice() != self.loadout.mods() {
+            self.loaded = None;
+        }
+    }
+
     /// Recompute `self.loaded` from the loadout's game + save +
     /// patch[+version]. Cheap when nothing's changed; expensive when
     /// ROM/assets need a fresh parse (BPS + asset parsing + icon
     /// decode), which is why we don't call it from view().
     pub(super) fn refresh_loaded(&mut self) {
+        self.invalidate_loaded_for_mods();
         let Some((game, save_path, patch)) = self.loaded_key() else {
             self.loaded = None;
             return;
@@ -183,10 +192,12 @@ impl App {
                 save_path,
                 save,
                 patch.as_ref().map(|(name, version)| (name.as_str(), version)),
+                self.loadout.mods(),
             )
             .inspect_err(|e| log::warn!("save preview failed: {e}"))
             .ok()
             .map(selection::load);
+        self.loaded_mods = self.loadout.mods().to_vec();
     }
 
     pub(super) fn finish_rescan(&mut self, followup: RescanFollowup) -> iced::Task<Message> {
