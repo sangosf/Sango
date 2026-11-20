@@ -8,7 +8,7 @@
 //! title = "Japanese sound"
 //! description = "..."
 //! authors = ["Someone"]
-//! netplay = "shared"             # the default; see Netplay
+//! netplay = "local"              # or "shared" (the default); see Netplay
 //! games = ["CRRE_00", "CRBE_00"]
 //!
 //! [[changes]]
@@ -61,12 +61,12 @@ pub enum Netplay {
     /// desyncs the match.
     #[default]
     Shared,
-    /// Only on this player's side; the opponent neither needs it nor
-    /// learns of it. Never for a change to the cart: each player's PC
-    /// runs *both* consoles, so the opponent would run this player's
-    /// console without it, and even a sound archive swap desyncs that
-    /// way (tested 2026-11-20). Kept for changes that live outside the
-    /// emulation, such as save editor rules.
+    /// Only the player who picks it runs it; the opponent can play
+    /// without it, but must *have* it. Each player's PC runs both
+    /// consoles, so the opponent's PC runs this player's console with
+    /// this player's packages: a seat-only change stays in sync that
+    /// way (a headless match with the JP sound on one seat agrees on
+    /// both PCs), while one PC running a console without it desyncs.
     Local,
 }
 
@@ -180,9 +180,6 @@ impl Manifest {
         }
         if self.kind == Kind::Mod && self.netplay == Netplay::Local {
             return bad("a Mod changes too much to be local-only".into());
-        }
-        if self.netplay == Netplay::Local && !self.changes.is_empty() {
-            return bad("changes to the ROM can't be local-only: the opponent's PC runs this console too".into());
         }
         if self.changes.is_empty() {
             return bad("no changes".into());

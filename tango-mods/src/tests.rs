@@ -256,7 +256,7 @@ games = [\"{GAME}\"]
 {}",
         edit("a.bin", 0, "01")
     );
-    assert!(Manifest::parse(&local_rom_patch).is_err());
+    assert!(Manifest::parse(&local_rom_patch).is_ok());
     let bps_patch = format!(
         "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[[changes]]\ntype = \"bps\"\npatch = \"x.bps\"\n"
     );
@@ -272,7 +272,7 @@ games = [\"{GAME}\"]
 fn built_ins_parse() {
     let all = builtin::all();
     assert_eq!(all[0].manifest.name, "sf3_jp_sound");
-    assert_eq!(all[0].manifest.netplay, Netplay::Shared);
+    assert_eq!(all[0].manifest.netplay, Netplay::Local);
 }
 
 /// The real thing, when `SANGO_TEST_ROMS` names a folder holding the

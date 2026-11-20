@@ -138,9 +138,14 @@ impl Selection {
                 name: name.to_owned(),
                 version: version.clone(),
             }),
-            mods: mods::shared(&self.mods)
-                .into_iter()
-                .map(|(name, version)| protocol::PatchInfo { name, version })
+            // Local ones too: the peer runs this console with them.
+            mods: self
+                .mods
+                .iter()
+                .map(|(name, version)| protocol::PatchInfo {
+                    name: name.clone(),
+                    version: version.clone(),
+                })
                 .collect(),
             sim_version: game.pvp.sim_version(),
         })

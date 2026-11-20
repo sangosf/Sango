@@ -59,7 +59,8 @@ pub fn normalize(mut mods: Vec<ModKey>) -> Vec<ModKey> {
     mods
 }
 
-/// The shared part of a stack: what the opponent has to match.
+/// The shared part of a stack: what the opponent has to match. An
+/// unknown package counts as shared, so it can't be waved through.
 pub fn shared(mods: &[ModKey]) -> Vec<ModKey> {
     mods.iter()
         .filter(|(name, version)| find(name, version).is_none_or(|p| p.manifest.netplay == Netplay::Shared))
@@ -126,7 +127,8 @@ mod tests {
             normalize(vec![key("b"), key("a"), key("b")]),
             normalize(vec![key("a"), key("b")])
         );
-        assert_eq!(shared(&[key("sf3_jp_sound")]), vec![key("sf3_jp_sound")]);
+        assert!(shared(&[key("sf3_jp_sound")]).is_empty());
+        assert_eq!(shared(&[key("unknown")]), vec![key("unknown")]);
     }
 
     #[test]
@@ -142,5 +144,36 @@ mod tests {
         assert_eq!(info.mods.len(), 1);
         let back = crate::loadout::Selection::from_game_info(&info).unwrap();
         assert_eq!(back.mods(), selection.mods());
+    }
+
+    #[test]
+    fn a_local_patch_pairs_with_a_peer_who_has_it_but_doesnt_run_it() {
+        use tango_net_protocol::control as protocol;
+        let us_ba = crate::game::find_by_rom_info(b"CRBE", 0).unwrap();
+        let settings = |mods: Vec<ModKey>| {
+            let config = crate::config::Config::default();
+            let mut selection = crate::loadout::Selection::default();
+            selection.pick_game(us_ba, &crate::Catalog::default(), &config);
+            selection.set_mods(mods);
+            let info = selection.game_info().unwrap();
+            protocol::Settings {
+                nickname: String::new(),
+                match_type: (0, 0),
+                blind_setup: false,
+                game_info: Some(info),
+            }
+        };
+        let catalog = crate::Catalog::default();
+        let with = settings(vec![key("sf3_jp_sound")]);
+        let without = settings(vec![]);
+        assert!(catalog.compatibility_facts(&with, &without).matching_tags);
+        assert!(catalog.compatibility_facts(&without, &with).matching_tags);
+
+        let mut stranger = without.clone();
+        stranger.game_info.as_mut().unwrap().mods.push(protocol::PatchInfo {
+            name: "not_here".into(),
+            version: semver::Version::new(1, 0, 0),
+        });
+        assert!(!catalog.compatibility_facts(&without, &stranger).matching_tags);
     }
 }
