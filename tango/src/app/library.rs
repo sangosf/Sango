@@ -122,6 +122,9 @@ impl App {
         if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
             if previous.game == loaded.game && previous.save_path == loaded.save_path {
                 loaded.editor.adopt_session(previous, loaded);
+                // Play the entrance a fresh view plays, so the switch
+                // reads as a change even though the view stays put.
+                loaded.editor.restart_view_entrance(loaded.state.as_mut());
             }
         }
         self.loaded_mods = self.loadout.mods().to_vec();
