@@ -74,7 +74,7 @@ pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Actio
     tango_gamesupport_common_ui::editor::view::wrap_bar()
         .spacing(6.0)
         .push(pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS))
-        .push(pill(Icon::Camera, t!(lang, "sf3-misc-camera"), CAMERA))
+        .push(pill(Icon::ScanBox, t!(lang, "sf3-misc-camera"), CAMERA))
         .push(pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS))
         .push(pill(Icon::Layers, t!(lang, "sf3-misc-transformation-archive"), TRANSFORMATION_ARCHIVE))
         .push(pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS))
