@@ -20,7 +20,7 @@
 
 ## Special thanks
 
-- Playtesting: [F-00](https://f-00.xyz), TBA
+- Playtesting: [F-00](https://f-00.xyz), Darkcross
 - The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Community Discord server
 - The Japanese community
 - What this project is based on: [Tango](https://github.com/tangobattle)
