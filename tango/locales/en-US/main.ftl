@@ -143,7 +143,6 @@ lobby-compat-sim-too-old = This game's netplay changed since your opponent's ver
 lobby-compat-sim-too-new = This game's netplay changed since your version of Sango — you need to update.
 lobby-compat-match-mismatch = Match type doesn't match.
 lobby-compat-mods-mismatch = Mods and Patches don't match: shared ones must be the same, and each of you needs everything the other uses installed.
-lobby-compat-mods-mismatch = Mods and Patches don't match: shared ones must be the same, and each of you needs everything the other uses installed.
 lobby-ready = Ready
 lobby-unready = Unready
 lobby-match-starting = Starting…

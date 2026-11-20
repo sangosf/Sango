@@ -134,3 +134,15 @@ impl std::fmt::Display for LanguageChoice {
         f.write_str(&self.label)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// Every locale file has to load: a duplicate key or a syntax error
+    /// panics the bundle build at startup, before any window opens.
+    #[test]
+    fn every_locale_loads() {
+        for lang in super::SUPPORTED_LANGS.iter() {
+            assert!(super::t_opt(lang, "play-mods-none").is_some(), "{lang}");
+        }
+    }
+}
