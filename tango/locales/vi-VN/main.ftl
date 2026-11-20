@@ -128,7 +128,7 @@ discord-presence-in-progress = Trận đấu đang diễn ra
 # === translations ===
 tab-play = Chơi
 tab-replays = Replay
-tab-patches = Bản vá
+tab-patches = Mod và bản vá
 tab-settings = Cài đặt
 play-no-save = Chọn save
 play-no-version = Chọn phiên bản

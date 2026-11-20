@@ -168,6 +168,19 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
         view_state_mut(into).carry_position_from(from);
     }
 
+    fn adopt_session(&self, from: LoadedSave, into: &mut LoadedSave) {
+        let LoadedSave { state, payload, .. } = from;
+        let old = (payload as Box<dyn std::any::Any>)
+            .downcast::<OpenSave>()
+            .expect("LoadedSavePayload must be this crate's OpenSave");
+        let open = loaded::open_mut(&mut *into.payload);
+        // The save is the ROM-independent half: the edited copy goes
+        // across as it is, and the new ROM's assets stay.
+        open.model.save = old.model.save;
+        open.model.editability = old.model.editability;
+        into.state = state;
+    }
+
     fn restart_view_entrance(&self, state: &mut dyn tango_gamesupport::SaveEditorState) {
         view_state_mut(state).restart_entrance();
     }

@@ -25,7 +25,7 @@ discord-presence-in-progress = Match in progress
 # Top-bar tabs
 tab-play = Play
 tab-replays = Replays
-tab-patches = Patches
+tab-patches = Mods and Patches
 tab-settings = Settings
 
 # Play selectors

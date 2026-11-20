@@ -128,7 +128,7 @@ discord-presence-in-progress = Матч в процессе
 # === translations ===
 tab-play = Игра
 tab-replays = Повторы
-tab-patches = Патчи
+tab-patches = Моды и патчи
 tab-settings = Настройки
 play-no-save = Выбрать сохранение
 play-no-version = Выбрать версию

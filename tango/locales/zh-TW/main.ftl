@@ -25,7 +25,7 @@ discord-presence-in-progress = 對戰進行中
 # Top-bar tabs
 tab-play = 對戰
 tab-replays = 重播
-tab-patches = 補丁
+tab-patches = 模組和補丁
 tab-settings = 設定
 
 # Play selectors

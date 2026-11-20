@@ -128,7 +128,7 @@ discord-presence-in-progress = Spiel im Gange
 # === translations ===
 tab-play = Spielen
 tab-replays = Wiederholungen
-tab-patches = Patches
+tab-patches = Mods und Patches
 tab-settings = Einstellungen
 play-no-save = Speicherstand wählen
 play-no-version = Version wählen

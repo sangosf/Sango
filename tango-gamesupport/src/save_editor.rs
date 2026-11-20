@@ -168,6 +168,15 @@ pub trait SaveEditor: Send + Sync {
     /// speak of need not implement it.
     fn carry_view_position(&self, _from: &dyn SaveEditorState, _into: &mut dyn SaveEditorState) {}
 
+    /// Move `from`'s in-memory save (staged edits included) and its whole
+    /// view state (open tab, edit session) into `into`, a fresh load of
+    /// the same save over a changed ROM, such as a different Mod. The
+    /// reader stays where they were, editing what they were editing, and
+    /// sees the new ROM's data. Default: keep only the view position.
+    fn adopt_session(&self, from: LoadedSave, into: &mut LoadedSave) {
+        self.carry_view_position(from.state.as_ref(), into.state.as_mut());
+    }
+
     /// Restart the same presentation-only entrance used when this save is
     /// first loaded. Hosts call this when an already-loaded save becomes the
     /// active view again (for example, switching replay participants).

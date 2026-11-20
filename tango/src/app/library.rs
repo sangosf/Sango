@@ -109,12 +109,23 @@ impl App {
         Some((game, save_path, patch))
     }
 
-    /// Forget the built save view when the Mod and Patches stack moved,
-    /// so the next refresh reads the newly modded ROM.
-    fn invalidate_loaded_for_mods(&mut self) {
-        if self.loaded_mods.as_slice() != self.loadout.mods() {
-            self.loaded = None;
+    /// When the Mod and Patches stack moved, rebuild the save view over
+    /// the newly modded ROM but keep the reader's place: the open tab,
+    /// the edit session and its staged edits all carry across, as long
+    /// as it's still the same save.
+    fn refresh_loaded_for_mods(&mut self) -> bool {
+        if self.loaded_mods.as_slice() == self.loadout.mods() {
+            return false;
         }
+        let previous = self.loaded.take();
+        self.refresh_loaded_inner();
+        if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
+            if previous.game == loaded.game && previous.save_path == loaded.save_path {
+                loaded.editor.adopt_session(previous, loaded);
+            }
+        }
+        self.loaded_mods = self.loadout.mods().to_vec();
+        true
     }
 
     /// Recompute `self.loaded` from the loadout's game + save +
@@ -122,7 +133,12 @@ impl App {
     /// ROM/assets need a fresh parse (BPS + asset parsing + icon
     /// decode), which is why we don't call it from view().
     pub(super) fn refresh_loaded(&mut self) {
-        self.invalidate_loaded_for_mods();
+        if !self.refresh_loaded_for_mods() {
+            self.refresh_loaded_inner();
+        }
+    }
+
+    fn refresh_loaded_inner(&mut self) {
         let Some((game, save_path, patch)) = self.loaded_key() else {
             self.loaded = None;
             return;
