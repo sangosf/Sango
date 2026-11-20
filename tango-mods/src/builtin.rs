@@ -8,6 +8,10 @@ use crate::manifest::Manifest;
 /// archive. Both US carts carry the same `sound_data.sdat`, and so do
 /// both JP carts, with the same tables in the same order, so either
 /// imported JP ROM serves both US games.
+///
+/// Shared, not local: a headless match with it on one side only
+/// desyncs (the archive is read inside the emulated console, and each
+/// player's PC runs both consoles).
 pub const JP_SOUND: &str = r#"
 format = 1
 kind = "patch"
@@ -16,7 +20,6 @@ version = "1.0.0"
 title = "Japanese sound"
 description = "Plays the Japanese release's music, sound effects and voices in the US games. Needs either Japanese ROM (Red Joker or Black Ace) imported."
 authors = ["Sango"]
-netplay = "local"
 games = ["CRRE_00", "CRBE_00"]
 
 [[changes]]

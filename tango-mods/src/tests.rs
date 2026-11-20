@@ -245,6 +245,18 @@ fn manifests_refuse_what_cant_work() {
         edit("arm9", 0, "01")
     );
     assert!(Manifest::parse(&local_mod).is_err());
+    let local_rom_patch = format!(
+        "format = 1
+kind = \"patch\"
+name = \"p\"
+version = \"1.0.0\"
+title = \"p\"
+netplay = \"local\"
+games = [\"{GAME}\"]
+{}",
+        edit("a.bin", 0, "01")
+    );
+    assert!(Manifest::parse(&local_rom_patch).is_err());
     let bps_patch = format!(
         "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[[changes]]\ntype = \"bps\"\npatch = \"x.bps\"\n"
     );
@@ -260,7 +272,7 @@ fn manifests_refuse_what_cant_work() {
 fn built_ins_parse() {
     let all = builtin::all();
     assert_eq!(all[0].manifest.name, "sf3_jp_sound");
-    assert_eq!(all[0].manifest.netplay, Netplay::Local);
+    assert_eq!(all[0].manifest.netplay, Netplay::Shared);
 }
 
 /// The real thing, when `SANGO_TEST_ROMS` names a folder holding the

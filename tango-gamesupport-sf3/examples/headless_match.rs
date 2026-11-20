@@ -4,7 +4,11 @@
 //! and the two exchange inputs every tick as a lossless network would.
 //! A simple bot plays both seats until the game reports the match over.
 //!
-//!     headless_match <rom.nds[+rom1.nds]> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR]
+//!     headless_match <rom.nds[+rom1.nds]> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR] [--peer1-roms A.nds+B.nds]
+//!
+//! `--peer1-roms` gives peer 1 its own view of the two carts, as when
+//! one player runs a local-only Patch the other doesn't have: if the
+//! peers' records still agree, the Patch doesn't change the match.
 //!
 //! mode 0 Practice / 1 Battle, subtype 0 one match / 1 best of three.
 //! Prints the walk's outcome, the lifecycle events Tango records, HP
@@ -83,12 +87,23 @@ fn main() {
         Some(i) => args[..i].to_vec(),
         None => args,
     };
+    let peer1_roms = args.iter().position(|a| a == "--peer1-roms").map(|i| args[i + 1].clone());
+    let args: Vec<String> = match args.iter().position(|a| a == "--peer1-roms") {
+        Some(i) => [&args[..i], &args[i + 2..]].concat(),
+        None => args,
+    };
     let args: Vec<String> = args.into_iter().filter(|a| a != "--passive1").collect();
     // `rom.nds` may be `rom0.nds+rom1.nds`: seat 1 on the other version.
     let mut rom_paths = args[0].split('+');
     let rom = std::fs::read(rom_paths.next().unwrap()).expect("rom");
     let rom1 = rom_paths.next().map(|p| std::fs::read(p).expect("rom1"));
     let rom1 = rom1.as_ref().unwrap_or(&rom);
+    let peer1: Option<[Vec<u8>; 2]> = peer1_roms.map(|spec| {
+        let mut it = spec.split('+').map(|p| std::fs::read(p).expect("peer1 rom"));
+        let a = it.next().unwrap();
+        let b = it.next().unwrap_or_else(|| a.clone());
+        [a, b]
+    });
     let saves = [
         std::fs::read(&args[1]).expect("save0"),
         std::fs::read(&args[2]).expect("save1"),
@@ -122,7 +137,10 @@ fn main() {
             let m = game
                 .pvp
                 .start(tango_match::StartConfig {
-                    roms: [&rom, rom1],
+                    roms: match (&peer1, local_player) {
+                        (Some([a, b]), 1) => [a, b],
+                        _ => [&rom, rom1],
+                    },
                     saves: [Some(&saves[0]), Some(&saves[1])],
                     rng_seed,
                     rtc,
@@ -225,9 +243,26 @@ fn main() {
                 .unwrap_or_default()
         })
         .collect();
+    let samples: Vec<Vec<_>> = matches
+        .iter()
+        .map(|m| {
+            m.telemetry()
+                .map(|h| {
+                    h.lock()
+                        .unwrap()
+                        .samples()
+                        .iter()
+                        .map(|(at, s)| format!("{at} {:?}", s))
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
     println!(
-        "done in {:.1?}: match ended at tick {ended_at:?}; peers' event records agree: {}",
+        "done in {:.1?}: match ended at tick {ended_at:?}; peers' event records agree: {}; samples agree: {} ({} samples)",
         start.elapsed(),
-        records[0] == records[1]
+        records[0] == records[1],
+        samples[0] == samples[1],
+        samples[0].len()
     );
 }
