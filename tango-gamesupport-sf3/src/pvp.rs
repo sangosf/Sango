@@ -124,9 +124,10 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 2: the direct input feed (only with it on; 1 with it off).
     /// 3: the feed takes a trailing console's same-tick record.
     /// 4: whole records, the frame gate open while fighting, the pair aligned.
+    /// 5: a whole pair's step takes both players' pads read on that step.
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            4
+            5
         } else {
             1
         }
@@ -1114,6 +1115,16 @@ pub mod priming {
     /// skips are OR-ed in, so a short tap is never lost. Both consoles
     /// always apply the same decision to the same frame.
     ///
+    /// A whole pair (sim version 5, RJ US) goes one frame further: frame
+    /// `c` takes each slot's pad from record `c + 1`, the pad its console
+    /// reads on frame `c` itself. Only the live record has it, in the
+    /// tick that console runs frame `c`, so a whole pair decides only
+    /// when a console reaches the frame, never between ticks. The pair
+    /// alignment keeps both consoles on the same ticks while fighting,
+    /// so both get the other's pad too; a slot whose console runs `c` on
+    /// another tick falls back to records `c` / `c - 1` as above. The
+    /// flags and RNG words stay record `c`'s.
+    ///
     /// The staging lives in the consoles, so captures carry it and the
     /// between-ticks step stays a pure function of the pair's state.
     pub mod feed {
@@ -1229,7 +1240,7 @@ pub mod priming {
                         }
                         let own = nds.read32(stage + feed::OWN);
                         if !whole && own & 0xffff != 0 {
-                            self.apply_frame(nds, own, false);
+                            self.apply_frame(nds, own, false, false);
                         }
                         nds.write32(stage + feed::OWN, own.wrapping_add(1));
                     }),
@@ -1265,7 +1276,7 @@ pub mod priming {
                         let own = nds.read32(stage + feed::OWN);
                         if own & 0xffff != 0 {
                             let whole = self.fighting(nds);
-                            self.apply_frame(nds, own, whole);
+                            self.apply_frame(nds, own, whole, true);
                         }
                     }),
                 ));
@@ -1305,8 +1316,11 @@ pub mod priming {
 
         /// Apply frame `own`'s decision (deciding it here from this
         /// console's staging if nobody has yet): the slots' pads, or with
-        /// `whole` their whole records, and the counters.
-        fn apply_frame(&self, nds: &mut Nds, own: u32, whole: bool) {
+        /// `whole` their whole records, and the counters. With `ahead`
+        /// (a whole pair), each slot's pad is the one its console reads
+        /// on this very frame (record `own + 1`) when it is known, as in
+        /// [`Layout::choose`].
+        fn apply_frame(&self, nds: &mut Nds, own: u32, whole: bool, ahead: bool) {
             let stage = self.ram.feed_stage;
             let d = match self.read_decision(nds, own) {
                 Some(d) => d,
@@ -1314,7 +1328,7 @@ pub mod priming {
                     // Nobody decided this frame: decide it from what is
                     // staged here, and leave it for the other console.
                     let d = self
-                        .choose(nds, own, false)
+                        .choose(nds, own, false, ahead)
                         .or_else(|| whole.then(|| self.choose_newest(nds, own)).flatten())
                         .unwrap_or(Decision {
                             stamp: own,
@@ -1344,7 +1358,8 @@ pub mod priming {
             };
             if d.mode == feed::MODE_DIRECT {
                 bump(feed::DIRECT);
-                if d.from == [own, own] {
+                let fresh = if ahead { own.wrapping_add(1) } else { own };
+                if d.from == [fresh, fresh] {
                     bump(feed::FRESH);
                 }
             } else {
@@ -1414,6 +1429,7 @@ pub mod priming {
         /// record lets the leader take it instead of the one before, so the
         /// trailing player's press acts on the same frame it would solo.
         fn stage_live(lays: [&'static Layout; 2], link: &mut Link, inputs: [HostInput; 2]) {
+            let whole = Self::whole_pair(lays);
             for from in 0..2 {
                 let lay = lays[from];
                 let nds = link.console(from);
@@ -1422,9 +1438,18 @@ pub mod priming {
                 }
                 // Due a frame at this tick's vblank (the pacing counter one
                 // short of the interval) and not held back by the alignment.
+                // A whole pair also counts a console overdue after a heavy
+                // frame (the counter past the interval's last vblank): it
+                // runs the frame at this tick's pacing check, and its
+                // step-`c` pad is this tick's (`choose`'s `ahead`).
                 let hold = nds.read32(lay.ram.feed_stage + feed::HOLD);
-                let steps = (nds.read8(lay.ram.scene + FRAME_VBLANKS) == 1 || hold & feed::ADVANCE != 0)
-                    && hold & feed::HOLD_FRAMES == 0;
+                let vblanks = nds.read8(lay.ram.scene + FRAME_VBLANKS);
+                let due = if whole {
+                    vblanks + 1 >= nds.read8(lay.ram.scene + FRAME_INTERVAL)
+                } else {
+                    vblanks == 1
+                };
+                let steps = (due || hold & feed::ADVANCE != 0) && hold & feed::HOLD_FRAMES == 0;
                 let stamp = nds.read32(lay.ram.feed_stage + feed::OWN).wrapping_add(1);
                 let aid = (nds.read8(lay.ram.comm_aid) & 1) as u32;
                 let pad = (inputs[from].keys & GAME_PAD_MASK) as u16;
@@ -1442,7 +1467,19 @@ pub mod priming {
         /// its record `c`, or (unless `fresh_only`) `c - 1`, never older
         /// than the frame before took, OR-ing in any record skipped
         /// since.
-        fn choose(&self, nds: &mut Nds, c: u32, fresh_only: bool) -> Option<Decision> {
+        ///
+        /// With `ahead`, a slot's pad comes from record `c + 1` first:
+        /// the pad its console reads on the main frame of step `c`
+        /// itself, which only the live record has (the console is about
+        /// to read it in this tick). So when both consoles step `c` in
+        /// the same tick, step `c` acts on both players' step-`c` pads,
+        /// a battle frame sooner than the game's own path (which acts on
+        /// the pads read on step `c - 1`). A slot whose console doesn't
+        /// read its step-`c` pad in this tick falls back to `c`, then
+        /// `c - 1`, as before. The flags and RNG words stay record `c`'s
+        /// (or `c - 1`'s): the game's handshakes count on them lagging a
+        /// step, as solo does. `from` is the pad's record stamp.
+        fn choose(&self, nds: &mut Nds, c: u32, fresh_only: bool, ahead: bool) -> Option<Decision> {
             let prev = self
                 .read_decision(nds, c.wrapping_sub(1))
                 .filter(|p| p.mode == feed::MODE_DIRECT && p.stamp >> 16 == c >> 16);
@@ -1452,22 +1489,44 @@ pub mod priming {
             let mut rngs = [0u32; 2];
             let mut from = [0u32; 2];
             for aid in 0..2u32 {
-                let floor = prev.map(|p| p.from[aid as usize]);
-                let (stamp, mut rec) = backs.iter().find_map(|&back| {
+                let (_, rec) = backs.iter().find_map(|&back| {
                     let stamp = c.wrapping_sub(back);
-                    if stamp & 0xffff == 0 || floor.is_some_and(|f| stamp < f) {
+                    if stamp & 0xffff == 0 {
                         return None;
                     }
                     self.staged(nds, aid, stamp).map(|rec| (stamp, rec))
                 })?;
-                if let Some(f) = floor {
-                    for skipped in f + 1..stamp {
-                        rec.pad |= self.staged(nds, aid, skipped).map_or(0, |s| s.pad);
-                    }
-                }
-                pads[aid as usize] = rec.pad;
                 flags[aid as usize] = rec.flags;
                 rngs[aid as usize] = rec.rng;
+                let floor = prev.map(|p| p.from[aid as usize]);
+                let ahead_pad = ahead
+                    .then(|| {
+                        let stamp = c.wrapping_add(1);
+                        let live = self.staged(nds, aid, stamp)?;
+                        (stamp & 0xffff != 0).then_some((stamp, live.pad))
+                    })
+                    .flatten();
+                let (stamp, mut pad) = match ahead_pad {
+                    Some(p) => p,
+                    None => {
+                        // The pad from the records the flags came from,
+                        // never older than the frame before took.
+                        let (stamp, rec) = backs.iter().find_map(|&back| {
+                            let stamp = c.wrapping_sub(back);
+                            if stamp & 0xffff == 0 || floor.is_some_and(|f| stamp < f) {
+                                return None;
+                            }
+                            self.staged(nds, aid, stamp).map(|rec| (stamp, rec))
+                        })?;
+                        (stamp, rec.pad)
+                    }
+                };
+                if let Some(f) = floor {
+                    for skipped in f + 1..stamp {
+                        pad |= self.staged(nds, aid, skipped).map_or(0, |s| s.pad);
+                    }
+                }
+                pads[aid as usize] = pad;
                 from[aid as usize] = stamp;
             }
             Some(Decision {
@@ -1609,13 +1668,19 @@ pub mod priming {
             // next, once both are here. Anything less fresh is left to
             // the console that reaches the frame: deciding early would
             // fix the leading console's next frame a tick before the
-            // trailing one's record arrives.
+            // trailing one's record arrives. A whole pair never decides
+            // here: its frames want the pads read on the frame itself
+            // (`choose`'s `ahead`), known only in the tick the frame runs.
+            let whole = Self::whole_pair(lays);
             for c in 0..2 {
+                if whole {
+                    break;
+                }
                 let next = own[c];
                 if !in_battle[c] || next & 0xffff == 0 || lays[c].read_decision(link.console(c), next).is_some() {
                     continue;
                 }
-                let Some(d) = lays[c].choose(link.console(c), next, true) else {
+                let Some(d) = lays[c].choose(link.console(c), next, true, false) else {
                     continue;
                 };
                 for to in 0..2 {
@@ -1623,7 +1688,7 @@ pub mod priming {
                 }
             }
 
-            if Self::whole_pair(lays) {
+            if whole {
                 Self::align(lays, link);
             }
         }
@@ -1768,8 +1833,8 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 1);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 4);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 4);
+        assert_eq!(super::US_RJ.sim_version(), 5);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 5);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 1);
     }
 }

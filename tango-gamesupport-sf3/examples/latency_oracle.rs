@@ -7,8 +7,10 @@
 //! For a press entering seat P's input at tick t, S is the first battle
 //! step on console P whose main frame (and so its pad read) starts at
 //! or after t. `extra_steps` = the step the lane changed in - S. Solo
-//! moves it in S + 1: the pad read of main frame c reaches the pad
-//! objects in step c + 1, solo too, so 1 is solo-equal. Steps are counted
+//! moves it in S + 1 (the pad read of main frame c reaches the pad
+//! objects in step c + 1). Since sim version 5 the feed hands step c both
+//! players' step-c pads, so the target is 0: the lane changes in S itself
+//! ([`TARGET`]). Steps are counted
 //! by traps at the main frame's entry, the battle step's entry and the
 //! frame pacing check (read-only observers riding along every trap set,
 //! `priming::set_observer`). The lane and the pad objects are read at each
@@ -43,7 +45,10 @@
 //! ORACLE_CAP (run at 60 ticks/s), ORACLE_B (seat 0 also taps B),
 //! ORACLE_TIMEOUT (seconds per case, 300), ORACLE_NO_OBSERVER (no traps:
 //! no presses either, for checking the prime hash is unchanged),
-//! ORACLE_NO_RESTORE, ORACLE_DEBUG (state every 30 ticks).
+//! ORACLE_NO_RESTORE, ORACLE_DEBUG (state every 30 ticks), ORACLE_LR
+//! (after the presses the presser taps L until its Custom Screen opens:
+//! both consoles must open it, close it on the scripted confirm and fight
+//! again).
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -78,6 +83,10 @@ const CONNECTED: u32 = 0x0210_b120;
 const MAIN: u32 = 0x0201_3798;
 const STEP: u32 = 0x0212_c8b0;
 const PACE: u32 = 0x0201_3a48;
+
+/// The pass target for `extra_steps` (sim version 5: the step the press
+/// is read in moves the player).
+const TARGET: i32 = 0;
 
 /// System clock cycles per video frame (263 lines of 2130).
 const FRAME_CYCLES: u64 = 263 * 2130;
@@ -226,6 +235,7 @@ struct Cfg {
     presses: u32,
     b: bool,
     cap: bool,
+    lr: bool,
 }
 
 /// Everything a run produced. The input log and nudges are what a
@@ -244,6 +254,10 @@ struct Out {
     fighting: Vec<bool>,
     /// Per tick end, per console.
     health: Vec<[Health; 2]>,
+    /// Per tick end, per console: its Custom Screen open.
+    custom: Vec<[bool; 2]>,
+    /// Ticks the L taps (ORACLE_LR) started.
+    lr_taps: Vec<u32>,
     rollbacks: u32,
 }
 
@@ -288,6 +302,8 @@ fn after_tick(link: &mut Link, out: &mut Out, t: u32) {
     out.fighting.truncate(i);
     out.hashes.truncate(i);
     out.health.truncate(i);
+    out.custom.truncate(i);
+    out.custom.push([0, 1].map(|c| custom_open(link.console(c))));
     let hl = [0, 1].map(|c| health(link.console(c)));
     out.health.push(hl);
     out.lanes.push(lanes);
@@ -431,9 +447,33 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
                     }
                 }
                 if press_n >= cfg.presses && t > last_press + 40 {
-                    break;
+                    if !cfg.lr {
+                        break;
+                    }
+                    // The L/R check: tap L while fighting until the
+                    // Custom Screen opens (the gauge may still be filling),
+                    // then let the confirm close it and fight a while.
+                    let opened = out.lr_taps.first().is_some_and(|&a| out.custom[a as usize..].iter().any(|c| c[0] || c[1]));
+                    if !opened {
+                        let tapping = out.lr_taps.last().is_some_and(|&a| t < a + 4);
+                        if tapping {
+                            k[cfg.seat] |= keys::L;
+                        } else if f && out.lr_taps.last().map_or(true, |&a| t >= a + 40) {
+                            out.lr_taps.push(t);
+                            k[cfg.seat] |= keys::L;
+                        }
+                        if t > last_press + 3000 {
+                            eprintln!("L/R: the Custom Screen never opened");
+                            break;
+                        }
+                    } else if fighting_since.is_some_and(|s| t >= s + 60) {
+                        break;
+                    } else if t > last_press + 4000 {
+                        eprintln!("L/R: fighting never resumed");
+                        break;
+                    }
                 }
-                if t > 6000 || (t > 2400 && fighting_since.is_none() && press_n == 0) {
+                if t > 6000 + if cfg.lr { 4000 } else { 0 } || (t > 2400 && fighting_since.is_none() && press_n == 0) {
                     eprintln!("case gave up at tick {t}: {} presses", out.presses.len());
                     break;
                 }
@@ -466,6 +506,7 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
     }
     if let Mode::Replay { log, .. } = &mode {
         out.presses = log.presses.clone();
+        out.lr_taps = log.lr_taps.clone();
     }
     out.events = std::mem::take(&mut *EVENTS.lock().unwrap());
     out
@@ -767,6 +808,7 @@ fn main() {
     let seeds: Vec<u64> = list("ORACLE_SEEDS", "0,1").iter().map(|s| s.parse().unwrap()).collect();
     let presses: u32 = env("ORACLE_PRESSES", "16").parse().unwrap();
     let b = std::env::var_os("ORACLE_B").is_some();
+    let lr = std::env::var_os("ORACLE_LR").is_some();
 
     let mut cases_csv = std::fs::File::create(format!("{prefix}_cases.csv")).unwrap();
     let mut press_csv = std::fs::File::create(format!("{prefix}_presses.csv")).unwrap();
@@ -782,7 +824,7 @@ fn main() {
     .unwrap();
     writeln!(
         cases_csv,
-        "pair,seat,nudge,seed,b,ticks,presses,deterministic,rollback_exact,rollbacks,intervals_c0,intervals_c1,overruns_c0,overruns_c1,start_line_c0,start_line_c1,nudged_at,final_hash,first_fight,trips,common_steps,diverge,health_at_first_fight_or_end,odd_intervals,overrun_ticks"
+        "pair,seat,nudge,seed,b,ticks,presses,deterministic,rollback_exact,rollbacks,intervals_c0,intervals_c1,overruns_c0,overruns_c1,start_line_c0,start_line_c1,nudged_at,final_hash,first_fight,trips,common_steps,diverge,health_at_first_fight_or_end,odd_intervals,overrun_ticks,lr"
     )
     .unwrap();
     writeln!(
@@ -794,7 +836,7 @@ fn main() {
     for &seat in &seats {
         for &nudge in &nudges {
             for &seed in &seeds {
-                let cfg = Cfg { seat, nudge, seed, presses, b, cap };
+                let cfg = Cfg { seat, nudge, seed, presses, b, cap, lr };
                 let tag = format!("{label} seat {seat} nudge {} seed {seed}{}", opt(nudge), if b { " B" } else { "" });
                 let c0 = Instant::now();
                 let deadline = Instant::now() + timeout;
@@ -849,7 +891,7 @@ fn main() {
                 let _ = std::io::stdout().flush();
                 writeln!(
                     cases_csv,
-                    "{label},{seat},{},{seed},{},{},{},{det},{rb},{},{},{},{},{},{},{},{},{:016x},{},{},{},{},{},{},{}",
+                    "{label},{seat},{},{seed},{},{},{},{det},{rb},{},{},{},{},{},{},{},{},{:016x},{},{},{},{},{},{},{},{}",
                     opt(nudge),
                     b as u8,
                     live.inputs.len(),
@@ -876,9 +918,13 @@ fn main() {
                         )
                     },
                     r.odd.iter().map(|(c, t, v)| format!("c{c}:t{t}={v}")).collect::<Vec<_>>().join(" "),
-                    r.overrun_at.iter().map(|(c, t)| format!("c{c}:t{t}")).collect::<Vec<_>>().join(" ")
+                    r.overrun_at.iter().map(|(c, t)| format!("c{c}:t{t}")).collect::<Vec<_>>().join(" "),
+                    lr_str(&live)
                 )
                 .unwrap();
+                if cfg.lr {
+                    println!("  L/R: {}", lr_str(&live));
+                }
                 println!(
                     "  health trips {}, cross-console over {} steps: {}, first fight {:?}",
                     trips_str(&r.trips),
@@ -932,10 +978,9 @@ fn main() {
                     )
                     .unwrap();
                 }
-                // Traces: the first press that wasn't solo-equal (S + 1, as
-                // solo: the pad read of main frame c reaches the pad objects
-                // in step c + 1), and the first odd interval and overrun.
-                if let Some(p) = r.presses.iter().find(|p| p.extra != Some(1)) {
+                // Traces: the first press off the target (S itself since sim
+                // version 5), and the first odd interval and overrun.
+                if let Some(p) = r.presses.iter().find(|p| p.extra != Some(TARGET)) {
                     println!(
                         "  trace: seat {seat} press @{} (aim {}, parity {:?}, extra {:?}, ticks {:?}, lag {:?})",
                         p.tick, p.aim, p.parity, p.extra, p.ticks, p.lag
@@ -991,4 +1036,31 @@ fn print_trace(o: &Out, seat: usize, sides: [u8; 2], from: u32, to: u32) {
         }
         println!("{line}");
     }
+}
+
+/// The L/R check's outcome: taps, then per console the tick its Custom
+/// Screen opened and closed, and the tick both fought again; `PASS` when
+/// both opened, closed and fought again.
+fn lr_str(o: &Out) -> String {
+    let Some(&a) = o.lr_taps.first() else {
+        return "-".into();
+    };
+    let n = o.custom.len() as u32;
+    let open = [0, 1].map(|c| (a..n).find(|&t| o.custom[t as usize][c]));
+    let close = [0, 1].map(|c| open[c].and_then(|f| (f..n).find(|&t| !o.custom[t as usize][c])));
+    let fight = match close {
+        [Some(x), Some(y)] => (x.max(y)..n).find(|&t| o.fighting[t as usize]),
+        _ => None,
+    };
+    let ok = fight.is_some();
+    format!(
+        "{} taps from t{a}, open t{}/t{}, closed t{}/t{}, fighting t{} {}",
+        o.lr_taps.len(),
+        opt(open[0]),
+        opt(open[1]),
+        opt(close[0]),
+        opt(close[1]),
+        opt(fight),
+        if ok { "PASS" } else { "FAIL" }
+    )
 }
