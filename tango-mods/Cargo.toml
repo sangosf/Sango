@@ -1,0 +1,23 @@
+[package]
+name = "tango-mods"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Sango's Mods and Patches: the package manifest, the DS cartridge
+# rebuild that swaps or edits files by name, and the conflict check
+# that decides which packages can be stacked (one Mod, any number of
+# Patches). Pure data in, ROM image out: no filesystem, no network, no
+# game support — the caller hands over the clean ROMs it has.
+
+[dependencies]
+bps.workspace = true
+semver.workspace = true
+serde.workspace = true
+tango-patch.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

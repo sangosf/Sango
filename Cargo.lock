@@ -6312,6 +6312,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tango-mods"
+version = "0.1.0"
+dependencies = [
+ "bps",
+ "semver",
+ "serde",
+ "tango-patch",
+ "thiserror 1.0.69",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "tango-net"
 version = "0.1.0"
 dependencies = [

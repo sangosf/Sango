@@ -9,6 +9,7 @@ members = [
     "tango-net",
     "tango-platform",
     "tango-match",
+    "tango-mods",
     "tango-backend-melonds",
     "tango-backend-mgba",
     "tango-replay",
@@ -29,6 +30,7 @@ default-members = [
     "tango-net",
     "tango-platform",
     "tango-match",
+    "tango-mods",
     "tango-backend-mgba",
     "tango-replay",
     "tango-replay-renderer",
@@ -88,6 +90,7 @@ thiserror = "1"
 tiny-skia = "0.11"
 tokio = "1"
 tokio-util = "0.7"
+toml = "0.8"
 unic-langid = { version = "0.9", features = ["likelysubtags"] }
 walkdir = "2"
 wasm-bindgen-futures = "0.4"

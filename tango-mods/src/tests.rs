@@ -1,0 +1,316 @@
+use crate::footprint::Collision;
+use crate::manifest::RomTarget;
+use crate::nds::crc16;
+use crate::*;
+use std::collections::BTreeMap;
+
+const GAME: &str = "TEST_00";
+
+fn target(s: &str) -> RomTarget {
+    s.parse().unwrap()
+}
+
+fn put(rom: &mut [u8], at: usize, v: u32) {
+    rom[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn put16(rom: &mut [u8], at: usize, v: u16) {
+    rom[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+/// A tiny but well-formed cart: ARM9 (with footer), two overlays,
+/// ARM7, a name table with `a.bin` and `dir/b.bin`, a banner.
+fn test_rom() -> Vec<u8> {
+    let mut rom = vec![0xffu8; 0x2_0000];
+    rom[..0x200].fill(0);
+    rom[0xc..0x10].copy_from_slice(b"TEST");
+    rom[0x14] = 0;
+    let block = |rom: &mut Vec<u8>, at: usize, len: usize, fill: u8| rom[at..at + len].fill(fill);
+    // ARM9 + nitrocode footer.
+    block(&mut rom, 0x4000, 0x100, 0x99);
+    put(&mut rom, 0x4100, 0xdec0_0621);
+    put(&mut rom, 0x20, 0x4000);
+    put(&mut rom, 0x2c, 0x100);
+    // Overlay table: overlays 0 and 1 are files 0 and 1.
+    put(&mut rom, 0x50, 0x4200);
+    put(&mut rom, 0x54, 0x40);
+    for n in 0..2u32 {
+        let e = 0x4200 + n as usize * 0x20;
+        rom[e..e + 0x20].fill(0);
+        put(&mut rom, e, n);
+        put(&mut rom, e + 0x18, n);
+    }
+    block(&mut rom, 0x4400, 0x80, 0x10);
+    block(&mut rom, 0x4600, 0x80, 0x11);
+    // ARM7.
+    block(&mut rom, 0x4800, 0x100, 0x77);
+    put(&mut rom, 0x30, 0x4800);
+    put(&mut rom, 0x3c, 0x100);
+    // Name table.
+    let fnt = 0x4a00;
+    rom[fnt..fnt + 0x100].fill(0);
+    put(&mut rom, fnt, 16);
+    put16(&mut rom, fnt + 4, 2);
+    put16(&mut rom, fnt + 6, 2);
+    put(&mut rom, fnt + 8, 30);
+    put16(&mut rom, fnt + 12, 3);
+    put16(&mut rom, fnt + 14, 0xf000);
+    let root: Vec<u8> = [&[5u8][..], b"a.bin", &[0x83], b"dir", &[0x01, 0xf0], &[0]].concat();
+    rom[fnt + 16..fnt + 16 + root.len()].copy_from_slice(&root);
+    let sub: Vec<u8> = [&[5u8][..], b"b.bin", &[0]].concat();
+    rom[fnt + 30..fnt + 30 + sub.len()].copy_from_slice(&sub);
+    put(&mut rom, 0x40, fnt as u32);
+    put(&mut rom, 0x44, 0x40);
+    // Allocation table.
+    let fat = 0x4c00;
+    let files = [(0x4400, 0x80), (0x4600, 0x80), (0x5800, 0x300), (0x5c00, 0x10)];
+    for (id, (start, len)) in files.iter().enumerate() {
+        put(&mut rom, fat + id * 8, *start);
+        put(&mut rom, fat + id * 8 + 4, start + len);
+    }
+    put(&mut rom, 0x48, fat as u32);
+    put(&mut rom, 0x4c, (files.len() * 8) as u32);
+    // Banner.
+    block(&mut rom, 0x4e00, 0x840, 0x00);
+    put16(&mut rom, 0x4e00, 1);
+    put(&mut rom, 0x68, 0x4e00);
+    block(&mut rom, 0x5800, 0x300, 0xaa);
+    block(&mut rom, 0x5c00, 0x10, 0xbb);
+    put(&mut rom, 0x80, 0x5c10);
+    let crc = crc16(&rom[..0x15e]);
+    put16(&mut rom, 0x15e, crc);
+    rom
+}
+
+fn package(raw: &str) -> Package {
+    Package::new(Manifest::parse(raw).unwrap())
+}
+
+fn patch(name: &str, changes: &str) -> Package {
+    package(&format!(
+        "format = 1\nkind = \"patch\"\nname = \"{name}\"\nversion = \"1.0.0\"\ntitle = \"{name}\"\ngames = [\"{GAME}\"]\n{changes}"
+    ))
+}
+
+fn replace(file: &str, with: &str) -> String {
+    format!("[[changes]]\ntype = \"replace_file\"\nfile = \"{file}\"\nfrom_package = \"{with}\"\n")
+}
+
+fn edit(file: &str, offset: u32, bytes: &str) -> String {
+    format!("[[changes]]\ntype = \"edit\"\nfile = \"{file}\"\noffset = {offset}\nbytes = \"{bytes}\"\n")
+}
+
+fn with_file(mut p: Package, name: &str, data: Vec<u8>) -> Package {
+    p.files.insert(name.into(), data);
+    p
+}
+
+fn no_roms(_: RomTarget) -> Option<Vec<u8>> {
+    None
+}
+
+fn run(stack: &[&Package]) -> Result<Built, Error> {
+    build(test_rom(), target(GAME), stack, &no_roms)
+}
+
+fn file(path: &str) -> Region {
+    Region::File(path.into())
+}
+
+#[test]
+fn the_test_cart_parses() {
+    let cart = Cart::parse(test_rom()).unwrap();
+    assert_eq!(cart.get(&file("a.bin")).unwrap(), &[0xaa; 0x300][..]);
+    assert_eq!(cart.get(&file("dir/b.bin")).unwrap(), &[0xbb; 0x10][..]);
+    assert_eq!(cart.get(&Region::Overlay(1)).unwrap(), &[0x11; 0x80][..]);
+    assert_eq!(cart.get(&Region::Arm9).unwrap().len(), 0x100);
+}
+
+#[test]
+fn rebuilding_with_the_same_contents_changes_nothing() {
+    let cart = Cart::parse(test_rom()).unwrap();
+    let same: BTreeMap<_, _> = cart.regions().map(|r| (r.clone(), cart.get(&r).unwrap().to_vec())).collect();
+    assert_eq!(cart.rebuild(&BTreeMap::new()).unwrap(), test_rom());
+    assert_eq!(cart.rebuild(&same).unwrap(), test_rom());
+}
+
+#[test]
+fn a_grown_file_moves_what_follows_and_keeps_everything_else() {
+    let big = vec![0x5a; 0x1234];
+    let p = with_file(patch("grow", &replace("a.bin", "x")), "x", big.clone());
+    let built = run(&[&p]).unwrap();
+    let before = Cart::parse(test_rom()).unwrap();
+    let after = Cart::parse(built.rom.clone()).unwrap();
+    assert_eq!(after.get(&file("a.bin")).unwrap(), &big[..]);
+    for region in before.regions().filter(|r| *r != file("a.bin")) {
+        assert_eq!(before.get(&region), after.get(&region), "{region} changed");
+    }
+    // ARM9 footer and header checksum survive.
+    assert_eq!(&built.rom[0x4100..0x4104], &0xdec0_0621u32.to_le_bytes());
+    assert_eq!(
+        u16::from_le_bytes(built.rom[0x15e..0x160].try_into().unwrap()),
+        crc16(&built.rom[..0x15e])
+    );
+    let used = u32::from_le_bytes(built.rom[0x80..0x84].try_into().unwrap()) as usize;
+    assert!(used > 0x5c10);
+}
+
+#[test]
+fn a_shrunk_file_stays_put() {
+    let p = with_file(patch("shrink", &replace("a.bin", "x")), "x", vec![1, 2, 3]);
+    let rom = run(&[&p]).unwrap().rom;
+    let after = Cart::parse(rom).unwrap();
+    assert_eq!(after.get(&file("a.bin")).unwrap(), &[1, 2, 3]);
+    assert_eq!(after.get(&file("dir/b.bin")).unwrap(), &[0xbb; 0x10][..]);
+}
+
+#[test]
+fn edits_to_different_bytes_stack() {
+    let a = patch("a", &edit("dir/b.bin", 0, "01 02"));
+    let b = patch("b", &edit("dir/b.bin", 4, "03"));
+    let rom = run(&[&a, &b]).unwrap().rom;
+    let got = Cart::parse(rom).unwrap().get(&file("dir/b.bin")).unwrap().to_vec();
+    assert_eq!(&got[..5], &[1, 2, 0xbb, 0xbb, 3]);
+}
+
+#[test]
+fn overlapping_edits_collide() {
+    let a = patch("a", &edit("dir/b.bin", 0, "01 02"));
+    let b = patch("b", &edit("dir/b.bin", 1, "03"));
+    assert!(matches!(
+        run(&[&a, &b]),
+        Err(Error::Conflict { why: Collision::SameRegion(_), .. })
+    ));
+}
+
+#[test]
+fn a_replaced_file_collides_with_any_other_change_to_it() {
+    let a = with_file(patch("a", &replace("a.bin", "x")), "x", vec![0; 4]);
+    let b = patch("b", &edit("a.bin", 0, "01"));
+    assert!(matches!(run(&[&a, &b]), Err(Error::Conflict { .. })));
+}
+
+#[test]
+fn resizing_code_collides_with_other_code_changes_but_not_data() {
+    let grow = with_file(patch("grow", &replace("overlay/0", "x")), "x", vec![0; 0x400]);
+    let code = patch("code", &edit("overlay/1", 0, "01"));
+    let data = patch("data", &edit("a.bin", 0, "01"));
+    assert!(matches!(
+        run(&[&grow, &code]),
+        Err(Error::Conflict { why: Collision::CodeLayout { .. }, .. })
+    ));
+    assert!(run(&[&grow, &data]).is_ok());
+    // Same-size code swaps don't move anything.
+    let swap = with_file(patch("swap", &replace("overlay/0", "x")), "x", vec![0; 0x80]);
+    assert!(run(&[&swap, &code]).is_ok());
+}
+
+#[test]
+fn resizing_a_data_file_leaves_other_files_free() {
+    let a = with_file(patch("a", &replace("a.bin", "x")), "x", vec![0; 0x2000]);
+    let b = patch("b", &edit("dir/b.bin", 0, "01"));
+    let rom = run(&[&a, &b]).unwrap().rom;
+    let cart = Cart::parse(rom).unwrap();
+    assert_eq!(cart.get(&file("dir/b.bin")).unwrap()[0], 1);
+}
+
+#[test]
+fn an_edit_checks_the_original_bytes() {
+    let p = patch(
+        "p",
+        "[[changes]]\ntype = \"edit\"\nfile = \"a.bin\"\noffset = 0\noriginal = \"00\"\nbytes = \"01\"\n",
+    );
+    assert!(matches!(run(&[&p]), Err(Error::OriginalMismatch { .. })));
+}
+
+#[test]
+fn one_mod_at_most_and_it_loads_first() {
+    let m = |name: &str| {
+        package(&format!(
+            "format = 1\nkind = \"mod\"\nname = \"{name}\"\nversion = \"1.0.0\"\ntitle = \"m\"\ngames = [\"{GAME}\"]\n{}",
+            edit("arm9", 0, "01")
+        ))
+    };
+    let (a, b) = (m("a"), m("b"));
+    assert!(matches!(run(&[&a, &b]), Err(Error::TwoMods(..))));
+    let p = patch("p", &edit("arm7", 0, "02"));
+    let order = apply::order(&[&p, &a]).unwrap();
+    assert_eq!(order[0].manifest.name, "a");
+}
+
+#[test]
+fn manifests_refuse_what_cant_work() {
+    let local_mod = format!(
+        "format = 1\nkind = \"mod\"\nname = \"m\"\nversion = \"1.0.0\"\ntitle = \"m\"\nnetplay = \"local\"\ngames = [\"{GAME}\"]\n{}",
+        edit("arm9", 0, "01")
+    );
+    assert!(Manifest::parse(&local_mod).is_err());
+    let bps_patch = format!(
+        "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[[changes]]\ntype = \"bps\"\npatch = \"x.bps\"\n"
+    );
+    assert!(Manifest::parse(&bps_patch).is_err());
+    let both_sources = format!(
+        "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[[changes]]\ntype = \"replace_file\"\nfile = \"a.bin\"\n"
+    );
+    assert!(Manifest::parse(&both_sources).is_err());
+    assert_eq!(Manifest::parse(&patch("p", &edit("a.bin", 0, "01")).manifest.to_toml().unwrap()).unwrap().name, "p");
+}
+
+#[test]
+fn built_ins_parse() {
+    let all = builtin::all();
+    assert_eq!(all[0].manifest.name, "sf3_jp_sound");
+    assert_eq!(all[0].manifest.netplay, Netplay::Local);
+}
+
+/// The real thing, when `SANGO_TEST_ROMS` names a folder holding the
+/// four SF3 carts (`rj_us_clean.nds`, `ba_us.nds`, `rj_jp.nds`,
+/// `ba_jp.nds`). Skipped otherwise: no game data is in the repo.
+#[test]
+fn jp_sound_on_the_real_us_carts() {
+    let Ok(dir) = std::env::var("SANGO_TEST_ROMS") else {
+        eprintln!("SANGO_TEST_ROMS not set, skipping");
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+    let jp = |t: RomTarget| match t.to_string().as_str() {
+        "CRRJ_01" => Some(read("rj_jp.nds")),
+        "CRBJ_01" => Some(read("ba_jp.nds")),
+        _ => None,
+    };
+    let sdat = file("datbin/com/sound_data.sdat");
+    let jp_sdat = Cart::parse(read("rj_jp.nds")).unwrap().get(&sdat).unwrap().to_vec();
+    let sound = &builtin::all()[0];
+
+    for (name, game) in [("rj_us_clean.nds", "CRRE_00"), ("ba_us.nds", "CRBE_00")] {
+        let clean = read(name);
+        let before = Cart::parse(clean.clone()).unwrap();
+        assert_eq!(before.rebuild(&BTreeMap::new()).unwrap(), clean);
+
+        let built = build(clean.clone(), target(game), &[sound], &jp).unwrap();
+        assert_eq!(built.rom.len(), clean.len(), "{name}: still fits the cart");
+        let after = Cart::parse(built.rom.clone()).unwrap();
+        assert_eq!(after.get(&sdat).unwrap(), &jp_sdat[..], "{name}: JP sound in place");
+        for region in before.regions().filter(|r| *r != sdat) {
+            assert_eq!(before.get(&region), after.get(&region), "{name}: {region} changed");
+        }
+        // Everything up to the moved files is untouched apart from the
+        // header fields the rebuild owns.
+        assert_eq!(&built.rom[..0x80], &clean[..0x80]);
+        assert_eq!(
+            u16::from_le_bytes(built.rom[0x15e..0x160].try_into().unwrap()),
+            crc16(&built.rom[..0x15e])
+        );
+        if let Ok(out) = std::env::var("SANGO_TEST_OUT") {
+            std::fs::write(std::path::Path::new(&out).join(format!("{game}_jp_sound.nds")), &built.rom).unwrap();
+        }
+    }
+
+    // Without a JP cart the patch says what it needs.
+    let clean = read("ba_us.nds");
+    assert!(matches!(
+        build(clean, target("CRBE_00"), &[sound], &no_roms),
+        Err(Error::MissingSourceRom { .. })
+    ));
+}

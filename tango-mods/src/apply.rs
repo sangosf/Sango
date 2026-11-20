@@ -1,0 +1,220 @@
+//! Turning a clean ROM and a stack of packages into the image a match
+//! runs.
+
+use crate::footprint::{self, Extent, Touch};
+use crate::manifest::{parse_hex, Change, Kind, Manifest, RomTarget};
+use crate::nds::{Cart, Region};
+use crate::Error;
+use std::collections::{BTreeMap, HashMap};
+
+/// A package in memory: its manifest and the files it carries.
+#[derive(Debug, Clone)]
+pub struct Package {
+    pub manifest: Manifest,
+    pub files: BTreeMap<String, Vec<u8>>,
+}
+
+impl Package {
+    pub fn new(manifest: Manifest) -> Self {
+        Package {
+            manifest,
+            files: BTreeMap::new(),
+        }
+    }
+}
+
+/// What a build did: the image, and what each package touched, for the
+/// UI to show.
+pub struct Built {
+    pub rom: Vec<u8>,
+    pub touches: Vec<(String, Vec<Touch>)>,
+}
+
+/// Put the stack in load order and refuse an impossible one: at most
+/// one Mod, and it goes first; the Patches follow in the order given.
+pub fn order<'a>(stack: &[&'a Package]) -> Result<Vec<&'a Package>, Error> {
+    let mods: Vec<_> = stack.iter().filter(|p| p.manifest.kind == Kind::Mod).collect();
+    if let [a, b, ..] = mods.as_slice() {
+        return Err(Error::TwoMods(a.manifest.label(), b.manifest.label()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    for p in stack {
+        if !seen.insert(&p.manifest.name) {
+            return Err(Error::Duplicate(p.manifest.name.clone()));
+        }
+    }
+    let mut out: Vec<&Package> = mods.into_iter().copied().collect();
+    out.extend(stack.iter().filter(|p| p.manifest.kind == Kind::Patch).copied());
+    Ok(out)
+}
+
+/// Apply `stack` to the clean image of `target`.
+///
+/// `roms` hands over the clean image of any other game the player has
+/// imported, for changes that take their contents from one.
+pub fn build(
+    clean: Vec<u8>,
+    target: RomTarget,
+    stack: &[&Package],
+    roms: &dyn Fn(RomTarget) -> Option<Vec<u8>>,
+) -> Result<Built, Error> {
+    let stack = order(stack)?;
+    let mut sources: HashMap<RomTarget, Option<Cart>> = HashMap::new();
+    let mut rom = clean;
+    let mut touched: Vec<(String, Vec<Touch>)> = Vec::new();
+
+    for package in stack {
+        let label = package.manifest.label();
+        if !package.manifest.games.contains(&target) {
+            return Err(Error::NotForGame { package: label, target });
+        }
+        let (next, touches) = apply_one(rom, target, package, &mut sources, roms)?;
+        for (earlier, theirs) in &touched {
+            for a in theirs {
+                for b in &touches {
+                    if let Some(why) = footprint::collides(a, b) {
+                        return Err(Error::Conflict {
+                            first: earlier.clone(),
+                            second: label,
+                            why,
+                        });
+                    }
+                }
+            }
+        }
+        touched.push((label, touches));
+        rom = next;
+    }
+    Ok(Built { rom, touches: touched })
+}
+
+fn apply_one(
+    rom: Vec<u8>,
+    target: RomTarget,
+    package: &Package,
+    sources: &mut HashMap<RomTarget, Option<Cart>>,
+    roms: &dyn Fn(RomTarget) -> Option<Vec<u8>>,
+) -> Result<(Vec<u8>, Vec<Touch>), Error> {
+    let label = package.manifest.label();
+    let mut cart = Cart::parse(rom)?;
+    let mut pending: BTreeMap<Region, Vec<u8>> = BTreeMap::new();
+    let mut touches = Vec::new();
+
+    let flush = |cart: Cart, pending: &mut BTreeMap<Region, Vec<u8>>| -> Result<Cart, Error> {
+        if pending.is_empty() {
+            return Ok(cart);
+        }
+        let rebuilt = cart.rebuild(pending)?;
+        pending.clear();
+        Cart::parse(rebuilt)
+    };
+
+    for change in package.manifest.changes.iter().filter(|c| c.applies_to(target)) {
+        match change {
+            Change::Bps { patch, .. } => {
+                cart = flush(cart, &mut pending)?;
+                let raw = package.files.get(patch).ok_or_else(|| Error::MissingPackageFile {
+                    package: label.clone(),
+                    file: patch.clone(),
+                })?;
+                let patched = bps::Patch::decode(raw)
+                    .map_err(|e| Error::Bps(label.clone(), e.to_string()))?
+                    .apply(cart.rom())
+                    .map_err(|e| Error::Bps(label.clone(), e.to_string()))?;
+                let after = Cart::parse(patched)?;
+                touches.extend(footprint::diff(&cart, &after));
+                cart = after;
+            }
+            Change::ReplaceFile {
+                file,
+                from_rom,
+                from_package,
+                ..
+            } => {
+                let region: Region = file.parse()?;
+                let old_len = cart
+                    .get(&region)
+                    .ok_or_else(|| Error::NoSuchRegion(region.clone()))?
+                    .len();
+                let data = match (from_rom, from_package) {
+                    (Some(from), _) => {
+                        let from_region: Region = from.file.parse()?;
+                        let mut found = None;
+                        for game in &from.games {
+                            let source = sources
+                                .entry(*game)
+                                .or_insert_with(|| roms(*game).and_then(|raw| Cart::parse(raw).ok()));
+                            if let Some(data) = source.as_ref().and_then(|c| c.get(&from_region)) {
+                                found = Some(data.to_vec());
+                                break;
+                            }
+                        }
+                        found.ok_or_else(|| Error::MissingSourceRom {
+                            package: label.clone(),
+                            games: from.games.iter().map(|g| g.to_string()).collect::<Vec<_>>().join(", "),
+                        })?
+                    }
+                    (None, Some(path)) => package
+                        .files
+                        .get(path)
+                        .ok_or_else(|| Error::MissingPackageFile {
+                            package: label.clone(),
+                            file: path.clone(),
+                        })?
+                        .clone(),
+                    (None, None) => unreachable!("validated"),
+                };
+                touches.push(Touch::Region {
+                    region: region.clone(),
+                    extent: Extent::Whole,
+                    resizes: data.len() != old_len,
+                });
+                pending.insert(region, data);
+            }
+            Change::Edit {
+                file,
+                offset,
+                original,
+                bytes,
+                ..
+            } => {
+                let region: Region = file.parse()?;
+                let mut data = match pending.remove(&region) {
+                    Some(data) => data,
+                    None => cart
+                        .get(&region)
+                        .ok_or_else(|| Error::NoSuchRegion(region.clone()))?
+                        .to_vec(),
+                };
+                let new = parse_hex(bytes)?;
+                let at = *offset as usize;
+                let range = at..at + new.len();
+                if range.end > data.len() {
+                    return Err(Error::EditOutOfRange {
+                        package: label.clone(),
+                        region,
+                        offset: *offset,
+                    });
+                }
+                if let Some(original) = original {
+                    if data[range.clone()] != parse_hex(original)?[..] {
+                        return Err(Error::OriginalMismatch {
+                            package: label.clone(),
+                            region,
+                            offset: *offset,
+                        });
+                    }
+                }
+                data[range.clone()].copy_from_slice(&new);
+                touches.push(Touch::Region {
+                    region: region.clone(),
+                    extent: Extent::Bytes(range.start as u32..range.end as u32),
+                    resizes: false,
+                });
+                pending.insert(region, data);
+            }
+        }
+    }
+    let cart = flush(cart, &mut pending)?;
+    Ok((cart.into_rom(), touches))
+}
