@@ -57,6 +57,9 @@ pub enum Verdict {
     /// this game's engine support has changed since our release, so
     /// we're the ones who have to update.
     SimVersionTooNew,
+    /// The two players' Sango Mod and Patches can't play together: the
+    /// shared ones differ, or one uses a package the other doesn't have.
+    DifferentMods,
     /// Tags agree but the picked match types diverge.
     DifferentMatchTypes,
 }
@@ -72,6 +75,9 @@ pub fn check(local: &protocol::Settings, remote: &protocol::Settings, facts: Fac
     }
     if !facts.matching_tags {
         return Verdict::DifferentVersions;
+    }
+    if !facts.matching_mods {
+        return Verdict::DifferentMods;
     }
 
     // Same game, different simulations of it: one build's engine
@@ -126,6 +132,7 @@ mod tests {
         Facts {
             remote_rom_available: true,
             matching_tags: true,
+            matching_mods: true,
             missing_patch: None,
         }
     }
@@ -134,6 +141,17 @@ mod tests {
         let local = settings();
         let mut remote = settings();
         assert_eq!(check(&local, &remote, facts()), Verdict::Compatible);
+        assert_eq!(
+            check(
+                &local,
+                &remote,
+                Facts {
+                    matching_mods: false,
+                    ..facts()
+                }
+            ),
+            Verdict::DifferentMods
+        );
         assert_eq!(
             check(
                 &local,

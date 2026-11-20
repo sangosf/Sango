@@ -14,6 +14,9 @@ pub struct Facts {
     pub remote_rom_available: bool,
     /// Both picks resolve to the same compatibility tag.
     pub matching_tags: bool,
+    /// Both sides' shared Sango Mod and Patches are the same, and we
+    /// have every package the peer uses (we run their console with it).
+    pub matching_mods: bool,
     /// A patch either side picked that isn't installed here yet.
     pub missing_patch: Option<(String, semver::Version)>,
 }

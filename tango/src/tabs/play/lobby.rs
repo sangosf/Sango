@@ -418,6 +418,7 @@ impl<'a> Lobby<'a> {
                     Verdict::SimVersionTooOld => t!(lang, "lobby-compat-sim-too-old"),
                     Verdict::SimVersionTooNew => t!(lang, "lobby-compat-sim-too-new"),
                     Verdict::DifferentMatchTypes => t!(lang, "lobby-compat-match-mismatch"),
+                    Verdict::DifferentMods => t!(lang, "lobby-compat-mods-mismatch"),
                 };
                 let style: fn(&iced::Theme) -> iced::widget::text::Style = if status.compat_ok() {
                     widgets::success_text_style

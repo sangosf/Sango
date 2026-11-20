@@ -135,6 +135,7 @@ mod tests {
         compat::Facts {
             remote_rom_available: true,
             matching_tags: true,
+            matching_mods: true,
             missing_patch: None,
         }
     }

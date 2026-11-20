@@ -132,7 +132,7 @@ impl Catalog {
         // The shared Sango Mod and Patches have to match exactly; local
         // ones may differ. Every one the peer names, local or not, has to
         // be one we have: we run their console with it. Folded into the
-        // tag verdict: a different stack is a different game.
+        // own verdict: a different stack is a different game.
         let stack = |info: &protocol::GameInfo| {
             crate::mods::normalize(info.mods.iter().map(|p| (p.name.clone(), p.version.clone())).collect())
         };
@@ -150,7 +150,8 @@ impl Catalog {
                 .as_ref()
                 .and_then(resolve)
                 .is_some_and(|game| self.roms.read().contains_key(&game)),
-            matching_tags: local_tag.is_some() && local_tag == remote_tag && mods_match,
+            matching_tags: local_tag.is_some() && local_tag == remote_tag,
+            matching_mods: mods_match,
             missing_patch: [local, remote]
                 .into_iter()
                 .filter_map(|s| s.game_info.as_ref()?.patch.as_ref())

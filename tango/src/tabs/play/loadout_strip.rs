@@ -33,6 +33,11 @@ pub enum Message {
     /// the fetch, not on the selection.
     RetryPatchDownload(crate::library::patch::VersionKey),
     CancelPatchDownload(crate::library::patch::VersionKey),
+    /// The whole new Mod and Patches stack. The App checks it can be
+    /// built before taking it.
+    ModsChanged(Vec<crate::library::mods::ModKey>),
+    /// Open or close the Mods & Patches panel.
+    ModsPanelToggled,
 }
 
 /// Side-effects bubble-up, mirroring the tab modules' convention:
@@ -51,6 +56,8 @@ pub enum Effect {
     RetryDownload,
     /// Stop the download the play strip is reporting on.
     CancelDownload,
+    /// Open or close the Mods & Patches panel.
+    ToggleModsPanel,
 }
 
 /// Apply a strip message to the selection.
@@ -65,6 +72,8 @@ pub fn update(selection: &mut Selection, msg: Message, scanners: &Catalog, confi
         Message::RetryPatchDownload(_) => return Some(Effect::RetryDownload),
         Message::CancelPatchDownload(_) => return Some(Effect::CancelDownload),
         Message::DataFileSelected(f) => return Some(Effect::DataFileSelected(f.file)),
+        Message::ModsChanged(stack) => selection.set_mods(stack),
+        Message::ModsPanelToggled => return Some(Effect::ToggleModsPanel),
     }
     Some(Effect::SelectionChanged)
 }
@@ -377,6 +386,7 @@ pub fn game_row<'a>(
     scanners: &'a Catalog,
     config: &'a config::Config,
     downloads: &'a crate::library::patch::Downloads,
+    mods_open: bool,
 ) -> Element<'a, Message> {
     // Gaps are explicit children rather than row spacing, because a
     // fetch replaces the patch AND version pickers with one unbroken
@@ -397,8 +407,15 @@ pub fn game_row<'a>(
             .width(Length::FillPortion(3))
             .into(),
     };
+    // Sango's Mods & Patches take the Tango patch pickers' place unless
+    // the Tango repo actually offers this family something (it has
+    // nothing for Star Force 3) or a Tango patch is already picked.
+    let tango_patches = loadout.patch_name().is_some() || patch_options(loadout, lang, scanners, config).0.len() > 1;
     let rest: Vec<Element<'a, Message>> = match download {
         Some((bar, controls)) => vec![bar, controls],
+        None if !tango_patches => vec![container(super::mods_panel::toggle(loadout, lang, mods_open))
+            .width(Length::FillPortion(2))
+            .into()],
         None => vec![
             patch_picker(loadout, lang, scanners, config)
                 .width(Length::FillPortion(2))

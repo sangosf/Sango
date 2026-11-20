@@ -102,6 +102,22 @@ pub fn problem(game: GameRef, mods: &[ModKey]) -> Option<String> {
     tango_mods::apply::order(&packages).err().map(|e| e.to_string())
 }
 
+/// Whether `mods` can be built on `game` with the ROMs this player has:
+/// [`problem`]'s checks, then an actual build, which is what finds
+/// clashes and a missing source ROM. Builds and throws the cart away,
+/// so it's for when the stack changes, not for every frame.
+pub fn check(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Result<(), String> {
+    if let Some(problem) = problem(game, mods) {
+        return Err(problem);
+    }
+    let clean = roms
+        .read()
+        .get(&game)
+        .cloned()
+        .ok_or_else(|| "the ROM for this version isn't imported".to_owned())?;
+    apply(roms, game, clean, mods).map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg(all(test, feature = "gamesupport-sf3"))]
 mod tests {
     use super::*;
@@ -166,14 +182,14 @@ mod tests {
         let catalog = crate::Catalog::default();
         let with = settings(vec![key("sf3_jp_sound")]);
         let without = settings(vec![]);
-        assert!(catalog.compatibility_facts(&with, &without).matching_tags);
-        assert!(catalog.compatibility_facts(&without, &with).matching_tags);
+        assert!(catalog.compatibility_facts(&with, &without).matching_mods);
+        assert!(catalog.compatibility_facts(&without, &with).matching_mods);
 
         let mut stranger = without.clone();
         stranger.game_info.as_mut().unwrap().mods.push(protocol::PatchInfo {
             name: "not_here".into(),
             version: semver::Version::new(1, 0, 0),
         });
-        assert!(!catalog.compatibility_facts(&without, &stranger).matching_tags);
+        assert!(!catalog.compatibility_facts(&without, &stranger).matching_mods);
     }
 }
