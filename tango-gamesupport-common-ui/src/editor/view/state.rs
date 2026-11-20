@@ -109,7 +109,7 @@ pub struct State {
     /// of its Simple list of each Brother's Mega and Giga.
     pub brother_folders_advanced: bool,
     /// The section Star Force 3's Miscellaneous tab shows: 0 Records,
-    /// 1 Items, 2 Cheat Flags.
+    /// 1 Items, 2 Cheat Flags, 3 Transformation Archive, 4 Camera.
     pub misc_section: u8,
     /// The row of Star Force 3's Records section whose Brother Rankings
     /// are shown.

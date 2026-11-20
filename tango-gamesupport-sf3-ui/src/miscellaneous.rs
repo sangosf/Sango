@@ -1,6 +1,7 @@
 //! The Miscellaneous tab, in three sections picked on the bar:
 //! - Records: the boss times behind the Galaxy Advances' damage
 //!   ([`crate::boss_records`]).
+//! - Camera: the battle camera mode (Normal, Side, Off).
 //! - Items: the Sub Cards' counts and the Opponent Noise records.
 //! - Transformation Archive: which archive each folder holds.
 //! - Cheat Flags: a dropdown for each of the six checks the game's
@@ -21,12 +22,13 @@ use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    SetFolderArchive, SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
+    SetBattleCamera, SetFolderArchive, SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
     SetKeyItemCount, SetSaveCheck, SetSubCardCount,
 };
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{
-    Save, SaveCheck, MAX_KEY_ITEM_COUNT, MAX_SUB_CARD_COUNT, MR_HERTZ, NOISE_FRAG, NUM_ARCHIVE_FOLDERS, NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
+    Save, SaveCheck, MAX_KEY_ITEM_COUNT, MAX_SUB_CARD_COUNT, MR_HERTZ, NOISE_FRAG, NUM_ARCHIVE_FOLDERS, NUM_CAMERA_MODES,
+    NUM_OPPONENT_NOISE, NUM_SUB_CARDS,
 };
 use unic_langid::LanguageIdentifier;
 
@@ -51,9 +53,10 @@ pub(crate) const RECORDS: u8 = 0;
 const ITEMS: u8 = 1;
 const CHEAT_FLAGS: u8 = 2;
 const TRANSFORMATION_ARCHIVE: u8 = 3;
+const CAMERA: u8 = 4;
 
-/// The bar's section pills: Records, Items, Transformation Archive, then
-/// Cheat Flags.
+/// The bar's section pills: Records, Camera, Items, Transformation
+/// Archive, then Cheat Flags.
 pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Action> {
     // The tab pill's look at the bar's controls' height (the control padding, not
     // the tab strip's 6), so the sections don't make the bar taller.
@@ -71,6 +74,7 @@ pub fn controls<'a>(lang: &LanguageIdentifier, section: u8) -> Element<'a, Actio
     tango_gamesupport_common_ui::editor::view::wrap_bar()
         .spacing(6.0)
         .push(pill(Icon::Timer, t!(lang, "sf3-misc-records"), RECORDS))
+        .push(pill(Icon::Camera, t!(lang, "sf3-misc-camera"), CAMERA))
         .push(pill(Icon::Package, t!(lang, "sf3-misc-items"), ITEMS))
         .push(pill(Icon::Layers, t!(lang, "sf3-misc-transformation-archive"), TRANSFORMATION_ARCHIVE))
         .push(pill(Icon::ShieldAlert, t!(lang, "sf3-misc-cheat-flags"), CHEAT_FLAGS))
@@ -402,6 +406,35 @@ fn items<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, edit: Op
         .into()
 }
 
+/// The battle camera mode: a dropdown of Normal, Side and Off while
+/// editing (plus the raw value when the save holds one past them), else
+/// the mode as text.
+fn camera<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Element<'a, Action> {
+    let held = save.battle_camera();
+    let mut labels = vec![t!(lang, "sf3-camera-normal"), t!(lang, "sf3-camera-side"), t!(lang, "sf3-camera-off")];
+    if held >= NUM_CAMERA_MODES {
+        labels.push(t!(lang, "sf3-camera-unknown", value = format!("0x{held:02X}")));
+    }
+    let selected = (held as usize).min(labels.len() - 1);
+    let value: Element<'a, Action> = if editing {
+        edit_choice(labels, selected, Length::Fixed(CHOICE_WIDTH), |i| {
+            if i < NUM_CAMERA_MODES as usize {
+                Action::Game(Arc::new(SetBattleCamera(i as u8)))
+            } else {
+                // The value out of range: as it is.
+                Action::Game(Arc::new(Unchanged))
+            }
+        })
+    } else {
+        text(labels[selected].clone()).size(TEXT_BODY).into()
+    };
+    let rows = vec![row![text(t!(lang, "sf3-camera-mode")).size(TEXT_BODY).width(Length::Fixed(NAME_WIDTH)), value]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .into()];
+    section(t!(lang, "sf3-camera-title"), t!(lang, "sf3-camera-hint"), rows)
+}
+
 const ARCHIVE_WIDTH: f32 = 220.0;
 
 /// An archive's name, from the cart, else its ID.
@@ -486,6 +519,7 @@ fn transformation_archives<'a>(
 pub fn render<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, section: u8, boss: usize) -> Element<'a, Action> {
     match save_of(loaded) {
         Some(save) if section == CHEAT_FLAGS => settings(lang, save, false),
+        Some(save) if section == CAMERA => camera(lang, save, false),
         Some(save) if section == TRANSFORMATION_ARCHIVE => transformation_archives(lang, save, cart_of(loaded), false),
         Some(save) if section == RECORDS => crate::boss_records::render(lang, loaded, save, cart_of(loaded), boss, None),
         Some(save) => items(lang, loaded, save, None),
@@ -501,6 +535,7 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
     };
     let body = match state.misc_section {
         CHEAT_FLAGS => settings(lang, save, true),
+        CAMERA => camera(lang, save, true),
         TRANSFORMATION_ARCHIVE => transformation_archives(lang, save, cart_of(loaded), true),
         // Scrolls its rows itself, keeping the times pane in view.
         RECORDS => return crate::boss_records::render(lang, loaded, save, cart_of(loaded), state.misc_boss, Some(edit)),

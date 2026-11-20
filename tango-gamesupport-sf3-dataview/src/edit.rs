@@ -295,6 +295,19 @@ impl GameEdit for SetBrotherCardOn {
     }
 }
 
+/// Set the battle camera mode ([`Save::set_battle_camera`]).
+#[derive(Debug)]
+pub struct SetBattleCamera(pub u8);
+
+impl GameEdit for SetBattleCamera {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_battle_camera(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set how many of a Sub Card the save holds ([`Save::set_sub_card_count`]).
 #[derive(Debug)]
 pub struct SetSubCardCount(pub usize, pub u8);

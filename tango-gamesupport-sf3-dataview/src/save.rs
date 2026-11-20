@@ -1114,6 +1114,14 @@ pub const NO_BOSS_TIME: u32 = 0xffff_ffff;
 const GA_PLUS_EFFECT: u16 = 0x3842;
 const MYSTERY_DATA_CHEATED: usize = 0x3d18;
 const CODE_MISMATCH: usize = 0x3d1a;
+/// The battle camera mode picked on the battle pause screen (Left/Right
+/// step it 0 -> 1 -> 2 and wrap): 0 Normal, 1 Side, 2 Off (no camera move
+/// when Mega Man steps forward to use a card). Same offset in all 4
+/// versions (BA JP RAM 0x020f9db8). Pause is blocked in link battles, so
+/// there the saved value is what each DS uses.
+const BATTLE_CAMERA: usize = 0x7118;
+/// How many battle camera modes there are ([`Save::battle_camera`]).
+pub const NUM_CAMERA_MODES: u8 = 3;
 
 /// The checks the game's anti-cheat combines (RJ US `func_0202a6c8`):
 /// a save has to pass all six to count as clean.
@@ -2915,6 +2923,20 @@ impl Save {
             }
             SaveCheck::MysteryData => self.data[MYSTERY_DATA_CHEATED] != 1,
             SaveCheck::CodeMismatch => self.data[CODE_MISMATCH] != 1,
+        }
+    }
+
+    /// The battle camera mode as saved: 0 Normal, 1 Side, 2 Off; anything
+    /// else is out of the game's range (the battle treats it as Normal).
+    pub fn battle_camera(&self) -> u8 {
+        self.data[BATTLE_CAMERA]
+    }
+
+    /// Set it, one of the [`NUM_CAMERA_MODES`] modes.
+    pub fn set_battle_camera(&mut self, mode: u8) {
+        if mode < NUM_CAMERA_MODES {
+            self.data[BATTLE_CAMERA] = mode;
+            self.edited = true;
         }
     }
 
