@@ -6264,6 +6264,7 @@ dependencies = [
  "tango-gamesupport-common-dataview",
  "tango-gamesupport-sf3",
  "tango-match",
+ "tango-mods",
  "tango-net-protocol",
  "tango-patch",
  "tango-replay",

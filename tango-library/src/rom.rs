@@ -17,24 +17,28 @@ pub enum LoadError {
         #[source]
         source: crate::patch::Error,
     },
+    #[error(transparent)]
+    Mods(#[from] crate::mods::Error),
 }
 
-/// Load the scanned ROM with the exact requested patch. The scanner keeps
-/// the clean image; every session and replay consumer gets its own bytes.
-/// Release the scanner lock before reading or applying a patch.
+/// Load the scanned ROM with the exact requested patch, then the Sango
+/// Mod and Patches in `mods`. The scanner keeps the clean image; every
+/// session and replay consumer gets its own bytes. Release the scanner
+/// lock before reading or applying a patch.
 pub fn load(
     storage: &dyn Storage,
     roms: &Scanner,
     patches_path: &std::path::Path,
     game: GameRef,
     patch: Option<(&str, &semver::Version)>,
+    mods: &[crate::mods::ModKey],
 ) -> Result<Vec<u8>, LoadError> {
     let raw = roms.read().get(&game).cloned().ok_or(LoadError::MissingRom {
         family: game.family.id,
         variant: game.variant,
     })?;
-    match patch {
-        None => Ok(raw),
+    let patched = match patch {
+        None => raw,
         Some((name, version)) => {
             crate::patch::apply_patch(storage, &raw, game, patches_path, name, version).map_err(|source| {
                 LoadError::Patch {
@@ -42,9 +46,10 @@ pub fn load(
                     version: version.clone(),
                     source,
                 }
-            })
+            })?
         }
-    }
+    };
+    Ok(crate::mods::apply(roms, game, patched, mods)?)
 }
 
 /// Everything [`scan_roms`] reads: the configured roms dir. Feeds the

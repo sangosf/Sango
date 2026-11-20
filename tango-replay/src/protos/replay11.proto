@@ -20,6 +20,9 @@ message Metadata {
     // that predate the field read back as 0, the version every family
     // started at, so they stay valid.
     uint32 sim_version = 4;
+    // The Sango Mod and Patches this side ran (`tango_mods`), in load
+    // order. Absent in older recordings, which ran none.
+    repeated Patch mods = 5;
   }
 
   message Side {

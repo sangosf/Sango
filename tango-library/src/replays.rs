@@ -106,12 +106,23 @@ pub fn resolve_roms(
                     .map_err(|source| ResolveError::PatchVersion { player, source })
             })
             .transpose()?;
+        let mods = info
+            .mods
+            .iter()
+            .map(|m| {
+                m.version
+                    .parse::<semver::Version>()
+                    .map(|version| (m.name.clone(), version))
+                    .map_err(|source| ResolveError::PatchVersion { player, source })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let rom = crate::rom::load(
             storage,
             roms,
             patches_path,
             game,
             patch.as_ref().map(|(name, version)| (*name, version)),
+            &mods,
         )
         .map_err(|source| ResolveError::Rom { player, source })?;
         Ok((game, rom))

@@ -8,6 +8,7 @@
 //!   content the library folders hold.
 //! * [`catalog`]: the four scanners bundled, with the rescan pipeline
 //!   and the preparation helpers that read them.
+//! * [`mods`]: Sango's Mods and Patches, applied on top of a clean ROM.
 //! * [`config`]: the persisted settings model.
 //!
 //! The optional `ui` feature attaches save editors to registered games.
@@ -25,6 +26,7 @@ pub mod http;
 pub mod lang;
 pub mod loadout;
 pub mod marker;
+pub mod mods;
 pub mod patch;
 pub mod replays;
 pub mod rom;

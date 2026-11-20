@@ -69,6 +69,12 @@ pub struct Config {
     /// exists.
     #[serde(default)]
     pub last_patch_per_save: std::collections::BTreeMap<String, Option<(String, semver::Version)>>,
+    /// Per-version memory of the Sango Mod and Patches stack last used
+    /// with each version (key: [`version_key`](Self::version_key)).
+    /// The stack belongs to the ROM rather than the save: what a package
+    /// supports is a ROM build.
+    #[serde(default)]
+    pub last_mods_per_version: std::collections::BTreeMap<String, Vec<(String, semver::Version)>>,
     /// Per-save memory of which file of a multi-file dump is picked
     /// (Star Force 3's DATA01 = 0, DATA02 = 1). Key: the save's
     /// data-relative path, as in `last_patch_per_save`. A missing entry
@@ -116,6 +122,7 @@ impl Default for Config {
             last_save_per_family: std::collections::BTreeMap::new(),
             last_save_per_version: std::collections::BTreeMap::new(),
             last_patch_per_save: std::collections::BTreeMap::new(),
+            last_mods_per_version: std::collections::BTreeMap::new(),
             save_file_per_save: std::collections::BTreeMap::new(),
             last_match_type_per_family: std::collections::BTreeMap::new(),
             favorite_patches: std::collections::BTreeSet::new(),

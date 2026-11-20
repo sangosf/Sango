@@ -110,4 +110,6 @@ pub mod derive;
 // bytes — the file the game itself calls most recently saved — so the
 // choice travels inside `save_data` and priming reads it there on both
 // peers.
-pub const PROTOCOL_VERSION: u32 = 0x56;
+// 0x57 (Sango): `GameInfo` carries the shared Mod and Patches list
+// (`mods`), which a 0x56 peer's packet doesn't have.
+pub const PROTOCOL_VERSION: u32 = 0x57;

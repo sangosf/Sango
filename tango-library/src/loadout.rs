@@ -1,7 +1,7 @@
 //! Pick and resolve launch inputs independently of UI, devices, and
 //! session scheduling: the selection policy both hosts share, and the
 //! preparation that turns a selection into a bootable ROM and save.
-use crate::{config::Config, game, patch, rom, Catalog};
+use crate::{config::Config, game, mods, patch, rom, Catalog};
 use std::path::{Path, PathBuf};
 use tango_net_protocol::control as protocol;
 
@@ -61,6 +61,9 @@ pub struct Selection {
     /// `None` with a patch named when no version of it resolves; such a
     /// selection is never [`patch_ready`](Self::patch_ready).
     patch_version: Option<semver::Version>,
+    /// The Sango Mod and Patches stack ([`crate::mods`]), normalized.
+    /// Remembered per version, not per save.
+    mods: Vec<mods::ModKey>,
 }
 
 impl Selection {
@@ -89,6 +92,40 @@ impl Selection {
         self.patch.as_deref().zip(self.patch_version.as_ref())
     }
 
+    /// The Sango Mod and Patches stack, sorted by name.
+    pub fn mods(&self) -> &[mods::ModKey] {
+        &self.mods
+    }
+
+    /// Replace the stack. Packages the current game can't use are
+    /// dropped; whether the rest can share a cart is only known once the
+    /// ROM is built ([`mods::apply`]).
+    pub fn set_mods(&mut self, stack: Vec<mods::ModKey>) {
+        self.mods = mods::normalize(stack);
+        self.retain_mods_for_game();
+    }
+
+    fn retain_mods_for_game(&mut self) {
+        let game = self.game;
+        self.mods.retain(|(name, version)| {
+            game.zip(mods::find(name, version))
+                .is_some_and(|(g, p)| mods::supports(p, g))
+        });
+    }
+
+    /// Bring back the stack last used with the current version.
+    fn restore_mods(&mut self, config: &Config) {
+        self.mods = self
+            .game
+            .and_then(|g| {
+                let (family, variant) = g.family_and_variant();
+                config.last_mods_per_version.get(&Config::version_key(family, variant)).cloned()
+            })
+            .unwrap_or_default();
+        self.mods = mods::normalize(std::mem::take(&mut self.mods));
+        self.retain_mods_for_game();
+    }
+
     pub fn is_playable(&self) -> bool {
         self.game.is_some() && self.save.is_some()
     }
@@ -101,6 +138,10 @@ impl Selection {
                 name: name.to_owned(),
                 version: version.clone(),
             }),
+            mods: mods::shared(&self.mods)
+                .into_iter()
+                .map(|(name, version)| protocol::PatchInfo { name, version })
+                .collect(),
             sim_version: game.pvp.sim_version(),
         })
     }
@@ -119,6 +160,7 @@ impl Selection {
             save: None,
             patch: info.patch.as_ref().map(|p| p.name.clone()),
             patch_version: info.patch.as_ref().map(|p| p.version.clone()),
+            mods: mods::normalize(info.mods.iter().map(|p| (p.name.clone(), p.version.clone())).collect()),
         })
     }
 
@@ -148,6 +190,7 @@ impl Selection {
         }
         self.game = Some(game);
         self.family = Some(game.family_and_variant().0);
+        self.restore_mods(config);
         let Some(rel) = config.last_save_per_family.get(game.family_and_variant().0) else {
             return;
         };
@@ -176,6 +219,12 @@ impl Selection {
         config.last_game = self
             .game
             .map(|g| (g.family_and_variant().0.to_owned(), g.family_and_variant().1));
+        if let Some(game) = self.game {
+            let (family, variant) = game.family_and_variant();
+            config
+                .last_mods_per_version
+                .insert(Config::version_key(family, variant), self.mods.clone());
+        }
         if let (Some(game), Some(path)) = (self.game, self.save.as_ref()) {
             if let Some(rel) = config.data_relative_string(path) {
                 let (family, variant) = game.family_and_variant();
@@ -300,6 +349,7 @@ impl Selection {
         self.game = Some(game);
         self.family = Some(game.family_and_variant().0);
         self.save = Some(path);
+        self.retain_mods_for_game();
     }
 
     /// The selected save's file was renamed, or duplicated and the copy
@@ -400,6 +450,7 @@ impl Selection {
     /// * no record (brand-new save) → keep the current patch if it
     ///   supports the new variant, else clear it.
     fn restore_patch_memory(&mut self, config: &Config, catalog: &Catalog) {
+        self.restore_mods(config);
         let rel = self.save.as_ref().and_then(|p| config.data_relative_string(p));
         match rel.and_then(|r| config.last_patch_per_save.get(&r).cloned()) {
             Some(Some((name, version))) => {

@@ -30,6 +30,7 @@ impl Fixture {
                     rom_variant: game.variant as u32,
                     sim_version: game.pvp.sim_version(),
                     patch: None,
+                    mods: Vec::new(),
                 }),
                 ..Default::default()
             })

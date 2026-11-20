@@ -134,6 +134,9 @@ pub struct PatchInfo {
 pub struct GameInfo {
     pub family_and_variant: (String, u8),
     pub patch: Option<PatchInfo>,
+    /// The sender's shared Sango Mod and Patches (`tango_mods`), sorted
+    /// by name. Both players need the same list to play.
+    pub mods: Vec<PatchInfo>,
     /// How the sender's build simulates this game
     /// (`tango_match::Backend::sim_version`, the same number its
     /// replays are stamped with). Two builds that disagree here would

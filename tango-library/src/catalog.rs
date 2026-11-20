@@ -129,13 +129,26 @@ impl Catalog {
         };
         let local_tag = local.game_info.as_ref().and_then(tag);
         let remote_tag = remote.game_info.as_ref().and_then(tag);
+        // The Sango Mod and Patches have to match exactly, and every one
+        // the peer names has to be one we have. Folded into the tag
+        // verdict: a different stack is a different game.
+        let stack = |info: &protocol::GameInfo| {
+            crate::mods::normalize(info.mods.iter().map(|p| (p.name.clone(), p.version.clone())).collect())
+        };
+        let local_mods = local.game_info.as_ref().map(stack);
+        let remote_mods = remote.game_info.as_ref().map(stack);
+        let mods_match = local_mods == remote_mods
+            && remote_mods
+                .iter()
+                .flatten()
+                .all(|(name, version)| crate::mods::find(name, version).is_some());
         tango_net_protocol::compat::Facts {
             remote_rom_available: remote
                 .game_info
                 .as_ref()
                 .and_then(resolve)
                 .is_some_and(|game| self.roms.read().contains_key(&game)),
-            matching_tags: local_tag.is_some() && local_tag == remote_tag,
+            matching_tags: local_tag.is_some() && local_tag == remote_tag && mods_match,
             missing_patch: [local, remote]
                 .into_iter()
                 .filter_map(|s| s.game_info.as_ref()?.patch.as_ref())

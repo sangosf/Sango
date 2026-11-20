@@ -29,6 +29,7 @@ web-time.workspace = true
 
 bps.workspace = true
 tango-gamesupport = { path = "../tango-gamesupport" }
+tango-mods = { path = "../tango-mods" }
 tango-patch = { workspace = true, features = ["package", "index"] }
 tango-replay = { path = "../tango-replay" }
 

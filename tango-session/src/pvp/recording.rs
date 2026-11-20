@@ -78,6 +78,14 @@ pub(super) fn build_replay_writer(
             rom_family: local_gi.family_and_variant.0.clone(),
             rom_variant: local_gi.family_and_variant.1 as u32,
             sim_version: local_game.pvp.sim_version(),
+            mods: local_gi
+                .mods
+                .iter()
+                .map(|p| tango_replay::metadata::game_info::Patch {
+                    name: p.name.clone(),
+                    version: p.version.to_string(),
+                })
+                .collect(),
             patch: local_gi
                 .patch
                 .as_ref()
@@ -97,6 +105,14 @@ pub(super) fn build_replay_writer(
             rom_family: remote_gi.family_and_variant.0.clone(),
             rom_variant: remote_gi.family_and_variant.1 as u32,
             sim_version: remote_game.pvp.sim_version(),
+            mods: remote_gi
+                .mods
+                .iter()
+                .map(|p| tango_replay::metadata::game_info::Patch {
+                    name: p.name.clone(),
+                    version: p.version.to_string(),
+                })
+                .collect(),
             patch: remote_gi
                 .patch
                 .as_ref()

@@ -49,7 +49,14 @@ impl Resolver<'_> {
                 .read(selection.save.as_deref().ok_or(Error::MissingSave)?)?,
         };
         let save = game.parse_save(&bytes)?;
-        let rom = rom::load(self.storage, self.roms, &self.patches_path, game, selection.patch())?;
+        let rom = rom::load(
+            self.storage,
+            self.roms,
+            &self.patches_path,
+            game,
+            selection.patch(),
+            selection.mods(),
+        )?;
         let applied_patch = selection.patch().map(|patch| self.applied_patch(game, patch));
         let prepared = tango_gamesupport_common_dataview::model::prepare(
             game,
@@ -78,12 +85,15 @@ impl Resolver<'_> {
         save: tango_gamesupport::BoxedSave,
         patch: Option<(&str, &semver::Version)>,
     ) -> Result<tango_gamesupport::PreparedSave, rom::LoadError> {
-        let (rom, applied_patch) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch) {
+        // The preview reads the clean ROM's own data under the patch: no
+        // Sango Mod or Patch changes anything the editor shows yet, and
+        // rebuilding the cart on every preview would be wasted work.
+        let (rom, applied_patch) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch, &[]) {
             Ok(rom) => (rom, patch.map(|patch| self.applied_patch(game, patch))),
             Err(e @ rom::LoadError::Patch { .. }) => {
                 log::warn!("{e} for {:?}; previewing the clean ROM", game.family_and_variant());
                 (
-                    rom::load(self.storage, self.roms, &self.patches_path, game, None)?,
+                    rom::load(self.storage, self.roms, &self.patches_path, game, None, &[])?,
                     None,
                 )
             }

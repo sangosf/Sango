@@ -125,6 +125,7 @@ mod tests {
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,
+                mods: Vec::new(),
                 sim_version: 1,
             }),
         }
