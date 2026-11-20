@@ -7,13 +7,15 @@ use crate::tabs;
 
 impl App {
     pub(super) fn update_patches(&mut self, msg: tabs::patches::Message) -> iced::Task<Message> {
-        let Some(effect) = self.patches.update(msg, &self.scanners.patches.read()) else {
+        let Some(effect) = self.patches.update(msg) else {
             return iced::Task::none();
         };
         use tabs::patches::Effect as E;
         match effect {
             E::OpenPath(s) => open_path(s),
             E::RevealPath(p) => reveal_path(p),
+            // A rescan reads the mod list again, fetching a remote one.
+            E::Reload => self.rescan_off_thread(RescanFollowup::ForceRebuildLoaded),
             E::Rescan => {
                 // ForceRebuildLoaded, not Refresh: the selection tuple
                 // is unchanged by an install, so `refresh_loaded` would
@@ -25,61 +27,6 @@ impl App {
                     RescanFollowup::ForceRebuildLoaded
                 };
                 self.rescan_off_thread(followup)
-            }
-            E::RefreshIndex => {
-                let url = self.config.patch_repo_url();
-                let root = self.config.patches_path();
-                iced::Task::perform(
-                    async move {
-                        patch::fetch_index(crate::library::http(), crate::library::storage(), &url, &root)
-                            .await
-                            .map(|_changed| ())
-                            .map_err(|e| e.to_string())
-                    },
-                    tabs::patches::Message::RefreshFinished,
-                )
-                .map(Message::Patches)
-            }
-            E::Install(key) => self.install_patch(key),
-            E::CancelInstall(key) => self.cancel_download(key),
-            E::Uninstall((name, version)) => {
-                if let Err(e) =
-                    patch::uninstall(crate::library::storage(), &self.config.patches_path(), &name, &version)
-                {
-                    log::warn!("uninstalling {name} {version}: {e}");
-                }
-                self.rescan_off_thread(RescanFollowup::Refresh)
-            }
-            E::FetchReadme(key) => {
-                let (name, version) = key.clone();
-                let url = self.config.patch_repo_url();
-                let Some(path) = self
-                    .scanners
-                    .patches
-                    .read()
-                    .entry(&name, &version)
-                    .and_then(|e| e.readme.clone())
-                else {
-                    return iced::Task::none();
-                };
-                iced::Task::perform(
-                    async move {
-                        reqwest::Client::new()
-                            .get(format!("{}/{path}", url.trim_end_matches('/')))
-                            .header("User-Agent", "sango")
-                            .timeout(std::time::Duration::from_secs(30))
-                            .send()
-                            .await
-                            .ok()?
-                            .error_for_status()
-                            .ok()?
-                            .text()
-                            .await
-                            .ok()
-                    },
-                    move |readme| tabs::patches::Message::ReadmeFetched(key.clone(), readme),
-                )
-                .map(Message::Patches)
             }
             E::InstallFailed => {
                 // Don't leave a replay queued behind a download that

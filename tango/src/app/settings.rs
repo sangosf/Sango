@@ -51,7 +51,6 @@ impl App {
             }
             C::MatchmakingEndpoint(s) => self.config.matchmaking_endpoint = s,
             C::RelayMode(m) => self.config.relay_mode = m,
-            C::PatchRepo(s) => self.config.patch_repo = s,
             C::ModList(s) => self.config.mod_list = s,
             C::DataPath(path) => {
                 self.config.data_path = path;
@@ -76,19 +75,8 @@ impl App {
                     self.config.patch_repo.clone(),
                     self.scanners.patches.clone(),
                 );
-                if self.config.enable_patch_autoupdate {
-                    self.patch_autoupdater.start();
-                }
                 self.persist_config();
                 return self.rescan_off_thread(RescanFollowup::Refresh);
-            }
-            C::PatchAutoupdate(b) => {
-                self.config.enable_patch_autoupdate = b;
-                if b {
-                    self.patch_autoupdater.start();
-                } else {
-                    self.patch_autoupdater.stop();
-                }
             }
             C::VideoFilter(s) => self.config.video_filter = s,
             C::FractionalScaling(b) => self.config.fractional_scaling = b,

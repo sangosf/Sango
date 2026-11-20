@@ -1,0 +1,32 @@
+format = 1
+kind = "patch"
+name = "sango_dummy_patch"
+version = "1.0.0"
+title = "Dummy patch"
+description = "A test patch that changes nothing in the game. It puts one small file back exactly as it was, so it exercises the Patch picker, the mod list and the ROM rebuild without any visible effect."
+authors = ["Sango"]
+games = ["CRRE_00", "CRBE_00", "CRRJ_01", "CRBJ_01"]
+
+[[changes]]
+type = "replace_file"
+file = "datbin/com/subscreen_tuto.bin"
+from_rom = { games = ["CRRE_00"], file = "datbin/com/subscreen_tuto.bin" }
+games = ["CRRE_00"]
+
+[[changes]]
+type = "replace_file"
+file = "datbin/com/subscreen_tuto.bin"
+from_rom = { games = ["CRBE_00"], file = "datbin/com/subscreen_tuto.bin" }
+games = ["CRBE_00"]
+
+[[changes]]
+type = "replace_file"
+file = "datbin/com/subscreen_tuto.bin"
+from_rom = { games = ["CRRJ_01"], file = "datbin/com/subscreen_tuto.bin" }
+games = ["CRRJ_01"]
+
+[[changes]]
+type = "replace_file"
+file = "datbin/com/subscreen_tuto.bin"
+from_rom = { games = ["CRBJ_01"], file = "datbin/com/subscreen_tuto.bin" }
+games = ["CRBJ_01"]

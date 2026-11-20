@@ -115,23 +115,6 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
             )],
         ),
         settings_group(
-            t!(lang, "settings-group-patches"),
-            vec![
-                option_row::<Message>(
-                    t!(lang, "settings-patch-repo"),
-                    text_input("", &config.patch_repo)
-                        .on_input(Message::PatchRepoChanged)
-                        .padding(STANDARD_PADDING)
-                        .width(Length::Fixed(380.0))
-                        .style(widgets::chunky_text_input),
-                ),
-                option_row(
-                    t!(lang, "settings-enable-patch-autoupdate"),
-                    toggle(config.enable_patch_autoupdate, Message::TogglePatchAutoupdate),
-                ),
-            ],
-        ),
-        settings_group(
             t!(lang, "settings-group-mods"),
             vec![option_row::<Message>(
                 t!(lang, "settings-mod-list"),

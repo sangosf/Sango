@@ -75,7 +75,13 @@ pub fn read(reader: impl Read + Seek) -> Result<(Package, Option<String>), Error
         Ok(entry) => Some(String::from_utf8_lossy(&read_capped(entry, MAX_MANIFEST * 16, README)?).into_owned()),
         Err(_) => None,
     };
-    Ok((Package { manifest, files }, readme))
+    let package = Package {
+        manifest,
+        files,
+        readme: readme.clone(),
+        file: None,
+    };
+    Ok((package, readme))
 }
 
 /// Write a package. Entries are stored in name order with fixed

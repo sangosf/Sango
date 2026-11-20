@@ -153,7 +153,6 @@ pub enum Message {
     /// "Star Force 3: direct input" toggled. Persisted to
     /// `config.sf3_direct_input`; applies to matches started afterwards.
     ToggleSf3DirectInput(bool),
-    PatchRepoChanged(String),
     /// The Sango mod list setting (a path or a URL; blank = local).
     ModListChanged(String),
     /// Read the mod list again (fetching it first when it's a URL).
@@ -165,7 +164,6 @@ pub enum Message {
     /// Folder picker resolved: `Some(path)` if the user chose one, `None` if
     /// they dismissed it.
     DataFolderPicked(Option<std::path::PathBuf>),
-    TogglePatchAutoupdate(bool),
     VideoFilterChanged(String),
     ToggleFractionalScaling(bool),
     /// A DS screen layout setting changed (the whole set, with it).
@@ -241,13 +239,11 @@ pub enum ConfigChange {
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
     Sf3DirectInput(bool),
-    PatchRepo(String),
     ModList(String),
     /// New root data folder picked. The App points `config.data_path` at it,
     /// creates the standard subfolders, re-scans, and re-points the patch
     /// autoupdater.
     DataPath(std::path::PathBuf),
-    PatchAutoupdate(bool),
     VideoFilter(String),
     FractionalScaling(bool),
     DsDisplay(config::DsDisplay),
@@ -338,14 +334,12 @@ impl State {
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
-            Message::PatchRepoChanged(s) => Some(ConfigChange::PatchRepo(s)),
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.
             Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) | Message::ReloadModList => None,
             Message::DataFolderPicked(Some(path)) => Some(ConfigChange::DataPath(path)),
             // Dialog dismissed — nothing to change.
             Message::DataFolderPicked(None) => None,
-            Message::TogglePatchAutoupdate(b) => Some(ConfigChange::PatchAutoupdate(b)),
             Message::VideoFilterChanged(s) => Some(ConfigChange::VideoFilter(s)),
             Message::ToggleFractionalScaling(b) => Some(ConfigChange::FractionalScaling(b)),
             Message::DsDisplayChanged(d) => Some(ConfigChange::DsDisplay(d)),

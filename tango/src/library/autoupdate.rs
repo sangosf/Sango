@@ -13,6 +13,9 @@
 use crate::library::patch::{fetch_index, scan, scan_roots, Scanner};
 use std::path::PathBuf;
 
+// Sango never starts it (it shows no Tango patches); kept so the Tango
+// patch code stays whole.
+#[allow(dead_code)]
 pub struct Autoupdater {
     patches_path: PathBuf,
     patch_repo: String,
@@ -20,6 +23,7 @@ pub struct Autoupdater {
     cancellation_token: Option<tokio_util::sync::CancellationToken>,
 }
 
+#[allow(dead_code)]
 impl Autoupdater {
     /// Fast enough to notice a new patch within the hour, slow enough
     /// not to hammer the repo.

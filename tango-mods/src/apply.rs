@@ -12,6 +12,10 @@ use std::collections::{BTreeMap, HashMap};
 pub struct Package {
     pub manifest: Manifest,
     pub files: BTreeMap<String, Vec<u8>>,
+    /// The package's README.md, when it has one.
+    pub readme: Option<String>,
+    /// The `.sangomod` it was read from; `None` for a built-in.
+    pub file: Option<std::path::PathBuf>,
 }
 
 impl Package {
@@ -19,6 +23,8 @@ impl Package {
         Package {
             manifest,
             files: BTreeMap::new(),
+            readme: None,
+            file: None,
         }
     }
 }

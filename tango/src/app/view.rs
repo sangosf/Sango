@@ -339,13 +339,7 @@ impl App {
                 .map(Message::Replays),
             Tab::Patches => self
                 .patches
-                .view(
-                    lang,
-                    &self.scanners,
-                    &self.config,
-                    self.downloads.entries(),
-                    !self.library_scanned,
-                )
+                .view(lang, &self.config, !self.library_scanned)
                 .map(Message::Patches),
             Tab::Debug => debug_view(self.debug_gallery),
             Tab::Settings => {

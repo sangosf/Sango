@@ -128,7 +128,10 @@ fn read_package(
     if let Some((name, version, entry)) = listed {
         entry.matches(name, version, &package.manifest).map_err(|e| e.to_string())?;
     }
-    Ok(package)
+    Ok(Package {
+        file: Some(path.to_path_buf()),
+        ..package
+    })
 }
 
 /// Rebuild the catalog from the built-ins, the mod list, and the loose

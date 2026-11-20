@@ -210,14 +210,15 @@ impl App {
             }
         };
 
-        let mut patch_autoupdater = autoupdate::Autoupdater::new(
+        let patch_autoupdater = autoupdate::Autoupdater::new(
             config.patches_path(),
             config.patch_repo.clone(),
             scanners.patches.clone(),
         );
-        if config.enable_patch_autoupdate {
-            patch_autoupdater.start();
-        }
+        // Tango's patch index isn't fetched: Sango doesn't show Tango
+        // patches (its repo has nothing for Star Force 3). The setting is
+        // kept for the config file's sake.
+        let _ = config.enable_patch_autoupdate;
 
         // Self-updater. Cache dir must exist before the
         // download stream tries to write into it.

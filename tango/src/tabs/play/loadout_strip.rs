@@ -316,7 +316,13 @@ pub fn patch_options(
         .family()
         .map(|f| game::games_in_family(f).collect())
         .unwrap_or_default();
-    let names = tango_library::loadout::patch_names_for(&patches, &family_games, &config.favorite_patches);
+    // Tango's patch repo has nothing for Star Force 3 and isn't offered;
+    // only a Tango patch already picked (an old config) still lists, so
+    // it can be switched off.
+    let names: Vec<String> = tango_library::loadout::patch_names_for(&patches, &family_games, &config.favorite_patches)
+        .into_iter()
+        .filter(|n| loadout.patch_name() == Some(n.as_str()))
+        .collect();
     let no_patch_option = widgets::Choice::new(String::new(), t!(lang, "play-no-patch"));
     let patch_options: Vec<widgets::Choice<String>> = std::iter::once(no_patch_option.clone())
         .chain(names.into_iter().map(|n| {
