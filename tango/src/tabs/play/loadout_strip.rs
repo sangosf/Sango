@@ -643,6 +643,29 @@ pub fn save_picker<'a>(
     widgets::icon_pick_list(lines, selected, t!(lang, "play-no-save"), size, STRIP_PADDING)
 }
 
+/// The picture save `path` (of `game`) leads with for its file `file`,
+/// as the save picker draws it, for the other pickers of saves (Copy
+/// DATA0n to…). None for a file with none, or that doesn't read.
+pub(super) fn save_file_icon(
+    scanners: &Catalog,
+    game: rom::GameRef,
+    path: &std::path::Path,
+    file: usize,
+) -> Option<iced::widget::image::Handle> {
+    let (_, factor) = save_icon_size();
+    let id = {
+        let saves = scanners.saves.read();
+        let save = &saves.get(&game)?.iter().find(|s| s.path == path)?.save;
+        save.picker_icon_id(file)?
+    };
+    save_icon(id, factor)
+}
+
+/// The size [`save_file_icon`]'s pictures are drawn at.
+pub(super) fn save_file_icon_size() -> iced::Size {
+    save_icon_size().0
+}
+
 /// The file of `save` that is shown and played: the one picked for it,
 /// or the save's own first readable one.
 fn picked_file(config: &config::Config, path: &std::path::Path, save: &dyn tango_gamesupport::SaveData) -> usize {

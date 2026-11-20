@@ -60,6 +60,8 @@ pub enum SaveAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CopySave {
     pub path: std::path::PathBuf,
+    /// The game it was scanned under, to find it in the scan again.
+    game: rom::GameRef,
     /// How many files it holds, and whether its cart is Japanese (how
     /// they are named).
     files: u8,
@@ -97,13 +99,44 @@ fn copy_saves(loadout: &Selection, scanners: &Catalog) -> Vec<CopySave> {
     dsts.dedup_by(|a, b| a.1.path == b.1.path);
     let japanese = game.region() == tango_gamesupport::Region::JP;
     dsts.into_iter()
-        .map(|(_, dst)| CopySave {
+        .map(|(game, dst)| CopySave {
             path: dst.path.clone(),
+            game,
             files: dst.save.files().len() as u8,
             japanese,
             label: dst.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         })
         .collect()
+}
+
+/// The Copy form's target save picker: each save led by the picture the
+/// save picker draws for it, for the DATA slot picked beside it (so
+/// switching the slot shows each save's picture for that slot; empty
+/// where the save has none there).
+fn copy_save_picker<'a>(
+    lang: &LanguageIdentifier,
+    scanners: &Catalog,
+    saves: &[CopySave],
+    save: Option<&CopySave>,
+    slot: u8,
+) -> Element<'a, Message> {
+    let icon = |s: &CopySave| loadout_strip::save_file_icon(scanners, s.game, &s.path, slot as usize);
+    let selected = save.map(|s| (icon(s), s.label.clone()));
+    let lines = saves
+        .iter()
+        .map(|s| widgets::IconLine {
+            icon: icon(s),
+            label: s.label.clone(),
+            on_select: Some(Message::SaveCopyFileSavePicked(s.clone())),
+        })
+        .collect();
+    widgets::icon_pick_list(
+        lines,
+        selected,
+        t!(lang, "save-copy-file-pick"),
+        loadout_strip::save_file_icon_size(),
+        STANDARD_PADDING,
+    )
 }
 
 /// The game the selected save can be converted to: the family's other
@@ -579,9 +612,7 @@ impl State {
                 let picked_slot = slots.iter().find(|o| o.file == *slot).copied();
                 row![
                     text(t!(lang, "save-copy-file-to", data = data)).style(widgets::muted_text_style),
-                    widgets::picker(saves.as_slice(), save.as_ref(), Message::SaveCopyFileSavePicked)
-                        .placeholder(t!(lang, "save-copy-file-pick"))
-                        .width(Length::Fill),
+                    copy_save_picker(lang, scanners, saves, save.as_ref(), *slot),
                     widgets::picker(slots, picked_slot, Message::SaveCopyFileSlotPicked),
                     save_action_cancel_button(lang),
                     confirm,
