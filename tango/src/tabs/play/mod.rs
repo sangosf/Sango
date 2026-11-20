@@ -579,7 +579,10 @@ impl State {
             }
             .view()
         } else {
-            self.bottom_strip(lang, streamer_mode, loadout.patch_ready(scanners))
+            // What keeps the save from being saved keeps it from a
+            // match too (the game wouldn't start with it).
+            let blocking = loaded.map(|l| l.editor.blocking_errors(lang, l)).unwrap_or_default();
+            self.bottom_strip(lang, streamer_mode, loadout.patch_ready(scanners), blocking)
         };
         let mut group: Element<'a, Message> = column![widgets::hud_scanline_bottom(), bottom].width(Fill).into();
         if let Some(phase) = swap {
@@ -749,17 +752,24 @@ impl State {
     /// downloaded: committing to a match then would negotiate a setup we
     /// can't actually run, so the CTA waits alongside the download the
     /// version slot is already reporting.
+    ///
+    /// `blocking` is what keeps the loaded save from being saved (see
+    /// `SaveEditor::blocking_errors`): while there is any, Fight is
+    /// greyed out and hovering it lists why.
     fn bottom_strip<'a>(
         &'a self,
         lang: &'a LanguageIdentifier,
         streamer_mode: bool,
         patch_ready: bool,
+        blocking: Vec<String>,
     ) -> Element<'a, Message> {
         const BOTTOM_SIZE: f32 = 15.0;
         const BOTTOM_PAD: [f32; 2] = [10.0, 16.0];
         const BOTTOM_CTA_PAD: [f32; 2] = [10.0, 22.0];
         let trimmed = self.link_code.trim();
-        let can_submit = patch_ready && (trimmed.is_empty() || crate::netplay::LinkIdent::parse(trimmed).is_some());
+        let can_submit = patch_ready
+            && blocking.is_empty()
+            && (trimmed.is_empty() || crate::netplay::LinkIdent::parse(trimmed).is_some());
         let fight_button: Element<'a, Message> = {
             // Same chrome as the lobby's Ready button — both are
             // "commit to a match" CTAs. ready_button_style for
@@ -780,7 +790,19 @@ impl State {
             if can_submit {
                 btn = btn.on_press(Message::FightPressed);
             }
-            btn.into()
+            if blocking.is_empty() {
+                btn.into()
+            } else {
+                let mut reasons = vec![t!(lang, "play-fight-blocked")];
+                reasons.extend(blocking.iter().map(|e| format!("• {e}")));
+                iced::widget::tooltip(
+                    btn,
+                    widgets::tooltip_bubble(reasons.join("\n")),
+                    iced::widget::tooltip::Position::Top,
+                )
+                .gap(4)
+                .into()
+            }
         };
         // Link-code input fills all the slack to the left of the
         // Fight CTA. text_input doesn't expose a `.height()` method,
@@ -790,7 +812,7 @@ impl State {
             text_input(&t!(lang, "play-link-code"), &self.link_code)
                 .secure(streamer_mode)
                 .on_input(Message::LinkCodeChanged)
-                .on_submit(Message::FightPressed)
+                .on_submit_maybe(blocking.is_empty().then_some(Message::FightPressed))
                 .size(BOTTOM_SIZE)
                 .padding(BOTTOM_PAD)
                 .width(Length::Fill)

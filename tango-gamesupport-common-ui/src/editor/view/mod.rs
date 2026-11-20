@@ -91,6 +91,44 @@ pub fn tab_icon(tab: Tab) -> lucide_icons::Icon {
 
 /// Whether the save's errors keep it from being saved: not while the
 /// Debug tab's "Ignore editor limits" is on.
+/// A tab's name on the tab strip.
+pub fn tab_label(lang: &LanguageIdentifier, tab: Tab) -> String {
+    match tab {
+        Tab::Cover => t!(lang, "save-tab-cover"),
+        Tab::Overview => t!(lang, "save-tab-overview"),
+        Tab::Folder => t!(lang, "save-tab-folder"),
+        Tab::Abilities => t!(lang, "save-tab-abilities"),
+        Tab::NoiseCards => t!(lang, "save-tab-noise-cards"),
+        Tab::Brothers => t!(lang, "save-tab-brothers"),
+        Tab::Purpose => t!(lang, "save-tab-purpose"),
+        Tab::WhiteCards => t!(lang, "save-tab-white-cards"),
+        Tab::BrotherFolders => t!(lang, "save-tab-brother-folders"),
+        Tab::Miscellaneous => t!(lang, "save-tab-miscellaneous"),
+    }
+}
+
+/// What keeps the save from being saved (and played), one line each,
+/// "<tab>: <problem>", in tab order; empty when nothing does or the
+/// Debug tab's "Ignore editor limits" is on.
+pub fn blocking_errors(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<String> {
+    if tango_ui::widgets::ignore_editor_limits() {
+        return vec![];
+    }
+    let report = loaded.save_editor.build_report(loaded);
+    available_tabs(loaded, false)
+        .into_iter()
+        .filter(|tab| report.error_tabs.contains(tab))
+        .flat_map(|tab| {
+            let name = tab_label(lang, tab);
+            loaded
+                .save_editor
+                .tab_errors(lang, tab, loaded)
+                .into_iter()
+                .map(move |e| format!("{name}: {e}"))
+        })
+        .collect()
+}
+
 fn loaded_save_has_build_issue(loaded: &OpenSave) -> bool {
     !tango_ui::widgets::ignore_editor_limits() && loaded.save_editor.build_report(loaded).has_errors()
 }
@@ -290,18 +328,7 @@ pub fn view<'a>(
     const TAB_STRIP_HEIGHT: f32 = style::TEXT_BODY * 1.3 + 12.0;
     let mut tabs_only = row![].spacing(2).align_y(Alignment::Center);
     for tab in &available {
-        let label = match tab {
-            Tab::Cover => t!(lang, "save-tab-cover"),
-            Tab::Overview => t!(lang, "save-tab-overview"),
-            Tab::Folder => t!(lang, "save-tab-folder"),
-            Tab::Abilities => t!(lang, "save-tab-abilities"),
-            Tab::NoiseCards => t!(lang, "save-tab-noise-cards"),
-            Tab::Brothers => t!(lang, "save-tab-brothers"),
-            Tab::Purpose => t!(lang, "save-tab-purpose"),
-            Tab::WhiteCards => t!(lang, "save-tab-white-cards"),
-            Tab::BrotherFolders => t!(lang, "save-tab-brother-folders"),
-            Tab::Miscellaneous => t!(lang, "save-tab-miscellaneous"),
-        };
+        let label = tab_label(lang, *tab);
         let legality_errors = build_report
             .error_tabs
             .contains(tab)

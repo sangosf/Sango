@@ -171,4 +171,8 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
     fn restart_view_entrance(&self, state: &mut dyn tango_gamesupport::SaveEditorState) {
         view_state_mut(state).restart_entrance();
     }
+
+    fn blocking_errors(&self, lang: &LanguageIdentifier, data: &LoadedSave) -> Vec<String> {
+        crate::editor::view::blocking_errors(lang, loaded::open(data))
+    }
 }

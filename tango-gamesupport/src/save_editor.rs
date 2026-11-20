@@ -172,6 +172,13 @@ pub trait SaveEditor: Send + Sync {
     /// first loaded. Hosts call this when an already-loaded save becomes the
     /// active view again (for example, switching replay participants).
     fn restart_view_entrance(&self, _state: &mut dyn SaveEditorState) {}
+
+    /// What keeps this save from being saved, and so from being played,
+    /// one localized line each; empty when nothing does. Hosts grey out
+    /// their match buttons while it isn't empty.
+    fn blocking_errors(&self, _lang: &LanguageIdentifier, _data: &LoadedSave) -> Vec<String> {
+        vec![]
+    }
 }
 
 impl LoadedSave {
