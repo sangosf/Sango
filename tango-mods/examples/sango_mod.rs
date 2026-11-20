@@ -17,6 +17,10 @@
 //!         Copy one region out of a ROM, to edit and ship with
 //!         `from_package`, or to look at.
 //!
+//!     sango_mod apply <package.sangomod> <rom.nds> <out.nds> [other.nds ...]
+//!         Build a ROM with one package applied, as Sango would, to test
+//!         it outside the app. The other ROMs serve `from_rom` changes.
+//!
 //! Point Sango's "Mod list" setting at that folder (or its index.json,
 //! or the URL it's served from) and the packages show up in the Mod and
 //! Patch pickers.
@@ -108,6 +112,26 @@ fn extract(rom: &Path, region: &str, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn target_of(rom: &[u8]) -> tango_mods::RomTarget {
+    tango_mods::RomTarget::new(rom[0xc..0x10].try_into().unwrap(), rom[0x1e])
+}
+
+fn apply(package: &Path, rom: &Path, out: &Path, others: &[String]) -> Result<(), String> {
+    let raw = std::fs::read(package).map_err(|e| e.to_string())?;
+    let (p, _) = package::read(std::io::Cursor::new(&raw)).map_err(|e| e.to_string())?;
+    let clean = std::fs::read(rom).map_err(|e| e.to_string())?;
+    let target = target_of(&clean);
+    let others: Vec<Vec<u8>> = others.iter().filter_map(|o| std::fs::read(o).ok()).collect();
+    let source = |t: tango_mods::RomTarget| others.iter().find(|r| target_of(r) == t).cloned();
+    let built = tango_mods::build(clean, target, &[&p], &source).map_err(|e| e.to_string())?;
+    std::fs::write(out, &built.rom).map_err(|e| e.to_string())?;
+    for (label, touches) in &built.touches {
+        println!("{label} on {target}: {} changes", touches.len());
+    }
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -117,9 +141,10 @@ fn main() {
         Some("index") if args.len() == 2 => index(Path::new(&args[1])).map(|i| {
             println!("wrote {} entries to index.json", i.entries().count());
         }),
+        Some("apply") if args.len() >= 4 => apply(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), &args[4..]),
         Some("files") if args.len() == 2 => files(Path::new(&args[1])),
         Some("extract") if args.len() == 4 => extract(Path::new(&args[1]), &args[2], Path::new(&args[3])),
-        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | files <rom.nds> | extract <rom.nds> <region> <out>".into()),
+        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | apply <pkg> <rom> <out> [others] | files <rom.nds> | extract <rom.nds> <region> <out>".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");

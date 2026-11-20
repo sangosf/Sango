@@ -124,6 +124,12 @@ cargo run -q -p tango-mods --example sango_mod -- pack my_patch "$APPDATA/Sango/
 cargo run -q -p tango-mods --example sango_mod -- index "$APPDATA/Sango/mods"
 ```
 
+To try a package outside the app first, build a ROM with it:
+
+```bash
+cargo run -q -p tango-mods --example sango_mod -- apply my_patch-1.0.0.sangomod "$APPDATA/Sango/roms/ba_us.nds" test.nds
+```
+
 `index` writes `index.json`, the mod list, describing every package under that folder with its size and hash. Then press **Reload** on the Patches tab (or Settings → Mods and Patches). Your patch shows on the Patches tab and in the Play tab's Patch dropdown for the versions it supports.
 
 A `.sangomod` dropped into `%APPDATA%\Sango\mods` loads even without an index entry. To share a list, put the folder anywhere (or on a web server) and set **Mod list** in Settings to its path or URL.
