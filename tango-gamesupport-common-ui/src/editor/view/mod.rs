@@ -89,8 +89,10 @@ pub fn tab_icon(tab: Tab) -> lucide_icons::Icon {
     }
 }
 
+/// Whether the save's errors keep it from being saved: not while the
+/// Debug tab's "Ignore editor limits" is on.
 fn loaded_save_has_build_issue(loaded: &OpenSave) -> bool {
-    loaded.save_editor.build_report(loaded).has_errors()
+    !tango_ui::widgets::ignore_editor_limits() && loaded.save_editor.build_report(loaded).has_errors()
 }
 
 /// Wholesale save-view widget: tab strip with Lucide icons, optional
