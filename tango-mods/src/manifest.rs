@@ -8,7 +8,7 @@
 //! title = "Japanese sound"
 //! description = "..."
 //! authors = ["Someone"]
-//! netplay = "local"              # or "shared" (the default); see Netplay
+//! netplay = "vanilla"            # "isolated" (default), "vanilla" or "group:NAME", as in Tango
 //! games = ["CRRE_00", "CRBE_00"]
 //!
 //! [[changes]]
@@ -52,23 +52,22 @@ pub enum Kind {
     Patch,
 }
 
-/// Who has to have a package for two players to play.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-#[serde(rename_all = "snake_case")]
-pub enum Netplay {
-    /// Both players need the same package at the same version. The
-    /// default, because a change that alters the game on one side only
-    /// desyncs the match.
-    #[default]
-    Shared,
-    /// Only the player who picks it runs it; the opponent can play
-    /// without it, but must *have* it. Each player's PC runs both
-    /// consoles, so the opponent's PC runs this player's console with
-    /// this player's packages: a seat-only change stays in sync that
-    /// way (a headless match with the JP sound on one seat agrees on
-    /// both PCs), while one PC running a console without it desyncs.
-    Local,
-}
+/// Who a package can netplay against, written exactly as a Tango
+/// patch's `netplay`:
+///
+/// | value | plays against |
+/// |---|---|
+/// | `"isolated"` | only the same package at the same version (default) |
+/// | `"vanilla"` | anyone, picked or not: it doesn't change the match |
+/// | `"group:NAME"` | anyone whose packages declare the same group |
+///
+/// One thing differs from Tango: whatever the value, the opponent must
+/// *have* every package this player picked. Each player's PC runs both
+/// consoles, so the opponent's PC runs this player's console with this
+/// player's packages. A headless match with the JP sound on one seat
+/// agrees on both PCs that way; one PC running a console without it
+/// desyncs.
+pub use tango_patch::Compatibility as Netplay;
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -178,8 +177,8 @@ impl Manifest {
         if self.games.is_empty() {
             return bad("games must list at least one ROM".into());
         }
-        if self.kind == Kind::Mod && self.netplay == Netplay::Local {
-            return bad("a Mod changes too much to be local-only".into());
+        if self.kind == Kind::Mod && self.netplay == Netplay::Vanilla {
+            return bad("a Mod changes too much to play against the unpatched game".into());
         }
         if self.changes.is_empty() {
             return bad("no changes".into());

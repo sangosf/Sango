@@ -132,8 +132,8 @@ impl Catalog {
         };
         let local_tag = local.game_info.as_ref().and_then(tag);
         let remote_tag = remote.game_info.as_ref().and_then(tag);
-        // The shared Sango Mod and Patches have to match exactly; local
-        // ones may differ. Every one the peer names, local or not, has to
+        // The Sango Mod and Patches have to match by Tango's netplay rules
+        // (isolated, vanilla, group:NAME). Every one the peer names, local or not, has to
         // be one we have: we run their console with it. Folded into the
         // own verdict: a different stack is a different game.
         let stack = |info: &protocol::GameInfo| {
@@ -141,8 +141,8 @@ impl Catalog {
         };
         let local_mods = local.game_info.as_ref().map(stack);
         let remote_mods = remote.game_info.as_ref().map(stack);
-        let mods_match = local_mods.as_deref().map(crate::mods::shared)
-            == remote_mods.as_deref().map(crate::mods::shared)
+        let mods_match = local_mods.as_deref().map(crate::mods::tags)
+            == remote_mods.as_deref().map(crate::mods::tags)
             && remote_mods
                 .iter()
                 .flatten()

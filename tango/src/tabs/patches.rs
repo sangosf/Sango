@@ -376,9 +376,10 @@ impl PatchesState {
             })
             .collect();
         games.sort();
-        let netplay = match m.netplay {
-            Netplay::Shared => t!(lang, "patches-netplay-shared"),
-            Netplay::Local => t!(lang, "patches-netplay-local"),
+        let netplay = match &m.netplay {
+            Netplay::Isolated => t!(lang, "patches-netplay-isolated"),
+            Netplay::Vanilla => t!(lang, "patches-netplay-vanilla"),
+            Netplay::Group(group) => t!(lang, "patches-netplay-group", group = group.clone()),
         };
 
         let mut details = column![].spacing(3);

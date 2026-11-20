@@ -241,7 +241,7 @@ fn one_mod_at_most_and_it_loads_first() {
 #[test]
 fn manifests_refuse_what_cant_work() {
     let local_mod = format!(
-        "format = 1\nkind = \"mod\"\nname = \"m\"\nversion = \"1.0.0\"\ntitle = \"m\"\nnetplay = \"local\"\ngames = [\"{GAME}\"]\n{}",
+        "format = 1\nkind = \"mod\"\nname = \"m\"\nversion = \"1.0.0\"\ntitle = \"m\"\nnetplay = \"vanilla\"\ngames = [\"{GAME}\"]\n{}",
         edit("arm9", 0, "01")
     );
     assert!(Manifest::parse(&local_mod).is_err());
@@ -251,7 +251,7 @@ kind = \"patch\"
 name = \"p\"
 version = \"1.0.0\"
 title = \"p\"
-netplay = \"local\"
+netplay = \"vanilla\"
 games = [\"{GAME}\"]
 {}",
         edit("a.bin", 0, "01")
@@ -272,7 +272,7 @@ games = [\"{GAME}\"]
 fn built_ins_parse() {
     let all = builtin::all();
     assert_eq!(all[0].manifest.name, "sf3_jp_sound");
-    assert_eq!(all[0].manifest.netplay, Netplay::Local);
+    assert_eq!(all[0].manifest.netplay, Netplay::Vanilla);
 }
 
 /// The real thing, when `SANGO_TEST_ROMS` names a folder holding the
@@ -367,4 +367,25 @@ fn a_package_missing_a_file_it_names_is_refused() {
         package::write(&p, None, std::io::Cursor::new(Vec::new())),
         Err(Error::MissingPackageFile { .. })
     ));
+}
+
+#[test]
+fn netplay_is_written_as_in_tango() {
+    let with = |netplay: &str| {
+        format!(
+            "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\nnetplay = \"{netplay}\"\ngames = [\"{GAME}\"]\n{}",
+            edit("a.bin", 0, "01")
+        )
+    };
+    assert_eq!(Manifest::parse(&with("isolated")).unwrap().netplay, Netplay::Isolated);
+    assert_eq!(Manifest::parse(&with("vanilla")).unwrap().netplay, Netplay::Vanilla);
+    assert_eq!(
+        Manifest::parse(&with("group:sf3_rules")).unwrap().netplay,
+        Netplay::Group("sf3_rules".into())
+    );
+    for bad in ["shared", "local", "group:", "Vanilla"] {
+        assert!(Manifest::parse(&with(bad)).is_err(), "{bad}");
+    }
+    // Leaving it out is isolated, Tango's default.
+    assert_eq!(patch("p", &edit("a.bin", 0, "01")).manifest.netplay, Netplay::Isolated);
 }

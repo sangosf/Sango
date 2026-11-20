@@ -325,12 +325,18 @@ pub fn normalize(mut mods: Vec<ModKey>) -> Vec<ModKey> {
     mods
 }
 
-/// The shared part of a stack: what the opponent has to match. An
-/// unknown package counts as shared, so it can't be waved through.
-pub fn shared(mods: &[ModKey]) -> Vec<ModKey> {
+/// What the opponent's stack has to match, as Tango's netplay tags:
+/// an `isolated` package is itself at its version, a `group:NAME` one is
+/// the group, and a `vanilla` one is nothing. Two players pair when
+/// their sets are equal. An unknown package counts as isolated, so it
+/// can't be waved through.
+pub fn tags(mods: &[ModKey]) -> std::collections::BTreeSet<String> {
     mods.iter()
-        .filter(|(name, version)| find(name, version).is_none_or(|p| p.manifest.netplay == Netplay::Shared))
-        .cloned()
+        .filter_map(|(name, version)| match find(name, version).map(|p| p.manifest.netplay.clone()) {
+            Some(Netplay::Vanilla) => None,
+            Some(Netplay::Group(group)) => Some(format!("group:{group}")),
+            Some(Netplay::Isolated) | None => Some(format!("{name}@{version}")),
+        })
         .collect()
 }
 
@@ -411,8 +417,8 @@ mod tests {
             normalize(vec![key("b"), key("a"), key("b")]),
             normalize(vec![key("a"), key("b")])
         );
-        assert!(shared(&[key("sf3_jp_sound")]).is_empty());
-        assert_eq!(shared(&[key("unknown")]), vec![key("unknown")]);
+        assert!(tags(&[key("sf3_jp_sound")]).is_empty(), "vanilla");
+        assert_eq!(tags(&[key("unknown")]).into_iter().collect::<Vec<_>>(), ["unknown@1.0.0"]);
     }
 
     #[test]

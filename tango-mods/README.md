@@ -1,0 +1,131 @@
+# Sango Mods and Patches
+
+A **Mod** is a big change to many parts of the game. A **Patch** is a small fix or rule tweak. A player loads at most one Mod plus Patches on top of it (the Play tab picks one Patch for now).
+
+Every package is one version of one Mod or Patch, packed as a `.sangomod` file: a zip of a `sango.toml` manifest, an optional `README.md`, and any files its changes name. A package says *what* it changes by name (a file, an overlay, the ARM9 binary), never by position in the ROM. Sango rebuilds the cart around those changes, so two packages work together as long as they keep out of each other's way.
+
+## Making a Patch from scratch
+
+All commands run from the `tango` folder of the Sango repo, with the build environment from the Sango repo's `docs/tango_sf3.md` set up (Git Bash, `source ../tools/env.sh` and its `CARGO_HOME`).
+
+### 1. Find what to change
+
+List everything a change can name, with sizes:
+
+```bash
+cargo run -q -p tango-mods --example sango_mod -- files "$APPDATA/Sango/roms/ba_us.nds"
+```
+
+You'll see `arm9`, `arm7`, `overlay/0` … `overlay/157`, and file paths such as `datbin/com/sound_data.sdat`. Copy one out to look at or edit:
+
+```bash
+cargo run -q -p tango-mods --example sango_mod -- extract "$APPDATA/Sango/roms/ba_us.nds" datbin/com/btl_custom.bin btl_custom.bin
+```
+
+### 2. Make a folder with a `sango.toml`
+
+```text
+my_patch/
+  sango.toml
+  README.md            optional; shown on the Patches tab
+  files/btl_custom.bin a file your changes ship, if any
+```
+
+```toml
+format = 1
+kind = "patch"                      # or "mod"
+name = "my_patch"                   # letters, digits, _ and -; unique
+version = "1.0.0"                   # bump it for every release
+title = "My patch"                  # what the pickers show
+description = "One or two sentences on what it does."
+authors = ["Your Name"]
+source = "https://…"                # optional
+netplay = "isolated"                # see Netplay below
+games = ["CRRE_00", "CRBE_00"]      # the ROMs it supports
+
+[[changes]]
+# …one block per change, see Changes below
+```
+
+The versions are `CRRE_00` (Red Joker US), `CRBE_00` (Black Ace US), `CRRJ_01` (Red Joker JP) and `CRBJ_01` (Black Ace JP).
+
+### 3. Changes
+
+Every change can take `games = ["…"]` to apply to only some of the package's versions.
+
+**Replace a whole file** (any size; the files after it move, and the game follows the file table):
+
+```toml
+[[changes]]
+type = "replace_file"
+file = "datbin/com/btl_custom.bin"
+from_package = "files/btl_custom.bin"     # a file in your folder
+```
+
+or take it from another ROM the player imported, so the package ships no game data:
+
+```toml
+[[changes]]
+type = "replace_file"
+file = "datbin/com/sound_data.sdat"
+from_rom = { games = ["CRRJ_01", "CRBJ_01"], file = "datbin/com/sound_data.sdat" }
+```
+
+**Edit bytes** inside a file or code region, without changing its size. `original` is optional but recommended: the patch then refuses to load on a ROM where those bytes differ, instead of corrupting it.
+
+```toml
+[[changes]]
+type = "edit"
+file = "overlay/12"                 # or "arm9", "arm7", a file path
+offset = 0x1a4                      # from the start of that region
+original = "00 20 70 47"
+bytes = "01 20 70 47"
+```
+
+Offsets are into the region as stored on the cart. Some overlays (and possibly the ARM9 binary) are stored compressed; edit those through `replace_file` with a rebuilt copy instead.
+
+**Whole-ROM BPS** (Mods only), for an existing ROM hack. Sango works out what it touched by comparing the cart before and after:
+
+```toml
+[[changes]]
+type = "bps"
+patch = "roms/CRBE_00.bps"
+games = ["CRBE_00"]
+```
+
+### 4. Netplay
+
+The same values as a Tango patch:
+
+| `netplay` | plays against |
+|---|---|
+| `"isolated"` (default) | only players with the same package at the same version |
+| `"vanilla"` | anyone, with or without it. For changes that can't affect the match, like sound |
+| `"group:NAME"` | anyone whose packages declare the same group, e.g. so 1.0.1 plays 1.0.0 |
+
+One difference from Tango: whatever the value, **your opponent must have your package installed**. Each PC runs both players' consoles, so theirs runs yours with your packages. A Mod can't be `vanilla`.
+
+If you're not sure a change is safe as `vanilla`, test it: `headless_match` with `--peer1-roms` runs a match where one PC sees your console patched and the other doesn't; if the peers' records disagree, it isn't vanilla.
+
+### 5. When packages clash
+
+Sango refuses a combination (and says why under the Play tab's game row) when:
+
+- two packages change the same file and either replaces it whole, or their edited bytes overlap;
+- one package resizes code (`arm9`, `arm7` or an overlay) and another changes any code, since a resize moves what comes after it in memory;
+- two packages both add or remove files.
+
+Resizing a plain data file clashes with nothing else.
+
+### 6. Pack it and add it to your mod list
+
+```bash
+cargo run -q -p tango-mods --example sango_mod -- pack my_patch "$APPDATA/Sango/mods/my_patch-1.0.0.sangomod"
+cargo run -q -p tango-mods --example sango_mod -- index "$APPDATA/Sango/mods"
+```
+
+`index` writes `index.json`, the mod list, describing every package under that folder with its size and hash. Then press **Reload** on the Patches tab (or Settings → Mods and Patches). Your patch shows on the Patches tab and in the Play tab's Patch dropdown for the versions it supports.
+
+A `.sangomod` dropped into `%APPDATA%\Sango\mods` loads even without an index entry. To share a list, put the folder anywhere (or on a web server) and set **Mod list** in Settings to its path or URL.
+
+`examples/dummy_patch` is a complete, minimal example: it replaces one small file with the same file from the same ROM, so it changes nothing.

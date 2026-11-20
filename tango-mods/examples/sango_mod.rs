@@ -9,6 +9,14 @@
 //!         Write `<folder>/index.json`, the mod list, describing every
 //!         `.sangomod` under the folder with its path, size and hash.
 //!
+//!     sango_mod files <rom.nds>
+//!         List every region a change can name (arm9, arm7, overlay/N,
+//!         file paths), with its size.
+//!
+//!     sango_mod extract <rom.nds> <region> <out>
+//!         Copy one region out of a ROM, to edit and ship with
+//!         `from_package`, or to look at.
+//!
 //! Point Sango's "Mod list" setting at that folder (or its index.json,
 //! or the URL it's served from) and the packages show up in the Mod and
 //! Patch pickers.
@@ -83,6 +91,23 @@ fn index(folder: &Path) -> Result<Index, String> {
     Ok(index)
 }
 
+fn files(rom: &Path) -> Result<(), String> {
+    let cart = tango_mods::Cart::parse(std::fs::read(rom).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    for region in cart.regions() {
+        println!("{:>10}  {region}", cart.get(&region).map_or(0, |d| d.len()));
+    }
+    Ok(())
+}
+
+fn extract(rom: &Path, region: &str, out: &Path) -> Result<(), String> {
+    let cart = tango_mods::Cart::parse(std::fs::read(rom).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let region: tango_mods::Region = region.parse().map_err(|e: tango_mods::Error| e.to_string())?;
+    let data = cart.get(&region).ok_or_else(|| format!("the ROM has no {region}"))?;
+    std::fs::write(out, data).map_err(|e| e.to_string())?;
+    println!("wrote {} bytes of {region} to {}", data.len(), out.display());
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -92,7 +117,9 @@ fn main() {
         Some("index") if args.len() == 2 => index(Path::new(&args[1])).map(|i| {
             println!("wrote {} entries to index.json", i.entries().count());
         }),
-        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | sango_mod index <folder>".into()),
+        Some("files") if args.len() == 2 => files(Path::new(&args[1])),
+        Some("extract") if args.len() == 4 => extract(Path::new(&args[1]), &args[2], Path::new(&args[3])),
+        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | files <rom.nds> | extract <rom.nds> <region> <out>".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");
