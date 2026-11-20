@@ -1,0 +1,101 @@
+//! The author's tool for Sango Mods and Patches.
+//!
+//!     sango_mod pack <folder> [out.sangomod]
+//!         Pack a folder holding `sango.toml` (and README.md and the
+//!         files its changes name) into a package. Without an output
+//!         path it lands beside the folder as `<name>-<version>.sangomod`.
+//!
+//!     sango_mod index <folder>
+//!         Write `<folder>/index.json`, the mod list, describing every
+//!         `.sangomod` under the folder with its path, size and hash.
+//!
+//! Point Sango's "Mod list" setting at that folder (or its index.json,
+//! or the URL it's served from) and the packages show up in the Mod and
+//! Patch pickers.
+
+use std::path::{Path, PathBuf};
+use tango_mods::index::{Entry, Index};
+use tango_mods::manifest::{Change, Manifest};
+use tango_mods::package;
+
+fn pack(folder: &Path, out: Option<PathBuf>) -> Result<PathBuf, String> {
+    let raw = std::fs::read_to_string(folder.join(tango_mods::manifest::FILE_NAME))
+        .map_err(|e| format!("{}: {e}", folder.join(tango_mods::manifest::FILE_NAME).display()))?;
+    let manifest = Manifest::parse(&raw).map_err(|e| e.to_string())?;
+    let mut p = tango_mods::Package::new(manifest);
+    for change in &p.manifest.changes.clone() {
+        let name = match change {
+            Change::ReplaceFile {
+                from_package: Some(name),
+                ..
+            } => name,
+            Change::Bps { patch, .. } => patch,
+            _ => continue,
+        };
+        let data = std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        p.files.insert(name.clone(), data);
+    }
+    let readme = std::fs::read_to_string(folder.join(package::README)).ok();
+    let out = out.unwrap_or_else(|| {
+        folder
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(package::file_name(&p.manifest))
+    });
+    let mut buf = std::io::Cursor::new(Vec::new());
+    package::write(&p, readme.as_deref(), &mut buf).map_err(|e| e.to_string())?;
+    std::fs::write(&out, buf.into_inner()).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(out)
+}
+
+fn find_packages(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            find_packages(&path, out);
+        } else if path.extension().is_some_and(|e| e == package::EXTENSION) {
+            out.push(path);
+        }
+    }
+}
+
+fn index(folder: &Path) -> Result<Index, String> {
+    let mut paths = Vec::new();
+    find_packages(folder, &mut paths);
+    let mut index = Index::default();
+    for path in paths {
+        let raw = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (p, _) = package::read(std::io::Cursor::new(&raw)).map_err(|e| format!("{}: {e}", path.display()))?;
+        let rel = path
+            .strip_prefix(folder)
+            .unwrap()
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        println!("{} {} ({:?}) <- {rel}", p.manifest.name, p.manifest.version, p.manifest.kind);
+        let entry = Entry::describe(&p.manifest, rel, &raw);
+        index.insert(p.manifest.name.clone(), p.manifest.version.clone(), entry);
+    }
+    std::fs::write(folder.join(tango_mods::index::FILE_NAME), index.to_json()).map_err(|e| e.to_string())?;
+    Ok(index)
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("pack") if args.len() >= 2 => {
+            pack(Path::new(&args[1]), args.get(2).map(PathBuf::from)).map(|out| println!("wrote {}", out.display()))
+        }
+        Some("index") if args.len() == 2 => index(Path::new(&args[1])).map(|i| {
+            println!("wrote {} entries to index.json", i.entries().count());
+        }),
+        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | sango_mod index <folder>".into()),
+    };
+    if let Err(e) = result {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}

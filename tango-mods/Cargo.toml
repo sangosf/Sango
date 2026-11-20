@@ -15,9 +15,12 @@ publish = false
 bps.workspace = true
 semver.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 tango-patch.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+zip = { workspace = true, features = ["deflate"] }
 
 [lints]
 workspace = true

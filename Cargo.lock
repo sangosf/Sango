@@ -6319,9 +6319,12 @@ dependencies = [
  "bps",
  "semver",
  "serde",
+ "serde_json",
+ "sha2",
  "tango-patch",
  "thiserror 1.0.69",
  "toml 0.8.23",
+ "zip",
 ]
 
 [[package]]

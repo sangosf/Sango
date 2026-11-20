@@ -326,3 +326,45 @@ fn jp_sound_on_the_real_us_carts() {
         Err(Error::MissingSourceRom { .. })
     ));
 }
+
+#[test]
+fn a_package_round_trips_through_its_file_and_the_list_vouches_for_it() {
+    let p = with_file(patch("packed", &replace("a.bin", "data/new.bin")), "data/new.bin", vec![7; 100]);
+    let mut first = std::io::Cursor::new(Vec::new());
+    package::write(&p, Some("# hi"), &mut first).unwrap();
+    let mut second = std::io::Cursor::new(Vec::new());
+    package::write(&p, Some("# hi"), &mut second).unwrap();
+    let raw = first.into_inner();
+    assert_eq!(raw, second.into_inner(), "packing is reproducible");
+
+    let (back, readme) = package::read(std::io::Cursor::new(&raw)).unwrap();
+    assert_eq!(back.manifest, p.manifest);
+    assert_eq!(back.files, p.files);
+    assert_eq!(readme.as_deref(), Some("# hi"));
+    assert_eq!(package::file_name(&back.manifest), "packed-1.0.0.sangomod");
+
+    let entry = index::Entry::describe(&back.manifest, "packed-1.0.0.sangomod".into(), &raw);
+    entry.verify(&raw).unwrap();
+    entry.matches("packed", &semver::Version::new(1, 0, 0), &back.manifest).unwrap();
+    assert!(entry.verify(&raw[1..]).is_err());
+    assert!(entry.matches("other", &semver::Version::new(1, 0, 0), &back.manifest).is_err());
+
+    let mut list = index::Index::default();
+    list.insert("packed".into(), semver::Version::new(1, 0, 0), entry);
+    assert_eq!(index::Index::parse(&list.to_json()).unwrap(), list);
+
+    // A hand-written local list can leave the size and hash out.
+    let hand = r#"{"format": 1, "packages": {"packed": {"1.0.0": {
+        "kind": "patch", "title": "packed", "games": ["TEST_00"], "path": "packed-1.0.0.sangomod"}}}}"#;
+    let hand = index::Index::parse(hand).unwrap();
+    hand.entries().next().unwrap().2.verify(&raw).unwrap();
+}
+
+#[test]
+fn a_package_missing_a_file_it_names_is_refused() {
+    let p = patch("broken", &replace("a.bin", "gone.bin"));
+    assert!(matches!(
+        package::write(&p, None, std::io::Cursor::new(Vec::new())),
+        Err(Error::MissingPackageFile { .. })
+    ));
+}

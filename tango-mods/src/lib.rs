@@ -15,8 +15,10 @@
 pub mod apply;
 pub mod builtin;
 pub mod footprint;
+pub mod index;
 pub mod manifest;
 pub mod nds;
+pub mod package;
 
 pub use apply::{build, Built, Package};
 pub use manifest::{Change, Kind, Manifest, Netplay, RomTarget};

@@ -2,11 +2,24 @@
 //! packages exist, which a game can use, and applying a chosen stack to
 //! a clean ROM.
 //!
-//! Only the built-in packages exist so far. They carry no game data:
-//! whatever they need is read from the player's other imported ROMs.
+//! Packages come from three places, first one wins on a name+version:
+//!
+//! 1. the built-ins, which carry no game data (whatever they need is
+//!    read from the player's other imported ROMs);
+//! 2. the mod list ([`Source`]): Tango's patch `index.json`, Sango's
+//!    way — a local file or folder, or a URL whose list and packages
+//!    are fetched into `<data>/mods/remote`;
+//! 3. any other `.sangomod` dropped into `<data>/mods`.
+//!
+//! [`scan`] reads them all into the process-wide catalog the pickers,
+//! the netplay check and the ROM build consult.
 
+use crate::config::Config;
 use crate::rom::{GameRef, Scanner};
-use std::sync::OnceLock;
+use crate::storage::{Listing, Storage};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use tango_mods::index::{Entry, Index};
 pub use tango_mods::{Kind, Netplay, Package};
 
 /// One package version, the unit a selection, the wire and a replay
@@ -21,16 +34,266 @@ pub enum Error {
     Build(#[from] tango_mods::Error),
 }
 
-/// Every package this build knows.
-pub fn all() -> &'static [Package] {
-    static PACKAGES: OnceLock<Vec<Package>> = OnceLock::new();
-    PACKAGES.get_or_init(tango_mods::builtin::all)
+type Packages = Arc<Vec<Arc<Package>>>;
+
+static CATALOG: RwLock<Option<Packages>> = RwLock::new(None);
+
+fn builtins() -> Vec<Arc<Package>> {
+    tango_mods::builtin::all().into_iter().map(Arc::new).collect()
 }
 
-pub fn find(name: &str, version: &semver::Version) -> Option<&'static Package> {
+/// Every package available here: the built-ins until the first
+/// [`scan`], then whatever it found.
+pub fn all() -> Packages {
+    if let Some(packages) = CATALOG.read().unwrap().as_ref() {
+        return packages.clone();
+    }
+    let packages: Packages = Arc::new(builtins());
+    *CATALOG.write().unwrap() = Some(packages.clone());
+    packages
+}
+
+pub fn find(name: &str, version: &semver::Version) -> Option<Arc<Package>> {
     all()
         .iter()
         .find(|p| p.manifest.name == name && &p.manifest.version == version)
+        .cloned()
+}
+
+/// Where the mod list comes from, as the "Mod list" setting reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// An `index.json` on disk. Its entries' paths are relative to its
+    /// folder.
+    Local(PathBuf),
+    /// The URL of an `index.json`; packages are fetched relative to it.
+    Remote(String),
+}
+
+impl Source {
+    /// Blank: the local list in the data folder. `http(s)://…`: a URL,
+    /// with `/index.json` added unless it names a `.json` already.
+    /// Anything else: a path, to the list itself or to its folder.
+    pub fn from_setting(config: &Config) -> Source {
+        let raw = config.mod_list.trim();
+        if raw.is_empty() {
+            return Source::Local(config.mods_path().join(tango_mods::index::FILE_NAME));
+        }
+        if raw.starts_with("http://") || raw.starts_with("https://") {
+            let url = if raw.ends_with(".json") {
+                raw.to_owned()
+            } else {
+                format!("{}/{}", raw.trim_end_matches('/'), tango_mods::index::FILE_NAME)
+            };
+            return Source::Remote(url);
+        }
+        let path = PathBuf::from(raw);
+        if path.extension().is_some_and(|e| e == "json") {
+            Source::Local(path)
+        } else {
+            Source::Local(path.join(tango_mods::index::FILE_NAME))
+        }
+    }
+}
+
+/// Where a remote list and its packages are kept.
+fn remote_dir(config: &Config) -> PathBuf {
+    config.mods_path().join("remote")
+}
+
+/// Everything [`scan`] reads, for the listing the rescan gates on.
+pub fn scan_roots(config: &Config) -> Vec<PathBuf> {
+    let mut roots = vec![config.mods_path()];
+    if let Source::Local(list) = Source::from_setting(config) {
+        if let Some(dir) = list.parent().filter(|d| !d.starts_with(config.mods_path())) {
+            roots.push(dir.to_path_buf());
+        }
+    }
+    roots
+}
+
+/// Read one package file, checked against its list entry when it has
+/// one.
+fn read_package(
+    storage: &dyn Storage,
+    path: &Path,
+    listed: Option<(&str, &semver::Version, &Entry)>,
+) -> Result<Package, String> {
+    let raw = storage.read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some((_, _, entry)) = listed {
+        entry.verify(&raw).map_err(|e| e.to_string())?;
+    }
+    let (package, _) =
+        tango_mods::package::read(std::io::Cursor::new(&raw)).map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Some((name, version, entry)) = listed {
+        entry.matches(name, version, &package.manifest).map_err(|e| e.to_string())?;
+    }
+    Ok(package)
+}
+
+/// Rebuild the catalog from the built-ins, the mod list, and the loose
+/// packages in `listing` (a listing of [`scan_roots`]). Returns what
+/// went wrong along the way, one line each, for the log and the UI;
+/// a bad package is skipped, never fatal.
+pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut packages = builtins();
+    let push = |packages: &mut Vec<Arc<Package>>, p: Package| {
+        let dup = packages
+            .iter()
+            .any(|q| q.manifest.name == p.manifest.name && q.manifest.version == p.manifest.version);
+        if !dup {
+            packages.push(Arc::new(p));
+        }
+    };
+
+    // The list, and where its packages are.
+    let (list_path, base) = match Source::from_setting(config) {
+        Source::Local(path) => {
+            let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+            (path, base)
+        }
+        Source::Remote(_) => {
+            let dir = remote_dir(config);
+            (dir.join(tango_mods::index::FILE_NAME), dir)
+        }
+    };
+    if Source::from_setting(config) == Source::Local(config.mods_path().join(tango_mods::index::FILE_NAME))
+        && !storage.is_file(&list_path)
+    {
+        // The default local list: start one, so there's a file to add to.
+        let _ = storage.create_dir_all(&config.mods_path());
+        let _ = storage.write(&list_path, Index::default().to_json().as_bytes());
+    }
+    let mut listed_files = std::collections::HashSet::new();
+    match crate::storage::read_opt(storage, &list_path) {
+        Ok(Some(raw)) => match Index::parse(&String::from_utf8_lossy(&raw)) {
+            Ok(index) => {
+                let remote = matches!(Source::from_setting(config), Source::Remote(_));
+                for (name, version, entry) in index.entries() {
+                    let file = if remote {
+                        base.join(format!("{name}-{version}.{}", tango_mods::package::EXTENSION))
+                    } else {
+                        base.join(&entry.path)
+                    };
+                    listed_files.insert(file.clone());
+                    match read_package(storage, &file, Some((name, version, entry))) {
+                        Ok(p) => push(&mut packages, p),
+                        Err(e) => problems.push(e),
+                    }
+                }
+            }
+            Err(e) => problems.push(format!("{}: {e}", list_path.display())),
+        },
+        Ok(None) => problems.push(format!("{}: mod list not found", list_path.display())),
+        Err(e) => problems.push(format!("{}: {e}", list_path.display())),
+    }
+
+    // Loose packages anywhere under the mods folder.
+    for entry in listing.entries() {
+        let path = &entry.path;
+        if path.extension().is_none_or(|e| e != tango_mods::package::EXTENSION)
+            || listed_files.contains(path)
+            || !path.starts_with(config.mods_path())
+        {
+            continue;
+        }
+        match read_package(storage, path, None) {
+            Ok(p) => push(&mut packages, p),
+            Err(e) => problems.push(e),
+        }
+    }
+
+    for problem in &problems {
+        log::warn!("mods: {problem}");
+    }
+    log::info!("mods: {} packages ({} built in)", packages.len(), tango_mods::builtin::all().len());
+    *CATALOG.write().unwrap() = Some(Arc::new(packages));
+    problems
+}
+
+/// Bring a remote mod list up to date: the list (when it changed, by
+/// ETag) and every package it names that isn't here yet or no longer
+/// matches. Does nothing for a local list. Call [`scan`] after.
+pub async fn fetch_remote(
+    http: &dyn crate::http::Http,
+    storage: &dyn Storage,
+    config: &Config,
+) -> Result<(), String> {
+    let Source::Remote(url) = Source::from_setting(config) else {
+        return Ok(());
+    };
+    let dir = remote_dir(config);
+    storage.create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let list_path = dir.join(tango_mods::index::FILE_NAME);
+    let etag_path = dir.join("index.etag");
+    let etag = if storage.is_file(&list_path) {
+        crate::storage::read_opt(storage, &etag_path)
+            .ok()
+            .flatten()
+            .map(|raw| String::from_utf8_lossy(&raw).trim().to_owned())
+    } else {
+        None
+    };
+    let fetched = http
+        .get(crate::http::Request {
+            url: &url,
+            if_none_match: etag.as_deref(),
+            max_len: Some(16 * 1024 * 1024),
+            on_progress: None,
+        })
+        .await
+        .map_err(|e| format!("{url}: {e}"))?;
+    if let crate::http::Fetch::Body { etag, body } = fetched {
+        Index::parse(&String::from_utf8_lossy(&body)).map_err(|e| format!("{url}: {e}"))?;
+        crate::storage::write_atomic(storage, &list_path, &body).map_err(|e| e.to_string())?;
+        match etag {
+            Some(etag) => {
+                let _ = storage.write(&etag_path, etag.as_bytes());
+            }
+            None => {
+                let _ = storage.remove_file(&etag_path);
+            }
+        }
+    }
+
+    let raw = storage.read(&list_path).map_err(|e| e.to_string())?;
+    let index = Index::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
+    let base = url.rsplit_once('/').map_or(url.as_str(), |(base, _)| base);
+    for (name, version, entry) in index.entries() {
+        let file = dir.join(format!("{name}-{version}.{}", tango_mods::package::EXTENSION));
+        let current = crate::storage::read_opt(storage, &file)
+            .ok()
+            .flatten()
+            .is_some_and(|raw| entry.verify(&raw).is_ok());
+        if current {
+            continue;
+        }
+        let package_url = format!("{base}/{}", entry.path.trim_start_matches('/'));
+        let body = match http
+            .get(crate::http::Request {
+                url: &package_url,
+                if_none_match: None,
+                max_len: entry.size,
+                on_progress: None,
+            })
+            .await
+        {
+            Ok(crate::http::Fetch::Body { body, .. }) => body,
+            Ok(_) => continue,
+            Err(e) => {
+                log::warn!("mods: {package_url}: {e}");
+                continue;
+            }
+        };
+        if let Err(e) = entry.verify(&body) {
+            log::warn!("mods: {package_url}: {e}");
+            continue;
+        }
+        crate::storage::write_atomic(storage, &file, &body).map_err(|e| e.to_string())?;
+        log::info!("mods: fetched {name} {version}");
+    }
+    Ok(())
 }
 
 pub fn target(game: GameRef) -> tango_mods::RomTarget {
@@ -43,8 +306,8 @@ pub fn supports(package: &Package, game: GameRef) -> bool {
 }
 
 /// The packages `game` can use, Mods first, then by title.
-pub fn available_for(game: GameRef) -> Vec<&'static Package> {
-    let mut out: Vec<_> = all().iter().filter(|p| supports(p, game)).collect();
+pub fn available_for(game: GameRef) -> Vec<Arc<Package>> {
+    let mut out: Vec<_> = all().iter().filter(|p| supports(p, game)).cloned().collect();
     out.sort_by(|a, b| (a.manifest.kind, &a.manifest.title).cmp(&(b.manifest.kind, &b.manifest.title)));
     out
 }
@@ -82,6 +345,7 @@ pub fn apply(roms: &Scanner, game: GameRef, clean: Vec<u8>, mods: &[ModKey]) -> 
         let game = crate::game::find_by_rom_info(&t.code, t.revision)?;
         roms.read().get(&game).cloned()
     };
+    let stack: Vec<&Package> = stack.iter().map(|p| &**p).collect();
     Ok(tango_mods::build(clean, target(game), &stack, &other)?.rom)
 }
 
@@ -94,11 +358,12 @@ pub fn problem(game: GameRef, mods: &[ModKey]) -> Option<String> {
         let Some(p) = find(name, version) else {
             return Some(Error::Unknown(name.clone(), version.clone()).to_string());
         };
-        if !supports(p, game) {
+        if !supports(&p, game) {
             return Some(format!("{} doesn't support this version", p.manifest.title));
         }
         packages.push(p);
     }
+    let packages: Vec<&Package> = packages.iter().map(|p| &**p).collect();
     tango_mods::apply::order(&packages).err().map(|e| e.to_string())
 }
 
@@ -191,5 +456,90 @@ mod tests {
             version: semver::Version::new(1, 0, 0),
         });
         assert!(!catalog.compatibility_facts(&without, &stranger).matching_mods);
+    }
+
+    #[test]
+    fn the_mod_list_and_loose_packages_join_the_built_ins() {
+        use crate::storage::{Entry as FileEntry, Listing};
+        let storage = crate::test_support::Memory::default();
+        let mut config = crate::config::Config::default();
+        config.data_path = std::path::PathBuf::from("/data");
+
+        let pack = |name: &str| {
+            let raw = format!(
+                "format = 1
+kind = \"patch\"
+name = \"{name}\"
+version = \"1.0.0\"
+title = \"{name}\"
+games = [\"CRBE_00\"]
+[[changes]]
+type = \"edit\"
+file = \"arm9\"
+offset = 0
+bytes = \"00\"
+"
+            );
+            let package = Package::new(tango_mods::Manifest::parse(&raw).unwrap());
+            let mut out = std::io::Cursor::new(Vec::new());
+            tango_mods::package::write(&package, None, &mut out).unwrap();
+            (package, out.into_inner())
+        };
+        let (listed, listed_raw) = pack("listed");
+        let (_, loose_raw) = pack("loose");
+        let (_, tampered_raw) = pack("tampered");
+
+        // A local list in its own folder, as the setting can name.
+        let list_dir = std::path::PathBuf::from("/mylist");
+        storage.write(&list_dir.join("pkgs/listed-1.0.0.sangomod"), &listed_raw).unwrap();
+        storage.write(&list_dir.join("tampered-1.0.0.sangomod"), &tampered_raw).unwrap();
+        let mut index = Index::default();
+        index.insert(
+            "listed".into(),
+            semver::Version::new(1, 0, 0),
+            Entry::describe(&listed.manifest, "pkgs/listed-1.0.0.sangomod".into(), &listed_raw),
+        );
+        let mut wrong = Entry::describe(&listed.manifest, "tampered-1.0.0.sangomod".into(), &listed_raw);
+        wrong.title = "tampered".into();
+        index.insert("tampered".into(), semver::Version::new(1, 0, 0), wrong);
+        storage.write(&list_dir.join("index.json"), index.to_json().as_bytes()).unwrap();
+        storage.write(&config.mods_path().join("loose-1.0.0.sangomod"), &loose_raw).unwrap();
+        config.mod_list = "/mylist".into();
+        assert_eq!(Source::from_setting(&config), Source::Local(list_dir.join("index.json")));
+
+        let roots = scan_roots(&config);
+        let listing = Listing::new(
+            storage
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(p, _)| roots.iter().any(|r| p.starts_with(r)))
+                .map(|(path, data)| FileEntry {
+                    path: path.clone(),
+                    len: data.len() as u64,
+                    modified: None,
+                })
+                .collect(),
+        );
+        let problems = scan(&storage, &config, &listing);
+        let v = semver::Version::new(1, 0, 0);
+        assert!(find("listed", &v).is_some());
+        assert!(find("loose", &v).is_some());
+        assert!(find("sf3_jp_sound", &v).is_some(), "built-ins stay");
+        assert!(find("tampered", &v).is_none(), "a package that isn't what its list says is skipped");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+
+        // URL settings.
+        config.mod_list = "https://example.invalid/mods".into();
+        assert_eq!(
+            Source::from_setting(&config),
+            Source::Remote("https://example.invalid/mods/index.json".into())
+        );
+        config.mod_list = String::new();
+        assert_eq!(
+            Source::from_setting(&config),
+            Source::Local(config.mods_path().join("index.json"))
+        );
     }
 }

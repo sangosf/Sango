@@ -109,7 +109,7 @@ impl Selection {
         let game = self.game;
         self.mods.retain(|(name, version)| {
             game.zip(mods::find(name, version))
-                .is_some_and(|(g, p)| mods::supports(p, g))
+                .is_some_and(|(g, p)| mods::supports(&p, g))
         });
     }
 

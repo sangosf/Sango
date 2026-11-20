@@ -132,6 +132,28 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
             ],
         ),
         settings_group(
+            t!(lang, "settings-group-mods"),
+            vec![option_row::<Message>(
+                t!(lang, "settings-mod-list"),
+                row![
+                    text_input(
+                        &config.mods_path().join("index.json").to_string_lossy(),
+                        &config.mod_list
+                    )
+                    .on_input(Message::ModListChanged)
+                    .padding(STANDARD_PADDING)
+                    .width(Length::Fixed(380.0))
+                    .style(widgets::chunky_text_input),
+                    button(text(t!(lang, "settings-mod-list-reload")))
+                        .on_press(Message::ReloadModList)
+                        .padding(STANDARD_PADDING)
+                        .style(widgets::neutral),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            )],
+        ),
+        settings_group(
             t!(lang, "settings-group-other"),
             vec![option_row(
                 t!(lang, "settings-show-first-launch"),

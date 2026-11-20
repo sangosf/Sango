@@ -910,6 +910,7 @@ mod tests {
             "data_path": "/home/someone/Tango",
             "matchmaking_endpoint": "wss://example.invalid/mm",
             "patch_repo": "https://example.invalid/patches",
+            "mod_list": "",
             "enable_patch_autoupdate": false,
             "video_filter": "hq3x",
             "fractional_scaling": true,

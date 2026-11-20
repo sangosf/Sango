@@ -30,6 +30,10 @@ pub struct Config {
     pub data_path: std::path::PathBuf,
     pub matchmaking_endpoint: String,
     pub patch_repo: String,
+    /// Where Sango's mod list comes from (see `mods::Source`): blank for
+    /// the local list in the data folder, a path to a list or its
+    /// folder, or a URL.
+    pub mod_list: String,
 
     pub last_game: Option<(String, u8)>,
     /// Last selected game *family* (region-specific gamedb family string,
@@ -117,6 +121,7 @@ impl Default for Config {
             data_path,
             matchmaking_endpoint: default_matchmaking_endpoint(),
             patch_repo: default_patch_repo(),
+            mod_list: String::new(),
             last_game: None,
             last_family: None,
             last_save_per_family: std::collections::BTreeMap::new(),
@@ -152,6 +157,11 @@ impl Config {
         } else {
             self.patch_repo.clone()
         }
+    }
+    /// Sango's Mods and Patches: the local mod list, loose packages, and
+    /// a remote list's downloads.
+    pub fn mods_path(&self) -> std::path::PathBuf {
+        self.data_path.join("mods")
     }
     pub fn patches_path(&self) -> std::path::PathBuf {
         self.data_path.join("patches")

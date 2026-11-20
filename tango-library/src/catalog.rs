@@ -32,6 +32,7 @@ pub struct Listings {
     pub saves: Listing,
     pub patches: Listing,
     pub replays: Listing,
+    pub mods: Listing,
 }
 
 impl Catalog {
@@ -53,6 +54,7 @@ impl Catalog {
             saves: storage.list(&[config.saves_path()]).await,
             patches: storage.list(&patch::scan_roots(&config.patches_path())).await,
             replays: storage.list(&[config.replays_path()]).await,
+            mods: storage.list(&crate::mods::scan_roots(config)).await,
         }
     }
 
@@ -86,6 +88,7 @@ impl Catalog {
             }
         });
         let patches = start.elapsed() - roms - saves;
+        crate::mods::scan(storage, config, &listings.mods);
         log::debug!("rescan: roms {roms:.1?}, saves {saves:.1?}, patches {patches:.1?}");
     }
 

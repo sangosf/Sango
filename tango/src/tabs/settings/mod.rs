@@ -154,6 +154,10 @@ pub enum Message {
     /// `config.sf3_direct_input`; applies to matches started afterwards.
     ToggleSf3DirectInput(bool),
     PatchRepoChanged(String),
+    /// The Sango mod list setting (a path or a URL; blank = local).
+    ModListChanged(String),
+    /// Read the mod list again (fetching it first when it's a URL).
+    ReloadModList,
     /// "Change…" clicked next to the data folder. The App intercepts this
     /// (before `State::update`) to open an async folder picker, which comes
     /// back as `DataFolderPicked`.
@@ -238,6 +242,7 @@ pub enum ConfigChange {
     ShowOpponentSetup(bool),
     Sf3DirectInput(bool),
     PatchRepo(String),
+    ModList(String),
     /// New root data folder picked. The App points `config.data_path` at it,
     /// creates the standard subfolders, re-scans, and re-points the patch
     /// autoupdater.
@@ -283,6 +288,8 @@ pub enum Effect {
     PickDataFolder,
     /// Install the downloaded update, which exits the process on success.
     InstallUpdate,
+    /// Read the mod list again.
+    ReloadModList,
 }
 
 impl State {
@@ -294,6 +301,7 @@ impl State {
             Message::OpenUrl(url) => Some(Effect::OpenUrl(url)),
             Message::OpenDataFolderPicker => Some(Effect::PickDataFolder),
             Message::UpdateNow => Some(Effect::InstallUpdate),
+            Message::ReloadModList => Some(Effect::ReloadModList),
             msg => self.change(msg).map(Effect::Change),
         }
     }
@@ -331,8 +339,9 @@ impl State {
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
             Message::PatchRepoChanged(s) => Some(ConfigChange::PatchRepo(s)),
+            Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.
-            Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) => None,
+            Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) | Message::ReloadModList => None,
             Message::DataFolderPicked(Some(path)) => Some(ConfigChange::DataPath(path)),
             // Dialog dismissed — nothing to change.
             Message::DataFolderPicked(None) => None,

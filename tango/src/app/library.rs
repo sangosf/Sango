@@ -22,6 +22,13 @@ impl App {
         // listing to the second rather than walking that tree twice.
         iced::Task::perform(
             async move {
+                // A remote mod list is brought up to date first (a 304
+                // when nothing changed), so the scan reads it.
+                if let Err(e) =
+                    crate::library::mods::fetch_remote(crate::library::http(), crate::library::storage(), &config).await
+                {
+                    log::warn!("mod list fetch failed: {e}");
+                }
                 let listings = Catalog::list(crate::library::storage(), &config).await;
                 let replays = listings.replays.clone();
                 let _ = tokio::task::spawn_blocking(move || {
@@ -71,6 +78,13 @@ impl App {
                 // Enumerate here (cheap, metadata only), then read and
                 // parse on a blocking worker so the walk-and-parse of
                 // every ROM and save doesn't stall iced's update loop.
+                // A remote mod list is brought up to date first (a 304
+                // when nothing changed), so the scan reads it.
+                if let Err(e) =
+                    crate::library::mods::fetch_remote(crate::library::http(), crate::library::storage(), &config).await
+                {
+                    log::warn!("mod list fetch failed: {e}");
+                }
                 let listings = Catalog::list(crate::library::storage(), &config).await;
                 let _ =
                     tokio::task::spawn_blocking(move || scanners.rescan(crate::library::storage(), &config, &listings))

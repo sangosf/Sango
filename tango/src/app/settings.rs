@@ -12,6 +12,8 @@ impl App {
             None => return iced::Task::none(),
             Some(E::Change(change)) => change,
             Some(E::OpenUrl(url)) => return open_url(&url),
+            // A rescan reads the mod list, fetching a remote one first.
+            Some(E::ReloadModList) => return self.rescan_off_thread(RescanFollowup::Refresh),
             // Kicks the installer and exits the process on success.
             Some(E::InstallUpdate) => {
                 if crate::updater::AVAILABLE {
@@ -50,6 +52,7 @@ impl App {
             C::MatchmakingEndpoint(s) => self.config.matchmaking_endpoint = s,
             C::RelayMode(m) => self.config.relay_mode = m,
             C::PatchRepo(s) => self.config.patch_repo = s,
+            C::ModList(s) => self.config.mod_list = s,
             C::DataPath(path) => {
                 self.config.data_path = path;
                 // Make sure the standard subfolders exist in the new location
