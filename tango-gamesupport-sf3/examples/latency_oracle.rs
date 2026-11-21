@@ -901,6 +901,10 @@ fn main() {
                     *m.entry(opt(p.extra)).or_default() += 1;
                     m
                 });
+                let guarded = [0, 1].map(|c| pvp.link_guarded(link.console(c)));
+                println!(
+                    "{tag}: link checks guarded {guarded:?} (end of the rollback run)",
+                );
                 println!(
                     "{tag}: {} ticks, {} presses, extra {:?}, intervals {} / {}, overruns {:?}, det {det}, rollback {rb} ({} forced), {:.1?}",
                     live.inputs.len(),

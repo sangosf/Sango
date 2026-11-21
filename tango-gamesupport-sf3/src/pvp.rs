@@ -70,6 +70,16 @@ pub fn direct_input() -> bool {
     DIRECT_INPUT.load(Ordering::Relaxed)
 }
 
+/// Whether the feed passes the battle's link check while fighting
+/// ([`priming`]'s `link_check`). Always on in play; a test harness turns
+/// it off to show what a trip does without it.
+static LINK_GUARD: AtomicBool = AtomicBool::new(true);
+
+#[doc(hidden)]
+pub fn set_link_guard(on: bool) {
+    LINK_GUARD.store(on, Ordering::Relaxed);
+}
+
 /// What US Red Joker's registration closes over: the feed follows the
 /// setting.
 pub static US_RJ: Pvp = Pvp {
@@ -117,6 +127,13 @@ impl Pvp {
     pub fn feed_counts(&self, nds: &mut Nds) -> [u32; 6] {
         self.layout.feed_counts(nds)
     }
+
+    /// Link checks the feed passed while fighting that the game would
+    /// have failed, on one console. Zero with the feed off.
+    pub fn link_guarded(&self, nds: &mut Nds) -> u32 {
+        let stage = priming::layout_of(nds).unwrap_or(self.layout).ram.feed_stage;
+        nds.read32(stage + priming::feed::LINK_GUARDED)
+    }
 }
 
 impl tango_backend_melonds::GameSupport for Pvp {
@@ -126,7 +143,8 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 4: whole records, the frame gate open while fighting, the pair aligned.
     /// 5: a whole pair's step takes both players' pads read on that step.
     /// 6: a whole pair's live record follows the pad each console actually
-    ///    reads, also when its frame straddles a tick.
+    ///    reads, also when its frame straddles a tick; and the battle's link
+    ///    check passes while fighting (RJ US).
     fn sim_version(&self) -> u16 {
         if self.direct() {
             6
@@ -375,6 +393,13 @@ pub mod priming {
         /// frame is due on this vblank. The alignment makes a trailing
         /// console due a vblank early here. `None` as above.
         frame_pace: Option<u32>,
+        /// The battle's link check result test (`cmp r0, #0`, then `beq`
+        /// to the pass path): the check (`0x02024f4c`) fails at once when
+        /// DataSharing hands a set without one console (connected count
+        /// 1), which the open frame gate exposes, and the battle goes to
+        /// state 5 (link lost). The feed passes it while fighting. `None`
+        /// as above.
+        link_check: Option<Gate>,
     }
 
     /// The game's own variables in main RAM.
@@ -407,7 +432,7 @@ pub mod priming {
         /// The direct feed's staging ([`feed`]): one of the comm layer's
         /// per-console records the game never uses (it has eight, a
         /// Wave Battle uses the first two).
-        feed_stage: u32,
+        pub(super) feed_stage: u32,
         /// This console's wireless aid (0 the host), the comm layer's
         /// first byte: the slot its record goes in.
         comm_aid: u32,
@@ -442,6 +467,7 @@ pub mod priming {
             slot_fill:          Some(Gate { site: 0x0212_c8d4, guard: 0x0089_21ab, target: 0 }),
             frame_gate:         Some(0x0200_0cd6),
             frame_pace:         Some(0x0201_3a48),
+            link_check:         Some(Gate { site: 0x0203_17f8, guard: 0xd010_2800, target: 0 }),
         },
         ram: RAMOffsets {
             scene:              0x020f_8ca0,
@@ -498,6 +524,7 @@ pub mod priming {
             slot_fill:          None,
             frame_gate:         None,
             frame_pace:         None,
+            link_check:         None,
         },
         ram: RAMOffsets {
             scene:              0x020f_8c80,
@@ -554,6 +581,7 @@ pub mod priming {
             slot_fill:          None,
             frame_gate:         None,
             frame_pace:         None,
+            link_check:         None,
             match_end:          [(0x0212_78f8, 4), (0x0212_7650, 5)],
             pad_feed:           Gate { site: 0x0212_694c, guard: 0x4d25_b538, target: 0 },
         },
@@ -605,6 +633,7 @@ pub mod priming {
             slot_fill:          None,
             frame_gate:         None,
             frame_pace:         None,
+            link_check:         None,
             round_start:        0x0212_715a,
             round_outcome:      0x0212_746c,
             match_end:          [(0x0212_78d8, 4), (0x0212_7630, 5)],
@@ -1178,6 +1207,9 @@ pub mod priming {
         /// This console's last battle step: the tick (low half) and the
         /// stamp after it (high half).
         pub const STEP: u32 = 0xec;
+        /// Link checks the feed passed while fighting that the game would
+        /// have failed (`Layout::link_check`).
+        pub const LINK_GUARDED: u32 = 0xf0;
         /// The pad this console's main frame read for its next step: `u32
         /// stamp` (the step's live stamp, `OWN + 1`), `u16 pad`. Written at
         /// the pad refresh, whole pairs only.
@@ -1303,6 +1335,29 @@ pub mod priming {
                         nds.write16(stage + feed::READ + 4, pad);
                     }),
                 ));
+                if let Some(check) = self.code.link_check {
+                    traps.push((
+                        check.site,
+                        Box::new(move |nds: &mut Nds| {
+                            // While fighting the frame gate is open, so a
+                            // DataSharing set can come without one console
+                            // and the check would end the battle (state 5).
+                            // Both consoles run on the feed's records then,
+                            // so pass it; anywhere else the game's own check
+                            // stands.
+                            if !super::LINK_GUARD.load(std::sync::atomic::Ordering::Relaxed)
+                                || !check.resident(nds)
+                                || !self.fighting(nds)
+                                || nds.reg(0) == 0
+                            {
+                                return;
+                            }
+                            nds.set_reg(0, 0);
+                            let n = nds.read32(stage + feed::LINK_GUARDED);
+                            nds.write32(stage + feed::LINK_GUARDED, n.wrapping_add(1));
+                        }),
+                    ));
+                }
                 traps.push((
                     gate,
                     Box::new(move |nds: &mut Nds| {
