@@ -114,7 +114,18 @@ impl App {
     /// the edit session and its staged edits all carry across, as long
     /// as it's still the same save.
     fn refresh_loaded_for_mods(&mut self) -> bool {
-        if self.loaded_mods.as_slice() == self.loadout.mods() {
+        // Only the Mod: switching Patches leaves the editor as it is.
+        let mod_of = |stack: &[crate::library::mods::ModKey]| {
+            stack
+                .iter()
+                .find(|(name, version)| {
+                    crate::library::mods::find(name, version)
+                        .is_some_and(|p| p.manifest.kind == crate::library::mods::Kind::Mod)
+                })
+                .cloned()
+        };
+        if mod_of(&self.loaded_mods) == mod_of(self.loadout.mods()) {
+            self.loaded_mods = self.loadout.mods().to_vec();
             return false;
         }
         let previous = self.loaded.take();

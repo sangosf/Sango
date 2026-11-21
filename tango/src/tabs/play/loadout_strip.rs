@@ -12,7 +12,7 @@ use crate::i18n::t;
 use crate::library::Catalog;
 use crate::library::mods::{self, Kind, ModKey};
 use crate::library::{game, rom};
-use crate::ui::style::{TEXT_BODY, TEXT_CAPTION};
+use crate::ui::style::TEXT_CAPTION;
 use crate::ui::widgets;
 use iced::widget::{container, row, text};
 use iced::{Alignment, Element, Length};
@@ -911,11 +911,12 @@ fn patches_menu<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier) -> Ele
         }
     }
 
+    // The pick lists' own arrow, so this reads as one of them.
+    use iced::advanced::text::Renderer as _;
     let trigger = row![
-        text(label).size(TEXT_BODY).width(Length::Fill),
-        lucide_icons::Icon::ChevronDown
-            .widget()
-            .size(TEXT_BODY)
+        text(label).width(Length::Fill),
+        text(iced::Renderer::ARROW_DOWN_ICON.to_string())
+            .font(iced::Renderer::ICON_FONT)
             .style(widgets::primary_text_style),
     ]
     .spacing(8)

@@ -376,6 +376,7 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for MenuButton<'_, M> {
             item_padding: self.item_padding,
             width,
             keep_open: self.keep_open,
+            animate: !self.match_trigger,
             class: &self.menu_class,
             below: true,
         })))
@@ -398,6 +399,9 @@ struct MenuOverlay<'a, 'b: 'a, M> {
     hovered_option: &'a mut Option<usize>,
     is_open: &'a mut bool,
     keep_open: bool,
+    /// Play the unfolding entrance. Off for pick-list-shaped menus,
+    /// which open at once like a pick list does.
+    animate: bool,
     /// See [`MenuButton::on_toggle`] — a row press closes the pane
     /// from inside the overlay, and the host hears about it here.
     on_toggle: Option<&'a (dyn Fn(bool) -> M + 'a)>,
@@ -426,6 +430,9 @@ impl<M> MenuOverlay<'_, '_, M> {
     /// duration as the app-wide [`crate::anim`] entrances
     /// (EaseOutCubic over TRANSITION).
     fn entrance(&self, now: iced::time::Instant) -> f32 {
+        if !self.animate {
+            return 1.0;
+        }
         let t = (now.duration_since(self.opened_at).as_secs_f32() / crate::ui::anim::TRANSITION.as_secs_f32()).min(1.0);
         1.0 - (1.0 - t).powi(3)
     }
