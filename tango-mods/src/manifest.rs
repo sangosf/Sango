@@ -90,6 +90,41 @@ pub struct Manifest {
     pub games: Vec<RomTarget>,
     #[serde(default)]
     pub changes: Vec<Change>,
+    /// How the save viewer/editor shows the data of a ROM running this
+    /// package. Leaves the game itself alone.
+    #[serde(default, skip_serializing_if = "Display::is_default")]
+    pub display: Display,
+}
+
+/// `[display]`: settings for how Sango's save viewer/editor shows a ROM
+/// running the package.
+///
+/// ```toml
+/// [display]
+/// standard_letters = true
+/// ```
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Display {
+    /// Show the Japanese carts' full-width letters, digits and symbols
+    /// (Ａ, ｂ, １, ＋) and their wide space as the standard ones (A, b,
+    /// 1, +, space), so names written with them, like an English
+    /// translation's card names, read and search as plain text.
+    pub standard_letters: bool,
+}
+
+impl Display {
+    fn is_default(&self) -> bool {
+        *self == Display::default()
+    }
+
+    /// Both packages' settings: a setting is on when any package turns
+    /// it on.
+    pub fn merge(self, other: Display) -> Display {
+        Display {
+            standard_letters: self.standard_letters || other.standard_letters,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -236,11 +271,9 @@ impl Manifest {
                         }
                     }
                 }
-                Change::Bps { .. } => {
-                    if self.kind != Kind::Mod {
-                        return bad("whole-image BPS changes are for Mods only".into());
-                    }
-                }
+                // A Patch may carry one too: it then has to go on a plain
+                // cart, which apply::build checks.
+                Change::Bps { .. } => {}
             }
         }
         Ok(())

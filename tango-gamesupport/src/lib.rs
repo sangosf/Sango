@@ -191,7 +191,8 @@ pub struct Game {
     /// Build the ROM Assets for this game. `charset` overrides the
     /// per-game default character set; pass `None` for the default.
     /// `None` when this game has no save/ROM model.
-    pub load_rom_assets_fn: Option<fn(rom: &[u8], wram: &[u8], charset: Option<&[&str]>) -> BoxedAssets>,
+    pub load_rom_assets_fn:
+        Option<fn(rom: &[u8], wram: &[u8], charset: Option<&[&str]>, display: AssetDisplay) -> BoxedAssets>,
     /// How this game starts a match, plays on its own, and replays a
     /// recording — all on whatever emulator it runs, which nothing
     /// outside the game's own crate ever learns. Also how this build
@@ -232,8 +233,14 @@ impl Game {
         (self.parse_save_fn)(sram)
     }
 
-    pub fn load_rom_assets(&self, rom: &[u8], wram: &[u8], charset: Option<&[&str]>) -> Option<BoxedAssets> {
-        Some((self.load_rom_assets_fn?)(rom, wram, charset))
+    pub fn load_rom_assets(
+        &self,
+        rom: &[u8],
+        wram: &[u8],
+        charset: Option<&[&str]>,
+        display: AssetDisplay,
+    ) -> Option<BoxedAssets> {
+        Some((self.load_rom_assets_fn?)(rom, wram, charset, display))
     }
 
     /// Whether this game models its save beyond identifying it — false
@@ -374,4 +381,44 @@ pub fn detect(games: &[GameRef], rom: &mut Vec<u8>) -> Option<GameRef> {
         rom.truncate(trimmed_len);
     }
     None
+}
+
+/// How a ROM's text is shown in the save viewer/editor, as the packages
+/// it runs ask (a Sango Patch's `[display]`). Never changes the game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AssetDisplay {
+    /// Show full-width letters, digits and symbols (Ａ, ｂ, １, ＋) and the
+    /// wide space as the standard ones, so text written with them reads
+    /// and searches as plain text.
+    pub standard_letters: bool,
+}
+
+impl AssetDisplay {
+    /// `text` as this setting shows it.
+    pub fn apply(&self, text: String) -> String {
+        if !self.standard_letters {
+            return text;
+        }
+        text.chars()
+            .map(|c| match c as u32 {
+                0xff01..=0xff5e => char::from_u32(c as u32 - 0xff01 + 0x21).unwrap_or(c),
+                0x3000 => ' ',
+                _ => c,
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod asset_display_tests {
+    use super::AssetDisplay;
+
+    #[test]
+    fn standard_letters_turns_full_width_forms_plain() {
+        let on = AssetDisplay { standard_letters: true };
+        assert_eq!(on.apply("Ｐ．Ｃａｎｎｏｎ\u{3000}１＋".into()), "P.Cannon 1+");
+        // Kana and kanji stay as they are.
+        assert_eq!(on.apply("キャノン".into()), "キャノン");
+        assert_eq!(AssetDisplay::default().apply("Ｃａｎｎｏｎ".into()), "Ｃａｎｎｏｎ");
+    }
 }

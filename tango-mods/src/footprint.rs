@@ -104,10 +104,12 @@ pub fn diff(before: &Cart, after: &Cart) -> Vec<Touch> {
     }
     for region in before_regions.union(&after_regions) {
         let (Some(old), Some(new)) = (before.get(region), after.get(region)) else {
+            // Added or removed: that's the file table's change (above),
+            // and a new overlay moves no code already there.
             touches.push(Touch::Region {
                 region: region.clone(),
                 extent: Extent::Whole,
-                resizes: true,
+                resizes: false,
             });
             continue;
         };

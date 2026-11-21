@@ -64,6 +64,7 @@ impl Resolver<'_> {
             selection.save.clone().unwrap_or_default(),
             save,
             applied_patch,
+            crate::mods::display(selection.mods()),
         );
         let validation = prepared.validate();
         Ok(ResolvedLoadout {
@@ -88,13 +89,14 @@ impl Resolver<'_> {
     ) -> Result<tango_gamesupport::PreparedSave, rom::LoadError> {
         // The editor reads the ROM the match would run, Sango Mod and
         // Patches included, so a changed card shows changed.
-        let (rom, applied_patch) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch, mods) {
-            Ok(rom) => (rom, patch.map(|patch| self.applied_patch(game, patch))),
+        let (rom, applied_patch, display) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch, mods) {
+            Ok(rom) => (rom, patch.map(|patch| self.applied_patch(game, patch)), crate::mods::display(mods)),
             Err(e @ (rom::LoadError::Patch { .. } | rom::LoadError::Mods(_))) => {
                 log::warn!("{e} for {:?}; previewing the clean ROM", game.family_and_variant());
                 (
                     rom::load(self.storage, self.roms, &self.patches_path, game, None, &[])?,
                     None,
+                    tango_gamesupport::AssetDisplay::default(),
                 )
             }
             Err(e) => return Err(e),
@@ -105,6 +107,7 @@ impl Resolver<'_> {
             save_path,
             save,
             applied_patch,
+            display,
         ))
     }
 

@@ -1133,6 +1133,13 @@ pub struct BossRecord {
 
 impl Assets {
     pub fn new(offsets: &'static Offsets, rom: Vec<u8>) -> Self {
+        Self::new_with(offsets, rom, tango_gamesupport::AssetDisplay::default())
+    }
+
+    /// [`new`](Self::new), with the text shown as `display` asks (a
+    /// package's `[display]`, such as an English translation's names in
+    /// full-width letters shown as plain ones).
+    pub fn new_with(offsets: &'static Offsets, rom: Vec<u8>, display: tango_gamesupport::AssetDisplay) -> Self {
         let cart = nds::Cart::new(rom);
         let arm9 = Arm9 { rom: cart.rom() };
         let table = arm9.get(offsets.cards);
@@ -1177,7 +1184,7 @@ impl Assets {
             message_table(cart.file(file), index)
                 .unwrap_or_default()
                 .iter()
-                .map(|m| if offsets.japanese { decode_japanese(m) } else { decode(m) })
+                .map(|m| if offsets.japanese { display.apply(decode_japanese(m)) } else { decode(m) })
                 .collect::<Vec<_>>()
         };
         let marks = archive_entry(cart.file(offsets.marks.0), offsets.marks.1)

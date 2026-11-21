@@ -84,13 +84,22 @@ bytes = "01 20 70 47"
 
 Offsets are into the region as stored on the cart. Some overlays (and possibly the ARM9 binary) are stored compressed; edit those through `replace_file` with a rebuilt copy instead.
 
-**Whole-ROM BPS** (Mods only), for an existing ROM hack. Sango works out what it touched by comparing the cart before and after:
+**Whole-ROM BPS**, for an existing ROM hack. A Patch may carry one too, but it only fits the exact cart it was made from, so it has to be the lowest Patch, with no Mod. Sango works out what it touched by comparing the cart before and after:
 
 ```toml
 [[changes]]
 type = "bps"
 patch = "roms/CRBE_00.bps"
 games = ["CRBE_00"]
+```
+
+### Save editor display
+
+A `[display]` table changes how Sango's save viewer/editor shows a ROM running the package (the game itself is untouched):
+
+```toml
+[display]
+standard_letters = true   # show full-width letters and symbols (Ａ, ｂ, １, ＋) as standard ones, so names search as plain text
 ```
 
 ### 4. Netplay

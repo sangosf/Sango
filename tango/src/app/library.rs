@@ -114,7 +114,13 @@ impl App {
     /// the edit session and its staged edits all carry across, as long
     /// as it's still the same save.
     fn refresh_loaded_for_mods(&mut self) -> bool {
-        // Only the Mod: switching Patches leaves the editor as it is.
+        if self.loaded_mods.as_slice() == self.loadout.mods() {
+            return false;
+        }
+        // A Patch can change what the editor shows (a translation's
+        // names), so any change rebuilds it over the new ROM, keeping
+        // the tab and edit session. Only a Mod change plays the entrance;
+        // a Patch change swaps the data in place.
         let mod_of = |stack: &[crate::library::mods::ModKey]| {
             stack
                 .iter()
@@ -124,10 +130,7 @@ impl App {
                 })
                 .cloned()
         };
-        if mod_of(&self.loaded_mods) == mod_of(self.loadout.mods()) {
-            self.loaded_mods = self.loadout.mods().to_vec();
-            return false;
-        }
+        let mod_changed = mod_of(&self.loaded_mods) != mod_of(self.loadout.mods());
         let previous = self.loaded.take();
         self.refresh_loaded_inner();
         if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
@@ -135,7 +138,9 @@ impl App {
                 loaded.editor.adopt_session(previous, loaded);
                 // Play the entrance a fresh view plays, so the switch
                 // reads as a change even though the view stays put.
-                loaded.editor.restart_view_entrance(loaded.state.as_mut());
+                if mod_changed {
+                    loaded.editor.restart_view_entrance(loaded.state.as_mut());
+                }
             }
         }
         self.loaded_mods = self.loadout.mods().to_vec();

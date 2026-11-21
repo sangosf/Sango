@@ -310,7 +310,8 @@ games = [\"{GAME}\"]
     let bps_patch = format!(
         "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[[changes]]\ntype = \"bps\"\npatch = \"x.bps\"\n"
     );
-    assert!(Manifest::parse(&bps_patch).is_err());
+    // A Patch may carry a whole-ROM BPS (it then needs a plain cart).
+    assert!(Manifest::parse(&bps_patch).is_ok());
     let both_sources = format!(
         "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n[[changes]]\ntype = \"replace_file\"\nfile = \"a.bin\"\n"
     );

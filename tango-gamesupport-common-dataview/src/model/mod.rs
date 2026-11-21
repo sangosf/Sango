@@ -64,6 +64,7 @@ pub fn prepare(
     save_path: std::path::PathBuf,
     save: tango_gamesupport::BoxedSave,
     applied_patch: Option<AppliedPatch>,
+    display: tango_gamesupport::AssetDisplay,
 ) -> tango_gamesupport::PreparedSave {
     let save = crate::unwrap_save(save);
     let wram = save.as_raw_wram().into_owned();
@@ -74,7 +75,7 @@ pub fn prepare(
     // A netplay-only game has no ROM assets behind its save — bake from
     // empty ones, and the editor shell renders its empty state.
     let inner: Box<dyn crate::rom::Assets + Send + Sync> =
-        match game.load_rom_assets(rom, &wram, charset_owned.as_deref()) {
+        match game.load_rom_assets(rom, &wram, charset_owned.as_deref(), display) {
             Some(assets) => crate::unwrap_assets(assets),
             None => Box::new(crate::rom::EmptyAssets),
         };

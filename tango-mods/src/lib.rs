@@ -21,7 +21,7 @@ pub mod nds;
 pub mod package;
 
 pub use apply::{build, Built, Package};
-pub use manifest::{Change, Kind, Manifest, Netplay, RomTarget};
+pub use manifest::{Change, Display, Kind, Manifest, Netplay, RomTarget};
 pub use nds::{Cart, Region};
 
 #[cfg(test)]
@@ -57,4 +57,6 @@ pub enum Error {
     },
     #[error("{0}: bps patch failed: {1}")]
     Bps(String, String),
+    #[error("{0} patches the whole ROM, so it has to be the lowest Patch, with no Mod")]
+    BpsNeedsPlainRom(String),
 }

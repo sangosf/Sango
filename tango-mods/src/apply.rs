@@ -149,7 +149,14 @@ fn apply_one(
                 let patched = bps::Patch::decode(raw)
                     .map_err(|e| Error::Bps(label.clone(), e.to_string()))?
                     .apply(cart.rom())
-                    .map_err(|e| Error::Bps(label.clone(), e.to_string()))?;
+                    .map_err(|e| match e {
+                        // A whole-ROM patch only fits the exact cart it was
+                        // made from: as a Patch, the lowest one, with no Mod.
+                        bps::ApplyError::InvalidSourceChecksum(_) if package.manifest.kind == Kind::Patch => {
+                            Error::BpsNeedsPlainRom(label.clone())
+                        }
+                        e => Error::Bps(label.clone(), e.to_string()),
+                    })?;
                 let after = Cart::parse(patched)?;
                 touches.extend(footprint::diff(&cart, &after));
                 cart = after;

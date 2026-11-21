@@ -335,6 +335,18 @@ pub fn normalize(mods: Vec<ModKey>) -> Vec<ModKey> {
     out
 }
 
+/// How the save viewer/editor shows a ROM running `mods`: each
+/// package's `[display]`, merged.
+pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
+    let merged = mods
+        .iter()
+        .filter_map(|(name, version)| find(name, version))
+        .fold(tango_mods::Display::default(), |d, p| d.merge(p.manifest.display));
+    tango_gamesupport::AssetDisplay {
+        standard_letters: merged.standard_letters,
+    }
+}
+
 /// What the opponent's stack has to match, as Tango's netplay tags:
 /// an `isolated` package is itself at its version, a `group:NAME` one is
 /// the group, and a `vanilla` one is nothing. Two players pair when

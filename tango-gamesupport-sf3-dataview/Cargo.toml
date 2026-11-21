@@ -11,6 +11,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 crc32fast.workspace = true
 image = { workspace = true, features = ["png"] }
+tango-gamesupport = { path = "../tango-gamesupport" }
 tango-gamesupport-common-dataview = { path = "../tango-gamesupport-common-dataview" }
 
 [lints]
