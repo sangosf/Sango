@@ -9,11 +9,25 @@
 use crate::storage::{self, Storage};
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.tango.n1gp.net";
+/// Sango's own matchmaking server (`sango-matchmaking-server`).
+pub const DEFAULT_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.f-00.xyz";
+/// Tango's server, the default before Sango had its own. A config that
+/// still holds it never chose it, so it loads as the current default; any
+/// other address the user typed is kept as is.
+const TANGO_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.tango.n1gp.net";
 pub const DEFAULT_PATCH_REPO: &str = "https://patches.tango.n1gp.net";
 
 fn default_matchmaking_endpoint() -> String {
     DEFAULT_MATCHMAKING_ENDPOINT.to_string()
+}
+
+fn matchmaking_endpoint_from_disk<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let endpoint = String::deserialize(d)?;
+    Ok(if endpoint == TANGO_MATCHMAKING_ENDPOINT {
+        default_matchmaking_endpoint()
+    } else {
+        endpoint
+    })
 }
 
 fn default_patch_repo() -> String {
@@ -28,6 +42,7 @@ fn default_patch_repo() -> String {
 #[serde(default)]
 pub struct Config {
     pub data_path: std::path::PathBuf,
+    #[serde(deserialize_with = "matchmaking_endpoint_from_disk")]
     pub matchmaking_endpoint: String,
     pub patch_repo: String,
     /// Where Sango's mod list comes from (see `mods::Source`): blank for
@@ -317,5 +332,18 @@ mod tests {
         assert_eq!(config.last_family.as_deref(), Some("sf3"));
         assert!(config.favorite_patches.contains("exe6_pvp"));
         assert_eq!(config.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);
+    }
+
+    /// A config saved while Tango's server was the default moves to
+    /// Sango's; an address the user typed stays.
+    #[test]
+    fn the_old_default_matchmaking_endpoint_loads_as_the_new_one() {
+        let old: Config =
+            serde_json::from_value(serde_json::json!({ "matchmaking_endpoint": TANGO_MATCHMAKING_ENDPOINT })).unwrap();
+        assert_eq!(old.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);
+
+        let typed: Config =
+            serde_json::from_value(serde_json::json!({ "matchmaking_endpoint": "ws://localhost:8787" })).unwrap();
+        assert_eq!(typed.matchmaking_endpoint, "ws://localhost:8787");
     }
 }
