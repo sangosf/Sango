@@ -19,7 +19,7 @@
 //
 // Flow, per link code:
 //   1. Each socket gets a `Hello` with the ICE servers (STUN, and TURN when
-//      configured).
+//      configured and within its spending cap, see turn.ts).
 //   2. Each client sends `Start` with its offer. The first one waits as the
 //      offerer. The second is sent the offerer's SDP as an `Offer`.
 //   3. The second client sends an `Answer`, which goes to the offerer. The
@@ -28,20 +28,16 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { tango } from "./proto/signaling";
+import { STUN_ONLY, turnConfigured, type TurnSecrets } from "./turn";
+
+export { TurnBudget } from "./turn";
 
 const Packet = tango.signaling.Packet;
 const AbortReason = Packet.Abort.Reason;
 
 type IICEServer = tango.signaling.Packet.Hello.IICEServer;
 
-/// Secrets for Cloudflare's TURN service, set with `wrangler secret put` (or
-/// in `.dev.vars` locally). Without them only STUN is offered.
-interface TurnEnv {
-  CLOUDFLARE_TURN_SERVICE_ID?: string;
-  CLOUDFLARE_TURN_SERVICE_API_TOKEN?: string;
-}
-
-type ServerEnv = Env & TurnEnv;
+type ServerEnv = Env & TurnSecrets;
 
 interface Attachment {
   sessionId: string;
@@ -60,44 +56,17 @@ interface Attachment {
   peer?: string;
 }
 
-const DEFAULT_ICE_SERVERS: IICEServer[] = [
-  "stun:stun.l.google.com:19302",
-  "stun:stun1.l.google.com:19302",
-  "stun:stun2.l.google.com:19302",
-  "stun:stun3.l.google.com:19302",
-  "stun:stun4.l.google.com:19302",
-].map((uri) => ({ credential: null, username: null, urls: [uri] }));
-
-async function getICEServers(env: ServerEnv): Promise<IICEServer[]> {
-  if (!env.CLOUDFLARE_TURN_SERVICE_ID || !env.CLOUDFLARE_TURN_SERVICE_API_TOKEN) {
-    return DEFAULT_ICE_SERVERS;
+/// STUN always; TURN only through the budget (see turn.ts).
+async function getICEServers(env: ServerEnv, clientIp: string | null): Promise<IICEServer[]> {
+  if (!turnConfigured(env)) {
+    return STUN_ONLY;
   }
   try {
-    const resp = await fetch(
-      `https://rtc.live.cloudflare.com/v1/turn/keys/${env.CLOUDFLARE_TURN_SERVICE_ID}/credentials/generate`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.CLOUDFLARE_TURN_SERVICE_API_TOKEN}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ ttl: 86400 }),
-      },
-    );
-    if (!resp.ok) {
-      throw new Error(`TURN credentials generation error ${resp.status}: ${await resp.text()}`);
-    }
-    const data = (await resp.json()) as {
-      iceServers: { urls: string[]; credential?: string; username?: string };
-    };
-    return data.iceServers.urls.map((url) => ({
-      credential: url.startsWith("stun:") ? null : (data.iceServers.credential ?? null),
-      username: url.startsWith("stun:") ? null : (data.iceServers.username ?? null),
-      urls: [url],
-    }));
+    const budget = env.TURN_BUDGET.get(env.TURN_BUDGET.idFromName("global"));
+    return await budget.iceServers(clientIp);
   } catch (e) {
-    console.error("failed to request ICE servers:", e);
-    return DEFAULT_ICE_SERVERS;
+    console.error("failed to get ICE servers from the TURN budget:", e);
+    return STUN_ONLY;
   }
 }
 
@@ -155,7 +124,7 @@ export class MatchmakingSession extends DurableObject<ServerEnv> {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ sessionId } satisfies Attachment);
 
-    const iceServers = await getICEServers(this.env);
+    const iceServers = await getICEServers(this.env, request.headers.get("CF-Connecting-IP"));
     server.send(Packet.encode({ hello: { iceServers } }).finish());
 
     return new Response(null, { status: 101, webSocket: client });

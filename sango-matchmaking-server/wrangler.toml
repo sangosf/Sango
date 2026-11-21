@@ -10,14 +10,35 @@ routes = [
   { pattern = "matchmaking.f-00.xyz", custom_domain = true },
 ]
 
+# TURN spending cap (src/turn.ts). Secrets go in with `wrangler secret
+# put`: CLOUDFLARE_TURN_SERVICE_ID, CLOUDFLARE_TURN_SERVICE_API_TOKEN,
+# CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_ANALYTICS_API_TOKEN.
+[vars]
+# Relayed bytes allowed in any 31 days, in GB (Cloudflare's free
+# allowance is 1000 GB a month).
+TURN_LIMIT_GB = "900"
+# How long one set of TURN credentials stays valid.
+TURN_TTL_SECONDS = "14400"
+# TURN credentials one client address may get per hour.
+TURN_PER_IP_PER_HOUR = "20"
+
 # One Durable Object per link code (see `idFromName` in src/index.ts).
 [[durable_objects.bindings]]
 name = "MATCHMAKING"
 class_name = "MatchmakingSession"
 
+# A single instance that owns every TURN credential and the cap.
+[[durable_objects.bindings]]
+name = "TURN_BUDGET"
+class_name = "TurnBudget"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MatchmakingSession"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TurnBudget"]
 
 [observability.logs]
 enabled = true
