@@ -32,6 +32,8 @@
 //! state 5 = link lost, WH error, connected count) and, per step stamp,
 //! that both consoles agree on lanes, HP, battle state and +0x1c (RNG2 and
 //! the pacing counter are compared too; RNG2 is per console by design).
+//! ORACLE_MAX_TICKS makes a long case: it runs to that many ticks (or the
+//! match's end), pressing all along, instead of stopping after the presses.
 //!
 //! Writes `<prefix>_cases.csv`, `<prefix>_presses.csv` and a per-tick,
 //! per-console `<prefix>_ticks.csv`; prints a progress line every 10 s,
@@ -353,6 +355,8 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
     let mut press_n = 0u32;
     let mut last_press = 0u32;
     let settle: u32 = std::env::var("ORACLE_SETTLE").ok().and_then(|v| v.parse().ok()).unwrap_or(90);
+    let max_ticks: Option<u32> = std::env::var("ORACLE_MAX_TICKS").ok().and_then(|v| v.parse().ok());
+    let mut last_fight = 0u32;
 
     let mut t = 0u32;
     while t < total {
@@ -446,7 +450,7 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
                         k[0] |= keys::B;
                     }
                 }
-                if press_n >= cfg.presses && t > last_press + 40 {
+                if max_ticks.is_none() && press_n >= cfg.presses && t > last_press + 40 {
                     if !cfg.lr {
                         break;
                     }
@@ -473,7 +477,27 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
                         break;
                     }
                 }
-                if t > 6000 + if cfg.lr { 4000 } else { 0 } || (t > 2400 && fighting_since.is_none() && press_n == 0) {
+                // A long case (ORACLE_MAX_TICKS) runs until its cap or the
+                // match's end: no fighting for 3000 ticks after some.
+                if let Some(cap) = max_ticks {
+                    if t > 0 && out.fighting[t as usize - 1] {
+                        last_fight = t;
+                    }
+                    if t >= cap {
+                        println!("  long case: reached the {cap}-tick cap");
+                        break;
+                    }
+                    if press_n > 0 && t > last_fight + 3000 {
+                        let st: Vec<String> = (0..2)
+                            .map(|c| {
+                                let nds = link.console(c);
+                                format!("c{c} scene {:x} battle {} +0x14 {}", nds.read32(SCENE), nds.read8(BATTLE), nds.read8(BATTLE + 0x14))
+                            })
+                            .collect();
+                        println!("  long case: match over (last fighting t{last_fight}), {}", st.join(", "));
+                        break;
+                    }
+                } else if t > 6000 + if cfg.lr { 4000 } else { 0 } || (t > 2400 && fighting_since.is_none() && press_n == 0) {
                     eprintln!("case gave up at tick {t}: {} presses", out.presses.len());
                     break;
                 }

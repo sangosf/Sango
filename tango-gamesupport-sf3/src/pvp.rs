@@ -125,9 +125,11 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 3: the feed takes a trailing console's same-tick record.
     /// 4: whole records, the frame gate open while fighting, the pair aligned.
     /// 5: a whole pair's step takes both players' pads read on that step.
+    /// 6: a whole pair's live record follows the pad each console actually
+    ///    reads, also when its frame straddles a tick.
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            5
+            6
         } else {
             1
         }
@@ -1176,6 +1178,10 @@ pub mod priming {
         /// This console's last battle step: the tick (low half) and the
         /// stamp after it (high half).
         pub const STEP: u32 = 0xec;
+        /// The pad this console's main frame read for its next step: `u32
+        /// stamp` (the step's live stamp, `OWN + 1`), `u16 pad`. Written at
+        /// the pad refresh, whole pairs only.
+        pub const READ: u32 = 0xf4;
 
         pub fn record(aid: u32, i: u32) -> u32 {
             RECORDS + (aid * RECORD_DEPTH + i) * RECORD_SIZE
@@ -1278,6 +1284,23 @@ pub mod priming {
                             let whole = self.fighting(nds);
                             self.apply_frame(nds, own, whole, true);
                         }
+                    }),
+                ));
+                let refresh = self.code.pad_refresh_ret;
+                let held = ram.pressed - 2;
+                traps.push((
+                    refresh,
+                    Box::new(move |nds: &mut Nds| {
+                        // The main frame just read the pad its next battle
+                        // step acts on: note which and what, for the step
+                        // before the next tick (`stage_live`).
+                        if nds.read32(ram.scene) != scene_battle {
+                            return;
+                        }
+                        let own = nds.read32(stage + feed::OWN);
+                        nds.write32(stage + feed::READ, own.wrapping_add(1));
+                        let pad = (nds.read16(held) as u32 & GAME_PAD_MASK) as u16;
+                        nds.write16(stage + feed::READ + 4, pad);
                     }),
                 ));
                 traps.push((
@@ -1438,21 +1461,32 @@ pub mod priming {
                 }
                 // Due a frame at this tick's vblank (the pacing counter one
                 // short of the interval) and not held back by the alignment.
-                // A whole pair also counts a console overdue after a heavy
-                // frame (the counter past the interval's last vblank): it
-                // runs the frame at this tick's pacing check, and its
-                // step-`c` pad is this tick's (`choose`'s `ahead`).
-                let hold = nds.read32(lay.ram.feed_stage + feed::HOLD);
+                let stage = lay.ram.feed_stage;
+                let hold = nds.read32(stage + feed::HOLD);
                 let vblanks = nds.read8(lay.ram.scene + FRAME_VBLANKS);
-                let due = if whole {
-                    vblanks + 1 >= nds.read8(lay.ram.scene + FRAME_INTERVAL)
-                } else {
-                    vblanks == 1
-                };
-                let steps = (due || hold & feed::ADVANCE != 0) && hold & feed::HOLD_FRAMES == 0;
-                let stamp = nds.read32(lay.ram.feed_stage + feed::OWN).wrapping_add(1);
+                let stamp = nds.read32(stage + feed::OWN).wrapping_add(1);
                 let aid = (nds.read8(lay.ram.comm_aid) & 1) as u32;
-                let pad = (inputs[from].keys & GAME_PAD_MASK) as u16;
+                let mut pad = (inputs[from].keys & GAME_PAD_MASK) as u16;
+                let steps = if whole {
+                    // A whole pair also follows a main frame that straddles
+                    // the tick boundary. Its pacing check can pass at the
+                    // very end of a tick: then the frame reads its pad
+                    // either there (already noted: that pad stands) or at
+                    // the very start of this tick (the counter reads 0 with
+                    // no step in the last tick: this tick's pad). And a
+                    // console overdue after a heavy frame (the counter past
+                    // the interval's last vblank) runs its frame at this
+                    // tick's pacing check.
+                    let read = nds.read32(stage + feed::READ) == stamp;
+                    if read {
+                        pad = nds.read16(stage + feed::READ + 4);
+                    }
+                    let stepped_last = nds.read32(stage + feed::STEP) & 0xffff == nds.read32(stage + feed::TICKS) & 0xffff;
+                    let due = vblanks + 1 >= nds.read8(lay.ram.scene + FRAME_INTERVAL) || (vblanks == 0 && !stepped_last);
+                    read || ((due || hold & feed::ADVANCE != 0) && hold & feed::HOLD_FRAMES == 0)
+                } else {
+                    (vblanks == 1 || hold & feed::ADVANCE != 0) && hold & feed::HOLD_FRAMES == 0
+                };
                 for to in 0..2 {
                     let at = lays[to].ram.feed_stage + feed::live(aid);
                     let nds = link.console(to);
@@ -1833,8 +1867,8 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 1);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 5);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 5);
+        assert_eq!(super::US_RJ.sim_version(), 6);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 6);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 1);
     }
 }
