@@ -59,6 +59,9 @@ pub struct State {
     /// dropped one's address, and iced would keep the old stream —
     /// parked on the old Notify — instead of spinning up the new one.
     session_seq: u64,
+    /// At most one frame message waiting for the UI at a time (see
+    /// [`FrameGate`]), shared with the frame stream.
+    frame_gate: std::sync::Arc<FrameGate>,
     /// PvP-only: the two sides' loaded assets + save-view panel state
     /// for the in-match setup drawers — the presentation state the
     /// session engine deliberately doesn't carry. Set alongside
@@ -193,6 +196,7 @@ impl Default for State {
         Self {
             active: None,
             session_seq: 0,
+            frame_gate: Default::default(),
             pvp_panes: None,
             replay_path: None,
             results: None,
@@ -564,6 +568,8 @@ impl State {
                 self.settings.close();
             }
             Message::UpdateFramebuffer => {
+                // The frame stream may send the next one now.
+                self.frame_gate.handled();
                 // Keep the user's .sav current while they play — see
                 // `runtime::SaveBackup`. No-op for every other session kind.
                 self.autosave_singleplayer();
@@ -672,6 +678,7 @@ pub fn subscription(state: &State) -> iced::Subscription<Message> {
             FrameTag {
                 id: state.session_seq,
                 wake,
+                gate: state.frame_gate.clone(),
             },
             build_frame_stream,
         ));
@@ -718,6 +725,34 @@ pub fn subscription(state: &State) -> iced::Subscription<Message> {
 struct FrameTag {
     id: u64,
     wake: std::sync::Arc<tokio::sync::Notify>,
+    gate: std::sync::Arc<FrameGate>,
+}
+
+/// Keeps at most one [`Message::UpdateFramebuffer`] from the frame
+/// stream waiting for the UI. A session producing frames faster than the
+/// UI handles them (a replay at 2x) would otherwise keep the window's
+/// message queue from ever emptying, and Windows only paints a window
+/// whose queue is empty, so the picture froze while frames piled in. The
+/// handler reads the latest frame, so a wake that waits loses nothing.
+/// (A timer did this before: at most one message every 16 ms. Windows
+/// rounds its short sleeps up to ~15.6 ms, so a frame arriving early
+/// waited ~34 ms and the next one replaced it: about 1 frame in 9 was
+/// never shown at normal speed.)
+#[derive(Default)]
+struct FrameGate {
+    /// A frame message was sent and the UI hasn't handled it yet.
+    pending: std::sync::atomic::AtomicBool,
+    /// Signalled when it has.
+    done: tokio::sync::Notify,
+}
+
+impl FrameGate {
+    /// The UI handled a frame message.
+    fn handled(&self) {
+        if self.pending.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            self.done.notify_one();
+        }
+    }
 }
 
 impl std::hash::Hash for FrameTag {
@@ -727,27 +762,21 @@ impl std::hash::Hash for FrameTag {
 }
 
 fn build_frame_stream(tag: &FrameTag) -> impl futures::Stream<Item = Message> {
-    futures::stream::unfold((tag.wake.clone(), None), |(wake, last)| async move {
+    use std::sync::atomic::Ordering;
+    // A new stream (a new session) starts with nothing waiting: a message
+    // the old stream sent may never have been handled.
+    tag.gate.pending.store(false, Ordering::Release);
+    futures::stream::unfold((tag.wake.clone(), tag.gate.clone()), |(wake, gate)| async move {
         wake.notified().await;
-        // At most one a display refresh: a session producing frames
-        // faster than that (a replay at 2x) would otherwise keep the
-        // window's message queue from ever emptying, and Windows only
-        // paints a window whose queue is empty, so the picture froze
-        // while frames piled in. The frame read is the latest one, so a
-        // skipped wake loses nothing.
-        if let Some(last) = last {
-            let since = std::time::Instant::now().duration_since(last);
-            if since < MIN_FRAME_INTERVAL {
-                tokio::time::sleep(MIN_FRAME_INTERVAL - since).await;
-            }
+        // One message at a time ([`FrameGate`]). A stale `done` permit
+        // only loops once more.
+        while gate.pending.load(Ordering::Acquire) {
+            gate.done.notified().await;
         }
-        Some((Message::UpdateFramebuffer, (wake, Some(std::time::Instant::now()))))
+        gate.pending.store(true, Ordering::Release);
+        Some((Message::UpdateFramebuffer, (wake, gate)))
     })
 }
-
-/// The shortest gap between two frame messages: a 60 Hz refresh, a hair
-/// short so a session at its native ~59.8 fps is never held back.
-const MIN_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_micros(16_000);
 
 /// How long the cursor has to sit still before the floating
 /// controls slide away.
