@@ -102,6 +102,7 @@ pub struct Manifest {
 /// ```toml
 /// [display]
 /// standard_letters = true
+/// reload_editor = true
 /// ```
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(default, deny_unknown_fields)]
@@ -111,6 +112,13 @@ pub struct Display {
     /// 1, +, space), so names written with them, like an English
     /// translation's card names, read and search as plain text.
     pub standard_letters: bool,
+    /// Whether picking, dropping or changing this package reloads the
+    /// save viewer/editor's data (with the refresh animation), for a
+    /// package that changes what it shows: an English translation's
+    /// names, a Mod's card values. Left out, a Mod reloads and a Patch
+    /// doesn't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reload_editor: Option<bool>,
 }
 
 impl Display {
@@ -123,6 +131,10 @@ impl Display {
     pub fn merge(self, other: Display) -> Display {
         Display {
             standard_letters: self.standard_letters || other.standard_letters,
+            reload_editor: match (self.reload_editor, other.reload_editor) {
+                (Some(a), Some(b)) => Some(a || b),
+                (a, b) => a.or(b),
+            },
         }
     }
 }
@@ -280,6 +292,12 @@ impl Manifest {
     }
 
     /// `name version`, for messages.
+    /// Whether a change to this package reloads the save editor (see
+    /// [`Display::reload_editor`]).
+    pub fn reloads_editor(&self) -> bool {
+        self.display.reload_editor.unwrap_or(self.kind == Kind::Mod)
+    }
+
     pub fn label(&self) -> String {
         format!("{} {}", self.name, self.version)
     }

@@ -117,30 +117,28 @@ impl App {
         if self.loaded_mods.as_slice() == self.loadout.mods() {
             return false;
         }
-        // A Patch can change what the editor shows (a translation's
-        // names), so any change rebuilds it over the new ROM, keeping
-        // the tab and edit session. Only a Mod change plays the entrance;
-        // a Patch change swaps the data in place.
-        let mod_of = |stack: &[crate::library::mods::ModKey]| {
-            stack
-                .iter()
-                .find(|(name, version)| {
-                    crate::library::mods::find(name, version)
-                        .is_some_and(|p| p.manifest.kind == crate::library::mods::Kind::Mod)
-                })
-                .cloned()
-        };
-        let mod_changed = mod_of(&self.loaded_mods) != mod_of(self.loadout.mods());
+        // Reload only when a package picked, dropped or changed asks to
+        // (its manifest's `[display] reload_editor`; a Mod does unless it
+        // says otherwise): its data then shows, with the refresh
+        // animation, and the tab and edit session carry across. Other
+        // changes leave the editor as it is.
+        let old: std::collections::HashSet<_> = self.loaded_mods.iter().cloned().collect();
+        let new: std::collections::HashSet<_> = self.loadout.mods().iter().cloned().collect();
+        let reloads = old.symmetric_difference(&new).any(|(name, version)| {
+            crate::library::mods::find(name, version).is_some_and(|p| p.manifest.reloads_editor())
+        });
+        if !reloads {
+            self.loaded_mods = self.loadout.mods().to_vec();
+            return false;
+        }
         let previous = self.loaded.take();
         self.refresh_loaded_inner();
         if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
             if previous.game == loaded.game && previous.save_path == loaded.save_path {
                 loaded.editor.adopt_session(previous, loaded);
-                // Play the entrance a fresh view plays, so the switch
-                // reads as a change even though the view stays put.
-                if mod_changed {
-                    loaded.editor.restart_view_entrance(loaded.state.as_mut());
-                }
+                // The entrance a fresh view plays, so the reload reads as a
+                // change even though the view stays put.
+                loaded.editor.restart_view_entrance(loaded.state.as_mut());
             }
         }
         self.loaded_mods = self.loadout.mods().to_vec();

@@ -488,3 +488,19 @@ fn netplay_is_written_as_in_tango() {
     // Leaving it out is isolated, Tango's default.
     assert_eq!(patch("p", &edit("a.bin", 0, "01")).manifest.netplay, Netplay::Isolated);
 }
+
+#[test]
+fn reload_editor_defaults_to_mods_only() {
+    let p = patch("p", &edit("a.bin", 0, "01"));
+    assert!(!p.manifest.reloads_editor());
+    let with = |extra: &str| {
+        Manifest::parse(&format!(
+            "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n{}\n[display]\n{extra}\n",
+            edit("a.bin", 0, "01")
+        ))
+        .unwrap()
+    };
+    assert!(with("reload_editor = true").reloads_editor());
+    assert!(with("standard_letters = true").display.standard_letters);
+    assert!(Manifest::parse("format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"TEST_00\"]\n[display]\nnope = 1\n").is_err());
+}
