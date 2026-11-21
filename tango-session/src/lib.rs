@@ -100,6 +100,14 @@ pub mod diag {
     pub(crate) static FRAME_READ: AtomicU64 = AtomicU64::new(0);
     pub(crate) static FRAME_DRAWN_US: AtomicU64 = AtomicU64::new(0);
     pub(crate) static FRAME_DRAWN: AtomicU64 = AtomicU64::new(0);
+    /// The first window present that carried a newly drawn frame: when
+    /// its surface texture was acquired, its commands submitted and its
+    /// present returned, and that frame's count ([`FRAME_DRAWN`]).
+    pub(crate) static PRESENT_ACQUIRED_US: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static PRESENT_SUBMITTED_US: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static PRESENT_DONE_US: AtomicU64 = AtomicU64::new(0);
+    pub(crate) static PRESENT_FRAME: AtomicU64 = AtomicU64::new(0);
+    static PRESENT_CURRENT: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
     /// Host-side work for the replay viewer's timing log, per kind: 0 =
     /// reading the session's frames (the UI thread's frame message), 1 =
@@ -131,6 +139,26 @@ pub mod diag {
     pub fn note_drawn() {
         FRAME_DRAWN_US.store(now_us(), Ordering::Relaxed);
         FRAME_DRAWN.store(FRAME_READ.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+
+    /// Host side: a window present reached `stage` (0 texture acquired, 1
+    /// commands submitted, 2 present returned; iced_wgpu's
+    /// `present_hook`). The times of the first present after a new frame
+    /// was drawn are kept for the timing log.
+    pub fn note_present(stage: u8) {
+        let now = now_us();
+        match stage {
+            0 | 1 => PRESENT_CURRENT[stage as usize].store(now, Ordering::Relaxed),
+            _ => {
+                let frame = FRAME_DRAWN.load(Ordering::Relaxed);
+                if frame != PRESENT_FRAME.load(Ordering::Relaxed) {
+                    PRESENT_ACQUIRED_US.store(PRESENT_CURRENT[0].load(Ordering::Relaxed), Ordering::Relaxed);
+                    PRESENT_SUBMITTED_US.store(PRESENT_CURRENT[1].load(Ordering::Relaxed), Ordering::Relaxed);
+                    PRESENT_DONE_US.store(now, Ordering::Relaxed);
+                    PRESENT_FRAME.store(frame, Ordering::Release);
+                }
+            }
+        }
     }
 
     /// Wall-clock µs since the Unix epoch, so these times line up with

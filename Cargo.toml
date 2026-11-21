@@ -59,6 +59,7 @@ gamepad-facade = { git = "https://github.com/tangobattle/gamepad-facade", defaul
 getgud = { git = "https://github.com/tangobattle/getgud" }
 iced = { version = "0.14", features = ["tokio", "image-without-codecs", "markdown", "canvas", "advanced"] }
 iced_graphics = { version = "0.14", features = ["geometry"] }
+iced_wgpu = "0.14"
 iced_tiny_skia = { version = "0.14", features = ["geometry"] }
 image = { version = "0.25", default-features = false }
 indexmap = "2"
@@ -132,5 +133,8 @@ needless_lifetimes = "allow"
 # iced_graphics 0.14.0 with upstream's layer-merge fix (see the note in
 # vendor/iced_graphics/src/layer.rs): without it a dropdown opened over
 # a scrolling tab body is clipped to that body.
+# iced_wgpu 0.14.0 with a present hook (`present_hook`) for the latency
+# diagnostics: when each window frame is acquired, submitted, presented.
 [patch.crates-io]
 iced_graphics = { path = "vendor/iced_graphics" }
+iced_wgpu = { path = "vendor/iced_wgpu" }

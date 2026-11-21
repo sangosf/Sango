@@ -35,6 +35,8 @@ wgpu = { version = "27", default-features = false }
 image = { workspace = true, default-features = true }
 # Graphics primitives used by the desktop video renderer.
 iced_graphics.workspace = true
+# Its present hook times window presents for the latency diagnostics.
+iced_wgpu.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 semver.workspace = true

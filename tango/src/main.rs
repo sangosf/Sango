@@ -267,6 +267,11 @@ fn run_app() -> iced::Result {
     // Linux/Win is barely perceptible.
     // The VSync setting: taken here, when the window is made.
     let vsync = config::Config::load_or_create().vsync;
+    // Latency diagnostics (only with `sango-log.on` / SANGO_DIAG_DIR):
+    // timestamp each window present for the timing log.
+    if tango_session::diag::log_dir().is_some() {
+        let _ = iced_wgpu::present_hook::HOOK.set(tango_session::diag::note_present);
+    }
     let settings = iced::Settings {
         // Same constant the typographic scale + every markdown
         // Settings::with_text_size call uses, so the body text
