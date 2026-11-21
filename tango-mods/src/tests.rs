@@ -534,3 +534,42 @@ fn files_and_overlays_can_be_added() {
     );
     assert!(run(&[&bad]).is_err());
 }
+
+#[test]
+fn diff_turns_rom_edits_into_a_package_that_rebuilds_them() {
+    // An edited cart: two bytes of a.bin changed, dir/b.bin grown, a
+    // file added, made the way the app would.
+    let p = with_file(
+        with_file(
+            patch(
+                "src",
+                &format!("{}{}{}", edit("a.bin", 4, "01 02"), replace("dir/b.bin", "big"), "[[changes]]\ntype = \"add_file\"\nfile = \"dir/new.bin\"\nfrom_package = \"n\"\n"),
+            ),
+            "big",
+            vec![9; 0x400],
+        ),
+        "n",
+        vec![7; 5],
+    );
+    let edited = run(&[&p]).unwrap().rom;
+    let pair = diff::Pair {
+        target: target(GAME),
+        clean: test_rom(),
+        edited: edited.clone(),
+    };
+    let (made, report) = diff::package("made", std::slice::from_ref(&pair)).unwrap();
+    assert!(report.not_carried.is_empty());
+    let kinds: Vec<&str> = made
+        .manifest
+        .changes
+        .iter()
+        .map(|c| match c {
+            Change::AddFile { .. } => "add",
+            Change::ReplaceFile { .. } => "replace",
+            Change::Edit { .. } => "edit",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["add", "replace", "edit"]);
+    assert!(diff::check(&made, &[pair]).unwrap().is_empty());
+}

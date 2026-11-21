@@ -1,0 +1,273 @@
+//! Turning ROM edits into a package: compare a clean cart with an edited
+//! one, file by file, and write down each difference as a change Sango
+//! can apply.
+//!
+//! - a new file or overlay becomes `add_file` / `add_overlay`;
+//! - a region whose size changed, or with many bytes changed, becomes a
+//!   `replace_file` with the edited copy;
+//! - a region with a few bytes changed becomes `edit`s, each checked
+//!   against the clean bytes first.
+//!
+//! Several versions can go in one package: a file that comes out the same
+//! in every version is stored once and changed in all of them, the rest
+//! per version with a `games` filter. What the diff can't carry is
+//! refused or reported: a removed file, and changes outside the named
+//! regions (the header, the banner).
+
+use crate::apply::Package;
+use crate::manifest::{Change, Display, Kind, Manifest, Netplay, RomTarget, FORMAT};
+use crate::nds::{Cart, Region};
+use crate::Error;
+use std::collections::BTreeMap;
+
+/// Changed bytes closer than this go in one edit.
+const MERGE_GAP: usize = 8;
+/// A region with more changed bytes than this (or more than half of it)
+/// is replaced whole instead of edited.
+const MAX_EDIT_BYTES: usize = 4096;
+
+/// One version's ROMs.
+pub struct Pair {
+    pub target: RomTarget,
+    pub clean: Vec<u8>,
+    pub edited: Vec<u8>,
+}
+
+/// What the diff found, beyond the package.
+#[derive(Default)]
+pub struct Report {
+    /// Differences the package can't carry, which the edited ROM has but
+    /// the package won't reproduce (header and banner fields).
+    pub not_carried: Vec<String>,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+}
+
+/// A path inside the package for `region`'s new contents.
+fn package_path(region: &Region, version: Option<RomTarget>) -> String {
+    let name = match region {
+        Region::Arm9 => "arm9.bin".to_owned(),
+        Region::Arm7 => "arm7.bin".to_owned(),
+        Region::Overlay(id) => format!("overlay_{id}.bin"),
+        Region::File(path) => path.clone(),
+    };
+    match version {
+        Some(t) => format!("files/{t}/{name}"),
+        None => format!("files/{name}"),
+    }
+}
+
+/// One version's changes, before they're merged across versions.
+enum Found {
+    Add(Region, Vec<u8>, Option<[u32; 8]>),
+    Replace(Region, Vec<u8>),
+    Edits(Region, Vec<(usize, Vec<u8>, Vec<u8>)>),
+}
+
+fn find(pair: &Pair, report: &mut Report) -> Result<Vec<Found>, Error> {
+    let before = Cart::parse(pair.clean.clone())?;
+    let after = Cart::parse(pair.edited.clone())?;
+    let mut found = Vec::new();
+    let old: std::collections::BTreeSet<Region> = before.regions().collect();
+    let new: std::collections::BTreeSet<Region> = after.regions().collect();
+    if let Some(gone) = old.difference(&new).next() {
+        return Err(Error::Invalid(format!(
+            "{}: the edited ROM has no {gone}; removing files isn't supported",
+            pair.target
+        )));
+    }
+    // New regions first: adds go on before anything is edited.
+    for region in new.difference(&old) {
+        let data = after.get(region).unwrap_or_default().to_vec();
+        let entry = match region {
+            Region::Overlay(id) => Some(
+                after
+                    .overlay_entry(*id)
+                    .ok_or_else(|| Error::BadRom(format!("no table entry for overlay {id}")))?,
+            ),
+            Region::Arm9 | Region::Arm7 => {
+                return Err(Error::Invalid(format!("{}: the clean ROM has no {region}", pair.target)))
+            }
+            Region::File(_) => None,
+        };
+        found.push(Found::Add(region.clone(), data, entry));
+    }
+    for region in old.intersection(&new) {
+        let (a, b) = (before.get(region).unwrap_or_default(), after.get(region).unwrap_or_default());
+        if a == b {
+            continue;
+        }
+        if a.len() != b.len() {
+            found.push(Found::Replace(region.clone(), b.to_vec()));
+            continue;
+        }
+        let changed: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+        if changed.len() > MAX_EDIT_BYTES || changed.len() * 2 > a.len() {
+            found.push(Found::Replace(region.clone(), b.to_vec()));
+            continue;
+        }
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        for i in changed {
+            match runs.last_mut() {
+                Some(run) if i - run.1 <= MERGE_GAP => run.1 = i,
+                _ => runs.push((i, i)),
+            }
+        }
+        found.push(Found::Edits(
+            region.clone(),
+            runs.into_iter()
+                .map(|(s, e)| (s, a[s..=e].to_vec(), b[s..=e].to_vec()))
+                .collect(),
+        ));
+    }
+    // Overlays already there whose table entry changed (load address and
+    // the like) can't be carried.
+    for id in before.regions().filter_map(|r| match r {
+        Region::Overlay(id) => Some(id),
+        _ => None,
+    }) {
+        let (x, y) = (before.overlay_entry(id), after.overlay_entry(id));
+        if let (Some(x), Some(y)) = (x, y) {
+            // The file id and stored size follow from the layout; the rest
+            // is what the game loads the overlay with.
+            if x[1] != y[1] || x[3] != y[3] || x[4] != y[4] || x[5] != y[5] {
+                report.not_carried.push(format!(
+                    "{}: overlay {id}'s table entry changed (load address, bss or init)",
+                    pair.target
+                ));
+            }
+        }
+    }
+    // The header's game fields and the banner.
+    if pair.clean.get(..0x20) != pair.edited.get(..0x20) {
+        report.not_carried.push(format!("{}: the header's title or game code changed", pair.target));
+    }
+    if before.banner() != after.banner() {
+        report.not_carried.push(format!("{}: the banner (menu icon and title) changed", pair.target));
+    }
+    Ok(found)
+}
+
+/// A package (kind Patch, isolated, named `name`) that turns each pair's
+/// clean ROM into its edited one, with a report of what it can't carry.
+pub fn package(name: &str, pairs: &[Pair]) -> Result<(Package, Report), Error> {
+    let mut report = Report::default();
+    let mut per_version: Vec<(RomTarget, Vec<Found>)> = Vec::new();
+    for pair in pairs {
+        per_version.push((pair.target, find(pair, &mut report)?));
+    }
+    let games: Vec<RomTarget> = pairs.iter().map(|p| p.target).collect();
+    let all = |t: &[RomTarget]| t.len() == games.len();
+
+    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut adds = Vec::new();
+    let mut replaces = Vec::new();
+    let mut edits = Vec::new();
+
+    // Whole-file contents (adds and replaces), shared where every version
+    // has the same bytes.
+    let mut contents: BTreeMap<(u8, Region), Vec<(RomTarget, Vec<u8>, Option<[u32; 8]>)>> = BTreeMap::new();
+    for (t, found) in &per_version {
+        for f in found {
+            match f {
+                Found::Add(r, d, e) => contents.entry((0, r.clone())).or_default().push((*t, d.clone(), *e)),
+                Found::Replace(r, d) => contents.entry((1, r.clone())).or_default().push((*t, d.clone(), None)),
+                Found::Edits(r, runs) => {
+                    for (offset, original, bytes) in runs {
+                        edits.push(Change::Edit {
+                            file: r.to_string(),
+                            offset: *offset as u32,
+                            original: Some(hex(original)),
+                            original_sha256: None,
+                            bytes: hex(bytes),
+                            games: (games.len() > 1).then(|| vec![*t]),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    for ((kind, region), versions) in contents {
+        let targets: Vec<RomTarget> = versions.iter().map(|v| v.0).collect();
+        let same = versions.windows(2).all(|w| w[0].1 == w[1].1 && w[0].2 == w[1].2);
+        let groups: Vec<(Option<Vec<RomTarget>>, &Vec<u8>, Option<[u32; 8]>, Option<RomTarget>)> =
+            if same && (all(&targets) || versions.len() == 1) {
+                let filter = (!all(&targets)).then(|| targets.clone());
+                vec![(filter, &versions[0].1, versions[0].2, None)]
+            } else {
+                versions.iter().map(|v| (Some(vec![v.0]), &v.1, v.2, Some(v.0))).collect()
+            };
+        for (filter, data, entry, version) in groups {
+            let filter = filter.filter(|_| games.len() > 1);
+            let path = package_path(&region, version.filter(|_| games.len() > 1));
+            files.insert(path.clone(), data.clone());
+            match (kind, &region) {
+                (0, Region::Overlay(id)) => {
+                    let e = entry.unwrap_or_default();
+                    adds.push(Change::AddOverlay {
+                        overlay: *id,
+                        from_package: path,
+                        ram_address: e[1],
+                        bss_size: e[3],
+                        static_init_start: e[4],
+                        static_init_end: e[5],
+                        flags: e[7],
+                        games: filter,
+                    });
+                }
+                (0, region) => adds.push(Change::AddFile {
+                    file: region.to_string(),
+                    from_package: path,
+                    games: filter,
+                }),
+                _ => replaces.push(Change::ReplaceFile {
+                    file: region.to_string(),
+                    from_rom: None,
+                    from_package: Some(path),
+                    games: filter,
+                }),
+            }
+        }
+    }
+    // Files before overlays, both in the order they'd be numbered.
+    adds.sort_by_key(|c| matches!(c, Change::AddOverlay { .. }));
+
+    let manifest = Manifest {
+        format: FORMAT,
+        kind: Kind::Patch,
+        name: name.to_owned(),
+        version: semver::Version::new(1, 0, 0),
+        title: name.to_owned(),
+        description: String::new(),
+        authors: Vec::new(),
+        source: None,
+        netplay: Netplay::Isolated,
+        games,
+        changes: adds.into_iter().chain(replaces).chain(edits).collect(),
+        display: Display::default(),
+    };
+    manifest.validate()?;
+    let mut package = Package::new(manifest);
+    package.files = files;
+    Ok((package, report))
+}
+
+/// Does `package` turn each pair's clean ROM into one whose every region
+/// matches the edited ROM? The list of regions that don't, empty when
+/// it does.
+pub fn check(package: &Package, pairs: &[Pair]) -> Result<Vec<String>, Error> {
+    let mut wrong = Vec::new();
+    for pair in pairs {
+        let built = crate::build(pair.clean.clone(), pair.target, &[package], &|_| None)?;
+        let got = Cart::parse(built.rom)?;
+        let want = Cart::parse(pair.edited.clone())?;
+        for region in want.regions() {
+            if got.get(&region) != want.get(&region) {
+                wrong.push(format!("{}: {region}", pair.target));
+            }
+        }
+    }
+    Ok(wrong)
+}

@@ -14,6 +14,7 @@
 
 pub mod apply;
 pub mod builtin;
+pub mod diff;
 pub mod footprint;
 pub mod index;
 pub mod manifest;

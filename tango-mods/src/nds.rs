@@ -265,6 +265,23 @@ impl Cart {
         self.block(region).map(|b| &self.rom[b.start..b.start + b.len])
     }
 
+    /// Overlay `id`'s table entry: its eight words (id, load address,
+    /// size, bss size, static init start and end, file id, flags).
+    pub fn overlay_entry(&self, id: u32) -> Option<[u32; 8]> {
+        let ovt = word(&self.rom, OVT9_OFFSET).ok()?;
+        let count = word(&self.rom, OVT9_LEN).ok()? / OVERLAY_ENTRY;
+        (0..count)
+            .map(|n| ovt + n * OVERLAY_ENTRY)
+            .find(|&e| word(&self.rom, e).ok() == Some(id as usize))
+            .map(|e| std::array::from_fn(|k| word(&self.rom, e + 4 * k).unwrap_or(0) as u32))
+    }
+
+    /// The banner (menu icon and title), when the cart has one.
+    pub fn banner(&self) -> Option<&[u8]> {
+        let at = word(&self.rom, BANNER_OFFSET).ok().filter(|&a| a != 0)?;
+        self.rom.get(at..at + banner_len(&self.rom, at).ok()?)
+    }
+
     /// Every region on the cart, in name order.
     pub fn regions(&self) -> impl Iterator<Item = Region> + '_ {
         [Region::Arm9, Region::Arm7]

@@ -4,6 +4,29 @@ A **Mod** is a big change to many parts of the game. A **Patch** is a small fix 
 
 Every package is one version of one Mod or Patch, packed as a `.sangomod` file: a zip of a `sango.toml` manifest, an optional `README.md`, and any files its changes name. A package says *what* it changes by name (a file, an overlay, the ARM9 binary), never by position in the ROM. Sango rebuilds the cart around those changes, so two packages work together as long as they keep out of each other's way.
 
+## Making a Patch from your ROM edits
+
+If you've already edited a ROM (with any tool), Sango can write the package for you. Keep a clean copy of the ROM, then:
+
+```bash
+cargo run -q --release -p tango-mods --example sango_mod -- diff my_patch "$APPDATA/Sango/roms/ba_us.nds" my_edited_ba_us.nds
+```
+
+For a package covering several versions, give one clean/edited pair per version:
+
+```bash
+cargo run -q --release -p tango-mods --example sango_mod -- diff my_patch clean_rj.nds edited_rj.nds clean_ba.nds edited_ba.nds
+```
+
+It compares each clean ROM with your edited copy file by file and writes `my_patch/sango.toml` plus the files it needs:
+
+- a few changed bytes in a file become `edit`s, each checked against the clean bytes;
+- a file whose size changed, or with many bytes changed, becomes a `replace_file` with your copy;
+- a new file or overlay becomes `add_file` / `add_overlay`;
+- a file that comes out the same in every version is stored once.
+
+Then it checks the package rebuilds every file of your edited ROMs, and says what it couldn't carry over (a changed header title or banner). Open `sango.toml`, fill in the title, description, authors and netplay (and `kind = "mod"` for a big change), and pack it as in step 6 below. After more edits, run `diff` again: your settings are kept and only the changes are written again.
+
 ## Making a Patch from scratch
 
 All commands run from the `tango` folder of the Sango repo, with the build environment from the Sango repo's `docs/tango_sf3.md` set up (Git Bash, `source ../tools/env.sh` and its `CARGO_HOME`).

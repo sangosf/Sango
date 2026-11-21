@@ -21,6 +21,15 @@
 //!         Build a ROM with one package applied, as Sango would, to test
 //!         it outside the app. The other ROMs serve `from_rom` changes.
 //!
+//!     sango_mod diff <folder> <clean.nds> <edited.nds> [<clean.nds> <edited.nds> ...]
+//!         Make a package from your ROM edits: compare each clean ROM with
+//!         your edited copy, file by file, and write <folder>/sango.toml
+//!         and the files it needs. Give one pair per version the package
+//!         is for. Run it again after more edits: the title, description,
+//!         netplay and other settings you filled in are kept, only the
+//!         changes are written again. It then checks the package rebuilds
+//!         your edited ROMs, and says what it couldn't carry over.
+//!
 //! Point Sango's "Mod list" setting at that folder (or its index.json,
 //! or the URL it's served from) and the packages show up in the Mod and
 //! Patch pickers.
@@ -133,6 +142,117 @@ fn apply(package: &Path, rom: &Path, out: &Path, others: &[String]) -> Result<()
     Ok(())
 }
 
+fn diff(folder: &Path, roms: &[String]) -> Result<(), String> {
+    if roms.is_empty() || roms.len() % 2 != 0 {
+        return Err("diff takes pairs of ROMs: <clean.nds> <edited.nds> for each version".into());
+    }
+    let mut pairs = Vec::new();
+    for pair in roms.chunks(2) {
+        let clean = std::fs::read(&pair[0]).map_err(|e| format!("{}: {e}", pair[0]))?;
+        let edited = std::fs::read(&pair[1]).map_err(|e| format!("{}: {e}", pair[1]))?;
+        if clean.len() < 0x200 || edited.len() < 0x200 {
+            return Err("not a DS ROM".into());
+        }
+        if clean[0xc..0x10] != edited[0xc..0x10] {
+            return Err(format!("{} and {} are different games", pair[0], pair[1]));
+        }
+        // The clean ROM names the version: an edited one may carry a
+        // changed header.
+        pairs.push(tango_mods::diff::Pair {
+            target: target_of(&clean),
+            clean,
+            edited,
+        });
+    }
+    let folder_name = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "my_patch".into());
+    let mut name: String = folder_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '_' })
+        .collect();
+    if !name.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+        name = format!("p{name}");
+    }
+    let (mut package, report) = tango_mods::diff::package(&name, &pairs).map_err(|e| e.to_string())?;
+
+    // Keep what the author already filled in.
+    let toml_path = folder.join(tango_mods::manifest::FILE_NAME);
+    let kept = std::fs::read_to_string(&toml_path)
+        .ok()
+        .and_then(|raw| Manifest::parse(&raw).ok());
+    if let Some(old) = &kept {
+        let m = &mut package.manifest;
+        m.kind = old.kind;
+        m.name = old.name.clone();
+        m.version = old.version.clone();
+        m.title = old.title.clone();
+        m.description = old.description.clone();
+        m.authors = old.authors.clone();
+        m.source = old.source.clone();
+        m.netplay = old.netplay.clone();
+        m.display = old.display;
+    }
+    package.manifest.validate().map_err(|e| e.to_string())?;
+
+    // Check before writing anything.
+    let wrong = tango_mods::diff::check(&package, &pairs).map_err(|e| e.to_string())?;
+    if !wrong.is_empty() {
+        return Err(format!("the package wouldn't rebuild these: {}", wrong.join(", ")));
+    }
+
+    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    let files_dir = folder.join("files");
+    if files_dir.is_dir() {
+        std::fs::remove_dir_all(&files_dir).map_err(|e| e.to_string())?;
+    }
+    for (rel, data) in &package.files {
+        let path = folder.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let mut toml = String::new();
+    if kept.is_none() {
+        toml.push_str(
+            "# Made by `sango_mod diff`. Fill in title, description, authors and\n\
+             # netplay (\"isolated\": both players need it; \"vanilla\": plays the\n\
+             # unpatched game; \"group:NAME\"), set kind = \"mod\" for a big change,\n\
+             # then run `sango_mod pack` on this folder. Running diff again keeps\n\
+             # these settings and writes the changes again.\n\n",
+        );
+    }
+    toml.push_str(&package.manifest.to_toml().map_err(|e| e.to_string())?);
+    std::fs::write(&toml_path, toml).map_err(|e| e.to_string())?;
+    if !folder.join(package::README).exists() {
+        let readme = format!("# {}\n\nWhat this changes, and anything players should know.\n", package.manifest.title);
+        std::fs::write(folder.join(package::README), readme).map_err(|e| e.to_string())?;
+    }
+
+    // What it found.
+    let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
+    for c in &package.manifest.changes {
+        *counts
+            .entry(match c {
+                Change::AddFile { .. } => "file added",
+                Change::AddOverlay { .. } => "overlay added",
+                Change::ReplaceFile { .. } => "file replaced",
+                Change::Edit { .. } => "byte edit",
+                Change::Bps { .. } => "bps",
+            })
+            .or_default() += 1;
+    }
+    println!("wrote {}", toml_path.display());
+    for (what, n) in counts {
+        println!("  {n} x {what}");
+    }
+    println!("  checked: it rebuilds every file of your edited ROM{}", if pairs.len() > 1 { "s" } else { "" });
+    for warning in report.not_carried {
+        println!("  not carried over: {warning}");
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -144,8 +264,9 @@ fn main() {
         }),
         Some("apply") if args.len() >= 4 => apply(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), &args[4..]),
         Some("files") if args.len() == 2 => files(Path::new(&args[1])),
+        Some("diff") if args.len() >= 4 => diff(Path::new(&args[1]), &args[2..]),
         Some("extract") if args.len() == 4 => extract(Path::new(&args[1]), &args[2], Path::new(&args[3])),
-        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | apply <pkg> <rom> <out> [others] | files <rom.nds> | extract <rom.nds> <region> <out>".into()),
+        _ => Err("usage: sango_mod pack <folder> [out.sangomod] | index <folder> | apply <pkg> <rom> <out> [others] | files <rom.nds> | extract <rom.nds> <region> <out> | diff <folder> <clean.nds> <edited.nds> [...]".into()),
     };
     if let Err(e) = result {
         eprintln!("{e}");
