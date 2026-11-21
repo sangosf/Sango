@@ -50,11 +50,22 @@ pub fn order<'a>(stack: &[&'a Package]) -> Result<Vec<&'a Package>, Error> {
         }
     }
     let mut out: Vec<&Package> = mods.into_iter().copied().collect();
-    out.extend(stack.iter().filter(|p| p.manifest.kind == Kind::Patch).copied());
+    // Patches come in priority order, the first one winning; the one
+    // that wins goes on last.
+    out.extend(stack.iter().rev().filter(|p| p.manifest.kind == Kind::Patch).copied());
     Ok(out)
 }
 
 /// Apply `stack` to the clean image of `target`.
+///
+/// The Mod goes on first. The Patches follow in priority order, the
+/// first listed winning: where two of them (or a Patch and the Mod)
+/// change the same thing, the higher one's change is what stays. An
+/// edit's `original` bytes are checked against the cart as the Mod left
+/// it, before any Patch, so a Patch that overrides another still loads.
+/// Two clashes are never resolved by priority, because one package
+/// would break the other rather than replace it: a code resize next to
+/// another code change, and two packages adding or removing files.
 ///
 /// `roms` hands over the clean image of any other game the player has
 /// imported, for changes that take their contents from one.
@@ -68,17 +79,28 @@ pub fn build(
     let mut sources: HashMap<RomTarget, Option<Cart>> = HashMap::new();
     let mut rom = clean;
     let mut touched: Vec<(String, Vec<Touch>)> = Vec::new();
+    // The cart before the first Patch: what Patch edits check against.
+    let mut base: Option<Cart> = None;
 
     for package in stack {
         let label = package.manifest.label();
         if !package.manifest.games.contains(&target) {
             return Err(Error::NotForGame { package: label, target });
         }
-        let (next, touches) = apply_one(rom, target, package, &mut sources, roms)?;
+        if package.manifest.kind == Kind::Patch && base.is_none() {
+            base = Some(Cart::parse(rom.clone())?);
+        }
+        let (next, touches) = apply_one(rom, target, package, &mut sources, roms, base.as_ref())?;
         for (earlier, theirs) in &touched {
             for a in theirs {
                 for b in &touches {
-                    if let Some(why) = footprint::collides(a, b) {
+                    let why = footprint::collides(a, b);
+                    // The same thing changed twice: the later (higher
+                    // priority) package overrides, which is allowed.
+                    if let Some(footprint::Collision::SameRegion(_)) | None = why {
+                        continue;
+                    }
+                    if let Some(why) = why {
                         return Err(Error::Conflict {
                             first: earlier.clone(),
                             second: label,
@@ -100,6 +122,7 @@ fn apply_one(
     package: &Package,
     sources: &mut HashMap<RomTarget, Option<Cart>>,
     roms: &dyn Fn(RomTarget) -> Option<Vec<u8>>,
+    base: Option<&Cart>,
 ) -> Result<(Vec<u8>, Vec<Touch>), Error> {
     let label = package.manifest.label();
     let mut cart = Cart::parse(rom)?;
@@ -203,8 +226,15 @@ fn apply_one(
                         offset: *offset,
                     });
                 }
+                // What the edit expects is what the cart held before any
+                // Patch: a Patch below this one may have changed it.
+                let before: &[u8] = base
+                    .and_then(|b| b.get(&region))
+                    .and_then(|b| b.get(range.clone()))
+                    .unwrap_or(&data[range.clone()]);
+                let before = before.to_vec();
                 if let Some(original) = original {
-                    if data[range.clone()] != parse_hex(original)?[..] {
+                    if before[..] != parse_hex(original)?[..] {
                         return Err(Error::OriginalMismatch {
                             package: label.clone(),
                             region,
@@ -213,7 +243,7 @@ fn apply_one(
                     }
                 }
                 if let Some(hash) = original_sha256 {
-                    if crate::index::sha256_hex(&data[range.clone()]) != hash.to_ascii_lowercase() {
+                    if crate::index::sha256_hex(&before) != hash.to_ascii_lowercase() {
                         return Err(Error::OriginalMismatch {
                             package: label.clone(),
                             region,

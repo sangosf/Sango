@@ -174,20 +174,38 @@ fn edits_to_different_bytes_stack() {
 }
 
 #[test]
-fn overlapping_edits_collide() {
+fn overlapping_edits_go_by_priority() {
+    // `a` is listed first, so it wins where the two overlap.
     let a = patch("a", &edit("dir/b.bin", 0, "01 02"));
-    let b = patch("b", &edit("dir/b.bin", 1, "03"));
-    assert!(matches!(
-        run(&[&a, &b]),
-        Err(Error::Conflict { why: Collision::SameRegion(_), .. })
-    ));
+    let b = patch("b", &edit("dir/b.bin", 1, "03 04"));
+    let got = |stack: &[&Package]| {
+        let rom = run(stack).unwrap().rom;
+        Cart::parse(rom).unwrap().get(&file("dir/b.bin")).unwrap()[..3].to_vec()
+    };
+    assert_eq!(got(&[&a, &b]), [1, 2, 4]);
+    assert_eq!(got(&[&b, &a]), [1, 3, 4]);
 }
 
 #[test]
-fn a_replaced_file_collides_with_any_other_change_to_it() {
+fn an_overriding_edit_checks_its_original_against_the_cart_before_any_patch() {
+    let low = patch("low", &edit("dir/b.bin", 0, "01"));
+    let high = patch(
+        "high",
+        "[[changes]]\ntype = \"edit\"\nfile = \"dir/b.bin\"\noffset = 0\noriginal = \"bb\"\nbytes = \"02\"\n",
+    );
+    let rom = run(&[&high, &low]).unwrap().rom;
+    assert_eq!(Cart::parse(rom).unwrap().get(&file("dir/b.bin")).unwrap()[0], 2);
+}
+
+#[test]
+fn a_replaced_file_and_an_edit_to_it_go_by_priority() {
     let a = with_file(patch("a", &replace("a.bin", "x")), "x", vec![0; 4]);
     let b = patch("b", &edit("a.bin", 0, "01"));
-    assert!(matches!(run(&[&a, &b]), Err(Error::Conflict { .. })));
+    // The replacement listed first wins whole; listed second, the edit
+    // lands on top of it.
+    let first = |stack: &[&Package]| Cart::parse(run(stack).unwrap().rom).unwrap().get(&file("a.bin")).unwrap().to_vec();
+    assert_eq!(first(&[&a, &b]), [0, 0, 0, 0]);
+    assert_eq!(first(&[&b, &a]), [1, 0, 0, 0]);
 }
 
 #[test]

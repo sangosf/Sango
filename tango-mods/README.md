@@ -109,13 +109,14 @@ If you're not sure a change is safe as `vanilla`, test it: `headless_match` with
 
 ### 5. When packages clash
 
-Sango refuses a combination (and says why under the Play tab's game row) when:
+Patches are applied in the order set on the Play tab's **Patches Selection** screen, the top one winning: where two Patches (or a Patch and the Mod) change the same file or the same bytes, the higher one's change is what stays. An edit's `original` bytes are checked against the cart as the Mod left it, before any Patch, so a Patch still loads when another one below it changed those bytes.
 
-- two packages change the same file and either replaces it whole, or their edited bytes overlap;
+Two clashes can't be settled by order, and Sango refuses the combination (saying why on that screen):
+
 - one package resizes code (`arm9`, `arm7` or an overlay) and another changes any code, since a resize moves what comes after it in memory;
 - two packages both add or remove files.
 
-Resizing a plain data file clashes with nothing else.
+The order is part of what both players need to match in netplay.
 
 ### 6. Pack it and add it to your mod list
 

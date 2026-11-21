@@ -11,6 +11,7 @@
 
 pub mod loadout_strip;
 mod lobby;
+mod patches_screen;
 mod save_manage;
 
 pub use save_manage::SaveAction;
@@ -138,6 +139,8 @@ pub struct State {
     save_action_exit: SaveAction,
     /// Why the last Mods & Patches pick was refused, until the next one.
     mods_error: Option<String>,
+    /// The Patches Selection screen is showing in the save view's place.
+    patches_open: bool,
 }
 
 impl Default for State {
@@ -150,6 +153,7 @@ impl Default for State {
             save_form: crate::ui::anim::Transition::swap(false),
             save_action_exit: SaveAction::None,
             mods_error: None,
+            patches_open: false,
         }
     }
 }
@@ -248,6 +252,12 @@ pub enum Effect {
 }
 
 impl State {
+    /// Open or close the Patches Selection screen.
+    pub fn toggle_patches_screen(&mut self) {
+        self.patches_open = !self.patches_open;
+        self.mods_error = None;
+    }
+
     /// Record why a Mods & Patches pick was refused (`None` once one
     /// goes through).
     pub fn set_mods_error(&mut self, error: Option<String>) {
@@ -656,6 +666,10 @@ impl State {
                 );
             }
         }
+        // The Patches Selection screen takes the save view's place.
+        if self.patches_open && loadout.game().is_some() {
+            return patches_screen::view(loadout, lang, self.mods_error.clone()).map(Message::Loadout);
+        }
         // The picked DATA file of the save is empty: nothing to show.
         if loaded.is_none() {
             if let Some(files) = loadout_strip::data_files(loadout, scanners, config).filter(|f| !f.picked_reads()) {
@@ -690,7 +704,7 @@ impl State {
         // shape.
         let gate = move |m: loadout_strip::Message| if inert { Message::Noop } else { Message::Loadout(m) };
         let game_row: Element<'a, Message> =
-            loadout_strip::game_row(loadout, lang, scanners, config, downloads).map(gate);
+            loadout_strip::game_row(loadout, lang, scanners, config, downloads, self.patches_open).map(gate);
         // Why the last Mod or Patch pick was refused, or why the current
         // stack no longer builds.
         let mods_problem: Option<Element<'a, Message>> = self

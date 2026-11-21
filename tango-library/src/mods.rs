@@ -319,22 +319,28 @@ pub fn available_for(game: GameRef) -> Vec<Arc<Package>> {
     out
 }
 
-/// The canonical form of a stack: no duplicates, sorted by name. Load
-/// order is decided by [`tango_mods::apply::order`] (the Mod first), so
-/// two players naming the same packages in a different order are the
-/// same stack.
-pub fn normalize(mut mods: Vec<ModKey>) -> Vec<ModKey> {
-    mods.sort();
-    mods.dedup();
-    mods
+/// The canonical form of a stack: the Mod first, then the Patches in
+/// priority order (the first wins where two change the same thing), one
+/// version of each package. Order is part of the stack: two players
+/// with the same Patches in a different order run different games.
+pub fn normalize(mods: Vec<ModKey>) -> Vec<ModKey> {
+    let is_mod = |(name, version): &ModKey| find(name, version).is_some_and(|p| p.manifest.kind == Kind::Mod);
+    let mut seen = std::collections::HashSet::new();
+    let mut out: Vec<ModKey> = Vec::with_capacity(mods.len());
+    for key in mods.iter().filter(|k| is_mod(k)).chain(mods.iter().filter(|k| !is_mod(k))) {
+        if seen.insert(key.0.clone()) {
+            out.push(key.clone());
+        }
+    }
+    out
 }
 
 /// What the opponent's stack has to match, as Tango's netplay tags:
 /// an `isolated` package is itself at its version, a `group:NAME` one is
 /// the group, and a `vanilla` one is nothing. Two players pair when
-/// their sets are equal. An unknown package counts as isolated, so it
+/// their lists (in stack order) are equal. An unknown package counts as isolated, so it
 /// can't be waved through.
-pub fn tags(mods: &[ModKey]) -> std::collections::BTreeSet<String> {
+pub fn tags(mods: &[ModKey]) -> Vec<String> {
     mods.iter()
         .filter_map(|(name, version)| match find(name, version).map(|p| p.manifest.netplay.clone()) {
             Some(Netplay::Vanilla) => None,
@@ -438,11 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn stacks_compare_by_content_not_order() {
-        assert_eq!(
-            normalize(vec![key("b"), key("a"), key("b")]),
-            normalize(vec![key("a"), key("b")])
-        );
+    fn stacks_keep_their_order() {
+        // Order is kept (it's the Patches' priority); a second copy of
+        // a name goes.
+        assert_eq!(normalize(vec![key("b"), key("a"), key("b")]), vec![key("b"), key("a")]);
         assert!(tags(&[key("sf3_jp_sound")]).is_empty(), "vanilla");
         assert_eq!(tags(&[key("unknown")]).into_iter().collect::<Vec<_>>(), ["unknown@1.0.0"]);
     }

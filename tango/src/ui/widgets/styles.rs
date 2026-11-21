@@ -148,29 +148,3 @@ pub fn slim_progress_bar(theme: &Theme) -> iced::widget::progress_bar::Style {
         },
     }
 }
-
-/// A button dressed as a chunky pick list (same plate, border and
-/// open state), for dropdowns that aren't pick lists: the multi-select
-/// Patches menu.
-pub fn pick_list_button(theme: &Theme, status: iced::widget::button::Status) -> iced::widget::button::Style {
-    use iced::widget::button::Status as B;
-    use sweeten::widget::pick_list::Status as P;
-    let as_pick = match status {
-        B::Active | B::Disabled => P::Active,
-        B::Hovered => P::Hovered,
-        B::Pressed => P::Opened { is_hovered: true },
-    };
-    let style = tango_ui::widgets::chunky_pick_list(theme, as_pick);
-    let text = if status == B::Disabled {
-        iced::Color { a: 0.35, ..style.text_color }
-    } else {
-        style.text_color
-    };
-    iced::widget::button::Style {
-        background: Some(style.background),
-        text_color: text,
-        border: style.border,
-        shadow: iced::Shadow::default(),
-        snap: false,
-    }
-}

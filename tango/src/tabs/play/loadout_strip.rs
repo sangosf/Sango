@@ -40,6 +40,10 @@ pub enum Message {
     /// picker: the new stack, as with `ModsChanged`, and the Tango patch
     /// goes, since the picker holds one patch.
     SangoPatchPicked(Vec<crate::library::mods::ModKey>),
+    /// Open or close the Patches Selection screen.
+    PatchesScreenToggled,
+    /// A gesture that changes nothing (a drag that wasn't a drop).
+    Nothing,
 }
 
 /// Side-effects bubble-up, mirroring the tab modules' convention:
@@ -58,6 +62,8 @@ pub enum Effect {
     RetryDownload,
     /// Stop the download the play strip is reporting on.
     CancelDownload,
+    /// Open or close the Patches Selection screen.
+    TogglePatchesScreen,
 }
 
 /// Apply a strip message to the selection.
@@ -77,6 +83,8 @@ pub fn update(selection: &mut Selection, msg: Message, scanners: &Catalog, confi
         Message::CancelPatchDownload(_) => return Some(Effect::CancelDownload),
         Message::DataFileSelected(f) => return Some(Effect::DataFileSelected(f.file)),
         Message::ModsChanged(stack) => selection.set_mods(stack),
+        Message::PatchesScreenToggled => return Some(Effect::TogglePatchesScreen),
+        Message::Nothing => return None,
         Message::SangoPatchPicked(stack) => {
             selection.pick_patch(None, scanners, config);
             selection.set_mods(stack);
@@ -371,6 +379,7 @@ pub fn game_row<'a>(
     scanners: &'a Catalog,
     _config: &'a config::Config,
     downloads: &'a crate::library::patch::Downloads,
+    patches_open: bool,
 ) -> Element<'a, Message> {
     // Gaps are explicit children rather than row spacing, because a
     // fetch replaces the patch AND version pickers with one unbroken
@@ -410,7 +419,7 @@ pub fn game_row<'a>(
         // The Patches menu takes the patch picker's and its version
         // picker's room: versions are picked inside it.
         None => rest.push(
-            row![patches_menu(loadout, lang)]
+            row![super::patches_screen::button_in_strip(loadout, lang, patches_open)]
                 .width(Length::FillPortion(1))
                 .into(),
         ),
@@ -854,84 +863,6 @@ pub fn data_file_picker<'a>(
             .padding(STRIP_PADDING)
             .into(),
     )
-}
-
-/// The Patches menu: every Sango Patch for this version, one row per
-/// version with a check on the left, kept open while the player ticks.
-/// Ticking a version of a patch swaps out any other version of it. A
-/// Tango patch already picked (an old config) lists first, so it can be
-/// switched off.
-fn patches_menu<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier) -> Element<'a, Message> {
-    let picked: Vec<ModKey> = loadout
-        .mods()
-        .iter()
-        .filter(|(name, version)| mods::find(name, version).is_some_and(|p| p.manifest.kind == Kind::Patch))
-        .cloned()
-        .collect();
-    let tango = loadout.patch_name().map(str::to_owned);
-    let count = picked.len() + tango.iter().count();
-    let label = match count {
-        0 => t!(lang, "play-patches-none-selected"),
-        1 => t!(lang, "play-patches-one-selected"),
-        n => t!(lang, "play-patches-n-selected", count = n as i64),
-    };
-
-    let mut items = vec![widgets::MenuItem::toggle(
-        t!(lang, "play-patches-clear"),
-        Message::SangoPatchPicked(without_kind(loadout.mods(), Kind::Patch)),
-        count == 0,
-    )];
-    if let Some(name) = tango {
-        items.push(widgets::MenuItem::toggle(name, Message::PatchSelected(String::new()), true));
-    }
-    if let Some(game) = loadout.game() {
-        let mut patches: Vec<_> = mods::available_for(game)
-            .into_iter()
-            .filter(|p| p.manifest.kind == Kind::Patch)
-            .collect();
-        patches.sort_by(|a, b| {
-            (&a.manifest.title, &b.manifest.version).cmp(&(&b.manifest.title, &a.manifest.version))
-        });
-        for p in patches {
-            let key: ModKey = (p.manifest.name.clone(), p.manifest.version.clone());
-            let on = picked.contains(&key);
-            let mut next: Vec<ModKey> = loadout
-                .mods()
-                .iter()
-                .filter(|(name, _)| *name != key.0)
-                .cloned()
-                .collect();
-            if !on {
-                next.push(key.clone());
-            }
-            items.push(
-                widgets::MenuItem::toggle(p.manifest.title.clone(), Message::SangoPatchPicked(next), on)
-                    .shortcut(format!("v{}", p.manifest.version)),
-            );
-        }
-    }
-
-    // The pick lists' own arrow, so this reads as one of them.
-    use iced::advanced::text::Renderer as _;
-    let trigger = row![
-        text(label).width(Length::Fill),
-        text(iced::Renderer::ARROW_DOWN_ICON.to_string())
-            .font(iced::Renderer::ICON_FONT)
-            .style(widgets::primary_text_style),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    widgets::MenuButton::new(
-        trigger,
-        items,
-        loadout.game().is_some(),
-        STRIP_PADDING,
-        crate::ui::style::STANDARD_PADDING,
-        widgets::pick_list_button,
-    )
-    .keep_open()
-    .picker_width(Length::Fill)
-    .into()
 }
 
 fn mod_picker<'a>(

@@ -53,6 +53,10 @@ impl App {
                 };
                 return self.install_patch(key);
             }
+            loadout_strip::Effect::TogglePatchesScreen => {
+                self.play.toggle_patches_screen();
+                return iced::Task::none();
+            }
             loadout_strip::Effect::DataFileSelected(file) => {
                 let Some(rel) = self.loadout.save().and_then(|p| self.config.data_relative_string(p)) else {
                     return iced::Task::none();
