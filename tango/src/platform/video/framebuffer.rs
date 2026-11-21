@@ -505,6 +505,8 @@ impl Primitive {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
+        // The window is painting: the session's next frame message may go.
+        crate::session::frame_painted();
         pipeline.upload(device, queue, &self.frame);
         pipeline.ensure(device, queue, self.frame.effect);
         pipeline.prepare_effect(device, queue, self.frame.effect);
