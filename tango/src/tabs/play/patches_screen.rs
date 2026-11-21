@@ -95,14 +95,19 @@ fn reorder_drag_style(theme: &iced::Theme) -> sweeten::widget::column::Style {
     }
 }
 
-/// A pane: header strip over a scrollable body, on the pane plate.
+/// A pane: header strip over a scrollable body, on the pane plate. The
+/// body follows a row being dragged, as the save editor's panes do: it
+/// scrolls near the edges, and a cursor that leaves the pane keeps the
+/// drag going instead of dropping the row back.
 fn pane<'a>(header: Element<'a, Message>, body: Element<'a, Message>) -> Element<'a, Message> {
     container(column![
         container(header).width(Fill).padding(HEADER_PADDING),
-        scrollable(body)
-            .style(widgets::chunky_scrollable)
-            .width(Fill)
-            .height(Fill),
+        tango_ui::drag_scroll::drag_scrolling(
+            scrollable(body)
+                .style(widgets::chunky_scrollable)
+                .width(Fill)
+                .height(Fill)
+        ),
     ])
     .width(Fill)
     .height(Fill)
@@ -233,7 +238,7 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
     } else {
         let order = picked.clone();
         let the_mod_for_drag = the_mod.clone();
-        sweeten::widget::Column::from_vec(rows)
+        sweeten::widget::Column::from_vec(rows.into_iter().map(tango_ui::drag_scroll::dragged_row).collect())
             .width(Fill)
             .spacing(widgets::row_gap())
             .style(reorder_drag_style)
@@ -310,24 +315,20 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
             next.push((name.clone(), newest));
             Message::SangoPatchPicked(stack_of(&the_mod, next))
         });
-        let inner = row![
-            text(p.manifest.title.clone()).size(TEXT_BODY).width(Fill),
-            text(newest.map(|v| format!("v{v}")).unwrap_or_default())
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center);
+        let mut inner = column![text(p.manifest.title.clone()).size(TEXT_BODY)].spacing(2).width(Fill);
+        if !p.manifest.description.is_empty() {
+            inner = inner.push(
+                text(p.manifest.description.clone())
+                    .size(TEXT_CAPTION)
+                    .style(widgets::muted_text_style),
+            );
+        }
         let body = button(container(inner).width(Fill).padding(ROW_INNER_PADDING))
             .width(Fill)
             .padding(0)
             .style(widgets::list_item(false, idx))
             .on_press_maybe(add);
-        let tip = if p.manifest.description.is_empty() {
-            netplay_label(lang, &p)
-        } else {
-            format!("{}\n\n{}", p.manifest.description, netplay_label(lang, &p))
-        };
+        let tip = netplay_label(lang, &p);
         // Added ones wash out, as a card the folder can't take does.
         let row_el: Element<'a, Message> = if added {
             stack![

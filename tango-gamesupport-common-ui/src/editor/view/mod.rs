@@ -19,7 +19,8 @@ pub mod identity;
 
 mod actions;
 mod components;
-mod drag_scroll;
+// Shared with the app's reorder lists (the Patches Selection screen).
+use tango_ui::drag_scroll;
 mod smooth_scroll;
 mod state;
 mod wrap_bar;

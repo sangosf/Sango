@@ -5,7 +5,7 @@
 //! kind = "patch"                 # or "mod"
 //! name = "sf3_jp_sound"
 //! version = "1.0.0"
-//! title = "Japanese sound"
+//! title = "Japanese sounds"
 //! description = "..."
 //! authors = ["Someone"]
 //! netplay = "vanilla"            # "isolated" (default), "vanilla" or "group:NAME", as in Tango
