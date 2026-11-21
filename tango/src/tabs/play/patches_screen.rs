@@ -1,8 +1,9 @@
 //! The Patches Selection screen: opened from the Play tab's patch slot,
-//! it takes the save view's place. On the left, every Sango Patch for
-//! the picked version, each with Add; on the right, the picked Patches
-//! in priority order (the top one wins where two change the same thing),
-//! each with its version picker and a remove button, dragged to reorder.
+//! it takes the save view's place, laid out like the save editor's
+//! Folder editor. On the left, the picked Patches in priority order (the
+//! top one wins where two change the same thing), one zebra row each
+//! with a grip, its version picker and a ✕, dragged to reorder; on the
+//! right, the version's Patches as a library, a click adding one.
 //!
 //! Every change goes out as the whole new stack
 //! ([`Message::SangoPatchPicked`]), which the App builds before taking,
@@ -11,15 +12,20 @@
 use super::loadout_strip::{Message, STRIP_PADDING};
 use crate::i18n::t;
 use crate::library::mods::{self, Kind, ModKey, Netplay, Package};
-use crate::ui::style::{self, TEXT_BODY, TEXT_CAPTION, TEXT_TITLE};
+use crate::ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use crate::ui::widgets;
-use iced::widget::{button, container, scrollable, text};
+use iced::widget::{button, container, scrollable, stack, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use std::sync::Arc;
 use sweeten::widget::{column, row};
 use tango_library::loadout::Selection;
 use unic_langid::LanguageIdentifier;
+
+/// The save editor's pane header padding.
+const HEADER_PADDING: [f32; 2] = [8.0, 12.0];
+/// The save editor's row content padding.
+const ROW_INNER_PADDING: [f32; 2] = [3.0, 12.0];
 
 fn is_patch(key: &ModKey) -> bool {
     mods::find(&key.0, &key.1).is_some_and(|p| p.manifest.kind == Kind::Patch)
@@ -30,7 +36,7 @@ fn split(loadout: &Selection) -> (Vec<ModKey>, Vec<ModKey>) {
     loadout.mods().iter().cloned().partition(|k| !is_patch(k))
 }
 
-fn stack(the_mod: &[ModKey], patches: Vec<ModKey>) -> Vec<ModKey> {
+fn stack_of(the_mod: &[ModKey], patches: Vec<ModKey>) -> Vec<ModKey> {
     the_mod.iter().cloned().chain(patches).collect()
 }
 
@@ -52,6 +58,56 @@ fn netplay_label(lang: &LanguageIdentifier, p: &Package) -> String {
         Netplay::Vanilla => t!(lang, "patches-netplay-vanilla"),
         Netplay::Group(group) => t!(lang, "patches-netplay-group", group = group.clone()),
     }
+}
+
+/// The save editor's zebra rows: every other row a faint text-tinted
+/// wash, flat and flush with the pane.
+fn zebra_row(idx: usize) -> impl Fn(&iced::Theme) -> container::Style {
+    move |theme: &iced::Theme| {
+        let dark = theme.extended_palette().is_dark;
+        let text = theme.palette().text;
+        container::Style {
+            background: (idx % 2 == 1).then_some(iced::Background::Color(iced::Color {
+                a: if dark { 0.05 } else { 0.04 },
+                ..text
+            })),
+            text_color: Some(text),
+            ..Default::default()
+        }
+    }
+}
+
+/// The folder's reorder look: no tint on the rows that move aside, the
+/// dragged row at its own size over a plain panel.
+fn reorder_drag_style(theme: &iced::Theme) -> sweeten::widget::column::Style {
+    let ep = theme.extended_palette();
+    let mut ghost = ep.background.weak.color;
+    ghost.a = 0.92;
+    sweeten::widget::column::Style {
+        scale: 1.0,
+        moved_item_overlay: iced::Color::TRANSPARENT,
+        ghost_border: iced::Border {
+            width: 1.0,
+            color: ep.background.strong.color,
+            radius: 4.0.into(),
+        },
+        ghost_background: iced::Background::Color(ghost),
+    }
+}
+
+/// A pane: header strip over a scrollable body, on the pane plate.
+fn pane<'a>(header: Element<'a, Message>, body: Element<'a, Message>) -> Element<'a, Message> {
+    container(column![
+        container(header).width(Fill).padding(HEADER_PADDING),
+        scrollable(body)
+            .style(widgets::chunky_scrollable)
+            .width(Fill)
+            .height(Fill),
+    ])
+    .width(Fill)
+    .height(Fill)
+    .style(widgets::pane)
+    .into()
 }
 
 /// The patch slot's button on the Play tab.
@@ -82,27 +138,159 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
         return column![].into();
     };
 
-    // Header: title, what the order means, Done.
-    let header = row![
-        column![
-            text(t!(lang, "patches-selection-title")).size(TEXT_TITLE),
-            text(t!(lang, "patches-selection-order-hint"))
+    // ---- Left: the picked Patches, top first ----
+    let mut rows: Vec<Element<'a, Message>> = Vec::new();
+    for (index, (name, version)) in picked.iter().enumerate() {
+        let package = mods::find(name, version);
+        let title = package.as_ref().map_or_else(|| name.clone(), |p| p.manifest.title.clone());
+        let version_picker = {
+            let picked = picked.clone();
+            let the_mod = the_mod.clone();
+            let name = name.clone();
+            widgets::picker(versions(loadout, &name), Some(version.clone()), move |v: semver::Version| {
+                let mut next = picked.clone();
+                next[index] = (name.clone(), v);
+                Message::SangoPatchPicked(stack_of(&the_mod, next))
+            })
+            .padding([3.0, 8.0])
+            .width(Length::Fixed(100.0))
+        };
+        let remove = {
+            let mut next = picked.clone();
+            next.remove(index);
+            Message::SangoPatchPicked(stack_of(&the_mod, next))
+        };
+        let mut info = row![
+            text(format!("{}.", index + 1))
+                .size(TEXT_BODY)
+                .style(widgets::muted_text_style),
+            text(title).size(TEXT_BODY).width(Fill),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if let Some(p) = &package {
+            info = info.push(
+                text(netplay_label(lang, p))
+                    .size(TEXT_CAPTION)
+                    .style(widgets::muted_text_style),
+            );
+        }
+        let inner = info.push(version_picker).push(
+            button(Icon::X.widget().size(TEXT_BODY))
+                .padding([3, 8])
+                .style(widgets::neutral)
+                .on_press(remove),
+        );
+        // The grip in the left gutter, as the folder's rows have it.
+        let grip = iced::widget::mouse_area(
+            container(Icon::GripVertical.widget().size(TEXT_BODY).style(widgets::muted_text_style))
+                .width(Length::Fixed(16.0))
+                .align_x(iced::alignment::Horizontal::Center),
+        )
+        .interaction(iced::mouse::Interaction::Grab);
+        rows.push(
+            container(
+                row![
+                    container(grip).padding([0, 6]),
+                    container(inner).width(Fill).padding(ROW_INNER_PADDING),
+                ]
+                .align_y(Alignment::Center),
+            )
+            .width(Fill)
+            .style(zebra_row(index))
+            .into(),
+        );
+    }
+    if let Some(name) = loadout.patch_name() {
+        // A Tango patch from an old config: listed so it can go.
+        let idx = rows.len();
+        rows.push(
+            container(
+                row![
+                    text(name.to_owned()).size(TEXT_BODY).width(Fill),
+                    button(Icon::X.widget().size(TEXT_BODY))
+                        .padding([3, 8])
+                        .style(widgets::neutral)
+                        .on_press(Message::PatchSelected(String::new())),
+                ]
+                .align_y(Alignment::Center)
+                .padding(ROW_INNER_PADDING),
+            )
+            .width(Fill)
+            .style(zebra_row(idx))
+            .into(),
+        );
+    }
+
+    let selected_body: Element<'a, Message> = if rows.is_empty() {
+        container(
+            text(t!(lang, "patches-selection-none-selected"))
                 .size(TEXT_CAPTION)
                 .style(widgets::muted_text_style),
-        ]
-        .spacing(2)
-        .width(Fill),
-        widgets::icon_button(
+        )
+        .padding(ROW_INNER_PADDING)
+        .into()
+    } else {
+        let order = picked.clone();
+        let the_mod_for_drag = the_mod.clone();
+        sweeten::widget::Column::from_vec(rows)
+            .width(Fill)
+            .spacing(widgets::row_gap())
+            .style(reorder_drag_style)
+            .on_drag(move |ev| match ev {
+                sweeten::widget::drag::DragEvent::Dropped { index, target_index }
+                    if index != target_index && index < order.len() =>
+                {
+                    let mut next = order.clone();
+                    let moved = next.remove(index);
+                    next.insert(target_index.min(next.len()), moved);
+                    Message::SangoPatchPicked(stack_of(&the_mod_for_drag, next))
+                }
+                _ => Message::Nothing,
+            })
+            .into()
+    };
+
+    let problem = error.or_else(|| mods::problem(game, loadout.mods()));
+    let mut selected_header = column![row![
+        text(t!(lang, "patches-selection-selected")).size(TEXT_BODY),
+        text(t!(lang, "patches-selection-order-hint"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style)
+            .width(Fill),
+        widgets::labeled_icon_button_maybe(
+            Icon::Trash2,
+            t!(lang, "patches-selection-clear"),
+            (!picked.is_empty()).then(|| Message::SangoPatchPicked(the_mod.clone())),
+            [4.0, 10.0],
+            widgets::danger_button,
+        ),
+        widgets::labeled_icon_button(
             Icon::Check,
             t!(lang, "patches-selection-done"),
             Message::PatchesScreenToggled,
-            style::STANDARD_PADDING,
+            [4.0, 10.0],
+            widgets::neutral,
         ),
     ]
     .spacing(8)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)]
+    .spacing(4);
+    if let Some(problem) = problem {
+        selected_header = selected_header.push(
+            row![
+                Icon::AlertTriangle
+                    .widget()
+                    .size(TEXT_CAPTION)
+                    .style(widgets::danger_text_style),
+                text(problem).size(TEXT_CAPTION).style(widgets::danger_text_style),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
 
-    // Left: everything that can be added, one row per patch.
+    // ---- Right: the library of Patches ----
     let mut seen = std::collections::HashSet::new();
     let mut available: Vec<Arc<Package>> = mods::available_for(game)
         .into_iter()
@@ -110,178 +298,85 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
         .filter(|p| seen.insert(p.manifest.name.clone()))
         .collect();
     available.sort_by(|a, b| a.manifest.title.cmp(&b.manifest.title));
-    let mut left = column![text(t!(lang, "patches-selection-available")).size(TEXT_BODY)].spacing(6);
-    if available.is_empty() {
-        left = left.push(
+    let available_count = available.len();
+    let mut library = column![].spacing(widgets::row_gap()).width(Fill);
+    for (idx, p) in available.into_iter().enumerate() {
+        let name = p.manifest.name.clone();
+        let added = picked.iter().any(|k| k.0 == name);
+        let newest = versions(loadout, &name).into_iter().next();
+        // Added at the bottom: the lowest priority, until dragged up.
+        let add = newest.clone().filter(|_| !added).map(|newest| {
+            let mut next = picked.clone();
+            next.push((name.clone(), newest));
+            Message::SangoPatchPicked(stack_of(&the_mod, next))
+        });
+        let inner = row![
+            text(p.manifest.title.clone()).size(TEXT_BODY).width(Fill),
+            text(newest.map(|v| format!("v{v}")).unwrap_or_default())
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        let body = button(container(inner).width(Fill).padding(ROW_INNER_PADDING))
+            .width(Fill)
+            .padding(0)
+            .style(widgets::list_item(false, idx))
+            .on_press_maybe(add);
+        let tip = if p.manifest.description.is_empty() {
+            netplay_label(lang, &p)
+        } else {
+            format!("{}\n\n{}", p.manifest.description, netplay_label(lang, &p))
+        };
+        // Added ones wash out, as a card the folder can't take does.
+        let row_el: Element<'a, Message> = if added {
+            stack![
+                body,
+                container(Space::new())
+                    .width(Fill)
+                    .height(Fill)
+                    .style(|theme: &iced::Theme| container::Style {
+                        background: Some(iced::Background::Color(iced::Color {
+                            a: 0.6,
+                            ..theme.palette().background
+                        })),
+                        ..Default::default()
+                    }),
+            ]
+            .into()
+        } else {
+            body.into()
+        };
+        library = library.push(
+            iced::widget::tooltip(row_el, widgets::tooltip_bubble(tip), iced::widget::tooltip::Position::Left).gap(4),
+        );
+    }
+    let library_body: Element<'a, Message> = if available_count == 0 {
+        container(
             text(t!(lang, "patches-selection-none-available"))
                 .size(TEXT_CAPTION)
                 .style(widgets::muted_text_style),
-        );
-    }
-    for p in available {
-        let name = p.manifest.name.clone();
-        let added = picked.iter().any(|k| k.0 == name);
-        let add = versions(loadout, &name).into_iter().next().filter(|_| !added).map(|newest| {
-            // Added at the bottom: the lowest priority, until dragged up.
-            let mut next = picked.clone();
-            next.push((name.clone(), newest));
-            Message::SangoPatchPicked(stack(&the_mod, next))
-        });
-        let mut info = column![text(p.manifest.title.clone()).size(TEXT_BODY)].spacing(2);
-        if !p.manifest.description.is_empty() {
-            info = info.push(
-                text(p.manifest.description.clone())
-                    .size(TEXT_CAPTION)
-                    .style(widgets::muted_text_style),
-            );
-        }
-        left = left.push(
-            container(
-                row![
-                    info.width(Fill),
-                    widgets::icon_button_maybe(
-                        if added { Icon::Check } else { Icon::Plus },
-                        if added {
-                            t!(lang, "patches-selection-added")
-                        } else {
-                            t!(lang, "patches-selection-add")
-                        },
-                        add,
-                        style::STANDARD_PADDING,
-                    ),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding(style::ROW_PADDING)
-            .width(Fill)
-            .style(widgets::panel),
-        );
-    }
-
-    // Right: the picked Patches, top first, dragged to reorder.
-    let mut rows: Vec<Element<'a, Message>> = Vec::new();
-    for (index, (name, version)) in picked.iter().enumerate() {
-        let package = mods::find(name, version);
-        let title = package.as_ref().map_or_else(|| name.clone(), |p| p.manifest.title.clone());
-        let note = package.as_ref().map(|p| netplay_label(lang, p)).unwrap_or_default();
-        let choices = versions(loadout, name);
-        let version_picker = {
-            let picked = picked.clone();
-            let the_mod = the_mod.clone();
-            let name = name.clone();
-            widgets::picker(choices, Some(version.clone()), move |v: semver::Version| {
-                let mut next = picked.clone();
-                next[index] = (name.clone(), v);
-                Message::SangoPatchPicked(stack(&the_mod, next))
-            })
-            .width(Length::Fixed(110.0))
-        };
-        let remove = {
-            let mut next = picked.clone();
-            next.remove(index);
-            Message::SangoPatchPicked(stack(&the_mod, next))
-        };
-        rows.push(
-            container(
-                row![
-                    Icon::GripVertical
-                        .widget()
-                        .size(TEXT_BODY)
-                        .style(widgets::muted_text_style),
-                    text(format!("{}", index + 1))
-                        .size(TEXT_CAPTION)
-                        .style(widgets::muted_text_style),
-                    column![
-                        text(title).size(TEXT_BODY),
-                        text(note).size(TEXT_CAPTION).style(widgets::muted_text_style),
-                    ]
-                    .spacing(2)
-                    .width(Fill),
-                    version_picker,
-                    widgets::icon_button(
-                        Icon::X,
-                        t!(lang, "patches-selection-remove"),
-                        remove,
-                        style::STANDARD_PADDING,
-                    ),
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-            )
-            .padding(style::ROW_PADDING)
-            .width(Fill)
-            .style(widgets::panel)
-            .into(),
-        );
-    }
-    let mut right = column![text(t!(lang, "patches-selection-selected")).size(TEXT_BODY)].spacing(6);
-    if let Some(name) = loadout.patch_name() {
-        // A Tango patch from an old config: shown so it can be removed.
-        right = right.push(
-            row![
-                text(name.to_owned()).size(TEXT_BODY).width(Fill),
-                widgets::icon_button(
-                    Icon::X,
-                    t!(lang, "patches-selection-remove"),
-                    Message::PatchSelected(String::new()),
-                    style::STANDARD_PADDING,
-                ),
-            ]
-            .align_y(Alignment::Center),
-        );
-    }
-    if rows.is_empty() && loadout.patch_name().is_none() {
-        right = right.push(
-            text(t!(lang, "patches-selection-none-selected"))
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
-        );
-    } else {
-        let order = picked.clone();
-        let the_mod = the_mod.clone();
-        let list = sweeten::widget::Column::from_vec(rows)
-            .width(Fill)
-            .spacing(6)
-            .on_drag(move |ev| match ev {
-                sweeten::widget::drag::DragEvent::Dropped { index, target_index } if index != target_index => {
-                    let mut next = order.clone();
-                    let moved = next.remove(index);
-                    next.insert(target_index.min(next.len()), moved);
-                    Message::SangoPatchPicked(stack(&the_mod, next))
-                }
-                _ => Message::Nothing,
-            });
-        right = right.push(list);
-    }
-
-    let mut body = column![header].spacing(12);
-    if let Some(error) = error.or_else(|| mods::problem(game, loadout.mods())) {
-        body = body.push(
-            row![
-                Icon::AlertTriangle
-                    .widget()
-                    .size(TEXT_CAPTION)
-                    .style(widgets::danger_text_style),
-                text(error).size(TEXT_CAPTION).style(widgets::danger_text_style),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center),
-        );
-    }
-    let panes = row![
-        container(scrollable(left.padding(iced::Padding::ZERO.right(12.0))).style(widgets::chunky_scrollable))
-            .width(Length::FillPortion(1))
-            .height(Fill),
-        container(scrollable(right.padding(iced::Padding::ZERO.right(12.0))).style(widgets::chunky_scrollable))
-            .width(Length::FillPortion(1))
-            .height(Fill),
-    ]
-    .spacing(style::PANE_GAP);
-    container(body.push(panes))
-        .padding(style::PANE_PADDING)
-        .width(Fill)
-        .height(Fill)
-        .style(widgets::pane)
+        )
+        .padding(ROW_INNER_PADDING)
         .into()
+    } else {
+        library.into()
+    };
+    let library_header = row![
+        text(t!(lang, "patches-selection-available")).size(TEXT_BODY),
+        text(format!("{available_count}"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+
+    row![
+        pane(selected_header.into(), selected_body),
+        pane(library_header.into(), library_body),
+    ]
+    .spacing(style::PANE_GAP)
+    .width(Fill)
+    .height(Fill)
+    .into()
 }
