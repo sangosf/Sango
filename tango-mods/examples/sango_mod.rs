@@ -42,6 +42,7 @@ fn pack(folder: &Path, out: Option<PathBuf>) -> Result<PathBuf, String> {
                 ..
             } => name,
             Change::Bps { patch, .. } => patch,
+            Change::AddFile { from_package, .. } | Change::AddOverlay { from_package, .. } => from_package,
             _ => continue,
         };
         let data = std::fs::read(folder.join(name)).map_err(|e| format!("{name}: {e}"))?;

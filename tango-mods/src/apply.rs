@@ -140,6 +140,71 @@ fn apply_one(
 
     for change in package.manifest.changes.iter().filter(|c| c.applies_to(target)) {
         match change {
+            Change::AddFile { file, from_package, .. } => {
+                cart = flush(cart, &mut pending)?;
+                let data = package
+                    .files
+                    .get(from_package)
+                    .ok_or_else(|| Error::MissingPackageFile {
+                        package: label.clone(),
+                        file: from_package.clone(),
+                    })?
+                    .clone();
+                let added = cart.with_additions(
+                    &[crate::nds::NewFile {
+                        path: file.clone(),
+                        data,
+                    }],
+                    &[],
+                )?;
+                touches.push(Touch::FileTable);
+                touches.push(Touch::Region {
+                    region: file.parse()?,
+                    extent: Extent::Whole,
+                    resizes: false,
+                });
+                cart = Cart::parse(added)?;
+            }
+            Change::AddOverlay {
+                overlay,
+                from_package,
+                ram_address,
+                bss_size,
+                static_init_start,
+                static_init_end,
+                flags,
+                ..
+            } => {
+                cart = flush(cart, &mut pending)?;
+                let data = package
+                    .files
+                    .get(from_package)
+                    .ok_or_else(|| Error::MissingPackageFile {
+                        package: label.clone(),
+                        file: from_package.clone(),
+                    })?
+                    .clone();
+                let added = cart.with_additions(
+                    &[],
+                    &[crate::nds::NewOverlay {
+                        id: *overlay,
+                        data,
+                        ram_address: *ram_address,
+                        bss_size: *bss_size,
+                        static_init_start: *static_init_start,
+                        static_init_end: *static_init_end,
+                        flags: *flags,
+                    }],
+                )?;
+                // New code, but it moves none already there.
+                touches.push(Touch::FileTable);
+                touches.push(Touch::Region {
+                    region: Region::Overlay(*overlay),
+                    extent: Extent::Whole,
+                    resizes: false,
+                });
+                cart = Cart::parse(added)?;
+            }
             Change::Bps { patch, .. } => {
                 cart = flush(cart, &mut pending)?;
                 let raw = package.files.get(patch).ok_or_else(|| Error::MissingPackageFile {

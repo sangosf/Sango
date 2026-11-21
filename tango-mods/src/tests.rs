@@ -504,3 +504,33 @@ fn reload_editor_defaults_to_mods_only() {
     assert!(with("standard_letters = true").display.standard_letters);
     assert!(Manifest::parse("format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"TEST_00\"]\n[display]\nnope = 1\n").is_err());
 }
+
+#[test]
+fn files_and_overlays_can_be_added() {
+    let add = |file: &str, with: &str| format!("[[changes]]\ntype = \"add_file\"\nfile = \"{file}\"\nfrom_package = \"{with}\"\n");
+    let overlay = "[[changes]]\ntype = \"add_overlay\"\noverlay = 2\nfrom_package = \"ov\"\nram_address = 0x02100000\nbss_size = 0x10\n";
+    let p = patch("adds", &format!("{}{}{}{}", add("0.bin", "x"), add("dir/c.bin", "y"), overlay, edit("a.bin", 0, "01")));
+    let p = with_file(with_file(with_file(p, "x", vec![1; 10]), "y", vec![2; 20]), "ov", vec![3; 30]);
+    let before = Cart::parse(test_rom()).unwrap();
+    let rom = run(&[&p]).unwrap().rom;
+    assert_eq!(rom.len(), test_rom().len(), "keeps the cart's size");
+    let after = Cart::parse(rom).unwrap();
+    assert_eq!(after.get(&file("0.bin")).unwrap(), &[1; 10][..]);
+    assert_eq!(after.get(&file("dir/c.bin")).unwrap(), &[2; 20][..]);
+    assert_eq!(after.get(&Region::Overlay(2)).unwrap(), &[3; 30][..]);
+    // Everything that was there still is, and the edit landed after.
+    for region in before.regions().filter(|r| *r != file("a.bin")) {
+        assert_eq!(before.get(&region), after.get(&region), "{region}");
+    }
+    assert_eq!(after.get(&file("a.bin")).unwrap()[0], 1);
+    // Two packages adding files clash.
+    let q = with_file(patch("more", &add("dir/d.bin", "z")), "z", vec![4]);
+    assert!(matches!(run(&[&p, &q]), Err(Error::Conflict { why: Collision::FileTable, .. })));
+    // An overlay has to take the next id.
+    let bad = with_file(
+        patch("bad", "[[changes]]\ntype = \"add_overlay\"\noverlay = 7\nfrom_package = \"ov\"\nram_address = 0\n"),
+        "ov",
+        vec![0],
+    );
+    assert!(run(&[&bad]).is_err());
+}

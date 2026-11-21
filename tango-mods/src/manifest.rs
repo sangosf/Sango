@@ -177,6 +177,35 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         games: Option<Vec<RomTarget>>,
     },
+    /// Put a new file on the cart, at a path in a directory it already
+    /// has, with contents from the package. The cart's file table is
+    /// renumbered for it (see [`crate::nds::Cart::with_additions`]).
+    AddFile {
+        file: String,
+        from_package: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        games: Option<Vec<RomTarget>>,
+    },
+    /// Put a new ARM9 overlay on the cart, its code from the package and
+    /// its overlay table entry from these fields. `overlay` has to be the
+    /// next free id.
+    AddOverlay {
+        overlay: u32,
+        from_package: String,
+        ram_address: u32,
+        #[serde(default)]
+        bss_size: u32,
+        #[serde(default)]
+        static_init_start: u32,
+        #[serde(default)]
+        static_init_end: u32,
+        /// The entry's last word (compression flag and stored size); 0
+        /// for plain code.
+        #[serde(default)]
+        flags: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        games: Option<Vec<RomTarget>>,
+    },
 }
 
 /// Contents taken from another ROM the player has imported. Nothing of
@@ -193,9 +222,11 @@ pub struct FromRom {
 impl Change {
     pub fn games(&self) -> Option<&[RomTarget]> {
         match self {
-            Change::ReplaceFile { games, .. } | Change::Edit { games, .. } | Change::Bps { games, .. } => {
-                games.as_deref()
-            }
+            Change::ReplaceFile { games, .. }
+            | Change::Edit { games, .. }
+            | Change::Bps { games, .. }
+            | Change::AddFile { games, .. }
+            | Change::AddOverlay { games, .. } => games.as_deref(),
         }
     }
 
@@ -286,6 +317,12 @@ impl Manifest {
                 // A Patch may carry one too: it then has to go on a plain
                 // cart, which apply::build checks.
                 Change::Bps { .. } => {}
+                Change::AddFile { file, .. } => {
+                    if !matches!(file.parse::<Region>()?, Region::File(_)) {
+                        return bad(format!("{file}: add_file adds a file; use add_overlay for code"));
+                    }
+                }
+                Change::AddOverlay { .. } => {}
             }
         }
         Ok(())

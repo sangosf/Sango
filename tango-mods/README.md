@@ -84,6 +84,30 @@ bytes = "01 20 70 47"
 
 Offsets are into the region as stored on the cart. Some overlays (and possibly the ARM9 binary) are stored compressed; edit those through `replace_file` with a rebuilt copy instead.
 
+**Add a file** to a directory the cart already has. The cart is repacked around it: the new file takes the number its name sorts into, every file after it moves up by one, and the file tables say so (the game finds files through them).
+
+```toml
+[[changes]]
+type = "add_file"
+file = "datbin/jpn/font12_12.bin"
+from_package = "files/font12_12.bin"
+```
+
+**Add an ARM9 overlay** (new code). It has to take the next free overlay id; the fields are its overlay table entry, which the game loads it by. Its file goes after the last overlay's.
+
+```toml
+[[changes]]
+type = "add_overlay"
+overlay = 158
+from_package = "files/overlay_158.bin"
+ram_address = 0x0219c5c0
+bss_size = 0x15c
+static_init_start = 0x0219c5c0
+static_init_end = 0x0219c5c4
+```
+
+Two packages that both add files clash; adding a file or an overlay clashes with nothing else.
+
 **Whole-ROM BPS**, for an existing ROM hack. A Patch may carry one too, but it only fits the exact cart it was made from, so it has to be the lowest Patch, with no Mod. Sango works out what it touched by comparing the cart before and after:
 
 ```toml
