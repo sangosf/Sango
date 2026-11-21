@@ -872,6 +872,7 @@ fn side_card(
                 name_row,
                 text(side_card_subline(lang, settings)).size(TEXT_CAPTION),
             ]
+            .push_maybe(side_card_mods(lang, settings))
             .spacing(2),
         ]
         .spacing(10)
@@ -931,6 +932,58 @@ fn ready_dot(ready: bool) -> Element<'static, Message> {
         left: 0.0,
     })
     .into()
+}
+
+/// The side's Sango Mod and Patches: the Mod's name (or "No Mod"), then
+/// "n Patches selected", which lists each Patch and its version when
+/// hovered. Names come from this side's catalog when it has the
+/// package, and stay the package's id when it doesn't.
+fn side_card_mods<'a>(lang: &LanguageIdentifier, settings: &Settings) -> Option<Element<'a, Message>> {
+    use crate::library::mods::{self, Kind};
+    let gi = settings.game_info.as_ref()?;
+    let mut mod_label = t!(lang, "lobby-no-mod");
+    let mut patches = Vec::new();
+    for info in &gi.mods {
+        let package = mods::find(&info.name, &info.version);
+        let title = package
+            .as_ref()
+            .map_or_else(|| info.name.clone(), |p| p.manifest.title.clone());
+        match package.map(|p| p.manifest.kind) {
+            Some(Kind::Mod) => mod_label = format!("{title} v{}", info.version),
+            // Not one we have: list it with the patches, where its name
+            // and version still show on hover.
+            _ => patches.push(format!("{title} v{}", info.version)),
+        }
+    }
+    let patches_label = match patches.len() {
+        0 => t!(lang, "play-patches-none-selected"),
+        1 => t!(lang, "play-patches-one-selected"),
+        n => t!(lang, "play-patches-n-selected", count = n as i64),
+    };
+    let patches_text = text(patches_label)
+        .size(TEXT_CAPTION)
+        .style(widgets::muted_text_style);
+    let patches_el: Element<'a, Message> = if patches.is_empty() {
+        patches_text.into()
+    } else {
+        iced::widget::tooltip(
+            patches_text,
+            widgets::tooltip_bubble(patches.join("\n")),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(4)
+        .into()
+    };
+    Some(
+        row![
+            text(mod_label).size(TEXT_CAPTION),
+            text("·").size(TEXT_CAPTION).style(widgets::muted_text_style),
+            patches_el,
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into(),
+    )
 }
 
 /// The card's caption line: "<game name> · <patch> · <match-type>"

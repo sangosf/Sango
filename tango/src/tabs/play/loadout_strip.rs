@@ -12,7 +12,7 @@ use crate::i18n::t;
 use crate::library::Catalog;
 use crate::library::mods::{self, Kind, ModKey};
 use crate::library::{game, rom};
-use crate::ui::style::TEXT_CAPTION;
+use crate::ui::style::{TEXT_BODY, TEXT_CAPTION};
 use crate::ui::widgets;
 use iced::widget::{container, row, text};
 use iced::{Alignment, Element, Length};
@@ -29,7 +29,6 @@ pub enum Message {
     DataFileSelected(DataFileOption),
     /// Real patch name; empty string is the "no patch" sentinel.
     PatchSelected(String),
-    PatchVersionSelected(semver::Version),
     /// Start a failed patch download again / stop one in flight. Act on
     /// the fetch, not on the selection.
     RetryPatchDownload(crate::library::patch::VersionKey),
@@ -74,7 +73,6 @@ pub fn update(selection: &mut Selection, msg: Message, scanners: &Catalog, confi
             selection.set_mods(stack);
             selection.pick_patch((!name.is_empty()).then_some(name), scanners, config)
         }
-        Message::PatchVersionSelected(v) => selection.pick_patch_version(v),
         Message::RetryPatchDownload(_) => return Some(Effect::RetryDownload),
         Message::CancelPatchDownload(_) => return Some(Effect::CancelDownload),
         Message::DataFileSelected(f) => return Some(Effect::DataFileSelected(f.file)),
@@ -296,73 +294,6 @@ pub fn save_options(
     save_options
 }
 
-/// Patch picker options (with the "no patch" sentinel first) and the
-/// currently-selected entry. Filtered to patches that support *any*
-/// variant in the selected family — but NOT narrowed to the specific
-/// save's variant, so a patch for the family's other variant still
-/// shows. Within-family incompatibility is resolved by *deselection*
-/// at pick time (selecting a save drops an incompatible patch;
-/// selecting a patch drops an incompatible save), never by hiding.
-/// With no family selected, the list is empty. Favorites sort first
-/// (and get a "★ " label prefix), alphabetical within each group.
-pub fn patch_options(
-    loadout: &Selection,
-    lang: &LanguageIdentifier,
-    scanners: &Catalog,
-    config: &config::Config,
-) -> (Vec<widgets::Choice<String>>, Option<widgets::Choice<String>>) {
-    let patches = scanners.patches.read();
-    let family_games: Vec<rom::GameRef> = loadout
-        .family()
-        .map(|f| game::games_in_family(f).collect())
-        .unwrap_or_default();
-    // Tango's patch repo has nothing for Star Force 3 and isn't offered;
-    // only a Tango patch already picked (an old config) still lists, so
-    // it can be switched off.
-    let names: Vec<String> = tango_library::loadout::patch_names_for(&patches, &family_games, &config.favorite_patches)
-        .into_iter()
-        .filter(|n| loadout.patch_name() == Some(n.as_str()))
-        .collect();
-    let no_patch_option = widgets::Choice::new(String::new(), t!(lang, "play-no-patch"));
-    let patch_options: Vec<widgets::Choice<String>> = std::iter::once(no_patch_option.clone())
-        .chain(names.into_iter().map(|n| {
-            // The list offers everything the repo has, so say which ones
-            // aren't here yet — picking one downloads it.
-            let mut display = String::new();
-            if config.favorite_patches.contains(&n) {
-                display.push_str("\u{2605} ");
-            }
-            if !patches.installed.contains_key(&n) {
-                display.push_str("\u{2193} ");
-            }
-            display.push_str(&n);
-            widgets::Choice::new(n, display)
-        }))
-        .collect();
-    // Sango's own Patches for the picked version, after Tango's.
-    let mut patch_options = patch_options;
-    if let Some(game) = loadout.game() {
-        for p in mods::available_for(game).into_iter().filter(|p| p.manifest.kind == Kind::Patch) {
-            patch_options.push(widgets::Choice::new(
-                format!("{SANGO_PREFIX}{}", p.manifest.name),
-                p.manifest.title.clone(),
-            ));
-        }
-    }
-    let selected_patch = match (sango_pick(loadout, Kind::Patch), loadout.patch_name()) {
-        (Some((name, _)), _) => {
-            let value = format!("{SANGO_PREFIX}{name}");
-            patch_options.iter().find(|o| o.value == value).cloned()
-        }
-        (None, Some(n)) => patch_options.iter().find(|o| o.value == n).cloned(),
-        (None, None) => Some(no_patch_option),
-    };
-    (patch_options, selected_patch)
-}
-
-/// Marks a patch picker value as a Sango Patch rather than a Tango one,
-/// so the two name spaces can't collide.
-const SANGO_PREFIX: &str = "sango:";
 
 /// The picked Sango package of `kind`. The pickers hold one of each.
 fn sango_pick(loadout: &Selection, kind: Kind) -> Option<&ModKey> {
@@ -418,45 +349,6 @@ fn mod_options(loadout: &Selection, lang: &LanguageIdentifier) -> (Vec<widgets::
     (options, selected)
 }
 
-/// Versions of the selected patch that support the current game, newest
-/// first. Empty when no patch is selected. Includes versions that aren't
-/// downloaded — the repo keeps every release forever, and an old one is
-/// exactly what a replay or an opponent may need — marked with a ↓, same
-/// as the patch list.
-pub fn version_options(loadout: &Selection, scanners: &Catalog) -> Vec<widgets::Choice<semver::Version>> {
-    if let Some((name, _)) = sango_pick(loadout, Kind::Patch) {
-        return sango_versions(loadout, name)
-            .into_iter()
-            .map(|v| widgets::Choice::new(v.clone(), v.to_string()))
-            .collect();
-    }
-    let patches = scanners.patches.read();
-    loadout
-        .patch_name()
-        .map(|name| {
-            let game = loadout.game();
-            let mut vs: Vec<semver::Version> = patches
-                .versions(name)
-                .into_keys()
-                .filter(|v| {
-                    game.map(|g| patches.supported_games(name, v).contains(&g))
-                        .unwrap_or(true)
-                })
-                .collect();
-            vs.sort_by(|a, b| b.cmp(a));
-            vs.into_iter()
-                .map(|v| {
-                    let label = if patches.is_installed(name, &v) {
-                        v.to_string()
-                    } else {
-                        format!("\u{2193} {v}")
-                    };
-                    widgets::Choice::new(v, label)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
 
 // ---------- Views ----------
 
@@ -477,7 +369,7 @@ pub fn game_row<'a>(
     loadout: &'a Selection,
     lang: &'a LanguageIdentifier,
     scanners: &'a Catalog,
-    config: &'a config::Config,
+    _config: &'a config::Config,
     downloads: &'a crate::library::patch::Downloads,
 ) -> Element<'a, Message> {
     // Gaps are explicit children rather than row spacing, because a
@@ -503,20 +395,25 @@ pub fn game_row<'a>(
     // patch and its version. A patch download stands in for the patch
     // half only.
     let mut rest: Vec<Element<'a, Message>> = vec![
-        mod_picker(loadout, lang).width(Length::FillPortion(1)).into(),
-        gap().into(),
-        mod_version_picker(loadout, lang),
+        row![
+            mod_picker(loadout, lang).width(Length::Fill),
+            gap(),
+            mod_version_picker(loadout, lang)
+        ]
+        .width(Length::FillPortion(1))
+        .align_y(Alignment::Center)
+        .into(),
         gap().into(),
     ];
     match download {
         Some((bar, controls)) => rest.extend([bar, controls]),
-        None => rest.extend([
-            patch_picker(loadout, lang, scanners, config)
+        // The Patches menu takes the patch picker's and its version
+        // picker's room: versions are picked inside it.
+        None => rest.push(
+            row![patches_menu(loadout, lang)]
                 .width(Length::FillPortion(1))
                 .into(),
-            gap().into(),
-            version_picker(loadout, lang, scanners),
-        ]),
+        ),
     }
 
     // The version beside the game it belongs to, inert with the game
@@ -959,30 +856,81 @@ pub fn data_file_picker<'a>(
     )
 }
 
-fn patch_picker<'a>(
-    loadout: &'a Selection,
-    lang: &'a LanguageIdentifier,
-    scanners: &'a Catalog,
-    config: &'a config::Config,
-) -> sweeten::widget::PickList<
-    'a,
-    widgets::Choice<String>,
-    Vec<widgets::Choice<String>>,
-    widgets::Choice<String>,
-    Message,
-> {
-    let (options, selected) = patch_options(loadout, lang, scanners, config);
-    widgets::picker(options, selected, move |c: widgets::Choice<String>| {
-        match c.value.strip_prefix(SANGO_PREFIX) {
-            // A Sango Patch, at its newest version for this game.
-            Some(name) => {
-                let pick = sango_versions(loadout, name).into_iter().next().map(|v| (name.to_owned(), v));
-                Message::SangoPatchPicked(with_pick(loadout, Kind::Patch, pick))
+/// The Patches menu: every Sango Patch for this version, one row per
+/// version with a check on the left, kept open while the player ticks.
+/// Ticking a version of a patch swaps out any other version of it. A
+/// Tango patch already picked (an old config) lists first, so it can be
+/// switched off.
+fn patches_menu<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier) -> Element<'a, Message> {
+    let picked: Vec<ModKey> = loadout
+        .mods()
+        .iter()
+        .filter(|(name, version)| mods::find(name, version).is_some_and(|p| p.manifest.kind == Kind::Patch))
+        .cloned()
+        .collect();
+    let tango = loadout.patch_name().map(str::to_owned);
+    let count = picked.len() + tango.iter().count();
+    let label = match count {
+        0 => t!(lang, "play-patches-none-selected"),
+        1 => t!(lang, "play-patches-one-selected"),
+        n => t!(lang, "play-patches-n-selected", count = n as i64),
+    };
+
+    let mut items = vec![widgets::MenuItem::toggle(
+        t!(lang, "play-patches-clear"),
+        Message::SangoPatchPicked(without_kind(loadout.mods(), Kind::Patch)),
+        count == 0,
+    )];
+    if let Some(name) = tango {
+        items.push(widgets::MenuItem::toggle(name, Message::PatchSelected(String::new()), true));
+    }
+    if let Some(game) = loadout.game() {
+        let mut patches: Vec<_> = mods::available_for(game)
+            .into_iter()
+            .filter(|p| p.manifest.kind == Kind::Patch)
+            .collect();
+        patches.sort_by(|a, b| {
+            (&a.manifest.title, &b.manifest.version).cmp(&(&b.manifest.title, &a.manifest.version))
+        });
+        for p in patches {
+            let key: ModKey = (p.manifest.name.clone(), p.manifest.version.clone());
+            let on = picked.contains(&key);
+            let mut next: Vec<ModKey> = loadout
+                .mods()
+                .iter()
+                .filter(|(name, _)| *name != key.0)
+                .cloned()
+                .collect();
+            if !on {
+                next.push(key.clone());
             }
-            None => Message::PatchSelected(c.value),
+            items.push(
+                widgets::MenuItem::toggle(p.manifest.title.clone(), Message::SangoPatchPicked(next), on)
+                    .shortcut(format!("v{}", p.manifest.version)),
+            );
         }
-    })
-    .padding(STRIP_PADDING)
+    }
+
+    let trigger = row![
+        text(label).size(TEXT_BODY).width(Length::Fill),
+        lucide_icons::Icon::ChevronDown
+            .widget()
+            .size(TEXT_BODY)
+            .style(widgets::primary_text_style),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    widgets::MenuButton::new(
+        trigger,
+        items,
+        loadout.game().is_some(),
+        STRIP_PADDING,
+        crate::ui::style::STANDARD_PADDING,
+        widgets::pick_list_button,
+    )
+    .keep_open()
+    .picker_width(Length::Fill)
+    .into()
 }
 
 fn mod_picker<'a>(
@@ -1028,36 +976,3 @@ fn mod_version_picker<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier) 
     .into()
 }
 
-/// No patch selected (or none with matching versions) → render the
-/// shared disabled-dropdown placeholder so the version slot reads as
-/// locked-off instead of an empty picker users can still click.
-fn version_picker<'a>(
-    loadout: &'a Selection,
-    lang: &'a LanguageIdentifier,
-    scanners: &'a Catalog,
-) -> Element<'a, Message> {
-    let options = version_options(loadout, scanners);
-    if options.is_empty() {
-        return widgets::disabled_pick_list(t!(lang, "play-version-placeholder"))
-            .padding(STRIP_PADDING)
-            .width(Length::Fixed(VERSION_PICKER_WIDTH))
-            .into();
-    }
-
-    // Plain: the patch slot beside it reports any fetch.
-    let sango = sango_pick(loadout, Kind::Patch).cloned();
-    let selected = match &sango {
-        Some((_, version)) => options.iter().find(|o| &o.value == version).cloned(),
-        None => loadout
-            .patch_version()
-            .and_then(|version| options.iter().find(|o| &o.value == version).cloned()),
-    };
-    widgets::picker(options, selected, move |c: widgets::Choice<semver::Version>| match &sango {
-        Some((name, _)) => Message::SangoPatchPicked(with_pick(loadout, Kind::Patch, Some((name.clone(), c.value)))),
-        None => Message::PatchVersionSelected(c.value),
-    })
-    .placeholder(t!(lang, "play-version-placeholder"))
-    .padding(STRIP_PADDING)
-    .width(Length::Fixed(VERSION_PICKER_WIDTH))
-    .into()
-}

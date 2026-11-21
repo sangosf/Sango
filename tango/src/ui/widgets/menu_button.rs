@@ -123,6 +123,14 @@ pub struct MenuButton<'a, M> {
     /// replay transport bar) while the pane, which can reach outside
     /// its host's hover region, is up.
     on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+    /// A row press leaves the pane open (multi-select lists), instead of
+    /// closing it like an action menu.
+    keep_open: bool,
+    /// The trigger's width. `Shrink` (an icon button) by default.
+    width: Length,
+    /// Size the pane to the trigger and left-align it, like a pick list,
+    /// instead of the fixed right-aligned action-menu pane.
+    match_trigger: bool,
 }
 
 impl<'a, M> MenuButton<'a, M> {
@@ -145,7 +153,25 @@ impl<'a, M> MenuButton<'a, M> {
             last_status: None,
             menu_width: MENU_WIDTH,
             on_toggle: None,
+            keep_open: false,
+            width: Length::Shrink,
+            match_trigger: false,
         }
+    }
+
+    /// Keep the pane open when a row is pressed: for multi-select lists
+    /// whose rows toggle checks.
+    pub fn keep_open(mut self) -> Self {
+        self.keep_open = true;
+        self
+    }
+
+    /// Lay the trigger out at `width` and give the pane the trigger's
+    /// width, left-aligned under it: a pick list's shape.
+    pub fn picker_width(mut self, width: impl Into<Length>) -> Self {
+        self.width = width.into();
+        self.match_trigger = true;
+        self
     }
 
     /// Override the dropdown pane's width — for narrow selection menus
@@ -190,11 +216,11 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for MenuButton<'_, M> {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Shrink, Length::Shrink)
+        Size::new(self.width, Length::Shrink)
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
-        layout::padded(limits, Length::Shrink, Length::Shrink, self.padding, |limits| {
+        layout::padded(limits, self.width, Length::Shrink, self.padding, |limits| {
             self.content
                 .as_widget_mut()
                 .layout(&mut tree.children[0], renderer, limits)
@@ -331,7 +357,14 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for MenuButton<'_, M> {
         // sits at a row's right edge where a left-aligned pane would
         // run off screen).
         let position = layout.position() + translation;
-        let position = Point::new((position.x - (self.menu_width - bounds.width)).max(0.0), position.y);
+        let (position, width) = if self.match_trigger {
+            (position, bounds.width)
+        } else {
+            (
+                Point::new((position.x - (self.menu_width - bounds.width)).max(0.0), position.y),
+                self.menu_width,
+            )
+        };
         Some(overlay::Element::new(Box::new(MenuOverlay {
             items: &self.items,
             hovered_option: &mut state.hovered_option,
@@ -341,7 +374,8 @@ impl<M: Clone> Widget<M, Theme, iced::Renderer> for MenuButton<'_, M> {
             position,
             target_height: bounds.height,
             item_padding: self.item_padding,
-            width: self.menu_width,
+            width,
+            keep_open: self.keep_open,
             class: &self.menu_class,
             below: true,
         })))
@@ -363,6 +397,7 @@ struct MenuOverlay<'a, 'b: 'a, M> {
     items: &'a [MenuItem<M>],
     hovered_option: &'a mut Option<usize>,
     is_open: &'a mut bool,
+    keep_open: bool,
     /// See [`MenuButton::on_toggle`] — a row press closes the pane
     /// from inside the overlay, and the host hears about it here.
     on_toggle: Option<&'a (dyn Fn(bool) -> M + 'a)>,
@@ -435,9 +470,11 @@ impl<M: Clone> overlay::Overlay<M, Theme, iced::Renderer> for MenuOverlay<'_, '_
                 if let Some(position) = cursor.position_in(bounds) {
                     let index = ((position.y / self.row_height(renderer)) as usize).min(self.items.len() - 1);
                     shell.publish(self.items[index].message.clone());
-                    *self.is_open = false;
-                    if let Some(f) = self.on_toggle {
-                        shell.publish(f(false));
+                    if !self.keep_open {
+                        *self.is_open = false;
+                        if let Some(f) = self.on_toggle {
+                            shell.publish(f(false));
+                        }
                     }
                     shell.capture_event();
                 }
