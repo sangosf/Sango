@@ -177,6 +177,8 @@ impl App {
                 self.config.sf3_direct_input = b;
                 tango_library::game::set_sf3_direct_input(b);
             }
+            // Sampled when the next single-player session starts.
+            C::Sf3SoloInput(b) => self.config.sf3_solo_input = b,
             C::Theme(t) => self.config.theme = t,
             C::Accent(a) => self.config.accent = a,
             C::AddInputBinding(slot, binding) => {

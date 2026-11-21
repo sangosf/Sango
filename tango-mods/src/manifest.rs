@@ -114,6 +114,11 @@ pub enum Change {
         /// edit made for another build fails instead of corrupting.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         original: Option<String>,
+        /// Hex SHA-256 of the bytes there before the edit: the same check
+        /// as `original` without carrying the game's own bytes (Sango's
+        /// built-in recipes ship none of the game).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        original_sha256: Option<String>,
         bytes: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         games: Option<Vec<RomTarget>>,
@@ -209,7 +214,11 @@ impl Manifest {
                     }
                 }
                 Change::Edit {
-                    file, original, bytes, ..
+                    file,
+                    original,
+                    original_sha256,
+                    bytes,
+                    ..
                 } => {
                     file.parse::<Region>()?;
                     let new = parse_hex(bytes)?;
@@ -219,6 +228,11 @@ impl Manifest {
                     if let Some(original) = original {
                         if parse_hex(original)?.len() != new.len() {
                             return bad(format!("{file}: original and bytes differ in length"));
+                        }
+                    }
+                    if let Some(hash) = original_sha256 {
+                        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                            return bad(format!("{file}: original_sha256 is not a SHA-256 in hex"));
                         }
                     }
                 }

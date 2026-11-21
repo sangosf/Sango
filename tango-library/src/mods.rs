@@ -340,6 +340,28 @@ pub fn tags(mods: &[ModKey]) -> std::collections::BTreeSet<String> {
         .collect()
 }
 
+/// Star Force 3's single-player "Faster battle input"
+/// ([`tango_mods::builtin::SOLO_BATTLE_INPUT`]) on `rom`, the image a
+/// single-player session is about to boot (Mod and Patches already
+/// applied). Any other game, or an image whose feed isn't the original
+/// one any more (the standalone package already did it, or another
+/// package changed it), boots as it is.
+pub fn solo_battle_input(game: GameRef, rom: Vec<u8>) -> Vec<u8> {
+    static PACKAGE: std::sync::OnceLock<Package> = std::sync::OnceLock::new();
+    let package = PACKAGE.get_or_init(tango_mods::builtin::solo_battle_input);
+    let target = target(game);
+    if !package.manifest.games.contains(&target) {
+        return rom;
+    }
+    match tango_mods::build(rom.clone(), target, &[package], &|_| None) {
+        Ok(built) => built.rom,
+        Err(e) => {
+            log::info!("single-player faster battle input not applied: {e}");
+            rom
+        }
+    }
+}
+
 /// Apply `mods` to `clean`, the clean image of `game`. Other games'
 /// clean images come from `roms` when a package reads from them.
 pub fn apply(roms: &Scanner, game: GameRef, clean: Vec<u8>, mods: &[ModKey]) -> Result<Vec<u8>, Error> {

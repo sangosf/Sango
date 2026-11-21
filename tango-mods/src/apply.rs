@@ -181,6 +181,7 @@ fn apply_one(
                 file,
                 offset,
                 original,
+                original_sha256,
                 bytes,
                 ..
             } => {
@@ -204,6 +205,15 @@ fn apply_one(
                 }
                 if let Some(original) = original {
                     if data[range.clone()] != parse_hex(original)?[..] {
+                        return Err(Error::OriginalMismatch {
+                            package: label.clone(),
+                            region,
+                            offset: *offset,
+                        });
+                    }
+                }
+                if let Some(hash) = original_sha256 {
+                    if crate::index::sha256_hex(&data[range.clone()]) != hash.to_ascii_lowercase() {
                         return Err(Error::OriginalMismatch {
                             package: label.clone(),
                             region,

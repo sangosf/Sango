@@ -634,6 +634,12 @@ pub struct Config {
     #[serde(default = "default_true")]
     pub sf3_direct_input: bool,
 
+    /// Star Force 3 in single player: boot with the "Faster battle input"
+    /// edit, so a local battle acts on this frame's buttons instead of
+    /// last frame's. Sampled when a single-player session starts.
+    #[serde(default = "default_true")]
+    pub sf3_solo_input: bool,
+
     /// User-editable input bindings (keyboard + gamepad). See
     /// [`crate::platform::input::Mapping::default`] for the
     /// out-of-the-box layout. Each GBA key can have multiple bindings.
@@ -701,6 +707,7 @@ impl Default for Config {
             last_blind_setup: true,
             show_opponent_setup: true,
             sf3_direct_input: true,
+            sf3_solo_input: true,
             input_mapping: crate::platform::input::Mapping::default(),
             replay_custom_screen_speedup: false,
             replay_autoplay_queue: true,
@@ -1002,6 +1009,7 @@ mod tests {
             "last_blind_setup": true,
             "show_opponent_setup": true,
             "sf3_direct_input": false,
+            "sf3_solo_input": false,
             "input_mapping": serde_json::to_value(crate::platform::input::Mapping::default()).unwrap(),
             "replay_custom_screen_speedup": true,
             "replay_autoplay_queue": false,

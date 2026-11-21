@@ -419,6 +419,7 @@ settings-use-relay-always = Always
 settings-use-relay-never = Never
 settings-show-opponent-setup = Show opponent's setup at match start
 settings-sf3-direct-input = Remove Game default Input Delay (DO NOT DISABLE UNLESS YOU KNOW WHAT YOU ARE DOING)
+settings-sf3-solo-input = Remove Game default Input Delay in single player (DO NOT DISABLE UNLESS YOU KNOW WHAT YOU ARE DOING)
 settings-window-size = Window size
 settings-fullscreen = Fullscreen
 settings-ui-scale = UI scale

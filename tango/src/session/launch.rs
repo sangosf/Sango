@@ -190,9 +190,16 @@ pub fn spawn_singleplayer(
         .resolve(selection, None)?;
     let game = resolved.prepared.game;
     let save = resolved.sram;
+    // Star Force 3's "Faster battle input", single player only: netplay,
+    // training and replays boot the ROM as resolved.
+    let rom = if config.sf3_solo_input {
+        std::sync::Arc::new(tango_library::mods::solo_battle_input(game, (*resolved.rom).clone()))
+    } else {
+        resolved.rom
+    };
     let (session, driver, audio) = singleplayer::SinglePlayerSession::new(
         game,
-        resolved.rom,
+        rom,
         Some(save.clone()),
         // Leave the cart clock on the real one, as it has always been.
         None,

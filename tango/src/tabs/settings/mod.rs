@@ -153,6 +153,10 @@ pub enum Message {
     /// "Star Force 3: direct input" toggled. Persisted to
     /// `config.sf3_direct_input`; applies to matches started afterwards.
     ToggleSf3DirectInput(bool),
+    /// "Remove Game default Input Delay in single player" toggled.
+    /// Persisted to `config.sf3_solo_input`; applies to single-player
+    /// sessions started afterwards.
+    ToggleSf3SoloInput(bool),
     /// The Sango mod list setting (a path or a URL; blank = local).
     ModListChanged(String),
     /// Read the mod list again (fetching it first when it's a URL).
@@ -239,6 +243,7 @@ pub enum ConfigChange {
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
     Sf3DirectInput(bool),
+    Sf3SoloInput(bool),
     ModList(String),
     /// New root data folder picked. The App points `config.data_path` at it,
     /// creates the standard subfolders, re-scans, and re-points the patch
@@ -334,6 +339,7 @@ impl State {
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
+            Message::ToggleSf3SoloInput(b) => Some(ConfigChange::Sf3SoloInput(b)),
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.
             Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) | Message::ReloadModList => None,

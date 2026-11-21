@@ -224,6 +224,38 @@ fn an_edit_checks_the_original_bytes() {
 }
 
 #[test]
+fn an_edit_checks_the_original_hash() {
+    let at = file("a.bin");
+    let before = Cart::parse(test_rom()).unwrap().get(&at).unwrap()[0];
+    let hash = |b: u8| crate::index::sha256_hex(&[b]);
+    let changes = |h: String| {
+        format!("[[changes]]
+type = \"edit\"
+file = \"a.bin\"
+offset = 0
+original_sha256 = \"{h}\"
+bytes = \"{:02x}\"
+", before ^ 0xff)
+    };
+    let wrong = patch("p", &changes(hash(before ^ 1)));
+    assert!(matches!(run(&[&wrong]), Err(Error::OriginalMismatch { .. })));
+    let right = patch("p", &changes(hash(before).to_uppercase()));
+    let built = run(&[&right]).unwrap();
+    assert_eq!(Cart::parse(built.rom).unwrap().get(&at).unwrap()[0], before ^ 0xff);
+    let bad = format!(
+        "format = 1
+kind = \"patch\"
+name = \"p\"
+version = \"1.0.0\"
+title = \"p\"
+games = [\"{GAME}\"]
+{}",
+        changes("12".into())
+    );
+    assert!(Manifest::parse(&bad).is_err());
+}
+
+#[test]
 fn one_mod_at_most_and_it_loads_first() {
     let m = |name: &str| {
         package(&format!(
@@ -266,6 +298,54 @@ games = [\"{GAME}\"]
     );
     assert!(Manifest::parse(&both_sources).is_err());
     assert_eq!(Manifest::parse(&patch("p", &edit("a.bin", 0, "01")).manifest.to_toml().unwrap()).unwrap().name, "p");
+}
+
+/// Single player's "Faster battle input" on the four real carts, when
+/// `SANGO_TEST_ROMS` names a folder holding them (`rj_us.nds`,
+/// `ba_us.nds`, `rj_jp.nds`, `ba_jp.nds`): the edit lands on each, only
+/// overlay 8 changes, and applying it a second time is refused (the
+/// original is gone), not doubled.
+#[test]
+fn solo_battle_input_on_the_real_carts() {
+    let Ok(dir) = std::env::var("SANGO_TEST_ROMS") else {
+        eprintln!("SANGO_TEST_ROMS not set, skipping");
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let package = builtin::solo_battle_input();
+    let ov8: Region = "overlay/8".parse().unwrap();
+    for (name, game) in [
+        ("rj_us.nds", "CRRE_00"),
+        ("ba_us.nds", "CRBE_00"),
+        ("rj_jp.nds", "CRRJ_01"),
+        ("ba_jp.nds", "CRBJ_01"),
+    ] {
+        let clean = std::fs::read(dir.join(name)).unwrap();
+        let before = Cart::parse(clean.clone()).unwrap();
+        let built = build(clean, target(game), &[&package], &no_roms).unwrap();
+        let after = Cart::parse(built.rom.clone()).unwrap();
+        let Change::Edit { bytes, .. } = package
+            .manifest
+            .changes
+            .iter()
+            .find(|c| c.applies_to(target(game)))
+            .unwrap()
+        else {
+            panic!("an edit")
+        };
+        let want = crate::manifest::parse_hex(bytes).unwrap();
+        assert_eq!(&after.get(&ov8).unwrap()[0x3ac..0x3ac + want.len()], &want[..], "{name}");
+        for region in before.regions().filter(|r| *r != ov8) {
+            assert_eq!(before.get(&region), after.get(&region), "{name}: {region} changed");
+        }
+        assert!(
+            matches!(
+                build(built.rom, target(game), &[&package], &no_roms),
+                Err(Error::OriginalMismatch { .. })
+            ),
+            "{name}: applied twice"
+        );
+    }
 }
 
 #[test]

@@ -49,9 +49,14 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
     ];
     // Only in builds that carry Star Force 3.
     #[cfg(feature = "gamesupport-sf3")]
-    let col = col.push(option_row(
-        t!(lang, "settings-sf3-direct-input"),
-        toggle(config.sf3_direct_input, Message::ToggleSf3DirectInput),
-    ));
+    let col = col
+        .push(option_row(
+            t!(lang, "settings-sf3-direct-input"),
+            toggle(config.sf3_direct_input, Message::ToggleSf3DirectInput),
+        ))
+        .push(option_row(
+            t!(lang, "settings-sf3-solo-input"),
+            toggle(config.sf3_solo_input, Message::ToggleSf3SoloInput),
+        ));
     col.spacing(2).padding(style::PANE_PADDING).into()
 }
