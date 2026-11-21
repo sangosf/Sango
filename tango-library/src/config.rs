@@ -109,6 +109,11 @@ pub struct Config {
     /// [`Config::cache_path`] falls back under `data_path` without it.
     #[serde(skip)]
     pub cache_dir: Option<std::path::PathBuf>,
+    /// Mods and Patches that ship with the program (the `mods` folder
+    /// beside the installed exe), when the frontend has one. Not
+    /// persisted, like `cache_dir`.
+    #[serde(skip)]
+    pub bundled_mods_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Config {
@@ -132,6 +137,7 @@ impl Default for Config {
             last_match_type_per_family: std::collections::BTreeMap::new(),
             favorite_patches: std::collections::BTreeSet::new(),
             cache_dir: None,
+            bundled_mods_dir: None,
         }
     }
 }

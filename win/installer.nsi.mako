@@ -117,6 +117,12 @@ Section
     ; beside sango.exe; an MSVC build has none, so they're optional.
     File /nonfatal "libc++.dll"
     File /nonfatal "libunwind.dll"
+    ; The Mods and Patches that ship with this build. The folder is
+    ; replaced whole, so an update drops packages it no longer ships.
+    RMDir /r "$INSTDIR\\mods"
+    SetOutPath "$INSTDIR\\mods"
+    File /nonfatal "mods\\*.sangomod"
+    SetOutPath $INSTDIR
     WriteUninstaller "$INSTDIR\\uninstall.exe"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayName" "<%text>$</%text>{NAME}"
     WriteRegStr HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "DisplayIcon" "$INSTDIR\\sango.exe,0"
@@ -158,6 +164,7 @@ Section "uninstall"
     Delete "$INSTDIR\\libc++.dll"
     Delete "$INSTDIR\\libunwind.dll"
     Delete "$INSTDIR\\uninstall.exe"
+    RMDir /r "$INSTDIR\\mods"
     RMDir $INSTDIR
     DeleteRegKey HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}"
 SectionEnd

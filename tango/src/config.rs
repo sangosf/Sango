@@ -750,6 +750,9 @@ impl Config {
         // Host locations aren't persisted (see `cache_dir`), so bind
         // them on every load rather than only on a fresh default.
         config.library.cache_dir = cache_dir();
+        config.library.bundled_mods_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("mods")));
         config.carry_over_ds_arrangement();
         config
     }

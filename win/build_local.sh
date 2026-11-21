@@ -54,6 +54,15 @@ cp tango/icon.ico "${release}/sango.exe" "${release}/libc++.dll" "${release}/lib
 cp "${cache}/libEGL.dll" "${cache}/libGLESv2.dll" "$work/"
 cp "${cache}/ffmpeg-${ffmpeg_version}.exe" "${work}/ffmpeg.exe"
 
+# The Mods and Patches this build ships: every .sangomod in
+# SANGO_BUNDLE_MODS (a folder; default: none). They install to a mods
+# folder beside sango.exe, which Sango reads as built-ins.
+mkdir -p "${work}/mods"
+if [ -n "${SANGO_BUNDLE_MODS:-}" ]; then
+    find "${SANGO_BUNDLE_MODS}" -name '*.sangomod' -exec cp {} "${work}/mods/" \;
+fi
+ls "${work}/mods"
+
 (cd "$work" && "$makensis" -V2 installer.nsi)
 mv "${work}/installer.exe" "${out_dir}/sango-x86_64-windows.exe"
 rm -rf "$work"

@@ -9,7 +9,9 @@
 //! 2. the mod list ([`Source`]): Tango's patch `index.json`, Sango's
 //!    way — a local file or folder, or a URL whose list and packages
 //!    are fetched into `<data>/mods/remote`;
-//! 3. any other `.sangomod` dropped into `<data>/mods`.
+//! 3. any other `.sangomod` dropped into `<data>/mods`;
+//! 4. the packages that ship with the program (`Config::bundled_mods_dir`,
+//!    the `mods` folder the installer puts beside the exe).
 //!
 //! [`scan`] reads them all into the process-wide catalog the pickers,
 //! the netplay check and the ROM build consult.
@@ -104,6 +106,7 @@ fn remote_dir(config: &Config) -> PathBuf {
 /// Everything [`scan`] reads, for the listing the rescan gates on.
 pub fn scan_roots(config: &Config) -> Vec<PathBuf> {
     let mut roots = vec![config.mods_path()];
+    roots.extend(config.bundled_mods_dir.clone());
     if let Source::Local(list) = Source::from_setting(config) {
         if let Some(dir) = list.parent().filter(|d| !d.starts_with(config.mods_path())) {
             roots.push(dir.to_path_buf());
@@ -195,9 +198,10 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
     // Loose packages anywhere under the mods folder.
     for entry in listing.entries() {
         let path = &entry.path;
+        let bundled = config.bundled_mods_dir.as_ref().is_some_and(|d| path.starts_with(d));
         if path.extension().is_none_or(|e| e != tango_mods::package::EXTENSION)
             || listed_files.contains(path)
-            || !path.starts_with(config.mods_path())
+            || !(path.starts_with(config.mods_path()) || bundled)
         {
             continue;
         }
@@ -519,6 +523,9 @@ bytes = \"00\"
         let (listed, listed_raw) = pack("listed");
         let (_, loose_raw) = pack("loose");
         let (_, tampered_raw) = pack("tampered");
+        let (_, bundled_raw) = pack("bundled");
+        config.bundled_mods_dir = Some(std::path::PathBuf::from("/program/mods"));
+        storage.write(std::path::Path::new("/program/mods/bundled-1.0.0.sangomod"), &bundled_raw).unwrap();
 
         // A local list in its own folder, as the setting can name.
         let list_dir = std::path::PathBuf::from("/mylist");
@@ -557,6 +564,7 @@ bytes = \"00\"
         let v = semver::Version::new(1, 0, 0);
         assert!(find("listed", &v).is_some());
         assert!(find("loose", &v).is_some());
+        assert!(find("bundled", &v).is_some(), "the packages beside the exe load too");
         assert!(find("sf3_jp_sound", &v).is_some(), "built-ins stay");
         assert!(find("tampered", &v).is_none(), "a package that isn't what its list says is skipped");
         assert_eq!(problems.len(), 1, "{problems:?}");
