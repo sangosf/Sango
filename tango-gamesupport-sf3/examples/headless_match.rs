@@ -81,6 +81,10 @@ impl Bot {
 }
 
 fn main() {
+    // SF3_DATASHARING: the direct feed off (the game's own DataSharing path).
+    if std::env::var_os("SF3_DATASHARING").is_some() {
+        tango_gamesupport_sf3::pvp::set_direct_input(false);
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let shots = args.iter().position(|a| a == "--shots").map(|i| args[i + 1].clone());
     let args: Vec<String> = match args.iter().position(|a| a == "--shots") {

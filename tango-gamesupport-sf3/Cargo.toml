@@ -24,5 +24,8 @@ log.workspace = true
 
 tango-gamesupport-sf3-ui = { path = "../tango-gamesupport-sf3-ui", optional = true }
 
+[dev-dependencies]
+tango-replay = { path = "../tango-replay" }
+
 [lints]
 workspace = true

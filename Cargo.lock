@@ -6220,6 +6220,7 @@ dependencies = [
  "tango-gamesupport-sf3-dataview",
  "tango-gamesupport-sf3-ui",
  "tango-match",
+ "tango-replay",
 ]
 
 [[package]]
