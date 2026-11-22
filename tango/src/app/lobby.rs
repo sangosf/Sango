@@ -41,6 +41,17 @@ impl App {
         )
     }
 
+    /// This side's live spectating choices, as the config holds them:
+    /// what [`netplay::LobbyState::spectators`] is kept in step with.
+    pub(super) fn spectators_from_config(&self) -> tango_net_protocol::control::Spectators {
+        tango_net_protocol::control::Spectators {
+            allow: self.config.last_allow_spectators,
+            public_preset: self.config.spectate_public_preset,
+            password_preset: self.config.spectate_password_preset,
+            has_password: !self.config.spectate_password.is_empty(),
+        }
+    }
+
     /// Run the lobby's follow-up ([`netplay::State::reconcile`]) — only
     /// meaningful while netplay is in Lobby phase; outside that this
     /// returns `Task::none()`. Pushes our current Settings (deduped),

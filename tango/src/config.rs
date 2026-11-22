@@ -20,6 +20,14 @@ const DATA_DIR_NAME: &str = "Sango";
 /// File name of the config within the platform config directory.
 const FILE_NAME: &str = "config.json";
 
+fn default_spectate_public_preset() -> tango_net_protocol::control::SpectatorPreset {
+    tango_net_protocol::control::Spectators::default().public_preset
+}
+
+fn default_spectate_password_preset() -> tango_net_protocol::control::SpectatorPreset {
+    tango_net_protocol::control::Spectators::default().password_preset
+}
+
 fn default_true() -> bool {
     true
 }
@@ -619,6 +627,20 @@ pub struct Config {
     /// (Reveal setup off) until the user picks otherwise.
     #[serde(default = "default_true")]
     pub last_blind_setup: bool,
+    /// Live spectating, as the user last left it in the lobby: the
+    /// "Allow spectators" tick (seeded into each new lobby like
+    /// `last_blind_setup`), and what viewers may see when this side
+    /// streams. The password is a viewer password, not a secret of the
+    /// user's: it only unlocks the password preset (see
+    /// `tango_net_protocol::control::Spectators`).
+    #[serde(default)]
+    pub last_allow_spectators: bool,
+    #[serde(default = "default_spectate_public_preset")]
+    pub spectate_public_preset: tango_net_protocol::control::SpectatorPreset,
+    #[serde(default = "default_spectate_password_preset")]
+    pub spectate_password_preset: tango_net_protocol::control::SpectatorPreset,
+    #[serde(default)]
+    pub spectate_password: String,
     /// Slide the opponent's setup drawer open automatically at PvP
     /// match start (when they haven't blinded their setup). Off, the
     /// drawer starts closed and the edge handle is the invitation.
@@ -705,6 +727,10 @@ impl Default for Config {
             frame_delay: default_frame_delay(),
             relay_mode: RelayMode::default(),
             last_blind_setup: true,
+            last_allow_spectators: false,
+            spectate_public_preset: default_spectate_public_preset(),
+            spectate_password_preset: default_spectate_password_preset(),
+            spectate_password: String::new(),
             show_opponent_setup: true,
             sf3_direct_input: true,
             sf3_solo_input: true,

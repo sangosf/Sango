@@ -156,6 +156,48 @@ pub struct Settings {
     pub match_type: (u8, u8),
     pub game_info: Option<GameInfo>,
     pub blind_setup: bool,
+    /// Live spectating (Sango): this player's consent, and, from the
+    /// side that streams, what viewers may see. See [`Spectators`].
+    pub spectators: Spectators,
+}
+
+/// One player's live spectating choices, sent with their lobby
+/// [`Settings`].
+///
+/// A match is streamed only when both players set `allow`. The offerer
+/// (the side that waited for the other with the link code) streams it,
+/// so only the offerer's presets and password count; the other side's
+/// copy shows what it would pick but is ignored. The password itself
+/// never crosses this wire, only whether one is set.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spectators {
+    pub allow: bool,
+    /// The most a viewer without the password may see, and with it.
+    pub public_preset: SpectatorPreset,
+    pub password_preset: SpectatorPreset,
+    pub has_password: bool,
+}
+
+/// Not allowed; when it is: nothing for the public, everything with the
+/// password.
+impl Default for Spectators {
+    fn default() -> Self {
+        Self {
+            allow: false,
+            public_preset: SpectatorPreset::ShowNothing,
+            password_preset: SpectatorPreset::ShowEverything,
+            has_password: false,
+        }
+    }
+}
+
+/// What a viewer may be shown (the spectating server's `Preset`). Only
+/// carried as match info so far; the viewer's Sango applies it.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SpectatorPreset {
+    ShowNothing,
+    ShowHand,
+    ShowEverything,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]

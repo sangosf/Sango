@@ -120,6 +120,7 @@ mod tests {
             nickname: String::new(),
             match_type: (0, 0),
             blind_setup: false,
+            spectators: Default::default(),
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,

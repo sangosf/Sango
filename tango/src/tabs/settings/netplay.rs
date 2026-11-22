@@ -1,4 +1,4 @@
-//! Netplay pane: matchmaking endpoint, relay mode, opponent setup.
+//! Netplay pane: matchmaking and spectating endpoints, relay mode, opponent setup.
 
 use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
@@ -27,6 +27,14 @@ pub(super) fn settings_netplay<'a>(lang: &'a LanguageIdentifier, config: &'a con
             t!(lang, "settings-matchmaking-endpoint"),
             text_input("", &config.matchmaking_endpoint)
                 .on_input(Message::MatchmakingEndpointChanged)
+                .padding(STANDARD_PADDING)
+                .width(Length::Fixed(380.0))
+                .style(widgets::chunky_text_input),
+        ),
+        option_row::<Message>(
+            t!(lang, "settings-spectate-endpoint"),
+            text_input("", &config.spectate_endpoint)
+                .on_input(Message::SpectateEndpointChanged)
                 .padding(STANDARD_PADDING)
                 .width(Length::Fixed(380.0))
                 .style(widgets::chunky_text_input),

@@ -50,6 +50,7 @@ impl App {
                 }
             }
             C::MatchmakingEndpoint(s) => self.config.matchmaking_endpoint = s,
+            C::SpectateEndpoint(s) => self.config.spectate_endpoint = s,
             C::RelayMode(m) => self.config.relay_mode = m,
             C::ModList(s) => self.config.mod_list = s,
             C::DataPath(path) => {

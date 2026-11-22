@@ -108,6 +108,7 @@ pub fn local_settings(
         match_type: lobby.match_type,
         game_info: selection.game_info(),
         blind_setup: lobby.blind_setup,
+        spectators: lobby.spectators,
     }
 }
 

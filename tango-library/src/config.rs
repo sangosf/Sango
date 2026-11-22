@@ -16,6 +16,12 @@ pub const DEFAULT_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.f-00.xyz";
 /// other address the user typed is kept as is.
 const TANGO_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.tango.n1gp.net";
 pub const DEFAULT_PATCH_REPO: &str = "https://patches.tango.n1gp.net";
+/// Sango's live spectating relay (`sango-spectate-server`).
+pub const DEFAULT_SPECTATE_ENDPOINT: &str = "wss://spectate.f-00.xyz";
+
+fn default_spectate_endpoint() -> String {
+    DEFAULT_SPECTATE_ENDPOINT.to_string()
+}
 
 fn default_matchmaking_endpoint() -> String {
     DEFAULT_MATCHMAKING_ENDPOINT.to_string()
@@ -44,6 +50,8 @@ pub struct Config {
     pub data_path: std::path::PathBuf,
     #[serde(deserialize_with = "matchmaking_endpoint_from_disk")]
     pub matchmaking_endpoint: String,
+    /// The live spectating relay a streamed match goes to.
+    pub spectate_endpoint: String,
     pub patch_repo: String,
     /// Where Sango's mod list comes from (see `mods::Source`): blank for
     /// the local list in the data folder, a path to a list or its
@@ -140,6 +148,7 @@ impl Default for Config {
         Self {
             data_path,
             matchmaking_endpoint: default_matchmaking_endpoint(),
+            spectate_endpoint: default_spectate_endpoint(),
             patch_repo: default_patch_repo(),
             mod_list: String::new(),
             last_game: None,
@@ -332,6 +341,7 @@ mod tests {
         assert_eq!(config.last_family.as_deref(), Some("sf3"));
         assert!(config.favorite_patches.contains("exe6_pvp"));
         assert_eq!(config.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);
+        assert_eq!(config.spectate_endpoint, DEFAULT_SPECTATE_ENDPOINT);
     }
 
     /// A config saved while Tango's server was the default moves to

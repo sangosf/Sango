@@ -85,6 +85,17 @@ pub struct LobbyState {
     /// signaling-free direct link) or relayed through a TURN server.
     /// `None` when it couldn't be determined.
     pub connection_kind: Option<ConnectionKind>,
+    /// Whether this side is the connection's offerer (it waited for the
+    /// peer with the link code), once connected. The offerer is the side
+    /// that streams a match to spectators, so its presets are the ones
+    /// that count.
+    pub is_offerer: Option<bool>,
+    /// This side's live spectating choices. Local UI state the host
+    /// keeps in step with its config, folded into Settings on send like
+    /// `blind_setup` — but no part of the commitment: a match streams
+    /// only if both sides allow it, so either side changing its mind
+    /// never voids the other's ready.
+    pub spectators: tango_net_protocol::control::Spectators,
 }
 
 /// See [`LobbyState::connection_kind`].
@@ -106,6 +117,8 @@ impl Default for LobbyState {
             blind_setup: false,
             default_mt_for_family: None,
             connection_kind: None,
+            is_offerer: None,
+            spectators: Default::default(),
         }
     }
 }
@@ -346,6 +359,7 @@ impl State {
         };
         // Resolve how the transport actually flows for the lobby's ping
         // line.
+        self.lobby.is_offerer = Some(connected.is_offerer);
         self.lobby.connection_kind = tango_net::channel::Channels::relayed(&connected.peer_conn).map(|relayed| {
             if relayed {
                 ConnectionKind::Relayed

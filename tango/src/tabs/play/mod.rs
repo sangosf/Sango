@@ -56,6 +56,14 @@ pub enum Message {
     SetFrameDelay(u32),
     /// Lobby UI: user toggled the blind-setup checkbox.
     SetBlindSetup(bool),
+    /// Lobby UI: live spectating — the "Allow spectators" tick, a
+    /// preset pick (public or with the password), the viewer password.
+    SetAllowSpectators(bool),
+    SetSpectatePreset {
+        with_password: bool,
+        preset: tango_net_protocol::control::SpectatorPreset,
+    },
+    SetSpectatePassword(String),
     /// Lobby UI: user pressed Ready. App loads the local
     /// save's raw SRAM, builds a NegotiatedState, and
     /// commits the local save.
@@ -182,6 +190,14 @@ pub enum Effect {
     /// Lobby "blind my setup" toggled. App records it, persists the
     /// choice, and resends Settings.
     SetBlindSetup(bool),
+    /// Lobby live spectating changes. App records them in the config
+    /// and the lobby state, and resends Settings.
+    SetAllowSpectators(bool),
+    SetSpectatePreset {
+        with_password: bool,
+        preset: tango_net_protocol::control::SpectatorPreset,
+    },
+    SetSpectatePassword(String),
     /// Lobby Un-ready — drop our commitment and tell the peer.
     Unready,
     /// Lobby frame-delay slider moved. App persists `config.frame_delay`; it's
@@ -385,6 +401,11 @@ impl State {
             Message::SetMatchType(mt) => Some(Effect::SetMatchType(mt)),
             Message::SetFrameDelay(d) => Some(Effect::SetFrameDelay(d)),
             Message::SetBlindSetup(v) => Some(Effect::SetBlindSetup(v)),
+            Message::SetAllowSpectators(v) => Some(Effect::SetAllowSpectators(v)),
+            Message::SetSpectatePreset { with_password, preset } => {
+                Some(Effect::SetSpectatePreset { with_password, preset })
+            }
+            Message::SetSpectatePassword(s) => Some(Effect::SetSpectatePassword(s)),
             Message::Ready => Some(Effect::ReadyWithSave),
             Message::Unready => Some(Effect::Unready),
             Message::SaveEditor(msg) => {
@@ -595,6 +616,7 @@ impl State {
                 frame_delay: config.frame_delay,
                 sf3_direct_input: config.sf3_direct_input,
                 downloads,
+                spectate_password: &config.spectate_password,
             }
             .view()
         } else {

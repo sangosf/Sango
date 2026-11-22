@@ -112,4 +112,7 @@ pub mod derive;
 // peers.
 // 0x57 (Sango): `GameInfo` carries the shared Mod and Patches list
 // (`mods`), which a 0x56 peer's packet doesn't have.
-pub const PROTOCOL_VERSION: u32 = 0x57;
+// 0x58 (Sango): `Settings` carries the player's live spectating choices
+// (`spectators`: allow, the two presets, whether a password is set),
+// which a 0x57 peer's packet doesn't have.
+pub const PROTOCOL_VERSION: u32 = 0x58;

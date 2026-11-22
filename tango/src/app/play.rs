@@ -124,6 +124,7 @@ impl App {
                 // here, not in the per-resend default pass, so a
                 // mid-lobby toggle still sticks.
                 self.netplay.lobby.blind_setup = self.config.last_blind_setup;
+                self.netplay.lobby.spectators = self.spectators_from_config();
                 match copy_code {
                     // Fight auto-generated this code — put it straight on
                     // the clipboard so the host can paste it to their
@@ -156,6 +157,28 @@ impl App {
                 // a future launch) defaults to it.
                 self.config.last_blind_setup = v;
                 self.persist_config();
+                self.resend_settings_if_lobby()
+            }
+            E::SetAllowSpectators(v) => {
+                self.config.last_allow_spectators = v;
+                self.persist_config();
+                self.netplay.lobby.spectators = self.spectators_from_config();
+                self.resend_settings_if_lobby()
+            }
+            E::SetSpectatePreset { with_password, preset } => {
+                if with_password {
+                    self.config.spectate_password_preset = preset;
+                } else {
+                    self.config.spectate_public_preset = preset;
+                }
+                self.persist_config();
+                self.netplay.lobby.spectators = self.spectators_from_config();
+                self.resend_settings_if_lobby()
+            }
+            E::SetSpectatePassword(s) => {
+                self.config.spectate_password = s;
+                self.persist_config();
+                self.netplay.lobby.spectators = self.spectators_from_config();
                 self.resend_settings_if_lobby()
             }
             E::Unready => {

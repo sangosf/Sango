@@ -142,6 +142,7 @@ pub enum Message {
     ToggleStreamerMode(bool),
     ToggleShowFirstLaunch(bool),
     MatchmakingEndpointChanged(String),
+    SpectateEndpointChanged(String),
     /// Relay (TURN) usage policy picked: auto / always / never.
     /// Sampled at the next Connect; doesn't affect an in-flight
     /// connection.
@@ -240,6 +241,7 @@ pub enum ConfigChange {
     StreamerMode(bool),
     ShowFirstLaunch(bool),
     MatchmakingEndpoint(String),
+    SpectateEndpoint(String),
     RelayMode(config::RelayMode),
     ShowOpponentSetup(bool),
     Sf3DirectInput(bool),
@@ -336,6 +338,7 @@ impl State {
             Message::ToggleStreamerMode(b) => Some(ConfigChange::StreamerMode(b)),
             Message::ToggleShowFirstLaunch(b) => Some(ConfigChange::ShowFirstLaunch(b)),
             Message::MatchmakingEndpointChanged(s) => Some(ConfigChange::MatchmakingEndpoint(s)),
+            Message::SpectateEndpointChanged(s) => Some(ConfigChange::SpectateEndpoint(s)),
             Message::RelayModeChanged(m) => Some(ConfigChange::RelayMode(m)),
             Message::ToggleShowOpponentSetup(b) => Some(ConfigChange::ShowOpponentSetup(b)),
             Message::ToggleSf3DirectInput(b) => Some(ConfigChange::Sf3DirectInput(b)),
