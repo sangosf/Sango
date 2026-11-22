@@ -6,6 +6,8 @@ use crate::{netplay, session, tabs};
 pub enum Tab {
     #[default]
     Play,
+    /// Spectator settings, and the matches to watch.
+    Spectate,
     Replays,
     /// Look-testing for drawn art (the backdrop's constellations).
     Debug,
@@ -29,7 +31,7 @@ impl Tab {
             Self::Play => Some(RescanFollowup::Refresh),
             Self::Replays => Some(RescanFollowup::RefreshAndReplayStats),
             Self::Patches => Some(RescanFollowup::Refresh),
-            Self::Settings | Self::Debug => None,
+            Self::Settings | Self::Debug | Self::Spectate => None,
         }
     }
 }
@@ -58,6 +60,7 @@ pub enum Message {
     /// Debug tab: the save editor's "Ignore editor limits" tick.
     DebugIgnoreLimits(bool),
     Play(tabs::play::Message),
+    Spectate(tabs::spectate::Message),
     Patches(tabs::patches::Message),
     Replays(tabs::replays::Message),
     Settings(tabs::settings::Message),

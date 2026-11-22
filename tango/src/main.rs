@@ -17,6 +17,7 @@ mod selection;
 
 // Screens. Per-game save editors are embedded through tango-gamesupport.
 mod session;
+mod spectate_link; // sango://spectate/<code> links
 mod tabs;
 
 // Replay video export through tango-replay-renderer (runs on its own thread).

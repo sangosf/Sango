@@ -130,6 +130,9 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     if let Some(o) = build_warning_overlay(lang, state) {
         game_stack = game_stack.push(keep_above_drawers(o.map(SessionMessage::Pvp), drawer_moving));
     }
+    if let Some(o) = spectate_details_overlay(lang, state) {
+        game_stack = game_stack.push(keep_above_drawers(o.map(SessionMessage::Pvp), drawer_moving));
+    }
 
     // Telemetry is a real status region below the game stack, not an overlay:
     // it is always present, never covers the emulator or setup drawers, and
@@ -153,6 +156,86 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
         stacked = stacked.push(o);
     }
     finish_session_stack(lang, state, stacked)
+}
+
+/// The spectators card under the corner buttons: the match's spectate
+/// link and this player's spectator password, each with a copy button,
+/// and whether the match is in the public list. Opened by its corner
+/// button; nothing here touches the match.
+fn spectate_details_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<Element<'a, Message>> {
+    let panes = state.pvp_panes.as_ref()?;
+    if !panes.spectate_details_shown {
+        return None;
+    }
+    let info = panes.spectate.as_ref()?;
+    let copy = |label: String, msg: Message| {
+        iced::widget::tooltip(
+            button(Icon::ClipboardCopy.widget().size(14.0))
+                .padding([4.0, 6.0])
+                .style(widgets::neutral)
+                .on_press(msg),
+            widgets::tooltip_bubble(label),
+            iced::widget::tooltip::Position::Bottom,
+        )
+        .gap(4)
+    };
+    let field = |caption: String, value: String, copy_label: String, msg: Message| {
+        column![
+            text(caption).size(TEXT_CAPTION).style(widgets::muted_text_style),
+            row![
+                text(value).size(TEXT_BODY).font(iced::Font::MONOSPACE),
+                copy(copy_label, msg),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        ]
+        .spacing(2)
+    };
+    let listing = if info.listed {
+        t!(lang, "session-spectate-listed")
+    } else {
+        t!(lang, "session-spectate-unlisted")
+    };
+    let body = column![
+        row![
+            Icon::Eye.widget().size(TEXT_BODY),
+            text(t!(lang, "session-spectate-title")).size(TEXT_BODY),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        field(
+            t!(lang, "session-spectate-link"),
+            info.link(),
+            t!(lang, "session-spectate-copy-link"),
+            Message::CopySpectateLink,
+        ),
+        field(
+            t!(lang, "session-spectate-password"),
+            info.password.clone(),
+            t!(lang, "session-spectate-copy-password"),
+            Message::CopySpectatePassword,
+        ),
+        text(t!(lang, "session-spectate-password-tip"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        text(listing).size(TEXT_CAPTION).style(widgets::muted_text_style),
+    ]
+    .spacing(8)
+    .width(Length::Fixed(380.0));
+    let panel = container(body).padding(14).style(build_warning_plate);
+    Some(
+        container(panel)
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Top)
+            .padding(iced::Padding {
+                top: 56.0,
+                right: 12.0,
+                ..Default::default()
+            })
+            .into(),
+    )
 }
 
 /// A non-modal, height-capped warning for the opponent's invalid committed
@@ -732,6 +815,7 @@ mod build_warning_tests {
             pane_widths: [320.0, 320.0],
             pane_drag: None,
             spectate: None,
+            spectate_details_shown: false,
         });
 
         assert!(build_warning_overlay(&FALLBACK_LANG, &state).is_some());

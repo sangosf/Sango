@@ -24,6 +24,7 @@ discord-presence-in-progress = Match in progress
 
 # Top-bar tabs
 tab-play = Play
+tab-spectate = Spectate
 tab-replays = Replays
 tab-patches = Mods and Patches
 tab-settings = Settings
@@ -154,34 +155,27 @@ lobby-match-starting = Starting…
 lobby-reveal-mine = Reveal setup
 lobby-reveal-peer-on = Opponent is revealing their setup.
 lobby-reveal-self-on = You are revealing your setup.
-lobby-spectators = Spectators
+session-spectate-title = Spectators
+session-spectate-link = Spectate link
+session-spectate-copy-link = Copy the spectate link
+session-spectate-password = Your spectator password
+session-spectate-copy-password = Copy your password
+session-spectate-password-tip = Anyone with the link can watch. Your password lets them see more of your screens, as you set in the Spectate tab.
+session-spectate-listed = This match is in the public list of matches.
+session-spectate-unlisted = This match is not in the public list: only people with the link can watch.
 session-spectate-connecting = Connecting
-session-spectate-connecting-tip = Starting the live stream for spectators.
-session-spectate-streaming-tip = Streaming live: { $viewers ->
-    [one] 1 viewer
-   *[other] { $viewers } viewers
+session-spectate-connecting-tip = Opening the match to spectators.
+session-spectate-streaming-tip = { $viewers ->
+    [one] 1 spectator
+   *[other] { $viewers } spectators
     } watching.
 session-spectate-reconnecting = Reconnecting
-session-spectate-reconnecting-tip = The live stream lost its connection and is coming back. The match is not affected.
+session-spectate-reconnecting-tip = Spectators lost the connection to the match and it is coming back. The match itself is not affected.
 session-spectate-ended = Ended
-session-spectate-ended-tip = The match was streamed to the end.
-session-spectate-stopped = Stopped
-session-spectate-stopped-tip = The live stream stopped. The match is not affected.
-session-spectate-stopped-tip-error = The live stream stopped ({ $error }). The match is not affected.
-lobby-spectators-allow = Allow
-lobby-spectators-card-tip = Allows spectators.
-lobby-spectators-both = Both players allow spectators: this match will be streamed live.
-lobby-spectators-waiting-peer = The match is streamed only if your opponent allows spectators too.
-lobby-spectators-peer-allows = Your opponent allows spectators. Tick Allow to stream this match.
-lobby-spectators-public = Viewers see
-lobby-spectators-with-password = With password
-lobby-spectators-password = Password
-lobby-spectators-password-none = (none)
-lobby-spectators-show-everything = Show everything
-lobby-spectators-show-hand = Show hand
-lobby-spectators-show-nothing = Show nothing
-lobby-spectators-peer-presets = Viewers see: { $public } (set by your opponent)
-lobby-spectators-peer-presets-password = Viewers see: { $public }, with password: { $password } (set by your opponent)
+session-spectate-ended-tip = Spectators saw the match to the end.
+session-spectate-stopped = Unavailable
+session-spectate-stopped-tip = Spectators can't follow this match any more. The match itself is not affected.
+session-spectate-stopped-tip-error = Spectators can't follow this match any more ({ $error }). The match itself is not affected.
 session-opponent = Opponent setup
 session-self = My setup
 session-back-to-session = Back to session
@@ -547,3 +541,18 @@ welcome-roms-needed = Add at least one ROM before continuing.
 
 # Common actions
 rescan = Rescan
+
+spectate-settings = Your spectator settings
+spectate-dont-allow = Don't allow spectators
+spectate-dont-allow-tip = Keeps your matches out of the public list of matches. Anyone with a match's spectate link can still watch it, so only share the link with people you want watching. During a match, the buttons at the top right copy the link and show your spectator password.
+spectate-public-preset = Spectators see of your screens
+spectate-password-preset = With your password
+spectate-presets-tip = Each player decides what spectators see of their own screens. Your password is made fresh for every match; give it to whoever should see more.
+spectate-show-everything = Show everything
+spectate-show-hand = Show hand
+spectate-show-nothing = Show nothing
+spectate-watch = Watch a match
+spectate-watch-placeholder = Spectate link or code
+spectate-watch-tip = Paste a spectate link (sango://spectate/...) from a player.
+spectate-watch-soon = That is a spectate link. Watching from Sango comes in the next update.
+spectate-watch-not-a-code = That is not a spectate link.

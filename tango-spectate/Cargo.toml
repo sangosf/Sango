@@ -23,4 +23,5 @@ prost-build.workspace = true
 workspace = true
 
 [dev-dependencies]
+tango-net-protocol = { path = "../tango-net-protocol" }
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "macros"] }

@@ -156,43 +156,85 @@ pub struct Settings {
     pub match_type: (u8, u8),
     pub game_info: Option<GameInfo>,
     pub blind_setup: bool,
-    /// Live spectating (Sango): this player's consent, and, from the
-    /// side that streams, what viewers may see. See [`Spectators`].
+    /// Live spectating (Sango): this player's choices for spectators.
+    /// See [`Spectators`].
     pub spectators: Spectators,
 }
 
 /// One player's live spectating choices, sent with their lobby
 /// [`Settings`].
 ///
-/// A match is streamed only when both players set `allow`. The offerer
-/// (the side that waited for the other with the link code) streams it,
-/// so only the offerer's presets and password count; the other side's
-/// copy shows what it would pick but is ignored. The password itself
-/// never crosses this wire, only whether one is set.
+/// Every match can be watched by whoever has its code (see
+/// [`crate::derive::spectate_code`]); `hidden` only keeps it out of the
+/// public list, and either player setting it is enough. Each player
+/// decides what viewers may see of their *own* screens: `public_preset`
+/// for everyone, `password_preset` for viewers with that player's
+/// password. The password itself stays with its player's Sango; only its
+/// salted hash travels, for the side that uploads the match to hand to
+/// the spectating server.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spectators {
-    pub allow: bool,
-    /// The most a viewer without the password may see, and with it.
+    /// "Don't allow spectators": not in the public list (code only).
+    pub hidden: bool,
     pub public_preset: SpectatorPreset,
     pub password_preset: SpectatorPreset,
-    pub has_password: bool,
+    pub password: PasswordHash,
 }
 
-/// Not allowed; when it is: nothing for the public, everything with the
+/// A spectator password as the server checks it: `hash` =
+/// SHA-256(`salt` || the password in UTF-8). All zero: none.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PasswordHash {
+    pub salt: [u8; 16],
+    pub hash: [u8; 32],
+}
+
+impl PasswordHash {
+    pub fn of(salt: [u8; 16], password: &str) -> Self {
+        use sha2::Digest;
+        let mut h = sha2::Sha256::new();
+        h.update(salt);
+        h.update(password.as_bytes());
+        Self {
+            salt,
+            hash: h.finalize().into(),
+        }
+    }
+
+    pub fn is_set(&self) -> bool {
+        *self != Self::default()
+    }
+}
+
+/// A fresh spectator password for one match: 8 characters a person can
+/// read out and type (no 0/O, 1/l/I), and its hash.
+pub fn new_spectator_password(rng: &mut impl rand::Rng) -> (String, PasswordHash) {
+    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    let password: String = (0..8)
+        .map(|_| ALPHABET[rng.gen_range(0..ALPHABET.len())] as char)
+        .collect();
+    let mut salt = [0u8; 16];
+    rng.fill(&mut salt);
+    let hash = PasswordHash::of(salt, &password);
+    (password, hash)
+}
+
+/// Listed; when watched: nothing for the public, everything with the
 /// password.
 impl Default for Spectators {
     fn default() -> Self {
         Self {
-            allow: false,
+            hidden: false,
             public_preset: SpectatorPreset::ShowNothing,
             password_preset: SpectatorPreset::ShowEverything,
-            has_password: false,
+            password: PasswordHash::default(),
         }
     }
 }
 
-/// What a viewer may be shown (the spectating server's `Preset`). Only
-/// carried as match info so far; the viewer's Sango applies it.
+/// What a viewer may be shown of a player's screens (the spectating
+/// server's `Preset`). Only carried as match info so far; the viewer's
+/// Sango applies it.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SpectatorPreset {
     ShowNothing,

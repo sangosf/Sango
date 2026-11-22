@@ -123,6 +123,9 @@ pub async fn spawn_pvp(
     config: config::Config,
     audio_binder: audio::LateBinder,
     pre_match: crate::netplay::PreMatchData,
+    // This side's spectator password for the match (the lobby's; only its
+    // hash went to the peer).
+    spectator_password: String,
 ) -> anyhow::Result<Launch> {
     let prepared = scanners.resolver(crate::library::storage(), &config).prepare_match(
         &pre_match.terms.local_settings,
@@ -146,15 +149,21 @@ pub async fn spawn_pvp(
     let opponent_loaded = (!pre_match.terms.remote_settings.blind_setup)
         .then(|| selection::editor(remote_game).load(prepared.remote.prepared));
     let local_loaded = selection::editor(local_game).load(prepared.local.prepared);
-    let (spectate, spectate_status) = match spectate_config(&config, &pre_match, local_game) {
+    // Both sides show the match's spectate code and their own password;
+    // the side that uploads the match also its spectator count.
+    let mut spectate_info = super::update::pvp::SpectateInfo {
+        code: tango_net_protocol::derive::spectate_code(&pre_match.terms.rng_seed),
+        password: spectator_password,
+        listed: !pre_match.terms.local_settings.spectators.hidden && !pre_match.terms.remote_settings.spectators.hidden,
+        status: None,
+    };
+    let spectate = match spectate_config(&config, &pre_match, local_game) {
         Some(sc) => {
             let (streamer, status) = tango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
-            (
-                Some(Box::new(SpectateFeed(streamer)) as Box<dyn pvp::SpectateSink>),
-                Some(status),
-            )
+            spectate_info.status = Some(status);
+            Some(Box::new(SpectateFeed(streamer)) as Box<dyn pvp::SpectateSink>)
         }
-        None => (None, None),
+        None => None,
     };
     let (session, boot, audio) = pvp::PvpSession::new(pvp::PvpSessionArgs {
         local,
@@ -184,44 +193,52 @@ pub async fn spawn_pvp(
             opponent_loaded,
             opponent_build_warnings,
             config.pvp_setup_pane_widths,
-            spectate_status,
+            spectate_info,
         )),
         ..Launch::new(runtime)
     })
 }
 
-/// The live spectating stream for this match, if there is to be one:
-/// both players allowed spectators, and this side is the offerer (the
-/// side that waited with the link code streams the match, with its own
-/// presets and password).
+/// What this side sends the spectating server, if it is the side that
+/// does: the offerer (the side that waited with the link code) uploads
+/// every match. Listed unless either player said "don't allow
+/// spectators"; each player's presets and password hash come from their
+/// own Settings.
 fn spectate_config(
     config: &config::Config,
     pre_match: &crate::netplay::PreMatchData,
     local_game: &'static tango_gamesupport::Game,
 ) -> Option<tango_spectate::Config> {
-    use tango_net_protocol::control::SpectatorPreset;
+    use tango_net_protocol::control::{PasswordHash, Settings, SpectatorPreset};
     use tango_spectate::proto;
     let terms = &pre_match.terms;
-    let local = terms.local_settings.spectators;
-    if !terms.is_offerer || !local.allow || !terms.remote_settings.spectators.allow {
+    if !terms.is_offerer || config.spectate_endpoint.trim().is_empty() {
         return None;
     }
     let game_info = terms.local_settings.game_info.as_ref()?;
-    // Local first; the streamer seats them by the player index the
-    // session hands it with the header.
-    let players = [
-        proto::Player {
-            name: terms.local_settings.nickname.clone(),
-        },
-        proto::Player {
-            name: terms.remote_settings.nickname.clone(),
-        },
-    ];
     let preset = |p: SpectatorPreset| match p {
         SpectatorPreset::ShowNothing => proto::Preset::ShowNothing,
         SpectatorPreset::ShowHand => proto::Preset::ShowHand,
         SpectatorPreset::ShowEverything => proto::Preset::ShowEverything,
     } as i32;
+    // Local first; the streamer seats players and passwords by the
+    // player index the session hands it with the header.
+    let player = |s: &Settings| proto::Player {
+        name: s.nickname.clone(),
+        public_preset: preset(s.spectators.public_preset),
+        password_preset: preset(s.spectators.password_preset),
+    };
+    let password = |h: &PasswordHash| {
+        if h.is_set() {
+            proto::PasswordHash {
+                salt: h.salt.to_vec(),
+                hash: h.hash.to_vec(),
+            }
+        } else {
+            proto::PasswordHash::default()
+        }
+    };
+    let (local, remote) = (&terms.local_settings, &terms.remote_settings);
     // A legacy patch, then the shared Sango Mod and Patches, so a viewer
     // can see what it would need.
     let mut mods: Vec<proto::ModEntry> = game_info
@@ -239,18 +256,18 @@ fn spectate_config(
         version: p.version.to_string(),
     }));
     Some(tango_spectate::Config {
-        endpoint: config.spectate_endpoint.clone(),
+        endpoint: config.spectate_endpoint.trim().to_string(),
+        match_id: tango_net_protocol::derive::spectate_code(&terms.rng_seed),
+        listed: !local.spectators.hidden && !remote.spectators.hidden,
         info: proto::MatchInfo {
             game: game_info.family_and_variant.0.clone(),
             // The variant number, as the replay metadata records it.
             version: game_info.family_and_variant.1.to_string(),
-            players: players.into(),
+            players: vec![player(local), player(remote)],
             mods,
             sim_version: local_game.pvp.sim_version(),
-            public_preset: preset(local.public_preset),
-            password_preset: preset(local.password_preset),
         },
-        password: config.spectate_password.clone(),
+        passwords: [password(&local.spectators.password), password(&remote.spectators.password)],
     })
 }
 

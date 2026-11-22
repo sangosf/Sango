@@ -25,7 +25,7 @@ use iced::widget::{button, container, text};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use sweeten::widget::{column, row};
-use tango_net_protocol::control::{Settings, SpectatorPreset};
+use tango_net_protocol::control::Settings;
 use unic_langid::LanguageIdentifier;
 
 use super::{ready_button_style, Message, ReadyPalette};
@@ -77,9 +77,6 @@ pub(super) struct Lobby<'a> {
     /// In-flight patch downloads, so a `MissingPatch` verdict can say
     /// how the fetch it triggered is actually going.
     pub(super) downloads: &'a crate::library::patch::Downloads,
-    /// The viewer password this side would stream with
-    /// (`config.spectate_password`); only its presence crosses the wire.
-    pub(super) spectate_password: &'a str,
 }
 
 impl<'a> Lobby<'a> {
@@ -89,11 +86,8 @@ impl<'a> Lobby<'a> {
         let failed = self.failed();
         let matchup_pane = self.matchup_pane(failed);
         let command_pane = self.command_pane(&status, compat_ok, failed);
-        let spectate_pane = (!failed).then(|| self.spectate_pane()).flatten();
         container(
-            column![matchup_pane]
-                .push_maybe(spectate_pane)
-                .push(command_pane)
+            column![matchup_pane, command_pane]
                 .spacing(style::PANE_GAP)
                 .padding(style::PANE_GAP),
         )
@@ -595,140 +589,12 @@ impl<'a> Lobby<'a> {
                 .into(),
         );
 
-        // Live spectating consent. Only YOUR tick, like Reveal setup;
-        // the opponent's shows as the broadcast mark on their card, and
-        // what the pair's ticks add up to is the spectating strip above.
-        // No part of the commitment (a match streams only if both
-        // allow, so neither side's change of mind voids a ready), but
-        // it locks with the rest once the match is starting: the
-        // decision is taken then.
-        let spectate_toggle = if inert {
-            None
-        } else {
-            Some(Message::SetAllowSpectators as fn(bool) -> Message)
-        };
-        let spectate_col = labeled(
-            t!(lang, "lobby-spectators"),
-            iced::widget::checkbox(self.state.spectators.allow)
-                .label(t!(lang, "lobby-spectators-allow"))
-                .on_toggle_maybe(spectate_toggle)
-                .size(TEXT_HEADING)
-                .text_size(TEXT_BODY)
-                .style(widgets::chunky_checkbox)
-                .into(),
-        );
-
         // Top-align so the captions sit on one line like a table
         // header row, whatever each control's height is.
-        row![match_col, delay_col, blind_col, spectate_col]
+        row![match_col, delay_col, blind_col]
             .spacing(20)
             .align_y(Alignment::Start)
             .into()
-    }
-
-    /// The spectating strip between the matchup and the command bar,
-    /// shown once either side allows spectators: whether the match will
-    /// be streamed, and what viewers may see. The offerer streams the
-    /// match, so the presets and password are its to set; the other side
-    /// sees the offerer's choice read-only.
-    fn spectate_pane(&self) -> Option<Element<'a, Message>> {
-        let lang = self.lang;
-        let local = self.state.spectators;
-        let remote = self.state.remote.as_ref().map(|r| r.spectators);
-        let remote_allows = remote.is_some_and(|r| r.allow);
-        if !local.allow && !remote_allows {
-            return None;
-        }
-        let (icon_style, line): (fn(&iced::Theme) -> iced::widget::text::Style, String) =
-            match (local.allow, remote_allows) {
-                (true, true) => (widgets::success_text_style, t!(lang, "lobby-spectators-both")),
-                (true, false) => (widgets::muted_text_style, t!(lang, "lobby-spectators-waiting-peer")),
-                _ => (widgets::muted_text_style, t!(lang, "lobby-spectators-peer-allows")),
-            };
-        let mut strip = row![
-            Icon::Radio.widget().size(TEXT_HEADING).style(icon_style),
-            text(line).size(TEXT_BODY),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center);
-
-        let preset_label = |p: SpectatorPreset| match p {
-            SpectatorPreset::ShowEverything => t!(lang, "lobby-spectators-show-everything"),
-            SpectatorPreset::ShowHand => t!(lang, "lobby-spectators-show-hand"),
-            SpectatorPreset::ShowNothing => t!(lang, "lobby-spectators-show-nothing"),
-        };
-        let caption = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
-        match self.state.is_offerer {
-            // We stream: our presets and password, editable.
-            Some(true) if local.allow => {
-                let inert = self.inert();
-                let options: Vec<widgets::Choice<SpectatorPreset>> = [
-                    SpectatorPreset::ShowNothing,
-                    SpectatorPreset::ShowHand,
-                    SpectatorPreset::ShowEverything,
-                ]
-                .into_iter()
-                .map(|p| widgets::Choice::new(p, preset_label(p)))
-                .collect();
-                // `gated` takes plain fn pointers, so one per picker.
-                fn public(c: widgets::Choice<SpectatorPreset>) -> Message {
-                    Message::SetSpectatePreset {
-                        with_password: false,
-                        preset: c.value,
-                    }
-                }
-                fn with_password(c: widgets::Choice<SpectatorPreset>) -> Message {
-                    Message::SetSpectatePreset {
-                        with_password: true,
-                        preset: c.value,
-                    }
-                }
-                let picker = |on: fn(widgets::Choice<SpectatorPreset>) -> Message, value: SpectatorPreset| {
-                    let selected = options.iter().find(|c| c.value == value).cloned();
-                    widgets::picker(options.clone(), selected, gated(inert, on))
-                };
-                let mut password =
-                    sweeten::widget::text_input(&t!(lang, "lobby-spectators-password-none"), self.spectate_password)
-                    .padding(STANDARD_PADDING)
-                    .width(Length::Fixed(160.0))
-                    .style(widgets::chunky_text_input);
-                if !inert {
-                    password = password.on_input(Message::SetSpectatePassword);
-                }
-                strip = strip
-                    .push(iced::widget::space::horizontal())
-                    .push(caption(t!(lang, "lobby-spectators-public")))
-                    .push(picker(public, local.public_preset))
-                    .push(caption(t!(lang, "lobby-spectators-with-password")))
-                    .push(picker(with_password, local.password_preset))
-                    .push(caption(t!(lang, "lobby-spectators-password")))
-                    .push(password);
-            }
-            // The peer streams: show what it picked.
-            Some(false) => {
-                if let Some(r) = remote.filter(|r| r.allow) {
-                    let summary = if r.has_password {
-                        t!(
-                            lang,
-                            "lobby-spectators-peer-presets-password",
-                            public = preset_label(r.public_preset),
-                            password = preset_label(r.password_preset)
-                        )
-                    } else {
-                        t!(lang, "lobby-spectators-peer-presets", public = preset_label(r.public_preset))
-                    };
-                    strip = strip.push(iced::widget::space::horizontal()).push(caption(summary));
-                }
-            }
-            _ => {}
-        }
-        Some(
-            container(strip)
-                .padding([6.0, style::PANE_PADDING])
-                .width(Fill)
-                .style(widgets::pane)
-                .into(),
-        )
     }
 
     /// Match-type pick_list — options pulled from the current local
@@ -993,19 +859,6 @@ fn side_card(
                     .size(TEXT_HEADING)
                     .style(widgets::success_text_style),
                 widgets::tooltip_bubble(reveal_tip),
-                iced::widget::tooltip::Position::Top,
-            )
-            .gap(4),
-        );
-    }
-    if settings.spectators.allow {
-        name_row = name_row.push(
-            iced::widget::tooltip(
-                Icon::Radio
-                    .widget()
-                    .size(TEXT_HEADING)
-                    .style(widgets::success_text_style),
-                widgets::tooltip_bubble(t!(lang, "lobby-spectators-card-tip")),
                 iced::widget::tooltip::Position::Top,
             )
             .gap(4),

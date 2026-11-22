@@ -90,12 +90,16 @@ pub struct LobbyState {
     /// that streams a match to spectators, so its presets are the ones
     /// that count.
     pub is_offerer: Option<bool>,
-    /// This side's live spectating choices. Local UI state the host
-    /// keeps in step with its config, folded into Settings on send like
-    /// `blind_setup` — but no part of the commitment: a match streams
-    /// only if both sides allow it, so either side changing its mind
-    /// never voids the other's ready.
+    /// This side's live spectating choices, folded into Settings on send
+    /// like `blind_setup`: the host keeps the presets and "don't allow"
+    /// in step with its config; the password hash is this lobby's own
+    /// (see `spectator_password`). No part of the commitment: none of it
+    /// changes the match, so a change never voids a ready.
     pub spectators: tango_net_protocol::control::Spectators,
+    /// This side's spectator password for the coming match, made fresh
+    /// for every lobby. Only its hash crosses the wire; the player shares
+    /// the password itself with whoever should see more of their screens.
+    pub spectator_password: String,
 }
 
 /// See [`LobbyState::connection_kind`].
@@ -107,6 +111,8 @@ pub enum ConnectionKind {
 
 impl Default for LobbyState {
     fn default() -> Self {
+        let (spectator_password, spectator_hash) =
+            tango_net_protocol::control::new_spectator_password(&mut rand::thread_rng());
         Self {
             local: None,
             remote: None,
@@ -118,7 +124,11 @@ impl Default for LobbyState {
             default_mt_for_family: None,
             connection_kind: None,
             is_offerer: None,
-            spectators: Default::default(),
+            spectators: tango_net_protocol::control::Spectators {
+                password: spectator_hash,
+                ..Default::default()
+            },
+            spectator_password,
         }
     }
 }

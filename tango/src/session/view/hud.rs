@@ -159,17 +159,36 @@ pub(super) fn corner_commands_overlay<'a>(
     };
     // Same X + "Close" tooltip in every session type.
     let tear_down = cmd(Icon::X, t!(lang, "playback-close"), tear_down_msg, overlay_close_button);
-    let cluster = row![
-        cmd(
+    // A live match also gets its spectators: copy the spectate link,
+    // and the card with the link and this player's password.
+    let spectate = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()).map(|_| {
+        row![
+            cmd(
+                Icon::Link,
+                t!(lang, "session-spectate-copy-link"),
+                Message::Pvp(super::super::update::pvp::Message::CopySpectateLink),
+                telemetry_plate_button,
+            ),
+            cmd(
+                Icon::Eye,
+                t!(lang, "session-spectate-title"),
+                Message::Pvp(super::super::update::pvp::Message::ToggleSpectateDetails),
+                telemetry_plate_button,
+            ),
+        ]
+        .spacing(6)
+    });
+    let cluster = row![]
+        .push_maybe(spectate)
+        .push(cmd(
             Icon::Settings,
             t!(lang, "tab-settings"),
             Message::OpenSettings,
             telemetry_plate_button
-        ),
-        tear_down,
-    ]
-    .spacing(6)
-    .align_y(Alignment::Center);
+        ))
+        .push(tear_down)
+        .spacing(6)
+        .align_y(Alignment::Center);
     let pinned = iced::widget::mouse_area(cluster)
         .on_enter(Message::ControlsHovered(true))
         .on_exit(Message::ControlsHovered(false));

@@ -29,6 +29,7 @@ impl App {
     /// lobby can tell an abandoned build (the user left mid-build, which
     /// is always allowed) from a live one.
     pub(super) fn start_pvp_handoff(&mut self) -> iced::Task<Message> {
+        let spectator_password = self.netplay.lobby.spectator_password.clone();
         let Some((ticket, pre_match)) = self.netplay.take_pre_match() else {
             return iced::Task::none();
         };
@@ -36,19 +37,20 @@ impl App {
         let config = self.config.clone();
         let audio_binder = self.audio_binder.clone();
         iced::Task::perform(
-            async move { session::spawn_pvp(scanners, config, audio_binder, pre_match).await },
+            async move { session::spawn_pvp(scanners, config, audio_binder, pre_match, spectator_password).await },
             move |result| Message::PvpSessionBuilt(ticket, std::sync::Arc::new(std::sync::Mutex::new(Some(result)))),
         )
     }
 
-    /// This side's live spectating choices, as the config holds them:
-    /// what [`netplay::LobbyState::spectators`] is kept in step with.
+    /// This side's live spectating choices: the config's, with this
+    /// lobby's own password hash. What
+    /// [`netplay::LobbyState::spectators`] is kept in step with.
     pub(super) fn spectators_from_config(&self) -> tango_net_protocol::control::Spectators {
         tango_net_protocol::control::Spectators {
-            allow: self.config.last_allow_spectators,
+            hidden: self.config.spectate_dont_allow,
             public_preset: self.config.spectate_public_preset,
             password_preset: self.config.spectate_password_preset,
-            has_password: !self.config.spectate_password.is_empty(),
+            password: self.netplay.lobby.spectators.password,
         }
     }
 

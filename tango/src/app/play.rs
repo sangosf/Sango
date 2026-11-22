@@ -159,28 +159,6 @@ impl App {
                 self.persist_config();
                 self.resend_settings_if_lobby()
             }
-            E::SetAllowSpectators(v) => {
-                self.config.last_allow_spectators = v;
-                self.persist_config();
-                self.netplay.lobby.spectators = self.spectators_from_config();
-                self.resend_settings_if_lobby()
-            }
-            E::SetSpectatePreset { with_password, preset } => {
-                if with_password {
-                    self.config.spectate_password_preset = preset;
-                } else {
-                    self.config.spectate_public_preset = preset;
-                }
-                self.persist_config();
-                self.netplay.lobby.spectators = self.spectators_from_config();
-                self.resend_settings_if_lobby()
-            }
-            E::SetSpectatePassword(s) => {
-                self.config.spectate_password = s;
-                self.persist_config();
-                self.netplay.lobby.spectators = self.spectators_from_config();
-                self.resend_settings_if_lobby()
-            }
             E::Unready => {
                 self.netplay.uncommit();
                 iced::Task::none()

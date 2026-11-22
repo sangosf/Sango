@@ -53,6 +53,7 @@ struct Received {
     completed: Option<bool>,
     reconnecting_seen: bool,
     back_seen: bool,
+    listed: Option<bool>,
 }
 
 impl Received {
@@ -67,12 +68,13 @@ impl Received {
 }
 
 async fn watch(relay: &str, match_id: &str) -> Received {
-    let url = format!("{}/spectate/watch?match={match_id}", relay.trim_end_matches('/'));
+    let url = format!("{}/spectate/watch", relay.trim_end_matches('/'));
     let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("viewer connect");
     let join = proto::ToServer {
         which: Some(proto::to_server::Which::Join(proto::to_server::Join {
             password: String::new(),
             from_start: true,
+            match_id: match_id.to_string(),
         })),
     };
     ws.send(WsMessage::Binary(join.encode_to_vec())).await.unwrap();
@@ -87,7 +89,10 @@ async fn watch(relay: &str, match_id: &str) -> Received {
         };
         use proto::from_server::Which;
         match which {
-            Which::Joined(j) => got.header = j.header,
+            Which::Joined(j) => {
+                got.header = j.header;
+                got.listed = Some(j.listed);
+            }
             Which::Inputs(i) => {
                 if i.first_frame != got.frames {
                     got.contiguous = false;
@@ -150,8 +155,14 @@ fn main() {
         let info = proto::MatchInfo {
             game: "stream_check".into(),
             players: vec![
-                proto::Player { name: "local".into() },
-                proto::Player { name: "remote".into() },
+                proto::Player {
+                    name: "local".into(),
+                    ..Default::default()
+                },
+                proto::Player {
+                    name: "remote".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         };
@@ -159,8 +170,13 @@ fn main() {
             rt.handle(),
             tango_spectate::Config {
                 endpoint: args.relay.clone(),
+                // The code as both players' Sangos make it, from the
+                // recording's own seed. Unlisted, so it stays out of the
+                // public list.
+                match_id: tango_net_protocol::derive::spectate_code(&replay.rng_seed),
+                listed: false,
                 info,
-                password: String::new(),
+                passwords: Default::default(),
             },
         );
 
@@ -232,6 +248,7 @@ fn main() {
                 format!("{who}: {} frames, contiguous", got.frames),
             );
             check(got.completed == Some(completed), format!("{who}: told completed = {completed}"));
+            check(got.listed == Some(false), format!("{who}: joined an unlisted match with its code"));
             check(
                 got.recording() == file,
                 format!("{who}: rebuilt recording equals the replay file byte for byte ({} bytes)", file.len()),

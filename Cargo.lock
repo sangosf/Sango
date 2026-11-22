@@ -6357,6 +6357,7 @@ dependencies = [
  "rennet",
  "semver",
  "serde",
+ "sha2",
  "sha3",
 ]
 
@@ -6462,6 +6463,7 @@ dependencies = [
  "log",
  "prost",
  "prost-build",
+ "tango-net-protocol",
  "tango-replay",
  "tokio",
  "tokio-tungstenite 0.16.1",

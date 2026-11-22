@@ -569,10 +569,10 @@ fn status_divider<'a>() -> Element<'a, Message> {
     .into()
 }
 
-/// The live spectating stream, when this side streams the match: a
-/// broadcast mark with the viewer count while live, or a word for what
-/// it is doing otherwise. Small on purpose: the stream is a courtesy to
-/// the audience, never part of the match.
+/// Spectators, on the side that uploads the match: an eye with the
+/// spectator count while it is up, or a word for what it is doing
+/// otherwise. Small on purpose: spectators are a courtesy, never part of
+/// the match.
 fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &tango_spectate::Status) -> Element<'a, Message> {
     use tango_spectate::State;
     let (label, tip, style): (String, String, fn(&iced::Theme) -> iced::widget::text::Style) = match status.state() {
@@ -606,7 +606,7 @@ fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &tango_spectate::Stat
         ),
     };
     let chip = row![
-        Icon::Radio.widget().size(14.0).style(style),
+        Icon::Eye.widget().size(14.0).style(style),
         text(label).size(TEXT_CAPTION).style(style),
     ]
     .spacing(4)
@@ -656,7 +656,8 @@ pub(super) fn telemetry_panel<'a>(
     let spectate = state
         .pvp_panes
         .as_ref()
-        .and_then(|p| p.spectate.as_deref())
+        .and_then(|p| p.spectate.as_ref())
+        .and_then(|s| s.status.as_deref())
         .map(|s| spectate_chip(lang, s));
     let bar = row![players_header(lang, pvp)]
         .push_maybe(spectate)

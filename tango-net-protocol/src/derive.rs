@@ -20,6 +20,37 @@ pub fn pick_match_ts(is_offerer: bool, local_ts: u64, peer_ts: u64) -> u64 {
     }
 }
 
+/// The match's spectate code: what a viewer needs to watch it, and what
+/// the spectating server knows the match by. Made from the shared seed,
+/// which only the two players have, so both Sangos show the same code
+/// without telling each other, and nobody else can guess it: 128 bits
+/// (`Shake128("sango:spectate:code:" || seed)`) as 26 characters of
+/// lowercase base32 (a-z, 2-7), safe in a URL.
+pub fn spectate_code(rng_seed: &[u8; 16]) -> String {
+    use sha3::digest::{ExtendableOutput, Update, XofReader};
+    let mut h = sha3::Shake128::default();
+    h.update(b"sango:spectate:code:");
+    h.update(rng_seed);
+    let mut bytes = [0u8; 16];
+    h.finalize_xof().read(&mut bytes);
+    const ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
+    // 128 bits in 5-bit groups: 26 characters, the last carrying 3 bits.
+    let mut out = String::with_capacity(26);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for b in bytes {
+        acc = (acc << 8) | b as u32;
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            out.push(ALPHABET[((acc >> bits) & 31) as usize] as char);
+        }
+    }
+    if bits > 0 {
+        out.push(ALPHABET[((acc << (5 - bits)) & 31) as usize] as char);
+    }
+    out
+}
+
 /// Picks the per-match local_player_index. Both peers must call this with
 /// the same shared RNG state at the same point in the protocol so they end
 /// up on opposite sides. Advances the RNG by one draw.
@@ -117,5 +148,31 @@ mod tests {
             derive_reconnect_session_id(&seed, &[], &[])
         );
         assert!(derive_reconnect_session_id(&seed, &fa, &fb).starts_with('_'));
+    }
+
+    /// Both players compute the code from the same seed, so they get the
+    /// same one; another match gets another; it is what the spectating
+    /// server accepts (26 of a-z, 2-7).
+    #[test]
+    fn spectate_code_is_the_same_on_both_sides_and_well_formed() {
+        let seed = [7u8; 16];
+        let code = spectate_code(&seed);
+        assert_eq!(code, spectate_code(&seed));
+        assert_eq!(code.len(), 26);
+        assert!(code.bytes().all(|c| c.is_ascii_lowercase() || (b'2'..=b'7').contains(&c)), "{code}");
+        assert_ne!(code, spectate_code(&[8u8; 16]));
+        // Not the reconnect id or anything else derived from the seed.
+        assert_ne!(code, derive_reconnect_session_id(&seed, &[], &[]));
+    }
+
+    #[test]
+    fn spectator_password_hash_checks_the_password() {
+        use rand::SeedableRng;
+        let mut rng = rand_pcg::Mcg128Xsl64::from_seed([1u8; 16]);
+        let (pw, hash) = crate::control::new_spectator_password(&mut rng);
+        assert_eq!(pw.len(), 8);
+        assert!(hash.is_set());
+        assert_eq!(crate::control::PasswordHash::of(hash.salt, &pw), hash);
+        assert_ne!(crate::control::PasswordHash::of(hash.salt, "wrong"), hash);
     }
 }

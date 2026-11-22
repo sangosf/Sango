@@ -70,9 +70,32 @@ pub struct PvpPanes {
     pub pane_widths: [f32; 2],
     /// The drawer edge currently being dragged, `None` at rest.
     pub pane_drag: Option<PaneDrag>,
-    /// The live spectating stream, when this side is streaming the
-    /// match: its state and audience for the telemetry bar.
-    pub spectate: Option<std::sync::Arc<tango_spectate::Status>>,
+    /// The match's spectating details, for the corner buttons and the
+    /// telemetry bar.
+    pub spectate: Option<SpectateInfo>,
+    /// The spectators card (link, password) is open.
+    pub spectate_details_shown: bool,
+}
+
+/// What a player needs to bring spectators to the match.
+#[derive(Clone)]
+pub struct SpectateInfo {
+    /// The match's spectate code (the same on both sides).
+    pub code: String,
+    /// This player's spectator password for the match.
+    pub password: String,
+    /// In the public list (neither player said "don't allow").
+    pub listed: bool,
+    /// The upload's state and spectator count, on the side that uploads
+    /// the match.
+    pub status: Option<std::sync::Arc<tango_spectate::Status>>,
+}
+
+impl SpectateInfo {
+    /// The link that opens Sango on this match.
+    pub fn link(&self) -> String {
+        crate::spectate_link::link(&self.code)
+    }
 }
 
 /// A setup drawer being sized by its inner edge. `anchor_x` is latched
@@ -121,7 +144,7 @@ impl PvpPanes {
         opponent_loaded: Option<crate::selection::LoadedSave>,
         opponent_build_warnings: Option<tango_gamesupport::OpaqueBuildWarnings>,
         widths: [f32; 2],
-        spectate: Option<std::sync::Arc<tango_spectate::Status>>,
+        spectate: SpectateInfo,
     ) -> Self {
         Self {
             local_loaded: Some(local_loaded),
@@ -131,7 +154,8 @@ impl PvpPanes {
             build_warning_violations_expanded: false,
             pane_widths: widths.map(|w| w.clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)),
             pane_drag: None,
-            spectate,
+            spectate: Some(spectate),
+            spectate_details_shown: false,
         }
     }
 }
@@ -191,6 +215,13 @@ pub enum Message {
     /// Drawer resize finished: button released, or the cursor left the
     /// window mid-drag. The new widths are persisted here.
     EndPaneResize,
+    /// Corner button: put the match's spectate link on the clipboard.
+    CopySpectateLink,
+    /// Corner button: show / hide the spectators card (link, password).
+    ToggleSpectateDetails,
+    /// Spectators card: put this player's spectator password on the
+    /// clipboard.
+    CopySpectatePassword,
 }
 
 /// Apply a PvP-view message. Takes the whole session [`State`] because the
@@ -207,6 +238,21 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         }
         Message::TelemetryResized(h) => {
             state.telemetry_height = h;
+        }
+        Message::CopySpectateLink => {
+            if let Some(info) = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()) {
+                return Some(Effect::Task(iced::clipboard::write(info.link())));
+            }
+        }
+        Message::CopySpectatePassword => {
+            if let Some(info) = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()) {
+                return Some(Effect::Task(iced::clipboard::write(info.password.clone())));
+            }
+        }
+        Message::ToggleSpectateDetails => {
+            if let Some(panes) = state.pvp_panes.as_mut() {
+                panes.spectate_details_shown = !panes.spectate_details_shown;
+            }
         }
         Message::ToggleFrameDelayControl => {
             if state.active_as::<PvpSession>().is_some() {

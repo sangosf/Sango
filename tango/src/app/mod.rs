@@ -64,6 +64,7 @@ pub struct App {
     settings: tabs::settings::State,
     /// Debug tab: constellation gallery shown over the backdrop.
     debug_gallery: bool,
+    spectate: tabs::spectate::State,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -261,6 +262,7 @@ impl App {
             welcome,
             settings: tabs::settings::State::default(),
             debug_gallery: true,
+            spectate: tabs::spectate::State::default(),
             scanners,
             audio_binder,
             _audio_backend: audio_backend,

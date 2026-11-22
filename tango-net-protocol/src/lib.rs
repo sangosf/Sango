@@ -115,4 +115,7 @@ pub mod derive;
 // 0x58 (Sango): `Settings` carries the player's live spectating choices
 // (`spectators`: allow, the two presets, whether a password is set),
 // which a 0x57 peer's packet doesn't have.
-pub const PROTOCOL_VERSION: u32 = 0x58;
+// 0x59 (Sango): `Spectators` reworked: each player's own presets, the hash
+// of their spectator password, and "don't allow spectators" (unlisted)
+// instead of the 0x58 allow tick.
+pub const PROTOCOL_VERSION: u32 = 0x59;

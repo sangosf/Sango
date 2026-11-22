@@ -128,6 +128,24 @@ impl App {
                 let task = self.update_play(m);
                 iced::Task::batch([task, self.resend_settings_if_lobby()])
             }
+            Message::Spectate(m) => {
+                use tabs::spectate::Effect as E;
+                match self.spectate.update(m) {
+                    Some(E::SetDontAllow(v)) => self.config.spectate_dont_allow = v,
+                    Some(E::SetPreset { with_password, preset }) => {
+                        if with_password {
+                            self.config.spectate_password_preset = preset;
+                        } else {
+                            self.config.spectate_public_preset = preset;
+                        }
+                    }
+                    None => return iced::Task::none(),
+                }
+                self.persist_config();
+                // A lobby that is up sends the change to the peer.
+                self.netplay.lobby.spectators = self.spectators_from_config();
+                self.resend_settings_if_lobby()
+            }
             Message::Patches(m) => self.update_patches(m),
             Message::Download(event) => {
                 if self.downloads.apply(&event) {

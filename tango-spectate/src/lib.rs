@@ -99,11 +99,17 @@ impl Status {
 pub struct Config {
     /// The relay's address, e.g. `wss://spectate.f-00.xyz`.
     pub endpoint: String,
+    /// The match code (`tango_net_protocol::derive::spectate_code`),
+    /// which the relay knows the match by.
+    pub match_id: String,
+    /// In the relay's public list (neither player said "don't allow").
+    pub listed: bool,
     /// Shown in the live list and to every viewer. `players` is local
     /// first, then remote; [`Streamer::start`] seats them as P1 and P2.
     pub info: proto::MatchInfo,
-    /// Viewer password; empty for none.
-    pub password: String,
+    /// Each player's spectator password hash, local first, seated with
+    /// `players`.
+    pub passwords: [proto::PasswordHash; 2],
 }
 
 enum Command {
@@ -253,7 +259,9 @@ async fn open(config: &Config, header: &[u8]) -> Result<(Socket, String, String)
     ws.send(encode(proto::to_server::Which::Start(proto::to_server::Start {
         info: Some(config.info.clone()),
         header: header.to_vec(),
-        password: config.password.clone(),
+        match_id: config.match_id.clone(),
+        listed: config.listed,
+        passwords: config.passwords.to_vec(),
     })))
     .await
     .map_err(|e| format!("send start: {e}"))?;
@@ -284,6 +292,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             }) => {
                 if local_player_index == 1 {
                     config.info.players.reverse();
+                    config.passwords.reverse();
                 }
                 break header;
             }
@@ -516,13 +525,13 @@ enum Resume {
 
 async fn resume(config: &Config, match_id: &str, token: &str) -> Result<(Socket, u32), Resume> {
     use proto::from_server::Which;
-    let url = format!("{}?match={match_id}", host_url(&config.endpoint));
-    let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
+    let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(host_url(&config.endpoint)))
         .await
         .map_err(|_| Resume::Retry("timed out".into()))?
         .map_err(|e| Resume::Retry(format!("connect: {e}")))?;
     ws.send(encode(proto::to_server::Which::Resume(proto::to_server::Resume {
         resume_token: token.to_string(),
+        match_id: match_id.to_string(),
     })))
     .await
     .map_err(|e| Resume::Retry(format!("send: {e}")))?;
