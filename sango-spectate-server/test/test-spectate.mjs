@@ -13,6 +13,7 @@
 // `--full` with an address also runs the limit tests: the server there
 // must have been started with the LIMITS below (see the README).
 import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 
@@ -76,6 +77,16 @@ const concat = (parts) => {
   return out;
 };
 const same = (a, b) => a != null && b != null && a.length === b.length && Buffer.from(a).equals(Buffer.from(b));
+
+/// A match code as the players' Sangos make one: 26 characters of
+/// lowercase base32 (here random rather than from a seed).
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+const newCode = () => [...randomBytes(26)].map((b) => B32[b % 32]).join("");
+/// A player's password as its Sango sends it: salt and SHA-256(salt || password).
+const passwordHash = (password) => {
+  const salt = randomBytes(16);
+  return { salt, hash: createHash("sha256").update(salt).update(password).digest() };
+};
 
 /// A websocket that decodes every `FromServer` and keeps them in order.
 class Socket {
@@ -147,7 +158,8 @@ class Socket {
 /// What a viewer has received, put back together.
 class Viewer extends Socket {
   constructor(matchId, ip) {
-    super(`/spectate/watch?match=${matchId}`, ip);
+    super("/spectate/watch", ip);
+    this.matchId = matchId;
     this.inputs = []; // {firstFrame, frameCount, data}
     this.snapshots = []; // finished: {frame, data}
     this.pieces = null;
@@ -203,7 +215,7 @@ class Viewer extends Socket {
   }
   async join(password = "", fromStart = false) {
     await this.opened;
-    this.send({ join: { password, fromStart } });
+    this.send({ join: { password, fromStart, matchId: this.matchId } });
     const m = await this.next();
     if (m) this.take(m);
     return m;
@@ -236,22 +248,40 @@ class Host extends Socket {
     this.chunks = []; // what it sent: {firstFrame, frameCount, data}
     this.nextFrame = 0;
   }
-  async start({ password = "", header = random(200 * 1024), names = ["Alpha", "Beta"] } = {}) {
+  /// `passwords`: P1's and P2's ("" for none).
+  async start({
+    passwords = ["p1-secret", "p2-secret"],
+    header = random(200 * 1024),
+    names = ["Alpha", "Beta"],
+    listed = true,
+    code = newCode(),
+  } = {}) {
     await this.opened;
     this.header = header;
     this.info = {
       game: "sf3",
-      version: "BA US",
-      players: names.map((name) => ({ name })),
+      version: "1",
+      // P1 hides everything from the public and shows all with its
+      // password; P2 shows its hand to everyone, everything with its.
+      players: [
+        { name: names[0], publicPreset: Preset.PRESET_SHOW_NOTHING, passwordPreset: Preset.PRESET_SHOW_EVERYTHING },
+        { name: names[1], publicPreset: Preset.PRESET_SHOW_HAND, passwordPreset: Preset.PRESET_SHOW_EVERYTHING },
+      ],
       mods: [
         { kind: ModKind.KIND_MOD, name: "Test Mod", version: "1.2.0" },
         { kind: ModKind.KIND_PATCH, name: "Dimmed cards", version: "1.0.0" },
       ],
       simVersion: 6,
-      publicPreset: Preset.PRESET_SHOW_NOTHING,
-      passwordPreset: Preset.PRESET_SHOW_EVERYTHING,
     };
-    this.send({ start: { info: this.info, header, password } });
+    this.send({
+      start: {
+        info: this.info,
+        header,
+        matchId: code,
+        listed,
+        passwords: passwords.map((pw) => (pw ? passwordHash(pw) : {})),
+      },
+    });
     const m = await this.next();
     this.matchId = m?.started?.matchId;
     this.token = m?.started?.resumeToken;
@@ -285,7 +315,9 @@ async function live() {
   return LiveList.decode(new Uint8Array(await r.arrayBuffer())).matches;
 }
 
-async function refusedReason(path, send, ip) {
+/// What the server answers a viewer socket's first message (`send`:
+/// a `ToServer` object, or null to send nothing and wait).
+async function refusedReason(send, ip, path = "/spectate/watch") {
   const s = new Socket(path, ip);
   try {
     await s.opened;
@@ -345,8 +377,9 @@ async function mainMatch() {
   if (!REMOTE || FULL) check((await live()).length === 0, "the live list starts empty");
 
   const host = new Host("10.1.0.1");
-  const started = await host.start({ password: "hunter2" });
-  check(typeof host.matchId === "string" && /^[a-z2-9]{10}$/.test(host.matchId), `host gets Started with a match id (${host.matchId})`);
+  const code = newCode();
+  const started = await host.start({ code });
+  check(host.matchId === code, `host gets Started under its own match code (${host.matchId})`);
   if (!started?.started) return;
   // A real host streams inputs every frame; this one pings between steps
   // so the match doesn't go idle (4 s here) while the test waits.
@@ -362,23 +395,27 @@ async function mainMatch() {
   check(entry != null, "the match is in the live list");
   check(
     entry?.info?.game === "sf3" &&
-      entry.info.version === "BA US" &&
+      entry.info.version === "1" &&
       entry.info.players.map((p) => p.name).join(",") === "Alpha,Beta" &&
       entry.info.mods.length === 2 &&
       entry.info.mods[1].name === "Dimmed cards" &&
       entry.info.simVersion === 6 &&
-      entry.info.publicPreset === Preset.PRESET_SHOW_NOTHING &&
-      entry.info.passwordPreset === Preset.PRESET_SHOW_EVERYTHING,
-    "list entry has game, version, players, Mods and Patches, sim version, presets",
+      entry.info.players[0].publicPreset === Preset.PRESET_SHOW_NOTHING &&
+      entry.info.players[1].publicPreset === Preset.PRESET_SHOW_HAND,
+    "list entry has game, version, players with their presets, Mods and Patches, sim version",
   );
-  check(entry?.hasPassword === true && Number(entry?.startedAtMs) > 0, "list entry says a password is set, and the start time");
+  check(Number(entry?.startedAtMs) > 0, "list entry has the start time");
 
   // Early viewer, no password.
   const early = new Viewer(host.matchId);
   await early.join();
   check(early.joined != null, "early viewer joins");
   check(same(early.joined?.header, host.header), "early viewer: header byte-identical");
-  check(early.joined?.preset === Preset.PRESET_SHOW_NOTHING && early.joined?.withPassword === false, "no password: the public preset");
+  const acc = (v) => (v.joined?.access ?? []).map((a) => `${a.preset}/${a.withPassword ? "pw" : "-"}`).join(" ");
+  check(
+    acc(early) === `${Preset.PRESET_SHOW_NOTHING}/- ${Preset.PRESET_SHOW_HAND}/-`,
+    `no password: each player's public preset (${acc(early)})`,
+  );
   const vc = await host.until("viewers");
   check(vc.msg?.viewers?.count === 1, "host is told 1 viewer");
 
@@ -391,8 +428,11 @@ async function mainMatch() {
 
   // Late viewer, right password.
   const late = new Viewer(host.matchId);
-  await late.join("hunter2");
-  check(late.joined?.preset === Preset.PRESET_SHOW_EVERYTHING && late.joined?.withPassword === true, "right password: the password preset");
+  await late.join("p1-secret");
+  check(
+    acc(late) === `${Preset.PRESET_SHOW_EVERYTHING}/pw ${Preset.PRESET_SHOW_HAND}/-`,
+    `P1's password: P1's password preset, P2's public one (${acc(late)})`,
+  );
   check(same(late.joined?.header, host.header), "late viewer: header byte-identical");
   await late.pump(2000);
   check(late.snapshots.length === 1 && late.snapshots[0].frame === snap1Frame && same(late.snapshots[0].data, snap1), "late viewer: latest snapshot byte-identical (5 MB)");
@@ -407,7 +447,7 @@ async function mainMatch() {
   check(fromStart.snapshots.length === 0, "from_start viewer: no stored snapshot");
   check(fromStart.inputs[0]?.firstFrame === 0 && fromStart.contiguous() && same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: every input from frame 0, byte-identical");
 
-  check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: { password: "wrong" } })) === Refused.REASON_WRONG_PASSWORD, "wrong password is refused");
+  check((await refusedReason({ join: { matchId: code, password: "wrong" } })) === Refused.REASON_WRONG_PASSWORD, "a password of neither player is refused");
 
   // A snapshot half uploaded when a viewer joins.
   const snap2 = random(3 * 1024 * 1024 + 7);
@@ -415,7 +455,11 @@ async function mainMatch() {
   const snap2Frame = host.snapshot(snap2, half);
   await sleep(500);
   const mid = new Viewer(host.matchId);
-  await mid.join("hunter2");
+  await mid.join("p2-secret");
+  check(
+    acc(mid) === `${Preset.PRESET_SHOW_NOTHING}/- ${Preset.PRESET_SHOW_EVERYTHING}/pw`,
+    `P2's password: P2's password preset, P1's public one (${acc(mid)})`,
+  );
   await mid.pump(1500);
   check(mid.snapshots.length === 1 && same(mid.snapshots[0].data, snap1), "mid-upload viewer: gets the finished snapshot 1");
   host.snapshot(snap2, snap2.length, half, snap2Frame);
@@ -447,7 +491,7 @@ async function mainMatch() {
   check(same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: live inputs byte-identical");
 
   if (!REMOTE || FULL) {
-    check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: {} })) === Refused.REASON_ROOM_FULL, "a 5th viewer is refused: room full (limit 4)");
+    check((await refusedReason({ join: { matchId: code } })) === Refused.REASON_ROOM_FULL, "a 5th viewer is refused: room full (limit 4)");
   }
 
   // The list's viewer count is refreshed every tick (2 s here, 30 s live).
@@ -470,19 +514,19 @@ async function mainMatch() {
   check(ends.every((ok) => ok), "host leaves: every viewer is told it's reconnecting, then after the grace period gets Ended (host left)");
   await sleep(300);
   check(!(await live()).some((m) => m.matchId === host.matchId), "host leaves: the match is gone from the list");
-  check((await refusedReason(`/spectate/watch?match=${host.matchId}`, null)) === Refused.REASON_NOT_FOUND, "the ended match: a new viewer gets not found");
+  check((await refusedReason({ join: { matchId: code } })) === Refused.REASON_NOT_FOUND, "the ended match: a new viewer gets not found");
 }
 
 /// A host's Sango coming back: a new socket on the same match, sending
 /// Resume, continuing the old host's bookkeeping.
 async function resumeHost(old, token = old.token) {
-  const h = new Host(old.ip, `/spectate/host?match=${old.matchId}`);
+  const h = new Host(old.ip);
   await h.opened;
   h.matchId = old.matchId;
   h.token = old.token;
   h.chunks = old.chunks;
   h.nextFrame = old.nextFrame;
-  h.send({ resume: { resumeToken: token } });
+  h.send({ resume: { resumeToken: token, matchId: old.matchId } });
   const m = await h.next();
   return { h, m };
 }
@@ -547,8 +591,23 @@ async function resume() {
 
 async function limits() {
   console.log("\n-- limits");
-  check((await refusedReason("/spectate/watch?match=abcdefghjk", null)) === Refused.REASON_NOT_FOUND, "unknown match id: not found");
-  check((await refusedReason("/spectate/watch?match=NOPE", null)) === "http-error", "malformed match id: rejected before any room");
+  check((await refusedReason({ join: { matchId: newCode() } })) === Refused.REASON_NOT_FOUND, "unknown match code: not found");
+  check((await refusedReason({ join: { matchId: "NOPE" } })) === Refused.REASON_NOT_FOUND, "malformed match code: not found");
+
+  // Unlisted: watchable with the code, never in the list.
+  const hidden = new Host("10.6.0.1");
+  const hiddenCode = newCode();
+  await hidden.start({ code: hiddenCode, listed: false });
+  check(!(await live()).some((m) => m.matchId === hiddenCode), "an unlisted match is not in the public list");
+  const hv = new Viewer(hiddenCode);
+  await hv.join();
+  check(hv.joined?.matchId === hiddenCode && hv.joined?.listed === false, "an unlisted match can be watched with its code");
+  hv.close();
+  const dup = new Host("10.6.0.2");
+  check((await dup.start({ code: hiddenCode }))?.refused?.reason === Refused.REASON_MATCH_ID_TAKEN, "a second match with a code in use is refused");
+  check((await new Host("10.6.0.3").start({ code: "short" }))?.refused?.reason === Refused.REASON_PROTOCOL_ERROR, "a malformed match code is refused");
+  hidden.send({ end: {} });
+  await hidden.until("ended");
 
   // Matches from one address.
   const a = new Host("10.2.0.1");
@@ -634,7 +693,7 @@ async function limits() {
   // Viewer must Join first; a viewer can't send host messages.
   const h = new Host("10.3.0.8");
   await h.start();
-  check((await refusedReason(`/spectate/watch?match=${h.matchId}`, { inputs: { firstFrame: 0, frameCount: 1, data: random(16) } })) === Refused.REASON_PROTOCOL_ERROR, "a viewer sending inputs is refused");
+  check((await refusedReason({ inputs: { firstFrame: 0, frameCount: 1, data: random(16) } })) === Refused.REASON_PROTOCOL_ERROR, "a viewer sending inputs is refused");
   h.send({ ping: {} });
   check((await h.next())?.which === "pong", "ping gets pong");
   h.close();

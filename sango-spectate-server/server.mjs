@@ -6,10 +6,12 @@
 //
 //   node server.mjs            (settings from the environment, see README)
 //
-// A host streams a match into a room: the replay header at start, then
-// confirmed inputs, then now and then a snapshot. A viewer joins and gets
-// the header, the latest finished snapshot and every input since, then the
-// inputs live. A new snapshot is only announced; a viewer that is behind
+// A host streams a match into a room under the match's code: the replay
+// header at start, then confirmed inputs, then now and then a snapshot. A
+// viewer joins with the code and gets the header, the latest finished
+// snapshot and every input since, then the inputs live. Only listed
+// matches show in the public list; any match can be watched with its
+// code. Each player has a password that unlocks their own screens. A new snapshot is only announced; a viewer that is behind
 // asks for it. A host whose socket drops can come back with its resume
 // token within the grace period. The server never decodes the header, the
 // inputs or the snapshots.
@@ -72,15 +74,9 @@ const REPLAY_MERGE_BYTES = 256 * 1024;
 
 // --- helpers -----------------------------------------------------------------
 
-const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
-const MATCH_ID_RE = /^[a-km-z2-9]{10}$/;
-function newMatchId() {
-  for (;;) {
-    let id = "";
-    for (const b of randomBytes(10)) id += ID_ALPHABET[b % ID_ALPHABET.length];
-    if (!rooms.has(id)) return id;
-  }
-}
+/// Match codes: 128 bits as 26 characters of lowercase base32, made by
+/// the players' Sangos from the match's shared secret seed.
+const MATCH_ID_RE = /^[a-z2-7]{26}$/;
 
 const sha256 = (...parts) => {
   const h = createHash("sha256");
@@ -120,14 +116,18 @@ let totalBytes = 0;
 const rooms = new Map();
 
 class Room {
-  constructor(id, ip, info, header, password) {
+  constructor(id, ip, info, header, listed, passwords) {
     const now = Date.now();
     this.id = id;
     this.ip = ip;
     this.info = info; // decoded MatchInfo
     this.header = header;
-    this.passwordSalt = password ? randomBytes(16) : null;
-    this.passwordHash = password ? sha256(this.passwordSalt, password) : null;
+    this.listed = listed;
+    /// Per player (P1, P2): {salt, hash} as Buffers, or null.
+    this.passwords = [0, 1].map((i) => {
+      const p = passwords[i];
+      return p?.salt?.length && p?.hash?.length === 32 ? { salt: Buffer.from(p.salt), hash: Buffer.from(p.hash) } : null;
+    });
     this.resumeToken = randomBytes(32).toString("hex");
     this.resumeHash = sha256(this.resumeToken);
     this.startedAt = now;
@@ -286,14 +286,16 @@ class Room {
 
   join(ws, join) {
     if (this.joined().length >= L.maxViewers) return refuse(ws, RefuseReason.REASON_ROOM_FULL);
-    let withPassword = false;
+    // A password unlocks the screens of the player it belongs to.
     const password = join.password ?? "";
-    if (this.passwordHash != null && password !== "") {
-      if (!sameBytes(sha256(this.passwordSalt, password), this.passwordHash)) {
-        return refuse(ws, RefuseReason.REASON_WRONG_PASSWORD);
-      }
-      withPassword = true;
-    }
+    const withPassword = this.passwords.map((p) => p != null && password !== "" && sameBytes(sha256(p.salt, password), p.hash));
+    if (password !== "" && !withPassword.some((w) => w)) return refuse(ws, RefuseReason.REASON_WRONG_PASSWORD);
+    const players = this.info.players ?? [];
+    const access = [0, 1].map((i) => ({
+      preset: (withPassword[i] ? players[i]?.passwordPreset : players[i]?.publicPreset) ?? 0,
+      withPassword: withPassword[i],
+    }));
+    this.viewers.add(ws);
     send(
       ws,
       encode({
@@ -301,9 +303,9 @@ class Room {
           matchId: this.id,
           info: this.info,
           header: this.header,
-          preset: withPassword ? this.info.passwordPreset : this.info.publicPreset,
-          withPassword,
           startedAtMs: this.startedAt,
+          access,
+          listed: this.listed,
         },
       }),
     );
@@ -360,9 +362,6 @@ class Room {
       return this.end(EndReason.REASON_IDLE);
     }
     if (now - this.startedAt > L.maxMatchMs) return this.end(EndReason.REASON_TOO_LONG);
-    for (const v of this.viewers) {
-      if (!v.state.joined && now - v.state.connectedAt > JOIN_TIMEOUT_MS) refuse(v, RefuseReason.REASON_PROTOCOL_ERROR);
-    }
   }
 }
 
@@ -377,8 +376,11 @@ function startMatch(ws, start) {
   let fromIp = 0;
   for (const r of rooms.values()) if (r.ip === ws.state.ip) fromIp++;
   if (fromIp >= L.matchesPerIp) return refuse(ws, RefuseReason.REASON_TOO_MANY_FROM_ADDRESS);
+  const id = start.matchId ?? "";
+  if (!MATCH_ID_RE.test(id)) return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
+  if (rooms.has(id)) return refuse(ws, RefuseReason.REASON_MATCH_ID_TAKEN);
   const info = MatchInfo.toObject(MatchInfo.decode(MatchInfo.encode(start.info ?? {}).finish()), { defaults: false });
-  const room = new Room(newMatchId(), ws.state.ip, info, Buffer.from(header), start.password ?? "");
+  const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? []);
   rooms.set(room.id, room);
   room.host = ws;
   ws.state.active = true;
@@ -403,13 +405,13 @@ function hostMessage(ws, data) {
     return send(ws, encode({ pong: {} }));
   }
   if (!st.active && !st.done) {
-    if (msg.which === "start" && st.resumeMatch == null) {
+    if (msg.which === "start") {
       st.done = true;
       return startMatch(ws, msg.start);
     }
-    if (msg.which === "resume" && st.resumeMatch != null) {
+    if (msg.which === "resume") {
       st.done = true;
-      const r = rooms.get(st.resumeMatch);
+      const r = rooms.get(msg.resume.matchId ?? "");
       if (r == null) return refuse(ws, RefuseReason.REASON_NOT_FOUND);
       return r.resume(ws, msg.resume.resumeToken);
     }
@@ -428,10 +430,20 @@ function viewerMessage(ws, data) {
     return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
   }
   if (msg.which === "ping") return send(ws, encode({ pong: {} }));
-  const room = rooms.get(st.matchId);
+  if (st.joined) {
+    const room = rooms.get(st.matchId);
+    if (room == null) return refuse(ws, RefuseReason.REASON_NOT_FOUND);
+    if (msg.which === "requestSnapshot") return room.requestSnapshot(ws);
+    return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
+  }
+  if (msg.which !== "join") return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
+  // The code is the key: a wrong one reads as no such match, whether or
+  // not the match is listed.
+  const id = msg.join.matchId ?? "";
+  const room = MATCH_ID_RE.test(id) ? rooms.get(id) : undefined;
   if (room == null) return refuse(ws, RefuseReason.REASON_NOT_FOUND);
-  if (msg.which === "requestSnapshot" && st.joined) return room.requestSnapshot(ws);
-  if (msg.which !== "join" || st.joined) return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
+  pendingViewers.delete(ws);
+  st.matchId = id;
   room.join(ws, msg.join);
 }
 
@@ -441,8 +453,8 @@ function viewerMessage(ws, data) {
 const hostWss = new WebSocketServer({ noServer: true, maxPayload: L.maxMessageBytes * 2 });
 const viewerWss = new WebSocketServer({ noServer: true, maxPayload: 64 * KB });
 
-hostWss.on("connection", (ws, req, resumeMatch) => {
-  ws.state = { role: "host", ip: clientIp(req), resumeMatch, connectedAt: Date.now(), active: false, room: null };
+hostWss.on("connection", (ws, req) => {
+  ws.state = { role: "host", ip: clientIp(req), connectedAt: Date.now(), active: false, room: null };
   pendingHosts.add(ws);
   ws.on("message", (data, isBinary) => {
     if (!isBinary) {
@@ -462,34 +474,35 @@ hostWss.on("connection", (ws, req, resumeMatch) => {
   ws.on("error", () => {});
 });
 
-viewerWss.on("connection", (ws, req, matchId) => {
-  ws.state = { role: "viewer", matchId, connectedAt: Date.now(), joined: false };
-  const room = rooms.get(matchId);
-  if (room == null) return refuse(ws, RefuseReason.REASON_NOT_FOUND);
-  if (room.viewers.size >= L.maxViewers) return refuse(ws, RefuseReason.REASON_ROOM_FULL);
-  room.viewers.add(ws);
+viewerWss.on("connection", (ws) => {
+  ws.state = { role: "viewer", matchId: null, connectedAt: Date.now(), joined: false };
+  pendingViewers.add(ws);
   ws.on("message", (data, isBinary) => {
     if (!isBinary) return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
     viewerMessage(ws, data);
   });
   ws.on("close", () => {
-    const r = rooms.get(matchId);
+    pendingViewers.delete(ws);
+    const r = ws.state.matchId != null ? rooms.get(ws.state.matchId) : undefined;
     if (r && r.viewers.delete(ws) && ws.state.joined) r.sendViewerCount();
   });
   ws.on("error", () => {});
 });
 
-/// Host sockets that haven't sent Start or Resume yet.
+/// Host sockets that haven't sent Start or Resume yet, and viewer sockets
+/// that haven't joined a match.
 const pendingHosts = new Set();
+const pendingViewers = new Set();
 
 function liveList() {
+  // Listed matches only: an unlisted match's code never shows here.
   const matches = [...rooms.values()]
+    .filter((r) => r.listed)
     .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))
     .map((r) => ({
       matchId: r.id,
       info: r.info,
       startedAtMs: r.startedAt,
-      hasPassword: r.passwordHash != null,
       viewers: r.joined().length,
     }));
   return LiveList.encode(LiveList.fromObject({ matches })).finish();
@@ -513,14 +526,11 @@ server.on("upgrade", (req, socket, head) => {
   const reject = (status, text) => {
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   };
-  const match = url.searchParams.get("match");
+  // Match codes travel in the first message, never in the URL.
   if (url.pathname === "/spectate/host") {
-    // A host naming its match is coming back (`Resume`).
-    if (match != null && !MATCH_ID_RE.test(match)) return reject(400, "Bad Request");
-    hostWss.handleUpgrade(req, socket, head, (ws) => hostWss.emit("connection", ws, req, match ?? undefined));
+    hostWss.handleUpgrade(req, socket, head, (ws) => hostWss.emit("connection", ws, req));
   } else if (url.pathname === "/spectate/watch") {
-    if (match == null || !MATCH_ID_RE.test(match)) return reject(400, "Bad Request");
-    viewerWss.handleUpgrade(req, socket, head, (ws) => viewerWss.emit("connection", ws, req, match));
+    viewerWss.handleUpgrade(req, socket, head, (ws) => viewerWss.emit("connection", ws, req));
   } else {
     reject(404, "Not Found");
   }
@@ -529,11 +539,18 @@ server.on("upgrade", (req, socket, head) => {
 setInterval(() => {
   const now = Date.now();
   for (const r of [...rooms.values()]) r.tick(now);
-  // A host that never sends Start (or Resume) goes after the idle time.
+  // A host that never sends Start (or Resume) goes after the idle time,
+  // a viewer that never joins after JOIN_TIMEOUT_MS.
   for (const h of pendingHosts) {
     if (now - h.state.connectedAt > L.idleMs) {
       pendingHosts.delete(h);
       sendEnded(h, EndReason.REASON_IDLE);
+    }
+  }
+  for (const v of pendingViewers) {
+    if (now - v.state.connectedAt > JOIN_TIMEOUT_MS) {
+      pendingViewers.delete(v);
+      refuse(v, RefuseReason.REASON_PROTOCOL_ERROR);
     }
   }
 }, 1000).unref();

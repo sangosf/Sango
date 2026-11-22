@@ -1,8 +1,13 @@
 syntax = "proto3";
 
-// Sango live spectating (src/spectate.ts). Every websocket message is one
+// Sango live spectating (server.mjs). Every websocket message is one
 // binary `ToServer` (client to server) or `FromServer` (server to client).
 // `GET /live` answers with one `LiveList`.
+//
+// A match is known by its code: 26 characters of lowercase base32
+// (a-z, 2-7; 128 bits), made by the players' Sangos from the match's
+// shared secret seed. The code is what a viewer needs to watch; the
+// public list shows only listed matches, never an unlisted one's code.
 //
 // The server never looks inside the replay header, the input data or the
 // snapshots: they are opaque bytes from the host's Sango, relayed as sent.
@@ -17,8 +22,12 @@ enum Preset {
   PRESET_SHOW_EVERYTHING = 3;
 }
 
+// One player, as P1 or P2. Each player sets what viewers may see of
+// their own screens: without and with that player's password.
 message Player {
   string name = 1;
+  Preset public_preset = 2;
+  Preset password_preset = 3;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it
@@ -36,13 +45,25 @@ message ModEntry {
 
 // Set by the host at start, shown in the live list and to every viewer.
 message MatchInfo {
-  string game = 1;             // e.g. "sf3"
-  string version = 2;          // e.g. "BA US"
+  string game = 1;             // the game family, e.g. "sf3"
+  string version = 2;          // the variant number, as replays record it
   repeated Player players = 3; // P1, P2
   repeated ModEntry mods = 4;
   uint32 sim_version = 5;
-  Preset public_preset = 6;    // for viewers without the password
-  Preset password_preset = 7;  // for viewers with the password
+  reserved 6, 7;               // once the match-wide presets
+}
+
+// A player's spectator password, as only its owner's Sango knows it in
+// the clear: `hash` = SHA-256(`salt` || the password in UTF-8).
+message PasswordHash {
+  bytes salt = 1;
+  bytes hash = 2;
+}
+
+// What one player's screens may show a viewer.
+message Access {
+  Preset preset = 1;
+  bool with_password = 2; // the viewer gave this player's password
 }
 
 // A run of confirmed input frames. `data` holds frames `first_frame` to
@@ -75,7 +96,12 @@ message ToServer {
   message Start {
     MatchInfo info = 1;
     bytes header = 2;    // opaque replay header: saves, seed, game info
-    string password = 3; // empty: no password
+    reserved 3;          // once a single plain password
+    string match_id = 4; // the match code
+    // In the public list. Both players' Sangos agree on it: unlisted
+    // when either player doesn't allow spectators.
+    bool listed = 5;
+    repeated PasswordHash passwords = 6; // P1, P2
   }
   // Host: the match is over. (A host socket that closes without End gets
   // a grace period to come back with `Resume`; after it the match ends.)
@@ -84,18 +110,21 @@ message ToServer {
     // sentinel), rather than being abandoned.
     bool completed = 1;
   }
-  // Host, first message on `/spectate/host?match=<id>` after its socket
-  // dropped: the token from `Started`. The match goes on from where the
-  // stored inputs end (`Resumed`).
+  // Host, first message on a new `/spectate/host` socket after its old
+  // one dropped: the match code and the token from `Started`. The match
+  // goes on from where the stored inputs end (`Resumed`).
   message Resume {
     string resume_token = 1;
+    string match_id = 2;
   }
   // Viewer, first message.
   message Join {
-    string password = 1; // empty: watch at the public preset
+    // A player's password, or empty: the public presets.
+    string password = 1;
     // Send every input from the match start and no snapshot, instead of
     // the latest snapshot and the inputs after it.
     bool from_start = 2;
+    string match_id = 3; // the match code
   }
   // Viewer, after a `SnapshotAvailable`: send me the latest snapshot and
   // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
@@ -116,7 +145,7 @@ message ToServer {
 }
 
 message FromServer {
-  // To the host, after its Start: the match is listed under this id.
+  // To the host, after its Start: the match is up under this code.
   message Started {
     string match_id = 1;
     // Secret: lets this host resume the match after a dropped connection.
@@ -139,9 +168,13 @@ message FromServer {
     string match_id = 1;
     MatchInfo info = 2;
     bytes header = 3;
-    Preset preset = 4;   // the most this viewer may be shown
-    bool with_password = 5;
+    reserved 4, 5;       // once a single preset for the whole match
     uint64 started_at_ms = 6;
+    // The most this viewer may be shown of each player's screens (P1,
+    // P2): that player's password preset if the viewer gave that
+    // player's password, else its public one.
+    repeated Access access = 7;
+    bool listed = 8;
   }
   // To the host, whenever the number of joined viewers changes.
   message Viewers {
@@ -168,7 +201,7 @@ message FromServer {
     enum Reason {
       REASON_UNSPECIFIED = 0;
       REASON_NOT_FOUND = 1;       // no such match (or it has ended)
-      REASON_WRONG_PASSWORD = 2;
+      REASON_WRONG_PASSWORD = 2;  // matches neither player's password
       REASON_ROOM_FULL = 3;       // too many viewers
       REASON_SERVER_FULL = 4;     // too many live matches
       REASON_TOO_MANY_FROM_ADDRESS = 5;
@@ -176,6 +209,7 @@ message FromServer {
       REASON_TOO_LARGE = 7;       // a message or header over its limit
       REASON_BAD_RESUME_TOKEN = 8;
       REASON_TOO_SLOW = 9;        // a viewer fell too far behind receiving
+      REASON_MATCH_ID_TAKEN = 10; // a host's Start: that code is in use
     }
     Reason reason = 1;
   }
@@ -215,11 +249,12 @@ message FromServer {
   }
 }
 
+// The public list: listed matches only.
 message LiveMatch {
   string match_id = 1;
   MatchInfo info = 2;
   uint64 started_at_ms = 3;
-  bool has_password = 4;
+  reserved 4;          // once has_password; every player has one now
   uint32 viewers = 5;
 }
 

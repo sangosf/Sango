@@ -14,28 +14,41 @@ be hit by a busy match.
 
 Messages: `proto/spectate.proto` (package `sango.spectate`, protobuf like
 the signaling protocol). Every websocket message is one binary `ToServer`
-(client to server) or `FromServer` (server to client). Match ids are 10
-characters, `a-z` and `2-9` without look-alikes.
+(client to server) or `FromServer` (server to client).
+
+A match is known by its **code**: 26 characters of lowercase base32
+(`a-z`, `2-7`, 128 bits) that both players' Sangos make from the match's
+shared secret seed, so they agree on it without asking each other. The
+code is the key to watch: any match can be watched with its code, and
+only **listed** matches (neither player ticked "Don't allow spectators")
+show in the public list. Codes travel in the first message, never in a
+URL.
+
+Each player sets what viewers may see of their **own** screens (a public
+preset and a with-password preset), and each has their own password,
+made fresh for every match by their own Sango. The server only gets each
+password's salt and SHA-256.
 
 ## Endpoints
 
 - `GET /live`: a `LiveList` (`Content-Type: application/x-protobuf`) of
-  every match being streamed, oldest first: match id, `MatchInfo` (game,
-  version, both players' names, Mods and Patches, sim version, the public
-  and password presets), start time, whether a password is set, and the
-  number of viewers. A match leaves the list when it ends.
-- `wss://.../spectate/host`: the host's Sango streams a match.
-- `wss://.../spectate/watch?match=<id>`: a viewer.
+  the listed matches, oldest first: code, `MatchInfo` (game, version,
+  both players with their presets, Mods and Patches, sim version), start
+  time, and the number of viewers. A match leaves the list when it ends.
+- `wss://.../spectate/host`: the uploading player's Sango.
+- `wss://.../spectate/watch`: a viewer.
 - `GET /ok`: answers `ok`.
 
 ## Host
 
-1. Send `Start` (`MatchInfo`, the opaque replay header, and a password
-   or empty). Wait for `Started` (the match id and a secret resume token)
-   before sending anything else. The server keeps only a salted SHA-256
-   of the password and a SHA-256 of the token. A refusal (`Refused`: too
-   many matches in all or from this address, header too large) closes the
-   socket.
+One of the two players' Sangos (the offerer's) uploads the match; it has
+both players' confirmed inputs anyway.
+
+1. Send `Start` (the code, `listed`, `MatchInfo`, the opaque replay
+   header, and both players' `PasswordHash`). Wait for `Started` (a
+   secret resume token) before sending anything else. A refusal
+   (`Refused`: the code is in use or malformed, too many matches in all
+   or from this address, header too large) closes the socket.
 2. Send `Inputs` as frames are confirmed: `first_frame`, `frame_count`,
    and `data` = one record per frame, concatenated. Chunks must be
    contiguous (each starts where the last one ended). Every chunk is
@@ -53,8 +66,8 @@ characters, `a-z` and `2-9` without look-alikes.
    host is sent `Viewers` whenever the number of joined viewers changes.
 5. If the host's socket closes without `End`, the room waits
    `SPECTATE_HOST_GRACE_SECONDS` (30 s) and viewers get
-   `HostReconnecting`. The host comes back on
-   `/spectate/host?match=<id>` and sends `Resume` with the token. It gets
+   `HostReconnecting`. The host comes back on a new `/spectate/host`
+   socket and sends `Resume` with the code and the token. It gets
    `Resumed` (`next_frame`: send inputs from there; an unfinished
    snapshot was dropped, so send it again from offset 0), and viewers
    get `HostBack`. A wrong token is refused. A resume while the old
@@ -63,15 +76,16 @@ characters, `a-z` and `2-9` without look-alikes.
 
 ## Viewer
 
-1. Send `Join` (password or empty; `from_start` to get every input from
-   the match start and no stored snapshot, for a client without snapshot
-   support).
+1. Send `Join` (the code; a player's password or empty; `from_start` to
+   get every input from the match start and no stored snapshot, for a
+   client without snapshot support). A wrong or unknown code is
+   `REASON_NOT_FOUND`, listed or not.
 2. The server answers `Joined` (`MatchInfo`, the replay header, start
-   time, and `preset`: the host's password preset with the right
-   password, its public preset with none). A wrong password is refused
-   (`Refused`, `REASON_WRONG_PASSWORD`), so the viewer can say so and
-   retry without one. The password only picks the preset; it is
-   cosmetic, the client is trusted.
+   time, `listed`, and `access`: for P1 and P2, that player's password
+   preset if the viewer gave that player's password, else their public
+   one). A password of neither player is refused
+   (`REASON_WRONG_PASSWORD`), so the viewer can say so and retry without
+   one. The levels are cosmetic: the client is trusted.
 3. Then, in this order: the latest finished snapshot's pieces (unless
    `from_start`), every input chunk that ends after that snapshot's frame
    (all of them without one; adjacent stored chunks may be merged into
