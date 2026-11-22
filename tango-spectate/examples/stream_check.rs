@@ -211,6 +211,18 @@ fn main() {
                 watch(&relay, &id).await
             }
         });
+        // Whether the stream was seen reconnecting.
+        let watcher = {
+            let status = status.clone();
+            std::thread::spawn(move || {
+                let mut seen = false;
+                while status.state() != tango_spectate::State::Ended && status.state() != tango_spectate::State::Stopped {
+                    seen |= status.state() == tango_spectate::State::Reconnecting;
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                seen
+            })
+        };
         let push_ns = feeder.join().unwrap();
         let (early, late) = rt.block_on(async { (early.await.unwrap(), late.await.unwrap()) });
 
@@ -225,7 +237,9 @@ fn main() {
                 format!("{who}: rebuilt recording equals the replay file byte for byte ({} bytes)", file.len()),
             );
         }
+        let reconnected = watcher.join().unwrap();
         if args.drop_at.is_some() {
+            check(reconnected, "the stream went Reconnecting after the drop".into());
             check(early.reconnecting_seen && early.back_seen, "early viewer saw the host reconnect and come back".into());
         }
         check(

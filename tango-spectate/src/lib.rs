@@ -7,6 +7,8 @@
 //! ([`Streamer::push`]), then the end ([`Streamer::finish`]). All three
 //! only queue: the networking runs on its own task, so nothing here can
 //! slow or stall the netplay tick, and a failure only stops the stream.
+//! A dropped connection comes back with the relay's resume token, inside
+//! its grace period, and resends from the frame the relay asks for.
 //!
 //! The ticks are encoded with the replay's own stream codec into the
 //! same bytes the replay writer writes, and batched about once a second,
@@ -295,63 +297,245 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
     };
 
     let opened = tokio::time::timeout(CONNECT_TIMEOUT, open(&config, &header)).await;
-    let (mut ws, match_id, _token) = match opened {
+    let (ws, match_id, token) = match opened {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return status.stop(e),
         Err(_) => return status.stop("timed out connecting"),
     };
     log::info!("spectate: streaming as match {match_id}");
-    *status.match_id.lock().unwrap() = Some(match_id);
+    *status.match_id.lock().unwrap() = Some(match_id.clone());
     status.set(State::Streaming);
 
+    // Frames the relay has; after a resume, what it says it has.
     let mut sent: u32 = 0;
+    let mut ws = Some(ws);
+    loop {
+        let Some(socket) = ws.as_mut() else { return };
+        let outcome = session(socket, &mut rx, &mut encoded, &mut sent, &mut finish, &status).await;
+        let outcome = match outcome {
+            Outcome::TestDrop => {
+                // The connection really goes (dropping the socket closes
+                // it without a word, as a dead network would), and stays
+                // gone a moment, so the relay sees the host leave.
+                drop(ws.take());
+                status.set(State::Reconnecting);
+                tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                Outcome::Lost("dropped for a test".into())
+            }
+            other => other,
+        };
+        match outcome {
+            Outcome::Done => {
+                status.set(State::Ended);
+                log::info!("spectate: match streamed, {} frames", encoded.frames());
+                return;
+            }
+            Outcome::Fatal(why) => return status.stop(why),
+            Outcome::TestDrop => unreachable!(),
+            Outcome::Lost(why) => {
+                // The old connection goes before a new one opens.
+                drop(ws.take());
+                log::info!("spectate: connection lost ({why}); resuming");
+                status.set(State::Reconnecting);
+                match reconnect(&config, &match_id, &token, &mut rx, &mut encoded, &mut finish).await {
+                    Ok((socket, next_frame)) => {
+                        ws = Some(socket);
+                        sent = next_frame;
+                        status.set(State::Streaming);
+                        log::info!("spectate: resumed at frame {next_frame}");
+                    }
+                    Err(why) => return status.stop(why),
+                }
+            }
+        }
+    }
+}
+
+/// How a connection's run ended.
+enum Outcome {
+    /// The match is over and the relay was told.
+    Done,
+    /// The connection went; the stream can resume.
+    Lost(String),
+    /// The relay refused or ended the stream; no point resuming.
+    Fatal(String),
+    /// [`Streamer::drop_connection_for_test`].
+    TestDrop,
+}
+
+/// A ping goes out this often, so a dead connection is noticed even
+/// when nothing else comes back from the relay.
+const PING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+/// Nothing from the relay for this long: the connection is gone.
+const SILENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// Take one queued command while no connection is up (between a drop and
+/// the resume): ticks are encoded so the queue doesn't just grow.
+fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) {
+    match cmd {
+        Some(Command::Inputs(i)) => encoded.push(i),
+        Some(Command::Finish { completed }) => *finish = Some(completed),
+        None => *finish = Some(false),
+        Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
+    }
+}
+
+/// Stream over one connection until the match ends or the connection
+/// does.
+async fn session(
+    ws: &mut Socket,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+    encoded: &mut Encoded,
+    sent: &mut u32,
+    finish: &mut Option<bool>,
+    status: &Status,
+) -> Outcome {
+    use proto::from_server::Which;
     let mut tick = tokio::time::interval(BATCH_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_heard = tokio::time::Instant::now();
+    let mut last_ping = tokio::time::Instant::now();
     loop {
         let mut due = false;
         tokio::select! {
             cmd = rx.recv(), if finish.is_none() => match cmd {
-                Some(Command::Inputs(i)) => encoded.push(i),
-                Some(Command::Header { .. }) => {}
-                Some(Command::Finish { completed }) => finish = Some(completed),
-                None => finish = Some(false),
                 Some(Command::DropConnection) => {
-                    let _ = ws.close(None).await;
-                    return status.stop("connection dropped");
+                    // As a network failure would: no End, just gone.
+                    return Outcome::TestDrop;
                 }
+                other => take(other, encoded, finish),
             },
             _ = tick.tick() => due = true,
             msg = ws.next() => match msg {
-                Some(Ok(msg)) => match decode(&msg) {
-                    Some(proto::from_server::Which::Viewers(v)) => status.viewers.store(v.count, Ordering::Relaxed),
-                    Some(proto::from_server::Which::Ended(e)) => {
-                        return status.stop(format!("the relay ended the match: {:?}", proto::from_server::ended::Reason::try_from(e.reason)));
+                Some(Ok(msg)) => {
+                    last_heard = tokio::time::Instant::now();
+                    match decode(&msg) {
+                        Some(Which::Viewers(v)) => status.viewers.store(v.count, Ordering::Relaxed),
+                        Some(Which::Ended(e)) => {
+                            let reason = proto::from_server::ended::Reason::try_from(e.reason);
+                            return Outcome::Fatal(format!("the relay ended the match: {reason:?}"));
+                        }
+                        Some(Which::Refused(r)) => {
+                            let reason = proto::from_server::refused::Reason::try_from(r.reason);
+                            return Outcome::Fatal(format!("refused: {reason:?}"));
+                        }
+                        _ => {}
                     }
-                    Some(proto::from_server::Which::Refused(r)) => {
-                        return status.stop(format!("refused: {:?}", proto::from_server::refused::Reason::try_from(r.reason)));
-                    }
-                    _ => {}
-                },
-                Some(Err(e)) => return status.stop(format!("connection lost: {e}")),
-                None => return status.stop("connection closed"),
+                }
+                Some(Err(e)) => return Outcome::Lost(format!("{e}")),
+                None => return Outcome::Lost("closed".into()),
             },
         }
-        // Batches go out on the tick, and at once when the match ends.
-        if (due || finish.is_some()) && sent < encoded.frames() {
-            for batch in encoded.batches_from(sent) {
-                let frames = batch.frame_count;
-                if let Err(e) = ws.send(encode(proto::to_server::Which::Inputs(batch))).await {
-                    return status.stop(format!("send: {e}"));
+        if due {
+            let now = tokio::time::Instant::now();
+            if now - last_heard > SILENCE_LIMIT {
+                return Outcome::Lost("no answer from the relay".into());
+            }
+            if now - last_ping >= PING_INTERVAL {
+                last_ping = now;
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Ping(proto::to_server::Ping {}))).await {
+                    return Outcome::Lost(format!("send: {e}"));
                 }
-                sent += frames;
             }
         }
-        if let Some(completed) = finish {
-            let _ = ws.send(encode(proto::to_server::Which::End(proto::to_server::End { completed }))).await;
+        // Batches go out on the tick, and at once when the match ends.
+        if (due || finish.is_some()) && *sent < encoded.frames() {
+            for batch in encoded.batches_from(*sent) {
+                let frames = batch.frame_count;
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Inputs(batch))).await {
+                    return Outcome::Lost(format!("send: {e}"));
+                }
+                *sent += frames;
+            }
+        }
+        if let Some(completed) = *finish {
+            if let Err(e) = ws
+                .send(encode(proto::to_server::Which::End(proto::to_server::End { completed })))
+                .await
+            {
+                return Outcome::Lost(format!("send: {e}"));
+            }
             let _ = ws.close(None).await;
-            status.set(State::Ended);
-            log::info!("spectate: match streamed, {} frames", encoded.frames());
-            return;
+            return Outcome::Done;
         }
     }
+}
+
+/// How long the stream keeps trying to resume, inside the relay's 30 s
+/// grace period for a host.
+const RESUME_WINDOW: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// Come back to the match with the resume token, retrying until
+/// [`RESUME_WINDOW`] runs out. The match goes on meanwhile: its ticks
+/// keep queueing in `rx` and are taken in here. Hands back the new
+/// socket and the frame to resend from.
+async fn reconnect(
+    config: &Config,
+    match_id: &str,
+    token: &str,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+    encoded: &mut Encoded,
+    finish: &mut Option<bool>,
+) -> Result<(Socket, u32), String> {
+    let deadline = tokio::time::Instant::now() + RESUME_WINDOW;
+    let mut wait = std::time::Duration::from_millis(500);
+    loop {
+        let attempt = resume(config, match_id, token);
+        tokio::pin!(attempt);
+        let result = loop {
+            tokio::select! {
+                r = &mut attempt => break r,
+                cmd = rx.recv(), if finish.is_none() => take(cmd, encoded, finish),
+                _ = tokio::time::sleep_until(deadline) => return Err("could not reconnect in time".into()),
+            }
+        };
+        match result {
+            Ok(v) => return Ok(v),
+            Err(Resume::Fatal(why)) => return Err(why),
+            Err(Resume::Retry(why)) => log::info!("spectate: resume attempt failed ({why}); retrying"),
+        }
+        let pause = tokio::time::sleep(wait);
+        tokio::pin!(pause);
+        loop {
+            tokio::select! {
+                _ = &mut pause => break,
+                cmd = rx.recv(), if finish.is_none() => take(cmd, encoded, finish),
+                _ = tokio::time::sleep_until(deadline) => return Err("could not reconnect in time".into()),
+            }
+        }
+        wait = (wait * 2).min(std::time::Duration::from_secs(4));
+    }
+}
+
+enum Resume {
+    /// Worth another try (the network, most likely).
+    Retry(String),
+    /// The relay said no (the match is gone, or the token is wrong).
+    Fatal(String),
+}
+
+async fn resume(config: &Config, match_id: &str, token: &str) -> Result<(Socket, u32), Resume> {
+    use proto::from_server::Which;
+    let url = format!("{}?match={match_id}", host_url(&config.endpoint));
+    let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
+        .await
+        .map_err(|_| Resume::Retry("timed out".into()))?
+        .map_err(|e| Resume::Retry(format!("connect: {e}")))?;
+    ws.send(encode(proto::to_server::Which::Resume(proto::to_server::Resume {
+        resume_token: token.to_string(),
+    })))
+    .await
+    .map_err(|e| Resume::Retry(format!("send: {e}")))?;
+    while let Some(msg) = ws.next().await {
+        let msg = msg.map_err(|e| Resume::Retry(format!("{e}")))?;
+        match decode(&msg) {
+            Some(Which::Resumed(r)) => return Ok((ws, if r.has_inputs { r.next_frame } else { 0 })),
+            Some(Which::Refused(r)) => {
+                let reason = proto::from_server::refused::Reason::try_from(r.reason);
+                return Err(Resume::Fatal(format!("resume refused: {reason:?}")));
+            }
+            _ => {}
+        }
+    }
+    Err(Resume::Retry("closed before resuming".into()))
 }
