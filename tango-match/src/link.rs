@@ -69,6 +69,20 @@ pub trait Link: Send + 'static {
     /// *after* the one that had completed when it was taken.
     fn restore(&mut self, snapshot: &Snapshot) -> Result<(), crate::Error>;
 
+    /// A capture as bytes another process can restore from
+    /// ([`decode_snapshot`](Self::decode_snapshot) on a pair of the same
+    /// games) — what a live match being spectated ships to its viewers.
+    /// `None`: this engine can't.
+    fn encode_snapshot(&self, _snapshot: &Snapshot) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// Inverse of [`encode_snapshot`](Self::encode_snapshot). `None` if
+    /// the bytes aren't one, or this engine can't.
+    fn decode_snapshot(&self, _bytes: &[u8]) -> Option<Snapshot> {
+        None
+    }
+
     /// One console's per-side surface: display, audio out, savedata.
     ///
     /// Boxed because the trait must stay object-safe; the box lives

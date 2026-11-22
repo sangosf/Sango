@@ -396,6 +396,19 @@ impl tango_match::Link for Link {
         Ok(())
     }
 
+    fn encode_snapshot(&self, snapshot: &tango_match::Snapshot) -> Option<Vec<u8>> {
+        let snapshot = snapshot.downcast_ref::<DsSnapshot>()?;
+        let mut out = snapshot.tick.to_le_bytes().to_vec();
+        out.extend_from_slice(&snapshot.snap.to_bytes());
+        Some(out)
+    }
+
+    fn decode_snapshot(&self, bytes: &[u8]) -> Option<tango_match::Snapshot> {
+        let tick = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?);
+        let snap = melonds_rollback::Snapshot::from_bytes(bytes.get(4..)?)?;
+        Some(Box::new(DsSnapshot { snap, tick }))
+    }
+
     fn side(&mut self, player: usize) -> Box<dyn tango_match::Side + '_> {
         Box::new(DsSide(self.inner.side(player), self.screens))
     }

@@ -459,6 +459,27 @@ impl Playback {
         true
     }
 
+    /// The pair's whole state at the cursor as bytes, for a viewer on
+    /// another machine to [`import_state`](Self::import_state). `None`
+    /// where the engine can't encode one.
+    pub fn export_state(&mut self) -> Result<Option<Vec<u8>>, crate::Error> {
+        let snap = self.link.snapshot(None)?;
+        Ok(self.link.encode_snapshot(&snap))
+    }
+
+    /// Restore the pair to an [`export_state`](Self::export_state) taken
+    /// at playhead `tick`, and move the cursor there. `false` if the
+    /// bytes aren't a state this pair can restore.
+    pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
+        let Some(snap) = self.link.decode_snapshot(bytes) else {
+            return Ok(false);
+        };
+        self.link.restore(&snap)?;
+        self.cursor = tick;
+        self.discard_audio();
+        Ok(true)
+    }
+
     /// Capture the pair (with both frames) at the current cursor.
     pub fn capture(&mut self) -> Result<Arc<Capture>, crate::Error> {
         let snap = self.link.snapshot(None)?;
@@ -569,6 +590,17 @@ impl Replay {
     /// Input pairs consumed so far — the playhead tick.
     pub fn cursor(&self) -> u32 {
         self.playback.lock().unwrap().cursor()
+    }
+
+    /// See [`Playback::export_state`].
+    pub fn export_state(&mut self) -> Result<Option<Vec<u8>>, crate::Error> {
+        self.playback.lock().unwrap().export_state()
+    }
+
+    /// See [`Playback::import_state`]. Whatever seek was in flight is
+    /// moot after a jump like this.
+    pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
+        self.playback.lock().unwrap().import_state(bytes, tick)
     }
 
     /// How many ticks the recording holds (so far, while a live match

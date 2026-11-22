@@ -127,6 +127,8 @@ clap.workspace = true
 # The app never writes a package, but its patch-scanner tests build one
 # to scan.
 tango-patch = { workspace = true, features = ["package", "index", "bundle"] }
+# examples/snapshot_probe.rs compresses snapshots the way the sending side does.
+zstd.workspace = true
 
 [features]
 default = ["gamesupport-all"]
