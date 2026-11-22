@@ -103,6 +103,13 @@ pub trait WatchSink: Send {
     fn ticks(&mut self, ticks: Vec<[Input; 2]>);
     /// No more ticks will come.
     fn ended(&mut self, completed: bool);
+    /// The sending side finished a turn-start snapshot at `frame`; ask
+    /// for it with [`Watch::request_snapshot`] to jump there.
+    fn snapshot_available(&mut self, _frame: u32) {}
+    /// A snapshot this watch asked for (it asks for the latest one by
+    /// itself when it joins): the state at the start of input `frame`,
+    /// compressed. Every tick before it has been handed on already.
+    fn snapshot(&mut self, _frame: u32, _bytes: Vec<u8>) {}
 }
 
 pub struct WatchConfig {
@@ -118,6 +125,7 @@ pub struct WatchConfig {
 pub struct Watch {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     test_drop: Arc<tokio::sync::Notify>,
+    request: Arc<tokio::sync::Notify>,
 }
 
 impl Drop for Watch {
@@ -137,11 +145,13 @@ impl Watch {
         let status = Arc::new(WatchStatus::default());
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let test_drop = Arc::new(tokio::sync::Notify::new());
+        let request = Arc::new(tokio::sync::Notify::new());
         let task_status = status.clone();
         let task_drop = test_drop.clone();
+        let task_request = request.clone();
         runtime.spawn(async move {
             tokio::select! {
-                _ = run(config, sink, task_status, task_drop) => {}
+                _ = run(config, sink, task_status, task_drop, task_request) => {}
                 _ = stopped => {}
             }
         });
@@ -149,9 +159,16 @@ impl Watch {
             Self {
                 stop: Some(stop),
                 test_drop,
+                request,
             },
             status,
         )
+    }
+
+    /// Ask for the latest turn-start snapshot (it comes to
+    /// [`WatchSink::snapshot`]).
+    pub fn request_snapshot(&self) {
+        self.request.notify_one();
     }
 
     /// Tests: drop this viewer's connection as a network failure would.
@@ -195,6 +212,7 @@ async fn run(
     mut sink: Box<dyn WatchSink>,
     status: Arc<WatchStatus>,
     test_drop: Arc<tokio::sync::Notify>,
+    request: Arc<tokio::sync::Notify>,
 ) {
     status.set(WatchState::Connecting);
     // Ticks handed on so far; a rejoin replays the match from its start
@@ -208,7 +226,7 @@ async fn run(
             Ok(ws) => {
                 lost_at = None;
                 wait = std::time::Duration::from_millis(500);
-                session(ws, &mut *sink, &status, &mut have, &mut joined_once, &test_drop).await
+                session(ws, &mut *sink, &status, &mut have, &mut joined_once, &test_drop, &request).await
             }
             Err(e) => Outcome::Lost(e),
         };
@@ -258,12 +276,15 @@ async fn session(
     have: &mut u32,
     joined_once: &mut bool,
     test_drop: &tokio::sync::Notify,
+    request: &tokio::sync::Notify,
 ) -> Outcome {
     use proto::from_server::Which;
     // A fresh join sends the match from its first tick: decode it all
     // again, hand on only what is new.
     let mut decoder = tango_replay::stream::Decoder::default();
     let mut seen: u32 = 0;
+    // A snapshot being received: (frame, total size, bytes so far).
+    let mut piece: Option<(u32, u32, Vec<u8>)> = None;
     let mut tick = tokio::time::interval(PING_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut last_heard = tokio::time::Instant::now();
@@ -291,8 +312,39 @@ async fn session(
                         }
                         *status.joined.lock().unwrap() = Some(joined);
                         status.set(WatchState::Watching);
+                        // The latest turn-start snapshot, if there is one,
+                        // so a late joiner can start from it.
+                        if let Err(e) = ws
+                            .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot {})))
+                            .await
+                        {
+                            return Outcome::Lost(format!("send: {e}"));
+                        }
+                    }
+                    Some(Which::SnapshotAvailable(a)) => sink.snapshot_available(a.frame),
+                    Some(Which::CatchUp(c)) => piece = Some((c.frame, c.total_size, Vec::with_capacity(c.total_size as usize))),
+                    Some(Which::Snapshot(s)) => {
+                        if let Some((frame, total, bytes)) = piece.as_mut() {
+                            if s.frame == *frame && s.total_size == *total && s.offset as usize == bytes.len() {
+                                bytes.extend_from_slice(&s.data);
+                                if bytes.len() as u32 == *total {
+                                    let (frame, _, bytes) = piece.take().unwrap();
+                                    sink.snapshot(frame, bytes);
+                                }
+                            } else {
+                                piece = None;
+                            }
+                        }
                     }
                     Some(Which::Inputs(i)) => {
+                        // Ticks sent again after a snapshot (a catch-up)
+                        // are ones this watch has had live.
+                        if i.first_frame < seen {
+                            continue;
+                        }
+                        if i.first_frame > seen {
+                            return Outcome::Lost(format!("ticks from {} after {seen}", i.first_frame));
+                        }
                         let mut rows = Vec::with_capacity(i.frame_count as usize);
                         if let Err(e) = decoder.read_into(&i.data[..], &mut rows) {
                             return Outcome::Lost(format!("bad inputs: {e}"));
@@ -325,6 +377,14 @@ async fn session(
                         return Outcome::Done;
                     }
                     _ => {}
+                }
+            }
+            _ = request.notified() => {
+                if let Err(e) = ws
+                    .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot {})))
+                    .await
+                {
+                    return Outcome::Lost(format!("send: {e}"));
                 }
             }
             _ = test_drop.notified() => {

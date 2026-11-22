@@ -66,6 +66,11 @@ impl LiveWatch {
             _watch: watch,
         }
     }
+
+    /// Ask for the latest turn-start snapshot.
+    pub fn request_snapshot(&self) {
+        self._watch.request_snapshot();
+    }
 }
 
 /// Session presentation and one owned desktop runtime.

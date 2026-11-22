@@ -68,6 +68,8 @@ pub struct App {
     spectate: tabs::spectate::State,
     /// A match being joined from the Spectate tab, until its session opens.
     pending_watch: Option<spectate::PendingWatch>,
+    /// The live session's snapshot follow-up, while one is spectated.
+    live_follow: Option<spectate::LiveFollow>,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -274,6 +276,7 @@ impl App {
             debug_gallery: true,
             spectate,
             pending_watch: None,
+            live_follow: None,
             scanners,
             audio_binder,
             _audio_backend: audio_backend,

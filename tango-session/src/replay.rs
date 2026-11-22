@@ -461,6 +461,29 @@ impl ReplaySession {
         self.input_display.inputs.len() as u32
     }
 
+    /// Jump a live match's player to a turn-start snapshot (zstd bytes
+    /// as the sending side makes them, see [`crate::pvp::snapshots`])
+    /// taken at the start of input `frame`, and play on from there.
+    /// `false` if the player isn't up yet or the snapshot doesn't load.
+    pub fn jump_to_state(&self, compressed: &[u8], frame: u32) -> bool {
+        let Ok(raw) = crate::pvp::snapshots::decompress(compressed) else {
+            return false;
+        };
+        let mut guard = self.engine.playback.lock().unwrap();
+        let Some(pb) = guard.as_mut() else { return false };
+        match pb.import_state(&raw, frame) {
+            Ok(true) => {
+                self.engine.cursor.store(frame, Ordering::Relaxed);
+                true
+            }
+            Ok(false) => false,
+            Err(e) => {
+                log::warn!("spectate: snapshot didn't load: {e}");
+                false
+            }
+        }
+    }
+
     /// A live match being spectated: its rows are still arriving.
     pub fn is_live(&self) -> bool {
         !self.input_display.inputs.is_complete()

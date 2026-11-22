@@ -6,8 +6,15 @@ use super::{App, Message};
 use crate::{session, tabs};
 use std::sync::{Arc, Mutex};
 
-/// How close behind the live edge a new viewer lands, in ticks.
+/// How close behind the live edge a new viewer lands, in ticks, when the
+/// match has no snapshot to start from.
 const CATCH_UP_MARGIN: u32 = 60;
+/// A viewer further behind the live edge than this (2 s) jumps to a
+/// newer turn-start snapshot when one comes.
+const BEHIND_LIMIT: u32 = 120;
+/// How long a new viewer waits for the match's latest snapshot before
+/// it plays from the start instead.
+const SNAPSHOT_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
 
 /// A watch that has joined (or is joining) but has no session yet: the
 /// replay player starts once the start data and the first ticks are in.
@@ -18,9 +25,22 @@ pub(super) struct PendingWatch {
 }
 
 /// What the watch hands on, for the replay player to read.
-struct LiveFeed {
+pub(super) struct LiveFeed {
     header: Mutex<Option<Vec<u8>>>,
     inputs: Arc<tango_match::ReplayInputs>,
+    /// The newest snapshot received and not yet acted on.
+    snapshot: Mutex<Option<(u32, Vec<u8>)>>,
+    /// The newest snapshot the sending side has announced.
+    available: std::sync::atomic::AtomicU32,
+}
+
+/// A live session's follow-up: its feed, and where its snapshots stand.
+pub(super) struct LiveFollow {
+    feed: Arc<LiveFeed>,
+    /// When the player came up, for the wait on a first snapshot.
+    booted_at: Option<std::time::Instant>,
+    /// The snapshot frame last asked for, so each is asked for once.
+    requested: u32,
 }
 
 struct FeedSink(Arc<LiveFeed>);
@@ -42,6 +62,14 @@ impl tango_spectate::watch::WatchSink for FeedSink {
     fn ended(&mut self, _completed: bool) {
         self.0.inputs.finish();
     }
+
+    fn snapshot_available(&mut self, frame: u32) {
+        self.0.available.fetch_max(frame, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn snapshot(&mut self, frame: u32, bytes: Vec<u8>) {
+        *self.0.snapshot.lock().unwrap() = Some((frame, bytes));
+    }
 }
 
 impl App {
@@ -52,6 +80,8 @@ impl App {
         let feed = Arc::new(LiveFeed {
             header: Mutex::new(None),
             inputs: Arc::new(tango_match::ReplayInputs::growing(Vec::new())),
+            snapshot: Mutex::new(None),
+            available: std::sync::atomic::AtomicU32::new(0),
         });
         let (watch, status) = tango_spectate::watch::Watch::start(
             &tokio::runtime::Handle::current(),
@@ -70,7 +100,7 @@ impl App {
     /// Whether [`Message::LiveTick`] needs to run: a watch waiting for
     /// its session, or a live session not yet caught up.
     pub(super) fn live_tick_wanted(&self) -> bool {
-        self.pending_watch.is_some() || self.session.live.as_ref().is_some_and(|l| !l.caught_up)
+        self.pending_watch.is_some() || self.session.live.is_some()
     }
 
     pub(super) fn live_tick(&mut self) -> iced::Task<Message> {
@@ -97,6 +127,11 @@ impl App {
                     Ok(launch) => {
                         self.session.install(launch, &self.audio_binder, &self.config);
                         self.spectate.watch_opened();
+                        self.live_follow = Some(LiveFollow {
+                            feed,
+                            booted_at: None,
+                            requested: 0,
+                        });
                     }
                     Err(e) => {
                         log::warn!("spectate: can't play the match: {e:#}");
@@ -106,21 +141,62 @@ impl App {
             }
             return iced::Task::none();
         }
-        // A new viewer joins at the start of the match; once the player
-        // is up, bring it to just behind the live edge (muted, as a
-        // seek is).
+        let Some(caught_up) = self.session.live.as_ref().map(|l| l.caught_up) else {
+            self.live_follow = None;
+            return iced::Task::none();
+        };
+        let Some(follow) = self.live_follow.as_mut() else {
+            return iced::Task::none();
+        };
         let Some(replay) = self.session.active_as::<tango_session::replay::ReplaySession>() else {
             return iced::Task::none();
         };
         if replay.is_booting() {
             return iced::Task::none();
         }
-        let target = replay.total_ticks().saturating_sub(CATCH_UP_MARGIN);
-        if target > replay.current_tick() {
-            replay.seek_to(target, true);
+        let booted_at = *follow.booted_at.get_or_insert_with(std::time::Instant::now);
+        let edge = replay.total_ticks();
+        let snapshot = follow.feed.snapshot.lock().unwrap().take();
+        let mut now_caught_up = caught_up;
+        let mut request = false;
+        if !caught_up {
+            // A new viewer: start from the latest turn start and watch
+            // that turn at normal speed; with no snapshot to be had,
+            // play from the start, brought up to just behind live.
+            if let Some((frame, bytes)) = snapshot {
+                if frame <= edge && replay.jump_to_state(&bytes, frame) {
+                    log::info!("spectate: joined at the turn starting at frame {frame} ({} behind)", edge - frame);
+                    now_caught_up = true;
+                    follow.requested = frame;
+                }
+            } else if booted_at.elapsed() >= SNAPSHOT_WAIT {
+                let target = edge.saturating_sub(CATCH_UP_MARGIN);
+                if target > replay.current_tick() {
+                    replay.seek_to(target, true);
+                }
+                now_caught_up = true;
+            }
+        } else {
+            // Following: when a newer turn start is announced and this
+            // viewer is more than 2 s behind, ask for it and jump there,
+            // which skips the Custom Screen wait.
+            let behind = edge.saturating_sub(replay.current_tick());
+            let available = follow.feed.available.load(std::sync::atomic::Ordering::Relaxed);
+            if available > follow.requested && available > replay.current_tick() && behind > BEHIND_LIMIT {
+                follow.requested = available;
+                request = true;
+            }
+            if let Some((frame, bytes)) = snapshot {
+                if frame > replay.current_tick() && frame <= edge && behind > BEHIND_LIMIT && replay.jump_to_state(&bytes, frame) {
+                    log::info!("spectate: skipped ahead to the turn starting at frame {frame}");
+                }
+            }
         }
         if let Some(live) = self.session.live.as_mut() {
-            live.caught_up = true;
+            live.caught_up = now_caught_up;
+            if request {
+                live.request_snapshot();
+            }
         }
         iced::Task::none()
     }
