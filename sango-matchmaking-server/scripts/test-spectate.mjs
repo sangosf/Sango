@@ -5,7 +5,7 @@
 //
 //   node scripts/test-spectate.mjs
 //
-// With an address, it runs only the match test (no limit tests, which need
+// With an address, it runs only the match and resume tests (no limit tests, which need
 // the small limits) against that server instead, e.g. the deployed one:
 //
 //   node scripts/test-spectate.mjs wss://matchmaking.f-00.xyz
@@ -294,6 +294,7 @@ async function refusedReason(path, send, ip) {
 if (REMOTE) {
   try {
     await mainMatch();
+    await resume();
   } catch (e) {
     check(false, `test crashed: ${e?.stack ?? e}`);
   }
@@ -525,8 +526,8 @@ async function resume() {
   // Expiry.
   h2.close();
   const t = Date.now();
-  for (const mm of await v.drain(15000)) v.take(mm);
-  check(v.ended === Ended.REASON_HOST_LEFT, `host doesn't come back: the match ends (host left) after ${((Date.now() - t) / 1000).toFixed(1)} s (grace 3 s)`);
+  for (const mm of await v.drain(REMOTE ? 45000 : 15000)) v.take(mm);
+  check(v.ended === Ended.REASON_HOST_LEFT, `host doesn't come back: the match ends (host left) after ${((Date.now() - t) / 1000).toFixed(1)} s (grace ${REMOTE ? 30 : 3} s)`);
   await sleep(300);
   check(!(await live()).some((mm) => mm.matchId === host.matchId), "after the grace period the match is gone from the list");
   const late = await resumeHost(h2);
