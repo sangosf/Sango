@@ -1,0 +1,17 @@
+{
+  "name": "sango-spectate-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "description": "Sango's live spectating relay as a standalone Node.js server",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node ../sango-matchmaking-server/scripts/test-spectate.mjs --node"
+  },
+  "dependencies": {
+    "protobufjs": "^7.4.0",
+    "ws": "^8.18.0"
+  }
+}

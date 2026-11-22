@@ -1,0 +1,28 @@
+[Unit]
+Description=Sango live spectating relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sango
+Group=sango
+WorkingDirectory=/opt/sango-spectate
+EnvironmentFile=/etc/sango-spectate.env
+ExecStart=/usr/bin/node /opt/sango-spectate/server.mjs
+Restart=on-failure
+RestartSec=2
+# Leave room for the box itself (1 GB container).
+MemoryMax=850M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

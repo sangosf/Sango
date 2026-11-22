@@ -9,6 +9,11 @@
 // the small limits) against that server instead, e.g. the deployed one:
 //
 //   node scripts/test-spectate.mjs wss://matchmaking.f-00.xyz
+//
+// `--node` runs everything against the standalone Node.js relay
+// (../sango-spectate-server) instead of `wrangler dev`. `--full` with an
+// address also runs the limit tests: the server there must have been
+// started with the LIMITS below (see the relay's README).
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,13 +30,22 @@ const Ended = root.lookupEnum("sango.spectate.FromServer.Ended.Reason").values;
 const Refused = root.lookupEnum("sango.spectate.FromServer.Refused.Reason").values;
 const ModKind = root.lookupEnum("sango.spectate.ModEntry.Kind").values;
 
-const DEV_PORT = 8793;
-const REMOTE = process.argv[2] ? new URL(process.argv[2]) : null;
+const DEV_PORT = process.argv.includes("--node") ? 8795 : 8793;
+const ARGS = process.argv.slice(2);
+const NODE = ARGS.includes("--node");
+const FULL = ARGS.includes("--full");
+const target = ARGS.find((a) => !a.startsWith("--"));
+const REMOTE = target ? new URL(target) : null;
+/// Cloudflare refuses a client-sent CF-Connecting-IP; anywhere else the
+/// tests use it to play several client addresses.
+const SET_IP = REMOTE?.protocol !== "wss:";
 const BASE = REMOTE ? REMOTE.host : `127.0.0.1:${DEV_PORT}`;
 const WS = REMOTE?.protocol === "wss:" ? "wss" : "ws";
 const HTTP = REMOTE?.protocol === "wss:" ? "https" : "http";
 /// Waits stretch over the internet (multi-MB uploads and downloads).
-const SLOW = REMOTE ? 6 : 1;
+// (Not with --full: its small time limits need the local pace, so run
+// it on a fast network.)
+const SLOW = REMOTE && !FULL ? 6 : 1;
 const LIMITS = {
   SPECTATE_MAX_VIEWERS: "4",
   SPECTATE_MAX_MESSAGE_KB: "1024",
@@ -75,8 +89,7 @@ class Socket {
     this.inbox = [];
     this.waiters = [];
     this.closed = false;
-    // Cloudflare refuses a client-sent CF-Connecting-IP, so only locally.
-    this.ws = new WebSocket(`${WS}://${BASE}${path}`, REMOTE ? undefined : { headers: { "CF-Connecting-IP": ip } });
+    this.ws = new WebSocket(`${WS}://${BASE}${path}`, SET_IP ? { headers: { "CF-Connecting-IP": ip } } : undefined);
     this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (ev) => {
       this.inbox.push(FromServer.decode(new Uint8Array(ev.data)));
@@ -295,6 +308,11 @@ if (REMOTE) {
   try {
     await mainMatch();
     await resume();
+    if (FULL) {
+      await limits();
+      await sleep(500);
+      check((await live()).length === 0, "\nat the end the live list is empty again");
+    }
   } catch (e) {
     check(false, `test crashed: ${e?.stack ?? e}`);
   }
@@ -302,12 +320,22 @@ if (REMOTE) {
   process.exit(failures === 0 ? 0 : 1);
 }
 const persist = mkdtempSync(join(tmpdir(), "sango-mm-spectate-"));
-const args = ["wrangler", "dev", "--port", String(DEV_PORT), "--ip", "127.0.0.1", "--persist-to", persist];
-for (const [k, v] of Object.entries(LIMITS)) args.push("--var", `${k}:${v}`);
-// One command string: every argument above is ours, with no spaces or
-// quotes (the persist folder is quoted).
-const command = ["npx", ...args.map((a) => (a === persist ? `"${a}"` : a))].join(" ");
-const dev = spawn(command, { shell: true, stdio: ["ignore", "pipe", "pipe"] });
+let dev;
+if (NODE) {
+  // The standalone relay, with the same small limits as environment.
+  const serverFile = fileURLToPath(new URL("../../sango-spectate-server/server.mjs", import.meta.url));
+  dev = spawn(process.execPath, [serverFile], {
+    env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+} else {
+  const args = ["wrangler", "dev", "--port", String(DEV_PORT), "--ip", "127.0.0.1", "--persist-to", persist];
+  for (const [k, v] of Object.entries(LIMITS)) args.push("--var", `${k}:${v}`);
+  // One command string: every argument above is ours, with no spaces or
+  // quotes (the persist folder is quoted).
+  const command = ["npx", ...args.map((a) => (a === persist ? `"${a}"` : a))].join(" ");
+  dev = spawn(command, { shell: true, stdio: ["ignore", "pipe", "pipe"] });
+}
 let devLog = "";
 dev.stdout.on("data", (d) => (devLog += d));
 dev.stderr.on("data", (d) => (devLog += d));
@@ -332,7 +360,7 @@ async function waitReady() {
 
 async function mainMatch() {
   console.log("\n-- a match with early, late and mid-upload viewers");
-  if (!REMOTE) check((await live()).length === 0, "the live list starts empty");
+  if (!REMOTE || FULL) check((await live()).length === 0, "the live list starts empty");
 
   const host = new Host("10.1.0.1");
   const started = await host.start({ password: "hunter2" });
@@ -436,7 +464,7 @@ async function mainMatch() {
   check(same(late.inputBytes(), host.inputBytesFrom(snap1Frame).data), "late viewer: live inputs byte-identical");
   check(same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: live inputs byte-identical");
 
-  if (!REMOTE) {
+  if (!REMOTE || FULL) {
     check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: {} })) === Refused.REASON_ROOM_FULL, "a 5th viewer is refused: room full (limit 4)");
   }
 
@@ -450,7 +478,7 @@ async function mainMatch() {
 
   // The host leaves.
   clearInterval(keepAlive);
-  console.log(`     (match ran ${((Date.now() - t0) / 1000).toFixed(1)} s${REMOTE ? "" : " of its 24 s limit"})`);
+  console.log(`     (match ran ${((Date.now() - t0) / 1000).toFixed(1)} s${REMOTE && !FULL ? "" : " of its 24 s limit"})`);
   host.close();
   const ends = await Promise.all([early, late, fromStart, mid].map(async (v) => {
     const all = await v.drain(45000);
@@ -526,8 +554,9 @@ async function resume() {
   // Expiry.
   h2.close();
   const t = Date.now();
-  for (const mm of await v.drain(REMOTE ? 45000 : 15000)) v.take(mm);
-  check(v.ended === Ended.REASON_HOST_LEFT, `host doesn't come back: the match ends (host left) after ${((Date.now() - t) / 1000).toFixed(1)} s (grace ${REMOTE ? 30 : 3} s)`);
+  const graceS = REMOTE && !FULL ? 30 : 3;
+  for (const mm of await v.drain((graceS + 12) * 1000)) v.take(mm);
+  check(v.ended === Ended.REASON_HOST_LEFT, `host doesn't come back: the match ends (host left) after ${((Date.now() - t) / 1000).toFixed(1)} s (grace ${graceS} s)`);
   await sleep(300);
   check(!(await live()).some((mm) => mm.matchId === host.matchId), "after the grace period the match is gone from the list");
   const late = await resumeHost(h2);
@@ -645,7 +674,7 @@ async function limits() {
 
 try {
   if (!(await portFree())) throw new Error(`port ${DEV_PORT} is taken (a server left running?)`);
-  check(await waitReady(), "wrangler dev is up");
+  check(await waitReady(), NODE ? "the Node.js relay is up" : "wrangler dev is up");
   await mainMatch();
   await resume();
   await limits();
@@ -664,6 +693,6 @@ try {
   } catch {}
 }
 
-if (failures > 0) console.log("\n--- wrangler log ---\n" + devLog.slice(-4000));
+if (failures > 0) console.log(`\n--- ${NODE ? "relay" : "wrangler"} log ---\n` + devLog.slice(-4000));
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

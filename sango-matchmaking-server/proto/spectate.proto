@@ -169,6 +169,7 @@ message FromServer {
       REASON_PROTOCOL_ERROR = 6;
       REASON_TOO_LARGE = 7;       // a message or header over its limit
       REASON_BAD_RESUME_TOKEN = 8;
+      REASON_TOO_SLOW = 9;        // a viewer fell too far behind receiving
     }
     Reason reason = 1;
   }
