@@ -21,6 +21,9 @@ use std::sync::{Arc, Mutex};
 use tango_replay::stream::Input;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
+/// Watching a match: joining it on the relay and following it.
+pub mod watch;
+
 /// The relay's protocol (`proto/spectate.proto`).
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/sango.spectate.rs"));
@@ -464,11 +467,38 @@ async fn session(
             {
                 return Outcome::Lost(format!("send: {e}"));
             }
-            let _ = ws.close(None).await;
-            return Outcome::Done;
+            // Done only once the relay says the match ended: a connection
+            // that goes at this point may have taken the last inputs and
+            // the End with it, and resuming resends whatever the relay
+            // lacks, then the End again.
+            let confirmed = tokio::time::timeout(END_CONFIRM_TIMEOUT, async {
+                while let Some(msg) = ws.next().await {
+                    match msg {
+                        Ok(msg) => {
+                            if let Some(Which::Ended(_)) = decode(&msg) {
+                                return true;
+                            }
+                        }
+                        Err(_) => return false,
+                    }
+                }
+                false
+            })
+            .await;
+            return match confirmed {
+                Ok(true) => {
+                    let _ = ws.close(None).await;
+                    Outcome::Done
+                }
+                Ok(false) => Outcome::Lost("closed before the relay confirmed the end".into()),
+                Err(_) => Outcome::Lost("the relay didn't confirm the end".into()),
+            };
         }
     }
 }
+
+/// How long to wait for the relay to confirm the match's end.
+const END_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How long the stream keeps trying to resume, inside the relay's 30 s
 /// grace period for a host.
