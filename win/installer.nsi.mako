@@ -145,6 +145,12 @@ Section
 
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoModify" 1
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoRepair" 1
+    ; sango://spectate/<code> links open Sango on that match (Sango
+    ; registers the same itself at launch if it finds no working handler).
+    WriteRegStr HKCU "Software\\Classes\\sango" "" "URL:Sango spectate link"
+    WriteRegStr HKCU "Software\\Classes\\sango" "URL Protocol" ""
+    WriteRegStr HKCU "Software\\Classes\\sango\\DefaultIcon" "" '"$INSTDIR\\sango.exe",0'
+    WriteRegStr HKCU "Software\\Classes\\sango\\shell\\open\\command" "" '"$INSTDIR\\sango.exe" "%1"'
     CreateShortcut "$SMPROGRAMS\\Sango.lnk" "$INSTDIR\\sango.exe"
     CreateShortcut "$DESKTOP\\Sango.lnk" "$INSTDIR\\sango.exe"
 SectionEnd
@@ -167,4 +173,5 @@ Section "uninstall"
     RMDir /r "$INSTDIR\\mods"
     RMDir $INSTDIR
     DeleteRegKey HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}"
+    DeleteRegKey HKCU "Software\\Classes\\sango"
 SectionEnd

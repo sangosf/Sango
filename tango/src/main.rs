@@ -50,9 +50,13 @@ const FONT_NOTO_EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji-Regular.ttf");
 
 /// Command-line entry points, also used by Discord join requests.
 #[derive(clap::Parser, Debug, Clone)]
+#[command(args_conflicts_with_subcommands = true)]
 struct Args {
     #[command(subcommand)]
     command: Option<Command>,
+    /// A `sango://spectate/<code>` link, as the OS passes one when it is
+    /// clicked: opens the Spectate tab on that match.
+    link: Option<String>,
 }
 
 #[derive(clap::Subcommand, Debug, Clone)]
@@ -95,6 +99,9 @@ pub fn main() {
 /// it up. Set once at startup; cleared after the first read so
 /// re-runs don't replay the same code.
 static INIT_LINK_CODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+/// The spectate code of a `sango://spectate/<code>` link Sango was
+/// started with, for `App::new` the same way.
+static INIT_SPECTATE_CODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
 /// Decode `icon.png` into an iced `window::Icon`. Returns
 /// `None` on any failure (image-crate decode error, dimension
@@ -199,6 +206,10 @@ fn run_app() -> iced::Result {
         Command::Join { link_code } => link_code,
     });
     let _ = INIT_LINK_CODE.set(init_link_code);
+    let _ = INIT_SPECTATE_CODE.set(args.link.as_deref().and_then(spectate_link::parse));
+    // Answer sango:// links (per user, only if no working handler is
+    // registered yet). Best effort: links just don't open Sango without it.
+    spectate_link::register_handler();
     // Route the emulator's global logger through `c_log` too — without
     // this, the prefetcher's bare core falls through to the emulator's
     // printf stub and spams `GBA BIOS: SWI: …` lines straight to stdout.

@@ -8,7 +8,7 @@
 use crate::library::{autoupdate, Catalog};
 use crate::platform::audio;
 use crate::ui::anim;
-use crate::{config, discord, i18n, netplay, selection, session, tabs, updater, INIT_LINK_CODE};
+use crate::{config, discord, i18n, netplay, selection, session, tabs, updater, INIT_LINK_CODE, INIT_SPECTATE_CODE};
 use i18n::t;
 use tabs::patches::PatchesState;
 use tabs::replays::ReplaysState;
@@ -239,6 +239,13 @@ impl App {
         }
 
         let mut play = tabs::play::State::default();
+        // A clicked sango://spectate/<code> link: open the Spectate tab
+        // with it filled in.
+        let mut spectate = tabs::spectate::State::default();
+        let init_spectate_code = INIT_SPECTATE_CODE.get().and_then(|c| c.clone());
+        if let Some(code) = &init_spectate_code {
+            spectate.open_link(code);
+        }
         // CLI `Join <code>` (or Discord deep-link routed through
         // the same channel) lands here — prefill the link code so
         // the user can hit Fight straight away.
@@ -258,11 +265,11 @@ impl App {
         let mut app = Self {
             config,
             config_writer: config::Writer::new(),
-            tab: Tab::Play,
+            tab: if init_spectate_code.is_some() { Tab::Spectate } else { Tab::Play },
             welcome,
             settings: tabs::settings::State::default(),
             debug_gallery: true,
-            spectate: tabs::spectate::State::default(),
+            spectate,
             scanners,
             audio_binder,
             _audio_backend: audio_backend,
