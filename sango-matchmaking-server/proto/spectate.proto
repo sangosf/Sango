@@ -61,7 +61,8 @@ message Inputs {
 // `frame`). A snapshot is `total_size` bytes sent as pieces in order:
 // `offset` is the number of bytes sent before this piece. A piece with
 // offset 0 starts a new snapshot and drops any unfinished one. The server
-// keeps only the latest finished snapshot.
+// keeps only the latest finished snapshot, and sends it to a viewer only
+// when it joins or asks for it (`RequestSnapshot`), never on its own.
 message SnapshotChunk {
   uint32 frame = 1;
   uint32 total_size = 2;
@@ -86,6 +87,10 @@ message ToServer {
     // the latest snapshot and the inputs after it.
     bool from_start = 2;
   }
+  // Viewer, after a `SnapshotAvailable`: send me the latest snapshot and
+  // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
+  // or this viewer already has the latest one.
+  message RequestSnapshot {}
   message Ping {}
 
   oneof which {
@@ -95,6 +100,7 @@ message ToServer {
     End end = 4;
     Join join = 5;
     Ping ping = 6;
+    RequestSnapshot request_snapshot = 7;
   }
 }
 
@@ -144,6 +150,23 @@ message FromServer {
     Reason reason = 1;
   }
   message Pong {}
+  // To every joined viewer when the host finishes uploading a snapshot.
+  // No snapshot bytes come with it: a viewer that is behind asks for them
+  // with `RequestSnapshot`.
+  message SnapshotAvailable {
+    uint32 frame = 1;
+    uint32 total_size = 2;
+  }
+  // The answer to `RequestSnapshot`. Next come the snapshot's pieces
+  // (`SnapshotChunk`, `frame`, `total_size` as here), then `Inputs` for
+  // frames `frame` to `next_frame - 1` (inputs this viewer already got
+  // live, sent again so it can restart from the snapshot), then live
+  // messages as before.
+  message CatchUp {
+    uint32 frame = 1;
+    uint32 total_size = 2;
+    uint32 next_frame = 3;
+  }
 
   oneof which {
     Started started = 1;
@@ -154,6 +177,8 @@ message FromServer {
     Ended ended = 6;
     Refused refused = 7;
     Pong pong = 8;
+    SnapshotAvailable snapshot_available = 9;
+    CatchUp catch_up = 10;
   }
 }
 

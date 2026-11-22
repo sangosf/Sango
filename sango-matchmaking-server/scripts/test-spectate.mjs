@@ -146,9 +146,18 @@ class Viewer extends Socket {
     this.ended = null;
     this.refused = null;
     this.joined = null;
+    this.pieceBytes = 0; // snapshot bytes received, all told
+    this.notices = []; // SnapshotAvailable
+    this.catchUps = []; // CatchUp
   }
   take(m) {
     switch (m.which) {
+      case "snapshotAvailable":
+        this.notices.push(m.snapshotAvailable);
+        break;
+      case "catchUp":
+        this.catchUps.push(m.catchUp);
+        break;
       case "joined":
         this.joined = m.joined;
         break;
@@ -157,6 +166,7 @@ class Viewer extends Socket {
         break;
       case "snapshot": {
         const s = m.snapshot;
+        this.pieceBytes += s.data.length;
         if (s.offset === 0) this.pieces = { frame: s.frame, total: s.totalSize, parts: [] };
         if (this.pieces == null || this.pieces.frame !== s.frame) break;
         this.pieces.parts.push(s.data);
@@ -355,6 +365,7 @@ async function mainMatch() {
   const snap1Frame = host.snapshot(snap1);
   host.inputs(150);
   await early.pump(2000);
+  check(early.pieceBytes === 0 && early.notices.length === 1 && early.notices[0].frame === snap1Frame && early.notices[0].totalSize === snap1.length, "early viewer: told snapshot 1 exists (frame, size), sent no snapshot bytes");
 
   // Late viewer, right password.
   const late = new Viewer(host.matchId);
@@ -388,10 +399,27 @@ async function mainMatch() {
   host.snapshot(snap2, snap2.length, half, snap2Frame);
   host.inputs(100);
   await Promise.all([early.pump(2000), late.pump(2000), fromStart.pump(2000), mid.pump(2000)]);
-  check(mid.snapshots.length === 2 && mid.snapshots[1].frame === snap2Frame && same(mid.snapshots[1].data, snap2), "mid-upload viewer: snapshot 2 byte-identical (pieces before and after it joined)");
   check(same(mid.inputBytes(), host.inputBytesFrom(snap1Frame).data) && mid.contiguous(), "mid-upload viewer: inputs byte-identical");
-  check(late.snapshots.length === 2 && same(late.snapshots[1].data, snap2), "late viewer: snapshot 2 live, byte-identical");
-  check(early.snapshots.length === 2 && same(early.snapshots[0].data, snap1) && same(early.snapshots[1].data, snap2), "early viewer: both snapshots live, byte-identical");
+  const noticed = (v) => v.notices.some((n) => n.frame === snap2Frame && n.totalSize === snap2.length);
+  check([early, late, fromStart, mid].every(noticed), "every viewer is told snapshot 2 exists (frame, size)");
+  check(early.pieceBytes === 0 && fromStart.pieceBytes === 0, "early and from_start viewers: no snapshot bytes they didn't ask for");
+  check(late.pieceBytes === snap1.length && mid.pieceBytes === snap1.length, "late and mid viewers: only snapshot 1's bytes, from their join");
+
+  // A viewer that is behind asks for snapshot 2.
+  const before = mid.inputs.length;
+  mid.send({ requestSnapshot: {} });
+  await mid.pump(2000);
+  const cu = mid.catchUps[0];
+  check(mid.catchUps.length === 1 && cu.frame === snap2Frame && cu.totalSize === snap2.length && cu.nextFrame === host.nextFrame, "asking viewer gets CatchUp (frame, size, next frame)");
+  check(mid.snapshots.length === 2 && mid.snapshots[1].frame === snap2Frame && same(mid.snapshots[1].data, snap2), "asking viewer: snapshot 2 byte-identical");
+  const after = concat(mid.inputs.slice(before).map((i) => i.data));
+  const since2 = host.inputBytesFrom(snap2Frame);
+  check(mid.inputs[before]?.firstFrame === since2.first && same(after, since2.data), "asking viewer: the inputs after snapshot 2 again, byte-identical");
+  const pb = mid.pieceBytes;
+  mid.send({ requestSnapshot: {} });
+  await mid.pump(1000);
+  check(mid.pieceBytes === pb && mid.catchUps.length === 1, "asking again for the same snapshot is ignored");
+  check(late.snapshots.length === 1 && early.snapshots.length === 0, "the others still have only what they were sent");
   check(early.inputs[0]?.firstFrame === 0 && early.contiguous() && same(early.inputBytes(), host.inputBytesFrom(0).data), "early viewer: every input live, byte-identical");
   check(same(late.inputBytes(), host.inputBytesFrom(snap1Frame).data), "late viewer: live inputs byte-identical");
   check(same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: live inputs byte-identical");

@@ -4,7 +4,8 @@
 // Object per match): the replay header at start, then confirmed inputs,
 // then now and then a snapshot. Viewers join the room and get the header,
 // the latest finished snapshot, every input since that snapshot, and from
-// then on everything live. One `LiveRegistry` object lists the rooms for
+// then on the inputs live. A new snapshot is only announced; a viewer that
+// is behind asks for it. One `LiveRegistry` object lists the rooms for
 // `GET /live`.
 //
 // The server never decodes the header, the inputs or the snapshots. It
@@ -73,7 +74,7 @@ export function spectateLimits(env: Env): Limits {
   const idleMs = numberVar(e.SPECTATE_IDLE_SECONDS, 120) * 1000;
   const tickMs = Math.min(30_000, Math.max(1000, idleMs / 2));
   return {
-    maxViewers: numberVar(e.SPECTATE_MAX_VIEWERS, 20),
+    maxViewers: numberVar(e.SPECTATE_MAX_VIEWERS, 100),
     maxMessageBytes: numberVar(e.SPECTATE_MAX_MESSAGE_KB, 1024) * KB,
     maxHeaderBytes: numberVar(e.SPECTATE_MAX_HEADER_KB, 768) * KB,
     maxSnapshotBytes: numberVar(e.SPECTATE_MAX_SNAPSHOT_MB, 16) * MB,
@@ -219,6 +220,8 @@ interface SocketAttachment {
   matchId?: string;
   /// Viewer: set once its Join was accepted.
   joined?: boolean;
+  /// Viewer: the frame of the latest snapshot it was sent.
+  snapFrame?: number;
   connectedAt: number;
 }
 
@@ -582,7 +585,10 @@ export class SpectateRoom extends DurableObject<Env> {
         now,
       );
     }
-    this.fanOut(FromServer.encode({ snapshot: { frame, totalSize, offset, data } }).finish());
+    // Snapshots are never pushed: viewers are only told one exists.
+    if (received === totalSize) {
+      this.fanOut(FromServer.encode({ snapshotAvailable: { frame, totalSize } }).finish());
+    }
   }
 
   private fanOut(bytes: Uint8Array): void {
@@ -598,6 +604,10 @@ export class SpectateRoom extends DurableObject<Env> {
   // --- viewers ---
 
   private async viewerMessage(ws: WebSocket, a: SocketAttachment, msg: sango.spectate.ToServer): Promise<void> {
+    if (msg.which === "requestSnapshot" && a.joined) {
+      this.sendRequestedSnapshot(ws, a);
+      return;
+    }
     if (msg.which !== "join" || a.joined) {
       refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
       return;
@@ -649,14 +659,42 @@ export class SpectateRoom extends DurableObject<Env> {
       }).finish(),
     );
 
-    let sinceFrame = -1;
+    let snapFrame: number | undefined;
     if (!fromStart && room.snap_frame != null) {
-      sinceFrame = room.snap_frame;
-      for (const p of this.sql.exec<PieceRow>("SELECT frame, total_size, offset, data FROM snap ORDER BY seq")) {
-        safeSend(ws, encodePiece(p));
-      }
+      snapFrame = room.snap_frame;
+      this.sendSnapshot(ws);
     }
+    this.sendInputsAfter(ws, snapFrame ?? -1);
 
+    ws.serializeAttachment({ ...attachment(ws)!, joined: true, snapFrame } satisfies SocketAttachment);
+    this.sendViewerCount();
+  }
+
+  /// A joined viewer asked for the latest snapshot: `CatchUp`, its pieces,
+  /// the inputs after it. Once per snapshot per viewer.
+  private sendRequestedSnapshot(ws: WebSocket, a: SocketAttachment): void {
+    const room = this.room();
+    if (room == null || room.snap_frame == null || room.snap_size == null || a.snapFrame === room.snap_frame) {
+      return;
+    }
+    safeSend(
+      ws,
+      FromServer.encode({
+        catchUp: { frame: room.snap_frame, totalSize: room.snap_size, nextFrame: room.next_frame ?? room.snap_frame },
+      }).finish(),
+    );
+    this.sendSnapshot(ws);
+    this.sendInputsAfter(ws, room.snap_frame);
+    ws.serializeAttachment({ ...a, snapFrame: room.snap_frame } satisfies SocketAttachment);
+  }
+
+  private sendSnapshot(ws: WebSocket): void {
+    for (const p of this.sql.exec<PieceRow>("SELECT frame, total_size, offset, data FROM snap ORDER BY seq")) {
+      safeSend(ws, encodePiece(p));
+    }
+  }
+
+  private sendInputsAfter(ws: WebSocket, sinceFrame: number): void {
     // Inputs: every chunk that ends after the snapshot's frame (all of
     // them without a snapshot), merged into larger messages.
     let run: { first: number; count: number; parts: Uint8Array[]; bytes: number } | null = null;
@@ -683,14 +721,6 @@ export class SpectateRoom extends DurableObject<Env> {
       run.bytes += data.length;
     }
     flush();
-
-    // A snapshot still uploading: its pieces so far, the rest comes live.
-    for (const p of this.sql.exec<PieceRow>("SELECT frame, total_size, offset, data FROM pend ORDER BY seq")) {
-      safeSend(ws, encodePiece(p));
-    }
-
-    ws.serializeAttachment({ ...attachment(ws)!, joined: true } satisfies SocketAttachment);
-    this.sendViewerCount();
   }
 
   // --- timeouts and the end ---

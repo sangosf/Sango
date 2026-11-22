@@ -23,7 +23,7 @@ TURN_TTL_SECONDS = "14400"
 TURN_PER_IP_PER_HOUR = "20"
 # Live spectating limits (src/spectate.ts, README "Live spectating").
 # Viewers joined to one match at once.
-SPECTATE_MAX_VIEWERS = "20"
+SPECTATE_MAX_VIEWERS = "100"
 # Largest websocket message from a host (a snapshot comes in pieces).
 SPECTATE_MAX_MESSAGE_KB = "1024"
 # Largest replay header (the start data: saves, seed, game info).

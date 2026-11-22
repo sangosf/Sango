@@ -85,7 +85,7 @@ match id (10 characters, `a-z` and `2-9` without look-alikes). One
    piece, `total_size` the same on every piece, at most
    `SPECTATE_MAX_MESSAGE_KB` a message. A piece at offset 0 starts a new
    snapshot and drops an unfinished one. Only the latest finished
-   snapshot is kept.
+   snapshot is kept. Snapshots are never pushed to viewers (see below).
 4. `Ping` gets `Pong` and counts as activity. `End`, or closing the
    socket, ends the match. The host is sent `Viewers` whenever the number
    of joined viewers changes.
@@ -104,11 +104,17 @@ match id (10 characters, `a-z` and `2-9` without look-alikes). One
 3. Then, in this order: the latest finished snapshot's pieces (unless
    `from_start`), every input chunk that ends after that snapshot's frame
    (all of them without one; adjacent stored chunks may be merged into
-   one message, about 256 KiB at most), the pieces so far of a snapshot
-   still uploading, and from then on every `Inputs` and `SnapshotChunk`
+   one message, about 256 KiB at most), and from then on every `Inputs`
    live, exactly as the host sent them. A viewer that was given a chunk
    starting before the snapshot's frame skips the frames it already has.
-4. When the match ends, every socket gets `Ended` with the reason (host
+4. When the host finishes a snapshot, every viewer gets only a
+   `SnapshotAvailable` (frame and size), never the bytes. A viewer that
+   is behind sends `RequestSnapshot` and gets a `CatchUp` (frame, size,
+   next frame), the snapshot's pieces, and the inputs from the
+   snapshot's frame up to the next frame again, so it can restart from
+   the snapshot; then live inputs as before. A request is ignored when
+   there is no snapshot or the viewer already has the latest one.
+5. When the match ends, every socket gets `Ended` with the reason (host
    ended, host left, idle, too long, too much data, protocol error) and is
    closed. Anything the server refuses gets `Refused` with the reason and
    is closed.
@@ -119,7 +125,7 @@ match id (10 characters, `a-z` and `2-9` without look-alikes). One
 
 | Var | Default | What |
 | --- | --- | --- |
-| `SPECTATE_MAX_VIEWERS` | 20 | viewers in one match |
+| `SPECTATE_MAX_VIEWERS` | 100 | viewers in one match |
 | `SPECTATE_MAX_MESSAGE_KB` | 1024 | largest message from a host |
 | `SPECTATE_MAX_HEADER_KB` | 768 | largest replay header |
 | `SPECTATE_MAX_SNAPSHOT_MB` | 16 | largest snapshot |
@@ -137,5 +143,6 @@ match ends, all its storage is deleted.
 
 `npm run test-spectate` runs `wrangler dev` with small limits on port 8793
 and checks all of this with a fake host and fake viewers: early, late,
-password and mid-snapshot viewers get byte-identical data, the list
+password and mid-snapshot viewers get byte-identical data, no viewer
+gets snapshot bytes it didn't ask for (join or `RequestSnapshot`), the list
 shows and drops matches, every limit and timeout ends the match.
