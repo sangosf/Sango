@@ -590,10 +590,14 @@ fn replay_bar<'a>(
     // YouTube-style rows: [scrubber, full width] / [play + readout +
     // spacer + chips].
     let total = r.total_ticks().max(1);
+    // A replay's clicks are held to what the keyframe pass has covered;
+    // a live match can be sought anywhere it has received: a seek ahead
+    // walks from the playhead, one back lands on the nearest keyframe.
+    let seekable = if r.is_live() { total } else { r.prefetch_progress().min(total) };
     let scrub = scrubber::Scrubber::new(
         playhead_tick(r, state),
         total,
-        r.prefetch_progress().min(total),
+        seekable,
         Message::ScrubPreview,
         Message::ScrubCommit,
         Message::ScrubHover,

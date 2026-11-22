@@ -137,9 +137,9 @@ pub fn build_live_playback(
         config.opponent_view != config::OpponentView::Off,
     )?;
     session.set_custom_screen_speedup(false);
-    // The playhead and the seek chase (which brings a new viewer up to
-    // the live edge); nothing runs ahead of a live match.
-    let (drive, seek, _prefetch) = workers.split();
+    // The playhead, the seek chase, and the keyframe pass following
+    // the match up to its live edge.
+    let (drive, seek, prefetch) = workers.split();
     let mut runtime = RunningSession::new(session, audio);
     runtime.add_thread(
         std::thread::Builder::new()
@@ -171,6 +171,11 @@ pub fn build_live_playback(
                     while seek.step(u32::MAX) {}
                 }
             })?,
+    );
+    runtime.add_thread(
+        std::thread::Builder::new()
+            .name("sango-spectate-keyframes".to_owned())
+            .spawn(move || run_prefetch_pass(prefetch, None))?,
     );
     Ok(Launch {
         live: Some(live),

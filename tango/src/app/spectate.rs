@@ -141,7 +141,7 @@ impl App {
             }
             return iced::Task::none();
         }
-        let Some(caught_up) = self.session.live.as_ref().map(|l| l.caught_up) else {
+        let Some((caught_up, following)) = self.session.live.as_ref().map(|l| (l.caught_up, l.following)) else {
             self.live_follow = None;
             return iced::Task::none();
         };
@@ -157,7 +157,7 @@ impl App {
         let booted_at = *follow.booted_at.get_or_insert_with(std::time::Instant::now);
         let edge = replay.total_ticks();
         // A snapshot can come before the ticks leading up to it (they are
-        // sent about once a second); it stays until they are in, since
+        // sent ten times a second); it stays until they are in, since
         // the relay sends each one only once.
         let snapshot = {
             let mut slot = follow.feed.snapshot.lock().unwrap();
@@ -186,7 +186,7 @@ impl App {
                 }
                 now_caught_up = true;
             }
-        } else {
+        } else if following {
             // Following: when a newer turn start is announced and this
             // viewer is more than 2 s behind, ask for it and jump there,
             // which skips the Custom Screen wait.

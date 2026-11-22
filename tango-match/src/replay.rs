@@ -605,8 +605,19 @@ impl Replay {
 
     /// See [`Playback::import_state`]. Whatever seek was in flight is
     /// moot after a jump like this.
+    ///
+    /// The state it lands on is kept as a keyframe, so a seek back to
+    /// near it starts there rather than from wherever the pair was.
     pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
-        self.playback.lock().unwrap().import_state(bytes, tick)
+        let mut pb = self.playback.lock().unwrap();
+        if !pb.import_state(bytes, tick)? {
+            return Ok(false);
+        }
+        match pb.capture() {
+            Ok(snap) => self.store.push(tick, snap),
+            Err(e) => log::warn!("replay: capture after a jump failed: {e:?}"),
+        }
+        Ok(true)
     }
 
     /// How many ticks the recording holds (so far, while a live match
@@ -770,11 +781,16 @@ pub struct StatsPass {
 impl StatsPass {
     /// Run up to `budget` ticks of the pass. `true` while there is more
     /// to do; `false` once the recording is finished or the pass was
-    /// cancelled.
+    /// cancelled. On a recording that is still growing (a live match)
+    /// the pass stops short at the end of what has arrived and says
+    /// `true`: see [`waiting_for_more`](Self::waiting_for_more).
     pub fn step(&mut self, budget: u32) -> Result<bool, crate::Error> {
         for _ in 0..budget {
             if self.cancel.load(Ordering::Relaxed) {
                 return Ok(false);
+            }
+            if self.playback.waiting_for_more() {
+                return Ok(true);
             }
             if !self.playback.step() {
                 return Ok(false);
@@ -801,7 +817,29 @@ impl StatsPass {
                 self.store.push(tick, self.playback.capture()?);
             }
         }
-        Ok(!self.playback.at_end())
+        Ok(!self.playback.at_end() || self.playback.waiting_for_more())
+    }
+
+    /// At the end of what has arrived of a live match, with more to
+    /// come: nothing to do until it does.
+    pub fn waiting_for_more(&self) -> bool {
+        self.playback.waiting_for_more()
+    }
+
+    /// Carry on from an [`Playback::export_state`] taken at `tick`
+    /// instead of walking up to it: a live match's pass, when the viewer
+    /// joined from a snapshot far into the match.
+    pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
+        if !self.playback.import_state(bytes, tick)? {
+            return Ok(false);
+        }
+        if let Some(progress) = &self.progress {
+            progress.store(tick, Ordering::Relaxed);
+        }
+        if self.store.snapshot_needed(tick) {
+            self.store.push(tick, self.playback.capture()?);
+        }
+        Ok(true)
     }
 
     /// Ticks the pass has covered so far, for a host drawing its

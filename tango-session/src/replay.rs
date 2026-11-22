@@ -114,6 +114,8 @@ struct Engine {
     /// session stays up on a black frame with only this to show for it
     /// ([`prime_error`](ReplaySession::prime_error)).
     prime_error: Arc<Mutex<Option<tango_match::Error>>>,
+    /// See [`workers::PrefetchWorker::jump`].
+    pass_jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
 }
 
 type SharedPlayback = Arc<Mutex<Option<tango_match::Replay>>>;
@@ -166,8 +168,9 @@ impl ReplaySession {
     /// any rows so far), `inputs` the rows, which the host keeps
     /// extending as they arrive ([`tango_match::ReplayInputs::extend`])
     /// and finishes when the match ends. Playback waits at the end of
-    /// what has arrived instead of stopping. No statistics or keyframe
-    /// pass runs ahead: there is nothing ahead to run.
+    /// what has arrived instead of stopping. The keyframe pass follows
+    /// it up to the live edge (no statistics), so seeking back works as
+    /// in a replay.
     pub fn new_live(
         games: [&'static tango_gamesupport::Game; 2],
         roms: [Vec<u8>; 2],
@@ -190,7 +193,6 @@ impl ReplaySession {
         want_stats: bool,
         round_boundaries: Vec<u32>,
     ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
-        let is_live = live.is_some();
         let mut engine = EngineReplay::with_rows(games, roms, &replay, live)?;
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
@@ -231,6 +233,7 @@ impl ReplaySession {
         let cancel = Arc::new(AtomicBool::new(false));
         let booted = Arc::new(AtomicBool::new(false));
         let prime_error = Arc::new(Mutex::new(None));
+        let pass_jump = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
         // Which seat is on screen and in the speakers. Kept as a number
         // rather than derived at each use, because the engine's audio
@@ -310,8 +313,10 @@ impl ReplaySession {
                 cancel: cancel.clone(),
                 pass: None,
                 finished: None,
-                // A live match has no ahead to run into.
-                done: is_live,
+                // A live match runs it too, behind the live edge: its
+                // keyframes are what seeking back lands on.
+                done: false,
+                jump: pass_jump.clone(),
             },
         };
 
@@ -337,6 +342,7 @@ impl ReplaySession {
                 cancel,
                 booted,
                 prime_error,
+                pass_jump,
             },
         };
         Ok((session, workers, audio))
@@ -471,6 +477,7 @@ impl ReplaySession {
         match pb.import_state(&raw, frame) {
             Ok(true) => {
                 self.engine.cursor.store(frame, Ordering::Relaxed);
+                *self.engine.pass_jump.lock().unwrap() = Some((frame, Arc::new(raw)));
                 true
             }
             Ok(false) => false,

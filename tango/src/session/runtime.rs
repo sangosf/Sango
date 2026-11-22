@@ -216,6 +216,11 @@ pub(super) fn run_prefetch_pass(worker: replay::PrefetchWorker, stats: Option<Pr
     // Progress and round marks publish once per slice, so the slice
     // size is also the scrub-bar overlay's refresh granularity.
     while worker.step(256) {
+        if worker.waiting() {
+            // At a live match's edge: more comes about ten times a
+            // second.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let now = std::time::Instant::now();
         if now.duration_since(last_preview) < PREVIEW_EVERY {
             continue;

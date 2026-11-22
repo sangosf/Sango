@@ -344,6 +344,24 @@ fn toggle_play(state: &State) {
 /// Apply a replay-view message. Takes the whole session [`State`]:
 /// the scrub bookkeeping lives there, beside the session slot.
 pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -> Option<Effect> {
+    // A transport move while watching a live match: the viewer is
+    // looking at something, so playback stops keeping itself near the
+    // live edge (Go live brings it back).
+    if matches!(
+        msg,
+        Message::TogglePlay
+            | Message::SeekRelative(_)
+            | Message::SeekToStart
+            | Message::SeekToNextRound
+            | Message::SeekToPreviousRound
+            | Message::ScrubPreview(_)
+            | Message::ScrubCommit(_)
+            | Message::SetSpeed(_)
+    ) {
+        if let Some(live) = state.live.as_mut() {
+            live.following = false;
+        }
+    }
     match msg {
         Message::TogglePlay => toggle_play(state),
         Message::SeekRelative(delta) => {

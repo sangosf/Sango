@@ -4,8 +4,14 @@
 //! player waiting at the end of what has arrived, one catch-up seek
 //! toward the live edge — and through the ordinary replay player, and
 //! check both land on the same final state (tick and both screens).
+//! Then seeks both back to the same ticks and checks they land on the
+//! same picture there: the live player's keyframe pass follows the
+//! match, so seeking back works as in a replay.
 //!
-//! Usage: live_replay_probe <replay.sangoreplay>:<rom> [--info]
+//! Usage: live_replay_probe <replay.sangoreplay>:<rom> [--info] [--seeks-only]
+//!
+//! `--seeks-only` skips playing both through (minutes) and checks only
+//! the seeks: the live player's rows all arrive while it waits.
 //!
 //! The ROM must be the one the recording ran on, as is (a recording
 //! made with Mods or Patches needs those applied; this probe doesn't).
@@ -45,6 +51,9 @@ fn play_out(
         if !driver.tick() || started.elapsed().as_secs() > 600 {
             break;
         }
+        // The keyframe pass, a slice at a time beside playback (a live
+        // pass waits at the edge).
+        driver.prefetch_step(8);
         if !sought && !session.is_booting() && session.total_ticks() > 600 {
             // A new viewer's catch-up: jump close to what has arrived.
             session.seek_to(session.total_ticks() - 60, true);
@@ -59,6 +68,36 @@ fn play_out(
         .clip_start_capture(session.current_tick() + 1)
         .expect("a capture at the end");
     (cap.tick(), [hash(&cap.frames.frames[0]), hash(&cap.frames.frames[1])])
+}
+
+/// Tick a session until its pair is up.
+fn boot(session: &tango_session::replay::ReplaySession, driver: &mut tango_session::replay::Driver) {
+    use tango_session::Drive;
+    session.set_paused(true);
+    while session.is_booting() {
+        driver.tick();
+    }
+}
+
+/// Seek to `target`, wait for the landing, and say where it landed and
+/// what both screens show there, with how long the seek took.
+fn seek_and_look(
+    session: &tango_session::replay::ReplaySession,
+    driver: &mut tango_session::replay::Driver,
+    target: u32,
+) -> ((u32, [u64; 2]), std::time::Duration) {
+    use tango_session::Drive;
+    session.seek_to(target, false);
+    let t = std::time::Instant::now();
+    while session.pending_seek_target().is_some() || session.current_tick() != target {
+        driver.tick();
+        if t.elapsed().as_secs() > 120 {
+            break;
+        }
+    }
+    let took = t.elapsed();
+    let cap = session.clip_start_capture(session.current_tick() + 1).expect("a capture there");
+    ((cap.tick(), [hash(&cap.frames.frames[0]), hash(&cap.frames.frames[1])]), took)
 }
 
 fn main() {
@@ -79,6 +118,7 @@ fn main() {
         game_of(&gi.rom_family, gi.rom_variant)
     });
     let rom = std::fs::read(rom_path).expect("rom unreadable");
+    let seeks_only = args.iter().any(|a| a == "--seeks-only");
     let total = replay.inputs.len();
     println!("{total} ticks, complete: {}", replay.is_complete);
 
@@ -95,8 +135,16 @@ fn main() {
     .expect("open");
     let mut driver = workers.into_driver();
     let t = std::time::Instant::now();
-    let file_end = play_out(&session, &mut driver, None, false);
+    let file_end = if seeks_only {
+        boot(&session, &mut driver);
+        (0, [0, 0])
+    } else {
+        play_out(&session, &mut driver, None, false)
+    };
     println!("replay player: tick {} screens {:016x} {:016x} ({:.1?})", file_end.0, file_end.1[0], file_end.1[1], t.elapsed());
+    while driver.prefetch_step(256) {}
+    let targets = [total as u32 / 3, total as u32 / 2 + 7, 300];
+    let file_seeks: Vec<_> = targets.iter().map(|&t| seek_and_look(&session, &mut driver, t).0).collect();
     drop(driver);
     drop(session);
 
@@ -119,13 +167,14 @@ fn main() {
         false,
     )
     .expect("open live");
+    let pace = if seeks_only { 0 } else { 40 };
     let feeder = {
         let inputs = inputs.clone();
         std::thread::spawn(move || {
             // About a second of match per batch, a little faster than
             // the player can keep up with at times and slower at others.
             for chunk in rows[first..].chunks(60) {
-                std::thread::sleep(std::time::Duration::from_millis(40));
+                std::thread::sleep(std::time::Duration::from_millis(pace));
                 inputs.extend(chunk.iter().copied());
             }
             inputs.finish();
@@ -133,10 +182,34 @@ fn main() {
     };
     let mut driver = workers.into_driver();
     let t = std::time::Instant::now();
-    let live_end = play_out(&session, &mut driver, Some(&inputs), true);
-    feeder.join().unwrap();
-    println!("live viewer:   tick {} screens {:016x} {:016x} ({:.1?})", live_end.0, live_end.1[0], live_end.1[1], t.elapsed());
-    let ok = live_end == file_end && file_end.0 as usize == total;
-    println!("{}", if ok { "ok   same final state" } else { "FAIL final states differ" });
+    let mut ok = true;
+    if seeks_only {
+        boot(&session, &mut driver);
+        feeder.join().unwrap();
+        // As a viewer who watched to the end would be: then seek back.
+        let (end, took) = seek_and_look(&session, &mut driver, total as u32);
+        println!("     live player to the end: at {} in {took:.1?}", end.0);
+    } else {
+        let live_end = play_out(&session, &mut driver, Some(&inputs), true);
+        feeder.join().unwrap();
+        println!("live viewer:   tick {} screens {:016x} {:016x} ({:.1?})", live_end.0, live_end.1[0], live_end.1[1], t.elapsed());
+        ok = live_end == file_end && file_end.0 as usize == total;
+        println!("{}", if ok { "ok   same final state" } else { "FAIL final states differ" });
+    }
+    let pass = std::time::Instant::now();
+    while driver.prefetch_step(256) {}
+    println!("     live keyframe pass at {} of {total} ({:.1?} more to finish)", session.prefetch_progress(), pass.elapsed());
+    for (&target, file) in targets.iter().zip(&file_seeks) {
+        let (live, took) = seek_and_look(&session, &mut driver, target);
+        let same = live == *file && live.0 == target;
+        println!(
+            "{} seek back to {target}: landed at {} in {took:.1?} (replay player: {}, screens {})",
+            if same { "ok  " } else { "FAIL" },
+            live.0,
+            file.0,
+            if live.1 == file.1 { "same" } else { "differ" }
+        );
+        ok &= same;
+    }
     std::process::exit(if ok { 0 } else { 1 });
 }

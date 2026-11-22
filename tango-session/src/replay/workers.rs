@@ -235,6 +235,10 @@ pub struct PrefetchWorker {
     pub(super) finished: Option<tango_match::analysis::MatchStats>,
     /// The pass finished, failed, or was cancelled — don't reopen it.
     pub(super) done: bool,
+    /// A live match's snapshot the player jumped to: the pass jumps
+    /// there too when it is behind it, rather than walking the whole
+    /// match up to it.
+    pub(super) jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
 }
 
 impl PrefetchWorker {
@@ -282,6 +286,15 @@ impl PrefetchWorker {
         let Some(pass) = self.pass.as_mut() else {
             return false;
         };
+        if let Some((frame, raw)) = self.jump.lock().unwrap().take() {
+            if frame > pass.progress() {
+                match pass.import_state(&raw, frame) {
+                    Ok(true) => log::info!("replay prefetch: carried on from the snapshot at {frame}"),
+                    Ok(false) => log::warn!("replay prefetch: the snapshot at {frame} didn't load"),
+                    Err(e) => log::warn!("replay prefetch: the snapshot at {frame} didn't load: {e:?}"),
+                }
+            }
+        }
         // No progress store here: the pass publishes its own, per tick.
         match pass.step(budget) {
             Ok(true) => {
@@ -316,6 +329,12 @@ impl PrefetchWorker {
             return;
         };
         *into.lock().unwrap() = found;
+    }
+
+    /// Caught up with a live match: nothing to do until more of it
+    /// arrives, so a host with a thread can sleep a little.
+    pub fn waiting(&self) -> bool {
+        self.pass.as_ref().is_some_and(|p| p.waiting_for_more())
     }
 
     /// The fold so far, for a host previewing the chart mid-pass.

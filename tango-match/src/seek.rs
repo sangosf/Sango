@@ -244,13 +244,25 @@ impl SeekChase {
                 break;
             }
             on_progress(pb.cursor());
+            // A capture costs about a third of a tick's emulation, so a
+            // long walk takes only the keyframes the store lacks and
+            // the stretch the rewind window will keep around the
+            // landing.
+            let tick = pb.cursor();
+            let near_landing = target - tick.min(target) <= crate::replay::REWIND_FRAMES + crate::replay::KEYFRAME_INTERVAL + 1;
+            let keyframe = store.snapshot_needed(tick);
+            if !near_landing && !keyframe {
+                continue;
+            }
             match pb.capture() {
                 Ok(snap) => {
-                    if store.snapshot_needed(snap.tick()) {
+                    if keyframe {
                         store.push(snap.tick(), snap.clone());
                     }
-                    rewind.insert(snap.tick(), snap.clone());
-                    self.landing = Some(snap);
+                    if near_landing {
+                        rewind.insert(snap.tick(), snap.clone());
+                        self.landing = Some(snap);
+                    }
                 }
                 Err(e) => log::warn!("replay seek: capture failed: {e:?}"),
             }
