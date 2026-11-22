@@ -207,24 +207,42 @@ impl Stream {
     /// `is_complete = false` (so a crashed recording still plays back
     /// everything that was flushed); any other I/O error propagates.
     pub fn read(r: impl std::io::Read) -> std::io::Result<Self> {
-        let mut r = r;
-        let mut state = [SideState::default(); 2];
-        let mut inputs: Vec<[Input; 2]> = Vec::new();
-        let mut is_complete = false;
+        let mut inputs = Vec::new();
+        let is_complete = Decoder::default().read_into(r, &mut inputs)?;
+        Ok(Stream { inputs, is_complete })
+    }
+}
 
-        'stream: loop {
+/// The stream decoder with its state kept between calls, for a stream
+/// that arrives in pieces (a live match being spectated, its records in
+/// batches of whole ticks): each piece decodes against what the last
+/// one left, exactly as one long read would.
+#[derive(Default)]
+pub struct Decoder {
+    state: [SideState; 2],
+}
+
+impl Decoder {
+    /// Decode the records in `r` onto `out`, until the end of `r`
+    /// (`Ok(false)`) or the end-of-stream sentinel (`Ok(true)`). A
+    /// record cut short by the end of `r` is dropped.
+    pub fn read_into(&mut self, mut r: impl std::io::Read, out: &mut Vec<[Input; 2]>) -> std::io::Result<bool> {
+        let state = &mut self.state;
+        loop {
             let tag = match read_u8(&mut r) {
                 Ok(tag) => tag,
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
                 Err(e) => return Err(e),
             };
             if tag == END_OF_STREAM {
-                is_complete = true;
-                break;
+                return Ok(true);
             }
 
+            // Decoded into a copy, so a record cut short leaves the
+            // state as it was.
+            let mut next = *state;
             let mut pair = [Input::default(); 2];
-            for (which, (input, state)) in pair.iter_mut().zip(state.iter_mut()).enumerate() {
+            for (which, (input, state)) in pair.iter_mut().zip(next.iter_mut()).enumerate() {
                 let (key_repeat, touch_down, touch_repeat) = [
                     (P0_KEY_REPEAT, P0_TOUCH_DOWN, P0_TOUCH_REPEAT),
                     (P1_KEY_REPEAT, P1_TOUCH_DOWN, P1_TOUCH_REPEAT),
@@ -233,10 +251,10 @@ impl Stream {
                     state.keys
                 } else {
                     let Some(hi) = read_u8_opt(&mut r)? else {
-                        break 'stream;
+                        return Ok(false);
                     };
                     let Some(lo) = read_u8_opt(&mut r)? else {
-                        break 'stream;
+                        return Ok(false);
                     };
                     (((hi & KEYS_HI) as u16) << 8) | lo as u16
                 };
@@ -246,19 +264,18 @@ impl Stream {
                     Some(state.touch)
                 } else {
                     let Some(x) = read_u8_opt(&mut r)? else {
-                        break 'stream;
+                        return Ok(false);
                     };
                     let Some(y) = read_u8_opt(&mut r)? else {
-                        break 'stream;
+                        return Ok(false);
                     };
                     Some((x, y))
                 };
                 state.advance(*input);
             }
-            inputs.push(pair);
+            *state = next;
+            out.push(pair);
         }
-
-        Ok(Stream { inputs, is_complete })
     }
 }
 
@@ -287,6 +304,28 @@ mod tests {
         assert!(s.is_complete);
         assert_eq!(s.inputs, ticks);
         bytes
+    }
+
+    /// A stream decoded in pieces (whole records each) is the stream.
+    #[test]
+    fn decoding_in_pieces_is_decoding_the_whole() {
+        let ticks: Vec<[Input; 2]> = (0..300u16)
+            .map(|i| [keys(i / 7), if i % 5 == 0 { touched(i / 3, (i % 200) as u8, 9) } else { keys(i / 11) }])
+            .collect();
+        let mut w = Writer::new(Vec::new());
+        let mut pieces = Vec::new();
+        for chunk in ticks.chunks(17) {
+            for &t in chunk {
+                w.push(t).unwrap();
+            }
+            pieces.push(std::mem::take(w.get_mut()));
+        }
+        let mut d = Decoder::default();
+        let mut out = Vec::new();
+        for p in &pieces {
+            assert!(!d.read_into(&p[..], &mut out).unwrap());
+        }
+        assert_eq!(out, ticks);
     }
 
     #[test]

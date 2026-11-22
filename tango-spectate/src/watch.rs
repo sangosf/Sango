@@ -1,0 +1,344 @@
+//! Live spectating, the watching side: joins a match on the relay with
+//! its code, and hands its start data and its inputs, tick by tick, to
+//! whoever plays it (the replay player, reading a recording that keeps
+//! growing). A dropped connection rejoins and carries on from the last
+//! tick it has.
+
+use crate::proto;
+use futures::{SinkExt, StreamExt};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use tango_replay::stream::Input;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+/// What the watch is doing, for the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum WatchState {
+    /// Joining the match.
+    Connecting = 0,
+    /// Following the match.
+    Watching = 1,
+    /// The player who sends the match lost their connection; the relay
+    /// waits for them to come back.
+    HostReconnecting = 2,
+    /// This viewer's own connection dropped; rejoining.
+    Reconnecting = 3,
+    /// The match is over.
+    Ended = 4,
+    /// The watch stopped: no such match, a wrong password, or no
+    /// connection.
+    Failed = 5,
+}
+
+/// What a join told the viewer about the match.
+#[derive(Clone, Debug)]
+pub struct Joined {
+    pub info: proto::MatchInfo,
+    /// The recording's header: start data for the replay player.
+    pub header: Vec<u8>,
+    /// What this viewer may see of each player's screens (P1, P2).
+    pub access: Vec<proto::Access>,
+    pub listed: bool,
+    pub started_at_ms: u64,
+}
+
+/// The watch's state, shared with the UI.
+#[derive(Default)]
+pub struct WatchStatus {
+    state: AtomicU8,
+    frames: AtomicU32,
+    joined: Mutex<Option<Joined>>,
+    error: Mutex<Option<String>>,
+    completed: Mutex<Option<bool>>,
+}
+
+impl WatchStatus {
+    pub fn state(&self) -> WatchState {
+        match self.state.load(Ordering::Relaxed) {
+            0 => WatchState::Connecting,
+            1 => WatchState::Watching,
+            2 => WatchState::HostReconnecting,
+            3 => WatchState::Reconnecting,
+            4 => WatchState::Ended,
+            _ => WatchState::Failed,
+        }
+    }
+
+    /// Ticks received so far.
+    pub fn frames(&self) -> u32 {
+        self.frames.load(Ordering::Relaxed)
+    }
+
+    pub fn joined(&self) -> Option<Joined> {
+        self.joined.lock().unwrap().clone()
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().unwrap().clone()
+    }
+
+    /// Once ended: whether the match ran to its end.
+    pub fn completed(&self) -> Option<bool> {
+        *self.completed.lock().unwrap()
+    }
+
+    fn set(&self, s: WatchState) {
+        self.state.store(s as u8, Ordering::Relaxed);
+    }
+
+    fn fail(&self, why: impl Into<String>) {
+        let why = why.into();
+        log::warn!("spectate: watch stopped: {why}");
+        *self.error.lock().unwrap() = Some(why);
+        self.set(WatchState::Failed);
+    }
+}
+
+/// Where a watched match goes. Called from the watch's own task.
+pub trait WatchSink: Send {
+    /// The match's start data, once, before any ticks.
+    fn joined(&mut self, joined: &Joined);
+    /// More ticks, in order, never repeated.
+    fn ticks(&mut self, ticks: Vec<[Input; 2]>);
+    /// No more ticks will come.
+    fn ended(&mut self, completed: bool);
+}
+
+pub struct WatchConfig {
+    /// The relay's address, e.g. `wss://spectate.f-00.xyz`.
+    pub endpoint: String,
+    /// The match code.
+    pub match_id: String,
+    /// A player's spectator password, or empty.
+    pub password: String,
+}
+
+/// A running watch. Dropping it stops the watch.
+pub struct Watch {
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    test_drop: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+    }
+}
+
+impl Watch {
+    pub fn start(
+        runtime: &tokio::runtime::Handle,
+        config: WatchConfig,
+        sink: Box<dyn WatchSink>,
+    ) -> (Self, Arc<WatchStatus>) {
+        let status = Arc::new(WatchStatus::default());
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let test_drop = Arc::new(tokio::sync::Notify::new());
+        let task_status = status.clone();
+        let task_drop = test_drop.clone();
+        runtime.spawn(async move {
+            tokio::select! {
+                _ = run(config, sink, task_status, task_drop) => {}
+                _ = stopped => {}
+            }
+        });
+        (
+            Self {
+                stop: Some(stop),
+                test_drop,
+            },
+            status,
+        )
+    }
+
+    /// Tests: drop this viewer's connection as a network failure would.
+    pub fn drop_connection_for_test(&self) {
+        self.test_drop.notify_one();
+    }
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const PING_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+/// Nothing from the relay for this long: the connection is gone.
+const SILENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(25);
+/// How long a dropped viewer keeps trying to rejoin.
+const REJOIN_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn encode(which: proto::to_server::Which) -> WsMessage {
+    use prost::Message as _;
+    WsMessage::Binary(proto::ToServer { which: Some(which) }.encode_to_vec())
+}
+
+fn decode(msg: &WsMessage) -> Option<proto::from_server::Which> {
+    use prost::Message as _;
+    match msg {
+        WsMessage::Binary(b) => proto::FromServer::decode(&b[..]).ok()?.which,
+        _ => None,
+    }
+}
+
+/// How one connection's watch ended.
+enum Outcome {
+    /// Ended or refused: nothing more to do.
+    Done,
+    /// The connection went: rejoin.
+    Lost(String),
+}
+
+async fn run(
+    config: Config,
+    mut sink: Box<dyn WatchSink>,
+    status: Arc<WatchStatus>,
+    test_drop: Arc<tokio::sync::Notify>,
+) {
+    status.set(WatchState::Connecting);
+    // Ticks handed on so far; a rejoin replays the match from its start
+    // and skips these.
+    let mut have: u32 = 0;
+    let mut joined_once = false;
+    let mut lost_at: Option<tokio::time::Instant> = None;
+    let mut wait = std::time::Duration::from_millis(500);
+    loop {
+        let outcome = match connect(&config).await {
+            Ok(ws) => {
+                lost_at = None;
+                wait = std::time::Duration::from_millis(500);
+                session(ws, &mut *sink, &status, &mut have, &mut joined_once, &test_drop).await
+            }
+            Err(e) => Outcome::Lost(e),
+        };
+        match outcome {
+            Outcome::Done => return,
+            Outcome::Lost(why) => {
+                if !joined_once {
+                    // Never got in: say so rather than retrying blind.
+                    return status.fail(why);
+                }
+                let since = *lost_at.get_or_insert_with(tokio::time::Instant::now);
+                if since.elapsed() > REJOIN_WINDOW {
+                    return status.fail(format!("lost the connection ({why})"));
+                }
+                log::info!("spectate: watch connection lost ({why}); rejoining");
+                status.set(WatchState::Reconnecting);
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(std::time::Duration::from_secs(4));
+            }
+        }
+    }
+}
+
+type Config = WatchConfig;
+
+async fn connect(config: &Config) -> Result<Socket, String> {
+    let url = format!("{}/spectate/watch", config.endpoint.trim_end_matches('/'));
+    let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
+        .await
+        .map_err(|_| "timed out connecting".to_string())?
+        .map_err(|e| format!("connect: {e}"))?;
+    ws.send(encode(proto::to_server::Which::Join(proto::to_server::Join {
+        password: config.password.clone(),
+        // No snapshots yet: every tick from the start.
+        from_start: true,
+        match_id: config.match_id.clone(),
+    })))
+    .await
+    .map_err(|e| format!("send: {e}"))?;
+    Ok(ws)
+}
+
+async fn session(
+    mut ws: Socket,
+    sink: &mut dyn WatchSink,
+    status: &WatchStatus,
+    have: &mut u32,
+    joined_once: &mut bool,
+    test_drop: &tokio::sync::Notify,
+) -> Outcome {
+    use proto::from_server::Which;
+    // A fresh join sends the match from its first tick: decode it all
+    // again, hand on only what is new.
+    let mut decoder = tango_replay::stream::Decoder::default();
+    let mut seen: u32 = 0;
+    let mut tick = tokio::time::interval(PING_INTERVAL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_heard = tokio::time::Instant::now();
+    loop {
+        tokio::select! {
+            msg = ws.next() => {
+                let msg = match msg {
+                    Some(Ok(m)) => m,
+                    Some(Err(e)) => return Outcome::Lost(format!("{e}")),
+                    None => return Outcome::Lost("closed".into()),
+                };
+                last_heard = tokio::time::Instant::now();
+                match decode(&msg) {
+                    Some(Which::Joined(j)) => {
+                        let joined = Joined {
+                            info: j.info.unwrap_or_default(),
+                            header: j.header,
+                            access: j.access,
+                            listed: j.listed,
+                            started_at_ms: j.started_at_ms,
+                        };
+                        if !*joined_once {
+                            sink.joined(&joined);
+                            *joined_once = true;
+                        }
+                        *status.joined.lock().unwrap() = Some(joined);
+                        status.set(WatchState::Watching);
+                    }
+                    Some(Which::Inputs(i)) => {
+                        let mut rows = Vec::with_capacity(i.frame_count as usize);
+                        if let Err(e) = decoder.read_into(&i.data[..], &mut rows) {
+                            return Outcome::Lost(format!("bad inputs: {e}"));
+                        }
+                        let first = seen;
+                        seen += rows.len() as u32;
+                        if seen > *have {
+                            let skip = (*have - first.min(*have)) as usize;
+                            let fresh: Vec<_> = rows.into_iter().skip(skip).collect();
+                            *have += fresh.len() as u32;
+                            status.frames.store(*have, Ordering::Relaxed);
+                            sink.ticks(fresh);
+                        }
+                    }
+                    Some(Which::HostReconnecting(_)) => status.set(WatchState::HostReconnecting),
+                    Some(Which::HostBack(_)) => status.set(WatchState::Watching),
+                    Some(Which::Ended(e)) => {
+                        *status.completed.lock().unwrap() = Some(e.completed);
+                        status.set(WatchState::Ended);
+                        sink.ended(e.completed);
+                        let _ = ws.close(None).await;
+                        return Outcome::Done;
+                    }
+                    Some(Which::Refused(r)) => {
+                        let reason = proto::from_server::refused::Reason::try_from(r.reason)
+                            .map(|r| r.as_str_name().to_string())
+                            .unwrap_or_else(|_| r.reason.to_string());
+                        status.fail(reason);
+                        sink.ended(false);
+                        return Outcome::Done;
+                    }
+                    _ => {}
+                }
+            }
+            _ = test_drop.notified() => {
+                // Dropping the socket closes it without a word.
+                return Outcome::Lost("dropped for a test".into());
+            }
+            _ = tick.tick() => {
+                if last_heard.elapsed() > SILENCE_LIMIT {
+                    return Outcome::Lost("no answer from the relay".into());
+                }
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Ping(proto::to_server::Ping {}))).await {
+                    return Outcome::Lost(format!("send: {e}"));
+                }
+            }
+        }
+    }
+}

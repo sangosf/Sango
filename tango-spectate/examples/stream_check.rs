@@ -115,6 +115,31 @@ async fn watch(relay: &str, match_id: &str) -> Received {
     got
 }
 
+/// What Sango's own viewer ([`tango_spectate::watch::Watch`]) handed on.
+#[derive(Default)]
+struct Watched {
+    header: Option<Vec<u8>>,
+    ticks: Vec<[tango_replay::stream::Input; 2]>,
+    completed: Option<bool>,
+    joins: u32,
+}
+
+struct Collect(std::sync::Arc<std::sync::Mutex<Watched>>);
+
+impl tango_spectate::watch::WatchSink for Collect {
+    fn joined(&mut self, joined: &tango_spectate::watch::Joined) {
+        let mut w = self.0.lock().unwrap();
+        w.header = Some(joined.header.clone());
+        w.joins += 1;
+    }
+    fn ticks(&mut self, ticks: Vec<[tango_replay::stream::Input; 2]>) {
+        self.0.lock().unwrap().ticks.extend(ticks);
+    }
+    fn ended(&mut self, completed: bool) {
+        self.0.lock().unwrap().completed = Some(completed);
+    }
+}
+
 fn main() {
     let args = args();
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
@@ -241,8 +266,56 @@ fn main() {
                 seen
             })
         };
+        // Sango's own viewer, dropped a third of the way in: it must
+        // rejoin and still hand on every tick exactly once.
+        let watched = std::sync::Arc::new(std::sync::Mutex::new(Watched::default()));
+        let (sango_viewer, viewer_status) = tango_spectate::watch::Watch::start(
+            rt.handle(),
+            tango_spectate::watch::WatchConfig {
+                endpoint: args.relay.clone(),
+                match_id: match_id.clone(),
+                password: String::new(),
+            },
+            Box::new(Collect(watched.clone())),
+        );
+        let third = tick * (replay.inputs.len() as u32 / 3);
+        std::thread::sleep(third);
+        sango_viewer.drop_connection_for_test();
+        let mut viewer_reconnected = false;
+
         let push_ns = feeder.join().unwrap();
         let (early, late) = rt.block_on(async { (early.await.unwrap(), late.await.unwrap()) });
+        for _ in 0..200 {
+            viewer_reconnected |= viewer_status.frames() > 0 && watched.lock().unwrap().ticks.len() > 0;
+            if watched.lock().unwrap().completed.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        {
+            let w = watched.lock().unwrap();
+            let mut rebuilt = w.header.clone().unwrap_or_default();
+            let mut codec = tango_replay::stream::Writer::new(Vec::new());
+            for &t in &w.ticks {
+                codec.push(t).unwrap();
+            }
+            rebuilt.extend_from_slice(codec.get_mut());
+            if w.completed == Some(true) {
+                rebuilt.push(tango_replay::stream::END_OF_STREAM);
+            }
+            check(
+                w.joins == 1 && w.ticks == replay.inputs,
+                format!(
+                    "Sango's viewer (dropped and rejoined): {} ticks, each once, equal to the replay's (state {:?})",
+                    w.ticks.len(),
+                    viewer_status.state()
+                ),
+            );
+            check(w.completed == Some(completed), format!("Sango's viewer: told completed = {completed}"));
+            check(rebuilt == file, "Sango's viewer: start data + ticks re-encode to the replay file byte for byte".into());
+            check(viewer_reconnected, "Sango's viewer received ticks".into());
+        }
+        drop(sango_viewer);
 
         for (who, got) in [("early viewer", &early), ("halfway viewer", &late)] {
             check(
