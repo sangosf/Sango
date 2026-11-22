@@ -229,12 +229,70 @@ impl<T> RewindRing<T> {
     }
 }
 
+/// A recording's input rows, `(p0, p1)` per tick. A finished recording
+/// has them all from the start; a live match being spectated grows
+/// them as they arrive ([`Self::extend`]) until [`Self::finish`], and
+/// whoever plays it waits at the end until then.
+pub struct ReplayInputs {
+    rows: std::sync::RwLock<Vec<[crate::HostInput; 2]>>,
+    complete: AtomicBool,
+}
+
+impl ReplayInputs {
+    /// A finished recording.
+    pub fn complete(rows: Vec<[crate::HostInput; 2]>) -> Self {
+        Self {
+            rows: std::sync::RwLock::new(rows),
+            complete: AtomicBool::new(true),
+        }
+    }
+
+    /// A recording still arriving, starting with `rows`.
+    pub fn growing(rows: Vec<[crate::HostInput; 2]>) -> Self {
+        Self {
+            rows: std::sync::RwLock::new(rows),
+            complete: AtomicBool::new(false),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.read().unwrap().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, tick: usize) -> Option<[crate::HostInput; 2]> {
+        self.rows.read().unwrap().get(tick).copied()
+    }
+
+    /// Every row so far, copied.
+    pub fn snapshot(&self) -> Vec<[crate::HostInput; 2]> {
+        self.rows.read().unwrap().clone()
+    }
+
+    /// More rows of a growing recording.
+    pub fn extend(&self, rows: impl IntoIterator<Item = [crate::HostInput; 2]>) {
+        self.rows.write().unwrap().extend(rows);
+    }
+
+    /// No more rows will come.
+    pub fn finish(&self) {
+        self.complete.store(true, Ordering::Release);
+    }
+
+    pub fn is_complete(&self) -> bool {
+        self.complete.load(Ordering::Acquire)
+    }
+}
+
 /// The playback pair: a booted, primed link plus the recorded input
 /// stream and a cursor. [`Replay`] wraps it in a mutex — the drive
 /// loop, the seek chase, and the audio pull interleave on that lock.
 pub struct Playback {
     link: Box<dyn Link>,
-    inputs: Arc<Vec<[crate::HostInput; 2]>>,
+    inputs: Arc<ReplayInputs>,
     cursor: u32,
     /// Optional reading end of the link's per-tick observations. Replay
     /// viewers attach it so presentation can react to live game state.
@@ -257,7 +315,7 @@ pub struct Playback {
 
 impl Playback {
     /// Take the wheel of a booted pair, poised at tick 0.
-    pub fn new(link: Box<dyn Link>, inputs: Arc<Vec<[crate::HostInput; 2]>>) -> Self {
+    pub fn new(link: Box<dyn Link>, inputs: Arc<ReplayInputs>) -> Self {
         Playback {
             link,
             inputs,
@@ -335,6 +393,13 @@ impl Playback {
         self.cursor >= self.total()
     }
 
+    /// At the end of what has arrived of a recording that is still
+    /// growing: a live match the viewer has caught up with. More ticks
+    /// may come, so this is a wait, not the end.
+    pub fn waiting_for_more(&self) -> bool {
+        self.at_end() && !self.inputs.is_complete()
+    }
+
     /// Whether either seat's custom screen was open on the current tick.
     ///
     /// GBA observations use the consumed-input count while DS observations
@@ -365,7 +430,7 @@ impl Playback {
 
     /// Feed the next recorded input pair. Returns false at end-of-stream.
     pub fn step(&mut self) -> bool {
-        let Some(&row) = self.inputs.get(self.cursor as usize) else {
+        let Some(row) = self.inputs.get(self.cursor as usize) else {
             return false;
         };
         self.link.tick(row);
@@ -385,7 +450,7 @@ impl Playback {
     /// keeps a seek silent; purging only at the landing catches just
     /// whatever happened to still be queued when it got there.
     pub fn step_muted(&mut self) -> bool {
-        let Some(&row) = self.inputs.get(self.cursor as usize) else {
+        let Some(row) = self.inputs.get(self.cursor as usize) else {
             return false;
         };
         self.link.tick(row);
@@ -458,18 +523,15 @@ pub struct Replay {
     store: SnapshotStore,
     rewind: RewindRing,
     chase: SeekChase,
-    len: u32,
 }
 
 impl Replay {
     fn new(playback: Playback, store: SnapshotStore) -> Self {
-        let len = playback.total();
         Replay {
             playback: Arc::new(Mutex::new(playback)),
             store,
             rewind: RewindRing::new(),
             chase: SeekChase::default(),
-            len,
         }
     }
 
@@ -509,17 +571,23 @@ impl Replay {
         self.playback.lock().unwrap().cursor()
     }
 
-    /// How many ticks the recording holds.
+    /// How many ticks the recording holds (so far, while a live match
+    /// is still arriving).
     pub fn len(&self) -> u32 {
-        self.len
+        self.playback.lock().unwrap().total()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.len() == 0
     }
 
     pub fn at_end(&self) -> bool {
         self.cursor() >= self.len()
+    }
+
+    /// See [`Playback::waiting_for_more`].
+    pub fn waiting_for_more(&self) -> bool {
+        self.playback.lock().unwrap().waiting_for_more()
     }
 
     /// Whether either seat's custom screen was open on the current tick.
@@ -791,7 +859,7 @@ pub trait ReplayBoot: Send + Sync {
 /// makes seeking behind the playhead cheap.
 pub struct ReplaySet {
     boot: Box<dyn ReplayBoot>,
-    inputs: Arc<Vec<[crate::HostInput; 2]>>,
+    inputs: Arc<ReplayInputs>,
     local_player: usize,
     /// Whether the host wants statistics folded. The stats pass boots
     /// observed either way, so this gates only the aggregation — but
@@ -1067,7 +1135,7 @@ pub struct ReplayConfig {
     /// Per-seat save memory as it stood when the match started.
     pub saves: [Vec<u8>; 2],
     /// The recorded input rows, `(p0, p1)` per tick.
-    pub inputs: Arc<Vec<[crate::HostInput; 2]>>,
+    pub inputs: Arc<ReplayInputs>,
     /// The match's negotiated seed and clock, so re-simulation lands
     /// where the original did.
     pub rng_seed: [u8; 16],
@@ -1085,6 +1153,22 @@ pub struct ReplayConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A live match's rows grow until it finishes; a finished recording
+    /// is complete from the start.
+    #[test]
+    fn replay_inputs_grow_until_finished() {
+        let row = |k: u32| [crate::HostInput { keys: k, touch: None }; 2];
+        let live = ReplayInputs::growing(vec![row(1)]);
+        assert_eq!((live.len(), live.is_complete()), (1, false));
+        assert!(live.get(1).is_none());
+        live.extend([row(2), row(3)]);
+        assert_eq!(live.len(), 3);
+        assert_eq!(live.get(2).unwrap()[0].keys, 3);
+        live.finish();
+        assert!(live.is_complete());
+        assert!(ReplayInputs::complete(vec![row(1)]).is_complete());
+    }
 
     fn cap(tick: u32) -> Arc<Capture> {
         Arc::new(Capture::new(

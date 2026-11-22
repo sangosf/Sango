@@ -60,7 +60,7 @@ impl EngineReplay {
             config: tango_match::ReplayConfig {
                 roms,
                 saves: replay.srams.clone(),
-                inputs: Arc::new(inputs),
+                inputs: Arc::new(tango_match::ReplayInputs::complete(inputs)),
                 rng_seed: replay.rng_seed,
                 rtc: replay.rtc_time(),
                 match_type: (replay.metadata.match_type as u8, replay.metadata.match_subtype as u8),

@@ -27,17 +27,13 @@ use speed::SpeedControl;
 use workers::Playhead;
 pub use workers::{DriveWorker, Driver, PrefetchWorker, SeekWorker, Workers};
 
-/// What the input display overlay reads off a replay: every recorded
-/// (local, remote) joyflags pair, flattened across rounds in playhead
-/// order (index = the tick that consumed it) and masked to the
-/// hardware bits, plus the two sides' nicknames for the chip captions.
+/// What the input display overlay reads off a replay: the recorded
+/// input rows (read per tick, so a live match being spectated shows
+/// its rows as they arrive), which seat is local, and the two sides'
+/// nicknames for the chip captions.
 struct InputDisplay {
-    pairs: Vec<(u16, u16)>,
-    /// Recorded (local, remote) touch positions per tick, in the touch
-    /// screen's own pixels. Empty — not all-`None` — for a stream with
-    /// no touches anywhere (every GBA replay), so the common case
-    /// costs nothing.
-    touches: Vec<(Option<(u16, u16)>, Option<(u16, u16)>)>,
+    inputs: Arc<tango_match::ReplayInputs>,
+    local_player: usize,
     nicknames: (String, String),
 }
 
@@ -53,7 +49,8 @@ pub struct ReplaySession {
     /// analysis, or discovered from telemetry by the prefetch pass as it
     /// runs.
     round_boundaries: Arc<Mutex<Vec<u32>>>,
-    total_ticks: u32,
+    /// The recording's input rows; their count is the length of the
+    /// replay, which grows while a live match is being spectated.
     /// Input display lookup data ([`Self::input_at`] /
     /// [`Self::nicknames`]). Boxed to keep this struct — and with it
     /// the `Session` enum — small, same as the PvP variant.
@@ -162,7 +159,42 @@ impl ReplaySession {
         // rediscover them. Empty otherwise, and the pass fills them in.
         round_boundaries: Vec<u32>,
     ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
+        Self::build(games, roms, replay, None, sample_rate, show_pip, want_stats, round_boundaries)
+    }
+
+    /// A live match being spectated: `replay` carries its header (and
+    /// any rows so far), `inputs` the rows, which the host keeps
+    /// extending as they arrive ([`tango_match::ReplayInputs::extend`])
+    /// and finishes when the match ends. Playback waits at the end of
+    /// what has arrived instead of stopping. No statistics or keyframe
+    /// pass runs ahead: there is nothing ahead to run.
+    pub fn new_live(
+        games: [&'static tango_gamesupport::Game; 2],
+        roms: [Vec<u8>; 2],
+        replay: Arc<tango_replay::Replay>,
+        inputs: Arc<tango_match::ReplayInputs>,
+        sample_rate: u32,
+        show_pip: bool,
+    ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
+        Self::build(games, roms, replay, Some(inputs), sample_rate, show_pip, false, Vec::new())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        games: [&'static tango_gamesupport::Game; 2],
+        roms: [Vec<u8>; 2],
+        replay: Arc<tango_replay::Replay>,
+        live: Option<Arc<tango_match::ReplayInputs>>,
+        sample_rate: u32,
+        show_pip: bool,
+        want_stats: bool,
+        round_boundaries: Vec<u32>,
+    ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
         let mut engine = EngineReplay::new(games, roms, &replay)?;
+        let is_live = live.is_some();
+        if let Some(inputs) = live {
+            engine.config.inputs = inputs;
+        }
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
 
@@ -174,32 +206,9 @@ impl ReplaySession {
 
         let nickname_of =
             |side: Option<&tango_replay::metadata::Side>| side.map(|s| s.nickname.clone()).unwrap_or_default();
-        let widen_touch = |touch: Option<(u8, u8)>| touch.map(|(x, y)| (x as u16, y as u16));
         let input_display = Box::new(InputDisplay {
-            pairs: replay
-                .inputs
-                .iter()
-                .map(|&row| {
-                    (
-                        row[local_player].keys & tango_match::keys::MASK as u16,
-                        row[1 - local_player].keys & tango_match::keys::MASK as u16,
-                    )
-                })
-                .collect(),
-            touches: if replay.inputs.iter().any(|row| row.iter().any(|i| i.touch.is_some())) {
-                replay
-                    .inputs
-                    .iter()
-                    .map(|&row| {
-                        (
-                            widen_touch(row[local_player].touch),
-                            widen_touch(row[1 - local_player].touch),
-                        )
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            },
+            inputs: engine.config.inputs.clone(),
+            local_player,
             nicknames: (nickname_of(replay.local_side()), nickname_of(replay.remote_side())),
         });
 
@@ -304,7 +313,8 @@ impl ReplaySession {
                 cancel: cancel.clone(),
                 pass: None,
                 finished: None,
-                done: false,
+                // A live match has no ahead to run into.
+                done: is_live,
             },
         };
 
@@ -312,7 +322,6 @@ impl ReplaySession {
             game: games[local_player],
             metadata: replay.metadata.clone(),
             round_boundaries: round_marks,
-            total_ticks,
             input_display,
             layout,
             surfaces,
@@ -449,7 +458,18 @@ impl ReplaySession {
     }
 
     pub fn total_ticks(&self) -> u32 {
-        self.total_ticks
+        self.input_display.inputs.len() as u32
+    }
+
+    /// A live match being spectated: its rows are still arriving.
+    pub fn is_live(&self) -> bool {
+        !self.input_display.inputs.is_complete()
+    }
+
+    /// Caught up with a live match: the playhead is at the last row that
+    /// has arrived, waiting for more.
+    pub fn waiting_for_live(&self) -> bool {
+        self.is_live() && self.current_tick() >= self.total_ticks()
     }
 
     /// The recorded (local, remote) joyflags behind the frame at
@@ -459,9 +479,15 @@ impl ReplaySession {
     /// While the playhead is frozen (the input-less inter-round
     /// animation), this holds the round's last pair.
     pub fn input_at(&self, tick: u32) -> (u16, u16) {
+        let local = self.input_display.local_player;
         tick.checked_sub(1)
-            .and_then(|i| self.input_display.pairs.get(i as usize))
-            .copied()
+            .and_then(|i| self.input_display.inputs.get(i as usize))
+            .map(|row| {
+                (
+                    (row[local].keys & tango_match::keys::MASK) as u16,
+                    (row[1 - local].keys & tango_match::keys::MASK) as u16,
+                )
+            })
             .unwrap_or((0, 0))
     }
 
@@ -470,9 +496,10 @@ impl ReplaySession {
     /// coordinate as [`Self::input_at`]. `None` for a side that wasn't
     /// touching, and always for a console with no touch screen.
     pub fn touch_at(&self, tick: u32) -> (Option<(u16, u16)>, Option<(u16, u16)>) {
+        let local = self.input_display.local_player;
         tick.checked_sub(1)
-            .and_then(|i| self.input_display.touches.get(i as usize))
-            .copied()
+            .and_then(|i| self.input_display.inputs.get(i as usize))
+            .map(|row| (row[local].touch, row[1 - local].touch))
             .unwrap_or((None, None))
     }
 
@@ -524,7 +551,7 @@ impl ReplaySession {
     /// newer request took over) — used by scrub commits, which pause
     /// playback for the duration of the drag.
     pub fn seek_to(&self, target: u32, resume_after: bool) {
-        self.seek_ctrl().request(target.min(self.total_ticks), resume_after);
+        self.seek_ctrl().request(target.min(self.total_ticks()), resume_after);
     }
 
     /// Target of the in-flight seek, if any — lets the UI draw the

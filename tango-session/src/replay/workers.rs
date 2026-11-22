@@ -73,6 +73,11 @@ impl Playhead {
         let mut guard = self.playback.lock().unwrap();
         let locked = web_time::Instant::now();
         let Some(pb) = guard.as_mut() else { return false };
+        if pb.waiting_for_more() {
+            // Caught up with a live match: nothing to play until more
+            // of it arrives. The host keeps ticking; so do we.
+            return true;
+        }
         if pb.at_end() {
             self.paused.set(true);
             return true;

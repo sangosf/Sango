@@ -463,6 +463,7 @@ impl App {
                             inputs: engine
                                 .config
                                 .inputs
+                                .snapshot()
                                 .iter()
                                 .map(|row| ((row[seat].keys & tango_session::keys::MASK) as u16, row[seat].touch))
                                 .collect(),

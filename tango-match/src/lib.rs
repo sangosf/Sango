@@ -51,7 +51,7 @@ pub use link::{
     Backend, DisplayRenderer, DisplayRendererKind, Link, PeerRom, Screen, ScreenLayout, SessionMode, Side, Snapshot,
     StartConfig,
 };
-pub use replay::{BootedReplay, Capture, LiveFrames, Playback, Replay, ReplayBoot, ReplayConfig, ReplaySet, StatsPass};
+pub use replay::{BootedReplay, Capture, LiveFrames, Playback, Replay, ReplayBoot, ReplayConfig, ReplayInputs, ReplaySet, StatsPass};
 pub use seek::SeekStep;
 pub use solo::{Console, Solo, SoloConfig};
 
