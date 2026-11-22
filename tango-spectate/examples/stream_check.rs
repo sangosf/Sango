@@ -54,6 +54,7 @@ struct Received {
     reconnecting_seen: bool,
     back_seen: bool,
     listed: Option<bool>,
+    ended_reason: i32,
 }
 
 impl Received {
@@ -104,6 +105,7 @@ async fn watch(relay: &str, match_id: &str) -> Received {
             Which::HostBack(_) => got.back_seen = true,
             Which::Ended(e) => {
                 got.completed = Some(e.completed);
+                got.ended_reason = e.reason;
                 break;
             }
             Which::Refused(r) => panic!("viewer refused: {r:?}"),
@@ -245,7 +247,7 @@ fn main() {
         for (who, got) in [("early viewer", &early), ("halfway viewer", &late)] {
             check(
                 got.contiguous && got.frames as usize == replay.inputs.len(),
-                format!("{who}: {} frames, contiguous", got.frames),
+                format!("{who}: {} frames, contiguous (ended: {:?})", got.frames, proto::from_server::ended::Reason::try_from(got.ended_reason)),
             );
             check(got.completed == Some(completed), format!("{who}: told completed = {completed}"));
             check(got.listed == Some(false), format!("{who}: joined an unlisted match with its code"));
