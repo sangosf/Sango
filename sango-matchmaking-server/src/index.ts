@@ -30,7 +30,10 @@ import { DurableObject } from "cloudflare:workers";
 import { tango } from "./proto/signaling";
 import { STUN_ONLY, turnConfigured, type TurnSecrets } from "./turn";
 
+import { MATCH_ID_RE, newMatchId, registry } from "./spectate";
+
 export { TurnBudget } from "./turn";
+export { LiveRegistry, SpectateRoom } from "./spectate";
 
 const Packet = tango.signaling.Packet;
 const AbortReason = Packet.Abort.Reason;
@@ -94,6 +97,16 @@ export default {
     if (url.pathname === "/ok") {
       return new Response("ok");
     }
+    if (url.pathname === "/live") {
+      // The live spectating list (proto/spectate.proto `LiveList`).
+      const list = await registry(env).list();
+      return new Response(list, {
+        headers: { "Content-Type": "application/x-protobuf", "Cache-Control": "no-store" },
+      });
+    }
+    if (url.pathname === "/spectate/host" || url.pathname === "/spectate/watch") {
+      return spectate(request, url, env);
+    }
     if (url.pathname !== "/") {
       return new Response("not found", { status: 404 });
     }
@@ -112,6 +125,28 @@ export default {
     return stub.fetch(request);
   },
 } satisfies ExportedHandler<Env>;
+
+/// Live spectating (src/spectate.ts): a host gets a new room under a fresh
+/// match id, a viewer goes to the room its `match` names.
+async function spectate(request: Request, url: URL, env: Env): Promise<Response> {
+  if (request.headers.get("Upgrade") !== "websocket") {
+    return new Response("expected a websocket", { status: 426 });
+  }
+  let matchId: string;
+  if (url.pathname === "/spectate/host") {
+    matchId = newMatchId();
+  } else {
+    matchId = url.searchParams.get("match") ?? "";
+    if (!MATCH_ID_RE.test(matchId)) {
+      return new Response("bad match id", { status: 400 });
+    }
+  }
+  const forward = new URL(url);
+  forward.search = "";
+  forward.searchParams.set("match", matchId);
+  const stub = env.SPECTATE_ROOM.get(env.SPECTATE_ROOM.idFromName(matchId));
+  return stub.fetch(new Request(forward, request));
+}
 
 export class MatchmakingSession extends DurableObject<ServerEnv> {
   async fetch(request: Request): Promise<Response> {

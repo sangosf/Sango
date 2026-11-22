@@ -1,0 +1,530 @@
+// Tests live spectating (src/spectate.ts) end to end on this PC: runs
+// `wrangler dev` with fresh local state and small limits, plays a fake host
+// and fake viewers, and checks what the server relays. Touches nothing
+// online.
+//
+//   node scripts/test-spectate.mjs
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import protobuf from "protobufjs";
+
+const root = await protobuf.load(fileURLToPath(new URL("../proto/spectate.proto", import.meta.url)));
+const ToServer = root.lookupType("sango.spectate.ToServer");
+const FromServer = root.lookupType("sango.spectate.FromServer");
+const LiveList = root.lookupType("sango.spectate.LiveList");
+const Preset = root.lookupEnum("sango.spectate.Preset").values;
+const Ended = root.lookupEnum("sango.spectate.FromServer.Ended.Reason").values;
+const Refused = root.lookupEnum("sango.spectate.FromServer.Refused.Reason").values;
+const ModKind = root.lookupEnum("sango.spectate.ModEntry.Kind").values;
+
+const DEV_PORT = 8793;
+const BASE = `127.0.0.1:${DEV_PORT}`;
+const LIMITS = {
+  SPECTATE_MAX_VIEWERS: "4",
+  SPECTATE_MAX_MESSAGE_KB: "1024",
+  SPECTATE_MAX_HEADER_KB: "768",
+  SPECTATE_MAX_SNAPSHOT_MB: "8",
+  SPECTATE_MAX_INPUT_MB: "1",
+  SPECTATE_MAX_STREAM_MB: "40",
+  SPECTATE_IDLE_SECONDS: "4",
+  SPECTATE_MAX_MATCH_MINUTES: "0.4", // 24 s
+  SPECTATE_MAX_MATCHES: "200",
+  SPECTATE_MATCHES_PER_IP: "2",
+};
+const PIECE = 256 * 1024;
+
+let failures = 0;
+const check = (ok, what) => {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const random = (n) => {
+  const b = new Uint8Array(n);
+  for (let i = 0; i < n; i += 65536) crypto.getRandomValues(b.subarray(i, Math.min(n, i + 65536)));
+  return b;
+};
+const concat = (parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+const same = (a, b) => a != null && b != null && a.length === b.length && Buffer.from(a).equals(Buffer.from(b));
+
+/// A websocket that decodes every `FromServer` and keeps them in order.
+class Socket {
+  constructor(path, ip = "10.0.0.1") {
+    this.inbox = [];
+    this.waiters = [];
+    this.closed = false;
+    this.ws = new WebSocket(`ws://${BASE}${path}`, { headers: { "CF-Connecting-IP": ip } });
+    this.ws.binaryType = "arraybuffer";
+    this.ws.onmessage = (ev) => {
+      this.inbox.push(FromServer.decode(new Uint8Array(ev.data)));
+      this.wake();
+    };
+    this.ws.onclose = () => {
+      this.closed = true;
+      this.wake();
+    };
+    this.opened = new Promise((res, rej) => {
+      this.ws.onopen = res;
+      this.ws.onerror = rej;
+    });
+  }
+  wake() {
+    const ws = this.waiters;
+    this.waiters = [];
+    for (const w of ws) w();
+  }
+  send(obj) {
+    this.ws.send(ToServer.encode(ToServer.fromObject(obj)).finish());
+  }
+  /// Next message, or null after `ms` (or once closed with nothing left).
+  async next(ms = 5000) {
+    const deadline = Date.now() + ms;
+    while (this.inbox.length === 0) {
+      if (this.closed || Date.now() >= deadline) return null;
+      await new Promise((r) => {
+        this.waiters.push(r);
+        setTimeout(r, Math.max(0, deadline - Date.now()));
+      });
+    }
+    return this.inbox.shift();
+  }
+  /// Next message of this kind, skipping others (they are returned too).
+  async until(which, ms = 5000) {
+    const skipped = [];
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const m = await this.next(Math.max(1, deadline - Date.now()));
+      if (m == null) return { msg: null, skipped };
+      if (m.which === which) return { msg: m, skipped };
+      skipped.push(m);
+    }
+  }
+  /// Waits until the socket closes; returns every message before that.
+  async drain(ms = 10000) {
+    const all = [];
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const m = await this.next(Math.max(1, deadline - Date.now()));
+      if (m == null) return all;
+      all.push(m);
+    }
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+/// What a viewer has received, put back together.
+class Viewer extends Socket {
+  constructor(matchId, ip) {
+    super(`/spectate/watch?match=${matchId}`, ip);
+    this.inputs = []; // {firstFrame, frameCount, data}
+    this.snapshots = []; // finished: {frame, data}
+    this.pieces = null;
+    this.ended = null;
+    this.refused = null;
+    this.joined = null;
+  }
+  take(m) {
+    switch (m.which) {
+      case "joined":
+        this.joined = m.joined;
+        break;
+      case "inputs":
+        this.inputs.push(m.inputs);
+        break;
+      case "snapshot": {
+        const s = m.snapshot;
+        if (s.offset === 0) this.pieces = { frame: s.frame, total: s.totalSize, parts: [] };
+        if (this.pieces == null || this.pieces.frame !== s.frame) break;
+        this.pieces.parts.push(s.data);
+        const got = this.pieces.parts.reduce((n, p) => n + p.length, 0);
+        if (got === s.totalSize) {
+          this.snapshots.push({ frame: s.frame, data: concat(this.pieces.parts) });
+          this.pieces = null;
+        }
+        break;
+      }
+      case "ended":
+        this.ended = m.ended.reason;
+        break;
+      case "refused":
+        this.refused = m.refused.reason;
+        break;
+    }
+  }
+  async join(password = "", fromStart = false) {
+    await this.opened;
+    this.send({ join: { password, fromStart } });
+    const m = await this.next();
+    if (m) this.take(m);
+    return m;
+  }
+  /// Takes every message for `ms`.
+  async pump(ms = 1500) {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const m = await this.next(Math.max(1, deadline - Date.now()));
+      if (m == null) return;
+      this.take(m);
+    }
+  }
+  inputBytes() {
+    return concat(this.inputs.map((i) => i.data));
+  }
+  contiguous() {
+    for (let i = 1; i < this.inputs.length; i++) {
+      if (this.inputs[i].firstFrame !== this.inputs[i - 1].firstFrame + this.inputs[i - 1].frameCount) return false;
+    }
+    return true;
+  }
+}
+
+/// A fake host's Sango.
+class Host extends Socket {
+  constructor(ip) {
+    super("/spectate/host", ip);
+    this.chunks = []; // what it sent: {firstFrame, frameCount, data}
+    this.nextFrame = 0;
+  }
+  async start({ password = "", header = random(200 * 1024), names = ["Alpha", "Beta"] } = {}) {
+    await this.opened;
+    this.header = header;
+    this.info = {
+      game: "sf3",
+      version: "BA US",
+      players: names.map((name) => ({ name })),
+      mods: [
+        { kind: ModKind.KIND_MOD, name: "Test Mod", version: "1.2.0" },
+        { kind: ModKind.KIND_PATCH, name: "Dimmed cards", version: "1.0.0" },
+      ],
+      simVersion: 6,
+      publicPreset: Preset.PRESET_SHOW_NOTHING,
+      passwordPreset: Preset.PRESET_SHOW_EVERYTHING,
+    };
+    this.send({ start: { info: this.info, header, password } });
+    const m = await this.next();
+    this.matchId = m?.started?.matchId;
+    return m;
+  }
+  /// `n` chunks of 1 to 20 frames, 16 bytes a frame.
+  inputs(n) {
+    for (let i = 0; i < n; i++) {
+      const frameCount = 1 + Math.floor(Math.random() * 20);
+      const chunk = { firstFrame: this.nextFrame, frameCount, data: random(frameCount * 16) };
+      this.send({ inputs: chunk });
+      this.chunks.push(chunk);
+      this.nextFrame += frameCount;
+    }
+  }
+  /// Sends a snapshot taken at the current frame; `upTo` bytes of it only.
+  snapshot(data, upTo = data.length, from = 0, frame = this.nextFrame) {
+    for (let off = from; off < upTo; off += PIECE) {
+      this.send({ snapshot: { frame, totalSize: data.length, offset: off, data: data.subarray(off, Math.min(upTo, off + PIECE)) } });
+    }
+    return frame;
+  }
+  inputBytesFrom(frame) {
+    const from = this.chunks.filter((c) => c.firstFrame + c.frameCount > frame);
+    return { first: from[0]?.firstFrame, data: concat(from.map((c) => c.data)) };
+  }
+}
+
+async function live() {
+  const r = await fetch(`http://${BASE}/live`);
+  return LiveList.decode(new Uint8Array(await r.arrayBuffer())).matches;
+}
+
+async function refusedReason(path, send, ip) {
+  const s = new Socket(path, ip);
+  try {
+    await s.opened;
+  } catch {
+    return "http-error";
+  }
+  if (send) s.send(send);
+  const m = await s.next();
+  return m?.refused?.reason ?? m?.which ?? null;
+}
+
+// --- the server under test ------------------------------------------------
+const persist = mkdtempSync(join(tmpdir(), "sango-mm-spectate-"));
+const args = ["wrangler", "dev", "--port", String(DEV_PORT), "--ip", "127.0.0.1", "--persist-to", persist];
+for (const [k, v] of Object.entries(LIMITS)) args.push("--var", `${k}:${v}`);
+// One command string: every argument above is ours, with no spaces or
+// quotes (the persist folder is quoted).
+const command = ["npx", ...args.map((a) => (a === persist ? `"${a}"` : a))].join(" ");
+const dev = spawn(command, { shell: true, stdio: ["ignore", "pipe", "pipe"] });
+let devLog = "";
+dev.stdout.on("data", (d) => (devLog += d));
+dev.stderr.on("data", (d) => (devLog += d));
+
+async function portFree() {
+  try {
+    await fetch(`http://${BASE}/ok`);
+    return false;
+  } catch {
+    return true;
+  }
+}
+async function waitReady() {
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(`http://${BASE}/ok`)).ok) return true;
+    } catch {}
+    await sleep(1000);
+  }
+  return false;
+}
+
+async function mainMatch() {
+  console.log("\n-- a match with early, late and mid-upload viewers");
+  check((await live()).length === 0, "the live list starts empty");
+
+  const host = new Host("10.1.0.1");
+  const started = await host.start({ password: "hunter2" });
+  check(typeof host.matchId === "string" && /^[a-z2-9]{10}$/.test(host.matchId), `host gets Started with a match id (${host.matchId})`);
+  if (!started?.started) return;
+  // A real host streams inputs every frame; this one pings between steps
+  // so the match doesn't go idle (4 s here) while the test waits.
+  const keepAlive = setInterval(() => {
+    try {
+      host.send({ ping: {} });
+    } catch {}
+  }, 1000);
+  const t0 = Date.now();
+
+  let list = await live();
+  const entry = list.find((m) => m.matchId === host.matchId);
+  check(entry != null, "the match is in the live list");
+  check(
+    entry?.info?.game === "sf3" &&
+      entry.info.version === "BA US" &&
+      entry.info.players.map((p) => p.name).join(",") === "Alpha,Beta" &&
+      entry.info.mods.length === 2 &&
+      entry.info.mods[1].name === "Dimmed cards" &&
+      entry.info.simVersion === 6 &&
+      entry.info.publicPreset === Preset.PRESET_SHOW_NOTHING &&
+      entry.info.passwordPreset === Preset.PRESET_SHOW_EVERYTHING,
+    "list entry has game, version, players, Mods and Patches, sim version, presets",
+  );
+  check(entry?.hasPassword === true && Number(entry?.startedAtMs) > 0, "list entry says a password is set, and the start time");
+
+  // Early viewer, no password.
+  const early = new Viewer(host.matchId);
+  await early.join();
+  check(early.joined != null, "early viewer joins");
+  check(same(early.joined?.header, host.header), "early viewer: header byte-identical");
+  check(early.joined?.preset === Preset.PRESET_SHOW_NOTHING && early.joined?.withPassword === false, "no password: the public preset");
+  const vc = await host.until("viewers");
+  check(vc.msg?.viewers?.count === 1, "host is told 1 viewer");
+
+  host.inputs(200);
+  const snap1 = random(5 * 1024 * 1024 + 12345);
+  const snap1Frame = host.snapshot(snap1);
+  host.inputs(150);
+  await early.pump(2000);
+
+  // Late viewer, right password.
+  const late = new Viewer(host.matchId);
+  await late.join("hunter2");
+  check(late.joined?.preset === Preset.PRESET_SHOW_EVERYTHING && late.joined?.withPassword === true, "right password: the password preset");
+  check(same(late.joined?.header, host.header), "late viewer: header byte-identical");
+  await late.pump(2000);
+  check(late.snapshots.length === 1 && late.snapshots[0].frame === snap1Frame && same(late.snapshots[0].data, snap1), "late viewer: latest snapshot byte-identical (5 MB)");
+  const since = host.inputBytesFrom(snap1Frame);
+  check(late.inputs[0]?.firstFrame === since.first && late.contiguous() && same(late.inputBytes(), since.data), "late viewer: every input since the snapshot, byte-identical");
+  check(late.inputs.length < host.chunks.length, `late viewer: stored inputs merged (${late.inputs.length} messages)`);
+
+  // A viewer replaying from the start.
+  const fromStart = new Viewer(host.matchId);
+  await fromStart.join("", true);
+  await fromStart.pump(1500);
+  check(fromStart.snapshots.length === 0, "from_start viewer: no stored snapshot");
+  check(fromStart.inputs[0]?.firstFrame === 0 && fromStart.contiguous() && same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: every input from frame 0, byte-identical");
+
+  check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: { password: "wrong" } })) === Refused.REASON_WRONG_PASSWORD, "wrong password is refused");
+
+  // A snapshot half uploaded when a viewer joins.
+  const snap2 = random(3 * 1024 * 1024 + 7);
+  const half = 6 * PIECE;
+  const snap2Frame = host.snapshot(snap2, half);
+  await sleep(500);
+  const mid = new Viewer(host.matchId);
+  await mid.join("hunter2");
+  await mid.pump(1500);
+  check(mid.snapshots.length === 1 && same(mid.snapshots[0].data, snap1), "mid-upload viewer: gets the finished snapshot 1");
+  host.snapshot(snap2, snap2.length, half, snap2Frame);
+  host.inputs(100);
+  await Promise.all([early.pump(2000), late.pump(2000), fromStart.pump(2000), mid.pump(2000)]);
+  check(mid.snapshots.length === 2 && mid.snapshots[1].frame === snap2Frame && same(mid.snapshots[1].data, snap2), "mid-upload viewer: snapshot 2 byte-identical (pieces before and after it joined)");
+  check(same(mid.inputBytes(), host.inputBytesFrom(snap1Frame).data) && mid.contiguous(), "mid-upload viewer: inputs byte-identical");
+  check(late.snapshots.length === 2 && same(late.snapshots[1].data, snap2), "late viewer: snapshot 2 live, byte-identical");
+  check(early.snapshots.length === 2 && same(early.snapshots[0].data, snap1) && same(early.snapshots[1].data, snap2), "early viewer: both snapshots live, byte-identical");
+  check(early.inputs[0]?.firstFrame === 0 && early.contiguous() && same(early.inputBytes(), host.inputBytesFrom(0).data), "early viewer: every input live, byte-identical");
+  check(same(late.inputBytes(), host.inputBytesFrom(snap1Frame).data), "late viewer: live inputs byte-identical");
+  check(same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: live inputs byte-identical");
+
+  check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: {} })) === Refused.REASON_ROOM_FULL, "a 5th viewer is refused: room full (limit 4)");
+
+  await sleep(2500);
+  list = await live();
+  check(list.find((m) => m.matchId === host.matchId)?.viewers === 4, "the list shows 4 viewers after a tick");
+
+  // The host leaves.
+  clearInterval(keepAlive);
+  console.log(`     (match ran ${((Date.now() - t0) / 1000).toFixed(1)} s of its 24 s limit)`);
+  host.close();
+  const ends = await Promise.all([early, late, fromStart, mid].map(async (v) => {
+    for (const m of await v.drain(5000)) v.take(m);
+    return v.ended;
+  }));
+  check(ends.every((r) => r === Ended.REASON_HOST_LEFT), "host leaves: every viewer gets Ended (host left) and is closed");
+  await sleep(300);
+  check(!(await live()).some((m) => m.matchId === host.matchId), "host leaves: the match is gone from the list");
+  check((await refusedReason(`/spectate/watch?match=${host.matchId}`, null)) === Refused.REASON_NOT_FOUND, "the ended match: a new viewer gets not found");
+}
+
+async function limits() {
+  console.log("\n-- limits");
+  check((await refusedReason("/spectate/watch?match=abcdefghjk", null)) === Refused.REASON_NOT_FOUND, "unknown match id: not found");
+  check((await refusedReason("/spectate/watch?match=NOPE", null)) === "http-error", "malformed match id: rejected before any room");
+
+  // Matches from one address.
+  const a = new Host("10.2.0.1");
+  const b = new Host("10.2.0.1");
+  await a.start();
+  await b.start();
+  const c = new Host("10.2.0.1");
+  const cm = await c.start();
+  check(a.matchId && b.matchId && cm?.refused?.reason === Refused.REASON_TOO_MANY_FROM_ADDRESS, "a 3rd match from one address is refused (limit 2)");
+  const d = new Host("10.2.0.2");
+  check((await d.start())?.started != null, "another address can still start one");
+
+  // A host that ends its match.
+  a.send({ end: {} });
+  check((await a.next())?.ended?.reason === Ended.REASON_HOST_ENDED, "host sends End: it gets Ended (host ended)");
+  await sleep(300);
+  check(!(await live()).some((m) => m.matchId === a.matchId), "after End the match is gone from the list");
+  b.close();
+  d.close();
+
+  // Header too large.
+  const big = new Host("10.3.0.1");
+  check((await big.start({ header: random(800 * 1024) }))?.refused?.reason === Refused.REASON_TOO_LARGE, "header over the limit (768 KB) is refused");
+
+  // Snapshot too large.
+  const s = new Host("10.3.0.2");
+  await s.start();
+  const sv = new Viewer(s.matchId);
+  await sv.join();
+  s.send({ snapshot: { frame: 0, totalSize: 9 * 1024 * 1024, offset: 0, data: random(1000) } });
+  await sv.pump(1500);
+  check(sv.ended === Ended.REASON_TOO_MUCH_DATA, "snapshot over the limit (8 MB): the match ends (too much data)");
+
+  // Inputs over the limit.
+  const i = new Host("10.3.0.3");
+  await i.start();
+  for (let n = 0; n < 18; n++) i.send({ inputs: { firstFrame: n * 1000, frameCount: 1000, data: random(64 * 1024) } });
+  check((await i.until("ended")).msg?.ended?.reason === Ended.REASON_TOO_MUCH_DATA, "inputs over the limit (1 MB): the match ends (too much data)");
+
+  // The whole stream over its limit, by repeated snapshots.
+  const r = new Host("10.3.0.4");
+  await r.start();
+  const seven = random(7 * 1024 * 1024);
+  let rr = null;
+  for (let n = 0; n < 7 && rr == null; n++) {
+    r.snapshot(seven, seven.length, 0, n);
+    const m = await r.until("ended", 1500);
+    rr = m.msg?.ended?.reason ?? null;
+  }
+  check(rr === Ended.REASON_TOO_MUCH_DATA, "stream over the limit (40 MB of snapshots): the match ends (too much data)");
+
+  // Message too large.
+  const ml = new Host("10.3.0.5");
+  await ml.start();
+  ml.send({ snapshot: { frame: 0, totalSize: 2 * 1024 * 1024, offset: 0, data: random(1100 * 1024) } });
+  check((await ml.until("ended")).msg?.ended?.reason === Ended.REASON_TOO_MUCH_DATA, "a message over 1 MB: the match ends");
+
+  // Inputs out of order.
+  const p = new Host("10.3.0.6");
+  await p.start();
+  p.send({ inputs: { firstFrame: 0, frameCount: 5, data: random(80) } });
+  p.send({ inputs: { firstFrame: 7, frameCount: 5, data: random(80) } });
+  check((await p.until("ended")).msg?.ended?.reason === Ended.REASON_PROTOCOL_ERROR, "inputs with a gap: the match ends (protocol error)");
+
+  // Snapshot pieces out of order.
+  const q = new Host("10.3.0.7");
+  await q.start();
+  q.send({ snapshot: { frame: 0, totalSize: 1000, offset: 0, data: random(100) } });
+  q.send({ snapshot: { frame: 0, totalSize: 1000, offset: 300, data: random(100) } });
+  check((await q.until("ended")).msg?.ended?.reason === Ended.REASON_PROTOCOL_ERROR, "snapshot piece out of order: the match ends (protocol error)");
+
+  // Viewer must Join first; a viewer can't send host messages.
+  const h = new Host("10.3.0.8");
+  await h.start();
+  check((await refusedReason(`/spectate/watch?match=${h.matchId}`, { inputs: { firstFrame: 0, frameCount: 1, data: random(16) } })) === Refused.REASON_PROTOCOL_ERROR, "a viewer sending inputs is refused");
+  h.send({ ping: {} });
+  check((await h.next())?.which === "pong", "ping gets pong");
+  h.close();
+
+  // Idle and too long.
+  const idle = new Host("10.4.0.1");
+  await idle.start();
+  const iv = new Viewer(idle.matchId);
+  await iv.join();
+  const t0 = Date.now();
+  for (const m of await iv.drain(12000)) iv.take(m);
+  check(iv.ended === Ended.REASON_IDLE, `host silent: the match ends (idle) after ${((Date.now() - t0) / 1000).toFixed(1)} s (limit 4 s)`);
+  await sleep(300);
+  check(!(await live()).some((m) => m.matchId === idle.matchId), "idle match is gone from the list");
+
+  const lng = new Host("10.4.0.2");
+  await lng.start();
+  const lv = new Viewer(lng.matchId);
+  await lv.join();
+  const t1 = Date.now();
+  const pinger = setInterval(() => {
+    try {
+      lng.send({ ping: {} });
+    } catch {}
+  }, 1000);
+  for (const m of await lv.drain(40000)) lv.take(m);
+  clearInterval(pinger);
+  check(lv.ended === Ended.REASON_TOO_LONG, `a pinging host: the match ends (too long) after ${((Date.now() - t1) / 1000).toFixed(1)} s (limit 24 s)`);
+}
+
+try {
+  if (!(await portFree())) throw new Error(`port ${DEV_PORT} is taken (a server left running?)`);
+  check(await waitReady(), "wrangler dev is up");
+  await mainMatch();
+  await limits();
+  await sleep(500);
+  check((await live()).length === 0, "\nat the end the live list is empty again");
+} catch (e) {
+  check(false, `test crashed: ${e?.stack ?? e}`);
+} finally {
+  // The whole tree (npx, wrangler, workerd), and wait for it: a workerd
+  // left behind keeps the port and its state for the next run.
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
+  else dev.kill();
+  await sleep(1000);
+  try {
+    rmSync(persist, { recursive: true, force: true });
+  } catch {}
+}
+
+if (failures > 0) console.log("\n--- wrangler log ---\n" + devLog.slice(-4000));
+console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
+process.exit(failures === 0 ? 0 : 1);

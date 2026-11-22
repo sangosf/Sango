@@ -21,6 +21,26 @@ TURN_LIMIT_GB = "900"
 TURN_TTL_SECONDS = "14400"
 # TURN credentials one client address may get per hour.
 TURN_PER_IP_PER_HOUR = "20"
+# Live spectating limits (src/spectate.ts, README "Live spectating").
+# Viewers joined to one match at once.
+SPECTATE_MAX_VIEWERS = "20"
+# Largest websocket message from a host (a snapshot comes in pieces).
+SPECTATE_MAX_MESSAGE_KB = "1024"
+# Largest replay header (the start data: saves, seed, game info).
+SPECTATE_MAX_HEADER_KB = "768"
+# Largest single snapshot.
+SPECTATE_MAX_SNAPSHOT_MB = "16"
+# All inputs of one match, kept from the start.
+SPECTATE_MAX_INPUT_MB = "32"
+# Everything one host may send in one match, every snapshot counted.
+SPECTATE_MAX_STREAM_MB = "1024"
+# A match ends when its host sends nothing for this long.
+SPECTATE_IDLE_SECONDS = "120"
+# A match ends after this long whatever happens.
+SPECTATE_MAX_MATCH_MINUTES = "240"
+# Matches streamed at once, in all, and from one client address.
+SPECTATE_MAX_MATCHES = "200"
+SPECTATE_MATCHES_PER_IP = "3"
 
 # One Durable Object per link code (see `idFromName` in src/index.ts).
 [[durable_objects.bindings]]
@@ -32,6 +52,15 @@ class_name = "MatchmakingSession"
 name = "TURN_BUDGET"
 class_name = "TurnBudget"
 
+# Live spectating: one room per streamed match, and the one live list.
+[[durable_objects.bindings]]
+name = "SPECTATE_ROOM"
+class_name = "SpectateRoom"
+
+[[durable_objects.bindings]]
+name = "LIVE_REGISTRY"
+class_name = "LiveRegistry"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["MatchmakingSession"]
@@ -39,6 +68,10 @@ new_sqlite_classes = ["MatchmakingSession"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["TurnBudget"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["SpectateRoom", "LiveRegistry"]
 
 [observability.logs]
 enabled = true

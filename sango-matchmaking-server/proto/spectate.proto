@@ -1,0 +1,170 @@
+syntax = "proto3";
+
+// Sango live spectating (src/spectate.ts). Every websocket message is one
+// binary `ToServer` (client to server) or `FromServer` (server to client).
+// `GET /live` answers with one `LiveList`.
+//
+// The server never looks inside the replay header, the input data or the
+// snapshots: they are opaque bytes from the host's Sango, relayed as sent.
+package sango.spectate;
+
+// What a viewer is allowed to see. Only the client interprets it; the
+// server stores it and hands it out.
+enum Preset {
+  PRESET_UNSPECIFIED = 0;
+  PRESET_SHOW_NOTHING = 1;
+  PRESET_SHOW_HAND = 2;
+  PRESET_SHOW_EVERYTHING = 3;
+}
+
+message Player {
+  string name = 1;
+}
+
+// One entry of the match's Mods and Patches, so a viewer can see what it
+// is missing before joining.
+message ModEntry {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_MOD = 1;
+    KIND_PATCH = 2;
+  }
+  Kind kind = 1;
+  string name = 2;
+  string version = 3;
+}
+
+// Set by the host at start, shown in the live list and to every viewer.
+message MatchInfo {
+  string game = 1;             // e.g. "sf3"
+  string version = 2;          // e.g. "BA US"
+  repeated Player players = 3; // P1, P2
+  repeated ModEntry mods = 4;
+  uint32 sim_version = 5;
+  Preset public_preset = 6;    // for viewers without the password
+  Preset password_preset = 7;  // for viewers with the password
+}
+
+// A run of confirmed input frames. `data` holds frames `first_frame` to
+// `first_frame + frame_count - 1`, as the concatenation of one record per
+// frame (the record format is the client's). Chunks from the host must be
+// contiguous: each starts where the previous one ended. When it replays
+// stored inputs to a joining viewer, the server may merge adjacent chunks
+// into one (concatenating `data`, adding `frame_count`).
+message Inputs {
+  uint32 first_frame = 1;
+  uint32 frame_count = 2;
+  bytes data = 3;
+}
+
+// One piece of a snapshot (a savestate taken at the start of input frame
+// `frame`). A snapshot is `total_size` bytes sent as pieces in order:
+// `offset` is the number of bytes sent before this piece. A piece with
+// offset 0 starts a new snapshot and drops any unfinished one. The server
+// keeps only the latest finished snapshot.
+message SnapshotChunk {
+  uint32 frame = 1;
+  uint32 total_size = 2;
+  uint32 offset = 3;
+  bytes data = 4;
+}
+
+message ToServer {
+  // Host, first message: what the match is.
+  message Start {
+    MatchInfo info = 1;
+    bytes header = 2;    // opaque replay header: saves, seed, game info
+    string password = 3; // empty: no password
+  }
+  // Host: the match is over (the server also ends it when the host's
+  // socket closes).
+  message End {}
+  // Viewer, first message.
+  message Join {
+    string password = 1; // empty: watch at the public preset
+    // Send every input from the match start and no snapshot, instead of
+    // the latest snapshot and the inputs after it.
+    bool from_start = 2;
+  }
+  message Ping {}
+
+  oneof which {
+    Start start = 1;
+    Inputs inputs = 2;
+    SnapshotChunk snapshot = 3;
+    End end = 4;
+    Join join = 5;
+    Ping ping = 6;
+  }
+}
+
+message FromServer {
+  // To the host, after its Start: the match is listed under this id.
+  message Started {
+    string match_id = 1;
+  }
+  // To a viewer, after its Join, before anything else of the match.
+  message Joined {
+    string match_id = 1;
+    MatchInfo info = 2;
+    bytes header = 3;
+    Preset preset = 4;   // the most this viewer may be shown
+    bool with_password = 5;
+    uint64 started_at_ms = 6;
+  }
+  // To the host, whenever the number of joined viewers changes.
+  message Viewers {
+    uint32 count = 1;
+  }
+  // The stream ended. The server closes the socket after this.
+  message Ended {
+    enum Reason {
+      REASON_UNSPECIFIED = 0;
+      REASON_HOST_ENDED = 1;      // the host sent End
+      REASON_HOST_LEFT = 2;       // the host's socket closed
+      REASON_IDLE = 3;            // nothing from the host for too long
+      REASON_TOO_LONG = 4;        // the match ran past the time limit
+      REASON_TOO_MUCH_DATA = 5;   // a byte limit was hit
+      REASON_PROTOCOL_ERROR = 6;  // the host sent something invalid
+    }
+    Reason reason = 1;
+  }
+  // The server refused a request. It closes the socket after this.
+  message Refused {
+    enum Reason {
+      REASON_UNSPECIFIED = 0;
+      REASON_NOT_FOUND = 1;       // no such match (or it has ended)
+      REASON_WRONG_PASSWORD = 2;
+      REASON_ROOM_FULL = 3;       // too many viewers
+      REASON_SERVER_FULL = 4;     // too many live matches
+      REASON_TOO_MANY_FROM_ADDRESS = 5;
+      REASON_PROTOCOL_ERROR = 6;
+      REASON_TOO_LARGE = 7;       // a message or header over its limit
+    }
+    Reason reason = 1;
+  }
+  message Pong {}
+
+  oneof which {
+    Started started = 1;
+    Joined joined = 2;
+    Inputs inputs = 3;
+    SnapshotChunk snapshot = 4;
+    Viewers viewers = 5;
+    Ended ended = 6;
+    Refused refused = 7;
+    Pong pong = 8;
+  }
+}
+
+message LiveMatch {
+  string match_id = 1;
+  MatchInfo info = 2;
+  uint64 started_at_ms = 3;
+  bool has_password = 4;
+  uint32 viewers = 5;
+}
+
+message LiveList {
+  repeated LiveMatch matches = 1;
+}
