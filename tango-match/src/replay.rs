@@ -592,6 +592,12 @@ impl Replay {
         self.playback.lock().unwrap().cursor()
     }
 
+    /// Feed the next input pair without capturing the tick: a follower
+    /// that only ever exports states now and then, never seeks back.
+    pub fn step_bare(&mut self) -> bool {
+        self.playback.lock().unwrap().step()
+    }
+
     /// See [`Playback::export_state`].
     pub fn export_state(&mut self) -> Result<Option<Vec<u8>>, crate::Error> {
         self.playback.lock().unwrap().export_state()

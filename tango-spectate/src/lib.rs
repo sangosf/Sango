@@ -148,9 +148,27 @@ enum Command {
         local_player_index: u8,
     },
     Inputs([Input; 2]),
+    /// A turn-start snapshot: the state at the start of input `frame`,
+    /// compressed.
+    Snapshot { frame: u32, bytes: Arc<Vec<u8>> },
     Finish { completed: bool },
     /// Tests: drop the connection as if the network had.
     DropConnection,
+}
+
+/// Hands turn-start snapshots to a [`Streamer`] from another thread.
+#[derive(Clone)]
+pub struct SnapshotSender(tokio::sync::mpsc::UnboundedSender<Command>);
+
+impl SnapshotSender {
+    /// The state at the start of input `frame`, compressed. A newer one
+    /// replaces one still being sent.
+    pub fn send(&self, frame: u32, bytes: Vec<u8>) {
+        let _ = self.0.send(Command::Snapshot {
+            frame,
+            bytes: Arc::new(bytes),
+        });
+    }
 }
 
 /// One match's stream. See the crate docs.
@@ -192,6 +210,11 @@ impl Streamer {
         }
     }
 
+    /// Where turn-start snapshots go.
+    pub fn snapshot_sender(&self) -> SnapshotSender {
+        SnapshotSender(self.tx.clone())
+    }
+
     /// Tests: drop the relay connection as a network failure would.
     pub fn drop_connection_for_test(&self) {
         let _ = self.tx.send(Command::DropConnection);
@@ -212,6 +235,9 @@ struct Encoded {
     bytes: Vec<u8>,
     /// Where each frame's record starts in `bytes`.
     starts: Vec<u32>,
+    /// The latest turn-start snapshot, and how much of it the relay has.
+    snapshot: Option<(u32, Arc<Vec<u8>>)>,
+    snapshot_sent: usize,
 }
 
 impl Encoded {
@@ -220,7 +246,29 @@ impl Encoded {
             codec: tango_replay::stream::Writer::new(Vec::new()),
             bytes: Vec::new(),
             starts: Vec::new(),
+            snapshot: None,
+            snapshot_sent: 0,
         }
+    }
+
+    fn take_snapshot(&mut self, frame: u32, bytes: Arc<Vec<u8>>) {
+        self.snapshot = Some((frame, bytes));
+        self.snapshot_sent = 0;
+    }
+
+    /// The next piece of the snapshot to send, if any is left.
+    fn next_snapshot_piece(&self) -> Option<proto::SnapshotChunk> {
+        let (frame, bytes) = self.snapshot.as_ref()?;
+        if self.snapshot_sent >= bytes.len() {
+            return None;
+        }
+        let end = (self.snapshot_sent + SNAPSHOT_PIECE).min(bytes.len());
+        Some(proto::SnapshotChunk {
+            frame: *frame,
+            total_size: bytes.len() as u32,
+            offset: self.snapshot_sent as u32,
+            data: bytes[self.snapshot_sent..end].to_vec(),
+        })
     }
 
     fn push(&mut self, inputs: [Input; 2]) {
@@ -328,6 +376,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             }
             Some(Command::Inputs(i)) => encoded.push(i),
             Some(Command::DropConnection) => {}
+            Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
                 return;
@@ -380,6 +429,8 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
                     Ok((socket, next_frame)) => {
                         ws = Some(socket);
                         sent = next_frame;
+                        // The relay dropped a snapshot it hadn't all of.
+                        encoded.snapshot_sent = 0;
                         status.set(State::Streaming);
                         log::info!("spectate: resumed at frame {next_frame}");
                     }
@@ -413,6 +464,7 @@ const SILENCE_LIMIT: std::time::Duration = std::time::Duration::from_secs(25);
 fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) {
     match cmd {
         Some(Command::Inputs(i)) => encoded.push(i),
+        Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
         Some(Command::Finish { completed }) => *finish = Some(completed),
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
@@ -487,6 +539,17 @@ async fn session(
                 *sent += frames;
             }
         }
+        // A snapshot goes out a piece per pass, between the inputs, so
+        // a few megabytes never hold up a second of ticks.
+        if finish.is_none() {
+            if let Some(piece) = encoded.next_snapshot_piece() {
+                let len = piece.data.len();
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Snapshot(piece))).await {
+                    return Outcome::Lost(format!("send: {e}"));
+                }
+                encoded.snapshot_sent += len;
+            }
+        }
         if let Some(completed) = *finish {
             if let Err(e) = ws
                 .send(encode(proto::to_server::Which::End(proto::to_server::End { completed })))
@@ -523,6 +586,9 @@ async fn session(
         }
     }
 }
+
+/// Snapshot pieces, well under the relay's message limit.
+const SNAPSHOT_PIECE: usize = 512 * 1024;
 
 /// How long to wait for the relay to confirm the match's end.
 const END_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);

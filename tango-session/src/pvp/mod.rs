@@ -15,6 +15,7 @@
 
 mod driver;
 mod recording;
+pub mod snapshots;
 mod setup;
 mod supervisor;
 
@@ -267,6 +268,47 @@ pub trait SpectateSink: Send {
     /// The match is over. `completed` is the replay's policy: only a
     /// completed match gets its end-of-stream sentinel.
     fn finish(&mut self, completed: bool);
+    /// Where turn-start snapshots go, if this stream takes them: the
+    /// session then follows the match on a thread of its own and
+    /// hands each one there ([`snapshots`]). Asked once, at start.
+    fn snapshots(&mut self) -> Option<snapshots::SnapshotOut> {
+        None
+    }
+}
+
+/// A stream that also gets snapshots: every tick goes to the stream and
+/// to the follower's rows.
+struct Followed {
+    inner: Box<dyn SpectateSink>,
+    rows: Arc<tango_match::ReplayInputs>,
+}
+
+impl SpectateSink for Followed {
+    fn start(&mut self, header: Vec<u8>, local_player_index: u8) {
+        self.inner.start(header, local_player_index);
+    }
+
+    fn push(&mut self, inputs: [tango_replay::stream::Input; 2]) {
+        self.inner.push(inputs);
+        // The rows the recording (and every viewer) gets: the replay's
+        // own vocabulary, widened back.
+        self.rows.extend([inputs.map(|i| tango_match::HostInput {
+            keys: i.keys as u32,
+            touch: i.touch.map(|(x, y)| (x as u16, y as u16)),
+        })]);
+    }
+
+    fn finish(&mut self, completed: bool) {
+        self.rows.finish();
+        self.inner.finish(completed);
+    }
+}
+
+impl Drop for Followed {
+    fn drop(&mut self) {
+        // However the match ended, the follower stops.
+        self.rows.finish();
+    }
 }
 
 impl PvpSession {

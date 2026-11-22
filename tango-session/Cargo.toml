@@ -20,6 +20,8 @@ tango-match = { path = "../tango-match" }
 tango-net-protocol = { path = "../tango-net-protocol" }
 tango-replay = { path = "../tango-replay" }
 thiserror.workspace = true
+# Spectators' turn-start snapshots (pvp/snapshots.rs).
+zstd.workspace = true
 # Runtime-neutral synchronization and futures macros only.
 tokio = { workspace = true, features = ["sync", "macros"] }
 tokio-util = { workspace = true, features = ["rt"] }

@@ -6431,6 +6431,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "web-time",
+ "zstd",
 ]
 
 [[package]]

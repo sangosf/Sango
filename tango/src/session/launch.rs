@@ -364,6 +364,12 @@ impl pvp::SpectateSink for SpectateFeed {
     fn finish(&mut self, completed: bool) {
         self.0.finish(completed);
     }
+
+    /// Turn-start snapshots go to spectators too.
+    fn snapshots(&mut self) -> Option<pvp::snapshots::SnapshotOut> {
+        let sender = self.0.snapshot_sender();
+        Some(Box::new(move |frame, bytes| sender.send(frame, bytes)))
+    }
 }
 
 /// Boot an exact selection from its saved file, independently of editor state.

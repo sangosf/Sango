@@ -103,7 +103,41 @@ impl PvpSession {
         let spectate = match (spectate, header) {
             (Some(mut sink), Some(header)) => {
                 sink.start(header, local_player_index);
-                Some(sink)
+                // Turn-start snapshots, when the stream takes them: a
+                // follower replays the confirmed ticks on its own thread.
+                match sink.snapshots() {
+                    Some(out) => {
+                        let (roms, saves) = if local_player_index == 0 {
+                            (
+                                [local_rom.as_ref().clone(), remote_rom.as_ref().clone()],
+                                [local_sram.clone(), remote_sram.clone()],
+                            )
+                        } else {
+                            (
+                                [remote_rom.as_ref().clone(), local_rom.as_ref().clone()],
+                                [remote_sram.clone(), local_sram.clone()],
+                            )
+                        };
+                        let rows = super::snapshots::spawn(
+                            super::snapshots::FollowConfig {
+                                backend: local_game.pvp,
+                                roms,
+                                saves,
+                                rng_seed: pre_match.terms.rng_seed,
+                                rtc: rtc_time,
+                                match_type: pre_match.terms.match_type,
+                                local_player: local_player_index as usize,
+                                peer_rom: tango_match::PeerRom {
+                                    code: *remote_game.rom_code,
+                                    revision: remote_game.revision,
+                                },
+                            },
+                            out,
+                        );
+                        Some(Box::new(super::Followed { inner: sink, rows }) as Box<dyn super::SpectateSink>)
+                    }
+                    None => Some(sink),
+                }
             }
             _ => None,
         };
