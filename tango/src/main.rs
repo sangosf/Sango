@@ -82,7 +82,14 @@ pub fn main() {
     // fast without spawning a child. The parsed value is
     // re-derived in the child via `std::env::args` so we don't
     // have to serialize it through the supervisor boundary.
-    let _args = <Args as clap::Parser>::parse();
+    let args = <Args as clap::Parser>::parse();
+    // A clicked sango:// link while Sango is already open goes to that
+    // one; this one is done.
+    if let Some(code) = args.link.as_deref().and_then(spectate_link::parse) {
+        if spectate_link::hand_to_running(&code) {
+            return;
+        }
+    }
     // Parent / supervisor — set up the log file, spawn the
     // child, and surface an rfd dialog on non-zero child exit.
     match platform::crash::supervisor::run() {

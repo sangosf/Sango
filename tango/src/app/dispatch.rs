@@ -153,6 +153,16 @@ impl App {
                 self.resend_settings_if_lobby()
             }
             Message::LiveTick => self.live_tick(),
+            Message::OpenSpectateLink(code) => {
+                self.spectate.open_link(&code);
+                self.tab = Tab::Spectate;
+                // Not over a match being played or watched.
+                if self.session.is_active() || self.pending_watch.is_some() {
+                    return iced::Task::none();
+                }
+                let task = self.start_watch(code, String::new());
+                iced::Task::batch([task, self.refresh_live_list()])
+            }
             Message::SpectateList(result) => {
                 self.take_live_list(result);
                 iced::Task::none()

@@ -28,6 +28,96 @@ pub fn parse(input: &str) -> Option<String> {
     well_formed.then_some(code)
 }
 
+/// The pipe a running Sango takes links on, one per user, so a link
+/// clicked while Sango is open goes to it instead of starting another.
+#[cfg(target_os = "windows")]
+fn pipe_name() -> String {
+    // Tests use a pipe of their own, so a running Sango doesn't take
+    // their links.
+    if let Ok(name) = std::env::var("SANGO_LINK_PIPE") {
+        return name;
+    }
+    let user: String = std::env::var("USERNAME")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    format!(r"\\.\pipe\sango-spectate-link-{user}")
+}
+
+/// Give `code` to a Sango that is already running, if there is one.
+/// `true`: it took it, and this one has nothing left to do.
+pub fn hand_to_running(code: &str) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::Write as _;
+        if let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(pipe_name()) {
+            return pipe.write_all(format!("{code}\n").as_bytes()).is_ok();
+        }
+    }
+    let _ = code;
+    false
+}
+
+/// The links handed over by Sangos started after this one
+/// ([`hand_to_running`]), as spectate codes. Only the first Sango
+/// running takes them; for any other this never yields.
+pub fn incoming() -> iced::Subscription<String> {
+    iced::Subscription::run(listen)
+}
+
+fn listen() -> impl futures::Stream<Item = String> {
+    iced::stream::channel(8, |mut out: futures::channel::mpsc::Sender<String>| async move {
+        #[cfg(target_os = "windows")]
+        {
+            use futures::SinkExt as _;
+            use tokio::io::AsyncReadExt as _;
+            use tokio::net::windows::named_pipe::ServerOptions;
+            let name = pipe_name();
+            let mut server = match ServerOptions::new().first_pipe_instance(true).create(&name) {
+                Ok(s) => s,
+                Err(e) => {
+                    // Another Sango is the one taking links.
+                    log::info!("not taking sango:// links here: {e}");
+                    return std::future::pending().await;
+                }
+            };
+            loop {
+                if server.connect().await.is_err() {
+                    continue;
+                }
+                let mut connected = server;
+                server = match ServerOptions::new().create(&name) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        log::warn!("sango:// link pipe: {e}");
+                        return std::future::pending().await;
+                    }
+                };
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 256];
+                while buf.len() < 1024 {
+                    match connected.read(&mut chunk).await {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                    }
+                    if buf.contains(&b'\n') {
+                        break;
+                    }
+                }
+                if let Some(code) = parse(&String::from_utf8_lossy(&buf)) {
+                    let _ = out.send(code).await;
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = &mut out;
+            std::future::pending::<()>().await;
+        }
+    })
+}
+
 /// Make this Sango the handler of `sango://` links for the current user
 /// (`HKCU\Software\Classes\sango`), unless a handler is registered whose
 /// program still exists (the installer's, or an earlier run's). Windows
@@ -162,6 +252,33 @@ mod tests {
     use super::*;
 
     const CODE: &str = "abcdefghijklmnopqrstuvwxyz";
+
+    /// A link handed over by a second Sango reaches the first one's
+    /// listener; with nobody listening, the hand-over says so.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_link_reaches_the_running_sango() {
+        use futures::StreamExt as _;
+        std::env::set_var("SANGO_LINK_PIPE", r"\\.\pipe\sango-spectate-link-test");
+        assert!(!hand_to_running(CODE), "nobody is listening yet");
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let got = rt.block_on(async {
+            let mut links = Box::pin(listen());
+            // Let the listener open the pipe.
+            let sender = tokio::spawn(async {
+                for _ in 0..50 {
+                    if tokio::task::spawn_blocking(|| hand_to_running(CODE)).await.unwrap() {
+                        return true;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                false
+            });
+            let got = tokio::time::timeout(std::time::Duration::from_secs(5), links.next()).await;
+            (sender.await.unwrap(), got.ok().flatten())
+        });
+        assert_eq!(got, (true, Some(CODE.to_string())));
+    }
 
     #[test]
     fn a_link_round_trips() {

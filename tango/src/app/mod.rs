@@ -304,7 +304,12 @@ impl App {
         };
         app.refresh_loaded();
         let scan = app.boot_scan();
-        (app, scan)
+        // Started by a clicked sango:// link: watch that match.
+        let watch = match init_spectate_code {
+            Some(code) => app.start_watch(code, String::new()),
+            None => iced::Task::none(),
+        };
+        (app, iced::Task::batch([scan, watch]))
     }
 
     /// Queue `self.config` for persistence on the background writer —
@@ -361,6 +366,8 @@ impl App {
             iced::time::every(std::time::Duration::from_secs(1)).map(|_| Message::DiscordTick),
             // Window events drive the geometry-persistence loop.
             iced::window::events().map(|(id, ev)| Message::Window(id, ev)),
+            // sango:// links handed over by a Sango started after this one.
+            crate::spectate_link::incoming().map(Message::OpenSpectateLink),
         ];
         // Spectating: a joining watch opens its session, and a new live
         // session catches up to the live edge, off this tick.

@@ -61,6 +61,8 @@ pub enum Message {
     DebugIgnoreLimits(bool),
     Play(tabs::play::Message),
     Spectate(tabs::spectate::Message),
+    /// A sango:// link clicked while this Sango is open: watch that match.
+    OpenSpectateLink(String),
     /// Spectating's 250 ms tick: open a joined match's session, bring a
     /// new live session up to the live edge.
     LiveTick,
