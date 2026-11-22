@@ -569,6 +569,53 @@ fn status_divider<'a>() -> Element<'a, Message> {
     .into()
 }
 
+/// The live spectating stream, when this side streams the match: a
+/// broadcast mark with the viewer count while live, or a word for what
+/// it is doing otherwise. Small on purpose: the stream is a courtesy to
+/// the audience, never part of the match.
+fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &tango_spectate::Status) -> Element<'a, Message> {
+    use tango_spectate::State;
+    let (label, tip, style): (String, String, fn(&iced::Theme) -> iced::widget::text::Style) = match status.state() {
+        State::Connecting => (
+            t!(lang, "session-spectate-connecting"),
+            t!(lang, "session-spectate-connecting-tip"),
+            widgets::muted_text_style,
+        ),
+        State::Streaming => (
+            status.viewers().to_string(),
+            t!(lang, "session-spectate-streaming-tip", viewers = status.viewers()),
+            widgets::success_text_style,
+        ),
+        State::Reconnecting => (
+            t!(lang, "session-spectate-reconnecting"),
+            t!(lang, "session-spectate-reconnecting-tip"),
+            widgets::muted_text_style,
+        ),
+        State::Ended => (
+            t!(lang, "session-spectate-ended"),
+            t!(lang, "session-spectate-ended-tip"),
+            widgets::muted_text_style,
+        ),
+        State::Stopped => (
+            t!(lang, "session-spectate-stopped"),
+            status
+                .error()
+                .map(|e| t!(lang, "session-spectate-stopped-tip-error", error = e))
+                .unwrap_or_else(|| t!(lang, "session-spectate-stopped-tip")),
+            widgets::danger_text_style,
+        ),
+    };
+    let chip = row![
+        Icon::Radio.widget().size(14.0).style(style),
+        text(label).size(TEXT_CAPTION).style(style),
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    iced::widget::tooltip(chip, widgets::tooltip_bubble(tip), iced::widget::tooltip::Position::Top)
+        .gap(5)
+        .into()
+}
+
 /// Resting frame-delay control: current value and disclosure chevron only. The
 /// full slider is intentionally out of the bar until requested.
 fn frame_delay_chip<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession, open: bool) -> Element<'a, Message> {
@@ -606,10 +653,17 @@ pub(super) fn telemetry_panel<'a>(
     pvp: &'a PvpSession,
     state: &'a State,
 ) -> Element<'a, Message> {
+    let spectate = state
+        .pvp_panes
+        .as_ref()
+        .and_then(|p| p.spectate.as_deref())
+        .map(|s| spectate_chip(lang, s));
+    let bar = row![players_header(lang, pvp)]
+        .push_maybe(spectate)
+        .push(status_divider())
+        .push(telemetry_content(lang, &state.metric_history));
     let bar = row![
-        players_header(lang, pvp),
-        status_divider(),
-        telemetry_content(lang, &state.metric_history),
+        bar,
         status_divider(),
         frame_delay_chip(lang, pvp, state.frame_delay_control.shown()),
     ]

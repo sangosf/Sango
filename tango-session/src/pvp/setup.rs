@@ -1,7 +1,7 @@
 //! Assemble a session's shared state, transport, drivers, and recording.
 
 use super::driver::{BootPieces, DriveContext};
-use super::recording::build_replay_writer;
+use super::recording::{build_replay_writer, replay_header};
 use super::supervisor::{spawn_primed_announcer, spawn_supervisor, SupervisorContext};
 use super::{EndState, Metrics, PvpBoot, PvpSession, PvpSessionArgs, Seat, TpsCounter};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -39,6 +39,7 @@ impl PvpSession {
             replays,
             stats_sink,
             sample_rate,
+            spectate,
         } = args;
         let Seat {
             game: local_game,
@@ -69,27 +70,42 @@ impl PvpSession {
         // replay metadata so playback re-primes to the identical state.
         let rtc_time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(pre_match.terms.match_ts);
 
-        // Replay writer. Failing to open it shouldn't kill the
-        // match — log and continue without recording.
-        let (replay_writer, replay_path) = match replays {
-            None => (None, None),
-            Some(store) => {
-                match build_replay_writer(
-                    store,
-                    &pre_match,
-                    local_game,
-                    remote_game,
-                    local_player_index,
-                    &local_sram,
-                    &remote_sram,
-                ) {
-                    Ok((writer, path)) => (Some(writer), Some(path)),
-                    Err(e) => {
-                        log::warn!("pvp: replay writer open failed: {e}");
-                        (None, None)
-                    }
-                }
+        // The recording's header, shared by the replay file and the
+        // live spectating stream. Failing to build it (or to open the
+        // replay) shouldn't kill the match — log and continue without
+        // recording or streaming.
+        let header = match replay_header(
+            &pre_match,
+            local_game,
+            remote_game,
+            local_player_index,
+            &local_sram,
+            &remote_sram,
+        ) {
+            Ok(header) => Some(header),
+            Err(e) => {
+                log::warn!("pvp: replay header failed: {e}");
+                None
             }
+        };
+        let (replay_writer, replay_path) = match (replays, header.as_deref()) {
+            (Some(store), Some(header)) => match build_replay_writer(store, &pre_match, local_player_index, header) {
+                Ok((writer, path)) => (Some(writer), Some(path)),
+                Err(e) => {
+                    log::warn!("pvp: replay writer open failed: {e}");
+                    (None, None)
+                }
+            },
+            _ => (None, None),
+        };
+        // The live spectating stream starts with the same header; its
+        // inputs follow from the drive loop, beside the replay's.
+        let spectate = match (spectate, header) {
+            (Some(mut sink), Some(header)) => {
+                sink.start(header, local_player_index);
+                Some(sink)
+            }
+            _ => None,
         };
 
         // Assemble the peer link from the lobby handoff — this awaits the
@@ -193,6 +209,7 @@ impl PvpSession {
             sender,
             in_match: in_match.clone(),
             replay_writer,
+            spectate,
             stats: stats.clone(),
             stats_key: replay_path.clone(),
             stats_sink,

@@ -40,6 +40,8 @@ pub(super) struct DriveContext {
     pub(super) sender: tango_net::PvpSender,
     pub(super) in_match: tango_net::InMatchTx,
     pub(super) replay_writer: Option<tango_replay::Writer>,
+    /// The live spectating stream, fed the same confirmed ticks.
+    pub(super) spectate: Option<Box<dyn super::SpectateSink>>,
     pub(super) stats: Arc<Mutex<tango_match::analysis::StatsBuilder>>,
     /// Recording identity and the host's optional statistics destination.
     pub(super) stats_key: Option<std::path::PathBuf>,
@@ -468,6 +470,11 @@ impl PvpDriver {
                 }
             }
         }
+        if let Some(s) = self.ctx.spectate.as_mut() {
+            for inputs in &confirmed_inputs {
+                s.push(inputs.map(replay_input_of));
+            }
+        }
         if !samples.is_empty() || !events.is_empty() {
             self.ctx.fold_confirmed_telemetry(samples, events);
         }
@@ -591,6 +598,9 @@ impl PvpDriver {
     /// [`crate::Drive::finish`], which is why a host must wind a driver
     /// down rather than drop it.
     pub fn finish(mut self) {
+        if let Some(mut s) = self.ctx.spectate.take() {
+            s.finish(self.ctx.completed.load(Ordering::Acquire));
+        }
         // Finalize (write the EOR sentinel) only if the match completed
         // — same policy as the trap engine, so an aborted match leaves
         // a truncated-but-parseable recording.

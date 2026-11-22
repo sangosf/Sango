@@ -245,6 +245,28 @@ pub struct PvpSessionArgs<'a> {
     pub stats_sink: Option<Arc<dyn crate::stats::StatsSink>>,
     /// The host output rate the session's audio stream resamples to.
     pub sample_rate: u32,
+    /// Where to stream the match live to spectators, or `None` not to.
+    pub spectate: Option<Box<dyn SpectateSink>>,
+}
+
+/// A live spectating stream of the match. The session hands it the
+/// recording's header once, then every confirmed tick exactly as the
+/// replay writer gets it, then the end, so what a viewer receives
+/// rebuilds into the match's own replay file byte for byte.
+///
+/// Every call comes from the drive thread, inside the netplay tick, so
+/// an implementation must not block or fail: it queues and returns,
+/// and does its networking elsewhere. Nothing it does can affect the
+/// match.
+pub trait SpectateSink: Send {
+    /// The recording's header ([`tango_replay::encode_header`]), once,
+    /// before any input, and which player this side is (P1 = 0).
+    fn start(&mut self, header: Vec<u8>, local_player_index: u8);
+    /// One confirmed tick's inputs, in absolute player order.
+    fn push(&mut self, inputs: [tango_replay::stream::Input; 2]);
+    /// The match is over. `completed` is the replay's policy: only a
+    /// completed match gets its end-of-stream sentinel.
+    fn finish(&mut self, completed: bool);
 }
 
 impl PvpSession {

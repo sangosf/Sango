@@ -58,7 +58,7 @@ const P1_TOUCH_DOWN: u8 = 1 << 3;
 const P1_TOUCH_REPEAT: u8 = 1 << 2;
 /// Set on every record tag so none collides with [`END_OF_STREAM`].
 const SENTINEL: u8 = 1 << 0;
-const END_OF_STREAM: u8 = 0x00;
+pub const END_OF_STREAM: u8 = 0x00;
 
 /// Explicit keys high byte: the keys' top 5 bits — the pad's high
 /// nibble and, above it, the DS's mic bit, which was one of this byte's
@@ -177,6 +177,12 @@ impl<W: std::io::Write> Writer<W> {
         }
         record[0] = tag;
         self.w.write_all(&record[..len])
+    }
+
+    /// The sink, for taking out what has been encoded so far (a live
+    /// stream encodes into a `Vec` and ships it in batches).
+    pub fn get_mut(&mut self) -> &mut W {
+        &mut self.w
     }
 
     /// Write the end-of-stream sentinel, flush, and hand back the sink.

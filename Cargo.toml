@@ -15,6 +15,7 @@ members = [
     "tango-replay",
     "tango-replay-renderer",
     "tango-session",
+    "tango-spectate",
     "tango-ui",
 ]
 # The per-game `tango-gamesupport-*` crates auto-join this workspace as
@@ -35,6 +36,7 @@ default-members = [
     "tango-replay",
     "tango-replay-renderer",
     "tango-session",
+    "tango-spectate",
     "tango-ui",
 ]
 # Shared external dependency versions. Members inherit these and enable

@@ -26,22 +26,16 @@ pub struct Recording {
     pub key: std::path::PathBuf,
 }
 
-/// Open the replay file + write its metadata frame, returning the writer
-/// along with the path it records to (surfaced on the session so the
-/// post-match results screen can offer playback). Everything the metadata
-/// needs lives on `pre_match` (settings, seed, match clock, link code).
+/// Open the replay file and write `header` (from [`replay_header`]),
+/// returning the writer along with the path it records to (surfaced on
+/// the session so the post-match results screen can offer playback).
 /// Name format mirrors the legacy app:
 /// `YYYYMMDDhhmmss-<link_code>-<compat>-vs-<opponent>-p<idx>`.
 pub(super) fn build_replay_writer(
     store: &dyn ReplayStore,
     pre_match: &crate::pvp::PreMatchData,
-    // The sides' game impls, for each family's replay compatibility
-    // version — the settings on `pre_match` only carry names.
-    local_game: &'static tango_gamesupport::Game,
-    remote_game: &'static tango_gamesupport::Game,
     local_player_index: u8,
-    local_sram: &[u8],
-    remote_sram: &[u8],
+    header: &[u8],
 ) -> Result<(tango_replay::Writer, std::path::PathBuf), crate::Error> {
     let link_code = &pre_match.terms.link_code;
     let local_settings = &pre_match.terms.local_settings;
@@ -50,10 +44,6 @@ pub(super) fn build_replay_writer(
         .game_info
         .as_ref()
         .ok_or(crate::Error::MissingGameInfo { side: "local" })?;
-    let remote_gi = remote_settings
-        .game_info
-        .as_ref()
-        .ok_or(crate::Error::MissingGameInfo { side: "remote" })?;
     let netplay_compat = local_gi
         .patch
         .as_ref()
@@ -71,6 +61,36 @@ pub(super) fn build_replay_writer(
     );
     let safe_name: String = raw_name.chars().filter(|c| !"/\\?%*:|\"<>. ".contains(*c)).collect();
     let Recording { sink, key } = store.create(&safe_name)?;
+    let writer = tango_replay::Writer::with_header(sink, header)?;
+    Ok((writer, key))
+}
+
+/// The match's recording header: framing, metadata, seed and both
+/// saves, encoded once and shared by the replay file and a live
+/// spectating stream, which therefore begin with the same bytes.
+/// Everything the metadata needs lives on `pre_match` (settings, seed,
+/// match clock, link code).
+pub(super) fn replay_header(
+    pre_match: &crate::pvp::PreMatchData,
+    // The sides' game impls, for each family's replay compatibility
+    // version — the settings on `pre_match` only carry names.
+    local_game: &'static tango_gamesupport::Game,
+    remote_game: &'static tango_gamesupport::Game,
+    local_player_index: u8,
+    local_sram: &[u8],
+    remote_sram: &[u8],
+) -> Result<Vec<u8>, crate::Error> {
+    let link_code = &pre_match.terms.link_code;
+    let local_settings = &pre_match.terms.local_settings;
+    let remote_settings = &pre_match.terms.remote_settings;
+    let local_gi = local_settings
+        .game_info
+        .as_ref()
+        .ok_or(crate::Error::MissingGameInfo { side: "local" })?;
+    let remote_gi = remote_settings
+        .game_info
+        .as_ref()
+        .ok_or(crate::Error::MissingGameInfo { side: "remote" })?;
 
     let local_side = Some(tango_replay::metadata::Side {
         nickname: local_settings.nickname.clone(),
@@ -131,12 +151,11 @@ pub(super) fn build_replay_writer(
     } else {
         (remote_side, local_side, [remote_sram, local_sram])
     };
-    let writer = tango_replay::Writer::new(
-        sink,
+    let header = tango_replay::encode_header(
         // SIO-engine stream: one continuous run of pair ticks.
         tango_replay::VERSION,
         local_player_index,
-        tango_replay::Metadata {
+        &tango_replay::Metadata {
             // The negotiated match clock, not the local wall clock: both
             // cores' cart RTC is pinned to this instant, and playback
             // re-primes pinned to `metadata.ts`, so recording the same
@@ -152,5 +171,5 @@ pub(super) fn build_replay_writer(
         pre_match.terms.rng_seed,
         [srams[0], srams[1]],
     )?;
-    Ok((writer, key))
+    Ok(header)
 }

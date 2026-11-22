@@ -222,30 +222,53 @@ impl Replay {
     }
 }
 
+/// Everything a recording holds before its first input record, as
+/// bytes: the framing, metadata, seed and both saves. What
+/// [`Writer::new`] writes first, and what a live spectating stream
+/// sends as its start data, so a viewer's copy of the match begins
+/// byte for byte like the recording. Arguments as [`Writer::new`].
+pub fn encode_header(
+    version: u8,
+    local_player_index: u8,
+    metadata: &Metadata,
+    rng_seed: [u8; 16],
+    srams: [&[u8]; 2],
+) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    out.write_all(HEADER)?;
+    out.write_u8(version)?;
+    out.write_u8(local_player_index)?;
+    let raw_metadata = metadata.encode_to_vec();
+    out.write_u32::<byteorder::LittleEndian>(raw_metadata.len() as u32)?;
+    out.write_all(&raw_metadata[..])?;
+    out.write_all(&rng_seed)?;
+    for sram in srams {
+        write_zstd_frame(&mut out, sram)?;
+    }
+    Ok(out)
+}
+
 impl Writer {
     /// `version` is the container schema to stamp — [`VERSION`] is
     /// the only one readers accept. Arguments follow the file layout;
     /// `metadata` sides and `srams` are in absolute player order.
     pub fn new(
-        mut writer: impl Write + Send + 'static,
+        writer: impl Write + Send + 'static,
         version: u8,
         local_player_index: u8,
         metadata: Metadata,
         rng_seed: [u8; 16],
         srams: [&[u8]; 2],
     ) -> std::io::Result<Self> {
-        writer.write_all(HEADER)?;
-        writer.write_u8(version)?;
-        writer.write_u8(local_player_index)?;
-        let raw_metadata = metadata.encode_to_vec();
-        writer.write_u32::<byteorder::LittleEndian>(raw_metadata.len() as u32)?;
-        writer.write_all(&raw_metadata[..])?;
+        let header = encode_header(version, local_player_index, &metadata, rng_seed, srams)?;
+        Self::with_header(writer, &header)
+    }
 
+    /// A recording that starts with `header`, already encoded by
+    /// [`encode_header`].
+    pub fn with_header(writer: impl Write + Send + 'static, header: &[u8]) -> std::io::Result<Self> {
         let mut writer = Box::new(writer) as Box<dyn Write + Send>;
-        writer.write_all(&rng_seed)?;
-        for sram in srams {
-            write_zstd_frame(&mut *writer, sram)?;
-        }
+        writer.write_all(header)?;
         writer.flush()?;
         Ok(Writer {
             stream: stream::Writer::new(writer),
@@ -362,6 +385,30 @@ mod tests {
         assert_eq!(replay.local_side().unwrap().nickname, "bob");
         assert_eq!(replay.remote_side().unwrap().nickname, "alice");
         assert_eq!(replay.local_side().unwrap().game_info.as_ref().unwrap().sim_version, 7);
+    }
+
+    /// What a live spectating stream sends: the header from
+    /// [`encode_header`], then each tick encoded by a stream writer of
+    /// its own, then the end sentinel. Must be the recording's bytes.
+    #[test]
+    fn header_plus_separately_encoded_inputs_is_the_recording() {
+        let recording = write_replay(0);
+        let replay = Replay::decode(&recording[..]).unwrap();
+        let mut live = encode_header(
+            VERSION,
+            0,
+            &replay.metadata,
+            replay.rng_seed,
+            [&replay.srams[0], &replay.srams[1]],
+        )
+        .unwrap();
+        let mut records = stream::Writer::new(Vec::new());
+        for &inputs in &replay.inputs {
+            records.push(inputs).unwrap();
+            live.append(records.get_mut());
+        }
+        live.push(stream::END_OF_STREAM);
+        assert_eq!(live, recording);
     }
 
     #[test]

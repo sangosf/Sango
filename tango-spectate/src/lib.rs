@@ -1,0 +1,357 @@
+//! Live spectating, the streaming side: sends a match to Sango's
+//! spectating relay (`sango-spectate-server`, protocol in its
+//! `proto/spectate.proto`) as it is played.
+//!
+//! The match's host side makes a [`Streamer`], hands it the recording's
+//! header once ([`Streamer::start`]), then every confirmed tick
+//! ([`Streamer::push`]), then the end ([`Streamer::finish`]). All three
+//! only queue: the networking runs on its own task, so nothing here can
+//! slow or stall the netplay tick, and a failure only stops the stream.
+//!
+//! The ticks are encoded with the replay's own stream codec into the
+//! same bytes the replay writer writes, and batched about once a second,
+//! so a viewer's copy (start data, then the inputs, then the sentinel
+//! when the match completed) is the replay file byte for byte.
+
+use futures::{SinkExt, StreamExt};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use tango_replay::stream::Input;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+/// The relay's protocol (`proto/spectate.proto`).
+pub mod proto {
+    include!(concat!(env!("OUT_DIR"), "/sango.spectate.rs"));
+}
+
+/// How often queued inputs go out.
+pub const BATCH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+/// Largest input message, well under the relay's message limit.
+const MAX_BATCH_BYTES: usize = 256 * 1024;
+/// How long the first connection may take before the stream gives up.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// What the stream is doing, for the host's UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum State {
+    /// Opening the connection and starting the match on the relay.
+    Connecting = 0,
+    /// Live: inputs are going out.
+    Streaming = 1,
+    /// The connection dropped; coming back with the resume token.
+    Reconnecting = 2,
+    /// The match is over and the relay was told.
+    Ended = 3,
+    /// The stream stopped early (no connection, refused, or lost).
+    Stopped = 4,
+}
+
+/// The stream's state and audience, shared with the UI.
+#[derive(Default)]
+pub struct Status {
+    state: AtomicU8,
+    viewers: AtomicU32,
+    /// The relay's id for the match, once it started.
+    match_id: Mutex<Option<String>>,
+    /// Why it stopped, when it did.
+    error: Mutex<Option<String>>,
+}
+
+impl Status {
+    pub fn state(&self) -> State {
+        match self.state.load(Ordering::Relaxed) {
+            0 => State::Connecting,
+            1 => State::Streaming,
+            2 => State::Reconnecting,
+            3 => State::Ended,
+            _ => State::Stopped,
+        }
+    }
+
+    pub fn viewers(&self) -> u32 {
+        self.viewers.load(Ordering::Relaxed)
+    }
+
+    pub fn match_id(&self) -> Option<String> {
+        self.match_id.lock().unwrap().clone()
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().unwrap().clone()
+    }
+
+    fn set(&self, state: State) {
+        self.state.store(state as u8, Ordering::Relaxed);
+    }
+
+    fn stop(&self, why: impl Into<String>) {
+        let why = why.into();
+        log::warn!("spectate: stream stopped: {why}");
+        *self.error.lock().unwrap() = Some(why);
+        self.set(State::Stopped);
+    }
+}
+
+/// Where and what to stream.
+pub struct Config {
+    /// The relay's address, e.g. `wss://spectate.f-00.xyz`.
+    pub endpoint: String,
+    /// Shown in the live list and to every viewer. `players` is local
+    /// first, then remote; [`Streamer::start`] seats them as P1 and P2.
+    pub info: proto::MatchInfo,
+    /// Viewer password; empty for none.
+    pub password: String,
+}
+
+enum Command {
+    Header {
+        header: Vec<u8>,
+        local_player_index: u8,
+    },
+    Inputs([Input; 2]),
+    Finish { completed: bool },
+    /// Tests: drop the connection as if the network had.
+    DropConnection,
+}
+
+/// One match's stream. See the crate docs.
+pub struct Streamer {
+    tx: tokio::sync::mpsc::UnboundedSender<Command>,
+    finished: bool,
+}
+
+impl Streamer {
+    /// Start streaming a match on `runtime`. Returns the streamer the
+    /// match feeds and the status the UI reads.
+    pub fn new(runtime: &tokio::runtime::Handle, config: Config) -> (Self, Arc<Status>) {
+        let status = Arc::new(Status::default());
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        runtime.spawn(run(config, rx, status.clone()));
+        (Self { tx, finished: false }, status)
+    }
+
+    /// The recording's header (`tango_replay::encode_header`), once,
+    /// before any input, and which player the local side is (P1 = 0).
+    pub fn start(&mut self, header: Vec<u8>, local_player_index: u8) {
+        let _ = self.tx.send(Command::Header {
+            header,
+            local_player_index,
+        });
+    }
+
+    /// One confirmed tick, in absolute player order.
+    pub fn push(&mut self, inputs: [Input; 2]) {
+        let _ = self.tx.send(Command::Inputs(inputs));
+    }
+
+    /// The match is over; `completed` as the replay's policy (only a
+    /// completed match gets the end-of-stream sentinel).
+    pub fn finish(&mut self, completed: bool) {
+        if !self.finished {
+            self.finished = true;
+            let _ = self.tx.send(Command::Finish { completed });
+        }
+    }
+
+    /// Tests: drop the relay connection as a network failure would.
+    pub fn drop_connection_for_test(&self) {
+        let _ = self.tx.send(Command::DropConnection);
+    }
+}
+
+impl Drop for Streamer {
+    /// A match torn down without [`finish`](Self::finish) still ends
+    /// its stream, rather than leaving viewers to the relay's timeouts.
+    fn drop(&mut self) {
+        self.finish(false);
+    }
+}
+
+/// Every tick encoded so far, as the replay writer would write it.
+struct Encoded {
+    codec: tango_replay::stream::Writer<Vec<u8>>,
+    bytes: Vec<u8>,
+    /// Where each frame's record starts in `bytes`.
+    starts: Vec<u32>,
+}
+
+impl Encoded {
+    fn new() -> Self {
+        Self {
+            codec: tango_replay::stream::Writer::new(Vec::new()),
+            bytes: Vec::new(),
+            starts: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, inputs: [Input; 2]) {
+        // Writing to a Vec can't fail.
+        let _ = self.codec.push(inputs);
+        self.starts.push(self.bytes.len() as u32);
+        self.bytes.append(self.codec.get_mut());
+    }
+
+    fn frames(&self) -> u32 {
+        self.starts.len() as u32
+    }
+
+    /// Input messages for frames `from..`, each at most
+    /// [`MAX_BATCH_BYTES`] (a frame is never split).
+    fn batches_from(&self, from: u32) -> Vec<proto::Inputs> {
+        let mut out = Vec::new();
+        let mut first = from;
+        while first < self.frames() {
+            let start = self.starts[first as usize] as usize;
+            let mut last = first + 1;
+            while last < self.frames() && self.starts[last as usize] as usize - start < MAX_BATCH_BYTES {
+                last += 1;
+            }
+            let end = self
+                .starts
+                .get(last as usize)
+                .map(|&s| s as usize)
+                .unwrap_or(self.bytes.len());
+            out.push(proto::Inputs {
+                first_frame: first,
+                frame_count: last - first,
+                data: self.bytes[start..end].to_vec(),
+            });
+            first = last;
+        }
+        out
+    }
+}
+
+type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+fn encode(which: proto::to_server::Which) -> WsMessage {
+    use prost::Message as _;
+    WsMessage::Binary(proto::ToServer { which: Some(which) }.encode_to_vec())
+}
+
+fn decode(msg: &WsMessage) -> Option<proto::from_server::Which> {
+    use prost::Message as _;
+    match msg {
+        WsMessage::Binary(b) => proto::FromServer::decode(&b[..]).ok()?.which,
+        _ => None,
+    }
+}
+
+fn host_url(endpoint: &str) -> String {
+    format!("{}/spectate/host", endpoint.trim_end_matches('/'))
+}
+
+/// Connect and start the match: the socket, the match id and the
+/// resume token.
+async fn open(config: &Config, header: &[u8]) -> Result<(Socket, String, String), String> {
+    let (mut ws, _) = tokio_tungstenite::connect_async(host_url(&config.endpoint))
+        .await
+        .map_err(|e| format!("connect: {e}"))?;
+    ws.send(encode(proto::to_server::Which::Start(proto::to_server::Start {
+        info: Some(config.info.clone()),
+        header: header.to_vec(),
+        password: config.password.clone(),
+    })))
+    .await
+    .map_err(|e| format!("send start: {e}"))?;
+    while let Some(msg) = ws.next().await {
+        let msg = msg.map_err(|e| format!("start: {e}"))?;
+        match decode(&msg) {
+            Some(proto::from_server::Which::Started(s)) => return Ok((ws, s.match_id, s.resume_token)),
+            Some(proto::from_server::Which::Refused(r)) => {
+                return Err(format!("refused: {:?}", proto::from_server::refused::Reason::try_from(r.reason)))
+            }
+            _ => {}
+        }
+    }
+    Err("closed before the match started".into())
+}
+
+async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Command>, status: Arc<Status>) {
+    status.set(State::Connecting);
+    let mut encoded = Encoded::new();
+    let mut finish: Option<bool> = None;
+
+    // The header comes first; anything queued behind it waits in `rx`.
+    let header = loop {
+        match rx.recv().await {
+            Some(Command::Header {
+                header,
+                local_player_index,
+            }) => {
+                if local_player_index == 1 {
+                    config.info.players.reverse();
+                }
+                break header;
+            }
+            Some(Command::Inputs(i)) => encoded.push(i),
+            Some(Command::DropConnection) => {}
+            Some(Command::Finish { .. }) | None => {
+                status.stop("the match ended before it started");
+                return;
+            }
+        }
+    };
+
+    let opened = tokio::time::timeout(CONNECT_TIMEOUT, open(&config, &header)).await;
+    let (mut ws, match_id, _token) = match opened {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => return status.stop(e),
+        Err(_) => return status.stop("timed out connecting"),
+    };
+    log::info!("spectate: streaming as match {match_id}");
+    *status.match_id.lock().unwrap() = Some(match_id);
+    status.set(State::Streaming);
+
+    let mut sent: u32 = 0;
+    let mut tick = tokio::time::interval(BATCH_INTERVAL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let mut due = false;
+        tokio::select! {
+            cmd = rx.recv(), if finish.is_none() => match cmd {
+                Some(Command::Inputs(i)) => encoded.push(i),
+                Some(Command::Header { .. }) => {}
+                Some(Command::Finish { completed }) => finish = Some(completed),
+                None => finish = Some(false),
+                Some(Command::DropConnection) => {
+                    let _ = ws.close(None).await;
+                    return status.stop("connection dropped");
+                }
+            },
+            _ = tick.tick() => due = true,
+            msg = ws.next() => match msg {
+                Some(Ok(msg)) => match decode(&msg) {
+                    Some(proto::from_server::Which::Viewers(v)) => status.viewers.store(v.count, Ordering::Relaxed),
+                    Some(proto::from_server::Which::Ended(e)) => {
+                        return status.stop(format!("the relay ended the match: {:?}", proto::from_server::ended::Reason::try_from(e.reason)));
+                    }
+                    Some(proto::from_server::Which::Refused(r)) => {
+                        return status.stop(format!("refused: {:?}", proto::from_server::refused::Reason::try_from(r.reason)));
+                    }
+                    _ => {}
+                },
+                Some(Err(e)) => return status.stop(format!("connection lost: {e}")),
+                None => return status.stop("connection closed"),
+            },
+        }
+        // Batches go out on the tick, and at once when the match ends.
+        if (due || finish.is_some()) && sent < encoded.frames() {
+            for batch in encoded.batches_from(sent) {
+                let frames = batch.frame_count;
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Inputs(batch))).await {
+                    return status.stop(format!("send: {e}"));
+                }
+                sent += frames;
+            }
+        }
+        if let Some(completed) = finish {
+            let _ = ws.send(encode(proto::to_server::Which::End(proto::to_server::End { completed }))).await;
+            let _ = ws.close(None).await;
+            status.set(State::Ended);
+            log::info!("spectate: match streamed, {} frames", encoded.frames());
+            return;
+        }
+    }
+}

@@ -155,6 +155,19 @@ lobby-reveal-mine = Reveal setup
 lobby-reveal-peer-on = Opponent is revealing their setup.
 lobby-reveal-self-on = You are revealing your setup.
 lobby-spectators = Spectators
+session-spectate-connecting = Connecting
+session-spectate-connecting-tip = Starting the live stream for spectators.
+session-spectate-streaming-tip = Streaming live: { $viewers ->
+    [one] 1 viewer
+   *[other] { $viewers } viewers
+    } watching.
+session-spectate-reconnecting = Reconnecting
+session-spectate-reconnecting-tip = The live stream lost its connection and is coming back. The match is not affected.
+session-spectate-ended = Ended
+session-spectate-ended-tip = The match was streamed to the end.
+session-spectate-stopped = Stopped
+session-spectate-stopped-tip = The live stream stopped. The match is not affected.
+session-spectate-stopped-tip-error = The live stream stopped ({ $error }). The match is not affected.
 lobby-spectators-allow = Allow
 lobby-spectators-card-tip = Allows spectators.
 lobby-spectators-both = Both players allow spectators: this match will be streamed live.

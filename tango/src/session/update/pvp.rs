@@ -70,6 +70,9 @@ pub struct PvpPanes {
     pub pane_widths: [f32; 2],
     /// The drawer edge currently being dragged, `None` at rest.
     pub pane_drag: Option<PaneDrag>,
+    /// The live spectating stream, when this side is streaming the
+    /// match: its state and audience for the telemetry bar.
+    pub spectate: Option<std::sync::Arc<tango_spectate::Status>>,
 }
 
 /// A setup drawer being sized by its inner edge. `anchor_x` is latched
@@ -118,6 +121,7 @@ impl PvpPanes {
         opponent_loaded: Option<crate::selection::LoadedSave>,
         opponent_build_warnings: Option<tango_gamesupport::OpaqueBuildWarnings>,
         widths: [f32; 2],
+        spectate: Option<std::sync::Arc<tango_spectate::Status>>,
     ) -> Self {
         Self {
             local_loaded: Some(local_loaded),
@@ -127,6 +131,7 @@ impl PvpPanes {
             build_warning_violations_expanded: false,
             pane_widths: widths.map(|w| w.clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)),
             pane_drag: None,
+            spectate,
         }
     }
 }

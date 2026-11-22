@@ -79,7 +79,11 @@ message ToServer {
   }
   // Host: the match is over. (A host socket that closes without End gets
   // a grace period to come back with `Resume`; after it the match ends.)
-  message End {}
+  message End {
+    // The match ran to its end (the host's replay gets its end-of-stream
+    // sentinel), rather than being abandoned.
+    bool completed = 1;
+  }
   // Host, first message on `/spectate/host?match=<id>` after its socket
   // dropped: the token from `Started`. The match goes on from where the
   // stored inputs end (`Resumed`).
@@ -156,6 +160,8 @@ message FromServer {
       REASON_HOST_RESUMED = 7;    // to an old host socket: a new one took over
     }
     Reason reason = 1;
+    // With REASON_HOST_ENDED: the host's End said the match completed.
+    bool completed = 2;
   }
   // The server refused a request. It closes the socket after this.
   message Refused {

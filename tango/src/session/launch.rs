@@ -146,6 +146,16 @@ pub async fn spawn_pvp(
     let opponent_loaded = (!pre_match.terms.remote_settings.blind_setup)
         .then(|| selection::editor(remote_game).load(prepared.remote.prepared));
     let local_loaded = selection::editor(local_game).load(prepared.local.prepared);
+    let (spectate, spectate_status) = match spectate_config(&config, &pre_match, local_game) {
+        Some(sc) => {
+            let (streamer, status) = tango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
+            (
+                Some(Box::new(SpectateFeed(streamer)) as Box<dyn pvp::SpectateSink>),
+                Some(status),
+            )
+        }
+        None => (None, None),
+    };
     let (session, boot, audio) = pvp::PvpSession::new(pvp::PvpSessionArgs {
         local,
         remote,
@@ -159,6 +169,7 @@ pub async fn spawn_pvp(
             replays_path: config.replays_path(),
         })),
         sample_rate: audio_binder.sample_rate(),
+        spectate,
     })
     .await?;
     // The drive thread boots the pair on its first tick — priming is
@@ -173,9 +184,91 @@ pub async fn spawn_pvp(
             opponent_loaded,
             opponent_build_warnings,
             config.pvp_setup_pane_widths,
+            spectate_status,
         )),
         ..Launch::new(runtime)
     })
+}
+
+/// The live spectating stream for this match, if there is to be one:
+/// both players allowed spectators, and this side is the offerer (the
+/// side that waited with the link code streams the match, with its own
+/// presets and password).
+fn spectate_config(
+    config: &config::Config,
+    pre_match: &crate::netplay::PreMatchData,
+    local_game: &'static tango_gamesupport::Game,
+) -> Option<tango_spectate::Config> {
+    use tango_net_protocol::control::SpectatorPreset;
+    use tango_spectate::proto;
+    let terms = &pre_match.terms;
+    let local = terms.local_settings.spectators;
+    if !terms.is_offerer || !local.allow || !terms.remote_settings.spectators.allow {
+        return None;
+    }
+    let game_info = terms.local_settings.game_info.as_ref()?;
+    // Local first; the streamer seats them by the player index the
+    // session hands it with the header.
+    let players = [
+        proto::Player {
+            name: terms.local_settings.nickname.clone(),
+        },
+        proto::Player {
+            name: terms.remote_settings.nickname.clone(),
+        },
+    ];
+    let preset = |p: SpectatorPreset| match p {
+        SpectatorPreset::ShowNothing => proto::Preset::ShowNothing,
+        SpectatorPreset::ShowHand => proto::Preset::ShowHand,
+        SpectatorPreset::ShowEverything => proto::Preset::ShowEverything,
+    } as i32;
+    // A legacy patch, then the shared Sango Mod and Patches, so a viewer
+    // can see what it would need.
+    let mut mods: Vec<proto::ModEntry> = game_info
+        .patch
+        .iter()
+        .map(|p| proto::ModEntry {
+            kind: proto::mod_entry::Kind::Patch as i32,
+            name: p.name.clone(),
+            version: p.version.to_string(),
+        })
+        .collect();
+    mods.extend(game_info.mods.iter().map(|p| proto::ModEntry {
+        kind: proto::mod_entry::Kind::Mod as i32,
+        name: p.name.clone(),
+        version: p.version.to_string(),
+    }));
+    Some(tango_spectate::Config {
+        endpoint: config.spectate_endpoint.clone(),
+        info: proto::MatchInfo {
+            game: game_info.family_and_variant.0.clone(),
+            // The variant number, as the replay metadata records it.
+            version: game_info.family_and_variant.1.to_string(),
+            players: players.into(),
+            mods,
+            sim_version: local_game.pvp.sim_version(),
+            public_preset: preset(local.public_preset),
+            password_preset: preset(local.password_preset),
+        },
+        password: config.spectate_password.clone(),
+    })
+}
+
+/// The session's [`pvp::SpectateSink`]: the streamer, which only queues.
+struct SpectateFeed(tango_spectate::Streamer);
+
+impl pvp::SpectateSink for SpectateFeed {
+    fn start(&mut self, header: Vec<u8>, local_player_index: u8) {
+        self.0.start(header, local_player_index);
+    }
+
+    fn push(&mut self, inputs: [tango_replay::stream::Input; 2]) {
+        self.0.push(inputs);
+    }
+
+    fn finish(&mut self, completed: bool) {
+        self.0.finish(completed);
+    }
 }
 
 /// Boot an exact selection from its saved file, independently of editor state.

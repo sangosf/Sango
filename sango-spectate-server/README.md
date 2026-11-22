@@ -47,7 +47,9 @@ characters, `a-z` and `2-9` without look-alikes.
    `SPECTATE_MAX_MESSAGE_KB` a message. A piece at offset 0 starts a new
    snapshot and drops an unfinished one. Only the latest finished
    snapshot is kept. Snapshots are never pushed to viewers (see below).
-4. `Ping` gets `Pong` and counts as activity. `End` ends the match. The
+4. `Ping` gets `Pong` and counts as activity. `End` ends the match
+   (`completed`: it ran to its end, so a viewer's rebuilt recording gets
+   the end-of-stream sentinel; viewers get it in `Ended.completed`). The
    host is sent `Viewers` whenever the number of joined viewers changes.
 5. If the host's socket closes without `End`, the room waits
    `SPECTATE_HOST_GRACE_SECONDS` (30 s) and viewers get

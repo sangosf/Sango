@@ -6122,6 +6122,7 @@ dependencies = [
  "tango-replay",
  "tango-replay-renderer",
  "tango-session",
+ "tango-spectate",
  "tango-ui",
  "thiserror 1.0.69",
  "tiny-skia",
@@ -6451,6 +6452,19 @@ dependencies = [
  "url",
  "urlencoding",
  "wasm-bindgen-futures",
+]
+
+[[package]]
+name = "tango-spectate"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "log",
+ "prost",
+ "prost-build",
+ "tango-replay",
+ "tokio",
+ "tokio-tungstenite 0.16.1",
 ]
 
 [[package]]

@@ -1,0 +1,247 @@
+//! End-to-end check of the streaming side against a running relay:
+//! streams a recorded match through the real [`tango_spectate::Streamer`]
+//! the way a live match feeds it (header, then one tick at a time from
+//! another thread at match pace, then the end), watches it with two
+//! viewers (one from the start, one joining halfway), rebuilds what each
+//! received into a recording and checks it equals the replay file byte
+//! for byte. Also times `push`, the only call the netplay tick makes.
+//!
+//!   stream_check <relay ws url> <replay>... [--speed N] [--drop-at F]
+//!
+//! `--speed` plays the ticks N times faster than 60 per second (default
+//! 4); `--drop-at F` drops the relay connection after tick F, as a
+//! network failure would (the stream must resume and still match).
+
+use futures::{SinkExt, StreamExt};
+use prost::Message as _;
+use tango_spectate::proto;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+
+struct Args {
+    relay: String,
+    replays: Vec<std::path::PathBuf>,
+    speed: f64,
+    drop_at: Option<u32>,
+}
+
+fn args() -> Args {
+    let mut it = std::env::args().skip(1);
+    let relay = it.next().expect("usage: stream_check <relay ws url> <replay>... [--speed N] [--drop-at F]");
+    let mut out = Args {
+        relay,
+        replays: Vec::new(),
+        speed: 4.0,
+        drop_at: None,
+    };
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--speed" => out.speed = it.next().unwrap().parse().unwrap(),
+            "--drop-at" => out.drop_at = Some(it.next().unwrap().parse().unwrap()),
+            _ => out.replays.push(a.into()),
+        }
+    }
+    out
+}
+
+/// What one viewer received, rebuilt.
+#[derive(Default)]
+struct Received {
+    header: Vec<u8>,
+    data: Vec<u8>,
+    frames: u32,
+    contiguous: bool,
+    completed: Option<bool>,
+    reconnecting_seen: bool,
+    back_seen: bool,
+}
+
+impl Received {
+    fn recording(&self) -> Vec<u8> {
+        let mut out = self.header.clone();
+        out.extend_from_slice(&self.data);
+        if self.completed == Some(true) {
+            out.push(tango_replay::stream::END_OF_STREAM);
+        }
+        out
+    }
+}
+
+async fn watch(relay: &str, match_id: &str) -> Received {
+    let url = format!("{}/spectate/watch?match={match_id}", relay.trim_end_matches('/'));
+    let (mut ws, _) = tokio_tungstenite::connect_async(url).await.expect("viewer connect");
+    let join = proto::ToServer {
+        which: Some(proto::to_server::Which::Join(proto::to_server::Join {
+            password: String::new(),
+            from_start: true,
+        })),
+    };
+    ws.send(WsMessage::Binary(join.encode_to_vec())).await.unwrap();
+    let mut got = Received {
+        contiguous: true,
+        ..Default::default()
+    };
+    while let Some(msg) = ws.next().await {
+        let Ok(WsMessage::Binary(b)) = msg else { continue };
+        let Some(which) = proto::FromServer::decode(&b[..]).unwrap().which else {
+            continue;
+        };
+        use proto::from_server::Which;
+        match which {
+            Which::Joined(j) => got.header = j.header,
+            Which::Inputs(i) => {
+                if i.first_frame != got.frames {
+                    got.contiguous = false;
+                }
+                got.frames = i.first_frame + i.frame_count;
+                got.data.extend_from_slice(&i.data);
+            }
+            Which::HostReconnecting(_) => got.reconnecting_seen = true,
+            Which::HostBack(_) => got.back_seen = true,
+            Which::Ended(e) => {
+                got.completed = Some(e.completed);
+                break;
+            }
+            Which::Refused(r) => panic!("viewer refused: {r:?}"),
+            _ => {}
+        }
+    }
+    got
+}
+
+fn main() {
+    let args = args();
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let mut failures = 0;
+    let mut check = |ok: bool, what: String| {
+        println!("{} {what}", if ok { "ok  " } else { "FAIL" });
+        if !ok {
+            failures += 1;
+        }
+    };
+
+    for path in &args.replays {
+        println!("\n-- {}", path.display());
+        let file = std::fs::read(path).unwrap();
+        let replay = match tango_replay::Replay::decode(&file[..]) {
+            Ok(r) => r,
+            Err(e) => {
+                println!("skip (can't decode: {e})");
+                continue;
+            }
+        };
+        let header = tango_replay::encode_header(
+            tango_replay::VERSION,
+            replay.local_player_index,
+            &replay.metadata,
+            replay.rng_seed,
+            [&replay.srams[0], &replay.srams[1]],
+        )
+        .unwrap();
+        check(
+            file.starts_with(&header),
+            format!(
+                "the header encodes to the file's first {} bytes ({} ticks, completed: {})",
+                header.len(),
+                replay.inputs.len(),
+                replay.is_complete
+            ),
+        );
+
+        let info = proto::MatchInfo {
+            game: "stream_check".into(),
+            players: vec![
+                proto::Player { name: "local".into() },
+                proto::Player { name: "remote".into() },
+            ],
+            ..Default::default()
+        };
+        let (mut streamer, status) = tango_spectate::Streamer::new(
+            rt.handle(),
+            tango_spectate::Config {
+                endpoint: args.relay.clone(),
+                info,
+                password: String::new(),
+            },
+        );
+
+        // The drive thread's side: header, then ticks at match pace.
+        let inputs = replay.inputs.clone();
+        let completed = replay.is_complete;
+        let tick = std::time::Duration::from_secs_f64(1.0 / (60.0 * args.speed));
+        let drop_at = args.drop_at;
+        let feeder = std::thread::spawn(move || {
+            streamer.start(header, replay.local_player_index);
+            let mut push_ns: Vec<u128> = Vec::with_capacity(inputs.len());
+            let started = std::time::Instant::now();
+            for (n, &i) in inputs.iter().enumerate() {
+                let due = started + tick * n as u32;
+                if let Some(wait) = due.checked_duration_since(std::time::Instant::now()) {
+                    std::thread::sleep(wait);
+                }
+                let t = std::time::Instant::now();
+                streamer.push(i);
+                push_ns.push(t.elapsed().as_nanos());
+                if drop_at == Some(n as u32) {
+                    streamer.drop_connection_for_test();
+                }
+            }
+            streamer.finish(completed);
+            push_ns
+        });
+
+        // Viewers: one from the start, one halfway.
+        let match_id = rt.block_on(async {
+            for _ in 0..200 {
+                if let Some(id) = status.match_id() {
+                    return id;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            panic!("the stream never started: {:?} {:?}", status.state(), status.error());
+        });
+        let early = rt.spawn({
+            let (relay, id) = (args.relay.clone(), match_id.clone());
+            async move { watch(&relay, &id).await }
+        });
+        let half = tick * (replay.inputs.len() as u32 / 2);
+        let late = rt.spawn({
+            let (relay, id) = (args.relay.clone(), match_id.clone());
+            async move {
+                tokio::time::sleep(half).await;
+                watch(&relay, &id).await
+            }
+        });
+        let push_ns = feeder.join().unwrap();
+        let (early, late) = rt.block_on(async { (early.await.unwrap(), late.await.unwrap()) });
+
+        for (who, got) in [("early viewer", &early), ("halfway viewer", &late)] {
+            check(
+                got.contiguous && got.frames as usize == replay.inputs.len(),
+                format!("{who}: {} frames, contiguous", got.frames),
+            );
+            check(got.completed == Some(completed), format!("{who}: told completed = {completed}"));
+            check(
+                got.recording() == file,
+                format!("{who}: rebuilt recording equals the replay file byte for byte ({} bytes)", file.len()),
+            );
+        }
+        if args.drop_at.is_some() {
+            check(early.reconnecting_seen && early.back_seen, "early viewer saw the host reconnect and come back".into());
+        }
+        check(
+            status.state() == tango_spectate::State::Ended,
+            format!("stream state at the end: {:?} {:?}", status.state(), status.error()),
+        );
+        let mut sorted = push_ns.clone();
+        sorted.sort_unstable();
+        let mean = push_ns.iter().sum::<u128>() as f64 / push_ns.len().max(1) as f64;
+        let p99 = sorted.get(sorted.len() * 99 / 100).copied().unwrap_or(0);
+        let max = sorted.last().copied().unwrap_or(0);
+        check(
+            p99 < 100_000,
+            format!("push() cost: mean {mean:.0} ns, p99 {p99} ns, max {max} ns (one tick is 16.7 ms)"),
+        );
+    }
+    println!("\n{}", if failures == 0 { "all passed".to_string() } else { format!("{failures} failed") });
+    std::process::exit(if failures == 0 { 0 } else { 1 });
+}

@@ -731,6 +731,7 @@ mod build_warning_tests {
             build_warning_violations_expanded: false,
             pane_widths: [320.0, 320.0],
             pane_drag: None,
+            spectate: None,
         });
 
         assert!(build_warning_overlay(&FALLBACK_LANG, &state).is_some());

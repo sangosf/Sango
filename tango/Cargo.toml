@@ -51,6 +51,7 @@ tango-match = { path = "../tango-match" }
 tango-replay = { path = "../tango-replay" }
 tango-replay-renderer = { path = "../tango-replay-renderer" }
 tango-session = { path = "../tango-session" }
+tango-spectate = { path = "../tango-spectate" }
 # Gamepad input. The crate is a facade over a gamepad-only SDL3 build
 # natively and the browser Gamepad API on wasm; all the backend glue and
 # the SDL subsystem trim live there, and tango sees only its

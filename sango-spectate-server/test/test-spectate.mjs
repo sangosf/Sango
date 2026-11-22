@@ -561,9 +561,20 @@ async function limits() {
   const d = new Host("10.2.0.2");
   check((await d.start())?.started != null, "another address can still start one");
 
-  // A host that ends its match.
-  a.send({ end: {} });
-  check((await a.next())?.ended?.reason === Ended.REASON_HOST_ENDED, "host sends End: it gets Ended (host ended)");
+  // A host that ends its match, completed; and one that ends it
+  // abandoned.
+  const av = new Viewer(a.matchId);
+  await av.join();
+  a.send({ end: { completed: true } });
+  const ae = await a.until("ended");
+  check(ae.msg?.ended?.reason === Ended.REASON_HOST_ENDED, "host sends End: it gets Ended (host ended)");
+  const ave = (await av.until("ended")).msg?.ended;
+  check(ave?.reason === Ended.REASON_HOST_ENDED && ave.completed === true, "End completed: the viewer is told the match completed");
+  const bv = new Viewer(b.matchId);
+  await bv.join();
+  b.send({ end: {} });
+  const bve = (await bv.until("ended")).msg?.ended;
+  check(bve?.reason === Ended.REASON_HOST_ENDED && !bve.completed, "End without completed: the viewer is told it didn't");
   await sleep(300);
   check(!(await live()).some((m) => m.matchId === a.matchId), "after End the match is gone from the list");
   b.close();

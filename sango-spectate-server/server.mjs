@@ -100,8 +100,8 @@ function refuse(ws, reason) {
   if (ws.readyState === ws.OPEN) ws.send(encode({ refused: { reason } }));
   ws.close(1000, "refused");
 }
-function sendEnded(ws, reason) {
-  if (ws.readyState === ws.OPEN) ws.send(encode({ ended: { reason } }));
+function sendEnded(ws, reason, completed = false) {
+  if (ws.readyState === ws.OPEN) ws.send(encode({ ended: { reason, completed } }));
   ws.close(1000, "ended");
 }
 
@@ -163,15 +163,15 @@ class Room {
     if (this.host) send(this.host, encode({ viewers: { count: this.joined().length } }));
   }
 
-  end(reason) {
+  end(reason, completed = false) {
     if (!rooms.has(this.id)) return;
     rooms.delete(this.id);
     totalBytes -= this.stored;
     this.stored = 0;
-    for (const v of this.viewers) sendEnded(v, reason);
+    for (const v of this.viewers) sendEnded(v, reason, completed);
     if (this.host) {
       this.host.state.active = false;
-      sendEnded(this.host, reason);
+      sendEnded(this.host, reason, completed);
     }
     this.viewers.clear();
     this.inputs = [];
@@ -189,7 +189,7 @@ class Room {
       case "snapshot":
         return this.hostSnapshot(msg.snapshot, size, now);
       case "end":
-        return this.end(EndReason.REASON_HOST_ENDED);
+        return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true);
       default:
         return this.end(EndReason.REASON_PROTOCOL_ERROR);
     }
