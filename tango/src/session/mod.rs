@@ -14,7 +14,7 @@ mod recording;
 mod results;
 mod runtime;
 mod stylus;
-pub use launch::{build_playback, spawn_pvp, spawn_singleplayer, spawn_training, Launch};
+pub use launch::{build_live_playback, build_playback, spawn_pvp, spawn_singleplayer, spawn_training, Launch};
 pub use runtime::PrefetchStatsFeed;
 
 pub mod scrubber;
@@ -48,6 +48,26 @@ use update::replay::Scrub;
 /// the length of a walk.
 const PRIME_WAIT_UI_TICK: std::time::Duration = std::time::Duration::from_millis(33);
 
+/// A live match being spectated: the watch feeding the replay player
+/// its ticks (dropped with the session, which ends the watch), what it
+/// says about the match, and whether playback has been brought up to
+/// the live edge yet.
+pub struct LiveWatch {
+    pub status: std::sync::Arc<tango_spectate::watch::WatchStatus>,
+    pub caught_up: bool,
+    _watch: tango_spectate::watch::Watch,
+}
+
+impl LiveWatch {
+    pub fn new(watch: tango_spectate::watch::Watch, status: std::sync::Arc<tango_spectate::watch::WatchStatus>) -> Self {
+        Self {
+            status,
+            caught_up: false,
+            _watch: watch,
+        }
+    }
+}
+
 /// Session presentation and one owned desktop runtime.
 pub struct State {
     active: Option<runtime::RunningSession>,
@@ -69,6 +89,8 @@ pub struct State {
     /// itself lives in the Replays tab, keyed by path). Set alongside
     /// `active` on watch, cleared on close.
     pub replay_path: Option<std::path::PathBuf>,
+    /// The live match this session is spectating, if it is one.
+    pub live: Option<LiveWatch>,
     /// Post-match results, `Some` from a PvP session's natural end until the
     /// user dismisses the results screen. Deliberately not cleared by
     /// [`close_session`](State::close_session): watching the recorded replay
@@ -195,6 +217,7 @@ impl Default for State {
             session_seq: 0,
             pvp_panes: None,
             replay_path: None,
+            live: None,
             results: None,
             opponent_panel: anim::Overlay::new(false),
             self_panel: anim::Overlay::new(false),
@@ -409,6 +432,7 @@ impl State {
         self.push_input(&config.input_mapping);
         self.pvp_panes = launch.pvp_panes;
         self.replay_path = launch.replay_path;
+        self.live = launch.live;
         if config.show_opponent_setup && self.pvp_panes.as_ref().is_some_and(|p| p.opponent_loaded.is_some()) {
             self.opponent_panel.open();
         }

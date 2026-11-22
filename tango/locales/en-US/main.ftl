@@ -553,6 +553,31 @@ spectate-show-hand = Show hand
 spectate-show-nothing = Show nothing
 spectate-watch = Watch a match
 spectate-watch-placeholder = Spectate link or code
-spectate-watch-tip = Paste a spectate link (sango://spectate/...) from a player.
-spectate-watch-soon = That is a spectate link. Watching from Sango comes in the next update.
+spectate-watch-tip = Paste a spectate link (sango://spectate/...) from a player, or pick a match from the list below.
+spectate-watch-ready = That is a spectate link. Press Watch.
+spectate-watch-button = Watch
+spectate-watch-joining = Joining the match...
+spectate-watch-failed = Can't watch this match: { $error }
+spectate-password-placeholder = Password (optional)
+spectate-password-tip = A player's spectator password lets you see more of that player's screens, as they allow.
+spectate-list = Public matches
+spectate-list-refresh = Refresh the list
+spectate-list-loading = Loading the list of matches...
+spectate-list-failed = Couldn't load the list of matches: { $error }
+spectate-list-empty = No public matches right now. Hidden matches can still be watched with their link.
+spectate-list-details = { $game } · { $minutes } min · { $viewers ->
+    [one] 1 spectator
+   *[other] { $viewers } spectators
+    }
+spectate-list-mods = Mods and Patches: { $mods }
+spectate-list-missing = You can't watch this match yet. Missing: { $missing }
+spectate-missing-game = { $game } (not in this Sango)
+spectate-missing-sim = a matching version of Sango for { $game }
+spectate-missing-rom = the { $game } ROM
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = Waiting for the match to continue...
+spectate-live-host-reconnecting = The player who sends this match lost their connection. Waiting for them to come back...
+spectate-live-reconnecting = Lost the connection. Reconnecting...
+spectate-live-ended = The match is over.
+spectate-live-failed = Spectating stopped: { $error }
 spectate-watch-not-a-code = That is not a spectate link.

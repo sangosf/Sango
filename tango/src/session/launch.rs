@@ -13,6 +13,7 @@ pub struct Launch {
     pub(super) runtime: RunningSession,
     pub(super) pvp_panes: Option<PvpPanes>,
     pub(super) replay_path: Option<std::path::PathBuf>,
+    pub(super) live: Option<super::LiveWatch>,
 }
 
 impl Launch {
@@ -21,6 +22,7 @@ impl Launch {
             runtime,
             pvp_panes: None,
             replay_path: None,
+            live: None,
         }
     }
 }
@@ -108,6 +110,70 @@ pub fn build_playback(
     );
     Ok(Launch {
         replay_path: Some(path.to_owned()),
+        ..Launch::new(runtime)
+    })
+}
+
+/// Spectate a live match: the replay player over a recording that keeps
+/// growing. `header` is the match's start data (the recording's
+/// header), `inputs` its ticks so far, which the watch keeps extending;
+/// the watch itself rides along with the session and ends with it.
+pub fn build_live_playback(
+    scanners: &Catalog,
+    config: &config::Config,
+    audio_binder: &audio::LateBinder,
+    header: &[u8],
+    inputs: std::sync::Arc<tango_match::ReplayInputs>,
+    live: super::LiveWatch,
+) -> anyhow::Result<Launch> {
+    let replay = tango_replay::Replay::decode(header)?;
+    let resolved = scanners.resolve_replay(crate::library::storage(), config, &replay.metadata)?;
+    let (session, workers, audio) = replay::ReplaySession::new_live(
+        resolved.games,
+        resolved.roms,
+        std::sync::Arc::new(replay),
+        inputs,
+        audio_binder.sample_rate(),
+        config.opponent_view != config::OpponentView::Off,
+    )?;
+    session.set_custom_screen_speedup(false);
+    // The playhead and the seek chase (which brings a new viewer up to
+    // the live edge); nothing runs ahead of a live match.
+    let (drive, seek, _prefetch) = workers.split();
+    let mut runtime = RunningSession::new(session, audio);
+    runtime.add_thread(
+        std::thread::Builder::new()
+            .name("sango-spectate-drive".to_owned())
+            .spawn(move || {
+                let mut pacer = Pacer::new();
+                let mut drive = drive;
+                loop {
+                    if drive.paused() {
+                        drive.wait_while_paused();
+                        pacer.resync();
+                        continue;
+                    }
+                    use tango_session::Drive as _;
+                    if !drive.tick() {
+                        break;
+                    }
+                    pacer.wait(drive.fps_target());
+                }
+                use tango_session::Drive as _;
+                drive.finish();
+            })?,
+    );
+    runtime.add_thread(
+        std::thread::Builder::new()
+            .name("sango-spectate-seek".to_owned())
+            .spawn(move || {
+                while seek.wait_for_request() {
+                    while seek.step(u32::MAX) {}
+                }
+            })?,
+    );
+    Ok(Launch {
+        live: Some(live),
         ..Launch::new(runtime)
     })
 }
@@ -223,10 +289,22 @@ fn spectate_config(
     } as i32;
     // Local first; the streamer seats players and passwords by the
     // player index the session hands it with the header.
-    let player = |s: &Settings| proto::Player {
-        name: s.nickname.clone(),
-        public_preset: preset(s.spectators.public_preset),
-        password_preset: preset(s.spectators.password_preset),
+    let player = |s: &Settings| {
+        let gi = s.game_info.as_ref();
+        let game = gi.and_then(|gi| tango_library::game::find_by_family_and_variant(&gi.family_and_variant.0, gi.family_and_variant.1));
+        proto::Player {
+            name: s.nickname.clone(),
+            public_preset: preset(s.spectators.public_preset),
+            password_preset: preset(s.spectators.password_preset),
+            game: gi.map(|gi| gi.family_and_variant.0.clone()).unwrap_or_default(),
+            variant: gi.map(|gi| gi.family_and_variant.1 as u32).unwrap_or_default(),
+            sim_version: gi.map(|gi| gi.sim_version).or(game.map(|g| g.pvp.sim_version())).unwrap_or_default(),
+            patch_name: gi.and_then(|gi| gi.patch.as_ref()).map(|p| p.name.clone()).unwrap_or_default(),
+            patch_version: gi
+                .and_then(|gi| gi.patch.as_ref())
+                .map(|p| p.version.to_string())
+                .unwrap_or_default(),
+        }
     };
     let password = |h: &PasswordHash| {
         if h.is_set() {

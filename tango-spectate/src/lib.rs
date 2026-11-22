@@ -29,6 +29,33 @@ pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/sango.spectate.rs"));
 }
 
+/// The relay's public list of matches (`GET /live`): listed matches
+/// only, oldest first. `endpoint` is the relay's websocket address
+/// (`wss://...`); the list is at the same host over HTTP(S).
+pub async fn live_list(endpoint: &str) -> Result<Vec<proto::LiveMatch>, String> {
+    use prost::Message as _;
+    let base = endpoint.trim().trim_end_matches('/');
+    let base = if let Some(rest) = base.strip_prefix("wss://") {
+        format!("https://{rest}")
+    } else if let Some(rest) = base.strip_prefix("ws://") {
+        format!("http://{rest}")
+    } else {
+        base.to_string()
+    };
+    let resp = reqwest::Client::new()
+        .get(format!("{base}/live"))
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("the server answered {}", resp.status()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?;
+    let list = proto::LiveList::decode(&bytes[..]).map_err(|e| e.to_string())?;
+    Ok(list.matches)
+}
+
 /// How often queued inputs go out.
 pub const BATCH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 /// Largest input message, well under the relay's message limit.

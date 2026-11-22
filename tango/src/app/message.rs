@@ -61,6 +61,11 @@ pub enum Message {
     DebugIgnoreLimits(bool),
     Play(tabs::play::Message),
     Spectate(tabs::spectate::Message),
+    /// Spectating's 250 ms tick: open a joined match's session, bring a
+    /// new live session up to the live edge.
+    LiveTick,
+    /// The public list of matches arrived (or couldn't be fetched).
+    SpectateList(Result<Vec<tango_spectate::proto::LiveMatch>, String>),
     Patches(tabs::patches::Message),
     Replays(tabs::replays::Message),
     Settings(tabs::settings::Message),

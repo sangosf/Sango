@@ -25,6 +25,7 @@ mod replay;
 mod replay_controller;
 mod sessions;
 mod settings;
+mod spectate;
 mod view;
 
 pub use message::{Message, RescanFollowup, Tab};
@@ -65,6 +66,8 @@ pub struct App {
     /// Debug tab: constellation gallery shown over the backdrop.
     debug_gallery: bool,
     spectate: tabs::spectate::State,
+    /// A match being joined from the Spectate tab, until its session opens.
+    pending_watch: Option<spectate::PendingWatch>,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -270,6 +273,7 @@ impl App {
             settings: tabs::settings::State::default(),
             debug_gallery: true,
             spectate,
+            pending_watch: None,
             scanners,
             audio_binder,
             _audio_backend: audio_backend,
@@ -358,6 +362,18 @@ impl App {
             // Window events drive the geometry-persistence loop.
             iced::window::events().map(|(id, ev)| Message::Window(id, ev)),
         ];
+        // Spectating: a joining watch opens its session, and a new live
+        // session catches up to the live edge, off this tick.
+        if self.live_tick_wanted() {
+            subs.push(iced::time::every(std::time::Duration::from_millis(250)).map(|_| Message::LiveTick));
+        }
+        // The Spectate tab's public list keeps itself fresh while shown.
+        if self.tab == Tab::Spectate && !self.session.is_active() {
+            subs.push(
+                iced::time::every(std::time::Duration::from_secs(5))
+                    .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),
+            );
+        }
         // Per-frame redraw driver, alive only while something is
         // actually moving: any registered animation mid-flight
         // (screen entrances, overlay transitions, pane enters —

@@ -1,6 +1,6 @@
 //! Central message dispatch and screen transition bookkeeping.
 
-use super::{App, EnterScope, Message, ScreenKey, PANE_SLIDE, ROOT_SLIDE};
+use super::{App, EnterScope, Message, ScreenKey, Tab, PANE_SLIDE, ROOT_SLIDE};
 use crate::tabs;
 
 impl App {
@@ -108,6 +108,10 @@ impl App {
                 // Play from another tab only re-validates it, so the save
                 // viewer/editor stays as it was left.
                 // Settings doesn't read the scanners, so skip it there.
+                // The Spectate tab fetches its list on the way in.
+                if t == Tab::Spectate {
+                    return self.refresh_live_list();
+                }
                 if !self.is_rescanning() {
                     if let Some(followup) = t.rescan_followup(from) {
                         return self.rescan_off_thread(followup);
@@ -131,6 +135,8 @@ impl App {
             Message::Spectate(m) => {
                 use tabs::spectate::Effect as E;
                 match self.spectate.update(m) {
+                    Some(E::Watch { code, password }) => return self.start_watch(code, password),
+                    Some(E::Refresh) => return self.refresh_live_list(),
                     Some(E::SetDontAllow(v)) => self.config.spectate_dont_allow = v,
                     Some(E::SetPreset { with_password, preset }) => {
                         if with_password {
@@ -145,6 +151,11 @@ impl App {
                 // A lobby that is up sends the change to the peer.
                 self.netplay.lobby.spectators = self.spectators_from_config();
                 self.resend_settings_if_lobby()
+            }
+            Message::LiveTick => self.live_tick(),
+            Message::SpectateList(result) => {
+                self.take_live_list(result);
+                iced::Task::none()
             }
             Message::Patches(m) => self.update_patches(m),
             Message::Download(event) => {

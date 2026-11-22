@@ -28,6 +28,13 @@ message Player {
   string name = 1;
   Preset public_preset = 2;
   Preset password_preset = 3;
+  // The game this player plays (the two can differ, e.g. Red Joker
+  // against Black Ace), so a viewer can tell what it would need.
+  string game = 4;         // family, e.g. "sf3"
+  uint32 variant = 5;      // as replays record it
+  uint32 sim_version = 6;
+  string patch_name = 7;   // a legacy patch, or empty
+  string patch_version = 8;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it
@@ -45,10 +52,10 @@ message ModEntry {
 
 // Set by the host at start, shown in the live list and to every viewer.
 message MatchInfo {
-  string game = 1;             // the game family, e.g. "sf3"
-  string version = 2;          // the variant number, as replays record it
+  string game = 1;             // the uploading player's game family
+  string version = 2;          // and variant number (see Player for both)
   repeated Player players = 3; // P1, P2
-  repeated ModEntry mods = 4;
+  repeated ModEntry mods = 4;  // the Sango Mod and Patches both play with
   uint32 sim_version = 5;
   reserved 6, 7;               // once the match-wide presets
 }

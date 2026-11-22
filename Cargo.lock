@@ -6463,6 +6463,7 @@ dependencies = [
  "log",
  "prost",
  "prost-build",
+ "reqwest",
  "tango-net-protocol",
  "tango-replay",
  "tokio",

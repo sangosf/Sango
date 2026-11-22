@@ -1,23 +1,46 @@
-//! The Spectate tab: this player's spectator settings, and (to come) the
-//! matches to watch. Every match can be watched by whoever has its
-//! spectate link; what spectators see of a player's screens is that
-//! player's own choice, set here.
+//! The Spectate tab: the public list of matches to watch, joining one
+//! by its spectate link or code, and this player's spectator settings.
+//! Every match can be watched by whoever has its spectate link; what
+//! spectators see of a player's screens is that player's own choice,
+//! set here.
 
 use crate::config;
 use crate::i18n::t;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING};
 use crate::ui::widgets::{self, option_row, Choice};
-use iced::widget::{container, scrollable, text};
+use iced::widget::{button, container, scrollable, text};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use sweeten::widget::{column, row, text_input};
 use tango_net_protocol::control::SpectatorPreset;
 use unic_langid::LanguageIdentifier;
 
+/// One match in the public list, with what this library lacks to watch
+/// it (empty: it can be watched).
+#[derive(Debug, Clone)]
+pub struct ListEntry {
+    pub m: tango_spectate::proto::LiveMatch,
+    pub missing: Vec<String>,
+}
+
+/// Where joining a match stands, for the line under the Watch button.
+#[derive(Debug, Clone, Default)]
+enum Joining {
+    #[default]
+    Idle,
+    Joining,
+    Failed(String),
+}
+
 #[derive(Default)]
 pub struct State {
     /// What is in the "spectate link or code" field.
     pub code_input: String,
+    /// What is in the password field.
+    pub password_input: String,
+    /// The public list, once fetched (or why it couldn't be).
+    list: Option<Result<Vec<ListEntry>, String>>,
+    joining: Joining,
 }
 
 impl State {
@@ -25,6 +48,22 @@ impl State {
     /// field with it.
     pub fn open_link(&mut self, code: &str) {
         self.code_input = crate::spectate_link::link(code);
+    }
+
+    pub fn set_list(&mut self, list: Result<Vec<ListEntry>, String>) {
+        self.list = Some(list);
+    }
+
+    pub fn watch_started(&mut self) {
+        self.joining = Joining::Joining;
+    }
+
+    pub fn watch_opened(&mut self) {
+        self.joining = Joining::Idle;
+    }
+
+    pub fn watch_failed(&mut self, why: String) {
+        self.joining = Joining::Failed(why);
     }
 }
 
@@ -36,13 +75,22 @@ pub enum Message {
         preset: SpectatorPreset,
     },
     CodeChanged(String),
+    PasswordChanged(String),
+    /// Watch the match the link/code field names.
+    WatchField,
+    /// Watch a match from the list.
+    WatchCode(String),
+    Refresh,
 }
 
 /// What the app does with a message: settings go to the config (and
-/// the lobby, if one is up); the field is the tab's own.
+/// the lobby, if one is up), watching and the list are the app's; the
+/// fields are the tab's own.
 pub enum Effect {
     SetDontAllow(bool),
     SetPreset { with_password: bool, preset: SpectatorPreset },
+    Watch { code: String, password: String },
+    Refresh,
 }
 
 impl State {
@@ -54,10 +102,121 @@ impl State {
                 self.code_input = s;
                 None
             }
+            Message::PasswordChanged(s) => {
+                self.password_input = s;
+                None
+            }
+            Message::WatchField => crate::spectate_link::parse(&self.code_input).map(|code| Effect::Watch {
+                code,
+                password: self.password_input.trim().to_string(),
+            }),
+            Message::WatchCode(code) => Some(Effect::Watch {
+                code,
+                password: self.password_input.trim().to_string(),
+            }),
+            Message::Refresh => Some(Effect::Refresh),
         }
     }
 
     pub fn view<'a>(&'a self, lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
+        let note = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
+        let heading = |icon: Icon, s: String| {
+            row![icon.widget().size(TEXT_HEADING), text(s).size(TEXT_HEADING)]
+                .spacing(8)
+                .align_y(Alignment::Center)
+        };
+        let joining = !matches!(self.joining, Joining::Idle | Joining::Failed(_));
+
+        // --- watch by link or code ---
+        let parsed = crate::spectate_link::parse(&self.code_input);
+        let status: Element<'a, Message> = match &self.joining {
+            Joining::Joining => note(t!(lang, "spectate-watch-joining")).into(),
+            Joining::Failed(why) => text(t!(lang, "spectate-watch-failed", error = why.clone()))
+                .size(TEXT_CAPTION)
+                .style(widgets::danger_text_style)
+                .into(),
+            Joining::Idle if self.code_input.trim().is_empty() => note(t!(lang, "spectate-watch-tip")).into(),
+            Joining::Idle if parsed.is_some() => note(t!(lang, "spectate-watch-ready")).into(),
+            Joining::Idle => text(t!(lang, "spectate-watch-not-a-code"))
+                .size(TEXT_CAPTION)
+                .style(widgets::danger_text_style)
+                .into(),
+        };
+        let mut watch_button = button(
+            row![Icon::Play.widget().size(TEXT_BODY), text(t!(lang, "spectate-watch-button")).size(TEXT_BODY)]
+                .spacing(6)
+                .align_y(Alignment::Center),
+        )
+        .padding(STANDARD_PADDING)
+        .style(widgets::primary_button);
+        if parsed.is_some() && !joining {
+            watch_button = watch_button.on_press(Message::WatchField);
+        }
+        let watch = container(
+            column![
+                heading(Icon::Play, t!(lang, "spectate-watch")),
+                row![
+                    text_input(&t!(lang, "spectate-watch-placeholder"), &self.code_input)
+                        .on_input(Message::CodeChanged)
+                        .on_submit(Message::WatchField)
+                        .padding(STANDARD_PADDING)
+                        .width(Length::Fixed(420.0))
+                        .style(widgets::chunky_text_input),
+                    text_input(&t!(lang, "spectate-password-placeholder"), &self.password_input)
+                        .on_input(Message::PasswordChanged)
+                        .on_submit(Message::WatchField)
+                        .padding(STANDARD_PADDING)
+                        .width(Length::Fixed(180.0))
+                        .style(widgets::chunky_text_input),
+                    watch_button,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+                status,
+                note(t!(lang, "spectate-password-tip")),
+            ]
+            .spacing(8),
+        )
+        .padding(style::PANE_PADDING)
+        .width(Fill)
+        .style(widgets::pane);
+
+        // --- the public list ---
+        let refresh = widgets::icon_button_maybe(
+            Icon::RefreshCw,
+            t!(lang, "spectate-list-refresh"),
+            Some(Message::Refresh),
+            STANDARD_PADDING,
+        );
+        let mut list_col = column![row![
+            heading(Icon::Eye, t!(lang, "spectate-list")),
+            iced::widget::space::horizontal(),
+            refresh
+        ]
+        .align_y(Alignment::Center)]
+        .spacing(8);
+        match &self.list {
+            None => list_col = list_col.push(note(t!(lang, "spectate-list-loading"))),
+            Some(Err(e)) => {
+                list_col = list_col.push(
+                    text(t!(lang, "spectate-list-failed", error = e.clone()))
+                        .size(TEXT_CAPTION)
+                        .style(widgets::danger_text_style),
+                )
+            }
+            Some(Ok(entries)) if entries.is_empty() => list_col = list_col.push(note(t!(lang, "spectate-list-empty"))),
+            Some(Ok(entries)) => {
+                for e in entries {
+                    list_col = list_col.push(list_row(lang, e, joining));
+                }
+            }
+        }
+        let list = container(list_col)
+            .padding(style::PANE_PADDING)
+            .width(Fill)
+            .style(widgets::pane);
+
+        // --- this player's settings ---
         let preset_label = |p: SpectatorPreset| match p {
             SpectatorPreset::ShowEverything => t!(lang, "spectate-show-everything"),
             SpectatorPreset::ShowHand => t!(lang, "spectate-show-hand"),
@@ -78,19 +237,9 @@ impl State {
                 preset: c.value,
             })
         };
-        let note = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
-        let heading = |icon: Icon, s: String| {
-            row![
-                icon.widget().size(TEXT_HEADING),
-                text(s).size(TEXT_HEADING),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center)
-        };
-
         let settings = container(
             column![
-                heading(Icon::Eye, t!(lang, "spectate-settings")),
+                heading(Icon::SlidersHorizontal, t!(lang, "spectate-settings")),
                 option_row(
                     t!(lang, "spectate-dont-allow"),
                     iced::widget::checkbox(config.spectate_dont_allow)
@@ -115,47 +264,83 @@ impl State {
         .width(Fill)
         .style(widgets::pane);
 
-        let parsed = crate::spectate_link::parse(&self.code_input);
-        let status: Element<'a, Message> = if self.code_input.trim().is_empty() {
-            note(t!(lang, "spectate-watch-tip")).into()
-        } else if parsed.is_some() {
-            row![
-                Icon::Check.widget().size(TEXT_BODY).style(widgets::success_text_style),
-                note(t!(lang, "spectate-watch-soon")),
-            ]
-            .spacing(6)
-            .align_y(Alignment::Center)
-            .into()
-        } else {
-            text(t!(lang, "spectate-watch-not-a-code"))
-                .size(TEXT_CAPTION)
-                .style(widgets::danger_text_style)
-                .into()
-        };
-        let watch = container(
-            column![
-                heading(Icon::Play, t!(lang, "spectate-watch")),
-                text_input(&t!(lang, "spectate-watch-placeholder"), &self.code_input)
-                    .on_input(Message::CodeChanged)
-                    .padding(STANDARD_PADDING)
-                    .width(Length::Fixed(480.0))
-                    .style(widgets::chunky_text_input),
-                status,
-            ]
-            .spacing(8),
-        )
-        .padding(style::PANE_PADDING)
-        .width(Fill)
-        .style(widgets::pane);
-
         scrollable(
-            column![settings, watch]
+            column![watch, list, settings]
                 .spacing(style::PANE_GAP)
                 .padding(style::PANE_GAP)
-                .max_width(900),
+                .max_width(1000),
         )
         .style(widgets::chunky_scrollable)
         .height(Fill)
         .into()
     }
+}
+
+/// One public match: who plays, the game and Mods and Patches, how long
+/// it has run and how many watch; Watch, or (greyed out) what this
+/// library lacks to play it.
+fn list_row<'a>(lang: &'a LanguageIdentifier, e: &'a ListEntry, joining: bool) -> Element<'a, Message> {
+    let info = e.m.info.clone().unwrap_or_default();
+    let name = |i: usize| info.players.get(i).map(|p| p.name.clone()).unwrap_or_default();
+    let game = |i: usize| {
+        info.players
+            .get(i)
+            .and_then(|p| tango_library::game::find_by_family_and_variant(&p.game, p.variant as u8))
+            .map(|g| tango_library::game::display_name(lang, g))
+            .unwrap_or_else(|| info.game.clone())
+    };
+    let (g1, g2) = (game(0), game(1));
+    let games = if g1 == g2 { g1 } else { format!("{g1} / {g2}") };
+    let mods: Vec<String> = info.mods.iter().map(|m| format!("{} {}", m.name, m.version)).collect();
+    let minutes = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|now| (now.as_millis() as u64).saturating_sub(e.m.started_at_ms) / 60_000)
+        .unwrap_or(0);
+    let can_watch = e.missing.is_empty();
+    let style: fn(&iced::Theme) -> iced::widget::text::Style = if can_watch {
+        |_| iced::widget::text::Style { color: None }
+    } else {
+        widgets::muted_text_style
+    };
+    let mut details = column![
+        text(format!("{} vs {}", name(0), name(1))).size(TEXT_BODY).style(style),
+        text(t!(
+            lang,
+            "spectate-list-details",
+            game = games,
+            minutes = minutes,
+            viewers = e.m.viewers
+        ))
+        .size(TEXT_CAPTION)
+        .style(widgets::muted_text_style),
+    ]
+    .spacing(2);
+    if !mods.is_empty() {
+        details = details.push(
+            text(t!(lang, "spectate-list-mods", mods = mods.join(", ")))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        );
+    }
+    if !can_watch {
+        details = details.push(
+            text(t!(lang, "spectate-list-missing", missing = e.missing.join(", ")))
+                .size(TEXT_CAPTION)
+                .style(widgets::danger_text_style),
+        );
+    }
+    let mut watch = button(text(t!(lang, "spectate-watch-button")).size(TEXT_BODY))
+        .padding(STANDARD_PADDING)
+        .style(widgets::primary_button);
+    if can_watch && !joining {
+        watch = watch.on_press(Message::WatchCode(e.m.match_id.clone()));
+    }
+    container(
+        row![container(details).width(Fill), watch]
+            .spacing(12)
+            .align_y(Alignment::Center),
+    )
+    .padding([6.0, 0.0])
+    .width(Fill)
+    .into()
 }

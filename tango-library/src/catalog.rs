@@ -35,6 +35,21 @@ pub struct Listings {
     pub mods: Listing,
 }
 
+/// One thing a library lacks to watch a match ([`Catalog::watch_missing`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchMissing {
+    /// A game this build doesn't have.
+    Game { family: String, variant: u32 },
+    /// A game this build simulates differently than the players' did.
+    SimVersion { family: String },
+    /// A game whose ROM isn't in the library.
+    Rom { game: crate::rom::GameRef },
+    /// A legacy patch that isn't installed.
+    Patch { name: String, version: String },
+    /// A Sango Mod or Patch that isn't installed.
+    Mod { name: String, version: String },
+}
+
 impl Catalog {
     pub fn new() -> Self {
         Self {
@@ -161,6 +176,64 @@ impl Catalog {
                 .find(|p| !patches.is_installed(&p.name, &p.version))
                 .map(|p| (p.name.clone(), p.version.clone())),
         }
+    }
+
+    /// What this library lacks to watch a match whose two sides ran
+    /// `sides` (P1, P2): a game this build doesn't have or simulates
+    /// differently, a ROM, a legacy patch, or a Sango Mod or Patch.
+    /// Empty: it can be watched. Cheap (no ROM is loaded), for a list
+    /// of live matches.
+    pub fn watch_missing(&self, sides: [&tango_replay::metadata::GameInfo; 2]) -> Vec<WatchMissing> {
+        let mut missing = Vec::new();
+        let roms = self.roms.read();
+        let patches = self.patches.read();
+        for info in sides {
+            match game::find_for_replay_side(info) {
+                Err(game::ReplaySideError::UnknownGame { family, variant }) => {
+                    missing.push(WatchMissing::Game { family, variant })
+                }
+                Err(game::ReplaySideError::SimVersionMismatch { family, .. }) => {
+                    missing.push(WatchMissing::SimVersion { family })
+                }
+                Ok(g) => {
+                    if !roms.contains_key(&g) {
+                        missing.push(WatchMissing::Rom { game: g });
+                    }
+                }
+            }
+            if let Some(p) = info.patch.as_ref() {
+                let installed = semver::Version::parse(&p.version).is_ok_and(|v| patches.is_installed(&p.name, &v));
+                if !installed {
+                    missing.push(WatchMissing::Patch {
+                        name: p.name.clone(),
+                        version: p.version.clone(),
+                    });
+                }
+            }
+            for m in &info.mods {
+                let have = semver::Version::parse(&m.version).is_ok_and(|v| crate::mods::find(&m.name, &v).is_some());
+                if !have {
+                    missing.push(WatchMissing::Mod {
+                        name: m.name.clone(),
+                        version: m.version.clone(),
+                    });
+                }
+            }
+        }
+        missing.dedup();
+        missing
+    }
+
+    /// The exact games and patched ROMs a recording ran, from its
+    /// metadata alone (a live match being spectated has no file); see
+    /// [`replays::resolve_roms`].
+    pub fn resolve_replay(
+        &self,
+        storage: &dyn Storage,
+        config: &Config,
+        metadata: &tango_replay::Metadata,
+    ) -> Result<replays::ResolvedRoms, replays::ResolveError> {
+        replays::resolve_roms(storage, &self.roms, &config.patches_path(), metadata)
     }
 
     /// Open the recording at `path` with the exact games and patched

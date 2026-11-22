@@ -11,6 +11,8 @@ publish = false
 futures.workspace = true
 log.workspace = true
 prost.workspace = true
+# The public list of matches (GET /live), with the TLS the app already uses.
+reqwest = { workspace = true, features = ["native-tls"] }
 tango-replay = { path = "../tango-replay" }
 tokio = { workspace = true, features = ["sync", "macros", "time", "rt", "net"] }
 # The version tango-signaling already brings in, over rustls.

@@ -104,7 +104,49 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     if let Some(o) = scrub_thumbnail_overlay(state) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
+    if let Some(o) = live_status_overlay(lang, r, state) {
+        stacked = stacked.push(o);
+    }
     finish_session_stack(lang, state, stacked)
+}
+
+/// Spectating a live match: a line at the top saying what the match is
+/// doing when it isn't simply playing (waiting for more, the sending
+/// player reconnecting, this viewer reconnecting, over). Outside the
+/// controls gate: it is news, not a control.
+fn live_status_overlay<'a>(
+    lang: &'a LanguageIdentifier,
+    r: &'a ReplaySession,
+    state: &'a State,
+) -> Option<Element<'a, SessionMessage>> {
+    use tango_spectate::watch::WatchState;
+    let live = state.live.as_ref()?;
+    let line = match live.status.state() {
+        WatchState::HostReconnecting => t!(lang, "spectate-live-host-reconnecting"),
+        WatchState::Reconnecting => t!(lang, "spectate-live-reconnecting"),
+        WatchState::Failed => t!(
+            lang,
+            "spectate-live-failed",
+            error = live.status.error().unwrap_or_default()
+        ),
+        WatchState::Ended if r.current_tick() >= r.total_ticks() => t!(lang, "spectate-live-ended"),
+        _ if r.waiting_for_live() => t!(lang, "spectate-live-waiting"),
+        _ => return None,
+    };
+    Some(
+        container(
+            container(text(line).size(TEXT_BODY))
+                .padding([6.0, 12.0])
+                .style(hud_chip_plate),
+        )
+        .width(Fill)
+        .align_x(iced::alignment::Horizontal::Center)
+        .padding(iced::Padding {
+            top: 12.0,
+            ..Default::default()
+        })
+        .into(),
+    )
 }
 
 /// The watched recording's identity, top-left opposite the session
