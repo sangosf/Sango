@@ -129,9 +129,10 @@ impl App {
                 show_replay_inputs: self.config.show_replay_inputs,
                 opponent_view: self.config.opponent_view,
                 ds_display: self.config.ds_display,
-                // A replay is drawn with the player's own renderer
-                // setting, apart from the one matches use.
-                ds_renderer: if self.session.replay_path.is_some() {
+                // A replay (a live match being watched too) is drawn
+                // with the player's own renderer setting, apart from the
+                // one matches use.
+                ds_renderer: if self.session.replay_path.is_some() || self.session.live.is_some() {
                     self.config.replay_view_rendering.display_renderer()
                 } else {
                     self.config.ds_rendering.display_renderer()
