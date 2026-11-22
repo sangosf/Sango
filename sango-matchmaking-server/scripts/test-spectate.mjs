@@ -4,6 +4,11 @@
 // online.
 //
 //   node scripts/test-spectate.mjs
+//
+// With an address, it runs only the match test (no limit tests, which need
+// the small limits) against that server instead, e.g. the deployed one:
+//
+//   node scripts/test-spectate.mjs wss://matchmaking.f-00.xyz
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,7 +26,12 @@ const Refused = root.lookupEnum("sango.spectate.FromServer.Refused.Reason").valu
 const ModKind = root.lookupEnum("sango.spectate.ModEntry.Kind").values;
 
 const DEV_PORT = 8793;
-const BASE = `127.0.0.1:${DEV_PORT}`;
+const REMOTE = process.argv[2] ? new URL(process.argv[2]) : null;
+const BASE = REMOTE ? REMOTE.host : `127.0.0.1:${DEV_PORT}`;
+const WS = REMOTE?.protocol === "wss:" ? "wss" : "ws";
+const HTTP = REMOTE?.protocol === "wss:" ? "https" : "http";
+/// Waits stretch over the internet (multi-MB uploads and downloads).
+const SLOW = REMOTE ? 6 : 1;
 const LIMITS = {
   SPECTATE_MAX_VIEWERS: "4",
   SPECTATE_MAX_MESSAGE_KB: "1024",
@@ -64,7 +74,8 @@ class Socket {
     this.inbox = [];
     this.waiters = [];
     this.closed = false;
-    this.ws = new WebSocket(`ws://${BASE}${path}`, { headers: { "CF-Connecting-IP": ip } });
+    // Cloudflare refuses a client-sent CF-Connecting-IP, so only locally.
+    this.ws = new WebSocket(`${WS}://${BASE}${path}`, REMOTE ? undefined : { headers: { "CF-Connecting-IP": ip } });
     this.ws.binaryType = "arraybuffer";
     this.ws.onmessage = (ev) => {
       this.inbox.push(FromServer.decode(new Uint8Array(ev.data)));
@@ -173,7 +184,7 @@ class Viewer extends Socket {
   }
   /// Takes every message for `ms`.
   async pump(ms = 1500) {
-    const deadline = Date.now() + ms;
+    const deadline = Date.now() + ms * SLOW;
     for (;;) {
       const m = await this.next(Math.max(1, deadline - Date.now()));
       if (m == null) return;
@@ -242,7 +253,7 @@ class Host extends Socket {
 }
 
 async function live() {
-  const r = await fetch(`http://${BASE}/live`);
+  const r = await fetch(`${HTTP}://${BASE}/live`);
   return LiveList.decode(new Uint8Array(await r.arrayBuffer())).matches;
 }
 
@@ -259,6 +270,15 @@ async function refusedReason(path, send, ip) {
 }
 
 // --- the server under test ------------------------------------------------
+if (REMOTE) {
+  try {
+    await mainMatch();
+  } catch (e) {
+    check(false, `test crashed: ${e?.stack ?? e}`);
+  }
+  console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
+  process.exit(failures === 0 ? 0 : 1);
+}
 const persist = mkdtempSync(join(tmpdir(), "sango-mm-spectate-"));
 const args = ["wrangler", "dev", "--port", String(DEV_PORT), "--ip", "127.0.0.1", "--persist-to", persist];
 for (const [k, v] of Object.entries(LIMITS)) args.push("--var", `${k}:${v}`);
@@ -290,7 +310,7 @@ async function waitReady() {
 
 async function mainMatch() {
   console.log("\n-- a match with early, late and mid-upload viewers");
-  check((await live()).length === 0, "the live list starts empty");
+  if (!REMOTE) check((await live()).length === 0, "the live list starts empty");
 
   const host = new Host("10.1.0.1");
   const started = await host.start({ password: "hunter2" });
@@ -376,15 +396,21 @@ async function mainMatch() {
   check(same(late.inputBytes(), host.inputBytesFrom(snap1Frame).data), "late viewer: live inputs byte-identical");
   check(same(fromStart.inputBytes(), host.inputBytesFrom(0).data), "from_start viewer: live inputs byte-identical");
 
-  check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: {} })) === Refused.REASON_ROOM_FULL, "a 5th viewer is refused: room full (limit 4)");
+  if (!REMOTE) {
+    check((await refusedReason(`/spectate/watch?match=${host.matchId}`, { join: {} })) === Refused.REASON_ROOM_FULL, "a 5th viewer is refused: room full (limit 4)");
+  }
 
-  await sleep(2500);
-  list = await live();
+  // The list's viewer count is refreshed every tick (2 s here, 30 s live).
+  for (let i = 0; i < (REMOTE ? 40 : 4); i++) {
+    await sleep(1000);
+    list = await live();
+    if (list.find((m) => m.matchId === host.matchId)?.viewers === 4) break;
+  }
   check(list.find((m) => m.matchId === host.matchId)?.viewers === 4, "the list shows 4 viewers after a tick");
 
   // The host leaves.
   clearInterval(keepAlive);
-  console.log(`     (match ran ${((Date.now() - t0) / 1000).toFixed(1)} s of its 24 s limit)`);
+  console.log(`     (match ran ${((Date.now() - t0) / 1000).toFixed(1)} s${REMOTE ? "" : " of its 24 s limit"})`);
   host.close();
   const ends = await Promise.all([early, late, fromStart, mid].map(async (v) => {
     for (const m of await v.drain(5000)) v.take(m);
