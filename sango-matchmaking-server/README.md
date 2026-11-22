@@ -72,8 +72,8 @@ match id (10 characters, `a-z` and `2-9` without look-alikes). One
 ### Host
 
 1. Send `Start` (`MatchInfo`, the opaque replay header, and a password
-   or empty). Wait for `Started` with the match id before sending
-   anything else. The server stores only a salted SHA-256 of the
+   or empty). Wait for `Started` (the match id and a secret resume token)
+   before sending anything else. The server stores only a salted SHA-256 of the
    password. A refusal (`Refused`: too many matches in all or from this
    address, header too large) closes the socket.
 2. Send `Inputs` as frames are confirmed: `first_frame`, `frame_count`,
@@ -86,9 +86,17 @@ match id (10 characters, `a-z` and `2-9` without look-alikes). One
    `SPECTATE_MAX_MESSAGE_KB` a message. A piece at offset 0 starts a new
    snapshot and drops an unfinished one. Only the latest finished
    snapshot is kept. Snapshots are never pushed to viewers (see below).
-4. `Ping` gets `Pong` and counts as activity. `End`, or closing the
-   socket, ends the match. The host is sent `Viewers` whenever the number
-   of joined viewers changes.
+4. `Ping` gets `Pong` and counts as activity. `End` ends the match. The
+   host is sent `Viewers` whenever the number of joined viewers changes.
+5. If the host's socket closes without `End`, the room waits
+   `SPECTATE_HOST_GRACE_SECONDS` (30 s) and viewers get
+   `HostReconnecting`. The host comes back on
+   `/spectate/host?match=<id>` and sends `Resume` with the token. It gets
+   `Resumed` (`next_frame`: send inputs from there; an unfinished
+   snapshot was dropped, so send it again from offset 0), and viewers
+   get `HostBack`. A wrong token is refused. A resume while the old
+   socket still looks open replaces it (the old one gets `Ended`, host
+   resumed). Without a resume in time the match ends (host left).
 
 ### Viewer
 
@@ -133,6 +141,7 @@ match id (10 characters, `a-z` and `2-9` without look-alikes). One
 | `SPECTATE_MAX_STREAM_MB` | 1024 | all a host may send in one match, every snapshot counted |
 | `SPECTATE_IDLE_SECONDS` | 120 | a match ends after this long with nothing from its host |
 | `SPECTATE_MAX_MATCH_MINUTES` | 240 | a match ends after this long |
+| `SPECTATE_HOST_GRACE_SECONDS` | 30 | how long a match waits for its host to resume after a drop |
 | `SPECTATE_MAX_MATCHES` | 200 | matches streamed at once |
 | `SPECTATE_MATCHES_PER_IP` | 3 | matches streamed at once from one address |
 
@@ -144,5 +153,6 @@ match ends, all its storage is deleted.
 `npm run test-spectate` runs `wrangler dev` with small limits on port 8793
 and checks all of this with a fake host and fake viewers: early, late,
 password and mid-snapshot viewers get byte-identical data, no viewer
-gets snapshot bytes it didn't ask for (join or `RequestSnapshot`), the list
+gets snapshot bytes it didn't ask for (join or `RequestSnapshot`), a
+dropped host resumes with its token (and the match ends when it doesn't), the list
 shows and drops matches, every limit and timeout ends the match.

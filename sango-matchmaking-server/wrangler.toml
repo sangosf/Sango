@@ -38,6 +38,8 @@ SPECTATE_MAX_STREAM_MB = "1024"
 SPECTATE_IDLE_SECONDS = "120"
 # A match ends after this long whatever happens.
 SPECTATE_MAX_MATCH_MINUTES = "240"
+# How long a match waits for its host to reconnect after a drop.
+SPECTATE_HOST_GRACE_SECONDS = "30"
 # Matches streamed at once, in all, and from one client address.
 SPECTATE_MAX_MATCHES = "200"
 SPECTATE_MATCHES_PER_IP = "3"

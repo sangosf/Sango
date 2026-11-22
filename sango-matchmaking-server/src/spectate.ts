@@ -61,6 +61,9 @@ export interface Limits {
   maxMatchMs: number;
   maxMatches: number;
   matchesPerIp: number;
+  /// How long a room waits for its host to come back after its socket
+  /// closed without End.
+  hostGraceMs: number;
   /// How often a room checks its timeouts and refreshes its list entry.
   tickMs: number;
   /// A list entry not refreshed for this long is dropped.
@@ -84,6 +87,7 @@ export function spectateLimits(env: Env): Limits {
     maxMatchMs: numberVar(e.SPECTATE_MAX_MATCH_MINUTES, 240) * 60_000,
     maxMatches: numberVar(e.SPECTATE_MAX_MATCHES, 200),
     matchesPerIp: numberVar(e.SPECTATE_MATCHES_PER_IP, 3),
+    hostGraceMs: numberVar(e.SPECTATE_HOST_GRACE_SECONDS, 30) * 1000,
     tickMs,
     listTtlMs: tickMs * 3 + 5000,
   };
@@ -218,6 +222,12 @@ interface SocketAttachment {
   ip?: string | null;
   /// Host: the id the Worker picked for this match.
   matchId?: string;
+  /// Host: connected to resume a match (`Resume`), not to start one.
+  resuming?: boolean;
+  /// Host: this socket is the match's host (after Start or Resume).
+  active?: boolean;
+  /// Host: replaced by a resumed socket; its close means nothing.
+  replaced?: boolean;
   /// Viewer: set once its Join was accepted.
   joined?: boolean;
   /// Viewer: the frame of the latest snapshot it was sent.
@@ -241,6 +251,8 @@ type RoomRow = {
   pend_frame: number | null;
   pend_size: number | null;
   pend_received: number | null;
+  resume_hash: ArrayBuffer;
+  host_gone_at: number | null;
 };
 
 /// One match. Storage (SQLite, so it survives hibernation):
@@ -284,7 +296,9 @@ export class SpectateRoom extends DurableObject<Env> {
       snap_size INTEGER,
       pend_frame INTEGER,
       pend_size INTEGER,
-      pend_received INTEGER
+      pend_received INTEGER,
+      resume_hash BLOB NOT NULL,
+      host_gone_at INTEGER
     )`);
     this.sql.exec("CREATE TABLE inputs (seq INTEGER PRIMARY KEY, first_frame INTEGER NOT NULL, frame_count INTEGER NOT NULL, data BLOB NOT NULL)");
     this.sql.exec("CREATE TABLE snap (seq INTEGER PRIMARY KEY, frame INTEGER NOT NULL, total_size INTEGER NOT NULL, offset INTEGER NOT NULL, data BLOB NOT NULL)");
@@ -308,14 +322,18 @@ export class SpectateRoom extends DurableObject<Env> {
     const now = Date.now();
 
     if (url.pathname === "/spectate/host") {
+      const resuming = url.searchParams.get("resume") === "1";
       this.ctx.acceptWebSocket(server, ["host"]);
       server.serializeAttachment({
         role: "host",
         ip: request.headers.get("CF-Connecting-IP"),
         matchId,
+        resuming,
         connectedAt: now,
       } satisfies SocketAttachment);
-      if (this.room() != null || this.sockets("host", server).length > 0) {
+      if (resuming) {
+        // Checked when its Resume arrives.
+      } else if (this.room() != null || this.sockets("host", server).length > 0) {
         refuse(server, RefuseReason.REASON_PROTOCOL_ERROR);
       } else {
         // Ends a host that never sends Start.
@@ -343,14 +361,17 @@ export class SpectateRoom extends DurableObject<Env> {
       return;
     }
     const isHost = a.role === "host";
+    // Only the match's current host can end it by misbehaving; any other
+    // socket is just refused.
+    const activeHost = isHost && a.active === true && this.room() != null;
     if (typeof message === "string") {
-      if (isHost) await this.end(EndReason.REASON_PROTOCOL_ERROR);
+      if (activeHost) await this.end(EndReason.REASON_PROTOCOL_ERROR);
       else refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
       return;
     }
     const maxBytes = isHost ? this.limits.maxMessageBytes : MAX_VIEWER_MESSAGE_BYTES;
     if (message.byteLength > maxBytes) {
-      if (isHost && this.room() != null) await this.end(EndReason.REASON_TOO_MUCH_DATA);
+      if (activeHost) await this.end(EndReason.REASON_TOO_MUCH_DATA);
       else refuse(ws, RefuseReason.REASON_TOO_LARGE);
       return;
     }
@@ -358,14 +379,14 @@ export class SpectateRoom extends DurableObject<Env> {
     try {
       msg = ToServer.decode(new Uint8Array(message));
     } catch {
-      if (isHost && this.room() != null) await this.end(EndReason.REASON_PROTOCOL_ERROR);
+      if (activeHost) await this.end(EndReason.REASON_PROTOCOL_ERROR);
       else refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
       return;
     }
 
     if (msg.which === "ping") {
       // A host's ping keeps its match from going idle.
-      if (isHost && this.room() != null) this.sql.exec("UPDATE room SET last_host_at = ?", Date.now());
+      if (activeHost) this.sql.exec("UPDATE room SET last_host_at = ?", Date.now());
       safeSend(ws, FromServer.encode({ pong: {} }).finish());
       return;
     }
@@ -391,7 +412,7 @@ export class SpectateRoom extends DurableObject<Env> {
   private async socketGone(ws: WebSocket): Promise<void> {
     const a = attachment(ws);
     if (a?.role === "host") {
-      if (this.room() != null) await this.end(EndReason.REASON_HOST_LEFT, ws);
+      if (a.active && !a.replaced && this.room() != null) await this.hostGone();
       return;
     }
     if (a?.joined) this.sendViewerCount(ws);
@@ -405,13 +426,17 @@ export class SpectateRoom extends DurableObject<Env> {
     msg: sango.spectate.ToServer,
     size: number,
   ): Promise<void> {
-    if (msg.which === "start") {
+    if (msg.which === "start" && !a.resuming && !a.active) {
       await this.hostStart(ws, a, msg.start!);
       return;
     }
+    if (msg.which === "resume" && a.resuming && !a.active) {
+      await this.hostResume(ws, a, msg.resume!);
+      return;
+    }
     const room = this.room();
-    if (room == null) {
-      // Anything but Start before Start (or before Started came back).
+    if (room == null || !a.active) {
+      // Anything but Start or Resume before Started or Resumed came back.
       refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
       return;
     }
@@ -472,10 +497,14 @@ export class SpectateRoom extends DurableObject<Env> {
         salt = crypto.getRandomValues(new Uint8Array(16));
         hash = await sha256(salt, new TextEncoder().encode(password));
       }
+      // The host's secret for coming back after a dropped connection.
+      // Only its hash is stored.
+      const resumeToken = hex(crypto.getRandomValues(new Uint8Array(32)));
+      const resumeHash = await sha256(new TextEncoder().encode(resumeToken));
       this.createTables();
       this.sql.exec(
         `INSERT INTO room (match_id, info, header, password_salt, password_hash, started_at, last_host_at,
-           next_frame, input_bytes, stream_bytes) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)`,
+           next_frame, input_bytes, stream_bytes, resume_hash) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?)`,
         matchId,
         info,
         header,
@@ -484,8 +513,10 @@ export class SpectateRoom extends DurableObject<Env> {
         now,
         now,
         header.length,
+        resumeHash,
       );
-      safeSend(ws, FromServer.encode({ started: { matchId } }).finish());
+      ws.serializeAttachment({ ...a, active: true } satisfies SocketAttachment);
+      safeSend(ws, FromServer.encode({ started: { matchId, resumeToken } }).finish());
       await this.ctx.storage.setAlarm(now + this.limits.tickMs);
     });
   }
@@ -666,6 +697,8 @@ export class SpectateRoom extends DurableObject<Env> {
     }
     this.sendInputsAfter(ws, snapFrame ?? -1);
 
+    if (room.host_gone_at != null) safeSend(ws, FromServer.encode({ hostReconnecting: {} }).finish());
+
     ws.serializeAttachment({ ...attachment(ws)!, joined: true, snapFrame } satisfies SocketAttachment);
     this.sendViewerCount();
   }
@@ -733,7 +766,12 @@ export class SpectateRoom extends DurableObject<Env> {
       for (const ws of this.ctx.getWebSockets()) sendEnded(ws, EndReason.REASON_IDLE);
       return;
     }
-    if (now - room.last_host_at > this.limits.idleMs) {
+    if (room.host_gone_at != null) {
+      if (now - room.host_gone_at >= this.limits.hostGraceMs) {
+        await this.end(EndReason.REASON_HOST_LEFT);
+        return;
+      }
+    } else if (now - room.last_host_at > this.limits.idleMs) {
       await this.end(EndReason.REASON_IDLE);
       return;
     }
@@ -752,7 +790,63 @@ export class SpectateRoom extends DurableObject<Env> {
     } catch (e) {
       console.error("failed to refresh the live list entry:", e);
     }
-    await this.ctx.storage.setAlarm(now + this.limits.tickMs);
+    await this.scheduleTick(now);
+  }
+
+  /// The next tick, or the end of the host's grace period if sooner.
+  private async scheduleTick(now: number): Promise<void> {
+    const room = this.room();
+    let at = now + this.limits.tickMs;
+    if (room?.host_gone_at != null) at = Math.min(at, room.host_gone_at + this.limits.hostGraceMs);
+    await this.ctx.storage.setAlarm(Math.max(at, now + 1));
+  }
+
+  // --- the host dropping and coming back ---
+
+  /// The host's socket closed without End: the room waits `hostGraceMs`
+  /// for it to resume. Viewers are told.
+  private async hostGone(): Promise<void> {
+    const now = Date.now();
+    this.sql.exec("UPDATE room SET host_gone_at = ?", now);
+    this.fanOut(FromServer.encode({ hostReconnecting: {} }).finish());
+    await this.scheduleTick(now);
+  }
+
+  private async hostResume(ws: WebSocket, a: SocketAttachment, resume: sango.spectate.ToServer.IResume): Promise<void> {
+    const room = this.room();
+    if (room == null || room.match_id !== a.matchId) {
+      refuse(ws, RefuseReason.REASON_NOT_FOUND);
+      return;
+    }
+    const hash = await sha256(new TextEncoder().encode(resume.resumeToken ?? ""));
+    if (!equalBytes(hash, new Uint8Array(room.resume_hash))) {
+      refuse(ws, RefuseReason.REASON_BAD_RESUME_TOKEN);
+      return;
+    }
+    // The old socket may still look open (a half-dead connection): this
+    // one replaces it.
+    for (const old of this.sockets("host", ws)) {
+      const oa = attachment(old);
+      if (oa?.active) {
+        old.serializeAttachment({ ...oa, active: false, replaced: true } satisfies SocketAttachment);
+        sendEnded(old, EndReason.REASON_HOST_RESUMED);
+      }
+    }
+    // An unfinished snapshot is dropped: the host sends it again.
+    const now = Date.now();
+    this.sql.exec("DELETE FROM pend");
+    this.sql.exec(
+      "UPDATE room SET host_gone_at = NULL, last_host_at = ?, pend_frame = NULL, pend_size = NULL, pend_received = NULL",
+      now,
+    );
+    ws.serializeAttachment({ ...a, active: true } satisfies SocketAttachment);
+    safeSend(
+      ws,
+      FromServer.encode({ resumed: { nextFrame: room.next_frame ?? 0, hasInputs: room.next_frame != null } }).finish(),
+    );
+    if (room.host_gone_at != null) this.fanOut(FromServer.encode({ hostBack: {} }).finish());
+    this.sendViewerCount();
+    await this.scheduleTick(now);
   }
 
   /// Ends the match: everyone is told why and closed, the list entry and

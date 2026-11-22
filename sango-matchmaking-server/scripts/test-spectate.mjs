@@ -43,6 +43,7 @@ const LIMITS = {
   SPECTATE_MAX_MATCH_MINUTES: "0.4", // 24 s
   SPECTATE_MAX_MATCHES: "200",
   SPECTATE_MATCHES_PER_IP: "2",
+  SPECTATE_HOST_GRACE_SECONDS: "3",
 };
 const PIECE = 256 * 1024;
 
@@ -149,6 +150,8 @@ class Viewer extends Socket {
     this.pieceBytes = 0; // snapshot bytes received, all told
     this.notices = []; // SnapshotAvailable
     this.catchUps = []; // CatchUp
+    this.reconnecting = 0; // HostReconnecting notices
+    this.back = 0; // HostBack notices
   }
   take(m) {
     switch (m.which) {
@@ -157,6 +160,12 @@ class Viewer extends Socket {
         break;
       case "catchUp":
         this.catchUps.push(m.catchUp);
+        break;
+      case "hostReconnecting":
+        this.reconnecting++;
+        break;
+      case "hostBack":
+        this.back++;
         break;
       case "joined":
         this.joined = m.joined;
@@ -214,8 +223,9 @@ class Viewer extends Socket {
 
 /// A fake host's Sango.
 class Host extends Socket {
-  constructor(ip) {
-    super("/spectate/host", ip);
+  constructor(ip, path = "/spectate/host") {
+    super(path, ip);
+    this.ip = ip;
     this.chunks = []; // what it sent: {firstFrame, frameCount, data}
     this.nextFrame = 0;
   }
@@ -237,6 +247,7 @@ class Host extends Socket {
     this.send({ start: { info: this.info, header, password } });
     const m = await this.next();
     this.matchId = m?.started?.matchId;
+    this.token = m?.started?.resumeToken;
     return m;
   }
   /// `n` chunks of 1 to 20 frames, 16 bytes a frame.
@@ -441,13 +452,85 @@ async function mainMatch() {
   console.log(`     (match ran ${((Date.now() - t0) / 1000).toFixed(1)} s${REMOTE ? "" : " of its 24 s limit"})`);
   host.close();
   const ends = await Promise.all([early, late, fromStart, mid].map(async (v) => {
-    for (const m of await v.drain(5000)) v.take(m);
-    return v.ended;
+    const all = await v.drain(45000);
+    for (const m of all) v.take(m);
+    return v.ended === Ended.REASON_HOST_LEFT && all.some((m) => m.which === "hostReconnecting");
   }));
-  check(ends.every((r) => r === Ended.REASON_HOST_LEFT), "host leaves: every viewer gets Ended (host left) and is closed");
+  check(ends.every((ok) => ok), "host leaves: every viewer is told it's reconnecting, then after the grace period gets Ended (host left)");
   await sleep(300);
   check(!(await live()).some((m) => m.matchId === host.matchId), "host leaves: the match is gone from the list");
   check((await refusedReason(`/spectate/watch?match=${host.matchId}`, null)) === Refused.REASON_NOT_FOUND, "the ended match: a new viewer gets not found");
+}
+
+/// A host's Sango coming back: a new socket on the same match, sending
+/// Resume, continuing the old host's bookkeeping.
+async function resumeHost(old, token = old.token) {
+  const h = new Host(old.ip, `/spectate/host?match=${old.matchId}`);
+  await h.opened;
+  h.matchId = old.matchId;
+  h.token = old.token;
+  h.chunks = old.chunks;
+  h.nextFrame = old.nextFrame;
+  h.send({ resume: { resumeToken: token } });
+  const m = await h.next();
+  return { h, m };
+}
+
+async function resume() {
+  console.log("\n-- host reconnecting");
+  const host = new Host("10.5.0.1");
+  await host.start();
+  check(typeof host.token === "string" && host.token.length === 64, "Started carries a resume token");
+  const v = new Viewer(host.matchId);
+  await v.join();
+  host.inputs(50);
+  host.snapshot(random(2 * 1024 * 1024), 3 * PIECE); // left unfinished
+  await v.pump(800);
+
+  host.close();
+  await v.pump(800);
+  check(v.reconnecting === 1 && v.ended == null && !v.closed, "host drops: the viewer is told it's reconnecting and stays connected");
+  const vv = new Viewer(host.matchId);
+  await vv.join();
+  await vv.pump(800);
+  check(vv.reconnecting === 1, "a viewer joining during the grace period is told the host is reconnecting");
+  vv.close();
+  check((await live()).some((m) => m.matchId === host.matchId), "during the grace period the match stays listed");
+
+  const bad = await resumeHost(host, "0".repeat(64));
+  check(bad.m?.refused?.reason === Refused.REASON_BAD_RESUME_TOKEN, "a wrong resume token is refused");
+
+  const { h, m } = await resumeHost(host);
+  check(m?.resumed != null && m.resumed.nextFrame === host.nextFrame && m.resumed.hasInputs === true, `the right token resumes the match at the next frame (${m?.resumed?.nextFrame})`);
+  h.inputs(40);
+  const snap = random(1024 * 1024 + 3);
+  // The unfinished snapshot was dropped: a piece continuing it is an error,
+  // so the host starts over at offset 0.
+  const snapFrame = h.snapshot(snap);
+  await v.pump(1500);
+  check(v.back === 1, "the viewer is told the host is back");
+  check(v.contiguous() && same(v.inputBytes(), h.inputBytesFrom(0).data), "the viewer's inputs before and after the drop are byte-identical and contiguous");
+  check(v.notices.some((n) => n.frame === snapFrame && n.totalSize === snap.length), "a snapshot sent again from offset 0 after resuming finishes");
+
+  // A resume while the old socket still looks open replaces it.
+  const { h: h2, m: m2 } = await resumeHost(h);
+  check(m2?.resumed?.nextFrame === h.nextFrame, "resuming while the old socket is still open works");
+  const oldEnd = await h.until("ended", 3000);
+  check(oldEnd.msg?.ended?.reason === Ended.REASON_HOST_RESUMED, "the old socket is told a new one took over, and closed");
+  h2.inputs(10);
+  await v.pump(1000);
+  check(v.reconnecting === 1 && v.back === 1, "a takeover is not a drop: no reconnecting notice for viewers");
+  check(same(v.inputBytes(), h2.inputBytesFrom(0).data), "inputs from the new socket reach the viewer");
+
+  // Expiry.
+  h2.close();
+  const t = Date.now();
+  for (const mm of await v.drain(15000)) v.take(mm);
+  check(v.ended === Ended.REASON_HOST_LEFT, `host doesn't come back: the match ends (host left) after ${((Date.now() - t) / 1000).toFixed(1)} s (grace 3 s)`);
+  await sleep(300);
+  check(!(await live()).some((mm) => mm.matchId === host.matchId), "after the grace period the match is gone from the list");
+  const late = await resumeHost(h2);
+  check(late.m?.refused?.reason === Refused.REASON_NOT_FOUND, "resuming after the grace period: not found");
 }
 
 async function limits() {
@@ -563,6 +646,7 @@ try {
   if (!(await portFree())) throw new Error(`port ${DEV_PORT} is taken (a server left running?)`);
   check(await waitReady(), "wrangler dev is up");
   await mainMatch();
+  await resume();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");

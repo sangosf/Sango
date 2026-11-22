@@ -77,9 +77,15 @@ message ToServer {
     bytes header = 2;    // opaque replay header: saves, seed, game info
     string password = 3; // empty: no password
   }
-  // Host: the match is over (the server also ends it when the host's
-  // socket closes).
+  // Host: the match is over. (A host socket that closes without End gets
+  // a grace period to come back with `Resume`; after it the match ends.)
   message End {}
+  // Host, first message on `/spectate/host?match=<id>` after its socket
+  // dropped: the token from `Started`. The match goes on from where the
+  // stored inputs end (`Resumed`).
+  message Resume {
+    string resume_token = 1;
+  }
   // Viewer, first message.
   message Join {
     string password = 1; // empty: watch at the public preset
@@ -101,6 +107,7 @@ message ToServer {
     Join join = 5;
     Ping ping = 6;
     RequestSnapshot request_snapshot = 7;
+    Resume resume = 8;
   }
 }
 
@@ -108,7 +115,21 @@ message FromServer {
   // To the host, after its Start: the match is listed under this id.
   message Started {
     string match_id = 1;
+    // Secret: lets this host resume the match after a dropped connection.
+    string resume_token = 2;
   }
+  // To a host after a good `Resume`. Send inputs from `next_frame` on
+  // (`has_inputs` false: none were stored yet, start at any frame). An
+  // unfinished snapshot was dropped: send it again from offset 0.
+  message Resumed {
+    uint32 next_frame = 1;
+    bool has_inputs = 2;
+  }
+  // To viewers: the host's connection dropped and the room is waiting
+  // for it to come back (the match ends if it doesn't in time).
+  message HostReconnecting {}
+  // To viewers: the host is back; inputs continue.
+  message HostBack {}
   // To a viewer, after its Join, before anything else of the match.
   message Joined {
     string match_id = 1;
@@ -127,11 +148,12 @@ message FromServer {
     enum Reason {
       REASON_UNSPECIFIED = 0;
       REASON_HOST_ENDED = 1;      // the host sent End
-      REASON_HOST_LEFT = 2;       // the host's socket closed
+      REASON_HOST_LEFT = 2;       // the host's socket closed and it didn't come back
       REASON_IDLE = 3;            // nothing from the host for too long
       REASON_TOO_LONG = 4;        // the match ran past the time limit
       REASON_TOO_MUCH_DATA = 5;   // a byte limit was hit
       REASON_PROTOCOL_ERROR = 6;  // the host sent something invalid
+      REASON_HOST_RESUMED = 7;    // to an old host socket: a new one took over
     }
     Reason reason = 1;
   }
@@ -146,6 +168,7 @@ message FromServer {
       REASON_TOO_MANY_FROM_ADDRESS = 5;
       REASON_PROTOCOL_ERROR = 6;
       REASON_TOO_LARGE = 7;       // a message or header over its limit
+      REASON_BAD_RESUME_TOKEN = 8;
     }
     Reason reason = 1;
   }
@@ -179,6 +202,9 @@ message FromServer {
     Pong pong = 8;
     SnapshotAvailable snapshot_available = 9;
     CatchUp catch_up = 10;
+    Resumed resumed = 11;
+    HostReconnecting host_reconnecting = 12;
+    HostBack host_back = 13;
   }
 }
 

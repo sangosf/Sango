@@ -127,13 +127,15 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /// Live spectating (src/spectate.ts): a host gets a new room under a fresh
-/// match id, a viewer goes to the room its `match` names.
+/// match id (or, resuming, the room its `match` names), a viewer goes to
+/// the room its `match` names.
 async function spectate(request: Request, url: URL, env: Env): Promise<Response> {
   if (request.headers.get("Upgrade") !== "websocket") {
     return new Response("expected a websocket", { status: 426 });
   }
+  const resuming = url.pathname === "/spectate/host" && url.searchParams.has("match");
   let matchId: string;
-  if (url.pathname === "/spectate/host") {
+  if (url.pathname === "/spectate/host" && !resuming) {
     matchId = newMatchId();
   } else {
     matchId = url.searchParams.get("match") ?? "";
@@ -144,6 +146,8 @@ async function spectate(request: Request, url: URL, env: Env): Promise<Response>
   const forward = new URL(url);
   forward.search = "";
   forward.searchParams.set("match", matchId);
+  // A host naming its match is coming back (`Resume`).
+  if (resuming) forward.searchParams.set("resume", "1");
   const stub = env.SPECTATE_ROOM.get(env.SPECTATE_ROOM.idFromName(matchId));
   return stub.fetch(new Request(forward, request));
 }
