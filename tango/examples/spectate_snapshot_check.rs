@@ -1,0 +1,288 @@
+//! Spectating with snapshots, end to end through a relay: plays a
+//! recorded match as the sending player's Sango does (the ticks queued
+//! at match pace to the stream, a follower on its own thread taking a
+//! snapshot at every turn start and sending it), while a viewer joins
+//! partway in, starts from the latest snapshot, plays at normal speed,
+//! and jumps to each newer snapshot while it is more than 2 s behind.
+//! Checks the viewer ends on exactly the state the from-start replay
+//! player reaches, and times the sending side's per-tick work.
+//!
+//! Usage: spectate_snapshot_check <relay ws url> <replay.sangoreplay>:<rom> [--speed N] [--join-at F]
+//!
+//! The ROM must be the one the recording ran on, as is.
+
+use std::sync::{Arc, Mutex};
+
+fn game_of(family: &str, variant: u32) -> &'static tango_gamesupport::Game {
+    tango_library::game::FAMILIES
+        .iter()
+        .find(|f| f.id == family)
+        .unwrap()
+        .games
+        .iter()
+        .find(|g| g.variant == variant as u8)
+        .unwrap()
+}
+
+/// A state with each console's producer cookie zeroed (see
+/// snapshot_probe.rs).
+fn without_cookies(bytes: &[u8]) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    let mut from = 0;
+    while let Some(at) = out[from..].windows(4).position(|w| w == b"NDSG").map(|p| p + from) {
+        let cookie = at + 4_293_508;
+        if cookie + 8 <= out.len() {
+            out[cookie..cookie + 8].fill(0);
+        }
+        from = at + 4;
+    }
+    out
+}
+
+fn hash(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+#[derive(Default)]
+struct Seen {
+    header: Option<Vec<u8>>,
+    snapshot: Option<(u32, Vec<u8>)>,
+    available: u32,
+    ended: bool,
+}
+
+struct Sink {
+    seen: Arc<Mutex<Seen>>,
+    rows: Arc<tango_match::ReplayInputs>,
+}
+
+impl tango_spectate::watch::WatchSink for Sink {
+    fn joined(&mut self, joined: &tango_spectate::watch::Joined) {
+        self.seen.lock().unwrap().header = Some(joined.header.clone());
+    }
+    fn ticks(&mut self, ticks: Vec<[tango_replay::stream::Input; 2]>) {
+        self.rows.extend(ticks.into_iter().map(|r| {
+            r.map(|i| tango_match::HostInput {
+                keys: i.keys as u32,
+                touch: i.touch.map(|(x, y)| (x as u16, y as u16)),
+            })
+        }));
+    }
+    fn ended(&mut self, _completed: bool) {
+        self.rows.finish();
+        self.seen.lock().unwrap().ended = true;
+    }
+    fn snapshot_available(&mut self, frame: u32) {
+        let mut s = self.seen.lock().unwrap();
+        s.available = s.available.max(frame);
+    }
+    fn snapshot(&mut self, frame: u32, bytes: Vec<u8>) {
+        self.seen.lock().unwrap().snapshot = Some((frame, bytes));
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let relay = args[0].clone();
+    let (replay_path, rom_path) = args[1].rsplit_once(':').expect("replay:rom");
+    let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].parse::<f64>().unwrap());
+    let speed = flag("--speed").unwrap_or(4.0);
+    let file = std::fs::read(replay_path).unwrap();
+    let replay = Arc::new(tango_replay::Replay::decode(&file[..]).unwrap());
+    let total = replay.inputs.len() as u32;
+    let join_at = flag("--join-at").map(|f| f as u32).unwrap_or(total / 2);
+    let games = [0u8, 1].map(|p| {
+        let gi = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()).unwrap();
+        game_of(&gi.rom_family, gi.rom_variant)
+    });
+    let rom = std::fs::read(rom_path).unwrap();
+    let engine = || tango_session::replay::EngineReplay::new(games, [rom.clone(), rom.clone()], &replay).unwrap();
+    let mut failures = 0;
+    let mut check = |ok: bool, what: String| {
+        println!("{} {what}", if ok { "ok  " } else { "FAIL" });
+        if !ok {
+            failures += 1;
+        }
+    };
+
+    // The from-start state at the end, to check the viewer against.
+    let reference_end = {
+        let e = engine();
+        let mut pb = e.backend.open_replay(e.config).unwrap().playback().unwrap();
+        while pb.step_bare() {}
+        hash(&without_cookies(&pb.export_state().unwrap().unwrap()))
+    };
+    println!("from-start end state {reference_end:016x} ({total} ticks)");
+
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let code = tango_net_protocol::derive::spectate_code(&replay.rng_seed);
+    let header = tango_replay::encode_header(
+        tango_replay::VERSION,
+        replay.local_player_index,
+        &replay.metadata,
+        replay.rng_seed,
+        [&replay.srams[0], &replay.srams[1]],
+    )
+    .unwrap();
+    let (mut streamer, status) = tango_spectate::Streamer::new(
+        rt.handle(),
+        tango_spectate::Config {
+            endpoint: relay.clone(),
+            match_id: code.clone(),
+            listed: false,
+            info: tango_spectate::proto::MatchInfo::default(),
+            passwords: Default::default(),
+        },
+    );
+    // The sending side's follower, exactly as the session starts it.
+    let sent_snapshots = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let follow_rows = {
+        let e = engine();
+        let c = e.config;
+        let sender = streamer.snapshot_sender();
+        let count = sent_snapshots.clone();
+        tango_session::pvp::snapshots::spawn(
+            tango_session::pvp::snapshots::FollowConfig {
+                backend: e.backend,
+                roms: c.roms,
+                saves: c.saves,
+                rng_seed: c.rng_seed,
+                rtc: c.rtc,
+                match_type: c.match_type,
+                local_player: c.local_player,
+                peer_rom: c.peer_rom,
+            },
+            Box::new(move |frame, bytes| {
+                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                println!("     sender: snapshot at frame {frame}, {:.2} MB", bytes.len() as f64 / 1e6);
+                sender.send(frame, bytes);
+            }),
+        )
+    };
+    streamer.start(header, replay.local_player_index);
+    let tick = std::time::Duration::from_secs_f64(1.0 / (60.0 * speed));
+    let feed_inputs = replay.inputs.clone();
+    let completed = replay.is_complete;
+    let feeder = std::thread::spawn(move || {
+        let mut per_tick: Vec<u128> = Vec::with_capacity(feed_inputs.len());
+        let started = std::time::Instant::now();
+        for (n, &row) in feed_inputs.iter().enumerate() {
+            if let Some(w) = (started + tick * n as u32).checked_duration_since(std::time::Instant::now()) {
+                std::thread::sleep(w);
+            }
+            // What the netplay tick does per confirmed tick: the stream's
+            // push and the follower's row.
+            let t = std::time::Instant::now();
+            streamer.push(row);
+            follow_rows.extend([row.map(|i| tango_match::HostInput {
+                keys: i.keys as u32,
+                touch: i.touch.map(|(x, y)| (x as u16, y as u16)),
+            })]);
+            per_tick.push(t.elapsed().as_nanos());
+        }
+        follow_rows.finish();
+        streamer.finish(completed);
+        // Keep the streamer until the stream is done.
+        (per_tick, streamer)
+    });
+
+    // The viewer joins partway in.
+    while status.match_id().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(tick * join_at);
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let rows = Arc::new(tango_match::ReplayInputs::growing(Vec::new()));
+    let (watch, _wstatus) = tango_spectate::watch::Watch::start(
+        rt.handle(),
+        tango_spectate::watch::WatchConfig {
+            endpoint: relay.clone(),
+            match_id: code,
+            password: String::new(),
+        },
+        Box::new(Sink {
+            seen: seen.clone(),
+            rows: rows.clone(),
+        }),
+    );
+    while seen.lock().unwrap().header.is_none() || rows.is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let header = seen.lock().unwrap().header.clone().unwrap();
+    let viewer_replay = tango_replay::Replay::decode(&header[..]).unwrap();
+    check(viewer_replay.rng_seed == replay.rng_seed, "viewer: start data decodes".into());
+    let mut config = engine().config;
+    config.inputs = rows.clone();
+    let mut viewer = engine().backend.open_replay(config).unwrap().playback().unwrap();
+
+    // Wait briefly for the join's snapshot (the follower may not have
+    // made one yet), then play at normal speed, jumping when behind.
+    let mut jumps = Vec::new();
+    let mut requested = 0;
+    let started = std::time::Instant::now();
+    let frame_time = std::time::Duration::from_secs_f64(1.0 / 60.0);
+    let mut next = std::time::Instant::now();
+    loop {
+        let edge = rows.len() as u32;
+        let snap = seen.lock().unwrap().snapshot.take();
+        let behind = edge.saturating_sub(viewer.cursor());
+        if let Some((frame, z)) = snap {
+            let first = jumps.is_empty() && viewer.cursor() == 0;
+            if frame <= edge && frame > viewer.cursor() && (first || behind > 120) {
+                let raw = tango_session::pvp::snapshots::decompress(&z).unwrap();
+                assert!(viewer.import_state(&raw, frame).unwrap());
+                jumps.push((frame, behind));
+            }
+        }
+        let available = seen.lock().unwrap().available;
+        if available > requested && available > viewer.cursor() && behind > 120 {
+            requested = available;
+            watch.request_snapshot();
+        }
+        if viewer.cursor() < edge {
+            viewer.step_bare();
+        } else if rows.is_complete() {
+            break;
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        next += frame_time;
+        if let Some(w) = next.checked_duration_since(std::time::Instant::now()) {
+            std::thread::sleep(w);
+        } else {
+            next = std::time::Instant::now();
+        }
+        if started.elapsed().as_secs() > 900 {
+            break;
+        }
+    }
+    let (per_tick, _streamer) = feeder.join().unwrap();
+    let end = hash(&without_cookies(&viewer.export_state().unwrap().unwrap()));
+    println!("viewer jumps (frame, ticks behind): {jumps:?}");
+    check(!jumps.is_empty(), format!("viewer started from a snapshot (joined at frame {join_at}) and jumped {} time(s)", jumps.len()));
+    check(
+        viewer.cursor() == total && end == reference_end,
+        format!("viewer ends on the from-start state ({end:016x} at {})", viewer.cursor()),
+    );
+    check(
+        sent_snapshots.load(std::sync::atomic::Ordering::Relaxed) > 0,
+        format!("sender made {} snapshots", sent_snapshots.load(std::sync::atomic::Ordering::Relaxed)),
+    );
+    let mut sorted = per_tick.clone();
+    sorted.sort_unstable();
+    let mean = per_tick.iter().sum::<u128>() as f64 / per_tick.len().max(1) as f64;
+    check(
+        sorted[sorted.len() * 99 / 100] < 100_000,
+        format!(
+            "sending side per tick: mean {mean:.0} ns, p99 {} ns, max {} ns",
+            sorted[sorted.len() * 99 / 100],
+            sorted.last().unwrap()
+        ),
+    );
+    drop(watch);
+    println!("{}", if failures == 0 { "all passed".to_string() } else { format!("{failures} failed") });
+    std::process::exit(if failures == 0 { 0 } else { 1 });
+}
