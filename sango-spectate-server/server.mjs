@@ -110,6 +110,13 @@ function clientIp(req) {
 
 let totalBytes = 0;
 
+const EndReasonName = Object.fromEntries(Object.entries(EndReason).map(([k, v]) => [v, k]));
+/// One line per match event, for the service journal. Only the code's
+/// first characters: enough to follow a match, not enough to watch it.
+function log(room, what) {
+  console.log(`match ${room.id.slice(0, 6)}: ${what}`);
+}
+
 // --- rooms -------------------------------------------------------------------
 
 /** @type {Map<string, Room>} */
@@ -165,6 +172,7 @@ class Room {
 
   end(reason, completed = false) {
     if (!rooms.has(this.id)) return;
+    log(this, `ended: ${EndReasonName[reason] ?? reason}${completed ? " (completed)" : ""}, ${this.nextFrame ?? 0} frames`);
     rooms.delete(this.id);
     totalBytes -= this.stored;
     this.stored = 0;
@@ -255,6 +263,7 @@ class Room {
 
   /// The host's socket closed without End: wait for a Resume.
   hostGone() {
+    log(this, "host connection closed; waiting for it to resume");
     this.host = null;
     this.hostGoneAt = Date.now();
     this.fanOut(encode({ hostReconnecting: {} }));
@@ -263,6 +272,7 @@ class Room {
   resume(ws, token) {
     if (!sameBytes(sha256(token ?? ""), this.resumeHash)) return refuse(ws, RefuseReason.REASON_BAD_RESUME_TOKEN);
     const wasGone = this.hostGoneAt != null;
+    log(this, wasGone ? "host resumed" : "host resumed on a new connection (old one replaced)");
     // The old socket may still look open (a half-dead connection): this
     // one replaces it.
     if (this.host) {
@@ -382,6 +392,7 @@ function startMatch(ws, start) {
   const info = MatchInfo.toObject(MatchInfo.decode(MatchInfo.encode(start.info ?? {}).finish()), { defaults: false });
   const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? []);
   rooms.set(room.id, room);
+  log(room, `started (${room.listed ? "listed" : "unlisted"})`);
   room.host = ws;
   ws.state.active = true;
   ws.state.room = room;
