@@ -76,10 +76,12 @@ impl tango_spectate::watch::WatchSink for Sink {
         self.seen.lock().unwrap().ended = true;
     }
     fn snapshot_available(&mut self, frame: u32) {
+        println!("     viewer: snapshot at frame {frame} announced ({} ticks in)", self.rows.len());
         let mut s = self.seen.lock().unwrap();
         s.available = s.available.max(frame);
     }
     fn snapshot(&mut self, frame: u32, bytes: Vec<u8>) {
+        println!("     viewer: snapshot at frame {frame} received ({} ticks in)", self.rows.len());
         self.seen.lock().unwrap().snapshot = Some((frame, bytes));
     }
 }
@@ -208,15 +210,19 @@ fn main() {
             rows: rows.clone(),
         }),
     );
-    while seen.lock().unwrap().header.is_none() || rows.is_empty() {
-        std::thread::sleep(std::time::Duration::from_millis(20));
+    // As Sango does: open the player from the start data alone, as soon
+    // as it comes (no ticks may have arrived yet).
+    while seen.lock().unwrap().header.is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let header = seen.lock().unwrap().header.clone().unwrap();
     let viewer_replay = tango_replay::Replay::decode(&header[..]).unwrap();
     check(viewer_replay.rng_seed == replay.rng_seed, "viewer: start data decodes".into());
-    let mut config = engine().config;
-    config.inputs = rows.clone();
-    let mut viewer = engine().backend.open_replay(config).unwrap().playback().unwrap();
+    check(viewer_replay.inputs.is_empty(), "viewer: start data holds no ticks".into());
+    let opened = tango_session::replay::EngineReplay::with_rows(games, [rom.clone(), rom.clone()], &viewer_replay, Some(rows.clone()));
+    check(opened.is_ok(), format!("viewer: player opens from the start data with {} ticks in", rows.len()));
+    let opened = opened.unwrap();
+    let mut viewer = opened.backend.open_replay(opened.config).unwrap().playback().unwrap();
 
     // Wait briefly for the join's snapshot (the follower may not have
     // made one yet), then play at normal speed, jumping when behind.
@@ -227,7 +233,15 @@ fn main() {
     let mut next = std::time::Instant::now();
     loop {
         let edge = rows.len() as u32;
-        let snap = seen.lock().unwrap().snapshot.take();
+        // Kept until the ticks up to it are in, as Sango does.
+        let snap = {
+            let mut s = seen.lock().unwrap();
+            if s.snapshot.as_ref().is_some_and(|(frame, _)| *frame <= edge) {
+                s.snapshot.take()
+            } else {
+                None
+            }
+        };
         let behind = edge.saturating_sub(viewer.cursor());
         if let Some((frame, z)) = snap {
             let first = jumps.is_empty() && viewer.cursor() == 0;

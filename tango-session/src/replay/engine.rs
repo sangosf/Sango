@@ -35,11 +35,24 @@ impl EngineReplay {
         roms: [Vec<u8>; 2],
         replay: &tango_replay::Replay,
     ) -> Result<Self, ConfigError> {
+        Self::with_rows(games, roms, replay, None)
+    }
+
+    /// [`new`](Self::new), but playing `rows` instead of the recording's
+    /// own inputs when given: a live match being spectated, whose
+    /// recording is only its header and whose rows are still arriving
+    /// (they may be none yet).
+    pub fn with_rows(
+        games: [tango_gamesupport::GameRef; 2],
+        roms: [Vec<u8>; 2],
+        replay: &tango_replay::Replay,
+        rows: Option<Arc<tango_match::ReplayInputs>>,
+    ) -> Result<Self, ConfigError> {
         let local_player = replay.local_player_index as usize;
         if local_player >= 2 {
             return Err(ConfigError::BadLocalPlayerIndex(replay.local_player_index));
         }
-        if replay.inputs.is_empty() {
+        if rows.is_none() && replay.inputs.is_empty() {
             return Err(ConfigError::EmptyReplay);
         }
         // The replay's input stream is already absolute pair order
@@ -60,7 +73,7 @@ impl EngineReplay {
             config: tango_match::ReplayConfig {
                 roms,
                 saves: replay.srams.clone(),
-                inputs: Arc::new(tango_match::ReplayInputs::complete(inputs)),
+                inputs: rows.unwrap_or_else(|| Arc::new(tango_match::ReplayInputs::complete(inputs))),
                 rng_seed: replay.rng_seed,
                 rtc: replay.rtc_time(),
                 match_type: (replay.metadata.match_type as u8, replay.metadata.match_subtype as u8),

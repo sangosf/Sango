@@ -190,11 +190,8 @@ impl ReplaySession {
         want_stats: bool,
         round_boundaries: Vec<u32>,
     ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
-        let mut engine = EngineReplay::new(games, roms, &replay)?;
         let is_live = live.is_some();
-        if let Some(inputs) = live {
-            engine.config.inputs = inputs;
-        }
+        let mut engine = EngineReplay::with_rows(games, roms, &replay, live)?;
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
 

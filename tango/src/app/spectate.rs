@@ -156,7 +156,17 @@ impl App {
         }
         let booted_at = *follow.booted_at.get_or_insert_with(std::time::Instant::now);
         let edge = replay.total_ticks();
-        let snapshot = follow.feed.snapshot.lock().unwrap().take();
+        // A snapshot can come before the ticks leading up to it (they are
+        // sent about once a second); it stays until they are in, since
+        // the relay sends each one only once.
+        let snapshot = {
+            let mut slot = follow.feed.snapshot.lock().unwrap();
+            if slot.as_ref().is_some_and(|(frame, _)| *frame <= edge) {
+                slot.take()
+            } else {
+                None
+            }
+        };
         let mut now_caught_up = caught_up;
         let mut request = false;
         if !caught_up {
@@ -169,7 +179,7 @@ impl App {
                     now_caught_up = true;
                     follow.requested = frame;
                 }
-            } else if booted_at.elapsed() >= SNAPSHOT_WAIT {
+            } else if booted_at.elapsed() >= SNAPSHOT_WAIT && follow.feed.snapshot.lock().unwrap().is_none() {
                 let target = edge.saturating_sub(CATCH_UP_MARGIN);
                 if target > replay.current_tick() {
                     replay.seek_to(target, true);
