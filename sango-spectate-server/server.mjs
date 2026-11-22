@@ -1,8 +1,7 @@
-// Sango's live spectating relay as a standalone Node.js program, for a
-// server of our own behind a Cloudflare Tunnel. It speaks exactly the
-// protocol of the Worker's relay (../sango-matchmaking-server/src/spectate.ts):
-// proto/spectate.proto, the same paths (/live, /spectate/host,
-// /spectate/watch) and the same rules, so Sango can't tell them apart.
+// Sango's live spectating relay: a Node.js program on a server of our own
+// behind a Cloudflare Tunnel (README.md). Protocol: proto/spectate.proto,
+// paths /live, /spectate/host, /spectate/watch. (It began as a Durable
+// Objects relay inside the matchmaking Worker, removed in favour of this.)
 // Everything is kept in memory: a restart loses the live matches.
 //
 //   node server.mjs            (settings from the environment, see README)
@@ -24,14 +23,8 @@ import { WebSocketServer } from "ws";
 
 // --- protocol ----------------------------------------------------------------
 
-/// proto/spectate.proto: next to this file once deployed, else the
-/// Worker's copy in this repository (the one source of the protocol).
-const PROTO_CANDIDATES = [
-  new URL("./proto/spectate.proto", import.meta.url),
-  new URL("../sango-matchmaking-server/proto/spectate.proto", import.meta.url),
-].map((u) => fileURLToPath(u));
-const protoPath = process.env.SPECTATE_PROTO ?? PROTO_CANDIDATES.find((p) => existsSync(p));
-if (protoPath == null) throw new Error("spectate.proto not found");
+const protoPath = process.env.SPECTATE_PROTO ?? fileURLToPath(new URL("./proto/spectate.proto", import.meta.url));
+if (!existsSync(protoPath)) throw new Error(`${protoPath} not found`);
 const root = await protobuf.load(protoPath);
 const ToServer = root.lookupType("sango.spectate.ToServer");
 const FromServer = root.lookupType("sango.spectate.FromServer");

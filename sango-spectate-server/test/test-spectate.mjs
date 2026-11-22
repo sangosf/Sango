@@ -1,23 +1,18 @@
-// Tests live spectating (src/spectate.ts) end to end on this PC: runs
-// `wrangler dev` with fresh local state and small limits, plays a fake host
-// and fake viewers, and checks what the server relays. Touches nothing
-// online.
+// Tests the spectating relay (../server.mjs) end to end: starts it on this
+// PC with small limits, plays a fake host and fake viewers, and checks what
+// it relays. Touches nothing online.
 //
-//   node scripts/test-spectate.mjs
+//   node test/test-spectate.mjs
 //
-// With an address, it runs only the match and resume tests (no limit tests, which need
-// the small limits) against that server instead, e.g. the deployed one:
+// With an address, it runs only the match and resume tests (no limit
+// tests, which need the small limits) against that server instead, e.g.
+// the live one:
 //
-//   node scripts/test-spectate.mjs wss://matchmaking.f-00.xyz
+//   node test/test-spectate.mjs wss://spectate.f-00.xyz
 //
-// `--node` runs everything against the standalone Node.js relay
-// (../sango-spectate-server) instead of `wrangler dev`. `--full` with an
-// address also runs the limit tests: the server there must have been
-// started with the LIMITS below (see the relay's README).
+// `--full` with an address also runs the limit tests: the server there
+// must have been started with the LIMITS below (see the README).
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 
@@ -30,9 +25,8 @@ const Ended = root.lookupEnum("sango.spectate.FromServer.Ended.Reason").values;
 const Refused = root.lookupEnum("sango.spectate.FromServer.Refused.Reason").values;
 const ModKind = root.lookupEnum("sango.spectate.ModEntry.Kind").values;
 
-const DEV_PORT = process.argv.includes("--node") ? 8795 : 8793;
+const DEV_PORT = 8795;
 const ARGS = process.argv.slice(2);
-const NODE = ARGS.includes("--node");
 const FULL = ARGS.includes("--full");
 const target = ARGS.find((a) => !a.startsWith("--"));
 const REMOTE = target ? new URL(target) : null;
@@ -319,23 +313,11 @@ if (REMOTE) {
   console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
   process.exit(failures === 0 ? 0 : 1);
 }
-const persist = mkdtempSync(join(tmpdir(), "sango-mm-spectate-"));
-let dev;
-if (NODE) {
-  // The standalone relay, with the same small limits as environment.
-  const serverFile = fileURLToPath(new URL("../../sango-spectate-server/server.mjs", import.meta.url));
-  dev = spawn(process.execPath, [serverFile], {
-    env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT) },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-} else {
-  const args = ["wrangler", "dev", "--port", String(DEV_PORT), "--ip", "127.0.0.1", "--persist-to", persist];
-  for (const [k, v] of Object.entries(LIMITS)) args.push("--var", `${k}:${v}`);
-  // One command string: every argument above is ours, with no spaces or
-  // quotes (the persist folder is quoted).
-  const command = ["npx", ...args.map((a) => (a === persist ? `"${a}"` : a))].join(" ");
-  dev = spawn(command, { shell: true, stdio: ["ignore", "pipe", "pipe"] });
-}
+// The relay, with the small limits as environment.
+const dev = spawn(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url))], {
+  env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT) },
+  stdio: ["ignore", "pipe", "pipe"],
+});
 let devLog = "";
 dev.stdout.on("data", (d) => (devLog += d));
 dev.stderr.on("data", (d) => (devLog += d));
@@ -674,7 +656,7 @@ async function limits() {
 
 try {
   if (!(await portFree())) throw new Error(`port ${DEV_PORT} is taken (a server left running?)`);
-  check(await waitReady(), NODE ? "the Node.js relay is up" : "wrangler dev is up");
+  check(await waitReady(), "the relay is up");
   await mainMatch();
   await resume();
   await limits();
@@ -683,16 +665,11 @@ try {
 } catch (e) {
   check(false, `test crashed: ${e?.stack ?? e}`);
 } finally {
-  // The whole tree (npx, wrangler, workerd), and wait for it: a workerd
-  // left behind keeps the port and its state for the next run.
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
   else dev.kill();
-  await sleep(1000);
-  try {
-    rmSync(persist, { recursive: true, force: true });
-  } catch {}
+  await sleep(500);
 }
 
-if (failures > 0) console.log(`\n--- ${NODE ? "relay" : "wrangler"} log ---\n` + devLog.slice(-4000));
+if (failures > 0) console.log("\n--- relay log ---\n" + devLog.slice(-4000));
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);

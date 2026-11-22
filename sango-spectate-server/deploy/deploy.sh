@@ -11,8 +11,8 @@
 set -eu
 target="$1"; shift
 here="$(cd "$(dirname "$0")/.." && pwd)"
-tar -C "$here" -cf - server.mjs package.json package-lock.json deploy/sango-spectate.service deploy/sango-spectate.env \
-  -C "$here/../sango-matchmaking-server" proto/spectate.proto |
+tar -C "$here" -cf - server.mjs package.json package-lock.json proto/spectate.proto \
+  deploy/sango-spectate.service deploy/sango-spectate.env |
   ssh "$@" "$target" 'set -e
     d=/opt/sango-spectate
     install -d -m 0755 "$d"
