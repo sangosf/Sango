@@ -45,8 +45,6 @@ struct Addrs {
     battle: u32,
     /// Custom Screen object: +0x04 == 2 && +0x05 == 2 once OK is pressed.
     custom: u32,
-    /// HUD object: the hand's class squares at +0x1da4 (stride 0x50).
-    hud: u32,
     /// `blx` picking a class square's sprite frame (r1 = frame).
     class_frame_pick: u32,
     sound_play_se: u32,
@@ -64,7 +62,6 @@ struct Addrs {
 const US_RJ: Addrs = Addrs {
     battle: 0x021897ac,
     custom: 0x02192a44,
-    hud: 0x021909d0,
     class_frame_pick: 0x0213a826,
     sound_play_se: 0x0201add0,
     marker_vtable: 0x02183900,
@@ -75,7 +72,6 @@ const US_RJ: Addrs = Addrs {
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
     custom: 0x02192a24,
-    hud: 0x021909b0,
     class_frame_pick: 0x0213a802,
     sound_play_se: 0x0201add0,
     marker_vtable: 0x021838e0,
@@ -86,7 +82,6 @@ const US_BA: Addrs = Addrs {
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
     custom: 0x0218c35c,
-    hud: 0x0218a2e8,
     class_frame_pick: 0x0213464e,
     sound_play_se: 0x0201ad94,
     marker_vtable: 0x0217d41c,
@@ -97,7 +92,6 @@ const JP_RJ: Addrs = Addrs {
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
     custom: 0x0218c31c,
-    hud: 0x0218a2a8,
     class_frame_pick: 0x0213462a,
     sound_play_se: 0x0201ad94,
     marker_vtable: 0x0217d3dc,
@@ -131,11 +125,9 @@ const HAND_RETICULE: u32 = 0x0a;
 const HAND_ARROWS: u32 = 0x0b;
 const OBJ_MODEL: u32 = 0xa0;
 const RENDER_OBJ: u32 = 0x7c;
-const HUD_CLASS_SQUARES: u32 = 0x1da4;
-const SPRITE_STRIDE: u32 = 0x50;
-/// The class squares' frame a hidden class shows: the first square's
-/// frame for the standard class (see [`traps`]).
-const NEUTRAL_CLASS_FRAME: u32 = 0;
+/// The class squares' frame a hidden class shows: Standard's (Mega's
+/// is 1; 0 is blue).
+const NEUTRAL_CLASS_FRAME: u32 = 2;
 
 fn in_ram(p: u32) -> bool {
     (0x0200_0000..0x0240_0000).contains(&p)
@@ -256,21 +248,47 @@ const W: usize = 256;
 const H: usize = 192;
 /// The top screen's "MORE n TURN" banner (x 81..175, y 4..14).
 const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
-/// The card bar at the top screen's bottom (class squares, the current
-/// card's picture, name and damage, up to x ~245), and its squares.
-/// Rows 168..189: the card picture reaches 186, and a row each side
-/// keeps a scaled or filtered picture from showing an edge; the field
-/// above (166, 167) changes with the battle, so it isn't covered.
-const CARD_BAR: Rect = Rect { x: 40, y: 168, w: 210, h: 22 };
-/// The bar's own colour, per row, for covering it before an empty bar
-/// has been seen (a viewer who joined mid-turn): just left of the cards.
-const CARD_BAR_SAMPLE_X: usize = 38;
+/// The inside of the "BATTLECARD" bar at the top screen's bottom, one
+/// flat colour when the hand is empty: per row, its first and last x.
+/// Rows 172..183 are the bar, 184..189 the tab above the label. The
+/// class squares, the card's picture, name and damage are drawn only
+/// over it (x 47..215, and the picture down to 187 in the tab; squares
+/// further left while cards are being picked).
+const BAR_INSIDE: [(usize, usize, usize); 18] = [
+    (172, 10, 249),
+    (173, 9, 249),
+    (174, 8, 249),
+    (175, 7, 249),
+    (176, 6, 249),
+    (177, 5, 249),
+    (178, 5, 249),
+    (179, 5, 249),
+    (180, 5, 248),
+    (181, 5, 247),
+    (182, 5, 246),
+    (183, 5, 245),
+    (184, 67, 112),
+    (185, 68, 111),
+    (186, 69, 110),
+    (187, 70, 109),
+    (188, 71, 108),
+    (189, 72, 107),
+];
+/// Where the inside's colour is read: never drawn over.
+const BAR_SAMPLE: (usize, usize) = (5, 179);
+/// The bar is on screen when the inside's colour is also at its right
+/// end and at the tab, and the border left of it differs.
+const BAR_CHECKS: [(usize, usize); 2] = [(249, 172), (90, 189)];
+const BAR_BORDER: (usize, usize) = (4, 179);
+/// With only the count shown hidden: the class squares' part (left of
+/// the card's picture).
+const SQUARES_END_X: usize = 77;
 /// The Noise number in the top-right box (up to "999.9", the % sign
 /// right of it stays): covered with the box's own colour, taken per row
-/// just left of it, so the box keeps its colour.
-const NOISE_DIGITS: Rect = Rect { x: 214, y: 1, w: 34, h: 14 };
+/// just left of it, so the box keeps its colour. From row 2: row 1 is
+/// the box's top border, whose colour differs left of the digits.
+const NOISE_DIGITS: Rect = Rect { x: 214, y: 2, w: 34, h: 13 };
 const NOISE_BOX_SAMPLE_X: usize = 213;
-const CLASS_SQUARES: Rect = Rect { x: 40, y: 168, w: 34, h: 22 };
 
 #[derive(Clone, Copy)]
 struct Rect {
@@ -292,8 +310,6 @@ struct Console {
     frozen_top: Option<Vec<u8>>,
     /// The last top screen while the Custom Screen is open.
     last_top: Option<Vec<u8>>,
-    /// The card bar as it looks empty, from this console (native RGBA8).
-    empty_bar: Option<Vec<u8>>,
 }
 
 /// The viewer's frame edits (see the module doc).
@@ -374,6 +390,38 @@ fn fill_rows(frame: &mut [u8], scale: usize, r: Rect, sample_x: usize) {
     }
 }
 
+/// The composed frame's top-screen pixel at native (x, y), at `scale`'s
+/// first sub-pixel.
+fn pixel(frame: &[u8], scale: usize, (x, y): (usize, usize)) -> Option<[u8; 4]> {
+    let at = (y * scale * 512 * scale + x * scale) * 4;
+    frame.get(at..at + 4).map(|p| p.try_into().unwrap())
+}
+
+/// Fill the card bar's inside (up to native x `end_x`) with its own
+/// colour, read from the frame, if the bar is on screen. A screen flash
+/// changes the colour read with the rest, so the cover flashes too.
+fn cover_bar(frame: &mut [u8], scale: usize, end_x: usize) {
+    let Some(colour) = pixel(frame, scale, BAR_SAMPLE) else { return };
+    if BAR_CHECKS.iter().any(|&p| pixel(frame, scale, p) != Some(colour)) || pixel(frame, scale, BAR_BORDER) == Some(colour) {
+        return;
+    }
+    let stride = 512 * scale * 4;
+    for &(y, x0, x1) in &BAR_INSIDE {
+        let x1 = x1.min(end_x);
+        if x1 < x0 {
+            continue;
+        }
+        for sy in y * scale..(y + 1) * scale {
+            for sx in x0 * scale..(x1 + 1) * scale {
+                let at = sy * stride + sx * 4;
+                if at + 4 <= frame.len() {
+                    frame[at..at + 4].copy_from_slice(&colour);
+                }
+            }
+        }
+    }
+}
+
 impl tango_backend_melonds::DisplayFilter for Filter {
     fn observe(&self, link: &mut Link) {
         let mut consoles = self.consoles.lock().unwrap();
@@ -398,18 +446,6 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
             c.in_custom = in_custom;
-            // The empty card bar, taken while the Custom Screen is open
-            // with no card in hand (every class square hidden: sprite +5
-            // bit 0), the last such frame before the turn resumes, so
-            // no screen flash ends up in it.
-            if in_custom && !done {
-                let empty = (0..5).all(|i| nds.read8(a.hud + HUD_CLASS_SQUARES + i * SPRITE_STRIDE + 5) & 1 != 0);
-                if empty {
-                    if let Some(bar) = screen_rgba(nds, true).map(|s| crop(&s, CARD_BAR)) {
-                        c.empty_bar = Some(bar);
-                    }
-                }
-            }
             if consoles.iter().any(|c| c.frozen_top.is_some()) {
                 tops[seat] = screen_rgba(nds, true);
             }
@@ -456,25 +492,12 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         if h.hides(seat, item::NOISE_NUMBER) {
             fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
         }
-        // The cards in hand: the bar as it looks empty; the count alone:
-        // its squares. Before an empty bar has been seen, the bar's own
-        // colour.
-        if c.empty_bar.is_none() && (h.hides(seat, item::HAND) || h.hides(seat, item::HAND_COUNT)) {
-            let r = if h.hides(seat, item::HAND) { CARD_BAR } else { CLASS_SQUARES };
-            fill_rows(frame, scale, r, CARD_BAR_SAMPLE_X);
-        }
-        if let Some(bar) = &c.empty_bar {
-            if h.hides(seat, item::HAND) {
-                paste(frame, scale, 0, CARD_BAR, bar);
-            } else if h.hides(seat, item::HAND_COUNT) {
-                let squares: Vec<u8> = (0..CLASS_SQUARES.h)
-                    .flat_map(|y| {
-                        let at = (y * CARD_BAR.w) * 4;
-                        bar[at..at + CLASS_SQUARES.w * 4].to_vec()
-                    })
-                    .collect();
-                paste(frame, scale, 0, CLASS_SQUARES, &squares);
-            }
+        // The cards in hand: the bar's inside in its own colour, as it
+        // looks with no card; the count alone: the squares' part of it.
+        if h.hides(seat, item::HAND) {
+            cover_bar(frame, scale, usize::MAX);
+        } else if h.hides(seat, item::HAND_COUNT) {
+            cover_bar(frame, scale, SQUARES_END_X);
         }
     }
 }
