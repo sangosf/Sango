@@ -67,6 +67,8 @@ impl Playhead {
         // Show the primed first frame while paused-at-start or still
         // spinning up.
         self.perspective.publish_live(&mut pb);
+        // Forward only: a walk up to the live edge keeps no captures.
+        pb.set_light_seeks(self.live);
         *self.captures.lock().unwrap() = Some(pb.captures());
         *self.playback.lock().unwrap() = Some(pb);
         true

@@ -175,6 +175,10 @@ pub(crate) struct SeekChase {
     target: Option<u32>,
     /// Newest capture taken on the way, published on landing.
     landing: Option<Arc<Capture>>,
+    /// Capture only the landing: no keyframes, no rewind window. For a
+    /// player that never seeks back (a live match being watched), whose
+    /// only walk is up to the live edge.
+    pub(crate) light: bool,
 }
 
 enum Plan {
@@ -249,8 +253,14 @@ impl SeekChase {
             // the stretch the rewind window will keep around the
             // landing.
             let tick = pb.cursor();
-            let near_landing = target - tick.min(target) <= crate::replay::REWIND_FRAMES + crate::replay::KEYFRAME_INTERVAL + 1;
-            let keyframe = store.snapshot_needed(tick);
+            let (near_landing, keyframe) = if self.light {
+                (tick >= target || tick >= pb.total(), false)
+            } else {
+                (
+                    target - tick.min(target) <= crate::replay::REWIND_FRAMES + crate::replay::KEYFRAME_INTERVAL + 1,
+                    store.snapshot_needed(tick),
+                )
+            };
             if !near_landing && !keyframe {
                 continue;
             }

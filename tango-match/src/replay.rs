@@ -632,6 +632,13 @@ impl Replay {
         self.playback.lock().unwrap().export_state()
     }
 
+    /// Seeks capture only where they land (no keyframes, no rewind
+    /// window): for a player that plays forward only, whose seeks are
+    /// walks up to a live match's edge.
+    pub fn set_light_seeks(&mut self, light: bool) {
+        self.chase.light = light;
+    }
+
     /// See [`Playback::import_state`]. Whatever seek was in flight is
     /// moot after a jump like this.
     pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
