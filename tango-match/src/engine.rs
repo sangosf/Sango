@@ -320,6 +320,18 @@ impl Match {
         Ok(Advance { confirmed_inputs })
     }
 
+    /// The session's settled state, the one built only from confirmed
+    /// input rows (rollback keeps it to rewind to), as the link's own
+    /// bytes ([`Link::encode_snapshot`]), with the tick it is poised at:
+    /// exactly the state a replay of the confirmed rows reaches there,
+    /// which a spectator can start from. A copy of the pair state (about
+    /// 15 MB, a few ms); `None` if this engine can't encode its states.
+    pub fn export_settled(&self) -> Option<(u32, Vec<u8>)> {
+        let state = self.inner.settled_state();
+        let link = self.link.lock().unwrap();
+        link.encode_snapshot(&state.snapshot).map(|b| (self.inner.settled_tick(), b))
+    }
+
     /// Feed one remote input packet, in tick order. Sanitized on the
     /// way in exactly as local input is, so a peer whose packet says
     /// more than the console can express still lands both simulations

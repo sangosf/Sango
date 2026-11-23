@@ -26,6 +26,8 @@ tango-gamesupport-sf3-ui = { path = "../tango-gamesupport-sf3-ui", optional = tr
 
 [dev-dependencies]
 tango-replay = { path = "../tango-replay" }
+# examples/rollback_snapshot_check.rs compresses snapshots as players do.
+zstd.workspace = true
 
 [lints]
 workspace = true

@@ -1,9 +1,8 @@
 //! Spectating with snapshots, end to end through a relay: plays a
 //! recorded match as the sending player's Sango does (the ticks queued
-//! at match pace to the stream, a follower on its own thread taking a
-//! snapshot at every turn start and sending it), while a viewer joins
-//! partway in, starts from the latest snapshot, plays at normal speed,
-//! and jumps to each newer snapshot while it is more than 2 s behind.
+//! at match pace to the stream, a snapshot of now made whenever the
+//! relay asks), while a viewer joins partway in, asks for a snapshot,
+//! starts from it and plays at normal speed.
 //! Checks the viewer ends on exactly the state the from-start replay
 //! player reaches, and times the sending side's per-tick work.
 //!
@@ -172,36 +171,42 @@ fn main() {
             sender_proof: Vec::new(),
         },
     );
-    // The sending side's follower, exactly as the session starts it.
+    // The sending side's snapshot source. A player's Sango copies the
+    // netplay session's settled state when asked (proven the same as a
+    // replay pair's by rollback_snapshot_check); here a replay pair fed
+    // the confirmed ticks at match pace stands in for that session.
     let sent_snapshots = Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let follow_rows = {
+    let follow_rows = Arc::new(tango_match::ReplayInputs::growing(Vec::new()));
+    {
         let e = engine();
-        let c = e.config;
+        let mut c = e.config;
+        c.inputs = follow_rows.clone();
+        let backend = e.backend;
         let sender = streamer.snapshot_sender();
         let count = sent_snapshots.clone();
         let wanted = streamer.snapshot_wanted();
-        tango_session::pvp::snapshots::spawn_with(
-            tango_session::pvp::snapshots::FollowConfig {
-                backend: e.backend,
-                roms: c.roms,
-                saves: c.saves,
-                rng_seed: c.rng_seed,
-                rtc: c.rtc,
-                match_type: c.match_type,
-                local_player: c.local_player,
-                peer_rom: c.peer_rom,
-            },
-            Box::new(move |frame, bytes| {
-                count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                println!("     sender: snapshot at frame {frame}, {:.2} MB", bytes.len() as f64 / 1e6);
-                sender.send(frame, bytes);
-            }),
-            tango_session::pvp::snapshots::FollowOptions {
-                turn_starts: true,
-                wanted: Some(wanted),
-            },
-        )
-    };
+        let rows = follow_rows.clone();
+        std::thread::spawn(move || {
+            let mut pair = backend.open_replay(c).unwrap().playback().unwrap();
+            loop {
+                if wanted.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    let raw = pair.export_state().unwrap().unwrap();
+                    let z = tango_session::pvp::snapshots::compress(&raw).unwrap();
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    println!("     sender: snapshot at frame {}, {:.2} MB", pair.cursor(), z.len() as f64 / 1e6);
+                    sender.send(pair.cursor(), z);
+                }
+                if pair.cursor() >= rows.len() as u32 {
+                    if rows.is_complete() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    continue;
+                }
+                pair.step_bare();
+            }
+        });
+    }
     streamer.start(header, replay.local_player_index);
     let tick = std::time::Duration::from_secs_f64(1.0 / (60.0 * speed));
     let feed_inputs = replay.inputs.clone();
@@ -261,6 +266,9 @@ fn main() {
     check(opened.is_ok(), format!("viewer: player opens from the start data with {} ticks in", rows.len()));
     let opened = opened.unwrap();
     let mut viewer = opened.backend.open_replay(opened.config).unwrap().playback().unwrap();
+    // No snapshot is kept for joiners: ask for one of now, as Sango does.
+    watch.request_fresh_snapshot();
+    let join_asked = std::time::Instant::now();
 
     // Wait briefly for the join's snapshot (the follower may not have
     // made one yet), then play at normal speed, jumping when behind.
@@ -308,6 +316,9 @@ fn main() {
         }
         if let Some((frame, z)) = snap {
             let first = jumps.is_empty() && viewer.cursor() == 0;
+            if jumps.is_empty() {
+                println!("     viewer: joined from a snapshot of frame {frame} {} ms after asking, {} ticks behind the newest", join_asked.elapsed().as_millis(), edge - frame);
+            }
             if frame <= edge && frame > viewer.cursor() && (first || behind > 120 || go_live_every.is_some()) {
                 let raw = tango_session::pvp::snapshots::decompress(&z).unwrap();
                 assert!(viewer.import_state(&raw, frame).unwrap());

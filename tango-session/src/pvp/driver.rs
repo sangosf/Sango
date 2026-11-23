@@ -104,6 +104,7 @@ impl DriveContext {
         self.announce_primed.notify_one();
 
         let timing = TimingLog::open(self.local_player);
+        let snapshot_wanted = self.spectate.as_ref().and_then(|s| s.snapshot_wanted());
         Ok(PvpDriver {
             ctx: self,
             expected_fps,
@@ -112,6 +113,7 @@ impl DriveContext {
             fired_end_of_match: false,
             confirmed_through: 0,
             display_applied: None,
+            snapshot_wanted,
             timing,
             spare: Vec::new(),
         })
@@ -270,6 +272,9 @@ pub struct PvpDriver {
     confirmed_through: u32,
     /// The display renderer last applied to the match (packed).
     display_applied: Option<u32>,
+    /// Raised when a spectator wants a snapshot of now (see
+    /// [`super::SpectateSink::snapshot_wanted`]).
+    snapshot_wanted: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
     /// The buffer the next frame is read into, swapped with the screen's
@@ -473,6 +478,29 @@ impl PvpDriver {
         if let Some(s) = self.ctx.spectate.as_mut() {
             for inputs in &confirmed_inputs {
                 s.push(inputs.map(replay_input_of));
+            }
+            // A spectator wants a snapshot of now: the settled state,
+            // which rollback keeps anyway, is exactly the confirmed one.
+            if self
+                .snapshot_wanted
+                .as_ref()
+                .is_some_and(|w| w.swap(false, Ordering::Relaxed))
+            {
+                let t = web_time::Instant::now();
+                match self.match_.export_settled() {
+                    Some((frame, raw)) if frame <= self.confirmed_through => {
+                        log::info!(
+                            "spectate: snapshot of frame {frame} for a viewer ({:.1} MB, copied in {:.1?})",
+                            raw.len() as f64 / 1e6,
+                            t.elapsed()
+                        );
+                        s.snapshot(frame, raw);
+                    }
+                    Some((frame, _)) => {
+                        log::warn!("spectate: the settled state is at {frame}, past the {} ticks sent", self.confirmed_through)
+                    }
+                    None => log::info!("spectate: this game's engine can't export its state"),
+                }
             }
         }
         if !samples.is_empty() || !events.is_empty() {

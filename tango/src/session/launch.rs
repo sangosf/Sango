@@ -241,7 +241,7 @@ pub async fn spawn_pvp(
         Some(sc) => {
             let (streamer, status) = tango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
             spectate_info.status = Some(status);
-            Some(Box::new(SpectateFeed(streamer, pre_match.terms.is_offerer)) as Box<dyn pvp::SpectateSink>)
+            Some(Box::new(SpectateFeed(streamer)) as Box<dyn pvp::SpectateSink>)
         }
         None => None,
     };
@@ -364,12 +364,11 @@ fn spectate_config(
     })
 }
 
-/// The session's [`pvp::SpectateSink`]: the streamer, which only queues,
-/// and whether this side makes the turn-start snapshots (one player's
-/// Sango is enough: the offerer's). Both follow the match, so either can
-/// make a snapshot of now when the server asks (Go live), the other
-/// standing in when the offerer's upload is gone.
-struct SpectateFeed(tango_spectate::Streamer, bool);
+/// The session's [`pvp::SpectateSink`]: the streamer, which only queues.
+/// Snapshots are made only when the server asks (a viewer joins, or has
+/// fallen far behind), from the session's settled state; this side
+/// compresses them on a thread of its own and sends them.
+struct SpectateFeed(tango_spectate::Streamer);
 
 impl pvp::SpectateSink for SpectateFeed {
     fn start(&mut self, header: Vec<u8>, local_player_index: u8) {
@@ -384,18 +383,30 @@ impl pvp::SpectateSink for SpectateFeed {
         self.0.finish(completed);
     }
 
-    /// Snapshots go to spectators too.
-    fn snapshots(&mut self) -> Option<pvp::snapshots::SnapshotOut> {
-        let sender = self.0.snapshot_sender();
-        Some(Box::new(move |frame, bytes| sender.send(frame, bytes)))
+    fn snapshot_wanted(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        Some(self.0.snapshot_wanted())
     }
 
-    /// Turn starts from the offerer; a snapshot of now from either, when
-    /// the server asks.
-    fn snapshot_options(&self) -> pvp::snapshots::FollowOptions {
-        pvp::snapshots::FollowOptions {
-            turn_starts: self.1,
-            wanted: Some(self.0.snapshot_wanted()),
+    fn snapshot(&mut self, frame: u32, raw: Vec<u8>) {
+        let sender = self.0.snapshot_sender();
+        let spawned = std::thread::Builder::new()
+            .name("sango-spectate-pack".into())
+            .spawn(move || {
+                let t = std::time::Instant::now();
+                match pvp::snapshots::compress(&raw) {
+                    Ok(z) => {
+                        log::info!(
+                            "spectate: snapshot of frame {frame} packed to {:.2} MB in {:.1?}",
+                            z.len() as f64 / 1e6,
+                            t.elapsed()
+                        );
+                        sender.send(frame, z);
+                    }
+                    Err(e) => log::warn!("spectate: the snapshot of frame {frame} didn't pack: {e}"),
+                }
+            });
+        if let Err(e) = spawned {
+            log::warn!("spectate: no thread to pack the snapshot of frame {frame}: {e}");
         }
     }
 }
