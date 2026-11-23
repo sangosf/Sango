@@ -54,11 +54,9 @@ struct Addrs {
     marker_vtable: u32,
     /// Object handle table: handle * 8 -> object.
     handles: u32,
-    /// The model manager's draw loop stores the instance it draws at
-    /// manager +0x8d4, then calls the NNS draw.
-    model_manager: u32,
-    draw_loop: u32,
-    nns_draw: u32,
+    /// The ov157 NNS model draw (ARM): r1 = render object = model +0x7c.
+    /// Every model is drawn through it, the Lock-On markers included.
+    model_draw: u32,
     /// Player objects, by slot (pointers).
     players: u32,
 }
@@ -71,9 +69,7 @@ const US_RJ: Addrs = Addrs {
     sound_play_se: 0x0201add0,
     marker_vtable: 0x02183900,
     handles: 0x0219604c,
-    model_manager: 0x0219c954,
-    draw_loop: 0x01ffa108,
-    nns_draw: 0x0207d8b0,
+    model_draw: 0x01ffa81c,
     players: 0x0219_5ef4,
 };
 const US_BA: Addrs = Addrs {
@@ -84,9 +80,7 @@ const US_BA: Addrs = Addrs {
     sound_play_se: 0x0201add0,
     marker_vtable: 0x021838e0,
     handles: 0x0219602c,
-    model_manager: 0x0219c934,
-    draw_loop: 0x01ffa108,
-    nns_draw: 0x0207d898,
+    model_draw: 0x01ffa81c,
     players: 0x0219_5ed4,
 };
 const JP_RJ: Addrs = Addrs {
@@ -97,9 +91,7 @@ const JP_RJ: Addrs = Addrs {
     sound_play_se: 0x0201ad94,
     marker_vtable: 0x0217d41c,
     handles: 0x0218f93c,
-    model_manager: 0x021961c0,
-    draw_loop: 0x01ffa0c8,
-    nns_draw: 0x0207e604,
+    model_draw: 0x01ffa7dc,
     players: 0x0218_f7e4,
 };
 const JP_BA: Addrs = Addrs {
@@ -110,9 +102,7 @@ const JP_BA: Addrs = Addrs {
     sound_play_se: 0x0201ad94,
     marker_vtable: 0x0217d3dc,
     handles: 0x0218f8fc,
-    model_manager: 0x02196180,
-    draw_loop: 0x01ffa0c8,
-    nns_draw: 0x0207e5ec,
+    model_draw: 0x01ffa7dc,
     players: 0x0218_f7a4,
 };
 
@@ -140,7 +130,7 @@ const PLAYER_HAND: u32 = 0x15c;
 const HAND_RETICULE: u32 = 0x0a;
 const HAND_ARROWS: u32 = 0x0b;
 const OBJ_MODEL: u32 = 0xa0;
-const MANAGER_CURRENT: u32 = 0x8d4;
+const RENDER_OBJ: u32 = 0x7c;
 const HUD_CLASS_SQUARES: u32 = 0x1da4;
 const SPRITE_STRIDE: u32 = 0x50;
 /// The class squares' frame a hidden class shows: the first square's
@@ -163,23 +153,31 @@ fn local_player(nds: &mut Nds, a: &Addrs) -> Option<u32> {
     None
 }
 
-/// The model instance of the Lock-On marker at `field` of the local
-/// player's hand, if one stands.
-fn marker_model(nds: &mut Nds, a: &Addrs, field: u32) -> Option<u32> {
+/// Whether `model` is the Lock-On marker at `field` of the local
+/// player's hand.
+fn is_marker(nds: &mut Nds, a: &Addrs, field: u32, model: u32) -> bool {
+    // Only +0xa0: +0x1e4 often holds the other marker's model, so
+    // matching it would hide the arrows with the reticule (or back).
+    marker_obj(nds, a, field).is_some_and(|obj| nds.read32(obj + OBJ_MODEL) == model)
+}
+
+/// The Lock-On marker object at `field` of the local player's hand, if
+/// one stands.
+fn marker_obj(nds: &mut Nds, a: &Addrs, field: u32) -> Option<u32> {
     let player = local_player(nds, a)?;
     let hand = nds.read32(player + PLAYER_HAND);
     if !in_ram(hand) {
         return None;
     }
     let handle = nds.read8(hand + field) as u32;
-    if handle == 0xff {
+    if handle == 0 || handle == 0xff {
         return None;
     }
     let obj = nds.read32(a.handles + handle * 8);
     if !in_ram(obj) || nds.read32(obj) != a.marker_vtable {
         return None;
     }
-    Some(nds.read32(obj + OBJ_MODEL))
+    Some(obj)
 }
 
 /// Return from the function the CPU is about to enter.
@@ -224,23 +222,23 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
         }),
     ));
 
-    // The Lock-On markers (3D models): the model manager's loop skips
-    // their draw. The BREAK effect is another object and still draws.
+    // The Lock-On markers (3D models): their model draw is skipped. They
+    // only stand on the console of the player locking on, so they are
+    // that player's. The BREAK effect is another object and still draws.
     let h = hiding;
     traps.push((
-        a.nns_draw,
+        a.model_draw,
         Box::new(move |nds: &mut Nds| {
             let hide_reticule = h.hides(seat, item::LOCK_ON);
             let hide_arrows = h.hides(seat, item::LOCK_ON_TYPE);
             if !hide_reticule && !hide_arrows {
                 return;
             }
-            let lr = nds.reg(14) & !1;
-            if !(a.draw_loop..a.draw_loop + 0x400).contains(&lr) {
+            let drawing = nds.reg(1).wrapping_sub(RENDER_OBJ);
+            if !in_ram(drawing) {
                 return;
             }
-            let drawing = nds.read32(a.model_manager + MANAGER_CURRENT);
-            let is = |nds: &mut Nds, field: u32| marker_model(nds, a, field).is_some_and(|m| m == drawing);
+            let is = |nds: &mut Nds, field: u32| is_marker(nds, a, field, drawing);
             if hide_reticule && is(nds, HAND_RETICULE) {
                 count(0);
                 skip_call(nds);

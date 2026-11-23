@@ -131,6 +131,8 @@ tango-patch = { workspace = true, features = ["package", "index", "bundle"] }
 zstd.workspace = true
 # examples/spectator_hiding_check.rs reads what the hiding traps hid.
 tango-gamesupport-sf3 = { path = "../tango-gamesupport-sf3" }
+# ...and builds the ROM with the recording's mods, as Sango does.
+tango-mods = { path = "../tango-mods" }
 
 [features]
 default = ["gamesupport-all"]

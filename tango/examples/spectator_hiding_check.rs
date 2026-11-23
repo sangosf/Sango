@@ -7,7 +7,7 @@
 //! saves side-by-side pictures (plain | hidden) of both consoles every
 //! `--every` ticks into `--out`, to look at.
 //!
-//! Usage: spectator_hiding_check <replay.sangoreplay>:<rom> --out DIR [--every N] [--hide BITS] [--ticks N]
+//! Usage: spectator_hiding_check <replay.sangoreplay>:<rom> --out DIR [--every N] [--hide BITS] [--ticks N] [--lock-on]
 //!
 //! The words compared come from SANGO_DIAG_RAM (the link's RAM log); the
 //! battle object's address is the build's (BA US by default here).
@@ -37,6 +37,45 @@ fn words(code: &[u8]) -> Vec<u32> {
     vec![battle, battle + 4, battle + 0x298, battle + 0x29c, battle + 0x2a0, noise + 8]
 }
 
+/// The ROM with the mods P1's side of the recording ran (both sides
+/// run the same game here): the built-in ones, and those in Sango's mods
+/// folder (`%APPDATA%/Sango/mods`).
+fn with_mods(clean: Vec<u8>, rom_dir: &std::path::Path, replay: &tango_replay::Replay, game: &'static tango_gamesupport::Game) -> Vec<u8> {
+    let gi = replay.metadata.side(0).and_then(|s| s.game_info.as_ref()).unwrap();
+    if gi.mods.is_empty() {
+        return clean;
+    }
+    let mut packages = tango_mods::builtin::all();
+    let dir = std::path::PathBuf::from(std::env::var("APPDATA").unwrap()).join("Sango").join("mods");
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if entry.path().extension().is_some_and(|e| e == "sangomod") {
+            if let Ok((p, _)) = tango_mods::package::read(std::fs::File::open(entry.path()).unwrap()) {
+                packages.push(p);
+            }
+        }
+    }
+    let stack: Vec<&tango_mods::Package> = gi
+        .mods
+        .iter()
+        .map(|m| {
+            packages
+                .iter()
+                .find(|p| p.manifest.name == m.name && p.manifest.version.to_string() == m.version)
+                .unwrap_or_else(|| panic!("mod {} {} not found", m.name, m.version))
+        })
+        .collect();
+    // A mod built from another cart (the JP sound) reads it from the
+    // ROM folder next to the given one, by its header.
+    let rom_dir = std::path::PathBuf::from(rom_dir);
+    let other = |t: tango_mods::RomTarget| {
+        std::fs::read_dir(&rom_dir).ok()?.flatten().find_map(|e| {
+            let rom = std::fs::read(e.path()).ok()?;
+            (e.path().extension()? == "nds" && rom.len() > 0x20 && rom[0xc..0x10] == t.code && rom[0x1e] == t.revision).then_some(rom)
+        })
+    };
+    tango_mods::build(clean, tango_library::mods::target(game), &stack, &other).unwrap().rom
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (replay_path, rom_path) = args[0].rsplit_once(':').expect("replay:rom");
@@ -51,7 +90,11 @@ fn main() {
         let gi = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()).unwrap();
         game_of(&gi.rom_family, gi.rom_variant)
     });
-    let rom = std::fs::read(rom_path).unwrap();
+    for p in [0u8, 1] {
+        let gi = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()).unwrap();
+        println!("P{} plays {} variant {} (patch {:?}, mods {:?})", p + 1, gi.rom_family, gi.rom_variant, gi.patch, gi.mods.iter().map(|m| (&m.name, &m.version)).collect::<Vec<_>>());
+    }
+    let rom = with_mods(std::fs::read(rom_path).unwrap(), std::path::Path::new(rom_path).parent().unwrap(), &replay, games[0]);
     std::fs::create_dir_all(&out).unwrap();
     let logs = out.join("ram");
     let _ = std::fs::remove_dir_all(&logs);
@@ -72,10 +115,21 @@ fn main() {
     let mut hidden = open(Some(Arc::new(tango_match::spectator::Hiding::new([shown, shown]))));
     let started = std::time::Instant::now();
     let mut saved = 0;
+    // With --lock-on, also a picture each 8 ticks while a Lock-On
+    // marker's draw is being skipped (up to 40).
+    let lock_on = args.iter().any(|a| a == "--lock-on");
+    let mut lock_on_saved = 0;
+    let mut markers_before = 0;
     while plain.cursor() < ticks {
         plain.step_bare();
         hidden.step_bare();
-        if plain.cursor() % every == 0 {
+        let [r, a, ..] = tango_gamesupport_sf3::spectator::hidden_counts();
+        let marked = lock_on && r + a != markers_before && lock_on_saved < 40 && plain.cursor() % 8 == 0;
+        markers_before = r + a;
+        if marked {
+            lock_on_saved += 1;
+        }
+        if plain.cursor() % every == 0 || marked {
             let (a, b) = (plain.frames(), hidden.frames());
             for seat in 0..2 {
                 let (fa, fb) = (&a.frames[seat], &b.frames[seat]);
