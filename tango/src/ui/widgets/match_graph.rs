@@ -85,6 +85,15 @@ pub struct ChipUseMark {
     pub art: Option<CardArtIcon>,
 }
 
+/// `local` (a point in a canvas frame whose top left is at `origin` on
+/// the window, logical pixels) moved to the nearest whole screen pixel at
+/// `scale` screen pixels per logical pixel. An image drawn there whose
+/// size is a whole number of screen pixels covers exactly that many.
+fn on_pixel_grid(origin: (f32, f32), local: (f32, f32), scale: f32) -> (f32, f32) {
+    let snap = |o: f32, l: f32| ((o + l) * scale).round() / scale - o;
+    (snap(origin.0, local.0), snap(origin.1, local.1))
+}
+
 /// A Star Force card picture as the Custom Screen bar shows it: 20x15
 /// logical pixels. Its screen pixels are always scaled DOWN from the whole
 /// art (72x54, Mega 90x68, Giga 108x84) at the display's current scale
@@ -674,8 +683,17 @@ pub fn hp_match_graph<'a, M: 'a>(
                             frame.fill(&Path::circle(Point::new(bx + 7.0, line_y), 2.5), color);
                             let mut text_x = bx + 13.0;
                             if let Some((handle, size)) = icon {
+                                // Corners on whole screen pixels, so the
+                                // renderer's snap has no half pixel to round
+                                // either way (it rounds each edge, half to
+                                // even, which could drop or add a row).
+                                let (x, y) = on_pixel_grid(
+                                    (bounds.x, bounds.y),
+                                    (text_x, line_y - size.height / 2.0),
+                                    tango_ui::widgets::pixel_scale(),
+                                );
                                 frame.draw_image(
-                                    iced::Rectangle::new(Point::new(text_x, line_y - size.height / 2.0), size),
+                                    iced::Rectangle::new(Point::new(x, y), size),
                                     canvas::Image::new(handle)
                                         .filter_method(iced::widget::image::FilterMethod::Nearest)
                                         .snap(true),
@@ -708,4 +726,41 @@ pub fn hp_match_graph<'a, M: 'a>(
     .width(Length::Fill)
     .height(Length::Fixed(height))
     .into()
+}
+
+#[cfg(test)]
+mod card_art_tests {
+    use super::*;
+
+    /// The edges' screen pixels as the renderer's snap rounds them (WGSL
+    /// `round` is half to even), for an image at `local` with `size`.
+    fn drawn_rows(origin: f32, local: f32, size: f32, scale: f32) -> i64 {
+        let top = ((origin + local) * scale).round_ties_even();
+        let bottom = ((origin + local + size) * scale).round_ties_even();
+        (bottom - top) as i64
+    }
+
+    #[test]
+    fn card_picture_covers_its_pixels() {
+        // 20x15 at 100%, 30x23 at 150%, 40x30 at 200%; the readout's y
+        // comes from the cursor, so try fractional places everywhere.
+        for (scale, w, h) in [(1.0f32, 20u32, 15u32), (1.25, 25, 19), (1.5, 30, 23), (1.75, 35, 26), (2.0, 40, 30)] {
+            let size = (w as f32 / scale, h as f32 / scale);
+            for i in 0..400 {
+                let origin = (i as f32 * 0.37, i as f32 * 0.29);
+                let local = (i as f32 * 0.113 + 3.0, i as f32 * 0.071 + 7.5);
+                let (x, y) = on_pixel_grid(origin, local, scale);
+                assert_eq!(drawn_rows(origin.0, x, size.0, scale), w as i64, "width at {scale} {origin:?} {local:?}");
+                assert_eq!(drawn_rows(origin.1, y, size.1, scale), h as i64, "height at {scale} {origin:?} {local:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn half_pixel_places_used_to_lose_a_row() {
+        // The old placement: a 15 px picture at y = 101.5 drew 14 rows.
+        assert_eq!(drawn_rows(0.0, 101.5, 15.0, 1.0), 14);
+        let (_, y) = on_pixel_grid((0.0, 0.0), (0.0, 101.5), 1.0);
+        assert_eq!(drawn_rows(0.0, y, 15.0, 1.0), 15);
+    }
 }
