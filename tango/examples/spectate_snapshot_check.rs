@@ -161,6 +161,7 @@ fn main() {
             listed: false,
             info: tango_spectate::proto::MatchInfo::default(),
             passwords: Default::default(),
+            sender_proof: Vec::new(),
         },
     );
     // The sending side's follower, exactly as the session starts it.

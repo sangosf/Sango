@@ -122,8 +122,21 @@ function log(room, what) {
 /** @type {Map<string, Room>} */
 const rooms = new Map();
 
+/// One sender of a match: a player's Sango uploading it.
+class Sender {
+  constructor(slot) {
+    this.slot = slot;
+    this.resumeToken = randomBytes(32).toString("hex");
+    this.resumeHash = sha256(this.resumeToken);
+    /** @type {import("ws").WebSocket | null} */
+    this.ws = null;
+    /// Logged once: this sender's inputs differed from what was kept.
+    this.disagreed = false;
+  }
+}
+
 class Room {
-  constructor(id, ip, info, header, listed, passwords) {
+  constructor(id, ip, info, header, listed, passwords, proof) {
     const now = Date.now();
     this.id = id;
     this.ip = ip;
@@ -135,17 +148,21 @@ class Room {
       const p = passwords[i];
       return p?.salt?.length && p?.hash?.length === 32 ? { salt: Buffer.from(p.salt), hash: Buffer.from(p.hash) } : null;
     });
-    this.resumeToken = randomBytes(32).toString("hex");
-    this.resumeHash = sha256(this.resumeToken);
+    /// What a second sender must show (see Start.sender_proof), hashed;
+    /// null when the first sender brought none (it uploads alone).
+    this.proofHash = proof?.length === 32 ? sha256(proof) : null;
+    /** @type {Map<number, Sender>} by player slot */
+    this.senders = new Map();
     this.startedAt = now;
     this.lastHostAt = now;
     this.nextFrame = null;
-    this.inputs = []; // {firstFrame, frameCount, data}
+    /// The input stream's length in bytes, as kept.
+    this.streamLen = 0;
+    this.inputs = []; // {firstFrame, frameCount, data, byteOffset}
     this.inputBytes = 0;
     this.streamBytes = header.length;
     this.snap = null; // {frame, totalSize, pieces: [{offset, data}]}
-    this.pend = null; // the same, plus received
-    this.host = null;
+    /// When the last connected sender left (null while one is here).
     this.hostGoneAt = null;
     /** @type {Set<import("ws").WebSocket>} */
     this.viewers = new Set();
@@ -166,8 +183,39 @@ class Room {
     for (const v of this.joined()) send(v, bytes);
   }
 
+  /// The senders' open sockets.
+  hostSockets() {
+    return [...this.senders.values()].map((s) => s.ws).filter((ws) => ws != null);
+  }
+
   sendViewerCount() {
-    if (this.host) send(this.host, encode({ viewers: { count: this.joined().length } }));
+    const msg = encode({ viewers: { count: this.joined().length } });
+    for (const ws of this.hostSockets()) send(ws, msg);
+  }
+
+  /// Seat `ws` as the sender for player `slot`, and tell it so.
+  addSender(ws, slot) {
+    const sender = new Sender(slot);
+    this.senders.set(slot, sender);
+    this.attach(ws, sender, encode({ started: { matchId: this.id, resumeToken: sender.resumeToken } }));
+  }
+
+  /// Seat `ws` as `sender`'s socket, answer it with `first`, then tell
+  /// the viewers (a sender is back) and the senders (the viewer count,
+  /// after a resume or once there are viewers).
+  attach(ws, sender, first, resumed = false) {
+    sender.ws = ws;
+    ws.state.active = true;
+    ws.state.room = this;
+    ws.state.sender = sender;
+    ws.state.pend = null;
+    this.lastHostAt = Date.now();
+    send(ws, first);
+    if (this.hostGoneAt != null) {
+      this.hostGoneAt = null;
+      this.fanOut(encode({ hostBack: {} }));
+    }
+    if (resumed || this.joined().length > 0) this.sendViewerCount();
   }
 
   end(reason, completed = false) {
@@ -177,13 +225,13 @@ class Room {
     totalBytes -= this.stored;
     this.stored = 0;
     for (const v of this.viewers) sendEnded(v, reason, completed);
-    if (this.host) {
-      this.host.state.active = false;
-      sendEnded(this.host, reason, completed);
+    for (const ws of this.hostSockets()) {
+      ws.state.active = false;
+      sendEnded(ws, reason, completed);
     }
     this.viewers.clear();
     this.inputs = [];
-    this.snap = this.pend = null;
+    this.snap = null;
   }
 
   // --- the host ---
@@ -193,9 +241,9 @@ class Room {
     if (this.streamBytes + size > L.maxStreamBytes) return this.end(EndReason.REASON_TOO_MUCH_DATA);
     switch (msg.which) {
       case "inputs":
-        return this.hostInputs(msg.inputs, size, now);
+        return this.hostInputs(ws, msg.inputs, size, now);
       case "snapshot":
-        return this.hostSnapshot(msg.snapshot, size, now);
+        return this.hostSnapshot(ws, msg.snapshot, size, now);
       case "end":
         return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true);
       default:
@@ -203,93 +251,152 @@ class Room {
     }
   }
 
-  hostInputs(inputs, size, now) {
+  /// A sender's chunk. Both senders' streams are the same bytes, so the
+  /// part of it already kept is only checked against what was kept, and
+  /// the rest (from the kept stream's end, a frame boundary in both) is
+  /// kept and sent on.
+  hostInputs(ws, inputs, size, now) {
     const firstFrame = inputs.firstFrame ?? 0;
     const frameCount = inputs.frameCount ?? 0;
-    const data = inputs.data ?? new Uint8Array(0);
-    if (frameCount === 0 || (this.nextFrame != null && firstFrame !== this.nextFrame)) {
-      return this.end(EndReason.REASON_PROTOCOL_ERROR);
-    }
-    if (this.inputBytes + data.length > L.maxInputBytes || totalBytes + data.length > L.maxTotalBytes) {
-      return this.end(EndReason.REASON_TOO_MUCH_DATA);
-    }
-    this.inputs.push({ firstFrame, frameCount, data });
-    this.nextFrame = firstFrame + frameCount;
-    this.inputBytes += data.length;
+    const data = Buffer.from(inputs.data ?? new Uint8Array(0));
+    const sender = ws.state.sender;
+    if (frameCount === 0 || data.length === 0) return this.end(EndReason.REASON_PROTOCOL_ERROR);
     this.streamBytes += size;
     this.lastHostAt = now;
-    this.store(data.length);
-    this.fanOut(encode({ inputs: { firstFrame, frameCount, data } }));
+    const kept = this.nextFrame ?? 0;
+    // A sender that gives no offset (one that uploads alone) sends each
+    // chunk where the kept stream ends.
+    const given = inputs.byteOffset;
+    const givenNumber = typeof given === "number" ? given : (given?.toNumber?.() ?? 0);
+    const offset = givenNumber === 0 && firstFrame === kept ? this.streamLen : givenNumber;
+    const endFrame = firstFrame + frameCount;
+    // A chunk past the kept end leaves a hole: a sender's own stream is
+    // contiguous, and resumes where the kept one ends, so this is a
+    // sender that went wrong. With another sender its chunks are dropped,
+    // not the match; alone, the match ends.
+    if (firstFrame > kept || offset > this.streamLen) {
+      if (this.senders.size < 2) return this.end(EndReason.REASON_PROTOCOL_ERROR);
+      return this.disagree(sender, `a chunk from frame ${firstFrame}, kept up to ${kept}`);
+    }
+    const overlap = Math.min(this.streamLen - offset, data.length);
+    if (overlap > 0 && !this.keptEquals(offset, data.subarray(0, overlap))) {
+      return this.disagree(sender, `frames from ${firstFrame}`);
+    }
+    if (endFrame <= kept) return; // all of it kept already
+    if (overlap === data.length) return this.disagree(sender, `frames to ${endFrame} in no new bytes`);
+    const fresh = data.subarray(overlap);
+    if (this.inputBytes + fresh.length > L.maxInputBytes || totalBytes + fresh.length > L.maxTotalBytes) {
+      return this.end(EndReason.REASON_TOO_MUCH_DATA);
+    }
+    const chunk = { firstFrame: kept, frameCount: endFrame - kept, data: fresh, byteOffset: this.streamLen };
+    this.inputs.push(chunk);
+    this.nextFrame = endFrame;
+    this.streamLen += fresh.length;
+    this.inputBytes += fresh.length;
+    this.store(fresh.length);
+    this.fanOut(encode({ inputs: { firstFrame: chunk.firstFrame, frameCount: chunk.frameCount, data: fresh } }));
   }
 
-  hostSnapshot(piece, size, now) {
+  /// Whether the kept stream's bytes from `offset` are `bytes`.
+  keptEquals(offset, bytes) {
+    let i = this.inputs.length - 1;
+    while (i > 0 && this.inputs[i].byteOffset > offset) i--;
+    let at = 0;
+    for (; i < this.inputs.length && at < bytes.length; i++) {
+      const c = this.inputs[i];
+      const from = offset + at - c.byteOffset;
+      if (from < 0 || from >= c.data.length) return false;
+      const n = Math.min(c.data.length - from, bytes.length - at);
+      if (!c.data.subarray(from, from + n).equals(bytes.subarray(at, at + n))) return false;
+      at += n;
+    }
+    return at === bytes.length;
+  }
+
+  disagree(sender, what) {
+    if (sender && !sender.disagreed) {
+      sender.disagreed = true;
+      log(this, `P${sender.slot + 1}'s upload differs from the kept stream (${what}); keeping the kept one`);
+    }
+  }
+
+  /// A piece of a sender's snapshot. Each sender's pieces gather on its
+  /// own socket; a finished one newer than the kept one replaces it.
+  hostSnapshot(ws, piece, size, now) {
     const frame = piece.frame ?? 0;
     const totalSize = piece.totalSize ?? 0;
     const offset = piece.offset ?? 0;
     const data = piece.data ?? new Uint8Array(0);
+    const st = ws.state;
     if (totalSize > L.maxSnapshotBytes) return this.end(EndReason.REASON_TOO_MUCH_DATA);
     if (offset === 0) {
-      if (totalSize === 0 || (this.snap != null && frame < this.snap.frame)) {
-        return this.end(EndReason.REASON_PROTOCOL_ERROR);
-      }
-      // A new snapshot; an unfinished one is dropped.
-      this.dropPending();
-      this.pend = { frame, totalSize, received: 0, pieces: [] };
-    } else if (this.pend == null || this.pend.frame !== frame || this.pend.totalSize !== totalSize || this.pend.received !== offset) {
+      if (totalSize === 0) return this.end(EndReason.REASON_PROTOCOL_ERROR);
+      // A new snapshot; this sender's unfinished one is dropped.
+      this.dropPending(ws);
+      st.pend = { frame, totalSize, received: 0, pieces: [] };
+    } else if (st.pend == null || st.pend.frame !== frame || st.pend.totalSize !== totalSize || st.pend.received !== offset) {
       return this.end(EndReason.REASON_PROTOCOL_ERROR);
     }
-    if (data.length === 0 || this.pend.received + data.length > totalSize) {
+    if (data.length === 0 || st.pend.received + data.length > totalSize) {
       return this.end(EndReason.REASON_PROTOCOL_ERROR);
     }
     if (totalBytes + data.length > L.maxTotalBytes) return this.end(EndReason.REASON_TOO_MUCH_DATA);
-    this.pend.pieces.push({ offset, data });
-    this.pend.received += data.length;
+    st.pend.pieces.push({ offset, data });
+    st.pend.received += data.length;
     this.store(data.length);
     this.streamBytes += size;
     this.lastHostAt = now;
-    if (this.pend.received === totalSize) {
+    if (st.pend.received === totalSize) {
+      const done = st.pend;
+      st.pend = null;
+      if (this.snap != null && done.frame <= this.snap.frame) {
+        // The other sender's is as new: keep that one.
+        this.store(-done.received);
+        return;
+      }
       // Finished: it replaces the previous snapshot. Viewers are only told.
       if (this.snap) this.store(-this.snap.totalSize);
-      this.snap = { frame, totalSize, pieces: this.pend.pieces };
-      this.pend = null;
+      this.snap = { frame, totalSize, pieces: done.pieces };
       this.fanOut(encode({ snapshotAvailable: { frame, totalSize } }));
     }
   }
 
-  dropPending() {
-    if (this.pend) this.store(-this.pend.received);
-    this.pend = null;
+  dropPending(ws) {
+    if (ws.state.pend) this.store(-ws.state.pend.received);
+    ws.state.pend = null;
   }
 
-  /// The host's socket closed without End: wait for a Resume.
-  hostGone() {
-    log(this, "host connection closed; waiting for it to resume");
-    this.host = null;
+  /// A sender's socket closed without End: wait for it to Resume. The
+  /// match goes on for viewers while the other sender is still here.
+  hostGone(ws) {
+    const sender = ws.state.sender;
+    this.dropPending(ws);
+    if (sender && sender.ws === ws) sender.ws = null;
+    if (this.hostSockets().length > 0) {
+      log(this, `P${(sender?.slot ?? 0) + 1}'s upload closed; the other goes on`);
+      return;
+    }
+    log(this, "every upload closed; waiting for one to resume");
     this.hostGoneAt = Date.now();
     this.fanOut(encode({ hostReconnecting: {} }));
   }
 
   resume(ws, token) {
-    if (!sameBytes(sha256(token ?? ""), this.resumeHash)) return refuse(ws, RefuseReason.REASON_BAD_RESUME_TOKEN);
-    const wasGone = this.hostGoneAt != null;
-    log(this, wasGone ? "host resumed" : "host resumed on a new connection (old one replaced)");
+    const hash = sha256(token ?? "");
+    const sender = [...this.senders.values()].find((s) => sameBytes(hash, s.resumeHash));
+    if (sender == null) return refuse(ws, RefuseReason.REASON_BAD_RESUME_TOKEN);
+    log(this, sender.ws ? `P${sender.slot + 1} resumed on a new connection (old one replaced)` : `P${sender.slot + 1} resumed`);
     // The old socket may still look open (a half-dead connection): this
     // one replaces it.
-    if (this.host) {
-      const old = this.host;
+    if (sender.ws) {
+      const old = sender.ws;
       old.state.active = false;
+      this.dropPending(old);
       sendEnded(old, EndReason.REASON_HOST_RESUMED);
     }
-    // An unfinished snapshot is dropped: the host sends it again.
-    this.dropPending();
-    this.host = ws;
-    this.hostGoneAt = null;
-    this.lastHostAt = Date.now();
-    ws.state.active = true;
-    ws.state.room = this;
-    send(ws, encode({ resumed: { nextFrame: this.nextFrame ?? 0, hasInputs: this.nextFrame != null } }));
-    if (wasGone) this.fanOut(encode({ hostBack: {} }));
-    this.sendViewerCount();
+    // Inputs go on from where the kept stream ends (which the other
+    // sender may have taken further meanwhile).
+    this.attach(ws, sender, encode({ resumed: { nextFrame: this.nextFrame ?? 0, hasInputs: this.nextFrame != null } }), true);
   }
 
   // --- viewers ---
@@ -388,15 +495,29 @@ function startMatch(ws, start) {
   if (fromIp >= L.matchesPerIp) return refuse(ws, RefuseReason.REASON_TOO_MANY_FROM_ADDRESS);
   const id = start.matchId ?? "";
   if (!MATCH_ID_RE.test(id)) return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
-  if (rooms.has(id)) return refuse(ws, RefuseReason.REASON_MATCH_ID_TAKEN);
+  const slot = start.sender === 1 ? 1 : 0;
+  const proof = Buffer.from(start.senderProof ?? new Uint8Array(0));
+  const existing = rooms.get(id);
+  if (existing) {
+    // The other player's Sango: one more sender, if it shows the proof
+    // the first one brought and its seat is free.
+    if (existing.proofHash == null || proof.length !== 32 || !sameBytes(sha256(proof), existing.proofHash) || existing.senders.has(slot)) {
+      return refuse(ws, RefuseReason.REASON_MATCH_ID_TAKEN);
+    }
+    log(existing, `P${slot + 1} uploads too`);
+    // Viewers see the match from P1's side by default: P1's header,
+    // when P1's Sango came second and nobody has joined yet.
+    if (slot === 0 && existing.viewers.size === 0 && header.length > 0) {
+      existing.store(header.length - existing.header.length);
+      existing.header = Buffer.from(header);
+    }
+    return existing.addSender(ws, slot);
+  }
   const info = MatchInfo.toObject(MatchInfo.decode(MatchInfo.encode(start.info ?? {}).finish()), { defaults: false });
-  const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? []);
+  const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? [], proof);
   rooms.set(room.id, room);
-  log(room, `started (${room.listed ? "listed" : "unlisted"})`);
-  room.host = ws;
-  ws.state.active = true;
-  ws.state.room = room;
-  send(ws, encode({ started: { matchId: room.id, resumeToken: room.resumeToken } }));
+  log(room, `started by P${slot + 1} (${room.listed ? "listed" : "unlisted"})`);
+  room.addSender(ws, slot);
 }
 
 function hostMessage(ws, data) {
@@ -480,7 +601,7 @@ hostWss.on("connection", (ws, req) => {
   ws.on("close", () => {
     pendingHosts.delete(ws);
     const room = ws.state.room;
-    if (ws.state.active && room && room.host === ws && rooms.has(room.id)) room.hostGone();
+    if (ws.state.active && room && ws.state.sender?.ws === ws && rooms.has(room.id)) room.hostGone(ws);
   });
   ws.on("error", () => {});
 });

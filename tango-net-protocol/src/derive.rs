@@ -27,6 +27,24 @@ pub fn pick_match_ts(is_offerer: bool, local_ts: u64, peer_ts: u64) -> u64 {
 /// (`Shake128("sango:spectate:code:" || seed)`) as 26 characters of
 /// lowercase base32 (a-z, 2-7), safe in a URL.
 pub fn spectate_code(rng_seed: &[u8; 16]) -> String {
+    spectate_code_inner(rng_seed)
+}
+
+/// What each player's Sango shows the spectating server to upload the
+/// match alongside the other: `Shake128("sango:spectate:sender:" ||
+/// seed)`, 32 bytes. Both players know it and nobody else does (unlike
+/// the code, which viewers are given).
+pub fn spectate_sender_proof(rng_seed: &[u8; 16]) -> [u8; 32] {
+    use sha3::digest::{ExtendableOutput, Update, XofReader};
+    let mut h = sha3::Shake128::default();
+    h.update(b"sango:spectate:sender:");
+    h.update(rng_seed);
+    let mut out = [0u8; 32];
+    h.finalize_xof().read(&mut out);
+    out
+}
+
+fn spectate_code_inner(rng_seed: &[u8; 16]) -> String {
     use sha3::digest::{ExtendableOutput, Update, XofReader};
     let mut h = sha3::Shake128::default();
     h.update(b"sango:spectate:code:");

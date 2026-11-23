@@ -142,6 +142,10 @@ pub struct Config {
     /// Each player's spectator password hash, local first, seated with
     /// `players`.
     pub passwords: [proto::PasswordHash; 2],
+    /// What lets the other player's Sango upload the match too
+    /// (`tango_net_protocol::derive::spectate_sender_proof`); empty when
+    /// this side uploads alone.
+    pub sender_proof: Vec<u8>,
 }
 
 enum Command {
@@ -304,6 +308,7 @@ impl Encoded {
                 first_frame: first,
                 frame_count: last - first,
                 data: self.bytes[start..end].to_vec(),
+                byte_offset: start as u64,
             });
             first = last;
         }
@@ -332,7 +337,7 @@ fn host_url(endpoint: &str) -> String {
 
 /// Connect and start the match: the socket, the match id and the
 /// resume token.
-async fn open(config: &Config, header: &[u8]) -> Result<(Socket, String, String), String> {
+async fn open(config: &Config, header: &[u8], sender: u32) -> Result<(Socket, String, String), String> {
     let (mut ws, _) = tokio_tungstenite::connect_async(host_url(&config.endpoint))
         .await
         .map_err(|e| format!("connect: {e}"))?;
@@ -342,6 +347,8 @@ async fn open(config: &Config, header: &[u8]) -> Result<(Socket, String, String)
         match_id: config.match_id.clone(),
         listed: config.listed,
         passwords: config.passwords.to_vec(),
+        sender,
+        sender_proof: config.sender_proof.clone(),
     })))
     .await
     .map_err(|e| format!("send start: {e}"))?;
@@ -364,7 +371,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
     let mut finish: Option<bool> = None;
 
     // The header comes first; anything queued behind it waits in `rx`.
-    let header = loop {
+    let (header, sender) = loop {
         match rx.recv().await {
             Some(Command::Header {
                 header,
@@ -374,7 +381,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
                     config.info.players.reverse();
                     config.passwords.reverse();
                 }
-                break header;
+                break (header, local_player_index as u32);
             }
             Some(Command::Inputs(i)) => encoded.push(i),
             Some(Command::DropConnection) => {}
@@ -386,7 +393,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
         }
     };
 
-    let opened = tokio::time::timeout(CONNECT_TIMEOUT, open(&config, &header)).await;
+    let opened = tokio::time::timeout(CONNECT_TIMEOUT, open(&config, &header, sender)).await;
     let (ws, match_id, token) = match opened {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return status.stop(e),
@@ -506,6 +513,11 @@ async fn session(
                         Some(Which::Viewers(v)) => status.viewers.store(v.count, Ordering::Relaxed),
                         Some(Which::Ended(e)) => {
                             let reason = proto::from_server::ended::Reason::try_from(e.reason);
+                            // The other player's Sango ended it (it got to
+                            // the end first): this upload is done too.
+                            if reason == Ok(proto::from_server::ended::Reason::HostEnded) {
+                                return Outcome::Done;
+                            }
                             return Outcome::Fatal(format!("the relay ended the match: {reason:?}"));
                         }
                         Some(Which::Refused(r)) => {

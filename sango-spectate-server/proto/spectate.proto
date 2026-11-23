@@ -10,7 +10,15 @@ syntax = "proto3";
 // public list shows only listed matches, never an unlisted one's code.
 //
 // The server never looks inside the replay header, the input data or the
-// snapshots: they are opaque bytes from the host's Sango, relayed as sent.
+// snapshots: they are opaque bytes from the players' Sangos, relayed as
+// sent.
+//
+// Both players' Sangos upload the match (each is a "host" here): the
+// first Start opens the match, the other player's joins it as the second
+// sender. Their input streams are the same bytes (the replay's own, in
+// absolute player order), so the server keeps one: whatever either sends
+// first, checking the other's against it. Either keeps the match going
+// for viewers while the other is gone.
 package sango.spectate;
 
 // What a viewer is allowed to see. Only the client interprets it; the
@@ -75,14 +83,19 @@ message Access {
 
 // A run of confirmed input frames. `data` holds frames `first_frame` to
 // `first_frame + frame_count - 1`, as the concatenation of one record per
-// frame (the record format is the client's). Chunks from the host must be
-// contiguous: each starts where the previous one ended. When it replays
+// frame (the record format is the client's). Each sender's chunks are
+// contiguous: each starts where its previous one ended. When it replays
 // stored inputs to a joining viewer, the server may merge adjacent chunks
 // into one (concatenating `data`, adding `frame_count`).
 message Inputs {
   uint32 first_frame = 1;
   uint32 frame_count = 2;
   bytes data = 3;
+  // From a sender: where `data` starts in the input stream, in bytes.
+  // What lets the server take only the part of a chunk the other sender
+  // hasn't sent yet (frame boundaries agree, the bytes being the same).
+  // Not set in what viewers get.
+  uint64 byte_offset = 4;
 }
 
 // One piece of a snapshot (a savestate taken at the start of input frame
@@ -109,6 +122,14 @@ message ToServer {
     // when either player doesn't allow spectators.
     bool listed = 5;
     repeated PasswordHash passwords = 6; // P1, P2
+    // Which player this sender is (0 = P1), so each player's Sango is
+    // one sender.
+    uint32 sender = 7;
+    // Proof this sender is one of the players: 32 bytes both players'
+    // Sangos derive from the match's secret seed (viewers never see it).
+    // The second sender's must match the first's. Empty: a sender that
+    // shares the match with no one.
+    bytes sender_proof = 8;
   }
   // Host: the match is over. (A host socket that closes without End gets
   // a grace period to come back with `Resume`; after it the match ends.)
@@ -165,10 +186,10 @@ message FromServer {
     uint32 next_frame = 1;
     bool has_inputs = 2;
   }
-  // To viewers: the host's connection dropped and the room is waiting
-  // for it to come back (the match ends if it doesn't in time).
+  // To viewers: every sender's connection dropped and the room is
+  // waiting for one to come back (the match ends if none does in time).
   message HostReconnecting {}
-  // To viewers: the host is back; inputs continue.
+  // To viewers: a sender is back; inputs continue.
   message HostBack {}
   // To a viewer, after its Join, before anything else of the match.
   message Joined {
@@ -192,7 +213,7 @@ message FromServer {
     enum Reason {
       REASON_UNSPECIFIED = 0;
       REASON_HOST_ENDED = 1;      // the host sent End
-      REASON_HOST_LEFT = 2;       // the host's socket closed and it didn't come back
+      REASON_HOST_LEFT = 2;       // every sender's socket closed and none came back
       REASON_IDLE = 3;            // nothing from the host for too long
       REASON_TOO_LONG = 4;        // the match ran past the time limit
       REASON_TOO_MUCH_DATA = 5;   // a byte limit was hit

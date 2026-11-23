@@ -1,8 +1,8 @@
 # Sango spectating relay
 
 Viewers watch a live match by replaying the players' confirmed inputs on
-their own Sango. This server is the relay between the host's Sango and the
-viewers': one Node.js program (`server.mjs`), everything in memory (a
+their own Sango. This server is the relay between the players' Sangos and
+the viewers': one Node.js program (`server.mjs`), everything in memory (a
 restart ends every live match). It never decodes the replay header, the
 inputs or the snapshots.
 
@@ -35,44 +35,62 @@ password's salt and SHA-256.
   the listed matches, oldest first: code, `MatchInfo` (game, version,
   both players with their presets, Mods and Patches, sim version), start
   time, and the number of viewers. A match leaves the list when it ends.
-- `wss://.../spectate/host`: the uploading player's Sango.
+- `wss://.../spectate/host`: a player's Sango uploading the match (a
+  "sender"; both players' are).
 - `wss://.../spectate/watch`: a viewer.
 - `GET /ok`: answers `ok`.
 
-## Host
+## Senders
 
-One of the two players' Sangos (the offerer's) uploads the match; it has
-both players' confirmed inputs anyway.
+Both players' Sangos upload the match (both have both players' confirmed
+inputs, as the same bytes). The server keeps one copy: whatever either
+sends first, checking the other's against it. While one sender is gone,
+the other keeps the match going for viewers.
 
 1. Send `Start` (the code, `listed`, `MatchInfo`, the opaque replay
-   header, and both players' `PasswordHash`). Wait for `Started` (a
-   secret resume token) before sending anything else. A refusal
-   (`Refused`: the code is in use or malformed, too many matches in all
-   or from this address, header too large) closes the socket.
+   header, both players' `PasswordHash`, `sender` = which player this is,
+   and `sender_proof` = 32 bytes both Sangos derive from the match's
+   secret seed). Wait for `Started` (a secret resume token, one per
+   sender) before sending anything else. The first `Start` opens the
+   match; the other player's joins it when its proof matches and its
+   player's seat is free. A refusal (`Refused`: the code is in use, by
+   another match or without the proof, or malformed; too many matches in
+   all or from this address; header too large) closes the socket. A
+   `Start` without a proof uploads alone. Viewers get P1's header (P1's
+   replaces P2's while nobody has joined).
 2. Send `Inputs` as frames are confirmed: `first_frame`, `frame_count`,
-   and `data` = one record per frame, concatenated. Chunks must be
-   contiguous (each starts where the last one ended). Every chunk is
-   kept from the start of the match. Send them in batches (about once a
+   `data` = one record per frame, concatenated, and `byte_offset` = where
+   `data` starts in the stream. Each sender's chunks are contiguous (each
+   starts where its last one ended). The server keeps what goes past the
+   kept end (from its offset, a frame boundary in both streams) and sends
+   that on; the rest only has to equal what was kept. A sender whose bytes
+   differ, or that leaves a hole, is logged and its chunks dropped (a lone
+   sender's hole ends the match, protocol error). Every kept chunk is kept
+   from the start of the match. Send them in batches (Sango sends ten a
    second), not one message per frame.
 3. Send each snapshot (a savestate at the start of input frame `frame`)
    as `SnapshotChunk` pieces in order: `offset` = bytes sent before this
    piece, `total_size` the same on every piece, at most
    `SPECTATE_MAX_MESSAGE_KB` a message. A piece at offset 0 starts a new
-   snapshot and drops an unfinished one. Only the latest finished
-   snapshot is kept. Snapshots are never pushed to viewers (see below).
-4. `Ping` gets `Pong` and counts as activity. `End` ends the match
-   (`completed`: it ran to its end, so a viewer's rebuilt recording gets
-   the end-of-stream sentinel; viewers get it in `Ended.completed`). The
-   host is sent `Viewers` whenever the number of joined viewers changes.
-5. If the host's socket closes without `End`, the room waits
-   `SPECTATE_HOST_GRACE_SECONDS` (30 s) and viewers get
-   `HostReconnecting`. The host comes back on a new `/spectate/host`
-   socket and sends `Resume` with the code and the token. It gets
-   `Resumed` (`next_frame`: send inputs from there; an unfinished
-   snapshot was dropped, so send it again from offset 0), and viewers
-   get `HostBack`. A wrong token is refused. A resume while the old
-   socket still looks open replaces it (the old one gets `Ended`, host
-   resumed). Without a resume in time the match ends (host left).
+   snapshot and drops that sender's unfinished one. Only the latest
+   finished snapshot is kept (one from either sender no newer than it is
+   dropped). Snapshots are never pushed to viewers (see below). Sango
+   makes them on one player's side only (the offerer's).
+4. `Ping` gets `Pong` and counts as activity. Either sender's `End` ends
+   the match (`completed`: it ran to its end, so a viewer's rebuilt
+   recording gets the end-of-stream sentinel; viewers get it in
+   `Ended.completed`), and both senders get `Ended`. Senders are sent
+   `Viewers` whenever the number of joined viewers changes.
+5. If a sender's socket closes without `End`, it may come back on a new
+   `/spectate/host` socket with `Resume` (the code and its token). It gets
+   `Resumed` (`next_frame`: the kept stream's end, which the other sender
+   may have taken further; send inputs from there; its unfinished
+   snapshot was dropped, so send it again from offset 0). A wrong token is
+   refused. A resume while the old socket still looks open replaces it
+   (the old one gets `Ended`, host resumed). Only when no sender is left
+   do viewers get `HostReconnecting`, and the room waits
+   `SPECTATE_HOST_GRACE_SECONDS` (30 s) for one to resume (viewers then
+   get `HostBack`); without one in time the match ends (host left).
 
 ## Viewer
 
@@ -139,11 +157,13 @@ npm start
 ```
 
 `npm test` starts the relay with small limits on port 8795 and checks all
-of the above with a fake host and fake viewers: early, late, password and
+of the above with fake senders and fake viewers: early, late, password and
 mid-snapshot viewers get byte-identical data, no viewer gets snapshot
-bytes it didn't ask for, a dropped host resumes with its token (and the
-match ends when it doesn't), the list shows and drops matches, every limit
-and timeout ends the match.
+bytes it didn't ask for, a dropped sender resumes with its token (and the
+match ends when it doesn't), two senders' uploads become one stream (each
+frame once, a differing sender ignored, either carrying the match while
+the other is gone), the list shows and drops matches, every limit and
+timeout ends the match.
 
 ## The server
 

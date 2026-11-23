@@ -220,8 +220,8 @@ pub async fn spawn_pvp(
     let opponent_loaded = (!pre_match.terms.remote_settings.blind_setup)
         .then(|| selection::editor(remote_game).load(prepared.remote.prepared));
     let local_loaded = selection::editor(local_game).load(prepared.local.prepared);
-    // Both sides show the match's spectate code and their own password;
-    // the side that uploads the match also its spectator count.
+    // Both sides show the match's spectate code, their own password and
+    // the spectator count (both upload the match).
     let mut spectate_info = super::update::pvp::SpectateInfo {
         code: tango_net_protocol::derive::spectate_code(&pre_match.terms.rng_seed),
         password: spectator_password,
@@ -232,7 +232,7 @@ pub async fn spawn_pvp(
         Some(sc) => {
             let (streamer, status) = tango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
             spectate_info.status = Some(status);
-            Some(Box::new(SpectateFeed(streamer)) as Box<dyn pvp::SpectateSink>)
+            Some(Box::new(SpectateFeed(streamer, pre_match.terms.is_offerer)) as Box<dyn pvp::SpectateSink>)
         }
         None => None,
     };
@@ -270,11 +270,11 @@ pub async fn spawn_pvp(
     })
 }
 
-/// What this side sends the spectating server, if it is the side that
-/// does: the offerer (the side that waited with the link code) uploads
-/// every match. Listed unless either player said "don't allow
-/// spectators"; each player's presets and password hash come from their
-/// own Settings.
+/// What this side sends the spectating server: both players' Sangos
+/// upload every match (the server keeps one copy, and either keeps it
+/// going for viewers when the other drops). Listed unless either player
+/// said "don't allow spectators"; each player's presets and password hash
+/// come from their own Settings.
 fn spectate_config(
     config: &config::Config,
     pre_match: &crate::netplay::PreMatchData,
@@ -283,7 +283,7 @@ fn spectate_config(
     use tango_net_protocol::control::{PasswordHash, Settings, SpectatorPreset};
     use tango_spectate::proto;
     let terms = &pre_match.terms;
-    if !terms.is_offerer || config.spectate_endpoint.trim().is_empty() {
+    if config.spectate_endpoint.trim().is_empty() {
         return None;
     }
     let game_info = terms.local_settings.game_info.as_ref()?;
@@ -351,11 +351,14 @@ fn spectate_config(
             sim_version: local_game.pvp.sim_version(),
         },
         passwords: [password(&local.spectators.password), password(&remote.spectators.password)],
+        sender_proof: tango_net_protocol::derive::spectate_sender_proof(&terms.rng_seed).to_vec(),
     })
 }
 
-/// The session's [`pvp::SpectateSink`]: the streamer, which only queues.
-struct SpectateFeed(tango_spectate::Streamer);
+/// The session's [`pvp::SpectateSink`]: the streamer, which only queues,
+/// and whether this side makes the turn-start snapshots (one player's
+/// Sango is enough: the offerer's).
+struct SpectateFeed(tango_spectate::Streamer, bool);
 
 impl pvp::SpectateSink for SpectateFeed {
     fn start(&mut self, header: Vec<u8>, local_player_index: u8) {
@@ -370,8 +373,11 @@ impl pvp::SpectateSink for SpectateFeed {
         self.0.finish(completed);
     }
 
-    /// Turn-start snapshots go to spectators too.
+    /// Turn-start snapshots go to spectators too, from the offerer.
     fn snapshots(&mut self) -> Option<pvp::snapshots::SnapshotOut> {
+        if !self.1 {
+            return None;
+        }
         let sender = self.0.snapshot_sender();
         Some(Box::new(move |frame, bytes| sender.send(frame, bytes)))
     }

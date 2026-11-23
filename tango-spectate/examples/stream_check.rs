@@ -22,6 +22,8 @@ struct Args {
     replays: Vec<std::path::PathBuf>,
     speed: f64,
     drop_at: Option<u32>,
+    /// Upload from both players' sides, as Sango does.
+    two: bool,
 }
 
 fn args() -> Args {
@@ -32,11 +34,13 @@ fn args() -> Args {
         replays: Vec::new(),
         speed: 4.0,
         drop_at: None,
+        two: false,
     };
     while let Some(a) = it.next() {
         match a.as_str() {
             "--speed" => out.speed = it.next().unwrap().parse().unwrap(),
             "--drop-at" => out.drop_at = Some(it.next().unwrap().parse().unwrap()),
+            "--two" => out.two = true,
             _ => out.replays.push(a.into()),
         }
     }
@@ -193,27 +197,54 @@ fn main() {
             ],
             ..Default::default()
         };
-        let (mut streamer, status) = tango_spectate::Streamer::new(
-            rt.handle(),
-            tango_spectate::Config {
-                endpoint: args.relay.clone(),
-                // The code as both players' Sangos make it, from the
-                // recording's own seed. Unlisted, so it stays out of the
-                // public list.
-                match_id: tango_net_protocol::derive::spectate_code(&replay.rng_seed),
-                listed: false,
-                info,
-                passwords: Default::default(),
-            },
-        );
+        let config = || tango_spectate::Config {
+            endpoint: args.relay.clone(),
+            // The code as both players' Sangos make it, from the
+            // recording's own seed. Unlisted, so it stays out of the
+            // public list.
+            match_id: tango_net_protocol::derive::spectate_code(&replay.rng_seed),
+            listed: false,
+            info: info.clone(),
+            passwords: Default::default(),
+            sender_proof: tango_net_protocol::derive::spectate_sender_proof(&replay.rng_seed).to_vec(),
+        };
+        let (mut streamer, status) = tango_spectate::Streamer::new(rt.handle(), config());
+        // With --two, the other player's Sango uploads the same match.
+        let other = args.two.then(|| {
+            let other_header = tango_replay::encode_header(
+                tango_replay::VERSION,
+                1 - replay.local_player_index,
+                &replay.metadata,
+                replay.rng_seed,
+                [&replay.srams[0], &replay.srams[1]],
+            )
+            .unwrap();
+            let (s, st) = tango_spectate::Streamer::new(rt.handle(), config());
+            (s, st, other_header)
+        });
+        let other_status = other.as_ref().map(|(_, st, _)| st.clone());
+        let p1_header = other
+            .as_ref()
+            .and_then(|(_, _, h)| (replay.local_player_index == 1).then(|| h.clone()));
+        // Viewers see the match from P1's side: with both uploading, the
+        // relay keeps P1's header, the file's with P1 as the local player.
+        let file = match &p1_header {
+            Some(h) => [h.as_slice(), &file[h.len()..]].concat(),
+            None => file,
+        };
 
         // The drive thread's side: header, then ticks at match pace.
         let inputs = replay.inputs.clone();
         let completed = replay.is_complete;
         let tick = std::time::Duration::from_secs_f64(1.0 / (60.0 * args.speed));
         let drop_at = args.drop_at;
+        let local_index = replay.local_player_index;
+        let mut other = other;
         let feeder = std::thread::spawn(move || {
-            streamer.start(header, replay.local_player_index);
+            streamer.start(header, local_index);
+            if let Some((s, _, h)) = other.as_mut() {
+                s.start(std::mem::take(h), 1 - local_index);
+            }
             let mut push_ns: Vec<u128> = Vec::with_capacity(inputs.len());
             let started = std::time::Instant::now();
             for (n, &i) in inputs.iter().enumerate() {
@@ -224,12 +255,19 @@ fn main() {
                 let t = std::time::Instant::now();
                 streamer.push(i);
                 push_ns.push(t.elapsed().as_nanos());
+                if let Some((s, _, _)) = other.as_mut() {
+                    s.push(i);
+                }
                 if drop_at == Some(n as u32) {
                     streamer.drop_connection_for_test();
                 }
             }
             streamer.finish(completed);
-            push_ns
+            if let Some((s, _, _)) = other.as_mut() {
+                s.finish(completed);
+            }
+            // Kept until their uploads are done.
+            (push_ns, streamer, other)
         });
 
         // Viewers: one from the start, one halfway.
@@ -283,7 +321,7 @@ fn main() {
         sango_viewer.drop_connection_for_test();
         let mut viewer_reconnected = false;
 
-        let push_ns = feeder.join().unwrap();
+        let (push_ns, _streamer, _other) = feeder.join().unwrap();
         let (early, late) = rt.block_on(async { (early.await.unwrap(), late.await.unwrap()) });
         for _ in 0..200 {
             viewer_reconnected |= viewer_status.frames() > 0 && watched.lock().unwrap().ticks.len() > 0;
@@ -332,12 +370,25 @@ fn main() {
         let reconnected = watcher.join().unwrap();
         if args.drop_at.is_some() {
             check(reconnected, "the stream went Reconnecting after the drop".into());
-            check(early.reconnecting_seen && early.back_seen, "early viewer saw the host reconnect and come back".into());
+            if args.two {
+                check(
+                    !early.reconnecting_seen,
+                    "early viewer saw no break: the other player's upload carried the match".into(),
+                );
+            } else {
+                check(early.reconnecting_seen && early.back_seen, "early viewer saw the host reconnect and come back".into());
+            }
         }
         check(
             status.state() == tango_spectate::State::Ended,
             format!("stream state at the end: {:?} {:?}", status.state(), status.error()),
         );
+        if let Some(other) = &other_status {
+            check(
+                other.state() == tango_spectate::State::Ended && other.match_id().as_deref() == status.match_id().as_deref(),
+                format!("the other player's upload joined the same match and ended: {:?} {:?}", other.state(), other.error()),
+            );
+        }
         let mut sorted = push_ns.clone();
         sorted.sort_unstable();
         let mean = push_ns.iter().sum::<u128>() as f64 / push_ns.len().max(1) as f64;

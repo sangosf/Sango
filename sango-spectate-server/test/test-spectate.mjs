@@ -255,6 +255,8 @@ class Host extends Socket {
     names = ["Alpha", "Beta"],
     listed = true,
     code = newCode(),
+    sender = 0,
+    proof = undefined,
   } = {}) {
     await this.opened;
     this.header = header;
@@ -280,6 +282,8 @@ class Host extends Socket {
         matchId: code,
         listed,
         passwords: passwords.map((pw) => (pw ? passwordHash(pw) : {})),
+        sender,
+        senderProof: proof,
       },
     });
     const m = await this.next();
@@ -531,6 +535,114 @@ async function resumeHost(old, token = old.token) {
   return { h, m };
 }
 
+/// A match's input stream as both players' Sangos have it: `frames`
+/// records of 1 to 6 bytes. Returns the bytes and where each frame starts.
+function stream(frames) {
+  const sizes = Array.from({ length: frames }, () => 1 + Math.floor(Math.random() * 6));
+  const starts = [];
+  let n = 0;
+  for (const s of sizes) {
+    starts.push(n);
+    n += s;
+  }
+  starts.push(n);
+  return { data: random(n), starts };
+}
+
+/// Send frames `from..to` of `s` as one sender would: chunks of 1 to 12
+/// frames, each with its byte offset.
+function upload(host, s, from, to) {
+  for (let f = from; f < to; ) {
+    const n = Math.min(to - f, 1 + Math.floor(Math.random() * 12));
+    const a = s.starts[f];
+    const b = s.starts[f + n];
+    host.send({ inputs: { firstFrame: f, frameCount: n, data: s.data.subarray(a, b), byteOffset: a } });
+    f += n;
+  }
+}
+
+async function twoSenders() {
+  console.log("\n-- both players upload");
+  const code = newCode();
+  const proof = random(32);
+  const a = new Host("10.6.0.1");
+  await a.start({ code, proof, sender: 0 });
+  check(a.matchId === code, "P1's Sango starts the match");
+  const wrong = new Host("10.6.0.2");
+  await wrong.start({ code, proof: random(32), sender: 1 });
+  check(wrong.closed || wrong.matchId == null, "another Sango with the wrong proof is refused (the code is taken)");
+  const same1 = new Host("10.6.0.2");
+  await same1.start({ code, proof, sender: 0 });
+  check(same1.matchId == null, "a second sender for the same player is refused");
+  const b = new Host("10.6.0.2");
+  await b.start({ code, proof, sender: 1 });
+  check(b.matchId === code && typeof b.token === "string" && b.token !== a.token, "P2's Sango joins as the second sender, with its own resume token");
+
+  const v = new Viewer(code);
+  await v.join();
+  const s = stream(3000);
+  // Each sends the whole stream in its own chunks, B a little behind A,
+  // then A ahead again: the viewer gets every frame once, in order.
+  upload(a, s, 0, 800);
+  upload(b, s, 0, 1200);
+  upload(a, s, 800, 1500);
+  upload(b, s, 1200, 1400);
+  await v.pump(1500);
+  const upTo = (f) => s.data.subarray(0, s.starts[f]);
+  check(v.contiguous() && same(v.inputBytes(), upTo(1500)), "the viewer gets each frame once, whichever sender sent it first");
+
+  // B sends something else for frames it hasn't been kept for: dropped,
+  // the kept stream stays A's.
+  const bad = random(s.starts[1520] - s.starts[1400]);
+  b.send({ inputs: { firstFrame: 1400, frameCount: 120, data: bad, byteOffset: s.starts[1400] } });
+  await v.pump(500);
+  check(same(v.inputBytes(), upTo(1500)), "a sender whose bytes differ from the kept ones is ignored");
+
+  // A's upload drops: B carries on, and viewers aren't told anything.
+  a.close();
+  await sleep(300);
+  upload(b, s, 1500, 2200);
+  await v.pump(1500);
+  check(v.reconnecting === 0 && same(v.inputBytes(), upTo(2200)), "one sender gone: the other keeps the match going, no reconnecting notice");
+
+  // A resumes: told where the kept stream ends (B's progress).
+  const { h: a2, m } = await resumeHost(a);
+  check(m?.resumed?.nextFrame === 2200, `the resumed sender is told the kept end, which the other took further (${m?.resumed?.nextFrame})`);
+  upload(a2, s, 2200, 2600);
+  upload(b, s, 2200, 3000);
+  await v.pump(1500);
+  check(v.contiguous() && same(v.inputBytes(), upTo(3000)), "both again: still each frame once");
+
+  // Snapshots from either; one as new as the kept one is kept out.
+  b.snapshot(random(600 * 1024), 600 * 1024, 0, 2000);
+  await v.pump(800);
+  a2.snapshot(random(500 * 1024), 500 * 1024, 0, 2000);
+  await v.pump(800);
+  check(v.notices.length === 1 && v.notices[0].frame === 2000, "a snapshot from one sender is announced, the other's for the same frame is not");
+
+  // Viewers count reaches both.
+  const late = new Viewer(code);
+  await late.join();
+  const lastCount = (msgs) => msgs.filter((mm) => mm.which === "viewers").at(-1)?.viewers?.count;
+  const [ca, cb] = await Promise.all([a2.drain(800), b.drain(800)]);
+  check(lastCount(ca) === 2 && lastCount(cb) === 2, `both senders are told the viewer count (${lastCount(ca)}, ${lastCount(cb)})`);
+
+  // Both gone: viewers told; one back: viewers told it's back.
+  a2.close();
+  b.close();
+  await v.pump(800);
+  check(v.reconnecting === 1, "both senders gone: the viewer is told it's reconnecting");
+  const { h: b2 } = await resumeHost(b);
+  await v.pump(800);
+  check(v.back === 1, "one back: the viewer is told");
+
+  // Either's End ends the match.
+  b2.send({ end: { completed: true } });
+  for (const mm of await v.drain(3000)) v.take(mm);
+  check(v.ended === Ended.REASON_HOST_ENDED, "a sender's End ends the match for viewers");
+  late.close();
+}
+
 async function resume() {
   console.log("\n-- host reconnecting");
   const host = new Host("10.5.0.1");
@@ -729,6 +841,7 @@ try {
   check(await waitReady(), "the relay is up");
   await mainMatch();
   await resume();
+  await twoSenders();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");
