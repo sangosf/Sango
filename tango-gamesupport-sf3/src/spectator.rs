@@ -260,13 +260,19 @@ const H: usize = 192;
 const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
 /// The card bar at the top screen's bottom (class squares, the current
 /// card's picture, name and damage, up to x ~245), and its squares.
-const CARD_BAR: Rect = Rect { x: 40, y: 166, w: 210, h: 21 };
+/// Rows 168..189: the card picture reaches 186, and a row each side
+/// keeps a scaled or filtered picture from showing an edge; the field
+/// above (166, 167) changes with the battle, so it isn't covered.
+const CARD_BAR: Rect = Rect { x: 40, y: 168, w: 210, h: 22 };
+/// The bar's own colour, per row, for covering it before an empty bar
+/// has been seen (a viewer who joined mid-turn): just left of the cards.
+const CARD_BAR_SAMPLE_X: usize = 38;
 /// The Noise number in the top-right box (up to "999.9", the % sign
 /// right of it stays): covered with the box's own colour, taken per row
 /// just left of it, so the box keeps its colour.
-const NOISE_DIGITS: Rect = Rect { x: 214, y: 2, w: 34, h: 11 };
+const NOISE_DIGITS: Rect = Rect { x: 214, y: 1, w: 34, h: 14 };
 const NOISE_BOX_SAMPLE_X: usize = 213;
-const CLASS_SQUARES: Rect = Rect { x: 40, y: 166, w: 34, h: 21 };
+const CLASS_SQUARES: Rect = Rect { x: 40, y: 168, w: 34, h: 22 };
 
 #[derive(Clone, Copy)]
 struct Rect {
@@ -351,6 +357,25 @@ fn paste(frame: &mut [u8], scale: usize, x0: usize, r: Rect, src: &[u8]) {
 
 const WHOLE: Rect = Rect { x: 0, y: 0, w: W, h: H };
 
+/// Fill `r` of the top screen, row by row, with that row's colour at
+/// native x `sample_x` (so a gradient or a box keeps its colour).
+fn fill_rows(frame: &mut [u8], scale: usize, r: Rect, sample_x: usize) {
+    let stride = 512 * scale * 4;
+    for y in r.y * scale..(r.y + r.h) * scale {
+        let sample = y * stride + sample_x * scale * 4;
+        if sample + 4 > frame.len() {
+            break;
+        }
+        let colour: [u8; 4] = frame[sample..sample + 4].try_into().unwrap();
+        for x in r.x * scale..(r.x + r.w) * scale {
+            let at = y * stride + x * 4;
+            if at + 4 <= frame.len() {
+                frame[at..at + 4].copy_from_slice(&colour);
+            }
+        }
+    }
+}
+
 impl tango_backend_melonds::DisplayFilter for Filter {
     fn observe(&self, link: &mut Link) {
         let mut consoles = self.consoles.lock().unwrap();
@@ -431,21 +456,15 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         }
         // The Noise number: the box's colour over the digits.
         if h.hides(seat, item::NOISE_NUMBER) {
-            let stride = 512 * scale * 4;
-            for y in NOISE_DIGITS.y * scale..(NOISE_DIGITS.y + NOISE_DIGITS.h) * scale {
-                let sample = y * stride + NOISE_BOX_SAMPLE_X * scale * 4;
-                if sample + 4 > frame.len() {
-                    break;
-                }
-                let colour: [u8; 4] = frame[sample..sample + 4].try_into().unwrap();
-                for x in NOISE_DIGITS.x * scale..(NOISE_DIGITS.x + NOISE_DIGITS.w) * scale {
-                    let at = y * stride + x * 4;
-                    frame[at..at + 4].copy_from_slice(&colour);
-                }
-            }
+            fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
         }
         // The cards in hand: the bar as it looks empty; the count alone:
-        // its squares.
+        // its squares. Before an empty bar has been seen, the bar's own
+        // colour.
+        if c.empty_bar.is_none() && (h.hides(seat, item::HAND) || h.hides(seat, item::HAND_COUNT)) {
+            let r = if h.hides(seat, item::HAND) { CARD_BAR } else { CLASS_SQUARES };
+            fill_rows(frame, scale, r, CARD_BAR_SAMPLE_X);
+        }
         if let Some(bar) = &c.empty_bar {
             if h.hides(seat, item::HAND) {
                 paste(frame, scale, 0, CARD_BAR, bar);
