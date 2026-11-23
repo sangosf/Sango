@@ -1147,6 +1147,25 @@ impl ReplaySet {
 
     /// Everything above the pair: the shared keyframe store and the
     /// fold (when this boot observes and the host asked).
+    /// A keyframe pass of its own that starts from the store's latest
+    /// keyframe at or before `tick` (tick 0's, at worst): what fills in
+    /// the stretch a live match's main pass skipped when it jumped to
+    /// the snapshot a viewer joined at. Its own bare pair, landed on the
+    /// keyframe, so no priming walk. `None` with no keyframe to start
+    /// from yet.
+    pub fn backfill_pass(&self, tick: u32) -> Result<Option<StatsPass>, crate::Error> {
+        let Some(from) = self.store.best_at_or_before(tick) else {
+            return Ok(None);
+        };
+        let bare = self.boot.boot_unprimed(true)?;
+        let mut playback = Playback::new(bare.link, self.inputs.clone());
+        playback.load(&from)?;
+        let mut pass = self.assemble_stats(bare.telemetry, playback);
+        // Statistics come from the main pass, from the start or not at all.
+        pass.builder = None;
+        Ok(Some(pass))
+    }
+
     fn assemble_stats(&self, telemetry: Option<TelemetryHandle>, playback: Playback) -> StatsPass {
         // No telemetry, no fold — a game without pollers still lays
         // keyframes, and the host keeps the rest of the ride.

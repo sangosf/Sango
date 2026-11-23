@@ -118,6 +118,7 @@ fn main() {
         game_of(&gi.rom_family, gi.rom_variant)
     });
     let rom = std::fs::read(rom_path).expect("rom unreadable");
+    let rom_for_jump = rom.clone();
     let seeks_only = args.iter().any(|a| a == "--seeks-only");
     let total = replay.inputs.len();
     println!("{total} ticks, complete: {}", replay.is_complete);
@@ -143,7 +144,9 @@ fn main() {
     };
     println!("replay player: tick {} screens {:016x} {:016x} ({:.1?})", file_end.0, file_end.1[0], file_end.1[1], t.elapsed());
     while driver.prefetch_step(256) {}
-    let targets = [total as u32 / 3, total as u32 / 2 + 7, 300];
+    // The last is just past a snapshot the live player jumps to.
+    let jump_at = total as u32 / 2 + 100;
+    let targets = [total as u32 / 3, total as u32 / 2 + 7, 300, jump_at + 30];
     let file_seeks: Vec<_> = targets.iter().map(|&t| seek_and_look(&session, &mut driver, t).0).collect();
     drop(driver);
     drop(session);
@@ -186,9 +189,27 @@ fn main() {
     if seeks_only {
         boot(&session, &mut driver);
         feeder.join().unwrap();
-        // As a viewer who watched to the end would be: then seek back.
-        let (end, took) = seek_and_look(&session, &mut driver, total as u32);
-        println!("     live player to the end: at {} in {took:.1?}", end.0);
+        // A joiner's jump to a snapshot, as the sending side makes them:
+        // the state of a pair played up to it.
+        let snapshot = {
+            let e = tango_session::replay::EngineReplay::new(games, [rom_for_jump.clone(), rom_for_jump.clone()], &replay).unwrap();
+            let mut pb = e.backend.open_replay(e.config).unwrap().playback().unwrap();
+            while pb.cursor() < jump_at {
+                pb.step_bare();
+            }
+            pb.export_state().unwrap().unwrap()
+        };
+        let t = std::time::Instant::now();
+        assert!(session.jump_to_raw_state(Arc::new(snapshot), jump_at));
+        while session.current_tick() != jump_at && t.elapsed().as_secs() < 30 {
+            use tango_session::Drive;
+            driver.tick();
+        }
+        println!("     live player jumped to the snapshot at {} ({:.1?})", session.current_tick(), t.elapsed());
+        // Play on from it a while, then seek back (before the snapshot
+        // too, which the keyframe pass fills in after its own jump).
+        let (end, took) = seek_and_look(&session, &mut driver, jump_at + 600);
+        println!("     live player on past the snapshot: at {} in {took:.1?}", end.0);
     } else {
         let live_end = play_out(&session, &mut driver, Some(&inputs), true);
         feeder.join().unwrap();

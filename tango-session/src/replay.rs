@@ -79,6 +79,9 @@ pub struct ReplaySession {
     perspective: Perspective,
     /// The playback machinery (pair, workers, seek state).
     engine: Engine,
+    /// Where a jump hands its snapshot on to the keyframe pass (see
+    /// [`workers::PrefetchWorker::jump`]).
+    pass_jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
 }
 
 /// Playback: the recording's pair behind a mutex, paced by a host
@@ -114,8 +117,9 @@ struct Engine {
     /// session stays up on a black frame with only this to show for it
     /// ([`prime_error`](ReplaySession::prime_error)).
     prime_error: Arc<Mutex<Option<tango_match::Error>>>,
-    /// See [`workers::PrefetchWorker::jump`].
-    pass_jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
+    /// A jump the drive loop makes on its next tick (see
+    /// [`ReplaySession::jump_to_raw_state`]).
+    jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
 }
 
 type SharedPlayback = Arc<Mutex<Option<tango_match::Replay>>>;
@@ -234,6 +238,7 @@ impl ReplaySession {
         let booted = Arc::new(AtomicBool::new(false));
         let prime_error = Arc::new(Mutex::new(None));
         let pass_jump = Arc::new(Mutex::new(None));
+        let jump = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
         // Which seat is on screen and in the speakers. Kept as a number
         // rather than derived at each use, because the engine's audio
@@ -291,6 +296,8 @@ impl ReplaySession {
                     prime_error: prime_error.clone(),
                     speed: speed.clone(),
                     timing: Mutex::new(timing::TimingLog::open(prefetch_progress.clone(), total_ticks)),
+                    jump: jump.clone(),
+                    pass_jump: pass_jump.clone(),
                 },
                 speed: speed.clone(),
                 paused: paused.clone(),
@@ -317,6 +324,8 @@ impl ReplaySession {
                 // keyframes are what seeking back lands on.
                 done: false,
                 jump: pass_jump.clone(),
+                gap: None,
+                backfill: None,
             },
         };
 
@@ -342,8 +351,9 @@ impl ReplaySession {
                 cancel,
                 booted,
                 prime_error,
-                pass_jump,
+                jump,
             },
+            pass_jump,
         };
         Ok((session, workers, audio))
     }
@@ -467,25 +477,36 @@ impl ReplaySession {
     /// Jump a live match's player to a turn-start snapshot (zstd bytes
     /// as the sending side makes them, see [`crate::pvp::snapshots`])
     /// taken at the start of input `frame`, and play on from there.
-    /// `false` if the player isn't up yet or the snapshot doesn't load.
+    /// `false` if the player isn't up yet or the snapshot doesn't
+    /// unpack. Unpacks on the calling thread: a host with a window
+    /// unpacks elsewhere and calls [`jump_to_raw_state`](Self::jump_to_raw_state).
     pub fn jump_to_state(&self, compressed: &[u8], frame: u32) -> bool {
         let Ok(raw) = crate::pvp::snapshots::decompress(compressed) else {
             return false;
         };
-        let mut guard = self.engine.playback.lock().unwrap();
-        let Some(pb) = guard.as_mut() else { return false };
-        match pb.import_state(&raw, frame) {
-            Ok(true) => {
-                self.engine.cursor.store(frame, Ordering::Relaxed);
-                *self.engine.pass_jump.lock().unwrap() = Some((frame, Arc::new(raw)));
-                true
-            }
-            Ok(false) => false,
-            Err(e) => {
-                log::warn!("spectate: snapshot didn't load: {e}");
-                false
+        self.jump_to_raw_state(Arc::new(raw), frame)
+    }
+
+    /// [`jump_to_state`](Self::jump_to_state) with the snapshot already
+    /// unpacked. The drive loop makes the jump on its next tick (loading
+    /// a whole pair's state takes milliseconds, not the window's to
+    /// spend), so the playhead moves a tick later; `false` only if the
+    /// player isn't up yet.
+    ///
+    /// A paused player's drive loop is parked, so that one jumps here
+    /// and now.
+    pub fn jump_to_raw_state(&self, raw: Arc<Vec<u8>>, frame: u32) -> bool {
+        if self.is_booting() {
+            return false;
+        }
+        *self.engine.jump.lock().unwrap() = Some((frame, raw));
+        if self.is_paused() {
+            let mut guard = self.engine.playback.lock().unwrap();
+            if let Some(pb) = guard.as_mut() {
+                workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, &self.pass_jump, pb);
             }
         }
+        true
     }
 
     /// Hold playback `ticks` behind a live match's edge, playing a few

@@ -33,8 +33,8 @@ pub(super) struct PendingWatch {
 pub(super) struct LiveFeed {
     header: Mutex<Option<Vec<u8>>>,
     inputs: Arc<tango_match::ReplayInputs>,
-    /// The newest snapshot received and not yet acted on.
-    snapshot: Mutex<Option<(u32, Vec<u8>)>>,
+    /// The newest snapshot received and not yet acted on, unpacked.
+    snapshot: Mutex<Option<(u32, Arc<Vec<u8>>)>>,
     /// The newest snapshot the sending side has announced.
     available: std::sync::atomic::AtomicU32,
 }
@@ -75,7 +75,18 @@ impl tango_spectate::watch::WatchSink for FeedSink {
     }
 
     fn snapshot(&mut self, frame: u32, bytes: Vec<u8>) {
-        *self.0.snapshot.lock().unwrap() = Some((frame, bytes));
+        // Unpacking (15 MB out of 3.7) is tens of milliseconds: not the
+        // watch's to spend, nor the window's.
+        let feed = self.0.clone();
+        let spawned = std::thread::Builder::new().name("sango-spectate-unpack".into()).spawn(move || {
+            match tango_session::pvp::snapshots::decompress(&bytes) {
+                Ok(raw) => *feed.snapshot.lock().unwrap() = Some((frame, Arc::new(raw))),
+                Err(e) => log::warn!("spectate: the snapshot at {frame} didn't unpack: {e}"),
+            }
+        });
+        if let Err(e) = spawned {
+            log::warn!("spectate: can't unpack the snapshot at {frame}: {e}");
+        }
     }
 }
 
@@ -182,7 +193,7 @@ impl App {
             // that turn at normal speed; with no snapshot to be had,
             // play from the start, brought up to just behind live.
             if let Some((frame, bytes)) = snapshot {
-                if frame <= edge && replay.jump_to_state(&bytes, frame) {
+                if frame <= edge && replay.jump_to_raw_state(bytes, frame) {
                     log::info!("spectate: joined at the turn starting at frame {frame} ({} behind)", edge - frame);
                     now_caught_up = true;
                     follow.requested = frame;
@@ -206,7 +217,7 @@ impl App {
             }
             let mut jumped = false;
             if let Some((frame, bytes)) = snapshot {
-                if frame > replay.current_tick() && frame <= edge && behind > BEHIND_LIMIT && replay.jump_to_state(&bytes, frame) {
+                if frame > replay.current_tick() && frame <= edge && behind > BEHIND_LIMIT && replay.jump_to_raw_state(bytes, frame) {
                     log::info!("spectate: skipped ahead to the turn starting at frame {frame}");
                     jumped = true;
                 }
