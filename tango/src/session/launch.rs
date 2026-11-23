@@ -357,7 +357,9 @@ fn spectate_config(
 
 /// The session's [`pvp::SpectateSink`]: the streamer, which only queues,
 /// and whether this side makes the turn-start snapshots (one player's
-/// Sango is enough: the offerer's).
+/// Sango is enough: the offerer's). Both follow the match, so either can
+/// make a snapshot of now when the server asks (Go live), the other
+/// standing in when the offerer's upload is gone.
 struct SpectateFeed(tango_spectate::Streamer, bool);
 
 impl pvp::SpectateSink for SpectateFeed {
@@ -373,13 +375,19 @@ impl pvp::SpectateSink for SpectateFeed {
         self.0.finish(completed);
     }
 
-    /// Turn-start snapshots go to spectators too, from the offerer.
+    /// Snapshots go to spectators too.
     fn snapshots(&mut self) -> Option<pvp::snapshots::SnapshotOut> {
-        if !self.1 {
-            return None;
-        }
         let sender = self.0.snapshot_sender();
         Some(Box::new(move |frame, bytes| sender.send(frame, bytes)))
+    }
+
+    /// Turn starts from the offerer; a snapshot of now from either, when
+    /// the server asks.
+    fn snapshot_options(&self) -> pvp::snapshots::FollowOptions {
+        pvp::snapshots::FollowOptions {
+            turn_starts: self.1,
+            wanted: Some(self.0.snapshot_wanted()),
+        }
     }
 }
 

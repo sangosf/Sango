@@ -348,21 +348,18 @@ fn toggle_play(state: &State) {
 /// the buffer playback holds (24) and a little room either side.
 pub(crate) const LIVE_SLACK: u32 = 40;
 
-/// Back to just behind a live match's newest move and follow it again:
-/// a seek there when further behind than the buffer (it lands on the
-/// keyframe pass's nearest keyframe, which trails the edge), playing on
-/// from the landing.
+/// Back to just behind a live match's newest move and follow it again.
+/// How it gets there (a seek from a near keyframe, or a snapshot of now
+/// from a player's Sango) is the spectating side's call, on its next
+/// tick.
 fn go_live(state: &mut State) {
     let Some(live) = state.live.as_mut() else { return };
     live.following = true;
+    live.go_live = true;
     let Some(s) = state.active_as::<ReplaySession>() else {
         return;
     };
-    let edge = s.total_ticks();
-    let at = s.pending_seek_target().unwrap_or_else(|| s.current_tick());
-    if edge.saturating_sub(at) > LIVE_SLACK {
-        s.seek_to(edge.saturating_sub(24), true);
-    } else if s.is_paused() {
+    if s.is_paused() && s.pending_seek_target().is_none() {
         s.set_paused(false);
     }
     if s.speed() != 1.0 {

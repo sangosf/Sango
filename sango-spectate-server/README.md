@@ -117,6 +117,15 @@ the other keeps the match going for viewers.
    snapshot's frame up to the next frame again, so it can restart from
    the snapshot; then live inputs as before. A request is ignored when
    there is no snapshot or the viewer already has the latest one.
+   `RequestSnapshot { fresh: true }` (Go live, or joining when `Joined`
+   says `has_snapshot` false) wants one near the live edge: the latest is
+   sent if it is within 2 s of the newest input and the viewer lacks it;
+   otherwise the sender whose snapshots came last (or the other, when it
+   is gone) is sent `SnapshotWanted`, at most once per
+   `SPECTATE_FRESH_SNAPSHOT_SECONDS` a match, and every viewer waiting
+   gets the next snapshot that finishes (as a `CatchUp`) without asking
+   again. Sango answers from its background copy of the confirmed match
+   (both players' Sangos keep one).
 5. When the match ends, every socket gets `Ended` with the reason (host
    ended, host left, idle, too long, too much data, protocol error) and is
    closed. Anything the server refuses gets `Refused` with the reason and
@@ -139,6 +148,7 @@ in `deploy/sango-spectate.env`):
 | `SPECTATE_IDLE_SECONDS` | 120 | a match ends after this long with nothing from its host |
 | `SPECTATE_MAX_MATCH_MINUTES` | 240 | a match ends after this long |
 | `SPECTATE_HOST_GRACE_SECONDS` | 30 | how long a match waits for its host to resume after a drop |
+| `SPECTATE_FRESH_SNAPSHOT_SECONDS` | 10 | a sender is asked for a snapshot of now at most this often a match |
 | `SPECTATE_MAX_MATCHES` | 200 | matches streamed at once |
 | `SPECTATE_MATCHES_PER_IP` | 3 | matches streamed at once from one address |
 | `SPECTATE_MAX_TOTAL_MB` | 600 | all matches' stored data together (a match that would pass it ends, too much data; a new one is refused, server full) |
@@ -162,7 +172,9 @@ mid-snapshot viewers get byte-identical data, no viewer gets snapshot
 bytes it didn't ask for, a dropped sender resumes with its token (and the
 match ends when it doesn't), two senders' uploads become one stream (each
 frame once, a differing sender ignored, either carrying the match while
-the other is gone), the list shows and drops matches, every limit and
+the other is gone; fresh snapshots asked of the right sender, rate
+limited, handed to every waiting viewer, the other sender asked when the
+first is gone), the list shows and drops matches, every limit and
 timeout ends the match.
 
 ## The server

@@ -61,6 +61,8 @@ const L = {
   maxMatches: numberVar("SPECTATE_MAX_MATCHES", 200),
   matchesPerIp: numberVar("SPECTATE_MATCHES_PER_IP", 3),
   hostGraceMs: numberVar("SPECTATE_HOST_GRACE_SECONDS", 30) * 1000,
+  /// A sender is asked for a fresh snapshot at most this often per match.
+  freshEveryMs: numberVar("SPECTATE_FRESH_SNAPSHOT_SECONDS", 10) * 1000,
   /// All rooms' stored bytes together (inputs, snapshots, headers): the
   /// box's memory. A match whose data would pass it ends.
   maxTotalBytes: numberVar("SPECTATE_MAX_TOTAL_MB", 600) * MB,
@@ -69,6 +71,8 @@ const L = {
   maxViewerBacklog: numberVar("SPECTATE_MAX_VIEWER_BACKLOG_MB", 32) * MB,
 };
 const JOIN_TIMEOUT_MS = 15_000;
+/// A snapshot this close behind the newest input (2 s) is fresh enough.
+const FRESH_ENOUGH_FRAMES = 120;
 const MAX_VIEWER_MESSAGE_BYTES = 4096;
 const REPLAY_MERGE_BYTES = 256 * 1024;
 
@@ -164,6 +168,10 @@ class Room {
     this.snap = null; // {frame, totalSize, pieces: [{offset, data}]}
     /// When the last connected sender left (null while one is here).
     this.hostGoneAt = null;
+    /// When a sender was last asked for a fresh snapshot, and which
+    /// sender's snapshots came last (asked first).
+    this.askedAt = -Infinity;
+    this.snapSlot = null;
     /** @type {Set<import("ws").WebSocket>} */
     this.viewers = new Set();
     this.stored = 0;
@@ -354,11 +362,39 @@ class Room {
         this.store(-done.received);
         return;
       }
-      // Finished: it replaces the previous snapshot. Viewers are only told.
+      // Finished: it replaces the previous snapshot. Viewers are only
+      // told, except those waiting for a fresh one, who get it.
       if (this.snap) this.store(-this.snap.totalSize);
       this.snap = { frame, totalSize, pieces: done.pieces };
+      this.snapSlot = st.sender?.slot ?? null;
       this.fanOut(encode({ snapshotAvailable: { frame, totalSize } }));
+      for (const v of this.joined()) {
+        if (v.state.wantsFresh) {
+          v.state.wantsFresh = false;
+          this.requestSnapshot(v);
+        }
+      }
     }
+  }
+
+  /// A viewer wants to be at the live edge: the latest snapshot if it is
+  /// near the newest input, else the next one, asking a sender for it.
+  requestFresh(ws) {
+    const edge = this.nextFrame ?? 0;
+    // Fresh enough, and not the one this viewer already has.
+    if (this.snap != null && edge - this.snap.frame <= FRESH_ENOUGH_FRAMES && ws.state.snapFrame !== this.snap.frame) {
+      return this.requestSnapshot(ws);
+    }
+    ws.state.wantsFresh = true;
+    const now = Date.now();
+    if (now - this.askedAt < L.freshEveryMs) return; // one is asked for already
+    // The sender whose snapshots came last, else whoever is here.
+    const senders = [...this.senders.values()].filter((s) => s.ws != null);
+    const sender = senders.find((s) => s.slot === this.snapSlot) ?? senders[0];
+    if (sender == null) return;
+    this.askedAt = now;
+    log(this, `asked P${sender.slot + 1} for a fresh snapshot (frame ${edge})`);
+    send(sender.ws, encode({ snapshotWanted: {} }));
   }
 
   dropPending(ws) {
@@ -423,6 +459,7 @@ class Room {
           startedAtMs: this.startedAt,
           access,
           listed: this.listed,
+          hasSnapshot: this.snap != null,
         },
       }),
     );
@@ -565,7 +602,9 @@ function viewerMessage(ws, data) {
   if (st.joined) {
     const room = rooms.get(st.matchId);
     if (room == null) return refuse(ws, RefuseReason.REASON_NOT_FOUND);
-    if (msg.which === "requestSnapshot") return room.requestSnapshot(ws);
+    if (msg.which === "requestSnapshot") {
+      return msg.requestSnapshot.fresh ? room.requestFresh(ws) : room.requestSnapshot(ws);
+    }
     return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
   }
   if (msg.which !== "join") return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);

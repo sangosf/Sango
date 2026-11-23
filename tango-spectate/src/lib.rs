@@ -90,6 +90,8 @@ pub struct Status {
     match_id: Mutex<Option<String>>,
     /// Why it stopped, when it did.
     error: Mutex<Option<String>>,
+    /// See [`Streamer::snapshot_wanted`].
+    wanted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Status {
@@ -181,6 +183,7 @@ impl SnapshotSender {
 pub struct Streamer {
     tx: tokio::sync::mpsc::UnboundedSender<Command>,
     finished: bool,
+    wanted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Streamer {
@@ -189,8 +192,22 @@ impl Streamer {
     pub fn new(runtime: &tokio::runtime::Handle, config: Config) -> (Self, Arc<Status>) {
         let status = Arc::new(Status::default());
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let wanted = status.wanted.clone();
         runtime.spawn(run(config, rx, status.clone()));
-        (Self { tx, finished: false }, status)
+        (
+            Self {
+                tx,
+                finished: false,
+                wanted,
+            },
+            status,
+        )
+    }
+
+    /// Raised when the relay asks for a snapshot of now (a viewer
+    /// pressed Go live); whoever makes snapshots takes one and lowers it.
+    pub fn snapshot_wanted(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        self.wanted.clone()
     }
 
     /// The recording's header (`tango_replay::encode_header`), once,
@@ -511,6 +528,10 @@ async fn session(
                     last_heard = tokio::time::Instant::now();
                     match decode(&msg) {
                         Some(Which::Viewers(v)) => status.viewers.store(v.count, Ordering::Relaxed),
+                        Some(Which::SnapshotWanted(_)) => {
+                            log::info!("spectate: the relay wants a snapshot of now");
+                            status.wanted.store(true, Ordering::Relaxed);
+                        }
                         Some(Which::Ended(e)) => {
                             let reason = proto::from_server::ended::Reason::try_from(e.reason);
                             // The other player's Sango ended it (it got to

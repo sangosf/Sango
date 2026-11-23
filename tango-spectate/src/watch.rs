@@ -41,6 +41,8 @@ pub struct Joined {
     pub access: Vec<proto::Access>,
     pub listed: bool,
     pub started_at_ms: u64,
+    /// The match has a snapshot to start from.
+    pub has_snapshot: bool,
 }
 
 /// The watch's state, shared with the UI.
@@ -126,6 +128,7 @@ pub struct Watch {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
+    fresh: Arc<tokio::sync::Notify>,
 }
 
 impl Drop for Watch {
@@ -146,12 +149,14 @@ impl Watch {
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let test_drop = Arc::new(tokio::sync::Notify::new());
         let request = Arc::new(tokio::sync::Notify::new());
+        let fresh = Arc::new(tokio::sync::Notify::new());
         let task_status = status.clone();
         let task_drop = test_drop.clone();
         let task_request = request.clone();
+        let task_fresh = fresh.clone();
         runtime.spawn(async move {
             tokio::select! {
-                _ = run(config, sink, task_status, task_drop, task_request) => {}
+                _ = run(config, sink, task_status, task_drop, task_request, task_fresh) => {}
                 _ = stopped => {}
             }
         });
@@ -160,9 +165,17 @@ impl Watch {
                 stop: Some(stop),
                 test_drop,
                 request,
+                fresh,
             },
             status,
         )
+    }
+
+    /// Ask for a snapshot near the live edge (Go live): the latest one if
+    /// it is, else the relay asks a player's Sango for one of now, which
+    /// comes to [`WatchSink::snapshot`] when it is made (a second or so).
+    pub fn request_fresh_snapshot(&self) {
+        self.fresh.notify_one();
     }
 
     /// Ask for the latest turn-start snapshot (it comes to
@@ -213,6 +226,7 @@ async fn run(
     status: Arc<WatchStatus>,
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
+    fresh: Arc<tokio::sync::Notify>,
 ) {
     status.set(WatchState::Connecting);
     // Ticks handed on so far; a rejoin replays the match from its start
@@ -226,7 +240,7 @@ async fn run(
             Ok(ws) => {
                 lost_at = None;
                 wait = std::time::Duration::from_millis(500);
-                session(ws, &mut *sink, &status, &mut have, &mut joined_once, &test_drop, &request).await
+                session(ws, &mut *sink, &status, &mut have, &mut joined_once, &test_drop, &request, &fresh).await
             }
             Err(e) => Outcome::Lost(e),
         };
@@ -269,6 +283,7 @@ async fn connect(config: &Config) -> Result<Socket, String> {
     Ok(ws)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn session(
     mut ws: Socket,
     sink: &mut dyn WatchSink,
@@ -277,6 +292,7 @@ async fn session(
     joined_once: &mut bool,
     test_drop: &tokio::sync::Notify,
     request: &tokio::sync::Notify,
+    fresh: &tokio::sync::Notify,
 ) -> Outcome {
     use proto::from_server::Which;
     // A fresh join sends the match from its first tick: decode it all
@@ -305,6 +321,7 @@ async fn session(
                             access: j.access,
                             listed: j.listed,
                             started_at_ms: j.started_at_ms,
+                            has_snapshot: j.has_snapshot,
                         };
                         if !*joined_once {
                             sink.joined(&joined);
@@ -315,7 +332,7 @@ async fn session(
                         // The latest turn-start snapshot, if there is one,
                         // so a late joiner can start from it.
                         if let Err(e) = ws
-                            .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot {})))
+                            .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: false })))
                             .await
                         {
                             return Outcome::Lost(format!("send: {e}"));
@@ -381,7 +398,15 @@ async fn session(
             }
             _ = request.notified() => {
                 if let Err(e) = ws
-                    .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot {})))
+                    .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: false })))
+                    .await
+                {
+                    return Outcome::Lost(format!("send: {e}"));
+                }
+            }
+            _ = fresh.notified() => {
+                if let Err(e) = ws
+                    .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: true })))
                     .await
                 {
                     return Outcome::Lost(format!("send: {e}"));

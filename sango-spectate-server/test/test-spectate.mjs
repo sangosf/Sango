@@ -53,6 +53,7 @@ const LIMITS = {
   SPECTATE_MAX_MATCHES: "200",
   SPECTATE_MATCHES_PER_IP: "2",
   SPECTATE_HOST_GRACE_SECONDS: "3",
+  SPECTATE_FRESH_SNAPSHOT_SECONDS: "2",
 };
 const PIECE = 256 * 1024;
 
@@ -574,7 +575,7 @@ async function twoSenders() {
   const same1 = new Host("10.6.0.2");
   await same1.start({ code, proof, sender: 0 });
   check(same1.matchId == null, "a second sender for the same player is refused");
-  const b = new Host("10.6.0.2");
+  let b = new Host("10.6.0.2");
   await b.start({ code, proof, sender: 1 });
   check(b.matchId === code && typeof b.token === "string" && b.token !== a.token, "P2's Sango joins as the second sender, with its own resume token");
 
@@ -619,6 +620,54 @@ async function twoSenders() {
   a2.snapshot(random(500 * 1024), 500 * 1024, 0, 2000);
   await v.pump(800);
   check(v.notices.length === 1 && v.notices[0].frame === 2000, "a snapshot from one sender is announced, the other's for the same frame is not");
+
+  // Go live: the kept snapshot (frame 2000) is far behind the newest
+  // input (3000), so the sender whose snapshots came last (B) is asked
+  // for a fresh one; asking again soon asks nobody; when it comes the
+  // viewer gets it without asking again.
+  const freshS = REMOTE && !FULL ? 10 : 2;
+  const fv = new Viewer(code);
+  await fv.join();
+  await fv.pump(300);
+  fv.send({ requestSnapshot: { fresh: true } });
+  const askedB = await b.until("snapshotWanted", 2000);
+  check(askedB.msg != null, "a fresh snapshot is asked of the sender whose snapshots came last");
+  fv.send({ requestSnapshot: { fresh: true } });
+  v.send({ requestSnapshot: { fresh: true } });
+  const again = await Promise.all([a2.until("snapshotWanted", 700), b.until("snapshotWanted", 700)]);
+  check(again.every((r) => r.msg == null), `asked again within ${freshS} s: nobody is asked`);
+  const freshData = random(700 * 1024);
+  b.snapshot(freshData, freshData.length, 0, 2990);
+  await Promise.all([fv.pump(1200), v.pump(1200)]);
+  check(
+    fv.catchUps.some((c) => c.frame === 2990) && fv.snapshots.some((sn) => sn.frame === 2990 && same(sn.data, freshData)),
+    "the viewers waiting get the fresh snapshot (CatchUp and its pieces) without asking again",
+  );
+  check(v.snapshots.some((sn) => sn.frame === 2990), "so does the other viewer that asked");
+  // Fresh enough already: served at once, nobody asked.
+  const nv = new Viewer(code);
+  await nv.join();
+  await nv.pump(300);
+  nv.send({ requestSnapshot: { fresh: true } });
+  await nv.pump(900);
+  check(nv.snapshots.some((sn) => sn.frame === 2990), "a fresh-enough snapshot is sent at once");
+  // Fallback: the sender of the last snapshot is gone, so the other is
+  // asked (after the rate limit).
+  b.close();
+  await sleep(freshS * 1000 + 300);
+  upload(a2, s, 2600, 3000);
+  // Push the edge on so the kept one (2990) is stale again.
+  const s2 = { data: Buffer.concat([s.data, random(3000)]), starts: [...s.starts] };
+  for (let f = 3000; f < 3300; f++) s2.starts[f + 1] = s2.starts[f] + 10;
+  upload(a2, s2, 3000, 3300);
+  await sleep(300);
+  nv.send({ requestSnapshot: { fresh: true } });
+  const askedA = await a2.until("snapshotWanted", 2000);
+  check(askedA.msg != null, "with that sender gone, the other one is asked");
+  nv.close();
+  fv.close();
+  const { h: bBack } = await resumeHost(b);
+  b = bBack;
 
   // Viewers count reaches both.
   const late = new Viewer(code);

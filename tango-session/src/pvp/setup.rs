@@ -118,7 +118,8 @@ impl PvpSession {
                                 [remote_sram.clone(), local_sram.clone()],
                             )
                         };
-                        let rows = super::snapshots::spawn(
+                        let options = sink.snapshot_options();
+                        let rows = super::snapshots::spawn_with(
                             super::snapshots::FollowConfig {
                                 backend: local_game.pvp,
                                 roms,
@@ -133,6 +134,7 @@ impl PvpSession {
                                 },
                             },
                             out,
+                            options,
                         );
                         Some(Box::new(super::Followed { inner: sink, rows }) as Box<dyn super::SpectateSink>)
                     }

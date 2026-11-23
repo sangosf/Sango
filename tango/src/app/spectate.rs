@@ -17,6 +17,17 @@ const FAR_BEHIND: u32 = 300;
 /// A viewer further behind the live edge than this (2 s) jumps to a
 /// newer turn-start snapshot when one comes.
 const BEHIND_LIMIT: u32 = 120;
+/// How long a snapshot of now asked of a player's Sango may take to
+/// arrive (made, uploaded, downloaded: 3.7 MB each way) before playback
+/// seeks up instead.
+const FRESH_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
+/// A snapshot of now is asked for at most this often (the relay asks a
+/// player's Sango at most once per 10 s a match anyway).
+const FRESH_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+/// How far behind the keyframe pass may be for Go live to seek rather
+/// than ask for a snapshot of now: a seek walks from the pass's newest
+/// keyframe at about twice match pace.
+const PASS_NEAR: u32 = 180;
 /// How long a new viewer waits for the match's latest snapshot before
 /// it plays from the start instead.
 const SNAPSHOT_WAIT: std::time::Duration = std::time::Duration::from_millis(2500);
@@ -37,6 +48,9 @@ pub(super) struct LiveFeed {
     snapshot: Mutex<Option<(u32, Arc<Vec<u8>>)>>,
     /// The newest snapshot the sending side has announced.
     available: std::sync::atomic::AtomicU32,
+    /// Whether the match had a snapshot to start from when this viewer
+    /// joined (`None` until it has).
+    had_snapshot: Mutex<Option<bool>>,
 }
 
 /// A live session's follow-up: its feed, and where its snapshots stand.
@@ -48,6 +62,10 @@ pub(super) struct LiveFollow {
     requested: u32,
     /// When playback last sought up to the edge from far behind.
     far_seek_at: Option<std::time::Instant>,
+    /// When a snapshot of now was last asked for, and whether it is
+    /// still awaited.
+    fresh_asked_at: Option<std::time::Instant>,
+    fresh_waiting: bool,
 }
 
 struct FeedSink(Arc<LiveFeed>);
@@ -55,6 +73,7 @@ struct FeedSink(Arc<LiveFeed>);
 impl tango_spectate::watch::WatchSink for FeedSink {
     fn joined(&mut self, joined: &tango_spectate::watch::Joined) {
         *self.0.header.lock().unwrap() = Some(joined.header.clone());
+        *self.0.had_snapshot.lock().unwrap() = Some(joined.has_snapshot);
     }
 
     fn ticks(&mut self, ticks: Vec<[tango_replay::stream::Input; 2]>) {
@@ -100,6 +119,7 @@ impl App {
             inputs: Arc::new(tango_match::ReplayInputs::growing(Vec::new())),
             snapshot: Mutex::new(None),
             available: std::sync::atomic::AtomicU32::new(0),
+            had_snapshot: Mutex::new(None),
         });
         let (watch, status) = tango_spectate::watch::Watch::start(
             &tokio::runtime::Handle::current(),
@@ -150,6 +170,8 @@ impl App {
                             booted_at: None,
                             requested: 0,
                             far_seek_at: None,
+                            fresh_asked_at: None,
+                            fresh_waiting: false,
                         });
                     }
                     Err(e) => {
@@ -160,7 +182,7 @@ impl App {
             }
             return iced::Task::none();
         }
-        let Some((caught_up, following)) = self.session.live.as_ref().map(|l| (l.caught_up, l.following)) else {
+        let Some((caught_up, following, go_live)) = self.session.live.as_ref().map(|l| (l.caught_up, l.following, l.go_live)) else {
             self.live_follow = None;
             return iced::Task::none();
         };
@@ -188,17 +210,28 @@ impl App {
         };
         let mut now_caught_up = caught_up;
         let mut request = false;
+        let mut request_fresh = false;
+        let available = follow.feed.available.load(std::sync::atomic::Ordering::Relaxed);
+        // A snapshot of now asked for and not yet come (nor overdue).
+        let fresh_due = follow.fresh_waiting && follow.fresh_asked_at.is_some_and(|at| at.elapsed() < FRESH_WAIT);
+        let may_ask_fresh = follow.fresh_asked_at.is_none_or(|at| at.elapsed() >= FRESH_EVERY);
         if !caught_up {
             // A new viewer: start from the latest turn start and watch
-            // that turn at normal speed; with no snapshot to be had,
-            // play from the start, brought up to just behind live.
+            // that turn at normal speed. With no turn start yet (the
+            // first turn), ask for a snapshot of now; with none to be
+            // had, play from the start, brought up to just behind live.
             if let Some((frame, bytes)) = snapshot {
                 if frame <= edge && replay.jump_to_raw_state(bytes, frame) {
-                    log::info!("spectate: joined at the turn starting at frame {frame} ({} behind)", edge - frame);
+                    log::info!("spectate: joined at the snapshot at frame {frame} ({} behind)", edge - frame);
                     now_caught_up = true;
                     follow.requested = frame;
                 }
-            } else if booted_at.elapsed() >= SNAPSHOT_WAIT && follow.feed.snapshot.lock().unwrap().is_none() {
+            } else if *follow.feed.had_snapshot.lock().unwrap() == Some(false) && follow.fresh_asked_at.is_none() {
+                log::info!("spectate: no turn start yet; asking for a snapshot of now");
+                request_fresh = true;
+                follow.fresh_asked_at = Some(std::time::Instant::now());
+                follow.fresh_waiting = true;
+            } else if booted_at.elapsed() >= SNAPSHOT_WAIT && !fresh_due && follow.feed.snapshot.lock().unwrap().is_none() {
                 let target = edge.saturating_sub(LIVE_BUFFER);
                 if target > replay.current_tick() {
                     replay.seek_to(target, true);
@@ -210,7 +243,22 @@ impl App {
             // viewer is more than 2 s behind, ask for it and jump there,
             // which skips the Custom Screen wait.
             let behind = edge.saturating_sub(replay.current_tick());
-            let available = follow.feed.available.load(std::sync::atomic::Ordering::Relaxed);
+            if go_live {
+                // Go live: a seek when the keyframe pass is near the edge
+                // (it lands on its newest keyframe), else a snapshot of
+                // now from a player's Sango.
+                let at = replay.pending_seek_target().unwrap_or_else(|| replay.current_tick());
+                if edge.saturating_sub(at) <= crate::session::update::replay::LIVE_SLACK {
+                } else if edge.saturating_sub(replay.prefetch_progress()) <= PASS_NEAR || !may_ask_fresh {
+                    log::info!("spectate: going live by seeking ({} behind)", edge - at);
+                    replay.seek_to(edge - LIVE_BUFFER, true);
+                } else {
+                    log::info!("spectate: going live: asking for a snapshot of now ({} behind)", edge - at);
+                    request_fresh = true;
+                    follow.fresh_asked_at = Some(std::time::Instant::now());
+                    follow.fresh_waiting = true;
+                }
+            }
             if available > follow.requested && available > replay.current_tick() && behind > BEHIND_LIMIT {
                 follow.requested = available;
                 request = true;
@@ -218,28 +266,45 @@ impl App {
             let mut jumped = false;
             if let Some((frame, bytes)) = snapshot {
                 if frame > replay.current_tick() && frame <= edge && behind > BEHIND_LIMIT && replay.jump_to_raw_state(bytes, frame) {
-                    log::info!("spectate: skipped ahead to the turn starting at frame {frame}");
+                    log::info!("spectate: skipped ahead to the snapshot at frame {frame} ({} behind)", edge - frame);
                     jumped = true;
+                    follow.fresh_waiting = false;
                 }
             }
             let newer_turn = available > replay.current_tick() || follow.feed.snapshot.lock().unwrap().is_some();
             if !jumped
                 && !newer_turn
+                && !fresh_due
+                && !request_fresh
                 && behind > FAR_BEHIND
                 && replay.pending_seek_target().is_none()
-                && follow.far_seek_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(5))
             {
-                log::info!("spectate: {behind} ticks behind, seeking up to the live edge");
-                replay.seek_to(edge - LIVE_BUFFER, true);
-                follow.far_seek_at = Some(std::time::Instant::now());
+                // Far behind with no newer turn start: a snapshot of now,
+                // or (asked lately and not come) a seek up.
+                if may_ask_fresh {
+                    log::info!("spectate: {behind} ticks behind; asking for a snapshot of now");
+                    request_fresh = true;
+                    follow.fresh_asked_at = Some(std::time::Instant::now());
+                    follow.fresh_waiting = true;
+                } else if follow.far_seek_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(5)) {
+                    log::info!("spectate: {behind} ticks behind, seeking up to the live edge");
+                    replay.seek_to(edge - LIVE_BUFFER, true);
+                    follow.far_seek_at = Some(std::time::Instant::now());
+                }
             }
         }
         // Hold playback just behind the edge while following.
         replay.set_live_target((following && now_caught_up).then_some(LIVE_BUFFER));
         if let Some(live) = self.session.live.as_mut() {
             live.caught_up = now_caught_up;
+            if following {
+                live.go_live = false;
+            }
             if request {
                 live.request_snapshot();
+            }
+            if request_fresh {
+                live.request_fresh_snapshot();
             }
         }
         iced::Task::none()

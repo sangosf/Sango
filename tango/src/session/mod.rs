@@ -59,6 +59,8 @@ pub struct LiveWatch {
     /// moment the viewer seeks, drags, pauses or changes speed (they
     /// are looking at something), on again with Go live.
     pub following: bool,
+    /// Go live was pressed and the spectating side hasn't acted on it.
+    pub go_live: bool,
     _watch: tango_spectate::watch::Watch,
 }
 
@@ -68,6 +70,7 @@ impl LiveWatch {
             status,
             caught_up: false,
             following: true,
+            go_live: false,
             _watch: watch,
         }
     }
@@ -75,6 +78,11 @@ impl LiveWatch {
     /// Ask for the latest turn-start snapshot.
     pub fn request_snapshot(&self) {
         self._watch.request_snapshot();
+    }
+
+    /// Ask for a snapshot of now (a player's Sango makes one).
+    pub fn request_fresh_snapshot(&self) {
+        self._watch.request_fresh_snapshot();
     }
 }
 

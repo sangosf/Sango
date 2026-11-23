@@ -157,7 +157,14 @@ message ToServer {
   // Viewer, after a `SnapshotAvailable`: send me the latest snapshot and
   // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
   // or this viewer already has the latest one.
-  message RequestSnapshot {}
+  message RequestSnapshot {
+    // Wanting to be at the live edge (Go live, or joining with no
+    // snapshot to start from): the latest snapshot only if it is near the
+    // newest input; otherwise the server asks a sender for a fresh one
+    // (`SnapshotWanted`, at most once per SPECTATE_FRESH_SNAPSHOT_SECONDS
+    // a match) and sends this viewer the next snapshot that finishes.
+    bool fresh = 1;
+  }
   message Ping {}
 
   oneof which {
@@ -191,6 +198,9 @@ message FromServer {
   message HostReconnecting {}
   // To viewers: a sender is back; inputs continue.
   message HostBack {}
+  // To a sender: a viewer wants a snapshot of now. Send one of the
+  // confirmed state as soon as it can (as any snapshot, in pieces).
+  message SnapshotWanted {}
   // To a viewer, after its Join, before anything else of the match.
   message Joined {
     string match_id = 1;
@@ -203,6 +213,9 @@ message FromServer {
     // player's password, else its public one.
     repeated Access access = 7;
     bool listed = 8;
+    // The match has a snapshot to start from (a viewer without one asks
+    // for a fresh one instead).
+    bool has_snapshot = 9;
   }
   // To the host, whenever the number of joined viewers changes.
   message Viewers {
@@ -274,6 +287,7 @@ message FromServer {
     Resumed resumed = 11;
     HostReconnecting host_reconnecting = 12;
     HostBack host_back = 13;
+    SnapshotWanted snapshot_wanted = 14;
   }
 }
 

@@ -9,9 +9,10 @@
 //! which is what a viewer can load and play on from.
 //!
 //! At every turn start (the tick a Custom Screen closes) it exports
-//! that state, zstd-compressed, and hands it on. The netplay tick only
-//! queues the ticks; all the emulation, capturing and compressing
-//! happens here.
+//! that state, zstd-compressed, and hands it on; and whenever the
+//! spectating server asks for one (a viewer pressed Go live), at the
+//! tick it has got to. The netplay tick only queues the ticks; all the
+//! emulation, capturing and compressing happens here.
 
 use std::sync::Arc;
 use tango_match::ReplayInputs;
@@ -37,10 +38,33 @@ pub struct FollowConfig {
 /// 4 MB in ~35 ms on the follower's thread.
 const ZSTD_LEVEL: i32 = 3;
 
-/// Start following the match on a thread of its own. Returns the rows
-/// it plays, which the session extends with every confirmed tick and
-/// finishes at the end.
-pub fn spawn(config: FollowConfig, mut out: SnapshotOut) -> Arc<ReplayInputs> {
+/// Which snapshots the follower makes.
+pub struct FollowOptions {
+    /// One at every turn start (one player's Sango makes these).
+    pub turn_starts: bool,
+    /// Raised when the server wants one of now; the follower takes one
+    /// at its next tick and lowers it.
+    pub wanted: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl Default for FollowOptions {
+    fn default() -> Self {
+        Self {
+            turn_starts: true,
+            wanted: None,
+        }
+    }
+}
+
+/// Start following the match on a thread of its own, snapshotting every
+/// turn start. Returns the rows it plays, which the session extends with
+/// every confirmed tick and finishes at the end.
+pub fn spawn(config: FollowConfig, out: SnapshotOut) -> Arc<ReplayInputs> {
+    spawn_with(config, out, FollowOptions::default())
+}
+
+/// [`spawn`], making the snapshots `options` says.
+pub fn spawn_with(config: FollowConfig, mut out: SnapshotOut, options: FollowOptions) -> Arc<ReplayInputs> {
     let rows = Arc::new(ReplayInputs::growing(Vec::new()));
     let thread_rows = rows.clone();
     let spawned = std::thread::Builder::new()
@@ -66,9 +90,53 @@ pub fn spawn(config: FollowConfig, mut out: SnapshotOut) -> Arc<ReplayInputs> {
                 }
             };
             let mut in_custom = false;
+            // Export the pair's state now and hand it on; `false` when
+            // this game's engine can't export one at all.
+            let mut take = |pair: &mut tango_match::Replay, why: &str| -> bool {
+                let frame = pair.cursor();
+                let started = web_time::Instant::now();
+                match pair.export_state() {
+                    Ok(Some(raw)) => {
+                        let exported = started.elapsed();
+                        match zstd::bulk::compress(&raw, ZSTD_LEVEL) {
+                            Ok(z) => {
+                                log::info!(
+                                    "spectate snapshot ({why}) at frame {frame}: {:.2} MB ({:.2} MB raw), export {:.1?}, zstd {:.1?}",
+                                    z.len() as f64 / 1e6,
+                                    raw.len() as f64 / 1e6,
+                                    exported,
+                                    started.elapsed() - exported
+                                );
+                                out(frame, z);
+                            }
+                            Err(e) => log::warn!("spectate snapshot: zstd: {e}"),
+                        }
+                        true
+                    }
+                    Ok(None) => {
+                        log::info!("spectate snapshots: this game's engine can't export a state");
+                        false
+                    }
+                    Err(e) => {
+                        log::warn!("spectate snapshot: export failed: {e}");
+                        true
+                    }
+                }
+            };
+            let wanted = || {
+                options
+                    .wanted
+                    .as_ref()
+                    .is_some_and(|w| w.swap(false, std::sync::atomic::Ordering::Relaxed))
+            };
             loop {
                 if pair.cursor() >= rows.len() as u32 {
                     if rows.is_complete() {
+                        break;
+                    }
+                    // Caught up with the match: a snapshot asked for now
+                    // is of the newest confirmed tick.
+                    if wanted() && !take(&mut pair, "asked for") {
                         break;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(5));
@@ -78,32 +146,11 @@ pub fn spawn(config: FollowConfig, mut out: SnapshotOut) -> Arc<ReplayInputs> {
                     continue;
                 }
                 let custom = pair.either_player_in_custom_screen();
-                if in_custom && !custom {
-                    let frame = pair.cursor();
-                    let started = web_time::Instant::now();
-                    match pair.export_state() {
-                        Ok(Some(raw)) => {
-                            let exported = started.elapsed();
-                            match zstd::bulk::compress(&raw, ZSTD_LEVEL) {
-                                Ok(z) => {
-                                    log::info!(
-                                        "spectate snapshot at frame {frame}: {:.2} MB ({:.2} MB raw), export {:.1?}, zstd {:.1?}",
-                                        z.len() as f64 / 1e6,
-                                        raw.len() as f64 / 1e6,
-                                        exported,
-                                        started.elapsed() - exported
-                                    );
-                                    out(frame, z);
-                                }
-                                Err(e) => log::warn!("spectate snapshot: zstd: {e}"),
-                            }
-                        }
-                        Ok(None) => {
-                            log::info!("spectate snapshots: this game's engine can't export a state");
-                            break;
-                        }
-                        Err(e) => log::warn!("spectate snapshot: export failed: {e}"),
-                    }
+                if options.turn_starts && in_custom && !custom && !take(&mut pair, "turn start") {
+                    break;
+                }
+                if wanted() && !take(&mut pair, "asked for") {
+                    break;
                 }
                 in_custom = custom;
             }

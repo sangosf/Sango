@@ -7,7 +7,12 @@
 //! Checks the viewer ends on exactly the state the from-start replay
 //! player reaches, and times the sending side's per-tick work.
 //!
-//! Usage: spectate_snapshot_check <relay ws url> <replay.sangoreplay>:<rom> [--speed N] [--join-at F]
+//! Usage: spectate_snapshot_check <relay ws url> <replay.sangoreplay>:<rom> [--speed N] [--join-at F] [--go-live-every S]
+//!
+//! `--go-live-every S` pauses the viewer 5 s and then presses Go live,
+//! every S seconds after joining: it asks for a snapshot of now (the
+//! relay asks the sending side's follower for one), and reports how long
+//! each took to arrive and how far behind the newest tick it landed.
 //!
 //! The ROM must be the one the recording ran on, as is.
 
@@ -129,15 +134,18 @@ fn main() {
         let cost = t.elapsed() / total.max(1);
         (hash(&without_cookies(&pb.export_state().unwrap().unwrap())), cost)
     };
-    check(
-        dark_end == reference_end,
+    // Not a check: following without pictures doesn't reach the same
+    // state, which is why followers draw. Reported for the cost.
+    println!(
+        "{} {}",
+        if dark_end == reference_end { "     " } else { "note:" },
         format!(
-            "without pictures: same end state ({dark_end:016x}), {dark_cost:.2?} a tick ({:.0}% of one core at match pace)",
+            "following without pictures: state {dark_end:016x} (from-start {reference_end:016x}), {dark_cost:.2?} a tick ({:.0}% of one core at match pace)",
             dark_cost.as_secs_f64() * 6000.0
         ),
     );
     // What following a match costs, the work the sending side's (or a
-    // server's) follower does per tick: both consoles, no pictures.
+    // server's) follower does per tick: both consoles, drawing.
     println!(
         "     following costs {follow_cost:.2?} a tick ({:.0}% of one core at match pace)",
         follow_cost.as_secs_f64() * 60.0 * 100.0
@@ -171,7 +179,8 @@ fn main() {
         let c = e.config;
         let sender = streamer.snapshot_sender();
         let count = sent_snapshots.clone();
-        tango_session::pvp::snapshots::spawn(
+        let wanted = streamer.snapshot_wanted();
+        tango_session::pvp::snapshots::spawn_with(
             tango_session::pvp::snapshots::FollowConfig {
                 backend: e.backend,
                 roms: c.roms,
@@ -187,6 +196,10 @@ fn main() {
                 println!("     sender: snapshot at frame {frame}, {:.2} MB", bytes.len() as f64 / 1e6);
                 sender.send(frame, bytes);
             }),
+            tango_session::pvp::snapshots::FollowOptions {
+                turn_starts: true,
+                wanted: Some(wanted),
+            },
         )
     };
     streamer.start(header, replay.local_player_index);
@@ -253,6 +266,13 @@ fn main() {
     // made one yet), then play at normal speed, jumping when behind.
     let mut jumps = Vec::new();
     let mut requested = 0;
+    let go_live_every = flag("--go-live-every").map(std::time::Duration::from_secs_f64);
+    // A Go live in flight: when it was pressed.
+    let mut go_live: Option<std::time::Instant> = None;
+    let mut last_go_live = std::time::Instant::now();
+    // Each Go live: (ms until the snapshot came, ticks it was behind the
+    // newest tick then).
+    let mut go_lives: Vec<(u128, u32)> = Vec::new();
     let started = std::time::Instant::now();
     let frame_time = std::time::Duration::from_secs_f64(1.0 / 60.0);
     let mut next = std::time::Instant::now();
@@ -268,20 +288,44 @@ fn main() {
             }
         };
         let behind = edge.saturating_sub(viewer.cursor());
+        if let (Some(every), None) = (go_live_every, go_live) {
+            if !jumps.is_empty() && last_go_live.elapsed() >= every {
+                watch.request_fresh_snapshot();
+                go_live = Some(std::time::Instant::now());
+            }
+        }
+        if let (Some((frame, _)), Some(pressed)) = (snap.as_ref(), go_live) {
+            if *frame > viewer.cursor() {
+                go_lives.push((pressed.elapsed().as_millis(), edge - frame));
+                println!(
+                    "     go live: a snapshot at frame {frame} came {} ms after asking, {} ticks behind the newest",
+                    pressed.elapsed().as_millis(),
+                    edge - frame
+                );
+                go_live = None;
+                last_go_live = std::time::Instant::now();
+            }
+        }
         if let Some((frame, z)) = snap {
             let first = jumps.is_empty() && viewer.cursor() == 0;
-            if frame <= edge && frame > viewer.cursor() && (first || behind > 120) {
+            if frame <= edge && frame > viewer.cursor() && (first || behind > 120 || go_live_every.is_some()) {
                 let raw = tango_session::pvp::snapshots::decompress(&z).unwrap();
                 assert!(viewer.import_state(&raw, frame).unwrap());
                 jumps.push((frame, behind));
             }
         }
         let available = seen.lock().unwrap().available;
-        if available > requested && available > viewer.cursor() && behind > 120 {
+        if go_live.is_none() && available > requested && available > viewer.cursor() && behind > 120 {
             requested = available;
             watch.request_snapshot();
         }
-        if viewer.cursor() < edge {
+        // Before each Go live the viewer pauses 5 s (it has been looking
+        // at something), so it is behind when it presses.
+        let pausing = go_live_every.is_some_and(|every| {
+            go_live.is_none() && !jumps.is_empty() && last_go_live.elapsed() + std::time::Duration::from_secs(5) >= every
+        });
+        if pausing {
+        } else if viewer.cursor() < edge {
             viewer.step_bare();
         } else if rows.is_complete() {
             break;
@@ -306,6 +350,19 @@ fn main() {
         viewer.cursor() == total && end == reference_end,
         format!("viewer ends on the from-start state ({end:016x} at {})", viewer.cursor()),
     );
+    if go_live_every.is_some() {
+        let n = go_lives.len().max(1) as f64;
+        check(
+            !go_lives.is_empty() && go_lives.iter().all(|&(ms, behind)| ms < 8000 && behind < 600),
+            format!(
+                "go live {} times: snapshot after {:.0} ms on average (worst {} ms), {:.1} ticks behind the newest on average",
+                go_lives.len(),
+                go_lives.iter().map(|g| g.0 as f64).sum::<f64>() / n,
+                go_lives.iter().map(|g| g.0).max().unwrap_or(0),
+                go_lives.iter().map(|g| g.1 as f64).sum::<f64>() / n
+            ),
+        );
+    }
     check(
         sent_snapshots.load(std::sync::atomic::Ordering::Relaxed) > 0,
         format!("sender made {} snapshots", sent_snapshots.load(std::sync::atomic::Ordering::Relaxed)),

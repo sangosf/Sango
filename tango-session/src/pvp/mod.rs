@@ -274,6 +274,11 @@ pub trait SpectateSink: Send {
     fn snapshots(&mut self) -> Option<snapshots::SnapshotOut> {
         None
     }
+    /// Which snapshots the follower makes, when [`snapshots`](Self::snapshots)
+    /// gave it somewhere to put them.
+    fn snapshot_options(&self) -> snapshots::FollowOptions {
+        snapshots::FollowOptions::default()
+    }
 }
 
 /// A stream that also gets snapshots: every tick goes to the stream and
