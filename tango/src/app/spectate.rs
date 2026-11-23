@@ -41,6 +41,52 @@ pub(super) struct LiveFeed {
     snapshot: Mutex<Option<(u32, Arc<Vec<u8>>)>>,
     /// The newest snapshot the sending side has announced.
     available: std::sync::atomic::AtomicU32,
+    /// Where the watched match is saved as a replay when it ends, and
+    /// the players' names for its file name (from the join).
+    replays_dir: std::path::PathBuf,
+    names: Mutex<[String; 2]>,
+}
+
+impl LiveFeed {
+    /// Save the watched match as an ordinary replay: the start data and
+    /// every tick, which make the players' own recording byte for byte
+    /// (the watch receives the match from its first tick), plus the
+    /// end-of-stream mark when it completed. What rewatching a live
+    /// match is for, since watching it live plays forward only.
+    fn save_replay(&self, completed: bool) {
+        let Some(header) = self.header.lock().unwrap().clone() else { return };
+        let rows = self.inputs.snapshot();
+        if rows.is_empty() {
+            return;
+        }
+        let [p1, p2] = self.names.lock().unwrap().clone();
+        let ts = chrono::Local::now().format("%Y%m%d%H%M%S");
+        let name: String = format!("{ts}-watched-{p1}-vs-{p2}")
+            .chars()
+            .filter(|c| !"/\\?%*:|\"<>. ".contains(*c))
+            .collect();
+        let path = self.replays_dir.join(format!("{name}.{}", tango_replay::EXTENSION));
+        let result = (|| -> std::io::Result<()> {
+            std::fs::create_dir_all(&self.replays_dir)?;
+            let file = std::io::BufWriter::new(std::fs::File::create(&path)?);
+            let mut writer = tango_replay::Writer::with_header(file, &header)?;
+            for row in &rows {
+                writer.write_input(row.map(|i| tango_replay::stream::Input {
+                    keys: i.keys as u16,
+                    touch: i.touch.map(|(x, y)| (x as u8, y as u8)),
+                }))?;
+            }
+            // Only a completed match gets the end mark, as the players'.
+            if completed {
+                writer.finish()?;
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => log::info!("spectate: saved the watched match as {} ({} ticks)", path.display(), rows.len()),
+            Err(e) => log::warn!("spectate: couldn't save the watched match as {}: {e}", path.display()),
+        }
+    }
 }
 
 /// A live session's follow-up: its feed, and where its snapshots stand.
@@ -66,6 +112,8 @@ struct FeedSink(Arc<LiveFeed>);
 impl tango_spectate::watch::WatchSink for FeedSink {
     fn joined(&mut self, joined: &tango_spectate::watch::Joined) {
         *self.0.header.lock().unwrap() = Some(joined.header.clone());
+        let name = |i: usize| joined.info.players.get(i).map(|p| p.name.clone()).unwrap_or_default();
+        *self.0.names.lock().unwrap() = [name(0), name(1)];
     }
 
     fn ticks(&mut self, ticks: Vec<[tango_replay::stream::Input; 2]>) {
@@ -77,8 +125,9 @@ impl tango_spectate::watch::WatchSink for FeedSink {
         }));
     }
 
-    fn ended(&mut self, _completed: bool) {
+    fn ended(&mut self, completed: bool) {
         self.0.inputs.finish();
+        self.0.save_replay(completed);
     }
 
     fn snapshot_available(&mut self, frame: u32) {
@@ -111,6 +160,8 @@ impl App {
             inputs: Arc::new(tango_match::ReplayInputs::growing(Vec::new())),
             snapshot: Mutex::new(None),
             available: std::sync::atomic::AtomicU32::new(0),
+            replays_dir: self.config.replays_path(),
+            names: Mutex::new(Default::default()),
         });
         let (watch, status) = tango_spectate::watch::Watch::start(
             &tokio::runtime::Handle::current(),
