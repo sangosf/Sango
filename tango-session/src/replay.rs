@@ -79,9 +79,6 @@ pub struct ReplaySession {
     perspective: Perspective,
     /// The playback machinery (pair, workers, seek state).
     engine: Engine,
-    /// Where a jump hands its snapshot on to the keyframe pass (see
-    /// [`workers::PrefetchWorker::jump`]).
-    pass_jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
 }
 
 /// Playback: the recording's pair behind a mutex, paced by a host
@@ -176,9 +173,9 @@ impl ReplaySession {
     /// any rows so far), `inputs` the rows, which the host keeps
     /// extending as they arrive ([`tango_match::ReplayInputs::extend`])
     /// and finishes when the match ends. Playback waits at the end of
-    /// what has arrived instead of stopping. The keyframe pass follows
-    /// it up to the live edge (no statistics), so seeking back works as
-    /// in a replay.
+    /// what has arrived instead of stopping. It plays forward only (a
+    /// viewer joins from a snapshot and follows the match), so no
+    /// keyframe pass runs and ticks aren't captured for seeking.
     pub fn new_live(
         games: [&'static tango_gamesupport::Game; 2],
         roms: [Vec<u8>; 2],
@@ -201,6 +198,7 @@ impl ReplaySession {
         want_stats: bool,
         round_boundaries: Vec<u32>,
     ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
+        let is_live = live.is_some();
         let mut engine = EngineReplay::with_rows(games, roms, &replay, live)?;
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
@@ -241,7 +239,6 @@ impl ReplaySession {
         let cancel = Arc::new(AtomicBool::new(false));
         let booted = Arc::new(AtomicBool::new(false));
         let prime_error = Arc::new(Mutex::new(None));
-        let pass_jump = Arc::new(Mutex::new(None));
         let jump = Arc::new(Mutex::new(None));
         let captures = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
@@ -302,7 +299,7 @@ impl ReplaySession {
                     speed: speed.clone(),
                     timing: Mutex::new(timing::TimingLog::open(prefetch_progress.clone(), total_ticks)),
                     jump: jump.clone(),
-                    pass_jump: pass_jump.clone(),
+                    live: is_live,
                     captures: captures.clone(),
                 },
                 speed: speed.clone(),
@@ -326,12 +323,9 @@ impl ReplaySession {
                 cancel: cancel.clone(),
                 pass: None,
                 finished: None,
-                // A live match runs it too, behind the live edge: its
-                // keyframes are what seeking back lands on.
-                done: false,
-                jump: pass_jump.clone(),
-                gap: None,
-                backfill: None,
+                // A live match plays forward only: nothing to seek, so
+                // no keyframes to lay.
+                done: is_live,
             },
         };
 
@@ -360,7 +354,6 @@ impl ReplaySession {
                 jump,
                 captures,
             },
-            pass_jump,
         };
         Ok((session, workers, audio))
     }
@@ -512,7 +505,7 @@ impl ReplaySession {
         if self.is_paused() {
             if let Ok(mut guard) = self.engine.playback.try_lock() {
                 if let Some(pb) = guard.as_mut() {
-                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, &self.pass_jump, pb);
+                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, pb);
                 }
             }
         }

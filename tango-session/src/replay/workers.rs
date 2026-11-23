@@ -31,8 +31,10 @@ pub(super) struct Playhead {
     pub(super) timing: Mutex<Option<super::timing::TimingLog>>,
     /// A live match's snapshot to jump to before the next tick.
     pub(super) jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
-    /// Where a jump hands the snapshot on to the keyframe pass.
-    pub(super) pass_jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
+    /// A live match being watched: it plays forward only, so its ticks
+    /// are stepped without the per-tick captures (rewind ring, keyframes)
+    /// that seeking needs.
+    pub(super) live: bool,
     /// The display pair's captures once it is up, for the window to read
     /// without waiting on the pair (see [`Engine::captures`]).
     pub(super) captures: Arc<Mutex<Option<tango_match::Captures>>>,
@@ -81,7 +83,7 @@ impl Playhead {
         let mut guard = self.playback.lock().unwrap();
         let locked = web_time::Instant::now();
         let Some(pb) = guard.as_mut() else { return false };
-        if apply_jump(&self.jump, &self.cursor, &self.perspective, &self.pass_jump, pb) {
+        if apply_jump(&self.jump, &self.cursor, &self.perspective, pb) {
             return true;
         }
         if pb.waiting_for_more() {
@@ -94,7 +96,14 @@ impl Playhead {
             self.paused.set(true);
             return true;
         }
-        let (_, [emulate, capture]) = pb.step_timed();
+        let (emulate, capture) = if self.live {
+            let t = web_time::Instant::now();
+            pb.step_bare();
+            (t.elapsed(), std::time::Duration::ZERO)
+        } else {
+            let (_, [emulate, capture]) = pb.step_timed();
+            (emulate, capture)
+        };
         self.speed.pacing().note_tick();
         self.speed.follow_live(pb.len().saturating_sub(pb.cursor()));
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
@@ -123,13 +132,11 @@ impl Playhead {
 }
 
 /// Make the jump waiting in `jump`, if there is one: load the snapshot,
-/// move the playhead there, show it, and hand it on to the keyframe
-/// pass. `true` if there was one to make.
+/// move the playhead there and show it. `true` if there was one to make.
 pub(super) fn apply_jump(
     jump: &Mutex<Option<(u32, Arc<Vec<u8>>)>>,
     cursor: &AtomicU32,
     perspective: &Perspective,
-    pass_jump: &Mutex<Option<(u32, Arc<Vec<u8>>)>>,
     pb: &mut tango_match::Replay,
 ) -> bool {
     let Some((frame, raw)) = jump.lock().unwrap().take() else {
@@ -140,7 +147,6 @@ pub(super) fn apply_jump(
         Ok(true) => {
             cursor.store(frame, Ordering::Relaxed);
             perspective.publish_live(pb);
-            *pass_jump.lock().unwrap() = Some((frame, raw));
             log::info!("replay: jumped to the snapshot at {frame} in {:.1?}", t.elapsed());
         }
         Ok(false) => log::warn!("replay: the snapshot at {frame} didn't load"),
@@ -297,52 +303,9 @@ pub struct PrefetchWorker {
     pub(super) finished: Option<tango_match::analysis::MatchStats>,
     /// The pass finished, failed, or was cancelled — don't reopen it.
     pub(super) done: bool,
-    /// A live match's snapshot the player jumped to: the pass jumps
-    /// there too when it is behind it, rather than walking the whole
-    /// match up to it.
-    pub(super) jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
-    /// The stretch the main pass skipped by jumping, `[from, to)`, which
-    /// a second pass fills in while the main one waits at the live edge.
-    pub(super) gap: Option<(u32, u32)>,
-    pub(super) backfill: Option<tango_match::StatsPass>,
 }
 
 impl PrefetchWorker {
-    /// Ticks of backfill per call while the main pass waits at the live
-    /// edge: small, so the main pass is never long away from the edge.
-    const BACKFILL_SLICE: u32 = 24;
-
-    /// While the main pass waits at a live match's edge, fill in what
-    /// its jump skipped. `true` if it did some.
-    fn step_backfill(&mut self) -> bool {
-        let Some((from, to)) = self.gap else { return false };
-        if self.backfill.is_none() {
-            match self.set.backfill_pass(from) {
-                Ok(Some(pass)) => {
-                    log::info!("replay prefetch: filling in keyframes from {from} to {to}");
-                    self.backfill = Some(pass);
-                }
-                Ok(None) => {
-                    self.gap = None;
-                    return false;
-                }
-                Err(e) => {
-                    log::warn!("replay prefetch: can't fill in before the snapshot: {e:?}");
-                    self.gap = None;
-                    return false;
-                }
-            }
-        }
-        let pass = self.backfill.as_mut().unwrap();
-        let more = matches!(pass.step(Self::BACKFILL_SLICE), Ok(true));
-        if !more || pass.progress() >= to {
-            log::info!("replay prefetch: filled in keyframes up to {}", pass.progress());
-            self.backfill = None;
-            self.gap = None;
-        }
-        true
-    }
-
     /// Advance the pass, opening it on the first call. `false` once the
     /// pass is done (or was never wanted).
     ///
@@ -387,38 +350,10 @@ impl PrefetchWorker {
         let Some(pass) = self.pass.as_mut() else {
             return false;
         };
-        if let Some((frame, raw)) = self.jump.lock().unwrap().take() {
-            let at = pass.progress();
-            if frame > at {
-                match pass.import_state(&raw, frame) {
-                    Ok(true) => {
-                        log::info!("replay prefetch: carried on from the snapshot at {frame}");
-                        // What was skipped, joined to any gap still open.
-                        let from = self.gap.map_or(at, |(f, _)| f.min(at));
-                        self.gap = Some((from, frame));
-                        self.backfill = None;
-                    }
-                    Ok(false) => log::warn!("replay prefetch: the snapshot at {frame} didn't load"),
-                    Err(e) => log::warn!("replay prefetch: the snapshot at {frame} didn't load: {e:?}"),
-                }
-            }
-        }
-        if pass.waiting_for_more() && self.step_backfill() {
-            return true;
-        }
-        let Some(pass) = self.pass.as_mut() else {
-            return false;
-        };
         // No progress store here: the pass publishes its own, per tick.
         match pass.step(budget) {
             Ok(true) => {
                 self.mirror_marks();
-                true
-            }
-            Ok(false) if self.gap.is_some() => {
-                // The match is over and the main pass with it; finish
-                // filling in what its jump skipped first.
-                self.step_backfill();
                 true
             }
             Ok(false) => {
@@ -454,7 +389,7 @@ impl PrefetchWorker {
     /// Caught up with a live match: nothing to do until more of it
     /// arrives, so a host with a thread can sleep a little.
     pub fn waiting(&self) -> bool {
-        self.pass.as_ref().is_some_and(|p| p.waiting_for_more()) && self.gap.is_none()
+        self.pass.as_ref().is_some_and(|p| p.waiting_for_more())
     }
 
     /// The fold so far, for a host previewing the chart mid-pass.

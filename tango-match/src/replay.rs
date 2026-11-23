@@ -634,19 +634,8 @@ impl Replay {
 
     /// See [`Playback::import_state`]. Whatever seek was in flight is
     /// moot after a jump like this.
-    ///
-    /// The state it lands on is kept as a keyframe, so a seek back to
-    /// near it starts there rather than from wherever the pair was.
     pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
-        let mut pb = self.playback.lock().unwrap();
-        if !pb.import_state(bytes, tick)? {
-            return Ok(false);
-        }
-        match pb.capture() {
-            Ok(snap) => self.store.push(tick, snap),
-            Err(e) => log::warn!("replay: capture after a jump failed: {e:?}"),
-        }
-        Ok(true)
+        self.playback.lock().unwrap().import_state(bytes, tick)
     }
 
     /// How many ticks the recording holds (so far, while a live match
@@ -858,22 +847,6 @@ impl StatsPass {
     /// come: nothing to do until it does.
     pub fn waiting_for_more(&self) -> bool {
         self.playback.waiting_for_more()
-    }
-
-    /// Carry on from an [`Playback::export_state`] taken at `tick`
-    /// instead of walking up to it: a live match's pass, when the viewer
-    /// joined from a snapshot far into the match.
-    pub fn import_state(&mut self, bytes: &[u8], tick: u32) -> Result<bool, crate::Error> {
-        if !self.playback.import_state(bytes, tick)? {
-            return Ok(false);
-        }
-        if let Some(progress) = &self.progress {
-            progress.store(tick, Ordering::Relaxed);
-        }
-        if self.store.snapshot_needed(tick) {
-            self.store.push(tick, self.playback.capture()?);
-        }
-        Ok(true)
     }
 
     /// Ticks the pass has covered so far, for a host drawing its
@@ -1181,25 +1154,6 @@ impl ReplaySet {
 
     /// Everything above the pair: the shared keyframe store and the
     /// fold (when this boot observes and the host asked).
-    /// A keyframe pass of its own that starts from the store's latest
-    /// keyframe at or before `tick` (tick 0's, at worst): what fills in
-    /// the stretch a live match's main pass skipped when it jumped to
-    /// the snapshot a viewer joined at. Its own bare pair, landed on the
-    /// keyframe, so no priming walk. `None` with no keyframe to start
-    /// from yet.
-    pub fn backfill_pass(&self, tick: u32) -> Result<Option<StatsPass>, crate::Error> {
-        let Some(from) = self.store.best_at_or_before(tick) else {
-            return Ok(None);
-        };
-        let bare = self.boot.boot_unprimed(true)?;
-        let mut playback = Playback::new(bare.link, self.inputs.clone());
-        playback.load(&from)?;
-        let mut pass = self.assemble_stats(bare.telemetry, playback);
-        // Statistics come from the main pass, from the start or not at all.
-        pass.builder = None;
-        Ok(Some(pass))
-    }
-
     fn assemble_stats(&self, telemetry: Option<TelemetryHandle>, playback: Playback) -> StatsPass {
         // No telemetry, no fold — a game without pollers still lays
         // keyframes, and the host keeps the rest of the ride.

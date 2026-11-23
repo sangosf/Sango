@@ -618,6 +618,25 @@ fn replay_bar<'a>(
     };
 
     let controls = row![].spacing(10).align_y(Alignment::Center);
+    // A live match plays forward only: no scrub bar, transport, speed or
+    // clips; the LIVE status and the display toggles.
+    if state.live.is_some() {
+        let controls = controls
+            .push_maybe(live_badge(lang, r, state))
+            .push(
+                text(format_tick(r.current_tick()))
+                    .size(14)
+                    .font(iced::Font::MONOSPACE)
+                    .style(widgets::muted_text_style),
+            )
+            .push(iced::widget::space::horizontal())
+            .push(input_toggle)
+            .push(opponent_view_menu)
+            .push(swap_toggle)
+            .push(renderer_menu)
+            .push_maybe(resolution_menu);
+        return column![].spacing(4).padding([8, 8]).width(Fill).push(controls).into();
+    }
     let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue)
         .push(clip_toggle)
         .push(speed_menu)
@@ -758,7 +777,6 @@ fn replay_transport<'a>(
         .chain(autoplay_btn)
         .fold(controls, |c, b| c.push(b));
     controls
-        .push_maybe(live_badge(lang, r, state, cur))
         .push(
             row![
                 text(format_tick(cur))
@@ -779,21 +797,17 @@ fn replay_transport<'a>(
         .push(iced::widget::space::horizontal())
 }
 
-/// Watching a live match: a LIVE badge beside the transport, lit while
-/// playback follows the match near its newest move; otherwise dimmed
-/// and saying how far behind it is, and a press goes back to live.
-fn live_badge<'a>(
-    lang: &'a LanguageIdentifier,
-    r: &'a ReplaySession,
-    state: &State,
-    cur: u32,
-) -> Option<Element<'a, Message>> {
-    let live = state.live.as_ref()?;
+/// Watching a live match: a LIVE status at the bar's left, lit while
+/// playback is near the match's newest move, dimmed ("catching up", with
+/// how far behind) while it isn't. Status only: playback finds its own
+/// way back.
+fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession, state: &State) -> Option<Element<'a, Message>> {
+    state.live.as_ref()?;
     if !r.is_live() {
         return None;
     }
-    let behind = r.total_ticks().saturating_sub(cur);
-    let at_live = live.following && behind <= crate::session::update::replay::LIVE_SLACK;
+    let behind = r.total_ticks().saturating_sub(r.current_tick());
+    let at_live = behind <= crate::session::update::replay::LIVE_SLACK;
     let dot = iced::widget::container(iced::widget::Space::new().width(8).height(8)).style(move |theme: &iced::Theme| {
         iced::widget::container::Style {
             background: Some(if at_live {
@@ -808,19 +822,21 @@ fn live_badge<'a>(
             ..Default::default()
         }
     });
-    let label = text(t!(lang, "spectate-live-badge")).size(TEXT_BODY);
-    let label = if at_live { label } else { label.style(widgets::muted_text_style) };
+    let label = if at_live {
+        text(t!(lang, "spectate-live-badge")).size(TEXT_BODY)
+    } else {
+        text(t!(lang, "spectate-live-catching-up")).size(TEXT_BODY).style(widgets::muted_text_style)
+    };
     let tip = if at_live {
         t!(lang, "spectate-live-watching")
     } else {
-        t!(lang, "spectate-go-live", seconds = format!("{:.1}", behind as f32 / 60.0))
+        t!(lang, "spectate-live-behind", seconds = format!("{:.1}", behind as f32 / 60.0))
     };
     Some(
         iced::widget::tooltip(
-            button(row![dot, label].spacing(6).align_y(Alignment::Center))
+            container(row![dot, label].spacing(6).align_y(Alignment::Center))
                 .padding([4, 10])
-                .style(telemetry_plate_button)
-                .on_press_maybe((!at_live).then_some(Message::GoLive)),
+                .style(hud_chip_plate),
             widgets::tooltip_bubble(tip),
             iced::widget::tooltip::Position::Top,
         )

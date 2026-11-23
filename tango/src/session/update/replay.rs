@@ -32,9 +32,6 @@ pub enum Message {
     SeekToNextRound,
     /// Seek to the start of the previous round (`Alt+Left`).
     SeekToPreviousRound,
-    /// Watching a live match: back to just behind its newest move, and
-    /// keep following it.
-    GoLive,
     /// Scrub-bar drag in progress — fires per tick change while the
     /// button is held. Pauses playback and blits the nearest prefetched
     /// snapshot's framebuffer as an instant preview; the exact seek
@@ -348,48 +345,31 @@ fn toggle_play(state: &State) {
 /// the buffer playback holds (24) and a little room either side.
 pub(crate) const LIVE_SLACK: u32 = 40;
 
-/// Back to just behind a live match's newest move and follow it again.
-/// How it gets there (a seek from a near keyframe, or a snapshot of now
-/// from a player's Sango) is the spectating side's call, on its next
-/// tick.
-fn go_live(state: &mut State) {
-    let Some(live) = state.live.as_mut() else { return };
-    live.following = true;
-    live.go_live = true;
-    let Some(s) = state.active_as::<ReplaySession>() else {
-        return;
-    };
-    if s.is_paused() && s.pending_seek_target().is_none() {
-        s.set_paused(false);
-    }
-    if s.speed() != 1.0 {
-        s.set_speed(1.0);
-    }
-}
-
 /// Apply a replay-view message. Takes the whole session [`State`]:
 /// the scrub bookkeeping lives there, beside the session slot.
 pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -> Option<Effect> {
-    // A transport move while watching a live match: the viewer is
-    // looking at something, so playback stops keeping itself near the
-    // live edge (Go live brings it back).
-    if matches!(
-        msg,
-        Message::TogglePlay
-            | Message::SeekRelative(_)
-            | Message::SeekToStart
-            | Message::SeekToNextRound
-            | Message::SeekToPreviousRound
-            | Message::ScrubPreview(_)
-            | Message::ScrubCommit(_)
-            | Message::SetSpeed(_)
-    ) {
-        if let Some(live) = state.live.as_mut() {
-            live.following = false;
-        }
+    // Watching a live match plays forward only, at the match's pace: the
+    // transport (play/pause, seeking, the scrub bar, speed, clips) isn't
+    // shown, and its keys do nothing.
+    if state.live.is_some()
+        && matches!(
+            msg,
+            Message::TogglePlay
+                | Message::SeekRelative(_)
+                | Message::SeekToStart
+                | Message::SeekToNextRound
+                | Message::SeekToPreviousRound
+                | Message::ScrubPreview(_)
+                | Message::ScrubCommit(_)
+                | Message::ScrubHover(_)
+                | Message::SetSpeed(_)
+                | Message::ToggleCustomScreenSpeedup
+                | Message::ToggleClipTools
+        )
+    {
+        return None;
     }
     match msg {
-        Message::GoLive => go_live(state),
         Message::TogglePlay => toggle_play(state),
         Message::SeekRelative(delta) => {
             if let Some(s) = state.active_as::<ReplaySession>() {

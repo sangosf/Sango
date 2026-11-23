@@ -55,12 +55,6 @@ const PRIME_WAIT_UI_TICK: std::time::Duration = std::time::Duration::from_millis
 pub struct LiveWatch {
     pub status: std::sync::Arc<tango_spectate::watch::WatchStatus>,
     pub caught_up: bool,
-    /// Whether playback keeps itself near the live edge. Off from the
-    /// moment the viewer seeks, drags, pauses or changes speed (they
-    /// are looking at something), on again with Go live.
-    pub following: bool,
-    /// Go live was pressed and the spectating side hasn't acted on it.
-    pub go_live: bool,
     _watch: tango_spectate::watch::Watch,
 }
 
@@ -69,8 +63,6 @@ impl LiveWatch {
         Self {
             status,
             caught_up: false,
-            following: true,
-            go_live: false,
             _watch: watch,
         }
     }

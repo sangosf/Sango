@@ -329,10 +329,11 @@ async fn session(
                         }
                         *status.joined.lock().unwrap() = Some(joined);
                         status.set(WatchState::Watching);
-                        // The latest turn-start snapshot, if there is one,
-                        // so a late joiner can start from it.
+                        // A snapshot of now to start from (players' Sangos
+                        // make one when asked; the relay hands a recent
+                        // one at once).
                         if let Err(e) = ws
-                            .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: false })))
+                            .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: true })))
                             .await
                         {
                             return Outcome::Lost(format!("send: {e}"));
