@@ -168,7 +168,16 @@ pub fn build_live_playback(
             .name("sango-spectate-seek".to_owned())
             .spawn(move || {
                 while seek.wait_for_request() {
+                    // A seek holds the pair while it walks, so playback
+                    // stands still meanwhile: a long one is logged.
+                    let (from, to, t) = (seek.cursor(), seek.pending_target(), std::time::Instant::now());
                     while seek.step(u32::MAX) {}
+                    if t.elapsed() > std::time::Duration::from_millis(300) {
+                        log::warn!(
+                            "spectate: a seek from {from} to {to:?} took {:.1?} (playback stands still while it walks)",
+                            t.elapsed()
+                        );
+                    }
                 }
             })?,
     );

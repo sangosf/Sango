@@ -18,6 +18,14 @@ use unic_langid::LanguageIdentifier;
 
 impl App {
     pub fn view(&self) -> Element<'_, Message> {
+        // Building the window's widgets; a slow build freezes it too.
+        let watch = super::dispatch::SlowWatch::named("the window");
+        let element = self.view_inner();
+        watch.check("laying out");
+        element
+    }
+
+    fn view_inner(&self) -> Element<'_, Message> {
         let lang = &self.config.language;
 
         // Live entrance glide, `Some(progress)` while mid-flight.

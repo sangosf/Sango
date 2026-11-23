@@ -99,6 +99,14 @@ impl Playhead {
         self.perspective.publish_live(pb);
         let done = web_time::Instant::now();
         drop(guard);
+        let waited = locked - started;
+        if waited + emulate + capture > SLOW_STEP {
+            log::warn!(
+                "replay: a slow tick at {}: waited {waited:.1?} for the pair (a seek holds it while it walks), emulated {emulate:.1?}, captured {capture:.1?}, published {:.1?}",
+                self.cursor.load(Ordering::Relaxed),
+                done - publishing
+            );
+        }
         if let Some(log) = self.timing.lock().unwrap().as_mut() {
             log.tick(
                 [locked - started, emulate, capture, done - publishing],
@@ -136,6 +144,10 @@ pub(super) fn apply_jump(
     }
     true
 }
+
+/// A playback step slower than this is logged (with what took the time):
+/// at 60 a second a step has 16.7 ms, so this is a visible hitch.
+const SLOW_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// The playback loop, as something a host drives: boot on the first
 /// tick, then advance the playhead one frame per tick at the rate
@@ -239,6 +251,16 @@ impl SeekWorker {
         ) == tango_match::SeekStep::Working;
         self.speed.set_custom_screen_active(pb.either_player_in_custom_screen());
         working
+    }
+
+    /// Where the seek asked for is going, if one is.
+    pub fn pending_target(&self) -> Option<u32> {
+        self.seek.pending_target()
+    }
+
+    /// The playhead now.
+    pub fn cursor(&self) -> u32 {
+        self.cursor.load(Ordering::Relaxed)
     }
 
     /// Park until a seek is requested, or the session shuts down

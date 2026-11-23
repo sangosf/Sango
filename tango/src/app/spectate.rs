@@ -62,6 +62,11 @@ pub(super) struct LiveFollow {
     requested: u32,
     /// When playback last sought up to the edge from far behind.
     far_seek_at: Option<std::time::Instant>,
+    /// Where the playhead was when it last moved, and when: playback
+    /// that stands still while it should be playing is logged.
+    moved: (u32, std::time::Instant),
+    /// Whether the current standstill was logged already.
+    stall_logged: bool,
     /// When a snapshot of now was last asked for, and whether it is
     /// still awaited.
     fresh_asked_at: Option<std::time::Instant>,
@@ -172,6 +177,8 @@ impl App {
                             far_seek_at: None,
                             fresh_asked_at: None,
                             fresh_waiting: false,
+                            moved: (0, std::time::Instant::now()),
+                            stall_logged: false,
                         });
                     }
                     Err(e) => {
@@ -292,6 +299,29 @@ impl App {
                     follow.far_seek_at = Some(std::time::Instant::now());
                 }
             }
+        }
+        // Playback that should be moving and hasn't for a second: say
+        // what it is doing, for the log (once per standstill).
+        let cur = replay.current_tick();
+        if cur != follow.moved.0 {
+            if follow.stall_logged {
+                log::info!("spectate: playback moving again at {cur} after {:.1?}", follow.moved.1.elapsed());
+            }
+            follow.moved = (cur, std::time::Instant::now());
+            follow.stall_logged = false;
+        } else if !follow.stall_logged
+            && edge > cur + LIVE_BUFFER
+            && !replay.is_paused()
+            && follow.moved.1.elapsed() > std::time::Duration::from_secs(1)
+        {
+            follow.stall_logged = true;
+            log::warn!(
+                "spectate: playback has stood at {cur} for {:.1?} with {} ticks to play (seeking to {:?}, keyframe pass at {}, following {following})",
+                follow.moved.1.elapsed(),
+                edge - cur,
+                replay.pending_seek_target(),
+                replay.prefetch_progress()
+            );
         }
         // Hold playback just behind the edge while following.
         replay.set_live_target((following && now_caught_up).then_some(LIVE_BUFFER));

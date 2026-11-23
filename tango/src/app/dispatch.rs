@@ -3,6 +3,60 @@
 use super::{App, EnterScope, Message, ScreenKey, Tab, PANE_SLIDE, ROOT_SLIDE};
 use crate::tabs;
 
+/// Logs a window message (or a draw) that held the window for more than
+/// 100 ms, which shows as a freeze.
+pub(super) struct SlowWatch {
+    started: std::time::Instant,
+    what: Option<String>,
+}
+
+impl SlowWatch {
+    pub(super) const LIMIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+    pub(super) fn start(message: &Message) -> Self {
+        Self {
+            started: std::time::Instant::now(),
+            what: Some(name_of(message)),
+        }
+    }
+
+    pub(super) fn named(what: &str) -> Self {
+        Self {
+            started: std::time::Instant::now(),
+            what: Some(what.to_string()),
+        }
+    }
+
+    pub(super) fn check(self, doing: &str) {
+        let took = self.started.elapsed();
+        if took > Self::LIMIT {
+            log::warn!("window: {doing} {} took {took:.1?} (the window doesn't answer meanwhile)", self.what.unwrap_or_default());
+        }
+    }
+}
+
+/// A message's variant and its first fields, for a log line: its Debug
+/// form cut at 80 characters (the formatting stops there, so a message
+/// carrying a big buffer costs no more than a small one).
+fn name_of(message: &Message) -> String {
+    struct Capped(String);
+    impl std::fmt::Write for Capped {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            let room = 80usize.saturating_sub(self.0.len());
+            let cut = s.char_indices().nth(room).map(|(i, _)| i).unwrap_or(s.len());
+            self.0.push_str(&s[..cut]);
+            if cut < s.len() {
+                Err(std::fmt::Error)
+            } else {
+                Ok(())
+            }
+        }
+    }
+    let mut out = Capped(String::new());
+    let _ = std::fmt::Write::write_fmt(&mut out, format_args!("{message:?}"));
+    out.0
+}
+
 impl App {
     pub fn update(&mut self, message: Message) -> iced::Task<Message> {
         let screen_before = self.screen_key();
@@ -17,7 +71,10 @@ impl App {
                 self.netplay.ready_view(),
             )
         });
+        // A window that doesn't answer for a while: which message held it.
+        let what = SlowWatch::start(&message);
         let task = self.update_inner(message);
+        what.check("handling");
         let now = iced::time::Instant::now();
         let screen_after = self.screen_key();
         if screen_before != screen_after {
