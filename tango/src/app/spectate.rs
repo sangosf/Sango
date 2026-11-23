@@ -6,9 +6,14 @@ use super::{App, Message};
 use crate::{session, tabs};
 use std::sync::{Arc, Mutex};
 
-/// How close behind the live edge a new viewer lands, in ticks, when the
-/// match has no snapshot to start from.
-const CATCH_UP_MARGIN: u32 = 60;
+/// How far behind the live edge playback holds itself while following,
+/// in ticks (0.4 s): what absorbs moves arriving ten times a second
+/// and the network's jitter, so playback never stops and starts.
+const LIVE_BUFFER: u32 = 24;
+/// Further behind than this (5 s) while following, with no newer turn
+/// start to jump to, playback seeks up to the buffer instead of
+/// catching up a few percent at a time.
+const FAR_BEHIND: u32 = 300;
 /// A viewer further behind the live edge than this (2 s) jumps to a
 /// newer turn-start snapshot when one comes.
 const BEHIND_LIMIT: u32 = 120;
@@ -41,6 +46,8 @@ pub(super) struct LiveFollow {
     booted_at: Option<std::time::Instant>,
     /// The snapshot frame last asked for, so each is asked for once.
     requested: u32,
+    /// When playback last sought up to the edge from far behind.
+    far_seek_at: Option<std::time::Instant>,
 }
 
 struct FeedSink(Arc<LiveFeed>);
@@ -131,6 +138,7 @@ impl App {
                             feed,
                             booted_at: None,
                             requested: 0,
+                            far_seek_at: None,
                         });
                     }
                     Err(e) => {
@@ -180,7 +188,7 @@ impl App {
                     follow.requested = frame;
                 }
             } else if booted_at.elapsed() >= SNAPSHOT_WAIT && follow.feed.snapshot.lock().unwrap().is_none() {
-                let target = edge.saturating_sub(CATCH_UP_MARGIN);
+                let target = edge.saturating_sub(LIVE_BUFFER);
                 if target > replay.current_tick() {
                     replay.seek_to(target, true);
                 }
@@ -196,12 +204,27 @@ impl App {
                 follow.requested = available;
                 request = true;
             }
+            let mut jumped = false;
             if let Some((frame, bytes)) = snapshot {
                 if frame > replay.current_tick() && frame <= edge && behind > BEHIND_LIMIT && replay.jump_to_state(&bytes, frame) {
                     log::info!("spectate: skipped ahead to the turn starting at frame {frame}");
+                    jumped = true;
                 }
             }
+            let newer_turn = available > replay.current_tick() || follow.feed.snapshot.lock().unwrap().is_some();
+            if !jumped
+                && !newer_turn
+                && behind > FAR_BEHIND
+                && replay.pending_seek_target().is_none()
+                && follow.far_seek_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(5))
+            {
+                log::info!("spectate: {behind} ticks behind, seeking up to the live edge");
+                replay.seek_to(edge - LIVE_BUFFER, true);
+                follow.far_seek_at = Some(std::time::Instant::now());
+            }
         }
+        // Hold playback just behind the edge while following.
+        replay.set_live_target((following && now_caught_up).then_some(LIVE_BUFFER));
         if let Some(live) = self.session.live.as_mut() {
             live.caught_up = now_caught_up;
             if request {

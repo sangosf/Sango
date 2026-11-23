@@ -1,8 +1,22 @@
 //! Replay speed: the transport's preset plus the custom-screen override,
 //! carried to the drive loop and audio stream on the shared [`Pacing`]
-//! dial.
+//! dial. A live match being watched adds a small trim of its own that
+//! holds playback a set distance behind the live edge.
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
+
+/// The live trim's bounds: a few percent either way near the target,
+/// which the audio's stretch carries without a pitch change; up to a
+/// quarter faster when well behind (after joining or a hitch), so that
+/// is made up in seconds rather than half a minute.
+const LIVE_TRIM_MIN: f32 = 0.94;
+const LIVE_TRIM_MAX: f32 = 1.25;
+/// Trim per tick of distance from the target (a second over: +24%).
+const LIVE_TRIM_GAIN: f32 = 0.004;
+/// How much of the way to the wanted trim each tick moves, so the rate
+/// glides rather than jumps as moves arrive ten times a second.
+const LIVE_TRIM_EASE: f32 = 0.02;
 
 use crate::local::Pacing;
 
@@ -16,12 +30,17 @@ pub(super) struct SpeedControl {
     /// Source settings are kept together so every effective-rate update is
     /// derived from one coherent state.
     state: Mutex<SpeedState>,
+    /// How many ticks behind a live match's edge playback holds itself;
+    /// 0 when it doesn't (a replay, or a viewer looking around).
+    live_target: AtomicU32,
 }
 
 struct SpeedState {
     factor: f32,
     custom_screen_speedup: bool,
     custom_screen_active: bool,
+    /// The live trim on top of the rest (1 when off).
+    live_trim: f32,
 }
 
 impl SpeedControl {
@@ -32,8 +51,42 @@ impl SpeedControl {
                 factor: 1.0,
                 custom_screen_speedup: false,
                 custom_screen_active: false,
+                live_trim: 1.0,
             }),
+            live_target: AtomicU32::new(0),
         }
+    }
+
+    /// Hold playback `ticks` behind a live match's edge (0: don't).
+    pub(super) fn set_live_target(&self, ticks: u32) {
+        if self.live_target.swap(ticks, Ordering::Relaxed) == ticks || ticks != 0 {
+            return;
+        }
+        let mut state = self.state.lock().unwrap();
+        state.live_trim = 1.0;
+        self.refresh_locked(&state);
+    }
+
+    /// Once per tick while a live match plays: ease the trim toward what
+    /// brings playback `behind` ticks from the edge to the target.
+    pub(super) fn follow_live(&self, behind: u32) {
+        let target = self.live_target.load(Ordering::Relaxed);
+        if target == 0 {
+            return;
+        }
+        let wanted = (1.0 + (behind as f32 - target as f32) * LIVE_TRIM_GAIN).clamp(LIVE_TRIM_MIN, LIVE_TRIM_MAX);
+        let mut state = self.state.lock().unwrap();
+        let trim = state.live_trim + (wanted - state.live_trim) * LIVE_TRIM_EASE;
+        if (trim - state.live_trim).abs() < 0.0005 {
+            return;
+        }
+        state.live_trim = trim;
+        self.refresh_locked(&state);
+    }
+
+    /// The live trim now, for a diagnostics line.
+    pub(super) fn live_trim(&self) -> f32 {
+        self.state.lock().unwrap().live_trim
     }
 
     /// The dial the drive loop and audio stream follow.
@@ -71,11 +124,9 @@ impl SpeedControl {
     }
 
     fn refresh_locked(&self, state: &SpeedState) {
-        self.pacing.set_speed(effective_factor(
-            state.factor,
-            state.custom_screen_speedup,
-            state.custom_screen_active,
-        ));
+        self.pacing.set_speed(
+            effective_factor(state.factor, state.custom_screen_speedup, state.custom_screen_active) * state.live_trim,
+        );
     }
 
     pub(super) fn fps_target(&self) -> f32 {

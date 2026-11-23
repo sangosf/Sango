@@ -488,6 +488,19 @@ impl ReplaySession {
         }
     }
 
+    /// Hold playback `ticks` behind a live match's edge, playing a few
+    /// percent faster or slower to stay there; `None` to stop (the
+    /// viewer is looking around). The user's own speed setting is
+    /// untouched.
+    pub fn set_live_target(&self, ticks: Option<u32>) {
+        self.speed.set_live_target(ticks.unwrap_or(0));
+    }
+
+    /// The live trim playback is running at (1 when not holding).
+    pub fn live_trim(&self) -> f32 {
+        self.speed.live_trim()
+    }
+
     /// A live match being spectated: its rows are still arriving.
     pub fn is_live(&self) -> bool {
         !self.input_display.inputs.is_complete()

@@ -76,6 +76,7 @@ impl Playhead {
         if pb.waiting_for_more() {
             // Caught up with a live match: nothing to play until more
             // of it arrives. The host keeps ticking; so do we.
+            self.speed.follow_live(0);
             return true;
         }
         if pb.at_end() {
@@ -84,6 +85,7 @@ impl Playhead {
         }
         let (_, [emulate, capture]) = pb.step_timed();
         self.speed.pacing().note_tick();
+        self.speed.follow_live(pb.len().saturating_sub(pb.cursor()));
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
         self.speed.set_custom_screen_active(pb.either_player_in_custom_screen());
         let publishing = web_time::Instant::now();
