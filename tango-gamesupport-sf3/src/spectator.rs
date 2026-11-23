@@ -280,8 +280,8 @@ const BAR_SAMPLE: (usize, usize) = (5, 179);
 /// end and at the tab, and the border left of it differs.
 const BAR_CHECKS: [(usize, usize); 2] = [(249, 172), (90, 189)];
 const BAR_BORDER: (usize, usize) = (4, 179);
-/// With only the count shown hidden: the class squares' part (left of
-/// the card's picture).
+/// The class squares' part of the bar ends here; the card's picture,
+/// name and damage start right of it (x 81).
 const SQUARES_END_X: usize = 77;
 /// The Noise number in the top-right box (up to "999.9", the % sign
 /// right of it stays): covered with the box's own colour, taken per row
@@ -397,17 +397,17 @@ fn pixel(frame: &[u8], scale: usize, (x, y): (usize, usize)) -> Option<[u8; 4]> 
     frame.get(at..at + 4).map(|p| p.try_into().unwrap())
 }
 
-/// Fill the card bar's inside (up to native x `end_x`) with its own
+/// Fill the card bar's inside (native x `xs` of it) with its own
 /// colour, read from the frame, if the bar is on screen. A screen flash
 /// changes the colour read with the rest, so the cover flashes too.
-fn cover_bar(frame: &mut [u8], scale: usize, end_x: usize) {
+fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>) {
     let Some(colour) = pixel(frame, scale, BAR_SAMPLE) else { return };
     if BAR_CHECKS.iter().any(|&p| pixel(frame, scale, p) != Some(colour)) || pixel(frame, scale, BAR_BORDER) == Some(colour) {
         return;
     }
     let stride = 512 * scale * 4;
     for &(y, x0, x1) in &BAR_INSIDE {
-        let x1 = x1.min(end_x);
+        let (x0, x1) = (x0.max(*xs.start()), x1.min(*xs.end()));
         if x1 < x0 {
             continue;
         }
@@ -492,12 +492,13 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         if h.hides(seat, item::NOISE_NUMBER) {
             fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
         }
-        // The cards in hand: the bar's inside in its own colour, as it
-        // looks with no card; the count alone: the squares' part of it.
-        if h.hides(seat, item::HAND) {
-            cover_bar(frame, scale, usize::MAX);
-        } else if h.hides(seat, item::HAND_COUNT) {
-            cover_bar(frame, scale, SQUARES_END_X);
+        // The bar's inside in its own colour, as it looks with no card:
+        // the class squares' part for the count, the rest for the cards.
+        match (h.hides(seat, item::HAND), h.hides(seat, item::HAND_COUNT)) {
+            (true, true) => cover_bar(frame, scale, 0..=W),
+            (true, false) => cover_bar(frame, scale, SQUARES_END_X + 1..=W),
+            (false, true) => cover_bar(frame, scale, 0..=SQUARES_END_X),
+            (false, false) => {}
         }
     }
 }
