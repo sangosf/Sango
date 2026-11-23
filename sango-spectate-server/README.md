@@ -117,15 +117,16 @@ the other keeps the match going for viewers.
    snapshot's frame up to the next frame again, so it can restart from
    the snapshot; then live inputs as before. A request is ignored when
    there is no snapshot or the viewer already has the latest one.
-   `RequestSnapshot { fresh: true }` (Go live, or joining when `Joined`
-   says `has_snapshot` false) wants one near the live edge: the latest is
-   sent if it is within 2 s of the newest input and the viewer lacks it;
-   otherwise the sender whose snapshots came last (or the other, when it
-   is gone) is sent `SnapshotWanted`, at most once per
-   `SPECTATE_FRESH_SNAPSHOT_SECONDS` a match, and every viewer waiting
-   gets the next snapshot that finishes (as a `CatchUp`) without asking
-   again. Sango answers from its background copy of the confirmed match
-   (both players' Sangos keep one).
+   `RequestSnapshot { fresh: true }` (joining, or fallen far behind)
+   wants one near the live edge: the latest is sent at once if the viewer
+   lacks it and it is at most 10 s behind the newest input; unless it is
+   within 2 s, the sender whose snapshots came last (or the other, when
+   it is gone) is sent `SnapshotWanted`, at most once per
+   `SPECTATE_FRESH_SNAPSHOT_SECONDS` a match (asked again after that long
+   while a viewer still waits), and every viewer waiting gets the next
+   snapshot that finishes (as a `CatchUp`) without asking again. Sango
+   makes snapshots only when asked, from the netplay session's own
+   settled (confirmed) state.
 5. When the match ends, every socket gets `Ended` with the reason (host
    ended, host left, idle, too long, too much data, protocol error) and is
    closed. Anything the server refuses gets `Refused` with the reason and

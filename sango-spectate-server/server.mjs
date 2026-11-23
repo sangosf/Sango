@@ -73,6 +73,9 @@ const L = {
 const JOIN_TIMEOUT_MS = 15_000;
 /// A snapshot this close behind the newest input (2 s) is fresh enough.
 const FRESH_ENOUGH_FRAMES = 120;
+/// A snapshot this recent (10 s) is sent to a viewer that asks for a
+/// fresh one while a fresher one is made: it catches up from there.
+const RECENT_FRAMES = 600;
 const MAX_VIEWER_MESSAGE_BYTES = 4096;
 const REPLAY_MERGE_BYTES = 256 * 1024;
 
@@ -172,6 +175,7 @@ class Room {
     /// sender's snapshots came last (asked first).
     this.askedAt = -Infinity;
     this.snapSlot = null;
+    this.askTimer = null;
     /** @type {Set<import("ws").WebSocket>} */
     this.viewers = new Set();
     this.stored = 0;
@@ -230,6 +234,7 @@ class Room {
     if (!rooms.has(this.id)) return;
     log(this, `ended: ${EndReasonName[reason] ?? reason}${completed ? " (completed)" : ""}, ${this.nextFrame ?? 0} frames`);
     rooms.delete(this.id);
+    if (this.askTimer != null) clearTimeout(this.askTimer);
     totalBytes -= this.stored;
     this.stored = 0;
     for (const v of this.viewers) sendEnded(v, reason, completed);
@@ -381,20 +386,41 @@ class Room {
   /// near the newest input, else the next one, asking a sender for it.
   requestFresh(ws) {
     const edge = this.nextFrame ?? 0;
-    // Fresh enough, and not the one this viewer already has.
-    if (this.snap != null && edge - this.snap.frame <= FRESH_ENOUGH_FRAMES && ws.state.snapFrame !== this.snap.frame) {
-      return this.requestSnapshot(ws);
+    // A recent snapshot this viewer lacks goes at once (it catches up
+    // from there); one within 2 s of the newest input is all it needs.
+    if (this.snap != null && ws.state.snapFrame !== this.snap.frame && edge - this.snap.frame <= RECENT_FRAMES) {
+      this.requestSnapshot(ws);
+      if (edge - this.snap.frame <= FRESH_ENOUGH_FRAMES) return;
     }
     ws.state.wantsFresh = true;
-    const now = Date.now();
-    if (now - this.askedAt < L.freshEveryMs) return; // one is asked for already
+    this.ask();
+  }
+
+  /// Ask a sender for a snapshot of now, at most once per
+  /// SPECTATE_FRESH_SNAPSHOT_SECONDS: sooner, the ask waits for that.
+  /// Asked again after that long while a viewer still waits (the asked
+  /// sender may have gone; the other is asked then).
+  ask() {
+    if (this.askTimer != null) return;
+    const wait = this.askedAt + L.freshEveryMs - Date.now();
+    if (wait > 0) {
+      this.askTimer = setTimeout(() => this.askAgain(), wait);
+      return;
+    }
     // The sender whose snapshots came last, else whoever is here.
     const senders = [...this.senders.values()].filter((s) => s.ws != null);
-    const sender = senders.find((s) => s.slot === this.snapSlot) ?? senders[0];
+    const sender = senders.find((s) => s.slot === this.snapSlot && s.ws != null) ?? senders[0];
     if (sender == null) return;
-    this.askedAt = now;
-    log(this, `asked P${sender.slot + 1} for a fresh snapshot (frame ${edge})`);
+    this.askedAt = Date.now();
+    log(this, `asked P${sender.slot + 1} for a snapshot (frame ${this.nextFrame ?? 0})`);
     send(sender.ws, encode({ snapshotWanted: {} }));
+    this.askTimer = setTimeout(() => this.askAgain(), L.freshEveryMs);
+  }
+
+  askAgain() {
+    this.askTimer = null;
+    if (!rooms.has(this.id)) return;
+    if (this.joined().some((v) => v.state.wantsFresh)) this.ask();
   }
 
   dropPending(ws) {

@@ -158,11 +158,14 @@ message ToServer {
   // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
   // or this viewer already has the latest one.
   message RequestSnapshot {
-    // Wanting to be at the live edge (Go live, or joining with no
-    // snapshot to start from): the latest snapshot only if it is near the
-    // newest input; otherwise the server asks a sender for a fresh one
-    // (`SnapshotWanted`, at most once per SPECTATE_FRESH_SNAPSHOT_SECONDS
-    // a match) and sends this viewer the next snapshot that finishes.
+    // Wanting to be at the live edge (joining, or fallen far behind):
+    // the latest snapshot at once if this viewer lacks it and it is at
+    // most 10 s behind the newest input; unless it is within 2 s, the
+    // server also asks a sender for a fresh one (`SnapshotWanted`, at
+    // most once per SPECTATE_FRESH_SNAPSHOT_SECONDS a match, asking again
+    // after that long while a viewer still waits) and sends this viewer
+    // the next snapshot that finishes. Players' Sangos make snapshots
+    // only when asked.
     bool fresh = 1;
   }
   message Ping {}

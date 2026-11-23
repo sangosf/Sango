@@ -664,6 +664,13 @@ async function twoSenders() {
   nv.send({ requestSnapshot: { fresh: true } });
   const askedA = await a2.until("snapshotWanted", 2000);
   check(askedA.msg != null, "with that sender gone, the other one is asked");
+  // Unanswered: asked again once the limit allows, while a viewer waits.
+  const askedAgain = await a2.until("snapshotWanted", freshS * 1000 + 1500);
+  check(askedAgain.msg != null, "a snapshot not sent is asked for again once the limit allows");
+  const lateSnap = random(400 * 1024);
+  a2.snapshot(lateSnap, lateSnap.length, 0, 3290);
+  await nv.pump(900);
+  check(nv.snapshots.some((sn) => sn.frame === 3290), "the waiting viewer gets it when it comes");
   nv.close();
   fv.close();
   const { h: bBack } = await resumeHost(b);
