@@ -275,6 +275,7 @@ fn main() {
                 local_player: 0,
                 peer_rom,
                 want_stats: false,
+                hiding: None,
             })
             .expect("open replay");
         set.playback().expect("boot replay")

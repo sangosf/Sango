@@ -1238,6 +1238,10 @@ pub struct ReplayConfig {
     /// Collect per-round statistics as the pass runs. A host that only
     /// wants to watch leaves this off and the pass just lays keyframes.
     pub want_stats: bool,
+    /// A live match's viewer: what it may see of each player's screens.
+    /// The display pair's game support hides the rest (display and sound
+    /// only). `None` everywhere else: players and replays see it all.
+    pub hiding: Option<Arc<crate::spectator::Hiding>>,
 }
 
 #[cfg(test)]

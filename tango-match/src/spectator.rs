@@ -1,0 +1,85 @@
+//! What a live match's viewer may see of each player's own screens.
+//!
+//! Each player decides what spectators see of *their* console (their
+//! Custom Screen, hand, Noise number, Lock-On); a viewer who has that
+//! player's password sees everything. The viewer's display pair carries
+//! a [`Hiding`] and the game's support hides the rest on that pair only,
+//! by display and sound alone: what the battle reads never changes, so
+//! the viewer's emulation stays the match's.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The Custom Screen (a console's bottom screen during battle) and its
+/// sounds.
+pub const CUSTOM_SCREEN: u32 = 1 << 0;
+/// When the player is done with the Custom Screen (their top screen
+/// changing on OK). Always shown while the Custom Screen is.
+pub const CUSTOM_DONE: u32 = 1 << 1;
+/// The cards in hand (the card bar: picture, name, damage).
+pub const HAND: u32 = 1 << 2;
+/// How many cards are in hand.
+pub const HAND_COUNT: u32 = 1 << 3;
+/// The class of the cards in hand (the colour of the count's squares).
+pub const CARD_CLASS: u32 = 1 << 4;
+/// The Lock-On reticule on the target, and its sound.
+pub const LOCK_ON: u32 = 1 << 5;
+/// The Lock-On type (the arrows beside Mega Man), and its sound.
+pub const LOCK_ON_TYPE: u32 = 1 << 6;
+/// The Noise Gauge's number (its colour always shows).
+pub const NOISE_NUMBER: u32 = 1 << 7;
+/// Every item above.
+pub const EVERYTHING: u32 = 0xff;
+
+/// Per player (P1, P2): which of the items above a viewer is shown.
+/// Shared with the game's support on the viewer's pair, which reads it
+/// every frame, so a change takes effect at once.
+#[derive(Debug)]
+pub struct Hiding {
+    shown: [AtomicU32; 2],
+}
+
+impl Hiding {
+    pub fn new(shown: [u32; 2]) -> Self {
+        Self {
+            shown: shown.map(|s| AtomicU32::new(normalize(s))),
+        }
+    }
+
+    pub fn set(&self, player: usize, shown: u32) {
+        self.shown[player.min(1)].store(normalize(shown), Ordering::Relaxed);
+    }
+
+    /// What a viewer is shown of `player`'s screens.
+    pub fn shown(&self, player: usize) -> u32 {
+        self.shown[player.min(1)].load(Ordering::Relaxed)
+    }
+
+    /// Whether `item` of `player`'s screens is hidden.
+    pub fn hides(&self, player: usize, item: u32) -> bool {
+        self.shown(player) & item == 0
+    }
+}
+
+/// The rule between items: the Custom Screen shown shows when its
+/// player is done with it too.
+pub fn normalize(shown: u32) -> u32 {
+    let mut s = shown & EVERYTHING;
+    if s & CUSTOM_SCREEN != 0 {
+        s |= CUSTOM_DONE;
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_custom_screen_shown_shows_done_too() {
+        let h = Hiding::new([CUSTOM_SCREEN, 0]);
+        assert!(!h.hides(0, CUSTOM_DONE));
+        assert!(h.hides(1, CUSTOM_DONE));
+        h.set(1, EVERYTHING);
+        assert!(!h.hides(1, NOISE_NUMBER));
+    }
+}

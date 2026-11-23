@@ -36,6 +36,14 @@ pub trait GameSupport: Sync {
         let _ = link;
     }
 
+    /// A live match viewer's pair, primed: install whatever hides what
+    /// [`Link::spectator`] keeps from viewers that the walk's traps
+    /// don't (frame edits: [`Link::set_display_filter`]). Display and
+    /// sound only. The default hides nothing.
+    fn spectate(&self, link: &mut Link) {
+        let _ = link;
+    }
+
     /// Walk a booted pair into the game's link battle. The walk must be
     /// a pure function of ROM/save/rtc/`match_type`/`rng_seed` — both
     /// peers run it on their own pairs and must reach identical state,
@@ -278,6 +286,7 @@ impl tango_match::Backend for DsBackend {
             rtc: config.rtc,
             match_type: config.match_type,
             rng_seed: config.rng_seed,
+            hiding: config.hiding.clone(),
         };
         Ok(tango_match::ReplaySet::new(&config, boot))
     }
@@ -303,6 +312,8 @@ struct Boot {
     /// The recording's match seed, so the re-primed walk seeds the
     /// game's rngs exactly as the live one did.
     rng_seed: [u8; 16],
+    /// A live match's viewer: what it may see ([`Link::set_spectator`]).
+    hiding: Option<std::sync::Arc<tango_match::spectator::Hiding>>,
 }
 
 impl tango_match::ReplayBoot for Boot {
@@ -317,6 +328,9 @@ impl tango_match::ReplayBoot for Boot {
             &events,
             Some(cancel),
         )?;
+        if link.spectator().is_some() {
+            self.support.spectate(&mut link);
+        }
         // Session tick numbering starts after the walk, observed or
         // not (the walk drives the pair through the seam's tick, so it
         // counts otherwise). Captures then carry session ticks, which
@@ -382,6 +396,7 @@ impl Boot {
         )
         .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(self.match_type));
+        link.set_spectator(self.hiding.clone());
         self.support.arm(&mut link);
         Ok(link)
     }

@@ -31,6 +31,6 @@ impl tango_match::Console for SoloConsole {
     }
 
     fn side(&mut self) -> Box<dyn tango_match::Side + '_> {
-        Box::new(DsSide(self.inner.side(), self.screens))
+        Box::new(DsSide(self.inner.side(), self.screens, None))
     }
 }

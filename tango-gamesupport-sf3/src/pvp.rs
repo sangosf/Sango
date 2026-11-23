@@ -178,6 +178,14 @@ impl tango_backend_melonds::GameSupport for Pvp {
         self.layout.walk(link, match_type, rng_seed, events, cancel, direct)
     }
 
+    /// A live match viewer's pair: the frame edits that hide what the
+    /// traps the walk installed can't (see `crate::spectator`).
+    fn spectate(&self, link: &mut Link) {
+        if let Some(hiding) = link.spectator() {
+            link.set_display_filter(Some(std::sync::Arc::new(crate::spectator::Filter::new(hiding))));
+        }
+    }
+
     /// Both screens: the Custom Screen is on the touch screen and takes
     /// the stylus as well as the buttons.
     fn pvp_screens(&self, _match_type: (u8, u8)) -> tango_backend_melonds::Screens {
@@ -1085,10 +1093,16 @@ pub mod priming {
             }
             let connected = [0, 1].map(|seat| link.console(seat).read8(lays[seat].ram.link_state) == LINK_CONNECTED);
             // Retire the walk, keeping the lifecycle set: ov8 now sits on
-            // the title's, field's and comm module's addresses.
+            // the title's, field's and comm module's addresses. A live
+            // match viewer's pair also takes what hides a player's
+            // secrets (display and sound only, see `crate::spectator`).
+            let hiding = link.spectator();
             for seat in 0..2 {
-                link.console(seat)
-                    .set_traps(feed(seat, lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone())));
+                let mut traps = lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone());
+                if let Some(hiding) = &hiding {
+                    traps.extend(crate::spectator::traps(link.console(seat), seat, hiding.clone()));
+                }
+                link.console(seat).set_traps(feed(seat, traps));
                 link.console(seat).set_traps7(Vec::new());
             }
             log::info!(

@@ -15,6 +15,7 @@ pub use tango_gamesupport_sf3_dataview as dataview;
 pub use tango_gamesupport_sf3_ui as ui;
 
 pub mod pvp;
+pub mod spectator;
 
 use tango_gamesupport::{Family, Game, Region};
 

@@ -1,0 +1,463 @@
+//! Hiding a player's secrets from live spectators, on the viewer's pair
+//! only: what [`tango_match::spectator::Hiding`] keeps from viewers.
+//!
+//! From RE notes `docs/spectator_hiding.md` (all four builds). Every
+//! piece is display or sound alone, because the viewer's emulation must
+//! stay the match's:
+//! - traps that pick a fixed sprite frame, skip a 3D model's draw, or
+//!   skip a sound request (which only queues; no caller reads its
+//!   result). Never a whole HUD function: some call the battle's second
+//!   RNG, whose output goes into the link record. Not a sprite's "show"
+//!   either: hiding the Noise number's digits that way changed the
+//!   second RNG's draws (a whole-match drift check caught it), so the
+//!   number is covered on screen instead.
+//! - edits of the frames the viewer is shown ([`Filter`]): the Custom
+//!   Screen blanked, the top screen frozen once its player is done with
+//!   the Custom Screen, the card bar and the Noise number covered.
+//!
+//! Each console draws only its own player's Custom Screen, hand, Noise
+//! number and Lock-On, so console `n` is player `n`'s and follows
+//! player `n`'s setting.
+
+use std::sync::{Arc, Mutex};
+use tango_backend_melonds::{Link, Nds};
+use tango_match::spectator::{self as item, Hiding};
+
+pub type Trap = (u32, Box<dyn FnMut(&mut Nds)>);
+
+/// How often each trap has hidden something, for checks and diagnostics:
+/// Lock-On reticule draws, Lock-On arrow draws, sounds, class frames.
+static HIDDEN: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
+
+/// See [`HIDDEN`]: (reticule draws, arrow draws, sounds, class frames).
+pub fn hidden_counts() -> [u32; 4] {
+    HIDDEN.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+fn count(i: usize) {
+    HIDDEN[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// One build's addresses (`docs/spectator_hiding.md`'s table).
+struct Addrs {
+    /// Battle object: +0x00 1 while fighting, +0x07 2 while this
+    /// console's Custom Screen is open, +0x0a this console's side.
+    battle: u32,
+    /// Custom Screen object: +0x04 == 2 && +0x05 == 2 once OK is pressed.
+    custom: u32,
+    /// HUD object: the hand's class squares at +0x1da4 (stride 0x50).
+    hud: u32,
+    /// `blx` picking a class square's sprite frame (r1 = frame).
+    class_frame_pick: u32,
+    sound_play_se: u32,
+    /// The Lock-On markers' class vtable.
+    marker_vtable: u32,
+    /// Object handle table: handle * 8 -> object.
+    handles: u32,
+    /// The model manager's draw loop stores the instance it draws at
+    /// manager +0x8d4, then calls the NNS draw.
+    model_manager: u32,
+    draw_loop: u32,
+    nns_draw: u32,
+    /// Player objects, by slot (pointers).
+    players: u32,
+}
+
+const US_RJ: Addrs = Addrs {
+    battle: 0x021897ac,
+    custom: 0x02192a44,
+    hud: 0x021909d0,
+    class_frame_pick: 0x0213a826,
+    sound_play_se: 0x0201add0,
+    marker_vtable: 0x02183900,
+    handles: 0x0219604c,
+    model_manager: 0x0219c954,
+    draw_loop: 0x01ffa108,
+    nns_draw: 0x0207d8b0,
+    players: 0x0219_5ef4,
+};
+const US_BA: Addrs = Addrs {
+    battle: 0x0218978c,
+    custom: 0x02192a24,
+    hud: 0x021909b0,
+    class_frame_pick: 0x0213a802,
+    sound_play_se: 0x0201add0,
+    marker_vtable: 0x021838e0,
+    handles: 0x0219602c,
+    model_manager: 0x0219c934,
+    draw_loop: 0x01ffa108,
+    nns_draw: 0x0207d898,
+    players: 0x0219_5ed4,
+};
+const JP_RJ: Addrs = Addrs {
+    battle: 0x021832cc,
+    custom: 0x0218c35c,
+    hud: 0x0218a2e8,
+    class_frame_pick: 0x0213464e,
+    sound_play_se: 0x0201ad94,
+    marker_vtable: 0x0217d41c,
+    handles: 0x0218f93c,
+    model_manager: 0x021961c0,
+    draw_loop: 0x01ffa0c8,
+    nns_draw: 0x0207e604,
+    players: 0x0218_f7e4,
+};
+const JP_BA: Addrs = Addrs {
+    battle: 0x0218328c,
+    custom: 0x0218c31c,
+    hud: 0x0218a2a8,
+    class_frame_pick: 0x0213462a,
+    sound_play_se: 0x0201ad94,
+    marker_vtable: 0x0217d3dc,
+    handles: 0x0218f8fc,
+    model_manager: 0x02196180,
+    draw_loop: 0x01ffa0c8,
+    nns_draw: 0x0207e5ec,
+    players: 0x0218_f7a4,
+};
+
+const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
+
+fn addrs_of(nds: &mut Nds) -> Option<&'static Addrs> {
+    match &nds.read32(HEADER_GAME_CODE).to_le_bytes() {
+        b"CRRE" => Some(&US_RJ),
+        b"CRBE" => Some(&US_BA),
+        b"CRRJ" => Some(&JP_RJ),
+        b"CRBJ" => Some(&JP_BA),
+        _ => None,
+    }
+}
+
+const FIGHTING: u8 = 1;
+const IN_CUSTOM: u8 = 2;
+/// The Lock-On sounds: acquired (reticule), and every 10 frames while
+/// the type's arrows show.
+const SE_LOCK_ON: u32 = 0x178;
+const SE_LOCK_ON_TYPE: u32 = 0x177;
+/// Player object -> its hand object; hand +0x0a the reticule's handle,
+/// +0x0b the arrows'; object +0xa0 its model instance.
+const PLAYER_HAND: u32 = 0x15c;
+const HAND_RETICULE: u32 = 0x0a;
+const HAND_ARROWS: u32 = 0x0b;
+const OBJ_MODEL: u32 = 0xa0;
+const MANAGER_CURRENT: u32 = 0x8d4;
+const HUD_CLASS_SQUARES: u32 = 0x1da4;
+const SPRITE_STRIDE: u32 = 0x50;
+/// The class squares' frame a hidden class shows: the first square's
+/// frame for the standard class (see [`traps`]).
+const NEUTRAL_CLASS_FRAME: u32 = 0;
+
+fn in_ram(p: u32) -> bool {
+    (0x0200_0000..0x0240_0000).contains(&p)
+}
+
+/// The local player's object on this console (its side is battle +0x0a).
+fn local_player(nds: &mut Nds, a: &Addrs) -> Option<u32> {
+    let side = nds.read8(a.battle + 0x0a) & 1;
+    for slot in 0..2 {
+        let obj = nds.read32(a.players + 4 * slot);
+        if in_ram(obj) && nds.read8(obj + 0x28) & 1 == side {
+            return Some(obj);
+        }
+    }
+    None
+}
+
+/// The model instance of the Lock-On marker at `field` of the local
+/// player's hand, if one stands.
+fn marker_model(nds: &mut Nds, a: &Addrs, field: u32) -> Option<u32> {
+    let player = local_player(nds, a)?;
+    let hand = nds.read32(player + PLAYER_HAND);
+    if !in_ram(hand) {
+        return None;
+    }
+    let handle = nds.read8(hand + field) as u32;
+    if handle == 0xff {
+        return None;
+    }
+    let obj = nds.read32(a.handles + handle * 8);
+    if !in_ram(obj) || nds.read32(obj) != a.marker_vtable {
+        return None;
+    }
+    Some(nds.read32(obj + OBJ_MODEL))
+}
+
+/// Return from the function the CPU is about to enter.
+fn skip_call(nds: &mut Nds) {
+    let lr = nds.reg(14);
+    nds.jump(lr);
+}
+
+/// The viewer pair's traps on console `seat` (player `seat`), to join
+/// the standing set the walk leaves. Each checks `hiding` as it fires,
+/// so a changed setting takes effect at once.
+pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
+    let Some(a) = addrs_of(nds) else { return Vec::new() };
+    let mut traps: Vec<Trap> = Vec::new();
+
+    // The card class: every class square takes the same frame.
+    let h = hiding.clone();
+    traps.push((
+        a.class_frame_pick,
+        Box::new(move |nds: &mut Nds| {
+            if h.hides(seat, item::CARD_CLASS) {
+                nds.set_reg(1, NEUTRAL_CLASS_FRAME);
+                count(3);
+            }
+        }),
+    ));
+
+    // Sounds: the Custom Screen's while it is open, and the Lock-On's.
+    let h = hiding.clone();
+    traps.push((
+        a.sound_play_se,
+        Box::new(move |nds: &mut Nds| {
+            // r0 is the sound object, r1 the sound's ID.
+            let se = nds.reg(1);
+            let skip = (h.hides(seat, item::CUSTOM_SCREEN) && nds.read8(a.battle + 0x07) == IN_CUSTOM)
+                || (h.hides(seat, item::LOCK_ON) && se == SE_LOCK_ON)
+                || (h.hides(seat, item::LOCK_ON_TYPE) && se == SE_LOCK_ON_TYPE);
+            if skip {
+                count(2);
+                skip_call(nds);
+            }
+        }),
+    ));
+
+    // The Lock-On markers (3D models): the model manager's loop skips
+    // their draw. The BREAK effect is another object and still draws.
+    let h = hiding;
+    traps.push((
+        a.nns_draw,
+        Box::new(move |nds: &mut Nds| {
+            let hide_reticule = h.hides(seat, item::LOCK_ON);
+            let hide_arrows = h.hides(seat, item::LOCK_ON_TYPE);
+            if !hide_reticule && !hide_arrows {
+                return;
+            }
+            let lr = nds.reg(14) & !1;
+            if !(a.draw_loop..a.draw_loop + 0x400).contains(&lr) {
+                return;
+            }
+            let drawing = nds.read32(a.model_manager + MANAGER_CURRENT);
+            let is = |nds: &mut Nds, field: u32| marker_model(nds, a, field).is_some_and(|m| m == drawing);
+            if hide_reticule && is(nds, HAND_RETICULE) {
+                count(0);
+                skip_call(nds);
+            } else if hide_arrows && is(nds, HAND_ARROWS) {
+                count(1);
+                skip_call(nds);
+            }
+        }),
+    ));
+    traps
+}
+
+/// Native screen size.
+const W: usize = 256;
+const H: usize = 192;
+/// The top screen's "MORE n TURN" banner (x 81..175, y 4..14).
+const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
+/// The card bar at the top screen's bottom (class squares, the current
+/// card's picture, name and damage, up to x ~245), and its squares.
+const CARD_BAR: Rect = Rect { x: 40, y: 166, w: 210, h: 21 };
+/// The Noise number in the top-right box (up to "999.9", the % sign
+/// right of it stays): covered with the box's own colour, taken per row
+/// just left of it, so the box keeps its colour.
+const NOISE_DIGITS: Rect = Rect { x: 214, y: 2, w: 34, h: 11 };
+const NOISE_BOX_SAMPLE_X: usize = 213;
+const CLASS_SQUARES: Rect = Rect { x: 40, y: 166, w: 34, h: 21 };
+
+#[derive(Clone, Copy)]
+struct Rect {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+}
+
+/// One console's state for the frame edits.
+#[derive(Default)]
+struct Console {
+    /// Fighting (the Custom Screen is the bottom screen all battle).
+    fighting: bool,
+    /// The Custom Screen open on this console.
+    in_custom: bool,
+    /// Its player pressed OK this Custom Screen: the top screen as it
+    /// stood the frame before (native RGBA8), shown until it closes.
+    frozen_top: Option<Vec<u8>>,
+    /// The last top screen while the Custom Screen is open.
+    last_top: Option<Vec<u8>>,
+    /// The card bar as it looks empty, from this console (native RGBA8).
+    empty_bar: Option<Vec<u8>>,
+}
+
+/// The viewer's frame edits (see the module doc).
+pub struct Filter {
+    hiding: Arc<Hiding>,
+    consoles: Mutex<[Console; 2]>,
+    /// The other console's live banner, for a frozen top screen (so it
+    /// keeps blinking with the other player's), per console.
+    banners: Mutex<[Option<Vec<u8>>; 2]>,
+}
+
+impl Filter {
+    pub fn new(hiding: Arc<Hiding>) -> Self {
+        Self {
+            hiding,
+            consoles: Mutex::new(Default::default()),
+            banners: Mutex::new([None, None]),
+        }
+    }
+}
+
+/// One screen of a console's framebuffers, as native RGBA8.
+fn screen_rgba(nds: &mut Nds, top: bool) -> Option<Vec<u8>> {
+    let (t, b) = nds.framebuffers()?;
+    let src = if top { t } else { b };
+    let mut out = Vec::with_capacity(W * H * 4);
+    for p in src.iter().take(W * H) {
+        out.extend_from_slice(&tango_backend_melonds::unpacked_bgr666_to_rgba8(*p));
+    }
+    Some(out)
+}
+
+fn crop(screen: &[u8], r: Rect) -> Vec<u8> {
+    let mut out = Vec::with_capacity(r.w * r.h * 4);
+    for y in r.y..r.y + r.h {
+        let at = (y * W + r.x) * 4;
+        out.extend_from_slice(&screen[at..at + r.w * 4]);
+    }
+    out
+}
+
+/// Paste `src` (native RGBA8, `r` sized) into a composed frame's screen
+/// (`x0` = 0 the top screen, 256 the touch one) at `scale`.
+fn paste(frame: &mut [u8], scale: usize, x0: usize, r: Rect, src: &[u8]) {
+    let stride = 512 * scale * 4;
+    for y in 0..r.h * scale {
+        let sy = y / scale;
+        let row = (r.y * scale + y) * stride;
+        for x in 0..r.w * scale {
+            let sx = x / scale;
+            let at = row + ((x0 + r.x) * scale + x) * 4;
+            let from = (sy * r.w + sx) * 4;
+            if at + 4 <= frame.len() && from + 4 <= src.len() {
+                frame[at..at + 4].copy_from_slice(&src[from..from + 4]);
+            }
+        }
+    }
+}
+
+const WHOLE: Rect = Rect { x: 0, y: 0, w: W, h: H };
+
+impl tango_backend_melonds::DisplayFilter for Filter {
+    fn observe(&self, link: &mut Link) {
+        let mut consoles = self.consoles.lock().unwrap();
+        let mut tops: [Option<Vec<u8>>; 2] = [None, None];
+        for seat in 0..2 {
+            let nds = link.console(seat);
+            let Some(a) = addrs_of(nds) else { continue };
+            let c = &mut consoles[seat];
+            c.fighting = nds.read8(a.battle) == FIGHTING;
+            let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
+            let done = nds.read8(a.custom + 0x04) == 2 && nds.read8(a.custom + 0x05) == 2;
+            let hides_done = self.hiding.hides(seat, item::CUSTOM_DONE);
+            if !in_custom {
+                c.frozen_top = None;
+                c.last_top = None;
+            } else if hides_done && c.frozen_top.is_none() {
+                if done {
+                    // The frame before OK, kept until the screen closes.
+                    c.frozen_top = c.last_top.take();
+                } else {
+                    c.last_top = screen_rgba(nds, true);
+                }
+            }
+            c.in_custom = in_custom;
+            // The empty card bar, taken while the Custom Screen is open
+            // with no card in hand (every class square hidden: sprite +5
+            // bit 0), the last such frame before the turn resumes, so
+            // no screen flash ends up in it.
+            if in_custom && !done {
+                let empty = (0..5).all(|i| nds.read8(a.hud + HUD_CLASS_SQUARES + i * SPRITE_STRIDE + 5) & 1 != 0);
+                if empty {
+                    if let Some(bar) = screen_rgba(nds, true).map(|s| crop(&s, CARD_BAR)) {
+                        c.empty_bar = Some(bar);
+                    }
+                }
+            }
+            if consoles.iter().any(|c| c.frozen_top.is_some()) {
+                tops[seat] = screen_rgba(nds, true);
+            }
+        }
+        // A frozen top screen keeps the other console's live banner.
+        let mut banners = self.banners.lock().unwrap();
+        for seat in 0..2 {
+            banners[seat] = consoles[seat]
+                .frozen_top
+                .as_ref()
+                .and(tops[1 - seat].as_ref())
+                .map(|top| crop(top, BANNER));
+        }
+    }
+
+    fn apply(&self, seat: usize, frame: &mut [u8], scale: usize) {
+        let consoles = self.consoles.lock().unwrap();
+        let c = &consoles[seat];
+        let h = &self.hiding;
+        if !c.fighting {
+            return;
+        }
+        // The Custom Screen: that console's touch screen, blank all battle.
+        if h.hides(seat, item::CUSTOM_SCREEN) {
+            let stride = 512 * scale * 4;
+            for y in 0..H * scale {
+                let at = y * stride + 256 * scale * 4;
+                if at + 256 * scale * 4 <= frame.len() {
+                    frame[at..at + 256 * scale * 4].iter_mut().enumerate().for_each(|(i, b)| *b = if i % 4 == 3 { 0xff } else { 0 });
+                }
+            }
+        }
+        // Done with the Custom Screen: the top screen as it was before OK,
+        // the banner still blinking with the other console's.
+        if h.hides(seat, item::CUSTOM_DONE) {
+            if let Some(top) = &c.frozen_top {
+                paste(frame, scale, 0, WHOLE, top);
+                if let Some(banner) = &self.banners.lock().unwrap()[seat] {
+                    paste(frame, scale, 0, BANNER, banner);
+                }
+            }
+        }
+        // The Noise number: the box's colour over the digits.
+        if h.hides(seat, item::NOISE_NUMBER) {
+            let stride = 512 * scale * 4;
+            for y in NOISE_DIGITS.y * scale..(NOISE_DIGITS.y + NOISE_DIGITS.h) * scale {
+                let sample = y * stride + NOISE_BOX_SAMPLE_X * scale * 4;
+                if sample + 4 > frame.len() {
+                    break;
+                }
+                let colour: [u8; 4] = frame[sample..sample + 4].try_into().unwrap();
+                for x in NOISE_DIGITS.x * scale..(NOISE_DIGITS.x + NOISE_DIGITS.w) * scale {
+                    let at = y * stride + x * 4;
+                    frame[at..at + 4].copy_from_slice(&colour);
+                }
+            }
+        }
+        // The cards in hand: the bar as it looks empty; the count alone:
+        // its squares.
+        if let Some(bar) = &c.empty_bar {
+            if h.hides(seat, item::HAND) {
+                paste(frame, scale, 0, CARD_BAR, bar);
+            } else if h.hides(seat, item::HAND_COUNT) {
+                let squares: Vec<u8> = (0..CLASS_SQUARES.h)
+                    .flat_map(|y| {
+                        let at = (y * CARD_BAR.w) * 4;
+                        bar[at..at + CLASS_SQUARES.w * 4].to_vec()
+                    })
+                    .collect();
+                paste(frame, scale, 0, CLASS_SQUARES, &squares);
+            }
+        }
+    }
+}

@@ -129,6 +129,8 @@ clap.workspace = true
 tango-patch = { workspace = true, features = ["package", "index", "bundle"] }
 # examples/snapshot_probe.rs compresses snapshots the way the sending side does.
 zstd.workspace = true
+# examples/spectator_hiding_check.rs reads what the hiding traps hid.
+tango-gamesupport-sf3 = { path = "../tango-gamesupport-sf3" }
 
 [features]
 default = ["gamesupport-all"]

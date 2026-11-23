@@ -130,6 +130,24 @@ pub struct Link {
     /// Diagnostics: per tick, both seats' keys and some RAM words of
     /// both consoles ([`RamLog`]). Off unless asked for.
     ram_log: Option<RamLog>,
+    /// A live match's viewer: what it may see of each player's screens
+    /// ([`set_spectator`](Link::set_spectator)).
+    spectator: Option<std::sync::Arc<tango_match::spectator::Hiding>>,
+    /// The game's edits to the frames a viewer is shown
+    /// ([`set_display_filter`](Link::set_display_filter)).
+    display_filter: Option<std::sync::Arc<dyn DisplayFilter>>,
+}
+
+/// A game's edits to a live match viewer's frames, hiding what a player
+/// keeps from spectators where it can't be hidden at the source. Display
+/// only: it never touches the consoles.
+pub trait DisplayFilter: Send + Sync {
+    /// After every tick: read what the edits need from the consoles
+    /// (reads only).
+    fn observe(&self, link: &mut Link);
+    /// Edit console `seat`'s composed frame: both screens side by side
+    /// (upper, then touch), `scale` pixels per native pixel, RGBA8.
+    fn apply(&self, seat: usize, frame: &mut [u8], scale: usize);
 }
 
 /// Where the diagnostic logs go, if anyone asked for them: the directory
@@ -219,6 +237,8 @@ impl Link {
             screens: Screens::BOTH,
             post_tick: None,
             pre_tick: None,
+            spectator: None,
+            display_filter: None,
             ram_log: RamLog::open(),
         })
     }
@@ -233,6 +253,23 @@ impl Link {
     /// unrewound, so it must be a pure function of the pair's state
     /// after the tick. The step runs before the tick's telemetry poll
     /// and before any capture of the tick is taken.
+    /// Make this pair a live match viewer's, hiding what `hiding` says of
+    /// each player's screens. Set before the game's support arms and walks
+    /// the pair, which is when it installs what does the hiding.
+    pub fn set_spectator(&mut self, hiding: Option<std::sync::Arc<tango_match::spectator::Hiding>>) {
+        self.spectator = hiding;
+    }
+
+    /// See [`set_spectator`](Link::set_spectator).
+    pub fn spectator(&self) -> Option<std::sync::Arc<tango_match::spectator::Hiding>> {
+        self.spectator.clone()
+    }
+
+    /// The game's frame edits for a viewer ([`DisplayFilter`]).
+    pub fn set_display_filter(&mut self, filter: Option<std::sync::Arc<dyn DisplayFilter>>) {
+        self.display_filter = filter;
+    }
+
     pub fn set_post_tick(&mut self, step: Option<PostTick>) {
         self.post_tick = step;
     }
@@ -324,6 +361,9 @@ impl tango_match::Link for Link {
             step(self);
             self.post_tick = Some(step);
         }
+        if let Some(filter) = self.display_filter.clone() {
+            filter.observe(self);
+        }
         if let Some(mut log) = self.ram_log.take() {
             use std::fmt::Write as _;
             let mut line = format!(
@@ -410,7 +450,7 @@ impl tango_match::Link for Link {
     }
 
     fn side(&mut self, player: usize) -> Box<dyn tango_match::Side + '_> {
-        Box::new(DsSide(self.inner.side(player), self.screens))
+        Box::new(DsSide(self.inner.side(player), self.screens, self.display_filter.clone().map(|f| (f, player))))
     }
 }
 
@@ -418,12 +458,28 @@ impl tango_match::Link for Link {
 /// per-console view `melonds_rollback` shares between its pair and its
 /// solo boot, so this exists once for both. Carries the screens its
 /// boot composes, since that differs by mode and not by console.
-pub(crate) struct DsSide<'a>(pub(crate) melonds_rollback::Side<'a>, pub(crate) Screens);
+pub(crate) struct DsSide<'a>(
+    pub(crate) melonds_rollback::Side<'a>,
+    pub(crate) Screens,
+    /// A viewer's frame edits, and which console this is.
+    pub(crate) Option<(std::sync::Arc<dyn DisplayFilter>, usize)>,
+);
+
+impl DsSide<'_> {
+    /// A viewer's edits on a frame of both screens (`scale` per pixel).
+    fn filtered(&self, mut frame: Vec<u8>, scale: usize) -> Vec<u8> {
+        if let (Some((filter, seat)), true) = (&self.2, self.1 == Screens::BOTH) {
+            filter.apply(*seat, &mut frame, scale);
+        }
+        frame
+    }
+}
 
 impl tango_match::Side for DsSide<'_> {
     fn frame(&mut self) -> Option<Vec<u8>> {
         let (top, bottom) = self.0.console().framebuffers()?;
-        Some(compose_frame(top, bottom, self.1))
+        let frame = compose_frame(top, bottom, self.1);
+        Some(self.filtered(frame, 1))
     }
 
     fn set_render(&mut self, on: bool) {
@@ -453,7 +509,8 @@ impl tango_match::Side for DsSide<'_> {
     fn frame_scaled(&mut self) -> Option<(u32, Vec<u8>)> {
         if self.1 == Screens::BOTH {
             if let Some((w, _, pixels)) = self.0.console().display_frame() {
-                return Some((w / 512, pixels.to_vec()));
+                let pixels = pixels.to_vec();
+                return Some((w / 512, self.filtered(pixels, (w / 512).max(1) as usize)));
             }
         }
         self.frame().map(|f| (1, f))
@@ -464,6 +521,9 @@ impl tango_match::Side for DsSide<'_> {
             if let Some((w, _, pixels)) = self.0.console().display_frame() {
                 out.clear();
                 out.extend_from_slice(pixels);
+                if let Some((filter, seat)) = &self.2 {
+                    filter.apply(*seat, out, (w / 512).max(1) as usize);
+                }
                 return Some(w / 512);
             }
         }
@@ -488,7 +548,7 @@ impl tango_match::Side for DsSide<'_> {
                         out.extend_from_slice(&pixels[at..at + 4]);
                     }
                 }
-                return Some(out);
+                return Some(self.filtered(out, 1));
             }
         }
         self.frame()

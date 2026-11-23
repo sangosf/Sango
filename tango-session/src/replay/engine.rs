@@ -83,6 +83,7 @@ impl EngineReplay {
                     revision: games[1 - local_player].revision,
                 },
                 want_stats: false,
+                hiding: None,
             },
         })
     }

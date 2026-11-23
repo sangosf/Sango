@@ -6114,6 +6114,7 @@ dependencies = [
  "serde_json",
  "sweeten",
  "tango-gamesupport",
+ "tango-gamesupport-sf3",
  "tango-library",
  "tango-lobby",
  "tango-match",
