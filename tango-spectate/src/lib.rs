@@ -11,7 +11,7 @@
 //! its grace period, and resends from the frame the relay asks for.
 //!
 //! The ticks are encoded with the replay's own stream codec into the
-//! same bytes the replay writer writes, and batched about once a second,
+//! same bytes the replay writer writes, and batched ten times a second,
 //! so a viewer's copy (start data, then the inputs, then the sentinel
 //! when the match completed) is the replay file byte for byte.
 
@@ -56,8 +56,10 @@ pub async fn live_list(endpoint: &str) -> Result<Vec<proto::LiveMatch>, String> 
     Ok(list.matches)
 }
 
-/// How often queued inputs go out.
-pub const BATCH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+/// How often queued inputs go out: ten times a second, so a viewer is
+/// never more than a tenth of a second short of what has been played
+/// (each message is a few bytes; the relay is the project's own).
+pub const BATCH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 /// Largest input message, well under the relay's message limit.
 const MAX_BATCH_BYTES: usize = 256 * 1024;
 /// How long the first connection may take before the stream gives up.
