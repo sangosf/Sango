@@ -74,6 +74,8 @@ pub enum Message {
         with_password: bool,
         preset: SpectatorPreset,
     },
+    /// An advanced toggle: show (or not) one item.
+    SetShown(u32, bool),
     CodeChanged(String),
     PasswordChanged(String),
     /// Watch the match the link/code field names.
@@ -89,6 +91,7 @@ pub enum Message {
 pub enum Effect {
     SetDontAllow(bool),
     SetPreset { with_password: bool, preset: SpectatorPreset },
+    SetShown(u32, bool),
     Watch { code: String, password: String },
     Refresh,
 }
@@ -98,6 +101,7 @@ impl State {
         match msg {
             Message::SetDontAllow(v) => Some(Effect::SetDontAllow(v)),
             Message::SetPreset { with_password, preset } => Some(Effect::SetPreset { with_password, preset }),
+            Message::SetShown(item, on) => Some(Effect::SetShown(item, on)),
             Message::CodeChanged(s) => {
                 self.code_input = s;
                 None
@@ -230,13 +234,39 @@ impl State {
         .into_iter()
         .map(|p| Choice::new(p, preset_label(p)))
         .collect();
-        let picker = |with_password: bool, value: SpectatorPreset| {
-            let selected = options.iter().find(|c| c.value == value).cloned();
+        let shown = config.spectate_shown();
+        // The preset shown is the one the toggles match, if any.
+        let preset = crate::config::preset_of(shown);
+        let picker = {
+            let selected = preset.and_then(|p| options.iter().find(|c| c.value == p).cloned());
             widgets::picker(options.clone(), selected, move |c: Choice<SpectatorPreset>| Message::SetPreset {
-                with_password,
+                with_password: false,
                 preset: c.value,
             })
         };
+        use tango_match::spectator as item;
+        let toggles = [
+            (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
+            (item::CUSTOM_DONE, t!(lang, "spectate-show-custom-done")),
+            (item::HAND, t!(lang, "spectate-show-hand-cards")),
+            (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
+            (item::CARD_CLASS, t!(lang, "spectate-show-card-class")),
+            (item::LOCK_ON, t!(lang, "spectate-show-lock-on")),
+            (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
+            (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
+        ];
+        let mut advanced = column![].spacing(6);
+        for (bit, label) in toggles {
+            let on = shown & bit != 0;
+            // Done with the Custom Screen always shows while the Custom
+            // Screen does.
+            let forced = bit == item::CUSTOM_DONE && shown & item::CUSTOM_SCREEN != 0;
+            let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
+            if !forced {
+                cb = cb.on_toggle(move |v| Message::SetShown(bit, v));
+            }
+            advanced = advanced.push(option_row(label, cb));
+        }
         let settings = container(
             column![
                 heading(Icon::SlidersHorizontal, t!(lang, "spectate-settings")),
@@ -248,14 +278,9 @@ impl State {
                         .style(widgets::chunky_checkbox),
                 ),
                 note(t!(lang, "spectate-dont-allow-tip")),
-                option_row(
-                    t!(lang, "spectate-public-preset"),
-                    picker(false, config.spectate_public_preset)
-                ),
-                option_row(
-                    t!(lang, "spectate-password-preset"),
-                    picker(true, config.spectate_password_preset)
-                ),
+                option_row(t!(lang, "spectate-public-preset"), picker),
+                note(t!(lang, "spectate-advanced")),
+                advanced,
                 note(t!(lang, "spectate-presets-tip")),
             ]
             .spacing(8),

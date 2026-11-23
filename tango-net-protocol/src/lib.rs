@@ -118,4 +118,6 @@ pub mod derive;
 // 0x59 (Sango): `Spectators` reworked: each player's own presets, the hash
 // of their spectator password, and "don't allow spectators" (unlisted)
 // instead of the 0x58 allow tick.
-pub const PROTOCOL_VERSION: u32 = 0x59;
+// 0x5a (Sango): `Spectators::public_shown`, what a player shows viewers
+// without their password item by item (the advanced toggles).
+pub const PROTOCOL_VERSION: u32 = 0x5a;

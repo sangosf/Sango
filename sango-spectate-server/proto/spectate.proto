@@ -43,6 +43,12 @@ message Player {
   uint32 sim_version = 6;
   string patch_name = 7;   // a legacy patch, or empty
   string patch_version = 8;
+  // What a viewer without this player's password is shown of this
+  // player's screens, item by item (bits: Custom Screen 1, done with it
+  // 2, cards in hand 4, how many 8, their class 16, Lock-On reticule 32,
+  // Lock-On type 64, Noise number 128). Unset: by public_preset. With the
+  // password, everything.
+  optional uint32 shown = 9;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it

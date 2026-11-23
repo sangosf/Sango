@@ -24,6 +24,36 @@ fn default_spectate_public_preset() -> tango_net_protocol::control::SpectatorPre
     tango_net_protocol::control::Spectators::default().public_preset
 }
 
+/// What a preset shows spectators without the password, item by item.
+pub fn preset_shown(preset: tango_net_protocol::control::SpectatorPreset) -> u32 {
+    use tango_match::spectator as s;
+    use tango_net_protocol::control::SpectatorPreset as P;
+    match preset {
+        P::ShowNothing => 0,
+        // Everything but the Custom Screen itself.
+        P::ShowHand => s::EVERYTHING & !s::CUSTOM_SCREEN,
+        P::ShowEverything => s::EVERYTHING,
+    }
+}
+
+/// The preset that shows exactly `shown`, if one does.
+pub fn preset_of(shown: u32) -> Option<tango_net_protocol::control::SpectatorPreset> {
+    use tango_net_protocol::control::SpectatorPreset as P;
+    [P::ShowNothing, P::ShowHand, P::ShowEverything]
+        .into_iter()
+        .find(|&p| preset_shown(p) == tango_match::spectator::normalize(shown))
+}
+
+impl Config {
+    /// What spectators without this player's password see.
+    pub fn spectate_shown(&self) -> u32 {
+        tango_match::spectator::normalize(
+            self.spectate_public_shown
+                .unwrap_or_else(|| preset_shown(self.spectate_public_preset)),
+        )
+    }
+}
+
 fn default_spectate_password_preset() -> tango_net_protocol::control::SpectatorPreset {
     tango_net_protocol::control::Spectators::default().password_preset
 }
@@ -639,6 +669,11 @@ pub struct Config {
     pub spectate_public_preset: tango_net_protocol::control::SpectatorPreset,
     #[serde(default = "default_spectate_password_preset")]
     pub spectate_password_preset: tango_net_protocol::control::SpectatorPreset,
+    /// What spectators without the password see, item by item
+    /// (`tango_match::spectator` bits): set by the preset, then each
+    /// advanced toggle. `None`: the preset's.
+    #[serde(default)]
+    pub spectate_public_shown: Option<u32>,
     /// Slide the opponent's setup drawer open automatically at PvP
     /// match start (when they haven't blinded their setup). Off, the
     /// drawer starts closed and the edge handle is the invitation.
@@ -728,6 +763,7 @@ impl Default for Config {
             spectate_dont_allow: false,
             spectate_public_preset: default_spectate_public_preset(),
             spectate_password_preset: default_spectate_password_preset(),
+            spectate_public_shown: None,
             show_opponent_setup: true,
             sf3_direct_input: true,
             sf3_solo_input: true,

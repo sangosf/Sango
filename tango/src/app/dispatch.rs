@@ -199,8 +199,15 @@ impl App {
                         if with_password {
                             self.config.spectate_password_preset = preset;
                         } else {
+                            // A preset sets every toggle.
                             self.config.spectate_public_preset = preset;
+                            self.config.spectate_public_shown = Some(crate::config::preset_shown(preset));
                         }
+                    }
+                    Some(E::SetShown(item, on)) => {
+                        let shown = self.config.spectate_shown();
+                        let shown = if on { shown | item } else { shown & !item };
+                        self.config.spectate_public_shown = Some(tango_match::spectator::normalize(shown));
                     }
                     None => return iced::Task::none(),
                 }

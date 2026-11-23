@@ -179,6 +179,10 @@ pub struct Spectators {
     pub public_preset: SpectatorPreset,
     pub password_preset: SpectatorPreset,
     pub password: PasswordHash,
+    /// What viewers without the password see, item by item
+    /// (`tango_match::spectator`'s bits): the preset's, or the player's
+    /// own choice. With the password, viewers see everything.
+    pub public_shown: u32,
 }
 
 /// A spectator password as the server checks it: `hash` =
@@ -228,6 +232,7 @@ impl Default for Spectators {
             public_preset: SpectatorPreset::ShowNothing,
             password_preset: SpectatorPreset::ShowEverything,
             password: PasswordHash::default(),
+            public_shown: 0,
         }
     }
 }

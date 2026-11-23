@@ -54,7 +54,16 @@ fn main() {
     let first = 120;
     let inputs = Arc::new(tango_match::ReplayInputs::growing(rows[..first].to_vec()));
     let (session, workers, _audio) =
-        tango_session::replay::ReplaySession::new_live(games, [rom.clone(), rom], replay.clone(), inputs.clone(), 48_000, false)
+        tango_session::replay::ReplaySession::new_live(
+            games,
+            [rom.clone(), rom],
+            replay.clone(),
+            inputs.clone(),
+            48_000,
+            false,
+            // Everything hidden: the viewer's heaviest case.
+            Arc::new(tango_match::spectator::Hiding::new([0, 0])),
+        )
             .unwrap();
     let session = Arc::new(session);
     let (drive, seek, prefetch) = workers.split();

@@ -51,6 +51,7 @@ impl App {
             public_preset: self.config.spectate_public_preset,
             password_preset: self.config.spectate_password_preset,
             password: self.netplay.lobby.spectators.password,
+            public_shown: self.config.spectate_shown(),
         }
     }
 

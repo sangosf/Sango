@@ -183,8 +183,9 @@ impl ReplaySession {
         inputs: Arc<tango_match::ReplayInputs>,
         sample_rate: u32,
         show_pip: bool,
+        hiding: Arc<tango_match::spectator::Hiding>,
     ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
-        Self::build(games, roms, replay, Some(inputs), sample_rate, show_pip, false, Vec::new())
+        Self::build(games, roms, replay, Some((inputs, hiding)), sample_rate, show_pip, false, Vec::new())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -192,14 +193,18 @@ impl ReplaySession {
         games: [&'static tango_gamesupport::Game; 2],
         roms: [Vec<u8>; 2],
         replay: Arc<tango_replay::Replay>,
-        live: Option<Arc<tango_match::ReplayInputs>>,
+        live: Option<(Arc<tango_match::ReplayInputs>, Arc<tango_match::spectator::Hiding>)>,
         sample_rate: u32,
         show_pip: bool,
         want_stats: bool,
         round_boundaries: Vec<u32>,
     ) -> Result<(Self, Workers, crate::audio::Stream), crate::Error> {
         let is_live = live.is_some();
+        let (live, hiding) = live.unzip();
         let mut engine = EngineReplay::with_rows(games, roms, &replay, live)?;
+        // A live match's viewer hides what each player keeps from
+        // spectators (display and sound only, on this pair alone).
+        engine.config.hiding = hiding;
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
 

@@ -125,6 +125,7 @@ pub fn build_live_playback(
     header: &[u8],
     inputs: std::sync::Arc<tango_match::ReplayInputs>,
     live: super::LiveWatch,
+    hiding: std::sync::Arc<tango_match::spectator::Hiding>,
 ) -> anyhow::Result<Launch> {
     let replay = tango_replay::Replay::decode(header)?;
     let resolved = scanners.resolve_replay(crate::library::storage(), config, &replay.metadata)?;
@@ -135,6 +136,7 @@ pub fn build_live_playback(
         inputs,
         audio_binder.sample_rate(),
         config.opponent_view != config::OpponentView::Off,
+        hiding,
     )?;
     session.set_custom_screen_speedup(false);
     // The playhead, and the seek chase (only a viewer with no snapshot
@@ -307,6 +309,7 @@ fn spectate_config(
             name: s.nickname.clone(),
             public_preset: preset(s.spectators.public_preset),
             password_preset: preset(s.spectators.password_preset),
+            shown: Some(s.spectators.public_shown),
             game: gi.map(|gi| gi.family_and_variant.0.clone()).unwrap_or_default(),
             variant: gi.map(|gi| gi.family_and_variant.1 as u32).unwrap_or_default(),
             sim_version: gi.map(|gi| gi.sim_version).or(game.map(|g| g.pvp.sim_version())).unwrap_or_default(),

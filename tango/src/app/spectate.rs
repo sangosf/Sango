@@ -171,6 +171,32 @@ impl tango_spectate::watch::WatchSink for FeedSink {
     }
 }
 
+/// What this viewer is shown of each player's screens (P1, P2):
+/// everything with that player's password, else what the player chose
+/// (item by item, or their preset's from an older Sango).
+fn shown_of(joined: Option<&tango_spectate::watch::Joined>) -> [u32; 2] {
+    use tango_spectate::proto;
+    let Some(joined) = joined else { return [0, 0] };
+    std::array::from_fn(|i| {
+        if joined.access.get(i).is_some_and(|a| a.with_password) {
+            return tango_match::spectator::EVERYTHING;
+        }
+        let player = joined.info.players.get(i);
+        match player.and_then(|p| p.shown) {
+            Some(shown) => shown,
+            None => {
+                use tango_net_protocol::control::SpectatorPreset as P;
+                let preset = match player.map(|p| p.public_preset()) {
+                    Some(proto::Preset::ShowEverything) => P::ShowEverything,
+                    Some(proto::Preset::ShowHand) => P::ShowHand,
+                    _ => P::ShowNothing,
+                };
+                crate::config::preset_shown(preset)
+            }
+        }
+    })
+}
+
 impl App {
     /// Join the match with this code. The tab says how it goes; the
     /// session opens once the match's start data and first ticks are in
@@ -218,6 +244,7 @@ impl App {
             let header = pending.feed.header.lock().unwrap().clone();
             if let Some(header) = header.filter(|_| !pending.feed.inputs.is_empty()) {
                 let PendingWatch { watch, status, feed } = self.pending_watch.take().unwrap();
+                let hiding = std::sync::Arc::new(tango_match::spectator::Hiding::new(shown_of(status.joined().as_ref())));
                 let live = session::LiveWatch::new(watch, status);
                 match session::build_live_playback(
                     &self.scanners,
@@ -226,6 +253,7 @@ impl App {
                     &header,
                     feed.inputs.clone(),
                     live,
+                    hiding,
                 ) {
                     Ok(launch) => {
                         self.session.install(launch, &self.audio_binder, &self.config);

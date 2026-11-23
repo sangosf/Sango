@@ -117,6 +117,8 @@ fn main() {
         inputs.clone(),
         48_000,
         false,
+        // Everything shown: the pictures are compared with the replay player's.
+        Arc::new(tango_match::spectator::Hiding::new([tango_match::spectator::EVERYTHING; 2])),
     )
     .expect("open live");
     let feeder = {
