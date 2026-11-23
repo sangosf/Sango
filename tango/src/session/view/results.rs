@@ -93,7 +93,22 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
     let losses = count(results, RoundOutcome::Loss);
     let draws = count(results, RoundOutcome::Draw);
     let no_contest = wins + losses + draws == 0;
-    let (headline, headline_style) = if results.end == MatchEnd::Disconnected {
+    let (headline, headline_style) = if let Some(names) = results.spectated.as_ref() {
+        // A watched match: who won, not whether "you" did.
+        if results.end == MatchEnd::Disconnected {
+            (t!(lang, "session-results-spectated-left"), muted_style())
+        } else if no_contest {
+            (t!(lang, "session-results-no-contest"), muted_style())
+        } else if wins != losses {
+            let winner = if wins > losses { &names[0] } else { &names[1] };
+            (
+                t!(lang, "session-results-spectated-winner", nickname = winner.as_str()),
+                widgets::success_text_style as fn(&iced::Theme) -> iced::widget::text::Style,
+            )
+        } else {
+            (t!(lang, "session-results-draw"), muted_style())
+        }
+    } else if results.end == MatchEnd::Disconnected {
         (t!(lang, "session-results-disconnected"), muted_style())
     } else if no_contest {
         (t!(lang, "session-results-no-contest"), muted_style())
@@ -110,12 +125,17 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
 
     // "vs <opponent> · m:ss" — one quiet context line under the verdict.
     let secs = results.duration.as_secs();
-    let context = format!(
-        "{} · {}:{:02}",
-        t!(lang, "session-results-vs", nickname = results.remote_nickname.as_str()),
-        secs / 60,
-        secs % 60
-    );
+    let versus = match results.spectated.as_ref() {
+        Some(names) => format!("{} {}", names[0], t!(lang, "session-results-vs", nickname = names[1].as_str())),
+        None => t!(lang, "session-results-vs", nickname = results.remote_nickname.as_str()),
+    };
+    let context = format!("{versus} · {}:{:02}", secs / 60, secs % 60);
+    // "You" on a player's card; the first player's name on a watched one.
+    let first_side = results
+        .spectated
+        .as_ref()
+        .map(|n| n[0].clone())
+        .unwrap_or_else(|| t!(lang, "session-results-you"));
 
     let mut body = column![].spacing(4).align_x(Alignment::Center);
 
@@ -191,7 +211,7 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
         };
         body = body.push(iced::widget::Space::new().height(8)).push(
             row![
-                side(shown[0], pops[0], t!(lang, "session-results-you")),
+                side(shown[0], pops[0], first_side.clone()),
                 text("–").size(SCORE_SIZE * 0.6).style(widgets::muted_text_style),
                 side(shown[1], pops[1], results.remote_nickname.clone()),
             ]
@@ -260,7 +280,7 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
         };
         body = body.push(iced::widget::Space::new().height(14)).push(
             row![
-                side(wins, t!(lang, "session-results-you")),
+                side(wins, first_side.clone()),
                 text("–").size(SCORE_SIZE * 0.6).style(widgets::muted_text_style),
                 side(losses, results.remote_nickname.clone()),
             ]

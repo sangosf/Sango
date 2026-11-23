@@ -44,6 +44,10 @@ pub struct MatchResults {
     /// The match-wide HP scale the round traces were normalized against —
     /// the chart's hover readout multiplies back through it.
     pub max_hp: f32,
+    /// A watched (spectated) match: the two players' names, the side the
+    /// statistics are from first. The card names them instead of "You"
+    /// and says who won.
+    pub spectated: Option<[String; 2]>,
     /// When the results screen was put up — the zero point of its reveal
     /// choreography (per-round HP sweeps, then the verdict stamp). One-shot:
     /// returning from a replay watch finds it long elapsed, so the card sits
@@ -111,6 +115,45 @@ impl MatchResults {
             duration: pvp.match_duration(),
             replay_path: pvp.replay_path.clone(),
             max_hp,
+            spectated: None,
+            revealed_at: iced::time::Instant::now(),
+        };
+        anim::kick(view::results::reveal_duration(&results));
+        results
+    }
+}
+
+impl MatchResults {
+    /// The results card for a watched match, from the statistics the
+    /// ending player's Sango sent (folded on its side, exactly as its own
+    /// card's): `names` the two players, that side first.
+    pub(crate) fn spectated(
+        stats: &tango_match::analysis::MatchStats,
+        names: [String; 2],
+        completed: bool,
+        ticks: u32,
+        replay_path: Option<std::path::PathBuf>,
+    ) -> Self {
+        // No saves to name cards by: the marks carry what the game said.
+        let (cooked, max_hp) = crate::ui::matchup::cook_hp_rounds(stats, [None, None], Some(ticks));
+        let rounds = cooked
+            .into_iter()
+            .map(|c| RoundCard {
+                outcome: c.outcome,
+                trace: c.trace,
+                custom: c.custom,
+                chip_uses: c.chip_uses,
+                weight: c.weight,
+            })
+            .collect::<Vec<_>>();
+        let results = Self {
+            remote_nickname: names[1].clone(),
+            end: if completed { MatchEnd::Completed } else { MatchEnd::Disconnected },
+            rounds,
+            duration: std::time::Duration::from_secs_f64(ticks as f64 / 60.0),
+            replay_path,
+            max_hp,
+            spectated: Some(names),
             revealed_at: iced::time::Instant::now(),
         };
         anim::kick(view::results::reveal_duration(&results));

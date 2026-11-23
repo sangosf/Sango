@@ -71,6 +71,8 @@ const L = {
   maxViewerBacklog: numberVar("SPECTATE_MAX_VIEWER_BACKLOG_MB", 32) * MB,
 };
 const JOIN_TIMEOUT_MS = 15_000;
+/// A match's statistics in an End: a few KB; anything far past is junk.
+const MAX_STATS_BYTES = 512 * KB;
 /// A snapshot this close behind the newest input (2 s) is fresh enough.
 const FRESH_ENOUGH_FRAMES = 120;
 /// A snapshot this recent (10 s) is sent to a viewer that asks for a
@@ -103,8 +105,8 @@ function refuse(ws, reason) {
   if (ws.readyState === ws.OPEN) ws.send(encode({ refused: { reason } }));
   ws.close(1000, "refused");
 }
-function sendEnded(ws, reason, completed = false) {
-  if (ws.readyState === ws.OPEN) ws.send(encode({ ended: { reason, completed } }));
+function sendEnded(ws, reason, completed = false, extra = {}) {
+  if (ws.readyState === ws.OPEN) ws.send(encode({ ended: { reason, completed, ...extra } }));
   ws.close(1000, "ended");
 }
 
@@ -230,14 +232,16 @@ class Room {
     if (resumed || this.joined().length > 0) this.sendViewerCount();
   }
 
-  end(reason, completed = false) {
+  end(reason, completed = false, results = null) {
     if (!rooms.has(this.id)) return;
     log(this, `ended: ${EndReasonName[reason] ?? reason}${completed ? " (completed)" : ""}, ${this.nextFrame ?? 0} frames`);
     rooms.delete(this.id);
     if (this.askTimer != null) clearTimeout(this.askTimer);
     totalBytes -= this.stored;
     this.stored = 0;
-    for (const v of this.viewers) sendEnded(v, reason, completed);
+    // Viewers get the match's statistics with it, for the results screen.
+    const extra = results ? { stats: results.stats, statsPlayer: results.player } : {};
+    for (const v of this.viewers) sendEnded(v, reason, completed, extra);
     for (const ws of this.hostSockets()) {
       ws.state.active = false;
       sendEnded(ws, reason, completed);
@@ -257,8 +261,11 @@ class Room {
         return this.hostInputs(ws, msg.inputs, size, now);
       case "snapshot":
         return this.hostSnapshot(ws, msg.snapshot, size, now);
-      case "end":
-        return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true);
+      case "end": {
+        const stats = msg.end.stats?.length ? Buffer.from(msg.end.stats) : null;
+        const results = stats && stats.length <= MAX_STATS_BYTES ? { stats, player: ws.state.sender?.slot ?? 0 } : null;
+        return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true, results);
+      }
       default:
         return this.end(EndReason.REASON_PROTOCOL_ERROR);
     }

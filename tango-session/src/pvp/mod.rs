@@ -266,8 +266,10 @@ pub trait SpectateSink: Send {
     /// One confirmed tick's inputs, in absolute player order.
     fn push(&mut self, inputs: [tango_replay::stream::Input; 2]);
     /// The match is over. `completed` is the replay's policy: only a
-    /// completed match gets its end-of-stream sentinel.
-    fn finish(&mut self, completed: bool);
+    /// completed match gets its end-of-stream sentinel. `stats`: the
+    /// match's statistics as this side folded them, for viewers' results
+    /// screen.
+    fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats);
     /// Raised when a spectator wants a snapshot of now: the drive loop
     /// lowers it and hands [`snapshot`](Self::snapshot) the session's
     /// settled state on its next tick. Asked once, at start.

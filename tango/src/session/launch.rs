@@ -376,8 +376,15 @@ impl pvp::SpectateSink for SpectateFeed {
         self.0.push(inputs);
     }
 
-    fn finish(&mut self, completed: bool) {
-        self.0.finish(completed);
+    fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats) {
+        let mut bytes = Vec::new();
+        match stats.write(&mut bytes) {
+            Ok(()) => self.0.finish_with_stats(completed, bytes),
+            Err(e) => {
+                log::warn!("spectate: the match's statistics didn't encode: {e}");
+                self.0.finish(completed);
+            }
+        }
     }
 
     fn snapshot_wanted(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {

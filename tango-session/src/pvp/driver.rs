@@ -627,7 +627,8 @@ impl PvpDriver {
     /// down rather than drop it.
     pub fn finish(mut self) {
         if let Some(mut s) = self.ctx.spectate.take() {
-            s.finish(self.ctx.completed.load(Ordering::Acquire));
+            let stats = self.ctx.stats.lock().unwrap().snapshot();
+            s.finish(self.ctx.completed.load(Ordering::Acquire), &stats);
         }
         // Finalize (write the EOR sentinel) only if the match completed
         // — same policy as the trap engine, so an aborted match leaves

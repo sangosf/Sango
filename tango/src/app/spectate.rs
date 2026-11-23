@@ -45,6 +45,12 @@ pub(super) struct LiveFeed {
     /// the players' names for its file name (from the join).
     replays_dir: std::path::PathBuf,
     names: Mutex<[String; 2]>,
+    /// The match's statistics from the player who ended it, and which
+    /// player that is, for the results screen.
+    results: Mutex<Option<(Vec<u8>, u32)>>,
+    /// Set once the match ended and its replay was saved (or couldn't
+    /// be): where.
+    saved: Mutex<Option<Option<std::path::PathBuf>>>,
 }
 
 impl LiveFeed {
@@ -54,10 +60,15 @@ impl LiveFeed {
     /// end-of-stream mark when it completed. What rewatching a live
     /// match is for, since watching it live plays forward only.
     fn save_replay(&self, completed: bool) {
-        let Some(header) = self.header.lock().unwrap().clone() else { return };
+        let saved = self.write_replay(completed);
+        *self.saved.lock().unwrap() = Some(saved);
+    }
+
+    fn write_replay(&self, completed: bool) -> Option<std::path::PathBuf> {
+        let header = self.header.lock().unwrap().clone()?;
         let rows = self.inputs.snapshot();
         if rows.is_empty() {
-            return;
+            return None;
         }
         let [p1, p2] = self.names.lock().unwrap().clone();
         let ts = chrono::Local::now().format("%Y%m%d%H%M%S");
@@ -83,8 +94,14 @@ impl LiveFeed {
             Ok(())
         })();
         match result {
-            Ok(()) => log::info!("spectate: saved the watched match as {} ({} ticks)", path.display(), rows.len()),
-            Err(e) => log::warn!("spectate: couldn't save the watched match as {}: {e}", path.display()),
+            Ok(()) => {
+                log::info!("spectate: saved the watched match as {} ({} ticks)", path.display(), rows.len());
+                Some(path)
+            }
+            Err(e) => {
+                log::warn!("spectate: couldn't save the watched match as {}: {e}", path.display());
+                None
+            }
         }
     }
 }
@@ -130,6 +147,10 @@ impl tango_spectate::watch::WatchSink for FeedSink {
         self.0.save_replay(completed);
     }
 
+    fn results(&mut self, stats: Vec<u8>, player: u32) {
+        *self.0.results.lock().unwrap() = Some((stats, player));
+    }
+
     fn snapshot_available(&mut self, frame: u32) {
         self.0.available.fetch_max(frame, std::sync::atomic::Ordering::Relaxed);
     }
@@ -162,6 +183,8 @@ impl App {
             available: std::sync::atomic::AtomicU32::new(0),
             replays_dir: self.config.replays_path(),
             names: Mutex::new(Default::default()),
+            results: Mutex::new(None),
+            saved: Mutex::new(None),
         });
         let (watch, status) = tango_spectate::watch::Watch::start(
             &tokio::runtime::Handle::current(),
@@ -240,6 +263,37 @@ impl App {
         }
         let edge = replay.total_ticks();
         let cur = replay.current_tick();
+        // The match is over and watched to its end: the results screen
+        // the players get, from the statistics the ending player's Sango
+        // sent (and the saved replay for its Watch button).
+        if !replay.is_live() && cur >= edge {
+            let saved = follow.feed.saved.lock().unwrap().clone();
+            let results = follow.feed.results.lock().unwrap().clone();
+            if let (Some(saved), Some((bytes, player))) = (saved, results) {
+                match tango_match::analysis::MatchStats::read(&bytes[..]) {
+                    Ok(stats) => {
+                        let names = follow.feed.names.lock().unwrap().clone();
+                        let p = (player as usize).min(1);
+                        let names = [names[p].clone(), names[1 - p].clone()];
+                        let completed = self
+                            .session
+                            .live
+                            .as_ref()
+                            .and_then(|l| l.status.completed())
+                            .unwrap_or(false);
+                        let card = session::MatchResults::spectated(&stats, names, completed, edge, saved);
+                        self.live_follow = None;
+                        self.session.close_session();
+                        self.session.results = Some(card);
+                        return iced::Task::none();
+                    }
+                    Err(e) => {
+                        log::warn!("spectate: the match's statistics didn't read: {e}");
+                        *follow.feed.results.lock().unwrap() = None;
+                    }
+                }
+            }
+        }
         let behind = edge.saturating_sub(cur);
         // A snapshot can come before the ticks leading up to it (they are
         // sent ten times a second); it stays until they are in, since

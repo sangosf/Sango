@@ -160,6 +160,8 @@ enum Command {
     /// compressed.
     Snapshot { frame: u32, bytes: Arc<Vec<u8>> },
     Finish { completed: bool },
+    /// The match's statistics, for viewers' results screen.
+    Stats(Vec<u8>),
     /// Tests: drop the connection as if the network had.
     DropConnection,
 }
@@ -224,6 +226,15 @@ impl Streamer {
         let _ = self.tx.send(Command::Inputs(inputs));
     }
 
+    /// The match is over, with its statistics (Sango's own format, from
+    /// this side) for viewers' results screen.
+    pub fn finish_with_stats(&mut self, completed: bool, stats: Vec<u8>) {
+        if !self.finished {
+            let _ = self.tx.send(Command::Stats(stats));
+        }
+        self.finish(completed);
+    }
+
     /// The match is over; `completed` as the replay's policy (only a
     /// completed match gets the end-of-stream sentinel).
     pub fn finish(&mut self, completed: bool) {
@@ -261,6 +272,8 @@ struct Encoded {
     /// The latest turn-start snapshot, and how much of it the relay has.
     snapshot: Option<(u32, Arc<Vec<u8>>)>,
     snapshot_sent: usize,
+    /// The match's statistics, sent with the End.
+    stats: Vec<u8>,
 }
 
 impl Encoded {
@@ -271,6 +284,7 @@ impl Encoded {
             starts: Vec::new(),
             snapshot: None,
             snapshot_sent: 0,
+            stats: Vec::new(),
         }
     }
 
@@ -403,6 +417,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             Some(Command::Inputs(i)) => encoded.push(i),
             Some(Command::DropConnection) => {}
             Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
+            Some(Command::Stats(s)) => encoded.stats = s,
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
                 return;
@@ -492,6 +507,7 @@ fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) 
         Some(Command::Inputs(i)) => encoded.push(i),
         Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
         Some(Command::Finish { completed }) => *finish = Some(completed),
+        Some(Command::Stats(s)) => encoded.stats = s,
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
     }
@@ -587,7 +603,10 @@ async fn session(
         }
         if let Some(completed) = *finish {
             if let Err(e) = ws
-                .send(encode(proto::to_server::Which::End(proto::to_server::End { completed })))
+                .send(encode(proto::to_server::Which::End(proto::to_server::End {
+                    completed,
+                    stats: encoded.stats.clone(),
+                })))
                 .await
             {
                 return Outcome::Lost(format!("send: {e}"));

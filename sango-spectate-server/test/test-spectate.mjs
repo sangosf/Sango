@@ -693,9 +693,15 @@ async function twoSenders() {
   check(v.back === 1, "one back: the viewer is told");
 
   // Either's End ends the match.
-  b2.send({ end: { completed: true } });
-  for (const mm of await v.drain(3000)) v.take(mm);
+  const stats = random(3000);
+  b2.send({ end: { completed: true, stats } });
+  let endedMsg = null;
+  for (const mm of await v.drain(3000)) {
+    v.take(mm);
+    if (mm.which === "ended") endedMsg = mm.ended;
+  }
   check(v.ended === Ended.REASON_HOST_ENDED, "a sender's End ends the match for viewers");
+  check(same(endedMsg?.stats, stats) && endedMsg?.statsPlayer === 1, "viewers get the ending sender's statistics and which player it is");
   late.close();
 }
 

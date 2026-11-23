@@ -137,6 +137,10 @@ message ToServer {
     // The match ran to its end (the host's replay gets its end-of-stream
     // sentinel), rather than being abandoned.
     bool completed = 1;
+    // The match's statistics as this sender's Sango folded them (rounds,
+    // HP traces, card uses; Sango's own format, from this sender's side),
+    // so viewers can show the results screen the players get. Opaque.
+    bytes stats = 2;
   }
   // Host, first message on a new `/spectate/host` socket after its old
   // one dropped: the match code and the token from `Started`. The match
@@ -239,6 +243,10 @@ message FromServer {
     Reason reason = 1;
     // With REASON_HOST_ENDED: the host's End said the match completed.
     bool completed = 2;
+    // To viewers, with REASON_HOST_ENDED: the ending sender's `End.stats`
+    // and which player that sender is (0 = P1), whose side they're from.
+    bytes stats = 3;
+    uint32 stats_player = 4;
   }
   // The server refused a request. It closes the socket after this.
   message Refused {

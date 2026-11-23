@@ -105,6 +105,9 @@ pub trait WatchSink: Send {
     fn ticks(&mut self, ticks: Vec<[Input; 2]>);
     /// No more ticks will come.
     fn ended(&mut self, completed: bool);
+    /// The match's statistics from the sender that ended it (Sango's own
+    /// format) and which player that is, before [`ended`](Self::ended).
+    fn results(&mut self, _stats: Vec<u8>, _player: u32) {}
     /// The sending side finished a turn-start snapshot at `frame`; ask
     /// for it with [`Watch::request_snapshot`] to jump there.
     fn snapshot_available(&mut self, _frame: u32) {}
@@ -380,6 +383,9 @@ async fn session(
                     Some(Which::HostReconnecting(_)) => status.set(WatchState::HostReconnecting),
                     Some(Which::HostBack(_)) => status.set(WatchState::Watching),
                     Some(Which::Ended(e)) => {
+                        if !e.stats.is_empty() {
+                            sink.results(e.stats.clone(), e.stats_player);
+                        }
                         *status.completed.lock().unwrap() = Some(e.completed);
                         status.set(WatchState::Ended);
                         sink.ended(e.completed);
