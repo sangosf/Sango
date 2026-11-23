@@ -32,6 +32,9 @@ pub enum Message {
     SeekToNextRound,
     /// Seek to the start of the previous round (`Alt+Left`).
     SeekToPreviousRound,
+    /// Watching a live match: back to just behind its newest move, and
+    /// keep following it.
+    GoLive,
     /// Scrub-bar drag in progress — fires per tick change while the
     /// button is held. Pauses playback and blits the nearest prefetched
     /// snapshot's framebuffer as an instant preview; the exact seek
@@ -341,6 +344,32 @@ fn toggle_play(state: &State) {
     }
 }
 
+/// How far behind a live match's newest move "live" still is, in ticks:
+/// the buffer playback holds (24) and a little room either side.
+pub(crate) const LIVE_SLACK: u32 = 40;
+
+/// Back to just behind a live match's newest move and follow it again:
+/// a seek there when further behind than the buffer (it lands on the
+/// keyframe pass's nearest keyframe, which trails the edge), playing on
+/// from the landing.
+fn go_live(state: &mut State) {
+    let Some(live) = state.live.as_mut() else { return };
+    live.following = true;
+    let Some(s) = state.active_as::<ReplaySession>() else {
+        return;
+    };
+    let edge = s.total_ticks();
+    let at = s.pending_seek_target().unwrap_or_else(|| s.current_tick());
+    if edge.saturating_sub(at) > LIVE_SLACK {
+        s.seek_to(edge.saturating_sub(24), true);
+    } else if s.is_paused() {
+        s.set_paused(false);
+    }
+    if s.speed() != 1.0 {
+        s.set_speed(1.0);
+    }
+}
+
 /// Apply a replay-view message. Takes the whole session [`State`]:
 /// the scrub bookkeeping lives there, beside the session slot.
 pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -> Option<Effect> {
@@ -363,6 +392,7 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         }
     }
     match msg {
+        Message::GoLive => go_live(state),
         Message::TogglePlay => toggle_play(state),
         Message::SeekRelative(delta) => {
             if let Some(s) = state.active_as::<ReplaySession>() {

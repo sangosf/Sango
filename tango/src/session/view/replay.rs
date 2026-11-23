@@ -758,6 +758,7 @@ fn replay_transport<'a>(
         .chain(autoplay_btn)
         .fold(controls, |c, b| c.push(b));
     controls
+        .push_maybe(live_badge(lang, r, state, cur))
         .push(
             row![
                 text(format_tick(cur))
@@ -776,6 +777,56 @@ fn replay_transport<'a>(
         // The chips ride the bar's right edge; the transport cluster
         // stays left, split apart by this filler.
         .push(iced::widget::space::horizontal())
+}
+
+/// Watching a live match: a LIVE badge beside the transport, lit while
+/// playback follows the match near its newest move; otherwise dimmed
+/// and saying how far behind it is, and a press goes back to live.
+fn live_badge<'a>(
+    lang: &'a LanguageIdentifier,
+    r: &'a ReplaySession,
+    state: &State,
+    cur: u32,
+) -> Option<Element<'a, Message>> {
+    let live = state.live.as_ref()?;
+    if !r.is_live() {
+        return None;
+    }
+    let behind = r.total_ticks().saturating_sub(cur);
+    let at_live = live.following && behind <= crate::session::update::replay::LIVE_SLACK;
+    let dot = iced::widget::container(iced::widget::Space::new().width(8).height(8)).style(move |theme: &iced::Theme| {
+        iced::widget::container::Style {
+            background: Some(if at_live {
+                iced::Color::from_rgb8(0xe5, 0x39, 0x35).into()
+            } else {
+                theme.extended_palette().background.strong.color.into()
+            }),
+            border: iced::Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    });
+    let label = text(t!(lang, "spectate-live-badge")).size(TEXT_BODY);
+    let label = if at_live { label } else { label.style(widgets::muted_text_style) };
+    let tip = if at_live {
+        t!(lang, "spectate-live-watching")
+    } else {
+        t!(lang, "spectate-go-live", seconds = format!("{:.1}", behind as f32 / 60.0))
+    };
+    Some(
+        iced::widget::tooltip(
+            button(row![dot, label].spacing(6).align_y(Alignment::Center))
+                .padding([4, 10])
+                .style(telemetry_plate_button)
+                .on_press_maybe((!at_live).then_some(Message::GoLive)),
+            widgets::tooltip_bubble(tip),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+        .into(),
+    )
 }
 
 /// Floating keyframe thumbnail + timestamp, hovering above the scrub
