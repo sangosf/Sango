@@ -197,9 +197,8 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// both-sided (each console simulates both players under the
     /// wireless lockstep), so the two consoles read the same units.
     ///
-    /// The lifecycle (round start, verdict, match end) is the standing
-    /// traps' (see [`priming::Layout::lifecycle_traps`]); chip fires are
-    /// not reported yet.
+    /// The lifecycle (round start, verdict, match end) and card uses are
+    /// the standing traps' (see [`priming::Layout::lifecycle_traps`]).
     fn core_poller(&self, player: usize) -> Box<dyn tango_match::telemetry::CorePoller<Nds>> {
         use tango_match::telemetry::{CoreObs, EventSink, UnitObs};
 
@@ -296,6 +295,15 @@ mod player_obj {
     pub const LANE: u32 = 0x54;
     /// HP, then max HP at +2.
     pub const HP: u32 = 0xf4;
+    /// The card being used: a pointer to its attack request.
+    pub const CARD_ATTACK: u32 = 0x134;
+}
+
+/// Fields of a card's attack request (0x2c bytes, copied from the hand
+/// when the card is taken).
+mod attack_request {
+    /// The card ID, as the ROM's card table numbers it.
+    pub const CARD_ID: u32 = 0x08;
 }
 
 pub mod priming {
@@ -384,6 +392,12 @@ pub mod priming {
         /// early one a draw (the judge at the turn limit with equal HP)
         /// and the comm battle's own skip take.
         match_end: [(u32, u32); 2],
+        /// A battle card was just taken from a hand: in Mega Man's action
+        /// handler, the `beq` after the take-card call (`0x02136aac` on RJ
+        /// US) returned nonzero. The trap sits on the next instruction
+        /// (`site + 2`), with r4 = the player object, whose `cardAttack`
+        /// now holds the card (see [`Layout::card_use_trap`]).
+        card_use: Gate,
         /// The battle frame's end (`r0` = battle): the two slots' pads
         /// are fed to the players here, then this console's record is
         /// stored. The direct feed's site ([`feed`]).
@@ -471,6 +485,7 @@ pub mod priming {
             round_start:        0x0212_d27a,
             round_outcome:      0x0212_d58c,
             match_end:          [(0x0212_d9f8, 4), (0x0212_d750, 5)],
+            card_use:           Gate { site: 0x0214_1b48, guard: 0x1c20_d00c, target: 0 },
             pad_feed:           Gate { site: 0x0212_ca4c, guard: 0x4d25_b538, target: 0 },
             slot_fill:          Some(Gate { site: 0x0212_c8d4, guard: 0x0089_21ab, target: 0 }),
             frame_gate:         Some(0x0200_0cd6),
@@ -528,6 +543,7 @@ pub mod priming {
             round_start:        0x0212_d25a,
             round_outcome:      0x0212_d56c,
             match_end:          [(0x0212_d9d8, 4), (0x0212_d730, 5)],
+            card_use:           Gate { site: 0x0214_1b24, guard: 0x1c20_d00c, target: 0 },
             pad_feed:           Gate { site: 0x0212_ca2c, guard: 0x4d25_b538, target: 0 },
             slot_fill:          None,
             frame_gate:         None,
@@ -591,6 +607,7 @@ pub mod priming {
             frame_pace:         None,
             link_check:         None,
             match_end:          [(0x0212_78f8, 4), (0x0212_7650, 5)],
+            card_use:           Gate { site: 0x0213_b938, guard: 0x1c20_d00c, target: 0 },
             pad_feed:           Gate { site: 0x0212_694c, guard: 0x4d25_b538, target: 0 },
         },
         ram: RAMOffsets {
@@ -645,6 +662,7 @@ pub mod priming {
             round_start:        0x0212_715a,
             round_outcome:      0x0212_746c,
             match_end:          [(0x0212_78d8, 4), (0x0212_7630, 5)],
+            card_use:           Gate { site: 0x0213_b914, guard: 0x1c20_d00c, target: 0 },
             pad_feed:           Gate { site: 0x0212_692c, guard: 0x4d25_b538, target: 0 },
         },
         ram: RAMOffsets {
@@ -718,6 +736,8 @@ pub mod priming {
     /// The battle object as the lifecycle sites hold it.
     const BATTLE_REG_ROUND_START: u32 = 5;
     const BATTLE_REG: u32 = 4;
+    /// The player object at the card-use site.
+    const CARD_USE_PLAYER_REG: u32 = 4;
     /// The ARM7 backup server's wait-for-ready, and the cap on its
     /// pre-poll delay (one tick, not zero, as for EXE OSS).
     const ARM7_FLASH_WAIT: u32 = 0x0380_272c;
@@ -950,9 +970,10 @@ pub mod priming {
         }
 
         /// The standing lifecycle set: round start, round outcome, match
-        /// end. These stay for the pair's life. Starts and outcomes are
-        /// console 0's reports (console 0 is the host, player 0); the
-        /// match end comes from both and the store dedups it. `fired` is
+        /// end, card uses. These stay for the pair's life. Starts and
+        /// outcomes are console 0's reports (console 0 is the host, player
+        /// 0); the match end comes from both and the store dedups it; card
+        /// uses come from both, each for its own player. `fired` is
         /// this console's latch the walk runs until.
         fn lifecycle_traps(
             &'static self,
@@ -1008,7 +1029,46 @@ pub mod priming {
                     }),
                 ));
             }
+            traps.push(self.card_use_trap(if host { 0 } else { 1 }, events.clone()));
             traps
+        }
+
+        /// The card-use trap for the console in `seat`: each battle card a
+        /// player takes from the hand, reported for this console's OWN
+        /// player only. The battle sim is both-sided, so both consoles take
+        /// both players' cards on the same frame; each answering for its
+        /// own player is what reports every use once. Everything that
+        /// leaves the hand counts: White Cards, Galaxy Advance cards (as
+        /// the GA card), cards that poof (the game sets routine 0x66 and
+        /// keeps the ID), and a card that sets off a trap panel (its own
+        /// ID; the trap's counter attack is not a use). Buster and charge
+        /// shots never take a card. Reads only.
+        fn card_use_trap(&'static self, seat: usize, sink: tango_match::telemetry::EventSink) -> Trap {
+            let ram = &self.ram;
+            let scene_battle = self.scenes.battle;
+            let g = self.code.card_use;
+            (
+                g.site + 2,
+                Box::new(move |nds: &mut Nds| {
+                    // Overlay 8 shares the address with other overlays.
+                    if !g.resident(nds) || nds.read32(ram.scene) != scene_battle {
+                        return;
+                    }
+                    let player = nds.reg(CARD_USE_PLAYER_REG);
+                    if player != nds.read32(ram.players) && player != nds.read32(ram.players + 4) {
+                        return;
+                    }
+                    let side = nds.read8(player + super::player_obj::SIDE) & 1;
+                    if side != nds.read8(ram.battle + super::battle::LOCAL_SIDE) & 1 {
+                        return;
+                    }
+                    let request = nds.read32(player + super::player_obj::CARD_ATTACK);
+                    if !(0x0200_0000..0x0240_0000).contains(&request) {
+                        return;
+                    }
+                    sink.chip_used(seat, nds.read16(request + super::attack_request::CARD_ID));
+                }),
+            )
         }
 
         /// The ARM7's trap: the backup server's flash wait, capped.

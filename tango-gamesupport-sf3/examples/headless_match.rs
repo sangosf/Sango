@@ -4,7 +4,10 @@
 //! and the two exchange inputs every tick as a lossless network would.
 //! A simple bot plays both seats until the game reports the match over.
 //!
-//!     headless_match <rom.nds[+rom1.nds]> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR] [--peer1-roms A.nds+B.nds]
+//!     headless_match <rom.nds[+rom1.nds]> <save0> <save1> [mode subtype] [max_ticks] [--passive1] [--shots DIR] [--peer1-roms A.nds+B.nds] [--lag N]
+//!
+//! `--lag N` delivers each peer's input N ticks late, so both peers
+//! speculate and roll back (the telemetry must revoke and re-record).
 //!
 //! `--peer1-roms` gives peer 1 its own view of the two carts, as when
 //! one player runs a local-only Patch the other doesn't have: if the
@@ -86,6 +89,11 @@ fn main() {
         tango_gamesupport_sf3::pvp::set_direct_input(false);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let lag: usize = args.iter().position(|a| a == "--lag").map(|i| args[i + 1].parse().unwrap()).unwrap_or(0);
+    let args: Vec<String> = match args.iter().position(|a| a == "--lag") {
+        Some(i) => [&args[..i], &args[i + 2..]].concat(),
+        None => args,
+    };
     let shots = args.iter().position(|a| a == "--shots").map(|i| args[i + 1].clone());
     let args: Vec<String> = match args.iter().position(|a| a == "--shots") {
         Some(i) => args[..i].to_vec(),
@@ -176,6 +184,7 @@ fn main() {
     let loop_start = std::time::Instant::now();
     let mut advance_time = std::time::Duration::ZERO;
     let mut rollback_max = 0;
+    let mut wire: [std::collections::VecDeque<_>; 2] = Default::default();
     for tick in 0..max_ticks {
         // Each seat's bot reads the Custom Screen flags off peer 0's
         // latest sample (both peers hold the same ones).
@@ -188,8 +197,15 @@ fn main() {
             touch: None,
         });
         let prepared: Vec<_> = (0..2).map(|p| matches[p].prepare(inputs[p])).collect();
-        matches[0].add_remote_input(prepared[1].input(), prepared[1].tick_advantage());
-        matches[1].add_remote_input(prepared[0].input(), prepared[0].tick_advantage());
+        for p in 0..2 {
+            wire[1 - p].push_back((prepared[p].input(), prepared[p].tick_advantage()));
+        }
+        for p in 0..2 {
+            while wire[p].len() > lag {
+                let (i, adv) = wire[p].pop_front().unwrap();
+                matches[p].add_remote_input(i, adv);
+            }
+        }
         let t0 = std::time::Instant::now();
         for (m, t) in matches.iter_mut().zip(prepared) {
             m.advance(t).expect("advance");
@@ -207,6 +223,8 @@ fn main() {
         for (p, m) in matches.iter().enumerate() {
             let Some(h) = m.telemetry() else { continue };
             let store = h.lock().unwrap();
+            // A rollback may have revoked events printed before.
+            seen[p] = seen[p].min(store.events().len());
             for (at, e) in &store.events()[seen[p]..] {
                 println!("peer {p} tick {at:6}: {e:?}");
                 if *e == Event::MatchEnded && p == 0 {
@@ -262,6 +280,16 @@ fn main() {
                 .unwrap_or_default()
         })
         .collect();
+    for (p, r) in records.iter().enumerate() {
+        let uses: Vec<_> = r
+            .iter()
+            .filter_map(|(at, e)| match e {
+                Event::ChipUsed { player, chip } => Some(format!("{at}:p{player}:{chip}")),
+                _ => None,
+            })
+            .collect();
+        println!("peer {p} card uses ({}): {}", uses.len(), uses.join(" "));
+    }
     println!(
         "done in {:.1?}: match ended at tick {ended_at:?}; peers' event records agree: {}; samples agree: {} ({} samples)",
         start.elapsed(),
