@@ -33,6 +33,9 @@ pub(super) struct Playhead {
     pub(super) jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
     /// Where a jump hands the snapshot on to the keyframe pass.
     pub(super) pass_jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
+    /// The display pair's captures once it is up, for the window to read
+    /// without waiting on the pair (see [`Engine::captures`]).
+    pub(super) captures: Arc<Mutex<Option<tango_match::Captures>>>,
 }
 
 impl Playhead {
@@ -62,6 +65,7 @@ impl Playhead {
         // Show the primed first frame while paused-at-start or still
         // spinning up.
         self.perspective.publish_live(&mut pb);
+        *self.captures.lock().unwrap() = Some(pb.captures());
         *self.playback.lock().unwrap() = Some(pb);
         true
     }

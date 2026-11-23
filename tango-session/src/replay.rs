@@ -120,6 +120,10 @@ struct Engine {
     /// A jump the drive loop makes on its next tick (see
     /// [`ReplaySession::jump_to_raw_state`]).
     jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
+    /// The display pair's captures, readable while a seek holds the pair
+    /// for its whole walk (seconds, in a live match): the window's scrub
+    /// previews read these and never wait on the pair.
+    captures: Arc<Mutex<Option<tango_match::Captures>>>,
 }
 
 type SharedPlayback = Arc<Mutex<Option<tango_match::Replay>>>;
@@ -239,6 +243,7 @@ impl ReplaySession {
         let prime_error = Arc::new(Mutex::new(None));
         let pass_jump = Arc::new(Mutex::new(None));
         let jump = Arc::new(Mutex::new(None));
+        let captures = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
         // Which seat is on screen and in the speakers. Kept as a number
         // rather than derived at each use, because the engine's audio
@@ -298,6 +303,7 @@ impl ReplaySession {
                     timing: Mutex::new(timing::TimingLog::open(prefetch_progress.clone(), total_ticks)),
                     jump: jump.clone(),
                     pass_jump: pass_jump.clone(),
+                    captures: captures.clone(),
                 },
                 speed: speed.clone(),
                 paused: paused.clone(),
@@ -352,6 +358,7 @@ impl ReplaySession {
                 booted,
                 prime_error,
                 jump,
+                captures,
             },
             pass_jump,
         };
@@ -500,10 +507,13 @@ impl ReplaySession {
             return false;
         }
         *self.engine.jump.lock().unwrap() = Some((frame, raw));
+        // A seek holding the pair: the jump stays queued for the drive
+        // loop rather than the window waiting out the walk.
         if self.is_paused() {
-            let mut guard = self.engine.playback.lock().unwrap();
-            if let Some(pb) = guard.as_mut() {
-                workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, &self.pass_jump, pb);
+            if let Ok(mut guard) = self.engine.playback.try_lock() {
+                if let Some(pb) = guard.as_mut() {
+                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, &self.pass_jump, pb);
+                }
             }
         }
         true
@@ -647,21 +657,22 @@ impl ReplaySession {
     /// framebuffer we can't re-emit. `None` means the export falls
     /// back to simulating from boot.
     pub fn clip_start_capture(&self, start: u32) -> Option<Arc<tango_match::Capture>> {
-        self.engine
-            .playback
-            .lock()
-            .unwrap()
-            .as_ref()?
-            .nearest_capture(start.checked_sub(1)?)
+        self.captures()?.nearest(start.checked_sub(1)?)
+    }
+
+    /// The display pair's captures, once it is up.
+    fn captures(&self) -> Option<tango_match::Captures> {
+        self.engine.captures.lock().unwrap().clone()
     }
 
     /// The captured snapshot nearest `target`, if any — backs the hover
     /// thumbnail above the scrub bar and the drag preview blit. Near the
     /// playhead the rewind window supplies exact frames; elsewhere it's
     /// the store's keyframes.
+    ///
+    /// Never waits on the pair (a seek holds it while it walks).
     pub fn nearest_snapshot(&self, target: u32) -> Option<NearestSnapshot> {
-        let guard = self.engine.playback.lock().unwrap();
-        let capture = guard.as_ref()?.nearest_capture(target)?;
+        let capture = self.captures()?.nearest(target)?;
         Some(NearestSnapshot {
             frames: capture.frames.clone(),
             local_player: self.engine.local_player,
@@ -872,8 +883,12 @@ impl Perspective {
     /// While paused: draw the current tick again with the renderers as
     /// they should be now, at their resolution. `false` if it couldn't
     /// (nothing booted, or no capture to step from).
+    ///
+    /// Called from the window: while a seek holds the pair (its whole
+    /// walk) it doesn't wait, and the caller falls back to a capture; the
+    /// seek's landing draws the frame anyway.
     fn redraw_paused(&self, playback: &SharedPlayback) -> bool {
-        let mut guard = playback.lock().unwrap();
+        let Ok(mut guard) = playback.try_lock() else { return false };
         let Some(pb) = guard.as_mut() else { return false };
         let shown = self.shown();
         self.apply_renderers(pb, shown);

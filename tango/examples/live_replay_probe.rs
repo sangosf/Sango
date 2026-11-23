@@ -170,6 +170,7 @@ fn main() {
         false,
     )
     .expect("open live");
+    let session = std::sync::Arc::new(session);
     let pace = if seeks_only { 0 } else { 40 };
     let feeder = {
         let inputs = inputs.clone();
@@ -186,6 +187,7 @@ fn main() {
     let mut driver = workers.into_driver();
     let t = std::time::Instant::now();
     let mut ok = true;
+    let mut seeks_ok = true;
     if seeks_only {
         boot(&session, &mut driver);
         feeder.join().unwrap();
@@ -208,8 +210,37 @@ fn main() {
         println!("     live player jumped to the snapshot at {} ({:.1?})", session.current_tick(), t.elapsed());
         // Play on from it a while, then seek back (before the snapshot
         // too, which the keyframe pass fills in after its own jump).
-        let (end, took) = seek_and_look(&session, &mut driver, jump_at + 600);
+        // The seek walks on another thread (as Sango's seek thread does)
+        // while this one asks for scrub previews, as a hovering window
+        // would: they must not wait for the walk.
+        let walker = {
+            let session = session.clone();
+            let mut driver = driver;
+            std::thread::spawn(move || {
+                let r = seek_and_look(&session, &mut driver, jump_at + 600);
+                (r, driver)
+            })
+        };
+        let mut slowest = std::time::Duration::ZERO;
+        let mut asked = 0;
+        while !walker.is_finished() {
+            let t = std::time::Instant::now();
+            let _ = session.nearest_snapshot(jump_at + asked % 600);
+            slowest = slowest.max(t.elapsed());
+            asked += 1;
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let ((end, took), back) = walker.join().unwrap();
+        driver = back;
         println!("     live player on past the snapshot: at {} in {took:.1?}", end.0);
+        let quick = slowest < std::time::Duration::from_millis(20);
+        println!(
+            "{} {asked} scrub previews during that seek: slowest {slowest:.1?} (they don't wait for the walk)",
+            if quick { "ok  " } else { "FAIL" }
+        );
+        if !quick {
+            seeks_ok = false;
+        }
     } else {
         let live_end = play_out(&session, &mut driver, Some(&inputs), true);
         feeder.join().unwrap();
@@ -232,5 +263,5 @@ fn main() {
         );
         ok &= same;
     }
-    std::process::exit(if ok { 0 } else { 1 });
+    std::process::exit(if ok && seeks_ok { 0 } else { 1 });
 }

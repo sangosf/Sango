@@ -546,6 +546,25 @@ pub struct Replay {
     chase: SeekChase,
 }
 
+/// A replay's captures (the keyframe store and the rewind ring), read
+/// without the pair: what a scrub bar's preview reads while a seek holds
+/// the pair for its whole walk.
+#[derive(Clone)]
+pub struct Captures {
+    store: SnapshotStore,
+    rewind: RewindRing,
+}
+
+impl Captures {
+    /// See [`Replay::nearest_capture`].
+    pub fn nearest(&self, tick: u32) -> Option<Arc<Capture>> {
+        [self.store.best_at_or_before(tick), self.rewind.best_at_or_before(tick)]
+            .into_iter()
+            .flatten()
+            .max_by_key(|s| s.tick())
+    }
+}
+
 impl Replay {
     fn new(playback: Playback, store: SnapshotStore) -> Self {
         Replay {
@@ -752,10 +771,15 @@ impl Replay {
     /// sparsely. Emulation-free, so a miss is `None` rather than a
     /// catch-up run.
     pub fn nearest_capture(&self, tick: u32) -> Option<Arc<Capture>> {
-        [self.store.best_at_or_before(tick), self.rewind.best_at_or_before(tick)]
-            .into_iter()
-            .flatten()
-            .max_by_key(|s| s.tick())
+        self.captures().nearest(tick)
+    }
+
+    /// This replay's captures, to read without holding the pair.
+    pub fn captures(&self) -> Captures {
+        Captures {
+            store: self.store.clone(),
+            rewind: self.rewind.clone(),
+        }
     }
 }
 
