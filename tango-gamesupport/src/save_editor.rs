@@ -29,6 +29,9 @@ pub type OpaqueBuildWarnings = std::sync::Arc<dyn BuildWarnings>;
 pub struct ChipDisplay {
     pub name: Option<String>,
     pub icon: Option<iced::widget::image::Handle>,
+    /// The icon's size in logical pixels, drawn one for one; `(0, 0)`
+    /// for the 14x14 default.
+    pub icon_size: (u32, u32),
 }
 
 /// A message minted inside the save-editor view. Implemented (and

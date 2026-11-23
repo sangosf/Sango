@@ -29,6 +29,7 @@ fn chip_use_marks(
                 x: x_of(t),
                 name: chip.name.unwrap_or_else(|| "???".to_string()),
                 icon: chip.icon,
+                icon_size: chip.icon_size,
             }
         })
         .collect()

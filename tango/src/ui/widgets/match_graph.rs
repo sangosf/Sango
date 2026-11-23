@@ -73,13 +73,16 @@ pub struct HpGraphRound<'a> {
 }
 
 /// One chip-use event on an [`HpGraphRound`] trace: normalized x within
-/// the round, plus the chip's display name and its 14×14 icon (when the
+/// the round, plus the chip's display name and its icon (when the
 /// game's assets provide one) for the hover readout.
 #[derive(Clone)]
 pub struct ChipUseMark {
     pub x: f32,
     pub name: String,
     pub icon: Option<iced::widget::image::Handle>,
+    /// The icon's size in logical pixels, drawn one for one; `(0, 0)` is
+    /// the 14×14 default (Battle Network chip icons).
+    pub icon_size: (u32, u32),
 }
 
 /// A round of match stats cooked for
@@ -542,7 +545,9 @@ pub fn hp_match_graph<'a, M: 'a>(
                         // name of any chip-use tick within grabbing distance
                         // of the cursor (nearest per side). The named tick
                         // gets a ring so the label visibly points at a mark.
-                        type ReadoutLine = (String, iced::Color, Option<iced::widget::image::Handle>);
+                        /// Battle Network's chip icon box.
+                        const ICON: f32 = 14.0;
+                        type ReadoutLine = (String, iced::Color, Option<(iced::widget::image::Handle, iced::Size)>);
                         let mut lines: Vec<ReadoutLine> = vec![
                             (you_hp.to_string(), hp_you_color(theme), None),
                             (opp_hp.to_string(), hp_opponent_color(theme), None),
@@ -559,25 +564,29 @@ pub fn hp_match_graph<'a, M: 'a>(
                                     &Path::circle(Point::new(px, lane_y(side)), 3.5),
                                     Stroke::default().with_color(color).with_width(1.0),
                                 );
-                                lines.push((mark.name.clone(), color, mark.icon.clone()));
+                                let size = match mark.icon_size {
+                                    (0, _) | (_, 0) => iced::Size::new(ICON, ICON),
+                                    (w, h) => iced::Size::new(w as f32, h as f32),
+                                };
+                                lines.push((mark.name.clone(), color, mark.icon.clone().map(|i| (i, size))));
                             }
                         }
 
-                        // Chip lines carry a 14 px icon, so give every row a
-                        // little more pitch when one is present. Per-char
-                        // width is an estimate tuned for digits and short
-                        // latin chip names; long names just run a bit snug
-                        // rather than being measured.
-                        const ICON: f32 = 14.0;
-                        let pitch = if lines.iter().any(|(_, _, icon)| icon.is_some()) {
-                            16.0
-                        } else {
-                            14.0
-                        };
+                        // Chip lines carry an icon (14 px, or a Star Force
+                        // card's 20x15), so give every row a little more pitch
+                        // when one is present. Per-char width is an estimate
+                        // tuned for digits and short latin chip names; long
+                        // names just run a bit snug rather than being measured.
+                        let icon_h = lines
+                            .iter()
+                            .filter_map(|(_, _, icon)| icon.as_ref().map(|(_, s)| s.height))
+                            .fold(0.0f32, f32::max);
+                        let pitch = if icon_h > 0.0 { (icon_h + 2.0).max(16.0) } else { 14.0 };
                         let box_w = lines
                             .iter()
                             .map(|(s, _, icon)| {
-                                16.0 + if icon.is_some() { ICON + 3.0 } else { 0.0 } + s.chars().count() as f32 * 7.0
+                                16.0 + icon.as_ref().map_or(0.0, |(_, size)| size.width + 3.0)
+                                    + s.chars().count() as f32 * 7.0
                             })
                             .fold(1.0f32, f32::max);
                         let box_h = lines.len() as f32 * pitch + 2.0;
@@ -600,17 +609,14 @@ pub fn hp_match_graph<'a, M: 'a>(
                             let line_y = by + 1.0 + pitch / 2.0 + i as f32 * pitch;
                             frame.fill(&Path::circle(Point::new(bx + 7.0, line_y), 2.5), color);
                             let mut text_x = bx + 13.0;
-                            if let Some(handle) = icon {
+                            if let Some((handle, size)) = icon {
                                 frame.draw_image(
-                                    iced::Rectangle::new(
-                                        Point::new(text_x, line_y - ICON / 2.0),
-                                        iced::Size::new(ICON, ICON),
-                                    ),
+                                    iced::Rectangle::new(Point::new(text_x, (line_y - size.height / 2.0).round()), size),
                                     canvas::Image::new(handle)
                                         .filter_method(iced::widget::image::FilterMethod::Nearest)
                                         .snap(true),
                                 );
-                                text_x += ICON + 3.0;
+                                text_x += size.width + 3.0;
                             }
                             frame.fill_text(canvas::Text {
                                 content,
