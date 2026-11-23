@@ -111,13 +111,37 @@ fn main() {
     };
 
     // The from-start state at the end, to check the viewer against.
-    let reference_end = {
+    let (reference_end, follow_cost) = {
         let e = engine();
         let mut pb = e.backend.open_replay(e.config).unwrap().playback().unwrap();
+        let t = std::time::Instant::now();
         while pb.step_bare() {}
-        hash(&without_cookies(&pb.export_state().unwrap().unwrap()))
+        let cost = t.elapsed() / total.max(1);
+        (hash(&without_cookies(&pb.export_state().unwrap().unwrap())), cost)
     };
     println!("from-start end state {reference_end:016x} ({total} ticks)");
+    let (dark_end, dark_cost) = {
+        let e = engine();
+        let mut pb = e.backend.open_replay(e.config).unwrap().playback().unwrap();
+        pb.set_render(false);
+        let t = std::time::Instant::now();
+        while pb.step_bare() {}
+        let cost = t.elapsed() / total.max(1);
+        (hash(&without_cookies(&pb.export_state().unwrap().unwrap())), cost)
+    };
+    check(
+        dark_end == reference_end,
+        format!(
+            "without pictures: same end state ({dark_end:016x}), {dark_cost:.2?} a tick ({:.0}% of one core at match pace)",
+            dark_cost.as_secs_f64() * 6000.0
+        ),
+    );
+    // What following a match costs, the work the sending side's (or a
+    // server's) follower does per tick: both consoles, no pictures.
+    println!(
+        "     following costs {follow_cost:.2?} a tick ({:.0}% of one core at match pace)",
+        follow_cost.as_secs_f64() * 60.0 * 100.0
+    );
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
     let code = tango_net_protocol::derive::spectate_code(&replay.rng_seed);

@@ -598,6 +598,16 @@ impl Replay {
         self.playback.lock().unwrap().step()
     }
 
+    /// Whether both consoles draw their pictures. A pair that is only
+    /// followed for its state (a spectating follower) runs without, for
+    /// a fraction of the cost; the state it reaches is the same.
+    pub fn set_render(&mut self, render: bool) {
+        let mut pb = self.playback.lock().unwrap();
+        for player in 0..2 {
+            pb.side(player).set_render(render);
+        }
+    }
+
     /// See [`Playback::export_state`].
     pub fn export_state(&mut self) -> Result<Option<Vec<u8>>, crate::Error> {
         self.playback.lock().unwrap().export_state()
