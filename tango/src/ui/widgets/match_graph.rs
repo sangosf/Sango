@@ -80,9 +80,73 @@ pub struct ChipUseMark {
     pub x: f32,
     pub name: String,
     pub icon: Option<iced::widget::image::Handle>,
-    /// The icon's size in logical pixels, drawn one for one; `(0, 0)` is
-    /// the 14×14 default (Battle Network chip icons).
-    pub icon_size: (u32, u32),
+    /// Star Force card art, drawn instead of `icon` at the Custom Screen
+    /// bar's 20x15.
+    pub art: Option<CardArtIcon>,
+}
+
+/// A Star Force card picture as the Custom Screen bar shows it: 20x15
+/// logical pixels. Its screen pixels are always scaled DOWN from the whole
+/// art (72x54, Mega 90x68, Giga 108x84) at the display's current scale
+/// (30x23 at 150%, 40x30 at 200%), never enlarged from a smaller copy, and
+/// drawn one for one. The art only reaches the box's screen size beyond
+/// 360%; past that the whole art is drawn larger. The scaled copy is kept
+/// until the scale changes.
+#[derive(Clone)]
+pub struct CardArtIcon {
+    art: iced::widget::image::Handle,
+    scaled: std::sync::Arc<std::sync::Mutex<Option<((u32, u32), iced::widget::image::Handle)>>>,
+}
+
+impl CardArtIcon {
+    /// The Custom Screen bar's card size, in logical pixels.
+    pub const SIZE: (f32, f32) = (20.0, 15.0);
+
+    pub fn new(art: iced::widget::image::Handle) -> Self {
+        Self {
+            art,
+            scaled: Default::default(),
+        }
+    }
+
+    /// The picture for the current display scale and the logical size it
+    /// is drawn at (20x15, give or take the rounding to whole screen
+    /// pixels). `None` if the art isn't RGBA pixels.
+    fn get(&self) -> Option<(iced::widget::image::Handle, iced::Size)> {
+        let iced::widget::image::Handle::Rgba {
+            width, height, pixels, ..
+        } = &self.art
+        else {
+            return None;
+        };
+        let scale = tango_ui::widgets::pixel_scale();
+        let want = (
+            ((Self::SIZE.0 * scale).round() as u32).clamp(1, *width),
+            ((Self::SIZE.1 * scale).round() as u32).clamp(1, *height),
+        );
+        let mut scaled = self.scaled.lock().unwrap();
+        let handle = match &*scaled {
+            Some((size, handle)) if *size == want => handle.clone(),
+            _ => {
+                let handle = if want == (*width, *height) {
+                    self.art.clone()
+                } else {
+                    let full = image::RgbaImage::from_raw(*width, *height, pixels.to_vec())?;
+                    let small = image::imageops::resize(&full, want.0, want.1, image::imageops::FilterType::Lanczos3);
+                    iced::widget::image::Handle::from_rgba(want.0, want.1, small.into_raw())
+                };
+                *scaled = Some((want, handle.clone()));
+                handle
+            }
+        };
+        // At most the whole art, drawn larger only past 360%.
+        let shown = if want == (*width, *height) {
+            iced::Size::new(Self::SIZE.0, Self::SIZE.1)
+        } else {
+            iced::Size::new(want.0 as f32 / scale, want.1 as f32 / scale)
+        };
+        Some((handle, shown))
+    }
 }
 
 /// A round of match stats cooked for
@@ -564,11 +628,11 @@ pub fn hp_match_graph<'a, M: 'a>(
                                     &Path::circle(Point::new(px, lane_y(side)), 3.5),
                                     Stroke::default().with_color(color).with_width(1.0),
                                 );
-                                let size = match mark.icon_size {
-                                    (0, _) | (_, 0) => iced::Size::new(ICON, ICON),
-                                    (w, h) => iced::Size::new(w as f32, h as f32),
+                                let icon = match mark.art.as_ref().and_then(CardArtIcon::get) {
+                                    Some(art) => Some(art),
+                                    None => mark.icon.clone().map(|i| (i, iced::Size::new(ICON, ICON))),
                                 };
-                                lines.push((mark.name.clone(), color, mark.icon.clone().map(|i| (i, size))));
+                                lines.push((mark.name.clone(), color, icon));
                             }
                         }
 
@@ -611,7 +675,7 @@ pub fn hp_match_graph<'a, M: 'a>(
                             let mut text_x = bx + 13.0;
                             if let Some((handle, size)) = icon {
                                 frame.draw_image(
-                                    iced::Rectangle::new(Point::new(text_x, (line_y - size.height / 2.0).round()), size),
+                                    iced::Rectangle::new(Point::new(text_x, line_y - size.height / 2.0), size),
                                     canvas::Image::new(handle)
                                         .filter_method(iced::widget::image::FilterMethod::Nearest)
                                         .snap(true),

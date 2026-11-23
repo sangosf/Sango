@@ -29,9 +29,11 @@ pub type OpaqueBuildWarnings = std::sync::Arc<dyn BuildWarnings>;
 pub struct ChipDisplay {
     pub name: Option<String>,
     pub icon: Option<iced::widget::image::Handle>,
-    /// The icon's size in logical pixels, drawn one for one; `(0, 0)`
-    /// for the 14x14 default.
-    pub icon_size: (u32, u32),
+    /// Star Force card art: the whole picture as the game shows it
+    /// (72x54, Mega 90x68, Giga 108x84), RGBA. The match graph draws it
+    /// as the Custom Screen bar does, 20x15 logical pixels, scaled down
+    /// from this at the display's own scale.
+    pub art: Option<iced::widget::image::Handle>,
 }
 
 /// A message minted inside the save-editor view. Implemented (and

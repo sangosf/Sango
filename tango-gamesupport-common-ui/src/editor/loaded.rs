@@ -71,38 +71,23 @@ impl std::ops::DerefMut for OpenSave {
 /// what the embedder's own chip-labelled views (the match-analysis
 /// chart's chip lanes) read, since they have chip ids and a loaded save
 /// but no way into this crate's [`OpenSave`]. Icons come straight from
-/// the bake above, so this is a name lookup plus refcount bumps — except
-/// card art (an icon wider than the 28 px sprite box, Star Force): that
-/// is drawn the size the Custom Screen bar shows a card, 20x15, scaled
-/// down from the art.
+/// the bake above, so this is a name lookup plus refcount bumps. Card art
+/// (Star Force: the cards with list art) also hands over the whole
+/// picture, which the graph scales down itself at the display's scale.
 pub fn chip_display_table(open: &OpenSave) -> Vec<tango_gamesupport::ChipDisplay> {
     (0..open.assets.num_chips())
-        .map(|id| {
-            let chip = open.assets.chip(id);
-            let name = chip.as_ref().and_then(|c| c.name());
-            match chip.filter(|c| c.icon().width() > 28) {
-                Some(c) => {
-                    let (w, h) = CUSTOM_BAR_CARD;
-                    let small = image::imageops::resize(&c.image(), w, h, image::imageops::FilterType::Lanczos3);
-                    tango_gamesupport::ChipDisplay {
-                        name,
-                        icon: Some(iced_image::Handle::from_rgba(w, h, small.into_raw())),
-                        icon_size: (w, h),
-                    }
-                }
-                None => tango_gamesupport::ChipDisplay {
-                    name,
-                    icon: open.chip_icons.get(id).cloned().flatten(),
-                    icon_size: (0, 0),
-                },
-            }
+        .map(|id| tango_gamesupport::ChipDisplay {
+            name: open.assets.chip(id).and_then(|c| c.name()),
+            icon: open.chip_icons.get(id).cloned().flatten(),
+            art: open
+                .chip_art_icons
+                .get(id)
+                .is_some_and(|a| a.is_some())
+                .then(|| open.chip_images.get(id).cloned().flatten().map(|(_, _, h)| h))
+                .flatten(),
         })
         .collect()
 }
-
-/// A card picture's size in the Custom Screen bar (Star Force 3): the
-/// 72x54 art at 5/18.
-const CUSTOM_BAR_CARD: (u32, u32) = (20, 15);
 
 /// Bake every image handle the save view draws from, once per
 /// game+save, so the per-frame `view()` only clones handles.
