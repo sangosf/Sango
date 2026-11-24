@@ -43,6 +43,9 @@ pub struct Hiding {
     /// Per player, what stands where a hidden card's name would (set
     /// once from their packages; unset, the game's support picks).
     labels: [std::sync::OnceLock<String>; 2],
+    /// The viewer's choice for a hidden Noise number: its range ("<50%",
+    /// "<200%", ">200%") rather than question marks.
+    noise_ranges: std::sync::atomic::AtomicBool,
 }
 
 impl Hiding {
@@ -50,6 +53,7 @@ impl Hiding {
         Self {
             shown: shown.map(|s| AtomicU32::new(normalize(s))),
             labels: Default::default(),
+            noise_ranges: Default::default(),
         }
     }
 
@@ -64,6 +68,14 @@ impl Hiding {
 
     pub fn label(&self, player: usize) -> Option<&str> {
         self.labels[player.min(1)].get().map(String::as_str)
+    }
+
+    pub fn set_noise_ranges(&self, ranges: bool) {
+        self.noise_ranges.store(ranges, Ordering::Relaxed);
+    }
+
+    pub fn noise_ranges(&self) -> bool {
+        self.noise_ranges.load(Ordering::Relaxed)
     }
 
     /// What a viewer is shown of `player`'s screens.

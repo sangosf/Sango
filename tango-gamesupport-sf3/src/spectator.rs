@@ -501,6 +501,72 @@ fn current_card_class(nds: &mut Nds, a: &Addrs) -> usize {
 /// the box's top border, whose colour differs left of the digits.
 const NOISE_DIGITS: Rect = Rect { x: 214, y: 2, w: 34, h: 13 };
 const NOISE_BOX_SAMPLE_X: usize = 213;
+/// Where the Noise box's own colour (green under 50%, orange to 200%,
+/// red from there) is read: left of the digits, never drawn over.
+const NOISE_BOX_COLOUR_AT: (usize, usize) = (213, 8);
+/// What stands in the hidden number's place: the project owner's art,
+/// sheets of three gauges (green, orange, red; 20 rows apart), drawn on
+/// the preview sheet of the game's gauge graphics. Their digits' place
+/// (x 2..39, y 1..13) is the screen's x 210..247, y 2..14; in it, the
+/// greys and the digits' shadow colour are the letters, the rest box.
+const NOISE_RANGES: &[u8] = include_bytes!("../assets/noise_ranges.png");
+const NOISE_QUESTIONS: [&[u8]; 3] = [
+    include_bytes!("../assets/noise_question_1.png"),
+    include_bytes!("../assets/noise_question_2.png"),
+    include_bytes!("../assets/noise_question_3.png"),
+];
+const NOISE_SHEET_ROW: usize = 20;
+/// The letters start left of the digits' place: "<200" / ">200" reach
+/// x 211 (the box is there; only the sheets' greys and shadow count).
+const NOISE_LETTERS_FROM_X: usize = 210;
+const NOISE_SHEET_TO_SCREEN: (usize, usize) = (208, 1);
+/// The question marks' decimal changes as the game's own decimal does:
+/// it holds a few frames to about a second (measured), then moves on.
+const NOISE_HOLD_TICKS: std::ops::Range<u32> = 4..48;
+
+/// One gauge's letters from a sheet: (screen x, y, colour) by band.
+type NoiseLetters = [Vec<(usize, usize, [u8; 4])>; 3];
+
+fn noise_letters(png: &[u8]) -> NoiseLetters {
+    let sheet = image::load_from_memory(png).unwrap().to_rgba8();
+    // The sheet's colours are 5-bit ones as the preview drew them (c *
+    // 255 / 31); the screen's are 6-bit ones (see `hidden_text`).
+    let screen = |c: u8| {
+        let v = ((c as u32 * 31 + 127) / 255 * 2) as u8;
+        (v << 2) | (v >> 4)
+    };
+    std::array::from_fn(|band| {
+        let mut letters = Vec::new();
+        for y in NOISE_DIGITS.y..NOISE_DIGITS.y + NOISE_DIGITS.h {
+            for x in NOISE_LETTERS_FROM_X..NOISE_DIGITS.x + NOISE_DIGITS.w {
+                let (sx, sy) = (x - NOISE_SHEET_TO_SCREEN.0, band * NOISE_SHEET_ROW + y - NOISE_SHEET_TO_SCREEN.1);
+                let p = sheet.get_pixel(sx as u32, sy as u32).0;
+                let grey = p[0] == p[1] && p[1] == p[2];
+                if p[3] != 0 && (grey || p[..3] == [41, 41, 57]) {
+                    letters.push((x, y, [screen(p[0]), screen(p[1]), screen(p[2]), 0xff]));
+                }
+            }
+        }
+        letters
+    })
+}
+
+/// The sheets, decoded: the ranges, then the three question marks.
+fn noise_sheets() -> &'static [NoiseLetters; 4] {
+    static SHEETS: std::sync::OnceLock<[NoiseLetters; 4]> = std::sync::OnceLock::new();
+    SHEETS.get_or_init(|| [NOISE_RANGES, NOISE_QUESTIONS[0], NOISE_QUESTIONS[1], NOISE_QUESTIONS[2]].map(noise_letters))
+}
+
+/// The Noise box's band from its colour: 0 green, 1 orange, 2 red.
+fn noise_band(c: [u8; 4]) -> usize {
+    if c[1] > c[0] {
+        0
+    } else if c[1] >= c[0] / 3 {
+        1
+    } else {
+        2
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Rect {
@@ -532,6 +598,11 @@ struct Console {
     tick: u64,
     /// The current card's class (0 Standard, 1 Mega, 2 Giga).
     card_class: usize,
+    /// The question marks' decimal (0 ?, 1 !, 2 ¿), until `noise_next`
+    /// (ticks), from Sango's own random numbers, never the game's.
+    noise_question: usize,
+    noise_next: u64,
+    noise_random: u32,
     /// "Hidden" in the game's font, once read.
     hidden_text: Option<Vec<u8>>,
     /// The banner as it last looked lit and unlit before OK (native
@@ -754,6 +825,16 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
             c.in_custom = in_custom;
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
+            if c.tick >= c.noise_next {
+                // xorshift32, seeded per console.
+                let mut r = if c.noise_random == 0 { 0x9e37_79b9 ^ seat as u32 } else { c.noise_random };
+                r ^= r << 13;
+                r ^= r >> 17;
+                r ^= r << 5;
+                c.noise_random = r;
+                c.noise_question = (c.noise_question + 1 + (r & 1) as usize) % 3;
+                c.noise_next = c.tick + (NOISE_HOLD_TICKS.start + (r >> 8) % (NOISE_HOLD_TICKS.end - NOISE_HOLD_TICKS.start)) as u64;
+            }
             // Not every cart's font has the letters (see `hidden_text`):
             // look again now and then, not every tick.
             if c.fighting && c.hidden_text.is_none() && c.tick % 60 == 0 {
@@ -819,9 +900,24 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
         }
-        // The Noise number: the box's colour over the digits.
+        // The Noise number: the box's colour over the digits, then what
+        // stands in its place for this box colour.
         if h.hides(seat, item::NOISE_NUMBER) {
             fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
+            if let Some(box_colour) = pixel(frame, scale, NOISE_BOX_COLOUR_AT) {
+                let sheet = if h.noise_ranges() { 0 } else { 1 + c.noise_question };
+                let stride = 512 * scale * 4;
+                for &(x, y, colour) in &noise_sheets()[sheet][noise_band(box_colour)] {
+                    for sy in y * scale..(y + 1) * scale {
+                        for sx in x * scale..(x + 1) * scale {
+                            let at = sy * stride + sx * 4;
+                            if at + 4 <= frame.len() {
+                                frame[at..at + 4].copy_from_slice(&colour);
+                            }
+                        }
+                    }
+                }
+            }
         }
         // Done with the Custom Screen: the bar shows the cards just
         // picked, so unless the player shows them, it stays as the viewer

@@ -204,6 +204,13 @@ impl App {
                             self.config.spectate_public_shown = Some(crate::config::preset_shown(preset));
                         }
                     }
+                    Some(E::SetNoiseRanges(v)) => {
+                        self.config.spectate_noise_ranges = v;
+                        // A match being watched changes at once.
+                        if let Some(follow) = self.live_follow.as_ref() {
+                            follow.hiding.set_noise_ranges(v);
+                        }
+                    }
                     Some(E::SetShown(item, on)) => {
                         let shown = self.config.spectate_shown();
                         let shown = if on { shown | item } else { shown & !item };

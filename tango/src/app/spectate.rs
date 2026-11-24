@@ -122,6 +122,9 @@ pub(super) struct LiveFollow {
     /// still awaited.
     fresh_asked_at: Option<std::time::Instant>,
     fresh_waiting: bool,
+    /// What the viewer is shown, to change the viewer's own choices on
+    /// it while watching.
+    pub(super) hiding: std::sync::Arc<tango_match::spectator::Hiding>,
 }
 
 struct FeedSink(Arc<LiveFeed>);
@@ -245,6 +248,7 @@ impl App {
             if let Some(header) = header.filter(|_| !pending.feed.inputs.is_empty()) {
                 let PendingWatch { watch, status, feed } = self.pending_watch.take().unwrap();
                 let hiding = std::sync::Arc::new(tango_match::spectator::Hiding::new(shown_of(status.joined().as_ref())));
+                hiding.set_noise_ranges(self.config.spectate_noise_ranges);
                 let live = session::LiveWatch::new(watch, status);
                 match session::build_live_playback(
                     &self.scanners,
@@ -253,7 +257,7 @@ impl App {
                     &header,
                     feed.inputs.clone(),
                     live,
-                    hiding,
+                    hiding.clone(),
                 ) {
                     Ok(launch) => {
                         self.session.install(launch, &self.audio_binder, &self.config);
@@ -266,6 +270,7 @@ impl App {
                             fresh_waiting: false,
                             moved: (0, std::time::Instant::now()),
                             stall_logged: false,
+                            hiding,
                         });
                     }
                     Err(e) => {

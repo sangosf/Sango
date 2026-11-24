@@ -7,7 +7,7 @@
 //! saves side-by-side pictures (plain | hidden) of both consoles every
 //! `--every` ticks into `--out`, to look at.
 //!
-//! Usage: spectator_hiding_check <replay.sangoreplay>:<rom> --out DIR [--every N] [--hide BITS] [--ticks N] [--lock-on]
+//! Usage: spectator_hiding_check <replay.sangoreplay>:<rom> --out DIR [--every N] [--hide BITS] [--ticks N] [--lock-on] [--noise-ranges]
 //!
 //! The words compared come from SANGO_DIAG_RAM (the link's RAM log); the
 //! battle object's address is the build's (BA US by default here).
@@ -113,7 +113,10 @@ fn main() {
     };
     let shown = tango_match::spectator::EVERYTHING & !hide;
     let mut plain = open(None);
-    let mut hidden = open(Some(Arc::new(tango_match::spectator::Hiding::new([shown, shown]))));
+    let hiding = Arc::new(tango_match::spectator::Hiding::new([shown, shown]));
+    // --noise-ranges: a hidden Noise number as its range, not question marks.
+    hiding.set_noise_ranges(args.iter().any(|a| a == "--noise-ranges"));
+    let mut hidden = open(Some(hiding));
     let started = std::time::Instant::now();
     let mut saved = 0;
     // With --lock-on, also a picture each 8 ticks while a Lock-On

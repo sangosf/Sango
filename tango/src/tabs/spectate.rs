@@ -76,6 +76,8 @@ pub enum Message {
     },
     /// An advanced toggle: show (or not) one item.
     SetShown(u32, bool),
+    /// Watching: a hidden Noise number as its range, not question marks.
+    SetNoiseRanges(bool),
     CodeChanged(String),
     PasswordChanged(String),
     /// Watch the match the link/code field names.
@@ -92,6 +94,7 @@ pub enum Effect {
     SetDontAllow(bool),
     SetPreset { with_password: bool, preset: SpectatorPreset },
     SetShown(u32, bool),
+    SetNoiseRanges(bool),
     Watch { code: String, password: String },
     Refresh,
 }
@@ -102,6 +105,7 @@ impl State {
             Message::SetDontAllow(v) => Some(Effect::SetDontAllow(v)),
             Message::SetPreset { with_password, preset } => Some(Effect::SetPreset { with_password, preset }),
             Message::SetShown(item, on) => Some(Effect::SetShown(item, on)),
+            Message::SetNoiseRanges(v) => Some(Effect::SetNoiseRanges(v)),
             Message::CodeChanged(s) => {
                 self.code_input = s;
                 None
@@ -283,6 +287,14 @@ impl State {
                 note(t!(lang, "spectate-advanced")),
                 advanced,
                 note(t!(lang, "spectate-presets-tip")),
+                option_row(
+                    t!(lang, "spectate-noise-ranges"),
+                    iced::widget::checkbox(config.spectate_noise_ranges)
+                        .on_toggle(Message::SetNoiseRanges)
+                        .size(TEXT_HEADING)
+                        .style(widgets::chunky_checkbox),
+                ),
+                note(t!(lang, "spectate-noise-ranges-tip")),
             ]
             .spacing(8),
         )
