@@ -148,6 +148,9 @@ A `[display]` table changes how Sango's save viewer/editor shows a ROM running t
 [display]
 standard_letters = true   # show full-width letters and symbols (Ａ, ｂ, １, ＋) as standard ones, so names search as plain text
 reload_editor = true      # picking or dropping it reloads the editor's data (default: yes for a Mod, no for a Patch)
+hidden_label = "standard" # how live spectating writes "Hidden" over a hidden card's name: "japanese" (かくれた),
+                          # "full_width" (Ｈｉｄｄｅｎ) or "standard" (Hidden); left out, the version's own
+                          # (US "Hidden", JP かくれた). The top Patch that sets it wins, then the Mod.
 ```
 
 ### 4. Netplay

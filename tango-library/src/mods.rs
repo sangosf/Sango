@@ -22,7 +22,7 @@ use crate::storage::{Listing, Storage};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tango_mods::index::{Entry, Index};
-pub use tango_mods::{Kind, Netplay, Package};
+pub use tango_mods::{HiddenLabel, Kind, Netplay, Package};
 
 /// One package version, the unit a selection, the wire and a replay
 /// all name.
@@ -347,6 +347,25 @@ pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
     }
 }
 
+/// How live spectating writes "Hidden" where a hidden card's name goes,
+/// for `game` running `mods` (a side's stack, as its `GameInfo.mods`
+/// lists it): the first package that sets `[display] hidden_label`, the
+/// Patches top first and then the Mod, or else the version's own,
+/// "Hidden" on the US carts and かくれた on the JP ones. Draw its
+/// [`HiddenLabel::text`].
+pub fn hidden_label(game: GameRef, mods: &[ModKey]) -> tango_mods::HiddenLabel {
+    let packages: Vec<_> = mods.iter().filter_map(|(name, version)| find(name, version)).collect();
+    packages
+        .iter()
+        .filter(|p| p.manifest.kind == Kind::Patch)
+        .chain(packages.iter().filter(|p| p.manifest.kind == Kind::Mod))
+        .find_map(|p| p.manifest.display.hidden_label)
+        .unwrap_or(match game.region() {
+            tango_gamesupport::Region::JP => tango_mods::HiddenLabel::Japanese,
+            _ => tango_mods::HiddenLabel::Standard,
+        })
+}
+
 /// What the opponent's stack has to match, as Tango's netplay tags:
 /// an `isolated` package is itself at its version, a `group:NAME` one is
 /// the group, and a `vanilla` one is nothing. Two players pair when
@@ -598,5 +617,15 @@ bytes = \"00\"
             Source::from_setting(&config),
             Source::Local(config.mods_path().join("index.json"))
         );
+    }
+
+    #[test]
+    fn the_hidden_label_defaults_to_the_version() {
+        let us_ba = crate::game::find_by_rom_info(b"CRBE", 0).unwrap();
+        let jp_ba = crate::game::find_by_rom_info(b"CRBJ", 1).unwrap();
+        assert_eq!(hidden_label(us_ba, &[]), HiddenLabel::Standard);
+        assert_eq!(hidden_label(jp_ba, &[]), HiddenLabel::Japanese);
+        // A package that doesn't set it leaves the default.
+        assert_eq!(hidden_label(us_ba, &[key("sf3_jp_sound")]), HiddenLabel::Standard);
     }
 }

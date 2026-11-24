@@ -573,3 +573,18 @@ fn diff_turns_rom_edits_into_a_package_that_rebuilds_them() {
     assert_eq!(kinds, ["add", "replace", "edit"]);
     assert!(diff::check(&made, &[pair]).unwrap().is_empty());
 }
+
+#[test]
+fn hidden_label_is_written_as_a_display_setting() {
+    let with = |value: &str| {
+        Manifest::parse(&format!(
+            "format = 1\nkind = \"patch\"\nname = \"p\"\nversion = \"1.0.0\"\ntitle = \"p\"\ngames = [\"{GAME}\"]\n{}\n[display]\nhidden_label = \"{value}\"\n",
+            edit("a.bin", 0, "01")
+        ))
+    };
+    assert_eq!(with("japanese").unwrap().display.hidden_label, Some(HiddenLabel::Japanese));
+    assert_eq!(with("full_width").unwrap().display.hidden_label.unwrap().text(), "Ｈｉｄｄｅｎ");
+    assert_eq!(with("standard").unwrap().display.hidden_label.unwrap().text(), "Hidden");
+    assert!(with("Hidden").is_err());
+    assert_eq!(patch("q", &edit("a.bin", 0, "01")).manifest.display.hidden_label, None);
+}

@@ -119,6 +119,34 @@ pub struct Display {
     /// doesn't.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reload_editor: Option<bool>,
+    /// How live spectating writes "Hidden" where a hidden card's name
+    /// goes, for a package whose cart writes names differently. Left out,
+    /// the version's own: "Hidden" on the US carts, かくれた on the JP ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden_label: Option<HiddenLabel>,
+}
+
+/// `[display] hidden_label`: the letters live spectating writes "Hidden"
+/// in, where a hidden card's name goes.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum HiddenLabel {
+    /// かくれた, as the Japanese carts write it.
+    Japanese,
+    /// Ｈｉｄｄｅｎ, in the Japanese carts' full-width Latin letters.
+    FullWidth,
+    /// Hidden, in plain letters, as the US carts write it.
+    Standard,
+}
+
+impl HiddenLabel {
+    pub fn text(&self) -> &'static str {
+        match self {
+            HiddenLabel::Japanese => "かくれた",
+            HiddenLabel::FullWidth => "Ｈｉｄｄｅｎ",
+            HiddenLabel::Standard => "Hidden",
+        }
+    }
 }
 
 impl Display {
@@ -135,6 +163,8 @@ impl Display {
                 (Some(a), Some(b)) => Some(a || b),
                 (a, b) => a.or(b),
             },
+            // The first one that says wins.
+            hidden_label: self.hidden_label.or(other.hidden_label),
         }
     }
 }
