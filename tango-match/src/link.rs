@@ -202,6 +202,13 @@ pub trait Side {
         Some(scale)
     }
 
+    /// Whether the display renderer has drawn a frame yet (it takes a
+    /// moment to start: until then [`frame_scaled`](Self::frame_scaled)
+    /// is the native picture). The default has none.
+    fn has_display_frame(&mut self) -> bool {
+        false
+    }
+
     /// The picture at native resolution even while a display renderer
     /// draws it (when the console's own picture goes dark): the display
     /// renderer's, cut down to one pixel per native pixel. What a

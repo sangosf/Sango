@@ -339,6 +339,13 @@ impl Playback {
         ok
     }
 
+    /// Whether `seat`'s picture is at its renderer's resolution yet: a
+    /// display renderer just set draws its first frame a moment later
+    /// (compiling its shaders), the native picture meanwhile.
+    pub fn display_ready(&mut self, seat: usize) -> bool {
+        self.display[seat].is_none() || self.link.side(seat).has_display_frame()
+    }
+
     /// `seat`'s display at the display renderer's resolution: `(scale,
     /// pixels)`, see [`Side::frame_scaled`](crate::Side::frame_scaled).
     pub fn frame_scaled(&mut self, seat: usize) -> Option<(u32, Vec<u8>)> {
@@ -746,6 +753,11 @@ impl Replay {
     /// See [`Playback::frame_scaled`].
     pub fn frame_scaled(&self, seat: usize) -> Option<(u32, Vec<u8>)> {
         self.playback.lock().unwrap().frame_scaled(seat)
+    }
+
+    /// See [`Playback::display_ready`].
+    pub fn display_ready(&self, seat: usize) -> bool {
+        self.playback.lock().unwrap().display_ready(seat)
     }
 
     /// See [`Playback::frame_scaled_into`].

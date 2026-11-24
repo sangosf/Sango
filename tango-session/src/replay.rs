@@ -271,6 +271,7 @@ impl ReplaySession {
         let display_renderer = Arc::new(AtomicU32::new(tango_match::DisplayRenderer::default().to_bits()));
         let perspective = Perspective {
             shown_seat: shown_seat.clone(),
+            displayed: Arc::new(AtomicUsize::new(local_player)),
             surfaces: surfaces.clone(),
             swap_perspective: swap_perspective.clone(),
             local_player,
@@ -720,6 +721,7 @@ impl ReplaySession {
     fn blit_snapshot(&self, snap: &NearestSnapshot) -> bool {
         Perspective {
             shown_seat: Arc::new(AtomicUsize::new(snap.local_player)),
+            displayed: self.perspective.displayed.clone(),
             surfaces: self.surfaces.clone(),
             swap_perspective: self.swap_perspective.clone(),
             local_player: snap.local_player,
@@ -815,6 +817,10 @@ struct Perspective {
     /// Mirrors `swap_perspective` as a seat number, for the engine's
     /// audio pull.
     shown_seat: Arc<AtomicUsize>,
+    /// The seat the main screen shows now: after a swap, the one before
+    /// until the newly picked seat's display renderer has drawn (it
+    /// takes a moment to start), so its native picture never shows.
+    displayed: Arc<AtomicUsize>,
     surfaces: Surfaces,
     swap_perspective: Arc<AtomicBool>,
     local_player: usize,
@@ -836,8 +842,7 @@ impl Perspective {
     /// renderer's resolution (switching the renderer first if the host's
     /// choice or the shown seat changed), the other seat native.
     fn publish_live(&self, pb: &mut tango_match::Replay) {
-        let shown = self.shown();
-        self.apply_renderers(pb, shown);
+        let shown = self.settle_shown(pb);
         // Into buffers kept from the frames before: a display renderer's
         // frame is megabytes, too big to allocate every tick.
         let mut spare = self.spare.lock().unwrap();
@@ -852,20 +857,49 @@ impl Perspective {
             .publish_swapped(main.map(|s| (s, &mut *main_buf)), other.map(|s| (s, &mut *other_buf)));
     }
 
-    /// Give each seat the renderer it should draw with now. `true` if
-    /// any changed.
-    fn apply_renderers(&self, pb: &mut tango_match::Replay, shown: usize) -> bool {
+    /// Give each seat its renderer, then pick the seat to show: the one
+    /// picked (the swap) once its picture is at its renderer's
+    /// resolution, the one before until then. The seat the audio
+    /// follows too.
+    fn settle_shown(&self, pb: &mut tango_match::Replay) -> usize {
+        let picked = self.shown();
+        let mut displayed = self.displayed.load(Ordering::Relaxed);
+        self.apply_renderers(pb, picked, displayed);
+        if picked != displayed && pb.display_ready(picked) {
+            log::info!("replay: showing seat {picked} (its display renderer is ready)");
+            displayed = picked;
+            self.displayed.store(displayed, Ordering::Relaxed);
+        }
+        self.shown_seat.store(displayed, Ordering::Relaxed);
+        displayed
+    }
+
+    /// Give each seat the renderer it should draw with now: the host's
+    /// for the seat picked, the seat on screen and (the opponent view)
+    /// the other one, and for a seat that has it already, which keeps
+    /// it (starting a display renderer takes a moment, a swap would
+    /// otherwise start one every time). `true` if any changed.
+    fn apply_renderers(&self, pb: &mut tango_match::Replay, picked: usize, displayed: usize) -> bool {
         let want = self.display_renderer.load(Ordering::Relaxed);
         let native = tango_match::DisplayRenderer::default().to_bits();
-        let mut wanted = [native; 2];
-        wanted[shown] = want;
-        if self.surfaces.pip_visible() {
-            wanted[1 - shown] = want;
-        }
         let mut applied = self.display_applied.lock().unwrap();
+        let wanted: [u32; 2] = std::array::from_fn(|seat| {
+            let had = applied[seat].is_some_and(|bits| bits != native);
+            if seat == picked || seat == displayed || self.surfaces.pip_visible() || had {
+                want
+            } else {
+                native
+            }
+        });
         let mut changed = false;
         for seat in 0..2 {
             if applied[seat] != Some(wanted[seat]) {
+                log::info!(
+                    "replay: seat {seat} renderer {:?} -> {:?} (picked {picked}, shown {displayed}, opponent view {})",
+                    applied[seat].map(tango_match::DisplayRenderer::from_bits),
+                    tango_match::DisplayRenderer::from_bits(wanted[seat]),
+                    self.surfaces.pip_visible()
+                );
                 pb.set_display_renderer(
                     seat,
                     tango_match::DisplayRenderer::from_bits(wanted[seat]),
@@ -888,8 +922,9 @@ impl Perspective {
     fn redraw_paused(&self, playback: &SharedPlayback) -> bool {
         let Ok(mut guard) = playback.try_lock() else { return false };
         let Some(pb) = guard.as_mut() else { return false };
-        let shown = self.shown();
-        self.apply_renderers(pb, shown);
+        let picked = self.shown();
+        let displayed = self.displayed.load(Ordering::Relaxed);
+        self.apply_renderers(pb, picked, displayed);
         if !pb.redraw() {
             return false;
         }

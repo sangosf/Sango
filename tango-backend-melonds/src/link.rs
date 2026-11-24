@@ -516,6 +516,10 @@ impl tango_match::Side for DsSide<'_> {
         self.frame().map(|f| (1, f))
     }
 
+    fn has_display_frame(&mut self) -> bool {
+        self.0.console().display_frame().is_some()
+    }
+
     fn frame_scaled_into(&mut self, out: &mut Vec<u8>) -> Option<u32> {
         if self.1 == Screens::BOTH {
             if let Some((w, _, pixels)) = self.0.console().display_frame() {
