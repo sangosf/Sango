@@ -335,18 +335,24 @@ impl App {
             }
         };
         let available = follow.feed.available.load(std::sync::atomic::Ordering::Relaxed);
-        // The watch asked for a snapshot of now when it joined.
-        let asked_at = *follow.fresh_asked_at.get_or_insert_with(std::time::Instant::now);
-        let fresh_due = follow.fresh_waiting && asked_at.elapsed() < FRESH_WAIT;
         let mut now_caught_up = caught_up;
         let mut request = false;
         let mut request_fresh = false;
+        // Booted: now a snapshot of now to start from (asked at the
+        // join, it would be as old as the boot took, ~3 s).
+        if follow.fresh_asked_at.is_none() {
+            log::info!("spectate: booted at {cur} of {edge}; asking for a snapshot of now");
+            request_fresh = true;
+            follow.fresh_waiting = true;
+        }
+        let asked_at = *follow.fresh_asked_at.get_or_insert_with(std::time::Instant::now);
+        let fresh_due = follow.fresh_waiting && asked_at.elapsed() < FRESH_WAIT;
         if !caught_up {
             // A new viewer: start from the snapshot the join asked for;
             // with none to be had in time, walk up from the start.
             if let Some((frame, bytes)) = snapshot {
                 if replay.jump_to_raw_state(bytes, frame) {
-                    log::info!("spectate: joined at frame {frame} ({} behind)", edge - frame);
+                    log::info!("spectate: joined at frame {frame} ({} behind, {:.1?} after asking)", edge - frame, asked_at.elapsed());
                     now_caught_up = true;
                     follow.fresh_waiting = false;
                 }

@@ -326,20 +326,26 @@ async fn session(
                             started_at_ms: j.started_at_ms,
                             has_snapshot: j.has_snapshot,
                         };
+                        let rejoined = *joined_once;
                         if !*joined_once {
                             sink.joined(&joined);
                             *joined_once = true;
                         }
                         *status.joined.lock().unwrap() = Some(joined);
                         status.set(WatchState::Watching);
-                        // A snapshot of now to start from (players' Sangos
-                        // make one when asked; the relay hands a recent
-                        // one at once).
-                        if let Err(e) = ws
-                            .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: true })))
-                            .await
-                        {
-                            return Outcome::Lost(format!("send: {e}"));
+                        // Back after a lost connection: a snapshot of now
+                        // to go on from (players' Sangos make one when
+                        // asked; the relay hands a recent one at once). A
+                        // first join asks once its player has booted
+                        // ([`Watch::request_fresh_snapshot`]), or the
+                        // snapshot would be as old as the boot is long.
+                        if rejoined {
+                            if let Err(e) = ws
+                                .send(encode(proto::to_server::Which::RequestSnapshot(proto::to_server::RequestSnapshot { fresh: true })))
+                                .await
+                            {
+                                return Outcome::Lost(format!("send: {e}"));
+                            }
                         }
                     }
                     Some(Which::SnapshotAvailable(a)) => sink.snapshot_available(a.frame),
