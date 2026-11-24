@@ -57,6 +57,11 @@ struct Addrs {
     model_draw: u32,
     /// Player objects, by slot (pointers).
     players: u32,
+    /// HUD object: the current card's ID at +0x798 (u16).
+    hud: u32,
+    /// `gBattleCards`: 16 bytes per card from ID 1, class in byte 0's
+    /// low 2 bits (0/1 Standard, 2 Mega, 3 Giga).
+    cards: u32,
 }
 
 const US_RJ: Addrs = Addrs {
@@ -68,6 +73,8 @@ const US_RJ: Addrs = Addrs {
     handles: 0x0219604c,
     model_draw: 0x01ffa81c,
     players: 0x0219_5ef4,
+    hud: 0x021909d0,
+    cards: 0x020d18e4,
 };
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
@@ -78,6 +85,8 @@ const US_BA: Addrs = Addrs {
     handles: 0x0219602c,
     model_draw: 0x01ffa81c,
     players: 0x0219_5ed4,
+    hud: 0x021909b0,
+    cards: 0x020d18cc,
 };
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
@@ -88,6 +97,8 @@ const JP_RJ: Addrs = Addrs {
     handles: 0x0218f93c,
     model_draw: 0x01ffa7dc,
     players: 0x0218_f7e4,
+    hud: 0x0218a2e8,
+    cards: 0x020ca93c,
 };
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
@@ -98,6 +109,8 @@ const JP_BA: Addrs = Addrs {
     handles: 0x0218f8fc,
     model_draw: 0x01ffa7dc,
     players: 0x0218_f7a4,
+    hud: 0x0218a2a8,
+    cards: 0x020ca924,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -292,10 +305,60 @@ const SQUARES_END_X: usize = 77;
 const BAR_ROWS: std::ops::Range<usize> = 168..192;
 /// The current card's picture (20x15). The class squares count the
 /// cards behind it, so with only the count shown it stands as a blank
-/// card: a box in the bar's own colours (its top lines' and border's).
+/// card of its class (white while the class is hidden): the project
+/// owner's own art, in the class squares' colours.
 const PICTURE: Rect = Rect { x: 81, y: 173, w: 20, h: 15 };
-const BLANK_CARD_FILL: (usize, usize) = (9, 171);
-const BLANK_CARD_EDGE: (usize, usize) = (5, 168);
+const BLANK_CARDS: [&[u8]; 4] = [
+    include_bytes!("../assets/blank_card_standard.png"),
+    include_bytes!("../assets/blank_card_mega.png"),
+    include_bytes!("../assets/blank_card_giga.png"),
+    include_bytes!("../assets/blank_card_white.png"),
+];
+const WHITE: usize = 3;
+/// A class square while the class is hidden (the game has no white
+/// one): the project owner's art, over each square shown.
+const WHITE_SQUARE: &[u8] = include_bytes!("../assets/class_square_white.png");
+/// The class squares, 13x11, right to left from x 60 (13 apart) at
+/// y 172, one per card behind the current one.
+const SQUARE_W: usize = 13;
+const SQUARE_H: usize = 11;
+const SQUARES_RIGHT_X: usize = 60;
+const SQUARES_Y: usize = 172;
+const MAX_SQUARES: usize = 5;
+/// The bar's inside colour on an ordinary frame; a screen flash or fade
+/// moves it, and the blank card is moved the same way.
+const BAR_COLOUR: [u8; 3] = [56, 56, 89];
+const HUD_CURRENT_CARD: u32 = 0x798;
+const FIRST_SPECIAL_CARD: u32 = 0x500;
+
+fn decode(png: &[u8]) -> Vec<u8> {
+    image::load_from_memory(png).unwrap().to_rgba8().into_raw()
+}
+
+/// The blank cards, decoded (native RGBA8, 20x15), by class, then white.
+fn blank_cards() -> &'static [Vec<u8>; 4] {
+    static CARDS: std::sync::OnceLock<[Vec<u8>; 4]> = std::sync::OnceLock::new();
+    CARDS.get_or_init(|| BLANK_CARDS.map(decode))
+}
+
+fn white_square() -> &'static [u8] {
+    static SQUARE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    SQUARE.get_or_init(|| decode(WHITE_SQUARE))
+}
+
+/// The current card's class (0 Standard, 1 Mega, 2 Giga), from the
+/// game's card table.
+fn current_card_class(nds: &mut Nds, a: &Addrs) -> usize {
+    let id = nds.read16(a.hud + HUD_CURRENT_CARD) as u32;
+    if id == 0 || id >= FIRST_SPECIAL_CARD {
+        return 0;
+    }
+    match nds.read8(a.cards + (id - 1) * 16) & 3 {
+        2 => 1,
+        3 => 2,
+        _ => 0,
+    }
+}
 /// The Noise number in the top-right box (up to "999.9", the % sign
 /// right of it stays): covered with the box's own colour, taken per row
 /// just left of it, so the box keeps its colour. From row 2: row 1 is
@@ -331,6 +394,8 @@ struct Console {
     shown_bar: Option<(usize, Vec<u8>)>,
     /// Ticks seen, for the banner's blink.
     tick: u64,
+    /// The current card's class (0 Standard, 1 Mega, 2 Giga).
+    card_class: usize,
     /// The banner as it last looked lit and unlit before OK (native
     /// RGBA8), and a tick it turned lit or unlit at, to keep it blinking
     /// in its own step on the frozen top screen: on OK it would start
@@ -432,10 +497,17 @@ fn pixel(frame: &[u8], scale: usize, (x, y): (usize, usize)) -> Option<[u8; 4]> 
 /// Fill the card bar's inside (native x `xs` of it) with its own
 /// colour, read from the frame, if the bar is on screen. A screen flash
 /// changes the colour read with the rest, so the cover flashes too.
+/// Whether the card bar is on screen (its inside's colour where it
+/// should be, and not on its border).
+fn bar_on_screen(frame: &[u8], scale: usize) -> bool {
+    let Some(colour) = pixel(frame, scale, BAR_SAMPLE) else { return false };
+    BAR_CHECKS.iter().all(|&p| pixel(frame, scale, p) == Some(colour)) && pixel(frame, scale, BAR_BORDER) != Some(colour)
+}
+
 /// Returns the bar's inside colour if the bar is on screen.
 fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>) -> Option<[u8; 4]> {
     let colour = pixel(frame, scale, BAR_SAMPLE)?;
-    if BAR_CHECKS.iter().any(|&p| pixel(frame, scale, p) != Some(colour)) || pixel(frame, scale, BAR_BORDER) == Some(colour) {
+    if !bar_on_screen(frame, scale) {
         return None;
     }
     let stride = 512 * scale * 4;
@@ -456,14 +528,31 @@ fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>
     Some(colour)
 }
 
-/// A blank card at the picture's place: `fill` inside a 1-pixel `edge`.
-fn blank_card(frame: &mut [u8], scale: usize, fill: [u8; 4], edge: [u8; 4]) {
+/// `art` (native RGBA8, `r` sized) at `r` over the bar (its see-through
+/// pixels stay), lightened or darkened as the bar's colour `bar` is from
+/// its ordinary one (a flash or fade).
+fn draw_art(frame: &mut [u8], scale: usize, r: Rect, art: &[u8], bar: [u8; 4]) {
     let stride = 512 * scale * 4;
-    let r = PICTURE;
+    // How far the bar has gone toward white (> 0) or black (< 0).
+    let shift = (0..3)
+        .map(|i| {
+            let (now, was) = (bar[i] as f32, BAR_COLOUR[i] as f32);
+            if now >= was { (now - was) / (255.0 - was) } else { now / was - 1.0 }
+        })
+        .sum::<f32>()
+        / 3.0;
+    let tint = |v: u8| -> u8 {
+        let v = v as f32;
+        (if shift >= 0.0 { v + (255.0 - v) * shift } else { v * (1.0 + shift) }).round().clamp(0.0, 255.0) as u8
+    };
     for y in r.y..r.y + r.h {
         for x in r.x..r.x + r.w {
-            let border = y == r.y || y == r.y + r.h - 1 || x == r.x || x == r.x + r.w - 1;
-            let c = if border { edge } else { fill };
+            let at = ((y - r.y) * r.w + (x - r.x)) * 4;
+            let p = &art[at..at + 4];
+            if p[3] == 0 {
+                continue;
+            }
+            let c = [tint(p[0]), tint(p[1]), tint(p[2]), 0xff];
             for sy in y * scale..(y + 1) * scale {
                 for sx in x * scale..(x + 1) * scale {
                     let at = sy * stride + sx * 4;
@@ -499,6 +588,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
             c.in_custom = in_custom;
+            c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
             // Latched from OK until the screen closes.
             c.done = in_custom && (c.done || done);
             c.tick += 1;
@@ -595,11 +685,10 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                         (PICTURE.y..PICTURE.y + PICTURE.h)
                             .any(|y| (PICTURE.x..PICTURE.x + PICTURE.w).any(|x| pixel(frame, scale, (x, y)) != Some(bar)))
                     });
-                let fill = pixel(frame, scale, BLANK_CARD_FILL);
-                let edge = pixel(frame, scale, BLANK_CARD_EDGE);
-                if cover_bar(frame, scale, SQUARES_END_X + 1..=W).is_some() && up {
-                    if let (Some(fill), Some(edge)) = (fill, edge) {
-                        blank_card(frame, scale, fill, edge);
+                let class = if h.hides(seat, item::CARD_CLASS) { WHITE } else { c.card_class };
+                if let Some(bar) = cover_bar(frame, scale, SQUARES_END_X + 1..=W) {
+                    if up {
+                        draw_art(frame, scale, PICTURE, &blank_cards()[class], bar);
                     }
                 }
             }
@@ -607,6 +696,18 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 cover_bar(frame, scale, 0..=SQUARES_END_X);
             }
             (false, false) => {}
+        }
+        // The class hidden, the count shown: white squares over the ones
+        // shown (under them, Standard's frame, from the trap).
+        if h.hides(seat, item::CARD_CLASS) && !h.hides(seat, item::HAND_COUNT) && bar_on_screen(frame, scale) {
+            if let Some(bar) = pixel(frame, scale, BAR_SAMPLE) {
+                for k in 0..MAX_SQUARES {
+                    let r = Rect { x: SQUARES_RIGHT_X - SQUARE_W * k, y: SQUARES_Y, w: SQUARE_W, h: SQUARE_H };
+                    if pixel(frame, scale, (r.x + SQUARE_W / 2, r.y + SQUARE_H / 2)) != Some(bar) {
+                        draw_art(frame, scale, r, white_square(), bar);
+                    }
+                }
+            }
         }
         c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
     }

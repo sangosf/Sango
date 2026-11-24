@@ -21,6 +21,8 @@ tango-gamesupport-common-dataview = { path = "../tango-gamesupport-common-datavi
 tango-match = { path = "../tango-match" }
 tango-backend-melonds = { path = "../tango-backend-melonds" }
 log.workspace = true
+# The blank cards (the project owner's art) are PNGs.
+image = { workspace = true, features = ["png"] }
 
 tango-gamesupport-sf3-ui = { path = "../tango-gamesupport-sf3-ui", optional = true }
 
