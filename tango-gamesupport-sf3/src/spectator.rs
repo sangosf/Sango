@@ -300,6 +300,13 @@ const BAR_INSIDE: [(usize, usize, usize); 18] = [
     (188, 71, 108),
     (189, 72, 107),
 ];
+/// The bar's top border rows (168..171), each one colour across: a
+/// name's marks above its letters (a JP name's dakuten) reach into them.
+const BAR_BORDER_ROWS: std::ops::Range<usize> = 168..172;
+const BAR_BORDER_FROM_X: usize = 10;
+const BAR_BORDER_TO_X: usize = 248;
+/// Where each border row's colour is read: never drawn over.
+const BAR_BORDER_SAMPLE_X: usize = 12;
 /// Where the inside's colour is read: never drawn over.
 const BAR_SAMPLE: (usize, usize) = (5, 179);
 /// The bar is on screen when the inside's colour is also at its right
@@ -585,6 +592,22 @@ fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>
         return None;
     }
     let stride = 512 * scale * 4;
+    // The border rows above, in their own colours.
+    for y in BAR_BORDER_ROWS {
+        let (x0, x1) = (BAR_BORDER_FROM_X.max(*xs.start()), BAR_BORDER_TO_X.min(*xs.end()));
+        let Some(row) = pixel(frame, scale, (BAR_BORDER_SAMPLE_X, y)) else { continue };
+        if x1 < x0 {
+            continue;
+        }
+        for sy in y * scale..(y + 1) * scale {
+            for sx in x0 * scale..(x1 + 1) * scale {
+                let at = sy * stride + sx * 4;
+                if at + 4 <= frame.len() {
+                    frame[at..at + 4].copy_from_slice(&row);
+                }
+            }
+        }
+    }
     for &(y, x0, x1) in &BAR_INSIDE {
         let (x0, x1) = (x0.max(*xs.start()), x1.min(*xs.end()));
         if x1 < x0 {
