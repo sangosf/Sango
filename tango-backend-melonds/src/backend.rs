@@ -40,8 +40,9 @@ pub trait GameSupport: Sync {
     /// [`Link::spectator`] keeps from viewers that the walk's traps
     /// don't (frame edits: [`Link::set_display_filter`]). Display and
     /// sound only. The default hides nothing.
-    fn spectate(&self, link: &mut Link) {
-        let _ = link;
+    /// `roms`: each console's cart image, as it runs.
+    fn spectate(&self, link: &mut Link, roms: [&[u8]; 2]) {
+        let _ = (link, roms);
     }
 
     /// Walk a booted pair into the game's link battle. The walk must be
@@ -329,7 +330,7 @@ impl tango_match::ReplayBoot for Boot {
             Some(cancel),
         )?;
         if link.spectator().is_some() {
-            self.support.spectate(&mut link);
+            self.support.spectate(&mut link, [&self.roms[0], &self.roms[1]]);
         }
         // Session tick numbering starts after the walk, observed or
         // not (the walk drives the pair through the seam's tick, so it

@@ -129,6 +129,17 @@ pub fn build_live_playback(
 ) -> anyhow::Result<Launch> {
     let replay = tango_replay::Replay::decode(header)?;
     let resolved = scanners.resolve_replay(crate::library::storage(), config, &replay.metadata)?;
+    // What stands where each player's hidden card name would: their
+    // packages' pick, else their version's.
+    for (player, game) in resolved.games.iter().enumerate() {
+        let mods: Vec<tango_library::mods::ModKey> = replay
+            .metadata
+            .side(player as u8)
+            .and_then(|s| s.game_info.as_ref())
+            .map(|gi| gi.mods.iter().filter_map(|m| Some((m.name.clone(), m.version.parse().ok()?))).collect())
+            .unwrap_or_default();
+        hiding.set_label(player, tango_library::mods::hidden_label(*game, &mods).text());
+    }
     let (session, workers, audio) = replay::ReplaySession::new_live(
         resolved.games,
         resolved.roms,

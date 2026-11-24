@@ -180,9 +180,12 @@ impl tango_backend_melonds::GameSupport for Pvp {
 
     /// A live match viewer's pair: the frame edits that hide what the
     /// traps the walk installed can't (see `crate::spectator`).
-    fn spectate(&self, link: &mut Link) {
+    fn spectate(&self, link: &mut Link, roms: [&[u8]; 2]) {
         if let Some(hiding) = link.spectator() {
-            link.set_display_filter(Some(std::sync::Arc::new(crate::spectator::Filter::new(hiding))));
+            // Each console's "Hidden": its player's packages' label
+            // (the viewer sets it), else its cart's own.
+            let names = [0, 1].map(|seat| crate::spectator::NameSource::from_rom(roms[seat], hiding.label(seat)));
+            link.set_display_filter(Some(std::sync::Arc::new(crate::spectator::Filter::new(hiding, names))));
         }
     }
 

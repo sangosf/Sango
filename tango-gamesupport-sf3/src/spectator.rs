@@ -344,27 +344,79 @@ const MAX_SQUARES: usize = 5;
 /// moves it, and the blank card is moved the same way.
 const BAR_COLOUR: [u8; 3] = [56, 56, 89];
 const HUD_CURRENT_CARD: u32 = 0x798;
-/// What stands where the card's name would, with the cards hidden: in
-/// the game's own font and colours, read from the game as it runs.
-const HIDDEN_TEXT: &str = "Hidden";
+/// What stands where the card's name would with the cards hidden, in
+/// the game's own name font and colours, read from the cart as it runs:
+/// the label the player's packages pick (`tango_library::mods::
+/// hidden_label`: かくれた, Ｈｉｄｄｅｎ in the JP carts' full-width
+/// letters, or Hidden in the US carts' own), else by the cart: a US
+/// cart's Hidden, a JP cart's かくれた, or Ｈｉｄｄｅｎ with an English
+/// translation's font ([`TRANSLATION_FONT`]).
+fn default_label(japanese: bool, translated: bool) -> &'static str {
+    match (japanese, translated) {
+        (false, _) => "Hidden",
+        (true, true) => "Ｈｉｄｄｅｎ",
+        (true, false) => "かくれた",
+    }
+}
+
+/// An English translation's bold name font (the JP carts' Chinese English
+/// translation adds it): u32 count, u32 bitmaps' offset, then per glyph
+/// u16 code and u16 width, then 64-byte bitmaps as the game's own. The
+/// game loads its glyphs as names need them, so the cart's file, not
+/// the game's memory, has every letter.
+const TRANSLATION_FONT: &str = "/datbin/jpn/font8_16_bold.bin";
+
+/// One console's "Hidden": its codes and, from a translation's font
+/// file, their glyphs (else read from the game's memory as it runs).
+#[derive(Clone, Default)]
+pub struct NameSource {
+    codes: Vec<u32>,
+    glyphs: Option<Vec<[u8; GLYPH_BYTES]>>,
+}
+
+impl NameSource {
+    /// From the console's cart: `label`, or the cart's default.
+    pub fn from_rom(rom: &[u8], label: Option<&str>) -> Self {
+        let japanese = rom.get(0xf) == Some(&b'J');
+        let cart = tango_gamesupport_common_dataview::nds::Cart::new(rom.to_vec());
+        let font = cart.file(TRANSLATION_FONT);
+        let translated = font.len() >= 8;
+        let codes: Vec<u32> = label.unwrap_or(default_label(japanese, translated)).chars().map(|c| c as u32).collect();
+        let glyphs = if translated { font_file_glyphs(font, &codes) } else { None };
+        Self { codes, glyphs }
+    }
+}
+
+/// `codes`' glyphs from a translation's font file; `None` if one is
+/// missing.
+fn font_file_glyphs(font: &[u8], codes: &[u32]) -> Option<Vec<[u8; GLYPH_BYTES]>> {
+    let u32_at = |at: usize| font.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let (count, bitmaps) = (u32_at(0)?, u32_at(4)?);
+    codes
+        .iter()
+        .map(|&code| {
+            let g = (0..count).find(|&g| font.get(8 + 4 * g..10 + 4 * g) == Some(&(code as u16).to_le_bytes()[..]))?;
+            font.get(bitmaps + GLYPH_BYTES * g..bitmaps + GLYPH_BYTES * (g + 1)).map(|b| b.try_into().unwrap())
+        })
+        .collect()
+}
+
 /// The name: 8x16 cells from (112, 168), 8 px apart.
 const NAME_X: usize = 112;
 const NAME_Y: usize = 168;
 const GLYPH_W: usize = 8;
 const GLYPH_H: usize = 16;
+/// A glyph's 4bpp bitmap (low nibble the left pixel).
+const GLYPH_BYTES: usize = GLYPH_W * GLYPH_H / 2;
 /// Its glyph values: 1 fill, 2 shadow, the colours of that index in
 /// the top screen's BG palette 14 (measured: the name's colours on
 /// screen are those; palette 0 is close but not the same).
 const NAME_PALETTE: u32 = 0x0500_0000 + 14 * 32;
 
-/// "Hidden" drawn in the game's name font (native RGBA8, see-through
-/// where the font is), or `None` if the font can't be read.
-fn hidden_text(nds: &mut Nds, a: &Addrs) -> Option<Vec<u8>> {
-    let count = nds.read16(a.font + 2) as u32;
-    let table = nds.read32(a.font + 4);
-    if nds.read8(a.font) as usize != GLYPH_W || nds.read8(a.font + 1) as usize != GLYPH_H || !in_ram(table) || count > 0x1000 {
-        return None;
-    }
+/// The text drawn in the game's name font (native RGBA8, see-through
+/// where the font is, a cell per code), or `None` if a glyph can't be
+/// had.
+fn hidden_text(nds: &mut Nds, a: &Addrs, source: &NameSource) -> Option<Vec<u8>> {
     // BGR555 -> the frame's colour (5 bits to the screen's 6, then 8).
     let colour = |nds: &mut Nds, index: u32| {
         let c = nds.read16(NAME_PALETTE + 2 * index);
@@ -375,21 +427,34 @@ fn hidden_text(nds: &mut Nds, a: &Addrs) -> Option<Vec<u8>> {
         [expand(c), expand(c >> 5), expand(c >> 10), 0xff]
     };
     let ink = [colour(nds, 1), colour(nds, 2)];
-    let w = GLYPH_W * HIDDEN_TEXT.len();
+    let glyphs = match &source.glyphs {
+        Some(glyphs) => glyphs.clone(),
+        None => {
+            // The game's font in memory (8x16; a table of u16 code, u8
+            // width, u8 0, u32 bitmap).
+            let count = nds.read16(a.font + 2) as u32;
+            let table = nds.read32(a.font + 4);
+            if nds.read8(a.font) as usize != GLYPH_W || nds.read8(a.font + 1) as usize != GLYPH_H || !in_ram(table) || count > 0x1000 {
+                return None;
+            }
+            let mut glyphs = Vec::new();
+            for &code in &source.codes {
+                let bitmap = (0..count)
+                    .find(|&g| nds.read16(table + 8 * g) as u32 == code)
+                    .map(|g| nds.read32(table + 8 * g + 4))
+                    .filter(|&b| in_ram(b))?;
+                let glyph: [u8; GLYPH_BYTES] = std::array::from_fn(|i| nds.read8(bitmap + i as u32));
+                glyphs.push(glyph);
+            }
+            glyphs
+        }
+    };
+    let w = GLYPH_W * glyphs.len();
     let mut out = vec![0u8; w * GLYPH_H * 4];
-    for (i, ch) in HIDDEN_TEXT.bytes().enumerate() {
-        // The names' own letters: the ASCII codes (US); the full-width
-        // ones (0xff00 + ASCII - 0x20) look slightly different, and are
-        // all a JP cart has of Latin letters, only those its names use
-        // (no 'H': then nothing is drawn).
-        let bitmap = [ch as u32, 0xff00 + (ch as u32 - 0x20)]
-            .into_iter()
-            .find_map(|code| (0..count).find(|&g| nds.read16(table + 8 * g) as u32 == code))
-            .map(|g| nds.read32(table + 8 * g + 4))
-            .filter(|&b| in_ram(b))?;
+    for (i, glyph) in glyphs.iter().enumerate() {
         for y in 0..GLYPH_H {
             for x in 0..GLYPH_W {
-                let byte = nds.read8(bitmap + (y * GLYPH_W / 2 + x / 2) as u32);
+                let byte = glyph[y * GLYPH_W / 2 + x / 2];
                 let v = if x % 2 == 0 { byte & 0xf } else { byte >> 4 };
                 if v == 1 || v == 2 {
                     let at = (y * w + i * GLYPH_W + x) * 4;
@@ -489,13 +554,16 @@ fn banner_lit(crop: &[u8]) -> bool {
 /// The viewer's frame edits (see the module doc).
 pub struct Filter {
     hiding: Arc<Hiding>,
+    names: [NameSource; 2],
     consoles: Mutex<[Console; 2]>,
 }
 
 impl Filter {
-    pub fn new(hiding: Arc<Hiding>) -> Self {
+    /// `names`: each console's "Hidden" ([`NameSource::from_rom`]).
+    pub fn new(hiding: Arc<Hiding>, names: [NameSource; 2]) -> Self {
         Self {
             hiding,
+            names,
             consoles: Mutex::new(Default::default()),
         }
     }
@@ -573,7 +641,7 @@ fn pixel(frame: &[u8], scale: usize, (x, y): (usize, usize)) -> Option<[u8; 4]> 
 /// "Hidden" where the card's name goes.
 fn draw_hidden(frame: &mut [u8], scale: usize, text: Option<&[u8]>, bar: [u8; 4]) {
     if let Some(text) = text {
-        let r = Rect { x: NAME_X, y: NAME_Y, w: GLYPH_W * HIDDEN_TEXT.len(), h: GLYPH_H };
+        let r = Rect { x: NAME_X, y: NAME_Y, w: text.len() / 4 / GLYPH_H, h: GLYPH_H };
         draw_art(frame, scale, r, text, bar);
     }
 }
@@ -689,7 +757,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             // Not every cart's font has the letters (see `hidden_text`):
             // look again now and then, not every tick.
             if c.fighting && c.hidden_text.is_none() && c.tick % 60 == 0 {
-                c.hidden_text = hidden_text(nds, a);
+                c.hidden_text = hidden_text(nds, a, &self.names[seat]);
             }
             // Latched from OK until the screen closes.
             c.done = in_custom && (c.done || done);

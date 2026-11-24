@@ -40,17 +40,30 @@ pub const EVERYTHING: u32 = 0x1ff;
 #[derive(Debug)]
 pub struct Hiding {
     shown: [AtomicU32; 2],
+    /// Per player, what stands where a hidden card's name would (set
+    /// once from their packages; unset, the game's support picks).
+    labels: [std::sync::OnceLock<String>; 2],
 }
 
 impl Hiding {
     pub fn new(shown: [u32; 2]) -> Self {
         Self {
             shown: shown.map(|s| AtomicU32::new(normalize(s))),
+            labels: Default::default(),
         }
     }
 
     pub fn set(&self, player: usize, shown: u32) {
         self.shown[player.min(1)].store(normalize(shown), Ordering::Relaxed);
+    }
+
+    /// What stands where `player`'s hidden card's name would (once).
+    pub fn set_label(&self, player: usize, label: &str) {
+        let _ = self.labels[player.min(1)].set(label.to_owned());
+    }
+
+    pub fn label(&self, player: usize) -> Option<&str> {
+        self.labels[player.min(1)].get().map(String::as_str)
     }
 
     /// What a viewer is shown of `player`'s screens.
