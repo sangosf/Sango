@@ -283,6 +283,12 @@ const BAR_BORDER: (usize, usize) = (4, 179);
 /// The class squares' part of the bar ends here; the card's picture,
 /// name and damage start right of it (x 81).
 const SQUARES_END_X: usize = 77;
+/// The current card's picture (20x15). The class squares count the
+/// cards behind it, so with only the count shown it stands as a blank
+/// card: a box in the bar's own colours (its top lines' and border's).
+const PICTURE: Rect = Rect { x: 81, y: 173, w: 20, h: 15 };
+const BLANK_CARD_FILL: (usize, usize) = (9, 171);
+const BLANK_CARD_EDGE: (usize, usize) = (5, 168);
 /// The Noise number in the top-right box (up to "999.9", the % sign
 /// right of it stays): covered with the box's own colour, taken per row
 /// just left of it, so the box keeps its colour. From row 2: row 1 is
@@ -400,10 +406,11 @@ fn pixel(frame: &[u8], scale: usize, (x, y): (usize, usize)) -> Option<[u8; 4]> 
 /// Fill the card bar's inside (native x `xs` of it) with its own
 /// colour, read from the frame, if the bar is on screen. A screen flash
 /// changes the colour read with the rest, so the cover flashes too.
-fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>) {
-    let Some(colour) = pixel(frame, scale, BAR_SAMPLE) else { return };
+/// Returns the bar's inside colour if the bar is on screen.
+fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>) -> Option<[u8; 4]> {
+    let colour = pixel(frame, scale, BAR_SAMPLE)?;
     if BAR_CHECKS.iter().any(|&p| pixel(frame, scale, p) != Some(colour)) || pixel(frame, scale, BAR_BORDER) == Some(colour) {
-        return;
+        return None;
     }
     let stride = 512 * scale * 4;
     for &(y, x0, x1) in &BAR_INSIDE {
@@ -416,6 +423,27 @@ fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>
                 let at = sy * stride + sx * 4;
                 if at + 4 <= frame.len() {
                     frame[at..at + 4].copy_from_slice(&colour);
+                }
+            }
+        }
+    }
+    Some(colour)
+}
+
+/// A blank card at the picture's place: `fill` inside a 1-pixel `edge`.
+fn blank_card(frame: &mut [u8], scale: usize, fill: [u8; 4], edge: [u8; 4]) {
+    let stride = 512 * scale * 4;
+    let r = PICTURE;
+    for y in r.y..r.y + r.h {
+        for x in r.x..r.x + r.w {
+            let border = y == r.y || y == r.y + r.h - 1 || x == r.x || x == r.x + r.w - 1;
+            let c = if border { edge } else { fill };
+            for sy in y * scale..(y + 1) * scale {
+                for sx in x * scale..(x + 1) * scale {
+                    let at = sy * stride + sx * 4;
+                    if at + 4 <= frame.len() {
+                        frame[at..at + 4].copy_from_slice(&c);
+                    }
                 }
             }
         }
@@ -495,9 +523,26 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         // The bar's inside in its own colour, as it looks with no card:
         // the class squares' part for the count, the rest for the cards.
         match (h.hides(seat, item::HAND), h.hides(seat, item::HAND_COUNT)) {
-            (true, true) => cover_bar(frame, scale, 0..=W),
-            (true, false) => cover_bar(frame, scale, SQUARES_END_X + 1..=W),
-            (false, true) => cover_bar(frame, scale, 0..=SQUARES_END_X),
+            (true, true) => {
+                cover_bar(frame, scale, 0..=W);
+            }
+            (true, false) => {
+                // A card up now? Then a blank one in its place.
+                let up = pixel(frame, scale, BAR_SAMPLE).is_some_and(|bar| {
+                        (PICTURE.y..PICTURE.y + PICTURE.h)
+                            .any(|y| (PICTURE.x..PICTURE.x + PICTURE.w).any(|x| pixel(frame, scale, (x, y)) != Some(bar)))
+                    });
+                let fill = pixel(frame, scale, BLANK_CARD_FILL);
+                let edge = pixel(frame, scale, BLANK_CARD_EDGE);
+                if cover_bar(frame, scale, SQUARES_END_X + 1..=W).is_some() && up {
+                    if let (Some(fill), Some(edge)) = (fill, edge) {
+                        blank_card(frame, scale, fill, edge);
+                    }
+                }
+            }
+            (false, true) => {
+                cover_bar(frame, scale, 0..=SQUARES_END_X);
+            }
             (false, false) => {}
         }
     }
