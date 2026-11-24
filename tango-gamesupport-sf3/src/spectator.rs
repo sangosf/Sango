@@ -371,10 +371,13 @@ fn hidden_text(nds: &mut Nds, a: &Addrs) -> Option<Vec<u8>> {
     let w = GLYPH_W * HIDDEN_TEXT.len();
     let mut out = vec![0u8; w * GLYPH_H * 4];
     for (i, ch) in HIDDEN_TEXT.bytes().enumerate() {
-        // Full-width ASCII codes: 0xff00 + (ASCII - 0x20).
-        let code = 0xff00 + (ch as u32 - 0x20);
-        let bitmap = (0..count)
-            .find(|&g| nds.read16(table + 8 * g) as u32 == code)
+        // The names' own letters: the ASCII codes (US); the full-width
+        // ones (0xff00 + ASCII - 0x20) look slightly different, and are
+        // all a JP cart has of Latin letters, only those its names use
+        // (no 'H': then nothing is drawn).
+        let bitmap = [ch as u32, 0xff00 + (ch as u32 - 0x20)]
+            .into_iter()
+            .find_map(|code| (0..count).find(|&g| nds.read16(table + 8 * g) as u32 == code))
             .map(|g| nds.read32(table + 8 * g + 4))
             .filter(|&b| in_ram(b))?;
         for y in 0..GLYPH_H {
@@ -660,7 +663,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
             c.in_custom = in_custom;
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
-            if c.fighting && c.hidden_text.is_none() {
+            // Not every cart's font has the letters (see `hidden_text`):
+            // look again now and then, not every tick.
+            if c.fighting && c.hidden_text.is_none() && c.tick % 60 == 0 {
                 c.hidden_text = hidden_text(nds, a);
             }
             // Latched from OK until the screen closes.

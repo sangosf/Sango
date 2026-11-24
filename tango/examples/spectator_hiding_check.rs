@@ -40,8 +40,8 @@ fn words(code: &[u8]) -> Vec<u32> {
 /// The ROM with the mods P1's side of the recording ran (both sides
 /// run the same game here): the built-in ones, and those in Sango's mods
 /// folder (`%APPDATA%/Sango/mods`).
-fn with_mods(clean: Vec<u8>, rom_dir: &std::path::Path, replay: &tango_replay::Replay, game: &'static tango_gamesupport::Game) -> Vec<u8> {
-    let gi = replay.metadata.side(0).and_then(|s| s.game_info.as_ref()).unwrap();
+fn with_mods(clean: Vec<u8>, rom_dir: &std::path::Path, replay: &tango_replay::Replay, side: u8, game: &'static tango_gamesupport::Game) -> Vec<u8> {
+    let gi = replay.metadata.side(side).and_then(|s| s.game_info.as_ref()).unwrap();
     if gi.mods.is_empty() {
         return clean;
     }
@@ -94,18 +94,19 @@ fn main() {
         let gi = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()).unwrap();
         println!("P{} plays {} variant {} (patch {:?}, mods {:?})", p + 1, gi.rom_family, gi.rom_variant, gi.patch, gi.mods.iter().map(|m| (&m.name, &m.version)).collect::<Vec<_>>());
     }
-    let rom = with_mods(std::fs::read(rom_path).unwrap(), std::path::Path::new(rom_path).parent().unwrap(), &replay, games[0]);
+    // Each side's own mods (they can differ).
+    let roms = [0u8, 1].map(|side| with_mods(std::fs::read(rom_path).unwrap(), std::path::Path::new(rom_path).parent().unwrap(), &replay, side, games[side as usize]));
     std::fs::create_dir_all(&out).unwrap();
     let logs = out.join("ram");
     let _ = std::fs::remove_dir_all(&logs);
     std::fs::create_dir_all(&logs).unwrap();
-    let spec: Vec<String> = words(&rom[0xc..0x10]).iter().map(|w| format!("{w:x}")).collect();
+    let spec: Vec<String> = words(&roms[0][0xc..0x10]).iter().map(|w| format!("{w:x}")).collect();
     // The link's RAM log: one file per pair, in the order they're made.
     std::env::set_var("SANGO_DIAG_DIR", &logs);
     std::env::set_var("SANGO_DIAG_RAM", spec.join(","));
 
     let open = |hiding: Option<Arc<tango_match::spectator::Hiding>>| {
-        let e = tango_session::replay::EngineReplay::new(games, [rom.clone(), rom.clone()], &replay).unwrap();
+        let e = tango_session::replay::EngineReplay::new(games, roms.clone(), &replay).unwrap();
         let mut c = e.config;
         c.hiding = hiding;
         e.backend.open_replay(c).unwrap().playback().unwrap()
