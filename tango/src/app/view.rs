@@ -444,7 +444,7 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
             Tab::Play == active,
             lobby_badge,
         ),
-        tab(Icon::Eye, t!(lang, "tab-spectate"), Tab::Spectate),
+        tab(Icon::Tv, t!(lang, "tab-spectate"), Tab::Spectate),
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
         tab(Icon::Bug, "Debug".to_string(), Tab::Debug),
         horizontal_space(),
