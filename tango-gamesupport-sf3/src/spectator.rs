@@ -520,9 +520,14 @@ const NOISE_SHEET_ROW: usize = 20;
 /// x 211 (the box is there; only the sheets' greys and shadow count).
 const NOISE_LETTERS_FROM_X: usize = 210;
 const NOISE_SHEET_TO_SCREEN: (usize, usize) = (208, 1);
-/// The question marks' decimal changes as the game's own decimal does:
-/// it holds a few frames to about a second (measured), then moves on.
-const NOISE_HOLD_TICKS: std::ops::Range<u32> = 4..48;
+/// The question marks' decimal changes as the game's own decimal does
+/// (measured frame by frame): a step every 2 frames, taken about 2
+/// times in 3, so mostly 2-frame holds, now and then 4 to 8.
+const NOISE_STEP_TICKS: u64 = 2;
+const NOISE_CHANGE_PERCENT: u32 = 68;
+/// The box's colours on an ordinary frame (green, orange, red); a fade
+/// or flash moves them, and the letters are moved the same way.
+const NOISE_BOX_COLOURS: [[u8; 3]; 3] = [[0, 146, 0], [211, 154, 56], [195, 0, 0]];
 
 /// One gauge's letters from a sheet: (screen x, y, colour) by band.
 type NoiseLetters = [Vec<(usize, usize, [u8; 4])>; 3];
@@ -542,7 +547,8 @@ fn noise_letters(png: &[u8]) -> NoiseLetters {
                 let (sx, sy) = (x - NOISE_SHEET_TO_SCREEN.0, band * NOISE_SHEET_ROW + y - NOISE_SHEET_TO_SCREEN.1);
                 let p = sheet.get_pixel(sx as u32, sy as u32).0;
                 let grey = p[0] == p[1] && p[1] == p[2];
-                if p[3] != 0 && (grey || p[..3] == [41, 41, 57]) {
+                // The digits' shadow, and the "<" and ">"'s.
+                if p[3] != 0 && (grey || p[..3] == [41, 41, 57] || p[..3] == [40, 40, 56]) {
                     letters.push((x, y, [screen(p[0]), screen(p[1]), screen(p[2]), 0xff]));
                 }
             }
@@ -598,10 +604,9 @@ struct Console {
     tick: u64,
     /// The current card's class (0 Standard, 1 Mega, 2 Giga).
     card_class: usize,
-    /// The question marks' decimal (0 ?, 1 !, 2 ¿), until `noise_next`
-    /// (ticks), from Sango's own random numbers, never the game's.
+    /// The question marks' decimal (0 ?, 1 !, 2 ¿), stepped by Sango's
+    /// own random numbers, never the game's.
     noise_question: usize,
-    noise_next: u64,
     noise_random: u32,
     /// "Hidden" in the game's font, once read.
     hidden_text: Option<Vec<u8>>,
@@ -717,6 +722,30 @@ fn draw_hidden(frame: &mut [u8], scale: usize, text: Option<&[u8]>, bar: [u8; 4]
     }
 }
 
+/// How far a colour `now` has gone from its ordinary `was` toward white
+/// (> 0) or black (< 0), as a fade or flash moves the whole screen; a
+/// channel at that end already doesn't tell.
+fn brightness_shift(now: [u8; 4], was: [u8; 3]) -> f32 {
+    let toward_white = (0..3).any(|i| now[i] > was[i]);
+    let shifts: Vec<f32> = (0..3)
+        .filter_map(|i| {
+            let (now, was) = (now[i] as f32, was[i] as f32);
+            if toward_white {
+                (was < 255.0).then(|| (now - was) / (255.0 - was))
+            } else {
+                (was > 0.0).then(|| now / was - 1.0)
+            }
+        })
+        .collect();
+    if shifts.is_empty() { 0.0 } else { shifts.iter().sum::<f32>() / shifts.len() as f32 }
+}
+
+/// `v` moved by `shift` ([`brightness_shift`]).
+fn tint(v: u8, shift: f32) -> u8 {
+    let v = v as f32;
+    (if shift >= 0.0 { v + (255.0 - v) * shift } else { v * (1.0 + shift) }).round().clamp(0.0, 255.0) as u8
+}
+
 /// Whether the card bar is on screen (its inside's colour where it
 /// should be, and not on its border).
 fn bar_on_screen(frame: &[u8], scale: usize) -> bool {
@@ -770,17 +799,8 @@ fn cover_bar(frame: &mut [u8], scale: usize, xs: std::ops::RangeInclusive<usize>
 fn draw_art(frame: &mut [u8], scale: usize, r: Rect, art: &[u8], bar: [u8; 4]) {
     let stride = 512 * scale * 4;
     // How far the bar has gone toward white (> 0) or black (< 0).
-    let shift = (0..3)
-        .map(|i| {
-            let (now, was) = (bar[i] as f32, BAR_COLOUR[i] as f32);
-            if now >= was { (now - was) / (255.0 - was) } else { now / was - 1.0 }
-        })
-        .sum::<f32>()
-        / 3.0;
-    let tint = |v: u8| -> u8 {
-        let v = v as f32;
-        (if shift >= 0.0 { v + (255.0 - v) * shift } else { v * (1.0 + shift) }).round().clamp(0.0, 255.0) as u8
-    };
+    let shift = brightness_shift(bar, BAR_COLOUR);
+    let tint = |v: u8| tint(v, shift);
     for y in r.y..r.y + r.h {
         for x in r.x..r.x + r.w {
             let at = ((y - r.y) * r.w + (x - r.x)) * 4;
@@ -825,15 +845,16 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
             c.in_custom = in_custom;
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
-            if c.tick >= c.noise_next {
+            if c.tick % NOISE_STEP_TICKS == 0 {
                 // xorshift32, seeded per console.
                 let mut r = if c.noise_random == 0 { 0x9e37_79b9 ^ seat as u32 } else { c.noise_random };
                 r ^= r << 13;
                 r ^= r >> 17;
                 r ^= r << 5;
                 c.noise_random = r;
-                c.noise_question = (c.noise_question + 1 + (r & 1) as usize) % 3;
-                c.noise_next = c.tick + (NOISE_HOLD_TICKS.start + (r >> 8) % (NOISE_HOLD_TICKS.end - NOISE_HOLD_TICKS.start)) as u64;
+                if (r >> 8) % 100 < NOISE_CHANGE_PERCENT {
+                    c.noise_question = (c.noise_question + 1 + (r & 1) as usize) % 3;
+                }
             }
             // Not every cart's font has the letters (see `hidden_text`):
             // look again now and then, not every tick.
@@ -906,8 +927,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
             if let Some(box_colour) = pixel(frame, scale, NOISE_BOX_COLOUR_AT) {
                 let sheet = if h.noise_ranges() { 0 } else { 1 + c.noise_question };
+                let band = noise_band(box_colour);
+                let shift = brightness_shift(box_colour, NOISE_BOX_COLOURS[band]);
                 let stride = 512 * scale * 4;
-                for &(x, y, colour) in &noise_sheets()[sheet][noise_band(box_colour)] {
+                for &(x, y, colour) in &noise_sheets()[sheet][band] {
+                    let colour = [tint(colour[0], shift), tint(colour[1], shift), tint(colour[2], shift), 0xff];
                     for sy in y * scale..(y + 1) * scale {
                         for sx in x * scale..(x + 1) * scale {
                             let at = sy * stride + sx * 4;
