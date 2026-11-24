@@ -248,6 +248,11 @@ const W: usize = 256;
 const H: usize = 192;
 /// The top screen's "MORE n TURN" banner (x 81..175, y 4..14).
 const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
+/// The banner blinks 32 ticks lit, 32 unlit, steadily on each console
+/// (each with its own phase), the whole Custom Screen.
+const BLINK_HALF: u64 = 32;
+/// Lit: this many of its pixels are white (the text).
+const BANNER_LIT_PIXELS: usize = 40;
 /// The inside of the "BATTLECARD" bar at the top screen's bottom, one
 /// flat colour when the hand is empty: per row, its first and last x.
 /// Rows 172..183 are the bar, 184..189 the tab above the label. The
@@ -324,15 +329,29 @@ struct Console {
     /// composed frame's rows), kept while the cards when done are
     /// hidden: emptying it then would tell that the player is done.
     shown_bar: Option<(usize, Vec<u8>)>,
+    /// Ticks seen, for the banner's blink.
+    tick: u64,
+    /// The banner as it last looked lit and unlit before OK (native
+    /// RGBA8), and a tick it turned lit or unlit at, to keep it blinking
+    /// in its own step on the frozen top screen: on OK it would start
+    /// over in a new step, telling that the player is done.
+    banner_lit: Option<Vec<u8>>,
+    banner_unlit: Option<Vec<u8>>,
+    blink_turn: Option<(u64, bool)>,
+    was_lit: Option<bool>,
+    /// The banner to show now over the frozen top screen.
+    banner: Option<Vec<u8>>,
+}
+
+/// Whether a banner crop shows its text.
+fn banner_lit(crop: &[u8]) -> bool {
+    crop.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count() > BANNER_LIT_PIXELS
 }
 
 /// The viewer's frame edits (see the module doc).
 pub struct Filter {
     hiding: Arc<Hiding>,
     consoles: Mutex<[Console; 2]>,
-    /// The other console's live banner, for a frozen top screen (so it
-    /// keeps blinking with the other player's), per console.
-    banners: Mutex<[Option<Vec<u8>>; 2]>,
 }
 
 impl Filter {
@@ -340,7 +359,6 @@ impl Filter {
         Self {
             hiding,
             consoles: Mutex::new(Default::default()),
-            banners: Mutex::new([None, None]),
         }
     }
 }
@@ -461,7 +479,6 @@ fn blank_card(frame: &mut [u8], scale: usize, fill: [u8; 4], edge: [u8; 4]) {
 impl tango_backend_melonds::DisplayFilter for Filter {
     fn observe(&self, link: &mut Link) {
         let mut consoles = self.consoles.lock().unwrap();
-        let mut tops: [Option<Vec<u8>>; 2] = [None, None];
         for seat in 0..2 {
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
@@ -484,18 +501,33 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.in_custom = in_custom;
             // Latched from OK until the screen closes.
             c.done = in_custom && (c.done || done);
-            if consoles.iter().any(|c| c.frozen_top.is_some()) {
-                tops[seat] = screen_rgba(nds, true);
+            c.tick += 1;
+            c.banner = None;
+            if !in_custom {
+                c.banner_lit = None;
+                c.banner_unlit = None;
+                c.blink_turn = None;
+                c.was_lit = None;
+            } else if !c.done {
+                // Before OK: learn the banner's two looks and its step.
+                if let Some(top) = &c.last_top {
+                    let banner = crop(top, BANNER);
+                    let lit = banner_lit(&banner);
+                    if c.was_lit.is_some_and(|was| was != lit) {
+                        c.blink_turn = Some((c.tick, lit));
+                    }
+                    c.was_lit = Some(lit);
+                    if lit {
+                        c.banner_lit = Some(banner);
+                    } else {
+                        c.banner_unlit = Some(banner);
+                    }
+                }
+            } else if let Some((at, lit_then)) = c.blink_turn {
+                // After OK: the same step on, from the looks learnt.
+                let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
+                c.banner = if lit_then != flipped { c.banner_lit.clone() } else { c.banner_unlit.clone() };
             }
-        }
-        // A frozen top screen keeps the other console's live banner.
-        let mut banners = self.banners.lock().unwrap();
-        for seat in 0..2 {
-            banners[seat] = consoles[seat]
-                .frozen_top
-                .as_ref()
-                .and(tops[1 - seat].as_ref())
-                .map(|top| crop(top, BANNER));
         }
     }
 
@@ -518,11 +550,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
         }
         // Done with the Custom Screen: the top screen as it was before OK,
-        // the banner still blinking with the other console's.
+        // the banner still blinking in its own step.
         if h.hides(seat, item::CUSTOM_DONE) {
             if let Some(top) = &c.frozen_top {
                 paste(frame, scale, 0, WHOLE, top);
-                if let Some(banner) = &self.banners.lock().unwrap()[seat] {
+                if let Some(banner) = &c.banner {
                     paste(frame, scale, 0, BANNER, banner);
                 }
             }
