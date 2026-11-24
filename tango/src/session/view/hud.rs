@@ -170,7 +170,7 @@ pub(super) fn corner_commands_overlay<'a>(
                 telemetry_plate_button,
             ),
             cmd(
-                Icon::Antenna,
+                Icon::Eye,
                 t!(lang, "session-spectate-title"),
                 Message::Pvp(super::super::update::pvp::Message::ToggleSpectateDetails),
                 telemetry_plate_button,
