@@ -62,6 +62,10 @@ struct Addrs {
     /// `gBattleCards`: 16 bytes per card from ID 1, class in byte 0's
     /// low 2 bits (0/1 Standard, 2 Mega, 3 Giga).
     cards: u32,
+    /// The card bar's name font's header (static ARM9 data): u8 width,
+    /// u8 height, u16 glyph count, u32 glyph table (8 bytes a glyph: u16
+    /// code, u8 width, u8 0, u32 4bpp bitmap, sorted by code).
+    font: u32,
 }
 
 const US_RJ: Addrs = Addrs {
@@ -75,6 +79,7 @@ const US_RJ: Addrs = Addrs {
     players: 0x0219_5ef4,
     hud: 0x021909d0,
     cards: 0x020d18e4,
+    font: 0x020e27f4,
 };
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
@@ -87,6 +92,7 @@ const US_BA: Addrs = Addrs {
     players: 0x0219_5ed4,
     hud: 0x021909b0,
     cards: 0x020d18cc,
+    font: 0x020e27d4,
 };
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
@@ -99,6 +105,7 @@ const JP_RJ: Addrs = Addrs {
     players: 0x0218_f7e4,
     hud: 0x0218a2e8,
     cards: 0x020ca93c,
+    font: 0x020db870,
 };
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
@@ -111,6 +118,7 @@ const JP_BA: Addrs = Addrs {
     players: 0x0218_f7a4,
     hud: 0x0218a2a8,
     cards: 0x020ca924,
+    font: 0x020db850,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -329,6 +337,59 @@ const MAX_SQUARES: usize = 5;
 /// moves it, and the blank card is moved the same way.
 const BAR_COLOUR: [u8; 3] = [56, 56, 89];
 const HUD_CURRENT_CARD: u32 = 0x798;
+/// What stands where the card's name would, with the cards hidden: in
+/// the game's own font and colours, read from the game as it runs.
+const HIDDEN_TEXT: &str = "Hidden";
+/// The name: 8x16 cells from (112, 168), 8 px apart.
+const NAME_X: usize = 112;
+const NAME_Y: usize = 168;
+const GLYPH_W: usize = 8;
+const GLYPH_H: usize = 16;
+/// Its glyph values: 1 fill, 2 shadow, the colours of that index in
+/// the top screen's BG palette 14 (measured: the name's colours on
+/// screen are those; palette 0 is close but not the same).
+const NAME_PALETTE: u32 = 0x0500_0000 + 14 * 32;
+
+/// "Hidden" drawn in the game's name font (native RGBA8, see-through
+/// where the font is), or `None` if the font can't be read.
+fn hidden_text(nds: &mut Nds, a: &Addrs) -> Option<Vec<u8>> {
+    let count = nds.read16(a.font + 2) as u32;
+    let table = nds.read32(a.font + 4);
+    if nds.read8(a.font) as usize != GLYPH_W || nds.read8(a.font + 1) as usize != GLYPH_H || !in_ram(table) || count > 0x1000 {
+        return None;
+    }
+    // BGR555 -> the frame's colour (5 bits to the screen's 6, then 8).
+    let colour = |nds: &mut Nds, index: u32| {
+        let c = nds.read16(NAME_PALETTE + 2 * index);
+        let expand = |v: u16| {
+            let v = ((v & 0x1f) * 2) as u8;
+            (v << 2) | (v >> 4)
+        };
+        [expand(c), expand(c >> 5), expand(c >> 10), 0xff]
+    };
+    let ink = [colour(nds, 1), colour(nds, 2)];
+    let w = GLYPH_W * HIDDEN_TEXT.len();
+    let mut out = vec![0u8; w * GLYPH_H * 4];
+    for (i, ch) in HIDDEN_TEXT.bytes().enumerate() {
+        // Full-width ASCII codes: 0xff00 + (ASCII - 0x20).
+        let code = 0xff00 + (ch as u32 - 0x20);
+        let bitmap = (0..count)
+            .find(|&g| nds.read16(table + 8 * g) as u32 == code)
+            .map(|g| nds.read32(table + 8 * g + 4))
+            .filter(|&b| in_ram(b))?;
+        for y in 0..GLYPH_H {
+            for x in 0..GLYPH_W {
+                let byte = nds.read8(bitmap + (y * GLYPH_W / 2 + x / 2) as u32);
+                let v = if x % 2 == 0 { byte & 0xf } else { byte >> 4 };
+                if v == 1 || v == 2 {
+                    let at = (y * w + i * GLYPH_W + x) * 4;
+                    out[at..at + 4].copy_from_slice(&ink[v as usize - 1]);
+                }
+            }
+        }
+    }
+    Some(out)
+}
 const FIRST_SPECIAL_CARD: u32 = 0x500;
 
 fn decode(png: &[u8]) -> Vec<u8> {
@@ -396,6 +457,8 @@ struct Console {
     tick: u64,
     /// The current card's class (0 Standard, 1 Mega, 2 Giga).
     card_class: usize,
+    /// "Hidden" in the game's font, once read.
+    hidden_text: Option<Vec<u8>>,
     /// The banner as it last looked lit and unlit before OK (native
     /// RGBA8), and a tick it turned lit or unlit at, to keep it blinking
     /// in its own step on the frozen top screen: on OK it would start
@@ -497,6 +560,14 @@ fn pixel(frame: &[u8], scale: usize, (x, y): (usize, usize)) -> Option<[u8; 4]> 
 /// Fill the card bar's inside (native x `xs` of it) with its own
 /// colour, read from the frame, if the bar is on screen. A screen flash
 /// changes the colour read with the rest, so the cover flashes too.
+/// "Hidden" where the card's name goes.
+fn draw_hidden(frame: &mut [u8], scale: usize, text: Option<&[u8]>, bar: [u8; 4]) {
+    if let Some(text) = text {
+        let r = Rect { x: NAME_X, y: NAME_Y, w: GLYPH_W * HIDDEN_TEXT.len(), h: GLYPH_H };
+        draw_art(frame, scale, r, text, bar);
+    }
+}
+
 /// Whether the card bar is on screen (its inside's colour where it
 /// should be, and not on its border).
 fn bar_on_screen(frame: &[u8], scale: usize) -> bool {
@@ -589,6 +660,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
             c.in_custom = in_custom;
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
+            if c.fighting && c.hidden_text.is_none() {
+                c.hidden_text = hidden_text(nds, a);
+            }
             // Latched from OK until the screen closes.
             c.done = in_custom && (c.done || done);
             c.tick += 1;
@@ -677,7 +751,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         // the class squares' part for the count, the rest for the cards.
         match (h.hides(seat, item::HAND), h.hides(seat, item::HAND_COUNT)) {
             (true, true) => {
-                cover_bar(frame, scale, 0..=W);
+                // The count hidden too: "Hidden" whether or not a card
+                // is up, so it tells nothing.
+                if let Some(bar) = cover_bar(frame, scale, 0..=W) {
+                    draw_hidden(frame, scale, c.hidden_text.as_deref(), bar);
+                }
             }
             (true, false) => {
                 // A card up now? Then a blank one in its place.
@@ -689,6 +767,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 if let Some(bar) = cover_bar(frame, scale, SQUARES_END_X + 1..=W) {
                     if up {
                         draw_art(frame, scale, PICTURE, &blank_cards()[class], bar);
+                        draw_hidden(frame, scale, c.hidden_text.as_deref(), bar);
                     }
                 }
             }
