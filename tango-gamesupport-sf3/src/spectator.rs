@@ -146,6 +146,9 @@ const HAND_RETICULE: u32 = 0x0a;
 const HAND_ARROWS: u32 = 0x0b;
 const OBJ_MODEL: u32 = 0xa0;
 const RENDER_OBJ: u32 = 0x7c;
+/// NNS_G3dRenderObj's flag NOGECMD (flags at +0): the draw does all its
+/// work but sends no geometry commands.
+const RENDER_NO_OUTPUT: u32 = 0x2;
 /// The class squares' frame a hidden class shows: Standard's (Mega's
 /// is 1; 0 is blue).
 const NEUTRAL_CLASS_FRAME: u32 = 2;
@@ -241,23 +244,44 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
     let h = hiding;
     traps.push((
         a.model_draw,
-        Box::new(move |nds: &mut Nds| {
-            let hide_reticule = h.hides(seat, item::LOCK_ON);
-            let hide_arrows = h.hides(seat, item::LOCK_ON_TYPE);
-            if !hide_reticule && !hide_arrows {
-                return;
-            }
-            let drawing = nds.reg(1).wrapping_sub(RENDER_OBJ);
-            if !in_ram(drawing) {
-                return;
-            }
-            let is = |nds: &mut Nds, field: u32| is_marker(nds, a, field, drawing);
-            if hide_reticule && is(nds, HAND_RETICULE) {
-                count(0);
-                skip_call(nds);
-            } else if hide_arrows && is(nds, HAND_ARROWS) {
-                count(1);
-                skip_call(nds);
+        Box::new({
+            // The marker last drawn without output, and its flags before:
+            // put back on the next draw (any model's).
+            let mut restore: Option<(u32, u32)> = None;
+            move |nds: &mut Nds| {
+                if let Some((render_obj, flags)) = restore.take() {
+                    let now = nds.read32(render_obj);
+                    nds.write32(render_obj, (now & !RENDER_NO_OUTPUT) | (flags & RENDER_NO_OUTPUT));
+                }
+                let hide_reticule = h.hides(seat, item::LOCK_ON);
+                let hide_arrows = h.hides(seat, item::LOCK_ON_TYPE);
+                if !hide_reticule && !hide_arrows {
+                    return;
+                }
+                let render_obj = nds.reg(1);
+                let drawing = render_obj.wrapping_sub(RENDER_OBJ);
+                if !in_ram(drawing) {
+                    return;
+                }
+                let is = |nds: &mut Nds, field: u32| is_marker(nds, a, field, drawing);
+                let hide = if hide_reticule && is(nds, HAND_RETICULE) {
+                    count(0);
+                    true
+                } else if hide_arrows && is(nds, HAND_ARROWS) {
+                    count(1);
+                    true
+                } else {
+                    false
+                };
+                // Drawn all the same, with nothing sent to the screen:
+                // skipping the whole draw changed the battle later (the
+                // second RNG drifted, 2026-11-24; the draw's own work is
+                // read back).
+                if hide {
+                    let flags = nds.read32(render_obj);
+                    nds.write32(render_obj, flags | RENDER_NO_OUTPUT);
+                    restore = Some((render_obj, flags));
+                }
             }
         }),
     ));
