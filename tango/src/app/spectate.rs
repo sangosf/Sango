@@ -411,6 +411,8 @@ impl App {
         replay.set_live_target(now_caught_up.then_some(LIVE_BUFFER));
         if let Some(live) = self.session.live.as_mut() {
             live.caught_up = now_caught_up;
+            use crate::session::update::replay::{LIVE_LEAVE, LIVE_SLACK};
+            live.at_live = now_caught_up && behind <= if live.at_live { LIVE_LEAVE } else { LIVE_SLACK };
             if request {
                 live.request_snapshot();
             }

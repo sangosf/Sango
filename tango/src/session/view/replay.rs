@@ -807,7 +807,7 @@ fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession, state: &St
         return None;
     }
     let behind = r.total_ticks().saturating_sub(r.current_tick());
-    let at_live = behind <= crate::session::update::replay::LIVE_SLACK;
+    let at_live = state.live.as_ref().is_some_and(|l| l.at_live);
     let dot = iced::widget::container(iced::widget::Space::new().width(8).height(8)).style(move |theme: &iced::Theme| {
         iced::widget::container::Style {
             background: Some(if at_live {

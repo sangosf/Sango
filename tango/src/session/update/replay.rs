@@ -344,6 +344,10 @@ fn toggle_play(state: &State) {
 /// How far behind a live match's newest move "live" still is, in ticks:
 /// the buffer playback holds (24) and a little room either side.
 pub(crate) const LIVE_SLACK: u32 = 40;
+/// Once live, how far behind it stays live (1.25 s): moves come in
+/// bursts, so the distance swings past [`LIVE_SLACK`] and back many
+/// times a second; the badge flickered at one threshold.
+pub(crate) const LIVE_LEAVE: u32 = 75;
 
 /// Apply a replay-view message. Takes the whole session [`State`]:
 /// the scrub bookkeeping lives there, beside the session slot.
