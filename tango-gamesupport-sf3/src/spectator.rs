@@ -283,6 +283,8 @@ const BAR_BORDER: (usize, usize) = (4, 179);
 /// The class squares' part of the bar ends here; the card's picture,
 /// name and damage start right of it (x 81).
 const SQUARES_END_X: usize = 77;
+/// The bar's rows, all of them.
+const BAR_ROWS: std::ops::Range<usize> = 168..192;
 /// The current card's picture (20x15). The class squares count the
 /// cards behind it, so with only the count shown it stands as a blank
 /// card: a box in the bar's own colours (its top lines' and border's).
@@ -318,6 +320,10 @@ struct Console {
     frozen_top: Option<Vec<u8>>,
     /// The last top screen while the Custom Screen is open.
     last_top: Option<Vec<u8>>,
+    /// The card bar as the viewer last saw it before OK (scale, the
+    /// composed frame's rows), kept while the cards when done are
+    /// hidden: emptying it then would tell that the player is done.
+    shown_bar: Option<(usize, Vec<u8>)>,
 }
 
 /// The viewer's frame edits (see the module doc).
@@ -494,10 +500,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
     }
 
     fn apply(&self, seat: usize, frame: &mut [u8], scale: usize) {
-        let consoles = self.consoles.lock().unwrap();
-        let c = &consoles[seat];
+        let mut consoles = self.consoles.lock().unwrap();
+        let c = &mut consoles[seat];
         let h = &self.hiding;
         if !c.fighting {
+            c.shown_bar = None;
             return;
         }
         // The Custom Screen: that console's touch screen, blank all battle.
@@ -524,12 +531,29 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         if h.hides(seat, item::NOISE_NUMBER) {
             fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
         }
+        // Done with the Custom Screen: the bar shows the cards just
+        // picked, so unless the player shows them, it stays as the viewer
+        // last saw it before OK (emptied, it would tell that they're
+        // done) until the Custom Screen closes. Joined since: empty.
+        let stride = 512 * scale * 4;
+        let bar_rows = BAR_ROWS.start * scale * stride..(BAR_ROWS.end * scale * stride).min(frame.len());
+        if c.done && h.hides(seat, item::HAND_WHEN_DONE) {
+            match &c.shown_bar {
+                Some((s, bar)) if *s == scale && bar.len() == bar_rows.len() => {
+                    // Only the top screen's half of each row.
+                    for (row, src) in frame[bar_rows].chunks_mut(stride).zip(bar.chunks(stride)) {
+                        row[..256 * scale * 4].copy_from_slice(&src[..256 * scale * 4]);
+                    }
+                }
+                _ => {
+                    cover_bar(frame, scale, 0..=W);
+                }
+            }
+            return;
+        }
         // The bar's inside in its own colour, as it looks with no card:
         // the class squares' part for the count, the rest for the cards.
-        // Done with the Custom Screen: the bar shows the cards just
-        // picked, so all of it, unless the player shows them.
-        let done_hides = c.done && h.hides(seat, item::HAND_WHEN_DONE);
-        match (h.hides(seat, item::HAND) || done_hides, h.hides(seat, item::HAND_COUNT) || done_hides) {
+        match (h.hides(seat, item::HAND), h.hides(seat, item::HAND_COUNT)) {
             (true, true) => {
                 cover_bar(frame, scale, 0..=W);
             }
@@ -552,5 +576,6 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
             (false, false) => {}
         }
+        c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
     }
 }
