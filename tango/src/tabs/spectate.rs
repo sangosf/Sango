@@ -150,44 +150,57 @@ impl State {
                 .style(widgets::danger_text_style)
                 .into(),
         };
+        // The Play tab's bottom bar, for watching: the link field takes
+        // the slack, then the password, then Watch where Fight stands.
+        const BAR_SIZE: f32 = 15.0;
+        const BAR_PAD: [f32; 2] = [10.0, 16.0];
+        const BAR_CTA_PAD: [f32; 2] = [10.0, 22.0];
         let mut watch_button = button(
-            row![Icon::Play.widget().size(TEXT_BODY), text(t!(lang, "spectate-watch-button")).size(TEXT_BODY)]
-                .spacing(6)
+            row![Icon::Eye.widget().size(BAR_SIZE), text(t!(lang, "spectate-watch-button")).size(BAR_SIZE)]
+                .spacing(8)
                 .align_y(Alignment::Center),
         )
-        .padding(STANDARD_PADDING)
-        .style(widgets::primary_button);
+        .padding(BAR_CTA_PAD)
+        .height(Length::Fixed(style::BAR_CONTROL_HEIGHT))
+        .style(|theme: &iced::Theme, status| {
+            crate::tabs::play::ready_button_style(theme, status, crate::tabs::play::ReadyPalette::Idle)
+        });
         if parsed.is_some() && !joining {
             watch_button = watch_button.on_press(Message::WatchField);
         }
-        let watch = container(
-            column![
-                heading(Icon::Play, t!(lang, "spectate-watch")),
-                row![
-                    text_input(&t!(lang, "spectate-watch-placeholder"), &self.code_input)
-                        .on_input(Message::CodeChanged)
-                        .on_submit(Message::WatchField)
-                        .padding(STANDARD_PADDING)
-                        .width(Length::Fixed(420.0))
-                        .style(widgets::chunky_text_input),
-                    text_input(&t!(lang, "spectate-password-placeholder"), &self.password_input)
-                        .on_input(Message::PasswordChanged)
-                        .on_submit(Message::WatchField)
-                        .padding(STANDARD_PADDING)
-                        .width(Length::Fixed(180.0))
-                        .style(widgets::chunky_text_input),
-                    watch_button,
-                ]
-                .spacing(8)
-                .align_y(Alignment::Center),
-                status,
-                note(t!(lang, "spectate-password-tip")),
+        let bar_input = |placeholder: String, value: &'a str, on_input: fn(String) -> Message, width: Length| -> Element<'a, Message> {
+            container(
+                text_input(&placeholder, value)
+                    .on_input(on_input)
+                    .on_submit(Message::WatchField)
+                    .size(BAR_SIZE)
+                    .padding(BAR_PAD)
+                    .width(Length::Fill)
+                    .style(widgets::chunky_text_input),
+            )
+            .height(Length::Fixed(style::BAR_CONTROL_HEIGHT))
+            .width(width)
+            .into()
+        };
+        let bar = container(
+            row![
+                bar_input(t!(lang, "spectate-watch-placeholder"), &self.code_input, Message::CodeChanged, Length::Fill),
+                bar_input(
+                    t!(lang, "spectate-password-placeholder"),
+                    &self.password_input,
+                    Message::PasswordChanged,
+                    Length::Fixed(220.0)
+                ),
+                watch_button,
             ]
-            .spacing(8),
+            .spacing(10)
+            .align_y(Alignment::Center)
+            .padding([10, 8]),
         )
-        .padding(style::PANE_PADDING)
         .width(Fill)
-        .style(widgets::pane);
+        .style(widgets::hud_bar);
+        // What the field holds, or how joining goes, just above it.
+        let watch = container(status).padding([4, 12]).width(Fill);
 
         // --- the public list ---
         let refresh = widgets::icon_button_maybe(
@@ -302,14 +315,20 @@ impl State {
         .width(Fill)
         .style(widgets::pane);
 
-        scrollable(
-            column![watch, list, settings]
-                .spacing(style::PANE_GAP)
-                .padding(style::PANE_GAP)
-                .max_width(1000),
-        )
-        .style(widgets::chunky_scrollable)
-        .height(Fill)
+        column![
+            scrollable(
+                column![list, settings]
+                    .spacing(style::PANE_GAP)
+                    .padding(style::PANE_GAP)
+                    .max_width(1000),
+            )
+            .style(widgets::chunky_scrollable)
+            .height(Fill),
+            watch,
+            widgets::hud_scanline_bottom(),
+            bar,
+        ]
+        .width(Fill)
         .into()
     }
 }

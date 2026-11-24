@@ -923,7 +923,7 @@ fn empty_state_card(
 /// Which ready-button state we're painting. Drives
 /// [`ready_button_style`]'s color choice.
 #[derive(Clone, Copy)]
-enum ReadyPalette {
+pub(crate) enum ReadyPalette {
     /// Pre-commit; the action is "ready up". Accent (primary) so
     /// it reads as the call-to-action in the strip.
     Idle,
@@ -950,7 +950,7 @@ enum ReadyPalette {
 ///   which is not a celebration.
 /// * Starting — flat muted badge. Both sides committed; the button is
 ///   now purely a status indicator with no click target.
-fn ready_button_style(theme: &iced::Theme, status: button::Status, palette: ReadyPalette) -> button::Style {
+pub(crate) fn ready_button_style(theme: &iced::Theme, status: button::Status, palette: ReadyPalette) -> button::Style {
     let p = theme.extended_palette();
     let primary = theme.palette().primary;
     match palette {
