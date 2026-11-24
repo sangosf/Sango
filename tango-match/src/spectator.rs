@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// sounds.
 pub const CUSTOM_SCREEN: u32 = 1 << 0;
 /// When the player is done with the Custom Screen (their top screen
-/// changing on OK). Always shown while the Custom Screen is.
+/// changing on OK). Always shown while the Custom Screen is, and while
+/// [`HAND_WHEN_DONE`] is.
 pub const CUSTOM_DONE: u32 = 1 << 1;
 /// The cards in hand (the card bar: picture, name, damage).
 pub const HAND: u32 = 1 << 2;
@@ -27,8 +28,11 @@ pub const LOCK_ON: u32 = 1 << 5;
 pub const LOCK_ON_TYPE: u32 = 1 << 6;
 /// The Noise Gauge's number (its colour always shows).
 pub const NOISE_NUMBER: u32 = 1 << 7;
+/// The card bar (cards, count, class) once the player is done with the
+/// Custom Screen, until it closes: it shows the cards just picked.
+pub const HAND_WHEN_DONE: u32 = 1 << 8;
 /// Every item above.
-pub const EVERYTHING: u32 = 0xff;
+pub const EVERYTHING: u32 = 0x1ff;
 
 /// Per player (P1, P2): which of the items above a viewer is shown.
 /// Shared with the game's support on the viewer's pair, which reads it
@@ -60,11 +64,11 @@ impl Hiding {
     }
 }
 
-/// The rule between items: the Custom Screen shown shows when its
-/// player is done with it too.
+/// The rules between items: the Custom Screen shown, or the cards when
+/// done with it, show when its player is done with it too.
 pub fn normalize(shown: u32) -> u32 {
     let mut s = shown & EVERYTHING;
-    if s & CUSTOM_SCREEN != 0 {
+    if s & (CUSTOM_SCREEN | HAND_WHEN_DONE) != 0 {
         s |= CUSTOM_DONE;
     }
     s

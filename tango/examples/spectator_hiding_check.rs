@@ -82,7 +82,7 @@ fn main() {
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let out = std::path::PathBuf::from(flag("--out").expect("--out DIR"));
     let every: u32 = flag("--every").map(|v| v.parse().unwrap()).unwrap_or(600);
-    let hide: u32 = flag("--hide").map(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).unwrap()).unwrap_or(0xff);
+    let hide: u32 = flag("--hide").map(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).unwrap()).unwrap_or(tango_match::spectator::EVERYTHING);
     let replay = Arc::new(tango_replay::Replay::decode(&std::fs::read(replay_path).unwrap()[..]).unwrap());
     let total = replay.inputs.len() as u32;
     let ticks: u32 = flag("--ticks").map(|v| v.parse().unwrap()).unwrap_or(total).min(total);

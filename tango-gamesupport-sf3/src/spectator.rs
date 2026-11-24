@@ -311,6 +311,8 @@ struct Console {
     fighting: bool,
     /// The Custom Screen open on this console.
     in_custom: bool,
+    /// Its player pressed OK this Custom Screen (it is still open).
+    done: bool,
     /// Its player pressed OK this Custom Screen: the top screen as it
     /// stood the frame before (native RGBA8), shown until it closes.
     frozen_top: Option<Vec<u8>>,
@@ -474,6 +476,8 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
             c.in_custom = in_custom;
+            // Latched from OK until the screen closes.
+            c.done = in_custom && (c.done || done);
             if consoles.iter().any(|c| c.frozen_top.is_some()) {
                 tops[seat] = screen_rgba(nds, true);
             }
@@ -522,7 +526,10 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         }
         // The bar's inside in its own colour, as it looks with no card:
         // the class squares' part for the count, the rest for the cards.
-        match (h.hides(seat, item::HAND), h.hides(seat, item::HAND_COUNT)) {
+        // Done with the Custom Screen: the bar shows the cards just
+        // picked, so all of it, unless the player shows them.
+        let done_hides = c.done && h.hides(seat, item::HAND_WHEN_DONE);
+        match (h.hides(seat, item::HAND) || done_hides, h.hides(seat, item::HAND_COUNT) || done_hides) {
             (true, true) => {
                 cover_bar(frame, scale, 0..=W);
             }
