@@ -191,7 +191,7 @@ impl State {
         const BAR_PAD: [f32; 2] = [10.0, 16.0];
         const BAR_CTA_PAD: [f32; 2] = [10.0, 22.0];
         let mut watch_button = button(
-            row![Icon::MonitorPlay.widget().size(BAR_SIZE), text(t!(lang, "spectate-watch-button")).size(BAR_SIZE)]
+            row![Icon::SatelliteDish.widget().size(BAR_SIZE), text(t!(lang, "spectate-watch-button")).size(BAR_SIZE)]
                 .spacing(8)
                 .align_y(Alignment::Center),
         )
@@ -526,7 +526,7 @@ fn list_row<'a>(
         STANDARD_PADDING,
     );
     let mut watch = button(
-        row![Icon::MonitorPlay.widget().size(TEXT_BODY), text(t!(lang, "spectate-watch-button")).size(TEXT_BODY)]
+        row![Icon::Play.widget().size(TEXT_BODY), text(t!(lang, "spectate-watch-button")).size(TEXT_BODY)]
             .spacing(6)
             .align_y(Alignment::Center),
     )
