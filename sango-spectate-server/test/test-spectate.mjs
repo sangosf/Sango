@@ -214,9 +214,9 @@ class Viewer extends Socket {
         break;
     }
   }
-  async join(password = "", fromStart = false) {
+  async join(password = "", fromStart = false, name = "") {
     await this.opened;
-    this.send({ join: { password, fromStart, matchId: this.matchId } });
+    this.send({ join: { password, fromStart, matchId: this.matchId, name } });
     const m = await this.next();
     if (m) this.take(m);
     return m;
@@ -258,6 +258,8 @@ class Host extends Socket {
     code = newCode(),
     sender = 0,
     proof = undefined,
+    noiseForms = [undefined, undefined],
+    rounds = 0,
   } = {}) {
     await this.opened;
     this.header = header;
@@ -267,9 +269,10 @@ class Host extends Socket {
       // P1 hides everything from the public and shows all with its
       // password; P2 shows its hand to everyone, everything with its.
       players: [
-        { name: names[0], publicPreset: Preset.PRESET_SHOW_NOTHING, passwordPreset: Preset.PRESET_SHOW_EVERYTHING },
-        { name: names[1], publicPreset: Preset.PRESET_SHOW_HAND, passwordPreset: Preset.PRESET_SHOW_EVERYTHING },
+        { name: names[0], publicPreset: Preset.PRESET_SHOW_NOTHING, passwordPreset: Preset.PRESET_SHOW_EVERYTHING, noiseForm: noiseForms[0] },
+        { name: names[1], publicPreset: Preset.PRESET_SHOW_HAND, passwordPreset: Preset.PRESET_SHOW_EVERYTHING, noiseForm: noiseForms[1] },
       ],
+      rounds,
       mods: [
         { kind: ModKind.KIND_MOD, name: "Test Mod", version: "1.2.0" },
         { kind: ModKind.KIND_PATCH, name: "Dimmed cards", version: "1.0.0" },
@@ -315,7 +318,14 @@ class Host extends Socket {
   }
 }
 
+/// The public list's live matches (ended ones stay listed a while;
+/// see `listed()`).
 async function live() {
+  return (await listed()).filter((m) => !(Number(m.endedAtMs) > 0));
+}
+
+/// The whole public list, ended matches too.
+async function listed() {
   const r = await fetch(`${HTTP}://${BASE}/live`);
   return LiveList.decode(new Uint8Array(await r.arrayBuffer())).matches;
 }
@@ -520,6 +530,52 @@ async function mainMatch() {
   await sleep(300);
   check(!(await live()).some((m) => m.matchId === host.matchId), "host leaves: the match is gone from the list");
   check((await refusedReason({ join: { matchId: code } })) === Refused.REASON_NOT_FOUND, "the ended match: a new viewer gets not found");
+}
+
+/// The list's details: each player's Noise form, the match length, the
+/// score as rounds end, who is watching (to the players too), and an
+/// ended match staying listed, as ended.
+async function listDetails() {
+  console.log("\n-- the list's details: Noise forms, score, who watches, ended matches");
+  const host = new Host("10.1.0.9");
+  await host.start({ noiseForms: [3, 0], rounds: 3 });
+  const keepAlive = setInterval(() => {
+    try {
+      host.send({ ping: {} });
+    } catch {}
+  }, 1000);
+  let entry = (await live()).find((m) => m.matchId === host.matchId);
+  check(entry?.info?.players?.[0]?.noiseForm === 3 && entry.info.players[1].noiseForm === 0 && entry.info.rounds === 3, "list entry has each player's Noise form and the match length");
+  check((entry?.roundsWon ?? []).length === 0 && !(Number(entry?.endedAtMs) > 0), "no score before a round ends; not ended");
+
+  const named = new Viewer(host.matchId);
+  await named.join("", false, "  Watcher\u0007One  ");
+  const anonymous = new Viewer(host.matchId);
+  await anonymous.join();
+  let names = [];
+  for (let i = 0; i < 4; i++) {
+    const v = await host.until("viewers", 2000);
+    if (v.msg) names = v.msg.viewers.names ?? [];
+    if (v.msg?.viewers?.count === 2) break;
+  }
+  check(names.join(",") === "WatcherOne", `the players are told who watches, anonymous left out (${names.join(",")})`);
+
+  host.send({ score: { roundsWon: [1, 0] } });
+  await sleep(300);
+  entry = (await live()).find((m) => m.matchId === host.matchId);
+  check((entry?.roundsWon ?? []).join("-") === "1-0", `the list has the score (${(entry?.roundsWon ?? []).join("-")})`);
+  check((entry?.viewerNames ?? []).join(",") === "WatcherOne", "the list has who watches");
+
+  clearInterval(keepAlive);
+  host.send({ end: { completed: true } });
+  await host.until("ended", 3000);
+  await sleep(300);
+  const ended = (await listed()).find((m) => m.matchId === host.matchId);
+  check(Number(ended?.endedAtMs) > 0 && (ended?.roundsWon ?? []).join("-") === "1-0", "the ended match stays listed, as ended, with its score");
+  check(!(await live()).some((m) => m.matchId === host.matchId), "it isn't among the live ones");
+  check((await refusedReason({ join: { matchId: host.matchId } })) === Refused.REASON_NOT_FOUND, "it can't be watched any more");
+  named.close();
+  anonymous.close();
 }
 
 /// A host's Sango coming back: a new socket on the same match, sending
@@ -902,6 +958,7 @@ try {
   if (!(await portFree())) throw new Error(`port ${DEV_PORT} is taken (a server left running?)`);
   check(await waitReady(), "the relay is up");
   await mainMatch();
+  await listDetails();
   await resume();
   await twoSenders();
   await limits();

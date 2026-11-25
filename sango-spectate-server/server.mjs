@@ -152,6 +152,9 @@ class Room {
     this.info = info; // decoded MatchInfo
     this.header = header;
     this.listed = listed;
+    /// Rounds each player (P1, P2) has won, as the senders report them
+    /// (null until a round ends).
+    this.roundsWon = null;
     /// Per player (P1, P2): {salt, hash} as Buffers, or null.
     this.passwords = [0, 1].map((i) => {
       const p = passwords[i];
@@ -202,9 +205,28 @@ class Room {
     return [...this.senders.values()].map((s) => s.ws).filter((ws) => ws != null);
   }
 
+  /// The joined viewers' nicknames (anonymous ones left out).
+  viewerNames() {
+    return this.joined()
+      .map((v) => v.state.name)
+      .filter((n) => n);
+  }
+
   sendViewerCount() {
-    const msg = encode({ viewers: { count: this.joined().length } });
+    const msg = encode({ viewers: { count: this.joined().length, names: this.viewerNames() } });
     for (const ws of this.hostSockets()) send(ws, msg);
+  }
+
+  /// This match as the public list shows it.
+  listEntry() {
+    return {
+      matchId: this.id,
+      info: this.info,
+      startedAtMs: this.startedAt,
+      viewers: this.joined().length,
+      roundsWon: this.roundsWon ?? [],
+      viewerNames: this.viewerNames(),
+    };
   }
 
   /// Seat `ws` as the sender for player `slot`, and tell it so.
@@ -236,6 +258,11 @@ class Room {
     if (!rooms.has(this.id)) return;
     log(this, `ended: ${EndReasonName[reason] ?? reason}${completed ? " (completed)" : ""}, ${this.nextFrame ?? 0} frames`);
     rooms.delete(this.id);
+    // A listed match stays in the list a while, as ended.
+    if (this.listed) {
+      finished.push({ ...this.listEntry(), viewers: 0, viewerNames: [], endedAtMs: Date.now() });
+      pruneFinished(Date.now());
+    }
     if (this.askTimer != null) clearTimeout(this.askTimer);
     totalBytes -= this.stored;
     this.stored = 0;
@@ -261,6 +288,12 @@ class Room {
         return this.hostInputs(ws, msg.inputs, size, now);
       case "snapshot":
         return this.hostSnapshot(ws, msg.snapshot, size, now);
+      case "score": {
+        // Small numbers for the list: a match is a handful of rounds.
+        const won = (msg.score.roundsWon ?? []).slice(0, 2).map((n) => Math.min(n >>> 0, 99));
+        if (won.length === 2) this.roundsWon = won;
+        return;
+      }
       case "end": {
         const stats = msg.end.stats?.length ? Buffer.from(msg.end.stats) : null;
         const results = stats && stats.length <= MAX_STATS_BYTES ? { stats, player: ws.state.sender?.slot ?? 0 } : null;
@@ -648,6 +681,7 @@ function viewerMessage(ws, data) {
   if (room == null) return refuse(ws, RefuseReason.REASON_NOT_FOUND);
   pendingViewers.delete(ws);
   st.matchId = id;
+  st.name = viewerName(msg.join.name);
   room.join(ws, msg.join);
 }
 
@@ -698,18 +732,38 @@ viewerWss.on("connection", (ws) => {
 const pendingHosts = new Set();
 const pendingViewers = new Set();
 
+/// A viewer's nickname as shown to players and in the list: printable,
+/// trimmed, at most 32 characters; empty when it has none.
+function viewerName(name) {
+  return [...String(name ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim()].slice(0, 32).join("");
+}
+
+/// Listed matches that ended, newest last ({...LiveMatch, endedAtMs}).
+/// Each stays at least FINISHED_KEEP_MS, and until FINISHED_KEEP_NEWER
+/// newer ones have ended.
+const finished = [];
+const FINISHED_KEEP_MS = 15 * 60_000;
+const FINISHED_KEEP_NEWER = 2;
+const FINISHED_MAX = 50;
+
+function pruneFinished(now) {
+  // A burst of ends can't grow it without bound.
+  if (finished.length > FINISHED_MAX) finished.splice(0, finished.length - FINISHED_MAX);
+  for (let i = finished.length - 1; i >= 0; i--) {
+    const newer = finished.length - 1 - i;
+    if (now - finished[i].endedAtMs >= FINISHED_KEEP_MS && newer >= FINISHED_KEEP_NEWER) finished.splice(i, 1);
+  }
+}
+
 function liveList() {
   // Listed matches only: an unlisted match's code never shows here.
-  const matches = [...rooms.values()]
+  const live = [...rooms.values()]
     .filter((r) => r.listed)
     .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))
-    .map((r) => ({
-      matchId: r.id,
-      info: r.info,
-      startedAtMs: r.startedAt,
-      viewers: r.joined().length,
-    }));
-  return LiveList.encode(LiveList.fromObject({ matches })).finish();
+    .map((r) => r.listEntry());
+  pruneFinished(Date.now());
+  const ended = [...finished].reverse();
+  return LiveList.encode(LiveList.fromObject({ matches: [...live, ...ended] })).finish();
 }
 
 const server = createServer((req, res) => {

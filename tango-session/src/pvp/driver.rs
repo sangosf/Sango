@@ -114,6 +114,7 @@ impl DriveContext {
             confirmed_through: 0,
             display_applied: None,
             snapshot_wanted,
+            rounds_won: [0; 2],
             timing,
             spare: Vec::new(),
         })
@@ -275,6 +276,9 @@ pub struct PvpDriver {
     /// Raised when a spectator wants a snapshot of now (see
     /// [`super::SpectateSink::snapshot_wanted`]).
     snapshot_wanted: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// Rounds each player (absolute, P1 then P2) has won, from the
+    /// settled round ends: the spectate list's score.
+    rounds_won: [u32; 2],
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
     /// The buffer the next frame is read into, swapped with the screen's
@@ -478,6 +482,21 @@ impl PvpDriver {
         if let Some(s) = self.ctx.spectate.as_mut() {
             for inputs in &confirmed_inputs {
                 s.push(inputs.map(replay_input_of));
+            }
+            // A settled round end: the score for the public list.
+            let mut scored = false;
+            for (_, event) in &events {
+                if let telemetry::Event::RoundEnded { outcome: Some(outcome) } = event {
+                    match outcome {
+                        telemetry::Outcome::P0Win => self.rounds_won[0] += 1,
+                        telemetry::Outcome::P1Win => self.rounds_won[1] += 1,
+                        telemetry::Outcome::Draw => {}
+                    }
+                    scored = true;
+                }
+            }
+            if scored {
+                s.score(self.rounds_won);
             }
             // A spectator wants a snapshot of now: the settled state,
             // which rollback keeps anyway, is exactly the confirmed one.

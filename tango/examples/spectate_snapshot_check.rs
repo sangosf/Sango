@@ -247,6 +247,7 @@ fn main() {
             endpoint: relay.clone(),
             match_id: code,
             password: String::new(),
+            name: String::new(),
         },
         Box::new(Sink {
             seen: seen.clone(),

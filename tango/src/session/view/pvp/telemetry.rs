@@ -584,11 +584,15 @@ fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &tango_spectate::Stat
             t!(lang, "session-spectate-connecting-tip"),
             StatTone::Muted,
         ),
-        State::Streaming => (
-            status.viewers().to_string(),
-            t!(lang, "session-spectate-streaming-tip", viewers = status.viewers()),
-            StatTone::Good,
-        ),
+        State::Streaming => {
+            // Who is watching, under the count (anonymous ones aren't named).
+            let names = status.viewer_names();
+            let mut tip = t!(lang, "session-spectate-streaming-tip", viewers = status.viewers());
+            if !names.is_empty() {
+                tip = format!("{tip}\n{}", names.join("\n"));
+            }
+            (status.viewers().to_string(), tip, StatTone::Good)
+        }
         State::Reconnecting => (
             t!(lang, "session-spectate-reconnecting"),
             t!(lang, "session-spectate-reconnecting-tip"),

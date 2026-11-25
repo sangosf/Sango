@@ -80,6 +80,7 @@ async fn watch(relay: &str, match_id: &str) -> Received {
             password: String::new(),
             from_start: true,
             match_id: match_id.to_string(),
+            name: String::new(),
         })),
     };
     ws.send(WsMessage::Binary(join.encode_to_vec())).await.unwrap();
@@ -313,6 +314,7 @@ fn main() {
                 endpoint: args.relay.clone(),
                 match_id: match_id.clone(),
                 password: String::new(),
+                name: String::new(),
             },
             Box::new(Collect(watched.clone())),
         );

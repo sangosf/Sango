@@ -49,6 +49,11 @@ message Player {
   // Lock-On type 64, Noise number 128). Unset: by public_preset. With the
   // password, everything.
   optional uint32 shown = 9;
+  // The Noise form this player's save goes into battle with (0 none,
+  // then Libra, Corvus, Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo,
+  // Crown, Wolf, Rogue; the same in every version), for the list's
+  // portrait. Unset: unknown (another game).
+  optional uint32 noise_form = 10;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it
@@ -72,6 +77,9 @@ message MatchInfo {
   repeated ModEntry mods = 4;  // the Sango Mod and Patches both play with
   uint32 sim_version = 5;
   reserved 6, 7;               // once the match-wide presets
+  // Rounds a player wins the match with: 1 (a 1-round match) or more
+  // (the list shows the score then). 0: unknown.
+  uint32 rounds = 8;
 }
 
 // A player's spectator password, as only its owner's Sango knows it in
@@ -163,6 +171,13 @@ message ToServer {
     // the latest snapshot and the inputs after it.
     bool from_start = 2;
     string match_id = 3; // the match code
+    // The viewer's Sango nickname, shown to the players and in the list
+    // (as who is watching). Empty: anonymous.
+    string name = 4;
+  }
+  // Host: a round ended; the rounds each player (P1, P2) has won.
+  message Score {
+    repeated uint32 rounds_won = 1;
   }
   // Viewer, after a `SnapshotAvailable`: send me the latest snapshot and
   // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
@@ -189,6 +204,7 @@ message ToServer {
     Ping ping = 6;
     RequestSnapshot request_snapshot = 7;
     Resume resume = 8;
+    Score score = 9;
   }
 }
 
@@ -233,6 +249,8 @@ message FromServer {
   // To the host, whenever the number of joined viewers changes.
   message Viewers {
     uint32 count = 1;
+    // Who they are (their nicknames; anonymous ones left out).
+    repeated string names = 2;
   }
   // The stream ended. The server closes the socket after this.
   message Ended {
@@ -315,6 +333,14 @@ message LiveMatch {
   uint64 started_at_ms = 3;
   reserved 4;          // once has_password; every player has one now
   uint32 viewers = 5;
+  // Rounds each player (P1, P2) has won so far (empty: none ended).
+  repeated uint32 rounds_won = 6;
+  // When the match ended (0: still live). Ended matches stay listed a
+  // while (at least 15 minutes, and until 2 newer ones have ended);
+  // they can't be watched any more.
+  uint64 ended_at_ms = 7;
+  // Who is watching (nicknames; anonymous ones left out).
+  repeated string viewer_names = 8;
 }
 
 message LiveList {

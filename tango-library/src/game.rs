@@ -69,6 +69,21 @@ pub fn set_sf3_direct_input(on: bool) {
     let _ = on;
 }
 
+/// The Noise form a player's save goes into battle with (0 none, then
+/// Libra ... Rogue; the same in every version): the Transformation
+/// Archive's on the equipped folder, else Mega Man's own. For the live
+/// spectating list's portraits. `None` for another game, or a save that
+/// doesn't read.
+pub fn spectate_noise_form(family: &str, save: &[u8]) -> Option<u32> {
+    #[cfg(feature = "gamesupport-sf3")]
+    if family == "sf3" || family == "rnr3" {
+        let save = tango_gamesupport_sf3::dataview::save::Save::new(save).ok()?;
+        return Some(save.archive_noise().unwrap_or_else(|| save.profile_noise(0)) as u32);
+    }
+    let _ = (family, save);
+    None
+}
+
 /// Every enabled family, in registration order.
 pub static FAMILIES: LazyLock<Vec<&'static Family>> = LazyLock::new(|| {
     SUPPORT

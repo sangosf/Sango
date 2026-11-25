@@ -124,6 +124,9 @@ pub struct WatchConfig {
     pub match_id: String,
     /// A player's spectator password, or empty.
     pub password: String,
+    /// This viewer's nickname, shown to the players and in the list as
+    /// who is watching; empty: anonymous.
+    pub name: String,
 }
 
 /// A running watch. Dropping it stops the watch.
@@ -280,6 +283,7 @@ async fn connect(config: &Config) -> Result<Socket, String> {
         // No snapshots yet: every tick from the start.
         from_start: true,
         match_id: config.match_id.clone(),
+        name: config.name.clone(),
     })))
     .await
     .map_err(|e| format!("send: {e}"))?;

@@ -223,6 +223,8 @@ impl App {
                 endpoint: self.config.spectate_endpoint.trim().to_string(),
                 match_id: code.clone(),
                 password,
+                // Shown to the players and in the list as who watches.
+                name: self.config.nickname.clone().unwrap_or_default(),
             },
             Box::new(FeedSink(feed.clone())),
         );

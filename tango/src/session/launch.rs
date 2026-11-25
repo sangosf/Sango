@@ -313,7 +313,7 @@ fn spectate_config(
     } as i32;
     // Local first; the streamer seats players and passwords by the
     // player index the session hands it with the header.
-    let player = |s: &Settings| {
+    let player = |s: &Settings, save: &[u8]| {
         let gi = s.game_info.as_ref();
         let game = gi.and_then(|gi| tango_library::game::find_by_family_and_variant(&gi.family_and_variant.0, gi.family_and_variant.1));
         proto::Player {
@@ -329,6 +329,9 @@ fn spectate_config(
                 .and_then(|gi| gi.patch.as_ref())
                 .map(|p| p.version.to_string())
                 .unwrap_or_default(),
+            // The save's own, never the battle's: a Noise Change would
+            // tell more than the list should.
+            noise_form: gi.and_then(|gi| tango_library::game::spectate_noise_form(&gi.family_and_variant.0, save)),
         }
     };
     let password = |h: &PasswordHash| {
@@ -366,9 +369,15 @@ fn spectate_config(
             game: game_info.family_and_variant.0.clone(),
             // The variant number, as the replay metadata records it.
             version: game_info.family_and_variant.1.to_string(),
-            players: vec![player(local), player(remote)],
+            players: vec![
+                player(local, &terms.local_save_data),
+                player(remote, &terms.remote_save_data),
+            ],
             mods,
             sim_version: local_game.pvp.sim_version(),
+            // Star Force's match types: the second of each kind is the
+            // 3-round one.
+            rounds: if local.match_type.1 == 1 { 3 } else { 1 },
         },
         passwords: [password(&local.spectators.password), password(&remote.spectators.password)],
         sender_proof: tango_net_protocol::derive::spectate_sender_proof(&terms.rng_seed).to_vec(),
@@ -403,6 +412,10 @@ impl pvp::SpectateSink for SpectateFeed {
 
     fn snapshot_wanted(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
         Some(self.0.snapshot_wanted())
+    }
+
+    fn score(&mut self, rounds_won: [u32; 2]) {
+        self.0.score(rounds_won);
     }
 
     fn snapshot(&mut self, frame: u32, raw: Vec<u8>) {

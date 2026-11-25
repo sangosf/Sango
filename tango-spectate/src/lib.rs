@@ -86,6 +86,8 @@ pub enum State {
 pub struct Status {
     state: AtomicU8,
     viewers: AtomicU32,
+    /// Who the viewers are (their nicknames; anonymous ones left out).
+    viewer_names: Mutex<Vec<String>>,
     /// The relay's id for the match, once it started.
     match_id: Mutex<Option<String>>,
     /// Why it stopped, when it did.
@@ -107,6 +109,11 @@ impl Status {
 
     pub fn viewers(&self) -> u32 {
         self.viewers.load(Ordering::Relaxed)
+    }
+
+    /// Who is watching (nicknames; anonymous viewers left out).
+    pub fn viewer_names(&self) -> Vec<String> {
+        self.viewer_names.lock().unwrap().clone()
     }
 
     pub fn match_id(&self) -> Option<String> {
@@ -162,6 +169,8 @@ enum Command {
     Finish { completed: bool },
     /// The match's statistics, for viewers' results screen.
     Stats(Vec<u8>),
+    /// Rounds each player (P1, P2) has won, after a round ends.
+    Score([u32; 2]),
     /// Tests: drop the connection as if the network had.
     DropConnection,
 }
@@ -226,6 +235,12 @@ impl Streamer {
         let _ = self.tx.send(Command::Inputs(inputs));
     }
 
+    /// A round ended: the rounds each player (P1, P2) has won, for the
+    /// public list.
+    pub fn score(&mut self, rounds_won: [u32; 2]) {
+        let _ = self.tx.send(Command::Score(rounds_won));
+    }
+
     /// The match is over, with its statistics (Sango's own format, from
     /// this side) for viewers' results screen.
     pub fn finish_with_stats(&mut self, completed: bool, stats: Vec<u8>) {
@@ -274,6 +289,9 @@ struct Encoded {
     snapshot_sent: usize,
     /// The match's statistics, sent with the End.
     stats: Vec<u8>,
+    /// The latest score, and the one the relay has.
+    score: Option<[u32; 2]>,
+    score_sent: Option<[u32; 2]>,
 }
 
 impl Encoded {
@@ -285,6 +303,8 @@ impl Encoded {
             snapshot: None,
             snapshot_sent: 0,
             stats: Vec::new(),
+            score: None,
+            score_sent: None,
         }
     }
 
@@ -418,6 +438,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             Some(Command::DropConnection) => {}
             Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
             Some(Command::Stats(s)) => encoded.stats = s,
+            Some(Command::Score(s)) => encoded.score = Some(s),
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
                 return;
@@ -472,6 +493,8 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
                         sent = next_frame;
                         // The relay dropped a snapshot it hadn't all of.
                         encoded.snapshot_sent = 0;
+                        // A new connection: the score again.
+                        encoded.score_sent = None;
                         status.set(State::Streaming);
                         log::info!("spectate: resumed at frame {next_frame}");
                     }
@@ -508,6 +531,7 @@ fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) 
         Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
         Some(Command::Finish { completed }) => *finish = Some(completed),
         Some(Command::Stats(s)) => encoded.stats = s,
+        Some(Command::Score(s)) => encoded.score = Some(s),
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
     }
@@ -543,7 +567,10 @@ async fn session(
                 Some(Ok(msg)) => {
                     last_heard = tokio::time::Instant::now();
                     match decode(&msg) {
-                        Some(Which::Viewers(v)) => status.viewers.store(v.count, Ordering::Relaxed),
+                        Some(Which::Viewers(v)) => {
+                            status.viewers.store(v.count, Ordering::Relaxed);
+                            *status.viewer_names.lock().unwrap() = v.names;
+                        }
                         Some(Which::SnapshotWanted(_)) => {
                             log::info!("spectate: the relay wants a snapshot of now");
                             status.wanted.store(true, Ordering::Relaxed);
@@ -589,6 +616,14 @@ async fn session(
                 }
                 *sent += frames;
             }
+        }
+        // The score, when it changed.
+        if encoded.score.is_some() && encoded.score != encoded.score_sent {
+            let rounds_won = encoded.score.unwrap().to_vec();
+            if let Err(e) = ws.send(encode(proto::to_server::Which::Score(proto::to_server::Score { rounds_won }))).await {
+                return Outcome::Lost(format!("send: {e}"));
+            }
+            encoded.score_sent = encoded.score;
         }
         // A snapshot goes out a piece per pass, between the inputs, so
         // a few megabytes never hold up a second of ticks.
