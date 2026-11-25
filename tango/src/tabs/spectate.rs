@@ -41,6 +41,8 @@ pub struct State {
     /// The public list, once fetched (or why it couldn't be).
     list: Option<Result<Vec<ListEntry>, String>>,
     joining: Joining,
+    /// "Your spectator settings" opened (closed at first).
+    settings_open: bool,
 }
 
 impl State {
@@ -85,6 +87,8 @@ pub enum Message {
     /// Watch a match from the list.
     WatchCode(String),
     Refresh,
+    /// Open or close "Your spectator settings".
+    ToggleSettings,
 }
 
 /// What the app does with a message: settings go to the config (and
@@ -123,6 +127,10 @@ impl State {
                 password: self.password_input.trim().to_string(),
             }),
             Message::Refresh => Some(Effect::Refresh),
+            Message::ToggleSettings => {
+                self.settings_open = !self.settings_open;
+                None
+            }
         }
     }
 
@@ -285,9 +293,24 @@ impl State {
             }
             advanced = advanced.push(option_row(label, cb));
         }
-        let settings = container(
-            column![
+        // A header to open and close it by, then (opened) the settings.
+        let settings_header = button(
+            row![
                 heading(Icon::SlidersHorizontal, t!(lang, "spectate-settings")),
+                iced::widget::space::horizontal(),
+                if self.settings_open { Icon::ChevronUp } else { Icon::ChevronDown }
+                    .widget()
+                    .size(TEXT_HEADING)
+                    .style(widgets::muted_text_style),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .width(Fill)
+        .padding(0)
+        .style(iced::widget::button::text)
+        .on_press(Message::ToggleSettings);
+        let settings_body = self.settings_open.then(|| {
+            column![
                 option_row(
                     t!(lang, "spectate-dont-allow"),
                     iced::widget::checkbox(config.spectate_dont_allow)
@@ -309,15 +332,16 @@ impl State {
                 ),
                 note(t!(lang, "spectate-noise-ranges-tip")),
             ]
-            .spacing(8),
-        )
+            .spacing(8)
+        });
+        let settings = container(column![settings_header].push_maybe(settings_body).spacing(8))
         .padding(style::PANE_PADDING)
         .width(Fill)
         .style(widgets::pane);
 
         column![
             scrollable(
-                column![list, settings]
+                column![settings, list]
                     .spacing(style::PANE_GAP)
                     .padding(style::PANE_GAP)
                     .max_width(1000),
