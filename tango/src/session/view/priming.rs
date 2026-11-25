@@ -35,6 +35,12 @@ pub(super) fn priming_copy(lang: &LanguageIdentifier, state: &State) -> Option<P
             t!(lang, "playback-priming-peer"),
             t!(lang, "playback-priming-peer-detail"),
         ),
+        // A live match being watched boots the same way, but it isn't
+        // a replay to the one watching.
+        Priming::Playback if state.live.is_some() => (
+            t!(lang, "playback-priming-live"),
+            t!(lang, "playback-priming-replay-detail"),
+        ),
         Priming::Playback => (
             t!(lang, "playback-priming-replay"),
             t!(lang, "playback-priming-replay-detail"),
