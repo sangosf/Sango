@@ -314,6 +314,7 @@ fn spectate_config(
     // Local first; the streamer seats players and passwords by the
     // player index the session hands it with the header.
     let player = |s: &Settings, save: &[u8]| {
+        let own_mods = s.game_info.as_ref().map(mod_entries).unwrap_or_default();
         let gi = s.game_info.as_ref();
         let game = gi.and_then(|gi| tango_library::game::find_by_family_and_variant(&gi.family_and_variant.0, gi.family_and_variant.1));
         proto::Player {
@@ -332,6 +333,7 @@ fn spectate_config(
             // The save's own, never the battle's: a Noise Change would
             // tell more than the list should.
             noise_form: gi.and_then(|gi| tango_library::game::spectate_noise_form(&gi.family_and_variant.0, save)),
+            mods: own_mods,
         }
     };
     let password = |h: &PasswordHash| {
@@ -347,27 +349,7 @@ fn spectate_config(
     let (local, remote) = (&terms.local_settings, &terms.remote_settings);
     // A legacy patch, then the shared Sango Mod and Patches, so a viewer
     // can see what it would need.
-    let mut mods: Vec<proto::ModEntry> = game_info
-        .patch
-        .iter()
-        .map(|p| proto::ModEntry {
-            kind: proto::mod_entry::Kind::Patch as i32,
-            name: p.name.clone(),
-            version: p.version.to_string(),
-        })
-        .collect();
-    mods.extend(game_info.mods.iter().map(|p| proto::ModEntry {
-        // A Sango package is a Mod or a Patch by its manifest.
-        kind: if tango_library::mods::find(&p.name, &p.version)
-            .is_some_and(|pkg| pkg.manifest.kind == tango_library::mods::Kind::Patch)
-        {
-            proto::mod_entry::Kind::SangoPatch as i32
-        } else {
-            proto::mod_entry::Kind::Mod as i32
-        },
-        name: p.name.clone(),
-        version: p.version.to_string(),
-    }));
+    let mods = mod_entries(game_info);
     Some(tango_spectate::Config {
         endpoint: config.spectate_endpoint.trim().to_string(),
         match_id: tango_net_protocol::derive::spectate_code(&terms.rng_seed),
@@ -389,6 +371,34 @@ fn spectate_config(
         passwords: [password(&local.spectators.password), password(&remote.spectators.password)],
         sender_proof: tango_net_protocol::derive::spectate_sender_proof(&terms.rng_seed).to_vec(),
     })
+}
+
+/// A player's legacy patch, then their Sango Mod and Patches, as the
+/// spectating relay lists them.
+fn mod_entries(game_info: &tango_net_protocol::control::GameInfo) -> Vec<tango_spectate::proto::ModEntry> {
+    use tango_spectate::proto;
+    let mut mods: Vec<proto::ModEntry> = game_info
+        .patch
+        .iter()
+        .map(|p| proto::ModEntry {
+            kind: proto::mod_entry::Kind::Patch as i32,
+            name: p.name.clone(),
+            version: p.version.to_string(),
+        })
+        .collect();
+    mods.extend(game_info.mods.iter().map(|p| proto::ModEntry {
+        // A Sango package is a Mod or a Patch by its manifest.
+        kind: if tango_library::mods::find(&p.name, &p.version)
+            .is_some_and(|pkg| pkg.manifest.kind == tango_library::mods::Kind::Patch)
+        {
+            proto::mod_entry::Kind::SangoPatch as i32
+        } else {
+            proto::mod_entry::Kind::Mod as i32
+        },
+        name: p.name.clone(),
+        version: p.version.to_string(),
+    }));
+    mods
 }
 
 /// The session's [`pvp::SpectateSink`]: the streamer, which only queues.

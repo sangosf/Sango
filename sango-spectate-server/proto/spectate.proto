@@ -54,6 +54,9 @@ message Player {
   // Crown, Wolf, Rogue; the same in every version), for the list's
   // portrait. Unset: unknown (another game).
   optional uint32 noise_form = 10;
+  // This player's own Mod and Patches (a "vanilla" Patch can differ
+  // between the players), for the list to show per player.
+  repeated ModEntry mods = 11;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it
