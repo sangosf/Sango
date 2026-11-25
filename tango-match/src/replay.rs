@@ -339,6 +339,13 @@ impl Playback {
         ok
     }
 
+    /// Draw `seat`'s picture or not ([`Side::set_render`](crate::Side::set_render)):
+    /// presentation only, the console runs the same either way; a display
+    /// renderer is kept, idle, while off.
+    pub fn set_seat_render(&mut self, seat: usize, on: bool) {
+        self.link.side(seat).set_render(on);
+    }
+
     /// Whether `seat`'s picture is at its renderer's resolution yet: a
     /// display renderer just set draws its first frame a moment later
     /// (compiling its shaders), the native picture meanwhile.
@@ -753,6 +760,11 @@ impl Replay {
     /// See [`Playback::frame_scaled`].
     pub fn frame_scaled(&self, seat: usize) -> Option<(u32, Vec<u8>)> {
         self.playback.lock().unwrap().frame_scaled(seat)
+    }
+
+    /// See [`Playback::set_seat_render`].
+    pub fn set_seat_render(&self, seat: usize, on: bool) {
+        self.playback.lock().unwrap().set_seat_render(seat, on);
     }
 
     /// See [`Playback::display_ready`].

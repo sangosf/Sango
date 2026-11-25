@@ -272,6 +272,8 @@ impl ReplaySession {
         let perspective = Perspective {
             shown_seat: shown_seat.clone(),
             displayed: Arc::new(AtomicUsize::new(local_player)),
+            idle_hidden: is_live,
+            rendering: Default::default(),
             surfaces: surfaces.clone(),
             swap_perspective: swap_perspective.clone(),
             local_player,
@@ -722,6 +724,8 @@ impl ReplaySession {
         Perspective {
             shown_seat: Arc::new(AtomicUsize::new(snap.local_player)),
             displayed: self.perspective.displayed.clone(),
+            idle_hidden: self.perspective.idle_hidden,
+            rendering: self.perspective.rendering.clone(),
             surfaces: self.surfaces.clone(),
             swap_perspective: self.swap_perspective.clone(),
             local_player: snap.local_player,
@@ -821,6 +825,13 @@ struct Perspective {
     /// until the newly picked seat's display renderer has drawn (it
     /// takes a moment to start), so its native picture never shows.
     displayed: Arc<AtomicUsize>,
+    /// A live match being watched: a seat on screen neither as the main
+    /// picture nor the opponent view isn't drawn (its display renderer
+    /// kept, idle), so a high resolution costs one seat's drawing, not
+    /// two. A replay draws both, for its captures (seeking, pausing).
+    idle_hidden: bool,
+    /// Whether each seat draws, as last set (`None`: not yet).
+    rendering: Arc<Mutex<[Option<bool>; 2]>>,
     surfaces: Surfaces,
     swap_perspective: Arc<AtomicBool>,
     local_player: usize,
@@ -865,6 +876,16 @@ impl Perspective {
         let picked = self.shown();
         let mut displayed = self.displayed.load(Ordering::Relaxed);
         self.apply_renderers(pb, picked, displayed);
+        if self.idle_hidden {
+            let mut rendering = self.rendering.lock().unwrap();
+            for seat in 0..2 {
+                let on = seat == picked || seat == displayed || self.surfaces.pip_visible();
+                if rendering[seat] != Some(on) {
+                    pb.set_seat_render(seat, on);
+                    rendering[seat] = Some(on);
+                }
+            }
+        }
         if picked != displayed && pb.display_ready(picked) {
             log::info!("replay: showing seat {picked} (its display renderer is ready)");
             displayed = picked;
