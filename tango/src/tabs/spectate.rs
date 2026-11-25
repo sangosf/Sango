@@ -399,7 +399,7 @@ fn portrait_size() -> (f32, f32) {
     (whole(PORTRAIT_PIXELS.0), whole(PORTRAIT_PIXELS.1))
 }
 /// A list box's width; as many to a row as fit.
-const CARD_WIDTH: f32 = 320.0;
+const CARD_WIDTH: f32 = 296.0;
 
 /// One public match, as a box: each player's Noise form (from their
 /// save) and name either side of "VS" (with the score in a match of more
@@ -439,10 +439,7 @@ fn list_row<'a>(
         };
         column![
             face,
-            text(p.map(|p| p.name.clone()).unwrap_or_default())
-                .size(TEXT_BODY)
-                .width(size.0 + 60.0)
-                .align_x(iced::alignment::Horizontal::Center),
+            text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY),
         ]
         .spacing(4)
         .align_x(Alignment::Center)
@@ -468,12 +465,23 @@ fn list_row<'a>(
         known.unwrap_or(m.kind == Kind::Mod as i32)
     };
     let mods: Vec<String> = info.mods.iter().filter(|m| is_mod(m)).map(|m| format!("{} {}", m.name, m.version)).collect();
-    let patches: Vec<String> = info
-        .mods
-        .iter()
-        .filter(|m| !is_mod(m))
-        .map(|m| format!("{} {}", m.name, m.version))
-        .collect();
+    let patch_names = |mods: &[tango_spectate::proto::ModEntry]| -> Vec<String> {
+        mods.iter().filter(|m| !is_mod(m)).map(|m| format!("{} {}", m.name, m.version)).collect()
+    };
+    // Each player's own Patches, under their name; from an older Sango,
+    // which sends the match's only, those.
+    let per_player = info.players.iter().any(|p| !p.mods.is_empty());
+    let patches: Vec<String> = if per_player {
+        info.players
+            .iter()
+            .filter_map(|p| {
+                let names = patch_names(&p.mods);
+                (!names.is_empty()).then(|| format!("{}: {}", p.name, names.join(", ")))
+            })
+            .collect()
+    } else {
+        patch_names(&info.mods)
+    };
     let mut game = column![text(game_name).size(TEXT_BODY)].spacing(0);
     if !mods.is_empty() {
         game = game.push(text(mods.join(", ")).size(TEXT_CAPTION).style(widgets::muted_text_style));
