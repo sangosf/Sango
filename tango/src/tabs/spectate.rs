@@ -388,9 +388,16 @@ impl State {
     }
 }
 
-/// A Noise form's portrait at 2x, beside a list box's players.
-const PORTRAIT_SCALE: f32 = 2.0;
-const PORTRAIT_SIZE: (f32, f32) = (40.0 * PORTRAIT_SCALE, 48.0 * PORTRAIT_SCALE);
+/// A Noise form's portrait (40x48) beside a list box's players: whole
+/// screen pixels per picture pixel, 1 up to 150% and 2 from 175% (as the
+/// Brother screen's cards on the Brother tab).
+const PORTRAIT_PIXELS: (u32, u32) = (40, 48);
+fn portrait_size() -> (f32, f32) {
+    let scale = widgets::pixel_scale();
+    let times = if scale >= 1.75 - 1e-3 { 2.0 } else { 1.0 };
+    let whole = |n: u32| (n as f32 * times).round() / scale;
+    (whole(PORTRAIT_PIXELS.0), whole(PORTRAIT_PIXELS.1))
+}
 /// A list box's width; as many to a row as fit.
 const CARD_WIDTH: f32 = 380.0;
 
@@ -416,29 +423,25 @@ fn list_row<'a>(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
-    // A player: portrait, name under it.
+    // A player: portrait (No Noise's when the form isn't known), name
+    // under it.
+    let size = portrait_size();
     let player = |i: usize| -> Element<'a, Message> {
         let p = info.players.get(i);
-        let face: Element<'a, Message> = match p
-            .and_then(|p| p.noise_form)
-            .and_then(|form| portraits?.get(form as usize)?.clone())
-        {
+        let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
+        let face: Element<'a, Message> = match portraits.and_then(|f| f.get(form).or(f.first())?.clone()) {
             Some(handle) => iced::widget::image(handle)
-                .width(PORTRAIT_SIZE.0)
-                .height(PORTRAIT_SIZE.1)
+                .width(size.0)
+                .height(size.1)
                 .filter_method(iced::widget::image::FilterMethod::Nearest)
                 .into(),
-            None => container(Icon::User.widget().size(32.0).style(widgets::muted_text_style))
-                .center_x(PORTRAIT_SIZE.0)
-                .center_y(PORTRAIT_SIZE.1)
-                .style(widgets::panel)
-                .into(),
+            None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
         column![
             face,
             text(p.map(|p| p.name.clone()).unwrap_or_default())
                 .size(TEXT_BODY)
-                .width(PORTRAIT_SIZE.0 + 40.0)
+                .width(size.0 + 60.0)
                 .align_x(iced::alignment::Horizontal::Center),
         ]
         .spacing(4)
@@ -484,7 +487,13 @@ fn list_row<'a>(
     // How long it has run and who watches; or how long ago it ended.
     let status: Element<'a, Message> = if ended {
         let minutes = now_ms.saturating_sub(e.m.ended_at_ms) / 60_000;
-        text(t!(lang, "spectate-list-ended", minutes = minutes))
+        let lasted = e.m.ended_at_ms.saturating_sub(e.m.started_at_ms) / 1000;
+        text(t!(
+            lang,
+            "spectate-list-ended",
+            time = format!("{}:{:02}", lasted / 60, lasted % 60),
+            minutes = minutes
+        ))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style)
             .into()
@@ -542,5 +551,6 @@ fn list_row<'a>(
                 .style(widgets::danger_text_style),
         );
     }
-    container(card).padding(14).width(CARD_WIDTH).style(widgets::panel).into()
+    // As the Brother tab's cards.
+    container(card).padding([8.0, 12.0]).width(CARD_WIDTH).style(widgets::pane).into()
 }

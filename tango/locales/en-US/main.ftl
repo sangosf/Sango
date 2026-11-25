@@ -591,7 +591,7 @@ spectate-list-running = { $time } · { $viewers ->
     [one] 1 spectator
    *[other] { $viewers } spectators
     }
-spectate-list-ended = Ended { $minutes ->
+spectate-list-ended = { $time } · Ended { $minutes ->
     [0] just now
     [one] 1 minute ago
    *[other] { $minutes } minutes ago
