@@ -399,7 +399,7 @@ fn portrait_size() -> (f32, f32) {
     (whole(PORTRAIT_PIXELS.0), whole(PORTRAIT_PIXELS.1))
 }
 /// A list box's width; as many to a row as fit.
-const CARD_WIDTH: f32 = 380.0;
+const CARD_WIDTH: f32 = 320.0;
 
 /// One public match, as a box: each player's Noise form (from their
 /// save) and name either side of "VS" (with the score in a match of more
@@ -456,16 +456,22 @@ fn list_row<'a>(
 
     // The game, its Mod under it, its Patches on hover.
     let game_name = tango_library::game::family_display_name(lang, &info.game);
-    let mods: Vec<String> = info
-        .mods
-        .iter()
-        .filter(|m| m.kind == Kind::Mod as i32)
-        .map(|m| format!("{} {}", m.name, m.version))
-        .collect();
+    // A Sango package's own kind where this library knows it (an older
+    // Sango sends Patches as Mods), else as sent.
+    let is_mod = |m: &tango_spectate::proto::ModEntry| {
+        let known = m
+            .version
+            .parse()
+            .ok()
+            .and_then(|v| tango_library::mods::find(&m.name, &v))
+            .map(|p| p.manifest.kind == tango_library::mods::Kind::Mod);
+        known.unwrap_or(m.kind == Kind::Mod as i32)
+    };
+    let mods: Vec<String> = info.mods.iter().filter(|m| is_mod(m)).map(|m| format!("{} {}", m.name, m.version)).collect();
     let patches: Vec<String> = info
         .mods
         .iter()
-        .filter(|m| m.kind != Kind::Mod as i32)
+        .filter(|m| !is_mod(m))
         .map(|m| format!("{} {}", m.name, m.version))
         .collect();
     let mut game = column![text(game_name).size(TEXT_BODY)].spacing(0);

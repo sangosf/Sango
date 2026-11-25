@@ -61,8 +61,9 @@ message Player {
 message ModEntry {
   enum Kind {
     KIND_UNSPECIFIED = 0;
-    KIND_MOD = 1;
-    KIND_PATCH = 2;
+    KIND_MOD = 1;       // a Sango package: its Mod (older Sangos: any)
+    KIND_PATCH = 2;     // a legacy (Tango) patch
+    KIND_SANGO_PATCH = 3; // a Sango package that is a Patch
   }
   Kind kind = 1;
   string name = 2;

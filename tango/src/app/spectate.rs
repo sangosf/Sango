@@ -498,7 +498,9 @@ fn side_infos(info: &tango_spectate::proto::MatchInfo) -> [tango_replay::metadat
     let mods: Vec<tango_replay::metadata::game_info::Patch> = info
         .mods
         .iter()
-        .filter(|m| m.kind == Kind::Mod as i32)
+        // Sango packages, Mods and Patches (the legacy patch is each
+        // player's own, below).
+        .filter(|m| m.kind == Kind::Mod as i32 || m.kind == Kind::SangoPatch as i32)
         .map(|m| tango_replay::metadata::game_info::Patch {
             name: m.name.clone(),
             version: m.version.clone(),
