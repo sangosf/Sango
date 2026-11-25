@@ -68,6 +68,8 @@ pub enum Message {
     LiveTick,
     /// The public list of matches arrived (or couldn't be fetched).
     SpectateList(Result<Vec<tango_spectate::proto::LiveMatch>, String>),
+    /// The Spectate list's Noise portraits, read from an SF3 cart.
+    SpectatePortraits(Option<Vec<Option<(u32, u32, Vec<u8>)>>>),
     Patches(tabs::patches::Message),
     Replays(tabs::replays::Message),
     Settings(tabs::settings::Message),

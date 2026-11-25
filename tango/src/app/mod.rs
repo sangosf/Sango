@@ -70,6 +70,8 @@ pub struct App {
     pending_watch: Option<spectate::PendingWatch>,
     /// The live session's snapshot follow-up, while one is spectated.
     live_follow: Option<spectate::LiveFollow>,
+    /// The Spectate list's Noise portraits are being read from a cart.
+    spectate_portraits_loading: bool,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -277,6 +279,7 @@ impl App {
             spectate,
             pending_watch: None,
             live_follow: None,
+            spectate_portraits_loading: false,
             scanners,
             audio_binder,
             _audio_backend: audio_backend,
@@ -382,6 +385,11 @@ impl App {
             subs.push(
                 iced::time::every(std::time::Duration::from_secs(5))
                     .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),
+            );
+            // The boxes' running clocks.
+            subs.push(
+                iced::time::every(std::time::Duration::from_secs(1))
+                    .map(|_| Message::Spectate(tabs::spectate::Message::Tick)),
             );
         }
         // Per-frame redraw driver, alive only while something is

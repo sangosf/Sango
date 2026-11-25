@@ -683,6 +683,25 @@ pub struct PickerCards {
     pub white_cards: Vec<[u16; 4]>,
 }
 
+/// Every Noise form's portrait (0 none ... 11 Rogue; the same forms in
+/// every version) from an SF3 cart, for live spectating's list. Builds
+/// the whole [`Assets`] once and keeps only these. None for a cart that
+/// isn't a supported SF3 one.
+pub fn noise_portraits(rom: &[u8]) -> Option<Vec<Option<Picture>>> {
+    let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
+        b"CRRE" => &CRRE_00,
+        b"CRBE" => &CRBE_00,
+        b"CRRJ" => &CRRJ_01,
+        b"CRBJ" => &CRBJ_01,
+        _ => return None,
+    };
+    let assets = Assets::new(offsets, rom.to_vec());
+    Some((0..NUM_NOISE_FORM_PICTURES).map(|form| assets.noise_art(form).map(|a| a.portrait.clone())).collect())
+}
+
+/// Noise forms with pictures: none, then Libra ... Rogue.
+const NUM_NOISE_FORM_PICTURES: usize = 12;
+
 /// [`PickerCards`] from an SF3 cart. Builds the whole [`Assets`] once and
 /// keeps only that (which also loads [`archive_table`]). None for a cart
 /// that isn't a supported SF3 one.

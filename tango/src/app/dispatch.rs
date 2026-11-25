@@ -194,6 +194,7 @@ impl App {
                 match self.spectate.update(m) {
                     Some(E::Watch { code, password }) => return self.start_watch(code, password),
                     Some(E::Refresh) => return self.refresh_live_list(),
+                    Some(E::Copy(s)) => return iced::clipboard::write(s),
                     Some(E::SetDontAllow(v)) => self.config.spectate_dont_allow = v,
                     Some(E::SetPreset { with_password, preset }) => {
                         if with_password {
@@ -234,8 +235,11 @@ impl App {
                 let task = self.start_watch(code, String::new());
                 iced::Task::batch([task, self.refresh_live_list()])
             }
-            Message::SpectateList(result) => {
-                self.take_live_list(result);
+            Message::SpectateList(result) => self.take_live_list(result),
+            Message::SpectatePortraits(portraits) => {
+                if let Some(portraits) = portraits {
+                    self.spectate.set_portraits(portraits);
+                }
                 iced::Task::none()
             }
             Message::Patches(m) => self.update_patches(m),

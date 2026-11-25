@@ -443,7 +443,10 @@ impl App {
 
     /// The list arrived: what each match would need that this library
     /// lacks, so the tab can grey out the ones that can't be watched.
-    pub(super) fn take_live_list(&mut self, result: Result<Vec<tango_spectate::proto::LiveMatch>, String>) {
+    pub(super) fn take_live_list(
+        &mut self,
+        result: Result<Vec<tango_spectate::proto::LiveMatch>, String>,
+    ) -> iced::Task<Message> {
         let lang = self.config.language.clone();
         let result = result.map(|matches| {
             matches
@@ -462,6 +465,28 @@ impl App {
                 .collect()
         });
         self.spectate.set_list(result);
+        // The boxes' Noise portraits, from any SF3 cart here, once.
+        if self.spectate.has_portraits() || self.spectate_portraits_loading {
+            return iced::Task::none();
+        }
+        let rom = self
+            .scanners
+            .roms
+            .read()
+            .iter()
+            .find(|(game, _)| matches!(game.family.id, "sf3" | "rnr3"))
+            .map(|(_, rom)| rom.clone());
+        let Some(rom) = rom else { return iced::Task::none() };
+        self.spectate_portraits_loading = true;
+        iced::Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || tango_library::game::spectate_noise_portraits(&rom))
+                    .await
+                    .ok()
+                    .flatten()
+            },
+            Message::SpectatePortraits,
+        )
     }
 }
 

@@ -585,6 +585,18 @@ spectate-list-details = { $game } · { $minutes } min · { $viewers ->
    *[other] { $viewers } spectators
     }
 spectate-list-mods = Mods and Patches: { $mods }
+spectate-list-patches = Patches:
+    { $patches }
+spectate-list-running = { $time } · { $viewers ->
+    [one] 1 spectator
+   *[other] { $viewers } spectators
+    }
+spectate-list-ended = Ended { $minutes ->
+    [0] just now
+    [one] 1 minute ago
+   *[other] { $minutes } minutes ago
+    }
+spectate-list-copy-link = Copy the spectate link
 spectate-list-missing = You can't watch this match yet. Missing: { $missing }
 spectate-missing-game = { $game } (not in this Sango)
 spectate-missing-sim = a matching version of Sango for { $game }

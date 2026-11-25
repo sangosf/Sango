@@ -84,6 +84,28 @@ pub fn spectate_noise_form(family: &str, save: &[u8]) -> Option<u32> {
     None
 }
 
+/// Every Noise form's portrait (RGBA8: width, height, pixels; 0 none ...
+/// 11 Rogue) from an SF3 cart, for the live spectating list. Slow (the
+/// cart's whole art is read): call it off the UI thread, once. `None` for
+/// a cart that isn't SF3.
+pub fn spectate_noise_portraits(rom: &[u8]) -> Option<Vec<Option<(u32, u32, Vec<u8>)>>> {
+    #[cfg(feature = "gamesupport-sf3")]
+    {
+        let portraits = tango_gamesupport_sf3::dataview::rom::noise_portraits(rom)?;
+        return Some(
+            portraits
+                .into_iter()
+                .map(|p| p.map(|p| (p.width(), p.height(), p.into_raw())))
+                .collect(),
+        );
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = rom;
+        None
+    }
+}
+
 /// Every enabled family, in registration order.
 pub static FAMILIES: LazyLock<Vec<&'static Family>> = LazyLock::new(|| {
     SUPPORT

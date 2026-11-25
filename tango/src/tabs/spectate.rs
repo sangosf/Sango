@@ -43,6 +43,10 @@ pub struct State {
     joining: Joining,
     /// "Your spectator settings" opened (closed at first).
     settings_open: bool,
+    /// The Noise forms' portraits (0 none ... 11 Rogue), read from an SF3
+    /// cart here once the list first comes; `None` until then (or with
+    /// no SF3 cart).
+    portraits: Option<Vec<Option<iced::widget::image::Handle>>>,
 }
 
 impl State {
@@ -54,6 +58,20 @@ impl State {
 
     pub fn set_list(&mut self, list: Result<Vec<ListEntry>, String>) {
         self.list = Some(list);
+    }
+
+    pub fn has_portraits(&self) -> bool {
+        self.portraits.is_some()
+    }
+
+    /// The Noise forms' portraits (RGBA8: width, height, pixels).
+    pub fn set_portraits(&mut self, portraits: Vec<Option<(u32, u32, Vec<u8>)>>) {
+        self.portraits = Some(
+            portraits
+                .into_iter()
+                .map(|p| p.map(|(w, h, px)| iced::widget::image::Handle::from_rgba(w, h, px)))
+                .collect(),
+        );
     }
 
     pub fn watch_started(&mut self) {
@@ -89,6 +107,11 @@ pub enum Message {
     Refresh,
     /// Open or close "Your spectator settings".
     ToggleSettings,
+    /// A list box's link button: that match's spectate link to the
+    /// clipboard.
+    CopyLink(String),
+    /// Once a second while the tab shows: the boxes' running clocks.
+    Tick,
 }
 
 /// What the app does with a message: settings go to the config (and
@@ -101,6 +124,8 @@ pub enum Effect {
     SetNoiseRanges(bool),
     Watch { code: String, password: String },
     Refresh,
+    /// Put this on the clipboard.
+    Copy(String),
 }
 
 impl State {
@@ -131,6 +156,8 @@ impl State {
                 self.settings_open = !self.settings_open;
                 None
             }
+            Message::CopyLink(code) => Some(Effect::Copy(crate::spectate_link::link(&code))),
+            Message::Tick => None,
         }
     }
 
@@ -235,9 +262,13 @@ impl State {
             }
             Some(Ok(entries)) if entries.is_empty() => list_col = list_col.push(note(t!(lang, "spectate-list-empty"))),
             Some(Ok(entries)) => {
+                // The boxes, as many to a row as fit.
+                let portraits = self.portraits.as_deref();
+                let mut boxes = row![].spacing(style::PANE_GAP);
                 for e in entries {
-                    list_col = list_col.push(list_row(lang, e, joining));
+                    boxes = boxes.push(list_row(lang, e, joining, portraits));
                 }
+                list_col = list_col.push(boxes.wrap().vertical_spacing(style::PANE_GAP));
             }
         }
         let list = container(list_col)
@@ -357,71 +388,159 @@ impl State {
     }
 }
 
-/// One public match: who plays, the game and Mods and Patches, how long
-/// it has run and how many watch; Watch, or (greyed out) what this
-/// library lacks to play it.
-fn list_row<'a>(lang: &'a LanguageIdentifier, e: &'a ListEntry, joining: bool) -> Element<'a, Message> {
+/// A Noise form's portrait at 2x, beside a list box's players.
+const PORTRAIT_SCALE: f32 = 2.0;
+const PORTRAIT_SIZE: (f32, f32) = (40.0 * PORTRAIT_SCALE, 48.0 * PORTRAIT_SCALE);
+/// A list box's width; as many to a row as fit.
+const CARD_WIDTH: f32 = 380.0;
+
+/// One public match, as a box: each player's Noise form (from their
+/// save) and name either side of "VS" (with the score in a match of more
+/// than one round), the game (not which version: that's each player's
+/// own business) with its Mod under it and its Patches on hover, how
+/// long it has run and who watches (on hover), the link to copy and
+/// Watch; or, once it ended, how long ago. Greyed out, with what's
+/// missing, when this library can't play it.
+fn list_row<'a>(
+    lang: &'a LanguageIdentifier,
+    e: &'a ListEntry,
+    joining: bool,
+    portraits: Option<&'a [Option<iced::widget::image::Handle>]>,
+) -> Element<'a, Message> {
+    use tango_spectate::proto::mod_entry::Kind;
     let info = e.m.info.clone().unwrap_or_default();
-    let name = |i: usize| info.players.get(i).map(|p| p.name.clone()).unwrap_or_default();
-    let game = |i: usize| {
-        info.players
-            .get(i)
-            .and_then(|p| tango_library::game::find_by_family_and_variant(&p.game, p.variant as u8))
-            .map(|g| tango_library::game::display_name(lang, g))
-            .unwrap_or_else(|| info.game.clone())
-    };
-    let (g1, g2) = (game(0), game(1));
-    let games = if g1 == g2 { g1 } else { format!("{g1} / {g2}") };
-    let mods: Vec<String> = info.mods.iter().map(|m| format!("{} {}", m.name, m.version)).collect();
-    let minutes = std::time::SystemTime::now()
+    let ended = e.m.ended_at_ms > 0;
+    let can_watch = e.missing.is_empty() && !ended;
+    let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|now| (now.as_millis() as u64).saturating_sub(e.m.started_at_ms) / 60_000)
+        .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
-    let can_watch = e.missing.is_empty();
-    let style: fn(&iced::Theme) -> iced::widget::text::Style = if can_watch {
-        |_| iced::widget::text::Style { color: None }
-    } else {
-        widgets::muted_text_style
+
+    // A player: portrait, name under it.
+    let player = |i: usize| -> Element<'a, Message> {
+        let p = info.players.get(i);
+        let face: Element<'a, Message> = match p
+            .and_then(|p| p.noise_form)
+            .and_then(|form| portraits?.get(form as usize)?.clone())
+        {
+            Some(handle) => iced::widget::image(handle)
+                .width(PORTRAIT_SIZE.0)
+                .height(PORTRAIT_SIZE.1)
+                .filter_method(iced::widget::image::FilterMethod::Nearest)
+                .into(),
+            None => container(Icon::User.widget().size(32.0).style(widgets::muted_text_style))
+                .center_x(PORTRAIT_SIZE.0)
+                .center_y(PORTRAIT_SIZE.1)
+                .style(widgets::panel)
+                .into(),
+        };
+        column![
+            face,
+            text(p.map(|p| p.name.clone()).unwrap_or_default())
+                .size(TEXT_BODY)
+                .width(PORTRAIT_SIZE.0 + 40.0)
+                .align_x(iced::alignment::Horizontal::Center),
+        ]
+        .spacing(4)
+        .align_x(Alignment::Center)
+        .into()
     };
-    let mut details = column![
-        text(format!("{} vs {}", name(0), name(1))).size(TEXT_BODY).style(style),
-        text(t!(
+    // "VS", and the score in a match of more than one round.
+    let mut vs = column![text("VS").size(TEXT_HEADING * 1.6)].align_x(Alignment::Center).spacing(2);
+    if info.rounds > 1 && e.m.rounds_won.len() == 2 {
+        vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_HEADING));
+    }
+
+    // The game, its Mod under it, its Patches on hover.
+    let game_name = tango_library::game::family_display_name(lang, &info.game);
+    let mods: Vec<String> = info
+        .mods
+        .iter()
+        .filter(|m| m.kind == Kind::Mod as i32)
+        .map(|m| format!("{} {}", m.name, m.version))
+        .collect();
+    let patches: Vec<String> = info
+        .mods
+        .iter()
+        .filter(|m| m.kind != Kind::Mod as i32)
+        .map(|m| format!("{} {}", m.name, m.version))
+        .collect();
+    let mut game = column![text(game_name).size(TEXT_BODY)].spacing(0);
+    if !mods.is_empty() {
+        game = game.push(text(mods.join(", ")).size(TEXT_CAPTION).style(widgets::muted_text_style));
+    }
+    let game: Element<'a, Message> = if patches.is_empty() {
+        game.into()
+    } else {
+        iced::widget::tooltip(
+            game,
+            widgets::tooltip_bubble(t!(lang, "spectate-list-patches", patches = patches.join("\n"))),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+        .into()
+    };
+
+    // How long it has run and who watches; or how long ago it ended.
+    let status: Element<'a, Message> = if ended {
+        let minutes = now_ms.saturating_sub(e.m.ended_at_ms) / 60_000;
+        text(t!(lang, "spectate-list-ended", minutes = minutes))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style)
+            .into()
+    } else {
+        let secs = now_ms.saturating_sub(e.m.started_at_ms) / 1000;
+        let line = text(t!(
             lang,
-            "spectate-list-details",
-            game = games,
-            minutes = minutes,
+            "spectate-list-running",
+            time = format!("{}:{:02}", secs / 60, secs % 60),
             viewers = e.m.viewers
         ))
         .size(TEXT_CAPTION)
-        .style(widgets::muted_text_style),
-    ]
-    .spacing(2);
-    if !mods.is_empty() {
-        details = details.push(
-            text(t!(lang, "spectate-list-mods", mods = mods.join(", ")))
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
-        );
+        .style(widgets::muted_text_style);
+        if e.m.viewer_names.is_empty() {
+            line.into()
+        } else {
+            iced::widget::tooltip(
+                line,
+                widgets::tooltip_bubble(e.m.viewer_names.join("\n")),
+                iced::widget::tooltip::Position::Top,
+            )
+            .gap(4)
+            .into()
+        }
+    };
+    let copy = widgets::icon_button_maybe(
+        Icon::Link,
+        t!(lang, "spectate-list-copy-link"),
+        (!ended).then(|| Message::CopyLink(e.m.match_id.clone())),
+        STANDARD_PADDING,
+    );
+    let mut watch = button(
+        row![Icon::MonitorPlay.widget().size(TEXT_BODY), text(t!(lang, "spectate-watch-button")).size(TEXT_BODY)]
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
+    .padding(STANDARD_PADDING)
+    .style(widgets::primary_button);
+    if can_watch && !joining {
+        watch = watch.on_press(Message::WatchCode(e.m.match_id.clone()));
     }
-    if !can_watch {
-        details = details.push(
+
+    let mut card = column![
+        row![player(0), container(vs).center_x(Fill), player(1)].align_y(Alignment::Center),
+        game,
+        row![container(status).width(Fill), copy, watch]
+            .spacing(8)
+            .align_y(Alignment::Center),
+    ]
+    .spacing(10);
+    if !e.missing.is_empty() && !ended {
+        card = card.push(
             text(t!(lang, "spectate-list-missing", missing = e.missing.join(", ")))
                 .size(TEXT_CAPTION)
                 .style(widgets::danger_text_style),
         );
     }
-    let mut watch = button(text(t!(lang, "spectate-watch-button")).size(TEXT_BODY))
-        .padding(STANDARD_PADDING)
-        .style(widgets::primary_button);
-    if can_watch && !joining {
-        watch = watch.on_press(Message::WatchCode(e.m.match_id.clone()));
-    }
-    container(
-        row![container(details).width(Fill), watch]
-            .spacing(12)
-            .align_y(Alignment::Center),
-    )
-    .padding([6.0, 0.0])
-    .width(Fill)
-    .into()
+    container(card).padding(14).width(CARD_WIDTH).style(widgets::panel).into()
 }
