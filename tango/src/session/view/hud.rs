@@ -178,8 +178,18 @@ pub(super) fn corner_commands_overlay<'a>(
         ]
         .spacing(6)
     });
+    // Watching a live match: its spectate link, to pass on.
+    let watching = state.live.as_ref().map(|_| {
+        cmd(
+            Icon::Link,
+            t!(lang, "session-spectate-copy-link"),
+            Message::Replay(super::super::update::replay::Message::CopyWatchLink),
+            telemetry_plate_button,
+        )
+    });
     let cluster = row![]
         .push_maybe(spectate)
+        .push_maybe(watching)
         .push(cmd(
             Icon::Settings,
             t!(lang, "tab-settings"),

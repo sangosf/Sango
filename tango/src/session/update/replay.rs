@@ -23,6 +23,8 @@ pub enum Message {
     /// Toggle play/pause (the transport button, or clicking the
     /// screen itself — any video player's idiom).
     TogglePlay,
+    /// Watching a live match: put its spectate link on the clipboard.
+    CopyWatchLink,
     /// Move the playhead by a signed number of recorded frames. Keyboard
     /// frame-step and skip shortcuts both use this transport command.
     SeekRelative(i32),
@@ -374,6 +376,11 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         return None;
     }
     match msg {
+        Message::CopyWatchLink => {
+            if let Some(live) = state.live.as_ref() {
+                return Some(Effect::Task(iced::clipboard::write(crate::spectate_link::link(&live.code))));
+            }
+        }
         Message::TogglePlay => toggle_play(state),
         Message::SeekRelative(delta) => {
             if let Some(s) = state.active_as::<ReplaySession>() {

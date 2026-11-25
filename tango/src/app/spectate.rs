@@ -29,6 +29,8 @@ const FRESH_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 /// replay player starts once the start data and the first ticks are in.
 pub(super) struct PendingWatch {
     watch: tango_spectate::watch::Watch,
+    /// The match's code.
+    code: String,
     status: Arc<tango_spectate::watch::WatchStatus>,
     feed: Arc<LiveFeed>,
 }
@@ -219,13 +221,13 @@ impl App {
             &tokio::runtime::Handle::current(),
             tango_spectate::watch::WatchConfig {
                 endpoint: self.config.spectate_endpoint.trim().to_string(),
-                match_id: code,
+                match_id: code.clone(),
                 password,
             },
             Box::new(FeedSink(feed.clone())),
         );
         self.spectate.watch_started();
-        self.pending_watch = Some(PendingWatch { watch, status, feed });
+        self.pending_watch = Some(PendingWatch { watch, code, status, feed });
         iced::Task::none()
     }
 
@@ -246,10 +248,10 @@ impl App {
             }
             let header = pending.feed.header.lock().unwrap().clone();
             if let Some(header) = header.filter(|_| !pending.feed.inputs.is_empty()) {
-                let PendingWatch { watch, status, feed } = self.pending_watch.take().unwrap();
+                let PendingWatch { watch, code, status, feed } = self.pending_watch.take().unwrap();
                 let hiding = std::sync::Arc::new(tango_match::spectator::Hiding::new(shown_of(status.joined().as_ref())));
                 hiding.set_noise_ranges(self.config.spectate_noise_ranges);
-                let live = session::LiveWatch::new(watch, status);
+                let live = session::LiveWatch::new(watch, status, code);
                 match session::build_live_playback(
                     &self.scanners,
                     &self.config,

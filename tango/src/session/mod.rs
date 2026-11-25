@@ -56,6 +56,8 @@ const PRIME_WAIT_UI_TICK: std::time::Duration = std::time::Duration::from_millis
 pub struct LiveWatch {
     pub status: std::sync::Arc<tango_spectate::watch::WatchStatus>,
     pub caught_up: bool,
+    /// The match's code, for its spectate link.
+    pub code: String,
     /// The LIVE badge lit: within [`update::replay::LIVE_SLACK`] of the
     /// newest move to light, past [`update::replay::LIVE_LEAVE`] to go
     /// out (kept by the spectating tick).
@@ -64,9 +66,14 @@ pub struct LiveWatch {
 }
 
 impl LiveWatch {
-    pub fn new(watch: tango_spectate::watch::Watch, status: std::sync::Arc<tango_spectate::watch::WatchStatus>) -> Self {
+    pub fn new(
+        watch: tango_spectate::watch::Watch,
+        status: std::sync::Arc<tango_spectate::watch::WatchStatus>,
+        code: String,
+    ) -> Self {
         Self {
             status,
+            code,
             caught_up: false,
             at_live: false,
             _watch: watch,
