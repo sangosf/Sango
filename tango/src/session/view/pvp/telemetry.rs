@@ -293,6 +293,7 @@ fn metric_card<'a>(
 fn telemetry_content<'a>(
     lang: &'a LanguageIdentifier,
     history: &std::collections::VecDeque<MetricSample>,
+    spectate: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     // `zero` is the reference line: parity (mid-height) for skew, the value-0
     // floor for depth/ping, and `None` for tps (its floor is `target − 8`, so a
@@ -391,6 +392,8 @@ fn telemetry_content<'a>(
         status_divider(),
         ping_card,
     ]
+    .push_maybe(spectate.is_some().then(status_divider))
+    .push_maybe(spectate)
     .spacing(8)
     .align_y(Alignment::Center)
     .width(Fill)
@@ -569,32 +572,32 @@ fn status_divider<'a>() -> Element<'a, Message> {
     .into()
 }
 
-/// Spectators, on the side that uploads the match: an eye with the
-/// spectator count while it is up, or a word for what it is doing
-/// otherwise. Small on purpose: spectators are a courtesy, never part of
-/// the match.
+/// Spectators, on the side that uploads the match: the netgraph's last
+/// lane, an eye (muted, as the lanes' icons) and the spectator count in
+/// the lanes' number font while it is up, or a word for what it is
+/// doing otherwise. Its own width; the graph lanes give way to it.
 fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &tango_spectate::Status) -> Element<'a, Message> {
     use tango_spectate::State;
-    let (label, tip, style): (String, String, fn(&iced::Theme) -> iced::widget::text::Style) = match status.state() {
+    let (label, tip, tone) = match status.state() {
         State::Connecting => (
             t!(lang, "session-spectate-connecting"),
             t!(lang, "session-spectate-connecting-tip"),
-            widgets::muted_text_style,
+            StatTone::Muted,
         ),
         State::Streaming => (
             status.viewers().to_string(),
             t!(lang, "session-spectate-streaming-tip", viewers = status.viewers()),
-            widgets::success_text_style,
+            StatTone::Good,
         ),
         State::Reconnecting => (
             t!(lang, "session-spectate-reconnecting"),
             t!(lang, "session-spectate-reconnecting-tip"),
-            widgets::muted_text_style,
+            StatTone::Warn,
         ),
         State::Ended => (
             t!(lang, "session-spectate-ended"),
             t!(lang, "session-spectate-ended-tip"),
-            widgets::muted_text_style,
+            StatTone::Muted,
         ),
         State::Stopped => (
             t!(lang, "session-spectate-stopped"),
@@ -602,17 +605,18 @@ fn spectate_chip<'a>(lang: &'a LanguageIdentifier, status: &tango_spectate::Stat
                 .error()
                 .map(|e| t!(lang, "session-spectate-stopped-tip-error", error = e))
                 .unwrap_or_else(|| t!(lang, "session-spectate-stopped-tip")),
-            widgets::danger_text_style,
+            StatTone::Bad,
         ),
     };
-    let chip = row![
-        Icon::Eye.widget().size(14.0).style(style),
-        text(label).size(TEXT_CAPTION).style(style),
-    ]
-    .spacing(4)
-    .align_y(Alignment::Center);
-    iced::widget::tooltip(chip, widgets::tooltip_bubble(tip), iced::widget::tooltip::Position::Top)
-        .gap(5)
+    let icon = iced::widget::tooltip(
+        Icon::Eye.widget().size(14.0).style(widgets::muted_text_style),
+        widgets::tooltip_bubble(tip),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(5);
+    row![icon, value_text(label, Some(tone))]
+        .spacing(5)
+        .align_y(Alignment::Center)
         .into()
 }
 
@@ -660,9 +664,8 @@ pub(super) fn telemetry_panel<'a>(
         .and_then(|s| s.status.as_deref())
         .map(|s| spectate_chip(lang, s));
     let bar = row![players_header(lang, pvp)]
-        .push_maybe(spectate)
         .push(status_divider())
-        .push(telemetry_content(lang, &state.metric_history));
+        .push(telemetry_content(lang, &state.metric_history, spectate));
     let bar = row![
         bar,
         status_divider(),
