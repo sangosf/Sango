@@ -71,28 +71,94 @@ pub const HP_STEP: std::time::Duration = std::time::Duration::from_nanos(1_000_0
 /// keeps it green (up) or orange (down); low HP (under a quarter of max
 /// HP) is orange whatever else. The list's HP comes about once a second,
 /// so a second's changes roll as one.
+///
+/// Between updates an HP Bug drains as the game's does (RE notes
+/// docs/hp_bug_noise_jitter.md): 1 HP every 30/20/15/10 steps by level,
+/// never below 1, from the counter the player sent; for at most
+/// [`HP_BUG_AHEAD`] steps past the last new reading, as the list can't
+/// see the game's pauses (the Custom Screen, time stops, between rounds).
 #[derive(Debug, Clone, Copy)]
 struct HpRoll {
     shown: i32,
+    /// The HP the box counts to: the last reading less the drain since.
     hp: i32,
     max_hp: u32,
     up: u8,
     down: u8,
+    /// The last reading: HP and the HP Bug counter.
+    read_hp: i32,
+    read_counter: u32,
+    /// Steps between drains (0: no HP Bug, or the match ended).
+    bug_every: u32,
+    bug_counter: u32,
+    /// Steps drained ahead since the last new reading.
+    ahead: u32,
 }
 
+/// Steps between HP Bug drains by level (`kHpBugInterval`).
+const HP_BUG_EVERY: [u32; 5] = [0, 30, 20, 15, 10];
+/// How far past a reading the list drains on its own: about the
+/// longest wait for the next one (players send about once a second, the
+/// list asks every 2 s).
+const HP_BUG_AHEAD: u32 = 75;
+
 impl HpRoll {
-    fn new(p: &tango_spectate::proto::PlayerLive) -> Self {
-        Self {
+    fn new(p: &tango_spectate::proto::PlayerLive, ended: bool) -> Self {
+        let mut roll = Self {
             shown: p.hp as i32,
             hp: p.hp as i32,
             max_hp: p.max_hp,
             up: 0,
             down: 0,
+            read_hp: p.hp as i32,
+            read_counter: p.hp_bug_counter,
+            bug_every: 0,
+            bug_counter: p.hp_bug_counter,
+            ahead: 0,
+        };
+        roll.set_bug(p, ended);
+        roll
+    }
+
+    fn set_bug(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
+        self.bug_every = if ended { 0 } else { HP_BUG_EVERY[p.hp_bug.min(4) as usize] };
+    }
+
+    /// A new list: roll to the player's HP. A reading that moved starts
+    /// the drain afresh from it; the same one again lets it run on (to
+    /// its limit). Above what the drain predicted but not above the last
+    /// reading, the drain was paused: show it at once, no green.
+    fn update(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
+        let hp = p.hp as i32;
+        self.max_hp = p.max_hp;
+        self.set_bug(p, ended);
+        if hp != self.read_hp || p.hp_bug_counter != self.read_counter {
+            if hp > self.hp && hp <= self.read_hp {
+                self.shown = hp;
+            }
+            self.hp = hp;
+            self.read_hp = hp;
+            self.read_counter = p.hp_bug_counter;
+            self.bug_counter = p.hp_bug_counter;
+            self.ahead = 0;
         }
     }
 
-    /// One battle step (`HpNumber_Roll`, [`HP_STEP`]).
+    fn draining(&self) -> bool {
+        self.bug_every > 0 && self.hp > 1 && self.ahead < HP_BUG_AHEAD
+    }
+
+    /// One battle step: the HP Bug, then the box (`HpNumber_Roll`,
+    /// [`HP_STEP`]).
     fn step(&mut self) {
+        if self.draining() {
+            self.ahead += 1;
+            self.bug_counter += 1;
+            if self.bug_counter >= self.bug_every {
+                self.bug_counter = 0;
+                self.hp -= 1;
+            }
+        }
         let diff = self.hp - self.shown;
         if diff < 0 {
             self.shown = (self.shown + diff / 8 - 4).max(self.hp);
@@ -109,7 +175,7 @@ impl HpRoll {
     }
 
     fn moving(&self) -> bool {
-        self.shown != self.hp || self.up > 0 || self.down > 0
+        self.shown != self.hp || self.up > 0 || self.down > 0 || self.draining()
     }
 
     /// The palette `HpBox_Draw` picks: low HP, then up, then down. Max
@@ -170,15 +236,15 @@ impl State {
         // player first seen shows theirs at once. Gone matches go.
         let mut rolls = std::collections::HashMap::new();
         for e in self.list.iter().flatten().flatten() {
+            let ended = e.m.ended_at_ms > 0;
             for (i, p) in e.m.live.iter().enumerate() {
                 let key = (e.m.match_id.clone(), i);
                 let roll = match self.hp_rolls.remove(&key) {
                     Some(mut roll) => {
-                        roll.hp = p.hp as i32;
-                        roll.max_hp = p.max_hp;
+                        roll.update(p, ended);
                         roll
                     }
-                    None => HpRoll::new(p),
+                    None => HpRoll::new(p, ended),
                 };
                 rolls.insert(key, roll);
             }

@@ -303,6 +303,8 @@ class Room {
           const out = {
             hp: Math.min(p.hp >>> 0, 99999),
             maxHp: Math.min(p.maxHp >>> 0, 99999),
+            hpBug: Math.min(p.hpBug >>> 0, 4),
+            hpBugCounter: Math.min(p.hpBugCounter >>> 0, 255),
             noiseBand: Math.min(p.noiseBand >>> 0, 2),
           };
           if (p.noise != null) out.noise = Math.min(p.noise >>> 0, 99999);

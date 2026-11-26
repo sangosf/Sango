@@ -74,6 +74,11 @@ pub struct UnitObs {
     /// In-battle max HP (the battle screen's low-HP colour is under a
     /// quarter of it).
     pub max_hp: u16,
+    /// HP Bug: its level (0 none, 1-4) and the drain's step counter
+    /// (1 HP every 30/20/15/10 battle steps by level, never below 1).
+    /// For the spectating list, not the analysis.
+    pub hp_bug: u8,
+    pub hp_bug_counter: u8,
     /// The tile the unit stands on, `(x, y)`, 1-based over the whole
     /// field: x 1..=6 left to right (columns 1-3 are the left player's
     /// side), y 1..=3 top to bottom. Where the unit IS — a move in

@@ -70,6 +70,10 @@ message PlayerLive {
   // Max HP, for the battle screen's low-HP colour (under a quarter of
   // it); 0 from an older Sango.
   uint32 max_hp = 4;
+  // HP Bug: the level (0 none, 1-4: 1 HP every 30/20/15/10 battle steps,
+  // never below 1) and the drain's step counter when HP was read.
+  uint32 hp_bug = 5;
+  uint32 hp_bug_counter = 6;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it

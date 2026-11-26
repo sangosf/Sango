@@ -241,6 +241,15 @@ impl tango_backend_melonds::GameSupport for Pvp {
                     units[seat] = Some(UnitObs {
                         hp: nds.read16(obj + player_obj::HP),
                         max_hp: nds.read16(obj + player_obj::HP + 2),
+                        hp_bug: {
+                            let record = nds.read32(obj + player_obj::HIT_RECORD);
+                            if (0x0200_0000..0x0240_0000).contains(&record) {
+                                nds.read16(record + player_obj::HIT_RECORD_HP_BUG).min(4) as u8
+                            } else {
+                                0
+                            }
+                        },
+                        hp_bug_counter: nds.read8(obj + player_obj::HP_BUG_COUNTER),
                         // Star Force players move sideways only: the lane
                         // byte is reported as x (1-based), y fixed at 1.
                         // Approximate until the lane encoding is pinned.
@@ -313,6 +322,13 @@ mod player_obj {
     pub const LANE: u32 = 0x54;
     /// HP, then max HP at +2.
     pub const HP: u32 = 0xf4;
+    /// The HP Bug drain's step counter (u8; RE notes
+    /// docs/hp_bug_noise_jitter.md).
+    pub const HP_BUG_COUNTER: u32 = 0x100;
+    /// A pointer to the player's hit record, whose u16 at +0x58 is the
+    /// HP Bug level (0-4).
+    pub const HIT_RECORD: u32 = 0x10c;
+    pub const HIT_RECORD_HP_BUG: u32 = 0x58;
     /// The card being used: a pointer to its attack request.
     pub const CARD_ATTACK: u32 = 0x134;
 }

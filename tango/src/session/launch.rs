@@ -444,14 +444,14 @@ impl pvp::SpectateSink for SpectateFeed {
         self.streamer.score(rounds_won);
     }
 
-    fn live(&mut self, hp: [u16; 2], max_hp: [u16; 2], gauge: [Option<u16>; 2]) {
+    fn live(&mut self, units: &[tango_match::telemetry::UnitObs; 2], gauge: [Option<u16>; 2]) {
         // Absolute player -> local (0) or remote (1).
         let side = |player: usize| if player == self.local_player_index as usize { 0 } else { 1 };
         let players = (0..2)
             .map(|player| {
                 let noise = gauge[player].unwrap_or(0) as u32;
                 tango_spectate::proto::PlayerLive {
-                    hp: hp[player] as u32,
+                    hp: units[player].hp as u32,
                     // A hidden number never leaves: only its colour.
                     noise: (gauge[player].is_some() && self.noise_shown[side(player)]).then_some(noise),
                     noise_band: match noise {
@@ -459,7 +459,9 @@ impl pvp::SpectateSink for SpectateFeed {
                         500..2000 => 1,
                         _ => 2,
                     },
-                    max_hp: max_hp[player] as u32,
+                    max_hp: units[player].max_hp as u32,
+                    hp_bug: units[player].hp_bug as u32,
+                    hp_bug_counter: units[player].hp_bug_counter as u32,
                 }
             })
             .collect();
