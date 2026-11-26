@@ -300,7 +300,11 @@ class Room {
       case "live": {
         // HP and Noise: small numbers; a hidden Noise stays unset.
         const players = (msg.live.players ?? []).slice(0, 2).map((p) => {
-          const out = { hp: Math.min(p.hp >>> 0, 99999), noiseBand: Math.min(p.noiseBand >>> 0, 2) };
+          const out = {
+            hp: Math.min(p.hp >>> 0, 99999),
+            maxHp: Math.min(p.maxHp >>> 0, 99999),
+            noiseBand: Math.min(p.noiseBand >>> 0, 2),
+          };
           if (p.noise != null) out.noise = Math.min(p.noise >>> 0, 99999);
           return out;
         });

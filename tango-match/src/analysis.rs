@@ -604,7 +604,7 @@ mod tests {
 
     fn obs(p0: u16, p1: u16, custom: bool) -> crate::telemetry::BattleObs {
         crate::telemetry::BattleObs {
-            units: [UnitObs { hp: p0, tile: (1, 2) }, UnitObs { hp: p1, tile: (4, 2) }],
+            units: [UnitObs { hp: p0, max_hp: p0, tile: (1, 2) }, UnitObs { hp: p1, max_hp: p1, tile: (4, 2) }],
             custom: [custom, custom],
             gauge: [None, None],
         }

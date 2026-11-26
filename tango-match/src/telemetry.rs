@@ -71,6 +71,9 @@ pub enum Outcome {
 pub struct UnitObs {
     /// In-battle HP.
     pub hp: u16,
+    /// In-battle max HP (the battle screen's low-HP colour is under a
+    /// quarter of it).
+    pub max_hp: u16,
     /// The tile the unit stands on, `(x, y)`, 1-based over the whole
     /// field: x 1..=6 left to right (columns 1-3 are the left player's
     /// side), y 1..=3 top to bottom. Where the unit IS — a move in

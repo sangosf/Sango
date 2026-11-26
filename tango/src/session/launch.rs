@@ -444,7 +444,7 @@ impl pvp::SpectateSink for SpectateFeed {
         self.streamer.score(rounds_won);
     }
 
-    fn live(&mut self, hp: [u16; 2], gauge: [Option<u16>; 2]) {
+    fn live(&mut self, hp: [u16; 2], max_hp: [u16; 2], gauge: [Option<u16>; 2]) {
         // Absolute player -> local (0) or remote (1).
         let side = |player: usize| if player == self.local_player_index as usize { 0 } else { 1 };
         let players = (0..2)
@@ -459,6 +459,7 @@ impl pvp::SpectateSink for SpectateFeed {
                         500..2000 => 1,
                         _ => 2,
                     },
+                    max_hp: max_hp[player] as u32,
                 }
             })
             .collect();

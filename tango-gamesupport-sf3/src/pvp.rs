@@ -240,6 +240,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
                     let seat = if side == host_side { 0 } else { 1 };
                     units[seat] = Some(UnitObs {
                         hp: nds.read16(obj + player_obj::HP),
+                        max_hp: nds.read16(obj + player_obj::HP + 2),
                         // Star Force players move sideways only: the lane
                         // byte is reported as x (1-based), y fixed at 1.
                         // Approximate until the lane encoding is pinned.

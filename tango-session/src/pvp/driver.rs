@@ -509,7 +509,11 @@ impl PvpDriver {
             // settled sample.
             if self.confirmed_through >= self.live_sent_at + LIVE_EVERY_TICKS {
                 if let Some((_, obs)) = samples.last() {
-                    s.live([obs.units[0].hp, obs.units[1].hp], obs.gauge);
+                    s.live(
+                        [obs.units[0].hp, obs.units[1].hp],
+                        [obs.units[0].max_hp, obs.units[1].max_hp],
+                        obs.gauge,
+                    );
                     self.live_sent_at = self.confirmed_through;
                 }
             }

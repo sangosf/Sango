@@ -67,6 +67,9 @@ message PlayerLive {
   optional uint32 noise = 2;
   // Its colour: 0 green (under 50%), 1 orange (under 200%), 2 red.
   uint32 noise_band = 3;
+  // Max HP, for the battle screen's low-HP colour (under a quarter of
+  // it); 0 from an older Sango.
+  uint32 max_hp = 4;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it
