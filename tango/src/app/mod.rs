@@ -392,10 +392,10 @@ impl App {
                 iced::time::every(std::time::Duration::from_secs(1))
                     .map(|_| Message::Spectate(tabs::spectate::Message::Tick)),
             );
-            // The HP boxes rolling and flashing, at the game's frame rate.
+            // The HP boxes rolling and flashing, at the battle's step rate.
             if self.spectate.hp_rolling() {
                 subs.push(
-                    iced::time::every(std::time::Duration::from_nanos(1_000_000_000 / 60))
+                    iced::time::every(tabs::spectate::HP_STEP)
                         .map(|_| Message::Spectate(tabs::spectate::Message::HpFrame)),
                 );
             }

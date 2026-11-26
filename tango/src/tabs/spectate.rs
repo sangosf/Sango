@@ -60,9 +60,14 @@ pub struct State {
     hp_frame: Option<std::time::Instant>,
 }
 
+/// How often the battle screen's HP box takes a step: every other video
+/// frame, 30 a second (a 1 HP hit stays orange 8 steps, about 0.27 s,
+/// in a recording of the game).
+pub const HP_STEP: std::time::Duration = std::time::Duration::from_nanos(1_000_000_000 / 30);
+
 /// A player's HP box as the battle screen runs it (RE notes
 /// docs/hp_box.md): the shown number counts to the real HP by a
-/// difference/8 + 4 a frame; a timer of 8 frames, held while it counts,
+/// difference/8 + 4 a step; a timer of 8 steps, held while it counts,
 /// keeps it green (up) or orange (down); low HP (under a quarter of max
 /// HP) is orange whatever else. The list's HP comes about once a second,
 /// so a second's changes roll as one.
@@ -86,7 +91,7 @@ impl HpRoll {
         }
     }
 
-    /// One battle frame (`HpNumber_Roll`).
+    /// One battle step (`HpNumber_Roll`, [`HP_STEP`]).
     fn step(&mut self) {
         let diff = self.hp - self.shown;
         if diff < 0 {
@@ -186,14 +191,14 @@ impl State {
     }
 
     /// Some HP box is rolling or coloured for a while: step them at the
-    /// game's 60 frames a second.
+    /// battle's 30 steps a second ([`HP_STEP`]).
     pub fn hp_rolling(&self) -> bool {
         self.hp_rolls.values().any(HpRoll::moving)
     }
 
-    /// The battle frames since the last step, taken.
+    /// The battle steps since the last one, taken.
     fn step_hp(&mut self) {
-        const FRAME: std::time::Duration = std::time::Duration::from_nanos(1_000_000_000 / 60);
+        const FRAME: std::time::Duration = HP_STEP;
         let now = std::time::Instant::now();
         let last = *self.hp_frame.get_or_insert(now);
         // A long stall (the window hidden) finishes the rolls at once.
