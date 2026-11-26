@@ -133,18 +133,24 @@ impl SpectateHud {
     /// The Noise Gauge in `band` (0 green, 1 orange, 2 red) with `noise`
     /// (tenths of a percent), or with the number hidden: the ranges
     /// (`ranges`) or question marks in its place.
-    pub fn noise(&self, band: u32, noise: Option<u32>, ranges: bool) -> RgbaPicture {
+    /// `question`: the question marks' decimal (0 ?, 1 !, 2 ¿).
+    pub fn noise(&self, band: u32, noise: Option<u32>, ranges: bool, question: u8) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]
         {
             let p = match noise {
                 Some(n) => self.art.noise_gauge(band as usize, Some(n)),
-                None => tango_gamesupport_sf3::spectator::list_hidden_noise(&self.art, band as usize, ranges),
+                None => tango_gamesupport_sf3::spectator::list_hidden_noise(
+                    &self.art,
+                    band as usize,
+                    ranges,
+                    question as usize,
+                ),
             };
             return (p.width(), p.height(), p.into_raw());
         }
         #[allow(unreachable_code)]
         {
-            let _ = (band, noise, ranges);
+            let _ = (band, noise, ranges, question);
             (0, 0, vec![])
         }
     }

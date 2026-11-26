@@ -594,12 +594,19 @@ fn noise_sheets() -> &'static [NoiseLetters; 4] {
 /// its rows the screen's).
 ///
 /// [`HudArt::noise_gauge`]: crate::dataview::rom::HudArt::noise_gauge
-pub fn list_hidden_noise(art: &crate::dataview::rom::HudArt, band: usize, ranges: bool) -> image::RgbaImage {
+///
+/// `question` is the question marks' decimal (0 ?, 1 !, 2 ¿).
+pub fn list_hidden_noise(
+    art: &crate::dataview::rom::HudArt,
+    band: usize,
+    ranges: bool,
+    question: usize,
+) -> image::RgbaImage {
     const GAUGE_X: usize = NOISE_SHEET_TO_SCREEN.0;
     let band = band.min(2);
     let mut out = art.noise_gauge(band, None);
     image::imageops::overlay(&mut out, &art.noise_percent, 40, 0);
-    for &(x, y, colour) in &noise_sheets()[if ranges { 0 } else { 1 }][band] {
+    for &(x, y, colour) in &noise_sheets()[if ranges { 0 } else { 1 + question.min(2) }][band] {
         if let Some(p) = out.get_pixel_mut_checked((x - GAUGE_X) as u32, y as u32) {
             p.0 = colour;
         }

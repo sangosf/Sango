@@ -100,8 +100,15 @@ struct HpRoll {
     /// [`HpRoll::jitter`]).
     noise: Option<u32>,
     noise_shown: Option<u32>,
+    /// A hidden number's question marks: which decimal (0 ?, 1 !, 2 ¿),
+    /// stepped as the viewer's.
+    noise_question: u8,
     ended: bool,
 }
+
+/// How often a hidden number's question mark decimal changes, a step at
+/// a time: as the viewer's (`NOISE_CHANGE_PERCENT` there).
+const NOISE_QUESTION_CHANGE_PERCENT: u32 = 68;
 
 /// Steps between HP Bug drains by level (`kHpBugInterval`).
 const HP_BUG_EVERY: [u32; 5] = [0, 30, 20, 15, 10];
@@ -125,6 +132,7 @@ impl HpRoll {
             ahead: 0,
             noise: p.noise,
             noise_shown: p.noise,
+            noise_question: 0,
             ended,
         };
         roll.set_bug(p, ended);
@@ -140,10 +148,10 @@ impl HpRoll {
         }
     }
 
-    /// The Noise number's jitter: still running (a number shown, under
-    /// 999.9%, the match not over).
+    /// The Noise number's jitter: still running (the match not over; a
+    /// shown number under 999.9%, or a hidden one's question marks).
     fn jittering(&self) -> bool {
-        !self.ended && self.noise.is_some_and(|v| v < 9999)
+        !self.ended && self.noise.is_none_or(|v| v < 9999)
     }
 
     /// One battle step of the Noise Gauge's number (RE notes
@@ -152,11 +160,23 @@ impl HpRoll {
     /// whole digits; 1 to 999.9. The game draws from its own random
     /// numbers, which nobody outside can know: Sango's stand in.
     fn jitter(&mut self, random: &mut u32) {
-        let Some(v) = self.noise else { return };
         if !self.jittering() {
-            self.noise_shown = Some(v);
+            self.noise_shown = self.noise;
             return;
         }
+        // xorshift32.
+        let mut r = if *random == 0 { 0x9e37_79b9 } else { *random };
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        *random = r;
+        let Some(v) = self.noise else {
+            // Hidden: the question marks' decimal, as the viewer's.
+            if (r >> 8) % 100 < NOISE_QUESTION_CHANGE_PERCENT {
+                self.noise_question = (self.noise_question + 1 + (r & 1) as u8) % 3;
+            }
+            return;
+        };
         let range = if v < 5 {
             40
         } else if v > 9988 {
@@ -164,12 +184,6 @@ impl HpRoll {
         } else {
             50
         };
-        // xorshift32.
-        let mut r = if *random == 0 { 0x9e37_79b9 } else { *random };
-        r ^= r << 13;
-        r ^= r >> 17;
-        r ^= r << 5;
-        *random = r;
         self.noise_shown = Some((v + (r >> 1) % range / 10).clamp(1, 9999));
     }
 
@@ -247,10 +261,15 @@ impl HpRoll {
         HudPicture::Hp(self.shown.max(0) as u32, self.palette())
     }
 
-    /// The Noise Gauge with the number as drawn this step; `None` when
-    /// its player hides it.
-    fn noise_picture(&self, band: u32) -> Option<HudPicture> {
-        Some(HudPicture::Noise(band.min(2), Some(self.noise_shown?), false))
+    /// The Noise Gauge as drawn this step: the number jittered, or
+    /// hidden, the ranges (`ranges`) or the question marks.
+    fn noise_picture(&self, band: u32, ranges: bool) -> HudPicture {
+        let band = band.min(2);
+        match self.noise_shown {
+            Some(v) => HudPicture::Noise(band, Some(v), false, 0),
+            None if ranges => HudPicture::Noise(band, None, true, 0),
+            None => HudPicture::Noise(band, None, false, self.noise_question),
+        }
     }
 }
 
@@ -261,25 +280,8 @@ enum HudPicture {
     Hp(u32, u32),
     /// Band (0 green, 1 orange, 2 red), the number (tenths of a percent)
     /// or none when its player hides it, and with none, ranges (else
-    /// question marks).
-    Noise(u32, Option<u32>, bool),
-}
-
-impl HudPicture {
-    /// The pictures a player's hidden Noise number takes (both hidden
-    /// styles); a shown one jitters ([`HpRoll::noise_picture`]).
-    fn of(p: &tango_spectate::proto::PlayerLive) -> Vec<Self> {
-        if p.noise.is_some() {
-            return vec![];
-        }
-        vec![Self::noise(p, false), Self::noise(p, true)]
-    }
-
-    /// A player's Noise Gauge; `ranges` counts only with the number
-    /// hidden.
-    fn noise(p: &tango_spectate::proto::PlayerLive, ranges: bool) -> Self {
-        Self::Noise(p.noise_band.min(2), p.noise, p.noise.is_none() && ranges)
-    }
+    /// question marks, with their decimal: 0 ?, 1 !, 2 ¿).
+    Noise(u32, Option<u32>, bool, u8),
 }
 
 impl State {
@@ -355,14 +357,12 @@ impl State {
             .iter()
             .flatten()
             .flatten()
-            .flat_map(|e| e.m.live.iter())
-            .flat_map(HudPicture::of)
+            .flat_map(|e| {
+                e.m.live.iter().enumerate().filter_map(|(i, p)| Some((self.hp_rolls.get(&(e.m.match_id.clone(), i))?, p)))
+            })
+            // Both hidden styles: the setting may change while shown.
+            .flat_map(|(roll, p)| [roll.noise_picture(p.noise_band, false), roll.noise_picture(p.noise_band, true)])
             .chain(self.hp_rolls.values().map(HpRoll::picture))
-            .chain(self.list.iter().flatten().flatten().flat_map(|e| {
-                e.m.live.iter().enumerate().filter_map(|(i, p)| {
-                    self.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band)
-                })
-            }))
             .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
@@ -371,7 +371,7 @@ impl State {
             let handle = old.remove(&key).unwrap_or_else(|| {
                 let (w, h, px) = match key {
                     HudPicture::Hp(hp, palette) => hud.hp(hp, palette),
-                    HudPicture::Noise(band, noise, ranges) => hud.noise(band, noise, ranges),
+                    HudPicture::Noise(band, noise, ranges, question) => hud.noise(band, noise, ranges, question),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -793,10 +793,7 @@ fn list_row<'a>(
         column![
             picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS),
             picture(
-                live.map(|p| match hud.hp_rolls.get(&(e.m.match_id.clone(), i)).and_then(|r| r.noise_picture(p.noise_band)) {
-                    Some(jittered) => jittered,
-                    None => HudPicture::noise(p, hud.ranges),
-                }),
+                live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.ranges))),
                 NOISE_PIXELS,
             ),
         ]
