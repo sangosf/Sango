@@ -597,6 +597,7 @@ spectate-list-ended = { $time } · { $minutes ->
    *[other] { $minutes } minutes ago
     }
 spectate-list-copy-link = Copy the spectate link
+spectate-list-hp-bug = HP Bug level { $level }: loses 1 HP every { $seconds } s
 spectate-list-missing = You can't watch this match yet. Missing: { $missing }
 spectate-missing-game = { $game } (not in this Sango)
 spectate-missing-sim = a matching version of Sango for { $game }

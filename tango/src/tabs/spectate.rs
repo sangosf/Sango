@@ -73,28 +73,14 @@ pub const HP_STEP: std::time::Duration = std::time::Duration::from_nanos(1_000_0
 /// keeps it green (up) or orange (down); low HP (under a quarter of max
 /// HP) is orange whatever else. The list's HP comes about once a second,
 /// so a second's changes roll as one.
-///
-/// Between updates an HP Bug drains as the game's does (RE notes
-/// docs/hp_bug_noise_jitter.md): 1 HP every 30/20/15/10 steps by level,
-/// never below 1, from the counter the player sent; for at most
-/// [`HP_BUG_AHEAD`] steps past the last new reading, as the list can't
-/// see the game's pauses (the Custom Screen, time stops, between rounds).
 #[derive(Debug, Clone, Copy)]
 struct HpRoll {
     shown: i32,
-    /// The HP the box counts to: the last reading less the drain since.
+    /// The HP the box counts to: the last reading.
     hp: i32,
     max_hp: u32,
     up: u8,
     down: u8,
-    /// The last reading: HP and the HP Bug counter.
-    read_hp: i32,
-    read_counter: u32,
-    /// Steps between drains (0: no HP Bug, or the match ended).
-    bug_every: u32,
-    bug_counter: u32,
-    /// Steps drained ahead since the last new reading.
-    ahead: u32,
     /// The Noise number its player shows (tenths of a percent), and as
     /// the Noise Gauge draws it this step: jittered upwards (see
     /// [`HpRoll::jitter`]).
@@ -110,12 +96,9 @@ struct HpRoll {
 /// a time: as the viewer's (`NOISE_CHANGE_PERCENT` there).
 const NOISE_QUESTION_CHANGE_PERCENT: u32 = 68;
 
-/// Steps between HP Bug drains by level (`kHpBugInterval`).
+/// Battle steps between an HP Bug's 1 HP losses by level, 1-4
+/// (`kHpBugInterval`, RE notes docs/hp_bug_noise_jitter.md).
 const HP_BUG_EVERY: [u32; 5] = [0, 30, 20, 15, 10];
-/// How far past a reading the list drains on its own: about the
-/// longest wait for the next one (players send about once a second, the
-/// list asks every 2 s).
-const HP_BUG_AHEAD: u32 = 75;
 
 impl HpRoll {
     fn new(p: &tango_spectate::proto::PlayerLive, ended: bool) -> Self {
@@ -125,22 +108,16 @@ impl HpRoll {
             max_hp: p.max_hp,
             up: 0,
             down: 0,
-            read_hp: p.hp as i32,
-            read_counter: p.hp_bug_counter,
-            bug_every: 0,
-            bug_counter: p.hp_bug_counter,
-            ahead: 0,
             noise: p.noise,
             noise_shown: p.noise,
             noise_question: 0,
             ended,
         };
-        roll.set_bug(p, ended);
+        roll.set_noise(p, ended);
         roll
     }
 
-    fn set_bug(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
-        self.bug_every = if ended { 0 } else { HP_BUG_EVERY[p.hp_bug.min(4) as usize] };
+    fn set_noise(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
         self.ended = ended;
         if self.noise != p.noise {
             self.noise = p.noise;
@@ -187,42 +164,17 @@ impl HpRoll {
         self.noise_shown = Some((v + (r >> 1) % range / 10).clamp(1, 9999));
     }
 
-    /// A new list: roll to the player's HP. A reading that moved starts
-    /// the drain afresh from it; the same one again lets it run on (to
-    /// its limit). Above what the drain predicted but not above the last
-    /// reading, the drain was paused: show it at once, no green.
+    /// A new list: roll to the player's HP.
     fn update(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
-        let hp = p.hp as i32;
+        self.hp = p.hp as i32;
         self.max_hp = p.max_hp;
-        self.set_bug(p, ended);
-        if hp != self.read_hp || p.hp_bug_counter != self.read_counter {
-            if hp > self.hp && hp <= self.read_hp {
-                self.shown = hp;
-            }
-            self.hp = hp;
-            self.read_hp = hp;
-            self.read_counter = p.hp_bug_counter;
-            self.bug_counter = p.hp_bug_counter;
-            self.ahead = 0;
-        }
+        self.set_noise(p, ended);
     }
 
-    fn draining(&self) -> bool {
-        self.bug_every > 0 && self.hp > 1 && self.ahead < HP_BUG_AHEAD
-    }
-
-    /// One battle step: the HP Bug, then the box (`HpNumber_Roll`,
-    /// [`HP_STEP`]), then the Noise number.
+    /// One battle step: the box (`HpNumber_Roll`, [`HP_STEP`]), and the
+    /// Noise number.
     fn step(&mut self, random: &mut u32) {
         self.jitter(random);
-        if self.draining() {
-            self.ahead += 1;
-            self.bug_counter += 1;
-            if self.bug_counter >= self.bug_every {
-                self.bug_counter = 0;
-                self.hp -= 1;
-            }
-        }
         let diff = self.hp - self.shown;
         if diff < 0 {
             self.shown = (self.shown + diff / 8 - 4).max(self.hp);
@@ -239,7 +191,7 @@ impl HpRoll {
     }
 
     fn moving(&self) -> bool {
-        self.shown != self.hp || self.up > 0 || self.down > 0 || self.draining() || self.jittering()
+        self.shown != self.hp || self.up > 0 || self.down > 0 || self.jittering()
     }
 
     /// The palette `HpBox_Draw` picks: low HP, then up, then down. Max
@@ -317,7 +269,7 @@ impl State {
         self.draw_hud();
     }
 
-    /// Some HP box is rolling, draining or coloured, or some Noise number
+    /// Some HP box is rolling or coloured, or some Noise number
     /// jitters: step them at the battle's 30 steps a second
     /// ([`HP_STEP`]).
     pub fn hp_rolling(&self) -> bool {
@@ -740,6 +692,31 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 /// A list box's width; as many to a row as fit.
 const CARD_WIDTH: f32 = 280.0;
 
+/// A player's HP Bug, by the HP box: a bug and its level, how fast it
+/// drains on hover. So a falling HP needs no guessing; the list doesn't
+/// drain it itself (it can't see the game's pauses).
+fn hp_bug_mark<'a>(lang: &'a LanguageIdentifier, level: u32) -> Element<'a, Message> {
+    let every = HP_BUG_EVERY[level as usize] as f32 / 30.0;
+    let mark = row![
+        Icon::Bug.widget().size(TEXT_CAPTION).style(widgets::danger_text_style),
+        text(level.to_string()).size(TEXT_CAPTION).style(widgets::danger_text_style),
+    ]
+    .spacing(1)
+    .align_y(Alignment::Center);
+    iced::widget::tooltip(
+        mark,
+        widgets::tooltip_bubble(t!(
+            lang,
+            "spectate-list-hp-bug",
+            level = level,
+            seconds = format!("{}", (every * 100.0).round() / 100.0)
+        )),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(4)
+    .into()
+}
+
 /// The list's HP boxes and Noise Gauges, drawn ([`State::draw_hud`]),
 /// and the viewer's hidden Noise style.
 struct Hud<'a> {
@@ -791,7 +768,17 @@ fn list_row<'a>(
         let live = e.m.live.get(i);
         let align = if i == 0 { Alignment::End } else { Alignment::Start };
         column![
-            picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS),
+            {
+                let hp = picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS);
+                match live.map(|p| p.hp_bug.min(4)).filter(|&level| level > 0 && !ended) {
+                    Some(level) => {
+                        let mark = hp_bug_mark(lang, level);
+                        let r = if i == 0 { row![mark, hp] } else { row![hp, mark] };
+                        r.spacing(3).align_y(Alignment::Center).into()
+                    }
+                    None => hp,
+                }
+            },
             picture(
                 live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.ranges))),
                 NOISE_PIXELS,
