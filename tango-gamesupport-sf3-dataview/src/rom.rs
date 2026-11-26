@@ -699,6 +699,126 @@ pub fn noise_portraits(rom: &[u8]) -> Option<Vec<Option<Picture>>> {
     Some((0..NUM_NOISE_FORM_PICTURES).map(|form| assets.noise_art(form).map(|a| a.portrait.clone())).collect())
 }
 
+/// The battle screen's HP box and Noise Gauge pieces, for the live
+/// spectating list: from `/datbin/com/btl_cockpit.bin`, the same in
+/// every version.
+pub struct HudArt {
+    /// The HP box's left and right caps, a blank cell and the digits
+    /// 0-9: 8x16 each.
+    pub hp_left: Picture,
+    pub hp_right: Picture,
+    pub hp_blank: Picture,
+    pub hp_digits: Vec<Picture>,
+    /// The Noise box in green, orange and red (56x16).
+    pub noise_boxes: Vec<Picture>,
+    /// The Noise number's digits 0-9, decimals .0-.9 and "%" (8x16).
+    pub noise_digits: Vec<Picture>,
+    pub noise_decimals: Vec<Picture>,
+    pub noise_percent: Picture,
+}
+
+/// The battle HUD's archive: the HP box is raw 4bpp entries 8 px wide
+/// (3 left cap, 4 right cap, 8 blank, 9-18 the digits) in entry 1's
+/// palette 0; the Noise Gauge is entry 35, a menu sprite file (cells
+/// 0-2 the box by colour, 3-12 digits, 13-22 decimals, 23 "%"; cell i
+/// with frame i).
+const HUD_ARCHIVE: &str = "/datbin/com/btl_cockpit.bin";
+
+/// [`HudArt`] from an SF3 cart; `None` if it isn't one.
+pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
+    match rom.get(0x0c..0x10)? {
+        b"CRRE" | b"CRBE" | b"CRRJ" | b"CRBJ" => {}
+        _ => return None,
+    }
+    let cart = nds::Cart::new(rom.to_vec());
+    let archive = cart.file(HUD_ARCHIVE);
+    let palette = archive_entry(archive, 1)?;
+    // BGR555 as the screen shows it (5 bits to 6, then 8).
+    let colours: Vec<image::Rgba<u8>> = (0..16)
+        .map(|i| {
+            let c = palette.get(2 * i..2 * i + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+            let expand = |v: u16| {
+                let v = ((v & 0x1f) * 2) as u8;
+                (v << 2) | (v >> 4)
+            };
+            image::Rgba([expand(c), expand(c >> 5), expand(c >> 10), if i == 0 { 0 } else { 0xff }])
+        })
+        .collect();
+    let tile = |index: usize| -> Option<Picture> {
+        let data = archive_entry(archive, index)?;
+        let h = (data.len() / 4) as u32;
+        if h == 0 {
+            return None;
+        }
+        Some(image::RgbaImage::from_fn(8, h, |x, y| {
+            let byte = data[(y * 4 + x / 2) as usize];
+            colours[(if x & 1 == 1 { byte >> 4 } else { byte & 0xf }) as usize]
+        }))
+    };
+    let gauge = archive_entry(archive, 35)?;
+    // The menu sprites' colours are c * 255 / 31; the screen's 6-bit
+    // ones as the HP box's.
+    let cell = |i: usize| {
+        let mut img = menu_sprite(&gauge, i, i)?;
+        for p in img.pixels_mut() {
+            for c in &mut p.0[..3] {
+                let v = ((*c as u32 * 31 + 127) / 255 * 2) as u8;
+                *c = (v << 2) | (v >> 4);
+            }
+        }
+        Some(img)
+    };
+    Some(HudArt {
+        hp_left: tile(3)?,
+        hp_right: tile(4)?,
+        hp_blank: tile(8)?,
+        hp_digits: (9..19).map(tile).collect::<Option<_>>()?,
+        noise_boxes: (0..3).map(cell).collect::<Option<_>>()?,
+        noise_digits: (3..13).map(cell).collect::<Option<_>>()?,
+        noise_decimals: (13..23).map(cell).collect::<Option<_>>()?,
+        noise_percent: cell(23)?,
+    })
+}
+
+impl HudArt {
+    /// The HP box with `hp` (up to 4 digits, right-aligned), 48x16.
+    pub fn hp_box(&self, hp: u32) -> Picture {
+        let digits = hp.min(9999).to_string();
+        let mut out = image::RgbaImage::new(48, 16);
+        let cells = std::iter::once(&self.hp_left)
+            .chain((digits.len()..4).map(|_| &self.hp_blank))
+            .chain(digits.bytes().map(|d| &self.hp_digits[(d - b'0') as usize]))
+            .chain(std::iter::once(&self.hp_right));
+        for (i, cell) in cells.enumerate() {
+            image::imageops::overlay(&mut out, cell, 8 * i as i64, 0);
+        }
+        out
+    }
+
+    /// The Noise box in `band` (0 green, 1 orange, 2 red) with `noise`
+    /// (tenths of a percent) as the game writes it, or none: 56x17, the
+    /// box from row 1 (the digits stand a row above it).
+    pub fn noise_gauge(&self, band: usize, noise: Option<u32>) -> Picture {
+        let mut out = image::RgbaImage::new(56, 17);
+        image::imageops::overlay(&mut out, &self.noise_boxes[band.min(2)], 0, 1);
+        if let Some(noise) = noise {
+            let noise = noise.min(9999);
+            let whole = noise / 10;
+            let mut put = |cell: &Picture, x: i64| image::imageops::overlay(&mut out, cell, x, 0);
+            if whole >= 100 {
+                put(&self.noise_digits[(whole / 100) as usize], 16);
+            }
+            if whole >= 10 {
+                put(&self.noise_digits[(whole / 10 % 10) as usize], 24);
+            }
+            put(&self.noise_digits[(whole % 10) as usize], 32);
+            put(&self.noise_decimals[(noise % 10) as usize], 40);
+            put(&self.noise_percent, 48);
+        }
+        out
+    }
+}
+
 /// Noise forms with pictures: none, then Libra ... Rogue.
 const NUM_NOISE_FORM_PICTURES: usize = 12;
 

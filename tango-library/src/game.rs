@@ -84,6 +84,71 @@ pub fn spectate_noise_form(family: &str, save: &[u8]) -> Option<u32> {
     None
 }
 
+/// The battle screen's HP box and Noise Gauge, read from an SF3 cart,
+/// for the live spectating list's boxes (RGBA8 pictures: width,
+/// height, pixels).
+pub struct SpectateHud {
+    #[cfg(feature = "gamesupport-sf3")]
+    art: tango_gamesupport_sf3::dataview::rom::HudArt,
+}
+
+impl std::fmt::Debug for SpectateHud {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SpectateHud")
+    }
+}
+
+/// A picture as RGBA8: width, height, pixels.
+pub type RgbaPicture = (u32, u32, Vec<u8>);
+
+impl SpectateHud {
+    /// From an SF3 cart; `None` for any other.
+    pub fn from_rom(rom: &[u8]) -> Option<Self> {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            return Some(Self { art: tango_gamesupport_sf3::dataview::rom::hud_art(rom)? });
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = rom;
+            None
+        }
+    }
+
+    /// The HP box showing `hp`.
+    pub fn hp(&self, hp: u32) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = self.art.hp_box(hp);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = hp;
+            (0, 0, vec![])
+        }
+    }
+
+    /// The Noise Gauge in `band` (0 green, 1 orange, 2 red) with `noise`
+    /// (tenths of a percent), or with the number hidden: the ranges
+    /// (`ranges`) or question marks in its place.
+    pub fn noise(&self, band: u32, noise: Option<u32>, ranges: bool) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = match noise {
+                Some(n) => self.art.noise_gauge(band as usize, Some(n)),
+                None => tango_gamesupport_sf3::spectator::list_hidden_noise(&self.art, band as usize, ranges),
+            };
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = (band, noise, ranges);
+            (0, 0, vec![])
+        }
+    }
+}
+
 /// Every Noise form's portrait (RGBA8: width, height, pixels; 0 none ...
 /// 11 Rogue) from an SF3 cart, for the live spectating list. Slow (the
 /// cart's whole art is read): call it off the UI thread, once. `None` for
