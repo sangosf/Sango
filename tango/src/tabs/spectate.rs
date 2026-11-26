@@ -52,12 +52,86 @@ pub struct State {
     /// The boxes' HP boxes and Noise Gauges as drawn, by what they show
     /// (kept while some box shows it).
     hud_pictures: std::collections::HashMap<HudPicture, iced::widget::image::Handle>,
+    /// Each listed player's HP box as the battle screen would show it:
+    /// the number rolling to each new HP and its colour, by match and
+    /// player.
+    hp_rolls: std::collections::HashMap<(String, usize), HpRoll>,
+    /// When the rolls last took a step (while any moves).
+    hp_frame: Option<std::time::Instant>,
+}
+
+/// A player's HP box as the battle screen runs it (RE notes
+/// docs/hp_box.md): the shown number counts to the real HP by a
+/// difference/8 + 4 a frame; a timer of 8 frames, held while it counts,
+/// keeps it green (up) or orange (down); low HP (under a quarter of max
+/// HP) is orange whatever else. The list's HP comes about once a second,
+/// so a second's changes roll as one.
+#[derive(Debug, Clone, Copy)]
+struct HpRoll {
+    shown: i32,
+    hp: i32,
+    max_hp: u32,
+    up: u8,
+    down: u8,
+}
+
+impl HpRoll {
+    fn new(p: &tango_spectate::proto::PlayerLive) -> Self {
+        Self {
+            shown: p.hp as i32,
+            hp: p.hp as i32,
+            max_hp: p.max_hp,
+            up: 0,
+            down: 0,
+        }
+    }
+
+    /// One battle frame (`HpNumber_Roll`).
+    fn step(&mut self) {
+        let diff = self.hp - self.shown;
+        if diff < 0 {
+            self.shown = (self.shown + diff / 8 - 4).max(self.hp);
+            self.up = 0;
+            self.down = 8;
+        } else if diff > 0 {
+            self.shown = (self.shown + diff / 8 + 4).min(self.hp);
+            self.up = 8;
+            self.down = 0;
+        } else {
+            self.up = self.up.saturating_sub(1);
+            self.down = self.down.saturating_sub(1);
+        }
+    }
+
+    fn moving(&self) -> bool {
+        self.shown != self.hp || self.up > 0 || self.down > 0
+    }
+
+    /// The palette `HpBox_Draw` picks: low HP, then up, then down. Max
+    /// HP 0 (an older Sango) is never low.
+    fn palette(&self) -> u32 {
+        let low = self.max_hp > 0 && (self.hp as u32) < self.max_hp / 4;
+        if low {
+            1
+        } else if self.up > 0 {
+            2
+        } else if self.down > 0 {
+            1
+        } else {
+            0
+        }
+    }
+
+    fn picture(&self) -> HudPicture {
+        HudPicture::Hp(self.shown.max(0) as u32, self.palette())
+    }
 }
 
 /// What an HP box or Noise Gauge in the list shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum HudPicture {
-    Hp(u32),
+    /// The shown number and the palette (0 normal, 1 orange, 2 green).
+    Hp(u32, u32),
     /// Band (0 green, 1 orange, 2 red), the number (tenths of a percent)
     /// or none when its player hides it, and with none, ranges (else
     /// question marks).
@@ -65,14 +139,10 @@ enum HudPicture {
 }
 
 impl HudPicture {
-    /// The pictures a player's live HP and Noise take (both hidden
-    /// styles when the number is hidden).
-    fn of(p: &tango_spectate::proto::PlayerLive) -> [Self; 3] {
-        [
-            Self::Hp(p.hp),
-            Self::noise(p, false),
-            Self::noise(p, true),
-        ]
+    /// The pictures a player's live Noise takes (both hidden styles when
+    /// the number is hidden).
+    fn of(p: &tango_spectate::proto::PlayerLive) -> [Self; 2] {
+        [Self::noise(p, false), Self::noise(p, true)]
     }
 
     /// A player's Noise Gauge; `ranges` counts only with the number
@@ -91,7 +161,52 @@ impl State {
 
     pub fn set_list(&mut self, list: Result<Vec<ListEntry>, String>) {
         self.list = Some(list);
+        // Each player's box rolls from what it showed to the new HP; a
+        // player first seen shows theirs at once. Gone matches go.
+        let mut rolls = std::collections::HashMap::new();
+        for e in self.list.iter().flatten().flatten() {
+            for (i, p) in e.m.live.iter().enumerate() {
+                let key = (e.m.match_id.clone(), i);
+                let roll = match self.hp_rolls.remove(&key) {
+                    Some(mut roll) => {
+                        roll.hp = p.hp as i32;
+                        roll.max_hp = p.max_hp;
+                        roll
+                    }
+                    None => HpRoll::new(p),
+                };
+                rolls.insert(key, roll);
+            }
+        }
+        self.hp_rolls = rolls;
+        if self.hp_rolling() {
+            self.hp_frame.get_or_insert_with(std::time::Instant::now);
+        }
         self.draw_hud();
+    }
+
+    /// Some HP box is rolling or coloured for a while: step them at the
+    /// game's 60 frames a second.
+    pub fn hp_rolling(&self) -> bool {
+        self.hp_rolls.values().any(HpRoll::moving)
+    }
+
+    /// The battle frames since the last step, taken.
+    fn step_hp(&mut self) {
+        const FRAME: std::time::Duration = std::time::Duration::from_nanos(1_000_000_000 / 60);
+        let now = std::time::Instant::now();
+        let last = *self.hp_frame.get_or_insert(now);
+        // A long stall (the window hidden) finishes the rolls at once.
+        let frames = ((now - last).as_nanos() / FRAME.as_nanos()).min(600) as u32;
+        for roll in self.hp_rolls.values_mut() {
+            for _ in 0..frames {
+                roll.step();
+            }
+        }
+        self.hp_frame = if self.hp_rolling() { Some(last + FRAME * frames) } else { None };
+        if frames > 0 {
+            self.draw_hud();
+        }
     }
 
     pub fn set_hud(&mut self, hud: std::sync::Arc<tango_library::game::SpectateHud>) {
@@ -110,14 +225,16 @@ impl State {
             .flatten()
             .flatten()
             .flat_map(|e| e.m.live.iter())
-            .flat_map(HudPicture::of);
+            .flat_map(HudPicture::of)
+            .chain(self.hp_rolls.values().map(HpRoll::picture))
+            .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
                 continue;
             }
             let handle = old.remove(&key).unwrap_or_else(|| {
                 let (w, h, px) = match key {
-                    HudPicture::Hp(hp) => hud.hp(hp),
+                    HudPicture::Hp(hp, palette) => hud.hp(hp, palette),
                     HudPicture::Noise(band, noise, ranges) => hud.noise(band, noise, ranges),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
@@ -178,6 +295,8 @@ pub enum Message {
     CopyLink(String),
     /// Once a second while the tab shows: the boxes' running clocks.
     Tick,
+    /// About every battle frame while an HP box rolls or is coloured.
+    HpFrame,
 }
 
 /// What the app does with a message: settings go to the config (and
@@ -224,6 +343,10 @@ impl State {
             }
             Message::CopyLink(code) => Some(Effect::Copy(crate::spectate_link::link(&code))),
             Message::Tick => None,
+            Message::HpFrame => {
+                self.step_hp();
+                None
+            }
         }
     }
 
@@ -332,6 +455,7 @@ impl State {
                 let portraits = self.portraits.as_deref();
                 let hud = Hud {
                     pictures: &self.hud_pictures,
+                    hp_rolls: &self.hp_rolls,
                     ranges: config.spectate_noise_ranges,
                 };
                 let mut boxes = row![].spacing(style::PANE_GAP);
@@ -484,6 +608,7 @@ const CARD_WIDTH: f32 = 280.0;
 /// and the viewer's hidden Noise style.
 struct Hud<'a> {
     pictures: &'a std::collections::HashMap<HudPicture, iced::widget::image::Handle>,
+    hp_rolls: &'a std::collections::HashMap<(String, usize), HpRoll>,
     ranges: bool,
 }
 
@@ -530,7 +655,7 @@ fn list_row<'a>(
         let live = e.m.live.get(i);
         let align = if i == 0 { Alignment::End } else { Alignment::Start };
         column![
-            picture(live.map(|p| HudPicture::Hp(p.hp)), HP_PIXELS),
+            picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS),
             picture(live.map(|p| HudPicture::noise(p, hud.ranges)), NOISE_PIXELS),
         ]
         .spacing(2)

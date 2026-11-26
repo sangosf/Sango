@@ -115,16 +115,17 @@ impl SpectateHud {
         }
     }
 
-    /// The HP box showing `hp`.
-    pub fn hp(&self, hp: u32) -> RgbaPicture {
+    /// The HP box showing `hp` in `palette` (0 normal, 1 orange: low HP
+    /// or HP going down, 2 green: HP going up).
+    pub fn hp(&self, hp: u32, palette: u32) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]
         {
-            let p = self.art.hp_box(hp);
+            let p = self.art.hp_box(hp, palette as usize);
             return (p.width(), p.height(), p.into_raw());
         }
         #[allow(unreachable_code)]
         {
-            let _ = hp;
+            let _ = (hp, palette);
             (0, 0, vec![])
         }
     }

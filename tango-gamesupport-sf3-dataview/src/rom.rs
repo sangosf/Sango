@@ -703,12 +703,9 @@ pub fn noise_portraits(rom: &[u8]) -> Option<Vec<Option<Picture>>> {
 /// spectating list: from `/datbin/com/btl_cockpit.bin`, the same in
 /// every version.
 pub struct HudArt {
-    /// The HP box's left and right caps, a blank cell and the digits
-    /// 0-9: 8x16 each.
-    pub hp_left: Picture,
-    pub hp_right: Picture,
-    pub hp_blank: Picture,
-    pub hp_digits: Vec<Picture>,
+    /// The HP box's cells in each of its palettes (0 normal, 1 orange:
+    /// low HP or HP going down, 2 green: HP going up).
+    pub hp: Vec<HpCells>,
     /// The Noise box in green, orange and red (56x16).
     pub noise_boxes: Vec<Picture>,
     /// The Noise number's digits 0-9, decimals .0-.9 and "%" (8x16).
@@ -717,9 +714,19 @@ pub struct HudArt {
     pub noise_percent: Picture,
 }
 
+/// The HP box's left and right caps, a blank cell and the digits 0-9:
+/// 8x16 each.
+pub struct HpCells {
+    pub left: Picture,
+    pub right: Picture,
+    pub blank: Picture,
+    pub digits: Vec<Picture>,
+}
+
 /// The battle HUD's archive: the HP box is raw 4bpp entries 8 px wide
-/// (3 left cap, 4 right cap, 8 blank, 9-18 the digits) in entry 1's
-/// palette 0; the Noise Gauge is entry 35, a menu sprite file (cells
+/// (3 left cap, 4 right cap, 8 blank, 9-18 the digits) in one of entry
+/// 1's three palettes (the game copies the one it wants into OBJ palette
+/// 0 each frame; RE notes docs/hp_box.md); the Noise Gauge is entry 35, a menu sprite file (cells
 /// 0-2 the box by colour, 3-12 digits, 13-22 decimals, 23 "%"; cell i
 /// with frame i).
 const HUD_ARCHIVE: &str = "/datbin/com/btl_cockpit.bin";
@@ -732,19 +739,22 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
     }
     let cart = nds::Cart::new(rom.to_vec());
     let archive = cart.file(HUD_ARCHIVE);
-    let palette = archive_entry(archive, 1)?;
+    let palettes = archive_entry(archive, 1)?;
     // BGR555 as the screen shows it (5 bits to 6, then 8).
-    let colours: Vec<image::Rgba<u8>> = (0..16)
-        .map(|i| {
-            let c = palette.get(2 * i..2 * i + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
-            let expand = |v: u16| {
-                let v = ((v & 0x1f) * 2) as u8;
-                (v << 2) | (v >> 4)
-            };
-            image::Rgba([expand(c), expand(c >> 5), expand(c >> 10), if i == 0 { 0 } else { 0xff }])
-        })
-        .collect();
-    let tile = |index: usize| -> Option<Picture> {
+    let colours = |palette: usize| -> Vec<image::Rgba<u8>> {
+        (0..16)
+            .map(|i| {
+                let at = 32 * palette + 2 * i;
+                let c = palettes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+                let expand = |v: u16| {
+                    let v = ((v & 0x1f) * 2) as u8;
+                    (v << 2) | (v >> 4)
+                };
+                image::Rgba([expand(c), expand(c >> 5), expand(c >> 10), if i == 0 { 0 } else { 0xff }])
+            })
+            .collect()
+    };
+    let tile = |index: usize, colours: &[image::Rgba<u8>]| -> Option<Picture> {
         let data = archive_entry(archive, index)?;
         let h = (data.len() / 4) as u32;
         if h == 0 {
@@ -768,11 +778,17 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
         }
         Some(img)
     };
+    let cells = |palette: usize| -> Option<HpCells> {
+        let colours = colours(palette);
+        Some(HpCells {
+            left: tile(3, &colours)?,
+            right: tile(4, &colours)?,
+            blank: tile(8, &colours)?,
+            digits: (9..19).map(|i| tile(i, &colours)).collect::<Option<_>>()?,
+        })
+    };
     Some(HudArt {
-        hp_left: tile(3)?,
-        hp_right: tile(4)?,
-        hp_blank: tile(8)?,
-        hp_digits: (9..19).map(tile).collect::<Option<_>>()?,
+        hp: (0..3).map(cells).collect::<Option<_>>()?,
         noise_boxes: (0..3).map(cell).collect::<Option<_>>()?,
         noise_digits: (3..13).map(cell).collect::<Option<_>>()?,
         noise_decimals: (13..23).map(cell).collect::<Option<_>>()?,
@@ -781,14 +797,16 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
 }
 
 impl HudArt {
-    /// The HP box with `hp` (up to 4 digits, right-aligned), 48x16.
-    pub fn hp_box(&self, hp: u32) -> Picture {
+    /// The HP box with `hp` (up to 4 digits, right-aligned) in `palette`
+    /// (0 normal, 1 orange, 2 green), 48x16.
+    pub fn hp_box(&self, hp: u32, palette: usize) -> Picture {
         let digits = hp.min(9999).to_string();
         let mut out = image::RgbaImage::new(48, 16);
-        let cells = std::iter::once(&self.hp_left)
-            .chain((digits.len()..4).map(|_| &self.hp_blank))
-            .chain(digits.bytes().map(|d| &self.hp_digits[(d - b'0') as usize]))
-            .chain(std::iter::once(&self.hp_right));
+        let set = &self.hp[palette.min(2)];
+        let cells = std::iter::once(&set.left)
+            .chain((digits.len()..4).map(|_| &set.blank))
+            .chain(digits.bytes().map(|d| &set.digits[(d - b'0') as usize]))
+            .chain(std::iter::once(&set.right));
         for (i, cell) in cells.enumerate() {
             image::imageops::overlay(&mut out, cell, 8 * i as i64, 0);
         }
