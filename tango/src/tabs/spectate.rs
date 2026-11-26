@@ -58,6 +58,8 @@ pub struct State {
     hp_rolls: std::collections::HashMap<(String, usize), HpRoll>,
     /// When the rolls last took a step (while any moves).
     hp_frame: Option<std::time::Instant>,
+    /// Sango's own random numbers for the Noise numbers' jitter.
+    hud_random: u32,
 }
 
 /// How often the battle screen's HP box takes a step: every other video
@@ -93,6 +95,12 @@ struct HpRoll {
     bug_counter: u32,
     /// Steps drained ahead since the last new reading.
     ahead: u32,
+    /// The Noise number its player shows (tenths of a percent), and as
+    /// the Noise Gauge draws it this step: jittered upwards (see
+    /// [`HpRoll::jitter`]).
+    noise: Option<u32>,
+    noise_shown: Option<u32>,
+    ended: bool,
 }
 
 /// Steps between HP Bug drains by level (`kHpBugInterval`).
@@ -115,6 +123,9 @@ impl HpRoll {
             bug_every: 0,
             bug_counter: p.hp_bug_counter,
             ahead: 0,
+            noise: p.noise,
+            noise_shown: p.noise,
+            ended,
         };
         roll.set_bug(p, ended);
         roll
@@ -122,6 +133,44 @@ impl HpRoll {
 
     fn set_bug(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
         self.bug_every = if ended { 0 } else { HP_BUG_EVERY[p.hp_bug.min(4) as usize] };
+        self.ended = ended;
+        if self.noise != p.noise {
+            self.noise = p.noise;
+            self.noise_shown = p.noise;
+        }
+    }
+
+    /// The Noise number's jitter: still running (a number shown, under
+    /// 999.9%, the match not over).
+    fn jittering(&self) -> bool {
+        !self.ended && self.noise.is_some_and(|v| v < 9999)
+    }
+
+    /// One battle step of the Noise Gauge's number (RE notes
+    /// docs/hp_bug_noise_jitter.md): the true value plus 0.0-0.4 (0.0-0.3
+    /// under 0.5%, 0.0-0.1 over 998.8%), each alike, carrying into the
+    /// whole digits; 1 to 999.9. The game draws from its own random
+    /// numbers, which nobody outside can know: Sango's stand in.
+    fn jitter(&mut self, random: &mut u32) {
+        let Some(v) = self.noise else { return };
+        if !self.jittering() {
+            self.noise_shown = Some(v);
+            return;
+        }
+        let range = if v < 5 {
+            40
+        } else if v > 9988 {
+            20
+        } else {
+            50
+        };
+        // xorshift32.
+        let mut r = if *random == 0 { 0x9e37_79b9 } else { *random };
+        r ^= r << 13;
+        r ^= r >> 17;
+        r ^= r << 5;
+        *random = r;
+        self.noise_shown = Some((v + (r >> 1) % range / 10).clamp(1, 9999));
     }
 
     /// A new list: roll to the player's HP. A reading that moved starts
@@ -149,8 +198,9 @@ impl HpRoll {
     }
 
     /// One battle step: the HP Bug, then the box (`HpNumber_Roll`,
-    /// [`HP_STEP`]).
-    fn step(&mut self) {
+    /// [`HP_STEP`]), then the Noise number.
+    fn step(&mut self, random: &mut u32) {
+        self.jitter(random);
         if self.draining() {
             self.ahead += 1;
             self.bug_counter += 1;
@@ -175,7 +225,7 @@ impl HpRoll {
     }
 
     fn moving(&self) -> bool {
-        self.shown != self.hp || self.up > 0 || self.down > 0 || self.draining()
+        self.shown != self.hp || self.up > 0 || self.down > 0 || self.draining() || self.jittering()
     }
 
     /// The palette `HpBox_Draw` picks: low HP, then up, then down. Max
@@ -196,6 +246,12 @@ impl HpRoll {
     fn picture(&self) -> HudPicture {
         HudPicture::Hp(self.shown.max(0) as u32, self.palette())
     }
+
+    /// The Noise Gauge with the number as drawn this step; `None` when
+    /// its player hides it.
+    fn noise_picture(&self, band: u32) -> Option<HudPicture> {
+        Some(HudPicture::Noise(band.min(2), Some(self.noise_shown?), false))
+    }
 }
 
 /// What an HP box or Noise Gauge in the list shows.
@@ -210,10 +266,13 @@ enum HudPicture {
 }
 
 impl HudPicture {
-    /// The pictures a player's live Noise takes (both hidden styles when
-    /// the number is hidden).
-    fn of(p: &tango_spectate::proto::PlayerLive) -> [Self; 2] {
-        [Self::noise(p, false), Self::noise(p, true)]
+    /// The pictures a player's hidden Noise number takes (both hidden
+    /// styles); a shown one jitters ([`HpRoll::noise_picture`]).
+    fn of(p: &tango_spectate::proto::PlayerLive) -> Vec<Self> {
+        if p.noise.is_some() {
+            return vec![];
+        }
+        vec![Self::noise(p, false), Self::noise(p, true)]
     }
 
     /// A player's Noise Gauge; `ranges` counts only with the number
@@ -256,8 +315,9 @@ impl State {
         self.draw_hud();
     }
 
-    /// Some HP box is rolling or coloured for a while: step them at the
-    /// battle's 30 steps a second ([`HP_STEP`]).
+    /// Some HP box is rolling, draining or coloured, or some Noise number
+    /// jitters: step them at the battle's 30 steps a second
+    /// ([`HP_STEP`]).
     pub fn hp_rolling(&self) -> bool {
         self.hp_rolls.values().any(HpRoll::moving)
     }
@@ -271,7 +331,7 @@ impl State {
         let frames = ((now - last).as_nanos() / FRAME.as_nanos()).min(600) as u32;
         for roll in self.hp_rolls.values_mut() {
             for _ in 0..frames {
-                roll.step();
+                roll.step(&mut self.hud_random);
             }
         }
         self.hp_frame = if self.hp_rolling() { Some(last + FRAME * frames) } else { None };
@@ -298,6 +358,11 @@ impl State {
             .flat_map(|e| e.m.live.iter())
             .flat_map(HudPicture::of)
             .chain(self.hp_rolls.values().map(HpRoll::picture))
+            .chain(self.list.iter().flatten().flatten().flat_map(|e| {
+                e.m.live.iter().enumerate().filter_map(|(i, p)| {
+                    self.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band)
+                })
+            }))
             .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
@@ -727,7 +792,13 @@ fn list_row<'a>(
         let align = if i == 0 { Alignment::End } else { Alignment::Start };
         column![
             picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS),
-            picture(live.map(|p| HudPicture::noise(p, hud.ranges)), NOISE_PIXELS),
+            picture(
+                live.map(|p| match hud.hp_rolls.get(&(e.m.match_id.clone(), i)).and_then(|r| r.noise_picture(p.noise_band)) {
+                    Some(jittered) => jittered,
+                    None => HudPicture::noise(p, hud.ranges),
+                }),
+                NOISE_PIXELS,
+            ),
         ]
         .spacing(2)
         .align_x(align)
