@@ -537,8 +537,9 @@ fn list_row<'a>(
         .align_x(align)
         .into()
     };
-    // A player: portrait (No Noise's when the form isn't known) by VS,
-    // HP and Noise outside it, name under it.
+    // A player: portrait (No Noise's when the form isn't known) with the
+    // name centred under it, HP and Noise on the outer side (centred on
+    // the portrait); the whole centred between the box's edge and VS.
     let size = portrait_size();
     let player = |i: usize| -> Element<'a, Message> {
         let p = info.players.get(i);
@@ -551,15 +552,15 @@ fn list_row<'a>(
                 .into(),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
-        let pictures = if i == 0 { row![gauges(0), face] } else { row![face, gauges(1)] };
-        column![
-            pictures.spacing(4).align_y(Alignment::Center),
-            text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY),
-        ]
-        .spacing(4)
-        .align_x(if i == 0 { Alignment::End } else { Alignment::Start })
-        .width(Fill)
-        .into()
+        let face = column![face, text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY)]
+            .spacing(4)
+            .align_x(Alignment::Center);
+        let gauges = container(gauges(i)).height(size.1).align_y(Alignment::Center);
+        let block = if i == 0 { row![gauges, face] } else { row![face, gauges] };
+        container(block.spacing(4).align_y(Alignment::Start))
+            .width(Fill)
+            .align_x(Alignment::Center)
+            .into()
     };
     // "VS", and the score in a match of more than one round.
     // Centred on the portraits, not on the portraits and names.
