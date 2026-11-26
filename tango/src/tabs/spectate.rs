@@ -695,11 +695,20 @@ const CARD_WIDTH: f32 = 280.0;
 /// A player's HP Bug, by the HP box: a bug and its level, how fast it
 /// drains on hover. So a falling HP needs no guessing; the list doesn't
 /// drain it itself (it can't see the game's pauses).
+/// The HP Bug mark's colour (the owner's pick).
+const HP_BUG_COLOUR: iced::Color = iced::Color::from_rgb8(0xdc, 0x69, 0x6e);
+/// The HP Bug mark's room beside every HP box, there or not, so the box
+/// never moves when one comes or goes.
+const HP_BUG_SLOT: f32 = TEXT_CAPTION * 1.9;
+
 fn hp_bug_mark<'a>(lang: &'a LanguageIdentifier, level: u32) -> Element<'a, Message> {
     let every = HP_BUG_EVERY[level as usize] as f32 / 30.0;
+    let colour = |_: &iced::Theme| iced::widget::text::Style {
+        color: Some(HP_BUG_COLOUR),
+    };
     let mark = row![
-        Icon::Bug.widget().size(TEXT_CAPTION).style(widgets::danger_text_style),
-        text(level.to_string()).size(TEXT_CAPTION).style(widgets::danger_text_style),
+        Icon::Bug.widget().size(TEXT_CAPTION).style(colour),
+        text(level.to_string()).size(TEXT_CAPTION).style(colour),
     ]
     .spacing(1)
     .align_y(Alignment::Center);
@@ -770,14 +779,16 @@ fn list_row<'a>(
         column![
             {
                 let hp = picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS);
-                match live.map(|p| p.hp_bug.min(4)).filter(|&level| level > 0 && !ended) {
-                    Some(level) => {
-                        let mark = hp_bug_mark(lang, level);
-                        let r = if i == 0 { row![mark, hp] } else { row![hp, mark] };
-                        r.spacing(3).align_y(Alignment::Center).into()
-                    }
-                    None => hp,
-                }
+                let mark = match live.map(|p| p.hp_bug.min(4)).filter(|&level| level > 0 && !ended) {
+                    Some(level) => hp_bug_mark(lang, level),
+                    None => iced::widget::Space::new().into(),
+                };
+                // Toward the box, in a slot that's always there.
+                let mark = container(mark)
+                    .width(HP_BUG_SLOT)
+                    .align_x(if i == 0 { Alignment::End } else { Alignment::Start });
+                let r = if i == 0 { row![mark, hp] } else { row![hp, mark] };
+                Element::from(r.spacing(3).align_y(Alignment::Center))
             },
             picture(
                 live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.ranges))),
