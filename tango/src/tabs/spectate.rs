@@ -733,9 +733,9 @@ fn game_pixels((w, h): (u32, u32)) -> (f32, f32) {
     let whole = |n: u32| (n as f32 * times).round() / scale;
     (whole(w), whole(h))
 }
-/// The HP box (48x16) and the Noise Gauge (48x17, the digits a row over
+/// The HP box (48x18, with its shadow) and the Noise Gauge (48x17, the digits a row over
 /// the box) as the battle screen shows them.
-const HP_PIXELS: (u32, u32) = (48, 16);
+const HP_PIXELS: (u32, u32) = (48, 18);
 const NOISE_PIXELS: (u32, u32) = (48, 17);
 /// A list box's width; as many to a row as fit.
 const CARD_WIDTH: f32 = 280.0;
@@ -797,7 +797,8 @@ fn list_row<'a>(
                 NOISE_PIXELS,
             ),
         ]
-        .spacing(2)
+        // The HP box's shadow takes the gap a spacing would.
+        .spacing(0)
         .align_x(align)
         .into()
     };

@@ -715,16 +715,19 @@ pub struct HudArt {
 }
 
 /// The HP box's left and right caps, a blank cell and the digits 0-9:
-/// 8x16 each.
+/// 8x16 each; and the shadow under it, left, middle and right pieces,
+/// 8x8 each.
 pub struct HpCells {
     pub left: Picture,
     pub right: Picture,
     pub blank: Picture,
     pub digits: Vec<Picture>,
+    pub shadow: Vec<Picture>,
 }
 
 /// The battle HUD's archive: the HP box is raw 4bpp entries 8 px wide
-/// (3 left cap, 4 right cap, 8 blank, 9-18 the digits) in one of entry
+/// (3 left cap, 4 right cap, 5-7 the shadow under it, 8 blank, 9-18 the
+/// digits) in one of entry
 /// 1's three palettes (the game copies the one it wants into OBJ palette
 /// 0 each frame; RE notes docs/hp_box.md); the Noise Gauge is entry 35, a menu sprite file (cells
 /// 0-2 the box by colour, 3-12 digits, 13-22 decimals, 23 "%"; cell i
@@ -785,6 +788,7 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
             right: tile(4, &colours)?,
             blank: tile(8, &colours)?,
             digits: (9..19).map(|i| tile(i, &colours)).collect::<Option<_>>()?,
+            shadow: (5..8).map(|i| tile(i, &colours)).collect::<Option<_>>()?,
         })
     };
     Some(HudArt {
@@ -798,10 +802,11 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
 
 impl HudArt {
     /// The HP box with `hp` (up to 4 digits, right-aligned) in `palette`
-    /// (0 normal, 1 orange, 2 green), 48x16.
+    /// (0 normal, 1 orange, 2 green), 48x18: the box and, its last two
+    /// rows, the shadow under it (matched against a battle frame).
     pub fn hp_box(&self, hp: u32, palette: usize) -> Picture {
         let digits = hp.min(9999).to_string();
-        let mut out = image::RgbaImage::new(48, 16);
+        let mut out = image::RgbaImage::new(48, 18);
         let set = &self.hp[palette.min(2)];
         let cells = std::iter::once(&set.left)
             .chain((digits.len()..4).map(|_| &set.blank))
@@ -809,6 +814,12 @@ impl HudArt {
             .chain(std::iter::once(&set.right));
         for (i, cell) in cells.enumerate() {
             image::imageops::overlay(&mut out, cell, 8 * i as i64, 0);
+        }
+        let shadow = std::iter::once(&set.shadow[0])
+            .chain(std::iter::repeat_n(&set.shadow[1], 4))
+            .chain(std::iter::once(&set.shadow[2]));
+        for (i, piece) in shadow.enumerate() {
+            image::imageops::overlay(&mut out, piece, 8 * i as i64, 16);
         }
         out
     }
