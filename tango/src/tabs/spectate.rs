@@ -689,8 +689,21 @@ fn game_pixels((w, h): (u32, u32)) -> (f32, f32) {
 /// the box) as the battle screen shows them.
 const HP_PIXELS: (u32, u32) = (48, 18);
 const NOISE_PIXELS: (u32, u32) = (48, 17);
-/// A list box's width; as many to a row as fit.
+/// A list box's width, at least; as many to a row as fit.
 const CARD_WIDTH: f32 = 280.0;
+
+/// A list box's width: [`CARD_WIDTH`], or wider when the game's pictures
+/// are drawn 2x (175% UI zoom and up) and the players wouldn't fit
+/// beside VS (the row would squeeze a portrait smaller).
+fn card_width() -> f32 {
+    let (hp, _) = game_pixels(HP_PIXELS);
+    let (portrait, _) = portrait_size();
+    // Each side: HP and Noise, 4, the portrait, and some air.
+    let side = hp + 4.0 + portrait + 8.0;
+    let vs = TEXT_HEADING * 1.6 * 1.4;
+    // The box's padding (12 a side) and the row's spacing (8 twice).
+    (24.0 + 16.0 + vs + 2.0 * side).max(CARD_WIDTH)
+}
 
 /// A player's HP Bug on hovering their HP box: its level and how fast
 /// it drains, so a falling HP needs no guessing. The list doesn't drain
@@ -927,5 +940,5 @@ fn list_row<'a>(
         );
     }
     // As the Brother tab's cards.
-    container(card).padding([8.0, 12.0]).width(CARD_WIDTH).style(widgets::pane).into()
+    container(card).padding([8.0, 12.0]).width(card_width()).style(widgets::pane).into()
 }
