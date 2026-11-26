@@ -606,6 +606,7 @@ mod tests {
         crate::telemetry::BattleObs {
             units: [UnitObs { hp: p0, tile: (1, 2) }, UnitObs { hp: p1, tile: (4, 2) }],
             custom: [custom, custom],
+            gauge: [None, None],
         }
     }
 

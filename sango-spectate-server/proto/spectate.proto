@@ -59,6 +59,16 @@ message Player {
   repeated ModEntry mods = 11;
 }
 
+// A player's state now, for the list (sent about once a second).
+message PlayerLive {
+  uint32 hp = 1;
+  // The Noise Gauge in tenths of a percent (3317 is 331.7%); unset when
+  // the player hides their Noise number from spectators.
+  optional uint32 noise = 2;
+  // Its colour: 0 green (under 50%), 1 orange (under 200%), 2 red.
+  uint32 noise_band = 3;
+}
+
 // One entry of the match's Mods and Patches, so a viewer can see what it
 // is missing before joining.
 message ModEntry {
@@ -183,6 +193,11 @@ message ToServer {
   message Score {
     repeated uint32 rounds_won = 1;
   }
+  // Host, about once a second in a round: each player's (P1, P2) HP
+  // and Noise, for the list.
+  message Live {
+    repeated PlayerLive players = 1;
+  }
   // Viewer, after a `SnapshotAvailable`: send me the latest snapshot and
   // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
   // or this viewer already has the latest one.
@@ -209,6 +224,7 @@ message ToServer {
     RequestSnapshot request_snapshot = 7;
     Resume resume = 8;
     Score score = 9;
+    Live live = 10;
   }
 }
 
@@ -345,6 +361,9 @@ message LiveMatch {
   uint64 ended_at_ms = 7;
   // Who is watching (nicknames; anonymous ones left out).
   repeated string viewer_names = 8;
+  // Each player's (P1, P2) state, as last sent (an ended match: as it
+  // ended).
+  repeated PlayerLive live = 9;
 }
 
 message LiveList {

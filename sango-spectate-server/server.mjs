@@ -155,6 +155,8 @@ class Room {
     /// Rounds each player (P1, P2) has won, as the senders report them
     /// (null until a round ends).
     this.roundsWon = null;
+    /// Each player's HP and Noise, as last sent (null until then).
+    this.live = null;
     /// Per player (P1, P2): {salt, hash} as Buffers, or null.
     this.passwords = [0, 1].map((i) => {
       const p = passwords[i];
@@ -225,6 +227,7 @@ class Room {
       startedAtMs: this.startedAt,
       viewers: this.joined().length,
       roundsWon: this.roundsWon ?? [],
+      live: this.live ?? [],
       viewerNames: this.viewerNames(),
     };
   }
@@ -292,6 +295,16 @@ class Room {
         // Small numbers for the list: a match is a handful of rounds.
         const won = (msg.score.roundsWon ?? []).slice(0, 2).map((n) => Math.min(n >>> 0, 99));
         if (won.length === 2) this.roundsWon = won;
+        return;
+      }
+      case "live": {
+        // HP and Noise: small numbers; a hidden Noise stays unset.
+        const players = (msg.live.players ?? []).slice(0, 2).map((p) => {
+          const out = { hp: Math.min(p.hp >>> 0, 99999), noiseBand: Math.min(p.noiseBand >>> 0, 2) };
+          if (p.noise != null) out.noise = Math.min(p.noise >>> 0, 99999);
+          return out;
+        });
+        if (players.length === 2) this.live = players;
         return;
       }
       case "end": {

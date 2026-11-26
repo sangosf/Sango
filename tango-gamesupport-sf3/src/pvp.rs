@@ -252,6 +252,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
                 Some(CoreObs {
                     units: [p0, p1],
                     custom_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN,
+                    gauge_self: noise_of(nds),
                 })
             }
         }
@@ -261,6 +262,19 @@ impl tango_backend_melonds::GameSupport for Pvp {
             player,
         })
     }
+}
+
+/// This console's own player's Noise (tenths of a percent: 3317 is
+/// 331.7%), from the Noise object (+8), per build.
+fn noise_of(nds: &mut Nds) -> Option<u16> {
+    let object = match &nds.read32(0x027f_fe0c).to_le_bytes() {
+        b"CRRE" => 0x0219a2a8,
+        b"CRBE" => 0x0219a288,
+        b"CRRJ" => 0x02193b18,
+        b"CRBJ" => 0x02193ad8,
+        _ => return None,
+    };
+    Some(nds.read32(object + 8).min(u16::MAX as u32) as u16)
 }
 
 /// Battle state byte: a round running (Custom Screen or fighting).

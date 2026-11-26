@@ -251,7 +251,9 @@ pub async fn spawn_pvp(
         Some(sc) => {
             let (streamer, status) = tango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
             spectate_info.status = Some(status);
-            Some(Box::new(SpectateFeed(streamer)) as Box<dyn pvp::SpectateSink>)
+            let noise_shown = [&pre_match.terms.local_settings, &pre_match.terms.remote_settings]
+                .map(|s| s.spectators.public_shown & tango_match::spectator::NOISE_NUMBER != 0);
+            Some(Box::new(SpectateFeed { streamer, noise_shown, local_player_index: 0 }) as Box<dyn pvp::SpectateSink>)
         }
         None => None,
     };
@@ -405,38 +407,66 @@ fn mod_entries(game_info: &tango_net_protocol::control::GameInfo) -> Vec<tango_s
 /// Snapshots are made only when the server asks (a viewer joins, or has
 /// fallen far behind), from the session's settled state; this side
 /// compresses them on a thread of its own and sends them.
-struct SpectateFeed(tango_spectate::Streamer);
+struct SpectateFeed {
+    streamer: tango_spectate::Streamer,
+    /// Whether the local and remote player show their Noise number to
+    /// the public (else the list gets only its colour).
+    noise_shown: [bool; 2],
+    local_player_index: u8,
+}
 
 impl pvp::SpectateSink for SpectateFeed {
     fn start(&mut self, header: Vec<u8>, local_player_index: u8) {
-        self.0.start(header, local_player_index);
+        self.local_player_index = local_player_index;
+        self.streamer.start(header, local_player_index);
     }
 
     fn push(&mut self, inputs: [tango_replay::stream::Input; 2]) {
-        self.0.push(inputs);
+        self.streamer.push(inputs);
     }
 
     fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats) {
         let mut bytes = Vec::new();
         match stats.write(&mut bytes) {
-            Ok(()) => self.0.finish_with_stats(completed, bytes),
+            Ok(()) => self.streamer.finish_with_stats(completed, bytes),
             Err(e) => {
                 log::warn!("spectate: the match's statistics didn't encode: {e}");
-                self.0.finish(completed);
+                self.streamer.finish(completed);
             }
         }
     }
 
     fn snapshot_wanted(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
-        Some(self.0.snapshot_wanted())
+        Some(self.streamer.snapshot_wanted())
     }
 
     fn score(&mut self, rounds_won: [u32; 2]) {
-        self.0.score(rounds_won);
+        self.streamer.score(rounds_won);
+    }
+
+    fn live(&mut self, hp: [u16; 2], gauge: [Option<u16>; 2]) {
+        // Absolute player -> local (0) or remote (1).
+        let side = |player: usize| if player == self.local_player_index as usize { 0 } else { 1 };
+        let players = (0..2)
+            .map(|player| {
+                let noise = gauge[player].unwrap_or(0) as u32;
+                tango_spectate::proto::PlayerLive {
+                    hp: hp[player] as u32,
+                    // A hidden number never leaves: only its colour.
+                    noise: (gauge[player].is_some() && self.noise_shown[side(player)]).then_some(noise),
+                    noise_band: match noise {
+                        0..500 => 0,
+                        500..2000 => 1,
+                        _ => 2,
+                    },
+                }
+            })
+            .collect();
+        self.streamer.live(players);
     }
 
     fn snapshot(&mut self, frame: u32, raw: Vec<u8>) {
-        let sender = self.0.snapshot_sender();
+        let sender = self.streamer.snapshot_sender();
         let spawned = std::thread::Builder::new()
             .name("sango-spectate-pack".into())
             .spawn(move || {

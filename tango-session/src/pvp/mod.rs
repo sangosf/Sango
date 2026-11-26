@@ -283,6 +283,9 @@ pub trait SpectateSink: Send {
     /// A round ended: the rounds each player (absolute, P1 then P2) has
     /// won so far.
     fn score(&mut self, _rounds_won: [u32; 2]) {}
+    /// About once a second in a round: each player's (absolute) HP and
+    /// gauge (Star Force: Noise, tenths of a percent).
+    fn live(&mut self, _hp: [u16; 2], _gauge: [Option<u16>; 2]) {}
 }
 
 impl PvpSession {

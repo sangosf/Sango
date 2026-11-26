@@ -115,6 +115,7 @@ impl DriveContext {
             display_applied: None,
             snapshot_wanted,
             rounds_won: [0; 2],
+            live_sent_at: 0,
             timing,
             spare: Vec::new(),
         })
@@ -256,6 +257,9 @@ fn replay_input_of(input: tango_match::HostInput) -> tango_replay::stream::Input
     }
 }
 
+/// How often (settled ticks) HP and the gauge go to the spectating list.
+const LIVE_EVERY_TICKS: u32 = 60;
+
 /// A live match, one tick at a time.
 ///
 /// The state below used to be locals of a `loop` on a thread of its
@@ -279,6 +283,9 @@ pub struct PvpDriver {
     /// Rounds each player (absolute, P1 then P2) has won, from the
     /// settled round ends: the spectate list's score.
     rounds_won: [u32; 2],
+    /// The settled tick HP and the gauge last went to the spectating
+    /// list at.
+    live_sent_at: u32,
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
     /// The buffer the next frame is read into, swapped with the screen's
@@ -497,6 +504,14 @@ impl PvpDriver {
             }
             if scored {
                 s.score(self.rounds_won);
+            }
+            // HP and the gauge, about once a second, from the newest
+            // settled sample.
+            if self.confirmed_through >= self.live_sent_at + LIVE_EVERY_TICKS {
+                if let Some((_, obs)) = samples.last() {
+                    s.live([obs.units[0].hp, obs.units[1].hp], obs.gauge);
+                    self.live_sent_at = self.confirmed_through;
+                }
             }
             // A spectator wants a snapshot of now: the settled state,
             // which rollback keeps anyway, is exactly the confirmed one.

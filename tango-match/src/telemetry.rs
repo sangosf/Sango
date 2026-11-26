@@ -88,6 +88,10 @@ pub struct CoreObs {
     /// screen open — the one reading a game may only know for its local
     /// side (bn1–3), hence the per-core shape.
     pub custom_self: bool,
+    /// This core's own player's gauge where the game has one it only
+    /// knows for its local side (Star Force: the Noise Gauge, in tenths
+    /// of a percent). For the spectating list, not the analysis.
+    pub gauge_self: Option<u16>,
 }
 
 /// One edge report, as a game hands it to the [`EventSink`]. Private:
@@ -237,6 +241,8 @@ impl<Core, F: FnMut(&mut Core) -> Option<CoreObs> + Clone + Send + 'static> Core
 pub struct BattleObs {
     pub units: [UnitObs; 2],
     pub custom: [bool; 2],
+    /// Each player's [`CoreObs::gauge_self`].
+    pub gauge: [Option<u16>; 2],
 }
 
 /// A tick-stamped event, as the store records it. Lifecycle events are
@@ -426,6 +432,7 @@ impl<Core> Telemetry<Core> {
                 // per-core custom answers pair up.
                 units: c0.units,
                 custom: [c0.custom_self, c1.custom_self],
+                gauge: [c0.gauge_self, c1.gauge_self],
             }),
             _ => None,
         };

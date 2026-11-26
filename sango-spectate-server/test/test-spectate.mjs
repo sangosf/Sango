@@ -566,12 +566,23 @@ async function listDetails() {
   check((entry?.roundsWon ?? []).join("-") === "1-0", `the list has the score (${(entry?.roundsWon ?? []).join("-")})`);
   check((entry?.viewerNames ?? []).join(",") === "WatcherOne", "the list has who watches");
 
+  // HP and Noise: P1's Noise number hidden (only its colour band).
+  host.send({ live: { players: [{ hp: 1200, noiseBand: 1 }, { hp: 640, noise: 2345, noiseBand: 2 }] } });
+  await sleep(300);
+  entry = (await live()).find((m) => m.matchId === host.matchId);
+  const lv = entry?.live ?? [];
+  check(
+    lv.length === 2 && lv[0].hp === 1200 && lv[0].noise == null && lv[0].noiseBand === 1 && lv[1].hp === 640 && lv[1].noise === 2345,
+    `the list has HP and Noise, a hidden number left out (${JSON.stringify(lv)})`,
+  );
+
   clearInterval(keepAlive);
   host.send({ end: { completed: true } });
   await host.until("ended", 3000);
   await sleep(300);
   const ended = (await listed()).find((m) => m.matchId === host.matchId);
   check(Number(ended?.endedAtMs) > 0 && (ended?.roundsWon ?? []).join("-") === "1-0", "the ended match stays listed, as ended, with its score");
+  check((ended?.live ?? [])[1]?.hp === 640, "and its last HP and Noise");
   check(!(await live()).some((m) => m.matchId === host.matchId), "it isn't among the live ones");
   check((await refusedReason({ join: { matchId: host.matchId } })) === Refused.REASON_NOT_FOUND, "it can't be watched any more");
   named.close();
