@@ -796,24 +796,27 @@ impl HudArt {
     }
 
     /// The Noise box in `band` (0 green, 1 orange, 2 red) with `noise`
-    /// (tenths of a percent) as the game writes it, or none: 56x17, the
-    /// box from row 1 (the digits stand a row above it).
+    /// (tenths of a percent) as the game writes it, or none: 48x17, as
+    /// the screen shows it (the box sits at x 208, so its last 8 columns
+    /// are past the screen's edge), the box from row 1 (the digits stand
+    /// a row above it). The digits at 8, 16 and 24, the decimal at 32,
+    /// "%" at 40 (matched against a battle frame).
     pub fn noise_gauge(&self, band: usize, noise: Option<u32>) -> Picture {
-        let mut out = image::RgbaImage::new(56, 17);
+        let mut out = image::RgbaImage::new(48, 17);
         image::imageops::overlay(&mut out, &self.noise_boxes[band.min(2)], 0, 1);
         if let Some(noise) = noise {
             let noise = noise.min(9999);
             let whole = noise / 10;
             let mut put = |cell: &Picture, x: i64| image::imageops::overlay(&mut out, cell, x, 0);
             if whole >= 100 {
-                put(&self.noise_digits[(whole / 100) as usize], 16);
+                put(&self.noise_digits[(whole / 100) as usize], 8);
             }
             if whole >= 10 {
-                put(&self.noise_digits[(whole / 10 % 10) as usize], 24);
+                put(&self.noise_digits[(whole / 10 % 10) as usize], 16);
             }
-            put(&self.noise_digits[(whole % 10) as usize], 32);
-            put(&self.noise_decimals[(noise % 10) as usize], 40);
-            put(&self.noise_percent, 48);
+            put(&self.noise_digits[(whole % 10) as usize], 24);
+            put(&self.noise_decimals[(noise % 10) as usize], 32);
+            put(&self.noise_percent, 40);
         }
         out
     }

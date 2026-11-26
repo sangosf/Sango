@@ -473,10 +473,10 @@ fn game_pixels((w, h): (u32, u32)) -> (f32, f32) {
     let whole = |n: u32| (n as f32 * times).round() / scale;
     (whole(w), whole(h))
 }
-/// The HP box (48x16) and the Noise Gauge (56x17, the digits a row over
-/// the box) as the battle screen draws them.
+/// The HP box (48x16) and the Noise Gauge (48x17, the digits a row over
+/// the box) as the battle screen shows them.
 const HP_PIXELS: (u32, u32) = (48, 16);
-const NOISE_PIXELS: (u32, u32) = (56, 17);
+const NOISE_PIXELS: (u32, u32) = (48, 17);
 /// A list box's width; as many to a row as fit.
 const CARD_WIDTH: f32 = 280.0;
 
@@ -562,10 +562,12 @@ fn list_row<'a>(
         .into()
     };
     // "VS", and the score in a match of more than one round.
+    // Centred on the portraits, not on the portraits and names.
     let mut vs = column![text("VS").size(TEXT_HEADING * 1.6)].align_x(Alignment::Center).spacing(2);
     if info.rounds > 1 && e.m.rounds_won.len() == 2 {
         vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_HEADING));
     }
+    let vs = container(vs).height(size.1).align_y(Alignment::Center);
 
     // The game, its Mod under it, its Patches on hover.
     let game_name = tango_library::game::family_display_name(lang, &info.game);
@@ -667,7 +669,7 @@ fn list_row<'a>(
     }
 
     let mut card = column![
-        row![player(0), vs, player(1)].spacing(8).align_y(Alignment::Center),
+        row![player(0), vs, player(1)].spacing(8).align_y(Alignment::Start),
         game,
         // The link to copy over Watch, to keep the box narrow.
         row![

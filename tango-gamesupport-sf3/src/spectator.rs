@@ -590,15 +590,15 @@ fn noise_sheets() -> &'static [NoiseLetters; 4] {
 /// The live spectating list's Noise Gauge with its number hidden: the
 /// box in `band` (0 green, 1 orange, 2 red) and "%", with the owner's
 /// ranges (`ranges`) or question marks where the number would be, as
-/// [`HudArt::noise_gauge`] draws it (its x 0 the screen's 200, its rows
-/// the screen's).
+/// [`HudArt::noise_gauge`] draws it (its x 0 the box's, the screen's 208;
+/// its rows the screen's).
 ///
 /// [`HudArt::noise_gauge`]: crate::dataview::rom::HudArt::noise_gauge
 pub fn list_hidden_noise(art: &crate::dataview::rom::HudArt, band: usize, ranges: bool) -> image::RgbaImage {
-    const GAUGE_X: usize = 200;
+    const GAUGE_X: usize = NOISE_SHEET_TO_SCREEN.0;
     let band = band.min(2);
     let mut out = art.noise_gauge(band, None);
-    image::imageops::overlay(&mut out, &art.noise_percent, 48, 0);
+    image::imageops::overlay(&mut out, &art.noise_percent, 40, 0);
     for &(x, y, colour) in &noise_sheets()[if ranges { 0 } else { 1 }][band] {
         if let Some(p) = out.get_pixel_mut_checked((x - GAUGE_X) as u32, y as u32) {
             p.0 = colour;
