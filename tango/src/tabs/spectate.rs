@@ -670,14 +670,10 @@ fn list_row<'a>(
 
     let mut card = column![
         row![player(0), vs, player(1)].spacing(8).align_y(Alignment::Start),
-        game,
-        // The link to copy over Watch, to keep the box narrow.
-        row![
-            container(status).width(Fill),
-            column![copy, watch].spacing(4).align_x(Alignment::End),
-        ]
-        .spacing(8)
-        .align_y(Alignment::End),
+        // The link to copy beside the game, over Watch, to keep the box
+        // narrow and low.
+        row![container(game).width(Fill), copy].spacing(8).align_y(Alignment::Center),
+        row![container(status).width(Fill), watch].spacing(8).align_y(Alignment::Center),
     ]
     .spacing(10);
     if !e.missing.is_empty() && !ended {
