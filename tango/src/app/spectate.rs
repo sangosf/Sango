@@ -465,7 +465,8 @@ impl App {
                 .collect()
         });
         self.spectate.set_list(result);
-        // The boxes' Noise portraits, from any SF3 cart here, once.
+        // The boxes' Noise portraits and HP / Noise art, from any SF3
+        // cart here, once.
         if self.spectate.has_portraits() || self.spectate_portraits_loading {
             return iced::Task::none();
         }
@@ -480,12 +481,16 @@ impl App {
         self.spectate_portraits_loading = true;
         iced::Task::perform(
             async move {
-                tokio::task::spawn_blocking(move || tango_library::game::spectate_noise_portraits(&rom))
-                    .await
-                    .ok()
-                    .flatten()
+                tokio::task::spawn_blocking(move || {
+                    (
+                        tango_library::game::spectate_noise_portraits(&rom),
+                        tango_library::game::SpectateHud::from_rom(&rom).map(std::sync::Arc::new),
+                    )
+                })
+                .await
+                .unwrap_or((None, None))
             },
-            Message::SpectatePortraits,
+            |(portraits, hud)| Message::SpectatePortraits(portraits, hud),
         )
     }
 }

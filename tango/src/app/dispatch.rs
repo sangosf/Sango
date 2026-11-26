@@ -236,9 +236,12 @@ impl App {
                 iced::Task::batch([task, self.refresh_live_list()])
             }
             Message::SpectateList(result) => self.take_live_list(result),
-            Message::SpectatePortraits(portraits) => {
+            Message::SpectatePortraits(portraits, hud) => {
                 if let Some(portraits) = portraits {
                     self.spectate.set_portraits(portraits);
+                }
+                if let Some(hud) = hud {
+                    self.spectate.set_hud(hud);
                 }
                 iced::Task::none()
             }

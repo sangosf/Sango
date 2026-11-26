@@ -47,6 +47,39 @@ pub struct State {
     /// cart here once the list first comes; `None` until then (or with
     /// no SF3 cart).
     portraits: Option<Vec<Option<iced::widget::image::Handle>>>,
+    /// The HP box and Noise Gauge art, from the same cart.
+    hud: Option<std::sync::Arc<tango_library::game::SpectateHud>>,
+    /// The boxes' HP boxes and Noise Gauges as drawn, by what they show
+    /// (kept while some box shows it).
+    hud_pictures: std::collections::HashMap<HudPicture, iced::widget::image::Handle>,
+}
+
+/// What an HP box or Noise Gauge in the list shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum HudPicture {
+    Hp(u32),
+    /// Band (0 green, 1 orange, 2 red), the number (tenths of a percent)
+    /// or none when its player hides it, and with none, ranges (else
+    /// question marks).
+    Noise(u32, Option<u32>, bool),
+}
+
+impl HudPicture {
+    /// The pictures a player's live HP and Noise take (both hidden
+    /// styles when the number is hidden).
+    fn of(p: &tango_spectate::proto::PlayerLive) -> [Self; 3] {
+        [
+            Self::Hp(p.hp),
+            Self::noise(p, false),
+            Self::noise(p, true),
+        ]
+    }
+
+    /// A player's Noise Gauge; `ranges` counts only with the number
+    /// hidden.
+    fn noise(p: &tango_spectate::proto::PlayerLive, ranges: bool) -> Self {
+        Self::Noise(p.noise_band.min(2), p.noise, p.noise.is_none() && ranges)
+    }
 }
 
 impl State {
@@ -58,6 +91,39 @@ impl State {
 
     pub fn set_list(&mut self, list: Result<Vec<ListEntry>, String>) {
         self.list = Some(list);
+        self.draw_hud();
+    }
+
+    pub fn set_hud(&mut self, hud: std::sync::Arc<tango_library::game::SpectateHud>) {
+        self.hud = Some(hud);
+        self.draw_hud();
+    }
+
+    /// Draw the HP boxes and Noise Gauges the list's boxes show, keeping
+    /// those already drawn.
+    fn draw_hud(&mut self) {
+        let Some(hud) = &self.hud else { return };
+        let mut old = std::mem::take(&mut self.hud_pictures);
+        let wanted = self
+            .list
+            .iter()
+            .flatten()
+            .flatten()
+            .flat_map(|e| e.m.live.iter())
+            .flat_map(HudPicture::of);
+        for key in wanted {
+            if self.hud_pictures.contains_key(&key) {
+                continue;
+            }
+            let handle = old.remove(&key).unwrap_or_else(|| {
+                let (w, h, px) = match key {
+                    HudPicture::Hp(hp) => hud.hp(hp),
+                    HudPicture::Noise(band, noise, ranges) => hud.noise(band, noise, ranges),
+                };
+                iced::widget::image::Handle::from_rgba(w, h, px)
+            });
+            self.hud_pictures.insert(key, handle);
+        }
     }
 
     pub fn has_portraits(&self) -> bool {
@@ -264,9 +330,13 @@ impl State {
             Some(Ok(entries)) => {
                 // The boxes, as many to a row as fit.
                 let portraits = self.portraits.as_deref();
+                let hud = Hud {
+                    pictures: &self.hud_pictures,
+                    ranges: config.spectate_noise_ranges,
+                };
                 let mut boxes = row![].spacing(style::PANE_GAP);
                 for e in entries {
-                    boxes = boxes.push(list_row(lang, e, joining, portraits));
+                    boxes = boxes.push(list_row(lang, e, joining, portraits, &hud));
                 }
                 list_col = list_col.push(boxes.wrap().vertical_spacing(style::PANE_GAP));
             }
@@ -393,17 +463,35 @@ impl State {
 /// Brother screen's cards on the Brother tab).
 const PORTRAIT_PIXELS: (u32, u32) = (40, 48);
 fn portrait_size() -> (f32, f32) {
+    game_pixels(PORTRAIT_PIXELS)
+}
+/// A picture of the game's this many pixels in the UI's size, as the
+/// portraits.
+fn game_pixels((w, h): (u32, u32)) -> (f32, f32) {
     let scale = widgets::pixel_scale();
     let times = if scale >= 1.75 - 1e-3 { 2.0 } else { 1.0 };
     let whole = |n: u32| (n as f32 * times).round() / scale;
-    (whole(PORTRAIT_PIXELS.0), whole(PORTRAIT_PIXELS.1))
+    (whole(w), whole(h))
 }
+/// The HP box (48x16) and the Noise Gauge (56x17, the digits a row over
+/// the box) as the battle screen draws them.
+const HP_PIXELS: (u32, u32) = (48, 16);
+const NOISE_PIXELS: (u32, u32) = (56, 17);
 /// A list box's width; as many to a row as fit.
-const CARD_WIDTH: f32 = 296.0;
+const CARD_WIDTH: f32 = 280.0;
+
+/// The list's HP boxes and Noise Gauges, drawn ([`State::draw_hud`]),
+/// and the viewer's hidden Noise style.
+struct Hud<'a> {
+    pictures: &'a std::collections::HashMap<HudPicture, iced::widget::image::Handle>,
+    ranges: bool,
+}
 
 /// One public match, as a box: each player's Noise form (from their
 /// save) and name either side of "VS" (with the score in a match of more
-/// than one round), the game (not which version: that's each player's
+/// than one round), their HP and Noise outside it as the battle screen
+/// shows them (a Noise number its player hides: the box's colour and the
+/// viewer's ranges or question marks), the game (not which version: that's each player's
 /// own business) with its Mod under it and its Patches on hover, how
 /// long it has run and who watches (on hover), the link to copy and
 /// Watch; or, once it ended, how long ago. Greyed out, with what's
@@ -413,6 +501,7 @@ fn list_row<'a>(
     e: &'a ListEntry,
     joining: bool,
     portraits: Option<&'a [Option<iced::widget::image::Handle>]>,
+    hud: &Hud<'a>,
 ) -> Element<'a, Message> {
     use tango_spectate::proto::mod_entry::Kind;
     let info = e.m.info.clone().unwrap_or_default();
@@ -423,8 +512,33 @@ fn list_row<'a>(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
-    // A player: portrait (No Noise's when the form isn't known), name
-    // under it.
+    // A picture of the game's, whole pixels; room for it when it isn't
+    // there (no live HP and Noise yet, or from an older Sango).
+    let picture = |key: Option<HudPicture>, pixels: (u32, u32)| -> Element<'a, Message> {
+        let (w, h) = game_pixels(pixels);
+        match key.and_then(|k| hud.pictures.get(&k)) {
+            Some(handle) => iced::widget::image(handle.clone())
+                .width(w)
+                .height(h)
+                .filter_method(iced::widget::image::FilterMethod::Nearest)
+                .into(),
+            None => iced::widget::Space::new().width(w).height(h).into(),
+        }
+    };
+    // A player's HP box over their Noise Gauge, on the outer side.
+    let gauges = |i: usize| -> Element<'a, Message> {
+        let live = e.m.live.get(i);
+        let align = if i == 0 { Alignment::End } else { Alignment::Start };
+        column![
+            picture(live.map(|p| HudPicture::Hp(p.hp)), HP_PIXELS),
+            picture(live.map(|p| HudPicture::noise(p, hud.ranges)), NOISE_PIXELS),
+        ]
+        .spacing(2)
+        .align_x(align)
+        .into()
+    };
+    // A player: portrait (No Noise's when the form isn't known) by VS,
+    // HP and Noise outside it, name under it.
     let size = portrait_size();
     let player = |i: usize| -> Element<'a, Message> {
         let p = info.players.get(i);
@@ -437,12 +551,14 @@ fn list_row<'a>(
                 .into(),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
+        let pictures = if i == 0 { row![gauges(0), face] } else { row![face, gauges(1)] };
         column![
-            face,
+            pictures.spacing(4).align_y(Alignment::Center),
             text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY),
         ]
         .spacing(4)
-        .align_x(Alignment::Center)
+        .align_x(if i == 0 { Alignment::End } else { Alignment::Start })
+        .width(Fill)
         .into()
     };
     // "VS", and the score in a match of more than one round.
@@ -551,11 +667,15 @@ fn list_row<'a>(
     }
 
     let mut card = column![
-        row![player(0), container(vs).center_x(Fill), player(1)].align_y(Alignment::Center),
+        row![player(0), vs, player(1)].spacing(8).align_y(Alignment::Center),
         game,
-        row![container(status).width(Fill), copy, watch]
-            .spacing(8)
-            .align_y(Alignment::Center),
+        // The link to copy over Watch, to keep the box narrow.
+        row![
+            container(status).width(Fill),
+            column![copy, watch].spacing(4).align_x(Alignment::End),
+        ]
+        .spacing(8)
+        .align_y(Alignment::End),
     ]
     .spacing(10);
     if !e.missing.is_empty() && !ended {

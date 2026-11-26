@@ -380,10 +380,11 @@ impl App {
         if self.live_tick_wanted() {
             subs.push(iced::time::every(std::time::Duration::from_millis(250)).map(|_| Message::LiveTick));
         }
-        // The Spectate tab's public list keeps itself fresh while shown.
+        // The Spectate tab's public list keeps itself fresh while shown
+        // (its boxes' HP and Noise come about once a second).
         if self.tab == Tab::Spectate && !self.session.is_active() {
             subs.push(
-                iced::time::every(std::time::Duration::from_secs(5))
+                iced::time::every(std::time::Duration::from_secs(2))
                     .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),
             );
             // The boxes' running clocks.
