@@ -642,14 +642,61 @@ pub fn list_draw_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage 
     banner_row(art, &parts, &[])
 }
 
-/// "WON!" or "LOST" (48x16 each) under an ended match's player's HP
-/// box: the banner's letters (the orange bar behind them) between its
-/// slanted ends.
-pub fn list_result_banner(art: &crate::dataview::rom::HudArt, won: bool) -> image::RgbaImage {
-    let word: &[u8] = if won { b"WON!" } else { b"LOST" };
+/// The owner's "?" glyph (8x16, as the game's letters) and "D/C" mark
+/// (39x16, its own bar ends), as the game's set has neither.
+const QUESTION_MARK: &[u8] = include_bytes!("../assets/question_mark.png");
+const DISCONNECTED_DC: &[u8] = include_bytes!("../assets/disconnected_dc.png");
+
+/// What goes under an ended match's player's HP box.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ListResult {
+    Lost,
+    Won,
+    /// The other player disconnected.
+    WonMaybe,
+    /// This player disconnected.
+    Disconnected,
+}
+
+impl ListResult {
+    /// Its width in pixels (16 high).
+    pub fn width(self) -> u32 {
+        match self {
+            Self::Disconnected => 39,
+            _ => 48,
+        }
+    }
+}
+
+/// [`ListResult`]'s picture: "LOST", "WON!" or "WON?" (48x16), the
+/// banner's letters between its slanted ends; or the owner's "D/C".
+pub fn list_result_banner(art: &crate::dataview::rom::HudArt, result: ListResult) -> image::RgbaImage {
+    static OWN: std::sync::OnceLock<[image::RgbaImage; 2]> = std::sync::OnceLock::new();
+    let [question, dc] = OWN.get_or_init(|| {
+        [QUESTION_MARK, DISCONNECTED_DC].map(|png| image::load_from_memory(png).unwrap().to_rgba8())
+    });
+    let word: &[u8] = match result {
+        ListResult::Disconnected => return dc.clone(),
+        ListResult::Lost => b"LOST",
+        ListResult::Won => b"WON!",
+        ListResult::WonMaybe => b"WON?",
+    };
     let mut parts = vec![&art.banner[0]];
-    parts.extend(word.iter().map(|&c| if c == b'!' { &art.banner[29] } else { &art.banner[3 + (c - b'A') as usize] }));
+    parts.extend(word.iter().map(|&c| match c {
+        b'!' => &art.banner[29],
+        b'?' => question,
+        _ => &art.banner[3 + (c - b'A') as usize],
+    }));
     parts.push(&art.banner[2]);
+    banner_row(art, &parts, &[])
+}
+
+/// "DISCONNECT" on the banner's bar (112x16), for an ended match that
+/// ended by a disconnect.
+pub fn list_disconnect_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
+    let mut parts = vec![&art.banner[0], &art.banner[1]];
+    parts.extend(b"DISCONNECT".iter().map(|&c| &art.banner[3 + (c - b'A') as usize]));
+    parts.extend([&art.banner[1], &art.banner[2]]);
     banner_row(art, &parts, &[])
 }
 

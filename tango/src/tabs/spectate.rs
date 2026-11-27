@@ -294,8 +294,11 @@ enum HudPicture {
     Score(u32, u32),
     /// An ended match neither player won: the game's "DRAW!".
     Draw,
-    /// "WON!" or "LOST" under an ended match's player's HP box.
-    Result(bool),
+    /// Under an ended match's player's HP box: 0 "LOST", 1 "WON!", 2
+    /// "WON?" (the other player disconnected), 3 "D/C" (this one did).
+    Result(u8),
+    /// An ended match that ended by a disconnect: "DISCONNECT".
+    Disconnect,
 }
 
 impl State {
@@ -378,7 +381,7 @@ impl State {
             .flat_map(|(roll, p)| [roll.noise_picture(p.noise_band, false), roll.noise_picture(p.noise_band, true)])
             .chain(self.hp_rolls.values().map(HpRoll::picture))
             .chain(self.list.iter().flatten().flatten().filter_map(top_banner))
-            .chain([HudPicture::Result(true), HudPicture::Result(false)])
+            .chain((0..4).map(HudPicture::Result))
             .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
@@ -391,7 +394,8 @@ impl State {
                     HudPicture::Turn(turn) => hud.turn(turn),
                     HudPicture::Score(a, b) => hud.score(a, b),
                     HudPicture::Draw => hud.draw(),
-                    HudPicture::Result(won) => hud.result(won),
+                    HudPicture::Result(kind) => hud.result(kind),
+                    HudPicture::Disconnect => hud.disconnect(),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -776,14 +780,39 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
 const DRAW_WIDTH: u32 = 72;
-/// "WON!" and "LOST"'s widths ([`HudPicture::Result`]).
-const RESULT_WIDTHS: (u32, u32) = (48, 48);
+/// "DISCONNECT"'s width ([`HudPicture::Disconnect`]).
+const DISCONNECT_WIDTH: u32 = 112;
+
+/// The banner over VS's size in the game's pixels.
+fn banner_pixels(key: Option<HudPicture>) -> (u32, u32) {
+    let width = match key {
+        Some(HudPicture::Score(a, b)) => tango_library::game::SpectateHud::score_width(a, b),
+        Some(HudPicture::Draw) => DRAW_WIDTH,
+        Some(HudPicture::Disconnect) => DISCONNECT_WIDTH,
+        _ => TURN_PIXELS.0,
+    };
+    (width, TURN_PIXELS.1)
+}
+
+/// What goes under an ended match's player `i`'s HP box (a
+/// [`HudPicture::Result`] kind): who disconnected, else who won; none
+/// for a draw, a disconnect nobody can be blamed for, or no score.
+fn result_kind(e: &ListEntry, i: usize) -> Option<u8> {
+    match (e.m.disconnected, &e.m.rounds_won[..]) {
+        (1 | 2, _) => Some(if e.m.disconnected as usize == i + 1 { 3 } else { 2 }),
+        (0, &[a, b]) if a != b => Some(((a > b) == (i == 0)) as u8),
+        _ => None,
+    }
+}
 
 /// The banner over VS: a live match's turn (none before the first); an
 /// ended one's final score, or DRAW! (none without a score).
 fn top_banner(e: &ListEntry) -> Option<HudPicture> {
     if e.m.ended_at_ms == 0 {
         return (e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn));
+    }
+    if e.m.disconnected > 0 {
+        return Some(HudPicture::Disconnect);
     }
     match e.m.rounds_won[..] {
         [a, b] if a == b => Some(HudPicture::Draw),
@@ -801,13 +830,13 @@ const CARD_WIDTH: f32 = 280.0;
 /// A list box's width: [`CARD_WIDTH`], or wider when the game's pictures
 /// are drawn 2x (175% UI zoom and up) and the players wouldn't fit
 /// beside VS (the row would squeeze a portrait smaller).
-fn card_width() -> f32 {
+fn card_width(banner: (u32, u32)) -> f32 {
     let (hp, _) = game_pixels(HP_PIXELS);
     let (portrait, _) = portrait_size();
     // Each side: HP and Noise, 4, the portrait, and some air.
     let side = hp + 4.0 + portrait + 8.0;
     // Between them the turn banner, VS under it.
-    let vs = game_pixels(TURN_PIXELS).0.max(VS_SIZE * 1.4);
+    let vs = game_pixels(TURN_PIXELS).0.max(game_pixels(banner).0).max(VS_SIZE * 1.4);
     // The box's padding (12 a side) and the row's spacing (8 twice).
     (24.0 + 16.0 + vs + 2.0 * side).max(CARD_WIDTH)
 }
@@ -896,16 +925,17 @@ fn list_row<'a>(
         // The HP box's shadow takes the gap a spacing would.
         .spacing(0)
         .align_x(align);
-        // An ended match: the HP box (its max HP), and under it WON or
-        // LOST; a draw's alone, centred.
+        // An ended match: the HP box (its max HP), and under it WON!,
+        // LOST, D/C or WON?; with none, alone, centred.
         if ended {
-            return match e.m.rounds_won[..] {
-                [a, b] if a != b => {
-                    let won = (a > b) == (i == 0);
-                    let width = if won { RESULT_WIDTHS.0 } else { RESULT_WIDTHS.1 };
-                    gauges.push(picture(Some(HudPicture::Result(won)), (width, TURN_PIXELS.1))).into()
-                }
-                _ => gauges.into(),
+            return match result_kind(e, i) {
+                Some(kind) => gauges
+                    .push(picture(
+                        Some(HudPicture::Result(kind)),
+                        (tango_library::game::SpectateHud::result_width(kind), TURN_PIXELS.1),
+                    ))
+                    .into(),
+                None => gauges.into(),
             };
         }
         gauges
@@ -923,10 +953,7 @@ fn list_row<'a>(
         let p = info.players.get(i);
         let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
         // An ended match's loser in grey.
-        let lost = match e.m.rounds_won[..] {
-            [a, b] if ended && a != b => (if a > b { 1 } else { 0 }) == i,
-            _ => false,
-        };
+        let lost = ended && result_kind(e, i) == Some(0);
         let face: Element<'a, Message> = match portraits
             .and_then(|f| f.get(form).or(f.first())?.as_ref())
             .map(|h| h[lost as usize].clone())
@@ -953,14 +980,9 @@ fn list_row<'a>(
     // before the first turn, so nothing moves), and under it "VS" and
     // the score in a match of more than one round, in the portraits'
     // height that's left.
-    // An ended match: its final score or DRAW! there instead.
-    let banner = match top_banner(e) {
-        Some(HudPicture::Score(a, b)) => {
-            picture(Some(HudPicture::Score(a, b)), (tango_library::game::SpectateHud::score_width(a, b), TURN_PIXELS.1))
-        }
-        Some(HudPicture::Draw) => picture(Some(HudPicture::Draw), (DRAW_WIDTH, TURN_PIXELS.1)),
-        key => picture(key, TURN_PIXELS),
-    };
+    // An ended match: its final score, DRAW! or DISCONNECT there instead.
+    let banner_key = top_banner(e);
+    let banner = picture(banner_key, banner_pixels(banner_key));
     // VS centred in the portraits' room under the banner, the same spot
     // with a score or without; the score right under it.
     let vs_top = ((size.1 - game_pixels(TURN_PIXELS).1 - VS_SIZE * VS_LINE) / 2.0).max(0.0);
@@ -1110,5 +1132,5 @@ fn list_row<'a>(
         );
     }
     // As the Brother tab's cards.
-    container(card).padding([8.0, 12.0]).width(card_width()).style(widgets::pane).into()
+    container(card).padding([8.0, 12.0]).width(card_width(banner_pixels(banner_key))).style(widgets::pane).into()
 }

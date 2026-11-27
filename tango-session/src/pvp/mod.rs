@@ -270,6 +270,9 @@ pub trait SpectateSink: Send {
     /// match's statistics as this side folded them, for viewers' results
     /// screen.
     fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats);
+    /// Before [`finish`](Self::finish), for a match that ended because
+    /// the other side disconnected (this side saw them go).
+    fn remote_disconnected(&mut self) {}
     /// Raised when a spectator wants a snapshot of now: the drive loop
     /// lowers it and hands [`snapshot`](Self::snapshot) the session's
     /// settled state on its next tick. Asked once, at start.

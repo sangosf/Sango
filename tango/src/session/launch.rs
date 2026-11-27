@@ -425,6 +425,11 @@ impl pvp::SpectateSink for SpectateFeed {
         self.streamer.push(inputs);
     }
 
+    fn remote_disconnected(&mut self) {
+        // The other player (absolute) left.
+        self.streamer.disconnected(1 - self.local_player_index.min(1) as u32);
+    }
+
     fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats) {
         let mut bytes = Vec::new();
         match stats.write(&mut bytes) {

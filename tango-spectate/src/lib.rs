@@ -173,6 +173,8 @@ enum Command {
     Score([u32; 2]),
     /// Each player's (P1, P2) HP and Noise now.
     Live(Vec<proto::PlayerLive>, u32),
+    /// The other player (absolute: 0 P1, 1 P2) disconnected.
+    Disconnected(u32),
     /// Tests: drop the connection as if the network had.
     DropConnection,
 }
@@ -259,6 +261,14 @@ impl Streamer {
         self.finish(completed);
     }
 
+    /// Before finishing: the match ended because `player` (absolute: 0
+    /// P1, 1 P2) disconnected, as this side saw it.
+    pub fn disconnected(&mut self, player: u32) {
+        if !self.finished {
+            let _ = self.tx.send(Command::Disconnected(player));
+        }
+    }
+
     /// The match is over; `completed` as the replay's policy (only a
     /// completed match gets the end-of-stream sentinel).
     pub fn finish(&mut self, completed: bool) {
@@ -303,6 +313,8 @@ struct Encoded {
     score_sent: Option<[u32; 2]>,
     /// The latest HP and Noise, and whether the relay has it.
     live: Option<(Vec<proto::PlayerLive>, u32)>,
+    /// The other player who disconnected, for the End.
+    disconnected: Option<u32>,
     live_sent: bool,
 }
 
@@ -326,6 +338,7 @@ impl Encoded {
             score_sent: None,
             live: None,
             live_sent: false,
+            disconnected: None,
         }
     }
 
@@ -461,6 +474,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             Some(Command::Stats(s)) => encoded.stats = s,
             Some(Command::Score(s)) => encoded.score = Some(s),
             Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
+            Some(Command::Disconnected(p)) => encoded.disconnected = Some(p),
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
                 return;
@@ -556,6 +570,7 @@ fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) 
         Some(Command::Stats(s)) => encoded.stats = s,
         Some(Command::Score(s)) => encoded.score = Some(s),
         Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
+        Some(Command::Disconnected(p)) => encoded.disconnected = Some(p),
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
     }
@@ -674,6 +689,7 @@ async fn session(
                 .send(encode(proto::to_server::Which::End(proto::to_server::End {
                     completed,
                     stats: encoded.stats.clone(),
+                    disconnected: encoded.disconnected.map_or(0, |p| p + 1),
                 })))
                 .await
             {

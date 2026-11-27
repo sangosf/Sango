@@ -157,18 +157,51 @@ impl SpectateHud {
         }
     }
 
-    /// "WON!" or "LOST", under an ended match's player's HP box.
-    pub fn result(&self, won: bool) -> RgbaPicture {
+    /// What goes under an ended match's player's HP box: 0 "LOST", 1
+    /// "WON!", 2 "WON?" (the other player disconnected), 3 "D/C" (this
+    /// one did).
+    pub fn result(&self, kind: u8) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]
         {
-            let p = tango_gamesupport_sf3::spectator::list_result_banner(&self.art, won);
+            let p = tango_gamesupport_sf3::spectator::list_result_banner(&self.art, Self::result_kind(kind));
             return (p.width(), p.height(), p.into_raw());
         }
         #[allow(unreachable_code)]
         {
-            let _ = won;
+            let _ = kind;
             (0, 0, vec![])
         }
+    }
+
+    #[cfg(feature = "gamesupport-sf3")]
+    fn result_kind(kind: u8) -> tango_gamesupport_sf3::spectator::ListResult {
+        use tango_gamesupport_sf3::spectator::ListResult as R;
+        [R::Lost, R::Won, R::WonMaybe, R::Disconnected][kind.min(3) as usize]
+    }
+
+    /// [`Self::result`]'s width (16 high).
+    pub fn result_width(kind: u8) -> u32 {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            return Self::result_kind(kind).width();
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = kind;
+            0
+        }
+    }
+
+    /// "DISCONNECT" on the banner's bar, for a match that ended by a
+    /// disconnect.
+    pub fn disconnect(&self) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = tango_gamesupport_sf3::spectator::list_disconnect_banner(&self.art);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        (0, 0, vec![])
     }
 
     /// The game's "DRAW!" banner, for an ended match neither player won.

@@ -158,6 +158,7 @@ class Room {
     /// Each player's HP and Noise, as last sent (null until then).
     this.live = null;
     this.turn = 0;
+    this.disconnected = 0;
     /// Per player (P1, P2): {salt, hash} as Buffers, or null.
     this.passwords = [0, 1].map((i) => {
       const p = passwords[i];
@@ -230,6 +231,7 @@ class Room {
       roundsWon: this.roundsWon ?? [],
       live: this.live ?? [],
       turn: this.turn,
+      disconnected: this.disconnected,
       viewerNames: this.viewerNames(),
     };
   }
@@ -273,6 +275,7 @@ class Room {
     this.stored = 0;
     // Viewers get the match's statistics with it, for the results screen.
     const extra = results ? { stats: results.stats, statsPlayer: results.player } : {};
+    if (this.disconnected) extra.disconnected = this.disconnected;
     for (const v of this.viewers) sendEnded(v, reason, completed, extra);
     for (const ws of this.hostSockets()) {
       ws.state.active = false;
@@ -320,6 +323,14 @@ class Room {
       case "end": {
         const stats = msg.end.stats?.length ? Buffer.from(msg.end.stats) : null;
         const results = stats && stats.length <= MAX_STATS_BYTES ? { stats, player: ws.state.sender?.slot ?? 0 } : null;
+        // A disconnect, as this sender saw it: the other player left. If
+        // that player's own upload is still up, each side may have seen
+        // the other go (the link between them broke): someone did.
+        const claimed = (msg.end.disconnected >>> 0) - 1;
+        const by = ws.state.sender?.slot;
+        if (msg.end.completed !== true && (claimed === 0 || claimed === 1) && claimed !== by) {
+          this.disconnected = this.senders.get(claimed)?.ws != null ? 3 : claimed + 1;
+        }
         return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true, results);
       }
       default:

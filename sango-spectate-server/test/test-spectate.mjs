@@ -760,9 +760,10 @@ async function twoSenders() {
   await v.pump(800);
   check(v.back === 1, "one back: the viewer is told");
 
-  // Either's End ends the match.
+  // Either's End ends the match. P2's says P1 disconnected, and P1's
+  // upload is gone: P1 left.
   const stats = random(3000);
-  b2.send({ end: { completed: true, stats } });
+  b2.send({ end: { completed: false, stats, disconnected: 1 } });
   let endedMsg = null;
   for (const mm of await v.drain(3000)) {
     v.take(mm);
@@ -770,6 +771,7 @@ async function twoSenders() {
   }
   check(v.ended === Ended.REASON_HOST_ENDED, "a sender's End ends the match for viewers");
   check(same(endedMsg?.stats, stats) && endedMsg?.statsPlayer === 1, "viewers get the ending sender's statistics and which player it is");
+  check(endedMsg?.disconnected === 1, `viewers are told P1 disconnected (${endedMsg?.disconnected})`);
   late.close();
 }
 

@@ -179,6 +179,9 @@ message ToServer {
     // HP traces, card uses; Sango's own format, from this sender's side),
     // so viewers can show the results screen the players get. Opaque.
     bytes stats = 2;
+    // The match ended because the other player disconnected, as this
+    // sender saw it: 1 P1, 2 P2 (0: not a disconnect).
+    uint32 disconnected = 3;
   }
   // Host, first message on a new `/spectate/host` socket after its old
   // one dropped: the match code and the token from `Started`. The match
@@ -304,6 +307,9 @@ message FromServer {
     // and which player that sender is (0 = P1), whose side they're from.
     bytes stats = 3;
     uint32 stats_player = 4;
+    // To viewers: the match ended by a disconnect, as the relay keeps it
+    // (LiveMatch.disconnected).
+    uint32 disconnected = 5;
   }
   // The server refused a request. It closes the socket after this.
   message Refused {
@@ -379,6 +385,9 @@ message LiveMatch {
   repeated PlayerLive live = 9;
   // The battle's turn, as last sent (0: none yet).
   uint32 turn = 10;
+  // An ended match that ended by a disconnect: 1 P1 left, 2 P2 left, 3
+  // someone did (each side saw the other go); 0 not a disconnect.
+  uint32 disconnected = 11;
 }
 
 message LiveList {
