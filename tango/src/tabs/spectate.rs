@@ -745,6 +745,8 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// "VS" between the players, under the turn banner.
 const VS_SIZE: f32 = TEXT_HEADING * 1.2;
+/// Its line height, in sizes (what centring it counts with).
+const VS_LINE: f32 = 1.2;
 /// A list box's width, at least; as many to a row as fit.
 const CARD_WIDTH: f32 = 280.0;
 
@@ -883,18 +885,18 @@ fn list_row<'a>(
     // the score in a match of more than one round, in the portraits'
     // height that's left.
     let banner = picture((e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn)), TURN_PIXELS);
-    // With a score, VS and the score sit tight under the banner, clear
-    // of the names under the portraits; VS alone centres in the room.
-    let score = (info.rounds > 1 && e.m.rounds_won.len() == 2)
-        .then(|| text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
-    let vs_align = if score.is_some() { Alignment::Start } else { Alignment::Center };
-    let mut vs = column![text("VS").size(VS_SIZE)].align_x(Alignment::Center);
-    if let Some(score) = score {
-        vs = vs.push(score);
+    // VS centred in the portraits' room under the banner, the same spot
+    // with a score or without; the score right under it.
+    let vs_top = ((size.1 - game_pixels(TURN_PIXELS).1 - VS_SIZE * VS_LINE) / 2.0).max(0.0);
+    let mut vs = column![
+        banner,
+        iced::widget::Space::new().height(vs_top),
+        text("VS").size(VS_SIZE).line_height(VS_LINE),
+    ]
+    .align_x(Alignment::Center);
+    if info.rounds > 1 && e.m.rounds_won.len() == 2 {
+        vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
     }
-    let vs = column![banner, container(vs).height(Fill).align_y(vs_align)]
-        .align_x(Alignment::Center)
-        .height(size.1);
 
     // The game, its Mod under it, its Patches on hover.
     let game_name = tango_library::game::family_display_name(lang, &info.game);
