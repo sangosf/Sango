@@ -819,11 +819,14 @@ fn list_row<'a>(
     let picture = |key: Option<HudPicture>, pixels: (u32, u32)| -> Element<'a, Message> {
         let (w, h) = game_pixels(pixels);
         match key.and_then(|k| hud.pictures.get(&k)) {
-            Some(handle) => iced::widget::image(handle.clone())
-                .width(w)
-                .height(h)
-                .filter_method(iced::widget::image::FilterMethod::Nearest)
-                .into(),
+            // On the screen's pixel grid: from a half-pixel spot a 1:1
+            // picture loses a column and doubles another.
+            Some(handle) => widgets::pixel_snap(
+                iced::widget::image(handle.clone())
+                    .width(w)
+                    .height(h)
+                    .filter_method(iced::widget::image::FilterMethod::Nearest),
+            ),
             None => iced::widget::Space::new().width(w).height(h).into(),
         }
     };
@@ -857,11 +860,12 @@ fn list_row<'a>(
         let p = info.players.get(i);
         let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
         let face: Element<'a, Message> = match portraits.and_then(|f| f.get(form).or(f.first())?.clone()) {
-            Some(handle) => iced::widget::image(handle)
-                .width(size.0)
-                .height(size.1)
-                .filter_method(iced::widget::image::FilterMethod::Nearest)
-                .into(),
+            Some(handle) => widgets::pixel_snap(
+                iced::widget::image(handle)
+                    .width(size.0)
+                    .height(size.1)
+                    .filter_method(iced::widget::image::FilterMethod::Nearest),
+            ),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
         let face = column![face, text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY)]
