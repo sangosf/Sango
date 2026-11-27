@@ -74,6 +74,9 @@ message PlayerLive {
   // never below 1) and the drain's step counter when HP was read.
   uint32 hp_bug = 5;
   uint32 hp_bug_counter = 6;
+  // The player's Custom Screen is open (the Noise Gauge doesn't decay
+  // then).
+  bool custom_screen = 7;
 }
 
 // One entry of the match's Mods and Patches, so a viewer can see what it

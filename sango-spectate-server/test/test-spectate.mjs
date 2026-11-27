@@ -567,13 +567,13 @@ async function listDetails() {
   check((entry?.viewerNames ?? []).join(",") === "WatcherOne", "the list has who watches");
 
   // HP and Noise: P1's Noise number hidden (only its colour band).
-  host.send({ live: { players: [{ hp: 1200, maxHp: 1500, hpBug: 3, hpBugCounter: 7, noiseBand: 1 }, { hp: 640, maxHp: 2000, noise: 2345, noiseBand: 2 }], turn: 3 } });
+  host.send({ live: { players: [{ hp: 1200, maxHp: 1500, hpBug: 3, hpBugCounter: 7, noiseBand: 1, customScreen: true }, { hp: 640, maxHp: 2000, noise: 2345, noiseBand: 2 }], turn: 3 } });
   await sleep(300);
   entry = (await live()).find((m) => m.matchId === host.matchId);
   const lv = entry?.live ?? [];
   check(entry?.turn === 3, `the list has the turn (${entry?.turn})`);
   check(
-    lv.length === 2 && lv[0].hp === 1200 && lv[0].maxHp === 1500 && lv[0].hpBug === 3 && lv[0].hpBugCounter === 7 && lv[1].maxHp === 2000 && lv[0].noise == null && lv[0].noiseBand === 1 && lv[1].hp === 640 && lv[1].noise === 2345,
+    lv.length === 2 && lv[0].hp === 1200 && lv[0].maxHp === 1500 && lv[0].hpBug === 3 && lv[0].hpBugCounter === 7 && lv[0].customScreen === true && !lv[1].customScreen && lv[1].maxHp === 2000 && lv[0].noise == null && lv[0].noiseBand === 1 && lv[1].hp === 640 && lv[1].noise === 2345,
     `the list has HP, max HP, HP Bug and Noise, a hidden number left out (${JSON.stringify(lv)})`,
   );
 

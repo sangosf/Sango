@@ -308,6 +308,7 @@ class Room {
             hpBug: Math.min(p.hpBug >>> 0, 4),
             hpBugCounter: Math.min(p.hpBugCounter >>> 0, 255),
             noiseBand: Math.min(p.noiseBand >>> 0, 2),
+            customScreen: p.customScreen === true,
           };
           if (p.noise != null) out.noise = Math.min(p.noise >>> 0, 99999);
           return out;
