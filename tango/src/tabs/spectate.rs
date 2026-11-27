@@ -245,7 +245,13 @@ impl HpRoll {
         }
     }
 
+    /// The HP box this step; once the match ended, the player's max HP
+    /// (their HP from an older Sango) in the normal colours.
     fn picture(&self) -> HudPicture {
+        if self.ended {
+            let hp = if self.max_hp > 0 { self.max_hp } else { self.hp.max(0) as u32 };
+            return HudPicture::Hp(hp, 0);
+        }
         HudPicture::Hp(self.shown.max(0) as u32, self.palette())
     }
 
@@ -284,6 +290,10 @@ enum HudPicture {
     Noise(u32, Option<u32>, bool, u8),
     /// The short turn banner, "TURN n".
     Turn(u32),
+    /// An ended match's final score, "a - b" (P1, P2).
+    Score(u32, u32),
+    /// An ended match neither player won: the game's "DRAW!".
+    Draw,
 }
 
 impl State {
@@ -365,7 +375,7 @@ impl State {
             // Both hidden styles: the setting may change while shown.
             .flat_map(|(roll, p)| [roll.noise_picture(p.noise_band, false), roll.noise_picture(p.noise_band, true)])
             .chain(self.hp_rolls.values().map(HpRoll::picture))
-            .chain(self.list.iter().flatten().flatten().filter(|e| e.m.turn > 0).map(|e| HudPicture::Turn(e.m.turn)))
+            .chain(self.list.iter().flatten().flatten().filter_map(top_banner))
             .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
@@ -376,6 +386,8 @@ impl State {
                     HudPicture::Hp(hp, palette) => hud.hp(hp, palette),
                     HudPicture::Noise(band, noise, ranges, question) => hud.noise(band, noise, ranges, question),
                     HudPicture::Turn(turn) => hud.turn(turn),
+                    HudPicture::Score(a, b) => hud.score(a, b),
+                    HudPicture::Draw => hud.draw(),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -743,6 +755,21 @@ const HP_PIXELS: (u32, u32) = (48, 18);
 const NOISE_PIXELS: (u32, u32) = (48, 17);
 /// The short turn banner, "TURN n" ([`HudPicture::Turn`]).
 const TURN_PIXELS: (u32, u32) = (88, 16);
+/// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
+const DRAW_WIDTH: u32 = 72;
+
+/// The banner over VS: a live match's turn (none before the first); an
+/// ended one's final score, or DRAW! (none without a score).
+fn top_banner(e: &ListEntry) -> Option<HudPicture> {
+    if e.m.ended_at_ms == 0 {
+        return (e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn));
+    }
+    match e.m.rounds_won[..] {
+        [a, b] if a == b => Some(HudPicture::Draw),
+        [a, b] => Some(HudPicture::Score(a, b)),
+        _ => None,
+    }
+}
 /// "VS" between the players, under the turn banner.
 const VS_SIZE: f32 = TEXT_HEADING * 1.2;
 /// Its line height, in sizes (what centring it counts with).
@@ -836,7 +863,7 @@ fn list_row<'a>(
     let gauges = |i: usize| -> Element<'a, Message> {
         let live = e.m.live.get(i);
         let align = if i == 0 { Alignment::End } else { Alignment::Start };
-        column![
+        let gauges = column![
             {
                 let hp = picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS);
                 match live.map(|p| p.hp_bug.min(4)).filter(|&level| level > 0 && !ended) {
@@ -844,15 +871,20 @@ fn list_row<'a>(
                     None => hp,
                 }
             },
-            picture(
-                live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.ranges))),
-                NOISE_PIXELS,
-            ),
         ]
         // The HP box's shadow takes the gap a spacing would.
         .spacing(0)
-        .align_x(align)
-        .into()
+        .align_x(align);
+        // An ended match: the HP box alone (its max HP), centred.
+        if ended {
+            return gauges.into();
+        }
+        gauges
+            .push(picture(
+                live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.ranges))),
+                NOISE_PIXELS,
+            ))
+            .into()
     };
     // A player: portrait (No Noise's when the form isn't known) with the
     // name centred under it, HP and Noise on the outer side (centred on
@@ -884,7 +916,14 @@ fn list_row<'a>(
     // before the first turn, so nothing moves), and under it "VS" and
     // the score in a match of more than one round, in the portraits'
     // height that's left.
-    let banner = picture((e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn)), TURN_PIXELS);
+    // An ended match: its final score or DRAW! there instead.
+    let banner = match top_banner(e) {
+        Some(HudPicture::Score(a, b)) => {
+            picture(Some(HudPicture::Score(a, b)), (tango_library::game::SpectateHud::score_width(a, b), TURN_PIXELS.1))
+        }
+        Some(HudPicture::Draw) => picture(Some(HudPicture::Draw), (DRAW_WIDTH, TURN_PIXELS.1)),
+        key => picture(key, TURN_PIXELS),
+    };
     // VS centred in the portraits' room under the banner, the same spot
     // with a score or without; the score right under it.
     let vs_top = ((size.1 - game_pixels(TURN_PIXELS).1 - VS_SIZE * VS_LINE) / 2.0).max(0.0);
@@ -894,7 +933,7 @@ fn list_row<'a>(
         text("VS").size(VS_SIZE).line_height(VS_LINE),
     ]
     .align_x(Alignment::Center);
-    if info.rounds > 1 && e.m.rounds_won.len() == 2 {
+    if info.rounds > 1 && e.m.rounds_won.len() == 2 && !ended {
         vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
     }
 

@@ -130,6 +130,44 @@ impl SpectateHud {
         }
     }
 
+    /// An ended match's final score banner, "a - b".
+    pub fn score(&self, a: u32, b: u32) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = tango_gamesupport_sf3::spectator::list_score_banner(&self.art, a, b);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = (a, b);
+            (0, 0, vec![])
+        }
+    }
+
+    /// The width of [`Self::score`]'s banner (16 high).
+    pub fn score_width(a: u32, b: u32) -> u32 {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            return tango_gamesupport_sf3::spectator::list_score_banner_width(a, b);
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = (a, b);
+            0
+        }
+    }
+
+    /// The game's "DRAW!" banner, for an ended match neither player won.
+    pub fn draw(&self) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = tango_gamesupport_sf3::spectator::list_draw_banner(&self.art);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        (0, 0, vec![])
+    }
+
     /// The short turn banner, "TURN n" (1-99).
     pub fn turn(&self, turn: u32) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]

@@ -587,6 +587,59 @@ fn noise_sheets() -> &'static [NoiseLetters; 4] {
     SHEETS.get_or_init(|| [NOISE_RANGES, NOISE_QUESTIONS[0], NOISE_QUESTIONS[1], NOISE_QUESTIONS[2]].map(noise_letters))
 }
 
+/// The owner's dash for the list's score banner: a bar glyph (8x16)
+/// with a dash on it, as the game's set has none.
+const SCORE_DASH: &[u8] = include_bytes!("../assets/score_dash.png");
+
+/// The banner glyphs in a row, 8 px apart, with `over` glyphs drawn on
+/// top at their x (the digits over the bar, as the game puts them).
+fn banner_row(art: &crate::dataview::rom::HudArt, parts: &[&image::RgbaImage], over: &[(usize, i64)]) -> image::RgbaImage {
+    let mut out = image::RgbaImage::new(8 * parts.len() as u32, 16);
+    for (i, part) in parts.iter().enumerate() {
+        image::imageops::overlay(&mut out, *part, 8 * i as i64, 0);
+    }
+    for &(glyph, x) in over {
+        image::imageops::overlay(&mut out, &art.banner[glyph], x, 0);
+    }
+    out
+}
+
+/// The live spectating list's final score for an ended match, "a - b"
+/// on the turn banner's orange bar: the bar's ends, each number's digits
+/// over bar glyphs, the owner's dash between.
+pub fn list_score_banner(art: &crate::dataview::rom::HudArt, a: u32, b: u32) -> image::RgbaImage {
+    static DASH: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
+    let dash = DASH.get_or_init(|| image::load_from_memory(SCORE_DASH).unwrap().to_rgba8());
+    let (a, b) = (a.min(99).to_string(), b.min(99).to_string());
+    let bar = &art.banner[1];
+    let mut parts = vec![&art.banner[0], bar];
+    let mut over = vec![];
+    for (i, side) in [&a, &b].into_iter().enumerate() {
+        if i == 1 {
+            parts.push(dash);
+        }
+        for d in side.bytes() {
+            over.push((30 + (d - b'0') as usize, 8 * parts.len() as i64));
+            parts.push(bar);
+        }
+    }
+    parts.extend([bar, &art.banner[2]]);
+    banner_row(art, &parts, &over)
+}
+
+/// Its width in pixels (16 high).
+pub fn list_score_banner_width(a: u32, b: u32) -> u32 {
+    8 * (5 + a.min(99).to_string().len() + b.min(99).to_string().len()) as u32
+}
+
+/// The game's own "DRAW!" banner (72x16), for an ended match neither
+/// player won.
+pub fn list_draw_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
+    let letter = |c: u8| &art.banner[3 + (c - b'A') as usize];
+    let parts = [&art.banner[0], &art.banner[1], letter(b'D'), letter(b'R'), letter(b'A'), letter(b'W'), &art.banner[29], &art.banner[1], &art.banner[2]];
+    banner_row(art, &parts, &[])
+}
+
 /// The live spectating list's Noise Gauge with its number hidden: the
 /// box in `band` (0 green, 1 orange, 2 red) and "%", with the owner's
 /// ranges (`ranges`) or question marks where the number would be, as
