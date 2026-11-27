@@ -130,6 +130,20 @@ impl SpectateHud {
         }
     }
 
+    /// The short turn banner, "TURN n" (1-99).
+    pub fn turn(&self, turn: u32) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = self.art.turn_banner(turn);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = turn;
+            (0, 0, vec![])
+        }
+    }
+
     /// The Noise Gauge in `band` (0 green, 1 orange, 2 red) with `noise`
     /// (tenths of a percent), or with the number hidden: the ranges
     /// (`ranges`) or question marks in its place.

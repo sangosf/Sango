@@ -234,6 +234,8 @@ enum HudPicture {
     /// or none when its player hides it, and with none, ranges (else
     /// question marks, with their decimal: 0 ?, 1 !, 2 ¿).
     Noise(u32, Option<u32>, bool, u8),
+    /// The short turn banner, "TURN n".
+    Turn(u32),
 }
 
 impl State {
@@ -315,6 +317,7 @@ impl State {
             // Both hidden styles: the setting may change while shown.
             .flat_map(|(roll, p)| [roll.noise_picture(p.noise_band, false), roll.noise_picture(p.noise_band, true)])
             .chain(self.hp_rolls.values().map(HpRoll::picture))
+            .chain(self.list.iter().flatten().flatten().filter(|e| e.m.turn > 0).map(|e| HudPicture::Turn(e.m.turn)))
             .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
@@ -324,6 +327,7 @@ impl State {
                 let (w, h, px) = match key {
                     HudPicture::Hp(hp, palette) => hud.hp(hp, palette),
                     HudPicture::Noise(band, noise, ranges, question) => hud.noise(band, noise, ranges, question),
+                    HudPicture::Turn(turn) => hud.turn(turn),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -689,6 +693,10 @@ fn game_pixels((w, h): (u32, u32)) -> (f32, f32) {
 /// the box) as the battle screen shows them.
 const HP_PIXELS: (u32, u32) = (48, 18);
 const NOISE_PIXELS: (u32, u32) = (48, 17);
+/// The short turn banner, "TURN n" ([`HudPicture::Turn`]).
+const TURN_PIXELS: (u32, u32) = (88, 16);
+/// "VS" between the players, under the turn banner.
+const VS_SIZE: f32 = TEXT_HEADING * 1.2;
 /// A list box's width, at least; as many to a row as fit.
 const CARD_WIDTH: f32 = 280.0;
 
@@ -700,7 +708,8 @@ fn card_width() -> f32 {
     let (portrait, _) = portrait_size();
     // Each side: HP and Noise, 4, the portrait, and some air.
     let side = hp + 4.0 + portrait + 8.0;
-    let vs = TEXT_HEADING * 1.6 * 1.4;
+    // Between them the turn banner, VS under it.
+    let vs = game_pixels(TURN_PIXELS).0.max(VS_SIZE * 1.4);
     // The box's padding (12 a side) and the row's spacing (8 twice).
     (24.0 + 16.0 + vs + 2.0 * side).max(CARD_WIDTH)
 }
@@ -817,13 +826,18 @@ fn list_row<'a>(
             .align_x(Alignment::Center)
             .into()
     };
-    // "VS", and the score in a match of more than one round.
-    // Centred on the portraits, not on the portraits and names.
-    let mut vs = column![text("VS").size(TEXT_HEADING * 1.6)].align_x(Alignment::Center).spacing(2);
+    // The turn banner level with the portraits' tops (its room kept
+    // before the first turn, so nothing moves), and under it "VS" and
+    // the score in a match of more than one round, in the portraits'
+    // height that's left.
+    let banner = picture((e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn)), TURN_PIXELS);
+    let mut vs = column![text("VS").size(VS_SIZE)].align_x(Alignment::Center).spacing(2);
     if info.rounds > 1 && e.m.rounds_won.len() == 2 {
-        vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_HEADING));
+        vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
     }
-    let vs = container(vs).height(size.1).align_y(Alignment::Center);
+    let vs = column![banner, container(vs).height(Fill).align_y(Alignment::Center)]
+        .align_x(Alignment::Center)
+        .height(size.1);
 
     // The game, its Mod under it, its Patches on hover.
     let game_name = tango_library::game::family_display_name(lang, &info.game);

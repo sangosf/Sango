@@ -712,6 +712,9 @@ pub struct HudArt {
     pub noise_digits: Vec<Picture>,
     pub noise_decimals: Vec<Picture>,
     pub noise_percent: Picture,
+    /// The battle banners' glyphs (8x16): 0 the bar's left end, 1 the
+    /// bar, 2 its right end, 3-28 A-Z, 29 "!", 30-39 the digits.
+    pub banner: Vec<Picture>,
 }
 
 /// The HP box's left and right caps, a blank cell and the digits 0-9:
@@ -733,6 +736,8 @@ pub struct HpCells {
 /// 0-2 the box by colour, 3-12 digits, 13-22 decimals, 23 "%"; cell i
 /// with frame i).
 const HUD_ARCHIVE: &str = "/datbin/com/btl_cockpit.bin";
+/// The battle banners' glyphs (entry 4).
+const BANNER_ARCHIVE: &str = "/datbin/com/btl_cockpit_local.bin";
 
 /// [`HudArt`] from an SF3 cart; `None` if it isn't one.
 pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
@@ -771,16 +776,25 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
     let gauge = archive_entry(archive, 35)?;
     // The menu sprites' colours are c * 255 / 31; the screen's 6-bit
     // ones as the HP box's.
-    let cell = |i: usize| {
-        let mut img = menu_sprite(&gauge, i, i)?;
+    let screen_colours = |mut img: Picture| {
         for p in img.pixels_mut() {
             for c in &mut p.0[..3] {
                 let v = ((*c as u32 * 31 + 127) / 255 * 2) as u8;
                 *c = (v << 2) | (v >> 4);
             }
         }
-        Some(img)
+        img
     };
+    let cell = |i: usize| Some(screen_colours(menu_sprite(&gauge, i, i)?));
+    // The banners: btl_cockpit_local.bin entry 4, a menu sprite file of
+    // 40 one-glyph cells (cell i with frame i), the same in every
+    // version (RE notes docs/turn_banner.md).
+    let local = [BANNER_ARCHIVE, "/datbin/eng/btl_cockpit_local.bin", "/datbin/jpn/btl_cockpit_local.bin"]
+        .iter()
+        .map(|path| cart.file(path))
+        .find(|f| !f.is_empty())?;
+    let glyphs = archive_entry(local, 4)?;
+    let glyph = |i: usize| Some(screen_colours(menu_sprite(&glyphs, i, i)?));
     let cells = |palette: usize| -> Option<HpCells> {
         let colours = colours(palette);
         Some(HpCells {
@@ -797,6 +811,7 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
         noise_digits: (3..13).map(cell).collect::<Option<_>>()?,
         noise_decimals: (13..23).map(cell).collect::<Option<_>>()?,
         noise_percent: cell(23)?,
+        banner: (0..40).map(glyph).collect::<Option<_>>()?,
     })
 }
 
@@ -820,6 +835,28 @@ impl HudArt {
             .chain(std::iter::once(&set.shadow[2]));
         for (i, piece) in shadow.enumerate() {
             image::imageops::overlay(&mut out, piece, 8 * i as i64, 16);
+        }
+        out
+    }
+
+    /// The short turn banner, "TURN n" on the orange bar (88x16): the
+    /// game's "TURN n START!" glyphs up to the number, then the bar's end.
+    /// The number (1-99) stands over the 2nd and 3rd bar glyphs after
+    /// TURN as the game puts it: two digits 8 px apart, one 4 px in.
+    pub fn turn_banner(&self, turn: u32) -> Picture {
+        let letter = |c: u8| 3 + (c - b'A') as usize;
+        let parts = [0, 1, letter(b'T'), letter(b'U'), letter(b'R'), letter(b'N'), 1, 1, 1, 1, 2];
+        let mut out = image::RgbaImage::new(8 * parts.len() as u32, 16);
+        for (i, &g) in parts.iter().enumerate() {
+            image::imageops::overlay(&mut out, &self.banner[g], 8 * i as i64, 0);
+        }
+        let turn = turn.clamp(1, 99) as usize;
+        let digit = |d: usize| &self.banner[30 + d];
+        if turn >= 10 {
+            image::imageops::overlay(&mut out, digit(turn / 10), 8 * 7, 0);
+            image::imageops::overlay(&mut out, digit(turn % 10), 8 * 8, 0);
+        } else {
+            image::imageops::overlay(&mut out, digit(turn), 8 * 7 + 4, 0);
         }
         out
     }
