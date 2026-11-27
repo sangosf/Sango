@@ -642,6 +642,17 @@ pub fn list_draw_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage 
     banner_row(art, &parts, &[])
 }
 
+/// "WON" (40x16) or "LOST" (48x16) under an ended match's player's HP
+/// box: the banner's letters (the orange bar behind them) between its
+/// slanted ends.
+pub fn list_result_banner(art: &crate::dataview::rom::HudArt, won: bool) -> image::RgbaImage {
+    let word: &[u8] = if won { b"WON" } else { b"LOST" };
+    let mut parts = vec![&art.banner[0]];
+    parts.extend(word.iter().map(|&c| &art.banner[3 + (c - b'A') as usize]));
+    parts.push(&art.banner[2]);
+    banner_row(art, &parts, &[])
+}
+
 /// The live spectating list's Noise Gauge with its number hidden: the
 /// box in `band` (0 green, 1 orange, 2 red) and "%", with the owner's
 /// ranges (`ranges`) or question marks where the number would be, as

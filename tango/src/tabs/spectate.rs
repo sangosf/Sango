@@ -294,6 +294,8 @@ enum HudPicture {
     Score(u32, u32),
     /// An ended match neither player won: the game's "DRAW!".
     Draw,
+    /// "WON" or "LOST" under an ended match's player's HP box.
+    Result(bool),
 }
 
 impl State {
@@ -376,6 +378,7 @@ impl State {
             .flat_map(|(roll, p)| [roll.noise_picture(p.noise_band, false), roll.noise_picture(p.noise_band, true)])
             .chain(self.hp_rolls.values().map(HpRoll::picture))
             .chain(self.list.iter().flatten().flatten().filter_map(top_banner))
+            .chain([HudPicture::Result(true), HudPicture::Result(false)])
             .collect::<Vec<_>>();
         for key in wanted {
             if self.hud_pictures.contains_key(&key) {
@@ -388,6 +391,7 @@ impl State {
                     HudPicture::Turn(turn) => hud.turn(turn),
                     HudPicture::Score(a, b) => hud.score(a, b),
                     HudPicture::Draw => hud.draw(),
+                    HudPicture::Result(won) => hud.result(won),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -772,6 +776,8 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
 const DRAW_WIDTH: u32 = 72;
+/// "WON" and "LOST"'s widths ([`HudPicture::Result`]).
+const RESULT_WIDTHS: (u32, u32) = (40, 48);
 
 /// The banner over VS: a live match's turn (none before the first); an
 /// ended one's final score, or DRAW! (none without a score).
@@ -890,9 +896,17 @@ fn list_row<'a>(
         // The HP box's shadow takes the gap a spacing would.
         .spacing(0)
         .align_x(align);
-        // An ended match: the HP box alone (its max HP), centred.
+        // An ended match: the HP box (its max HP), and under it WON or
+        // LOST; a draw's alone, centred.
         if ended {
-            return gauges.into();
+            return match e.m.rounds_won[..] {
+                [a, b] if a != b => {
+                    let won = (a > b) == (i == 0);
+                    let width = if won { RESULT_WIDTHS.0 } else { RESULT_WIDTHS.1 };
+                    gauges.push(picture(Some(HudPicture::Result(won)), (width, TURN_PIXELS.1))).into()
+                }
+                _ => gauges.into(),
+            };
         }
         gauges
             .push(picture(

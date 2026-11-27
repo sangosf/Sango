@@ -157,6 +157,20 @@ impl SpectateHud {
         }
     }
 
+    /// "WON" or "LOST", under an ended match's player's HP box.
+    pub fn result(&self, won: bool) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = tango_gamesupport_sf3::spectator::list_result_banner(&self.art, won);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        {
+            let _ = won;
+            (0, 0, vec![])
+        }
+    }
+
     /// The game's "DRAW!" banner, for an ended match neither player won.
     pub fn draw(&self) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]
