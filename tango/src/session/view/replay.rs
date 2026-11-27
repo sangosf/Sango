@@ -420,6 +420,34 @@ fn replay_controls<'a>(
 /// tick readouts), the clip strip when it's open, and the speed and
 /// display toggles. Other session kinds have no transport; their few
 /// controls live in the corner commands ([`corner_commands_overlay`]).
+/// A transport bar button's tooltip, empty while one of the bar's menus
+/// is open: drawn later, a tooltip covered the open menu.
+struct BarTip<'a>(Element<'a, Message>);
+
+impl<'a> BarTip<'a> {
+    fn gap(self, _gap: impl Into<iced::Pixels>) -> Self {
+        self
+    }
+}
+
+impl<'a> From<BarTip<'a>> for Element<'a, Message> {
+    fn from(tip: BarTip<'a>) -> Self {
+        tip.0
+    }
+}
+
+fn bar_tip<'a>(
+    menu_open: bool,
+    content: impl Into<Element<'a, Message>>,
+    bubble: impl Into<Element<'a, Message>>,
+    position: iced::widget::tooltip::Position,
+) -> BarTip<'a> {
+    // The tooltip stays (the widget tree keeps its shape, so an open
+    // menu keeps its state); only what it shows goes.
+    let bubble: Element<'a, Message> = if menu_open { iced::widget::Space::new().into() } else { bubble.into() };
+    BarTip(iced::widget::tooltip(content, bubble, position).gap(4).into())
+}
+
 fn replay_bar<'a>(
     lang: &'a LanguageIdentifier,
     r: &'a ReplaySession,
@@ -480,7 +508,7 @@ fn replay_bar<'a>(
             speed_step_label(SPEED_STEPS[speed_idx]),
         )
     };
-    let speed_menu = iced::widget::tooltip(
+    let speed_menu = bar_tip(state.bar_menu_open, 
         widgets::MenuButton::new(
             container(Icon::Gauge.widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
@@ -536,7 +564,7 @@ fn replay_bar<'a>(
             input_players[player],
         ));
     }
-    let input_toggle = iced::widget::tooltip(
+    let input_toggle = bar_tip(state.bar_menu_open, 
         widgets::MenuButton::new(
             container(Icon::Gamepad2.widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
@@ -560,7 +588,7 @@ fn replay_bar<'a>(
     // surface is laid out; non-Off choices light the trigger like the other
     // display controls.
     let opponent_view_style = lit_plate_button(opponent_view != crate::config::OpponentView::Off);
-    let opponent_view_menu = iced::widget::tooltip(
+    let opponent_view_menu = bar_tip(state.bar_menu_open, 
         widgets::MenuButton::new(
             container(opponent_view_icon(opponent_view).widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
@@ -620,7 +648,7 @@ fn replay_bar<'a>(
                 rendering.hires_coordinates,
             )),
         }
-        iced::widget::tooltip(
+        bar_tip(state.bar_menu_open, 
             widgets::MenuButton::new(
                 container(Icon::Box.widget().size(16.0))
                     .width(iced::Length::Fixed(18.0))
@@ -657,7 +685,7 @@ fn replay_bar<'a>(
                     )
                 })
                 .collect();
-            iced::widget::tooltip(
+            bar_tip(state.bar_menu_open, 
                 widgets::MenuButton::new(
                     container(text(format!("{scale}×")).size(TEXT_CAPTION))
                         .height(iced::Length::Fixed(18.0))
@@ -681,7 +709,7 @@ fn replay_bar<'a>(
     // view; the PiP (if on) carries the local screen. Same chip recipe.
     let swapped = r.swap_perspective();
     let swap_toggle_style = lit_plate_button(swapped);
-    let swap_toggle = iced::widget::tooltip(
+    let swap_toggle = bar_tip(state.bar_menu_open, 
         button(
             container(Icon::ArrowLeftRight.widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
@@ -704,7 +732,7 @@ fn replay_bar<'a>(
     let tools_open = state.scrub.tools_open;
     let (mark_in, mark_out) = (state.scrub.mark_in, state.scrub.mark_out);
     let clip_toggle_style = lit_plate_button(tools_open);
-    let clip_toggle = iced::widget::tooltip(
+    let clip_toggle = bar_tip(state.bar_menu_open, 
         button(
             container(Icon::Scissors.widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
@@ -836,7 +864,7 @@ fn replay_transport<'a>(
     };
     // Compact circle, a notch bigger than the chip buttons so it
     // still reads as the transport's centerpiece.
-    let play_pause_btn = iced::widget::tooltip(
+    let play_pause_btn = bar_tip(state.bar_menu_open, 
         button(
             iced::widget::container(play_pause_icon.widget().size(16.0))
                 .width(iced::Length::Fixed(18.0))
@@ -866,7 +894,7 @@ fn replay_transport<'a>(
     // tooltip instead of putting a live number in the bar. Absent
     // entirely when nothing is queued.
     let skip_btn: Option<Element<'a, Message>> = (queued > 0).then(|| {
-        iced::widget::tooltip(
+        bar_tip(state.bar_menu_open, 
             button(
                 iced::widget::container(Icon::SkipForward.widget().size(16.0))
                     .width(iced::Length::Fixed(18.0))
@@ -887,7 +915,7 @@ fn replay_transport<'a>(
     // Autoplay toggle, right of the skip and shown with it: lit while a
     // finished replay hands over to the next queued one on its own.
     let autoplay_btn: Option<Element<'a, Message>> = (queued > 0).then(|| {
-        iced::widget::tooltip(
+        bar_tip(state.bar_menu_open, 
             button(
                 iced::widget::container(Icon::ListVideo.widget().size(16.0))
                     .width(iced::Length::Fixed(18.0))
