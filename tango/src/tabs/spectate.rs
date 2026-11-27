@@ -294,7 +294,7 @@ enum HudPicture {
     Score(u32, u32),
     /// An ended match neither player won: the game's "DRAW!".
     Draw,
-    /// "WON" or "LOST" under an ended match's player's HP box.
+    /// "WON!" or "LOST" under an ended match's player's HP box.
     Result(bool),
 }
 
@@ -776,8 +776,8 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
 const DRAW_WIDTH: u32 = 72;
-/// "WON" and "LOST"'s widths ([`HudPicture::Result`]).
-const RESULT_WIDTHS: (u32, u32) = (40, 48);
+/// "WON!" and "LOST"'s widths ([`HudPicture::Result`]).
+const RESULT_WIDTHS: (u32, u32) = (48, 48);
 
 /// The banner over VS: a live match's turn (none before the first); an
 /// ended one's final score, or DRAW! (none without a score).

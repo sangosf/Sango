@@ -157,7 +157,7 @@ impl SpectateHud {
         }
     }
 
-    /// "WON" or "LOST", under an ended match's player's HP box.
+    /// "WON!" or "LOST", under an ended match's player's HP box.
     pub fn result(&self, won: bool) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]
         {
