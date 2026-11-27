@@ -883,11 +883,16 @@ fn list_row<'a>(
     // the score in a match of more than one round, in the portraits'
     // height that's left.
     let banner = picture((e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn)), TURN_PIXELS);
-    let mut vs = column![text("VS").size(VS_SIZE)].align_x(Alignment::Center).spacing(2);
-    if info.rounds > 1 && e.m.rounds_won.len() == 2 {
-        vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
+    // With a score, VS and the score sit tight under the banner, clear
+    // of the names under the portraits; VS alone centres in the room.
+    let score = (info.rounds > 1 && e.m.rounds_won.len() == 2)
+        .then(|| text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
+    let vs_align = if score.is_some() { Alignment::Start } else { Alignment::Center };
+    let mut vs = column![text("VS").size(VS_SIZE)].align_x(Alignment::Center);
+    if let Some(score) = score {
+        vs = vs.push(score);
     }
-    let vs = column![banner, container(vs).height(Fill).align_y(Alignment::Center)]
+    let vs = column![banner, container(vs).height(Fill).align_y(vs_align)]
         .align_x(Alignment::Center)
         .height(size.1);
 
