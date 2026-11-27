@@ -691,6 +691,15 @@ pub fn list_result_banner(art: &crate::dataview::rom::HudArt, result: ListResult
     banner_row(art, &parts, &[])
 }
 
+/// "ERROR" on the banner's bar (72x16), for a match the relay ended
+/// (its limits or errors, its network, its shutdown).
+pub fn list_error_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
+    let mut parts = vec![&art.banner[0], &art.banner[1]];
+    parts.extend(b"ERROR".iter().map(|&c| &art.banner[3 + (c - b'A') as usize]));
+    parts.extend([&art.banner[1], &art.banner[2]]);
+    banner_row(art, &parts, &[])
+}
+
 /// "! D/C !" on the banner's bar (88x16, the turn banner's width), for
 /// an ended match that ended by a disconnect: the game's glyphs and the
 /// "/" from the owner's D/C mark (its third 8 px cell, at x 15).

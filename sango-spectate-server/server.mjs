@@ -61,6 +61,10 @@ const L = {
   maxMatches: numberVar("SPECTATE_MAX_MATCHES", 200),
   matchesPerIp: numberVar("SPECTATE_MATCHES_PER_IP", 3),
   hostGraceMs: numberVar("SPECTATE_HOST_GRACE_SECONDS", 30) * 1000,
+  /// When every upload of a match closes, this is fetched to tell the
+  /// relay's own network going from the players': unreachable, the
+  /// match ended by an error here.
+  reachUrl: process.env.SPECTATE_REACH_URL ?? "https://1.1.1.1/",
   /// A sender is asked for a fresh snapshot at most this often per match.
   freshEveryMs: numberVar("SPECTATE_FRESH_SNAPSHOT_SECONDS", 10) * 1000,
   /// All rooms' stored bytes together (inputs, snapshots, headers): the
@@ -108,6 +112,16 @@ function refuse(ws, reason) {
 function sendEnded(ws, reason, completed = false, extra = {}) {
   if (ws.readyState === ws.OPEN) ws.send(encode({ ended: { reason, completed, ...extra } }));
   ws.close(1000, "ended");
+}
+
+/// Whether the outside answers within 4 s (any HTTP answer counts).
+async function reachOutside() {
+  try {
+    await fetch(L.reachUrl, { method: "HEAD", signal: AbortSignal.timeout(4000) });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /// Behind the Cloudflare Tunnel every connection comes from localhost;
@@ -159,6 +173,12 @@ class Room {
     this.live = null;
     this.turn = 0;
     this.disconnected = 0;
+    /// The match ended by the relay's doing (its limits, its errors, its
+    /// network or its shutdown), not the players'.
+    this.error = false;
+    /// While every upload is gone: whether the outside was reachable
+    /// then (null: not known yet).
+    this.reachable = null;
     /// Per player (P1, P2): {salt, hash} as Buffers, or null.
     this.passwords = [0, 1].map((i) => {
       const p = passwords[i];
@@ -232,6 +252,7 @@ class Room {
       live: this.live ?? [],
       turn: this.turn,
       disconnected: this.disconnected,
+      error: this.error,
       viewerNames: this.viewerNames(),
     };
   }
@@ -263,6 +284,15 @@ class Room {
 
   end(reason, completed = false, results = null) {
     if (!rooms.has(this.id)) return;
+    // The relay's own doing: an ERROR, not the players'.
+    const relays = [EndReason.REASON_IDLE, EndReason.REASON_TOO_LONG, EndReason.REASON_TOO_MUCH_DATA, EndReason.REASON_PROTOCOL_ERROR];
+    if (relays.includes(reason) || (reason === EndReason.REASON_HOST_LEFT && this.reachable === false)) {
+      this.error = true;
+    } else if (reason === EndReason.REASON_HOST_LEFT && !this.disconnected) {
+      // Every upload went and none came back, the relay fine: the
+      // players' doing, and either may have left first.
+      this.disconnected = 3;
+    }
     log(this, `ended: ${EndReasonName[reason] ?? reason}${completed ? " (completed)" : ""}, ${this.nextFrame ?? 0} frames`);
     rooms.delete(this.id);
     // A listed match stays in the list a while, as ended.
@@ -519,6 +549,14 @@ class Room {
     }
     log(this, "every upload closed; waiting for one to resume");
     this.hostGoneAt = Date.now();
+    // The relay's network, or the players'? Ask the outside.
+    this.reachable = null;
+    const goneAt = this.hostGoneAt;
+    reachOutside().then((ok) => {
+      if (this.hostGoneAt !== goneAt) return;
+      this.reachable = ok;
+      if (!ok) log(this, "the outside isn't reachable from here: the relay's network");
+    });
     this.fanOut(encode({ hostReconnecting: {} }));
   }
 
@@ -858,7 +896,10 @@ server.listen(L.port, L.host, () => {
 
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, () => {
-    for (const r of [...rooms.values()]) r.end(EndReason.REASON_HOST_LEFT);
+    for (const r of [...rooms.values()]) {
+      r.error = true;
+      r.end(EndReason.REASON_HOST_LEFT);
+    }
     server.close();
     setTimeout(() => process.exit(0), 500).unref();
   });

@@ -192,6 +192,17 @@ impl SpectateHud {
         }
     }
 
+    /// "ERROR" on the banner's bar, for a match the relay ended.
+    pub fn error(&self) -> RgbaPicture {
+        #[cfg(feature = "gamesupport-sf3")]
+        {
+            let p = tango_gamesupport_sf3::spectator::list_error_banner(&self.art);
+            return (p.width(), p.height(), p.into_raw());
+        }
+        #[allow(unreachable_code)]
+        (0, 0, vec![])
+    }
+
     /// "! D/C !" on the banner's bar, for a match that ended by a
     /// disconnect.
     pub fn disconnect(&self) -> RgbaPicture {

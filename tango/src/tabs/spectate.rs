@@ -95,6 +95,8 @@ struct HpRoll {
     /// stepped as the viewer's.
     noise_question: u8,
     ended: bool,
+    /// The relay ended it: the box stays as it last stood, not max HP.
+    error: bool,
 }
 
 /// How far past a changed reading the list decays a Noise number on its
@@ -126,6 +128,7 @@ impl HpRoll {
             noise_ahead: 0,
             noise_question: 0,
             ended,
+            error: false,
         };
         roll.set_noise(p, ended);
         roll
@@ -246,9 +249,10 @@ impl HpRoll {
     }
 
     /// The HP box this step; once the match ended, the player's max HP
-    /// (their HP from an older Sango) in the normal colours.
+    /// (their HP from an older Sango) in the normal colours; ended by the
+    /// relay, as it last stood.
     fn picture(&self) -> HudPicture {
-        if self.ended {
+        if self.ended && !self.error {
             let hp = if self.max_hp > 0 { self.max_hp } else { self.hp.max(0) as u32 };
             return HudPicture::Hp(hp, 0);
         }
@@ -297,6 +301,8 @@ enum HudPicture {
     /// Under an ended match's player's HP box: 0 "LOST", 1 "WON!", 2
     /// "WON?" (the other player disconnected), 3 "D/C" (this one did).
     Result(u8),
+    /// A match the relay ended: "ERROR".
+    Error,
     /// An ended match that ended by a disconnect: "! D/C !".
     Disconnect,
 }
@@ -317,13 +323,14 @@ impl State {
             let ended = e.m.ended_at_ms > 0;
             for (i, p) in e.m.live.iter().enumerate() {
                 let key = (e.m.match_id.clone(), i);
-                let roll = match self.hp_rolls.remove(&key) {
+                let mut roll = match self.hp_rolls.remove(&key) {
                     Some(mut roll) => {
                         roll.update(p, ended);
                         roll
                     }
                     None => HpRoll::new(p, ended),
                 };
+                roll.error = ended && e.m.error;
                 rolls.insert(key, roll);
             }
         }
@@ -396,6 +403,7 @@ impl State {
                     HudPicture::Draw => hud.draw(),
                     HudPicture::Result(kind) => hud.result(kind),
                     HudPicture::Disconnect => hud.disconnect(),
+                    HudPicture::Error => hud.error(),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -780,6 +788,8 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
 const DRAW_WIDTH: u32 = 72;
+/// "ERROR"'s width ([`HudPicture::Error`]).
+const ERROR_WIDTH: u32 = 72;
 /// "! D/C !"'s width ([`HudPicture::Disconnect`]).
 const DISCONNECT_WIDTH: u32 = 88;
 
@@ -789,6 +799,7 @@ fn banner_pixels(key: Option<HudPicture>) -> (u32, u32) {
         Some(HudPicture::Score(a, b)) => tango_library::game::SpectateHud::score_width(a, b),
         Some(HudPicture::Draw) => DRAW_WIDTH,
         Some(HudPicture::Disconnect) => DISCONNECT_WIDTH,
+        Some(HudPicture::Error) => ERROR_WIDTH,
         _ => TURN_PIXELS.0,
     };
     (width, TURN_PIXELS.1)
@@ -810,6 +821,9 @@ fn result_kind(e: &ListEntry, i: usize) -> Option<u8> {
 fn top_banner(e: &ListEntry) -> Option<HudPicture> {
     if e.m.ended_at_ms == 0 {
         return (e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn));
+    }
+    if e.m.error {
+        return Some(HudPicture::Error);
     }
     if e.m.disconnected > 0 {
         return Some(HudPicture::Disconnect);
@@ -927,7 +941,8 @@ fn list_row<'a>(
         .align_x(align);
         // An ended match: the HP box (its max HP), and under it WON!,
         // LOST, D/C or WON?; with none, alone, centred.
-        if ended {
+        // Ended by the relay: as it last stood, Noise Gauge and all.
+        if ended && !e.m.error {
             return match result_kind(e, i) {
                 Some(kind) => gauges
                     .push(picture(
@@ -953,7 +968,7 @@ fn list_row<'a>(
         let p = info.players.get(i);
         let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
         // An ended match's loser in grey.
-        let lost = ended && result_kind(e, i) == Some(0);
+        let lost = ended && !e.m.error && result_kind(e, i) == Some(0);
         let face: Element<'a, Message> = match portraits
             .and_then(|f| f.get(form).or(f.first())?.as_ref())
             .map(|h| h[lost as usize].clone())
@@ -994,7 +1009,7 @@ fn list_row<'a>(
     .align_x(Alignment::Center);
     // An ended match's score is its banner, but a disconnect's banner
     // says that: its score stays here.
-    if info.rounds > 1 && e.m.rounds_won.len() == 2 && (!ended || e.m.disconnected > 0) {
+    if info.rounds > 1 && e.m.rounds_won.len() == 2 && (!ended || e.m.disconnected > 0 || e.m.error) {
         vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
     }
 

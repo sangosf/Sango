@@ -54,6 +54,8 @@ const LIMITS = {
   SPECTATE_MATCHES_PER_IP: "2",
   SPECTATE_HOST_GRACE_SECONDS: "3",
   SPECTATE_FRESH_SNAPSHOT_SECONDS: "2",
+  // Nothing answers here: every upload gone reads as the relay's network.
+  SPECTATE_REACH_URL: "http://127.0.0.1:9/",
 };
 const PIECE = 256 * 1024;
 
@@ -852,6 +854,10 @@ async function resume() {
   const graceS = REMOTE && !FULL ? 30 : 3;
   for (const mm of await v.drain((graceS + 12) * 1000)) v.take(mm);
   check(v.ended === Ended.REASON_HOST_LEFT, `host doesn't come back: the match ends (host left) after ${((Date.now() - t) / 1000).toFixed(1)} s (grace ${graceS} s)`);
+  if (!REMOTE) {
+    const gone = (await listed()).find((mm) => mm.matchId === h.matchId);
+    if (gone) check(gone.error === true && !gone.disconnected, "with the outside unreachable, the list shows it as the relay's error");
+  }
   await sleep(300);
   check(!(await live()).some((mm) => mm.matchId === host.matchId), "after the grace period the match is gone from the list");
   const late = await resumeHost(h2);

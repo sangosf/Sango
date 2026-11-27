@@ -388,6 +388,9 @@ message LiveMatch {
   // An ended match that ended by a disconnect: 1 P1 left, 2 P2 left, 3
   // someone did (each side saw the other go); 0 not a disconnect.
   uint32 disconnected = 11;
+  // The match ended by the relay's doing (its limits or errors, its
+  // network, its shutdown), not the players'.
+  bool error = 12;
 }
 
 message LiveList {
