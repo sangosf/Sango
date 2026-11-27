@@ -826,9 +826,13 @@ fn result_kind(e: &ListEntry, i: usize) -> Option<u8> {
 /// ended one's final score, or DRAW! (none without a score).
 fn top_banner(e: &ListEntry) -> Option<HudPicture> {
     if e.m.ended_at_ms == 0 {
-        // Before the first turn (or from an older Sango, no turn sent):
-        // START!.
-        return Some(if e.m.turn > 0 { HudPicture::Turn(e.m.turn) } else { HudPicture::Start });
+        // TURN 1 once the players' HP and Noise come (the match plainly
+        // runs, even before the turn does); before that, START!.
+        return Some(match e.m.turn {
+            0 if e.m.live.is_empty() => HudPicture::Start,
+            0 => HudPicture::Turn(1),
+            turn => HudPicture::Turn(turn),
+        });
     }
     if e.m.error {
         return Some(HudPicture::Error);
