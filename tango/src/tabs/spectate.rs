@@ -979,8 +979,8 @@ fn list_row<'a>(
     let player = |i: usize| -> Element<'a, Message> {
         let p = info.players.get(i);
         let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
-        // An ended match's loser in grey.
-        let lost = ended && !e.m.error && result_kind(e, i) == Some(0);
+        // The loser, or the one who disconnected, in grey.
+        let lost = ended && !e.m.error && matches!(result_kind(e, i), Some(0 | 3));
         let face: Element<'a, Message> = match portraits
             .and_then(|f| f.get(form).or(f.first())?.as_ref())
             .map(|h| h[lost as usize].clone())
