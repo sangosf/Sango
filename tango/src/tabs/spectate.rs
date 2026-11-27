@@ -946,15 +946,19 @@ fn list_row<'a>(
     let gauges = |i: usize| -> Element<'a, Message> {
         let live = e.m.live.get(i);
         let align = if i == 0 { Alignment::End } else { Alignment::Start };
-        let gauges = column![
-            {
+        // An ended match that never sent HP: no room kept for it, so
+        // what goes under it centres by the portrait.
+        let gauges = if ended && live.is_none() {
+            column![]
+        } else {
+            column![{
                 let hp = picture(hud.hp_rolls.get(&(e.m.match_id.clone(), i)).map(HpRoll::picture), HP_PIXELS);
                 match live.map(|p| p.hp_bug.min(4)).filter(|&level| level > 0 && !ended) {
                     Some(level) => with_hp_bug(lang, hp, level),
                     None => hp,
                 }
-            },
-        ]
+            }]
+        }
         // The HP box's shadow takes the gap a spacing would.
         .spacing(0)
         .align_x(align);
