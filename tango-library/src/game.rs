@@ -192,7 +192,7 @@ impl SpectateHud {
         }
     }
 
-    /// "DISCONNECT" on the banner's bar, for a match that ended by a
+    /// "! D/C !" on the banner's bar, for a match that ended by a
     /// disconnect.
     pub fn disconnect(&self) -> RgbaPicture {
         #[cfg(feature = "gamesupport-sf3")]

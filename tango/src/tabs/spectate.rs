@@ -297,7 +297,7 @@ enum HudPicture {
     /// Under an ended match's player's HP box: 0 "LOST", 1 "WON!", 2
     /// "WON?" (the other player disconnected), 3 "D/C" (this one did).
     Result(u8),
-    /// An ended match that ended by a disconnect: "DISCONNECT".
+    /// An ended match that ended by a disconnect: "! D/C !".
     Disconnect,
 }
 
@@ -780,8 +780,8 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
 const DRAW_WIDTH: u32 = 72;
-/// "DISCONNECT"'s width ([`HudPicture::Disconnect`]).
-const DISCONNECT_WIDTH: u32 = 112;
+/// "! D/C !"'s width ([`HudPicture::Disconnect`]).
+const DISCONNECT_WIDTH: u32 = 88;
 
 /// The banner over VS's size in the game's pixels.
 fn banner_pixels(key: Option<HudPicture>) -> (u32, u32) {
@@ -992,7 +992,9 @@ fn list_row<'a>(
         text("VS").size(VS_SIZE).line_height(VS_LINE),
     ]
     .align_x(Alignment::Center);
-    if info.rounds > 1 && e.m.rounds_won.len() == 2 && !ended {
+    // An ended match's score is its banner, but a disconnect's banner
+    // says that: its score stays here.
+    if info.rounds > 1 && e.m.rounds_won.len() == 2 && (!ended || e.m.disconnected > 0) {
         vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
     }
 

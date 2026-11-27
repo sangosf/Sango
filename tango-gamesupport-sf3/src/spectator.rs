@@ -691,12 +691,18 @@ pub fn list_result_banner(art: &crate::dataview::rom::HudArt, result: ListResult
     banner_row(art, &parts, &[])
 }
 
-/// "DISCONNECT" on the banner's bar (112x16), for an ended match that
-/// ended by a disconnect.
+/// "! D/C !" on the banner's bar (88x16, the turn banner's width), for
+/// an ended match that ended by a disconnect: the game's glyphs and the
+/// "/" from the owner's D/C mark (its third 8 px cell, at x 15).
 pub fn list_disconnect_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
-    let mut parts = vec![&art.banner[0], &art.banner[1]];
-    parts.extend(b"DISCONNECT".iter().map(|&c| &art.banner[3 + (c - b'A') as usize]));
-    parts.extend([&art.banner[1], &art.banner[2]]);
+    static SLASH: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
+    let slash = SLASH.get_or_init(|| {
+        let dc = image::load_from_memory(DISCONNECTED_DC).unwrap().to_rgba8();
+        image::imageops::crop_imm(&dc, 15, 0, 8, 16).to_image()
+    });
+    let letter = |c: u8| &art.banner[3 + (c - b'A') as usize];
+    let (bar, bang) = (&art.banner[1], &art.banner[29]);
+    let parts = [&art.banner[0], bar, bang, bar, letter(b'D'), slash, letter(b'C'), bar, bang, bar, &art.banner[2]];
     banner_row(art, &parts, &[])
 }
 
