@@ -129,6 +129,18 @@ pub fn build_live_playback(
 ) -> anyhow::Result<Launch> {
     let replay = tango_replay::Replay::decode(header)?;
     let resolved = scanners.resolve_replay(crate::library::storage(), config, &replay.metadata)?;
+    // Each player's setup, from the save the match runs (the recording
+    // carries both), for the drawers; shown as each player allows.
+    let resolver = scanners.resolver(crate::library::storage(), config);
+    let seat = |player: u8| {
+        resolver
+            .preview_replay_seat(&replay, player)
+            .inspect_err(|e| log::warn!("spectate: P{}'s setup didn't load: {e}", player + 1))
+            .ok()
+            .map(crate::selection::load)
+    };
+    let name = |player: u8| replay.metadata.side(player).map(|s| s.nickname.clone()).unwrap_or_default();
+    let panes = PvpPanes::for_viewer(seat(0), seat(1), config.pvp_setup_pane_widths, [name(0), name(1)]);
     // What stands where each player's hidden card name would: their
     // packages' pick, else their version's.
     for (player, game) in resolved.games.iter().enumerate() {
@@ -198,6 +210,7 @@ pub fn build_live_playback(
 
     Ok(Launch {
         live: Some(live),
+        pvp_panes: Some(panes),
         ..Launch::new(runtime)
     })
 }

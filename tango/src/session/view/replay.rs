@@ -45,7 +45,19 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     let (main_horizontal, main_vertical) = main_frame_alignment(ctx.opponent_view);
     let frame = framebuffer_view(ctx, touch_spot, main_horizontal, main_vertical);
     let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view);
-    let body = emulator_body(frame, [None, None]);
+    // A live match's viewer: the players' setup drawers, each as its
+    // player lets spectators see it (or a password unlocked it).
+    let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, tango_match::spectator::SETUP));
+    let panes = state.pvp_panes.as_ref().filter(|_| state.live.is_some());
+    let slots = [
+        panes
+            .filter(|p| seats[0] && p.local_loaded.is_some() && state.self_panel.shown())
+            .map(|p| p.pane_width(0)),
+        panes
+            .filter(|p| seats[1] && p.opponent_loaded.is_some() && state.opponent_panel.shown())
+            .map(|p| p.pane_width(1)),
+    ];
+    let body = emulator_body(frame, slots);
     // Clicking the screen itself plays/pauses, like any video player.
     // This is the stack's bottom layer, and iced dispatches presses
     // topmost-first with capture — so the transport bar's controls
@@ -77,7 +89,19 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             ctx.queued,
             ctx.autoplay_queue,
         ));
-        stacked = stacked.push(corner_commands_overlay(lang, state, SessionMessage::Close, false));
+        if panes.is_some() {
+            stacked = stacked.push(super::pvp::setup_handles_overlay(lang, state, state.controls_anim.progress(now), seats));
+        }
+        stacked = stacked.push(corner_commands_overlay(lang, state, SessionMessage::Close, slots[1].is_some()));
+    }
+    if panes.is_some() {
+        for pane in super::pvp::setup_drawers_overlay(lang, state, seats) {
+            stacked = stacked.push(pane.map(SessionMessage::Pvp));
+        }
+        // A drawer edge being dragged owns the cursor (as in a match).
+        if panes.is_some_and(|p| p.pane_drag.is_some()) {
+            stacked = stacked.push(super::pvp::pane_resize_capture().map(SessionMessage::Pvp));
+        }
     }
     // Input display, above the transport bar's resting spot.
     // Deliberately outside the floating-controls gate — the whole

@@ -611,6 +611,7 @@ spectate-list-ago-days = { $n ->
 spectate-list-ended-at = Ended { $when }
 spectate-list-copy-link = Copy the spectate link
 session-spectate-unlock-title = Unlock details
+session-spectate-setup-of = P{ $seat }: { $name }'s setup
 session-spectate-unlock-tip = Enter a player's password to unlock additional details as they've set in their settings.
 session-spectate-unlock-field = Password
 session-spectate-unlock-ok = Unlock

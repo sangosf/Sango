@@ -98,7 +98,7 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     if state.controls_anim.visible(now) {
         // The setup toggles ride the screen edges as drawer handles
         // (the replay transport's slot in the layer order).
-        game_stack = game_stack.push(setup_handles_overlay(lang, state, state.controls_anim.progress(now)));
+        game_stack = game_stack.push(setup_handles_overlay(lang, state, state.controls_anim.progress(now), [true; 2]));
         // Settings + tear-down, top-right; a live link routes the
         // tear-down through the disconnect confirm (whose copy
         // carries the unplug framing); once the link is already gone
@@ -115,7 +115,7 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     }
     // Setup drawers — above the corner commands, within the game region. The
     // telemetry panel occupies its own layout region below this whole stack.
-    for pane in setup_drawers_overlay(lang, state) {
+    for pane in setup_drawers_overlay(lang, state, [true; 2]) {
         game_stack = game_stack.push(pane.map(SessionMessage::Pvp));
     }
     // Drag capture, above the drawers: a Stack takes the topmost
@@ -369,7 +369,11 @@ pub(in crate::session::view) fn build_warning_plate(theme: &iced::Theme) -> iced
 /// on its content. Telemetry is outside this stack in its own bottom region.
 /// Mid-slide the panes draw in iced's floating layer, above every base layer
 /// (see `anim::slide_in` / `keep_above_drawers`).
-fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Vec<Element<'a, Message>> {
+pub(in crate::session::view) fn setup_drawers_overlay<'a>(
+    lang: &'a LanguageIdentifier,
+    state: &'a State,
+    seats: [bool; 2],
+) -> Vec<Element<'a, Message>> {
     let now = iced::time::Instant::now();
     let Some(s) = state.pvp_panes.as_ref() else {
         return Vec::new();
@@ -432,7 +436,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     if let Some(me) = s
         .local_loaded
         .as_ref()
-        .filter(|_| state.self_panel.shown() || state.self_panel.is_animating(now))
+        .filter(|_| seats[0] && (state.self_panel.shown() || state.self_panel.is_animating(now)))
     {
         let panel = me
             .editor
@@ -450,7 +454,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
     if let Some(opponent) = s
         .opponent_loaded
         .as_ref()
-        .filter(|_| state.opponent_panel.shown() || state.opponent_panel.is_animating(now))
+        .filter(|_| seats[1] && (state.opponent_panel.shown() || state.opponent_panel.is_animating(now)))
     {
         let panel = opponent
             .editor
@@ -477,7 +481,7 @@ fn setup_drawers_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> 
 ///
 /// It sets no `on_press`, so it captures nothing: clicks still reach
 /// the layers below once the drag is over and the layer is gone.
-fn pane_resize_capture<'a>() -> Element<'a, Message> {
+pub(in crate::session::view) fn pane_resize_capture<'a>() -> Element<'a, Message> {
     iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
         .interaction(iced::mouse::Interaction::ResizingHorizontally)
         .on_move(|p| Message::PaneResizeMoved(p.x))
@@ -513,10 +517,11 @@ fn keep_above_drawers(el: Element<'_, SessionMessage>, drawer_moving: bool) -> E
 /// accent. They ride the shared auto-hide, slipping out through
 /// their own edges; the opponent handle isn't rendered at all
 /// while the peer has blinded their setup.
-fn setup_handles_overlay<'a>(
+pub(in crate::session::view) fn setup_handles_overlay<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
     hide_progress: f32,
+    seats: [bool; 2],
 ) -> Element<'a, SessionMessage> {
     let now = iced::time::Instant::now();
     let panes = state.pvp_panes.as_ref();
@@ -638,28 +643,33 @@ fn setup_handles_overlay<'a>(
     const FIELD_BLUE: Color = Color::from_rgb(0.18, 0.40, 0.85);
 
     let mut edges = row![].width(Fill).align_y(Alignment::Center);
-    if let Some(panes) = panes.filter(|panes| panes.local_loaded.is_some()) {
+    // A viewer's drawers are the players', by name.
+    let label = |side: usize, own: String| match panes.and_then(|p| p.viewer_names.as_ref()) {
+        Some(names) => t!(lang, "session-spectate-setup-of", seat = side + 1, name = names[side].as_str()),
+        None => own,
+    };
+    if let Some(panes) = panes.filter(|panes| seats[0] && panes.local_loaded.is_some()) {
         edges = edges.push(handle(
             true,
             state.self_panel.shown(),
             state.self_panel.progress(now),
             panes.pane_width(0),
             FIELD_RED,
-            t!(lang, "session-self"),
+            label(0, t!(lang, "session-self")),
             Some(SessionMessage::Pvp(Message::ToggleSelfPanel)),
         ));
     }
     edges = edges.push(horizontal_space());
     // No tab at all when the peer blinded their setup — a
     // permanently dead handle is just clutter on the edge.
-    if let Some(panes) = panes.filter(|panes| panes.opponent_loaded.is_some()) {
+    if let Some(panes) = panes.filter(|panes| seats[1] && panes.opponent_loaded.is_some()) {
         edges = edges.push(handle(
             false,
             state.opponent_panel.shown(),
             state.opponent_panel.progress(now),
             panes.pane_width(1),
             FIELD_BLUE,
-            t!(lang, "session-opponent"),
+            label(1, t!(lang, "session-opponent")),
             Some(SessionMessage::Pvp(Message::ToggleOpponentPanel)),
         ));
     }

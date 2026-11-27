@@ -564,6 +564,12 @@ impl ReplaySession {
         (keys(local), keys(1 - local))
     }
 
+    /// Whether this viewer is shown `item` of `player`'s (always, but for
+    /// a live match's viewer).
+    pub fn shows(&self, player: usize, item: u32) -> bool {
+        self.hiding.as_ref().is_none_or(|h| !h.hides(player, item))
+    }
+
     /// The input row `player`'s pad shows at `tick`: for a live match's
     /// viewer, while that player's Custom Screen is open and they keep
     /// their inputs there from spectators, the row it opened at (their

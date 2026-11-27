@@ -75,6 +75,9 @@ pub struct PvpPanes {
     pub spectate: Option<SpectateInfo>,
     /// The spectators card (link, password) is open.
     pub spectate_details_shown: bool,
+    /// Watching a live match: the players' names (P1, P2), for the
+    /// drawers' handles; the left drawer is P1's, the right P2's.
+    pub viewer_names: Option<[String; 2]>,
 }
 
 /// What a player needs to bring spectators to the match.
@@ -156,6 +159,29 @@ impl PvpPanes {
             pane_drag: None,
             spectate: Some(spectate),
             spectate_details_shown: false,
+            viewer_names: None,
+        }
+    }
+
+    /// A live match's viewer: P1's setup in the left drawer, P2's in the
+    /// right (shown as each player lets spectators see it).
+    pub(in crate::session) fn for_viewer(
+        p1: Option<crate::selection::LoadedSave>,
+        p2: Option<crate::selection::LoadedSave>,
+        widths: [f32; 2],
+        names: [String; 2],
+    ) -> Self {
+        Self {
+            local_loaded: p1,
+            opponent_loaded: p2,
+            opponent_build_warnings: None,
+            build_warning_dismissed: true,
+            build_warning_violations_expanded: false,
+            pane_widths: widths.map(|w| w.clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)),
+            pane_drag: None,
+            spectate: None,
+            spectate_details_shown: false,
+            viewer_names: Some(names),
         }
     }
 }
