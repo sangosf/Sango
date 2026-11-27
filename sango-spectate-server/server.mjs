@@ -330,6 +330,11 @@ class Room {
         const by = ws.state.sender?.slot;
         if (msg.end.completed !== true && (claimed === 0 || claimed === 1) && claimed !== by) {
           this.disconnected = this.senders.get(claimed)?.ws != null ? 3 : claimed + 1;
+        } else if (msg.end.completed !== true && by != null && this.senders.size === 2) {
+          // An unfinished match ended with no one blamed, by one of two
+          // uploads: that player left it (quit or closed their match);
+          // the other would blame them, but this End comes first.
+          this.disconnected = by + 1;
         }
         return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true, results);
       }

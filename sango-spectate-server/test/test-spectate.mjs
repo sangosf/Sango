@@ -775,6 +775,31 @@ async function twoSenders() {
   late.close();
 }
 
+/// A player who leaves a match their Sango ends (no one blamed) left it.
+async function leaverEnds() {
+  console.log("\n-- a player leaves");
+  const code = newCode();
+  const proof = random(32);
+  const a = new Host("10.6.1.1");
+  await a.start({ code, proof, sender: 0 });
+  const b = new Host("10.6.1.2");
+  await b.start({ code, proof, sender: 1 });
+  const v = new Viewer(code);
+  await v.join();
+  const s = stream(200);
+  upload(a, s, 0, 200);
+  upload(b, s, 0, 200);
+  await v.pump(500);
+  b.send({ end: { completed: false } });
+  let endedMsg = null;
+  for (const mm of await v.drain(3000)) {
+    v.take(mm);
+    if (mm.which === "ended") endedMsg = mm.ended;
+  }
+  check(endedMsg?.disconnected === 2, `P2 ending an unfinished match with both uploading: P2 left (${endedMsg?.disconnected})`);
+  a.close();
+}
+
 async function resume() {
   console.log("\n-- host reconnecting");
   const host = new Host("10.5.0.1");
@@ -975,6 +1000,7 @@ try {
   await listDetails();
   await resume();
   await twoSenders();
+  await leaverEnds();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");
