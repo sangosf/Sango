@@ -609,6 +609,11 @@ spectate-list-ago-days = { $n ->
     }
 spectate-list-ended-at = Ended { $when }
 spectate-list-copy-link = Copy the spectate link
+session-spectate-unlock = P{ $player }'s password
+session-spectate-unlocked = Showing everything of P{ $player }
+session-spectate-unlock-ok = Unlock
+session-spectate-unlock-checking = Checking…
+session-spectate-unlock-wrong = That's not a player's password
 spectate-list-hp-bug = HP Bug level { $level }: loses 1 HP every { $seconds } s
 spectate-list-missing = You can't watch this match yet. Missing: { $missing }
 spectate-missing-game = { $game } (not in this Sango)

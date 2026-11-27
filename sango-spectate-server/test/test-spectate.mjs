@@ -824,6 +824,30 @@ async function leaverEnds() {
   check(ended2?.disconnected === 1, `blamed while still up, then gone: P1 left (${ended2?.disconnected})`);
 }
 
+/// A viewer gives a player's password while watching.
+async function unlockWhileWatching() {
+  console.log("\n-- unlocking while watching");
+  const code = newCode();
+  const h = new Host("10.6.2.1");
+  const pass = "p2-secret";
+  await h.start({ code });
+  const v = new Viewer(code);
+  await v.join();
+  await v.pump(300);
+  v.send({ unlock: { password: "nope" } });
+  let got = (await v.until("unlocked", 2000)).msg?.unlocked;
+  check(got?.wrong === true && !(got?.access ?? []).some((a) => a.withPassword), "a wrong password unlocks nothing");
+  await sleep(1100);
+  v.send({ unlock: { password: pass } });
+  got = (await v.until("unlocked", 2000)).msg?.unlocked;
+  check(!got?.wrong && got?.access?.[1]?.withPassword === true && !got?.access?.[0]?.withPassword, "P2's password unlocks P2's screens");
+  v.send({ unlock: { password: pass } });
+  got = (await v.until("unlocked", 2000)).msg?.unlocked;
+  check(got?.wrong === true && got?.access?.[1]?.withPassword === true, "again within a second: refused, what was unlocked stays");
+  v.close();
+  h.close();
+}
+
 async function resume() {
   console.log("\n-- host reconnecting");
   const host = new Host("10.5.0.1");
@@ -1029,6 +1053,7 @@ try {
   await resume();
   await twoSenders();
   await leaverEnds();
+  await unlockWhileWatching();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");

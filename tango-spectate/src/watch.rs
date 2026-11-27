@@ -53,6 +53,20 @@ pub struct WatchStatus {
     joined: Mutex<Option<Joined>>,
     error: Mutex<Option<String>>,
     completed: Mutex<Option<bool>>,
+    unlock: Mutex<UnlockState>,
+}
+
+/// A password given while watching ([`Watch::unlock`]), as it stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnlockState {
+    #[default]
+    Idle,
+    /// Sent; the relay hasn't answered.
+    Waiting,
+    /// It matched a player's: what they keep from spectators shows.
+    Unlocked,
+    /// It matched neither player's (or came too soon after the last).
+    Wrong,
 }
 
 impl WatchStatus {
@@ -78,6 +92,11 @@ impl WatchStatus {
 
     pub fn error(&self) -> Option<String> {
         self.error.lock().unwrap().clone()
+    }
+
+    /// The last password given while watching, as it stands.
+    pub fn unlock(&self) -> UnlockState {
+        *self.unlock.lock().unwrap()
     }
 
     /// Once ended: whether the match ran to its end.
@@ -138,6 +157,7 @@ pub struct Watch {
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
     fresh: Arc<tokio::sync::Notify>,
+    unlock: tokio::sync::mpsc::UnboundedSender<String>,
 }
 
 impl Drop for Watch {
@@ -159,13 +179,14 @@ impl Watch {
         let test_drop = Arc::new(tokio::sync::Notify::new());
         let request = Arc::new(tokio::sync::Notify::new());
         let fresh = Arc::new(tokio::sync::Notify::new());
+        let (unlock, unlocks) = tokio::sync::mpsc::unbounded_channel();
         let task_status = status.clone();
         let task_drop = test_drop.clone();
         let task_request = request.clone();
         let task_fresh = fresh.clone();
         runtime.spawn(async move {
             tokio::select! {
-                _ = run(config, sink, task_status, task_drop, task_request, task_fresh) => {}
+                _ = run(config, sink, task_status, task_drop, task_request, task_fresh, unlocks) => {}
                 _ = stopped => {}
             }
         });
@@ -175,9 +196,17 @@ impl Watch {
                 test_drop,
                 request,
                 fresh,
+                unlock,
             },
             status,
         )
+    }
+
+    /// A player's password, given while watching: what that player keeps
+    /// from spectators shows ([`WatchStatus::joined`]'s access changes),
+    /// kept over a rejoin. [`WatchStatus::unlock`] says how it went.
+    pub fn unlock(&self, password: String) {
+        let _ = self.unlock.send(password);
     }
 
     /// Ask for a snapshot near the live edge (Go live): the latest one if
@@ -236,8 +265,12 @@ async fn run(
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
     fresh: Arc<tokio::sync::Notify>,
+    mut unlocks: tokio::sync::mpsc::UnboundedReceiver<String>,
 ) {
     status.set(WatchState::Connecting);
+    // Passwords given while watching that unlocked a player, given again
+    // on a rejoin.
+    let mut kept: Vec<String> = Vec::new();
     // Ticks handed on so far; a rejoin replays the match from its start
     // and skips these.
     let mut have: u32 = 0;
@@ -245,11 +278,12 @@ async fn run(
     let mut lost_at: Option<tokio::time::Instant> = None;
     let mut wait = std::time::Duration::from_millis(500);
     loop {
-        let outcome = match connect(&config).await {
+        let outcome = match connect(&config, &kept).await {
             Ok(ws) => {
                 lost_at = None;
                 wait = std::time::Duration::from_millis(500);
-                session(ws, &mut *sink, &status, &mut have, &mut joined_once, &test_drop, &request, &fresh).await
+                let watch = Notices { test_drop: &test_drop, request: &request, fresh: &fresh };
+                session(ws, &mut *sink, &status, &mut have, &mut joined_once, watch, &mut unlocks, &mut kept).await
             }
             Err(e) => Outcome::Lost(e),
         };
@@ -275,14 +309,25 @@ async fn run(
 
 type Config = WatchConfig;
 
-async fn connect(config: &Config) -> Result<Socket, String> {
+/// What the UI asks of a watch's connection.
+struct Notices<'a> {
+    test_drop: &'a tokio::sync::Notify,
+    request: &'a tokio::sync::Notify,
+    fresh: &'a tokio::sync::Notify,
+}
+
+/// Join with the password given at the start, or else the first one
+/// given while watching; the rest are given again once joined (a viewer
+/// can hold at most both players').
+async fn connect(config: &Config, kept: &[String]) -> Result<Socket, String> {
     let url = format!("{}/spectate/watch", config.endpoint.trim_end_matches('/'));
     let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
         .await
         .map_err(|_| "timed out connecting".to_string())?
         .map_err(|e| format!("connect: {e}"))?;
+    let password = if config.password.is_empty() { kept.first().cloned().unwrap_or_default() } else { config.password.clone() };
     ws.send(encode(proto::to_server::Which::Join(proto::to_server::Join {
-        password: config.password.clone(),
+        password: password.clone(),
         // No snapshots yet: every tick from the start.
         from_start: true,
         match_id: config.match_id.clone(),
@@ -290,6 +335,11 @@ async fn connect(config: &Config) -> Result<Socket, String> {
     })))
     .await
     .map_err(|e| format!("send: {e}"))?;
+    for other in kept.iter().filter(|p| **p != password) {
+        ws.send(encode(proto::to_server::Which::Unlock(proto::to_server::Unlock { password: other.clone() })))
+            .await
+            .map_err(|e| format!("send: {e}"))?;
+    }
     Ok(ws)
 }
 
@@ -300,10 +350,13 @@ async fn session(
     status: &WatchStatus,
     have: &mut u32,
     joined_once: &mut bool,
-    test_drop: &tokio::sync::Notify,
-    request: &tokio::sync::Notify,
-    fresh: &tokio::sync::Notify,
+    notices: Notices<'_>,
+    unlocks: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
+    kept: &mut Vec<String>,
 ) -> Outcome {
+    let Notices { test_drop, request, fresh } = notices;
+    // The password sent and not yet answered.
+    let mut unlocking: Option<String> = None;
     use proto::from_server::Which;
     // A fresh join sends the match from its first tick: decode it all
     // again, hand on only what is new.
@@ -353,6 +406,17 @@ async fn session(
                             {
                                 return Outcome::Lost(format!("send: {e}"));
                             }
+                        }
+                    }
+                    Some(Which::Unlocked(u)) => {
+                        if let Some(joined) = status.joined.lock().unwrap().as_mut() {
+                            joined.access = u.access;
+                        }
+                        if let Some(password) = unlocking.take() {
+                            if !u.wrong && !kept.contains(&password) {
+                                kept.push(password);
+                            }
+                            *status.unlock.lock().unwrap() = if u.wrong { UnlockState::Wrong } else { UnlockState::Unlocked };
                         }
                     }
                     Some(Which::SnapshotAvailable(a)) => sink.snapshot_available(a.frame),
@@ -418,6 +482,16 @@ async fn session(
                     }
                     _ => {}
                 }
+            }
+            Some(password) = unlocks.recv() => {
+                *status.unlock.lock().unwrap() = UnlockState::Waiting;
+                if let Err(e) = ws
+                    .send(encode(proto::to_server::Which::Unlock(proto::to_server::Unlock { password: password.clone() })))
+                    .await
+                {
+                    return Outcome::Lost(format!("send: {e}"));
+                }
+                unlocking = Some(password);
             }
             _ = request.notified() => {
                 if let Err(e) = ws

@@ -627,17 +627,43 @@ class Room {
 
   // --- viewers ---
 
+  /// Which players' (P1, P2) password `password` is.
+  passwordOf(password) {
+    return this.passwords.map((p) => p != null && password !== "" && sameBytes(sha256(p.salt, password), p.hash));
+  }
+
+  /// What a viewer with `withPassword` (P1, P2) may be shown.
+  access(withPassword) {
+    const players = this.info.players ?? [];
+    return [0, 1].map((i) => ({
+      preset: (withPassword[i] ? players[i]?.passwordPreset : players[i]?.publicPreset) ?? 0,
+      withPassword: withPassword[i],
+    }));
+  }
+
+  /// A watching viewer's password: unlock that player's screens.
+  unlock(ws, password) {
+    const st = ws.state;
+    const now = Date.now();
+    st.unlocks = (st.unlocks ?? 0) + 1;
+    if (st.unlocks > 20 || now - (st.unlockedAt ?? 0) < 1000) {
+      st.unlockedAt = now;
+      return send(ws, encode({ unlocked: { access: this.access(st.withPassword ?? [false, false]), wrong: true } }));
+    }
+    st.unlockedAt = now;
+    const matched = this.passwordOf(password ?? "");
+    st.withPassword = (st.withPassword ?? [false, false]).map((had, i) => had || matched[i]);
+    send(ws, encode({ unlocked: { access: this.access(st.withPassword), wrong: !matched.some((m) => m) } }));
+  }
+
   join(ws, join) {
     if (this.joined().length >= L.maxViewers) return refuse(ws, RefuseReason.REASON_ROOM_FULL);
     // A password unlocks the screens of the player it belongs to.
     const password = join.password ?? "";
-    const withPassword = this.passwords.map((p) => p != null && password !== "" && sameBytes(sha256(p.salt, password), p.hash));
+    const withPassword = this.passwordOf(password);
     if (password !== "" && !withPassword.some((w) => w)) return refuse(ws, RefuseReason.REASON_WRONG_PASSWORD);
-    const players = this.info.players ?? [];
-    const access = [0, 1].map((i) => ({
-      preset: (withPassword[i] ? players[i]?.passwordPreset : players[i]?.publicPreset) ?? 0,
-      withPassword: withPassword[i],
-    }));
+    ws.state.withPassword = withPassword;
+    const access = this.access(withPassword);
     this.viewers.add(ws);
     send(
       ws,
@@ -795,6 +821,7 @@ function viewerMessage(ws, data) {
     if (msg.which === "requestSnapshot") {
       return msg.requestSnapshot.fresh ? room.requestFresh(ws) : room.requestSnapshot(ws);
     }
+    if (msg.which === "unlock") return room.unlock(ws, msg.unlock.password);
     return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
   }
   if (msg.which !== "join") return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);

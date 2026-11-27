@@ -300,6 +300,16 @@ impl App {
         let Some(follow) = self.live_follow.as_mut() else {
             return iced::Task::none();
         };
+        // A password given while watching shows its player's screens.
+        if let Some(live) = self.session.live.as_ref() {
+            let shown = shown_of(live.status.joined().as_ref());
+            for (player, shown) in shown.into_iter().enumerate() {
+                let shown = tango_match::spectator::normalize(shown);
+                if follow.hiding.shown(player) != shown {
+                    follow.hiding.set(player, shown);
+                }
+            }
+        }
         let Some(replay) = self.session.active_as::<tango_session::replay::ReplaySession>() else {
             return iced::Task::none();
         };

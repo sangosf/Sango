@@ -229,6 +229,12 @@ message ToServer {
     bool fresh = 1;
   }
   message Ping {}
+  // Viewer, while watching: a player's password, to see what that
+  // player keeps from spectators (an `Unlocked` answers). At most one a
+  // second and 20 a connection.
+  message Unlock {
+    string password = 1;
+  }
 
   oneof which {
     Start start = 1;
@@ -241,6 +247,7 @@ message ToServer {
     Resume resume = 8;
     Score score = 9;
     Live live = 10;
+    Unlock unlock = 11;
   }
 }
 
@@ -281,6 +288,13 @@ message FromServer {
     // The match has a snapshot to start from (a viewer without one asks
     // for a fresh one instead).
     bool has_snapshot = 9;
+  }
+  // To a viewer, answering its `Unlock`: what it may now be shown of
+  // each player's screens (P1, P2), with every password it gave so far.
+  message Unlocked {
+    repeated Access access = 1;
+    // The password matched neither player's.
+    bool wrong = 2;
   }
   // To the host, whenever the number of joined viewers changes.
   message Viewers {
@@ -362,6 +376,7 @@ message FromServer {
     HostReconnecting host_reconnecting = 12;
     HostBack host_back = 13;
     SnapshotWanted snapshot_wanted = 14;
+    Unlocked unlocked = 15;
   }
 }
 
