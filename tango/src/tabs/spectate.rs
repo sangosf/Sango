@@ -1023,17 +1023,38 @@ fn list_row<'a>(
 
     // How long it has run and who watches; or how long ago it ended.
     let status: Element<'a, Message> = if ended {
-        let minutes = now_ms.saturating_sub(e.m.ended_at_ms) / 60_000;
+        // How long it lasted as a length (5m06s), not a clock time; how
+        // long ago in the largest whole unit; when, on hover, in this
+        // computer's time.
         let lasted = e.m.ended_at_ms.saturating_sub(e.m.started_at_ms) / 1000;
-        text(t!(
-            lang,
-            "spectate-list-ended",
-            time = format!("{}:{:02}", lasted / 60, lasted % 60),
-            minutes = minutes
-        ))
+        let length = if lasted >= 3600 {
+            format!("{}h{:02}m{:02}s", lasted / 3600, lasted / 60 % 60, lasted % 60)
+        } else {
+            format!("{}m{:02}s", lasted / 60, lasted % 60)
+        };
+        let minutes = now_ms.saturating_sub(e.m.ended_at_ms) / 60_000;
+        let ago = match minutes {
+            0 => t!(lang, "spectate-list-ago-now"),
+            1..60 => t!(lang, "spectate-list-ago-minutes", n = minutes),
+            60..1440 => t!(lang, "spectate-list-ago-hours", n = minutes / 60),
+            _ => t!(lang, "spectate-list-ago-days", n = minutes / 1440),
+        };
+        let line = text(t!(lang, "spectate-list-ended", time = length, ago = ago))
             .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style)
-            .into()
+            .style(widgets::muted_text_style);
+        let when = std::time::UNIX_EPOCH
+            .checked_add(std::time::Duration::from_millis(e.m.ended_at_ms))
+            .map(|time| chrono::DateTime::<chrono::Local>::from(time).format("%Y-%m-%d %H:%M").to_string());
+        match when {
+            Some(when) => iced::widget::tooltip(
+                line,
+                widgets::tooltip_bubble(t!(lang, "spectate-list-ended-at", when = when)),
+                iced::widget::tooltip::Position::Top,
+            )
+            .gap(4)
+            .into(),
+            None => line.into(),
+        }
     } else {
         let secs = now_ms.saturating_sub(e.m.started_at_ms) / 1000;
         let line = text(t!(

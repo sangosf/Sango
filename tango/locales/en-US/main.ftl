@@ -591,11 +591,21 @@ spectate-list-running = { $time } · { $viewers ->
     [one] 1 spectator
    *[other] { $viewers } spectators
     }
-spectate-list-ended = { $time } · { $minutes ->
-    [0] just now
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = just now
+spectate-list-ago-minutes = { $n ->
     [one] 1 minute ago
-   *[other] { $minutes } minutes ago
+   *[other] { $n } minutes ago
     }
+spectate-list-ago-hours = { $n ->
+    [one] 1 hour ago
+   *[other] { $n } hours ago
+    }
+spectate-list-ago-days = { $n ->
+    [one] 1 day ago
+   *[other] { $n } days ago
+    }
+spectate-list-ended-at = Ended { $when }
 spectate-list-copy-link = Copy the spectate link
 spectate-list-hp-bug = HP Bug level { $level }: loses 1 HP every { $seconds } s
 spectate-list-missing = You can't watch this match yet. Missing: { $missing }
