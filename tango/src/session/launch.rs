@@ -444,7 +444,7 @@ impl pvp::SpectateSink for SpectateFeed {
         self.streamer.score(rounds_won);
     }
 
-    fn live(&mut self, units: &[tango_match::telemetry::UnitObs; 2], gauge: [Option<u16>; 2]) {
+    fn live(&mut self, units: &[tango_match::telemetry::UnitObs; 2], gauge: [Option<u16>; 2], turn: u8) {
         // Absolute player -> local (0) or remote (1).
         let side = |player: usize| if player == self.local_player_index as usize { 0 } else { 1 };
         let players = (0..2)
@@ -465,7 +465,7 @@ impl pvp::SpectateSink for SpectateFeed {
                 }
             })
             .collect();
-        self.streamer.live(players);
+        self.streamer.live(players, turn as u32);
     }
 
     fn snapshot(&mut self, frame: u32, raw: Vec<u8>) {

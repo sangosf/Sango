@@ -157,6 +157,7 @@ class Room {
     this.roundsWon = null;
     /// Each player's HP and Noise, as last sent (null until then).
     this.live = null;
+    this.turn = 0;
     /// Per player (P1, P2): {salt, hash} as Buffers, or null.
     this.passwords = [0, 1].map((i) => {
       const p = passwords[i];
@@ -228,6 +229,7 @@ class Room {
       viewers: this.joined().length,
       roundsWon: this.roundsWon ?? [],
       live: this.live ?? [],
+      turn: this.turn,
       viewerNames: this.viewerNames(),
     };
   }
@@ -311,6 +313,7 @@ class Room {
           return out;
         });
         if (players.length === 2) this.live = players;
+        this.turn = Math.min(msg.live.turn >>> 0, 99);
         return;
       }
       case "end": {

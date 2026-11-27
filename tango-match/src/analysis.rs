@@ -610,6 +610,7 @@ mod tests {
             ],
             custom: [custom, custom],
             gauge: [None, None],
+            turn: 0,
         }
     }
 

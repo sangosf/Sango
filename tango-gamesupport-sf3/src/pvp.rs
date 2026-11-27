@@ -263,6 +263,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
                     units: [p0, p1],
                     custom_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN,
                     gauge_self: noise_of(nds),
+                    turn: nds.read8(ram.turn),
                 })
             }
         }
@@ -485,6 +486,10 @@ pub mod priming {
         pub(super) battle: u32,
         /// Player object table: two pointers.
         pub(super) players: u32,
+        /// The battle's turn (u8, Custom Screen object +0x1e): up by one
+        /// each time the Custom Screen opens (RE notes
+        /// docs/turn_banner.md).
+        pub(super) turn: u32,
         /// The direct feed's staging ([`feed`]): one of the comm layer's
         /// per-console records the game never uses (it has eight, a
         /// Wave Battle uses the first two).
@@ -540,6 +545,7 @@ pub mod priming {
             link_step:          0x0211_7b21,
             battle:             0x0218_97ac,
             players:            0x0219_5ef4,
+            turn:               0x0219_2a62,
             feed_stage:         0x0210_c6bc,
             comm_aid:           0x0210_c62c,
             comm_object:        0x021a_f730,
@@ -598,6 +604,7 @@ pub mod priming {
             link_step:          0x0211_7b01,
             battle:             0x0218_978c,
             players:            0x0219_5ed4,
+            turn:               0x0219_2a42,
             feed_stage:         0x0210_c69c,
             comm_aid:           0x0210_c60c,
             comm_object:        0x021a_f710,
@@ -658,6 +665,7 @@ pub mod priming {
             link_step:          0x0211_19d9,
             battle:             0x0218_32cc,
             players:            0x0218_f7e4,
+            turn:               0x0218_c37a,
             feed_stage:         0x0210_667c,
             comm_aid:           0x0210_65ec,
             comm_object:        0x021a_8f30,
@@ -713,6 +721,7 @@ pub mod priming {
             link_step:          0x0211_19b9,
             battle:             0x0218_328c,
             players:            0x0218_f7a4,
+            turn:               0x0218_c33a,
             feed_stage:         0x0210_665c,
             comm_aid:           0x0210_65cc,
             comm_object:        0x021a_8ef0,

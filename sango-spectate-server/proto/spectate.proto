@@ -204,6 +204,9 @@ message ToServer {
   // and Noise, for the list.
   message Live {
     repeated PlayerLive players = 1;
+    // The battle's turn: up by one each time the Custom Screen opens (0
+    // before the first; 0 from an older Sango).
+    uint32 turn = 2;
   }
   // Viewer, after a `SnapshotAvailable`: send me the latest snapshot and
   // the inputs after it (a `CatchUp`). Ignored when there is no snapshot
@@ -371,6 +374,8 @@ message LiveMatch {
   // Each player's (P1, P2) state, as last sent (an ended match: as it
   // ended).
   repeated PlayerLive live = 9;
+  // The battle's turn, as last sent (0: none yet).
+  uint32 turn = 10;
 }
 
 message LiveList {

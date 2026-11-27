@@ -172,7 +172,7 @@ enum Command {
     /// Rounds each player (P1, P2) has won, after a round ends.
     Score([u32; 2]),
     /// Each player's (P1, P2) HP and Noise now.
-    Live(Vec<proto::PlayerLive>),
+    Live(Vec<proto::PlayerLive>, u32),
     /// Tests: drop the connection as if the network had.
     DropConnection,
 }
@@ -243,10 +243,11 @@ impl Streamer {
         let _ = self.tx.send(Command::Score(rounds_won));
     }
 
-    /// Each player's (P1, P2) HP and Noise now, for the public list
-    /// (about once a second; a hidden Noise number without `noise`).
-    pub fn live(&mut self, players: Vec<proto::PlayerLive>) {
-        let _ = self.tx.send(Command::Live(players));
+    /// Each player's (P1, P2) HP and Noise now, and the battle's turn,
+    /// for the public list (about once a second; a hidden Noise number
+    /// without `noise`).
+    pub fn live(&mut self, players: Vec<proto::PlayerLive>, turn: u32) {
+        let _ = self.tx.send(Command::Live(players, turn));
     }
 
     /// The match is over, with its statistics (Sango's own format, from
@@ -301,12 +302,12 @@ struct Encoded {
     score: Option<[u32; 2]>,
     score_sent: Option<[u32; 2]>,
     /// The latest HP and Noise, and whether the relay has it.
-    live: Option<Vec<proto::PlayerLive>>,
+    live: Option<(Vec<proto::PlayerLive>, u32)>,
     live_sent: bool,
 }
 
 impl Encoded {
-    fn set_live(&mut self, live: Vec<proto::PlayerLive>) {
+    fn set_live(&mut self, live: (Vec<proto::PlayerLive>, u32)) {
         if self.live.as_ref() != Some(&live) {
             self.live = Some(live);
             self.live_sent = false;
@@ -459,7 +460,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             Some(Command::Snapshot { frame, bytes }) => encoded.take_snapshot(frame, bytes),
             Some(Command::Stats(s)) => encoded.stats = s,
             Some(Command::Score(s)) => encoded.score = Some(s),
-            Some(Command::Live(l)) => encoded.set_live(l),
+            Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
                 return;
@@ -554,7 +555,7 @@ fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) 
         Some(Command::Finish { completed }) => *finish = Some(completed),
         Some(Command::Stats(s)) => encoded.stats = s,
         Some(Command::Score(s)) => encoded.score = Some(s),
-        Some(Command::Live(l)) => encoded.set_live(l),
+        Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
     }
@@ -650,8 +651,8 @@ async fn session(
         }
         // HP and Noise, when new.
         if !encoded.live_sent {
-            if let Some(players) = encoded.live.clone() {
-                if let Err(e) = ws.send(encode(proto::to_server::Which::Live(proto::to_server::Live { players }))).await {
+            if let Some((players, turn)) = encoded.live.clone() {
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Live(proto::to_server::Live { players, turn }))).await {
                     return Outcome::Lost(format!("send: {e}"));
                 }
             }

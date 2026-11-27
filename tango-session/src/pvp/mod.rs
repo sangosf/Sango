@@ -285,8 +285,8 @@ pub trait SpectateSink: Send {
     fn score(&mut self, _rounds_won: [u32; 2]) {}
     /// About once a second in a round: each player's (absolute) unit
     /// (HP, max HP, HP Bug) and gauge (Star Force: Noise, tenths of a
-    /// percent).
-    fn live(&mut self, _units: &[tango_match::telemetry::UnitObs; 2], _gauge: [Option<u16>; 2]) {}
+    /// percent), and the battle's turn.
+    fn live(&mut self, _units: &[tango_match::telemetry::UnitObs; 2], _gauge: [Option<u16>; 2], _turn: u8) {}
 }
 
 impl PvpSession {

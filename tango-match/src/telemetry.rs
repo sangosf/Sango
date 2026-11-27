@@ -100,6 +100,10 @@ pub struct CoreObs {
     /// knows for its local side (Star Force: the Noise Gauge, in tenths
     /// of a percent). For the spectating list, not the analysis.
     pub gauge_self: Option<u16>,
+    /// The battle's turn as this core counts it (Star Force: up by one
+    /// each time the Custom Screen opens; 0 before the first). For the
+    /// spectating list, not the analysis.
+    pub turn: u8,
 }
 
 /// One edge report, as a game hands it to the [`EventSink`]. Private:
@@ -251,6 +255,8 @@ pub struct BattleObs {
     pub custom: [bool; 2],
     /// Each player's [`CoreObs::gauge_self`].
     pub gauge: [Option<u16>; 2],
+    /// [`CoreObs::turn`], from player 0's core.
+    pub turn: u8,
 }
 
 /// A tick-stamped event, as the store records it. Lifecycle events are
@@ -441,6 +447,7 @@ impl<Core> Telemetry<Core> {
                 units: c0.units,
                 custom: [c0.custom_self, c1.custom_self],
                 gauge: [c0.gauge_self, c1.gauge_self],
+                turn: c0.turn,
             }),
             _ => None,
         };
