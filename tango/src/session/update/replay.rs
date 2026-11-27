@@ -33,6 +33,8 @@ pub enum Message {
     UnlockSubmit,
     /// Hide what a player keeps from spectators again (0 = P1).
     LockPlayer(usize),
+    /// Show it again with the password already given (0 = P1).
+    RevealPlayer(usize),
     /// Move the playhead by a signed number of recorded frames. Keyboard
     /// frame-step and skip shortcuts both use this transport command.
     SeekRelative(i32),
@@ -398,6 +400,11 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             if let Some(live) = state.live.as_mut() {
                 live.lock(player);
                 live.unlock_text[player.min(1)].clear();
+            }
+        }
+        Message::RevealPlayer(player) => {
+            if let Some(live) = state.live.as_ref() {
+                live.reveal(player);
             }
         }
         Message::UnlockText(player, text) => {

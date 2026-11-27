@@ -615,6 +615,7 @@ session-spectate-unlock-field = Password
 session-spectate-unlock-ok = Unlock
 session-spectate-unlock-done = Unlocked
 session-spectate-lock = Lock
+session-spectate-locked = Locked
 session-spectate-unlock-checking = Checking…
 session-spectate-unlock-success = { $name } view unlocked!
 session-spectate-unlock-wrong = { $name } wrong password.

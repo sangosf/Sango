@@ -54,6 +54,9 @@ pub struct WatchStatus {
     error: Mutex<Option<String>>,
     completed: Mutex<Option<bool>>,
     unlock: Mutex<[UnlockState; 2]>,
+    /// Per player: a password that unlocked them is known, so they lock
+    /// and unlock again without it being typed.
+    known: Mutex<[bool; 2]>,
 }
 
 /// A player's password given while watching ([`Watch::unlock`]), as it
@@ -101,6 +104,11 @@ impl WatchStatus {
     /// stands.
     pub fn unlock(&self) -> [UnlockState; 2] {
         *self.unlock.lock().unwrap()
+    }
+
+    /// Whether `player`'s password is known (they were unlocked once).
+    pub fn known(&self, player: usize) -> bool {
+        self.known.lock().unwrap()[player.min(1)]
     }
 
     /// Forget how the last passwords went (the UI shows it no more).
@@ -177,9 +185,11 @@ pub struct Watch {
 enum UnlockCommand {
     /// Players' passwords (P1, P2; empty: none) to give the relay.
     Unlock([String; 2]),
-    /// Hide what a player keeps from spectators again (here only: the
-    /// password is forgotten, not given again on a rejoin).
+    /// Hide what a player keeps from spectators again (here only; the
+    /// password is kept for [`UnlockCommand::Reveal`]).
     Lock(usize),
+    /// Show it again, with the password already known.
+    Reveal(usize),
 }
 
 impl Drop for Watch {
@@ -232,9 +242,15 @@ impl Watch {
         let _ = self.unlock.send(UnlockCommand::Unlock(passwords));
     }
 
-    /// Hide what `player` keeps from spectators again.
+    /// Hide what `player` keeps from spectators again (their password is
+    /// kept: [`Self::reveal`] shows it again).
     pub fn lock(&self, player: usize) {
         let _ = self.unlock.send(UnlockCommand::Lock(player.min(1)));
+    }
+
+    /// Show again what a player locked with [`Self::lock`] keeps.
+    pub fn reveal(&self, player: usize) {
+        let _ = self.unlock.send(UnlockCommand::Reveal(player.min(1)));
     }
 
     /// Ask for a snapshot near the live edge (Go live): the latest one if
@@ -297,8 +313,9 @@ async fn run(
 ) {
     status.set(WatchState::Connecting);
     // Passwords given while watching that unlocked their player (P1, P2),
-    // given again on a rejoin.
+    // given again on a rejoin unless that player is locked here.
     let mut kept: [String; 2] = Default::default();
+    let mut locked = [false; 2];
     // Ticks handed on so far; a rejoin replays the match from its start
     // and skips these.
     let mut have: u32 = 0;
@@ -306,12 +323,13 @@ async fn run(
     let mut lost_at: Option<tokio::time::Instant> = None;
     let mut wait = std::time::Duration::from_millis(500);
     loop {
-        let outcome = match connect(&config, &kept).await {
+        let give: [String; 2] = std::array::from_fn(|i| if locked[i] { String::new() } else { kept[i].clone() });
+        let outcome = match connect(&config, &give).await {
             Ok(ws) => {
                 lost_at = None;
                 wait = std::time::Duration::from_millis(500);
                 let watch = Notices { test_drop: &test_drop, request: &request, fresh: &fresh };
-                session(ws, &mut *sink, &status, &mut have, &mut joined_once, watch, &mut unlocks, &mut kept).await
+                session(ws, &mut *sink, &status, &mut have, &mut joined_once, watch, &mut unlocks, &mut kept, &mut locked).await
             }
             Err(e) => Outcome::Lost(e),
         };
@@ -382,6 +400,7 @@ async fn session(
     notices: Notices<'_>,
     unlocks: &mut tokio::sync::mpsc::UnboundedReceiver<UnlockCommand>,
     kept: &mut [String; 2],
+    locked: &mut [bool; 2],
 ) -> Outcome {
     let Notices { test_drop, request, fresh } = notices;
     // The passwords sent and not yet answered.
@@ -442,8 +461,9 @@ async fn session(
                         // here stays locked.
                         let asked: [bool; 2] = match unlocking.as_ref() {
                             Some(given) => std::array::from_fn(|i| !given[i].is_empty()),
-                            // A rejoin's: the kept passwords' players.
-                            None => std::array::from_fn(|i| !kept[i].is_empty()),
+                            // A rejoin's: the kept passwords' players
+                            // not locked here.
+                            None => std::array::from_fn(|i| !kept[i].is_empty() && !locked[i]),
                         };
                         if let Some(joined) = status.joined.lock().unwrap().as_mut() {
                             for i in (0..2).filter(|&i| asked[i]) {
@@ -462,6 +482,8 @@ async fn session(
                                     UnlockState::Wrong
                                 } else {
                                     kept[i] = password;
+                                    locked[i] = false;
+                                    status.known.lock().unwrap()[i] = true;
                                     UnlockState::Unlocked
                                 };
                             }
@@ -534,13 +556,22 @@ async fn session(
             Some(command) = unlocks.recv() => {
                 let passwords = match command {
                     UnlockCommand::Lock(player) => {
-                        kept[player].clear();
+                        locked[player] = true;
                         if let Some(a) = status.joined.lock().unwrap().as_mut().and_then(|j| j.access.get_mut(player)) {
                             a.with_password = false;
                         }
                         status.unlock.lock().unwrap()[player] = UnlockState::Idle;
                         continue;
                     }
+                    // The relay granted it already (this connection or,
+                    // after a rejoin, give the kept password again).
+                    UnlockCommand::Reveal(player) if !kept[player].is_empty() => {
+                        locked[player] = false;
+                        let mut given: [String; 2] = Default::default();
+                        given[player] = kept[player].clone();
+                        given
+                    }
+                    UnlockCommand::Reveal(_) => continue,
                     UnlockCommand::Unlock(passwords) => passwords,
                 };
                 {

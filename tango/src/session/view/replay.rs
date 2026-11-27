@@ -179,6 +179,25 @@ fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<
             .align_y(Alignment::Center)
             .width(Fill)
             .into()
+        } else if live.status.known(i) {
+            // Locked again here, the password known: unlock with a click.
+            row![
+                Icon::Lock.widget().size(TEXT_CAPTION).style(widgets::muted_text_style),
+                text(t!(lang, "session-spectate-locked")).size(TEXT_CAPTION).style(widgets::muted_text_style),
+                iced::widget::space::horizontal(),
+                button(
+                    row![Icon::LockOpen.widget().size(TEXT_CAPTION), text(t!(lang, "session-spectate-unlock-ok")).size(TEXT_CAPTION)]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                )
+                .padding([4.0, 8.0])
+                .style(widgets::neutral)
+                .on_press(Message::RevealPlayer(i)),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .width(Fill)
+            .into()
         } else {
             sweeten::widget::text_input(&t!(lang, "session-spectate-unlock-field"), &live.unlock_text[i])
                 .size(TEXT_BODY)
