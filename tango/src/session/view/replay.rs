@@ -140,33 +140,62 @@ fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<
                 ..Default::default()
             },
         );
+        // The coloured dot and the seat, a small dot, the name.
+        let small = container(iced::widget::Space::new().width(Length::Fixed(3.0)).height(Length::Fixed(3.0))).style(
+            |theme: &iced::Theme| iced::widget::container::Style {
+                background: Some(iced::Background::Color(widgets::muted_color(theme))),
+                border: iced::Border {
+                    radius: 999.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
         let who = row![
-            text(format!("P{}", i + 1)).size(TEXT_CAPTION).font(iced::Font::MONOSPACE),
             dot,
+            text(format!("P{}", i + 1)).size(TEXT_CAPTION).font(iced::Font::MONOSPACE),
+            small,
             text(name(i)).size(TEXT_CAPTION),
         ]
         .spacing(4)
         .align_y(Alignment::Center)
         .width(Length::Fixed(110.0));
         let input: Element<'a, Message> = if live.unlocked(i) {
+            // Unlocked: say so, and a way to lock it again.
             row![
                 Icon::LockOpen.widget().size(TEXT_CAPTION).style(widgets::success_text_style),
                 text(t!(lang, "session-spectate-unlock-done")).size(TEXT_CAPTION).style(widgets::success_text_style),
+                iced::widget::space::horizontal(),
+                button(
+                    row![Icon::Lock.widget().size(TEXT_CAPTION), text(t!(lang, "session-spectate-lock")).size(TEXT_CAPTION)]
+                        .spacing(4)
+                        .align_y(Alignment::Center),
+                )
+                .padding([4.0, 8.0])
+                .style(widgets::neutral)
+                .on_press(Message::LockPlayer(i)),
             ]
             .spacing(4)
             .align_y(Alignment::Center)
+            .width(Fill)
             .into()
         } else {
-            iced::widget::text_input(&t!(lang, "session-spectate-unlock-field"), &live.unlock_text[i])
-                .size(TEXT_CAPTION)
+            sweeten::widget::text_input(&t!(lang, "session-spectate-unlock-field"), &live.unlock_text[i])
+                .size(TEXT_BODY)
+                .padding([6.0, 10.0])
                 .width(Fill)
+                .style(widgets::chunky_text_input)
                 .on_input(move |s| Message::UnlockText(i, s))
                 .on_submit(Message::UnlockSubmit)
                 .into()
         };
         row![who, input].spacing(8).align_y(Alignment::Center).into()
     };
-    let unlock = button(text(t!(lang, "session-spectate-unlock-ok")).size(TEXT_BODY))
+    let unlock = button(
+        row![Icon::LockOpen.widget().size(TEXT_BODY), text(t!(lang, "session-spectate-unlock-ok")).size(TEXT_BODY)]
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
         .padding([6.0, 12.0])
         .style(widgets::neutral)
         .on_press_maybe((!(live.unlocked(0) && live.unlocked(1))).then_some(Message::UnlockSubmit));

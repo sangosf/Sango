@@ -95,6 +95,11 @@ impl LiveWatch {
         self._watch.unlock(passwords);
     }
 
+    /// Hide what `player` keeps from spectators again.
+    pub fn lock(&self, player: usize) {
+        self._watch.lock(player);
+    }
+
     /// Whether this viewer has `player`'s password (sees what they keep
     /// from spectators).
     pub fn unlocked(&self, player: usize) -> bool {

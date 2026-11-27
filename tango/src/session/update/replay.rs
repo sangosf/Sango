@@ -31,6 +31,8 @@ pub enum Message {
     UnlockText(usize, String),
     /// Give the passwords typed to the relay.
     UnlockSubmit,
+    /// Hide what a player keeps from spectators again (0 = P1).
+    LockPlayer(usize),
     /// Move the playhead by a signed number of recorded frames. Keyboard
     /// frame-step and skip shortcuts both use this transport command.
     SeekRelative(i32),
@@ -385,6 +387,17 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         Message::ToggleUnlock => {
             if let Some(live) = state.live.as_mut() {
                 live.unlock_open = !live.unlock_open;
+                // Closed, it forgets what was typed and how it went.
+                if !live.unlock_open {
+                    live.unlock_text = Default::default();
+                    live.status.clear_unlock();
+                }
+            }
+        }
+        Message::LockPlayer(player) => {
+            if let Some(live) = state.live.as_mut() {
+                live.lock(player);
+                live.unlock_text[player.min(1)].clear();
             }
         }
         Message::UnlockText(player, text) => {

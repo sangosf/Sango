@@ -103,6 +103,15 @@ impl WatchStatus {
         *self.unlock.lock().unwrap()
     }
 
+    /// Forget how the last passwords went (the UI shows it no more).
+    pub fn clear_unlock(&self) {
+        for s in self.unlock.lock().unwrap().iter_mut() {
+            if *s != UnlockState::Waiting {
+                *s = UnlockState::Idle;
+            }
+        }
+    }
+
     /// Once ended: whether the match ran to its end.
     pub fn completed(&self) -> Option<bool> {
         *self.completed.lock().unwrap()
@@ -161,7 +170,16 @@ pub struct Watch {
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
     fresh: Arc<tokio::sync::Notify>,
-    unlock: tokio::sync::mpsc::UnboundedSender<[String; 2]>,
+    unlock: tokio::sync::mpsc::UnboundedSender<UnlockCommand>,
+}
+
+/// What the viewer asks of its passwords.
+enum UnlockCommand {
+    /// Players' passwords (P1, P2; empty: none) to give the relay.
+    Unlock([String; 2]),
+    /// Hide what a player keeps from spectators again (here only: the
+    /// password is forgotten, not given again on a rejoin).
+    Lock(usize),
 }
 
 impl Drop for Watch {
@@ -211,7 +229,12 @@ impl Watch {
     /// access changes), kept over a rejoin. [`WatchStatus::unlock`] says
     /// how it went.
     pub fn unlock(&self, passwords: [String; 2]) {
-        let _ = self.unlock.send(passwords);
+        let _ = self.unlock.send(UnlockCommand::Unlock(passwords));
+    }
+
+    /// Hide what `player` keeps from spectators again.
+    pub fn lock(&self, player: usize) {
+        let _ = self.unlock.send(UnlockCommand::Lock(player.min(1)));
     }
 
     /// Ask for a snapshot near the live edge (Go live): the latest one if
@@ -270,7 +293,7 @@ async fn run(
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
     fresh: Arc<tokio::sync::Notify>,
-    mut unlocks: tokio::sync::mpsc::UnboundedReceiver<[String; 2]>,
+    mut unlocks: tokio::sync::mpsc::UnboundedReceiver<UnlockCommand>,
 ) {
     status.set(WatchState::Connecting);
     // Passwords given while watching that unlocked their player (P1, P2),
@@ -357,7 +380,7 @@ async fn session(
     have: &mut u32,
     joined_once: &mut bool,
     notices: Notices<'_>,
-    unlocks: &mut tokio::sync::mpsc::UnboundedReceiver<[String; 2]>,
+    unlocks: &mut tokio::sync::mpsc::UnboundedReceiver<UnlockCommand>,
     kept: &mut [String; 2],
 ) -> Outcome {
     let Notices { test_drop, request, fresh } = notices;
@@ -415,8 +438,19 @@ async fn session(
                         }
                     }
                     Some(Which::Unlocked(u)) => {
+                        // Only the players asked about: one locked again
+                        // here stays locked.
+                        let asked: [bool; 2] = match unlocking.as_ref() {
+                            Some(given) => std::array::from_fn(|i| !given[i].is_empty()),
+                            // A rejoin's: the kept passwords' players.
+                            None => std::array::from_fn(|i| !kept[i].is_empty()),
+                        };
                         if let Some(joined) = status.joined.lock().unwrap().as_mut() {
-                            joined.access = u.access.clone();
+                            for i in (0..2).filter(|&i| asked[i]) {
+                                if let (Some(to), Some(from)) = (joined.access.get_mut(i), u.access.get(i)) {
+                                    *to = from.clone();
+                                }
+                            }
                         }
                         if let Some(given) = unlocking.take() {
                             let mut state = status.unlock.lock().unwrap();
@@ -497,7 +531,18 @@ async fn session(
                     _ => {}
                 }
             }
-            Some(passwords) = unlocks.recv() => {
+            Some(command) = unlocks.recv() => {
+                let passwords = match command {
+                    UnlockCommand::Lock(player) => {
+                        kept[player].clear();
+                        if let Some(a) = status.joined.lock().unwrap().as_mut().and_then(|j| j.access.get_mut(player)) {
+                            a.with_password = false;
+                        }
+                        status.unlock.lock().unwrap()[player] = UnlockState::Idle;
+                        continue;
+                    }
+                    UnlockCommand::Unlock(passwords) => passwords,
+                };
                 {
                     let mut state = status.unlock.lock().unwrap();
                     for (i, p) in passwords.iter().enumerate() {
