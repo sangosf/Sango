@@ -691,13 +691,25 @@ pub fn list_result_banner(art: &crate::dataview::rom::HudArt, result: ListResult
     banner_row(art, &parts, &[])
 }
 
+/// A word on the banner's bar between its ends, as the game's banners
+/// (letters and "!").
+fn word_banner(art: &crate::dataview::rom::HudArt, word: &[u8]) -> image::RgbaImage {
+    let mut parts = vec![&art.banner[0], &art.banner[1]];
+    parts.extend(word.iter().map(|&c| if c == b'!' { &art.banner[29] } else { &art.banner[3 + (c - b'A') as usize] }));
+    parts.extend([&art.banner[1], &art.banner[2]]);
+    banner_row(art, &parts, &[])
+}
+
 /// "ERROR" on the banner's bar (72x16), for a match the relay ended
 /// (its limits or errors, its network, its shutdown).
 pub fn list_error_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
-    let mut parts = vec![&art.banner[0], &art.banner[1]];
-    parts.extend(b"ERROR".iter().map(|&c| &art.banner[3 + (c - b'A') as usize]));
-    parts.extend([&art.banner[1], &art.banner[2]]);
-    banner_row(art, &parts, &[])
+    word_banner(art, b"ERROR")
+}
+
+/// "START!" on the banner's bar (80x16; STARTING would be 96, past the
+/// turn banner's 88), for a live match before its first turn.
+pub fn list_start_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
+    word_banner(art, b"START!")
 }
 
 /// "! D/C !" on the banner's bar (88x16, the turn banner's width), for

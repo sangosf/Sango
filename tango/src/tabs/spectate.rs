@@ -301,6 +301,8 @@ enum HudPicture {
     /// Under an ended match's player's HP box: 0 "LOST", 1 "WON!", 2
     /// "WON?" (the other player disconnected), 3 "D/C" (this one did).
     Result(u8),
+    /// A live match before its first turn: "START!".
+    Start,
     /// A match the relay ended: "ERROR".
     Error,
     /// An ended match that ended by a disconnect: "! D/C !".
@@ -404,6 +406,7 @@ impl State {
                     HudPicture::Result(kind) => hud.result(kind),
                     HudPicture::Disconnect => hud.disconnect(),
                     HudPicture::Error => hud.error(),
+                    HudPicture::Start => hud.start(),
                 };
                 iced::widget::image::Handle::from_rgba(w, h, px)
             });
@@ -788,6 +791,8 @@ const NOISE_PIXELS: (u32, u32) = (48, 17);
 const TURN_PIXELS: (u32, u32) = (88, 16);
 /// The game's "DRAW!" banner's width ([`HudPicture::Draw`]).
 const DRAW_WIDTH: u32 = 72;
+/// "START!"'s width ([`HudPicture::Start`]).
+const START_WIDTH: u32 = 80;
 /// "ERROR"'s width ([`HudPicture::Error`]).
 const ERROR_WIDTH: u32 = 72;
 /// "! D/C !"'s width ([`HudPicture::Disconnect`]).
@@ -800,6 +805,7 @@ fn banner_pixels(key: Option<HudPicture>) -> (u32, u32) {
         Some(HudPicture::Draw) => DRAW_WIDTH,
         Some(HudPicture::Disconnect) => DISCONNECT_WIDTH,
         Some(HudPicture::Error) => ERROR_WIDTH,
+        Some(HudPicture::Start) => START_WIDTH,
         _ => TURN_PIXELS.0,
     };
     (width, TURN_PIXELS.1)
@@ -820,7 +826,9 @@ fn result_kind(e: &ListEntry, i: usize) -> Option<u8> {
 /// ended one's final score, or DRAW! (none without a score).
 fn top_banner(e: &ListEntry) -> Option<HudPicture> {
     if e.m.ended_at_ms == 0 {
-        return (e.m.turn > 0).then_some(HudPicture::Turn(e.m.turn));
+        // Before the first turn (or from an older Sango, no turn sent):
+        // START!.
+        return Some(if e.m.turn > 0 { HudPicture::Turn(e.m.turn) } else { HudPicture::Start });
     }
     if e.m.error {
         return Some(HudPicture::Error);
