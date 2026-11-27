@@ -685,6 +685,7 @@ impl State {
             (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
             (item::CUSTOM_DONE, t!(lang, "spectate-show-custom-done")),
             (item::HAND_WHEN_DONE, t!(lang, "spectate-show-hand-when-done")),
+            (item::INPUTS_IN_CUSTOM, t!(lang, "spectate-show-inputs-in-custom")),
             (item::HAND, t!(lang, "spectate-show-hand-cards")),
             (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
             (item::CARD_CLASS, t!(lang, "spectate-show-card-class")),
@@ -696,8 +697,10 @@ impl State {
         for (bit, label) in toggles {
             let on = shown & bit != 0;
             // Done with the Custom Screen always shows while the Custom
-            // Screen does, or the cards when done.
-            let forced = bit == item::CUSTOM_DONE && shown & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0;
+            // Screen does, or the cards when done; the inputs on it while
+            // the Custom Screen does.
+            let forced = (bit == item::CUSTOM_DONE && shown & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0)
+                || (bit == item::INPUTS_IN_CUSTOM && shown & item::CUSTOM_SCREEN != 0);
             let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
             if !forced {
                 cb = cb.on_toggle(move |v| Message::SetShown(bit, v));

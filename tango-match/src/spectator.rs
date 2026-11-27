@@ -31,8 +31,13 @@ pub const NOISE_NUMBER: u32 = 1 << 7;
 /// The card bar (cards, count, class) once the player is done with the
 /// Custom Screen, until it closes: it shows the cards just picked.
 pub const HAND_WHEN_DONE: u32 = 1 << 8;
+/// The player's pad and touch in the viewer's input display while their
+/// Custom Screen is open (hidden, they stay as they were when it
+/// opened): button presses there tell the cards picked. Always shown
+/// while the Custom Screen is.
+pub const INPUTS_IN_CUSTOM: u32 = 1 << 9;
 /// Every item above.
-pub const EVERYTHING: u32 = 0x1ff;
+pub const EVERYTHING: u32 = 0x3ff;
 
 /// Per player (P1, P2): which of the items above a viewer is shown.
 /// Shared with the game's support on the viewer's pair, which reads it
@@ -90,11 +95,16 @@ impl Hiding {
 }
 
 /// The rules between items: the Custom Screen shown, or the cards when
-/// done with it, show when its player is done with it too.
+/// done with it, show when its player is done with it too; the Custom
+/// Screen shown shows the inputs on it too (so an older Sango's "show
+/// everything", without the inputs' bit, shows them).
 pub fn normalize(shown: u32) -> u32 {
     let mut s = shown & EVERYTHING;
     if s & (CUSTOM_SCREEN | HAND_WHEN_DONE) != 0 {
         s |= CUSTOM_DONE;
+    }
+    if s & CUSTOM_SCREEN != 0 {
+        s |= INPUTS_IN_CUSTOM;
     }
     s
 }

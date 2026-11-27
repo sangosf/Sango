@@ -30,9 +30,9 @@ pub fn preset_shown(preset: tango_net_protocol::control::SpectatorPreset) -> u32
     use tango_net_protocol::control::SpectatorPreset as P;
     match preset {
         P::ShowNothing => 0,
-        // Everything but the Custom Screen itself and the cards picked
-        // in it (shown once done with it).
-        P::ShowHand => s::EVERYTHING & !s::CUSTOM_SCREEN & !s::HAND_WHEN_DONE,
+        // Everything but the Custom Screen itself, the cards picked in
+        // it (shown once done with it) and the presses that pick them.
+        P::ShowHand => s::EVERYTHING & !s::CUSTOM_SCREEN & !s::HAND_WHEN_DONE & !s::INPUTS_IN_CUSTOM,
         P::ShowEverything => s::EVERYTHING,
     }
 }

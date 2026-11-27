@@ -71,6 +71,9 @@ pub struct ReplaySession {
     /// The selected transport rate plus the custom-screen override that
     /// derives the effective drive/audio rate from it.
     speed: Arc<SpeedControl>,
+    /// A live match's viewer: what each player keeps from spectators
+    /// (here, their inputs while their Custom Screen is open).
+    hiding: Option<Arc<tango_match::spectator::Hiding>>,
     /// The host's display renderer for the shown seat
     /// ([`DisplayRenderer::to_bits`](tango_match::DisplayRenderer::to_bits)),
     /// applied by the drive loop on its next tick.
@@ -204,7 +207,7 @@ impl ReplaySession {
         let mut engine = EngineReplay::with_rows(games, roms, &replay, live)?;
         // A live match's viewer hides what each player keeps from
         // spectators (display and sound only, on this pair alone).
-        engine.config.hiding = hiding;
+        engine.config.hiding = hiding.clone();
         let local_player = engine.config.local_player;
         let total_ticks = engine.total_ticks();
 
@@ -346,6 +349,7 @@ impl ReplaySession {
             surfaces,
             swap_perspective,
             speed,
+            hiding,
             display_renderer,
             perspective: perspective.clone(),
             engine: Engine {
@@ -552,15 +556,26 @@ impl ReplaySession {
     /// animation), this holds the round's last pair.
     pub fn input_at(&self, tick: u32) -> (u16, u16) {
         let local = self.input_display.local_player;
-        tick.checked_sub(1)
-            .and_then(|i| self.input_display.inputs.get(i as usize))
-            .map(|row| {
-                (
-                    (row[local].keys & tango_match::keys::MASK) as u16,
-                    (row[1 - local].keys & tango_match::keys::MASK) as u16,
-                )
-            })
-            .unwrap_or((0, 0))
+        let keys = |player: usize| {
+            self.row_at(player, tick)
+                .map(|row| (row[player].keys & tango_match::keys::MASK) as u16)
+                .unwrap_or(0)
+        };
+        (keys(local), keys(1 - local))
+    }
+
+    /// The input row `player`'s pad shows at `tick`: for a live match's
+    /// viewer, while that player's Custom Screen is open and they keep
+    /// their inputs there from spectators, the row it opened at (their
+    /// presses there tell the cards picked).
+    fn row_at(&self, player: usize, tick: u32) -> Option<[tango_match::HostInput; 2]> {
+        use tango_match::spectator::INPUTS_IN_CUSTOM;
+        let hides = self.hiding.as_ref().is_some_and(|h| h.hides(player, INPUTS_IN_CUSTOM));
+        let tick = match self.speed.custom_from(player) {
+            Some(from) if hides && tick > from => from,
+            _ => tick,
+        };
+        tick.checked_sub(1).and_then(|i| self.input_display.inputs.get(i as usize))
     }
 
     /// The recorded (local, remote) touch positions behind the frame
@@ -569,10 +584,8 @@ impl ReplaySession {
     /// touching, and always for a console with no touch screen.
     pub fn touch_at(&self, tick: u32) -> (Option<(u16, u16)>, Option<(u16, u16)>) {
         let local = self.input_display.local_player;
-        tick.checked_sub(1)
-            .and_then(|i| self.input_display.inputs.get(i as usize))
-            .map(|row| (row[local].touch, row[1 - local].touch))
-            .unwrap_or((None, None))
+        let touch = |player: usize| self.row_at(player, tick).and_then(|row| row[player].touch);
+        (touch(local), touch(1 - local))
     }
 
     /// (local, remote) nicknames from the replay metadata — the

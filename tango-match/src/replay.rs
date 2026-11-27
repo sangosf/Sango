@@ -421,25 +421,35 @@ impl Playback {
     /// also lets this reject a stale last sample during result/inter-round
     /// screens, when no current battle observation exists.
     pub fn either_player_in_custom_screen(&mut self) -> bool {
+        self.players_in_custom_screen().iter().any(|&open| open)
+    }
+
+    /// Whose custom screen (P1, P2) was open on the current tick; see
+    /// [`Self::either_player_in_custom_screen`].
+    pub fn players_in_custom_screen(&mut self) -> [bool; 2] {
         let Some(telemetry) = self.telemetry.as_ref() else {
-            return false;
+            return [false; 2];
         };
         let telemetry = telemetry.lock().unwrap();
         let Some((sample_tick, obs)) = telemetry.samples().last() else {
-            return false;
+            return [false; 2];
         };
         let offset = match self.telemetry_cursor_offset {
             Some(offset) => offset,
             None => {
                 let offset = self.cursor.saturating_sub(*sample_tick);
                 if offset > 1 {
-                    return false;
+                    return [false; 2];
                 }
                 self.telemetry_cursor_offset = Some(offset);
                 offset
             }
         };
-        sample_tick.checked_add(offset) == Some(self.cursor) && obs.custom.iter().any(|&open| open)
+        if sample_tick.checked_add(offset) == Some(self.cursor) {
+            obs.custom
+        } else {
+            [false; 2]
+        }
     }
 
     /// Feed the next recorded input pair. Returns false at end-of-stream.
@@ -687,6 +697,11 @@ impl Replay {
     /// screens.
     pub fn either_player_in_custom_screen(&mut self) -> bool {
         self.playback.lock().unwrap().either_player_in_custom_screen()
+    }
+
+    /// Whose custom screen (P1, P2) was open on the current tick.
+    pub fn players_in_custom_screen(&mut self) -> [bool; 2] {
+        self.playback.lock().unwrap().players_in_custom_screen()
     }
 
     /// Advance a pending seek by at most `budget` ticks, planning one

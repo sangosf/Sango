@@ -33,6 +33,9 @@ pub(super) struct SpeedControl {
     /// How many ticks behind a live match's edge playback holds itself;
     /// 0 when it doesn't (a replay, or a viewer looking around).
     live_target: AtomicU32,
+    /// Per player (P1, P2): the tick their Custom Screen opened at, while
+    /// it's open (`u32::MAX` while it isn't).
+    custom_from: [AtomicU32; 2],
 }
 
 struct SpeedState {
@@ -54,7 +57,27 @@ impl SpeedControl {
                 live_trim: 1.0,
             }),
             live_target: AtomicU32::new(0),
+            custom_from: [AtomicU32::new(u32::MAX), AtomicU32::new(u32::MAX)],
         }
+    }
+
+    /// Whose Custom Screen is open at `cursor`: keeps when each opened,
+    /// and engages the custom-screen speedup while either is.
+    pub(super) fn set_custom_screens(&self, open: [bool; 2], cursor: u32) {
+        for (from, open) in self.custom_from.iter().zip(open) {
+            if !open {
+                from.store(u32::MAX, Ordering::Relaxed);
+            } else if from.load(Ordering::Relaxed) == u32::MAX {
+                from.store(cursor, Ordering::Relaxed);
+            }
+        }
+        self.set_custom_screen_active(open.iter().any(|&o| o));
+    }
+
+    /// The tick `player`'s open Custom Screen opened at, if it's open.
+    pub(super) fn custom_from(&self, player: usize) -> Option<u32> {
+        let from = self.custom_from[player.min(1)].load(Ordering::Relaxed);
+        (from != u32::MAX).then_some(from)
     }
 
     /// Hold playback `ticks` behind a live match's edge (0: don't).
