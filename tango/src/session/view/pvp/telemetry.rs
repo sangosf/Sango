@@ -527,10 +527,18 @@ fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Elem
             },
             ..Default::default()
         });
+        // Never wrapped: the lanes beside give way (their charts shrink)
+        // rather than the legend folding onto two lines.
         row![
             dot,
-            text(seat).size(TEXT_CAPTION).font(iced::Font::MONOSPACE),
-            text(name).size(TEXT_CAPTION).style(widgets::muted_text_style),
+            text(seat)
+                .size(TEXT_CAPTION)
+                .font(iced::Font::MONOSPACE)
+                .wrapping(iced::advanced::text::Wrapping::None),
+            text(name)
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style)
+                .wrapping(iced::advanced::text::Wrapping::None),
         ]
         .spacing(4)
         .align_y(Alignment::Center)
@@ -667,9 +675,14 @@ pub(super) fn telemetry_panel<'a>(
         .and_then(|p| p.spectate.as_ref())
         .and_then(|s| s.status.as_deref())
         .map(|s| spectate_chip(lang, s));
-    let bar = row![players_header(lang, pvp)]
+    // The legend, a divider and the lanes, spaced and centred as the
+    // row around them (unspaced and top-aligned, the legend sat high
+    // against the divider).
+    let bar = row![container(players_header(lang, pvp)).width(Length::Shrink)]
         .push(status_divider())
-        .push(telemetry_content(lang, &state.metric_history, spectate));
+        .push(telemetry_content(lang, &state.metric_history, spectate))
+        .spacing(8)
+        .align_y(Alignment::Center);
     let bar = row![
         bar,
         status_divider(),
