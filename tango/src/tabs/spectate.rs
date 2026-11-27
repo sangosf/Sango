@@ -856,13 +856,20 @@ const CARD_WIDTH: f32 = 280.0;
 /// A list box's width: [`CARD_WIDTH`], or wider when the game's pictures
 /// are drawn 2x (175% UI zoom and up) and the players wouldn't fit
 /// beside VS (the row would squeeze a portrait smaller).
+/// The room between the players: the widest banner it may show while
+/// live (the turn banner) or this one, whichever is wider, so the
+/// players don't move when START! turns into TURN 1.
+fn middle_width(banner: (u32, u32)) -> f32 {
+    game_pixels(TURN_PIXELS).0.max(game_pixels(banner).0).max(VS_SIZE * 1.4)
+}
+
 fn card_width(banner: (u32, u32)) -> f32 {
     let (hp, _) = game_pixels(HP_PIXELS);
     let (portrait, _) = portrait_size();
     // Each side: HP and Noise, 4, the portrait, and some air.
     let side = hp + 4.0 + portrait + 8.0;
     // Between them the turn banner, VS under it.
-    let vs = game_pixels(TURN_PIXELS).0.max(game_pixels(banner).0).max(VS_SIZE * 1.4);
+    let vs = middle_width(banner);
     // The box's padding (12 a side) and the row's spacing (8 twice).
     (24.0 + 16.0 + vs + 2.0 * side).max(CARD_WIDTH)
 }
@@ -1018,6 +1025,7 @@ fn list_row<'a>(
         iced::widget::Space::new().height(vs_top),
         text("VS").size(VS_SIZE).line_height(VS_LINE),
     ]
+    .width(middle_width(banner_pixels(banner_key)))
     .align_x(Alignment::Center);
     // An ended match's score is its banner, but a disconnect's banner
     // says that: its score stays here.
