@@ -107,7 +107,112 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     if let Some(o) = live_status_overlay(lang, r, state) {
         stacked = stacked.push(o);
     }
+    if let Some(o) = unlock_overlay(lang, state) {
+        stacked = stacked.push(o.map(SessionMessage::Replay));
+    }
     finish_session_stack(lang, state, stacked)
+}
+
+/// Watching a live match: the unlock details card under the corner
+/// buttons, as the players' spectate link and password card. A password
+/// per player, one Unlock for both, and how each went.
+fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<Element<'a, Message>> {
+    use tango_spectate::watch::UnlockState;
+    let live = state.live.as_ref().filter(|l| l.unlock_open)?;
+    let joined = live.status.joined();
+    let name = |i: usize| -> String {
+        joined
+            .as_ref()
+            .and_then(|j| j.info.players.get(i))
+            .map(|p| p.name.clone())
+            .unwrap_or_default()
+    };
+    let results = live.status.unlock();
+    let player = |i: usize| -> Element<'a, Message> {
+        let accent = if i == 0 { widgets::FIELD_RED } else { widgets::FIELD_BLUE };
+        let dot = container(iced::widget::Space::new().width(Length::Fixed(8.0)).height(Length::Fixed(8.0))).style(
+            move |_: &iced::Theme| iced::widget::container::Style {
+                background: Some(iced::Background::Color(accent)),
+                border: iced::Border {
+                    radius: 999.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+        let who = row![
+            text(format!("P{}", i + 1)).size(TEXT_CAPTION).font(iced::Font::MONOSPACE),
+            dot,
+            text(name(i)).size(TEXT_CAPTION),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .width(Length::Fixed(110.0));
+        let input: Element<'a, Message> = if live.unlocked(i) {
+            row![
+                Icon::LockOpen.widget().size(TEXT_CAPTION).style(widgets::success_text_style),
+                text(t!(lang, "session-spectate-unlock-done")).size(TEXT_CAPTION).style(widgets::success_text_style),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
+        } else {
+            iced::widget::text_input(&t!(lang, "session-spectate-unlock-field"), &live.unlock_text[i])
+                .size(TEXT_CAPTION)
+                .width(Fill)
+                .on_input(move |s| Message::UnlockText(i, s))
+                .on_submit(Message::UnlockSubmit)
+                .into()
+        };
+        row![who, input].spacing(8).align_y(Alignment::Center).into()
+    };
+    let unlock = button(text(t!(lang, "session-spectate-unlock-ok")).size(TEXT_BODY))
+        .padding([6.0, 12.0])
+        .style(widgets::neutral)
+        .on_press_maybe((!(live.unlocked(0) && live.unlocked(1))).then_some(Message::UnlockSubmit));
+    // How each went.
+    let mut notes = column![].spacing(2);
+    for (i, result) in results.into_iter().enumerate() {
+        let line = match result {
+            UnlockState::Unlocked => Some((t!(lang, "session-spectate-unlock-success", name = name(i)), widgets::success_text_style as fn(&iced::Theme) -> iced::widget::text::Style)),
+            UnlockState::Wrong => Some((t!(lang, "session-spectate-unlock-wrong", name = name(i)), widgets::danger_text_style as _)),
+            UnlockState::Waiting => Some((t!(lang, "session-spectate-unlock-checking"), widgets::muted_text_style as _)),
+            UnlockState::TooSoon => Some((t!(lang, "session-spectate-unlock-too-soon"), widgets::muted_text_style as _)),
+            UnlockState::Idle => None,
+        };
+        if let Some((line, style)) = line {
+            notes = notes.push(text(line).size(TEXT_CAPTION).style(style));
+        }
+    }
+    let body = column![
+        row![
+            Icon::Lock.widget().size(TEXT_BODY),
+            text(t!(lang, "session-spectate-unlock-title")).size(TEXT_BODY),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+        text(t!(lang, "session-spectate-unlock-tip")).size(TEXT_CAPTION).style(widgets::muted_text_style),
+        row![column![player(0), player(1)].spacing(6).width(Fill), unlock]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        notes,
+    ]
+    .spacing(8)
+    .width(Length::Fixed(380.0));
+    let panel = container(body).padding(14).style(super::pvp::build_warning_plate);
+    Some(
+        container(panel)
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Top)
+            .padding(iced::Padding {
+                top: 56.0,
+                right: 12.0,
+                ..Default::default()
+            })
+            .into(),
+    )
 }
 
 /// Spectating a live match: a line at the top saying what the match is

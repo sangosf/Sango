@@ -53,20 +53,23 @@ pub struct WatchStatus {
     joined: Mutex<Option<Joined>>,
     error: Mutex<Option<String>>,
     completed: Mutex<Option<bool>>,
-    unlock: Mutex<UnlockState>,
+    unlock: Mutex<[UnlockState; 2]>,
 }
 
-/// A password given while watching ([`Watch::unlock`]), as it stands.
+/// A player's password given while watching ([`Watch::unlock`]), as it
+/// stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum UnlockState {
     #[default]
     Idle,
     /// Sent; the relay hasn't answered.
     Waiting,
-    /// It matched a player's: what they keep from spectators shows.
+    /// It matched: what that player keeps from spectators shows.
     Unlocked,
-    /// It matched neither player's (or came too soon after the last).
+    /// It didn't match that player's.
     Wrong,
+    /// Too soon after the last (or too many): not checked.
+    TooSoon,
 }
 
 impl WatchStatus {
@@ -94,8 +97,9 @@ impl WatchStatus {
         self.error.lock().unwrap().clone()
     }
 
-    /// The last password given while watching, as it stands.
-    pub fn unlock(&self) -> UnlockState {
+    /// Each player's (P1, P2) last password given while watching, as it
+    /// stands.
+    pub fn unlock(&self) -> [UnlockState; 2] {
         *self.unlock.lock().unwrap()
     }
 
@@ -157,7 +161,7 @@ pub struct Watch {
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
     fresh: Arc<tokio::sync::Notify>,
-    unlock: tokio::sync::mpsc::UnboundedSender<String>,
+    unlock: tokio::sync::mpsc::UnboundedSender<[String; 2]>,
 }
 
 impl Drop for Watch {
@@ -202,11 +206,12 @@ impl Watch {
         )
     }
 
-    /// A player's password, given while watching: what that player keeps
-    /// from spectators shows ([`WatchStatus::joined`]'s access changes),
-    /// kept over a rejoin. [`WatchStatus::unlock`] says how it went.
-    pub fn unlock(&self, password: String) {
-        let _ = self.unlock.send(password);
+    /// Players' passwords (P1, P2; empty: none), given while watching:
+    /// what each keeps from spectators shows ([`WatchStatus::joined`]'s
+    /// access changes), kept over a rejoin. [`WatchStatus::unlock`] says
+    /// how it went.
+    pub fn unlock(&self, passwords: [String; 2]) {
+        let _ = self.unlock.send(passwords);
     }
 
     /// Ask for a snapshot near the live edge (Go live): the latest one if
@@ -265,12 +270,12 @@ async fn run(
     test_drop: Arc<tokio::sync::Notify>,
     request: Arc<tokio::sync::Notify>,
     fresh: Arc<tokio::sync::Notify>,
-    mut unlocks: tokio::sync::mpsc::UnboundedReceiver<String>,
+    mut unlocks: tokio::sync::mpsc::UnboundedReceiver<[String; 2]>,
 ) {
     status.set(WatchState::Connecting);
-    // Passwords given while watching that unlocked a player, given again
-    // on a rejoin.
-    let mut kept: Vec<String> = Vec::new();
+    // Passwords given while watching that unlocked their player (P1, P2),
+    // given again on a rejoin.
+    let mut kept: [String; 2] = Default::default();
     // Ticks handed on so far; a rejoin replays the match from its start
     // and skips these.
     let mut have: u32 = 0;
@@ -316,18 +321,16 @@ struct Notices<'a> {
     fresh: &'a tokio::sync::Notify,
 }
 
-/// Join with the password given at the start, or else the first one
-/// given while watching; the rest are given again once joined (a viewer
-/// can hold at most both players').
-async fn connect(config: &Config, kept: &[String]) -> Result<Socket, String> {
+/// Join with the password given at the start, then give again those
+/// given while watching that unlocked their player.
+async fn connect(config: &Config, kept: &[String; 2]) -> Result<Socket, String> {
     let url = format!("{}/spectate/watch", config.endpoint.trim_end_matches('/'));
     let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url))
         .await
         .map_err(|_| "timed out connecting".to_string())?
         .map_err(|e| format!("connect: {e}"))?;
-    let password = if config.password.is_empty() { kept.first().cloned().unwrap_or_default() } else { config.password.clone() };
     ws.send(encode(proto::to_server::Which::Join(proto::to_server::Join {
-        password: password.clone(),
+        password: config.password.clone(),
         // No snapshots yet: every tick from the start.
         from_start: true,
         match_id: config.match_id.clone(),
@@ -335,10 +338,13 @@ async fn connect(config: &Config, kept: &[String]) -> Result<Socket, String> {
     })))
     .await
     .map_err(|e| format!("send: {e}"))?;
-    for other in kept.iter().filter(|p| **p != password) {
-        ws.send(encode(proto::to_server::Which::Unlock(proto::to_server::Unlock { password: other.clone() })))
-            .await
-            .map_err(|e| format!("send: {e}"))?;
+    if kept.iter().any(|p| !p.is_empty()) {
+        ws.send(encode(proto::to_server::Which::Unlock(proto::to_server::Unlock {
+            password: String::new(),
+            passwords: kept.to_vec(),
+        })))
+        .await
+        .map_err(|e| format!("send: {e}"))?;
     }
     Ok(ws)
 }
@@ -351,12 +357,12 @@ async fn session(
     have: &mut u32,
     joined_once: &mut bool,
     notices: Notices<'_>,
-    unlocks: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
-    kept: &mut Vec<String>,
+    unlocks: &mut tokio::sync::mpsc::UnboundedReceiver<[String; 2]>,
+    kept: &mut [String; 2],
 ) -> Outcome {
     let Notices { test_drop, request, fresh } = notices;
-    // The password sent and not yet answered.
-    let mut unlocking: Option<String> = None;
+    // The passwords sent and not yet answered.
+    let mut unlocking: Option<[String; 2]> = None;
     use proto::from_server::Which;
     // A fresh join sends the match from its first tick: decode it all
     // again, hand on only what is new.
@@ -410,13 +416,21 @@ async fn session(
                     }
                     Some(Which::Unlocked(u)) => {
                         if let Some(joined) = status.joined.lock().unwrap().as_mut() {
-                            joined.access = u.access;
+                            joined.access = u.access.clone();
                         }
-                        if let Some(password) = unlocking.take() {
-                            if !u.wrong && !kept.contains(&password) {
-                                kept.push(password);
+                        if let Some(given) = unlocking.take() {
+                            let mut state = status.unlock.lock().unwrap();
+                            for (i, password) in given.into_iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+                                let unlocked = u.access.get(i).is_some_and(|a| a.with_password);
+                                state[i] = if u.too_soon {
+                                    UnlockState::TooSoon
+                                } else if u.wrong_for.get(i).copied().unwrap_or(false) || !unlocked {
+                                    UnlockState::Wrong
+                                } else {
+                                    kept[i] = password;
+                                    UnlockState::Unlocked
+                                };
                             }
-                            *status.unlock.lock().unwrap() = if u.wrong { UnlockState::Wrong } else { UnlockState::Unlocked };
                         }
                     }
                     Some(Which::SnapshotAvailable(a)) => sink.snapshot_available(a.frame),
@@ -483,15 +497,25 @@ async fn session(
                     _ => {}
                 }
             }
-            Some(password) = unlocks.recv() => {
-                *status.unlock.lock().unwrap() = UnlockState::Waiting;
+            Some(passwords) = unlocks.recv() => {
+                {
+                    let mut state = status.unlock.lock().unwrap();
+                    for (i, p) in passwords.iter().enumerate() {
+                        if !p.is_empty() {
+                            state[i] = UnlockState::Waiting;
+                        }
+                    }
+                }
                 if let Err(e) = ws
-                    .send(encode(proto::to_server::Which::Unlock(proto::to_server::Unlock { password: password.clone() })))
+                    .send(encode(proto::to_server::Which::Unlock(proto::to_server::Unlock {
+                        password: String::new(),
+                        passwords: passwords.to_vec(),
+                    })))
                     .await
                 {
                     return Outcome::Lost(format!("send: {e}"));
                 }
-                unlocking = Some(password);
+                unlocking = Some(passwords);
             }
             _ = request.notified() => {
                 if let Err(e) = ws

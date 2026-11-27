@@ -641,19 +641,25 @@ class Room {
     }));
   }
 
-  /// A watching viewer's password: unlock that player's screens.
-  unlock(ws, password) {
+  /// A watching viewer's passwords: either player's (`password`), or
+  /// per player (`passwords`, P1 then P2). Unlock what they match.
+  unlock(ws, unlock) {
     const st = ws.state;
     const now = Date.now();
     st.unlocks = (st.unlocks ?? 0) + 1;
+    const had = st.withPassword ?? [false, false];
     if (st.unlocks > 20 || now - (st.unlockedAt ?? 0) < 1000) {
       st.unlockedAt = now;
-      return send(ws, encode({ unlocked: { access: this.access(st.withPassword ?? [false, false]), wrong: true } }));
+      return send(ws, encode({ unlocked: { access: this.access(had), wrong: true, wrongFor: [false, false], tooSoon: true } }));
     }
     st.unlockedAt = now;
-    const matched = this.passwordOf(password ?? "");
-    st.withPassword = (st.withPassword ?? [false, false]).map((had, i) => had || matched[i]);
-    send(ws, encode({ unlocked: { access: this.access(st.withPassword), wrong: !matched.some((m) => m) } }));
+    const any = this.passwordOf(unlock.password ?? "");
+    const given = [0, 1].map((i) => unlock.passwords?.[i] ?? "");
+    const each = given.map((p, i) => p !== "" && this.passwordOf(p)[i]);
+    const wrongFor = given.map((p, i) => p !== "" && !each[i]);
+    st.withPassword = had.map((h, i) => h || any[i] || each[i]);
+    const wrong = (unlock.password ?? "") !== "" && !any.some((m) => m);
+    send(ws, encode({ unlocked: { access: this.access(st.withPassword), wrong, wrongFor } }));
   }
 
   join(ws, join) {
@@ -821,7 +827,7 @@ function viewerMessage(ws, data) {
     if (msg.which === "requestSnapshot") {
       return msg.requestSnapshot.fresh ? room.requestFresh(ws) : room.requestSnapshot(ws);
     }
-    if (msg.which === "unlock") return room.unlock(ws, msg.unlock.password);
+    if (msg.which === "unlock") return room.unlock(ws, msg.unlock);
     return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
   }
   if (msg.which !== "join") return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);

@@ -25,12 +25,11 @@ pub enum Message {
     TogglePlay,
     /// Watching a live match: put its spectate link on the clipboard.
     CopyWatchLink,
-    /// Watching a live match: open (or close) the password field for a
-    /// player (0 = P1).
-    UnlockOpen(usize),
-    /// What's typed in it.
-    UnlockText(String),
-    /// Give it to the relay.
+    /// Watching a live match: open or close the unlock details card.
+    ToggleUnlock,
+    /// What's typed for a player's password (0 = P1).
+    UnlockText(usize, String),
+    /// Give the passwords typed to the relay.
     UnlockSubmit,
     /// Move the playhead by a signed number of recorded frames. Keyboard
     /// frame-step and skip shortcuts both use this transport command.
@@ -383,22 +382,24 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         return None;
     }
     match msg {
-        Message::UnlockOpen(player) => {
+        Message::ToggleUnlock => {
             if let Some(live) = state.live.as_mut() {
-                live.unlock_for = if live.unlock_for == Some(player) { None } else { Some(player) };
-                live.unlock_text.clear();
+                live.unlock_open = !live.unlock_open;
             }
         }
-        Message::UnlockText(text) => {
+        Message::UnlockText(player, text) => {
             if let Some(live) = state.live.as_mut() {
-                live.unlock_text = text;
+                live.unlock_text[player.min(1)] = text;
             }
         }
         Message::UnlockSubmit => {
             if let Some(live) = state.live.as_mut() {
-                let password = live.unlock_text.trim().to_string();
-                if !password.is_empty() {
-                    live.unlock(password);
+                // Only the players not unlocked yet.
+                let passwords: [String; 2] = std::array::from_fn(|i| {
+                    if live.unlocked(i) { String::new() } else { live.unlock_text[i].trim().to_string() }
+                });
+                if passwords.iter().any(|p| !p.is_empty()) {
+                    live.unlock(passwords);
                 }
             }
         }

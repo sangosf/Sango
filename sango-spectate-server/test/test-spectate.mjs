@@ -843,7 +843,15 @@ async function unlockWhileWatching() {
   check(!got?.wrong && got?.access?.[1]?.withPassword === true && !got?.access?.[0]?.withPassword, "P2's password unlocks P2's screens");
   v.send({ unlock: { password: pass } });
   got = (await v.until("unlocked", 2000)).msg?.unlocked;
-  check(got?.wrong === true && got?.access?.[1]?.withPassword === true, "again within a second: refused, what was unlocked stays");
+  check(got?.tooSoon === true && got?.access?.[1]?.withPassword === true, "again within a second: refused, what was unlocked stays");
+  await sleep(1100);
+  v.send({ unlock: { passwords: ["wrong-for-p1", "p2-secret"] } });
+  got = (await v.until("unlocked", 2000)).msg?.unlocked;
+  check(got?.wrongFor?.[0] === true && !got?.wrongFor?.[1] && got?.access?.[1]?.withPassword === true, "per player: P1's wrong one is named, P2's right one unlocks");
+  await sleep(1100);
+  v.send({ unlock: { passwords: ["p2-secret", ""] } });
+  got = (await v.until("unlocked", 2000)).msg?.unlocked;
+  check(got?.wrongFor?.[0] === true && !got?.access?.[0]?.withPassword, "a player's password given for the other unlocks nothing");
   v.close();
   h.close();
 }

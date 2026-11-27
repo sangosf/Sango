@@ -178,68 +178,21 @@ pub(super) fn corner_commands_overlay<'a>(
         ]
         .spacing(6)
     });
-    // Watching a live match: each player's password (what they keep
-    // from spectators), and its spectate link, to pass on.
+    // Watching a live match: unlock details with the players'
+    // passwords, and the spectate link, to pass on.
     use super::super::update::replay::Message as R;
     let watching = state.live.as_ref().map(|live| {
-        let lock = |player: usize| -> Element<'a, Message> {
-            let unlocked = live.unlocked(player);
-            let label = if unlocked {
-                t!(lang, "session-spectate-unlocked", player = player + 1)
-            } else {
-                t!(lang, "session-spectate-unlock", player = player + 1)
-            };
-            let btn = button(
-                row![
-                    if unlocked { Icon::LockOpen } else { Icon::Lock }.widget().size(14.0),
-                    text(format!("P{}", player + 1)).size(TEXT_CAPTION),
-                ]
-                .spacing(4)
-                .align_y(Alignment::Center),
-            )
-            .padding([6.0, 8.0])
-            .style(telemetry_plate_button);
-            let btn = if unlocked { btn } else { btn.on_press(Message::Replay(R::UnlockOpen(player))) };
-            iced::widget::tooltip(btn, widgets::tooltip_bubble(label), iced::widget::tooltip::Position::Bottom)
-                .gap(4)
-                .into()
-        };
+        let both = live.unlocked(0) && live.unlocked(1);
         row![
-            lock(0),
-            lock(1),
+            cmd(
+                if both { Icon::LockOpen } else { Icon::Lock },
+                t!(lang, "session-spectate-unlock-title"),
+                Message::Replay(R::ToggleUnlock),
+                telemetry_plate_button,
+            ),
             cmd(Icon::Link, t!(lang, "session-spectate-copy-link"), Message::Replay(R::CopyWatchLink), telemetry_plate_button),
         ]
         .spacing(6)
-    });
-    // The password field, under the buttons, while one is open.
-    let unlock_field = state.live.as_ref().and_then(|live| {
-        let player = live.unlock_for.filter(|&p| !live.unlocked(p))?;
-        use tango_spectate::watch::UnlockState;
-        let note = match live.status.unlock() {
-            UnlockState::Waiting => Some(text(t!(lang, "session-spectate-unlock-checking")).size(TEXT_CAPTION).style(widgets::muted_text_style)),
-            UnlockState::Wrong => Some(text(t!(lang, "session-spectate-unlock-wrong")).size(TEXT_CAPTION).style(widgets::danger_text_style)),
-            _ => None,
-        };
-        let field = iced::widget::text_input(&t!(lang, "session-spectate-unlock", player = player + 1), &live.unlock_text)
-            .secure(true)
-            .size(TEXT_CAPTION)
-            .width(180)
-            .on_input(|s| Message::Replay(R::UnlockText(s)))
-            .on_submit(Message::Replay(R::UnlockSubmit));
-        let ok = button(text(t!(lang, "session-spectate-unlock-ok")).size(TEXT_CAPTION))
-            .padding([6.0, 8.0])
-            .style(telemetry_plate_button)
-            .on_press(Message::Replay(R::UnlockSubmit));
-        Some(
-            container(
-                column![row![field, ok].spacing(6).align_y(Alignment::Center)]
-                    .push_maybe(note)
-                    .spacing(4)
-                    .align_x(Alignment::End),
-            )
-            .padding(8)
-            .style(widgets::pane),
-        )
     });
     let cluster = row![]
         .push_maybe(spectate)
@@ -253,7 +206,6 @@ pub(super) fn corner_commands_overlay<'a>(
         .push(tear_down)
         .spacing(6)
         .align_y(Alignment::Center);
-    let cluster = column![cluster].push_maybe(unlock_field).spacing(6).align_x(Alignment::End);
     let pinned = iced::widget::mouse_area(cluster)
         .on_enter(Message::ControlsHovered(true))
         .on_exit(Message::ControlsHovered(false));

@@ -334,7 +334,7 @@ fn build_warning_violations(warnings: &OpaqueBuildWarnings, lang: &LanguageIdent
     rows.into()
 }
 
-fn build_warning_plate(theme: &iced::Theme) -> iced::widget::container::Style {
+pub(in crate::session::view) fn build_warning_plate(theme: &iced::Theme) -> iced::widget::container::Style {
     let warning = theme.palette().warning;
     let background = widgets::mix(
         theme.palette().background,

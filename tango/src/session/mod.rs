@@ -62,10 +62,9 @@ pub struct LiveWatch {
     /// newest move to light, past [`update::replay::LIVE_LEAVE`] to go
     /// out (kept by the spectating tick).
     pub at_live: bool,
-    /// The password field open under the P1/P2 buttons: for which
-    /// player, and what's typed.
-    pub unlock_for: Option<usize>,
-    pub unlock_text: String,
+    /// The unlock details card open, and what's typed for each player.
+    pub unlock_open: bool,
+    pub unlock_text: [String; 2],
     _watch: tango_spectate::watch::Watch,
 }
 
@@ -80,8 +79,8 @@ impl LiveWatch {
             code,
             caught_up: false,
             at_live: false,
-            unlock_for: None,
-            unlock_text: String::new(),
+            unlock_open: false,
+            unlock_text: Default::default(),
             _watch: watch,
         }
     }
@@ -91,9 +90,9 @@ impl LiveWatch {
         self._watch.request_snapshot();
     }
 
-    /// A player's password, given while watching.
-    pub fn unlock(&self, password: String) {
-        self._watch.unlock(password);
+    /// Players' passwords (P1, P2; empty: none), given while watching.
+    pub fn unlock(&self, passwords: [String; 2]) {
+        self._watch.unlock(passwords);
     }
 
     /// Whether this viewer has `player`'s password (sees what they keep

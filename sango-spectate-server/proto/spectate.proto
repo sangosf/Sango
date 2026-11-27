@@ -233,7 +233,11 @@ message ToServer {
   // player keeps from spectators (an `Unlocked` answers). At most one a
   // second and 20 a connection.
   message Unlock {
+    // Either player's.
     string password = 1;
+    // Per player (P1, P2): a password for that player's screens only
+    // (empty: none given).
+    repeated string passwords = 2;
   }
 
   oneof which {
@@ -293,8 +297,12 @@ message FromServer {
   // each player's screens (P1, P2), with every password it gave so far.
   message Unlocked {
     repeated Access access = 1;
-    // The password matched neither player's.
+    // The password matched neither player's (or came too soon).
     bool wrong = 2;
+    // Per player (P1, P2): a password given for them didn't match.
+    repeated bool wrong_for = 3;
+    // Too soon after the last, or too many: nothing was checked.
+    bool too_soon = 4;
   }
   // To the host, whenever the number of joined viewers changes.
   message Viewers {
