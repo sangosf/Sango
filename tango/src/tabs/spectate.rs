@@ -81,16 +81,27 @@ struct HpRoll {
     max_hp: u32,
     up: u8,
     down: u8,
-    /// The Noise number its player shows (tenths of a percent), and as
-    /// the Noise Gauge draws it this step: jittered upwards (see
-    /// [`HpRoll::jitter`]).
+    /// The Noise number its player shows (tenths of a percent): the last
+    /// reading less the decay since ([`HpRoll::decay`]); and as the Noise
+    /// Gauge draws it this step, jittered upwards ([`HpRoll::jitter`]).
     noise: Option<u32>,
     noise_shown: Option<u32>,
+    /// The last reading's number, its player's Custom Screen open then
+    /// (no decay), and the steps decayed since it changed.
+    noise_read: Option<u32>,
+    custom_screen: bool,
+    noise_ahead: u32,
     /// A hidden number's question marks: which decimal (0 ?, 1 !, 2 ¿),
     /// stepped as the viewer's.
     noise_question: u8,
     ended: bool,
 }
+
+/// How far past a changed reading the list decays a Noise number on its
+/// own: about the longest wait for the next (players send about once a
+/// second when something changed, the list asks every 2 s). Past it, a
+/// pause the list can't see (a time-stop card) costs no more.
+const NOISE_DECAY_AHEAD: u32 = 75;
 
 /// How often a hidden number's question mark decimal changes, a step at
 /// a time: as the viewer's (`NOISE_CHANGE_PERCENT` there).
@@ -110,6 +121,9 @@ impl HpRoll {
             down: 0,
             noise: p.noise,
             noise_shown: p.noise,
+            noise_read: p.noise,
+            custom_screen: p.custom_screen,
+            noise_ahead: 0,
             noise_question: 0,
             ended,
         };
@@ -117,12 +131,33 @@ impl HpRoll {
         roll
     }
 
+    /// A new list: a reading that changed replaces the decayed number;
+    /// the same one again lets the decay run on (to its limit).
     fn set_noise(&mut self, p: &tango_spectate::proto::PlayerLive, ended: bool) {
         self.ended = ended;
-        if self.noise != p.noise {
+        self.custom_screen = p.custom_screen;
+        if self.noise_read != p.noise {
+            self.noise_read = p.noise;
             self.noise = p.noise;
             self.noise_shown = p.noise;
+            self.noise_ahead = 0;
         }
+    }
+
+    /// One battle step of the Noise Gauge's decay (RE notes
+    /// docs/noise_decay.md): above 50.0%, 0.1% (up to 200.0%) or 0.2%
+    /// (above), never below 50.0%; none while the Custom Screen is open
+    /// or the match is over. The game's 10-step hold after a gain isn't
+    /// sent (at most 1% off, under the jitter); a time-stop card can't be
+    /// seen: the next reading puts both right.
+    fn decay(&mut self) {
+        let Some(v) = self.noise else { return };
+        if self.ended || self.custom_screen || v <= 500 || self.noise_ahead >= NOISE_DECAY_AHEAD {
+            return;
+        }
+        self.noise_ahead += 1;
+        let step = if v <= 2000 { 1 } else { 2 };
+        self.noise = Some(v - step.min(v - 500));
     }
 
     /// The Noise number's jitter: still running (the match not over; a
@@ -174,6 +209,7 @@ impl HpRoll {
     /// One battle step: the box (`HpNumber_Roll`, [`HP_STEP`]), and the
     /// Noise number.
     fn step(&mut self, random: &mut u32) {
+        self.decay();
         self.jitter(random);
         let diff = self.hp - self.shown;
         if diff < 0 {
@@ -218,7 +254,19 @@ impl HpRoll {
     fn noise_picture(&self, band: u32, ranges: bool) -> HudPicture {
         let band = band.min(2);
         match self.noise_shown {
-            Some(v) => HudPicture::Noise(band, Some(v), false, 0),
+            // The box's colour follows the decayed number (green under
+            // 50%, orange under 200%, red); a hidden one keeps its
+            // reading's.
+            Some(v) => HudPicture::Noise(
+                match self.noise.unwrap_or(v) {
+                    0..500 => 0,
+                    500..2000 => 1,
+                    _ => 2,
+                },
+                Some(v),
+                false,
+                0,
+            ),
             None if ranges => HudPicture::Noise(band, None, true, 0),
             None => HudPicture::Noise(band, None, false, self.noise_question),
         }
