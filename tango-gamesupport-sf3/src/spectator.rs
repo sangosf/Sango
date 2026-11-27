@@ -606,7 +606,8 @@ fn banner_row(art: &crate::dataview::rom::HudArt, parts: &[&image::RgbaImage], o
 
 /// The live spectating list's final score for an ended match, "a - b"
 /// on the turn banner's orange bar: the bar's ends, each number's digits
-/// over bar glyphs, the owner's dash between.
+/// over bar glyphs, the owner's dash between with a glyph's room either
+/// side.
 pub fn list_score_banner(art: &crate::dataview::rom::HudArt, a: u32, b: u32) -> image::RgbaImage {
     static DASH: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
     let dash = DASH.get_or_init(|| image::load_from_memory(SCORE_DASH).unwrap().to_rgba8());
@@ -615,8 +616,9 @@ pub fn list_score_banner(art: &crate::dataview::rom::HudArt, a: u32, b: u32) -> 
     let mut parts = vec![&art.banner[0], bar];
     let mut over = vec![];
     for (i, side) in [&a, &b].into_iter().enumerate() {
+        // A bar's width of room either side of the dash.
         if i == 1 {
-            parts.push(dash);
+            parts.extend([bar, dash, bar]);
         }
         for d in side.bytes() {
             over.push((30 + (d - b'0') as usize, 8 * parts.len() as i64));
@@ -629,7 +631,7 @@ pub fn list_score_banner(art: &crate::dataview::rom::HudArt, a: u32, b: u32) -> 
 
 /// Its width in pixels (16 high).
 pub fn list_score_banner_width(a: u32, b: u32) -> u32 {
-    8 * (5 + a.min(99).to_string().len() + b.min(99).to_string().len()) as u32
+    8 * (7 + a.min(99).to_string().len() + b.min(99).to_string().len()) as u32
 }
 
 /// The game's own "DRAW!" banner (72x16), for an ended match neither
