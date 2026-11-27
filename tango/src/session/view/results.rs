@@ -96,7 +96,10 @@ pub fn results_view<'a>(lang: &'a LanguageIdentifier, results: &'a MatchResults)
     let (headline, headline_style) = if let Some(names) = results.spectated.as_ref() {
         // A watched match: who won, not whether "you" did.
         if results.end == MatchEnd::Disconnected {
-            (t!(lang, "session-results-spectated-left"), muted_style())
+            match results.left.as_ref() {
+                Some(name) => (t!(lang, "session-results-spectated-disconnected", nickname = name.as_str()), muted_style()),
+                None => (t!(lang, "session-results-spectated-left"), muted_style()),
+            }
         } else if no_contest {
             (t!(lang, "session-results-no-contest"), muted_style())
         } else if wins != losses {

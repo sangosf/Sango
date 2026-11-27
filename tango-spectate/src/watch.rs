@@ -108,6 +108,9 @@ pub trait WatchSink: Send {
     /// The match's statistics from the sender that ended it (Sango's own
     /// format) and which player that is, before [`ended`](Self::ended).
     fn results(&mut self, _stats: Vec<u8>, _player: u32) {}
+    /// The match ended by a disconnect, as the relay keeps it: 1 P1 left,
+    /// 2 P2 left, 3 someone did; before [`ended`](Self::ended).
+    fn disconnected(&mut self, _who: u32) {}
     /// The sending side finished a turn-start snapshot at `frame`; ask
     /// for it with [`Watch::request_snapshot`] to jump there.
     fn snapshot_available(&mut self, _frame: u32) {}
@@ -395,6 +398,9 @@ async fn session(
                     Some(Which::Ended(e)) => {
                         if !e.stats.is_empty() {
                             sink.results(e.stats.clone(), e.stats_player);
+                        }
+                        if e.disconnected > 0 {
+                            sink.disconnected(e.disconnected);
                         }
                         *status.completed.lock().unwrap() = Some(e.completed);
                         status.set(WatchState::Ended);

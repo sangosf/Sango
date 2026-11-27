@@ -197,6 +197,7 @@ session-results-no-contest = Match ended
 session-results-disconnected = Opponent disconnected
 session-results-spectated-winner = { $nickname } wins!
 session-results-spectated-left = A player left the match
+session-results-spectated-disconnected = { $nickname } disconnected
 session-results-no-rounds = The match ended before a round was decided.
 session-results-vs = vs { $nickname }
 session-results-you = You

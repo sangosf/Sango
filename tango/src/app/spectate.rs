@@ -50,6 +50,9 @@ pub(super) struct LiveFeed {
     /// The match's statistics from the player who ended it, and which
     /// player that is, for the results screen.
     results: Mutex<Option<(Vec<u8>, u32)>>,
+    /// The match ended by a disconnect: 1 P1 left, 2 P2 left, 3 someone
+    /// did (0: not a disconnect).
+    disconnected: std::sync::atomic::AtomicU32,
     /// Set once the match ended and its replay was saved (or couldn't
     /// be): where.
     saved: Mutex<Option<Option<std::path::PathBuf>>>,
@@ -156,6 +159,10 @@ impl tango_spectate::watch::WatchSink for FeedSink {
         *self.0.results.lock().unwrap() = Some((stats, player));
     }
 
+    fn disconnected(&mut self, who: u32) {
+        self.0.disconnected.store(who, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn snapshot_available(&mut self, frame: u32) {
         self.0.available.fetch_max(frame, std::sync::atomic::Ordering::Relaxed);
     }
@@ -215,6 +222,7 @@ impl App {
             replays_dir: self.config.replays_path(),
             names: Mutex::new(Default::default()),
             results: Mutex::new(None),
+            disconnected: std::sync::atomic::AtomicU32::new(0),
             saved: Mutex::new(None),
         });
         let (watch, status) = tango_spectate::watch::Watch::start(
@@ -310,6 +318,11 @@ impl App {
                 match tango_match::analysis::MatchStats::read(&bytes[..]) {
                     Ok(stats) => {
                         let names = follow.feed.names.lock().unwrap().clone();
+                        // Who disconnected, by name, when the relay knows.
+                        let left = match follow.feed.disconnected.load(std::sync::atomic::Ordering::Relaxed) {
+                            who @ (1 | 2) => Some(names[who as usize - 1].clone()),
+                            _ => None,
+                        };
                         let p = (player as usize).min(1);
                         let names = [names[p].clone(), names[1 - p].clone()];
                         let completed = self
@@ -318,7 +331,7 @@ impl App {
                             .as_ref()
                             .and_then(|l| l.status.completed())
                             .unwrap_or(false);
-                        let card = session::MatchResults::spectated(&stats, names, completed, edge, saved);
+                        let card = session::MatchResults::spectated(&stats, names, left, completed, edge, saved);
                         self.live_follow = None;
                         self.session.close_session();
                         self.session.results = Some(card);

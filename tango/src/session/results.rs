@@ -48,6 +48,9 @@ pub struct MatchResults {
     /// statistics are from first. The card names them instead of "You"
     /// and says who won.
     pub spectated: Option<[String; 2]>,
+    /// A watched match that ended by a disconnect: who left, when the
+    /// relay could tell.
+    pub left: Option<String>,
     /// When the results screen was put up — the zero point of its reveal
     /// choreography (per-round HP sweeps, then the verdict stamp). One-shot:
     /// returning from a replay watch finds it long elapsed, so the card sits
@@ -116,6 +119,7 @@ impl MatchResults {
             replay_path: pvp.replay_path.clone(),
             max_hp,
             spectated: None,
+            left: None,
             revealed_at: iced::time::Instant::now(),
         };
         anim::kick(view::results::reveal_duration(&results));
@@ -130,6 +134,7 @@ impl MatchResults {
     pub(crate) fn spectated(
         stats: &tango_match::analysis::MatchStats,
         names: [String; 2],
+        left: Option<String>,
         completed: bool,
         ticks: u32,
         replay_path: Option<std::path::PathBuf>,
@@ -154,6 +159,7 @@ impl MatchResults {
             replay_path,
             max_hp,
             spectated: Some(names),
+            left,
             revealed_at: iced::time::Instant::now(),
         };
         anim::kick(view::results::reveal_duration(&results));
