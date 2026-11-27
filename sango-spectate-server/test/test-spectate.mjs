@@ -800,6 +800,28 @@ async function leaverEnds() {
   }
   check(endedMsg?.disconnected === 2, `P2 ending an unfinished match with both uploading: P2 left (${endedMsg?.disconnected})`);
   a.close();
+
+  // P2 blames P1 while P1's upload still looks up; it goes a moment
+  // later: P1 left.
+  const code2 = newCode();
+  const c = new Host("10.6.1.3");
+  await c.start({ code: code2, proof, sender: 0 });
+  const d = new Host("10.6.1.4");
+  await d.start({ code: code2, proof, sender: 1 });
+  const w = new Viewer(code2);
+  await w.join();
+  upload(c, s, 0, 200);
+  upload(d, s, 0, 200);
+  await w.pump(500);
+  d.send({ end: { completed: false, disconnected: 1 } });
+  await sleep(500);
+  c.close();
+  let ended2 = null;
+  for (const mm of await w.drain(4000)) {
+    w.take(mm);
+    if (mm.which === "ended") ended2 = mm.ended;
+  }
+  check(ended2?.disconnected === 1, `blamed while still up, then gone: P1 left (${ended2?.disconnected})`);
 }
 
 async function resume() {

@@ -61,6 +61,9 @@ const L = {
   maxMatches: numberVar("SPECTATE_MAX_MATCHES", 200),
   matchesPerIp: numberVar("SPECTATE_MATCHES_PER_IP", 3),
   hostGraceMs: numberVar("SPECTATE_HOST_GRACE_SECONDS", 30) * 1000,
+  /// How long an End blaming a player whose upload still looks up waits
+  /// for that upload to go (inside the sender's 10 s wait for Ended).
+  blameWaitMs: numberVar("SPECTATE_BLAME_WAIT_SECONDS", 5) * 1000,
   /// When every upload of a match closes, this is fetched to tell the
   /// relay's own network going from the players': unreachable, the
   /// match ended by an error here.
@@ -173,6 +176,9 @@ class Room {
     this.live = null;
     this.turn = 0;
     this.disconnected = 0;
+    /// An End blaming a player whose upload still looked up, waiting a
+    /// little for that upload to go: { claimed, by, results, timer }.
+    this.pendingEnd = null;
     /// The match ended by the relay's doing (its limits, its errors, its
     /// network or its shutdown), not the players'.
     this.error = false;
@@ -282,8 +288,22 @@ class Room {
     if (resumed || this.joined().length > 0) this.sendViewerCount();
   }
 
+  /// A blamed disconnect waited on ([`pendingEnd`]): end it so.
+  settlePending(disconnected) {
+    const pending = this.pendingEnd;
+    if (pending == null) return;
+    clearTimeout(pending.timer);
+    this.pendingEnd = null;
+    this.disconnected = disconnected;
+    this.end(EndReason.REASON_HOST_ENDED, false, pending.results);
+  }
+
   end(reason, completed = false, results = null) {
     if (!rooms.has(this.id)) return;
+    if (this.pendingEnd != null) {
+      clearTimeout(this.pendingEnd.timer);
+      this.pendingEnd = null;
+    }
     // The relay's own doing: an ERROR, not the players'.
     const relays = [EndReason.REASON_IDLE, EndReason.REASON_TOO_LONG, EndReason.REASON_TOO_MUCH_DATA, EndReason.REASON_PROTOCOL_ERROR];
     if (relays.includes(reason) || (reason === EndReason.REASON_HOST_LEFT && this.reachable === false)) {
@@ -353,13 +373,36 @@ class Room {
       case "end": {
         const stats = msg.end.stats?.length ? Buffer.from(msg.end.stats) : null;
         const results = stats && stats.length <= MAX_STATS_BYTES ? { stats, player: ws.state.sender?.slot ?? 0 } : null;
-        // A disconnect, as this sender saw it: the other player left. If
-        // that player's own upload is still up, each side may have seen
-        // the other go (the link between them broke): someone did.
+        // A disconnect, as this sender saw it: the other player left.
         const claimed = (msg.end.disconnected >>> 0) - 1;
         const by = ws.state.sender?.slot;
+        const pending = this.pendingEnd;
+        if (pending != null) {
+          // The blamed player spoke first: blaming the other back, the
+          // link between them broke (someone left); ending it unfinished
+          // and blaming no one, they left it.
+          clearTimeout(pending.timer);
+          this.pendingEnd = null;
+          this.disconnected = by === pending.claimed && claimed !== pending.by ? pending.claimed + 1 : 3;
+          return this.end(EndReason.REASON_HOST_ENDED, false, pending.results ?? results);
+        }
         if (msg.end.completed !== true && (claimed === 0 || claimed === 1) && claimed !== by) {
-          this.disconnected = this.senders.get(claimed)?.ws != null ? 3 : claimed + 1;
+          if (this.senders.get(claimed)?.ws == null) {
+            this.disconnected = claimed + 1;
+          } else {
+            // Their upload still looks up: a Sango that closed loses
+            // its link to the other player and to the relay at once, but
+            // the relay may hear of it last. Wait a little for it to go
+            // (they left) or speak.
+            this.pendingEnd = {
+              claimed,
+              by,
+              results,
+              timer: setTimeout(() => this.settlePending(3), L.blameWaitMs),
+            };
+            log(this, `P${by + 1} says P${claimed + 1} left; waiting for P${claimed + 1}'s upload`);
+            return;
+          }
         } else if (msg.end.completed !== true && by != null && this.senders.size === 2) {
           // An unfinished match ended with no one blamed, by one of two
           // uploads: that player left it (quit or closed their match);
@@ -543,6 +586,10 @@ class Room {
     const sender = ws.state.sender;
     this.dropPending(ws);
     if (sender && sender.ws === ws) sender.ws = null;
+    // The blamed player's upload went: they left.
+    if (this.pendingEnd != null && sender?.slot === this.pendingEnd.claimed) {
+      return this.settlePending(this.pendingEnd.claimed + 1);
+    }
     if (this.hostSockets().length > 0) {
       log(this, `P${(sender?.slot ?? 0) + 1}'s upload closed; the other goes on`);
       return;
