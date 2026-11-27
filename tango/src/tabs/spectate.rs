@@ -45,8 +45,8 @@ pub struct State {
     settings_open: bool,
     /// The Noise forms' portraits (0 none ... 11 Rogue), read from an SF3
     /// cart here once the list first comes; `None` until then (or with
-    /// no SF3 cart).
-    portraits: Option<Vec<Option<iced::widget::image::Handle>>>,
+    /// no SF3 cart). Each in colour and in grey (an ended match's loser).
+    portraits: Option<Vec<Option<[iced::widget::image::Handle; 2]>>>,
     /// The HP box and Noise Gauge art, from the same cart.
     hud: Option<std::sync::Arc<tango_library::game::SpectateHud>>,
     /// The boxes' HP boxes and Noise Gauges as drawn, by what they show
@@ -404,7 +404,22 @@ impl State {
         self.portraits = Some(
             portraits
                 .into_iter()
-                .map(|p| p.map(|(w, h, px)| iced::widget::image::Handle::from_rgba(w, h, px)))
+                .map(|p| {
+                    p.map(|(w, h, px)| {
+                        // Luma (Rec. 601), alpha kept.
+                        let grey: Vec<u8> = px
+                            .chunks_exact(4)
+                            .flat_map(|c| {
+                                let y = ((299 * c[0] as u32 + 587 * c[1] as u32 + 114 * c[2] as u32 + 500) / 1000) as u8;
+                                [y, y, y, c[3]]
+                            })
+                            .collect();
+                        [
+                            iced::widget::image::Handle::from_rgba(w, h, px),
+                            iced::widget::image::Handle::from_rgba(w, h, grey),
+                        ]
+                    })
+                })
                 .collect(),
         );
     }
@@ -831,7 +846,7 @@ fn list_row<'a>(
     lang: &'a LanguageIdentifier,
     e: &'a ListEntry,
     joining: bool,
-    portraits: Option<&'a [Option<iced::widget::image::Handle>]>,
+    portraits: Option<&'a [Option<[iced::widget::image::Handle; 2]>]>,
     hud: &Hud<'a>,
 ) -> Element<'a, Message> {
     use tango_spectate::proto::mod_entry::Kind;
@@ -893,7 +908,15 @@ fn list_row<'a>(
     let player = |i: usize| -> Element<'a, Message> {
         let p = info.players.get(i);
         let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
-        let face: Element<'a, Message> = match portraits.and_then(|f| f.get(form).or(f.first())?.clone()) {
+        // An ended match's loser in grey.
+        let lost = match e.m.rounds_won[..] {
+            [a, b] if ended && a != b => (if a > b { 1 } else { 0 }) == i,
+            _ => false,
+        };
+        let face: Element<'a, Message> = match portraits
+            .and_then(|f| f.get(form).or(f.first())?.as_ref())
+            .map(|h| h[lost as usize].clone())
+        {
             Some(handle) => widgets::pixel_snap(
                 iced::widget::image(handle)
                     .width(size.0)
