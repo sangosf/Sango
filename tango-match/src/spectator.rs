@@ -36,8 +36,13 @@ pub const HAND_WHEN_DONE: u32 = 1 << 8;
 /// opened): button presses there tell the cards picked. Always shown
 /// while the Custom Screen is.
 pub const INPUTS_IN_CUSTOM: u32 = 1 << 9;
+/// The player's setup (their folder and the rest of what their save goes
+/// into battle with), in the viewer's setup drawer. Always shown when
+/// they reveal their setup to their opponent (the lobby's "Reveal
+/// setup"), whatever their spectator settings say.
+pub const SETUP: u32 = 1 << 10;
 /// Every item above.
-pub const EVERYTHING: u32 = 0x3ff;
+pub const EVERYTHING: u32 = 0x7ff;
 
 /// Per player (P1, P2): which of the items above a viewer is shown.
 /// Shared with the game's support on the viewer's pair, which reads it

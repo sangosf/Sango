@@ -323,7 +323,13 @@ fn spectate_config(
             name: s.nickname.clone(),
             public_preset: preset(s.spectators.public_preset),
             password_preset: preset(s.spectators.password_preset),
-            shown: Some(s.spectators.public_shown),
+            // Revealing their setup to their opponent shows it to
+            // spectators too, whatever their own settings (which stay as
+            // they are).
+            shown: Some(
+                s.spectators.public_shown
+                    | if s.blind_setup { 0 } else { tango_match::spectator::SETUP },
+            ),
             game: gi.map(|gi| gi.family_and_variant.0.clone()).unwrap_or_default(),
             variant: gi.map(|gi| gi.family_and_variant.1 as u32).unwrap_or_default(),
             sim_version: gi.map(|gi| gi.sim_version).or(game.map(|g| g.pvp.sim_version())).unwrap_or_default(),

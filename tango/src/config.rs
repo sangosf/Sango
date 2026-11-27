@@ -32,7 +32,8 @@ pub fn preset_shown(preset: tango_net_protocol::control::SpectatorPreset) -> u32
         P::ShowNothing => 0,
         // Everything but the Custom Screen itself, the cards picked in
         // it (shown once done with it) and the presses that pick them.
-        P::ShowHand => s::EVERYTHING & !s::CUSTOM_SCREEN & !s::HAND_WHEN_DONE & !s::INPUTS_IN_CUSTOM,
+        // The setup is more than the hand: not with it either.
+        P::ShowHand => s::EVERYTHING & !s::CUSTOM_SCREEN & !s::HAND_WHEN_DONE & !s::INPUTS_IN_CUSTOM & !s::SETUP,
         P::ShowEverything => s::EVERYTHING,
     }
 }
@@ -48,10 +49,13 @@ pub fn preset_of(shown: u32) -> Option<tango_net_protocol::control::SpectatorPre
 impl Config {
     /// What spectators without this player's password see.
     pub fn spectate_shown(&self) -> u32 {
-        tango_match::spectator::normalize(
-            self.spectate_public_shown
-                .unwrap_or_else(|| preset_shown(self.spectate_public_preset)),
-        )
+        // "Show everything" saved before the inputs during the Custom
+        // Screen (0x1ff) or the setup (0x3ff) were items: everything.
+        let saved = self.spectate_public_shown.map(|s| match s {
+            0x1ff | 0x3ff => tango_match::spectator::EVERYTHING,
+            s => s,
+        });
+        tango_match::spectator::normalize(saved.unwrap_or_else(|| preset_shown(self.spectate_public_preset)))
     }
 }
 

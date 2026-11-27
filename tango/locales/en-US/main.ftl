@@ -556,6 +556,7 @@ spectate-show-custom-screen = Show Custom Screen
 spectate-show-custom-done = Show when done with Custom Screen
 spectate-show-hand-when-done = Show Cards when done with Custom Screen
 spectate-show-inputs-in-custom = Show inputs during Custom Screen
+spectate-show-setup = Show setup
 spectate-show-hand-cards = Show Cards in hand
 spectate-show-hand-count = Show amount of Cards in hand
 spectate-show-card-class = Show Card class
