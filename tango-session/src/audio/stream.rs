@@ -213,18 +213,18 @@ impl super::Source for Stream {
         // fills* — the margin that actually rides out jitter — constant
         // at every speed (~4.7 fills at 512-frame fills), instead of
         // fast-forward thinning it toward a short fill per trough.
-        // Stretch (keep the pitch) at a speed the user picked (half,
-        // double and up, or the Custom Screen speed-up), with hysteresis
-        // so a pace near a threshold doesn't flip in and out. Leaving it
-        // drops what it held, and entering it deepens the queue (a gap
-        // while it refills): fine for an edge the user caused, not for a
-        // live viewer's trim of a few percent, which wobbled across a
-        // 2% threshold several times a second and gapped each time. A
-        // trim (at most 25%, catching up) just bends the pitch.
+        // Stretch (keep the pitch) while the speed is off native, with
+        // wide hysteresis: on past 5%, off only back within 1%. Entering
+        // drops a few ms and deepens the queue (a short gap while it
+        // refills), so it must not flip on a wobble: a live viewer's
+        // speed is exactly native once it has caught up (its trim has a
+        // deadband), and a catch-up after a join or a hitch goes up to
+        // 25% and back once, so it stretches once, start to end, rather
+        // than bending the pitch the whole way.
         let speed = 1.0 / faux_clock;
         let off = (speed - 1.0).abs();
         let stretch = super::KEEP_PITCH.load(Ordering::Relaxed)
-            && if self.stretching { off > 0.15 } else { off > 0.3 };
+            && if self.stretching { off > 0.01 } else { off > 0.05 };
         if stretch != self.stretching {
             self.stretch.reset();
             self.stretching = stretch;
