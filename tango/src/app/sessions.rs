@@ -43,6 +43,8 @@ impl App {
             E::PersistReplayInputs(show) => self.config.show_replay_inputs = show,
             E::PersistReplayRendering(r) => self.config.replay_view_rendering = r,
             E::PersistReplayInputPads(p) => self.config.replay_input_pads = p,
+            E::PersistReplayPov(show) => self.config.show_replay_pov = show,
+            E::PersistReplayPovPlace(p) => self.config.replay_pov_place = p,
             E::PersistReplayInputPlayers(p) => self.config.replay_input_players = p,
             E::PersistCustomScreenSpeedup(enabled) => self.config.replay_custom_screen_speedup = enabled,
             E::PersistReplayAutoplay(enabled) => self.config.replay_autoplay_queue = enabled,

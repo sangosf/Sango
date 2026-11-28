@@ -50,6 +50,9 @@ pub struct Ctx<'a> {
     /// [`crate::config::Config::netgraph_moves_screen`]).
     pub netgraph_moves_screen: bool,
     pub show_replay_inputs: bool,
+    /// The whose-view card shown, and where it was dragged.
+    pub show_replay_pov: bool,
+    pub replay_pov_place: Option<crate::config::PadPlace>,
     /// How modes with two perspectives present the auxiliary surface.
     /// Read live from config so replay and training switch immediately.
     pub opponent_view: crate::config::OpponentView,

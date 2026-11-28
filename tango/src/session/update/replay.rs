@@ -67,6 +67,8 @@ pub enum Message {
     /// Toggle the input display overlay (the recorded pad state of
     /// both sides, drawn over playback). The flag lives in config.
     ToggleInputDisplay,
+    /// Toggle the whose-view card. The flag lives in config.
+    TogglePovCard,
     /// Set the quality mode shared with the replay export form. The
     /// replays tab owns this setting.
     SetClipExportScale(u8),
@@ -501,6 +503,9 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             // Config-owned flag, which the view reads from config.
             return Some(Effect::PersistReplayInputs(!config.show_replay_inputs));
         }
+        Message::TogglePovCard => {
+            return Some(Effect::PersistReplayPov(!config.show_replay_pov));
+        }
         Message::SetRendering(r) => {
             return Some(Effect::PersistReplayRendering(r));
         }
@@ -555,6 +560,10 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             if drag.live == drag.press.place {
                 return None;
             }
+            // The whose-view card rides the pads' drags in a slot of its own.
+            if drag.press.slot == crate::session::view::replay::POV_SLOT {
+                return Some(Effect::PersistReplayPovPlace(Some(drag.live)));
+            }
             let mut pads = config.replay_input_pads;
             pads[drag.press.slot] = Some(drag.live);
             return Some(Effect::PersistReplayInputPads(pads));
@@ -566,6 +575,9 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         }
         Message::PadReset(slot) => {
             state.scrub.pad_drag = None;
+            if slot == crate::session::view::replay::POV_SLOT {
+                return Some(Effect::PersistReplayPovPlace(None));
+            }
             let mut pads = config.replay_input_pads;
             pads[slot] = None;
             return Some(Effect::PersistReplayInputPads(pads));

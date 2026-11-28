@@ -14,8 +14,11 @@ use sweeten::widget::{column, row};
 
 mod clip;
 mod inputs;
+mod pov;
 use clip::{clip_lift, clip_strip};
 use inputs::input_display_overlay;
+pub(crate) use pov::POV_SLOT;
+use pov::pov_overlay;
 
 /// Vertical clearance that floats a bottom-anchored popover just
 /// above the replay transport bar (bottom margin + strip padding
@@ -81,6 +84,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             r,
             state,
             ctx.show_replay_inputs,
+            ctx.show_replay_pov,
             ctx.replay_input_players,
             ctx.opponent_view,
             ctx.replay_rendering,
@@ -115,6 +119,10 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
         ctx.replay_input_players,
         ctx.pad_colors,
     ) {
+        stacked = stacked.push(o.map(SessionMessage::Replay));
+    }
+    // Whose view is where, also outside the controls gate.
+    if let Some(o) = pov_overlay(lang, r, state, ctx.show_replay_pov, ctx.replay_pov_place, ctx.opponent_view) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
     // PiP: the opponent's screen while that presentation is selected. Also
@@ -412,6 +420,7 @@ fn replay_controls<'a>(
     r: &'a ReplaySession,
     state: &'a State,
     show_replay_inputs: bool,
+    show_replay_pov: bool,
     input_players: [bool; 2],
     opponent_view: crate::config::OpponentView,
     rendering: crate::config::DsRendering,
@@ -427,6 +436,7 @@ fn replay_controls<'a>(
         r,
         state,
         show_replay_inputs,
+        show_replay_pov,
         input_players,
         opponent_view,
         rendering,
@@ -496,6 +506,7 @@ fn replay_bar<'a>(
     r: &'a ReplaySession,
     state: &'a State,
     show_replay_inputs: bool,
+    show_replay_pov: bool,
     input_players: [bool; 2],
     opponent_view: crate::config::OpponentView,
     rendering: crate::config::DsRendering,
@@ -607,6 +618,22 @@ fn replay_bar<'a>(
             input_players[player],
         ));
     }
+    // The whose-view card, left of the input display.
+    let pov_toggle = bar_tip(
+        state.bar_menu_open,
+        button(
+            container(Icon::Eye.widget().size(16.0))
+                .width(iced::Length::Fixed(18.0))
+                .height(iced::Length::Fixed(18.0))
+                .center(Fill),
+        )
+        .padding([7.0, 7.0])
+        .style(lit_plate_button(show_replay_pov))
+        .on_press(Message::TogglePovCard),
+        widgets::tooltip_bubble(t!(lang, "playback-pov-card")),
+        iced::widget::tooltip::Position::Top,
+    )
+    .gap(4);
     let input_toggle = bar_tip(state.bar_menu_open, 
         widgets::MenuButton::new(
             container(Icon::Gamepad2.widget().size(16.0))
@@ -836,6 +863,7 @@ fn replay_bar<'a>(
             )
             .push(pov_line(lang, r, opponent_view))
             .push(iced::widget::space::horizontal())
+            .push(pov_toggle)
             .push(input_toggle)
             .push(opponent_view_menu)
             .push(swap_toggle)
@@ -846,6 +874,7 @@ fn replay_bar<'a>(
     let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view))
         .push(clip_toggle)
         .push(speed_menu)
+        .push(pov_toggle)
         .push(input_toggle)
         .push(opponent_view_menu)
         .push(swap_toggle)

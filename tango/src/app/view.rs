@@ -135,6 +135,8 @@ impl App {
                 fractional_scaling: self.config.fractional_scaling,
                 netgraph_moves_screen: self.config.netgraph_moves_screen,
                 show_replay_inputs: self.config.show_replay_inputs,
+                show_replay_pov: self.config.show_replay_pov,
+                replay_pov_place: self.config.replay_pov_place,
                 opponent_view: self.config.opponent_view,
                 ds_display: self.config.ds_display,
                 // A replay (a live match being watched too) is drawn

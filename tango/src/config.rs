@@ -565,6 +565,14 @@ pub struct Config {
     /// playhead. Toggled from the replay transport bar.
     #[serde(default)]
     pub show_replay_inputs: bool,
+    /// When true, replay playback (and a live match being watched)
+    /// shows the card naming whose view is on each screen. Toggled from
+    /// the transport bar.
+    #[serde(default = "default_true")]
+    pub show_replay_pov: bool,
+    /// Where that card was dragged; `None` is its default spot (top left).
+    #[serde(default)]
+    pub replay_pov_place: Option<PadPlace>,
     /// How replay playback and training present the opponent's screen.
     /// The renderer only runs while this is not [`OpponentView::Off`].
     /// `show_opponent_pip` is the pre-menu field name and remains a read
@@ -754,6 +762,8 @@ impl Default for Config {
             ds_primary_screen: None,
             netgraph_moves_screen: false,
             show_replay_inputs: false,
+            show_replay_pov: true,
+            replay_pov_place: None,
             opponent_view: OpponentView::Off,
             pvp_setup_pane_widths: default_setup_pane_widths(),
             enable_updater: true,
@@ -989,6 +999,8 @@ mod tests {
             "data_path": "/home/someone/Tango",
             "matchmaking_endpoint": "wss://example.invalid/mm",
             "spectate_endpoint": "wss://example.invalid/spectate",
+            "spectate_noise_ranges": true,
+            "spectate_public_shown": 1023,
             "patch_repo": "https://example.invalid/patches",
             "mod_list": "",
             "enable_patch_autoupdate": false,
@@ -1053,6 +1065,8 @@ mod tests {
             "vsync": true,
             "netgraph_moves_screen": true,
             "show_replay_inputs": true,
+            "show_replay_pov": false,
+            "replay_pov_place": { "x": 0.5, "y": 0.25, "scale": 1.0 },
             "opponent_view": "StackVertically",
             "pvp_setup_pane_widths": [300.0, 512.5],
             "enable_updater": false,

@@ -28,6 +28,10 @@ pub enum Effect {
     PersistReplayInputPlayers([bool; 2]),
     /// Remember where the input display's pads were dragged.
     PersistReplayInputPads([Option<crate::config::PadPlace>; 2]),
+    /// Show or hide the replay's whose-view card.
+    PersistReplayPov(bool),
+    /// Remember where the whose-view card was dragged.
+    PersistReplayPovPlace(Option<crate::config::PadPlace>),
     /// Remember whether open custom screens speed replays up.
     PersistCustomScreenSpeedup(bool),
     /// Remember whether a finished replay hands over to the next queued one.
