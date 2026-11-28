@@ -645,6 +645,7 @@ spectate-live-reconnecting = Lost the connection. Reconnecting...
 spectate-live-ended = The match is over.
 spectate-live-badge = LIVE
 spectate-live-catching-up = Catching up
+spectate-live-catching-up-speed = Catching up... ({ $speed }x)
 spectate-live-watching = Watching live
 spectate-live-behind = { $seconds } s behind live, catching up
 spectate-live-failed = Spectating stopped: { $error }

@@ -335,7 +335,7 @@ fn live_status_overlay<'a>(
         container(
             container(text(line).size(TEXT_BODY))
                 .padding([6.0, 12.0])
-                .style(hud_chip_plate),
+            .style(hud_chip_plate),
         )
         .width(Fill)
         .align_x(iced::alignment::Horizontal::Center)
@@ -361,8 +361,15 @@ fn catching_up_overlay<'a>(
     }
     Some(
         container(
-            container(text(t!(lang, "spectate-live-catching-up")).size(TEXT_BODY))
-                .padding([6.0, 12.0])
+            container(
+                row![
+                    Icon::FastForward.widget().size(TEXT_BODY),
+                    text(t!(lang, "spectate-live-catching-up-speed", speed = format!("{}", r.live_trim()))).size(TEXT_BODY)
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            )
+            .padding([6.0, 12.0])
                 .style(hud_chip_plate),
         )
         .width(Fill)
