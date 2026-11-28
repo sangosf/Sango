@@ -1327,6 +1327,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
         }
-        c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
+        // Kept only as the game drew it: a viewer catching up (a jump to
+        // a snapshot) can show a frame before the screen is drawn (all
+        // white), which kept and pasted after OK was a white strip.
+        if bar_on_screen(frame, scale) {
+            c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
+        }
     }
 }
