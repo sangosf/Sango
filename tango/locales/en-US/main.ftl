@@ -158,6 +158,7 @@ lobby-reveal-self-on = You are revealing your setup.
 session-spectate-title = Spectate link & password
 session-spectate-link = Spectate link
 session-spectate-copy-link = Copy the spectate link
+session-copied = Copied!
 session-spectate-password = Your spectator password
 session-spectate-copy-password = Copy your password
 session-spectate-password-tip = Anyone with the link can watch. Your password lets them see more of your screens, as you set in the Spectate tab.

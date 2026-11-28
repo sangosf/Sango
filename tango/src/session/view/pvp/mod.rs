@@ -168,23 +168,28 @@ fn spectate_details_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) 
         return None;
     }
     let info = panes.spectate.as_ref()?;
-    let copy = |label: String, msg: Message| {
-        iced::widget::tooltip(
-            button(Icon::ClipboardCopy.widget().size(14.0))
-                .padding([4.0, 6.0])
-                .style(widgets::neutral)
-                .on_press(msg),
-            widgets::tooltip_bubble(label),
-            iced::widget::tooltip::Position::Bottom,
+    // "Copied!" once clicked, until the cursor leaves the button.
+    let copy = |label: String, msg: Message, which: crate::session::Copied| {
+        let label = if state.copied == Some(which) { t!(lang, "session-copied") } else { label };
+        iced::widget::mouse_area(
+            iced::widget::tooltip(
+                button(Icon::ClipboardCopy.widget().size(14.0))
+                    .padding([4.0, 6.0])
+                    .style(widgets::neutral)
+                    .on_press(msg),
+                widgets::tooltip_bubble(label),
+                iced::widget::tooltip::Position::Bottom,
+            )
+            .gap(4),
         )
-        .gap(4)
+        .on_exit(Message::CopiedSeen)
     };
-    let field = |caption: String, value: String, copy_label: String, msg: Message| {
+    let field = |caption: String, value: String, copy_label: String, msg: Message, which: crate::session::Copied| {
         column![
             text(caption).size(TEXT_CAPTION).style(widgets::muted_text_style),
             row![
                 text(value).size(TEXT_BODY).font(iced::Font::MONOSPACE),
-                copy(copy_label, msg),
+                copy(copy_label, msg, which),
             ]
             .spacing(8)
             .align_y(Alignment::Center),
@@ -208,12 +213,14 @@ fn spectate_details_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) 
             info.link(),
             t!(lang, "session-spectate-copy-link"),
             Message::CopySpectateLink,
+            crate::session::Copied::SpectateLink,
         ),
         field(
             t!(lang, "session-spectate-password"),
             info.password.clone(),
             t!(lang, "session-spectate-copy-password"),
             Message::CopySpectatePassword,
+            crate::session::Copied::SpectatePassword,
         ),
         text(t!(lang, "session-spectate-password-tip"))
             .size(TEXT_CAPTION)

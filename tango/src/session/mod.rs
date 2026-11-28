@@ -235,6 +235,9 @@ pub struct State {
     /// strip) like `controls_hovered` does, which can't cover this
     /// case itself: see [`Message::BarMenuToggled`].
     pub bar_menu_open: bool,
+    /// What a copy button just put on the clipboard: its tooltip says
+    /// "Copied!" until the cursor leaves it.
+    pub copied: Option<Copied>,
     /// Instant the current Esc hold started, `None` while Esc is up.
     /// Armed on the first [`Message::EscPressed`] of a physical hold
     /// (key repeat re-fires the message but not the arm), cleared on
@@ -289,6 +292,7 @@ impl Default for State {
             last_mouse_move: std::time::Instant::now(),
             controls_hovered: false,
             bar_menu_open: false,
+            copied: None,
             esc_hold: None,
             prime_wait_since: None,
             controls_anim: anim::Transition::new(true),
@@ -342,6 +346,13 @@ impl State {
 
 /// Messages the session pane emits + handles. All variants are
 /// inert when `state.active` is `None`.
+/// What a copy button put on the clipboard (see [`State::copied`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copied {
+    SpectateLink,
+    SpectatePassword,
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     /// Close the session and return to the previous tab.
@@ -352,6 +363,8 @@ pub enum Message {
     /// Cursor entered (`true`) / left (`false`) the floating
     /// controls bar. While inside, the bar never auto-hides.
     ControlsHovered(bool),
+    /// The cursor left a copy button: its tooltip names it again.
+    CopiedSeen,
     /// Raw input event from the keyboard or a gamepad. The
     /// handler updates the held-state set, resolves the user's
     /// Mapping into joyflags, and pushes them to the active
@@ -632,6 +645,9 @@ impl State {
             }
             Message::MouseMoved => {
                 self.last_mouse_move = std::time::Instant::now();
+            }
+            Message::CopiedSeen => {
+                self.copied = None;
             }
             Message::ControlsHovered(h) => {
                 self.controls_hovered = h;

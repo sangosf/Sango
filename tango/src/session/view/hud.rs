@@ -157,17 +157,26 @@ pub(super) fn corner_commands_overlay<'a>(
         .gap(4)
         .into()
     };
+    // A copy button: "Copied!" once clicked, until the cursor leaves it.
+    let copy_cmd = |label: String, msg: Message| -> Element<'a, Message> {
+        let label = if state.copied == Some(crate::session::Copied::SpectateLink) {
+            t!(lang, "session-copied")
+        } else {
+            label
+        };
+        iced::widget::mouse_area(cmd(Icon::Link, label, msg, telemetry_plate_button))
+            .on_exit(Message::CopiedSeen)
+            .into()
+    };
     // Same X + "Close" tooltip in every session type.
     let tear_down = cmd(Icon::X, t!(lang, "playback-close"), tear_down_msg, overlay_close_button);
     // A live match also gets its spectators: copy the spectate link,
     // and the card with the link and this player's password.
     let spectate = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()).map(|_| {
         row![
-            cmd(
-                Icon::Link,
+            copy_cmd(
                 t!(lang, "session-spectate-copy-link"),
                 Message::Pvp(super::super::update::pvp::Message::CopySpectateLink),
-                telemetry_plate_button,
             ),
             cmd(
                 Icon::Eye,
@@ -190,7 +199,7 @@ pub(super) fn corner_commands_overlay<'a>(
                 Message::Replay(R::ToggleUnlock),
                 telemetry_plate_button,
             ),
-            cmd(Icon::Link, t!(lang, "session-spectate-copy-link"), Message::Replay(R::CopyWatchLink), telemetry_plate_button),
+            copy_cmd(t!(lang, "session-spectate-copy-link"), Message::Replay(R::CopyWatchLink)),
         ]
         .spacing(6)
     });

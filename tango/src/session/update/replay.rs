@@ -428,7 +428,9 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         }
         Message::CopyWatchLink => {
             if let Some(live) = state.live.as_ref() {
-                return Some(Effect::Task(iced::clipboard::write(crate::spectate_link::link(&live.code))));
+                let task = iced::clipboard::write(crate::spectate_link::link(&live.code));
+                state.copied = Some(crate::session::Copied::SpectateLink);
+                return Some(Effect::Task(task));
             }
         }
         Message::TogglePlay => toggle_play(state),

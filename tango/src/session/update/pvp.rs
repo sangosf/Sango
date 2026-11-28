@@ -248,6 +248,8 @@ pub enum Message {
     /// Spectators card: put this player's spectator password on the
     /// clipboard.
     CopySpectatePassword,
+    /// The cursor left a copy button: its tooltip names it again.
+    CopiedSeen,
 }
 
 /// Apply a PvP-view message. Takes the whole session [`State`] because the
@@ -267,13 +269,20 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         }
         Message::CopySpectateLink => {
             if let Some(info) = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()) {
-                return Some(Effect::Task(iced::clipboard::write(info.link())));
+                let task = iced::clipboard::write(info.link());
+                state.copied = Some(crate::session::Copied::SpectateLink);
+                return Some(Effect::Task(task));
             }
         }
         Message::CopySpectatePassword => {
             if let Some(info) = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()) {
-                return Some(Effect::Task(iced::clipboard::write(info.password.clone())));
+                let task = iced::clipboard::write(info.password.clone());
+                state.copied = Some(crate::session::Copied::SpectatePassword);
+                return Some(Effect::Task(task));
             }
+        }
+        Message::CopiedSeen => {
+            state.copied = None;
         }
         Message::ToggleSpectateDetails => {
             if let Some(panes) = state.pvp_panes.as_mut() {
