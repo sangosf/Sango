@@ -15,8 +15,18 @@ const LIVE_TRIM_MAX: f32 = 1.25;
 /// Trim per tick of distance from the target (a second over: +24%).
 const LIVE_TRIM_GAIN: f32 = 0.004;
 /// How much of the way to the wanted trim each tick moves, so the rate
-/// glides rather than jumps as moves arrive ten times a second.
+/// glides rather than jumps.
 const LIVE_TRIM_EASE: f32 = 0.02;
+/// The distance behind the edge is judged by its average over this many
+/// ticks (a second): moves arrive in batches (six ticks ten times a
+/// second, and less evenly over a real network), so the distance itself
+/// is a sawtooth, and following it swung the speed a few percent several
+/// times a second for nothing.
+const LIVE_AVERAGE_TICKS: usize = 60;
+/// Within this many ticks of the target (on average), the speed is
+/// exactly native: no trim at all for a viewer who is where they should
+/// be; only a real drift or a hitch moves it.
+const LIVE_DEADBAND: f32 = 8.0;
 
 use crate::local::Pacing;
 
@@ -44,6 +54,12 @@ struct SpeedState {
     custom_screen_active: bool,
     /// The live trim on top of the rest (1 when off).
     live_trim: f32,
+    /// The last [`LIVE_AVERAGE_TICKS`] distances behind the edge.
+    behind: std::collections::VecDeque<u32>,
+    /// The trim as eased tick by tick; `live_trim` is what was last
+    /// published of it (a change under 0.05% isn't), so small steps add
+    /// up instead of each being too small to ever land.
+    live_trim_eased: f32,
 }
 
 impl SpeedControl {
@@ -55,6 +71,8 @@ impl SpeedControl {
                 custom_screen_speedup: false,
                 custom_screen_active: false,
                 live_trim: 1.0,
+                behind: Default::default(),
+                live_trim_eased: 1.0,
             }),
             live_target: AtomicU32::new(0),
             custom_from: [AtomicU32::new(u32::MAX), AtomicU32::new(u32::MAX)],
@@ -87,6 +105,8 @@ impl SpeedControl {
         }
         let mut state = self.state.lock().unwrap();
         state.live_trim = 1.0;
+        state.live_trim_eased = 1.0;
+        state.behind.clear();
         self.refresh_locked(&state);
     }
 
@@ -97,10 +117,21 @@ impl SpeedControl {
         if target == 0 {
             return;
         }
-        let wanted = (1.0 + (behind as f32 - target as f32) * LIVE_TRIM_GAIN).clamp(LIVE_TRIM_MIN, LIVE_TRIM_MAX);
         let mut state = self.state.lock().unwrap();
-        let trim = state.live_trim + (wanted - state.live_trim) * LIVE_TRIM_EASE;
-        if (trim - state.live_trim).abs() < 0.0005 {
+        if state.behind.len() >= LIVE_AVERAGE_TICKS {
+            state.behind.pop_front();
+        }
+        state.behind.push_back(behind);
+        let average = state.behind.iter().map(|&b| b as f32).sum::<f32>() / state.behind.len() as f32;
+        let off = average - target as f32;
+        let off = off.signum() * (off.abs() - LIVE_DEADBAND).max(0.0);
+        let wanted = (1.0 + off * LIVE_TRIM_GAIN).clamp(LIVE_TRIM_MIN, LIVE_TRIM_MAX);
+        let eased = state.live_trim_eased + (wanted - state.live_trim_eased) * LIVE_TRIM_EASE;
+        // Settle exactly on native rather than creeping at it forever.
+        let eased = if wanted == 1.0 && (eased - 1.0).abs() < 0.001 { 1.0 } else { eased };
+        state.live_trim_eased = eased;
+        let trim = eased;
+        if trim == state.live_trim || ((trim - state.live_trim).abs() < 0.0005 && trim != 1.0) {
             return;
         }
         state.live_trim = trim;

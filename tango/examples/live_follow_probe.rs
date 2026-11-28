@@ -25,6 +25,9 @@ fn game_of(family: &str, variant: u32) -> &'static tango_gamesupport::Game {
         .unwrap()
 }
 
+/// The players' tick rate (the DS's frame rate), which moves arrive at.
+const TPS: f64 = 16_756_991.0 / 280_095.0;
+
 /// Sango's buffer behind the live edge (tango/src/app/spectate.rs).
 const LIVE_BUFFER: u32 = 24;
 
@@ -94,9 +97,13 @@ fn main() {
                 }
                 took.push(t0.elapsed().as_secs_f64() * 1000.0);
                 next += std::time::Duration::from_secs_f32(1.0 / drive.fps_target().max(1.0));
-                match next.checked_duration_since(std::time::Instant::now()) {
-                    Some(w) => std::thread::sleep(w),
-                    None => next = std::time::Instant::now(),
+                // As Sango's pacer: a late tick is made up by the next
+                // ones; only far behind does the cadence start over.
+                let now = std::time::Instant::now();
+                if next > now {
+                    std::thread::sleep(next - now);
+                } else if now - next > std::time::Duration::from_millis(250) {
+                    next = now;
                 }
             }
             // Skip the boot and the first catch-up.
@@ -169,7 +176,7 @@ fn main() {
                 let jitter = (seed as i64 % (batch_ms * 4 / 5 + 1)) - batch_ms * 2 / 5;
                 std::thread::sleep(std::time::Duration::from_millis((batch_ms + jitter) as u64));
                 // Everything played by now, as the sending side has it.
-                let due = (first as f64 + started.elapsed().as_secs_f64() * 60.0) as usize;
+                let due = (first as f64 + started.elapsed().as_secs_f64() * TPS) as usize;
                 let to = due.min(rows.len());
                 if to > sent {
                     inputs.extend(rows[sent..to].iter().copied());
@@ -208,6 +215,8 @@ fn main() {
     // stream): each switch drops a few ms. How often the trim does that.
     let (mut stretching, mut switches, mut stretch_ms) = (false, 0u32, 0u64);
     let mut max_off = 0f32;
+    // After the first 20 s (the catch-up): time off native, and changes.
+    let (mut off_ms, mut changes, mut last_trim) = (0u64, 0u32, 1f32);
     let start_tick = session.current_tick();
     while started.elapsed().as_secs() < seconds {
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -221,7 +230,17 @@ fn main() {
             }
         }
         was_waiting = waiting;
-        let off = (session.live_trim() - 1.0).abs();
+        let trim_now = session.live_trim();
+        if started.elapsed().as_secs() >= 20 {
+            if trim_now != 1.0 {
+                off_ms += 5;
+            }
+            if trim_now != last_trim {
+                changes += 1;
+            }
+        }
+        last_trim = trim_now;
+        let off = (trim_now - 1.0).abs();
         max_off = max_off.max(off);
         let now = if stretching { off > 0.15 } else { off > 0.3 };
         if now != stretching {
@@ -262,6 +281,11 @@ fn main() {
         "ran out and waited {waits} times ({:.1} s in all), played {played} ticks in {seconds} s ({:.1} a second)",
         waiting_ms as f64 / 1000.0,
         played as f64 / seconds as f64
+    );
+    println!(
+        "after 20 s: speed off native {:.1} s of {}, changed {changes} times",
+        off_ms as f64 / 1000.0,
+        seconds.saturating_sub(20)
     );
     println!(
         "speed off native by up to {:.1}%; time-stretching {:.1} s of {seconds} s, switched on or off {switches} times",
