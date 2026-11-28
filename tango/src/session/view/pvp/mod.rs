@@ -826,6 +826,7 @@ mod build_warning_tests {
             pane_drag: None,
             spectate: None,
             spectate_details_shown: false,
+            viewer_names: None,
         });
 
         assert!(build_warning_overlay(&FALLBACK_LANG, &state).is_some());
