@@ -486,6 +486,12 @@ impl State {
         if config.show_opponent_setup && self.pvp_panes.as_ref().is_some_and(|p| p.opponent_loaded.is_some()) {
             self.opponent_panel.open();
         }
+        // Watching a live match: both players' setup drawers open from
+        // the start (each still shows only as its player allows).
+        if self.live.is_some() && self.pvp_panes.as_ref().is_some_and(|p| p.viewer_names.is_some()) {
+            self.self_panel.open();
+            self.opponent_panel.open();
+        }
         self.session_seq = self.session_seq.wrapping_add(1);
         self.last_mouse_move = std::time::Instant::now();
         self.controls_anim = anim::Transition::new(true);
