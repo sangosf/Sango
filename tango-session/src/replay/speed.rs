@@ -6,11 +6,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-/// The live trim's bounds: a few percent either way near the target,
-/// which the audio's stretch carries without a pitch change; up to a
-/// quarter faster when well behind (after joining or a hitch), so that
-/// is made up in seconds rather than half a minute.
-const LIVE_TRIM_MIN: f32 = 0.94;
+/// The live trim's bounds: never slower than the match (a viewer ahead
+/// of where it should be just has less to spare, and running dry only
+/// waits for the next moves); up to a quarter faster when well behind
+/// (after a hitch), so that is made up in seconds.
+const LIVE_TRIM_MIN: f32 = 1.0;
 const LIVE_TRIM_MAX: f32 = 1.25;
 /// Trim per tick of distance from the target (a second over: +24%).
 const LIVE_TRIM_GAIN: f32 = 0.004;
@@ -23,10 +23,10 @@ const LIVE_TRIM_EASE: f32 = 0.02;
 /// is a sawtooth, and following it swung the speed a few percent several
 /// times a second for nothing.
 const LIVE_AVERAGE_TICKS: usize = 60;
-/// Within this many ticks of the target (on average), the speed is
-/// exactly native: no trim at all for a viewer who is where they should
-/// be; only a real drift or a hitch moves it.
-const LIVE_DEADBAND: f32 = 8.0;
+/// More than this many ticks past the target (on average, a second) is
+/// a hitch to make up, faster, until back at the target. Short of it,
+/// the speed is exactly the match's own.
+const LIVE_HITCH: f32 = 60.0;
 
 use crate::local::Pacing;
 
@@ -54,6 +54,8 @@ struct SpeedState {
     custom_screen_active: bool,
     /// The live trim on top of the rest (1 when off).
     live_trim: f32,
+    /// Making up a hitch ([`LIVE_HITCH`]) until back at the target.
+    catching_up: bool,
     /// The last [`LIVE_AVERAGE_TICKS`] distances behind the edge.
     behind: std::collections::VecDeque<u32>,
     /// The trim as eased tick by tick; `live_trim` is what was last
@@ -72,6 +74,7 @@ impl SpeedControl {
                 custom_screen_active: false,
                 live_trim: 1.0,
                 behind: Default::default(),
+                catching_up: false,
                 live_trim_eased: 1.0,
             }),
             live_target: AtomicU32::new(0),
@@ -106,6 +109,7 @@ impl SpeedControl {
         let mut state = self.state.lock().unwrap();
         state.live_trim = 1.0;
         state.live_trim_eased = 1.0;
+        state.catching_up = false;
         state.behind.clear();
         self.refresh_locked(&state);
     }
@@ -124,7 +128,12 @@ impl SpeedControl {
         state.behind.push_back(behind);
         let average = state.behind.iter().map(|&b| b as f32).sum::<f32>() / state.behind.len() as f32;
         let off = average - target as f32;
-        let off = off.signum() * (off.abs() - LIVE_DEADBAND).max(0.0);
+        if off > LIVE_HITCH {
+            state.catching_up = true;
+        } else if off <= 0.0 {
+            state.catching_up = false;
+        }
+        let off = if state.catching_up { off } else { 0.0 };
         let wanted = (1.0 + off * LIVE_TRIM_GAIN).clamp(LIVE_TRIM_MIN, LIVE_TRIM_MAX);
         let eased = state.live_trim_eased + (wanted - state.live_trim_eased) * LIVE_TRIM_EASE;
         // Settle exactly on native rather than creeping at it forever.
