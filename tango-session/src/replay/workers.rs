@@ -29,6 +29,8 @@ pub(super) struct Playhead {
     pub(super) speed: Arc<SpeedControl>,
     /// The viewer's timing log, when diagnostics are on.
     pub(super) timing: Mutex<Option<super::timing::TimingLog>>,
+    /// A live viewer's hitches, logged every few seconds there are any.
+    pub(super) hitches: Mutex<Hitches>,
     /// A live match's snapshot to jump to before the next tick.
     pub(super) jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
     /// A live match being watched: it plays forward only, so its ticks
@@ -122,6 +124,9 @@ impl Playhead {
                 done - publishing
             );
         }
+        if self.live {
+            self.hitches.lock().unwrap().tick(started, emulate);
+        }
         if let Some(log) = self.timing.lock().unwrap().as_mut() {
             log.tick(
                 [locked - started, emulate, capture, done - publishing],
@@ -155,6 +160,57 @@ pub(super) fn apply_jump(
         Err(e) => log::warn!("replay: the snapshot at {frame} didn't load: {e:?}"),
     }
     true
+}
+
+/// A live viewer's ticks late to start (the host loop or the tick before
+/// it running long), with what the audio stream had to do meanwhile
+/// ([`crate::audio::glitches`]): one log line per [`Hitches::EVERY`]
+/// that had any, to find where a crackle came from.
+#[derive(Default)]
+pub(super) struct Hitches {
+    last: Option<web_time::Instant>,
+    since: Option<web_time::Instant>,
+    late: u32,
+    worst_gap: std::time::Duration,
+    worst_tick: std::time::Duration,
+}
+
+impl Hitches {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+    /// A tick starting this long after the one before is late (60 a
+    /// second is 16.7 ms apart).
+    const LATE: std::time::Duration = std::time::Duration::from_millis(25);
+
+    fn tick(&mut self, started: web_time::Instant, emulated: std::time::Duration) {
+        if let Some(last) = self.last {
+            let gap = started - last;
+            if gap > Self::LATE {
+                self.late += 1;
+                self.worst_gap = self.worst_gap.max(gap);
+            }
+        }
+        self.worst_tick = self.worst_tick.max(emulated);
+        self.last = Some(started);
+        let since = *self.since.get_or_insert(started);
+        if started - since < Self::EVERY {
+            return;
+        }
+        let [short, missing, silent, reprimes, skips, switches] = crate::audio::glitches::take();
+        if self.late + short + silent + reprimes + skips + switches > 0 {
+            log::info!(
+                "spectate: last {:?}: {} ticks late (worst gap {:.1?}, slowest tick {:.1?}); audio: {short} short fills ({missing} frames missing), {silent} silent fills, {reprimes} re-primes, {skips} skips, {switches} pitch-keeping switches",
+                Self::EVERY,
+                self.late,
+                self.worst_gap,
+                self.worst_tick,
+            );
+        }
+        *self = Self {
+            last: self.last,
+            since: Some(started),
+            ..Default::default()
+        };
+    }
 }
 
 /// A playback step slower than this is logged (with what took the time):

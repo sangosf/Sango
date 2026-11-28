@@ -309,6 +309,7 @@ impl ReplaySession {
                     prime_error: prime_error.clone(),
                     speed: speed.clone(),
                     timing: Mutex::new(timing::TimingLog::open(prefetch_progress.clone(), total_ticks)),
+                    hitches: Default::default(),
                     jump: jump.clone(),
                     live: is_live,
                     captures: captures.clone(),

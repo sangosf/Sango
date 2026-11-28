@@ -28,6 +28,35 @@ pub const NUM_CHANNELS: usize = tango_match::audio::CHANNELS;
 pub static KEEP_PITCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub const SAMPLES: usize = 512;
 
+/// What the audio stream had to do to its sound, counted since the last
+/// read: a live viewer's drive loop logs them now and then, to find
+/// where a crackle came from.
+pub mod glitches {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    /// Fills that came up short (frames of silence spliced in), and how
+    /// many frames were missing in all.
+    pub static SHORT_FILLS: AtomicU32 = AtomicU32::new(0);
+    pub static MISSING_FRAMES: AtomicU32 = AtomicU32::new(0);
+    /// Fills served as silence while the queue refills after a drain.
+    pub static SILENT_FILLS: AtomicU32 = AtomicU32::new(0);
+    /// Drains (the queue ran dry, or starved fills in a row).
+    pub static REPRIMES: AtomicU32 = AtomicU32::new(0);
+    /// Backlogs shed in one skip.
+    pub static SKIPS: AtomicU32 = AtomicU32::new(0);
+    /// The pitch-keeping stretcher switched on or off (each drops a few
+    /// ms).
+    pub static STRETCH_SWITCHES: AtomicU32 = AtomicU32::new(0);
+
+    pub(crate) fn count(c: &AtomicU32, n: u32) {
+        c.fetch_add(n, Ordering::Relaxed);
+    }
+
+    /// Read and zero them all, in the order above.
+    pub fn take() -> [u32; 6] {
+        [&SHORT_FILLS, &MISSING_FRAMES, &SILENT_FILLS, &REPRIMES, &SKIPS, &STRETCH_SWITCHES].map(|c| c.swap(0, Ordering::Relaxed))
+    }
+}
+
 /// How much audio the ring between the simulation and the device can
 /// hold, in frames.
 ///

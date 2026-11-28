@@ -53,7 +53,7 @@ fn main() {
         .collect();
     let first = 120;
     let inputs = Arc::new(tango_match::ReplayInputs::growing(rows[..first].to_vec()));
-    let (session, workers, _audio) =
+    let (session, workers, audio) =
         tango_session::replay::ReplaySession::new_live(
             games,
             [rom.clone(), rom],
@@ -62,7 +62,11 @@ fn main() {
             48_000,
             false,
             // Everything hidden: the viewer's heaviest case.
-            Arc::new(tango_match::spectator::Hiding::new([0, 0])),
+            Arc::new(tango_match::spectator::Hiding::new(if args.iter().any(|a| a == "--show-all") {
+                [tango_match::spectator::EVERYTHING; 2]
+            } else {
+                [0, 0]
+            })),
         )
             .unwrap();
     let session = Arc::new(session);
@@ -76,14 +80,60 @@ fn main() {
             use tango_session::Drive as _;
             let mut drive = drive;
             let mut next = std::time::Instant::now();
+            // Each tick's own time, and the gaps between ticks starting
+            // (what the audio feels as a hitch).
+            let mut took = vec![];
+            let mut gaps = vec![];
+            let mut last = std::time::Instant::now();
             while !stop.load(Ordering::Relaxed) {
+                let t0 = std::time::Instant::now();
+                gaps.push((t0 - last).as_secs_f64() * 1000.0);
+                last = t0;
                 if !drive.tick() {
                     break;
                 }
+                took.push(t0.elapsed().as_secs_f64() * 1000.0);
                 next += std::time::Duration::from_secs_f32(1.0 / drive.fps_target().max(1.0));
                 match next.checked_duration_since(std::time::Instant::now()) {
                     Some(w) => std::thread::sleep(w),
                     None => next = std::time::Instant::now(),
+                }
+            }
+            // Skip the boot and the first catch-up.
+            let n = took.len();
+            let skip = n.min(600);
+            let (took, gaps) = (&mut took[skip..], &mut gaps[skip..]);
+            let long = |v: &[f64], over: f64| v.iter().filter(|&&x| x > over).count();
+            let worst: Vec<String> = {
+                let mut w: Vec<(usize, f64)> = took.iter().copied().enumerate().collect();
+                w.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+                w.iter().take(8).map(|(i, x)| format!("#{}: {x:.1} ms", i + skip)).collect()
+            };
+            took.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            gaps.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let pct = |v: &[f64], p: f64| v[((v.len() - 1) as f64 * p) as usize];
+            println!(
+                "drive ticks: median {:.2} ms, p99 {:.2}, max {:.1}; over 16.7 ms {}, over 8 ms {}; gaps between ticks: median {:.2} ms, p99 {:.2}, max {:.1}, over 25 ms {}",
+                pct(took, 0.5), pct(took, 0.99), pct(took, 1.0), long(took, 16.7), long(took, 8.0),
+                pct(gaps, 0.5), pct(gaps, 0.99), pct(gaps, 1.0), long(gaps, 25.0)
+            );
+            println!("slowest ticks: {}", worst.join(", "));
+        })
+    };
+    // The sound device: 512 frames at 48 kHz, on time.
+    let audio_thread = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            use tango_session::audio::Source as _;
+            let mut audio = audio;
+            let mut buf = vec![[0i16; tango_session::audio::NUM_CHANNELS]; 512];
+            let period = std::time::Duration::from_secs_f64(512.0 / 48_000.0);
+            let mut next = std::time::Instant::now();
+            while !stop.load(Ordering::Relaxed) {
+                audio.fill(&mut buf);
+                next += period;
+                if let Some(w) = next.checked_duration_since(std::time::Instant::now()) {
+                    std::thread::sleep(w);
                 }
             }
         })
@@ -93,9 +143,10 @@ fn main() {
             while seek.step(u32::MAX) {}
         }
     });
+    let no_prefetch = args.iter().any(|a| a == "--no-prefetch");
     let prefetch_thread = std::thread::spawn(move || {
         let mut prefetch = prefetch;
-        while prefetch.step(256) {
+        while !no_prefetch && prefetch.step(256) {
             if prefetch.waiting() {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -144,12 +195,19 @@ fn main() {
     if hold {
         session.set_live_target(Some(LIVE_BUFFER));
     }
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    tango_session::audio::glitches::take();
     let started = std::time::Instant::now();
     let mut behinds = Vec::new();
     let mut waits = 0u32;
     let mut was_waiting = false;
     let mut waiting_ms = 0u64;
     let mut last_print = std::time::Instant::now();
+    // The audio keeps the pitch by time-stretching once the speed is
+    // more than 2% off native, and stops below 1% (tango-session audio
+    // stream): each switch drops a few ms. How often the trim does that.
+    let (mut stretching, mut switches, mut stretch_ms) = (false, 0u32, 0u64);
+    let mut max_off = 0f32;
     let start_tick = session.current_tick();
     while started.elapsed().as_secs() < seconds {
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -163,6 +221,16 @@ fn main() {
             }
         }
         was_waiting = waiting;
+        let off = (session.live_trim() - 1.0).abs();
+        max_off = max_off.max(off);
+        let now = if stretching { off > 0.01 } else { off > 0.02 };
+        if now != stretching {
+            switches += 1;
+            stretching = now;
+        }
+        if stretching {
+            stretch_ms += 5;
+        }
         if last_print.elapsed().as_secs() >= 5 {
             last_print = std::time::Instant::now();
             println!(
@@ -174,6 +242,8 @@ fn main() {
         }
     }
     let played = session.current_tick() - start_tick;
+    let [short, missing, silent, reprimes, skips, switches] = tango_session::audio::glitches::take();
+    println!("audio after the first second: {short} short fills ({missing} frames missing), {silent} silent fills, {reprimes} re-primes, {skips} skips, {switches} pitch-keeping switches");
     stop.store(true, Ordering::Relaxed);
     let mut sorted = behinds.clone();
     sorted.sort_unstable();
@@ -193,8 +263,14 @@ fn main() {
         waiting_ms as f64 / 1000.0,
         played as f64 / seconds as f64
     );
+    println!(
+        "speed off native by up to {:.1}%; time-stretching {:.1} s of {seconds} s, switched on or off {switches} times",
+        max_off * 100.0,
+        stretch_ms as f64 / 1000.0
+    );
     drop(session);
     let _ = drive_thread.join();
+    let _ = audio_thread.join();
     let _ = feeder.join();
     drop(seek_thread);
     drop(prefetch_thread);

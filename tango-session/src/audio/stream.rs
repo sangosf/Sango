@@ -224,6 +224,7 @@ impl super::Source for Stream {
         if stretch != self.stretching {
             self.stretch.reset();
             self.stretching = stretch;
+            super::glitches::count(&super::glitches::STRETCH_SWITCHES, 1);
         }
         let target = source_rate * AUDIO_TARGET_QUEUED_SECS / faux_clock;
         // The stretcher reads ahead of what it plays (two crossfades and
@@ -253,6 +254,7 @@ impl super::Source for Stream {
             // device-stall catch-up): skip the oldest samples in one go
             // rather than carrying seconds of extra latency.
             pull.discard_source((queued - target) as usize);
+            super::glitches::count(&super::glitches::SKIPS, 1);
             queued = target;
             self.stretch.reset();
         }
@@ -263,6 +265,7 @@ impl super::Source for Stream {
         if self.priming {
             if queued < target {
                 self.stretch.reset();
+                super::glitches::count(&super::glitches::SILENT_FILLS, 1);
                 return 0;
             }
             self.priming = false;
@@ -322,6 +325,11 @@ impl super::Source for Stream {
         // too — a short fill with a backlog sitting behind it is a
         // delivery blip, and answering that with a whole target of
         // silence would make it far worse than it was.)
+        let was_priming = self.priming;
+        if delivered < frame_count {
+            super::glitches::count(&super::glitches::SHORT_FILLS, 1);
+            super::glitches::count(&super::glitches::MISSING_FRAMES, (frame_count - delivered) as u32);
+        }
         if delivered == 0 && queued < target {
             self.priming = true;
         }
@@ -345,6 +353,9 @@ impl super::Source for Stream {
         }
         if self.priming {
             self.starved_fills = 0;
+            if !was_priming {
+                super::glitches::count(&super::glitches::REPRIMES, 1);
+            }
         }
         delivered
     }
