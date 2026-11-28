@@ -1,22 +1,17 @@
 //! Replay speed: the transport's preset plus the custom-screen override,
 //! carried to the drive loop and audio stream on the shared [`Pacing`]
-//! dial. A live match being watched adds a small trim of its own that
-//! holds playback a set distance behind the live edge.
+//! dial. A live match being watched adds a catch-up of its own (Custom
+//! Screens only) that holds playback a set distance behind the edge.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-/// The live trim's bounds: never slower than the match (a viewer ahead
-/// of where it should be just has less to spare, and running dry only
-/// waits for the next moves); up to a quarter faster when well behind
-/// (after a hitch), so that is made up in seconds.
-const LIVE_TRIM_MIN: f32 = 1.0;
-const LIVE_TRIM_MAX: f32 = 1.25;
-/// Trim per tick of distance from the target (a second over: +24%).
-const LIVE_TRIM_GAIN: f32 = 0.004;
-/// How much of the way to the wanted trim each tick moves, so the rate
-/// glides rather than jumps.
-const LIVE_TRIM_EASE: f32 = 0.02;
+/// How much faster a viewer behind its target plays to catch up, and
+/// only while a Custom Screen is open: in battle it always plays at the
+/// match's own speed (never slower either: a viewer ahead of where it
+/// should be just has less to spare, and running dry only waits for the
+/// next moves), so nothing speeds up in the middle of a turn.
+const LIVE_CATCH_UP: f32 = 1.25;
 /// The distance behind the edge is judged by its average over this many
 /// ticks (a second): moves arrive in batches (six ticks ten times a
 /// second, and less evenly over a real network), so the distance itself
@@ -24,9 +19,9 @@ const LIVE_TRIM_EASE: f32 = 0.02;
 /// times a second for nothing.
 const LIVE_AVERAGE_TICKS: usize = 60;
 /// More than this many ticks past the target (on average, a second) is
-/// a hitch to make up, faster, until back at the target. Short of it,
-/// the speed is exactly the match's own.
-const LIVE_HITCH: f32 = 60.0;
+/// behind: a Custom Screen then plays faster until back at the target.
+/// One batch of moves (six ticks), so the batches' own sawtooth isn't.
+const LIVE_BEHIND: f32 = 6.0;
 
 use crate::local::Pacing;
 
@@ -52,16 +47,13 @@ struct SpeedState {
     factor: f32,
     custom_screen_speedup: bool,
     custom_screen_active: bool,
-    /// The live trim on top of the rest (1 when off).
+    /// The live trim on top of the rest: 1, or [`LIVE_CATCH_UP`] while
+    /// a Custom Screen makes up for being behind.
     live_trim: f32,
-    /// Making up a hitch ([`LIVE_HITCH`]) until back at the target.
+    /// Behind the target ([`LIVE_BEHIND`]) and not back at it yet.
     catching_up: bool,
     /// The last [`LIVE_AVERAGE_TICKS`] distances behind the edge.
     behind: std::collections::VecDeque<u32>,
-    /// The trim as eased tick by tick; `live_trim` is what was last
-    /// published of it (a change under 0.05% isn't), so small steps add
-    /// up instead of each being too small to ever land.
-    live_trim_eased: f32,
 }
 
 impl SpeedControl {
@@ -75,7 +67,6 @@ impl SpeedControl {
                 live_trim: 1.0,
                 behind: Default::default(),
                 catching_up: false,
-                live_trim_eased: 1.0,
             }),
             live_target: AtomicU32::new(0),
             custom_from: [AtomicU32::new(u32::MAX), AtomicU32::new(u32::MAX)],
@@ -108,14 +99,14 @@ impl SpeedControl {
         }
         let mut state = self.state.lock().unwrap();
         state.live_trim = 1.0;
-        state.live_trim_eased = 1.0;
         state.catching_up = false;
         state.behind.clear();
         self.refresh_locked(&state);
     }
 
-    /// Once per tick while a live match plays: ease the trim toward what
-    /// brings playback `behind` ticks from the edge to the target.
+    /// Once per tick while a live match plays, `behind` ticks from the
+    /// edge: behind the target, play faster while a Custom Screen is open
+    /// (until back at it); otherwise at the match's own speed.
     pub(super) fn follow_live(&self, behind: u32) {
         let target = self.live_target.load(Ordering::Relaxed);
         if target == 0 {
@@ -128,23 +119,26 @@ impl SpeedControl {
         state.behind.push_back(behind);
         let average = state.behind.iter().map(|&b| b as f32).sum::<f32>() / state.behind.len() as f32;
         let off = average - target as f32;
-        if off > LIVE_HITCH {
+        if off > LIVE_BEHIND {
             state.catching_up = true;
         } else if off <= 0.0 {
             state.catching_up = false;
         }
-        let off = if state.catching_up { off } else { 0.0 };
-        let wanted = (1.0 + off * LIVE_TRIM_GAIN).clamp(LIVE_TRIM_MIN, LIVE_TRIM_MAX);
-        let eased = state.live_trim_eased + (wanted - state.live_trim_eased) * LIVE_TRIM_EASE;
-        // Settle exactly on native rather than creeping at it forever.
-        let eased = if wanted == 1.0 && (eased - 1.0).abs() < 0.001 { 1.0 } else { eased };
-        state.live_trim_eased = eased;
-        let trim = eased;
-        if trim == state.live_trim || ((trim - state.live_trim).abs() < 0.0005 && trim != 1.0) {
-            return;
+        let trim = if state.catching_up && state.custom_screen_active {
+            LIVE_CATCH_UP
+        } else {
+            1.0
+        };
+        if trim != state.live_trim {
+            state.live_trim = trim;
+            self.refresh_locked(&state);
         }
-        state.live_trim = trim;
-        self.refresh_locked(&state);
+    }
+
+    /// Behind a live match's target: playing faster to catch up, or
+    /// waiting for a Custom Screen to.
+    pub(super) fn live_behind(&self) -> bool {
+        self.live_target.load(Ordering::Relaxed) != 0 && self.state.lock().unwrap().catching_up
     }
 
     /// The live trim now, for a diagnostics line.
@@ -183,6 +177,10 @@ impl SpeedControl {
             return;
         }
         state.custom_screen_active = active;
+        // Back in battle: the match's own speed from its first tick.
+        if !active {
+            state.live_trim = 1.0;
+        }
         self.refresh_locked(&state);
     }
 

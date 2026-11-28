@@ -530,10 +530,10 @@ impl ReplaySession {
         true
     }
 
-    /// Hold playback `ticks` behind a live match's edge, playing a few
-    /// percent faster or slower to stay there; `None` to stop (the
-    /// viewer is looking around). The user's own speed setting is
-    /// untouched.
+    /// Hold playback `ticks` behind a live match's edge: at the match's
+    /// own speed, and faster during Custom Screens while behind it;
+    /// `None` to stop (the viewer is looking around). The user's own
+    /// speed setting is untouched.
     pub fn set_live_target(&self, ticks: Option<u32>) {
         self.speed.set_live_target(ticks.unwrap_or(0));
     }
@@ -541,6 +541,12 @@ impl ReplaySession {
     /// The live trim playback is running at (1 when not holding).
     pub fn live_trim(&self) -> f32 {
         self.speed.live_trim()
+    }
+
+    /// Behind a live match's target: catching up during Custom Screens,
+    /// or waiting for the next one to.
+    pub fn live_behind(&self) -> bool {
+        self.speed.live_behind()
     }
 
     /// A live match being spectated: its rows are still arriving.

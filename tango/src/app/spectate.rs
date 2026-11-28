@@ -451,13 +451,13 @@ impl App {
         }
         // Hold playback just behind the edge.
         replay.set_live_target(now_caught_up.then_some(LIVE_BUFFER));
-        // Not LIVE while it still plays faster to make up a hitch: close
-        // to the edge already, but not at the match's own pace yet.
-        let sped_up = replay.live_trim() > 1.0;
+        // Not LIVE while behind the target: catching up during Custom
+        // Screens, or waiting for the next one to.
+        let catching_up = replay.live_behind();
         if let Some(live) = self.session.live.as_mut() {
             live.caught_up = now_caught_up;
             use crate::session::update::replay::{LIVE_LEAVE, LIVE_SLACK};
-            live.at_live = now_caught_up && !sped_up && behind <= if live.at_live { LIVE_LEAVE } else { LIVE_SLACK };
+            live.at_live = now_caught_up && !catching_up && behind <= if live.at_live { LIVE_LEAVE } else { LIVE_SLACK };
             if request {
                 live.request_snapshot();
             }
