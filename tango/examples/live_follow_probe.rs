@@ -204,7 +204,7 @@ fn main() {
     let mut waiting_ms = 0u64;
     let mut last_print = std::time::Instant::now();
     // The audio keeps the pitch by time-stretching once the speed is
-    // more than 2% off native, and stops below 1% (tango-session audio
+    // more than 30% off native, and stops below 15% (tango-session audio
     // stream): each switch drops a few ms. How often the trim does that.
     let (mut stretching, mut switches, mut stretch_ms) = (false, 0u32, 0u64);
     let mut max_off = 0f32;
@@ -223,7 +223,7 @@ fn main() {
         was_waiting = waiting;
         let off = (session.live_trim() - 1.0).abs();
         max_off = max_off.max(off);
-        let now = if stretching { off > 0.01 } else { off > 0.02 };
+        let now = if stretching { off > 0.15 } else { off > 0.3 };
         if now != stretching {
             switches += 1;
             stretching = now;
