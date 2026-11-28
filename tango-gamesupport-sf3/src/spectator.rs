@@ -291,8 +291,9 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
 /// Native screen size.
 const W: usize = 256;
 const H: usize = 192;
-/// The top screen's "MORE n TURN" banner (x 81..175, y 4..14).
-const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
+/// The top screen's "MORE n TURN" banner (x 81..175, y 3..14: after OK
+/// the "CUSTOMIZING" plate starts a row higher than the words).
+const BANNER: Rect = Rect { x: 81, y: 3, w: 95, h: 12 };
 /// The banner blinks 32 ticks lit, 32 unlit, steadily on each console
 /// (each with its own phase), the whole Custom Screen.
 const BLINK_HALF: u64 = 32;
@@ -1075,6 +1076,14 @@ impl tango_backend_melonds::DisplayFilter for Filter {
     fn observe(&self, link: &mut Link) {
         let mut consoles = self.consoles.lock().unwrap();
         for seat in 0..2 {
+            // This console done since before this viewer could freeze
+            // it: the other console's banner now (see below).
+            let other_now = {
+                let c = &consoles[seat];
+                (c.done && c.frozen_top.is_none() && self.hiding.hides(seat, item::CUSTOM_DONE))
+                    .then(|| screen_rgba(link.console(1 - seat), true).map(|top| crop(&top, BANNER)))
+                    .flatten()
+            };
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
             // The other console's banner lit, should this one's lit look
@@ -1149,15 +1158,18 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             } else if hides_done && c.frozen_top.is_none() {
                 // After OK, never seen before it (a viewer who joined
                 // since): no top screen to freeze, so the live one shows,
-                // its banner saying "Custom..." for "MORE n TURN". Put
-                // the turn's banner back over it, from the live screen:
-                // unlit, its text filled with the background beside it;
-                // lit, the other console's words (still choosing, so
-                // still "MORE n TURN") over that. Blinking in a step of
-                // its own from here.
-                if let Some(now) = screen_rgba(nds, true).map(|top| crop(&top, BANNER)) {
-                    let unlit = banner_unlit_from(&now);
-                    let lit = other_lit.as_deref().map(|o| banner_lit_from(&unlit, o));
+                // its banner blank, then "CUSTOMIZING" on a dark plate,
+                // for a blinking "MORE n TURN". Put the turn's banner back
+                // from the other console's, which is still choosing: the
+                // two show the same sky behind it (checked on a recorded
+                // match). Unlit, its text filled with the sky beside it
+                // when it's lit now; lit, its words over that. Blinking
+                // in a step of its own from here.
+                if let Some(now) = other_now.as_deref() {
+                    let now_lit = banner_lit(now);
+                    let unlit = if now_lit { banner_unlit_from(now) } else { now.to_vec() };
+                    let words = if now_lit { Some(now) } else { other_lit.as_deref() };
+                    let lit = words.map(|o| banner_lit_from(&unlit, o));
                     let (at, lit_then) = *c.blink_turn.get_or_insert((c.tick, true));
                     let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
                     c.banner = Some(match lit {
