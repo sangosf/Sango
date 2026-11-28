@@ -1078,7 +1078,10 @@ fn pov_line<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, view: crate::co
             .style(widgets::muted_text_style)
             .wrapping(iced::advanced::text::Wrapping::None),
         bar(),
-        text(where_).size(14).wrapping(iced::advanced::text::Wrapping::None),
+        text(where_)
+            .size(14)
+            .style(widgets::muted_text_style)
+            .wrapping(iced::advanced::text::Wrapping::None),
     ]
     .spacing(10)
     .align_y(Alignment::Center)
