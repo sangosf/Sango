@@ -1,6 +1,6 @@
 //! Whose view is where: a small card over a replay (or a live match
 //! being watched) naming the player on each screen, which the viewer can
-//! drag around. It reads as the opponent view lays the screens out: one
+//! drag around and resize. It reads as the opponent view lays the screens out: one
 //! screen (off, picture-in-picture) names the current POV large and the
 //! opponent small; stacked, the left and right (or top and bottom)
 //! players. Where it is lives in the config (`replay_pov_place`).
@@ -47,12 +47,14 @@ pub(super) fn pov_overlay<'a>(
             false,
         ),
     };
-    // Its size, for keeping it whole inside the pane and starting a drag
-    // from: the longer line at its size, the two lines and the padding.
+    // Its size at scale 1, for keeping it whole inside the pane and
+    // starting a drag from: the longer line at its size, the two lines
+    // and the padding.
     let (small, large) = (TEXT_CAPTION, if big { TEXT_BODY + 3.0 } else { TEXT_CAPTION });
-    let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.6;
-    let (cw, ch) = (
-        line_w(&first, small).max(line_w(&second, large)) + 24.0,
+    // A little over the font's average glyph, so no line spills out.
+    let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62;
+    let (cw1, ch1) = (
+        line_w(&first, small).max(line_w(&second, large)) + 28.0,
         small * 1.3 + large * 1.3 + 4.0 + 16.0,
     );
     Some(
@@ -60,6 +62,8 @@ pub(super) fn pov_overlay<'a>(
             let (pw, ph) = (size.width, size.height);
             let dragging = state.scrub.pad_drag.filter(|d| d.press.slot == POV_SLOT);
             let place = dragging.map(|d| d.live).or(place);
+            let scale = place.map_or(1.0, |p| p.scale);
+            let (cw, ch) = (cw1 * scale, ch1 * scale);
             let (x, y) = match place {
                 Some(p) => (p.x * pw, p.y * ph),
                 None => (MARGIN, MARGIN),
@@ -69,30 +73,86 @@ pub(super) fn pov_overlay<'a>(
             let here = PadPlace {
                 x: x / pw.max(1.0),
                 y: y / ph.max(1.0),
-                scale: 1.0,
+                scale,
             };
-            let first_line = text(first.clone()).size(small).wrapping(iced::advanced::text::Wrapping::None);
-            let first_line = if big { first_line.style(widgets::muted_text_style) } else { first_line };
-            let card = container(
-                column![first_line, text(second.clone()).size(large).wrapping(iced::advanced::text::Wrapping::None)].spacing(4),
-            )
-            .padding([8, 12])
-            .style(hud_chip_plate);
-            let card = iced::widget::mouse_area(card)
-                .on_press(Message::PadPress(PadPress {
+            let press = |resize| {
+                Message::PadPress(PadPress {
                     slot: POV_SLOT,
-                    resize: false,
+                    resize,
                     place: here,
                     pane: (pw, ph),
-                    chip_w: cw,
-                    chip_h: ch,
-                }))
+                    chip_w: cw1,
+                    chip_h: ch1,
+                })
+            };
+            let first_line = text(first.clone()).size(small * scale).wrapping(iced::advanced::text::Wrapping::None);
+            let first_line = if big { first_line.style(widgets::muted_text_style) } else { first_line };
+            let body = container(
+                column![
+                    first_line,
+                    text(second.clone()).size(large * scale).wrapping(iced::advanced::text::Wrapping::None)
+                ]
+                .spacing(4.0 * scale),
+            )
+            .padding([8.0 * scale, 12.0 * scale])
+            .width(Length::Fixed(cw))
+            .height(Length::Fixed(ch))
+            .style(hud_chip_plate);
+            let body = iced::widget::mouse_area(body)
+                .on_press(press(false))
                 .on_double_click(Message::PadReset(POV_SLOT))
                 .interaction(if dragging.is_some() {
                     iced::mouse::Interaction::Grabbing
                 } else {
                     iced::mouse::Interaction::Grab
                 });
+            // As the input display's pads: an outline and a resize grip at
+            // the bottom right, lit while hovered or dragged.
+            let active = dragging.is_some() || state.scrub.pad_hover == Some(POV_SLOT);
+            let outline = container(iced::widget::Space::new().width(Fill).height(Fill))
+                .width(Fill)
+                .height(Fill)
+                .style(move |theme: &iced::Theme| iced::widget::container::Style {
+                    border: iced::Border {
+                        radius: 6.0.into(),
+                        width: 1.5,
+                        color: if active { theme.palette().primary } else { iced::Color::TRANSPARENT },
+                    },
+                    ..Default::default()
+                });
+            const GRIP: f32 = 14.0;
+            let grip = container(
+                iced::widget::mouse_area(container(iced::widget::Space::new().width(GRIP).height(GRIP)).style(
+                    move |theme: &iced::Theme| iced::widget::container::Style {
+                        background: active.then(|| theme.palette().primary.into()),
+                        border: iced::Border {
+                            radius: iced::border::Radius {
+                                top_left: GRIP,
+                                top_right: 0.0,
+                                bottom_right: 6.0,
+                                bottom_left: 0.0,
+                            },
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                ))
+                .on_press(press(true))
+                .interaction(iced::mouse::Interaction::ResizingDiagonallyDown),
+            )
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Bottom);
+            let card = iced::widget::Stack::new()
+                .width(Length::Fixed(cw))
+                .height(Length::Fixed(ch))
+                .push(body)
+                .push(outline)
+                .push(grip);
+            let card = iced::widget::mouse_area(card)
+                .on_enter(Message::PadHover(Some(POV_SLOT)))
+                .on_exit(Message::PadHover(None));
             let mut layers = iced::widget::Stack::new()
                 .width(Fill)
                 .height(Fill)
@@ -101,8 +161,12 @@ pub(super) fn pov_overlay<'a>(
             // button going up anywhere in the pane (as the pads' own).
             let mut tracker = iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
                 .on_move(Message::PadCursor);
-            if dragging.is_some() {
-                tracker = tracker.on_release(Message::PadRelease).interaction(iced::mouse::Interaction::Grabbing);
+            if let Some(d) = dragging {
+                tracker = tracker.on_release(Message::PadRelease).interaction(if d.press.resize {
+                    iced::mouse::Interaction::ResizingDiagonallyDown
+                } else {
+                    iced::mouse::Interaction::Grabbing
+                });
             }
             layers = layers.push(tracker);
             layers.into()
