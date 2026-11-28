@@ -173,6 +173,7 @@ pub(crate) fn keyboard_shortcut(event: &iced::keyboard::Event, speed: f32) -> Op
         )),
         (Code::Space, Modifiers::NONE, false) => Some(Message::TogglePlay),
         (Code::KeyI, Modifiers::NONE, false) => Some(Message::ToggleInputDisplay),
+        (Code::KeyP, Modifiers::NONE, false) => Some(Message::TogglePovCard),
         (Code::Tab, Modifiers::NONE, false) => Some(Message::ToggleSwapPerspective),
         // Option reports as Alt on macOS. Keep bare digits free for
         // conventional timeline seeking and make each view a direct preset.
@@ -768,7 +769,12 @@ mod tests {
         ));
         assert!(keyboard_shortcut(&key_press(Code::Tab, Modifiers::NONE, true), 1.0,).is_none());
         assert!(keyboard_shortcut(&key_press(Code::KeyI, Modifiers::NONE, true), 1.0,).is_none());
-        assert!(keyboard_shortcut(&key_press(Code::KeyP, Modifiers::NONE, false), 1.0,).is_none());
+        // P: the POV indicator (once unbound; the owner's pick).
+        assert!(matches!(
+            keyboard_shortcut(&key_press(Code::KeyP, Modifiers::NONE, false), 1.0),
+            Some(Message::TogglePovCard)
+        ));
+        assert!(keyboard_shortcut(&key_press(Code::KeyP, Modifiers::NONE, true), 1.0,).is_none());
         assert!(keyboard_shortcut(&key_press(Code::Digit1, Modifiers::NONE, false), 1.0,).is_none());
         assert!(keyboard_shortcut(&key_press(Code::Digit1, Modifiers::ALT, true), 1.0,).is_none());
         assert!(keyboard_shortcut(&key_press(Code::ArrowRight, Modifiers::ALT, true), 1.0).is_none());
