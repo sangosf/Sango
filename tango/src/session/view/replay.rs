@@ -627,7 +627,11 @@ fn replay_bar<'a>(
                 .height(iced::Length::Fixed(18.0))
                 .center(Fill),
         )
-        .padding([7.0, 7.0])
+        // Sized as the bar's other buttons: unsized, its centred icon
+        // filled the whole bar.
+        .padding(0)
+        .width(iced::Length::Fixed(32.0))
+        .height(iced::Length::Fixed(32.0))
         .style(lit_plate_button(show_replay_pov))
         .on_press(Message::TogglePovCard),
         widgets::tooltip_bubble(t!(lang, "playback-pov-card")),
