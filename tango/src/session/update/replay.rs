@@ -31,6 +31,9 @@ pub enum Message {
     UnlockText(usize, String),
     /// Give the passwords typed to the relay.
     UnlockSubmit,
+    /// A press on the unlock card's own plate: kept from the
+    /// click-away layer under it.
+    Nothing,
     /// Hide what a player keeps from spectators again (0 = P1).
     LockPlayer(usize),
     /// Show it again with the password already given (0 = P1).
@@ -389,6 +392,7 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
         return None;
     }
     match msg {
+        Message::Nothing => {}
         Message::ToggleUnlock => {
             if let Some(live) = state.live.as_mut() {
                 live.unlock_open = !live.unlock_open;

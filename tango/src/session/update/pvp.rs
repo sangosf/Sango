@@ -250,6 +250,9 @@ pub enum Message {
     CopySpectatePassword,
     /// The cursor left a copy button: its tooltip names it again.
     CopiedSeen,
+    /// A press on a card's own plate: kept from the click-away layer
+    /// under it.
+    Nothing,
 }
 
 /// Apply a PvP-view message. Takes the whole session [`State`] because the
@@ -284,6 +287,7 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         Message::CopiedSeen => {
             state.copied = None;
         }
+        Message::Nothing => {}
         Message::ToggleSpectateDetails => {
             if let Some(panes) = state.pvp_panes.as_mut() {
                 panes.spectate_details_shown = !panes.spectate_details_shown;

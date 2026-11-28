@@ -232,18 +232,25 @@ fn spectate_details_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) 
     // The theme's panel, as the netgraph's frame-delay popover: the
     // warning plate (yellow) is the build warning's alone.
     let panel = container(body).padding(14).style(widgets::panel);
+    // A press on the card stays on it; anywhere else closes it.
+    let panel = iced::widget::mouse_area(panel).on_press(Message::Nothing);
+    let away = iced::widget::mouse_area(iced::widget::Space::new().width(Fill).height(Fill))
+        .on_press(Message::ToggleSpectateDetails);
     Some(
-        container(panel)
-            .width(Fill)
-            .height(Fill)
-            .align_x(iced::alignment::Horizontal::Right)
-            .align_y(iced::alignment::Vertical::Top)
-            .padding(iced::Padding {
-                top: 56.0,
-                right: 12.0,
-                ..Default::default()
-            })
-            .into(),
+        stack![
+            away,
+            container(panel)
+                .width(Fill)
+                .height(Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .align_y(iced::alignment::Vertical::Top)
+                .padding(iced::Padding {
+                    top: 56.0,
+                    right: 12.0,
+                    ..Default::default()
+                }),
+        ]
+        .into(),
     )
 }
 
