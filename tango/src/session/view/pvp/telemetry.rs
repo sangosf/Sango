@@ -208,23 +208,22 @@ impl canvas::Program<Message> for Sparkline {
 /// One telemetry lane in the compact bar: icon, tiny sparkline, naturally sized
 /// current value. The full localized caption moves to a tooltip, preserving the
 /// meaning without adding a second line to the bar.
+/// A lane's three parts, laid straight into the bar's row (not a row of
+/// their own): every chart is then an equal share of the room the
+/// icons and readouts leave, whatever their readouts' widths.
 fn telemetry_card<'a>(
     icon: Icon,
     caption: String,
     control: Element<'a, Message>,
     value: Element<'a, Message>,
-) -> Element<'a, Message> {
+) -> [Element<'a, Message>; 3] {
     let icon = iced::widget::tooltip(
         icon.widget().size(14.0).style(widgets::muted_text_style),
         widgets::tooltip_bubble(caption),
         iced::widget::tooltip::Position::Top,
     )
     .gap(5);
-    let lane = row![icon, control, value,]
-        .spacing(5)
-        .align_y(Alignment::Center)
-        .width(Fill);
-    lane.into()
+    [icon.into(), control, value]
 }
 
 /// A right-aligned monospace value readout, tinted by `tone`.
@@ -269,7 +268,7 @@ fn metric_card<'a>(
     history: &std::collections::VecDeque<MetricSample>,
     point: impl Fn(&MetricSample) -> Option<(f32, StatTone)>,
     value: impl Fn(&MetricSample) -> Option<Element<'a, Message>>,
-) -> Element<'a, Message> {
+) -> [Element<'a, Message>; 3] {
     let points = history.iter().map(&point).collect();
     let value = history
         .back()
@@ -381,23 +380,21 @@ fn telemetry_content<'a>(
         },
     );
 
-    row![
-        tps_card,
-        status_divider(),
-        skew_card,
-        status_divider(),
-        lead_card,
-        status_divider(),
-        depth_card,
-        status_divider(),
-        ping_card,
-    ]
-    .push_maybe(spectate.is_some().then(status_divider))
-    .push_maybe(spectate)
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .width(Fill)
-    .into()
+    // One row of every lane's parts, 5 apart, the dividers 8 from them.
+    let divider = || container(status_divider()).padding([0, 3]);
+    let mut lanes = row![].spacing(5).align_y(Alignment::Center).width(Fill);
+    for (i, card) in [tps_card, skew_card, lead_card, depth_card, ping_card].into_iter().enumerate() {
+        if i > 0 {
+            lanes = lanes.push(divider());
+        }
+        for part in card {
+            lanes = lanes.push(part);
+        }
+    }
+    lanes
+        .push_maybe(spectate.is_some().then(divider))
+        .push_maybe(spectate)
+        .into()
 }
 
 /// Semantic tone for a PvP telemetry value. The icon always rides
