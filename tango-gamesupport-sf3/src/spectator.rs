@@ -12,8 +12,9 @@
 //!   second RNG's draws (a whole-match drift check caught it), so the
 //!   number is covered on screen instead.
 //! - edits of the frames the viewer is shown ([`Filter`]): the Custom
-//!   Screen blanked, the top screen frozen once its player is done with
-//!   the Custom Screen, the card bar and the Noise number covered.
+//!   Screen blanked, the top screen's banner frozen once its player is
+//!   done with the Custom Screen, the card bar and the Noise number
+//!   covered.
 //!
 //! Each console draws only its own player's Custom Screen, hand, Noise
 //! number and Lock-On, so console `n` is player `n`'s and follows
@@ -293,6 +294,11 @@ const W: usize = 256;
 const H: usize = 192;
 /// The top screen's "MORE n TURN" banner (x 81..175, y 4..14).
 const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
+/// What OK changes on the top screen: the banner, its "CUSTOMIZING"
+/// plate a row higher (x 88..171, y 3..14). Only this is frozen; the
+/// rest of the screen stays live (Invisibility and the like keep
+/// blinking through the Custom Screen, and frozen they told).
+const FROZEN: Rect = Rect { x: 81, y: 3, w: 95, h: 12 };
 /// The banner blinks 32 ticks lit, 32 unlit, steadily on each console
 /// (each with its own phase), the whole Custom Screen.
 const BLINK_HALF: u64 = 32;
@@ -783,7 +789,8 @@ struct Console {
     /// Its player pressed OK this Custom Screen (it is still open).
     done: bool,
     /// Its player pressed OK this Custom Screen: the top screen as it
-    /// stood the frame before (native RGBA8), shown until it closes.
+    /// stood the frame before (native RGBA8), its banner ([`FROZEN`])
+    /// shown until it closes.
     frozen_top: Option<Vec<u8>>,
     /// The last top screen while the Custom Screen is open.
     last_top: Option<Vec<u8>>,
@@ -811,6 +818,13 @@ struct Console {
     was_lit: Option<bool>,
     /// The banner to show now over the frozen top screen.
     banner: Option<Vec<u8>>,
+}
+
+/// Whether a banner crop is as the game draws it in battle: some of the
+/// night sky behind it dark. The Custom Screen opens in a fade from
+/// white, and a look learnt then was a white or washed-out strip.
+fn banner_clean(crop: &[u8]) -> bool {
+    crop.chunks(4).filter(|p| p[0] < 80 && p[1] < 80 && p[2] < 80).count() > 50
 }
 
 /// Whether a banner crop shows its text.
@@ -933,7 +947,6 @@ fn paste(frame: &mut [u8], scale: usize, x0: usize, r: Rect, src: &[u8]) {
     }
 }
 
-const WHOLE: Rect = Rect { x: 0, y: 0, w: W, h: H };
 
 /// Fill `r` of the top screen, row by row, with that row's colour at
 /// native x `sample_x` (so a gradient or a box keeps its colour).
@@ -1092,8 +1105,8 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 if done {
                     // The frame before OK, kept until the screen closes.
                     c.frozen_top = c.last_top.take();
-                } else {
-                    c.last_top = screen_rgba(nds, true);
+                } else if let Some(top) = screen_rgba(nds, true).filter(|t| banner_clean(&crop(t, FROZEN))) {
+                    c.last_top = Some(top);
                 }
             }
             c.in_custom = in_custom;
@@ -1134,7 +1147,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                     }
                     None => None,
                 };
-                if let Some(banner) = banner {
+                if let Some(banner) = banner.filter(|b| banner_clean(b)) {
                     let lit = banner_lit(&banner);
                     if c.was_lit.is_some_and(|was| was != lit) {
                         c.blink_turn = Some((c.tick, lit));
@@ -1191,11 +1204,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
         }
-        // Done with the Custom Screen: the top screen as it was before OK,
-        // the banner still blinking in its own step.
+        // Done with the Custom Screen: the banner as it was before OK,
+        // still blinking in its own step, over the live screen.
         if h.hides(seat, item::CUSTOM_DONE) {
             if let Some(top) = &c.frozen_top {
-                paste(frame, scale, 0, WHOLE, top);
+                paste(frame, scale, 0, FROZEN, &crop(top, FROZEN));
                 if let Some(banner) = &c.banner {
                     paste(frame, scale, 0, BANNER, banner);
                 }
