@@ -818,6 +818,65 @@ fn banner_lit(crop: &[u8]) -> bool {
     crop.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count() > BANNER_LIT_PIXELS
 }
 
+/// A lit banner's text: its white pixels and the shadow a pixel right,
+/// below and right-below of them (unlit, the battle's background shows
+/// there instead).
+fn banner_text(lit: &[u8]) -> Vec<bool> {
+    let (w, h) = (BANNER.w, BANNER.h);
+    let white = |x: usize, y: usize| {
+        let p = &lit[(y * w + x) * 4..];
+        p[0] > 200 && p[1] > 200 && p[2] > 200
+    };
+    (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            white(x, y) || (x > 0 && white(x - 1, y)) || (y > 0 && white(x, y - 1)) || (x > 0 && y > 0 && white(x - 1, y - 1))
+        })
+        .collect()
+}
+
+/// The banner unlit, made from it lit: its text's pixels filled with the
+/// nearest background in their row (the background behind is the battle
+/// field's, dark and plain there).
+fn banner_unlit_from(lit: &[u8]) -> Vec<u8> {
+    let (w, h) = (BANNER.w, BANNER.h);
+    let text = banner_text(lit);
+    let mut out = lit.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            if !text[y * w + x] {
+                continue;
+            }
+            let near = (1..w).find_map(|d| {
+                [x.checked_sub(d), Some(x + d).filter(|&x| x < w)]
+                    .into_iter()
+                    .flatten()
+                    .find(|&nx| !text[y * w + nx])
+            });
+            if let Some(nx) = near {
+                let (to, from) = ((y * w + x) * 4, (y * w + nx) * 4);
+                let px: [u8; 4] = lit[from..from + 4].try_into().unwrap();
+                out[to..to + 4].copy_from_slice(&px);
+            }
+        }
+    }
+    out
+}
+
+/// The banner lit, made from it unlit and another console's lit banner
+/// (both consoles say the same "MORE n TURN" in the same spot): that
+/// one's text over this one's background.
+fn banner_lit_from(unlit: &[u8], other_lit: &[u8]) -> Vec<u8> {
+    let text = banner_text(other_lit);
+    let mut out = unlit.to_vec();
+    for (i, t) in text.into_iter().enumerate() {
+        if t {
+            out[i * 4..i * 4 + 4].copy_from_slice(&other_lit[i * 4..i * 4 + 4]);
+        }
+    }
+    out
+}
+
 /// The viewer's frame edits (see the module doc).
 pub struct Filter {
     hiding: Arc<Hiding>,
@@ -1018,6 +1077,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         for seat in 0..2 {
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
+            // The other console's banner lit, should this one's lit look
+            // be missing (see below).
+            let other_lit = consoles[1 - seat].banner_lit.clone();
             let c = &mut consoles[seat];
             c.fighting = nds.read8(a.battle) == FIGHTING;
             let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
@@ -1062,9 +1124,17 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 c.blink_turn = None;
                 c.was_lit = None;
             } else if !c.done {
-                // Before OK: learn the banner's two looks and its step.
-                if let Some(top) = &c.last_top {
-                    let banner = crop(top, BANNER);
+                // Before OK: learn the banner's two looks and its step
+                // (from the screen kept for freezing it, else, for the
+                // other console's sake, read while a look is missing).
+                let banner = match &c.last_top {
+                    Some(top) => Some(crop(top, BANNER)),
+                    None if c.banner_lit.is_none() || c.banner_unlit.is_none() => {
+                        screen_rgba(nds, true).map(|top| crop(&top, BANNER))
+                    }
+                    None => None,
+                };
+                if let Some(banner) = banner {
                     let lit = banner_lit(&banner);
                     if c.was_lit.is_some_and(|was| was != lit) {
                         c.blink_turn = Some((c.tick, lit));
@@ -1076,10 +1146,29 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                         c.banner_unlit = Some(banner);
                     }
                 }
-            } else if let Some((at, lit_then)) = c.blink_turn {
-                // After OK: the same step on, from the looks learnt.
-                let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
-                c.banner = if lit_then != flipped { c.banner_lit.clone() } else { c.banner_unlit.clone() };
+            } else {
+                // After OK, the banner never seen to turn (a viewer who
+                // came in late, or by a snapshot, mid Custom Screen): make
+                // the look missing from the one seen, and blink in a step
+                // of its own from here. Its true step can't be known, and
+                // each console's is its own anyway.
+                if c.blink_turn.is_none() {
+                    if c.banner_unlit.is_none() {
+                        c.banner_unlit = c.banner_lit.as_deref().map(banner_unlit_from);
+                    }
+                    if c.banner_lit.is_none() {
+                        c.banner_lit = c.banner_unlit.as_deref().zip(other_lit.as_deref()).map(|(u, o)| banner_lit_from(u, o));
+                    }
+                    if c.banner_lit.is_some() && c.banner_unlit.is_some() {
+                        let lit_now = c.was_lit.unwrap_or(true);
+                        c.blink_turn = Some((c.tick, lit_now));
+                    }
+                }
+                if let Some((at, lit_then)) = c.blink_turn {
+                    // The same step on, from the looks learnt.
+                    let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
+                    c.banner = if lit_then != flipped { c.banner_lit.clone() } else { c.banner_unlit.clone() };
+                }
             }
         }
     }
