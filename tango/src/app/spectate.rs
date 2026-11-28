@@ -383,7 +383,17 @@ impl App {
             // A new viewer: start from the snapshot the join asked for;
             // with none to be had in time, walk up from the start.
             if let Some((frame, bytes)) = snapshot {
-                if replay.jump_to_raw_state(bytes, frame) {
+                if edge - frame > FAR_BEHIND && fresh_due {
+                    // An older one the relay had (it asks a player for
+                    // one at most every 10 s): joining there would walk
+                    // up to now, playback standing still for seconds.
+                    // Wait for the one of now, keeping this in case it
+                    // doesn't come.
+                    let mut slot = follow.feed.snapshot.lock().unwrap();
+                    if slot.is_none() {
+                        *slot = Some((frame, bytes));
+                    }
+                } else if replay.jump_to_raw_state(bytes, frame) {
                     log::info!("spectate: joined at frame {frame} ({} behind, {:.1?} after asking)", edge - frame, asked_at.elapsed());
                     now_caught_up = true;
                     follow.fresh_waiting = false;
