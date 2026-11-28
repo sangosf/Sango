@@ -573,16 +573,17 @@ impl ReplaySession {
 
     /// The input row `player`'s pad shows at `tick`: for a live match's
     /// viewer, while that player's Custom Screen is open and they keep
-    /// their inputs there from spectators, the row it opened at (their
-    /// presses there tell the cards picked).
+    /// their inputs there from spectators, nothing pressed (their presses
+    /// there tell the cards picked; the row it opened at, held, kept L or
+    /// R down the whole time).
     fn row_at(&self, player: usize, tick: u32) -> Option<[tango_match::HostInput; 2]> {
         use tango_match::spectator::INPUTS_IN_CUSTOM;
         let hides = self.hiding.as_ref().is_some_and(|h| h.hides(player, INPUTS_IN_CUSTOM));
-        let tick = match self.speed.custom_from(player) {
-            Some(from) if hides && tick > from => from,
-            _ => tick,
-        };
-        tick.checked_sub(1).and_then(|i| self.input_display.inputs.get(i as usize))
+        let mut row = tick.checked_sub(1).and_then(|i| self.input_display.inputs.get(i as usize))?;
+        if hides && self.speed.custom_from(player).is_some_and(|from| tick > from) {
+            row[player.min(1)] = tango_match::HostInput::default();
+        }
+        Some(row)
     }
 
     /// The recorded (local, remote) touch positions behind the frame
