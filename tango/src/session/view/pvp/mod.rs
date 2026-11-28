@@ -222,7 +222,9 @@ fn spectate_details_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) 
     ]
     .spacing(8)
     .width(Length::Fixed(380.0));
-    let panel = container(body).padding(14).style(build_warning_plate);
+    // The theme's panel, as the netgraph's frame-delay popover: the
+    // warning plate (yellow) is the build warning's alone.
+    let panel = container(body).padding(14).style(widgets::panel);
     Some(
         container(panel)
             .width(Fill)
@@ -334,7 +336,7 @@ fn build_warning_violations(warnings: &OpaqueBuildWarnings, lang: &LanguageIdent
     rows.into()
 }
 
-pub(in crate::session::view) fn build_warning_plate(theme: &iced::Theme) -> iced::widget::container::Style {
+fn build_warning_plate(theme: &iced::Theme) -> iced::widget::container::Style {
     let warning = theme.palette().warning;
     let background = widgets::mix(
         theme.palette().background,

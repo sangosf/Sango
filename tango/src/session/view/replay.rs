@@ -279,7 +279,8 @@ fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<
     ]
     .spacing(8)
     .width(Length::Fixed(380.0));
-    let panel = container(body).padding(14).style(super::pvp::build_warning_plate);
+    // The theme's panel, as the players' spectate card.
+    let panel = container(body).padding(14).style(widgets::panel);
     Some(
         container(panel)
             .width(Fill)
