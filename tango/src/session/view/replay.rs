@@ -834,6 +834,7 @@ fn replay_bar<'a>(
                     .font(iced::Font::MONOSPACE)
                     .style(widgets::muted_text_style),
             )
+            .push(pov_line(lang, r, opponent_view))
             .push(iced::widget::space::horizontal())
             .push(input_toggle)
             .push(opponent_view_menu)
@@ -842,7 +843,7 @@ fn replay_bar<'a>(
             .push_maybe(resolution_menu);
         return column![].spacing(4).padding([8, 8]).width(Fill).push(controls).into();
     }
-    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue)
+    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view))
         .push(clip_toggle)
         .push(speed_menu)
         .push(input_toggle)
@@ -870,6 +871,7 @@ fn replay_transport<'a>(
     controls: sweeten::widget::Row<'a, Message>,
     queued: usize,
     autoplay_queue: bool,
+    pov: Element<'a, Message>,
 ) -> sweeten::widget::Row<'a, Message> {
     let total = r.total_ticks().max(1);
     let cur = playhead_tick(r, state);
@@ -997,9 +999,57 @@ fn replay_transport<'a>(
             .spacing(6)
             .align_y(Alignment::Center),
         )
+        .push(pov)
         // The chips ride the bar's right edge; the transport cluster
         // stays left, split apart by this filler.
         .push(iced::widget::space::horizontal())
+}
+
+/// Who plays, and whose view is where: P1's and P2's names, the side
+/// shown on the main screen, the other one.
+pub(super) struct Povs {
+    pub p1: String,
+    pub p2: String,
+    pub main: String,
+    pub other: String,
+}
+
+pub(super) fn povs(r: &ReplaySession) -> Povs {
+    let (local, remote) = r.nicknames();
+    let (p1, p2) = if r.local_player() == 0 { (local, remote) } else { (remote, local) };
+    let (main, other) = if r.swap_perspective() { (remote, local) } else { (local, remote) };
+    Povs {
+        p1: p1.to_string(),
+        p2: p2.to_string(),
+        main: main.to_string(),
+        other: other.to_string(),
+    }
+}
+
+/// After the time in the bar: "| P1 vs P2 | " and whose view shows
+/// where, by the opponent view (one screen: the current POV; stacked:
+/// left and right, or up and down; the main screen comes first).
+fn pov_line<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, view: crate::config::OpponentView) -> Element<'a, Message> {
+    use crate::config::OpponentView as V;
+    let p = povs(r);
+    let where_ = match view {
+        V::Off | V::PictureInPicture => t!(lang, "playback-pov-current", name = p.main.as_str()),
+        V::StackHorizontally => t!(lang, "playback-pov-left-right", left = p.main.as_str(), right = p.other.as_str()),
+        V::StackVertically => t!(lang, "playback-pov-up-down", up = p.main.as_str(), down = p.other.as_str()),
+    };
+    let bar = || text("|").size(14).style(widgets::muted_text_style);
+    row![
+        bar(),
+        text(t!(lang, "playback-pov-versus", a = p.p1.as_str(), b = p.p2.as_str()))
+            .size(14)
+            .style(widgets::muted_text_style)
+            .wrapping(iced::advanced::text::Wrapping::None),
+        bar(),
+        text(where_).size(14).wrapping(iced::advanced::text::Wrapping::None),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
+    .into()
 }
 
 /// Watching a live match: a LIVE status at the bar's left, lit while
