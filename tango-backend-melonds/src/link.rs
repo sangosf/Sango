@@ -148,6 +148,9 @@ pub trait DisplayFilter: Send + Sync {
     /// Edit console `seat`'s composed frame: both screens side by side
     /// (upper, then touch), `scale` pixels per native pixel, RGBA8.
     fn apply(&self, seat: usize, frame: &mut [u8], scale: usize);
+    /// The consoles were just restored to a snapshot (a viewer's jump):
+    /// what was observed before is of another moment.
+    fn restored(&self) {}
 }
 
 /// Where the diagnostic logs go, if anyone asked for them: the directory
@@ -423,6 +426,9 @@ impl tango_match::Link for Link {
             .restore(&snapshot.snap)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         self.live_tick = snapshot.tick;
+        if let Some(filter) = &self.display_filter {
+            filter.restored();
+        }
         if let Some(telemetry) = self.telemetry.as_mut() {
             // A snapshot's tick is a COUNT — the state after ticks
             // 0..tick — so those are the observations that survive it:

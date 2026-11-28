@@ -297,6 +297,12 @@ const BANNER: Rect = Rect { x: 81, y: 3, w: 95, h: 12 };
 /// The banner blinks 32 ticks lit, 32 unlit, steadily on each console
 /// (each with its own phase), the whole Custom Screen.
 const BLINK_HALF: u64 = 32;
+/// A viewer who joined after a player's OK sees that player's banner as
+/// the other console's, this many ticks behind it (picked per Custom
+/// Screen): the two consoles' blinks are some ticks apart, never the
+/// same (6, 7 and 13 measured on a recorded match, changing between
+/// Custom Screens), so in step would tell.
+const LATE_SHIFT: std::ops::RangeInclusive<u64> = 4..=28;
 /// Lit: this many of its pixels are white (the text).
 const BANNER_LIT_PIXELS: usize = 40;
 /// The inside of the "BATTLECARD" bar at the top screen's bottom, one
@@ -812,6 +818,12 @@ struct Console {
     was_lit: Option<bool>,
     /// The banner to show now over the frozen top screen.
     banner: Option<Vec<u8>>,
+    /// This console's banner the last [`BLINK_HALF`] * 2 ticks before
+    /// OK (tick, native RGBA8): the other console's, for a viewer who
+    /// joined after that one's OK.
+    history: std::collections::VecDeque<(u64, Vec<u8>)>,
+    /// That viewer's shift behind this console's banner ([`LATE_SHIFT`]).
+    late_shift: Option<u64>,
 }
 
 /// Whether a banner crop shows its text.
@@ -902,6 +914,26 @@ impl Filter {
             consoles: Mutex::new(Default::default()),
         }
     }
+}
+
+/// The top screen's banner now, as native RGBA8.
+fn banner_now(nds: &mut Nds) -> Option<Vec<u8>> {
+    let (top, _) = nds.framebuffers()?;
+    let mut out = Vec::with_capacity(BANNER.w * BANNER.h * 4);
+    for y in BANNER.y..BANNER.y + BANNER.h {
+        for p in &top[y * W + BANNER.x..y * W + BANNER.x + BANNER.w] {
+            out.extend_from_slice(&tango_backend_melonds::unpacked_bgr666_to_rgba8(*p));
+        }
+    }
+    Some(out)
+}
+
+/// A number from `x`, well spread (splitmix64's finish).
+fn mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
 }
 
 /// One screen of a console's framebuffers, as native RGBA8.
@@ -1084,15 +1116,6 @@ impl tango_backend_melonds::DisplayFilter for Filter {
     fn observe(&self, link: &mut Link) {
         let mut consoles = self.consoles.lock().unwrap();
         for seat in 0..2 {
-            // This console done since before this viewer could freeze
-            // it: the other console's banner now (see below).
-            let other_now = {
-                let c = &consoles[seat];
-                (c.done && c.frozen_top.is_none() && self.hiding.hides(seat, item::CUSTOM_DONE))
-                    .then(|| screen_rgba(link.console(1 - seat), true).map(|top| crop(&top, BANNER)))
-                    .flatten()
-                    .filter(|b| banner_drawn(b))
-            };
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
             // The other console's banner lit, should this one's lit look
@@ -1142,6 +1165,16 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.done = in_custom && (c.done || done);
             c.tick += 1;
             c.banner = None;
+            if in_custom && !c.done {
+                if let Some(b) = banner_now(nds).filter(|b| banner_drawn(b)) {
+                    if c.history.len() >= 2 * BLINK_HALF as usize {
+                        c.history.pop_front();
+                    }
+                    c.history.push_back((c.tick, b));
+                }
+            } else if !in_custom {
+                c.history.clear();
+            }
             if !in_custom {
                 c.banner_lit = None;
                 c.banner_unlit = None;
@@ -1172,26 +1205,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             } else if hides_done && c.frozen_top.is_none() {
                 // After OK, never seen before it (a viewer who joined
-                // since): no top screen to freeze, so the live one shows,
-                // its banner blank, then "CUSTOMIZING" on a dark plate,
-                // for a blinking "MORE n TURN". Put the turn's banner back
-                // from the other console's, which is still choosing: the
-                // two show the same sky behind it (checked on a recorded
-                // match). Unlit, its text filled with the sky beside it
-                // when it's lit now; lit, its words over that. Blinking
-                // in a step of its own from here.
-                if let Some(now) = other_now.as_deref() {
-                    let now_lit = banner_lit(now);
-                    let unlit = if now_lit { banner_unlit_from(now) } else { now.to_vec() };
-                    let words = if now_lit { Some(now) } else { other_lit.as_deref() };
-                    let lit = words.map(|o| banner_lit_from(&unlit, o));
-                    let (at, lit_then) = *c.blink_turn.get_or_insert((c.tick, true));
-                    let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
-                    c.banner = Some(match lit {
-                        Some(lit) if lit_then != flipped => lit,
-                        _ => unlit,
-                    });
-                }
+                // since): see the loop below.
             } else {
                 // After OK, the banner never seen to turn (a viewer who
                 // came in late, or by a snapshot, mid Custom Screen): make
@@ -1217,6 +1231,49 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
         }
+        // After OK, never seen before it (a viewer who joined since): no
+        // top screen to freeze, so the live one shows, its banner blank,
+        // then "CUSTOMIZING" on a dark plate, for a blinking "MORE n
+        // TURN". Decided here, once both consoles' state for this tick
+        // is in, so the first frame after a join is covered too. The
+        // banner is the other console's (still choosing; the same sky
+        // behind it), a few ticks behind it; it repeats every blink, so
+        // once that one is done too its last blink goes on. Not enough of
+        // it seen yet: its newest look, unlit. None at all: apply covers
+        // the banner with the sky beside it.
+        for seat in 0..2 {
+            let [c0, c1] = &mut *consoles;
+            let (c, o) = if seat == 0 { (c0, &*c1) } else { (c1, &*c0) };
+            if !(c.in_custom && c.done && c.frozen_top.is_none() && self.hiding.hides(seat, item::CUSTOM_DONE)) {
+                c.late_shift = None;
+                continue;
+            }
+            let shift = *c.late_shift.get_or_insert_with(|| {
+                let span = LATE_SHIFT.end() - LATE_SHIFT.start() + 1;
+                // The viewer's own clock: its ticks start over on a join.
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+                LATE_SHIFT.start() + mix(now ^ ((seat as u64) << 40)) % span
+            });
+            let period = 2 * BLINK_HALF;
+            let at = |t: u64| o.history.iter().find(|(u, _)| *u == t).map(|(_, b)| b);
+            let behind = o.history.back().and_then(|&(newest, _)| {
+                let mut t = o.tick.checked_sub(shift)?;
+                while t > newest {
+                    t = t.checked_sub(period)?;
+                }
+                at(t)
+            });
+            c.banner = match behind {
+                Some(b) => Some(b.clone()),
+                None => o.history.back().map(|(_, b)| if banner_lit(b) { banner_unlit_from(b) } else { b.clone() }),
+            };
+        }
+    }
+
+    fn restored(&self) {
+        // A jump to a snapshot: what was seen before it is of another
+        // moment.
+        *self.consoles.lock().unwrap() = Default::default();
     }
 
     fn apply(&self, seat: usize, frame: &mut [u8], scale: usize) {
@@ -1247,9 +1304,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             } else if c.done {
                 // Joined since OK: the live screen, the turn's banner
-                // over its "Custom...".
-                if let Some(banner) = &c.banner {
-                    paste(frame, scale, 0, BANNER, banner);
+                // over its "Custom...", or the sky beside it (never the
+                // live banner).
+                match &c.banner {
+                    Some(banner) => paste(frame, scale, 0, BANNER, banner),
+                    None => fill_rows(frame, scale, BANNER, BANNER.x - 1),
                 }
             }
         }

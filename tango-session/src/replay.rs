@@ -276,6 +276,7 @@ impl ReplaySession {
             shown_seat: shown_seat.clone(),
             displayed: Arc::new(AtomicUsize::new(local_player)),
             idle_hidden: is_live,
+            hiding: hiding.clone(),
             rendering: Default::default(),
             surfaces: surfaces.clone(),
             swap_perspective: swap_perspective.clone(),
@@ -744,6 +745,7 @@ impl ReplaySession {
             shown_seat: Arc::new(AtomicUsize::new(snap.local_player)),
             displayed: self.perspective.displayed.clone(),
             idle_hidden: self.perspective.idle_hidden,
+            hiding: self.perspective.hiding.clone(),
             rendering: self.perspective.rendering.clone(),
             surfaces: self.surfaces.clone(),
             swap_perspective: self.swap_perspective.clone(),
@@ -849,6 +851,10 @@ struct Perspective {
     /// kept, idle), so a high resolution costs one seat's drawing, not
     /// two. A replay draws both, for its captures (seeking, pausing).
     idle_hidden: bool,
+    /// What the players hide: while one hides being done with the Custom
+    /// Screen, both seats draw anyway, as the game's frame edits for one
+    /// read the other's picture (see its spectator module).
+    hiding: Option<Arc<tango_match::spectator::Hiding>>,
     /// Whether each seat draws, as last set (`None`: not yet).
     rendering: Arc<Mutex<[Option<bool>; 2]>>,
     surfaces: Surfaces,
@@ -897,8 +903,12 @@ impl Perspective {
         self.apply_renderers(pb, picked, displayed);
         if self.idle_hidden {
             let mut rendering = self.rendering.lock().unwrap();
+            let both = self
+                .hiding
+                .as_ref()
+                .is_some_and(|h| (0..2).any(|p| h.hides(p, tango_match::spectator::CUSTOM_DONE)));
             for seat in 0..2 {
-                let on = seat == picked || seat == displayed || self.surfaces.pip_visible();
+                let on = both || seat == picked || seat == displayed || self.surfaces.pip_visible();
                 if rendering[seat] != Some(on) {
                     pb.set_seat_render(seat, on);
                     rendering[seat] = Some(on);
