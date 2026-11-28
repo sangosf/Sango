@@ -1092,7 +1092,13 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let c = &mut consoles[seat];
             c.fighting = nds.read8(a.battle) == FIGHTING;
             let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
-            let done = nds.read8(a.custom + 0x04) == 2 && nds.read8(a.custom + 0x05) == 2;
+            // OK: the Custom Screen object's step +0x04 2 with +0x05 2,
+            // for a moment; then +0x04 stays 7 while the player waits for
+            // the other (blank banner, then "CUSTOMIZING"; seen in a
+            // recorded match). A viewer who came in during the wait only
+            // ever sees the 7.
+            let step = nds.read8(a.custom + 0x04);
+            let done = (step == 2 && nds.read8(a.custom + 0x05) == 2) || step == 7;
             let hides_done = self.hiding.hides(seat, item::CUSTOM_DONE);
             if !in_custom {
                 c.frozen_top = None;
