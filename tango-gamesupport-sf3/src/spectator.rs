@@ -136,6 +136,12 @@ fn addrs_of(nds: &mut Nds) -> Option<&'static Addrs> {
 
 const FIGHTING: u8 = 1;
 const IN_CUSTOM: u8 = 2;
+/// The Custom Screen opening: both consoles play it as the turn ends,
+/// the same for both players, so it tells nothing (seen on a recorded RJ
+/// US match: the first sound with battle +0x07 at 2 and the screen's step
+/// at 0; the OK is 0x8a).
+const SE_CUSTOM_OPEN: u32 = 0x185;
+
 /// The Lock-On sounds: acquired (reticule), and every 10 frames while
 /// the type's arrows show.
 const SE_LOCK_ON: u32 = 0x178;
@@ -222,14 +228,15 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
         }),
     ));
 
-    // Sounds: the Custom Screen's while it is open, and the Lock-On's.
+    // Sounds: the Custom Screen's while it is open (but its opening),
+    // and the Lock-On's.
     let h = hiding.clone();
     traps.push((
         a.sound_play_se,
         Box::new(move |nds: &mut Nds| {
             // r0 is the sound object, r1 the sound's ID.
             let se = nds.reg(1);
-            let skip = (h.hides(seat, item::CUSTOM_SCREEN) && nds.read8(a.battle + 0x07) == IN_CUSTOM)
+            let skip = (h.hides(seat, item::CUSTOM_SCREEN) && nds.read8(a.battle + 0x07) == IN_CUSTOM && se != SE_CUSTOM_OPEN)
                 || (h.hides(seat, item::LOCK_ON) && se == SE_LOCK_ON)
                 || (h.hides(seat, item::LOCK_ON_TYPE) && se == SE_LOCK_ON_TYPE);
             if skip {
