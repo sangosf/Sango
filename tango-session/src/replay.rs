@@ -287,8 +287,13 @@ impl ReplaySession {
         };
 
         // Audio: play the shown perspective's core, following the drive
-        // loop's pacing (see [`crate::audio::stream`]).
-        let audio = speed.pacing().audio_stream(audio_out, sample_rate);
+        // loop's pacing (see [`crate::audio::stream`]); a live match's
+        // viewer at the set rate, as the players hear it.
+        let audio = if is_live {
+            speed.pacing().audio_stream_at_target(audio_out, sample_rate)
+        } else {
+            speed.pacing().audio_stream(audio_out, sample_rate)
+        };
 
         // The three loops this session needs run. Which of them get
         // threads is the host's call: a desktop gives each one

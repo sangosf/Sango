@@ -189,6 +189,24 @@ impl Pacing {
         )
     }
 
+    /// An audio stream over `audio_out` that plays at this dial's target
+    /// rate, whatever pace the drive loop is reaching: what a player's
+    /// sound does, and what a live match's viewer needs. It only ever
+    /// plays at 1x (or a short catch-up), where the pacer makes up a
+    /// slow tick at once with the next ones, so the game's own timing
+    /// stays exact and the queued sound covers the gap. Following the
+    /// measured pace there turned every slow tick (a busy PC) into a dip
+    /// in speed and pitch, and a pitch-keeper switch on and off.
+    pub(crate) fn audio_stream_at_target(&self, audio_out: tango_match::AudioOut, sample_rate: u32) -> crate::audio::Stream {
+        let target = self.fps_bits.clone();
+        crate::audio::Stream::new(
+            audio_out,
+            self.expected_fps,
+            crate::audio::Stream::fps_from_bits(target),
+            sample_rate,
+        )
+    }
+
     /// Fast-forward pacing target: native rate × `factor`, clamped to
     /// `[1, 4×native]`. Above ~4× one audio callback interval's
     /// production overshoots the [`Stream`](crate::audio::Stream)
