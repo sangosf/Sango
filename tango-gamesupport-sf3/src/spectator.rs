@@ -1146,6 +1146,25 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                         c.banner_unlit = Some(banner);
                     }
                 }
+            } else if hides_done && c.frozen_top.is_none() {
+                // After OK, never seen before it (a viewer who joined
+                // since): no top screen to freeze, so the live one shows,
+                // its banner saying "Custom..." for "MORE n TURN". Put
+                // the turn's banner back over it, from the live screen:
+                // unlit, its text filled with the background beside it;
+                // lit, the other console's words (still choosing, so
+                // still "MORE n TURN") over that. Blinking in a step of
+                // its own from here.
+                if let Some(now) = screen_rgba(nds, true).map(|top| crop(&top, BANNER)) {
+                    let unlit = banner_unlit_from(&now);
+                    let lit = other_lit.as_deref().map(|o| banner_lit_from(&unlit, o));
+                    let (at, lit_then) = *c.blink_turn.get_or_insert((c.tick, true));
+                    let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
+                    c.banner = Some(match lit {
+                        Some(lit) if lit_then != flipped => lit,
+                        _ => unlit,
+                    });
+                }
             } else {
                 // After OK, the banner never seen to turn (a viewer who
                 // came in late, or by a snapshot, mid Custom Screen): make
@@ -1196,6 +1215,12 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         if h.hides(seat, item::CUSTOM_DONE) {
             if let Some(top) = &c.frozen_top {
                 paste(frame, scale, 0, WHOLE, top);
+                if let Some(banner) = &c.banner {
+                    paste(frame, scale, 0, BANNER, banner);
+                }
+            } else if c.done {
+                // Joined since OK: the live screen, the turn's banner
+                // over its "Custom...".
                 if let Some(banner) = &c.banner {
                     paste(frame, scale, 0, BANNER, banner);
                 }
