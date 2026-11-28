@@ -139,6 +139,12 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     if let Some(o) = live_status_overlay(lang, r, state) {
         stacked = stacked.push(o);
     }
+    // The bar (and its badge) tucked away: say why the game runs fast.
+    if !state.controls_anim.visible(now) {
+        if let Some(o) = catching_up_overlay(lang, r, state) {
+            stacked = stacked.push(o);
+        }
+    }
     if let Some(o) = unlock_overlay(lang, state) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
@@ -337,6 +343,33 @@ fn live_status_overlay<'a>(
             top: 12.0,
             ..Default::default()
         })
+        .into(),
+    )
+}
+
+/// Spectating a live match that plays faster to catch up (during a
+/// Custom Screen): "Catching up" at the bottom left, for while the bar
+/// with its LIVE badge is hidden, so the speed-up has a reason on screen.
+fn catching_up_overlay<'a>(
+    lang: &'a LanguageIdentifier,
+    r: &'a ReplaySession,
+    state: &'a State,
+) -> Option<Element<'a, SessionMessage>> {
+    state.live.as_ref()?;
+    if !r.is_live() || r.live_trim() <= 1.0 {
+        return None;
+    }
+    Some(
+        container(
+            container(text(t!(lang, "spectate-live-catching-up")).size(TEXT_BODY))
+                .padding([6.0, 12.0])
+                .style(hud_chip_plate),
+        )
+        .width(Fill)
+        .height(Fill)
+        .align_x(iced::alignment::Horizontal::Left)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .padding(12.0)
         .into(),
     )
 }
