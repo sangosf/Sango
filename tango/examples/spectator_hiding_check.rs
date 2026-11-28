@@ -3,7 +3,8 @@
 //! players' screens (default: everything), and checks the hiding changes
 //! nothing the battle computes: per tick, on both consoles, the battle
 //! state, the link record each console sends (pad, flags, the second
-//! RNG's word) and the Noise value must be the same in both runs. Also
+//! RNG's word) and the Noise value must be the same in both runs, per
+//! console battle frame (a frame may fall on another tick). Also
 //! saves side-by-side pictures (plain | hidden) of both consoles every
 //! `--every` ticks into `--out`, to look at.
 //!
@@ -26,23 +27,28 @@ fn game_of(family: &str, variant: u32) -> &'static tango_gamesupport::Game {
 }
 
 /// Battle object per build (+0x00 state, +0x07 Custom, +0x298 the link
-/// record: pad, flags, RNG2), and the Noise object's value.
+/// record: pad, flags, RNG2), the Noise object's value, and the battle
+/// feed's own frame count (its staging block +0x00).
 fn words(code: &[u8]) -> Vec<u32> {
-    let (battle, noise) = match code {
-        b"CRRE" => (0x021897ac, 0x0219a2a8),
-        b"CRBE" => (0x0218978c, 0x0219a288),
-        b"CRRJ" => (0x021832cc, 0x02193b18),
-        _ => (0x0218328c, 0x02193ad8),
+    let (battle, noise, feed) = match code {
+        b"CRRE" => (0x021897ac, 0x0219a2a8, 0x0210c6bc),
+        b"CRBE" => (0x0218978c, 0x0219a288, 0x0210c69c),
+        b"CRRJ" => (0x021832cc, 0x02193b18, 0x0210667c),
+        _ => (0x0218328c, 0x02193ad8, 0x0210665c),
     };
-    vec![battle, battle + 4, battle + 0x298, battle + 0x29c, battle + 0x2a0, noise + 8]
+    vec![battle, battle + 4, battle + 0x298, battle + 0x29c, battle + 0x2a0, noise + 8, feed]
 }
+
+/// Words per console in a log line ([`words`]), and the feed count's.
+const PER_CONSOLE: usize = 7;
+const FEED_AT: usize = 6;
 
 /// The ROM with the mods P1's side of the recording ran (both sides
 /// run the same game here): the built-in ones, and those in Sango's mods
 /// folder (`%APPDATA%/Sango/mods`).
 fn with_mods(clean: Vec<u8>, rom_dir: &std::path::Path, replay: &tango_replay::Replay, side: u8, game: &'static tango_gamesupport::Game) -> Vec<u8> {
     let gi = replay.metadata.side(side).and_then(|s| s.game_info.as_ref()).unwrap();
-    if gi.mods.is_empty() {
+    if gi.mods.is_empty() || std::env::args().any(|a| a == "--no-mods") {
         return clean;
     }
     let mut packages = tango_mods::builtin::all();
@@ -186,18 +192,47 @@ fn main() {
     };
     let (a, b) = (read(&files[files.len() - 2]), read(&files[files.len() - 1]));
     let mut differing = 0;
-    let mut first = None;
     for (tick, la) in &a {
         if b.get(tick) != Some(la) {
             differing += 1;
-            first.get_or_insert((*tick, la.clone(), b.get(tick).cloned()));
+        }
+    }
+    // Per console, what it had at each of its battle frames (its feed
+    // count), as last seen (the record's word comes a tick before the
+    // count moves on): a console's frames can fall a tick earlier
+    // or later in one run (skipping a sound's work can spare a lag
+    // frame, as with the Japanese sound data), which shifts the ticks
+    // but must not change what each frame computes.
+    let frames = |log: &std::collections::BTreeMap<u32, String>, c: usize| {
+        let mut out = std::collections::BTreeMap::<String, Vec<String>>::new();
+        for line in log.values() {
+            let w: Vec<String> = line.split(' ').map(str::to_owned).collect();
+            let mine = &w[2 + c * PER_CONSOLE..2 + (c + 1) * PER_CONSOLE];
+            out.insert(mine[FEED_AT].clone(), mine.to_vec());
+        }
+        out
+    };
+    let mut bad = 0;
+    let mut first = None;
+    let mut counted = 0;
+    for c in 0..2 {
+        let (fa, fb) = (frames(&a, c), frames(&b, c));
+        counted += fa.len();
+        for (n, wa) in &fa {
+            if fb.get(n) != Some(wa) {
+                bad += 1;
+                first.get_or_insert((c, n.clone(), wa.clone(), fb.get(n).cloned()));
+            }
         }
     }
     let compared = a.len().min(b.len());
-    if differing == 0 && compared as u32 >= ticks {
-        println!("ok   the battle computed the same with hiding on: {compared} ticks, battle state, both link records (pad, flags, RNG2) and Noise on both consoles");
+    if differing > 0 {
+        println!("     {differing} of {compared} ticks differ tick by tick (a console's frames fell on other ticks)");
+    }
+    if bad == 0 && compared as u32 >= ticks {
+        println!("ok   the battle computed the same with hiding on: {counted} battle frames over {compared} ticks, battle state, both link records (pad, flags, RNG2) and Noise on both consoles");
     } else {
-        println!("FAIL {differing} of {compared} ticks differ; first: {first:?}");
+        println!("FAIL {bad} battle frames differ; first (console, frame, plain, hidden): {first:?}");
         std::process::exit(1);
     }
 }
