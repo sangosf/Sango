@@ -1270,10 +1270,29 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         }
     }
 
-    fn restored(&self) {
-        // A jump to a snapshot: what was seen before it is of another
-        // moment.
-        *self.consoles.lock().unwrap() = Default::default();
+    fn restored(&self, link: &mut Link) {
+        // A jump to a snapshot (a join, a catch-up): a frame can be shown
+        // before the next tick's observe, so what is hidden is read from
+        // the consoles now. Nothing seen is forgotten (a frozen top
+        // screen stays while its Custom Screen does): emptied state shows
+        // what it should hide.
+        let mut consoles = self.consoles.lock().unwrap();
+        for seat in 0..2 {
+            let nds = link.console(seat);
+            let Some(a) = addrs_of(nds) else { continue };
+            let c = &mut consoles[seat];
+            c.fighting = nds.read8(a.battle) == FIGHTING;
+            let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
+            let step = nds.read8(a.custom + 0x04);
+            let done = (step == 2 && nds.read8(a.custom + 0x05) == 2) || step == 7;
+            if !in_custom {
+                c.frozen_top = None;
+                c.last_top = None;
+                c.history.clear();
+            }
+            c.in_custom = in_custom;
+            c.done = in_custom && (c.done || done);
+        }
     }
 
     fn apply(&self, seat: usize, frame: &mut [u8], scale: usize) {

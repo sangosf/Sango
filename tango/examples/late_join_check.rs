@@ -108,6 +108,15 @@ fn main() {
         let hiding = Arc::new(tango_match::spectator::Hiding::new([0, 0]));
         let mut hidden = open(Some(hiding));
         assert!(hidden.import_state(&state, jump).unwrap(), "snapshot didn't load");
+        // The frame shown before the next tick: both Custom Screens
+        // (touch screens) blank already.
+        let first = hidden.frames();
+        let open_first = (0..2)
+            .filter(|&s| {
+                let f = &first.frames[s];
+                f.len() == 512 * 192 * 4 && (0..192).any(|y| (256..512).any(|x| px(f, x, y) != [0, 0, 0]))
+            })
+            .count();
         let mut plates = 0;
         let mut plain_plates = 0;
         let mut whites = 0;
@@ -168,12 +177,12 @@ fn main() {
             })
             .collect();
         let in_step = gaps.iter().filter(|&&d| d == 0).count();
-        let ok = plates == 0 && whites == 0 && in_step == 0 && turns[done].len() >= 2;
+        let ok = open_first == 0 && plates == 0 && whites == 0 && in_step == 0 && turns[done].len() >= 2;
         if !ok {
             failed += 1;
         }
         println!(
-            "{} wait {n} at {at} P{} done, joined at {jump}: {checked} frames, plate shown {plates}/{plain_plates}, white {whites}, blink turns {} (gaps {:?})",
+            "{} wait {n} at {at} P{} done, joined at {jump}: Custom Screens shown on the first frame {open_first}, {checked} frames, plate shown {plates}/{plain_plates}, white {whites}, blink turns {} (gaps {:?})",
             if ok { "ok  " } else { "FAIL" },
             done + 1,
             turns[done].len(),
