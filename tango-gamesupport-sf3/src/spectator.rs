@@ -819,6 +819,14 @@ fn banner_lit(crop: &[u8]) -> bool {
     crop.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count() > BANNER_LIT_PIXELS
 }
 
+/// Whether a banner crop is as the game drew it: a viewer catching up
+/// (a jump to a snapshot) can get frames before the screen is drawn,
+/// all white, which taken for a banner was a white strip over it. Lit,
+/// its words are well under half of it.
+fn banner_drawn(crop: &[u8]) -> bool {
+    crop.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count() * 2 < BANNER.w * BANNER.h
+}
+
 /// A lit banner's text: its white pixels and the shadow a pixel right,
 /// below and right-below of them (unlit, the battle's background shows
 /// there instead).
@@ -1083,6 +1091,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 (c.done && c.frozen_top.is_none() && self.hiding.hides(seat, item::CUSTOM_DONE))
                     .then(|| screen_rgba(link.console(1 - seat), true).map(|top| crop(&top, BANNER)))
                     .flatten()
+                    .filter(|b| banner_drawn(b))
             };
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
@@ -1107,8 +1116,8 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 if done {
                     // The frame before OK, kept until the screen closes.
                     c.frozen_top = c.last_top.take();
-                } else {
-                    c.last_top = screen_rgba(nds, true);
+                } else if let Some(top) = screen_rgba(nds, true).filter(|t| banner_drawn(&crop(t, BANNER))) {
+                    c.last_top = Some(top);
                 }
             }
             c.in_custom = in_custom;
@@ -1149,7 +1158,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                     }
                     None => None,
                 };
-                if let Some(banner) = banner {
+                if let Some(banner) = banner.filter(|b| banner_drawn(b)) {
                     let lit = banner_lit(&banner);
                     if c.was_lit.is_some_and(|was| was != lit) {
                         c.blink_turn = Some((c.tick, lit));
