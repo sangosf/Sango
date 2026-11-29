@@ -838,6 +838,9 @@ struct Console {
     /// The banner's lit map entries (rows 0-1, [`BANNER_MAP_COLS`]), as
     /// last seen before OK.
     lit_map: Option<Vec<u16>>,
+    /// The top screen faded (to white or black) this tick or the one
+    /// before (a frame shows a tick late): nothing is kept from it.
+    faded: [bool; 2],
     /// The banner's cover while it lasts ([`BannerCover`]).
     banner_cover: Option<BannerCover>,
     /// The lit banner's graphics, as last seen on this console before OK
@@ -854,6 +857,16 @@ struct Console {
     /// Lit or not, as the banner should show the last few ticks (the
     /// screen trails the counter, see [`COUNTER_TO_SCREEN_TICKS`]).
     lit_trail: std::collections::VecDeque<bool>,
+}
+
+/// Whether the top screen is faded: its engine's master brightness (the
+/// match opens fading from white, to and from black between rounds) at
+/// some level.
+fn top_faded(nds: &mut Nds) -> bool {
+    // POWCNT1 bit 15: engine A on the top screen.
+    let engine = if nds.read16(0x0400_0304) & 0x8000 != 0 { 0x0400_006c } else { 0x0400_106c };
+    let bright = nds.read16(engine);
+    bright & 0xc000 != 0 && bright & 0x1f != 0
 }
 
 /// Background 3's map entry address and its tiles' base (engine A, the
@@ -1170,6 +1183,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let Some(a) = addrs_of(nds) else { continue };
             let c = &mut consoles[seat];
             c.fighting = nds.read8(a.battle) == FIGHTING;
+            c.faded = [c.faded[1], top_faded(nds)];
             let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
             // OK: the Custom Screen object's step +0x04 2 with +0x05 2 for
             // a moment, then +0x04 7 until the screen closes (a viewer who
@@ -1346,8 +1360,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             return;
         }
         // The bar as the game drew it, asked before any edit ("Hidden"
-        // drawn over it reads as no bar).
-        let bar_drawn = bar_on_screen(frame, scale);
+        // drawn over it reads as no bar), and not faded (the match opens
+        // in a fade from white: a bar kept then stayed faded).
+        let bar_drawn = bar_on_screen(frame, scale) && !c.faded.iter().any(|&f| f);
         // The Custom Screen: that console's touch screen, blank all battle.
         if h.hides(seat, item::CUSTOM_SCREEN) {
             let stride = 512 * scale * 4;
