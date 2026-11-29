@@ -688,11 +688,13 @@ impl State {
                 with_password,
                 preset: c.value,
             })
+            // Ticks no preset matches.
+            .placeholder(t!(lang, "spectate-preset-custom"))
             .width(Fill)
         };
         // A row of the two columns: Normal, With Password.
         const COLUMN: f32 = 190.0;
-        let two = |label: Element<'static, Message>, normal: Element<'static, Message>, password: Element<'static, Message>| -> Element<'static, Message> {
+        let two_rows = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>, height: Length| -> Element<'a, Message> {
             row![
                 container(label).width(Fill),
                 container(normal).width(COLUMN).center_x(COLUMN),
@@ -702,9 +704,10 @@ impl State {
             .padding([0, 10])
             .align_y(Alignment::Center)
             .width(Fill)
-            .height(40)
+            .height(height)
             .into()
         };
+        let two = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>| two_rows(label, normal, password, Length::Fixed(40.0));
         use tango_match::spectator as item;
         let toggles = [
             (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
@@ -719,12 +722,15 @@ impl State {
             (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
             (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
         ];
-        let heading = |s: String| -> Element<'static, Message> { text(s).size(TEXT_BODY).style(widgets::muted_text_style).into() };
+        let heading = |s: String| -> Element<'a, Message> { text(s).size(TEXT_BODY).style(widgets::muted_text_style).into() };
         let mut advanced = column![
-            two(
-                heading(String::new()),
+            // The tip beside the column names (it wraps, so the row is as
+            // tall as it needs).
+            two_rows(
+                note(t!(lang, "spectate-presets-tip")).into(),
                 heading(t!(lang, "spectate-column-normal")),
                 heading(t!(lang, "spectate-column-password")),
+                Length::Shrink,
             ),
             two(
                 text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
@@ -738,7 +744,7 @@ impl State {
         // whatever this says: a note under it while that's on.
         let reveal_setup = !config.last_blind_setup;
         for (bit, label) in toggles {
-            let cb = |with_password: bool| -> Element<'static, Message> {
+            let cb = |with_password: bool| -> Element<'a, Message> {
                 let s = shown[with_password as usize];
                 let on = s & bit != 0;
                 // Done with the Custom Screen always shows while the
@@ -770,7 +776,6 @@ impl State {
                 ),
                 note(t!(lang, "spectate-dont-allow-tip")),
                 advanced,
-                note(t!(lang, "spectate-presets-tip")),
                 option_row(
                     t!(lang, "spectate-noise-ranges"),
                     iced::widget::checkbox(config.spectate_noise_ranges)
@@ -796,9 +801,10 @@ impl State {
                 tab(Icon::Eye, t!(lang, "spectate-tab-live"), Section::LiveMatches),
                 tab(Icon::SlidersHorizontal, t!(lang, "spectate-tab-settings"), Section::Settings),
             ]
-            .spacing(4),
+            .spacing(2),
         )
-        .padding(6)
+        // As tall as the Play area's tab strip.
+        .padding([4, 8])
         .width(Fill)
         .style(widgets::pane);
         let body = match self.section {
