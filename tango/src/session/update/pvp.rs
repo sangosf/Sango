@@ -192,6 +192,29 @@ impl PvpPanes {
 /// with both drawers out. The resting width is the user's — persisted
 /// as `config.pvp_setup_pane_widths` and carried on [`PvpPanes`].
 pub(crate) const SETUP_PANE_MIN_WIDTH: f32 = 300.0;
+
+/// How wide a drawer opens: up to the screens as last drawn (the space
+/// left of them, the layout being centered, so the same on the right),
+/// less its tab (18 px) and outline, within the drag bounds: both open
+/// leave the screens between them in view, whatever the window and UI
+/// scale. The widest before anything is drawn.
+fn drawer_open_width(state: &State) -> f32 {
+    const TAB_AND_OUTLINE: f32 = 20.0;
+    let free = state
+        .ds_published
+        .iter()
+        .filter_map(|p| {
+            let p = p.lock().unwrap();
+            let p = p.as_ref()?;
+            let (min_x, ..) = crate::platform::video::ds_layout::bounds(&p.layout);
+            Some((min_x + p.origin.0) / p.scale)
+        })
+        .fold(f32::INFINITY, f32::min);
+    if !free.is_finite() {
+        return SETUP_PANE_MAX_WIDTH;
+    }
+    (free - TAB_AND_OUTLINE).clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)
+}
 pub(crate) const SETUP_PANE_MAX_WIDTH: f32 = 720.0;
 
 /// Messages the PvP view emits. Wrapped as [`SessionMessage::Pvp`] on
@@ -316,19 +339,23 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         }
         Message::ToggleOpponentPanel => {
             state.opponent_panel.toggle();
-            // A drawer opens at its widest; a drag still narrows it.
+            // A drawer opens as wide as the space beside the screens
+            // allows; a drag still changes it.
             if state.opponent_panel.shown() {
+                let width = drawer_open_width(state);
                 if let Some(panes) = state.pvp_panes.as_mut() {
-                    panes.pane_widths[1] = SETUP_PANE_MAX_WIDTH;
+                    panes.pane_widths[1] = width;
                 }
             }
         }
         Message::ToggleSelfPanel => {
             state.self_panel.toggle();
-            // A drawer opens at its widest; a drag still narrows it.
+            // A drawer opens as wide as the space beside the screens
+            // allows; a drag still changes it.
             if state.self_panel.shown() {
+                let width = drawer_open_width(state);
                 if let Some(panes) = state.pvp_panes.as_mut() {
-                    panes.pane_widths[0] = SETUP_PANE_MAX_WIDTH;
+                    panes.pane_widths[0] = width;
                 }
             }
         }
