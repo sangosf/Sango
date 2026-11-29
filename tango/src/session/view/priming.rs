@@ -20,12 +20,15 @@ pub(super) struct PrimingCopy {
     /// How long the wait has run, or `None` once it's over — a failure
     /// has no clock to run.
     clock: Option<String>,
+    /// A suggestion under it, once a wait runs long.
+    hint: Option<String>,
     /// The failure's dismissal, which is the session's own teardown:
     /// nothing is coming, so the only move left is leaving.
     dismiss: Option<String>,
 }
 
 pub(super) fn priming_copy(lang: &LanguageIdentifier, state: &State) -> Option<PrimingCopy> {
+    let mut hint = None;
     let (title, detail) = match state.prime_wait()? {
         Priming::Match => (
             t!(lang, "playback-priming-match"),
@@ -45,6 +48,18 @@ pub(super) fn priming_copy(lang: &LanguageIdentifier, state: &State) -> Option<P
             t!(lang, "playback-priming-replay"),
             t!(lang, "playback-priming-replay-detail"),
         ),
+        // Joining a live match: its state loading, then the moves since
+        // run unseen up to just behind the live edge.
+        Priming::LiveLoading => (
+            t!(lang, "playback-priming-live"),
+            t!(lang, "playback-priming-live-loading-detail"),
+        ),
+        Priming::LiveCatchingUp { since } => {
+            if since.elapsed() >= std::time::Duration::from_secs(2) {
+                hint = Some(t!(lang, "playback-priming-live-catchup-hint"));
+            }
+            (t!(lang, "playback-priming-live"), t!(lang, "playback-priming-live-catchup-detail"))
+        }
         // The engine's own reason, verbatim under a plain title: the
         // walk fails on things the user can act on (a save with no
         // NetBattle unlocked, a game that never reached its battle),
@@ -55,6 +70,7 @@ pub(super) fn priming_copy(lang: &LanguageIdentifier, state: &State) -> Option<P
                 title: t!(lang, "playback-priming-failed"),
                 detail: error,
                 clock: None,
+                hint: None,
                 dismiss: Some(t!(lang, "playback-close")),
             })
         }
@@ -71,6 +87,7 @@ pub(super) fn priming_copy(lang: &LanguageIdentifier, state: &State) -> Option<P
         title,
         detail,
         clock: Some(t!(lang, "playback-priming-elapsed", secs = elapsed as i64)),
+        hint,
         dismiss: None,
     })
 }
@@ -114,6 +131,14 @@ pub(super) fn priming_notice<'a>(copy: &PrimingCopy, w: f32, h: f32) -> Element<
     if let Some(clock) = copy.clock.as_ref() {
         copy_col = copy_col.push(
             text(clock.clone())
+                .size(TEXT_CAPTION)
+                .align_x(iced::alignment::Horizontal::Center)
+                .style(widgets::muted_text_style),
+        );
+    }
+    if let Some(hint) = copy.hint.as_ref() {
+        copy_col = copy_col.push(
+            text(hint.clone())
                 .size(TEXT_CAPTION)
                 .align_x(iced::alignment::Horizontal::Center)
                 .style(widgets::muted_text_style),

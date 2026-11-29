@@ -558,7 +558,10 @@ impl dyn Session {
         if let Some(error) = replay.prime_error() {
             return Some(Priming::Failed(error));
         }
-        replay.is_booting().then_some(Priming::Playback)
+        if replay.is_booting() {
+            return Some(Priming::Playback);
+        }
+        replay.live_joining()
     }
 }
 
@@ -578,6 +581,13 @@ pub enum Priming {
     /// A replay's pair is being booted and primed
     /// ([`replay::ReplaySession::is_booting`]).
     Playback,
+    /// A live match's viewer, booted, waiting for the snapshot of the
+    /// battle to start from.
+    LiveLoading,
+    /// That viewer, the snapshot loaded, running the moves since it up to
+    /// just behind the live edge, unseen and unheard; `since`: when it
+    /// began.
+    LiveCatchingUp { since: web_time::Instant },
     /// The walk failed, carrying the engine's own reason. Terminal: the
     /// session stays up with nothing to run until the user leaves it.
     Failed(String),

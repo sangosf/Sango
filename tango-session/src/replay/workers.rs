@@ -37,6 +37,11 @@ pub(super) struct Playhead {
     /// or shown (the match's start, its opening fade and all, isn't what
     /// it joined for).
     pub(super) held: Arc<AtomicBool>,
+    /// Since its first snapshot, until it has caught up with the live
+    /// match: the moves since the snapshot are run unseen and unheard, as
+    /// fast as they go, and the match is shown from just behind its edge
+    /// (shown at once, the sound ran fast for half a second).
+    pub(super) joining: Arc<Mutex<Option<web_time::Instant>>>,
     /// A live match being watched: it plays forward only, so its ticks
     /// are stepped without the per-tick captures (rewind ring, keyframes)
     /// that seeking needs.
@@ -93,11 +98,45 @@ impl Playhead {
         let mut guard = self.playback.lock().unwrap();
         let locked = web_time::Instant::now();
         let Some(pb) = guard.as_mut() else { return false };
+        let first = self.held.load(Ordering::Relaxed);
+        if first && self.jump.lock().unwrap().is_some() {
+            // The first snapshot: loaded unseen, then caught up below.
+            let (frame, raw) = self.jump.lock().unwrap().take().unwrap();
+            match pb.import_state(&raw, frame) {
+                Ok(true) => {
+                    self.cursor.store(frame, Ordering::Relaxed);
+                    *self.joining.lock().unwrap() = Some(web_time::Instant::now());
+                    self.held.store(false, Ordering::Relaxed);
+                    log::info!("replay: joined at the snapshot of {frame}; catching up unseen");
+                }
+                Ok(false) => log::warn!("replay: the snapshot at {frame} didn't load"),
+                Err(e) => log::warn!("replay: the snapshot at {frame} didn't load: {e:?}"),
+            }
+            return true;
+        }
         if apply_jump(&self.jump, &self.cursor, &self.perspective, pb, &self.held) {
             return true;
         }
-        if self.held.load(Ordering::Relaxed) {
+        if first {
             // Joining: still waiting for the snapshot to start from.
+            return true;
+        }
+        if self.joining.lock().unwrap().is_some() {
+            // Catching up unseen: several ticks a call, up to just behind
+            // the edge (the hold playback keeps), then shown.
+            let target = self.speed.live_target().max(1);
+            for _ in 0..JOIN_TICKS_PER_STEP {
+                if pb.len().saturating_sub(pb.cursor()) <= target {
+                    break;
+                }
+                pb.step_muted();
+            }
+            self.cursor.store(pb.cursor(), Ordering::Relaxed);
+            if pb.len().saturating_sub(pb.cursor()) <= target {
+                *self.joining.lock().unwrap() = None;
+                self.perspective.publish_live(pb);
+                log::info!("replay: caught up at {}; showing the match", pb.cursor());
+            }
             return true;
         }
         if pb.waiting_for_more() {
@@ -232,6 +271,11 @@ impl Hitches {
         };
     }
 }
+
+/// Ticks a joining live viewer runs per drive step while catching up
+/// unseen (a step comes 60 times a second): a few seconds behind takes
+/// about a second.
+const JOIN_TICKS_PER_STEP: usize = 6;
 
 /// A playback step slower than this is logged (with what took the time):
 /// at 60 a second a step has 16.7 ms, so this is a visible hitch.

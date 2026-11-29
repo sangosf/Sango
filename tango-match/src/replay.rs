@@ -641,6 +641,12 @@ impl Replay {
         self.playback.lock().unwrap().step()
     }
 
+    /// [`step_bare`](Self::step_bare) with the tick's sound thrown away
+    /// (a catch-up no one hears).
+    pub fn step_muted(&mut self) -> bool {
+        self.playback.lock().unwrap().step_muted()
+    }
+
     /// Whether both consoles draw their pictures. A pair that is only
     /// followed for its state (a spectating follower) runs without, for
     /// a fraction of the cost; the state it reaches is the same.

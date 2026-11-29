@@ -92,6 +92,15 @@ impl SpeedControl {
         (from != u32::MAX).then_some(from)
     }
 
+    /// How many ticks behind a live match's edge playback holds itself
+    /// (24 until the host says, as it does).
+    pub(super) fn live_target(&self) -> u32 {
+        match self.live_target.load(Ordering::Relaxed) {
+            0 => 24,
+            n => n,
+        }
+    }
+
     /// Hold playback `ticks` behind a live match's edge (0: don't).
     pub(super) fn set_live_target(&self, ticks: u32) {
         if self.live_target.swap(ticks, Ordering::Relaxed) == ticks || ticks != 0 {

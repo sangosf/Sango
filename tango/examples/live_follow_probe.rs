@@ -44,6 +44,7 @@ fn main() {
         game_of(&gi.rom_family, gi.rom_variant)
     });
     let rom = std::fs::read(rom_path).unwrap();
+    let rom_for_snapshot = rom.clone();
     let rows: Vec<_> = replay
         .inputs
         .iter()
@@ -194,11 +195,40 @@ fn main() {
     while session.is_booting() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    // No snapshot here: play from the start, as Sango does when none comes.
-    session.release_live_hold();
-    session.seek_to(session.total_ticks().saturating_sub(LIVE_BUFFER), true);
-    while session.pending_seek_target().is_some() {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    if args.iter().any(|a| a == "--snapshot") {
+        // As a joining viewer: a snapshot of a moment 2 s back (made by a
+        // pair of our own), loaded and caught up from unseen.
+        let at = session.total_ticks().saturating_sub(120);
+        let e = tango_session::replay::EngineReplay::new(games, [rom_for_snapshot.clone(), rom_for_snapshot.clone()], &replay).unwrap();
+        let mut pb = e.backend.open_replay(e.config).unwrap().playback().unwrap();
+        while pb.cursor() < at {
+            pb.step_bare();
+        }
+        let raw = pb.export_state().unwrap().unwrap();
+        drop(pb);
+        let asked = std::time::Instant::now();
+        assert!(session.jump_to_raw_state(Arc::new(raw), at));
+        let mut seen = vec![];
+        while asked.elapsed().as_secs() < 20 {
+            let now = session.live_joining();
+            let label = format!("{now:?}").split(' ').next().unwrap_or("").to_owned();
+            if seen.last() != Some(&label) {
+                println!("  {:>6.0} ms: {label} (at {} of {})", asked.elapsed().as_secs_f64() * 1000.0, session.current_tick(), session.total_ticks());
+                seen.push(label);
+            }
+            if now.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    } else {
+        // No snapshot here: play from the start, as Sango does when none
+        // comes.
+        session.release_live_hold();
+        session.seek_to(session.total_ticks().saturating_sub(LIVE_BUFFER), true);
+        while session.pending_seek_target().is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
     session.set_paused(false);
     if hold {

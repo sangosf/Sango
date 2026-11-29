@@ -123,6 +123,9 @@ struct Engine {
     /// A live match's viewer, joining: nothing played or shown until
     /// the first snapshot is in ([`ReplaySession::release_live_hold`]).
     held: Arc<AtomicBool>,
+    /// That viewer, from its first snapshot until it's caught up with the
+    /// live match: since when (see [`Playhead::joining`]).
+    joining: Arc<Mutex<Option<web_time::Instant>>>,
     /// The display pair's captures, readable while a seek holds the pair
     /// for its whole walk (seconds, in a live match): the window's scrub
     /// previews read these and never wait on the pair.
@@ -252,6 +255,7 @@ impl ReplaySession {
         let prime_error = Arc::new(Mutex::new(None));
         let jump = Arc::new(Mutex::new(None));
         let held = Arc::new(AtomicBool::new(is_live));
+        let joining = Arc::new(Mutex::new(None));
         let captures = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
         // Which seat is on screen and in the speakers. Kept as a number
@@ -321,6 +325,7 @@ impl ReplaySession {
                     hitches: Default::default(),
                     jump: jump.clone(),
                     held: held.clone(),
+                    joining: joining.clone(),
                     live: is_live,
                     captures: captures.clone(),
                 },
@@ -376,6 +381,7 @@ impl ReplaySession {
                 prime_error,
                 jump,
                 held,
+                joining,
                 captures,
             },
         };
@@ -534,6 +540,16 @@ impl ReplaySession {
             }
         }
         true
+    }
+
+    /// Where a live match's viewer is in joining: waiting for its first
+    /// snapshot, or catching up from it; `None` once it shows the match
+    /// (or isn't a live viewer).
+    pub fn live_joining(&self) -> Option<crate::Priming> {
+        if let Some(since) = *self.engine.joining.lock().unwrap() {
+            return Some(crate::Priming::LiveCatchingUp { since });
+        }
+        self.engine.held.load(Ordering::Relaxed).then_some(crate::Priming::LiveLoading)
     }
 
     /// A joining live viewer plays on with no snapshot to start from (none
