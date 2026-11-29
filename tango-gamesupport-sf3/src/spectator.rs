@@ -763,7 +763,7 @@ pub fn list_disconnect_banner(art: &crate::dataview::rom::HudArt) -> image::Rgba
 
 /// The live spectating list's Noise Gauge with its number hidden: the
 /// box in `band` (0 green, 1 orange, 2 red) and "%", with the owner's
-/// ranges (`ranges`) or question marks where the number would be, as
+/// ranges, question marks or nothing where the number would be (`hidden`), as
 /// [`HudArt::noise_gauge`] draws it (its x 0 the box's, the screen's 208;
 /// its rows the screen's).
 ///
@@ -773,14 +773,19 @@ pub fn list_disconnect_banner(art: &crate::dataview::rom::HudArt) -> image::Rgba
 pub fn list_hidden_noise(
     art: &crate::dataview::rom::HudArt,
     band: usize,
-    ranges: bool,
+    hidden: tango_match::spectator::HiddenNoise,
     question: usize,
 ) -> image::RgbaImage {
     const GAUGE_X: usize = NOISE_SHEET_TO_SCREEN.0;
     let band = band.min(2);
     let mut out = art.noise_gauge(band, None);
     image::imageops::overlay(&mut out, &art.noise_percent, 40, 0);
-    for &(x, y, colour) in &noise_sheets()[if ranges { 0 } else { 1 + question.min(2) }][band] {
+    let sheet = match hidden {
+        tango_match::spectator::HiddenNoise::Ranges => 0,
+        tango_match::spectator::HiddenNoise::QuestionMarks => 1 + question.min(2),
+        tango_match::spectator::HiddenNoise::ColourOnly => return out,
+    };
+    for &(x, y, colour) in &noise_sheets()[sheet][band] {
         if let Some(p) = out.get_pixel_mut_checked((x - GAUGE_X) as u32, y as u32) {
             p.0 = colour;
         }
@@ -1382,8 +1387,12 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         // stands in its place for this box colour.
         if h.hides(seat, item::NOISE_NUMBER) {
             fill_rows(frame, scale, NOISE_DIGITS, NOISE_BOX_SAMPLE_X);
-            if let Some(box_colour) = pixel(frame, scale, NOISE_BOX_COLOUR_AT) {
-                let sheet = if h.noise_ranges() { 0 } else { 1 + c.noise_question };
+            let sheet = match h.hidden_noise() {
+                tango_match::spectator::HiddenNoise::Ranges => Some(0),
+                tango_match::spectator::HiddenNoise::QuestionMarks => Some(1 + c.noise_question),
+                tango_match::spectator::HiddenNoise::ColourOnly => None,
+            };
+            if let (Some(sheet), Some(box_colour)) = (sheet, pixel(frame, scale, NOISE_BOX_COLOUR_AT)) {
                 let band = noise_band(box_colour);
                 let shift = brightness_shift(box_colour, NOISE_BOX_COLOURS[band]);
                 let stride = 512 * scale * 4;

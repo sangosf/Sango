@@ -269,7 +269,8 @@ impl HpRoll {
 
     /// The Noise Gauge as drawn this step: the number jittered, or
     /// hidden, the ranges (`ranges`) or the question marks.
-    fn noise_picture(&self, band: u32, ranges: bool) -> HudPicture {
+    fn noise_picture(&self, band: u32, hidden: tango_match::spectator::HiddenNoise) -> HudPicture {
+        use tango_match::spectator::HiddenNoise;
         let band = band.min(2);
         match self.noise_shown {
             // The box's colour follows the decayed number (green under
@@ -282,11 +283,11 @@ impl HpRoll {
                     _ => 2,
                 },
                 Some(v),
-                false,
+                HiddenNoise::QuestionMarks,
                 0,
             ),
-            None if ranges => HudPicture::Noise(band, None, true, 0),
-            None => HudPicture::Noise(band, None, false, self.noise_question),
+            None if hidden == HiddenNoise::QuestionMarks => HudPicture::Noise(band, None, hidden, self.noise_question),
+            None => HudPicture::Noise(band, None, hidden, 0),
         }
     }
 }
@@ -297,9 +298,9 @@ enum HudPicture {
     /// The shown number and the palette (0 normal, 1 orange, 2 green).
     Hp(u32, u32),
     /// Band (0 green, 1 orange, 2 red), the number (tenths of a percent)
-    /// or none when its player hides it, and with none, ranges (else
-    /// question marks, with their decimal: 0 ?, 1 !, 2 ¿).
-    Noise(u32, Option<u32>, bool, u8),
+    /// or none when its player hides it, and with none, what stands in
+    /// its place (question marks with their decimal: 0 ?, 1 !, 2 ¿).
+    Noise(u32, Option<u32>, tango_match::spectator::HiddenNoise, u8),
     /// The short turn banner, "TURN n".
     Turn(u32),
     /// An ended match's final score, "a - b" (P1, P2).
@@ -395,7 +396,10 @@ impl State {
                 e.m.live.iter().enumerate().filter_map(|(i, p)| Some((self.hp_rolls.get(&(e.m.match_id.clone(), i))?, p)))
             })
             // Both hidden styles: the setting may change while shown.
-            .flat_map(|(roll, p)| [roll.noise_picture(p.noise_band, false), roll.noise_picture(p.noise_band, true)])
+            .flat_map(|(roll, p)| {
+                use tango_match::spectator::HiddenNoise as N;
+                [N::QuestionMarks, N::Ranges, N::ColourOnly].map(|h| roll.noise_picture(p.noise_band, h))
+            })
             .chain(self.hp_rolls.values().map(HpRoll::picture))
             .chain(self.list.iter().flatten().flatten().filter_map(top_banner))
             .chain((0..4).map(HudPicture::Result))
@@ -407,7 +411,7 @@ impl State {
             let handle = old.remove(&key).unwrap_or_else(|| {
                 let (w, h, px) = match key {
                     HudPicture::Hp(hp, palette) => hud.hp(hp, palette),
-                    HudPicture::Noise(band, noise, ranges, question) => hud.noise(band, noise, ranges, question),
+                    HudPicture::Noise(band, noise, hidden, question) => hud.noise(band, noise, hidden, question),
                     HudPicture::Turn(turn) => hud.turn(turn),
                     HudPicture::Score(a, b) => hud.score(a, b),
                     HudPicture::Draw => hud.draw(),
@@ -474,8 +478,10 @@ pub enum Message {
     /// An advanced toggle: show (or not) one item, to spectators without
     /// or with the password.
     SetShown { with_password: bool, item: u32, on: bool },
-    /// Watching: a hidden Noise number as its range, not question marks.
-    SetNoiseRanges(bool),
+    /// Watching: what stands where a hidden Noise number would.
+    SetHiddenNoise(tango_match::spectator::HiddenNoise),
+    /// Watching: the battle camera for both players.
+    SetCamera(tango_match::spectator::CameraOverride),
     CodeChanged(String),
     PasswordChanged(String),
     /// Watch the match the link/code field names.
@@ -501,7 +507,8 @@ pub enum Effect {
     SetDontAllow(bool),
     SetPreset { with_password: bool, preset: SpectatorPreset },
     SetShown { with_password: bool, item: u32, on: bool },
-    SetNoiseRanges(bool),
+    SetHiddenNoise(tango_match::spectator::HiddenNoise),
+    SetCamera(tango_match::spectator::CameraOverride),
     Watch { code: String, password: String },
     Refresh,
     /// Put this on the clipboard.
@@ -514,7 +521,8 @@ impl State {
             Message::SetDontAllow(v) => Some(Effect::SetDontAllow(v)),
             Message::SetPreset { with_password, preset } => Some(Effect::SetPreset { with_password, preset }),
             Message::SetShown { with_password, item, on } => Some(Effect::SetShown { with_password, item, on }),
-            Message::SetNoiseRanges(v) => Some(Effect::SetNoiseRanges(v)),
+            Message::SetHiddenNoise(v) => Some(Effect::SetHiddenNoise(v)),
+            Message::SetCamera(v) => Some(Effect::SetCamera(v)),
             Message::CodeChanged(s) => {
                 self.code_input = s;
                 None
@@ -651,7 +659,7 @@ impl State {
                 let hud = Hud {
                     pictures: &self.hud_pictures,
                     hp_rolls: &self.hp_rolls,
-                    ranges: config.spectate_noise_ranges,
+                    hidden_noise: config.spectate_hidden_noise(),
                 };
                 let mut boxes = row![].spacing(style::PANE_GAP);
                 for e in entries {
@@ -709,21 +717,37 @@ impl State {
         };
         let two = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>| two_rows(label, normal, password, Length::Fixed(40.0));
         use tango_match::spectator as item;
-        let toggles = [
-            (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
-            (item::CUSTOM_DONE, t!(lang, "spectate-show-custom-done")),
-            (item::HAND_WHEN_DONE, t!(lang, "spectate-show-hand-when-done")),
-            (item::INPUTS_IN_CUSTOM, t!(lang, "spectate-show-inputs-in-custom")),
-            (item::SETUP, t!(lang, "spectate-show-setup")),
-            (item::HAND, t!(lang, "spectate-show-hand-cards")),
-            (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
-            (item::CARD_CLASS, t!(lang, "spectate-show-card-class")),
-            (item::LOCK_ON, t!(lang, "spectate-show-lock-on")),
-            (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
-            (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
+        // The items, in groups.
+        let groups: [(String, Vec<(u32, String)>); 4] = [
+            (t!(lang, "spectate-group-misc"), vec![(item::SETUP, t!(lang, "spectate-show-setup"))]),
+            (
+                t!(lang, "spectate-group-custom-screen"),
+                vec![
+                    (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
+                    (item::HAND_WHEN_DONE, t!(lang, "spectate-show-hand-when-done")),
+                    (item::CUSTOM_DONE, t!(lang, "spectate-show-custom-done")),
+                    (item::INPUTS_IN_CUSTOM, t!(lang, "spectate-show-inputs-in-custom")),
+                ],
+            ),
+            (
+                t!(lang, "spectate-group-card-bar"),
+                vec![
+                    (item::HAND, t!(lang, "spectate-show-hand-cards")),
+                    (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
+                    (item::CARD_CLASS, t!(lang, "spectate-show-card-class")),
+                ],
+            ),
+            (
+                t!(lang, "spectate-group-other"),
+                vec![
+                    (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
+                    (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
+                    (item::LOCK_ON, t!(lang, "spectate-show-lock-on")),
+                ],
+            ),
         ];
         let heading = |s: String| -> Element<'a, Message> { text(s).size(TEXT_BODY).style(widgets::muted_text_style).into() };
-        let mut advanced = column![
+        let columns = column![
             // The tip beside the column names (it wraps, so the row is as
             // tall as it needs).
             two_rows(
@@ -743,7 +767,23 @@ impl State {
         // Revealing the setup in the lobby shows it to spectators too,
         // whatever this says: a note under it while that's on.
         let reveal_setup = !config.last_blind_setup;
-        for (bit, label) in toggles {
+        let mut page = column![
+            column![
+                option_row(
+                    t!(lang, "spectate-dont-allow"),
+                    iced::widget::checkbox(config.spectate_dont_allow)
+                        .on_toggle(Message::SetDontAllow)
+                        .size(TEXT_HEADING)
+                        .style(widgets::chunky_checkbox),
+                ),
+                note(t!(lang, "spectate-dont-allow-tip")),
+                columns,
+            ]
+            .spacing(8),
+        ];
+        for (title, toggles) in groups {
+          let mut rows: Vec<Element<'a, Message>> = vec![];
+          for (bit, label) in toggles {
             let cb = |with_password: bool| -> Element<'a, Message> {
                 let s = shown[with_password as usize];
                 let on = s & bit != 0;
@@ -760,33 +800,55 @@ impl State {
                 }
                 cb.into()
             };
-            advanced = advanced.push(two(text(label).size(TEXT_BODY).into(), cb(false), cb(true)));
+            rows.push(two(text(label).size(TEXT_BODY).into(), cb(false), cb(true)));
             if bit == item::SETUP && reveal_setup {
-                advanced = advanced.push(note(t!(lang, "spectate-setup-overridden")));
+                rows.push(note(t!(lang, "spectate-setup-overridden")).into());
             }
+          }
+          page = page.push(crate::tabs::settings::settings_group(title, rows));
         }
-        let settings_body = {
-            column![
+        // The viewer's own choices, for matches they watch.
+        use tango_match::spectator::{CameraOverride, HiddenNoise};
+        let hidden_noise_options: Vec<Choice<HiddenNoise>> = [
+            (HiddenNoise::QuestionMarks, t!(lang, "spectate-hidden-noise-questions")),
+            (HiddenNoise::Ranges, t!(lang, "spectate-hidden-noise-ranges")),
+            (HiddenNoise::ColourOnly, t!(lang, "spectate-hidden-noise-colour")),
+        ]
+        .into_iter()
+        .map(|(v, l)| Choice::new(v, l))
+        .collect();
+        let hidden_noise = config.spectate_hidden_noise();
+        let hidden_noise_selected = hidden_noise_options.iter().find(|c| c.value == hidden_noise).cloned();
+        let camera_options: Vec<Choice<CameraOverride>> = [
+            (CameraOverride::DontOverride, t!(lang, "spectate-camera-dont-override")),
+            (CameraOverride::Normal, t!(lang, "spectate-camera-normal")),
+            (CameraOverride::Side, t!(lang, "spectate-camera-side")),
+            (CameraOverride::Off, t!(lang, "spectate-camera-off")),
+        ]
+        .into_iter()
+        .map(|(v, l)| Choice::new(v, l))
+        .collect();
+        let camera_selected = camera_options.iter().find(|c| c.value == config.spectate_camera).cloned();
+        page = page.push(crate::tabs::settings::settings_group(
+            t!(lang, "spectate-group-when-spectating"),
+            vec![
                 option_row(
-                    t!(lang, "spectate-dont-allow"),
-                    iced::widget::checkbox(config.spectate_dont_allow)
-                        .on_toggle(Message::SetDontAllow)
-                        .size(TEXT_HEADING)
-                        .style(widgets::chunky_checkbox),
+                    t!(lang, "spectate-hidden-noise"),
+                    widgets::picker(hidden_noise_options, hidden_noise_selected, |c: Choice<HiddenNoise>| {
+                        Message::SetHiddenNoise(c.value)
+                    })
+                    .width(Length::Fixed(240.0)),
                 ),
-                note(t!(lang, "spectate-dont-allow-tip")),
-                advanced,
+                note(t!(lang, "spectate-hidden-noise-tip")).into(),
                 option_row(
-                    t!(lang, "spectate-noise-ranges"),
-                    iced::widget::checkbox(config.spectate_noise_ranges)
-                        .on_toggle(Message::SetNoiseRanges)
-                        .size(TEXT_HEADING)
-                        .style(widgets::chunky_checkbox),
+                    t!(lang, "spectate-camera"),
+                    widgets::picker(camera_options, camera_selected, |c: Choice<CameraOverride>| Message::SetCamera(c.value))
+                        .width(Length::Fixed(240.0)),
                 ),
-                note(t!(lang, "spectate-noise-ranges-tip")),
-            ]
-            .spacing(8)
-        };
+                note(t!(lang, "spectate-camera-tip")).into(),
+            ],
+        ));
+        let settings_body = page.spacing(24);
         let settings = container(settings_body)
             .padding(style::PANE_PADDING)
             .width(Fill)
@@ -955,7 +1017,7 @@ fn with_hp_bug<'a>(lang: &'a LanguageIdentifier, hp: Element<'a, Message>, level
 struct Hud<'a> {
     pictures: &'a std::collections::HashMap<HudPicture, iced::widget::image::Handle>,
     hp_rolls: &'a std::collections::HashMap<(String, usize), HpRoll>,
-    ranges: bool,
+    hidden_noise: tango_match::spectator::HiddenNoise,
 }
 
 /// One public match, as a box: each player's Noise form (from their
@@ -1035,7 +1097,7 @@ fn list_row<'a>(
         }
         gauges
             .push(picture(
-                live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.ranges))),
+                live.and_then(|p| Some(hud.hp_rolls.get(&(e.m.match_id.clone(), i))?.noise_picture(p.noise_band, hud.hidden_noise))),
                 NOISE_PIXELS,
             ))
             .into()

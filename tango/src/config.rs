@@ -58,6 +58,16 @@ impl Config {
         tango_match::spectator::normalize(saved.unwrap_or_else(|| preset_shown(self.spectate_public_preset)))
     }
 
+    /// Watching: what stands where a hidden Noise number would.
+    pub fn spectate_hidden_noise(&self) -> tango_match::spectator::HiddenNoise {
+        use tango_match::spectator::HiddenNoise;
+        self.spectate_hidden_noise.unwrap_or(if self.spectate_noise_ranges {
+            HiddenNoise::Ranges
+        } else {
+            HiddenNoise::QuestionMarks
+        })
+    }
+
     /// What spectators with this player's password see: what they choose
     /// for them, and always what everyone sees.
     pub fn spectate_password_shown(&self) -> u32 {
@@ -708,9 +718,16 @@ pub struct Config {
     #[serde(default)]
     pub spectate_password_shown: Option<u32>,
     /// Watching: a player's hidden Noise number shows as its range
-    /// ("<50%", "<200%", ">200%") rather than question marks.
+    /// ("<50%", "<200%", ">200%") rather than question marks. Replaced
+    /// by `spectate_hidden_noise`, which starts from it.
     #[serde(default)]
     pub spectate_noise_ranges: bool,
+    /// Watching: what stands where a hidden Noise number would.
+    #[serde(default)]
+    pub spectate_hidden_noise: Option<tango_match::spectator::HiddenNoise>,
+    /// Watching: the battle camera for both players.
+    #[serde(default)]
+    pub spectate_camera: tango_match::spectator::CameraOverride,
     /// Slide the opponent's setup drawer open automatically at PvP
     /// match start (when they haven't blinded their setup). Off, the
     /// drawer starts closed and the edge handle is the invitation.
@@ -806,6 +823,8 @@ impl Default for Config {
             spectate_public_shown: None,
             spectate_password_shown: None,
             spectate_noise_ranges: false,
+            spectate_hidden_noise: None,
+            spectate_camera: Default::default(),
             show_opponent_setup: true,
             sf3_direct_input: true,
             sf3_solo_input: true,

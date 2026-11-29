@@ -31,7 +31,7 @@ use netplay::settings_netplay;
 /// Faint accent hairline — the divider register everywhere in the
 /// app (group headers here, the About footer). Never a stock
 /// `rule`, whose full-opacity gray line reads as dialog chrome.
-pub(super) fn accent_hairline<'a>() -> Element<'a, Message> {
+pub(crate) fn accent_hairline<'a, M: 'a>() -> Element<'a, M> {
     container(Space::new().width(Fill).height(Length::Fixed(1.0)))
         .style(|theme: &iced::Theme| iced::widget::container::Style {
             background: Some(iced::Background::Color(iced::Color {
@@ -52,7 +52,7 @@ pub(super) fn accent_hairline<'a>() -> Element<'a, Message> {
 /// panel chrome, since these panes also render inside the
 /// in-session settings modal where a framed card per group would
 /// fight the modal's own frame.
-pub(super) fn settings_group<'a>(title: String, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+pub(crate) fn settings_group<'a, M: 'a>(title: String, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
     // Accent tick ahead of the title — the small "this is a
     // section" mark game menus hang their headers on.
     let tick =

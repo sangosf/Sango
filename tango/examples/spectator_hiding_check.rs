@@ -121,7 +121,9 @@ fn main() {
     let mut plain = open(None);
     let hiding = Arc::new(tango_match::spectator::Hiding::new([shown, shown]));
     // --noise-ranges: a hidden Noise number as its range, not question marks.
-    hiding.set_noise_ranges(args.iter().any(|a| a == "--noise-ranges"));
+    if args.iter().any(|a| a == "--noise-ranges") {
+        hiding.set_hidden_noise(tango_match::spectator::HiddenNoise::Ranges);
+    }
     let mut hidden = open(Some(hiding));
     let started = std::time::Instant::now();
     let mut saved = 0;

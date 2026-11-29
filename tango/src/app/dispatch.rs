@@ -206,11 +206,17 @@ impl App {
                             self.config.spectate_public_shown = Some(crate::config::preset_shown(preset));
                         }
                     }
-                    Some(E::SetNoiseRanges(v)) => {
-                        self.config.spectate_noise_ranges = v;
+                    Some(E::SetHiddenNoise(v)) => {
+                        self.config.spectate_hidden_noise = Some(v);
                         // A match being watched changes at once.
                         if let Some(follow) = self.live_follow.as_ref() {
-                            follow.hiding.set_noise_ranges(v);
+                            follow.hiding.set_hidden_noise(v);
+                        }
+                    }
+                    Some(E::SetCamera(v)) => {
+                        self.config.spectate_camera = v;
+                        if let Some(follow) = self.live_follow.as_ref() {
+                            follow.hiding.set_camera(v);
                         }
                     }
                     Some(E::SetShown { with_password, item, on }) => {

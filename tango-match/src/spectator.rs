@@ -7,7 +7,44 @@
 //! by display and sound alone: what the battle reads never changes, so
 //! the viewer's emulation stays the match's.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+
+/// The viewer's choice for what stands where a player's hidden Noise
+/// number would.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum HiddenNoise {
+    /// Question marks, their decimal changing as the game's would.
+    #[default]
+    QuestionMarks,
+    /// The range its colour stands for ("<50%", "<200%", ">200%").
+    Ranges,
+    /// Nothing: the box's colour alone.
+    ColourOnly,
+}
+
+/// The viewer's battle camera (the pause screen's setting, which moves
+/// the camera when Mega Man steps forward to use a card): each player's
+/// own, or one for both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum CameraOverride {
+    #[default]
+    DontOverride,
+    Normal,
+    Side,
+    Off,
+}
+
+impl CameraOverride {
+    /// The game's value for it (0 Normal, 1 Side, 2 Off), if any.
+    pub fn value(self) -> Option<u8> {
+        match self {
+            Self::DontOverride => None,
+            Self::Normal => Some(0),
+            Self::Side => Some(1),
+            Self::Off => Some(2),
+        }
+    }
+}
 
 /// The Custom Screen (a console's bottom screen during battle) and its
 /// sounds.
@@ -53,9 +90,11 @@ pub struct Hiding {
     /// Per player, what stands where a hidden card's name would (set
     /// once from their packages; unset, the game's support picks).
     labels: [std::sync::OnceLock<String>; 2],
-    /// The viewer's choice for a hidden Noise number: its range ("<50%",
-    /// "<200%", ">200%") rather than question marks.
-    noise_ranges: std::sync::atomic::AtomicBool,
+    /// The viewer's choice for a hidden Noise number ([`HiddenNoise`]).
+    hidden_noise: AtomicU8,
+    /// The viewer's battle camera: 0 each player's own, else the game's
+    /// value + 1 ([`CameraOverride`]).
+    camera: AtomicU8,
 }
 
 impl Hiding {
@@ -63,7 +102,8 @@ impl Hiding {
         Self {
             shown: shown.map(|s| AtomicU32::new(normalize(s))),
             labels: Default::default(),
-            noise_ranges: Default::default(),
+            hidden_noise: Default::default(),
+            camera: Default::default(),
         }
     }
 
@@ -80,12 +120,25 @@ impl Hiding {
         self.labels[player.min(1)].get().map(String::as_str)
     }
 
-    pub fn set_noise_ranges(&self, ranges: bool) {
-        self.noise_ranges.store(ranges, Ordering::Relaxed);
+    pub fn set_hidden_noise(&self, hidden: HiddenNoise) {
+        self.hidden_noise.store(hidden as u8, Ordering::Relaxed);
     }
 
-    pub fn noise_ranges(&self) -> bool {
-        self.noise_ranges.load(Ordering::Relaxed)
+    pub fn hidden_noise(&self) -> HiddenNoise {
+        match self.hidden_noise.load(Ordering::Relaxed) {
+            1 => HiddenNoise::Ranges,
+            2 => HiddenNoise::ColourOnly,
+            _ => HiddenNoise::QuestionMarks,
+        }
+    }
+
+    pub fn set_camera(&self, camera: CameraOverride) {
+        self.camera.store(camera.value().map_or(0, |v| v + 1), Ordering::Relaxed);
+    }
+
+    /// The camera value to put in both consoles, if overridden.
+    pub fn camera(&self) -> Option<u8> {
+        self.camera.load(Ordering::Relaxed).checked_sub(1)
     }
 
     /// What a viewer is shown of `player`'s screens.
