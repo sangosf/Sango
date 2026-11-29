@@ -326,6 +326,7 @@ impl ReplaySession {
                     jump: jump.clone(),
                     held: held.clone(),
                     joining: joining.clone(),
+                    resync: AtomicBool::new(false),
                     live: is_live,
                     captures: captures.clone(),
                 },

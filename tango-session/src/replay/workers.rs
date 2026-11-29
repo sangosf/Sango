@@ -42,6 +42,12 @@ pub(super) struct Playhead {
     /// fast as they go, and the match is shown from just behind its edge
     /// (shown at once, the sound ran fast for half a second).
     pub(super) joining: Arc<Mutex<Option<web_time::Instant>>>,
+    /// Set when the match is shown after a jump or the unseen catch-up:
+    /// that work ran long (several ticks a step, a state's load), and
+    /// the host's pacer, still on its old schedule, would make the time
+    /// up by playing the next ticks back to back, seen and heard. The
+    /// host restarts its cadence instead ([`DriveWorker::take_resync`]).
+    pub(super) resync: AtomicBool,
     /// A live match being watched: it plays forward only, so its ticks
     /// are stepped without the per-tick captures (rewind ring, keyframes)
     /// that seeking needs.
@@ -115,6 +121,7 @@ impl Playhead {
             return true;
         }
         if apply_jump(&self.jump, &self.cursor, &self.perspective, pb, &self.held) {
+            self.resync.store(true, Ordering::Relaxed);
             return true;
         }
         if first {
@@ -137,6 +144,7 @@ impl Playhead {
             if pb.len().saturating_sub(pb.cursor()) <= target {
                 *self.joining.lock().unwrap() = None;
                 self.speed.forget_behind();
+                self.resync.store(true, Ordering::Relaxed);
                 self.perspective.publish_live(pb);
                 log::info!("replay: caught up at {}; showing the match", pb.cursor());
             }
@@ -306,6 +314,12 @@ pub struct DriveWorker {
 }
 
 impl DriveWorker {
+    /// Whether the host's pacer should start its cadence over from now
+    /// (see [`Playhead::resync`]); once per time it's set.
+    pub fn take_resync(&self) -> bool {
+        self.playhead.resync.swap(false, Ordering::Relaxed)
+    }
+
     /// Boot the display pair if this is the first tick. Blocks for the
     /// priming walk; `false` if it failed, which ends the session.
     fn boot_if_needed(&mut self) -> bool {

@@ -183,6 +183,11 @@ pub fn build_live_playback(
                     if !drive.tick() {
                         break;
                     }
+                    // After a jump or the unseen catch-up (long ticks):
+                    // on from now, not back to back to make the time up.
+                    if drive.take_resync() {
+                        pacer.resync();
+                    }
                     pacer.wait(drive.fps_target());
                 }
                 use tango_session::Drive as _;
