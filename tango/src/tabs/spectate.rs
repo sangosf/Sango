@@ -751,7 +751,12 @@ impl State {
             // The tip beside the column names (it wraps, so the row is as
             // tall as it needs).
             two_rows(
-                note(t!(lang, "spectate-presets-tip")).into(),
+                row![
+                    Icon::Info.widget().size(TEXT_BODY),
+                    text(t!(lang, "spectate-presets-tip")).size(TEXT_BODY),
+                ]
+                .spacing(8)
+                .into(),
                 heading(t!(lang, "spectate-column-normal")),
                 heading(t!(lang, "spectate-column-password")),
                 Length::Shrink,
@@ -761,26 +766,9 @@ impl State {
                 picker(false).into(),
                 picker(true).into(),
             ),
-            note(t!(lang, "spectate-advanced")),
         ]
         .spacing(6);
-        // Revealing the setup in the lobby shows it to spectators too,
-        // whatever this says: a note under it while that's on.
-        let reveal_setup = !config.last_blind_setup;
-        let mut page = column![
-            column![
-                option_row(
-                    t!(lang, "spectate-dont-allow"),
-                    iced::widget::checkbox(config.spectate_dont_allow)
-                        .on_toggle(Message::SetDontAllow)
-                        .size(TEXT_HEADING)
-                        .style(widgets::chunky_checkbox),
-                ),
-                note(t!(lang, "spectate-dont-allow-tip")),
-                columns,
-            ]
-            .spacing(8),
-        ];
+        let mut page = column![columns];
         for (title, toggles) in groups {
           let mut rows: Vec<Element<'a, Message>> = vec![];
           for (bit, label) in toggles {
@@ -801,9 +789,34 @@ impl State {
                 cb.into()
             };
             rows.push(two(text(label).size(TEXT_BODY).into(), cb(false), cb(true)));
-            if bit == item::SETUP && reveal_setup {
+            // Revealing the setup in the lobby shows it to spectators too,
+            // whatever this says.
+            if bit == item::SETUP {
                 rows.push(note(t!(lang, "spectate-setup-overridden")).into());
             }
+          }
+          if title == t!(lang, "spectate-group-other") {
+              // One tick for the match, across both columns.
+              rows.push(
+                  row![
+                      container(text(t!(lang, "spectate-dont-allow")).size(TEXT_BODY)).width(Fill),
+                      container(
+                          iced::widget::checkbox(config.spectate_dont_allow)
+                              .on_toggle(Message::SetDontAllow)
+                              .size(TEXT_BODY)
+                              .style(widgets::chunky_checkbox),
+                      )
+                      .width(COLUMN * 2.0 + 12.0)
+                      .center_x(COLUMN * 2.0 + 12.0),
+                  ]
+                  .spacing(12)
+                  .padding([0, 10])
+                  .align_y(Alignment::Center)
+                  .width(Fill)
+                  .height(40)
+                  .into(),
+              );
+              rows.push(note(t!(lang, "spectate-dont-allow-tip")).into());
           }
           page = page.push(crate::tabs::settings::settings_group(title, rows));
         }
