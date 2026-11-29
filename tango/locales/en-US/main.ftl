@@ -553,6 +553,8 @@ welcome-roms-needed = Add at least one ROM before continuing.
 rescan = Rescan
 
 spectate-settings = Your spectator settings
+spectate-tab-live = Live matches
+spectate-tab-settings = Spectator Settings
 spectate-dont-allow = Don't allow spectators
 spectate-dont-allow-tip = Keeps your matches out of the public list of matches. Anyone with a match's spectate link can still watch it, so only share the link with people you want watching. During a match, the buttons at the top right copy the link and show your spectator password.
 spectate-public-preset = Spectators see of your screens
@@ -563,6 +565,7 @@ spectate-show-custom-done = Show when done with Custom Screen
 spectate-show-hand-when-done = Show Cards when done with Custom Screen
 spectate-show-inputs-in-custom = Show inputs during Custom Screen
 spectate-show-setup = Show setup
+spectate-setup-overridden = Overridden by "Reveal setup" in the Play tab: spectators see your setup while it is on.
 spectate-show-hand-cards = Show Cards in hand
 spectate-show-hand-count = Show amount of Cards in hand
 spectate-show-card-class = Show Card class

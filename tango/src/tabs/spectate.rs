@@ -32,6 +32,14 @@ enum Joining {
     Failed(String),
 }
 
+/// The Spectate area's two tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    LiveMatches,
+    Settings,
+}
+
 #[derive(Default)]
 pub struct State {
     /// What is in the "spectate link or code" field.
@@ -41,8 +49,8 @@ pub struct State {
     /// The public list, once fetched (or why it couldn't be).
     list: Option<Result<Vec<ListEntry>, String>>,
     joining: Joining,
-    /// "Your spectator settings" opened (closed at first).
-    settings_open: bool,
+    /// The tab shown.
+    section: Section,
     /// The Noise forms' portraits (0 none ... 11 Rogue), read from an SF3
     /// cart here once the list first comes; `None` until then (or with
     /// no SF3 cart). Each in colour and in grey (an ended match's loser).
@@ -474,8 +482,8 @@ pub enum Message {
     /// Watch a match from the list.
     WatchCode(String),
     Refresh,
-    /// Open or close "Your spectator settings".
-    ToggleSettings,
+    /// Show a tab.
+    Section(Section),
     /// A list box's link button: that match's spectate link to the
     /// clipboard.
     CopyLink(String),
@@ -523,8 +531,8 @@ impl State {
                 password: self.password_input.trim().to_string(),
             }),
             Message::Refresh => Some(Effect::Refresh),
-            Message::ToggleSettings => {
-                self.settings_open = !self.settings_open;
+            Message::Section(section) => {
+                self.section = section;
                 None
             }
             Message::CopyLink(code) => Some(Effect::Copy(crate::spectate_link::link(&code))),
@@ -695,40 +703,26 @@ impl State {
             (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
         ];
         let mut advanced = column![].spacing(6);
-        // Revealing the setup in the lobby shows it to spectators too:
-        // ticked and fixed while it's on, the setting itself kept.
+        // Revealing the setup in the lobby shows it to spectators too,
+        // whatever this says: a note under it while that's on.
         let reveal_setup = !config.last_blind_setup;
         for (bit, label) in toggles {
-            let on = shown & bit != 0 || (bit == item::SETUP && reveal_setup);
+            let on = shown & bit != 0;
             // Done with the Custom Screen always shows while the Custom
             // Screen does, or the cards when done; the inputs on it while
             // the Custom Screen does.
             let forced = (bit == item::CUSTOM_DONE && shown & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0)
-                || (bit == item::INPUTS_IN_CUSTOM && shown & item::CUSTOM_SCREEN != 0)
-                || (bit == item::SETUP && reveal_setup);
+                || (bit == item::INPUTS_IN_CUSTOM && shown & item::CUSTOM_SCREEN != 0);
             let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
             if !forced {
                 cb = cb.on_toggle(move |v| Message::SetShown(bit, v));
             }
             advanced = advanced.push(option_row(label, cb));
+            if bit == item::SETUP && reveal_setup {
+                advanced = advanced.push(note(t!(lang, "spectate-setup-overridden")));
+            }
         }
-        // A header to open and close it by, then (opened) the settings.
-        let settings_header = button(
-            row![
-                heading(Icon::SlidersHorizontal, t!(lang, "spectate-settings")),
-                iced::widget::space::horizontal(),
-                if self.settings_open { Icon::ChevronUp } else { Icon::ChevronDown }
-                    .widget()
-                    .size(TEXT_HEADING)
-                    .style(widgets::muted_text_style),
-            ]
-            .align_y(Alignment::Center),
-        )
-        .width(Fill)
-        .padding(0)
-        .style(iced::widget::button::text)
-        .on_press(Message::ToggleSettings);
-        let settings_body = self.settings_open.then(|| {
+        let settings_body = {
             column![
                 option_row(
                     t!(lang, "spectate-dont-allow"),
@@ -752,21 +746,35 @@ impl State {
                 note(t!(lang, "spectate-noise-ranges-tip")),
             ]
             .spacing(8)
-        });
-        let settings = container(column![settings_header].push_maybe(settings_body).spacing(8))
-        .padding(style::PANE_PADDING)
+        };
+        let settings = container(settings_body)
+            .padding(style::PANE_PADDING)
+            .width(Fill)
+            .style(widgets::pane);
+
+        // The two tabs, as the Play area's.
+        let tab = |icon: Icon, label: String, section: Section| {
+            tango_ui::widgets::pill_tab(icon, Some(label), Message::Section(section), self.section == section, false)
+        };
+        let tabs = container(
+            row![
+                tab(Icon::Eye, t!(lang, "spectate-tab-live"), Section::LiveMatches),
+                tab(Icon::SlidersHorizontal, t!(lang, "spectate-tab-settings"), Section::Settings),
+            ]
+            .spacing(4),
+        )
+        .padding(6)
         .width(Fill)
         .style(widgets::pane);
+        let body = match self.section {
+            Section::LiveMatches => list,
+            Section::Settings => settings,
+        };
 
         column![
-            scrollable(
-                column![settings, list]
-                    .spacing(style::PANE_GAP)
-                    .padding(style::PANE_GAP)
-                    .max_width(1000),
-            )
-            .style(widgets::chunky_scrollable)
-            .height(Fill),
+            scrollable(column![tabs, body].spacing(style::PANE_GAP).padding(style::PANE_GAP))
+                .style(widgets::chunky_scrollable)
+                .height(Fill),
             watch,
             widgets::hud_scanline_bottom(),
             bar,
