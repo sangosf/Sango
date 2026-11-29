@@ -819,7 +819,11 @@ fn replay_bar<'a>(
                 )
                 .menu_width(200.0)
                 .on_toggle(Message::BarMenuToggled),
-                widgets::tooltip_bubble(format!("{}: {scale}×", t!(lang, "settings-ds-internal-resolution"))),
+                widgets::tooltip_bubble(match super::frame::needed_scale(state).filter(|&n| n < scale) {
+                    // Lowered to what the screens are drawn at.
+                    Some(lowered) => t!(lang, "session-resolution-lowered", scale = scale as i64, lowered = lowered as i64),
+                    None => t!(lang, "session-resolution", scale = scale as i64),
+                }),
                 iced::widget::tooltip::Position::Top,
             )
             .gap(4)

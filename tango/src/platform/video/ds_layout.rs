@@ -197,6 +197,15 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// The most screen pixels any drawn screen spreads one of its own
+    /// over, along either side (physical pixels per native one).
+    pub fn max_screen_scale(&self) -> f32 {
+        self.screens
+            .iter()
+            .map(|(_, m)| m[0].hypot(m[1]).max(m[2].hypot(m[3])))
+            .fold(0.0, f32::max)
+    }
+
     /// A pane point back to the touch screen's pixels, if it lands on
     /// one (`clamp` keeps a drag that leaves the screen on its edge).
     pub fn touch(&self, (x, y): (f32, f32), clamp: bool) -> Option<(u16, u16)> {

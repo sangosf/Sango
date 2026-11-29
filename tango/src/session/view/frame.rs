@@ -75,6 +75,19 @@ impl Presentation {
     }
 }
 
+/// The internal resolution the screens as last drawn can show: the
+/// most physical pixels per native one any drawn screen has (main view
+/// and opponent view), rounded up (one pixel past a whole scale is the
+/// next one). `None` before anything is drawn.
+pub(crate) fn needed_scale(state: &State) -> Option<u8> {
+    let most = state
+        .ds_published
+        .iter()
+        .filter_map(|p| p.lock().unwrap().as_ref().map(|p| p.layout.max_screen_scale()))
+        .fold(0.0f32, f32::max);
+    (most > 0.0).then(|| ((most - 0.001).ceil() as u8).clamp(1, 16))
+}
+
 /// The frame's on-screen size in a pane of `size`: an exact integer
 /// multiple of `img` (crisp, the default) or, with fractional scaling, a
 /// smooth aspect-fit.
@@ -204,8 +217,13 @@ pub(super) fn framebuffer_view<'a>(
         if presentation.ds.is_some() {
             active.set_displayed_screens(presentation.presented_mask());
             // The display renderer, the same way: the session applies
-            // a change and ignores the rest.
-            active.set_display_renderer(ctx.ds_renderer);
+            // a change and ignores the rest. Its resolution no higher than
+            // the screens are drawn at (see `needed_scale`).
+            let mut renderer = ctx.ds_renderer;
+            if let Some(needed) = needed_scale(state) {
+                renderer.scale = renderer.scale.min(needed);
+            }
+            active.set_display_renderer(renderer);
         }
     }
     // A display renderer's frame is already high resolution: the pixel
