@@ -141,7 +141,13 @@ impl Playhead {
                 pb.step_muted();
             }
             self.cursor.store(pb.cursor(), Ordering::Relaxed);
-            if pb.len().saturating_sub(pb.cursor()) <= target {
+            // The display renderers up meanwhile (the 3D one compiles for
+            // a while when it starts; started as the match first showed,
+            // playback stalled there and then had to catch up, seen and
+            // heard), and drawing before the match is shown.
+            let seat = self.perspective.settle_shown(pb);
+            let drawn = pb.display_ready(seat) && (!self.perspective.surfaces.pip_visible() || pb.display_ready(1 - seat));
+            if drawn && pb.len().saturating_sub(pb.cursor()) <= target {
                 *self.joining.lock().unwrap() = None;
                 self.speed.forget_behind();
                 self.resync.store(true, Ordering::Relaxed);
