@@ -131,6 +131,8 @@ fn main() {
     let mut lock_on_saved = 0;
     let mut markers_before = 0;
     let banner_check = args.iter().any(|a| a == "--banner");
+    // --from N: pictures only from tick N on.
+    let pictures_from: u32 = flag("--from").map(|v| v.parse().unwrap()).unwrap_or(0);
     let mut plated: Vec<(u32, usize)> = vec![];
     // The hidden banners' turns lit/unlit, per seat: a blink of 32 ticks
     // each way all through each Custom Screen, OK or not.
@@ -166,7 +168,7 @@ fn main() {
                 }
             }
         }
-        if plain.cursor() % every == 0 || marked {
+        if (plain.cursor() % every == 0 && plain.cursor() >= pictures_from) || marked {
             let (a, b) = (plain.frames(), hidden.frames());
             for seat in 0..2 {
                 let (fa, fb) = (&a.frames[seat], &b.frames[seat]);

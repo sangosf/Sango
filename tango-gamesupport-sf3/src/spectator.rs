@@ -837,6 +837,11 @@ struct Console {
     /// The banner's lit map entries (rows 0-1, [`BANNER_MAP_COLS`]), as
     /// last seen before OK.
     lit_map: Option<Vec<u16>>,
+    /// The banner's cover while it lasts ([`BannerCover`]).
+    banner_cover: Option<BannerCover>,
+    /// The lit banner's graphics, as last seen on this console before OK
+    /// (a done one draws "CUSTOMIZING" in the same tiles).
+    looks: Option<BannerLooks>,
     /// Frames still to cover after a jump: the first one shown is drawn
     /// from before it (the emulator shows a frame a tick late), with the
     /// game's "CUSTOMIZING".
@@ -891,42 +896,107 @@ fn find_shadow(nds: &mut Nds, a: &Addrs) -> Option<Option<u32>> {
         .then_some(Some(base))
 }
 
-/// Console `to`'s banner lit (`lit_map`'s entries, with console `from`'s
-/// tiles and palette for them) or unlit: written to its video memory,
-/// after the game's own.
-fn set_banner(link: &mut Link, from: usize, to: usize, lit_map: Option<&[u16]>, shadow: Option<u32>) {
-    let mut tiles: Vec<(u32, Vec<u32>)> = vec![];
-    let mut palette = vec![];
-    if let Some(map) = lit_map {
-        let src = link.console(from);
-        let (_, chars) = bg3(src);
-        let mut ids: Vec<u32> = map.iter().map(|&e| (e & 0x3ff) as u32).filter(|&t| t != 0).collect();
-        ids.sort_unstable();
-        ids.dedup();
-        for id in ids {
-            let at = chars + id * 32;
-            tiles.push((at, (0..8).map(|i| src.read32(at + i * 4)).collect()));
+/// What a done player's banner cover put in their console's video memory
+/// and map copy, and what the game had there: undone when it ends, where
+/// still ours (left in, the next turn showed stray letters).
+#[derive(Default)]
+struct BannerCover {
+    /// Address -> (the game's, ours), for the map entries (video memory
+    /// and the copy) and the tiles' words written.
+    #[allow(dead_code)]
+    words16: std::collections::HashMap<u32, (u16, u16)>,
+    words32: std::collections::HashMap<u32, (u32, u32)>,
+}
+
+impl BannerCover {
+    fn write16(&mut self, nds: &mut Nds, at: u32, value: u16) {
+        let now = nds.read16(at);
+        let entry = self.words16.entry(at).or_insert((now, value));
+        // Changed since we wrote it: the game's new one.
+        if now != entry.1 {
+            entry.0 = now;
         }
-        palette = (0..8).map(|i| src.read32(0x0500_0000 + 14 * 32 + i * 4)).collect();
+        entry.1 = value;
+        nds.write16(at, value);
     }
-    let dst = link.console(to);
+
+    fn write32(&mut self, nds: &mut Nds, at: u32, value: u32) {
+        let now = nds.read32(at);
+        let entry = self.words32.entry(at).or_insert((now, value));
+        if now != entry.1 {
+            entry.0 = now;
+        }
+        entry.1 = value;
+        nds.write32(at, value);
+    }
+
+    /// At the Custom Screen's close: the game's graphics back where ours
+    /// still stand, and the banner's map entries emptied (the game's,
+    /// "CUSTOMIZING", are gone by then: put back, they stayed on).
+    fn undo(self, nds: &mut Nds) {
+        for (at, (game, ours)) in self.words32 {
+            if nds.read32(at) == ours {
+                nds.write32(at, game);
+            }
+        }
+        for (at, (_, ours)) in self.words16 {
+            if nds.read16(at) == ours {
+                nds.write16(at, 0);
+            }
+        }
+    }
+}
+
+/// The graphics behind a lit banner's map: its tiles' words (address,
+/// eight words each) and palette 14.
+#[derive(Clone, Default)]
+struct BannerLooks {
+    tiles: Vec<(u32, Vec<u32>)>,
+    palette: Vec<u32>,
+}
+
+/// A console's banner graphics for `map`, as in its video memory now.
+fn banner_looks(nds: &mut Nds, map: &[u16]) -> BannerLooks {
+    let (_, chars) = bg3(nds);
+    let mut ids: Vec<u32> = map.iter().map(|&e| (e & 0x3ff) as u32).filter(|&t| t != 0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    BannerLooks {
+        tiles: ids
+            .into_iter()
+            .map(|id| {
+                let at = chars + id * 32;
+                (at, (0..8).map(|i| nds.read32(at + i * 4)).collect())
+            })
+            .collect(),
+        palette: (0..8).map(|i| nds.read32(0x0500_0000 + 14 * 32 + i * 4)).collect(),
+    }
+}
+
+/// A console's banner lit (`lit`: the map's entries and their graphics)
+/// or unlit: written to its video memory and the game's copy of the map,
+/// after the game's own (kept in `cover`).
+fn set_banner(dst: &mut Nds, lit: Option<(&[u16], &BannerLooks)>, shadow: Option<u32>, cover: &mut BannerCover) {
+    let lit_map = lit.map(|(map, _)| map);
     let (map_at, _) = bg3(dst);
-    for (at, words) in &tiles {
-        for (i, w) in words.iter().enumerate() {
-            dst.write32(at + i as u32 * 4, *w);
+    if let Some((_, looks)) = lit {
+        for (at, words) in &looks.tiles {
+            for (i, w) in words.iter().enumerate() {
+                cover.write32(dst, at + i as u32 * 4, *w);
+            }
         }
-    }
-    for (i, w) in palette.iter().enumerate() {
-        dst.write32(0x0500_0000 + 14 * 32 + i as u32 * 4, *w);
+        for (i, w) in looks.palette.iter().enumerate() {
+            cover.write32(dst, 0x0500_0000 + 14 * 32 + i as u32 * 4, *w);
+        }
     }
     let cols = BANNER_MAP_COLS.end - BANNER_MAP_COLS.start;
     for y in 0..BANNER_MAP_ROWS {
         for (k, x) in BANNER_MAP_COLS.enumerate() {
             let e = lit_map.map_or(0, |m| m[(y * cols) as usize + k]);
-            dst.write16(map_at + (y * 32 + x) * 2, e);
+            cover.write16(dst, map_at + (y * 32 + x) * 2, e);
             // The game's own copy too, or its next copy undoes this.
             if let Some(shadow) = shadow {
-                dst.write16(shadow + (y * 32 + x) * 2, e);
+                cover.write16(dst, shadow + (y * 32 + x) * 2, e);
             }
         }
     }
@@ -1116,12 +1186,14 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             if in_custom && !done {
                 // The banner's lit map, as the game writes it this turn.
                 if let Some(map) = banner_map(nds).filter(|m| map_lit(m)) {
+                    c.looks = Some(banner_looks(nds, &map));
                     c.lit_map = Some(map);
                 }
             }
             if !in_custom {
                 c.last_step = None;
                 c.lit_map = None;
+                c.looks = None;
                 c.lit_trail.clear();
             }
             c.in_custom = in_custom;
@@ -1186,21 +1258,32 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         // console's own background, as the game draws it, from the other
         // console (still choosing: the same turn, the same graphics),
         // blinking where it would have: the same for every viewer, there
-        // before OK or not. Video memory only, which the game never reads.
+        // before OK or not. Video memory and the game's copy of the map
+        // only, which nothing but its drawing reads (the battle checked
+        // unchanged); the game's own put back when it ends.
         for seat in 0..2 {
-            let c = &consoles[seat];
-            let o = &consoles[1 - seat];
-            if !(c.in_custom && c.done && !o.done && self.hiding.hides(seat, item::CUSTOM_DONE)) {
+            let [c0, c1] = &mut *consoles;
+            let (c, o) = if seat == 0 { (c0, &*c1) } else { (c1, &*c0) };
+            if !(c.in_custom && c.done && self.hiding.hides(seat, item::CUSTOM_DONE)) {
+                // Over (the screen closed): the game's own back.
+                if let Some(cover) = c.banner_cover.take() {
+                    cover.undo(link.console(seat));
+                }
                 continue;
             }
             // The frame after this tick shows what the counter said a
             // few ticks before.
             let lit = c.lit_trail.front().copied().unwrap_or(false);
-            // Its lit map not seen yet (just after a join): unlit, never
-            // the game's own.
-            let lit_map = o.lit_map.clone().or_else(|| c.lit_map.clone()).filter(|_| lit);
+            // The turn's banner: as the other console draws it, still
+            // choosing; both done (the screen about to close), as seen
+            // before, so neither tells which went last. Not seen yet
+            // (just after a join): unlit, never the game's own.
+            let map = o.lit_map.clone().or_else(|| c.lit_map.clone());
+            let looks = if o.done { c.looks.clone().or_else(|| o.looks.clone()) } else { o.looks.clone() };
             let shadow = c.shadow.flatten();
-            set_banner(link, 1 - seat, seat, lit_map.as_deref(), shadow);
+            let cover = c.banner_cover.get_or_insert_with(Default::default);
+            let lit_parts = map.as_deref().zip(looks.as_ref()).filter(|_| lit);
+            set_banner(link.console(seat), lit_parts, shadow, cover);
         }
     }
 
@@ -1221,7 +1304,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.last_step = None;
             c.last_counter = None;
             c.lit_map = None;
+            c.looks = None;
             c.lit_trail.clear();
+            // Of another moment too: the memory it would put back is the
+            // snapshot's now.
+            c.banner_cover = None;
             c.build = nds.read32(HEADER_GAME_CODE);
             if c.in_custom && c.shadow.is_none() {
                 c.shadow = find_shadow(nds, a);
@@ -1234,8 +1321,11 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         }
         for seat in 0..2 {
             let c = &consoles[seat];
-            if c.in_custom && c.done && !consoles[1 - seat].done && self.hiding.hides(seat, item::CUSTOM_DONE) {
-                set_banner(link, 1 - seat, seat, None, c.shadow.flatten());
+            if c.in_custom && c.done && self.hiding.hides(seat, item::CUSTOM_DONE) {
+                let shadow = c.shadow.flatten();
+                let mut cover = BannerCover::default();
+                set_banner(link.console(seat), None, shadow, &mut cover);
+                consoles[seat].banner_cover = Some(cover);
                 consoles[seat].cover_frames = 2;
             }
         }
@@ -1347,6 +1437,12 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
         }
-        c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
+        // Kept only as the game drew it: a viewer catching up (a jump to
+        // a snapshot), or a console not drawn while not shown, can give a
+        // frame that isn't (all white), which kept and pasted after OK
+        // was a white strip.
+        if bar_on_screen(frame, scale) {
+            c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
+        }
     }
 }
