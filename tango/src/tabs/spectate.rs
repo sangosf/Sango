@@ -8,7 +8,7 @@ use crate::config;
 use crate::i18n::t;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING};
 use crate::ui::widgets::{self, option_row, Choice};
-use iced::widget::{button, container, scrollable, text};
+use iced::widget::{button, container, scrollable, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use sweeten::widget::{column, row, text_input};
@@ -746,20 +746,27 @@ impl State {
                 ],
             ),
         ];
-        let heading = |s: String| -> Element<'a, Message> { text(s).size(TEXT_BODY).style(widgets::muted_text_style).into() };
+        let heading = |icon: Icon, s: String| -> Element<'a, Message> {
+            row![icon.widget().size(TEXT_BODY), text(s).size(TEXT_BODY)]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .into()
+        };
         let columns = column![
-            // The tip beside the column names (it wraps, so the row is as
-            // tall as it needs).
-            two_rows(
+            // The tip on its own row, then the column names.
+            container(
                 row![
                     Icon::Info.widget().size(TEXT_BODY),
                     text(t!(lang, "spectate-presets-tip")).size(TEXT_BODY),
                 ]
-                .spacing(8)
-                .into(),
-                heading(t!(lang, "spectate-column-normal")),
-                heading(t!(lang, "spectate-column-password")),
-                Length::Shrink,
+                .spacing(8),
+            )
+            .padding([0, 10])
+            .width(Fill),
+            two(
+                Space::new().into(),
+                heading(Icon::LockOpen, t!(lang, "spectate-column-normal")),
+                heading(Icon::Lock, t!(lang, "spectate-column-password")),
             ),
             two(
                 text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
