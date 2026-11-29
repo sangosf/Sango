@@ -685,6 +685,13 @@ impl State {
             if bit == item::SETUP {
                 rows.push(note(t!(lang, "spectate-setup-overridden")).into());
             }
+            // What these show lives in the card bar's other items.
+            if bit == item::HAND_WHEN_DONE {
+                rows.push(note(t!(lang, "spectate-hand-when-done-needs")).into());
+            }
+            if bit == item::CARD_CLASS {
+                rows.push(note(t!(lang, "spectate-card-class-needs")).into());
+            }
           }
           if title == t!(lang, "spectate-group-other") {
               // One tick for the match, across both columns.
