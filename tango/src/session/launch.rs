@@ -158,7 +158,7 @@ pub fn build_live_playback(
         std::sync::Arc::new(replay),
         inputs,
         audio_binder.sample_rate(),
-        config.opponent_view != config::OpponentView::Off,
+        config.live_opponent_view != config::OpponentView::Off,
         hiding,
     )?;
     session.set_custom_screen_speedup(false);

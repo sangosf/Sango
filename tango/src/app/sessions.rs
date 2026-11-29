@@ -38,6 +38,7 @@ impl App {
             E::Task(task) => return task.map(Message::Session),
             E::PersistFrameDelay(delay) => self.config.frame_delay = delay,
             E::PersistPaneWidths(widths) => self.config.pvp_setup_pane_widths = widths,
+            E::PersistOpponentView(view) if self.session.live.is_some() => self.config.live_opponent_view = view,
             E::PersistOpponentView(view) => self.config.opponent_view = view,
             E::PersistDsDisplay(display) => self.config.ds_display = display,
             E::PersistReplayInputs(show) => self.config.show_replay_inputs = show,

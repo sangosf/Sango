@@ -126,6 +126,10 @@ pub enum OpponentView {
 /// four-way enum. The field itself carries a serde alias below, so an
 /// existing `true` becomes picture-in-picture without invalidating the
 /// user's whole config file.
+fn default_live_opponent_view() -> OpponentView {
+    OpponentView::StackVertically
+}
+
 fn de_opponent_view<'de, D: serde::Deserializer<'de>>(d: D) -> Result<OpponentView, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -579,6 +583,10 @@ pub struct Config {
     /// alias so existing configs migrate in place.
     #[serde(default, alias = "show_opponent_pip", deserialize_with = "de_opponent_view")]
     pub opponent_view: OpponentView,
+    /// The same, for watching a live match: its own, stacked vertically
+    /// by default (both players at once).
+    #[serde(default = "default_live_opponent_view", deserialize_with = "de_opponent_view")]
+    pub live_opponent_view: OpponentView,
     /// Width in logical pixels of each PvP setup drawer, `[self,
     /// opponent]`. Dragged from the drawer's inner edge during a match
     /// and persisted on release, so the next one opens the panes where
@@ -765,6 +773,7 @@ impl Default for Config {
             show_replay_pov: true,
             replay_pov_place: None,
             opponent_view: OpponentView::Off,
+            live_opponent_view: default_live_opponent_view(),
             pvp_setup_pane_widths: default_setup_pane_widths(),
             enable_updater: true,
             allow_prerelease_upgrades: false,
@@ -1068,6 +1077,7 @@ mod tests {
             "show_replay_pov": false,
             "replay_pov_place": { "x": 0.5, "y": 0.25, "scale": 1.0 },
             "opponent_view": "StackVertically",
+            "live_opponent_view": "PictureInPicture",
             "pvp_setup_pane_widths": [300.0, 512.5],
             "enable_updater": false,
             "allow_prerelease_upgrades": true,
