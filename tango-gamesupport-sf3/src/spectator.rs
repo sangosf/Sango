@@ -68,9 +68,10 @@ struct Addrs {
     /// code, u8 width, u8 0, u32 4bpp bitmap, sorted by code).
     font: u32,
     /// Where the game keeps background 3's map in main memory, copied to
-    /// video memory every battle step: RJ US's seen, the others' by the
-    /// same shift as the rest of that memory (unseen, so checked against
-    /// video memory before use, [`find_shadow`]).
+    /// video memory every battle step: RJ US's and BA JP's seen, RJ JP's
+    /// and BA US's by the same shift as between the other builds' (unseen,
+    /// so checked against video memory before use, and looked for near
+    /// there, [`find_shadow`]).
     bg3_shadow: u32,
     bg3_shadow_seen: bool,
 }
@@ -117,7 +118,7 @@ const JP_RJ: Addrs = Addrs {
     hud: 0x0218a2e8,
     cards: 0x020ca93c,
     font: 0x020db870,
-    bg3_shadow: 0x020eb32c,
+    bg3_shadow: 0x020eb3ac,
     bg3_shadow_seen: false,
 };
 const JP_BA: Addrs = Addrs {
@@ -132,8 +133,8 @@ const JP_BA: Addrs = Addrs {
     hud: 0x0218a2a8,
     cards: 0x020ca924,
     font: 0x020db850,
-    bg3_shadow: 0x020eb30c,
-    bg3_shadow_seen: false,
+    bg3_shadow: 0x020eb38c,
+    bg3_shadow_seen: true,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -879,8 +880,9 @@ fn map_lit(map: &[u16]) -> bool {
 }
 
 /// Background 3's map in main memory: the build's address, once it holds
-/// what video memory does with the banner showing (the copy can trail
-/// by a step, so it is asked again until then). `None` until then.
+/// what video memory does with the banner showing, or the place near it
+/// that does (the copy can trail by a step, so it is asked again until
+/// then). `None` until then.
 fn find_shadow(nds: &mut Nds, a: &Addrs) -> Option<Option<u32>> {
     if a.bg3_shadow_seen {
         return Some(Some(a.bg3_shadow));
@@ -890,10 +892,14 @@ fn find_shadow(nds: &mut Nds, a: &Addrs) -> Option<Option<u32>> {
         return None;
     }
     let cols = BANNER_MAP_COLS.end - BANNER_MAP_COLS.start;
-    let base = a.bg3_shadow;
-    (0..BANNER_MAP_ROWS)
-        .all(|y| BANNER_MAP_COLS.enumerate().all(|(k, x)| nds.read16(base + (y * 32 + x) * 2) == map[(y * cols) as usize + k]))
-        .then_some(Some(base))
+    let holds = |nds: &mut Nds, base: u32| {
+        (0..BANNER_MAP_ROWS)
+            .all(|y| BANNER_MAP_COLS.enumerate().all(|(k, x)| nds.read16(base + (y * 32 + x) * 2) == map[(y * cols) as usize + k]))
+    };
+    let near = (0..=0x400u32).step_by(2).flat_map(|d| [a.bg3_shadow.wrapping_add(d), a.bg3_shadow.wrapping_sub(d)]);
+    let found = near.into_iter().find(|&base| holds(nds, base))?;
+    log::info!("spectate: background 3's map copy at {found:#x} (guessed {:#x})", a.bg3_shadow);
+    Some(Some(found))
 }
 
 /// What a done player's banner cover put in their console's video memory
@@ -1386,6 +1392,15 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         let stride = 512 * scale * 4;
         let bar_rows = BAR_ROWS.start * scale * stride..(BAR_ROWS.end * scale * stride).min(frame.len());
         if c.done && h.hides(seat, item::HAND_WHEN_DONE) {
+            // Hand and count both hidden: before OK the bar only ever
+            // said "Hidden" on an empty bar, so that, drawn on the live
+            // bar (a bar kept from the match's opening fade stayed faded).
+            if h.hides(seat, item::HAND) && h.hides(seat, item::HAND_COUNT) {
+                if let Some(bar) = cover_bar(frame, scale, 0..=W) {
+                    draw_hidden(frame, scale, c.hidden_text.as_deref(), bar);
+                }
+                return;
+            }
             match &c.shown_bar {
                 Some((s, bar)) if *s == scale && bar.len() == bar_rows.len() => {
                     // Only the top screen's half of each row.
