@@ -130,6 +130,12 @@ fn main() {
     let lock_on = args.iter().any(|a| a == "--lock-on");
     let mut lock_on_saved = 0;
     let mut markers_before = 0;
+    let banner_check = args.iter().any(|a| a == "--banner");
+    let mut plated: Vec<(u32, usize)> = vec![];
+    // The hidden banners' turns lit/unlit, per seat: a blink of 32 ticks
+    // each way all through each Custom Screen, OK or not.
+    let mut lit_was: [Option<bool>; 2] = [None, None];
+    let mut turns: [Vec<(u32, bool)>; 2] = [vec![], vec![]];
     while plain.cursor() < ticks {
         plain.step_bare();
         hidden.step_bare();
@@ -138,6 +144,27 @@ fn main() {
         markers_before = r + a;
         if marked {
             lock_on_saved += 1;
+        }
+        // --banner: a done player's "CUSTOMIZING" plate in a hidden
+        // banner, any tick (it must never show).
+        if banner_check {
+            let b = hidden.frames();
+            for seat in 0..2 {
+                let f = &b.frames[seat];
+                if f.len() != 512 * 192 * 4 {
+                    continue;
+                }
+                let px = |x: usize, y: usize| [f[(y * 512 + x) * 4], f[(y * 512 + x) * 4 + 1], f[(y * 512 + x) * 4 + 2]];
+                if px(130, 3) == [48, 56, 81] || px(130, 14) == [48, 56, 81] {
+                    plated.push((plain.cursor(), seat + 1));
+                }
+                let white = (4..14).flat_map(|y| (81..176).map(move |x| (x, y))).filter(|&(x, y)| px(x, y).iter().all(|&c| c > 200)).count();
+                let lit = white > 40 && white < 600;
+                if lit_was[seat] != Some(lit) {
+                    turns[seat].push((plain.cursor(), lit));
+                    lit_was[seat] = Some(lit);
+                }
+            }
         }
         if plain.cursor() % every == 0 || marked {
             let (a, b) = (plain.frames(), hidden.frames());
@@ -162,6 +189,15 @@ fn main() {
     }
     drop(plain);
     drop(hidden);
+    if banner_check {
+        println!("     banner: \"CUSTOMIZING\" plate in {} hidden frames {:?}", plated.len(), &plated[..plated.len().min(20)]);
+        for seat in 0..2 {
+            // Halves not 32 ticks long (a Custom Screen's first and last
+            // are cut short by its opening and closing).
+            let odd: Vec<(u32, u32)> = turns[seat].windows(2).map(|w| (w[0].0, w[1].0 - w[0].0)).filter(|&(_, n)| n != 32).collect();
+            println!("     banner P{}: {} turns; halves not 32 ticks: {:?}", seat + 1, turns[seat].len(), odd);
+        }
+    }
     println!("{ticks} ticks played twice in {:.1?}; {saved} pictures in {}", started.elapsed(), out.display());
     let [reticule, arrows, sounds, classes] = tango_gamesupport_sf3::spectator::hidden_counts();
     println!("     hidden: {reticule} Lock-On reticule draws, {arrows} Lock-On arrow draws, {sounds} sounds, {classes} class frames");

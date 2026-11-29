@@ -67,6 +67,12 @@ struct Addrs {
     /// u8 height, u16 glyph count, u32 glyph table (8 bytes a glyph: u16
     /// code, u8 width, u8 0, u32 4bpp bitmap, sorted by code).
     font: u32,
+    /// Where the game keeps background 3's map in main memory, copied to
+    /// video memory every battle step: RJ US's seen, the others' by the
+    /// same shift as the rest of that memory (unseen, so checked against
+    /// video memory before use, [`find_shadow`]).
+    bg3_shadow: u32,
+    bg3_shadow_seen: bool,
 }
 
 const US_RJ: Addrs = Addrs {
@@ -81,6 +87,8 @@ const US_RJ: Addrs = Addrs {
     hud: 0x021909d0,
     cards: 0x020d18e4,
     font: 0x020e27f4,
+    bg3_shadow: 0x020f136c,
+    bg3_shadow_seen: true,
 };
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
@@ -94,6 +102,8 @@ const US_BA: Addrs = Addrs {
     hud: 0x021909b0,
     cards: 0x020d18cc,
     font: 0x020e27d4,
+    bg3_shadow: 0x020f134c,
+    bg3_shadow_seen: false,
 };
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
@@ -107,6 +117,8 @@ const JP_RJ: Addrs = Addrs {
     hud: 0x0218a2e8,
     cards: 0x020ca93c,
     font: 0x020db870,
+    bg3_shadow: 0x020eb32c,
+    bg3_shadow_seen: false,
 };
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
@@ -120,6 +132,8 @@ const JP_BA: Addrs = Addrs {
     hud: 0x0218a2a8,
     cards: 0x020ca924,
     font: 0x020db850,
+    bg3_shadow: 0x020eb30c,
+    bg3_shadow_seen: false,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -299,18 +313,24 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
 /// Native screen size.
 const W: usize = 256;
 const H: usize = 192;
-/// The top screen's "MORE n TURN" banner (x 81..175, y 4..14).
-const BANNER: Rect = Rect { x: 81, y: 4, w: 95, h: 11 };
-/// What OK changes on the top screen: the banner, its "CUSTOMIZING"
-/// plate a row higher (x 88..171, y 3..14). Only this is frozen; the
-/// rest of the screen stays live (Invisibility and the like keep
-/// blinking through the Custom Screen, and frozen they told).
-const FROZEN: Rect = Rect { x: 81, y: 3, w: 95, h: 12 };
-/// The banner blinks 32 ticks lit, 32 unlit, steadily on each console
-/// (each with its own phase), the whole Custom Screen.
-const BLINK_HALF: u64 = 32;
-/// Lit: this many of its pixels are white (the text).
-const BANNER_LIT_PIXELS: usize = 40;
+/// The top screen's "MORE n TURN" banner: background 3's map, rows 0-1,
+/// columns 9-22 (its tiles from 0x60, palette 14; a done player's
+/// "CUSTOMIZING" takes the same tile slots with its own graphics, in
+/// palette 5, and its plate). Unlit, those entries are 0.
+const BANNER_MAP_COLS: std::ops::Range<u32> = 9..23;
+const BANNER_MAP_ROWS: u32 = 2;
+/// The banner on screen, "CUSTOMIZING"'s plate included (x 81..175,
+/// y 3..14).
+const BANNER_RECT: Rect = Rect { x: 81, y: 3, w: 95, h: 12 };
+/// The Custom Screen object's counter, +1 every battle step (30 a
+/// second): "MORE n TURN" (and "CUSTOMIZING") is lit while bit 4 is set,
+/// on screen 3 ticks after the counter (checked on every tick of a
+/// recorded match). At OK it holds, then counts on 57 ticks behind where
+/// it was going (all 10 OKs in 6 recorded matches): 28 counts behind on
+/// the ticks it counts, 29 on the others.
+const CUSTOM_COUNTER: u32 = 0x30;
+const OK_HOLD_COUNTS: u8 = 28;
+const COUNTER_TO_SCREEN_TICKS: usize = 3;
 /// The inside of the "BATTLECARD" bar at the top screen's bottom, one
 /// flat colour when the hand is empty: per row, its first and last x.
 /// Rows 172..183 are the bar, 184..189 the tab above the label. The
@@ -795,12 +815,6 @@ struct Console {
     in_custom: bool,
     /// Its player pressed OK this Custom Screen (it is still open).
     done: bool,
-    /// Its player pressed OK this Custom Screen: the top screen as it
-    /// stood the frame before (native RGBA8), its banner ([`FROZEN`])
-    /// shown until it closes.
-    frozen_top: Option<Vec<u8>>,
-    /// The last top screen while the Custom Screen is open.
-    last_top: Option<Vec<u8>>,
     /// The card bar as the viewer last saw it before OK (scale, the
     /// composed frame's rows), kept while the cards when done are
     /// hidden: emptying it then would tell that the player is done.
@@ -815,87 +829,107 @@ struct Console {
     noise_random: u32,
     /// "Hidden" in the game's font, once read.
     hidden_text: Option<Vec<u8>>,
-    /// The banner as it last looked lit and unlit before OK (native
-    /// RGBA8), and a tick it turned lit or unlit at, to keep it blinking
-    /// in its own step on the frozen top screen: on OK it would start
-    /// over in a new step, telling that the player is done.
-    banner_lit: Option<Vec<u8>>,
-    banner_unlit: Option<Vec<u8>>,
-    blink_turn: Option<(u64, bool)>,
-    was_lit: Option<bool>,
-    /// The banner to show now over the frozen top screen.
-    banner: Option<Vec<u8>>,
+    /// The counter's last step before OK, seen (its value and tick): the
+    /// banner's blink goes on from it, exactly, for a viewer there then.
+    last_step: Option<(u8, u64)>,
+    /// The counter last tick.
+    last_counter: Option<u8>,
+    /// The banner's lit map entries (rows 0-1, [`BANNER_MAP_COLS`]), as
+    /// last seen before OK.
+    lit_map: Option<Vec<u16>>,
+    /// Frames still to cover after a jump: the first one shown is drawn
+    /// from before it (the emulator shows a frame a tick late), with the
+    /// game's "CUSTOMIZING".
+    cover_frames: u8,
+    /// This console's build (its game code), to share what's found.
+    build: u32,
+    /// Background 3's map in main memory, once found ([`find_shadow`]).
+    shadow: Option<Option<u32>>,
+    /// Lit or not, as the banner should show the last few ticks (the
+    /// screen trails the counter, see [`COUNTER_TO_SCREEN_TICKS`]).
+    lit_trail: std::collections::VecDeque<bool>,
 }
 
-/// Whether a banner crop is as the game draws it in battle: some of the
-/// night sky behind it dark. The Custom Screen opens in a fade from
-/// white, and a look learnt then was a white or washed-out strip.
-fn banner_clean(crop: &[u8]) -> bool {
-    crop.chunks(4).filter(|p| p[0] < 80 && p[1] < 80 && p[2] < 80).count() > 50
+/// Background 3's map entry address and its tiles' base (engine A, the
+/// top screen in battle), from its control register.
+fn bg3(nds: &mut Nds) -> (u32, u32) {
+    let cnt = nds.read16(0x0400_000e) as u32;
+    (0x0600_0000 + ((cnt >> 8) & 0x1f) * 0x800, 0x0600_0000 + ((cnt >> 2) & 0xf) * 0x4000)
 }
 
-/// Whether a banner crop shows its text.
-fn banner_lit(crop: &[u8]) -> bool {
-    crop.chunks(4).filter(|p| p[0] > 200 && p[1] > 200 && p[2] > 200).count() > BANNER_LIT_PIXELS
+/// The banner's map entries (rows 0-1, [`BANNER_MAP_COLS`]).
+fn banner_map(nds: &mut Nds) -> Option<Vec<u16>> {
+    let (map, _) = bg3(nds);
+    Some(
+        (0..BANNER_MAP_ROWS)
+            .flat_map(|y| BANNER_MAP_COLS.map(move |x| (y, x)))
+            .map(|(y, x)| nds.read16(map + (y * 32 + x) * 2))
+            .collect(),
+    )
 }
 
-/// A lit banner's text: its white pixels and the shadow a pixel right,
-/// below and right-below of them (unlit, the battle's background shows
-/// there instead).
-fn banner_text(lit: &[u8]) -> Vec<bool> {
-    let (w, h) = (BANNER.w, BANNER.h);
-    let white = |x: usize, y: usize| {
-        let p = &lit[(y * w + x) * 4..];
-        p[0] > 200 && p[1] > 200 && p[2] > 200
-    };
-    (0..w * h)
-        .map(|i| {
-            let (x, y) = (i % w, i / w);
-            white(x, y) || (x > 0 && white(x - 1, y)) || (y > 0 && white(x, y - 1)) || (x > 0 && y > 0 && white(x - 1, y - 1))
-        })
-        .collect()
+/// Whether banner map entries show "MORE n TURN" (palette 14).
+fn map_lit(map: &[u16]) -> bool {
+    map.iter().any(|&e| e & 0x3ff != 0 && e >> 12 == 14)
 }
 
-/// The banner unlit, made from it lit: its text's pixels filled with the
-/// nearest background in their row (the background behind is the battle
-/// field's, dark and plain there).
-fn banner_unlit_from(lit: &[u8]) -> Vec<u8> {
-    let (w, h) = (BANNER.w, BANNER.h);
-    let text = banner_text(lit);
-    let mut out = lit.to_vec();
-    for y in 0..h {
-        for x in 0..w {
-            if !text[y * w + x] {
-                continue;
-            }
-            let near = (1..w).find_map(|d| {
-                [x.checked_sub(d), Some(x + d).filter(|&x| x < w)]
-                    .into_iter()
-                    .flatten()
-                    .find(|&nx| !text[y * w + nx])
-            });
-            if let Some(nx) = near {
-                let (to, from) = ((y * w + x) * 4, (y * w + nx) * 4);
-                let px: [u8; 4] = lit[from..from + 4].try_into().unwrap();
-                out[to..to + 4].copy_from_slice(&px);
+/// Background 3's map in main memory: the build's address, once it holds
+/// what video memory does with the banner showing (the copy can trail
+/// by a step, so it is asked again until then). `None` until then.
+fn find_shadow(nds: &mut Nds, a: &Addrs) -> Option<Option<u32>> {
+    if a.bg3_shadow_seen {
+        return Some(Some(a.bg3_shadow));
+    }
+    let map = banner_map(nds)?;
+    if map.iter().all(|&e| e == 0) {
+        return None;
+    }
+    let cols = BANNER_MAP_COLS.end - BANNER_MAP_COLS.start;
+    let base = a.bg3_shadow;
+    (0..BANNER_MAP_ROWS)
+        .all(|y| BANNER_MAP_COLS.enumerate().all(|(k, x)| nds.read16(base + (y * 32 + x) * 2) == map[(y * cols) as usize + k]))
+        .then_some(Some(base))
+}
+
+/// Console `to`'s banner lit (`lit_map`'s entries, with console `from`'s
+/// tiles and palette for them) or unlit: written to its video memory,
+/// after the game's own.
+fn set_banner(link: &mut Link, from: usize, to: usize, lit_map: Option<&[u16]>, shadow: Option<u32>) {
+    let mut tiles: Vec<(u32, Vec<u32>)> = vec![];
+    let mut palette = vec![];
+    if let Some(map) = lit_map {
+        let src = link.console(from);
+        let (_, chars) = bg3(src);
+        let mut ids: Vec<u32> = map.iter().map(|&e| (e & 0x3ff) as u32).filter(|&t| t != 0).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for id in ids {
+            let at = chars + id * 32;
+            tiles.push((at, (0..8).map(|i| src.read32(at + i * 4)).collect()));
+        }
+        palette = (0..8).map(|i| src.read32(0x0500_0000 + 14 * 32 + i * 4)).collect();
+    }
+    let dst = link.console(to);
+    let (map_at, _) = bg3(dst);
+    for (at, words) in &tiles {
+        for (i, w) in words.iter().enumerate() {
+            dst.write32(at + i as u32 * 4, *w);
+        }
+    }
+    for (i, w) in palette.iter().enumerate() {
+        dst.write32(0x0500_0000 + 14 * 32 + i as u32 * 4, *w);
+    }
+    let cols = BANNER_MAP_COLS.end - BANNER_MAP_COLS.start;
+    for y in 0..BANNER_MAP_ROWS {
+        for (k, x) in BANNER_MAP_COLS.enumerate() {
+            let e = lit_map.map_or(0, |m| m[(y * cols) as usize + k]);
+            dst.write16(map_at + (y * 32 + x) * 2, e);
+            // The game's own copy too, or its next copy undoes this.
+            if let Some(shadow) = shadow {
+                dst.write16(shadow + (y * 32 + x) * 2, e);
             }
         }
     }
-    out
-}
-
-/// The banner lit, made from it unlit and another console's lit banner
-/// (both consoles say the same "MORE n TURN" in the same spot): that
-/// one's text over this one's background.
-fn banner_lit_from(unlit: &[u8], other_lit: &[u8]) -> Vec<u8> {
-    let text = banner_text(other_lit);
-    let mut out = unlit.to_vec();
-    for (i, t) in text.into_iter().enumerate() {
-        if t {
-            out[i * 4..i * 4 + 4].copy_from_slice(&other_lit[i * 4..i * 4 + 4]);
-        }
-    }
-    out
 }
 
 /// The viewer's frame edits (see the module doc).
@@ -915,45 +949,6 @@ impl Filter {
         }
     }
 }
-
-/// One screen of a console's framebuffers, as native RGBA8.
-fn screen_rgba(nds: &mut Nds, top: bool) -> Option<Vec<u8>> {
-    let (t, b) = nds.framebuffers()?;
-    let src = if top { t } else { b };
-    let mut out = Vec::with_capacity(W * H * 4);
-    for p in src.iter().take(W * H) {
-        out.extend_from_slice(&tango_backend_melonds::unpacked_bgr666_to_rgba8(*p));
-    }
-    Some(out)
-}
-
-fn crop(screen: &[u8], r: Rect) -> Vec<u8> {
-    let mut out = Vec::with_capacity(r.w * r.h * 4);
-    for y in r.y..r.y + r.h {
-        let at = (y * W + r.x) * 4;
-        out.extend_from_slice(&screen[at..at + r.w * 4]);
-    }
-    out
-}
-
-/// Paste `src` (native RGBA8, `r` sized) into a composed frame's screen
-/// (`x0` = 0 the top screen, 256 the touch one) at `scale`.
-fn paste(frame: &mut [u8], scale: usize, x0: usize, r: Rect, src: &[u8]) {
-    let stride = 512 * scale * 4;
-    for y in 0..r.h * scale {
-        let sy = y / scale;
-        let row = (r.y * scale + y) * stride;
-        for x in 0..r.w * scale {
-            let sx = x / scale;
-            let at = row + ((x0 + r.x) * scale + x) * 4;
-            let from = (sy * r.w + sx) * 4;
-            if at + 4 <= frame.len() && from + 4 <= src.len() {
-                frame[at..at + 4].copy_from_slice(&src[from..from + 4]);
-            }
-        }
-    }
-}
-
 
 /// Fill `r` of the top screen, row by row, with that row's colour at
 /// native x `sample_x` (so a gradient or a box keeps its colour).
@@ -1097,24 +1092,37 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         for seat in 0..2 {
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
-            // The other console's banner lit, should this one's lit look
-            // be missing (see below).
-            let other_lit = consoles[1 - seat].banner_lit.clone();
             let c = &mut consoles[seat];
             c.fighting = nds.read8(a.battle) == FIGHTING;
             let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
-            let done = nds.read8(a.custom + 0x04) == 2 && nds.read8(a.custom + 0x05) == 2;
-            let hides_done = self.hiding.hides(seat, item::CUSTOM_DONE);
-            if !in_custom {
-                c.frozen_top = None;
-                c.last_top = None;
-            } else if hides_done && c.frozen_top.is_none() {
-                if done {
-                    // The frame before OK, kept until the screen closes.
-                    c.frozen_top = c.last_top.take();
-                } else if let Some(top) = screen_rgba(nds, true).filter(|t| banner_clean(&crop(t, FROZEN))) {
-                    c.last_top = Some(top);
+            // OK: the Custom Screen object's step +0x04 2 with +0x05 2 for
+            // a moment, then +0x04 7 until the screen closes (a viewer who
+            // came in since only ever sees the 7).
+            let step = nds.read8(a.custom + 0x04);
+            let ok_now = step == 2 && nds.read8(a.custom + 0x05) == 2;
+            let done = ok_now || step == 7;
+            let counter = nds.read8(a.custom + CUSTOM_COUNTER);
+            let stepped = c.last_counter.is_some_and(|n| n != counter);
+            if in_custom && !done && stepped {
+                c.last_step = Some((counter, c.tick));
+            }
+            c.last_counter = in_custom.then_some(counter);
+            c.build = nds.read32(HEADER_GAME_CODE);
+            // Not on a done console being covered: its video memory holds
+            // what we wrote.
+            if in_custom && c.shadow.is_none() && !(c.done && self.hiding.hides(seat, item::CUSTOM_DONE)) {
+                c.shadow = find_shadow(nds, a);
+            }
+            if in_custom && !done {
+                // The banner's lit map, as the game writes it this turn.
+                if let Some(map) = banner_map(nds).filter(|m| map_lit(m)) {
+                    c.lit_map = Some(map);
                 }
+            }
+            if !in_custom {
+                c.last_step = None;
+                c.lit_map = None;
+                c.lit_trail.clear();
             }
             c.in_custom = in_custom;
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
@@ -1137,58 +1145,98 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             // Latched from OK until the screen closes.
             c.done = in_custom && (c.done || done);
             c.tick += 1;
-            c.banner = None;
-            if !in_custom {
-                c.banner_lit = None;
-                c.banner_unlit = None;
-                c.blink_turn = None;
-                c.was_lit = None;
-            } else if !c.done {
-                // Before OK: learn the banner's two looks and its step
-                // (from the screen kept for freezing it, else, for the
-                // other console's sake, read while a look is missing).
-                let banner = match &c.last_top {
-                    Some(top) => Some(crop(top, BANNER)),
-                    None if c.banner_lit.is_none() || c.banner_unlit.is_none() => {
-                        screen_rgba(nds, true).map(|top| crop(&top, BANNER))
-                    }
-                    None => None,
-                };
-                if let Some(banner) = banner.filter(|b| banner_clean(b)) {
-                    let lit = banner_lit(&banner);
-                    if c.was_lit.is_some_and(|was| was != lit) {
-                        c.blink_turn = Some((c.tick, lit));
-                    }
-                    c.was_lit = Some(lit);
-                    if lit {
-                        c.banner_lit = Some(banner);
-                    } else {
-                        c.banner_unlit = Some(banner);
-                    }
-                }
+            c.cover_frames = c.cover_frames.saturating_sub(1);
+            // Where the banner's blink stands, as it would had the player
+            // not pressed OK: counted on from the counter's last step
+            // before it, for a viewer there then; for one who came in
+            // since, the counter plus what its hold cost (unlit while it
+            // holds).
+            let held = step == 7 && nds.read8(a.custom + 0x05) < 2 || ok_now;
+            let would_be = if !c.done {
+                Some(counter)
+            } else if let Some((at, tick)) = c.last_step {
+                // (Ticks counted to the frame after this one: what the
+                // screen trail below lands on, checked frame by frame
+                // across OK on a recorded match.)
+                Some(at.wrapping_add(((c.tick + 1 - tick) / 2) as u8))
+            } else if !held {
+                // (+1: as the count from before OK, which runs a count
+                // ahead of the counter to land on the screen's frames;
+                // checked against a viewer there before OK.)
+                Some(counter.wrapping_add(OK_HOLD_COUNTS + 1 + u8::from(!stepped)))
             } else {
-                // After OK, the banner never seen to turn (a viewer who
-                // came in late, or by a snapshot, mid Custom Screen): make
-                // the look missing from the one seen, and blink in a step
-                // of its own from here. Its true step can't be known, and
-                // each console's is its own anyway.
-                if c.blink_turn.is_none() {
-                    if c.banner_unlit.is_none() {
-                        c.banner_unlit = c.banner_lit.as_deref().map(banner_unlit_from);
-                    }
-                    if c.banner_lit.is_none() {
-                        c.banner_lit = c.banner_unlit.as_deref().zip(other_lit.as_deref()).map(|(u, o)| banner_lit_from(u, o));
-                    }
-                    if c.banner_lit.is_some() && c.banner_unlit.is_some() {
-                        let lit_now = c.was_lit.unwrap_or(true);
-                        c.blink_turn = Some((c.tick, lit_now));
-                    }
-                }
-                if let Some((at, lit_then)) = c.blink_turn {
-                    // The same step on, from the looks learnt.
-                    let flipped = ((c.tick - at) / BLINK_HALF) % 2 == 1;
-                    c.banner = if lit_then != flipped { c.banner_lit.clone() } else { c.banner_unlit.clone() };
-                }
+                None
+            };
+            if c.lit_trail.len() >= COUNTER_TO_SCREEN_TICKS {
+                c.lit_trail.pop_front();
+            }
+            c.lit_trail.push_back(would_be.is_some_and(|n| n & 0x10 != 0));
+        }
+        // The map copy, found on either console (the one still choosing:
+        // its video memory is the game's alone), is the other's too on
+        // the same build.
+        for seat in 0..2 {
+            if consoles[seat].shadow.is_none() && consoles[1 - seat].shadow.is_some() && consoles[0].build == consoles[1].build {
+                consoles[seat].shadow = consoles[1 - seat].shadow;
+            }
+        }
+        // A done player's banner, while they hide being done: the game
+        // draws "CUSTOMIZING" (and nothing, while the counter holds)
+        // where "MORE n TURN" blinked. Put the turn's banner back into that
+        // console's own background, as the game draws it, from the other
+        // console (still choosing: the same turn, the same graphics),
+        // blinking where it would have: the same for every viewer, there
+        // before OK or not. Video memory only, which the game never reads.
+        for seat in 0..2 {
+            let c = &consoles[seat];
+            let o = &consoles[1 - seat];
+            if !(c.in_custom && c.done && !o.done && self.hiding.hides(seat, item::CUSTOM_DONE)) {
+                continue;
+            }
+            // The frame after this tick shows what the counter said a
+            // few ticks before.
+            let lit = c.lit_trail.front().copied().unwrap_or(false);
+            // Its lit map not seen yet (just after a join): unlit, never
+            // the game's own.
+            let lit_map = o.lit_map.clone().or_else(|| c.lit_map.clone()).filter(|_| lit);
+            let shadow = c.shadow.flatten();
+            set_banner(link, 1 - seat, seat, lit_map.as_deref(), shadow);
+        }
+    }
+
+    fn restored(&self, link: &mut Link) {
+        // A jump (a join, a catch-up): what was seen before is of another
+        // moment. A done player's banner is covered (unlit) before the
+        // first tick from here draws it: its blink is taken up from the
+        // next tick on.
+        let mut consoles = self.consoles.lock().unwrap();
+        for seat in 0..2 {
+            let nds = link.console(seat);
+            let Some(a) = addrs_of(nds) else { continue };
+            let c = &mut consoles[seat];
+            c.fighting = nds.read8(a.battle) == FIGHTING;
+            c.in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
+            let step = nds.read8(a.custom + 0x04);
+            c.done = c.in_custom && (step == 7 || (step == 2 && nds.read8(a.custom + 0x05) == 2));
+            c.last_step = None;
+            c.last_counter = None;
+            c.lit_map = None;
+            c.lit_trail.clear();
+            c.build = nds.read32(HEADER_GAME_CODE);
+            if c.in_custom && c.shadow.is_none() {
+                c.shadow = find_shadow(nds, a);
+            }
+        }
+        for seat in 0..2 {
+            if consoles[seat].shadow.is_none() && consoles[1 - seat].shadow.is_some() && consoles[0].build == consoles[1].build {
+                consoles[seat].shadow = consoles[1 - seat].shadow;
+            }
+        }
+        for seat in 0..2 {
+            let c = &consoles[seat];
+            if c.in_custom && c.done && !consoles[1 - seat].done && self.hiding.hides(seat, item::CUSTOM_DONE) {
+                set_banner(link, 1 - seat, seat, None, c.shadow.flatten());
+                consoles[seat].cover_frames = 2;
             }
         }
     }
@@ -1211,15 +1259,10 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 }
             }
         }
-        // Done with the Custom Screen: the banner as it was before OK,
-        // still blinking in its own step, over the live screen.
-        if h.hides(seat, item::CUSTOM_DONE) {
-            if let Some(top) = &c.frozen_top {
-                paste(frame, scale, 0, FROZEN, &crop(top, FROZEN));
-                if let Some(banner) = &c.banner {
-                    paste(frame, scale, 0, BANNER, banner);
-                }
-            }
+        // Right after a jump, a done player's banner as drawn before it:
+        // the sky beside it over it, for that frame.
+        if c.cover_frames > 0 {
+            fill_rows(frame, scale, BANNER_RECT, BANNER_RECT.x - 1);
         }
         // The Noise number: the box's colour over the digits, then what
         // stands in its place for this box colour.
