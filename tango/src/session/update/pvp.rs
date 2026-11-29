@@ -135,7 +135,11 @@ impl PvpPanes {
     /// gaps between pictures then warp (one column doubled, a gap lost).
     pub fn pane_width(&self, side: usize) -> f32 {
         let scale = tango_ui::widgets::pixel_scale();
-        (self.pane_widths[side] * scale).round() / scale
+        let width = match self.pane_widths[side] {
+            w if w <= 0.0 => auto_drawer_width(),
+            w => w,
+        };
+        (width * scale).round() / scale
     }
 
     /// Fresh presentation state for a match: nothing dismissed or
@@ -155,7 +159,7 @@ impl PvpPanes {
             opponent_build_warnings,
             build_warning_dismissed: false,
             build_warning_violations_expanded: false,
-            pane_widths: widths.map(|w| w.clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)),
+            pane_widths: widths.map(kept_width),
             pane_drag: None,
             spectate: Some(spectate),
             spectate_details_shown: false,
@@ -177,7 +181,7 @@ impl PvpPanes {
             opponent_build_warnings: None,
             build_warning_dismissed: true,
             build_warning_violations_expanded: false,
-            pane_widths: widths.map(|w| w.clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)),
+            pane_widths: widths.map(kept_width),
             pane_drag: None,
             spectate: None,
             spectate_details_shown: false,
@@ -192,6 +196,33 @@ impl PvpPanes {
 /// with both drawers out. The resting width is the user's — persisted
 /// as `config.pvp_setup_pane_widths` and carried on [`PvpPanes`].
 pub(crate) const SETUP_PANE_MIN_WIDTH: f32 = 300.0;
+
+/// A drawer's width as kept: 0 for the window's default
+/// ([`auto_drawer_width`]), and so are the old fixed default (420) and
+/// the widest (720, what opening a drawer used to set, kept along with a
+/// drag of the other one); else the user's, within the drag bounds.
+fn kept_width(w: f32) -> f32 {
+    if w <= 0.0 || w == 420.0 || w == SETUP_PANE_MAX_WIDTH {
+        0.0
+    } else {
+        w.clamp(SETUP_PANE_MIN_WIDTH, SETUP_PANE_MAX_WIDTH)
+    }
+}
+
+/// A drawer's default width, for the window it's in: both drawers open
+/// leave the middle just the room for the top screen at the largest
+/// whole scale that takes no more than about a sixth of the window (1x
+/// on a 1920 px window: 256 px), and 24 px either side of it. 1920 px
+/// at 125%: 646 each (808 screen px).
+fn auto_drawer_width() -> f32 {
+    let Some(window) = tango_ui::widgets::window_width_physical() else {
+        return SETUP_PANE_MAX_WIDTH;
+    };
+    const MARGIN: f32 = 48.0;
+    let whole = ((window * 0.158 - MARGIN) / 256.0).floor().max(1.0);
+    let middle = whole * 256.0 + MARGIN;
+    (((window - middle) / 2.0) / tango_ui::widgets::pixel_scale()).max(SETUP_PANE_MIN_WIDTH)
+}
 pub(crate) const SETUP_PANE_MAX_WIDTH: f32 = 720.0;
 
 /// Messages the PvP view emits. Wrapped as [`SessionMessage::Pvp`] on
@@ -316,21 +347,13 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         }
         Message::ToggleOpponentPanel => {
             state.opponent_panel.toggle();
-            // A drawer opens at its widest; a drag still narrows it.
-            if state.opponent_panel.shown() {
-                if let Some(panes) = state.pvp_panes.as_mut() {
-                    panes.pane_widths[1] = SETUP_PANE_MAX_WIDTH;
-                }
-            }
+            // A drawer opens at the width it has (its own, or the
+            // window's default).
         }
         Message::ToggleSelfPanel => {
             state.self_panel.toggle();
-            // A drawer opens at its widest; a drag still narrows it.
-            if state.self_panel.shown() {
-                if let Some(panes) = state.pvp_panes.as_mut() {
-                    panes.pane_widths[0] = SETUP_PANE_MAX_WIDTH;
-                }
-            }
+            // A drawer opens at the width it has (its own, or the
+            // window's default).
         }
         Message::OpponentSaveView(msg) => {
             // View-local folds only in practice (tab swaps, hovers):

@@ -1070,6 +1070,18 @@ static WINDOW_WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// The window's current size, as it opens and on each resize.
 pub fn set_window_size(size: iced::Size) {
     WINDOW_WIDE.store(size.width * 10.0 >= size.height * 16.0, std::sync::atomic::Ordering::Relaxed);
+    WINDOW_WIDTH.store(size.width.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The window's width as the window system gives it (before the app's UI
+/// scale); 0 until known.
+static WINDOW_WIDTH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The window's width in screen pixels, if known.
+pub fn window_width_physical() -> Option<f32> {
+    let load = |a: &std::sync::atomic::AtomicU32| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed));
+    let w = load(&WINDOW_WIDTH) * load(&WINDOW_SCALE);
+    (w > 0.0).then_some(w)
 }
 
 /// Whether the window is at 16:10 or wider, room for a roomier layout.

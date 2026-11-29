@@ -83,8 +83,9 @@ fn default_ui_scale() -> f32 {
     1.0
 }
 
+/// 0: the window's default (see the session's drawers).
 fn default_setup_pane_widths() -> [f32; 2] {
-    [420.0; 2]
+    [0.0; 2]
 }
 
 fn default_language() -> unic_langid::LanguageIdentifier {
@@ -1184,7 +1185,7 @@ mod tests {
         assert!(config.enable_updater);
         assert_eq!(config.ui_scale, 1.0);
         assert_eq!(config.volume, 1.0);
-        assert_eq!(config.pvp_setup_pane_widths, [420.0; 2]);
+        assert_eq!(config.pvp_setup_pane_widths, [0.0; 2]);
         assert_eq!(config.language, tango_library::lang::FALLBACK_LANG);
         assert_eq!(config.opponent_view, OpponentView::Off);
     }
