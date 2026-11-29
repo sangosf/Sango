@@ -221,7 +221,9 @@ fn auto_drawer_width() -> f32 {
     const MARGIN: f32 = 48.0;
     let whole = ((window * 0.158 - MARGIN) / 256.0).floor().max(1.0);
     let middle = whole * 256.0 + MARGIN;
-    (((window - middle) / 2.0) / tango_ui::widgets::pixel_scale()).max(SETUP_PANE_MIN_WIDTH)
+    // One screen pixel less: the drawer's outline is measured with it, and
+    // its tab, riding the inner edge, was a pixel into the middle.
+    ((((window - middle) / 2.0) - 1.0) / tango_ui::widgets::pixel_scale()).max(SETUP_PANE_MIN_WIDTH)
 }
 pub(crate) const SETUP_PANE_MAX_WIDTH: f32 = 720.0;
 
