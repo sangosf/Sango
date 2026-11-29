@@ -1339,6 +1339,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.shown_bar = None;
             return;
         }
+        // The bar as the game drew it, asked before any edit ("Hidden"
+        // drawn over it reads as no bar).
+        let bar_drawn = bar_on_screen(frame, scale);
         // The Custom Screen: that console's touch screen, blank all battle.
         if h.hides(seat, item::CUSTOM_SCREEN) {
             let stride = 512 * scale * 4;
@@ -1391,7 +1394,14 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                     }
                 }
                 _ => {
-                    cover_bar(frame, scale, 0..=W);
+                    // Joined since (nothing seen before OK): the bar as
+                    // this player's hiding shows it with no card up, and
+                    // "Hidden" where they hide their hand.
+                    if let Some(bar) = cover_bar(frame, scale, 0..=W) {
+                        if h.hides(seat, item::HAND) {
+                            draw_hidden(frame, scale, c.hidden_text.as_deref(), bar);
+                        }
+                    }
                 }
             }
             return;
@@ -1441,7 +1451,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
         // a snapshot), or a console not drawn while not shown, can give a
         // frame that isn't (all white), which kept and pasted after OK
         // was a white strip.
-        if bar_on_screen(frame, scale) {
+        if bar_drawn {
             c.shown_bar = Some((scale, frame[bar_rows].to_vec()));
         }
     }
