@@ -240,8 +240,22 @@ impl Layout {
     }
 }
 
-/// melonDS's `ScreenLayout::Setup` for a pane of `w` × `h` pixels.
+/// melonDS's `ScreenLayout::Setup` for a pane of `w` × `h` pixels; when
+/// the pane leaves a screen of two no room at all (whole scales in a
+/// small pane: one at 0×), the top screen alone instead, at what fits
+/// (melonDS would show the bottom one only, which shows little of a
+/// battle).
 pub fn setup(w: f32, h: f32, p: Params) -> Layout {
+    let laid = setup_melonds(w, h, p);
+    let two = !matches!(p.sizing, Sizing::TopOnly | Sizing::BottomOnly);
+    let dropped = laid.screens.iter().any(|(_, m)| m[0].hypot(m[1]).max(m[2].hypot(m[3])) < 0.5);
+    if two && dropped {
+        return setup_melonds(w, h, Params { sizing: Sizing::TopOnly, ..p });
+    }
+    laid
+}
+
+fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
     let mut layout_type = p.layout;
     // Custom: whole multipliers without fractional scaling, the larger
     // screen emphasized, Even when they match.
