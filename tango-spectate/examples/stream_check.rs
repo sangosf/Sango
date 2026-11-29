@@ -207,6 +207,7 @@ fn main() {
             listed: false,
             info: info.clone(),
             passwords: Default::default(),
+            hidden: [true; 2],
             sender_proof: tango_net_protocol::derive::spectate_sender_proof(&replay.rng_seed).to_vec(),
         };
         let (mut streamer, status) = tango_spectate::Streamer::new(rt.handle(), config());

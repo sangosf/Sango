@@ -168,6 +168,7 @@ fn main() {
             listed: false,
             info: tango_spectate::proto::MatchInfo::default(),
             passwords: Default::default(),
+            hidden: [true; 2],
             sender_proof: Vec::new(),
         },
     );

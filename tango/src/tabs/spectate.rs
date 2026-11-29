@@ -553,6 +553,213 @@ impl State {
         }
     }
 
+    /// This player's spectator settings: the tab's Spectator Settings,
+    /// and the same in a match (the session's Spectator Settings button).
+    pub fn settings_view<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
+        let note = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
+        // --- this player's settings ---
+        let preset_label = |p: SpectatorPreset| match p {
+            SpectatorPreset::ShowEverything => t!(lang, "spectate-show-everything"),
+            SpectatorPreset::ShowHand => t!(lang, "spectate-show-hand"),
+            SpectatorPreset::ShowNothing => t!(lang, "spectate-show-nothing"),
+        };
+        let options: Vec<Choice<SpectatorPreset>> = [
+            SpectatorPreset::ShowNothing,
+            SpectatorPreset::ShowHand,
+            SpectatorPreset::ShowEverything,
+        ]
+        .into_iter()
+        .map(|p| Choice::new(p, preset_label(p)))
+        .collect();
+        let shown = [config.spectate_shown(), config.spectate_password_shown()];
+        // Each column's preset is the one its toggles match, if any.
+        let picker = |with_password: bool| {
+            let preset = crate::config::preset_of(shown[with_password as usize]);
+            let selected = preset.and_then(|p| options.iter().find(|c| c.value == p).cloned());
+            widgets::picker(options.clone(), selected, move |c: Choice<SpectatorPreset>| Message::SetPreset {
+                with_password,
+                preset: c.value,
+            })
+            // Ticks no preset matches.
+            .placeholder(t!(lang, "spectate-preset-custom"))
+            .width(Fill)
+        };
+        // A row of the two columns: Normal, With Password.
+        const COLUMN: f32 = 190.0;
+        let two_rows = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>, height: Length| -> Element<'a, Message> {
+            row![
+                container(label).width(Fill),
+                container(normal).width(COLUMN).center_x(COLUMN),
+                container(password).width(COLUMN).center_x(COLUMN),
+            ]
+            .spacing(12)
+            .padding([0, 10])
+            .align_y(Alignment::Center)
+            .width(Fill)
+            .height(height)
+            .into()
+        };
+        let two = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>| two_rows(label, normal, password, Length::Fixed(40.0));
+        use tango_match::spectator as item;
+        // The items, in groups.
+        let groups: [(String, Vec<(u32, String)>); 4] = [
+            (t!(lang, "spectate-group-misc"), vec![(item::SETUP, t!(lang, "spectate-show-setup"))]),
+            (
+                t!(lang, "spectate-group-custom-screen"),
+                vec![
+                    (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
+                    (item::HAND_WHEN_DONE, t!(lang, "spectate-show-hand-when-done")),
+                    (item::CUSTOM_DONE, t!(lang, "spectate-show-custom-done")),
+                    (item::INPUTS_IN_CUSTOM, t!(lang, "spectate-show-inputs-in-custom")),
+                ],
+            ),
+            (
+                t!(lang, "spectate-group-card-bar"),
+                vec![
+                    (item::HAND, t!(lang, "spectate-show-hand-cards")),
+                    (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
+                    (item::CARD_CLASS, t!(lang, "spectate-show-card-class")),
+                ],
+            ),
+            (
+                t!(lang, "spectate-group-other"),
+                vec![
+                    (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
+                    (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
+                    (item::LOCK_ON, t!(lang, "spectate-show-lock-on")),
+                ],
+            ),
+        ];
+        let heading = |icon: Icon, s: String| -> Element<'a, Message> {
+            row![icon.widget().size(TEXT_BODY), text(s).size(TEXT_BODY)]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .into()
+        };
+        let columns = column![
+            // The tip on its own row, then the column names.
+            container(
+                row![
+                    Icon::Info.widget().size(TEXT_BODY),
+                    text(t!(lang, "spectate-presets-tip")).size(TEXT_BODY),
+                ]
+                .spacing(8),
+            )
+            .padding([0, 10])
+            .width(Fill),
+            two(
+                Space::new().into(),
+                heading(Icon::Lock, t!(lang, "spectate-column-normal")),
+                heading(Icon::LockOpen, t!(lang, "spectate-column-password")),
+            ),
+            two(
+                text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
+                picker(false).into(),
+                picker(true).into(),
+            ),
+        ]
+        .spacing(6);
+        let mut page = column![columns];
+        for (title, toggles) in groups {
+          let mut rows: Vec<Element<'a, Message>> = vec![];
+          for (bit, label) in toggles {
+            let cb = |with_password: bool| -> Element<'a, Message> {
+                let s = shown[with_password as usize];
+                let on = s & bit != 0;
+                // Done with the Custom Screen always shows while the
+                // Custom Screen does, or the cards when done; the inputs
+                // on it while the Custom Screen does. With the password,
+                // whatever everyone sees.
+                let forced = (bit == item::CUSTOM_DONE && s & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0)
+                    || (bit == item::INPUTS_IN_CUSTOM && s & item::CUSTOM_SCREEN != 0)
+                    || (with_password && shown[0] & bit != 0);
+                let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
+                if !forced {
+                    cb = cb.on_toggle(move |on| Message::SetShown { with_password, item: bit, on });
+                }
+                cb.into()
+            };
+            rows.push(two(text(label).size(TEXT_BODY).into(), cb(false), cb(true)));
+            // Revealing the setup in the lobby shows it to spectators too,
+            // whatever this says.
+            if bit == item::SETUP {
+                rows.push(note(t!(lang, "spectate-setup-overridden")).into());
+            }
+          }
+          if title == t!(lang, "spectate-group-other") {
+              // One tick for the match, across both columns.
+              rows.push(
+                  row![
+                      container(text(t!(lang, "spectate-dont-allow")).size(TEXT_BODY)).width(Fill),
+                      container(
+                          iced::widget::checkbox(config.spectate_dont_allow)
+                              .on_toggle(Message::SetDontAllow)
+                              .size(TEXT_BODY)
+                              .style(widgets::chunky_checkbox),
+                      )
+                      .width(COLUMN * 2.0 + 12.0)
+                      .center_x(COLUMN * 2.0 + 12.0),
+                  ]
+                  .spacing(12)
+                  .padding([0, 10])
+                  .align_y(Alignment::Center)
+                  .width(Fill)
+                  .height(40)
+                  .into(),
+              );
+              rows.push(note(t!(lang, "spectate-dont-allow-tip")).into());
+          }
+          page = page.push(crate::tabs::settings::settings_group(title, rows));
+        }
+        // The viewer's own choices, for matches they watch.
+        use tango_match::spectator::{CameraOverride, HiddenNoise};
+        let hidden_noise_options: Vec<Choice<HiddenNoise>> = [
+            (HiddenNoise::QuestionMarks, t!(lang, "spectate-hidden-noise-questions")),
+            (HiddenNoise::Ranges, t!(lang, "spectate-hidden-noise-ranges")),
+            (HiddenNoise::ColourOnly, t!(lang, "spectate-hidden-noise-colour")),
+        ]
+        .into_iter()
+        .map(|(v, l)| Choice::new(v, l))
+        .collect();
+        let hidden_noise = config.spectate_hidden_noise();
+        let hidden_noise_selected = hidden_noise_options.iter().find(|c| c.value == hidden_noise).cloned();
+        let camera_options: Vec<Choice<CameraOverride>> = [
+            (CameraOverride::DontOverride, t!(lang, "spectate-camera-dont-override")),
+            (CameraOverride::Normal, t!(lang, "spectate-camera-normal")),
+            (CameraOverride::Side, t!(lang, "spectate-camera-side")),
+            (CameraOverride::Off, t!(lang, "spectate-camera-off")),
+        ]
+        .into_iter()
+        .map(|(v, l)| Choice::new(v, l))
+        .collect();
+        let camera_selected = camera_options.iter().find(|c| c.value == config.spectate_camera).cloned();
+        page = page.push(crate::tabs::settings::settings_group(
+            t!(lang, "spectate-group-when-spectating"),
+            vec![
+                option_row(
+                    t!(lang, "spectate-hidden-noise"),
+                    widgets::picker(hidden_noise_options, hidden_noise_selected, |c: Choice<HiddenNoise>| {
+                        Message::SetHiddenNoise(c.value)
+                    })
+                    .width(Length::Fixed(240.0)),
+                ),
+                note(t!(lang, "spectate-hidden-noise-tip")).into(),
+                option_row(
+                    t!(lang, "spectate-camera"),
+                    widgets::picker(camera_options, camera_selected, |c: Choice<CameraOverride>| Message::SetCamera(c.value))
+                        .width(Length::Fixed(240.0)),
+                ),
+                note(t!(lang, "spectate-camera-tip")).into(),
+            ],
+        ));
+        let settings_body = page.spacing(24);
+        let settings = container(settings_body)
+            .padding(style::PANE_PADDING)
+            .width(Fill)
+            .style(widgets::pane);
+        settings.into()
+    }
+
     pub fn view<'a>(&'a self, lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
         let note = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
         let heading = |icon: Icon, s: String| {
@@ -673,206 +880,7 @@ impl State {
             .width(Fill)
             .style(widgets::pane);
 
-        // --- this player's settings ---
-        let preset_label = |p: SpectatorPreset| match p {
-            SpectatorPreset::ShowEverything => t!(lang, "spectate-show-everything"),
-            SpectatorPreset::ShowHand => t!(lang, "spectate-show-hand"),
-            SpectatorPreset::ShowNothing => t!(lang, "spectate-show-nothing"),
-        };
-        let options: Vec<Choice<SpectatorPreset>> = [
-            SpectatorPreset::ShowNothing,
-            SpectatorPreset::ShowHand,
-            SpectatorPreset::ShowEverything,
-        ]
-        .into_iter()
-        .map(|p| Choice::new(p, preset_label(p)))
-        .collect();
-        let shown = [config.spectate_shown(), config.spectate_password_shown()];
-        // Each column's preset is the one its toggles match, if any.
-        let picker = |with_password: bool| {
-            let preset = crate::config::preset_of(shown[with_password as usize]);
-            let selected = preset.and_then(|p| options.iter().find(|c| c.value == p).cloned());
-            widgets::picker(options.clone(), selected, move |c: Choice<SpectatorPreset>| Message::SetPreset {
-                with_password,
-                preset: c.value,
-            })
-            // Ticks no preset matches.
-            .placeholder(t!(lang, "spectate-preset-custom"))
-            .width(Fill)
-        };
-        // A row of the two columns: Normal, With Password.
-        const COLUMN: f32 = 190.0;
-        let two_rows = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>, height: Length| -> Element<'a, Message> {
-            row![
-                container(label).width(Fill),
-                container(normal).width(COLUMN).center_x(COLUMN),
-                container(password).width(COLUMN).center_x(COLUMN),
-            ]
-            .spacing(12)
-            .padding([0, 10])
-            .align_y(Alignment::Center)
-            .width(Fill)
-            .height(height)
-            .into()
-        };
-        let two = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>| two_rows(label, normal, password, Length::Fixed(40.0));
-        use tango_match::spectator as item;
-        // The items, in groups.
-        let groups: [(String, Vec<(u32, String)>); 4] = [
-            (t!(lang, "spectate-group-misc"), vec![(item::SETUP, t!(lang, "spectate-show-setup"))]),
-            (
-                t!(lang, "spectate-group-custom-screen"),
-                vec![
-                    (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
-                    (item::HAND_WHEN_DONE, t!(lang, "spectate-show-hand-when-done")),
-                    (item::CUSTOM_DONE, t!(lang, "spectate-show-custom-done")),
-                    (item::INPUTS_IN_CUSTOM, t!(lang, "spectate-show-inputs-in-custom")),
-                ],
-            ),
-            (
-                t!(lang, "spectate-group-card-bar"),
-                vec![
-                    (item::HAND, t!(lang, "spectate-show-hand-cards")),
-                    (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
-                    (item::CARD_CLASS, t!(lang, "spectate-show-card-class")),
-                ],
-            ),
-            (
-                t!(lang, "spectate-group-other"),
-                vec![
-                    (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
-                    (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
-                    (item::LOCK_ON, t!(lang, "spectate-show-lock-on")),
-                ],
-            ),
-        ];
-        let heading = |icon: Icon, s: String| -> Element<'a, Message> {
-            row![icon.widget().size(TEXT_BODY), text(s).size(TEXT_BODY)]
-                .spacing(6)
-                .align_y(Alignment::Center)
-                .into()
-        };
-        let columns = column![
-            // The tip on its own row, then the column names.
-            container(
-                row![
-                    Icon::Info.widget().size(TEXT_BODY),
-                    text(t!(lang, "spectate-presets-tip")).size(TEXT_BODY),
-                ]
-                .spacing(8),
-            )
-            .padding([0, 10])
-            .width(Fill),
-            two(
-                Space::new().into(),
-                heading(Icon::LockOpen, t!(lang, "spectate-column-normal")),
-                heading(Icon::Lock, t!(lang, "spectate-column-password")),
-            ),
-            two(
-                text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
-                picker(false).into(),
-                picker(true).into(),
-            ),
-        ]
-        .spacing(6);
-        let mut page = column![columns];
-        for (title, toggles) in groups {
-          let mut rows: Vec<Element<'a, Message>> = vec![];
-          for (bit, label) in toggles {
-            let cb = |with_password: bool| -> Element<'a, Message> {
-                let s = shown[with_password as usize];
-                let on = s & bit != 0;
-                // Done with the Custom Screen always shows while the
-                // Custom Screen does, or the cards when done; the inputs
-                // on it while the Custom Screen does. With the password,
-                // whatever everyone sees.
-                let forced = (bit == item::CUSTOM_DONE && s & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0)
-                    || (bit == item::INPUTS_IN_CUSTOM && s & item::CUSTOM_SCREEN != 0)
-                    || (with_password && shown[0] & bit != 0);
-                let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
-                if !forced {
-                    cb = cb.on_toggle(move |on| Message::SetShown { with_password, item: bit, on });
-                }
-                cb.into()
-            };
-            rows.push(two(text(label).size(TEXT_BODY).into(), cb(false), cb(true)));
-            // Revealing the setup in the lobby shows it to spectators too,
-            // whatever this says.
-            if bit == item::SETUP {
-                rows.push(note(t!(lang, "spectate-setup-overridden")).into());
-            }
-          }
-          if title == t!(lang, "spectate-group-other") {
-              // One tick for the match, across both columns.
-              rows.push(
-                  row![
-                      container(text(t!(lang, "spectate-dont-allow")).size(TEXT_BODY)).width(Fill),
-                      container(
-                          iced::widget::checkbox(config.spectate_dont_allow)
-                              .on_toggle(Message::SetDontAllow)
-                              .size(TEXT_BODY)
-                              .style(widgets::chunky_checkbox),
-                      )
-                      .width(COLUMN * 2.0 + 12.0)
-                      .center_x(COLUMN * 2.0 + 12.0),
-                  ]
-                  .spacing(12)
-                  .padding([0, 10])
-                  .align_y(Alignment::Center)
-                  .width(Fill)
-                  .height(40)
-                  .into(),
-              );
-              rows.push(note(t!(lang, "spectate-dont-allow-tip")).into());
-          }
-          page = page.push(crate::tabs::settings::settings_group(title, rows));
-        }
-        // The viewer's own choices, for matches they watch.
-        use tango_match::spectator::{CameraOverride, HiddenNoise};
-        let hidden_noise_options: Vec<Choice<HiddenNoise>> = [
-            (HiddenNoise::QuestionMarks, t!(lang, "spectate-hidden-noise-questions")),
-            (HiddenNoise::Ranges, t!(lang, "spectate-hidden-noise-ranges")),
-            (HiddenNoise::ColourOnly, t!(lang, "spectate-hidden-noise-colour")),
-        ]
-        .into_iter()
-        .map(|(v, l)| Choice::new(v, l))
-        .collect();
-        let hidden_noise = config.spectate_hidden_noise();
-        let hidden_noise_selected = hidden_noise_options.iter().find(|c| c.value == hidden_noise).cloned();
-        let camera_options: Vec<Choice<CameraOverride>> = [
-            (CameraOverride::DontOverride, t!(lang, "spectate-camera-dont-override")),
-            (CameraOverride::Normal, t!(lang, "spectate-camera-normal")),
-            (CameraOverride::Side, t!(lang, "spectate-camera-side")),
-            (CameraOverride::Off, t!(lang, "spectate-camera-off")),
-        ]
-        .into_iter()
-        .map(|(v, l)| Choice::new(v, l))
-        .collect();
-        let camera_selected = camera_options.iter().find(|c| c.value == config.spectate_camera).cloned();
-        page = page.push(crate::tabs::settings::settings_group(
-            t!(lang, "spectate-group-when-spectating"),
-            vec![
-                option_row(
-                    t!(lang, "spectate-hidden-noise"),
-                    widgets::picker(hidden_noise_options, hidden_noise_selected, |c: Choice<HiddenNoise>| {
-                        Message::SetHiddenNoise(c.value)
-                    })
-                    .width(Length::Fixed(240.0)),
-                ),
-                note(t!(lang, "spectate-hidden-noise-tip")).into(),
-                option_row(
-                    t!(lang, "spectate-camera"),
-                    widgets::picker(camera_options, camera_selected, |c: Choice<CameraOverride>| Message::SetCamera(c.value))
-                        .width(Length::Fixed(240.0)),
-                ),
-                note(t!(lang, "spectate-camera-tip")).into(),
-            ],
-        ));
-        let settings_body = page.spacing(24);
-        let settings = container(settings_body)
-            .padding(style::PANE_PADDING)
-            .width(Fill)
-            .style(widgets::pane);
+        let settings = Self::settings_view(lang, config);
 
         // The two tabs, as the Play area's.
         let tab = |icon: Icon, label: String, section: Section| {
@@ -890,7 +898,7 @@ impl State {
         .width(Fill)
         .style(widgets::pane);
         let body = match self.section {
-            Section::LiveMatches => list,
+            Section::LiveMatches => list.into(),
             Section::Settings => settings,
         };
 

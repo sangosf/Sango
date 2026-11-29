@@ -56,6 +56,24 @@ impl App {
         }
     }
 
+    /// A match being played that spectators can watch: this player's
+    /// spectator settings, as now, to the relay (and so its viewers and
+    /// the public list).
+    pub(super) fn send_spectator_settings_mid_match(&mut self) {
+        let shown = self.config.spectate_shown();
+        let password_shown = self.config.spectate_password_shown();
+        let hidden = self.config.spectate_dont_allow;
+        let Some(info) = self.session.pvp_panes.as_mut().and_then(|p| p.spectate.as_mut()) else {
+            return;
+        };
+        let Some(sender) = info.settings.as_ref() else { return };
+        // As at the match's start: a revealed setup shows to spectators
+        // too, and the password shows what everyone sees.
+        let setup = if info.blind_setup { 0 } else { tango_match::spectator::SETUP };
+        sender.send(shown | setup, password_shown | shown | setup, hidden);
+        info.listed = !hidden && !info.remote_hidden;
+    }
+
     /// Run the lobby's follow-up ([`netplay::State::reconcile`]) — only
     /// meaningful while netplay is in Lobby phase; outside that this
     /// returns `Task::none()`. Pushes our current Settings (deduped),

@@ -229,6 +229,52 @@ impl App {
             } else {
                 session_view
             };
+            // This player's spectator settings over a match: the Spectate
+            // tab's, as the settings modal shows Settings.
+            let composed: Element<'_, Message> = if self.session.spectator_settings.visible(now) {
+                let progress = self.session.spectator_settings.progress(now);
+                let body = iced::widget::scrollable(
+                    iced::widget::container(tabs::spectate::State::settings_view(lang, &self.config).map(Message::Spectate))
+                        .padding(crate::ui::style::PANE_GAP),
+                )
+                .style(widgets::chunky_scrollable)
+                .height(Fill);
+                let close_btn = widgets::icon_button_styled(
+                    lucide_icons::Icon::X,
+                    t!(lang, "playback-close"),
+                    Some(Message::Session(session::Message::CloseSpectatorSettings)),
+                    [4.0, 8.0],
+                    widgets::window_close,
+                );
+                let heading = iced::widget::text(t!(lang, "spectate-tab-settings")).size(crate::ui::style::TEXT_HEADING);
+                let header = iced::widget::container(
+                    row![heading, iced::widget::space::horizontal(), close_btn]
+                        .padding(iced::Padding {
+                            top: 8.0,
+                            right: 8.0,
+                            bottom: 0.0,
+                            left: 14.0,
+                        })
+                        .align_y(iced::Alignment::Center),
+                )
+                .width(Fill);
+                let modal_panel = iced::widget::container(column![header, body].spacing(0).width(Fill).height(Fill))
+                    .width(iced::Length::Fixed(1000.0))
+                    .height(iced::Length::Fixed(640.0))
+                    .style(widgets::panel);
+                let modal = widgets::modal_layer(
+                    anim::pop(modal_panel, progress, 12.0),
+                    0.45 * progress,
+                    Message::NoOp,
+                    self.session
+                        .spectator_settings
+                        .shown()
+                        .then_some(Message::Session(session::Message::CloseSpectatorSettings)),
+                );
+                iced::widget::stack![composed, modal].into()
+            } else {
+                composed
+            };
             // Session entry rises into place; the scope's dy also
             // covers the way back out (the menu descends — see the
             // screen-swap match in `update`).

@@ -579,6 +579,22 @@ async function listDetails() {
     `the list has HP, max HP, HP Bug and Noise, a hidden number left out (${JSON.stringify(lv)})`,
   );
 
+  // A player's spectator settings, changed mid-match: viewers are told,
+  // "don't allow spectators" takes the match out of the list, a hidden
+  // Noise number leaves it.
+  host.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: true } });
+  const told = await named.until("settings", 2000);
+  const s = told.msg?.settings;
+  check(s?.player === 0 && s.shown === 0 && s.passwordShown === 0x7ff && s.listed === false, `viewers are told a player's new settings (${JSON.stringify(s)})`);
+  check(!(await live()).some((m) => m.matchId === host.matchId), "don't allow spectators mid-match: out of the list");
+  host.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
+  await sleep(300);
+  host.send({ live: { players: [{ hp: 1200, noise: 999, noiseBand: 1 }, { hp: 640, maxHp: 2000, noise: 2345, noiseBand: 2 }], turn: 3 } });
+  await sleep(300);
+  entry = (await live()).find((m) => m.matchId === host.matchId);
+  check(entry != null && entry.live?.[0]?.noise == null && entry.live?.[1]?.noise === 2345, `allowed again: back in the list; P1's hidden Noise number left out (${JSON.stringify(entry?.live)})`);
+  host.send({ live: { players: [{ hp: 1200, maxHp: 1500, hpBug: 3, hpBugCounter: 7, noiseBand: 1, customScreen: true }, { hp: 640, maxHp: 2000, noise: 2345, noiseBand: 2 }], turn: 3 } });
+
   clearInterval(keepAlive);
   host.send({ end: { completed: true } });
   await host.until("ended", 3000);

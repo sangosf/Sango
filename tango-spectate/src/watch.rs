@@ -489,6 +489,16 @@ async fn session(
                             }
                         }
                     }
+                    Some(Which::Settings(s)) => {
+                        // A player changed what viewers see, mid-match.
+                        if let Some(joined) = status.joined.lock().unwrap().as_mut() {
+                            if let Some(p) = joined.info.players.get_mut(s.player as usize) {
+                                p.shown = Some(s.shown);
+                                p.password_shown = Some(s.password_shown);
+                            }
+                            joined.listed = s.listed;
+                        }
+                    }
                     Some(Which::SnapshotAvailable(a)) => sink.snapshot_available(a.frame),
                     Some(Which::CatchUp(c)) => piece = Some((c.frame, c.total_size, Vec::with_capacity(c.total_size as usize))),
                     Some(Which::Snapshot(s)) => {

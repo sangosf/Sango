@@ -92,6 +92,13 @@ pub struct SpectateInfo {
     /// The upload's state and spectator count, on the side that uploads
     /// the match.
     pub status: Option<std::sync::Arc<tango_spectate::Status>>,
+    /// Where this player's spectator settings go when changed mid-match.
+    pub settings: Option<tango_spectate::SettingsSender>,
+    /// This player revealed their setup for the match (spectators see it
+    /// whatever their settings say).
+    pub blind_setup: bool,
+    /// The opponent said "don't allow spectators".
+    pub remote_hidden: bool,
 }
 
 impl SpectateInfo {

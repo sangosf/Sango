@@ -178,6 +178,9 @@ pub struct State {
     /// (`Message::CloseSettings`). The emulator keeps running
     /// underneath; we just swap what `App::view` renders.
     pub settings: anim::Overlay,
+    /// PvP-only, a match spectators can watch: this player's spectator
+    /// settings over the match (the Spectate tab's), changeable mid-match.
+    pub spectator_settings: anim::Overlay,
     /// PvP-only: the "are you sure?" modal that gates the
     /// Disconnect item in the options menu. Disconnect tears the
     /// session down mid-match (same as Close), so the confirm
@@ -279,6 +282,7 @@ impl Default for State {
             speed_up_engaged: false,
             display_hotkeys_held: [false; 2],
             settings: anim::Overlay::new(false),
+            spectator_settings: anim::Overlay::new(false),
             disconnect: anim::Overlay::new(false),
             frame_delay_control: anim::Overlay::new(false),
             current_frame: None,
@@ -422,6 +426,9 @@ pub enum Message {
     /// Hide the in-session Settings overlay (the "back to
     /// session" button on the overlay's header).
     CloseSettings,
+    /// Show / hide this player's spectator settings over a match.
+    OpenSpectatorSettings,
+    CloseSpectatorSettings,
     /// One emulator frame has landed, or `is_ended` could have
     /// flipped (PvP peer-end / disconnect / grace-timeout). The
     /// handler rebuilds the framebuffer from the active session's
@@ -465,6 +472,7 @@ impl State {
         // peeling, mutual-exclusion closes).
         let now = iced::time::Instant::now();
         self.settings.sync(now);
+        self.spectator_settings.sync(now);
         self.disconnect.sync(now);
         self.frame_delay_control.sync(now);
         self.self_panel.sync(now);
@@ -474,7 +482,7 @@ impl State {
         // timer expires without needing its own timer source; a
         // paused replay (no frames) pins the bar visible anyway.
         let replay_paused = self.active_as::<replay::ReplaySession>().is_some_and(|r| r.is_paused());
-        let overlay_open = self.settings.shown() || self.disconnect.shown();
+        let overlay_open = self.settings.shown() || self.spectator_settings.shown() || self.disconnect.shown();
         let show_controls = self.controls_hovered
             || self.bar_menu_open
             || overlay_open
@@ -637,6 +645,8 @@ impl State {
                 // full [`ESC_QUIT_HOLD`] hold.
                 if self.settings.shown() {
                     self.settings.close();
+                } else if self.spectator_settings.shown() {
+                    self.spectator_settings.close();
                 } else if self.disconnect.shown() {
                     self.disconnect.close();
                 } else if self.frame_delay_control.shown() {
@@ -666,6 +676,12 @@ impl State {
             }
             Message::CloseSettings => {
                 self.settings.close();
+            }
+            Message::OpenSpectatorSettings => {
+                self.spectator_settings.open();
+            }
+            Message::CloseSpectatorSettings => {
+                self.spectator_settings.close();
             }
             Message::UpdateFramebuffer => {
                 // Keep the user's .sav current while they play — see

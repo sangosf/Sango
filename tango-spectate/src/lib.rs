@@ -151,6 +151,8 @@ pub struct Config {
     /// Each player's spectator password hash, local first, seated with
     /// `players`.
     pub passwords: [proto::PasswordHash; 2],
+    /// Each player's "don't allow spectators", local first.
+    pub hidden: [bool; 2],
     /// What lets the other player's Sango upload the match too
     /// (`tango_net_protocol::derive::spectate_sender_proof`); empty when
     /// this side uploads alone.
@@ -175,6 +177,8 @@ enum Command {
     Live(Vec<proto::PlayerLive>, u32),
     /// The other player (absolute: 0 P1, 1 P2) disconnected.
     Disconnected(u32),
+    /// The local player's spectator settings, changed mid-match.
+    Settings(proto::to_server::Settings),
     /// Tests: drop the connection as if the network had.
     DropConnection,
 }
@@ -191,6 +195,24 @@ impl SnapshotSender {
             frame,
             bytes: Arc::new(bytes),
         });
+    }
+}
+
+/// Hands the local player's spectator settings to a [`Streamer`] when
+/// they change during the match (from the UI).
+#[derive(Clone)]
+pub struct SettingsSender(tokio::sync::mpsc::UnboundedSender<Command>);
+
+impl SettingsSender {
+    /// What everyone and viewers with the password see of the local
+    /// player's screens (`tango_match::spectator` bits), and "don't allow
+    /// spectators".
+    pub fn send(&self, shown: u32, password_shown: u32, hidden: bool) {
+        let _ = self.0.send(Command::Settings(proto::to_server::Settings {
+            shown,
+            password_shown,
+            hidden,
+        }));
     }
 }
 
@@ -283,6 +305,11 @@ impl Streamer {
         SnapshotSender(self.tx.clone())
     }
 
+    /// Where the local player's changed spectator settings go.
+    pub fn settings_sender(&self) -> SettingsSender {
+        SettingsSender(self.tx.clone())
+    }
+
     /// Tests: drop the relay connection as a network failure would.
     pub fn drop_connection_for_test(&self) {
         let _ = self.tx.send(Command::DropConnection);
@@ -316,6 +343,10 @@ struct Encoded {
     /// The other player who disconnected, for the End.
     disconnected: Option<u32>,
     live_sent: bool,
+    /// The local player's latest changed spectator settings, and
+    /// whether the relay has them.
+    settings: Option<proto::to_server::Settings>,
+    settings_sent: bool,
 }
 
 impl Encoded {
@@ -324,6 +355,11 @@ impl Encoded {
             self.live = Some(live);
             self.live_sent = false;
         }
+    }
+
+    fn set_settings(&mut self, settings: proto::to_server::Settings) {
+        self.settings = Some(settings);
+        self.settings_sent = false;
     }
 
     fn new() -> Self {
@@ -339,6 +375,8 @@ impl Encoded {
             live: None,
             live_sent: false,
             disconnected: None,
+            settings: None,
+            settings_sent: false,
         }
     }
 
@@ -432,6 +470,7 @@ async fn open(config: &Config, header: &[u8], sender: u32) -> Result<(Socket, St
         match_id: config.match_id.clone(),
         listed: config.listed,
         passwords: config.passwords.to_vec(),
+        hidden: config.hidden.to_vec(),
         sender,
         sender_proof: config.sender_proof.clone(),
     })))
@@ -465,6 +504,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
                 if local_player_index == 1 {
                     config.info.players.reverse();
                     config.passwords.reverse();
+                    config.hidden.reverse();
                 }
                 break (header, local_player_index as u32);
             }
@@ -475,6 +515,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             Some(Command::Score(s)) => encoded.score = Some(s),
             Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
             Some(Command::Disconnected(p)) => encoded.disconnected = Some(p),
+            Some(Command::Settings(s)) => encoded.set_settings(s),
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
                 return;
@@ -532,6 +573,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
                         // A new connection: the score again.
                         encoded.score_sent = None;
                         encoded.live_sent = false;
+                        encoded.settings_sent = false;
                         status.set(State::Streaming);
                         log::info!("spectate: resumed at frame {next_frame}");
                     }
@@ -571,6 +613,7 @@ fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) 
         Some(Command::Score(s)) => encoded.score = Some(s),
         Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
         Some(Command::Disconnected(p)) => encoded.disconnected = Some(p),
+        Some(Command::Settings(s)) => encoded.set_settings(s),
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
     }
@@ -672,6 +715,15 @@ async fn session(
                 }
             }
             encoded.live_sent = true;
+        }
+        // The local player's spectator settings, when changed.
+        if !encoded.settings_sent {
+            if let Some(settings) = encoded.settings.clone() {
+                if let Err(e) = ws.send(encode(proto::to_server::Which::Settings(settings))).await {
+                    return Outcome::Lost(format!("send: {e}"));
+                }
+            }
+            encoded.settings_sent = true;
         }
         // A snapshot goes out a piece per pass, between the inputs, so
         // a few megabytes never hold up a second of ticks.

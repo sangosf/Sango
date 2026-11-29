@@ -264,14 +264,16 @@ pub async fn spawn_pvp(
         password: spectator_password,
         listed: !pre_match.terms.local_settings.spectators.hidden && !pre_match.terms.remote_settings.spectators.hidden,
         status: None,
+        settings: None,
+        blind_setup: pre_match.terms.local_settings.blind_setup,
+        remote_hidden: pre_match.terms.remote_settings.spectators.hidden,
     };
     let spectate = match spectate_config(&config, &pre_match, local_game) {
         Some(sc) => {
             let (streamer, status) = tango_spectate::Streamer::new(&tokio::runtime::Handle::current(), sc);
             spectate_info.status = Some(status);
-            let noise_shown = [&pre_match.terms.local_settings, &pre_match.terms.remote_settings]
-                .map(|s| s.spectators.public_shown & tango_match::spectator::NOISE_NUMBER != 0);
-            Some(Box::new(SpectateFeed { streamer, noise_shown, local_player_index: 0 }) as Box<dyn pvp::SpectateSink>)
+            spectate_info.settings = Some(streamer.settings_sender());
+            Some(Box::new(SpectateFeed { streamer, local_player_index: 0 }) as Box<dyn pvp::SpectateSink>)
         }
         None => None,
     };
@@ -399,6 +401,7 @@ fn spectate_config(
             rounds: if local.match_type.1 == 1 { 3 } else { 1 },
         },
         passwords: [password(&local.spectators.password), password(&remote.spectators.password)],
+        hidden: [local.spectators.hidden, remote.spectators.hidden],
         sender_proof: tango_net_protocol::derive::spectate_sender_proof(&terms.rng_seed).to_vec(),
     })
 }
@@ -437,9 +440,6 @@ fn mod_entries(game_info: &tango_net_protocol::control::GameInfo) -> Vec<tango_s
 /// compresses them on a thread of its own and sends them.
 struct SpectateFeed {
     streamer: tango_spectate::Streamer,
-    /// Whether the local and remote player show their Noise number to
-    /// the public (else the list gets only its colour).
-    noise_shown: [bool; 2],
     local_player_index: u8,
 }
 
@@ -478,15 +478,14 @@ impl pvp::SpectateSink for SpectateFeed {
     }
 
     fn live(&mut self, units: &[tango_match::telemetry::UnitObs; 2], gauge: [Option<u16>; 2], custom: [bool; 2], turn: u8) {
-        // Absolute player -> local (0) or remote (1).
-        let side = |player: usize| if player == self.local_player_index as usize { 0 } else { 1 };
         let players = (0..2)
             .map(|player| {
                 let noise = gauge[player].unwrap_or(0) as u32;
                 tango_spectate::proto::PlayerLive {
                     hp: units[player].hp as u32,
-                    // A hidden number never leaves: only its colour.
-                    noise: (gauge[player].is_some() && self.noise_shown[side(player)]).then_some(noise),
+                    // The relay drops a number its player hides (their
+                    // settings can change mid-match): only its colour.
+                    noise: gauge[player].is_some().then_some(noise),
                     noise_band: match noise {
                         0..500 => 0,
                         500..2000 => 1,

@@ -174,6 +174,12 @@ pub(super) fn corner_commands_overlay<'a>(
     // and the card with the link and this player's password.
     let spectate = state.pvp_panes.as_ref().and_then(|p| p.spectate.as_ref()).map(|_| {
         row![
+            cmd(
+                Icon::SlidersHorizontal,
+                t!(lang, "spectate-tab-settings"),
+                Message::OpenSpectatorSettings,
+                telemetry_plate_button,
+            ),
             copy_cmd(
                 t!(lang, "session-spectate-copy-link"),
                 Message::Pvp(super::super::update::pvp::Message::CopySpectateLink),

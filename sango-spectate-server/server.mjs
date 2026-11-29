@@ -162,13 +162,16 @@ class Sender {
 }
 
 class Room {
-  constructor(id, ip, info, header, listed, passwords, proof) {
+  constructor(id, ip, info, header, listed, passwords, proof, hidden) {
     const now = Date.now();
     this.id = id;
     this.ip = ip;
     this.info = info; // decoded MatchInfo
     this.header = header;
     this.listed = listed;
+    /// Per player (P1, P2): "don't allow spectators" (an older Sango
+    /// sends none: as `listed` says, for both).
+    this.hidden = Array.isArray(hidden) && hidden.length === 2 ? hidden.map((h) => h === true) : [!listed, !listed];
     /// Rounds each player (P1, P2) has won, as the senders report them
     /// (null until a round ends).
     this.roundsWon = null;
@@ -354,7 +357,7 @@ class Room {
       }
       case "live": {
         // HP and Noise: small numbers; a hidden Noise stays unset.
-        const players = (msg.live.players ?? []).slice(0, 2).map((p) => {
+        const players = (msg.live.players ?? []).slice(0, 2).map((p, i) => {
           const out = {
             hp: Math.min(p.hp >>> 0, 99999),
             maxHp: Math.min(p.maxHp >>> 0, 99999),
@@ -363,13 +366,15 @@ class Room {
             noiseBand: Math.min(p.noiseBand >>> 0, 2),
             customScreen: p.customScreen === true,
           };
-          if (p.noise != null) out.noise = Math.min(p.noise >>> 0, 99999);
+          if (p.noise != null && this.showsNoise(i)) out.noise = Math.min(p.noise >>> 0, 99999);
           return out;
         });
         if (players.length === 2) this.live = players;
         this.turn = Math.min(msg.live.turn >>> 0, 99);
         return;
       }
+      case "settings":
+        return this.hostSettings(ws, msg.settings);
       case "end": {
         const stats = msg.end.stats?.length ? Buffer.from(msg.end.stats) : null;
         const results = stats && stats.length <= MAX_STATS_BYTES ? { stats, player: ws.state.sender?.slot ?? 0 } : null;
@@ -627,6 +632,32 @@ class Room {
 
   // --- viewers ---
 
+  /// Whether player `i` (0 = P1) shows their Noise number to everyone
+  /// (its `shown`, bit 128; unset, from an older Sango, which leaves it
+  /// out itself).
+  showsNoise(i) {
+    const shown = this.info.players?.[i]?.shown;
+    return shown == null || (shown & 128) !== 0;
+  }
+
+  /// A sender's player changed their spectator settings mid-match.
+  hostSettings(ws, s) {
+    const slot = ws.state.sender?.slot;
+    const player = this.info.players?.[slot];
+    if (slot == null || player == null) return;
+    player.shown = (s.shown ?? 0) & 0xffff;
+    player.passwordShown = (s.passwordShown ?? 0) & 0xffff;
+    this.hidden[slot] = s.hidden === true;
+    const listed = !this.hidden[0] && !this.hidden[1];
+    if (listed !== this.listed) {
+      this.listed = listed;
+      log(this, listed ? "listed" : "unlisted");
+    }
+    // A Noise number now hidden leaves the list at once.
+    if (this.live?.[slot] && !this.showsNoise(slot)) delete this.live[slot].noise;
+    this.fanOut(encode({ settings: { player: slot, shown: player.shown, passwordShown: player.passwordShown, listed } }));
+  }
+
   /// Which players' (P1, P2) password `password` is.
   passwordOf(password) {
     return this.passwords.map((p) => p != null && password !== "" && sameBytes(sha256(p.salt, password), p.hash));
@@ -773,7 +804,7 @@ function startMatch(ws, start) {
     return existing.addSender(ws, slot);
   }
   const info = MatchInfo.toObject(MatchInfo.decode(MatchInfo.encode(start.info ?? {}).finish()), { defaults: false });
-  const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? [], proof);
+  const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? [], proof, start.hidden);
   rooms.set(room.id, room);
   log(room, `started by P${slot + 1} (${room.listed ? "listed" : "unlisted"})`);
   room.addSender(ws, slot);

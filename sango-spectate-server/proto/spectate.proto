@@ -66,7 +66,8 @@ message Player {
 message PlayerLive {
   uint32 hp = 1;
   // The Noise Gauge in tenths of a percent (3317 is 331.7%); unset when
-  // the player hides their Noise number from spectators.
+  // the player hides their Noise number from spectators (the relay drops
+  // it then, by the player's `shown`).
   optional uint32 noise = 2;
   // Its colour: 0 green (under 50%), 1 orange (under 200%), 2 red.
   uint32 noise_band = 3;
@@ -171,6 +172,18 @@ message ToServer {
     // The second sender's must match the first's. Empty: a sender that
     // shares the match with no one.
     bytes sender_proof = 8;
+    // Per player (P1, P2): "don't allow spectators" (`listed` is false
+    // when either is set). Empty from an older Sango.
+    repeated bool hidden = 9;
+  }
+  // Host, during the match: its player's spectator settings changed
+  // (`Player.shown`, `Player.password_shown`, "don't allow spectators").
+  // The relay keeps them in the match's info, takes the match in or out
+  // of the public list, and tells the viewers (`FromServer.Settings`).
+  message Settings {
+    uint32 shown = 1;
+    uint32 password_shown = 2;
+    bool hidden = 3;
   }
   // Host: the match is over. (A host socket that closes without End gets
   // a grace period to come back with `Resume`; after it the match ends.)
@@ -255,6 +268,7 @@ message ToServer {
     Score score = 9;
     Live live = 10;
     Unlock unlock = 11;
+    Settings settings = 12;
   }
 }
 
@@ -354,6 +368,14 @@ message FromServer {
     Reason reason = 1;
   }
   message Pong {}
+  // To viewers: a player changed their spectator settings during the
+  // match (see `ToServer.Settings`).
+  message Settings {
+    uint32 player = 1; // 0 = P1
+    uint32 shown = 2;
+    uint32 password_shown = 3;
+    bool listed = 4;   // the match, now
+  }
   // To every joined viewer when the host finishes uploading a snapshot.
   // No snapshot bytes come with it: a viewer that is behind asks for them
   // with `RequestSnapshot`.
@@ -388,6 +410,7 @@ message FromServer {
     HostBack host_back = 13;
     SnapshotWanted snapshot_wanted = 14;
     Unlocked unlocked = 15;
+    Settings settings = 16;
   }
 }
 

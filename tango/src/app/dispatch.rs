@@ -231,6 +231,8 @@ impl App {
                     None => return iced::Task::none(),
                 }
                 self.persist_config();
+                // A match being played: to its spectators, at once.
+                self.send_spectator_settings_mid_match();
                 // A lobby that is up sends the change to the peer.
                 self.netplay.lobby.spectators = self.spectators_from_config();
                 self.resend_settings_if_lobby()
