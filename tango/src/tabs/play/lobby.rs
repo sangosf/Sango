@@ -589,9 +589,21 @@ impl<'a> Lobby<'a> {
                 .into(),
         );
 
+        // The Spectate tab's "Don't allow spectators", here too: open to
+        // change while looking for a match (spectator settings go to the
+        // peer whenever they change).
+        let spectators_col = labeled(
+            t!(lang, "spectate-dont-allow"),
+            iced::widget::checkbox(self.state.spectators.hidden)
+                .on_toggle(Message::SetDontAllowSpectators)
+                .size(TEXT_HEADING)
+                .style(widgets::chunky_checkbox)
+                .into(),
+        );
+
         // Top-align so the captions sit on one line like a table
         // header row, whatever each control's height is.
-        row![match_col, delay_col, blind_col]
+        row![match_col, delay_col, spectators_col, blind_col]
             .spacing(20)
             .align_y(Alignment::Start)
             .into()

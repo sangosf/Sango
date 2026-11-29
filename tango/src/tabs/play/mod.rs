@@ -56,6 +56,8 @@ pub enum Message {
     SetFrameDelay(u32),
     /// Lobby UI: user toggled the blind-setup checkbox.
     SetBlindSetup(bool),
+    /// Lobby UI: "Don't allow spectators" (the Spectate tab's setting).
+    SetDontAllowSpectators(bool),
     /// Lobby UI: user pressed Ready. App loads the local
     /// save's raw SRAM, builds a NegotiatedState, and
     /// commits the local save.
@@ -182,6 +184,9 @@ pub enum Effect {
     /// Lobby "blind my setup" toggled. App records it, persists the
     /// choice, and resends Settings.
     SetBlindSetup(bool),
+    /// "Don't allow spectators" toggled: the Spectate tab's setting, kept
+    /// and resent the same way.
+    SetDontAllowSpectators(bool),
     /// Lobby Un-ready — drop our commitment and tell the peer.
     Unready,
     /// Lobby frame-delay slider moved. App persists `config.frame_delay`; it's
@@ -385,6 +390,7 @@ impl State {
             Message::SetMatchType(mt) => Some(Effect::SetMatchType(mt)),
             Message::SetFrameDelay(d) => Some(Effect::SetFrameDelay(d)),
             Message::SetBlindSetup(v) => Some(Effect::SetBlindSetup(v)),
+            Message::SetDontAllowSpectators(v) => Some(Effect::SetDontAllowSpectators(v)),
             Message::Ready => Some(Effect::ReadyWithSave),
             Message::Unready => Some(Effect::Unready),
             Message::SaveEditor(msg) => {

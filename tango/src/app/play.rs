@@ -159,6 +159,12 @@ impl App {
                 self.persist_config();
                 self.resend_settings_if_lobby()
             }
+            E::SetDontAllowSpectators(v) => {
+                self.config.spectate_dont_allow = v;
+                self.persist_config();
+                self.netplay.lobby.spectators = self.spectators_from_config();
+                self.resend_settings_if_lobby()
+            }
             E::Unready => {
                 self.netplay.uncommit();
                 iced::Task::none()
