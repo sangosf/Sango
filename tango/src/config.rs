@@ -57,6 +57,13 @@ impl Config {
         });
         tango_match::spectator::normalize(saved.unwrap_or_else(|| preset_shown(self.spectate_public_preset)))
     }
+
+    /// What spectators with this player's password see: what they choose
+    /// for them, and always what everyone sees.
+    pub fn spectate_password_shown(&self) -> u32 {
+        let saved = self.spectate_password_shown.unwrap_or_else(|| preset_shown(self.spectate_password_preset));
+        tango_match::spectator::normalize(saved | self.spectate_shown())
+    }
 }
 
 fn default_spectate_password_preset() -> tango_net_protocol::control::SpectatorPreset {
@@ -696,6 +703,10 @@ pub struct Config {
     /// advanced toggle. `None`: the preset's.
     #[serde(default)]
     pub spectate_public_shown: Option<u32>,
+    /// The same for spectators with the password. `None`: the password
+    /// preset's.
+    #[serde(default)]
+    pub spectate_password_shown: Option<u32>,
     /// Watching: a player's hidden Noise number shows as its range
     /// ("<50%", "<200%", ">200%") rather than question marks.
     #[serde(default)]
@@ -793,6 +804,7 @@ impl Default for Config {
             spectate_public_preset: default_spectate_public_preset(),
             spectate_password_preset: default_spectate_password_preset(),
             spectate_public_shown: None,
+            spectate_password_shown: None,
             spectate_noise_ranges: false,
             show_opponent_setup: true,
             sf3_direct_input: true,

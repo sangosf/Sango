@@ -471,8 +471,9 @@ pub enum Message {
         with_password: bool,
         preset: SpectatorPreset,
     },
-    /// An advanced toggle: show (or not) one item.
-    SetShown(u32, bool),
+    /// An advanced toggle: show (or not) one item, to spectators without
+    /// or with the password.
+    SetShown { with_password: bool, item: u32, on: bool },
     /// Watching: a hidden Noise number as its range, not question marks.
     SetNoiseRanges(bool),
     CodeChanged(String),
@@ -499,7 +500,7 @@ pub enum Message {
 pub enum Effect {
     SetDontAllow(bool),
     SetPreset { with_password: bool, preset: SpectatorPreset },
-    SetShown(u32, bool),
+    SetShown { with_password: bool, item: u32, on: bool },
     SetNoiseRanges(bool),
     Watch { code: String, password: String },
     Refresh,
@@ -512,7 +513,7 @@ impl State {
         match msg {
             Message::SetDontAllow(v) => Some(Effect::SetDontAllow(v)),
             Message::SetPreset { with_password, preset } => Some(Effect::SetPreset { with_password, preset }),
-            Message::SetShown(item, on) => Some(Effect::SetShown(item, on)),
+            Message::SetShown { with_password, item, on } => Some(Effect::SetShown { with_password, item, on }),
             Message::SetNoiseRanges(v) => Some(Effect::SetNoiseRanges(v)),
             Message::CodeChanged(s) => {
                 self.code_input = s;
@@ -678,15 +679,31 @@ impl State {
         .into_iter()
         .map(|p| Choice::new(p, preset_label(p)))
         .collect();
-        let shown = config.spectate_shown();
-        // The preset shown is the one the toggles match, if any.
-        let preset = crate::config::preset_of(shown);
-        let picker = {
+        let shown = [config.spectate_shown(), config.spectate_password_shown()];
+        // Each column's preset is the one its toggles match, if any.
+        let picker = |with_password: bool| {
+            let preset = crate::config::preset_of(shown[with_password as usize]);
             let selected = preset.and_then(|p| options.iter().find(|c| c.value == p).cloned());
             widgets::picker(options.clone(), selected, move |c: Choice<SpectatorPreset>| Message::SetPreset {
-                with_password: false,
+                with_password,
                 preset: c.value,
             })
+            .width(Fill)
+        };
+        // A row of the two columns: Normal, With Password.
+        const COLUMN: f32 = 190.0;
+        let two = |label: Element<'static, Message>, normal: Element<'static, Message>, password: Element<'static, Message>| -> Element<'static, Message> {
+            row![
+                container(label).width(Fill),
+                container(normal).width(COLUMN).center_x(COLUMN),
+                container(password).width(COLUMN).center_x(COLUMN),
+            ]
+            .spacing(12)
+            .padding([0, 10])
+            .align_y(Alignment::Center)
+            .width(Fill)
+            .height(40)
+            .into()
         };
         use tango_match::spectator as item;
         let toggles = [
@@ -702,22 +719,42 @@ impl State {
             (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
             (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
         ];
-        let mut advanced = column![].spacing(6);
+        let heading = |s: String| -> Element<'static, Message> { text(s).size(TEXT_BODY).style(widgets::muted_text_style).into() };
+        let mut advanced = column![
+            two(
+                heading(String::new()),
+                heading(t!(lang, "spectate-column-normal")),
+                heading(t!(lang, "spectate-column-password")),
+            ),
+            two(
+                text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
+                picker(false).into(),
+                picker(true).into(),
+            ),
+            note(t!(lang, "spectate-advanced")),
+        ]
+        .spacing(6);
         // Revealing the setup in the lobby shows it to spectators too,
         // whatever this says: a note under it while that's on.
         let reveal_setup = !config.last_blind_setup;
         for (bit, label) in toggles {
-            let on = shown & bit != 0;
-            // Done with the Custom Screen always shows while the Custom
-            // Screen does, or the cards when done; the inputs on it while
-            // the Custom Screen does.
-            let forced = (bit == item::CUSTOM_DONE && shown & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0)
-                || (bit == item::INPUTS_IN_CUSTOM && shown & item::CUSTOM_SCREEN != 0);
-            let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
-            if !forced {
-                cb = cb.on_toggle(move |v| Message::SetShown(bit, v));
-            }
-            advanced = advanced.push(option_row(label, cb));
+            let cb = |with_password: bool| -> Element<'static, Message> {
+                let s = shown[with_password as usize];
+                let on = s & bit != 0;
+                // Done with the Custom Screen always shows while the
+                // Custom Screen does, or the cards when done; the inputs
+                // on it while the Custom Screen does. With the password,
+                // whatever everyone sees.
+                let forced = (bit == item::CUSTOM_DONE && s & (item::CUSTOM_SCREEN | item::HAND_WHEN_DONE) != 0)
+                    || (bit == item::INPUTS_IN_CUSTOM && s & item::CUSTOM_SCREEN != 0)
+                    || (with_password && shown[0] & bit != 0);
+                let mut cb = iced::widget::checkbox(on).size(TEXT_BODY).style(widgets::chunky_checkbox);
+                if !forced {
+                    cb = cb.on_toggle(move |on| Message::SetShown { with_password, item: bit, on });
+                }
+                cb.into()
+            };
+            advanced = advanced.push(two(text(label).size(TEXT_BODY).into(), cb(false), cb(true)));
             if bit == item::SETUP && reveal_setup {
                 advanced = advanced.push(note(t!(lang, "spectate-setup-overridden")));
             }
@@ -732,8 +769,6 @@ impl State {
                         .style(widgets::chunky_checkbox),
                 ),
                 note(t!(lang, "spectate-dont-allow-tip")),
-                option_row(t!(lang, "spectate-public-preset"), picker),
-                note(t!(lang, "spectate-advanced")),
                 advanced,
                 note(t!(lang, "spectate-presets-tip")),
                 option_row(

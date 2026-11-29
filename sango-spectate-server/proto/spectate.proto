@@ -46,8 +46,7 @@ message Player {
   // What a viewer without this player's password is shown of this
   // player's screens, item by item (bits: Custom Screen 1, done with it
   // 2, cards in hand 4, how many 8, their class 16, Lock-On reticule 32,
-  // Lock-On type 64, Noise number 128). Unset: by public_preset. With the
-  // password, everything.
+  // Lock-On type 64, Noise number 128). Unset: by public_preset.
   optional uint32 shown = 9;
   // The Noise form this player's save goes into battle with (0 none,
   // then Libra, Corvus, Cancer, Gemini, Ophiuca, Cygnus, Taurus, Virgo,
@@ -57,6 +56,10 @@ message Player {
   // This player's own Mod and Patches (a "vanilla" Patch can differ
   // between the players), for the list to show per player.
   repeated ModEntry mods = 11;
+  // What a viewer with this player's password is shown, item by item (the
+  // bits of `shown`; a viewer sees what either allows). Unset (an older
+  // Sango): everything.
+  optional uint32 password_shown = 12;
 }
 
 // A player's state now, for the list (sent about once a second).

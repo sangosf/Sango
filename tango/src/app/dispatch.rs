@@ -199,6 +199,7 @@ impl App {
                     Some(E::SetPreset { with_password, preset }) => {
                         if with_password {
                             self.config.spectate_password_preset = preset;
+                            self.config.spectate_password_shown = Some(crate::config::preset_shown(preset));
                         } else {
                             // A preset sets every toggle.
                             self.config.spectate_public_preset = preset;
@@ -212,10 +213,14 @@ impl App {
                             follow.hiding.set_noise_ranges(v);
                         }
                     }
-                    Some(E::SetShown(item, on)) => {
-                        let shown = self.config.spectate_shown();
-                        let shown = if on { shown | item } else { shown & !item };
-                        self.config.spectate_public_shown = Some(tango_match::spectator::normalize(shown));
+                    Some(E::SetShown { with_password, item, on }) => {
+                        let shown = if with_password { self.config.spectate_password_shown() } else { self.config.spectate_shown() };
+                        let shown = tango_match::spectator::normalize(if on { shown | item } else { shown & !item });
+                        if with_password {
+                            self.config.spectate_password_shown = Some(shown);
+                        } else {
+                            self.config.spectate_public_shown = Some(shown);
+                        }
                     }
                     None => return iced::Task::none(),
                 }

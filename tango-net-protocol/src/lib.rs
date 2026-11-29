@@ -120,4 +120,6 @@ pub mod derive;
 // instead of the 0x58 allow tick.
 // 0x5a (Sango): `Spectators::public_shown`, what a player shows viewers
 // without their password item by item (the advanced toggles).
-pub const PROTOCOL_VERSION: u32 = 0x5a;
+// 0x5b (Sango): `Spectators::password_shown`, the same for viewers with
+// the password (everything before).
+pub const PROTOCOL_VERSION: u32 = 0x5b;

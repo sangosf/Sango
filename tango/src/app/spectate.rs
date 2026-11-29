@@ -190,11 +190,8 @@ fn shown_of(joined: Option<&tango_spectate::watch::Joined>) -> [u32; 2] {
     use tango_spectate::proto;
     let Some(joined) = joined else { return [0, 0] };
     std::array::from_fn(|i| {
-        if joined.access.get(i).is_some_and(|a| a.with_password) {
-            return tango_match::spectator::EVERYTHING;
-        }
         let player = joined.info.players.get(i);
-        match player.and_then(|p| p.shown) {
+        let public = match player.and_then(|p| p.shown) {
             Some(shown) => shown,
             None => {
                 use tango_net_protocol::control::SpectatorPreset as P;
@@ -205,7 +202,12 @@ fn shown_of(joined: Option<&tango_spectate::watch::Joined>) -> [u32; 2] {
                 };
                 crate::config::preset_shown(preset)
             }
+        };
+        if joined.access.get(i).is_some_and(|a| a.with_password) {
+            // An older Sango's player: everything with the password.
+            return public | player.and_then(|p| p.password_shown).unwrap_or(tango_match::spectator::EVERYTHING);
         }
+        public
     })
 }
 
