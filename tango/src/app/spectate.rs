@@ -400,6 +400,7 @@ impl App {
                 }
             } else if !fresh_due && follow.feed.snapshot.lock().unwrap().is_none() {
                 log::info!("spectate: no snapshot came; walking up to the live edge");
+                replay.release_live_hold();
                 replay.seek_to(edge.saturating_sub(LIVE_BUFFER), true);
                 now_caught_up = true;
                 follow.fresh_waiting = false;

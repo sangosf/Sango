@@ -41,6 +41,9 @@ fn play_out(
     use tango_session::Drive;
     let started = std::time::Instant::now();
     let mut sought = !catch_up;
+    // No snapshots here: play from the start (as Sango does when none
+    // comes), not hold for one.
+    session.release_live_hold();
     loop {
         if !driver.tick() || started.elapsed().as_secs() > 600 {
             break;

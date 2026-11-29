@@ -120,6 +120,9 @@ struct Engine {
     /// A jump the drive loop makes on its next tick (see
     /// [`ReplaySession::jump_to_raw_state`]).
     jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
+    /// A live match's viewer, joining: nothing played or shown until
+    /// the first snapshot is in ([`ReplaySession::release_live_hold`]).
+    held: Arc<AtomicBool>,
     /// The display pair's captures, readable while a seek holds the pair
     /// for its whole walk (seconds, in a live match): the window's scrub
     /// previews read these and never wait on the pair.
@@ -248,6 +251,7 @@ impl ReplaySession {
         let booted = Arc::new(AtomicBool::new(false));
         let prime_error = Arc::new(Mutex::new(None));
         let jump = Arc::new(Mutex::new(None));
+        let held = Arc::new(AtomicBool::new(is_live));
         let captures = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
         // Which seat is on screen and in the speakers. Kept as a number
@@ -316,6 +320,7 @@ impl ReplaySession {
                     timing: Mutex::new(timing::TimingLog::open(prefetch_progress.clone(), total_ticks)),
                     hitches: Default::default(),
                     jump: jump.clone(),
+                    held: held.clone(),
                     live: is_live,
                     captures: captures.clone(),
                 },
@@ -370,6 +375,7 @@ impl ReplaySession {
                 booted,
                 prime_error,
                 jump,
+                held,
                 captures,
             },
         };
@@ -523,11 +529,17 @@ impl ReplaySession {
         if self.is_paused() {
             if let Ok(mut guard) = self.engine.playback.try_lock() {
                 if let Some(pb) = guard.as_mut() {
-                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, pb);
+                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, pb, &self.engine.held);
                 }
             }
         }
         true
+    }
+
+    /// A joining live viewer plays on with no snapshot to start from (none
+    /// came): from the start, walking up to the live edge.
+    pub fn release_live_hold(&self) {
+        self.engine.held.store(false, Ordering::Relaxed);
     }
 
     /// Hold playback `ticks` behind a live match's edge: at the match's

@@ -33,6 +33,10 @@ pub(super) struct Playhead {
     pub(super) hitches: Mutex<Hitches>,
     /// A live match's snapshot to jump to before the next tick.
     pub(super) jump: Arc<Mutex<Option<(u32, Arc<Vec<u8>>)>>>,
+    /// A joining live viewer before its first snapshot: nothing played
+    /// or shown (the match's start, its opening fade and all, isn't what
+    /// it joined for).
+    pub(super) held: Arc<AtomicBool>,
     /// A live match being watched: it plays forward only, so its ticks
     /// are stepped without the per-tick captures (rewind ring, keyframes)
     /// that seeking needs.
@@ -67,8 +71,10 @@ impl Playhead {
             pb.play_audio(self.seat.clone(), into);
         }
         // Show the primed first frame while paused-at-start or still
-        // spinning up.
-        self.perspective.publish_live(&mut pb);
+        // spinning up (not a joining live viewer's: the match's start).
+        if !self.held.load(Ordering::Relaxed) {
+            self.perspective.publish_live(&mut pb);
+        }
         // Forward only: a walk up to the live edge keeps no captures.
         pb.set_light_seeks(self.live);
         *self.captures.lock().unwrap() = Some(pb.captures());
@@ -87,7 +93,11 @@ impl Playhead {
         let mut guard = self.playback.lock().unwrap();
         let locked = web_time::Instant::now();
         let Some(pb) = guard.as_mut() else { return false };
-        if apply_jump(&self.jump, &self.cursor, &self.perspective, pb) {
+        if apply_jump(&self.jump, &self.cursor, &self.perspective, pb, &self.held) {
+            return true;
+        }
+        if self.held.load(Ordering::Relaxed) {
+            // Joining: still waiting for the snapshot to start from.
             return true;
         }
         if pb.waiting_for_more() {
@@ -145,6 +155,7 @@ pub(super) fn apply_jump(
     cursor: &AtomicU32,
     perspective: &Perspective,
     pb: &mut tango_match::Replay,
+    held: &AtomicBool,
 ) -> bool {
     let Some((frame, raw)) = jump.lock().unwrap().take() else {
         return false;
@@ -152,7 +163,16 @@ pub(super) fn apply_jump(
     let t = web_time::Instant::now();
     match pb.import_state(&raw, frame) {
         Ok(true) => {
-            cursor.store(frame, Ordering::Relaxed);
+            // The screens shown a tick after a jump are still the ones
+            // drawn before it (the emulator shows a frame a tick late):
+            // two ticks on, as moves allow, before anything is shown.
+            for _ in 0..2 {
+                if pb.cursor() < pb.len() {
+                    pb.step_bare();
+                }
+            }
+            cursor.store(pb.cursor(), Ordering::Relaxed);
+            held.store(false, Ordering::Relaxed);
             perspective.publish_live(pb);
             log::info!("replay: jumped to the snapshot at {frame} in {:.1?}", t.elapsed());
         }

@@ -194,6 +194,8 @@ fn main() {
     while session.is_booting() {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    // No snapshot here: play from the start, as Sango does when none comes.
+    session.release_live_hold();
     session.seek_to(session.total_ticks().saturating_sub(LIVE_BUFFER), true);
     while session.pending_seek_target().is_some() {
         std::thread::sleep(std::time::Duration::from_millis(5));
