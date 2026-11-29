@@ -101,6 +101,17 @@ impl SpeedControl {
         }
     }
 
+    /// A joining viewer caught up unseen: the distance so far is of the
+    /// catch-up, not of playback (left in, a join during a Custom Screen
+    /// read as behind and played on faster, heard).
+    pub(super) fn forget_behind(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.behind.clear();
+        state.catching_up = false;
+        state.live_trim = 1.0;
+        self.refresh_locked(&state);
+    }
+
     /// Hold playback `ticks` behind a live match's edge (0: don't).
     pub(super) fn set_live_target(&self, ticks: u32) {
         if self.live_target.swap(ticks, Ordering::Relaxed) == ticks || ticks != 0 {

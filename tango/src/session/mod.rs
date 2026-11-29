@@ -344,8 +344,14 @@ impl State {
     }
 }
 
-/// Messages the session pane emits + handles. All variants are
-/// inert when `state.active` is `None`.
+/// A live viewer's boot, its snapshot's loading and its catch-up are one
+/// wait to the one watching: its clock runs on through them.
+fn one_wait(a: &tango_session::Priming, b: &tango_session::Priming) -> bool {
+    use tango_session::Priming as P;
+    let joining = |p: &P| matches!(p, P::Playback | P::LiveLoading | P::LiveCatchingUp { .. });
+    joining(a) && joining(b)
+}
+
 /// What a copy button put on the clipboard (see [`State::copied`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Copied {
@@ -353,6 +359,8 @@ pub enum Copied {
     SpectatePassword,
 }
 
+/// Messages the session pane emits + handles. All variants are
+/// inert when `state.active` is `None`.
 #[derive(Debug, Clone)]
 pub enum Message {
     /// Close the session and return to the previous tab.
@@ -740,7 +748,7 @@ impl State {
                 // frames again.
                 self.prime_wait_since = match (self.prime_wait(), self.prime_wait_since.take()) {
                     (None, _) => None,
-                    (Some(wait), Some((started_on, at))) if started_on == wait => Some((wait, at)),
+                    (Some(wait), Some((started_on, at))) if started_on == wait || one_wait(&started_on, &wait) => Some((wait, at)),
                     (Some(wait), _) => Some((wait, std::time::Instant::now())),
                 };
             }

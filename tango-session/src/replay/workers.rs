@@ -124,7 +124,9 @@ impl Playhead {
         if self.joining.lock().unwrap().is_some() {
             // Catching up unseen: several ticks a call, up to just behind
             // the edge (the hold playback keeps), then shown.
-            let target = self.speed.live_target().max(1);
+            // A batch of moves short of the target: the next batch's
+            // arrival then leaves it at the target, not behind it.
+            let target = self.speed.live_target().saturating_sub(JOIN_UNDER_TARGET).max(1);
             for _ in 0..JOIN_TICKS_PER_STEP {
                 if pb.len().saturating_sub(pb.cursor()) <= target {
                     break;
@@ -134,6 +136,7 @@ impl Playhead {
             self.cursor.store(pb.cursor(), Ordering::Relaxed);
             if pb.len().saturating_sub(pb.cursor()) <= target {
                 *self.joining.lock().unwrap() = None;
+                self.speed.forget_behind();
                 self.perspective.publish_live(pb);
                 log::info!("replay: caught up at {}; showing the match", pb.cursor());
             }
@@ -276,6 +279,9 @@ impl Hitches {
 /// unseen (a step comes 60 times a second): a few seconds behind takes
 /// about a second.
 const JOIN_TICKS_PER_STEP: usize = 6;
+/// How far short of the hold's target that catch-up stops: a batch of
+/// moves (six ticks).
+const JOIN_UNDER_TARGET: u32 = 6;
 
 /// A playback step slower than this is logged (with what took the time):
 /// at 60 a second a step has 16.7 ms, so this is a visible hitch.
