@@ -459,6 +459,17 @@ async function webPages() {
   // The relay's own paths stay off the pages host, and the relay host
   // never answers pages.
   check((await pagesGet("/live")).status === 404, "/live isn't on the pages host");
+
+  // Play links: a generic invite, no lookups.
+  const play = await pagesGet("/play/Brave-Blue-Wolf");
+  check(play.status === 200 && play.body.includes("Fight me in Sango") && play.body.includes("sango://play/brave-blue-wolf"), "a play link's page opens sango://play/CODE");
+  check(play.body.includes(">brave-blue-wolf<"), "a play link's page shows the code");
+  const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
+  check(playDoc.type === "Person" && playDoc.content.includes("Fight me in Sango") && playDoc.content.includes("brave-blue-wolf"), "a play link's embed invites with the code");
+  for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
+    check((await pagesGet(bad)).status === 404, `${bad}: not found`);
+  }
+  check((await pagesGet(`/play/${"a".repeat(100)}`)).status === 200, "a 100-character link code works");
   check((await fetch(`${HTTP}://${BASE}/spectate/${pubCode}`)).status === 404, "the relay host doesn't answer pages");
 }
 

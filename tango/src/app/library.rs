@@ -246,7 +246,8 @@ impl App {
                 );
                 self.restore_selection();
                 self.refresh_loaded();
-                iced::Task::none()
+                // Sango was started by a play link: search now.
+                self.start_pending_play_link()
             }
             RescanFollowup::BootReplays => {
                 self.replays_scanned = true;

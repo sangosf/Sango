@@ -1,13 +1,76 @@
-//! `sango://spectate/<code>` links: what a player shares so others can
-//! spectate their match, and what Sango accepts back (pasted into the
-//! Spectate tab, or handed over by the OS when such a link is clicked).
+//! Sango's links: `sango://spectate/<code>`, what a player shares so
+//! others can spectate their match, and `sango://play/<link code>`, an
+//! invitation to fight (Sango searches with that link code at once). What
+//! Sango accepts back: pasted into the Spectate or Play tab, or handed
+//! over by the OS when such a link is clicked.
 
 /// The URL scheme Sango answers to.
 pub const SCHEME: &str = "sango";
 
+/// A link Sango opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// Watch the match with this spectate code.
+    Spectate(String),
+    /// Search for a match with this link code.
+    Play(String),
+}
+
+impl Link {
+    /// The `sango://` form, as handed to a running Sango.
+    pub fn url(&self) -> String {
+        match self {
+            Link::Spectate(code) => link(code),
+            Link::Play(code) => play_link(code),
+        }
+    }
+}
+
 /// The link that opens Sango on the match with this spectate code.
 pub fn link(code: &str) -> String {
     format!("{SCHEME}://spectate/{code}")
+}
+
+/// The link that has Sango search for a match with this link code.
+pub fn play_link(code: &str) -> String {
+    format!("{SCHEME}://play/{code}")
+}
+
+/// What follows the scheme of a `sango:` link (the slashes after it
+/// dropped), or the whole input when it has no scheme. `None` for another
+/// scheme.
+fn after_scheme(s: &str) -> Option<&str> {
+    match s.split_once(':') {
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case(SCHEME) => Some(rest.trim_start_matches('/')),
+        Some(_) => None,
+        None => Some(s),
+    }
+}
+
+/// `rest` without a leading `<word>` and the slashes after it (any case),
+/// if it starts with that word.
+fn strip_word<'a>(rest: &'a str, word: &str) -> Option<&'a str> {
+    let head = rest.get(..word.len())?;
+    let tail = &rest[word.len()..];
+    (head.eq_ignore_ascii_case(word) && (tail.is_empty() || tail.starts_with('/'))).then(|| tail.trim_start_matches('/'))
+}
+
+/// A spectate code of the right shape (26 of a-z, 2-7; any case).
+fn spectate_code(s: &str) -> Option<String> {
+    let code = s.trim_end_matches('/').to_ascii_lowercase();
+    let well_formed = code.len() == 26 && code.bytes().all(|c| c.is_ascii_lowercase() || (b'2'..=b'7').contains(&c));
+    well_formed.then_some(code)
+}
+
+/// A link code as the Play tab's field takes one: letters, digits and
+/// `-`, lowercased (matchmaking is case-sensitive, and the field
+/// lowercases what is typed), 1 to 100 of them. Never a `/` direct
+/// command: a link can't make Sango host or dial an address.
+pub fn play_code(s: &str) -> Option<String> {
+    let code = s.trim_end_matches('/').to_ascii_lowercase();
+    let well_formed =
+        (1..=100).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+    well_formed.then_some(code)
 }
 
 /// The spectate code in what the user pasted or the OS passed: a link
@@ -15,17 +78,28 @@ pub fn link(code: &str) -> String {
 /// scheme, a trailing slash) or the bare code. `None` when it holds no
 /// code of the right shape (26 of a-z, 2-7).
 pub fn parse(input: &str) -> Option<String> {
+    let rest = after_scheme(input.trim())?;
+    spectate_code(strip_word(rest, "spectate").unwrap_or(rest))
+}
+
+/// The link code in a play link (`sango://play/<code>`). `None` when it
+/// is no play link or holds no link code of the right shape
+/// ([`play_code`]).
+pub fn parse_play(input: &str) -> Option<String> {
     let s = input.trim();
-    let rest = match s.split_once(':') {
-        Some((scheme, rest)) if scheme.eq_ignore_ascii_case(SCHEME) => rest,
-        Some(_) => return None,
-        None => s,
-    };
-    let rest = rest.trim_start_matches('/');
-    let rest = rest.strip_prefix("spectate").map(|r| r.trim_start_matches('/')).unwrap_or(rest);
-    let code = rest.trim_end_matches('/').to_ascii_lowercase();
-    let well_formed = code.len() == 26 && code.bytes().all(|c| c.is_ascii_lowercase() || (b'2'..=b'7').contains(&c));
-    well_formed.then_some(code)
+    if !s.contains(':') {
+        return None;
+    }
+    play_code(strip_word(after_scheme(s)?, "play")?)
+}
+
+/// What a clicked or handed-over link asks for: a play link, else a
+/// spectate one ([`parse`]).
+pub fn parse_link(input: &str) -> Option<Link> {
+    match parse_play(input) {
+        Some(code) => Some(Link::Play(code)),
+        None => parse(input).map(Link::Spectate),
+    }
 }
 
 /// The pipe a running Sango takes links on, one per user, so a link
@@ -45,29 +119,30 @@ fn pipe_name() -> String {
     format!(r"\\.\pipe\sango-spectate-link-{user}")
 }
 
-/// Give `code` to a Sango that is already running, if there is one.
-/// `true`: it took it, and this one has nothing left to do.
-pub fn hand_to_running(code: &str) -> bool {
+/// Give `link` to a Sango that is already running, if there is one.
+/// `true`: it took it, and this one has nothing left to do. (Sent in its
+/// `sango://` form, which an older Sango takes for a spectate link too.)
+pub fn hand_to_running(link: &Link) -> bool {
     #[cfg(target_os = "windows")]
     {
         use std::io::Write as _;
         if let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(pipe_name()) {
-            return pipe.write_all(format!("{code}\n").as_bytes()).is_ok();
+            return pipe.write_all(format!("{}\n", link.url()).as_bytes()).is_ok();
         }
     }
-    let _ = code;
+    let _ = link;
     false
 }
 
 /// The links handed over by Sangos started after this one
-/// ([`hand_to_running`]), as spectate codes. Only the first Sango
-/// running takes them; for any other this never yields.
-pub fn incoming() -> iced::Subscription<String> {
+/// ([`hand_to_running`]). Only the first Sango running takes them; for
+/// any other this never yields.
+pub fn incoming() -> iced::Subscription<Link> {
     iced::Subscription::run(listen)
 }
 
-fn listen() -> impl futures::Stream<Item = String> {
-    iced::stream::channel(8, |mut out: futures::channel::mpsc::Sender<String>| async move {
+fn listen() -> impl futures::Stream<Item = Link> {
+    iced::stream::channel(8, |mut out: futures::channel::mpsc::Sender<Link>| async move {
         #[cfg(target_os = "windows")]
         {
             use futures::SinkExt as _;
@@ -105,8 +180,8 @@ fn listen() -> impl futures::Stream<Item = String> {
                         break;
                     }
                 }
-                if let Some(code) = parse(&String::from_utf8_lossy(&buf)) {
-                    let _ = out.send(code).await;
+                if let Some(link) = parse_link(&String::from_utf8_lossy(&buf)) {
+                    let _ = out.send(link).await;
                 }
             }
         }
@@ -225,7 +300,7 @@ mod windows {
         let base = format!("Software\\Classes\\{}", super::SCHEME);
         let root = key(&base)?;
         let result = (|| {
-            set(root, None, "URL:Sango spectate link")?;
+            set(root, None, "URL:Sango link")?;
             set(root, Some("URL Protocol"), "")?;
             let icon = key(&format!("{base}\\DefaultIcon"))?;
             let r = set(icon, None, &format!("\"{exe}\",0"));
@@ -260,14 +335,16 @@ mod tests {
     fn a_link_reaches_the_running_sango() {
         use futures::StreamExt as _;
         std::env::set_var("SANGO_LINK_PIPE", r"\\.\pipe\sango-spectate-link-test");
-        assert!(!hand_to_running(CODE), "nobody is listening yet");
+        let spectate = Link::Spectate(CODE.to_string());
+        let play = Link::Play("brave-blue-wolf".to_string());
+        assert!(!hand_to_running(&spectate), "nobody is listening yet");
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let got = rt.block_on(async {
             let mut links = Box::pin(listen());
             // Let the listener open the pipe.
             let sender = tokio::spawn(async {
                 for _ in 0..50 {
-                    if tokio::task::spawn_blocking(|| hand_to_running(CODE)).await.unwrap() {
+                    if tokio::task::spawn_blocking(|| hand_to_running(&Link::Spectate(CODE.to_string()))).await.unwrap() {
                         return true;
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -275,9 +352,43 @@ mod tests {
                 false
             });
             let got = tokio::time::timeout(std::time::Duration::from_secs(5), links.next()).await;
-            (sender.await.unwrap(), got.ok().flatten())
+            let sent = sender.await.unwrap();
+            // And a play link, the same way.
+            let sent_play = tokio::task::spawn_blocking(|| hand_to_running(&Link::Play("brave-blue-wolf".to_string())))
+                .await
+                .unwrap();
+            let got_play = tokio::time::timeout(std::time::Duration::from_secs(5), links.next()).await;
+            (sent, got.ok().flatten(), sent_play, got_play.ok().flatten())
         });
-        assert_eq!(got, (true, Some(CODE.to_string())));
+        assert_eq!(got, (true, Some(spectate), true, Some(play)));
+    }
+
+    #[test]
+    fn play_links() {
+        assert_eq!(play_link("brave-blue-wolf"), "sango://play/brave-blue-wolf");
+        for s in ["sango://play/brave-blue-wolf", " SANGO://Play/Brave-Blue-Wolf/ ", "sango:play/brave-blue-wolf"] {
+            assert_eq!(parse_play(s).as_deref(), Some("brave-blue-wolf"), "{s}");
+            assert_eq!(parse_link(s), Some(Link::Play("brave-blue-wolf".to_string())), "{s}");
+        }
+        for s in [
+            "",
+            "brave-blue-wolf",
+            "sango://play/",
+            "sango://play/a b",
+            "sango://play/x.y",
+            "sango://play/a:b",
+            "sango://playground/x",
+            "https://play/abc",
+        ] {
+            assert_eq!(parse_play(s), None, "{s}");
+        }
+        assert_eq!(parse_play(&play_link(&"a".repeat(100))), Some("a".repeat(100)));
+        assert_eq!(parse_play(&play_link(&"a".repeat(101))), None);
+        assert_eq!(parse_link("sango://play/a:b"), None);
+        assert_eq!(parse_link(&link(CODE)), Some(Link::Spectate(CODE.to_string())));
+        // A play link is never taken for a spectate one, nor the reverse.
+        assert_eq!(parse(&play_link(CODE)), None);
+        assert_eq!(parse_play(&link(CODE)), None);
     }
 
     #[test]

@@ -17,7 +17,7 @@ mod selection;
 
 // Screens. Per-game save editors are embedded through tango-gamesupport.
 mod session;
-mod spectate_link; // sango://spectate/<code> links
+mod spectate_link; // sango://spectate/<code> and sango://play/<link code> links
 mod tabs;
 
 // Replay video export through tango-replay-renderer (runs on its own thread).
@@ -54,8 +54,9 @@ const FONT_NOTO_EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji-Regular.ttf");
 struct Args {
     #[command(subcommand)]
     command: Option<Command>,
-    /// A `sango://spectate/<code>` link, as the OS passes one when it is
-    /// clicked: opens the Spectate tab on that match.
+    /// A `sango://spectate/<code>` or `sango://play/<link code>` link, as
+    /// the OS passes one when it is clicked: watches that match, or
+    /// searches for a match with that link code.
     link: Option<String>,
 }
 
@@ -85,8 +86,8 @@ pub fn main() {
     let args = <Args as clap::Parser>::parse();
     // A clicked sango:// link while Sango is already open goes to that
     // one; this one is done.
-    if let Some(code) = args.link.as_deref().and_then(spectate_link::parse) {
-        if spectate_link::hand_to_running(&code) {
+    if let Some(link) = args.link.as_deref().and_then(spectate_link::parse_link) {
+        if spectate_link::hand_to_running(&link) {
             return;
         }
     }
@@ -109,6 +110,9 @@ static INIT_LINK_CODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock
 /// The spectate code of a `sango://spectate/<code>` link Sango was
 /// started with, for `App::new` the same way.
 static INIT_SPECTATE_CODE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+/// The link code of a `sango://play/<link code>` link Sango was started
+/// with: `App::new` fills it in and searches once the library is scanned.
+static INIT_PLAY_LINK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
 /// Decode `icon.png` into an iced `window::Icon`. Returns
 /// `None` on any failure (image-crate decode error, dimension
@@ -213,7 +217,14 @@ fn run_app() -> iced::Result {
         Command::Join { link_code } => link_code,
     });
     let _ = INIT_LINK_CODE.set(init_link_code);
-    let _ = INIT_SPECTATE_CODE.set(args.link.as_deref().and_then(spectate_link::parse));
+    let link = args.link.as_deref().and_then(spectate_link::parse_link);
+    let (spectate, play) = match link {
+        Some(spectate_link::Link::Spectate(code)) => (Some(code), None),
+        Some(spectate_link::Link::Play(code)) => (None, Some(code)),
+        None => (None, None),
+    };
+    let _ = INIT_SPECTATE_CODE.set(spectate);
+    let _ = INIT_PLAY_LINK.set(play);
     // Answer sango:// links (per user, only if no working handler is
     // registered yet). Best effort: links just don't open Sango without it.
     spectate_link::register_handler();

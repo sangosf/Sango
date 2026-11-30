@@ -147,7 +147,7 @@ Section
     WriteRegDWORD HKCU "<%text>$</%text>{REGPATH_UNINSTSUBKEY}" "NoRepair" 1
     ; sango://spectate/<code> links open Sango on that match (Sango
     ; registers the same itself at launch if it finds no working handler).
-    WriteRegStr HKCU "Software\\Classes\\sango" "" "URL:Sango spectate link"
+    WriteRegStr HKCU "Software\\Classes\\sango" "" "URL:Sango link"
     WriteRegStr HKCU "Software\\Classes\\sango" "URL Protocol" ""
     WriteRegStr HKCU "Software\\Classes\\sango\\DefaultIcon" "" '"$INSTDIR\\sango.exe",0'
     WriteRegStr HKCU "Software\\Classes\\sango\\shell\\open\\command" "" '"$INSTDIR\\sango.exe" "%1"'

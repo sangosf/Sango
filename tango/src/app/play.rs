@@ -7,6 +7,41 @@ use crate::tabs::play::loadout_strip;
 use crate::{netplay, session, tabs};
 
 impl App {
+    /// A clicked `sango://play/<link code>` link: the Play tab with the
+    /// code filled in, searching at once as Fight would, whether or not
+    /// anyone is waiting with that code yet. Over a match, a watch or a
+    /// search already going, it is only filled in.
+    pub(super) fn open_play_link(&mut self, code: String) -> iced::Task<Message> {
+        self.tab = super::Tab::Play;
+        self.play.adopt_link_code(code);
+        let searching = !matches!(self.netplay.phase, netplay::Phase::Idle | netplay::Phase::Failed { .. });
+        if self.session.is_active() || self.pending_watch.is_some() || searching {
+            log::info!("play link: filled in only (a match, watch or search is going)");
+            return iced::Task::none();
+        }
+        self.pending_play_link = true;
+        self.start_pending_play_link()
+    }
+
+    /// Search with a play link's code (already in the Play tab's field)
+    /// once the library is scanned, if Fight could be pressed: the
+    /// selected patch is there and nothing keeps the save from a match.
+    /// Otherwise it stays filled in for the user.
+    pub(super) fn start_pending_play_link(&mut self) -> iced::Task<Message> {
+        if !self.pending_play_link || !self.library_scanned {
+            return iced::Task::none();
+        }
+        self.pending_play_link = false;
+        let lang = self.config.language.clone();
+        let blocking = self.loaded.as_ref().map(|l| l.editor.blocking_errors(&lang, l)).unwrap_or_default();
+        if !self.loadout.patch_ready(&self.scanners) || !blocking.is_empty() {
+            log::info!("play link: filled in only (patch not ready, or the save can't play)");
+            return iced::Task::none();
+        }
+        log::info!("play link: searching");
+        self.update_play(tabs::play::Message::FightPressed)
+    }
+
     /// Apply a loadout-strip message to the shared
     /// App-level selection and run the selection-change
     /// follow-ups. The caller batches a lobby settings-resend after

@@ -8,7 +8,7 @@
 use crate::library::{autoupdate, Catalog};
 use crate::platform::audio;
 use crate::ui::anim;
-use crate::{config, discord, i18n, netplay, selection, session, tabs, updater, INIT_LINK_CODE, INIT_SPECTATE_CODE};
+use crate::{config, discord, i18n, netplay, selection, session, tabs, updater, INIT_LINK_CODE, INIT_PLAY_LINK, INIT_SPECTATE_CODE};
 use i18n::t;
 use tabs::patches::PatchesState;
 use tabs::replays::ReplaysState;
@@ -72,6 +72,9 @@ pub struct App {
     live_follow: Option<spectate::LiveFollow>,
     /// The Spectate list's Noise portraits are being read from a cart.
     spectate_portraits_loading: bool,
+    /// A sango://play/<link code> link's search, waiting for the library
+    /// scan (the code is already in the Play tab's field).
+    pending_play_link: bool,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -260,6 +263,12 @@ impl App {
         if let Some(code) = &init_link_code {
             play.adopt_link_code(code.clone());
         }
+        // A clicked sango://play/<link code> link: filled in the same way,
+        // and searched with once the library is scanned.
+        let init_play_link = INIT_PLAY_LINK.get().and_then(|c| c.clone());
+        if let Some(code) = &init_play_link {
+            play.adopt_link_code(code.clone());
+        }
 
         tango_session::audio::KEEP_PITCH.store(config.keep_audio_pitch, std::sync::atomic::Ordering::Relaxed);
         let replays = ReplaysState::with_export_settings(
@@ -280,6 +289,7 @@ impl App {
             pending_watch: None,
             live_follow: None,
             spectate_portraits_loading: false,
+            pending_play_link: init_play_link.is_some(),
             scanners,
             audio_binder,
             _audio_backend: audio_backend,
@@ -373,7 +383,10 @@ impl App {
             // Window events drive the geometry-persistence loop.
             iced::window::events().map(|(id, ev)| Message::Window(id, ev)),
             // sango:// links handed over by a Sango started after this one.
-            crate::spectate_link::incoming().map(Message::OpenSpectateLink),
+            crate::spectate_link::incoming().map(|link| match link {
+                crate::spectate_link::Link::Spectate(code) => Message::OpenSpectateLink(code),
+                crate::spectate_link::Link::Play(code) => Message::OpenPlayLink(code),
+            }),
         ];
         // Spectating: a joining watch opens its session, and a new live
         // session catches up to the live edge, off this tick.

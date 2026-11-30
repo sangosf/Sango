@@ -248,6 +248,7 @@ impl App {
                 let task = self.start_watch(code, String::new());
                 iced::Task::batch([task, self.refresh_live_list()])
             }
+            Message::OpenPlayLink(code) => self.open_play_link(code),
             Message::SpectateList(result) => self.take_live_list(result),
             Message::SpectatePortraits(portraits, hud) => {
                 if let Some(portraits) = portraits {
