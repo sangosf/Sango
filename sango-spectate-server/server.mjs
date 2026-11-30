@@ -969,6 +969,9 @@ const PAGES_HOST = process.env.SPECTATE_PAGES_HOST ?? "sango.f-00.xyz";
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const pages = makePages({
   baseUrl: process.env.SPECTATE_PAGES_URL ?? `https://${PAGES_HOST}`,
+  // The Noise portraits, made from the user's own ROM (tools/portraits.sh)
+  // and copied by `deploy.sh --portraits`; none there: text-only embeds.
+  portraitsDir: process.env.SPECTATE_PORTRAITS ?? here("./portraits"),
   // Deployed next to server.mjs; in the repo, Sango's own.
   iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../tango/src/icon.png")),
   lookup: publicMatch,

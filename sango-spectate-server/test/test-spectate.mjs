@@ -14,7 +14,10 @@
 // must have been started with the LIMITS below (see the README).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 
@@ -59,6 +62,8 @@ const LIMITS = {
   SPECTATE_REACH_URL: "http://127.0.0.1:9/",
 };
 const PIECE = 256 * 1024;
+/// Stands in for a portrait PNG (the server never looks inside).
+const PNG_BYTES = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
 
 let failures = 0;
 const check = (ok, what) => {
@@ -369,7 +374,7 @@ async function webPages() {
   const evil = `<b>"Eve'</b>&`;
   const pub = new Host("10.7.0.1");
   const pubCode = newCode();
-  await pub.start({ code: pubCode, names: [evil, "Beta"], noiseForms: [1, 11] });
+  await pub.start({ code: pubCode, names: [evil, "Beta 2029"], noiseForms: [1, 11] });
   const hid = new Host("10.7.0.2");
   const hidCode = newCode();
   await hid.start({ code: hidCode, names: ["Secretname", "Otherhidden"], listed: false, noiseForms: [2, 3] });
@@ -377,7 +382,7 @@ async function webPages() {
   const page = await pagesGet(`/spectate/${pubCode}`);
   check(page.status === 200 && /^text\/html/.test(page.headers["content-type"]), "a listed match's page answers HTML");
   check(page.body.includes(`sango://spectate/${pubCode}`), "the page opens the sango:// link");
-  check(page.body.includes("Watch &lt;b&gt;&quot;Eve&#39;&lt;/b&gt;&amp; vs Beta in Sango"), "the title has both names, escaped");
+  check(page.body.includes("Watch &lt;b&gt;&quot;Eve&#39;&lt;/b&gt;&amp; vs Beta 2029 in Sango"), "the title has both names, escaped");
   check(!page.body.includes(evil) && !page.body.includes("<b>\"Eve"), "a name's HTML never gets into the page raw");
   check(page.body.includes("Libra") && page.body.includes("Rogue"), "the page shows both Noise forms");
   check(page.body.includes("Test Mod 1.2.0") && page.body.includes("Dimmed cards 1.0.0"), "the page shows the Mod and Patches");
@@ -394,6 +399,29 @@ async function webPages() {
   check(doc?.type === "Person" && doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "the embed JSON is a Person with the page's url");
   check(doc?.content?.includes("&lt;b&gt;") && !doc?.content?.includes(evil), "the embed's content escapes the name");
 
+  // Portraits: both players' as attachments, P1's as og:image.
+  const P = "https://sango.f-00.xyz/portraits/";
+  check(
+    JSON.stringify(doc?.attachment?.map((a) => a.url)) === JSON.stringify([`${P}libra.png`, `${P}rogue.png`]) &&
+      doc.attachment.every((a) => a.mediaType === "image/png" && a.width === 80 && a.height === 96),
+    "the embed attaches both players' portraits",
+  );
+  check(page.body.includes(`<meta property="og:image" content="${P}libra.png">`), "og:image is P1's portrait");
+  const png = await pagesGet("/portraits/libra.png");
+  check(png.status === 200 && png.headers["content-type"] === "image/png", "a portrait is served as image/png");
+  for (const bad of ["/portraits/nothing.png", "/portraits/..%2Fserver.mjs", "/portraits/corvus.png"]) {
+    check((await pagesGet(bad)).status === 404, `${bad}: not found`);
+  }
+  // A portrait missing on the server: a text-only embed.
+  const half = new Host("10.7.0.3");
+  const halfCode = newCode();
+  await half.start({ code: halfCode, noiseForms: [1, 2] });
+  const halfDoc = JSON.parse((await pagesGet(`/spectate/${halfCode}.json`)).body);
+  const halfPage = await pagesGet(`/spectate/${halfCode}`);
+  check(halfDoc.attachment.length === 0 && !halfPage.body.includes("og:image") && halfPage.body.includes("Corvus"), "a portrait missing: text only");
+  half.send({ end: { completed: true } });
+  await half.drain(3000);
+
   for (const [what, code] of [
     ["an unlisted match", hidCode],
     ["an unknown code", newCode()],
@@ -403,6 +431,7 @@ async function webPages() {
     check(p.status === 200 && p.body.includes(GENERIC) && p.body.includes(`sango://spectate/${code}`), `${what}: the generic page, still opening the link`);
     const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
+    check(!p.body.includes("og:image") && !p.body.includes("/portraits/") && JSON.parse(j.body).attachment.length === 0, `${what}: no portraits`);
     const norm = (body, c) => body.replaceAll(c, "CODE").replace(/nonce="[^"]*"/g, "");
     const other = newCode();
     check(norm(p.body, code) === norm((await pagesGet(`/spectate/${other}`)).body, other), `${what}: the same page as any unknown code`);
@@ -450,8 +479,11 @@ if (REMOTE) {
   process.exit(failures === 0 ? 0 : 1);
 }
 // The relay, with the small limits as environment.
+// Two fake Noise portraits (Libra, Rogue) for the link pages' embeds.
+const portraitsDir = mkdtempSync(join(tmpdir(), "sango-portraits-"));
+for (const f of ["libra.png", "rogue.png"]) writeFileSync(join(portraitsDir, f), PNG_BYTES);
 const dev = spawn(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url))], {
-  env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT) },
+  env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT), SPECTATE_PORTRAITS: portraitsDir },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let devLog = "";
@@ -1175,6 +1207,7 @@ try {
   if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
   else dev.kill();
   await sleep(500);
+  rmSync(portraitsDir, { recursive: true, force: true });
 }
 
 if (failures > 0) console.log("\n--- relay log ---\n" + devLog.slice(-4000));

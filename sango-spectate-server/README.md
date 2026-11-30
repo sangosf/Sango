@@ -159,6 +159,20 @@ Every other host behaves as above; the pages host answers nothing else
   `Cache-Control: public, max-age=60`.
 - `GET /` redirects to https://f-00.xyz; `GET /icon.png` is Sango's icon
   (`SPECTATE_ICON`, deployed next to `server.mjs`).
+- Noise portraits: a public match's embed attaches both players' saved
+  Noise form portraits (the Spectate tab's match-box art, 80x96), and
+  `og:image` is P1's; served at `/portraits/<form>.png` (`none`, `libra`,
+  ... `rogue`) from `SPECTATE_PORTRAITS` (default `portraits/` next to
+  `server.mjs`). They are Capcom's art, so they are never committed (the
+  folder is gitignored) and never built into Sango: make them from your
+  own ROMs and copy them to the server:
+
+  ```bash
+  sh tools/portraits.sh            # from Sango's roms folder, with Sango's build env
+  sh deploy/deploy.sh --portraits root@<relay-host> -i ~/.ssh/<key>
+  ```
+
+  Without them (or one of a match's two) the embed is text only.
 
 ## Settings and limits
 

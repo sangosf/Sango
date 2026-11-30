@@ -9,9 +9,29 @@
 # installs the dependencies, installs the service, and restarts it. The
 # settings file /etc/sango-spectate.env is only written the first time, so
 # changes made on the server stay.
+#
+#   sh deploy/deploy.sh --portraits root@<relay-host> [ssh options]
+#
+# Copies only the Noise portraits that tools/portraits.sh made from your
+# ROM (../portraits, gitignored) to /opt/sango-spectate/portraits, for the
+# link pages' embeds. No restart: the relay looks for them on each request.
 set -eu
-target="$1"; shift
 here="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "${1:-}" = "--portraits" ]; then
+  shift
+  target="$1"; shift
+  ls "$here"/portraits/*.png >/dev/null 2>&1 || { echo "no portraits: run tools/portraits.sh first" >&2; exit 1; }
+  (cd "$here/portraits" && tar -cf - *.png) |
+    ssh "$@" "$target" 'set -e
+      d=/opt/sango-spectate/portraits
+      install -d -m 0755 "$d"
+      tar -C "$d" --no-same-owner --no-same-permissions -xf -
+      chown -R root:root "$d"
+      chmod 0644 "$d"/*.png
+      ls "$d" | wc -l'
+  exit 0
+fi
+target="$1"; shift
 # Sango's own icon (the link pages' favicon and embed icon) goes next to
 # server.mjs.
 stage="$(mktemp -d)"

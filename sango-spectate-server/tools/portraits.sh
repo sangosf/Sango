@@ -1,0 +1,27 @@
+#!/bin/sh
+# Makes the link pages' Noise portraits from your own SF3 ROMs: every
+# Noise form's portrait (the Spectate tab's match-box art) as a PNG in
+# ../portraits, which git ignores. Capcom's art never goes in a repo or
+# in sango.exe; it is copied to the server with
+#
+#   sh deploy/deploy.sh --portraits root@<relay-host> -i ~/.ssh/<key>
+#
+# Run from this folder's parent, with Sango's build environment (see
+# sango/docs/tango_sf3.md; CARGO_HOME and CARGO_TARGET_DIR as there):
+#
+#   sh tools/portraits.sh [roms folder]
+#
+# The roms folder defaults to Sango's (%APPDATA%\Sango\roms on Windows).
+set -eu
+here="$(cd "$(dirname "$0")/.." && pwd)"
+roms="${1:-${APPDATA:-$HOME/.local/share}/Sango/roms}"
+out="$here/portraits"
+set --
+for f in "$roms"/*.nds; do
+  [ -f "$f" ] && set -- "$@" "$f"
+done
+[ $# -gt 0 ] || { echo "no .nds files in $roms" >&2; exit 1; }
+# From the workspace, with the build's own patches (as sango.exe's build),
+# so Cargo.lock stays as it is.
+cd "$here/.."
+cargo run --quiet --release   --config 'patch."https://github.com/tangobattle/melonds-rs".melonds.path="../ref/melonds-rs"'   --config 'patch."https://github.com/tangobattle/melonds-rollback".melonds-rollback.path="../ref/melonds-rollback"'   --config 'patch."https://github.com/tangobattle/getgud".getgud.path="../ref/getgud"'   -p tango-gamesupport-sf3-dataview --example noise_portraits -- "$out" "$@"

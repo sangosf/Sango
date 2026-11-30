@@ -38,6 +38,7 @@ export const NOISE_FORMS = [
   ["Wolf", "wolf"],
   ["Rogue", "rogue"],
 ];
+const PORTRAIT_FILES = new Set(NOISE_FORMS.map(([, f]) => `${f}.png`));
 /// The portraits as the script writes them: the game's 40x48 at 2x.
 const PORTRAIT_SIZE = { width: 80, height: 96 };
 
@@ -51,8 +52,13 @@ const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 /// A player's name as a page shows it: printable, at most 32 characters.
-const cleanName = (s) =>
-  [...String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f20282029]/g, "").trim()].slice(0, 32).join("") || "?";
+/// (Control characters and the two Unicode line separators, which would
+/// also break a JSON-in-script reader, go.)
+const isPrintable = (n) => n >= 0x20 && !(n >= 0x7f && n <= 0x9f) && n !== 0x2028 && n !== 0x2029;
+const cleanName = (s) => {
+  const kept = [...String(s ?? "")].filter((c) => isPrintable(c.codePointAt(0))).join("").trim();
+  return [...kept].slice(0, 32).join("") || "?";
+};
 
 /// A player's game version ("Red Joker", "Black Ace (JP)"), or null for
 /// another game. `game`/`variant` are the player's own, else the match's.
@@ -108,11 +114,15 @@ export function describeMatch(info, startedAtMs, portraitUrl) {
 
 /// The request handler for the pages host. `lookup(code)` gives a match's
 /// `{info, startedAtMs}` only when it is live and listed, else null (the
-/// relay decides what is public). `iconPath`: Sango's own icon.
-export function makePages({ baseUrl, iconPath, lookup }) {
+/// relay decides what is public). `portraitsDir` holds the Noise portraits
+/// (never in the repo: made from the user's own ROM); `iconPath` Sango's
+/// own icon.
+export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
-  // (No portraits yet.)
-  const portraitUrl = () => null;
+  const portraitUrl = (form) => {
+    const file = `${NOISE_FORMS[form][1]}.png`;
+    return existsSync(join(portraitsDir, file)) ? `${baseUrl}/portraits/${file}` : null;
+  };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
 
   /// What one link's page and embed say.
@@ -298,6 +308,11 @@ location.href=document.getElementById("open").href;
     }
     if (path === "/icon.png") {
       if (!sendFile(res, head, iconPath, "image/png")) notFound(res, head);
+      return;
+    }
+    const portrait = /^\/portraits\/([a-z]+\.png)$/.exec(path);
+    if (portrait) {
+      if (!PORTRAIT_FILES.has(portrait[1]) || !sendFile(res, head, join(portraitsDir, portrait[1]), "image/png")) notFound(res, head);
       return;
     }
     // /spectate/CODE, /spectate/CODE.json, /play/CODE, /play/CODE.json
