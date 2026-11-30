@@ -14,6 +14,7 @@
 // must have been started with the LIMITS below (see the README).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 
@@ -344,6 +345,92 @@ async function refusedReason(send, ip, path = "/spectate/watch") {
   if (send) s.send(send);
   const m = await s.next();
   return m?.refused?.reason ?? m?.which ?? null;
+}
+
+/// GET `path` on the pages host (https://sango.f-00.xyz behind the
+/// tunnel; here the relay itself with that Host header).
+function pagesGet(path, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const [host, port] = BASE.split(":");
+    const req = httpRequest({ host, port, path, method, headers: { Host: "sango.f-00.xyz" } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => (body += d));
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function webPages() {
+  console.log("\n-- web pages for links (sango.f-00.xyz)");
+  const GENERIC = "Sango match, click to watch";
+  const evil = `<b>"Eve'</b>&`;
+  const pub = new Host("10.7.0.1");
+  const pubCode = newCode();
+  await pub.start({ code: pubCode, names: [evil, "Beta"], noiseForms: [1, 11] });
+  const hid = new Host("10.7.0.2");
+  const hidCode = newCode();
+  await hid.start({ code: hidCode, names: ["Secretname", "Otherhidden"], listed: false, noiseForms: [2, 3] });
+
+  const page = await pagesGet(`/spectate/${pubCode}`);
+  check(page.status === 200 && /^text\/html/.test(page.headers["content-type"]), "a listed match's page answers HTML");
+  check(page.body.includes(`sango://spectate/${pubCode}`), "the page opens the sango:// link");
+  check(page.body.includes("Watch &lt;b&gt;&quot;Eve&#39;&lt;/b&gt;&amp; vs Beta in Sango"), "the title has both names, escaped");
+  check(!page.body.includes(evil) && !page.body.includes("<b>\"Eve"), "a name's HTML never gets into the page raw");
+  check(page.body.includes("Libra") && page.body.includes("Rogue"), "the page shows both Noise forms");
+  check(page.body.includes("Test Mod 1.2.0") && page.body.includes("Dimmed cards 1.0.0"), "the page shows the Mod and Patches");
+  check(page.body.includes(`href="https://sango.f-00.xyz/spectate/${pubCode}.json"`), "the page links its ActivityStreams JSON");
+  check(/max-age=\d+/.test(page.headers["cache-control"] ?? ""), "a short Cache-Control");
+  check(!/\b(LIVE|viewers?|HP)\b/.test(page.body.replace(/<style[\s\S]*?<\/style>/, "")), "nothing live on the page");
+
+  const json = await pagesGet(`/spectate/${pubCode}.json`);
+  check(/^application\/activity\+json/.test(json.headers["content-type"] ?? ""), "the embed JSON is application/activity+json");
+  let doc = null;
+  try {
+    doc = JSON.parse(json.body);
+  } catch {}
+  check(doc?.type === "Person" && doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "the embed JSON is a Person with the page's url");
+  check(doc?.content?.includes("&lt;b&gt;") && !doc?.content?.includes(evil), "the embed's content escapes the name");
+
+  for (const [what, code] of [
+    ["an unlisted match", hidCode],
+    ["an unknown code", newCode()],
+  ]) {
+    const p = await pagesGet(`/spectate/${code}`);
+    const j = await pagesGet(`/spectate/${code}.json`);
+    check(p.status === 200 && p.body.includes(GENERIC) && p.body.includes(`sango://spectate/${code}`), `${what}: the generic page, still opening the link`);
+    const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
+    check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
+    const norm = (body, c) => body.replaceAll(c, "CODE").replace(/nonce="[^"]*"/g, "");
+    const other = newCode();
+    check(norm(p.body, code) === norm((await pagesGet(`/spectate/${other}`)).body, other), `${what}: the same page as any unknown code`);
+  }
+  // Taken out of the list mid-match: the page goes generic at once.
+  pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: true } });
+  await sleep(300);
+  check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "a match taken out of the list: generic");
+  pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
+  await sleep(300);
+  check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "back in the list: shown again");
+  // Ended: generic.
+  pub.send({ end: { completed: true } });
+  await pub.drain(3000);
+  check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "an ended match: generic");
+  hid.send({ end: { completed: true } });
+  await hid.drain(3000);
+
+  // Codes are checked strictly.
+  for (const bad of ["/spectate/abc", `/spectate/${"a".repeat(25)}1`, `/spectate/${"a".repeat(27)}`, "/spectate/%3Cscript%3E", "/spectate/", "/nothing"]) {
+    check((await pagesGet(bad)).status === 404, `${bad}: not found`);
+  }
+  check((await pagesGet(`/spectate/${pubCode.toUpperCase()}`)).status === 200, "a code in capitals still works");
+  check((await pagesGet("/spectate/" + pubCode, "HEAD")).status === 200, "HEAD answers");
+  // The relay's own paths stay off the pages host, and the relay host
+  // never answers pages.
+  check((await pagesGet("/live")).status === 404, "/live isn't on the pages host");
+  check((await fetch(`${HTTP}://${BASE}/spectate/${pubCode}`)).status === 404, "the relay host doesn't answer pages");
 }
 
 // --- the server under test ------------------------------------------------
@@ -1078,6 +1165,7 @@ try {
   await twoSenders();
   await leaverEnds();
   await unlockWhileWatching();
+  await webPages();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");

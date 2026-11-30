@@ -22,6 +22,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
 import { WebSocketServer } from "ws";
+import { isPagesHost, makePages } from "./pages.mjs";
 
 // --- protocol ----------------------------------------------------------------
 
@@ -954,7 +955,27 @@ function liveList() {
   return LiveList.encode(LiveList.fromObject({ matches: [...live, ...ended] })).finish();
 }
 
+/// Whether a live match may be shown on its web page: only a listed one
+/// (neither player ticked "Don't allow spectators"), and only while it
+/// runs. Anything else reads as an unknown code.
+function publicMatch(code) {
+  const r = rooms.get(code);
+  return r != null && r.listed ? { info: r.info, startedAtMs: r.startedAt } : null;
+}
+
+// The pages behind https://sango.f-00.xyz links (pages.mjs): the same
+// process, told apart by the Host header the tunnel passes on.
+const PAGES_HOST = process.env.SPECTATE_PAGES_HOST ?? "sango.f-00.xyz";
+const here = (p) => fileURLToPath(new URL(p, import.meta.url));
+const pages = makePages({
+  baseUrl: process.env.SPECTATE_PAGES_URL ?? `https://${PAGES_HOST}`,
+  // Deployed next to server.mjs; in the repo, Sango's own.
+  iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../tango/src/icon.png")),
+  lookup: publicMatch,
+});
+
 const server = createServer((req, res) => {
+  if (isPagesHost(req, PAGES_HOST)) return pages(req, res);
   const url = new URL(req.url ?? "/", "http://localhost");
   if (req.method === "GET" && url.pathname === "/ok") {
     res.writeHead(200, { "Content-Type": "text/plain" }).end("ok");
@@ -973,7 +994,9 @@ server.on("upgrade", (req, socket, head) => {
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   };
   // Match codes travel in the first message, never in the URL.
-  if (url.pathname === "/spectate/host") {
+  if (isPagesHost(req, PAGES_HOST)) {
+    reject(404, "Not Found");
+  } else if (url.pathname === "/spectate/host") {
     hostWss.handleUpgrade(req, socket, head, (ws) => hostWss.emit("connection", ws, req));
   } else if (url.pathname === "/spectate/watch") {
     viewerWss.handleUpgrade(req, socket, head, (ws) => viewerWss.emit("connection", ws, req));

@@ -4,15 +4,21 @@
 #
 #   sh deploy/deploy.sh root@<relay-host> [ssh options]
 #
-# Copies server.mjs, package files and the protocol to /opt/sango-spectate,
+# Copies server.mjs, pages.mjs, package files, the protocol and Sango's
+# icon to /opt/sango-spectate,
 # installs the dependencies, installs the service, and restarts it. The
 # settings file /etc/sango-spectate.env is only written the first time, so
 # changes made on the server stay.
 set -eu
 target="$1"; shift
 here="$(cd "$(dirname "$0")/.." && pwd)"
-tar -C "$here" -cf - server.mjs package.json package-lock.json proto/spectate.proto \
-  deploy/sango-spectate.service deploy/sango-spectate.env |
+# Sango's own icon (the link pages' favicon and embed icon) goes next to
+# server.mjs.
+stage="$(mktemp -d)"
+trap 'rm -rf "$stage"' EXIT
+cp "$here/../tango/src/icon.png" "$stage/icon.png"
+tar -cf - -C "$here" server.mjs pages.mjs package.json package-lock.json proto/spectate.proto \
+  deploy/sango-spectate.service deploy/sango-spectate.env -C "$stage" icon.png |
   ssh "$@" "$target" 'set -e
     d=/opt/sango-spectate
     install -d -m 0755 "$d"

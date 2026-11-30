@@ -132,6 +132,34 @@ the other keeps the match going for viewers.
    closed. Anything the server refuses gets `Refused` with the reason and
    is closed.
 
+## Web links
+
+The same process answers the pages behind Sango's shareable links, for
+requests whose `Host` is `sango.f-00.xyz` (`SPECTATE_PAGES_HOST`; the
+Cloudflare Tunnel sends that host name here too, `http://localhost:8790`).
+Every other host behaves as above; the pages host answers nothing else
+(no `/live`, no websockets). The code is `pages.mjs`.
+
+- `GET /spectate/CODE`: a small page that opens `sango://spectate/CODE`
+  at once, with an "Open in Sango" button, the code with a copy button
+  and where to get Sango. Its head has Open Graph tags and a
+  `<link rel="alternate" type="application/activity+json">` to
+  `/spectate/CODE.json`, an ActivityStreams `Person` that Discord shows as
+  a rich embed.
+- What it shows is decided here: only a **live, listed** match shows its
+  players' names, each one's game version and saved Noise form, its Mod
+  and Patches, and "Mega Man Star Force 3". Never anything live (no
+  viewer count, HP or round): embeds are cached. An unlisted match
+  (either player ticked "Don't allow spectators"), an unknown code and an
+  ended match all get the same generic page, "Sango match, click to
+  watch", with nothing else; a match taken out of the list mid-match goes
+  generic at once.
+- Codes are checked strictly (26 of `a-z`, `2-7`, any case); anything
+  else is a 404. Every name is escaped; pages and JSON say
+  `Cache-Control: public, max-age=60`.
+- `GET /` redirects to https://f-00.xyz; `GET /icon.png` is Sango's icon
+  (`SPECTATE_ICON`, deployed next to `server.mjs`).
+
 ## Settings and limits
 
 Environment variables (on the server: `/etc/sango-spectate.env`, defaults
@@ -140,6 +168,8 @@ in `deploy/sango-spectate.env`):
 | Var | Default | What |
 | --- | --- | --- |
 | `SPECTATE_LISTEN`, `SPECTATE_PORT` | 127.0.0.1, 8790 | where it listens (the tunnel connects locally) |
+| `SPECTATE_PAGES_HOST` | sango.f-00.xyz | the host name the link pages are answered for |
+| `SPECTATE_PAGES_URL` | https://sango.f-00.xyz | the pages' own address, in their embeds |
 | `SPECTATE_MAX_VIEWERS` | 100 | viewers in one match |
 | `SPECTATE_MAX_MESSAGE_KB` | 1024 | largest message from a host |
 | `SPECTATE_MAX_HEADER_KB` | 768 | largest replay header |
