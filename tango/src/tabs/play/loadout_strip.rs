@@ -369,6 +369,8 @@ pub const STRIP_PADDING: [f32; 2] = [crate::ui::style::STANDARD_PADDING[0] + 1.0
 /// The height a strip picker lays out to (see [`crate::ui::style::PICKER_HEIGHT`]).
 pub const STRIP_PICKER_HEIGHT: f32 = crate::ui::style::TEXT_BODY * 1.3 + STRIP_PADDING[0] * 2.0;
 
+const PATCH_SLOT_FLEX_WIDTH: Length = Length::FillPortion(2);
+
 
 /// The full game row for the Play tab's selector strip: family
 /// picker, patch + version pickers. The patch controls are always
@@ -395,22 +397,20 @@ pub fn game_row<'a>(
     // it, so its picker goes inert for the duration -- same footprint,
     // same name on it, just not something you can open. Cancelling the
     // fetch hands it back.
+    let game_width = Length::FillPortion(13);
     let game: Element<'a, Message> = match (&download, family_label(loadout, lang, scanners)) {
-        (Some(_), Some(label)) => widgets::disabled_pick_list(label).width(Length::FillPortion(3)).into(),
-        _ => family_picker(loadout, lang, scanners)
-            .width(Length::FillPortion(3))
-            .into(),
+        (Some(_), Some(label)) => widgets::disabled_pick_list(label).width(game_width).into(),
+        _ => family_picker(loadout, lang, scanners).width(game_width).into(),
     };
-    // The old patch slot, halved: the Mod and its version, then the
-    // patch and its version. A patch download stands in for the patch
-    // half only.
+    // The game and Mod groups share four fifths of the flexible width.
+    // The Mod gets more room for its name beside its fixed-width version.
     let mut rest: Vec<Element<'a, Message>> = vec![
         row![
             mod_picker(loadout, lang).width(Length::Fill),
             gap(),
             mod_version_picker(loadout, lang)
         ]
-        .width(Length::FillPortion(1))
+        .width(Length::FillPortion(3))
         .align_y(Alignment::Center)
         .into(),
         gap().into(),
@@ -421,19 +421,17 @@ pub fn game_row<'a>(
         // picker's room: versions are picked inside it.
         None => rest.push(
             row![super::patches_screen::button_in_strip(loadout, lang, patches_open)]
-                .width(Length::FillPortion(1))
+                .width(PATCH_SLOT_FLEX_WIDTH)
                 .into(),
         ),
     }
 
-    // The version beside the game it belongs to, inert with the game
-    // picker while a download runs. The two share the game picker's old
-    // slot, so the patch pickers keep their width.
+    // Keep the version beside its game. Both go inert during a download.
     let mut game_slot = row![game].spacing(0).align_y(Alignment::Center);
     if let Some(version) = game_version_picker(loadout, lang, scanners, downloading) {
         game_slot = game_slot.push(gap()).push(version);
     }
-    let mut strip = row![game_slot.width(Length::FillPortion(3)), gap()]
+    let mut strip = row![game_slot.width(Length::FillPortion(5)), gap()]
         .spacing(0)
         .align_y(Alignment::Center);
     for element in rest {
@@ -486,7 +484,7 @@ fn patch_download<'a>(
                         .length(Length::Fill)
                         .style(widgets::slim_progress_bar)
                         .into(),
-                    Length::FillPortion(1),
+                    PATCH_SLOT_FLEX_WIDTH,
                 ),
                 piece(
                     // Percent and ✕ sit as one group at the row's right
@@ -519,7 +517,7 @@ fn patch_download<'a>(
                     .size(TEXT_CAPTION)
                     .style(widgets::danger_text_style)
                     .into(),
-                Length::FillPortion(1),
+                PATCH_SLOT_FLEX_WIDTH,
             ),
             piece(
                 row![
@@ -611,7 +609,7 @@ fn game_version_picker<'a>(
             iced::Size::new(size.unwrap_or(0.0), size.unwrap_or(0.0)),
             STRIP_PADDING,
         ))
-        .width(Length::FillPortion(2))
+        .width(Length::FillPortion(12))
         .into(),
     )
 }
