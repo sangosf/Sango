@@ -115,6 +115,47 @@ fn pane<'a>(header: Element<'a, Message>, body: Element<'a, Message>) -> Element
     .into()
 }
 
+/// The strip button's open style: the pickers' opened look — their
+/// plate gradient and the 2 px primary border a strip picker shows
+/// while its menu is out — so the open screen reads as one of the
+/// strip's own controls in its open state.
+fn selected_picker_open(
+    theme: &iced::Theme,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    if matches!(status, iced::widget::button::Status::Disabled) {
+        return widgets::neutral(theme, status);
+    }
+    let p = theme.extended_palette();
+    let bg = theme.palette().background;
+    let (top, bottom) = if p.is_dark {
+        (
+            widgets::mix(bg, widgets::plate_lift(theme), 0.11),
+            widgets::mix(bg, widgets::plate_lift(theme), 0.18),
+        )
+    } else {
+        (
+            iced::Color::WHITE,
+            widgets::mix(bg, iced::Color::WHITE, 0.55),
+        )
+    };
+    iced::widget::button::Style {
+        background: Some(iced::Background::Gradient(iced::Gradient::Linear(
+            iced::gradient::Linear::new(0.0)
+                .add_stop(0.0, top)
+                .add_stop(1.0, bottom),
+        ))),
+        text_color: theme.palette().text,
+        border: iced::Border {
+            radius: widgets::tech_radius(10.0),
+            width: 2.0,
+            color: theme.palette().primary,
+        },
+        shadow: iced::Shadow::default(),
+        snap: false,
+    }
+}
+
 /// The patch slot's button on the Play tab.
 pub fn button_in_strip<'a>(loadout: &Selection, lang: &LanguageIdentifier, open: bool) -> Element<'a, Message> {
     let count = loadout.mods().iter().filter(|k| is_patch(k)).count() + loadout.patch_name().iter().count();
@@ -122,7 +163,7 @@ pub fn button_in_strip<'a>(loadout: &Selection, lang: &LanguageIdentifier, open:
     if count > 0 {
         label = format!("{label} ({count})");
     }
-    button(
+    let mut btn = button(
         row![
             Icon::ListOrdered.widget().size(TEXT_BODY),
             text(label).width(Length::Fill),
@@ -132,9 +173,16 @@ pub fn button_in_strip<'a>(loadout: &Selection, lang: &LanguageIdentifier, open:
     )
     .padding(STRIP_PADDING)
     .width(Length::Fill)
-    .style(if open { widgets::primary_button } else { widgets::neutral })
-    .on_press_maybe(loadout.game().is_some().then_some(Message::PatchesScreenToggled))
-    .into()
+    .on_press_maybe(loadout.game().is_some().then_some(Message::PatchesScreenToggled));
+    // Open: the pickers' opened look (plate + 2 px primary border),
+    // so the open screen reads as the strip's own controls do when
+    // their menu is out.
+    if open {
+        btn = btn.style(selected_picker_open);
+    } else {
+        btn = btn.style(widgets::neutral);
+    }
+    btn.into()
 }
 
 pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Option<String>) -> Element<'a, Message> {
