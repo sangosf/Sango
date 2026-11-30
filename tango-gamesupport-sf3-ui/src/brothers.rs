@@ -279,11 +279,16 @@ pub(crate) fn version_icon<'a>(cart: Option<&rom::Assets>, version: Version, tim
         .entry(icon.into_raw())
         .or_insert_with_key(|raw| image::Handle::from_rgba(w, h, raw.clone()))
         .clone();
-    image(handle)
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .filter_method(image::FilterMethod::Nearest)
-        .into()
+    // Pixel-snapped like the folder's card art: at fractional display
+    // scales the GPU can sample the quad from exactly half a pixel off,
+    // which loses the picture's last row of pixels.
+    widgets::pixel_snap(
+        image(handle)
+            .width(Length::Fixed(size))
+            .height(Length::Fixed(size))
+            .filter_method(image::FilterMethod::Nearest),
+    )
+    .into()
 }
 
 /// A profile's team logo at `times` screen pixels per logo pixel,
