@@ -36,12 +36,36 @@ pub fn play_link(code: &str) -> String {
     format!("{SCHEME}://play/{code}")
 }
 
+/// The web pages behind the links Sango copies (the spectating relay
+/// answers them): clickable anywhere, e.g. on Discord, with an embed, and
+/// they open the `sango://` link.
+pub const WEB_HOST: &str = "sango.f-00.xyz";
+
+/// The web link to watch the match with this spectate code, as the copy
+/// buttons copy it.
+pub fn web_link(code: &str) -> String {
+    format!("https://{WEB_HOST}/spectate/{code}")
+}
+
+/// The web link to fight with this link code.
+pub fn web_play_link(code: &str) -> String {
+    format!("https://{WEB_HOST}/play/{code}")
+}
+
 /// What follows the scheme of a `sango:` link (the slashes after it
-/// dropped), or the whole input when it has no scheme. `None` for another
-/// scheme.
+/// dropped), or the path of a web link on [`WEB_HOST`] (no query or
+/// fragment), or the whole input when it has no scheme. `None` for
+/// another scheme or host.
 fn after_scheme(s: &str) -> Option<&str> {
     match s.split_once(':') {
         Some((scheme, rest)) if scheme.eq_ignore_ascii_case(SCHEME) => Some(rest.trim_start_matches('/')),
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http") => {
+            let rest = rest.strip_prefix("//")?;
+            let rest = rest.split(['?', '#']).next().unwrap_or(rest);
+            let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let host = host.strip_prefix("www.").unwrap_or(host);
+            host.eq_ignore_ascii_case(WEB_HOST).then(|| path.trim_start_matches('/'))
+        }
         Some(_) => None,
         None => Some(s),
     }
@@ -75,14 +99,16 @@ pub fn play_code(s: &str) -> Option<String> {
 
 /// The spectate code in what the user pasted or the OS passed: a link
 /// (`sango://spectate/<code>`, with or without the slashes, any case of
-/// scheme, a trailing slash) or the bare code. `None` when it holds no
+/// scheme, a trailing slash; or its web form
+/// `https://sango.f-00.xyz/spectate/<code>`) or the bare code. `None` when it holds no
 /// code of the right shape (26 of a-z, 2-7).
 pub fn parse(input: &str) -> Option<String> {
     let rest = after_scheme(input.trim())?;
     spectate_code(strip_word(rest, "spectate").unwrap_or(rest))
 }
 
-/// The link code in a play link (`sango://play/<code>`). `None` when it
+/// The link code in a play link (`sango://play/<code>`, or its web form
+/// `https://sango.f-00.xyz/play/<code>`). `None` when it
 /// is no play link or holds no link code of the right shape
 /// ([`play_code`]).
 pub fn parse_play(input: &str) -> Option<String> {
@@ -408,6 +434,36 @@ mod tests {
         ] {
             assert_eq!(parse(s).as_deref(), Some(CODE), "{s}");
         }
+    }
+
+    #[test]
+    fn web_links() {
+        assert_eq!(web_link(CODE), "https://sango.f-00.xyz/spectate/abcdefghijklmnopqrstuvwxyz");
+        assert_eq!(web_play_link("brave-blue-wolf"), "https://sango.f-00.xyz/play/brave-blue-wolf");
+        for s in [
+            web_link(CODE),
+            format!("{}/", web_link(CODE)),
+            format!(" HTTPS://Sango.F-00.xyz/spectate/{} ", CODE.to_uppercase()),
+            format!("http://sango.f-00.xyz/spectate/{CODE}?utm=x#y"),
+            format!("https://www.sango.f-00.xyz/spectate/{CODE}"),
+        ] {
+            assert_eq!(parse(&s).as_deref(), Some(CODE), "{s}");
+            assert_eq!(parse_link(&s), Some(Link::Spectate(CODE.to_string())), "{s}");
+        }
+        let play = web_play_link("brave-blue-wolf");
+        assert_eq!(parse_play(&play).as_deref(), Some("brave-blue-wolf"));
+        assert_eq!(parse_link(&play), Some(Link::Play("brave-blue-wolf".to_string())));
+        assert_eq!(parse(&play), None);
+        assert_eq!(parse_play(&web_link(CODE)), None);
+        for s in [
+            format!("https://evil.example/spectate/{CODE}"),
+            format!("https://sango.f-00.xyz.evil.example/spectate/{CODE}"),
+            format!("https://evilsango.f-00.xyz/spectate/{CODE}"),
+            format!("ftp://sango.f-00.xyz/spectate/{CODE}"),
+        ] {
+            assert_eq!(parse(&s), None, "{s}");
+        }
+        assert_eq!(parse_play("https://evil.example/play/abc"), None);
     }
 
     #[test]

@@ -329,6 +329,12 @@ impl State {
             // Routed to the shared Selection at App level before this
             // dispatch is reached.
             Message::Loadout(_) => None,
+            // A play link pasted whole (`sango://play/...` or its
+            // https://sango.f-00.xyz/play/... page): its link code.
+            Message::LinkCodeChanged(s) if crate::spectate_link::parse_play(&s).is_some() => {
+                self.link_code = crate::spectate_link::parse_play(&s).unwrap_or_default();
+                None
+            }
             Message::LinkCodeChanged(s) => {
                 // Direct-TCP commands (/host, /connect) need slashes,
                 // spaces, dots, colons, brackets — pass them through.

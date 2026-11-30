@@ -322,7 +322,7 @@ impl State {
     /// A `sango://spectate/<code>` link the OS handed over: fill the
     /// field with it.
     pub fn open_link(&mut self, code: &str) {
-        self.code_input = crate::spectate_link::link(code);
+        self.code_input = crate::spectate_link::web_link(code);
     }
 
     pub fn set_list(&mut self, list: Result<Vec<ListEntry>, String>) {
@@ -544,7 +544,7 @@ impl State {
                 self.section = section;
                 None
             }
-            Message::CopyLink(code) => Some(Effect::Copy(crate::spectate_link::link(&code))),
+            Message::CopyLink(code) => Some(Effect::Copy(crate::spectate_link::web_link(&code))),
             Message::Tick => None,
             Message::HpFrame => {
                 self.step_hp();

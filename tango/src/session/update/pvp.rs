@@ -102,9 +102,10 @@ pub struct SpectateInfo {
 }
 
 impl SpectateInfo {
-    /// The link that opens Sango on this match.
+    /// The link to this match, as copied: its web page, which opens Sango
+    /// on it (and makes an embed where it is posted).
     pub fn link(&self) -> String {
-        crate::spectate_link::link(&self.code)
+        crate::spectate_link::web_link(&self.code)
     }
 }
 
