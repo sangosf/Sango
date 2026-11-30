@@ -147,8 +147,8 @@ Every other host behaves as above; the pages host answers nothing else
   `/spectate/CODE.json`, an ActivityStreams `Person` that Discord shows as
   a rich embed.
 - What it shows is decided here: only a **live, listed** match shows its
-  players' names, each one's game version and saved Noise form, its Mod
-  and Patches, and "Mega Man Star Force 3". Never anything live (no
+  players' names and saved Noise forms, its Mod and Patches (never which
+  version each plays), and "Mega Man Star Force 3". Never anything live (no
   viewer count, HP or round): embeds are cached. An unlisted match
   (either player ticked "Don't allow spectators"), an unknown code and an
   ended match all get the same generic page, "Sango match, click to

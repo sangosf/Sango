@@ -386,6 +386,9 @@ async function webPages() {
   check(!page.body.includes(evil) && !page.body.includes("<b>\"Eve"), "a name's HTML never gets into the page raw");
   check(page.body.includes("Libra") && page.body.includes("Rogue"), "the page shows both Noise forms");
   check(page.body.includes("Test Mod 1.2.0") && page.body.includes("Dimmed cards 1.0.0"), "the page shows the Mod and Patches");
+  // Which version each plays is theirs to keep: never on a page or embed.
+  const versionLeak = /Red Joker|Black Ace|\(JP\)/;
+  check(!versionLeak.test(page.body) && !versionLeak.test((await pagesGet(`/spectate/${pubCode}.json`)).body), "no game version on the page or in the embed");
   check(page.body.includes(`href="https://sango.f-00.xyz/spectate/${pubCode}.json"`), "the page links its ActivityStreams JSON");
   check(/max-age=\d+/.test(page.headers["cache-control"] ?? ""), "a short Cache-Control");
   check(!/\b(LIVE|viewers?|HP)\b/.test(page.body.replace(/<style[\s\S]*?<\/style>/, "")), "nothing live on the page");

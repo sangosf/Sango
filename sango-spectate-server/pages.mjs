@@ -7,8 +7,9 @@
 // which Discord shows as a rich embed).
 //
 // Embeds are cached by whoever fetches them, so they only say what stays
-// true for the whole match (names, versions, Noise forms, Mod and
-// Patches), never anything live. Only a listed match shows anything: an
+// true for the whole match (names, Noise forms, Mod and Patches), never
+// anything live. Never which version each player plays: that's each
+// player's own business (Sango's Spectate list doesn't show it either). Only a listed match shows anything: an
 // unlisted, unknown or ended match gets the same generic page as a code
 // that never existed, so a page can't tell them apart.
 
@@ -60,18 +61,6 @@ const cleanName = (s) => {
   return [...kept].slice(0, 32).join("") || "?";
 };
 
-/// A player's game version ("Red Joker", "Black Ace (JP)"), or null for
-/// another game. `game`/`variant` are the player's own, else the match's.
-function versionName(info, p) {
-  const game = p.game || info.game || "";
-  const variant = p.game ? (p.variant ?? 0) : Number(info.version ?? 0);
-  const name = variant === 0 ? "Red Joker" : variant === 1 ? "Black Ace" : null;
-  if (name == null) return null;
-  if (game === "sf3") return name;
-  if (game === "rnr3") return `${name} (JP)`;
-  return null;
-}
-
 /// Mod and Patches, as the Spectate tab's box shows them (`kind` as sent:
 /// the relay has no library to look packages up in).
 function modsLine(info) {
@@ -99,7 +88,6 @@ export function describeMatch(info, startedAtMs, portraitUrl) {
     const form = Number.isInteger(p.noiseForm) && p.noiseForm >= 0 && p.noiseForm < NOISE_FORMS.length ? p.noiseForm : null;
     return {
       name: cleanName(p.name),
-      version: versionName(info, p),
       noise: form == null ? null : NOISE_FORMS[form][0],
       portrait: portraitUrl(form ?? 0),
     };
@@ -134,8 +122,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
     const d = describeMatch(m.info, m.startedAtMs, portraitUrl);
     const lines = [GAME_NAME];
     for (const p of d.players) {
-      const bits = [p.version, p.noise ? `Noise: ${p.noise}` : null].filter(Boolean);
-      lines.push(bits.length ? `${p.name}: ${bits.join(", ")}` : p.name);
+      lines.push(p.noise ? `${p.name}: Noise: ${p.noise}` : p.name);
     }
     if (d.mods) lines.push(d.mods);
     // Both portraits, or none (one player's alone would read oddly).
@@ -161,8 +148,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
     if (v.kind === "spectate" && v.players) {
       content += p(esc(GAME_NAME));
       for (const pl of v.players) {
-        const codes = [pl.version, pl.noise ? `Noise: ${pl.noise}` : null].filter(Boolean).map((s) => `<code>${esc(s)}</code>`);
-        content += p(`<strong>${esc(pl.name)}</strong>${codes.length ? " " + codes.join(" ") : ""}`);
+        content += p(`<strong>${esc(pl.name)}</strong>${pl.noise ? ` <code>Noise: ${esc(pl.noise)}</code>` : ""}`);
       }
       const mods = v.lines.slice(3);
       if (mods.length) content += p(esc(mods.join(" ")));
@@ -202,7 +188,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
         ? `<div class="players">${v.players
             .map(
               (p, i) =>
-                `<div class="player">${v.images[i] ? `<img src="${esc(v.images[i])}" width="80" height="96" alt="">` : ""}<b>${esc(p.name)}</b>${[p.version, p.noise]
+                `<div class="player">${v.images[i] ? `<img src="${esc(v.images[i])}" width="80" height="96" alt="">` : ""}<b>${esc(p.name)}</b>${[p.noise]
                   .filter(Boolean)
                   .map((s) => `<span>${esc(s)}</span>`)
                   .join("")}</div>`,
