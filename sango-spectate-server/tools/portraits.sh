@@ -1,7 +1,8 @@
 #!/bin/sh
-# Makes the link pages' Noise portraits from your own SF3 ROMs: every
-# Noise form's portrait (the Spectate tab's match-box art) as a PNG in
-# ../portraits, which git ignores. Capcom's art never goes in a repo or
+# Makes the link pages' art from your own SF3 ROMs into ../portraits,
+# which git ignores: every Noise form's portrait (the Spectate tab's
+# match-box art) as a PNG, and banner-parts.json, the pieces the embed's
+# banner is put together from (portraits, HP box cells, VS). Capcom's art never goes in a repo or
 # in sango.exe; it is copied to the server with
 #
 #   sh deploy/deploy.sh --portraits root@<relay-host> -i ~/.ssh/<key>
