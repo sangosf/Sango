@@ -17,6 +17,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
+import { inflateSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
@@ -352,16 +353,60 @@ async function refusedReason(send, ip, path = "/spectate/watch") {
   return m?.refused?.reason ?? m?.which ?? null;
 }
 
+/// The banner's parts, fake: every portrait one colour (by form), the HP
+/// box's cells each a colour that says which cell it is, VS green.
+const fakeColour = (form) => `${form * 20},10,200,255`;
+function fakeBannerParts() {
+  const solid = (w, h, rgba) => ({ w, h, rgba: Buffer.alloc(w * h * 4, Buffer.from(rgba)).toString("hex") });
+  return {
+    portraits: Array.from({ length: 12 }, (_, f) => solid(40, 48, [f * 20, 10, 200, 255])),
+    hp: {
+      left: solid(8, 16, [200, 0, 0, 255]),
+      right: solid(8, 16, [201, 0, 0, 255]),
+      blank: solid(8, 16, [0, 0, 90, 255]),
+      digits: Array.from({ length: 10 }, (_, d) => solid(8, 16, [0, d, 0, 255])),
+      shadow: [0, 1, 2].map((i) => solid(8, 2, [9, 9, i, 255])),
+    },
+    vs: solid(48, 17, [0, 200, 0, 255]),
+  };
+}
+
+/// A PNG as the relay writes it (8-bit RGBA, filter 0) back to pixels.
+function decodePng(buf) {
+  if (!buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return null;
+  let at = 8;
+  let w = 0;
+  let h = 0;
+  const idat = [];
+  while (at < buf.length) {
+    const len = buf.readUInt32BE(at);
+    const type = buf.toString("ascii", at + 4, at + 8);
+    const data = buf.subarray(at + 8, at + 8 + len);
+    if (type === "IHDR") [w, h] = [data.readUInt32BE(0), data.readUInt32BE(4)];
+    if (type === "IDAT") idat.push(data);
+    at += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const px = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    if (raw[y * (w * 4 + 1)] !== 0) return null;
+    raw.copy(px, y * w * 4, y * (w * 4 + 1) + 1, (y + 1) * (w * 4 + 1));
+  }
+  return { w, h, px };
+}
+
 /// GET `path` on the pages host (https://sango.f-00.xyz behind the
 /// tunnel; here the relay itself with that Host header).
 function pagesGet(path, method = "GET") {
   return new Promise((resolve, reject) => {
     const [host, port] = BASE.split(":");
     const req = httpRequest({ host, port, path, method, headers: { Host: "sango.f-00.xyz" } }, (res) => {
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", (d) => (body += d));
-      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body }));
+      const parts = [];
+      res.on("data", (d) => parts.push(d));
+      res.on("end", () => {
+        const raw = Buffer.concat(parts);
+        resolve({ status: res.statusCode, headers: res.headers, body: raw.toString("utf8"), raw });
+      });
     });
     req.on("error", reject);
     req.end();
@@ -402,28 +447,51 @@ async function webPages() {
   check(doc?.type === "Person" && doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "the embed JSON is a Person with the page's url");
   check(doc?.content?.includes("&lt;b&gt;") && !doc?.content?.includes(evil), "the embed's content escapes the name");
 
-  // Portraits: both players' as attachments, P1's as og:image.
-  const P = "https://sango.f-00.xyz/portraits/";
-  check(
-    JSON.stringify(doc?.attachment?.map((a) => a.url)) === JSON.stringify([`${P}libra.png`, `${P}rogue.png`]) &&
-      doc.attachment.every((a) => a.mediaType === "image/png" && a.width === 80 && a.height === 96),
-    "the embed attaches both players' portraits",
-  );
-  check(page.body.includes(`<meta property="og:image" content="${P}libra.png">`), "og:image is P1's portrait");
+  // Without the art on the server: a text-only embed.
+  check(doc?.attachment?.length === 0 && !page.body.includes("og:image"), "no banner art: text only");
   const png = await pagesGet("/portraits/libra.png");
   check(png.status === 200 && png.headers["content-type"] === "image/png", "a portrait is served as image/png");
   for (const bad of ["/portraits/nothing.png", "/portraits/..%2Fserver.mjs", "/portraits/corvus.png"]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
-  // A portrait missing on the server: a text-only embed.
-  const half = new Host("10.7.0.3");
-  const halfCode = newCode();
-  await half.start({ code: halfCode, noiseForms: [1, 2] });
-  const halfDoc = JSON.parse((await pagesGet(`/spectate/${halfCode}.json`)).body);
-  const halfPage = await pagesGet(`/spectate/${halfCode}`);
-  check(halfDoc.attachment.length === 0 && !halfPage.body.includes("og:image") && halfPage.body.includes("Corvus"), "a portrait missing: text only");
-  half.send({ end: { completed: true } });
-  await half.drain(3000);
+
+  // The banner: once the art is there (read again when it changes), one
+  // 400x108 picture with both portraits, each player's max HP and VS.
+  writeFileSync(join(portraitsDir, "banner-parts.json"), JSON.stringify(fakeBannerParts()));
+  pub.send({ live: { players: [{ hp: 1111, maxHp: 1500, noiseBand: 0 }, { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 } });
+  await sleep(300);
+  const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png`;
+  const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
+  check(
+    bdoc.attachment.length === 1 &&
+      bdoc.attachment[0].url === B &&
+      bdoc.attachment[0].mediaType === "image/png" &&
+      bdoc.attachment[0].width === 400 &&
+      bdoc.attachment[0].height === 108,
+    "the embed attaches one 400x108 banner (forms 1 and 11, max HP 1500 and 2000)",
+  );
+  const bpage = await pagesGet(`/spectate/${pubCode}`);
+  check(bpage.body.includes(`<meta property="og:image" content="${B}">`) && bpage.body.includes('content="400"'), "og:image is the banner");
+  check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "the HP now never shows (only max HP, in the banner)");
+  const banner = await pagesGet("/banner/1-11-1500-2000.png");
+  const decoded = banner.status === 200 ? decodePng(banner.raw) : null;
+  check(banner.headers["content-type"] === "image/png" && decoded?.w === 400 && decoded?.h === 108, "the banner is a 400x108 PNG");
+  if (decoded) {
+    const at = (x, y) => [...decoded.px.subarray((y * 400 + x) * 4, (y * 400 + x) * 4 + 4)].join(",");
+    check(at(0, 6) === fakeColour(1) && at(79, 101) === fakeColour(1) && at(0, 5) === "0,0,0,0", "P1's portrait at (0, 3), 2x");
+    check(at(320, 6) === fakeColour(11) && at(399, 101) === fakeColour(11), "P2's portrait at (160, 3), 2x");
+    check(at(90, 6) === "200,0,0,255" && at(214, 6) === "200,0,0,255" && at(89, 6) === "0,0,0,0", "the HP boxes at (45, 3) and (107, 3), 2x");
+    // 1500: the left cap, then the digits 1, 5, 0, 0, then the right cap.
+    check(at(106, 6) === "0,1,0,255" && at(122, 6) === "0,5,0,255" && at(138, 6) === "0,0,0,255" && at(170, 6) === "201,0,0,255", "the HP number in the box's cells");
+    check(at(152, 52) === "0,200,0,255" && at(152, 51) === "0,0,0,0", "VS at (76, 26), 2x");
+  }
+  const small = decodePng((await pagesGet("/banner/0-0-640-x.png")).raw);
+  const px = (d, x, y) => [...d.px.subarray((y * 400 + x) * 4, (y * 400 + x) * 4 + 4)].join(",");
+  check(small && px(small, 106, 6) === "0,0,90,255" && px(small, 122, 6) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
+  check(small && [106, 122, 138, 154].every((x) => px(small, x + 124, 6) === "0,0,90,255"), "no HP known: an empty box (blank cells)");
+  for (const bad of ["/banner/12-0-1-1.png", "/banner/0-0-10000-1.png", "/banner/a-0-1-1.png", "/banner/0-0-1-1.PNG", "/banner/0-0-1.png", "/banner/0-0--1-1.png"]) {
+    check((await pagesGet(bad)).status === 404, `${bad}: not found`);
+  }
 
   for (const [what, code] of [
     ["an unlisted match", hidCode],
@@ -434,7 +502,7 @@ async function webPages() {
     check(p.status === 200 && p.body.includes(GENERIC) && p.body.includes(`sango://spectate/${code}`), `${what}: the generic page, still opening the link`);
     const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
-    check(!p.body.includes("og:image") && !p.body.includes("/portraits/") && JSON.parse(j.body).attachment.length === 0, `${what}: no portraits`);
+    check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).attachment.length === 0, `${what}: no banner or portraits`);
     const norm = (body, c) => body.replaceAll(c, "CODE").replace(/nonce="[^"]*"/g, "");
     const other = newCode();
     check(norm(p.body, code) === norm((await pagesGet(`/spectate/${other}`)).body, other), `${what}: the same page as any unknown code`);

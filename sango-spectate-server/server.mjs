@@ -960,7 +960,10 @@ function liveList() {
 /// runs. Anything else reads as an unknown code.
 function publicMatch(code) {
   const r = rooms.get(code);
-  return r != null && r.listed ? { info: r.info, startedAtMs: r.startedAt } : null;
+  if (r == null || !r.listed) return null;
+  // The banner's HP boxes: each player's max HP (their save's, the same
+  // all match long), never the HP now; unknown until the first update.
+  return { info: r.info, startedAtMs: r.startedAt, maxHps: [0, 1].map((i) => r.live?.[i]?.maxHp || null) };
 }
 
 // The pages behind https://sango.f-00.xyz links (pages.mjs): the same

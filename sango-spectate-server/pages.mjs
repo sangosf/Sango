@@ -16,6 +16,7 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { BANNER_H, BANNER_W, SCALE, makeBanners } from "./banner.mjs";
 
 /// Match codes (as server.mjs): 26 characters of lowercase base32.
 const MATCH_ID_RE = /^[a-z2-7]{26}$/;
@@ -40,8 +41,8 @@ export const NOISE_FORMS = [
   ["Rogue", "rogue"],
 ];
 const PORTRAIT_FILES = new Set(NOISE_FORMS.map(([, f]) => `${f}.png`));
-/// The portraits as the script writes them: the game's 40x48 at 2x.
-const PORTRAIT_SIZE = { width: 80, height: 96 };
+/// The embed's banner (banner.mjs): 400x108.
+const BANNER_SIZE = { width: BANNER_W * SCALE, height: BANNER_H * SCALE };
 
 const GAME_NAME = "Mega Man Star Force 3";
 const GENERIC_SPECTATE = "Sango match, click to watch";
@@ -82,14 +83,14 @@ function modsLine(info) {
 }
 
 /// Everything a public match's page and embed show, from its MatchInfo.
-export function describeMatch(info, startedAtMs, portraitUrl) {
+export function describeMatch(info, startedAtMs) {
   const players = [0, 1].map((i) => {
     const p = info.players?.[i] ?? {};
     const form = Number.isInteger(p.noiseForm) && p.noiseForm >= 0 && p.noiseForm < NOISE_FORMS.length ? p.noiseForm : null;
     return {
       name: cleanName(p.name),
       noise: form == null ? null : NOISE_FORMS[form][0],
-      portrait: portraitUrl(form ?? 0),
+      form,
     };
   });
   return {
@@ -101,15 +102,21 @@ export function describeMatch(info, startedAtMs, portraitUrl) {
 }
 
 /// The request handler for the pages host. `lookup(code)` gives a match's
-/// `{info, startedAtMs}` only when it is live and listed, else null (the
-/// relay decides what is public). `portraitsDir` holds the Noise portraits
-/// (never in the repo: made from the user's own ROM); `iconPath` Sango's
-/// own icon.
+/// `{info, startedAtMs, maxHps}` only when it is live and listed, else null
+/// (the relay decides what is public). `portraitsDir` holds the game art
+/// (never in the repo: made from the user's own ROM): the Noise portraits
+/// and the banner's parts; `iconPath` Sango's own icon.
 export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
-  const portraitUrl = (form) => {
-    const file = `${NOISE_FORMS[form][1]}.png`;
-    return existsSync(join(portraitsDir, file)) ? `${baseUrl}/portraits/${file}` : null;
+  const banners = makeBanners(join(portraitsDir, "banner-parts.json"));
+  /// The banner's address: everything it shows is in it (Discord fetches
+  /// images later, maybe after the match ended), so it never looks a
+  /// match up. Each HP box shows its player's max HP (the save's, the
+  /// same all match long); none known yet: an empty box.
+  const bannerUrl = (forms, hps) => {
+    if (!banners.available()) return null;
+    const hp = (h) => (Number.isInteger(h) && h > 0 ? String(Math.min(h, 9999)) : "x");
+    return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
 
@@ -119,14 +126,18 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
     const pageUrl = `${baseUrl}/spectate/${code}`;
     const base = { kind: "spectate", code, pageUrl, appLink: `sango://spectate/${code}` };
     if (m == null) return { ...base, title: GENERIC_SPECTATE, lines: [], images: [], published: new Date().toISOString() };
-    const d = describeMatch(m.info, m.startedAtMs, portraitUrl);
+    const d = describeMatch(m.info, m.startedAtMs);
     const lines = [GAME_NAME];
     for (const p of d.players) {
       lines.push(p.noise ? `${p.name}: Noise: ${p.noise}` : p.name);
     }
     if (d.mods) lines.push(d.mods);
-    // Both portraits, or none (one player's alone would read oddly).
-    const images = d.players.every((p) => p.portrait) ? d.players.map((p) => p.portrait) : [];
+    // One banner (both portraits, HP boxes, VS); without the art, none.
+    const banner = bannerUrl(
+      d.players.map((p) => p.form ?? 0),
+      [0, 1].map((i) => m.maxHps?.[i]),
+    );
+    const images = banner ? [banner] : [];
     return { ...base, title: d.title, players: d.players, lines, images, published: d.startedAt };
   }
   function playView(code) {
@@ -165,7 +176,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
       preferredUsername: "",
       url: v.pageUrl,
       content,
-      attachment: v.images.map((url) => ({ type: "Document", mediaType: "image/png", url, ...PORTRAIT_SIZE })),
+      attachment: v.images.map((url) => ({ type: "Document", mediaType: "image/png", url, ...BANNER_SIZE })),
     };
     if (iconUrl) doc.icon = { type: "Image", mediaType: "image/png", url: iconUrl };
     return JSON.stringify(doc);
@@ -181,14 +192,14 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
       ["og:type", "website"],
     ];
     if (description) og.push(["og:description", description]);
-    if (v.images[0]) og.push(["og:image", v.images[0]], ["og:image:width", PORTRAIT_SIZE.width], ["og:image:height", PORTRAIT_SIZE.height]);
+    if (v.images[0]) og.push(["og:image", v.images[0]], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
     const meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     const players =
       v.kind === "spectate" && v.players
-        ? `<div class="players">${v.players
+        ? `${v.images[0] ? `<img class="banner" src="${esc(v.images[0])}" width="${BANNER_SIZE.width}" height="${BANNER_SIZE.height}" alt="">` : ""}<div class="players">${v.players
             .map(
-              (p, i) =>
-                `<div class="player">${v.images[i] ? `<img src="${esc(v.images[i])}" width="80" height="96" alt="">` : ""}<b>${esc(p.name)}</b>${[p.noise]
+              (p) =>
+                `<div class="player"><b>${esc(p.name)}</b>${[p.noise]
                   .filter(Boolean)
                   .map((s) => `<span>${esc(s)}</span>`)
                   .join("")}</div>`,
@@ -215,7 +226,7 @@ h1{font-size:22px;margin:0 0 6px}
 .sub{color:#9aa3bd;margin:0 0 18px;font-size:14px}
 .players{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 18px}
 .player{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:110px}
-.player img{image-rendering:pixelated;margin-bottom:4px}
+.banner{display:block;max-width:100%;height:auto;margin:0 auto 12px;image-rendering:pixelated}
 .player span{color:#9aa3bd;font-size:13px}
 .vs{font-weight:700;color:${THEME}}
 a.open{display:block;padding:14px;border-radius:10px;background:${THEME};color:#1a1a1a;font-weight:700;font-size:18px;text-decoration:none}
@@ -294,6 +305,22 @@ location.href=document.getElementById("open").href;
     }
     if (path === "/icon.png") {
       if (!sendFile(res, head, iconPath, "image/png")) notFound(res, head);
+      return;
+    }
+    // /banner/F1-F2-HP1-HP2.png: forms 0-11, HP 1-9999 or x (an empty box).
+    const b = /^\/banner\/(\d{1,2})-(\d{1,2})-(\d{1,4}|x)-(\d{1,4}|x)\.png$/.exec(path);
+    if (b) {
+      const hp = (s) => (s === "x" ? null : Number(s));
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])]);
+      if (png == null) return notFound(res, head);
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": png.length,
+        // The same address is always the same picture.
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(head ? undefined : png);
       return;
     }
     const portrait = /^\/portraits\/([a-z]+\.png)$/.exec(path);
