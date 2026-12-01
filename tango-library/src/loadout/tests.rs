@@ -295,6 +295,94 @@ fn a_persisted_selection_restores_once_scanned() {
     assert_eq!(picked.save(), Some(Path::new("/saves/g.sav")));
 }
 
+#[cfg(feature = "gamesupport-sf3")]
+#[test]
+fn region_switch_keeps_sf3_save_and_edition() {
+    use crate::storage::{Entry, Listing};
+    use tango_gamesupport_sf3::dataview::save::{convert_version, copy_file, Version};
+
+    let us_red = game::find_by_family_and_variant("sf3", 0).unwrap();
+    let red = us_red.save_templates.unwrap()[0].1.to_sram_dump();
+    let red = copy_file(&red, 0, &red, 1).unwrap();
+    let black = convert_version(&red, Version::BlackAce).unwrap();
+    let bytes = [red, black];
+    let releases = [
+        ("sf3", 0, b"CRRE", 0),
+        ("sf3", 1, b"CRBE", 0),
+        ("rnr3", 0, b"CRRJ", 1),
+        ("rnr3", 1, b"CRBJ", 1),
+    ];
+    let catalog = Catalog::new();
+    catalog.roms.rescan(|| {
+        Some(
+            releases.iter().map(|&(family, edition, code, rev)| {
+                let game = game::find_by_family_and_variant(family, edition).unwrap();
+                assert_eq!(game.rom_code_and_revision(), (code, rev));
+                (game, code.to_vec())
+            }).collect(),
+        )
+    });
+
+    let mut config = Config::with_data_path("/library".into());
+    let files = Memory::default();
+    let saves_path = config.saves_path();
+    let selected = [saves_path.join("red.sav"), saves_path.join("black.sav")];
+    let other = [saves_path.join("red-other.sav"), saves_path.join("black-other.sav")];
+    let mut listing = Vec::new();
+    for (i, dump) in bytes.iter().enumerate() {
+        for path in [&selected[i], &other[i]] {
+            files.write(path, dump).unwrap();
+            listing.push(Entry { path: path.clone(), len: dump.len() as u64, modified: None });
+        }
+    }
+    catalog.saves.rescan(|| Some(crate::save::scan_saves(&files, &Listing::new(listing))));
+
+    for (i, path) in selected.iter().enumerate() {
+        let edition = i as u8;
+        let rel = config.data_relative_string(path).unwrap();
+        let family_memory = config.data_relative_string(&selected[1 - i]).unwrap();
+        let edition_memory = config.data_relative_string(&other[i]).unwrap();
+        config.save_file_per_save.insert(rel.clone(), 1);
+        let mut selection = Selection::default();
+        selection.pick_save(game::find_by_family_and_variant("sf3", edition).unwrap(), path.clone(), &catalog, &config);
+        for family in ["rnr3", "sf3"] {
+            config.last_save_per_family.insert(family.into(), family_memory.clone());
+            config.last_save_per_version.insert(Config::version_key(family, edition), edition_memory.clone());
+
+            selection.pick_family(family, &catalog, &config);
+            assert_eq!(selection.save(), Some(path.as_path()));
+            let game = selection.game().unwrap();
+            assert_eq!(game.family_and_variant(), (family, edition));
+            let expected_code = releases.iter().find(|r| (r.0, r.1) == (family, edition)).unwrap().2;
+            let loaded_rom = rom::load(&files, &catalog.roms, &config.patches_path(), game, None, &[]).unwrap();
+            assert_eq!(loaded_rom.as_slice(), expected_code);
+            selection.persist(&mut config);
+            let picked_file = usize::from(config.save_file_per_save[&rel]);
+            let mut scanned = catalog.saves.read()[&game].iter().find(|s| s.path == *path).unwrap().save.clone_box();
+            assert!(scanned.select_file(picked_file));
+            assert_eq!(scanned.selected_file(), 1);
+            assert_eq!(files.read(path).unwrap(), bytes[i]);
+        }
+    }
+}
+
+#[cfg(feature = "gamesupport-sf3")]
+#[test]
+fn region_switch_with_missing_counterpart_uses_the_installed_rom() {
+    let us_red = game::find_by_family_and_variant("sf3", 0).unwrap();
+    let jp_black = game::find_by_family_and_variant("rnr3", 1).unwrap();
+    let catalog = Catalog::new();
+    catalog.roms.rescan(|| Some([(us_red, vec![]), (jp_black, vec![])].into()));
+    rescan_saves(&catalog, &[(us_red, "/saves/red.sav"), (jp_black, "/saves/black.sav")]);
+    let config = Config::with_data_path("/".into());
+    let mut selection = Selection::default();
+    selection.pick_save(us_red, "/saves/red.sav".into(), &catalog, &config);
+
+    selection.pick_family("rnr3", &catalog, &config);
+    assert_eq!(selection.save(), Some(Path::new("/saves/black.sav")));
+    assert_eq!(selection.game(), Some(jp_black));
+}
+
 #[test]
 fn committed_snapshot_takes_precedence_and_validation_is_headless() {
     let files = Memory::default();

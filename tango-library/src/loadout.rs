@@ -243,31 +243,42 @@ impl Selection {
         }
     }
 
-    /// Switch families, landing on the family's remembered (or first
-    /// available) save, which also fixes the concrete game.
+    /// Switch families. SF3 and RnR3 share saves by edition, so prefer the
+    /// same edition's ROM and current save when they are in the catalog.
+    /// Other picks land on the family's remembered or first available save.
     pub fn pick_family(&mut self, family: &'static str, catalog: &Catalog, config: &Config) {
+        let counterpart = self.game.and_then(|current| {
+            let (from, edition) = current.family_and_variant();
+            match (from, family) {
+                ("sf3", "rnr3") | ("rnr3", "sf3") => game::find_by_family_and_variant(family, edition),
+                _ => None,
+            }
+        });
         self.family = Some(family);
-        match resolve_family_save(config, catalog, family) {
-            Some((game, path)) => {
-                self.game = Some(game);
-                self.save = Some(path);
-            }
-            None => {
-                // No save anywhere: still land on a version whose ROM is
-                // here (the last one used, else the first), so the version
-                // picker has one picked and New save knows what to make.
-                let roms = catalog.roms.read();
-                let last = config
-                    .last_game
-                    .as_ref()
-                    .and_then(|(f, v)| game::find_by_family_and_variant(f, *v))
-                    .filter(|g| g.family_and_variant().0 == family);
-                self.game = last
-                    .into_iter()
-                    .chain(game::games_in_family(family))
-                    .find(|g| roms.contains_key(g));
-                self.save = None;
-            }
+        if let Some(game) = counterpart.filter(|game| catalog.roms.read().contains_key(game)) {
+            self.game = Some(game);
+            self.save = self
+                .save
+                .take()
+                .filter(|path| has_save(catalog, game, path))
+                .or_else(|| remembered_save_for_game(config, catalog, game));
+        } else if let Some((game, path)) = resolve_family_save(config, catalog, family) {
+            self.game = Some(game);
+            self.save = Some(path);
+        } else {
+            // With no save available, the version picker and New save still
+            // need a version whose ROM is present.
+            let roms = catalog.roms.read();
+            let last = config
+                .last_game
+                .as_ref()
+                .and_then(|(f, v)| game::find_by_family_and_variant(f, *v))
+                .filter(|g| g.family_and_variant().0 == family);
+            self.game = last
+                .into_iter()
+                .chain(game::games_in_family(family))
+                .find(|g| roms.contains_key(g));
+            self.save = None;
         }
         // A family switch resets the overlay baseline; the landed save's
         // own patch memory then has the last word.
