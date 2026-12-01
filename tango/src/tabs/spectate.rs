@@ -559,6 +559,15 @@ impl State {
     /// This player's spectator settings: the tab's Spectator Settings,
     /// and the same in a match (the session's Spectator Settings button).
     pub fn settings_view<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
+        container(Self::settings_body(lang, config))
+            .padding(style::PANE_PADDING)
+            .width(Fill)
+            .style(widgets::pane)
+            .into()
+    }
+
+    /// Settings content that can scroll inside a stationary pane.
+    pub fn settings_body<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
         let note = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
         // --- this player's settings ---
         let preset_label = |p: SpectatorPreset| match p {
@@ -762,12 +771,7 @@ impl State {
                 note(t!(lang, "spectate-camera-tip")).into(),
             ],
         ));
-        let settings_body = page.spacing(24);
-        let settings = container(settings_body)
-            .padding(style::PANE_PADDING)
-            .width(Fill)
-            .style(widgets::pane);
-        settings.into()
+        page.spacing(24).into()
     }
 
     pub fn view<'a>(&'a self, lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {

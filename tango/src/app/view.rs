@@ -233,12 +233,25 @@ impl App {
             // tab's, as the settings modal shows Settings.
             let composed: Element<'_, Message> = if self.session.spectator_settings.visible(now) {
                 let progress = self.session.spectator_settings.progress(now);
-                let body = iced::widget::scrollable(
-                    iced::widget::container(tabs::spectate::State::settings_view(lang, &self.config).map(Message::Spectate))
-                        .padding(crate::ui::style::PANE_GAP),
+                let settings = iced::widget::container(
+                    tabs::spectate::State::settings_body(lang, &self.config).map(Message::Spectate),
                 )
-                .style(widgets::chunky_scrollable)
-                .height(Fill);
+                .padding(crate::ui::style::PANE_PADDING)
+                .width(Fill);
+                let pane = iced::widget::container(
+                    iced::widget::scrollable(settings)
+                        .style(widgets::chunky_scrollable)
+                        .width(Fill)
+                        .height(Fill),
+                )
+                .width(Fill)
+                .height(Fill)
+                .clip(true)
+                .style(widgets::pane);
+                let body = iced::widget::container(pane)
+                    .padding(crate::ui::style::PANE_GAP)
+                    .width(Fill)
+                    .height(Fill);
                 let close_btn = widgets::icon_button_styled(
                     lucide_icons::Icon::X,
                     t!(lang, "playback-close"),
