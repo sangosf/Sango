@@ -68,7 +68,7 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
         .collect();
     let opengl = r.renderer != config::DsRenderer3d::Software;
     let mut rows = vec![option_row::<Message>(
-        t!(lang, "settings-ds-renderer"),
+        t!(lang, "settings-ds-renderer-graphics"),
         pick(r, r.renderer, renderers, |r, v| r.renderer = v),
     )];
     if opengl {
@@ -78,8 +78,9 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
                     .widget()
                     .size(TEXT_BODY)
                     .style(widgets::danger_text_style),
-                text(t!(lang, "settings-ds-renderer-experimental"))
+                text(t!(lang, "settings-ds-renderer-latency-warning"))
                     .size(TEXT_BODY)
+                    .width(Fill)
                     .style(widgets::danger_text_style),
             ]
             .spacing(8)
