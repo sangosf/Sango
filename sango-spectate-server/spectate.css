@@ -229,6 +229,7 @@ a.spectate-tab {
 .matchup:not(:has(.players)) {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 8px;
 }
@@ -598,14 +599,18 @@ a.spectate-tab {
   color: var(--text);
 }
 
+.matchup .copy-code {
+  width: 51px;
+  min-height: 36.125px;
+  font-size: var(--body-size);
+}
+
 .matchup:has(.players) .copy-code {
   grid-area: copy;
   justify-self: end;
-  width: 51px;
-  min-height: 36.125px;
 }
 
-.matchup:has(.players) #copy-label {
+#copy-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -689,7 +694,7 @@ a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
     padding-inline: 12px;
   }
 
-  .matchup:has(.players) .open, .matchup:has(.players) .copy-code {
+  .matchup:has(.players) .open, .matchup .copy-code {
     min-height: var(--control-height);
   }
 
