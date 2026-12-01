@@ -706,6 +706,13 @@ impl State {
             Action::SaveEdit if loaded.is_some_and(loaded_save_has_build_issue) => iced::Task::none(),
             Action::SaveEdit | Action::CancelEdit => {
                 self.editing = None;
+                // Follow the equipped player folder. On Brother Folders,
+                // the player's pick is parked while the Brother's is shown.
+                if self.active_tab == Some(Tab::BrotherFolders) {
+                    self.parked_folder = None;
+                } else {
+                    self.folder = None;
+                }
                 // Returning read-only body rises in (mirroring
                 // `enter_edit`) while Save / Cancel slide back out.
                 let now = iced::time::Instant::now();
@@ -1062,6 +1069,38 @@ impl State {
             Action::FieldBlurred(_, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             Action::TypeField(_, _, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_edit_exit_restores_equipped_folder_selection() {
+        for action in [Action::SaveEdit, Action::CancelEdit] {
+            for tab in [Tab::Folder, Tab::BrotherFolders] {
+                let mut state = State::new();
+                let _ = state.fold(&Action::SelectTab(Tab::Folder), None);
+                let _ = state.fold(&Action::ShowFolder(2), None);
+                let _ = state.fold(&Action::SelectTab(Tab::BrotherFolders), None);
+                let brother_folder = FIRST_BROTHER_FOLDER + 1;
+                let _ = state.fold(&Action::ShowFolder(brother_folder), None);
+                let _ = state.fold(&Action::SelectTab(tab), None);
+
+                let _ = state.fold(&action, None);
+                if matches!(action, Action::CancelEdit) {
+                    let mut reloaded = State::new();
+                    reloaded.carry_position_from(&state);
+                    state = reloaded;
+                }
+
+                let _ = state.fold(&Action::SelectTab(Tab::Folder), None);
+                assert_eq!(state.folder, None, "{action:?} from {tab:?}");
+                let _ = state.fold(&Action::SelectTab(Tab::BrotherFolders), None);
+                assert_eq!(state.folder, Some(brother_folder), "{action:?} from {tab:?}");
+            }
         }
     }
 }
