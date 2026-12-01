@@ -279,7 +279,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       ? `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>
 <div class="matchup"${ended ? ' data-state="ended"' : ""}><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>
 ${open}
-<button id="copy" class="copy-code" type="button" data-tip="Copy code" data-tip-position="bottom"${ended ? " disabled" : ""}>${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
+<button id="copy" class="copy-code" type="button" data-tip="Copy the spectate link" data-tip-position="bottom"${ended ? " disabled" : ""}>${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
 <div class="code"><canvas id="code-plate" aria-hidden="true" hidden></canvas><input id="code" type="text" readonly aria-label="Spectate link" value="${esc(v.appLink)}" data-code="${esc(v.code)}"></div>`
       : `<p class="sub">${GAME_NAME}</p>\n\n${open}\n<div class="code">${code}<button id="copy" type="button">Copy code</button></div>`;
     const html = `<!doctype html>

@@ -369,6 +369,8 @@ forcedColors.addEventListener("change", paintOpenPlate);
 
 const copyButton = document.getElementById("copy");
 const copyLabel = document.getElementById("copy-label");
+const COPY_CONTROL = "#copy, [data-copy-link]";
+const copyRequests = new WeakMap();
 const tooltip = document.getElementById("match-tooltip");
 const tipText = tooltip.firstElementChild;
 // Iced positions the bubble using its 4-unit gap and 5-unit overlay padding.
@@ -401,11 +403,21 @@ function showTooltip(anchor) {
   placeTooltip();
 }
 
+function resetCopyFeedback(button) {
+  if (!button || !copyRequests.delete(button)) return;
+  button.dataset.tip = "Copy the spectate link";
+  if (button === copyButton) copyLabel.textContent = "Copy code";
+  if (tipAnchor === button) showTooltip(button);
+}
+
 document.addEventListener("pointerover", (event) => {
   const anchor = event.target.closest("[data-tip]");
   if (anchor && event.pointerType !== "touch") showTooltip(anchor);
 });
 document.addEventListener("pointerout", (event) => {
+  const copy = event.target.closest(COPY_CONTROL);
+  if (copy && event.pointerType === "touch") return;
+  if (copy && !copy.contains(event.relatedTarget)) resetCopyFeedback(copy);
   if (tipAnchor?.contains(event.target) && !tipAnchor.contains(event.relatedTarget) && !tipAnchor.matches(":focus-visible")) {
     showTooltip(null);
   }
@@ -415,46 +427,62 @@ document.addEventListener("focusin", (event) => {
   if (!restoringFocus && anchor?.matches(":focus-visible")) showTooltip(anchor);
 });
 document.addEventListener("focusout", (event) => {
-  if (tipAnchor === event.target && !tipAnchor.matches(":hover")) showTooltip(null);
+  if (!event.target.matches(":hover")) {
+    resetCopyFeedback(event.target);
+    if (tipAnchor === event.target) showTooltip(null);
+  }
 });
 document.addEventListener("pointerup", (event) => {
   if (event.pointerType !== "touch") return;
   const anchor = event.target.closest("[data-tip]");
-  if (!anchor?.matches(".copy-code")) showTooltip(tipAnchor === anchor ? null : anchor);
+  if (!anchor?.matches(".copy-code")) {
+    resetCopyFeedback(tipAnchor);
+    showTooltip(tipAnchor === anchor ? null : anchor);
+  }
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") showTooltip(null);
+  if (event.key === "Escape") {
+    resetCopyFeedback(tipAnchor);
+    showTooltip(null);
+  }
 });
 window.addEventListener("resize", placeTooltip);
 window.addEventListener("scroll", placeTooltip, { passive: true });
 
-let copyTimer;
-if (copyButton) copyButton.onclick = async () => {
-  await navigator.clipboard.writeText(codeInput.dataset.code);
-  clearTimeout(copyTimer);
-  copyButton.dataset.tip = "Copied!";
-  copyLabel.textContent = "Copied!";
-  showTooltip(copyButton);
-  copyTimer = setTimeout(() => {
-    copyButton.dataset.tip = "Copy code";
-    copyLabel.textContent = "Copy code";
-    if (tipAnchor === copyButton) showTooltip(copyButton.matches(":hover, :focus-visible") ? copyButton : null);
-  }, 1500);
-};
+async function copyWithFeedback(button, text) {
+  const request = { button };
+  copyRequests.set(button, request);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    if (copyRequests.get(request.button) === request) resetCopyFeedback(request.button);
+    return;
+  }
+  const target = request.button;
+  if (copyRequests.get(target) !== request || !target.isConnected || target.disabled) return;
+  target.dataset.tip = "Copied!";
+  if (target === copyButton) copyLabel.textContent = "Copied!";
+  showTooltip(target);
+}
 
-const listCopyTimers = new WeakMap();
-matchList?.addEventListener("click", async (event) => {
+if (copyButton) copyButton.onclick = () => copyWithFeedback(copyButton, codeInput.dataset.code);
+
+matchList?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-copy-link]");
-  if (!button) return;
-  await navigator.clipboard.writeText(button.dataset.copyLink);
-  clearTimeout(listCopyTimers.get(button));
-  button.dataset.tip = "Copied!";
-  showTooltip(button);
-  listCopyTimers.set(button, setTimeout(() => {
-    button.dataset.tip = "Copy the spectate link";
-    if (tipAnchor === button) showTooltip(button.matches(":hover, :focus-visible") ? button : null);
-  }, 1500));
+  if (button) copyWithFeedback(button, button.dataset.copyLink);
 });
+
+function retainCopyFeedback(previous, replacement) {
+  const from = previous.querySelector("[data-copy-link]");
+  const request = from && copyRequests.get(from);
+  if (!request) return;
+  const to = replacement.querySelector("[data-copy-link]");
+  if (!to || from.dataset.copyLink !== to.dataset.copyLink) return;
+  copyRequests.delete(from);
+  request.button = to;
+  copyRequests.set(to, request);
+  to.dataset.tip = from.dataset.tip;
+}
 
 const headingText = document.getElementById("match-heading-text");
 const unavailableNote = document.getElementById("match-unavailable");
@@ -637,6 +665,7 @@ function updateMatchList(cards) {
       template.innerHTML = card;
       const replacement = template.content.firstElementChild;
       if (node) {
+        retainCopyFeedback(node, replacement);
         if (cursor === node) cursor = replacement;
         node.replaceWith(replacement);
       }
@@ -696,6 +725,7 @@ async function refreshCard() {
     if (copyButton.disabled !== ended) {
       copyButton.disabled = ended;
       if (ended) {
+        resetCopyFeedback(copyButton);
         openButton.setAttribute("aria-disabled", "true");
         openButton.removeAttribute("href");
       } else {
