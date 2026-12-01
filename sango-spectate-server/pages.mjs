@@ -49,6 +49,7 @@ const GAME_NAME = "Mega Man Star Force 3";
 const GENERIC_SPECTATE = "Sango match, click to watch";
 const ONGOING_SPECTATE = "Ongoing match";
 const ENDED_SPECTATE = "Match ended";
+const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
 const GENERIC_PLAY = "Fight me in Sango";
 const GET_SANGO_URL = "https://f-00.xyz";
 const THEME = "#fbd300";
@@ -149,7 +150,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const m = lookup(code) ?? (human ? lookupFinished(code) : null);
     const pageUrl = `${baseUrl}/spectate/${code}`;
     const base = { kind: "spectate", code, pageUrl, appLink: `sango://spectate/${code}` };
-    if (m == null) return { ...base, title: GENERIC_SPECTATE, heading: GENERIC_SPECTATE, lines: [], images: [], published: new Date().toISOString() };
+    if (m == null) return {
+      ...base, title: human ? "Match unavailable" : GENERIC_SPECTATE, embedTitle: GENERIC_SPECTATE,
+      heading: human ? UNAVAILABLE_SPECTATE : GENERIC_SPECTATE, lines: [], images: [], published: new Date().toISOString(),
+    };
     const d = describeMatch(m.info, m.startedAtMs);
     if (m.endedAtMs) return {
       ...base, title: ENDED_SPECTATE, embedTitle: GENERIC_SPECTATE, heading: ENDED_SPECTATE,
@@ -230,6 +234,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const nonce = randomBytes(16).toString("base64");
     const isSpectate = v.kind === "spectate";
     const ended = Boolean(v.match?.endedAtMs);
+    const unavailable = isSpectate && !v.match;
     const description = v.lines.join(" • ");
     const og = [
       ["og:title", v.embedTitle ?? v.title],
@@ -245,13 +250,14 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       : "";
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
-    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}>${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span>` : "Open in Sango"}</a>`;
+    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isSpectate && v.match && !ended ? " data-auto-open" : ""}>${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span>` : "Open in Sango"}</a>`;
     const heading = isSpectate
       ? `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`
       : `<h1>${esc(v.title)}</h1>`;
     const code = `<code id="code">${esc(v.code)}</code>`;
     const details = isSpectate
-      ? `<div class="matchup"${ended ? ' data-state="ended"' : ""}><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>
+      ? `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>
+<div class="matchup"${ended ? ' data-state="ended"' : ""}><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>
 ${open}
 <button id="copy" class="copy-code" type="button" data-tip="Copy code" data-tip-position="bottom"${ended ? " disabled" : ""}>${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
 <div class="code"><canvas id="code-plate" aria-hidden="true" hidden></canvas><input id="code" type="text" readonly aria-label="Spectate link" value="${esc(v.appLink)}" data-code="${esc(v.code)}"></div>`
@@ -293,7 +299,7 @@ ${details}${isSpectate ? `\n<canvas id="match-sprites" aria-hidden="true" hidden
 <p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>
 </main>
 ${isSpectate ? '<div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>\n' : ""}<script nonce="${nonce}">
-${isSpectate ? "" : 'document.getElementById("copy").onclick=function(){var b=this;navigator.clipboard.writeText(document.getElementById("code").textContent).then(function(){b.textContent="Copied!";setTimeout(function(){b.textContent="Copy code"},1500)})};\n'}${ended ? "" : 'location.href=document.getElementById("open").href;'}
+${isSpectate ? "" : 'document.getElementById("copy").onclick=function(){var b=this;navigator.clipboard.writeText(document.getElementById("code").textContent).then(function(){b.textContent="Copied!";setTimeout(function(){b.textContent="Copy code"},1500)})};\nlocation.href=document.getElementById("open").href;'}
 ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n` : ""}</script>
 </body>${isSpectate ? `\n${LUCIDE_NOTICE}` : ""}
 </html>

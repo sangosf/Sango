@@ -432,6 +432,7 @@ copyButton.onclick = async () => {
 };
 
 const headingText = document.getElementById("match-heading-text");
+const unavailableNote = document.getElementById("match-unavailable");
 const liveUrl = new URL(matchCard.dataset.live, location.href);
 liveUrl.searchParams.set("animated", "1");
 let pollTimer;
@@ -589,9 +590,12 @@ async function refreshCard() {
     const response = await fetch(liveUrl, { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
     const { card, heading, title, startedAtMs: started, endedAtMs, players = [] } = await response.json();
+    const autoOpen = openButton.hasAttribute("data-auto-open");
+    openButton.removeAttribute("data-auto-open");
     document.title = title;
     if (headingText.textContent !== heading) headingText.textContent = heading;
     headingText.parentElement.classList.toggle("ongoing", Boolean(card));
+    unavailableNote.hidden = Boolean(card);
     const ended = Boolean(endedAtMs);
     if (copyButton.disabled !== ended) {
       copyButton.disabled = ended;
@@ -626,6 +630,7 @@ async function refreshCard() {
     if (hudRolls.length) loadHudAtlas();
     scheduleHudStep();
     scheduleGamePaint();
+    if (autoOpen && card && !ended) location.href = openButton.href;
   } catch {
     // Keep the last reading across a brief network failure.
   } finally {

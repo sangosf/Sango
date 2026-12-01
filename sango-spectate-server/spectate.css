@@ -163,6 +163,12 @@ h1 {
   color: var(--muted);
 }
 
+.match-unavailable {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: var(--caption-size);
+}
+
 .matchup:not(:has(.players)) {
   display: flex;
   flex-wrap: wrap;

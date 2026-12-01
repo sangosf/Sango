@@ -416,6 +416,7 @@ function pagesGet(path, method = "GET") {
 async function webPages() {
   console.log("\n-- web pages for links (sango.f-00.xyz)");
   const GENERIC = "Sango match, click to watch";
+  const UNAVAILABLE = "This match doesn’t exist or has expired.";
   const evil = `<b>"Eve'</b>&`;
   const pub = new Host("10.7.0.1");
   const pubCode = newCode();
@@ -557,9 +558,10 @@ async function webPages() {
   ]) {
     const p = await pagesGet(`/spectate/${code}`);
     const j = await pagesGet(`/spectate/${code}.json`);
-    check(p.status === 200 && p.body.includes(GENERIC) && p.body.includes(`sango://spectate/${code}`), `${what}: the generic page, still opening the link`);
+    check(p.status === 200 && p.body.includes(UNAVAILABLE) && p.body.includes(`sango://spectate/${code}`) &&
+      !p.body.includes('location.href=document.getElementById("open").href'), `${what}: the unavailable page keeps the manual Sango action`);
     const liveResponse = JSON.parse((await pagesGet(`/spectate/${code}/live`)).body);
-    check(liveResponse.title === GENERIC && liveResponse.heading === GENERIC && liveResponse.card === "", `${what}: an empty live card`);
+    check(liveResponse.heading === UNAVAILABLE && liveResponse.card === "", `${what}: an empty live card`);
     const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
     check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).attachment.length === 0, `${what}: no banner or portraits`);
@@ -570,13 +572,13 @@ async function webPages() {
   // Taken out of the list mid-match: the page goes generic at once.
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: true } });
   await sleep(300);
-  check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "a match taken out of the list: generic");
+  check((await pagesGet(`/spectate/${pubCode}`)).body.includes(UNAVAILABLE), "a match taken out of the list: unavailable page");
   check(JSON.parse((await pagesGet(cardPath)).body).card === "", "a match taken out of the list: the card clears on refresh");
   const unlisted = JSON.parse((await pagesGet(animatedPath)).body);
   check(unlisted.card === "" && unlisted.players == null && unlisted.startedAtMs == null, "an unlisted match exposes no animation data");
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
   await sleep(300);
-  check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "back in the list: shown again");
+  check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(UNAVAILABLE), "back in the list: shown again");
   // The result stays visible for as long as it stays in the public list.
   pub.send({ end: { completed: true } });
   await pub.drain(3000);
