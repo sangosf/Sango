@@ -109,40 +109,17 @@ impl App {
         Some((game, save_path, patch))
     }
 
-    /// When the Mod and Patches stack moved, rebuild the save view over
-    /// the newly modded ROM but keep the reader's place: the open tab,
-    /// the edit session and its staged edits all carry across, as long
-    /// as it's still the same save.
-    fn refresh_loaded_for_mods(&mut self) -> bool {
+    /// Whether a picked, dropped, or changed package asks for an editor
+    /// reload through its manifest's `[display] reload_editor` setting.
+    fn mods_need_editor_reload(&self) -> bool {
         if self.loaded_mods.as_slice() == self.loadout.mods() {
             return false;
         }
-        // Reload only when a package picked, dropped or changed asks to
-        // (its manifest's `[display] reload_editor`; a Mod does unless it
-        // says otherwise): its data then shows, with the refresh
-        // animation, and the tab and edit session carry across. Other
-        // changes leave the editor as it is.
         let old: std::collections::HashSet<_> = self.loaded_mods.iter().cloned().collect();
         let new: std::collections::HashSet<_> = self.loadout.mods().iter().cloned().collect();
-        let reloads = old.symmetric_difference(&new).any(|(name, version)| {
+        old.symmetric_difference(&new).any(|(name, version)| {
             crate::library::mods::find(name, version).is_some_and(|p| p.manifest.reloads_editor())
-        });
-        if !reloads {
-            self.loaded_mods = self.loadout.mods().to_vec();
-            return false;
-        }
-        let previous = self.loaded.take();
-        self.refresh_loaded_inner();
-        if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
-            if previous.game == loaded.game && previous.save_path == loaded.save_path {
-                loaded.editor.adopt_session(previous, loaded);
-                // The entrance a fresh view plays, so the reload reads as a
-                // change even though the view stays put.
-                loaded.editor.restart_view_entrance(loaded.state.as_mut());
-            }
-        }
-        self.loaded_mods = self.loadout.mods().to_vec();
-        true
+        })
     }
 
     /// Recompute `self.loaded` from the loadout's game + save +
@@ -150,8 +127,20 @@ impl App {
     /// ROM/assets need a fresh parse (BPS + asset parsing + icon
     /// decode), which is why we don't call it from view().
     pub(super) fn refresh_loaded(&mut self) {
-        if !self.refresh_loaded_for_mods() {
-            self.refresh_loaded_inner();
+        // A region or mod can change the ROM data while the same save is
+        // open. Rebuild the assets and carry over the live editor session.
+        let keep_session = self.loaded.as_ref().is_some_and(|previous| {
+            self.loadout.keeps_editor_session(previous.game, &previous.save_path)
+                && (self.loadout.game() != Some(previous.game) || self.mods_need_editor_reload())
+        });
+        let previous = if keep_session { self.loaded.take() } else { None };
+        self.refresh_loaded_inner();
+        if let (Some(previous), Some(loaded)) = (previous, self.loaded.as_mut()) {
+            loaded.editor.adopt_session(previous, loaded);
+            loaded.editor.restart_view_entrance(loaded.state.as_mut());
+        }
+        if self.loaded_mods.as_slice() != self.loadout.mods() {
+            self.loaded_mods = self.loadout.mods().to_vec();
         }
     }
 
@@ -211,12 +200,7 @@ impl App {
             save_path.display(),
             patch.as_ref().map(|(n, v)| format!("[{n} v{v}]")).unwrap_or_default(),
         );
-        // The view state rides inside the LoadedSave, so swapping in a
-        // freshly-built one drops any in-progress edit with the save it
-        // was staged against — nothing to reset by hand.
-        // A disk load carries no session payload — the editor opens on
-        // the game's own default and the file picker takes it from
-        // there.
+        // A disk load starts with the game's default editor state.
         self.loaded = self
             .scanners
             .resolver(crate::library::storage(), &self.config)
@@ -230,7 +214,6 @@ impl App {
             .inspect_err(|e| log::warn!("save preview failed: {e}"))
             .ok()
             .map(selection::load);
-        self.loaded_mods = self.loadout.mods().to_vec();
     }
 
     pub(super) fn finish_rescan(&mut self, followup: RescanFollowup) -> iced::Task<Message> {

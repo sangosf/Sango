@@ -247,13 +247,7 @@ impl Selection {
     /// same edition's ROM and current save when they are in the catalog.
     /// Other picks land on the family's remembered or first available save.
     pub fn pick_family(&mut self, family: &'static str, catalog: &Catalog, config: &Config) {
-        let counterpart = self.game.and_then(|current| {
-            let (from, edition) = current.family_and_variant();
-            match (from, family) {
-                ("sf3", "rnr3") | ("rnr3", "sf3") => game::find_by_family_and_variant(family, edition),
-                _ => None,
-            }
-        });
+        let counterpart = self.game.and_then(|current| sf3_region_counterpart(current, family));
         self.family = Some(family);
         if let Some(game) = counterpart.filter(|game| catalog.roms.read().contains_key(game)) {
             self.game = Some(game);
@@ -285,6 +279,15 @@ impl Selection {
         self.patch = None;
         self.patch_version = None;
         self.restore_patch_memory(config, catalog);
+    }
+
+    /// Whether an open editor for `game` and `path` can carry its session
+    /// into this selection, including between SF3 regions of the same edition.
+    pub fn keeps_editor_session(&self, game: rom::GameRef, path: &Path) -> bool {
+        self.save() == Some(path)
+            && self.game.is_some_and(|target| {
+                target == game || sf3_region_counterpart(game, target.family.id) == Some(target)
+            })
     }
 
     /// Switch to one concrete game, landing on its remembered (or first)
@@ -510,6 +513,14 @@ impl Selection {
                 self.patch_version = None;
             }
         }
+    }
+}
+
+fn sf3_region_counterpart(current: rom::GameRef, family: &str) -> Option<rom::GameRef> {
+    let (from, edition) = current.family_and_variant();
+    match (from, family) {
+        ("sf3", "rnr3") | ("rnr3", "sf3") => game::find_by_family_and_variant(family, edition),
+        _ => None,
     }
 }
 

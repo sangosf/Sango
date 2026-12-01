@@ -349,10 +349,18 @@ fn region_switch_keeps_sf3_save_and_edition() {
             config.last_save_per_family.insert(family.into(), family_memory.clone());
             config.last_save_per_version.insert(Config::version_key(family, edition), edition_memory.clone());
 
+            let previous_game = selection.game().unwrap();
             selection.pick_family(family, &catalog, &config);
             assert_eq!(selection.save(), Some(path.as_path()));
             let game = selection.game().unwrap();
             assert_eq!(game.family_and_variant(), (family, edition));
+            assert!(selection.keeps_editor_session(previous_game, path));
+            assert!(selection.keeps_editor_session(game, path));
+            assert!(!selection.keeps_editor_session(previous_game, &other[i]));
+            for other_family in ["rnr3", "sf3"] {
+                let opposite = game::find_by_family_and_variant(other_family, 1 - edition).unwrap();
+                assert!(!selection.keeps_editor_session(opposite, path));
+            }
             let expected_code = releases.iter().find(|r| (r.0, r.1) == (family, edition)).unwrap().2;
             let loaded_rom = rom::load(&files, &catalog.roms, &config.patches_path(), game, None, &[]).unwrap();
             assert_eq!(loaded_rom.as_slice(), expected_code);
@@ -381,6 +389,7 @@ fn region_switch_with_missing_counterpart_uses_the_installed_rom() {
     selection.pick_family("rnr3", &catalog, &config);
     assert_eq!(selection.save(), Some(Path::new("/saves/black.sav")));
     assert_eq!(selection.game(), Some(jp_black));
+    assert!(!selection.keeps_editor_session(us_red, Path::new("/saves/red.sav")));
 }
 
 #[test]
