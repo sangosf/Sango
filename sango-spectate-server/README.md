@@ -140,9 +140,10 @@ Cloudflare Tunnel sends that host name here too, `http://localhost:8790`).
 Every other host behaves as above; the pages host answers nothing else
 (no `/live`, no websockets). The code is `pages.mjs`.
 
-- `GET /spectate/CODE` opens `sango://spectate/CODE` at once. The
-  GutsMan Yellow page has an **Open Sango** button, a read-only field
-  showing the full link, and a button that copies the bare match code.
+- `GET /spectate/CODE` opens `sango://spectate/CODE` for a listed live
+  match after checking the current state. The GutsMan Yellow page has an
+  **Open Sango** button, a read-only field showing the full link, and a
+  button that copies the bare match code.
   Its head has Open Graph tags and a
   `<link rel="alternate" type="application/activity+json">` to
   `/spectate/CODE.json`, an ActivityStreams `Person` that Discord shows as
@@ -165,8 +166,15 @@ Every other host behaves as above; the pages host answers nothing else
   Mods, and the latest public match readings. Patches, HP Bug details,
   and spectator names appear in tooltips when available. Game versions
   stay private. The cached Discord preview contains stable metadata and
-  the banner. Unlisted, unknown, and ended matches share a generic
-  page, and the next refresh clears any card that stops being listed.
+  the banner.
+- A retained public result shows the final score or outcome, elapsed
+  duration, and end time. The page uses the desktop list's retention and
+  result graphics. An expired, unknown, or unlisted code shares an
+  unavailable view with a manual Open Sango action for private matches.
+- `GET /spectate/` shows the Public live matches pane. It uses the same
+  order and recently ended entries as the desktop relay list. The browser
+  polls `GET /spectate/matches.json` and offers the desktop refresh,
+  Watch, and copy-link controls.
 - `GET /play/LINKCODE` (and `/play/LINKCODE.json`): the same kind of
   page and embed for a play link, a generic invite ("Fight me in Sango",
   the link code, no lookups) that opens `sango://play/LINKCODE`; Sango
@@ -192,10 +200,10 @@ Every other host behaves as above; the pages host answers nothing else
 - `tools/portraits.sh` exports art from your own ROMs to the gitignored
   `portraits/` directory. It writes each form's PNG, served at
   `/portraits/<form>.png`, plus `banner-parts.json` for Discord previews
-  and `live-hud.json` for the web HUD. `deploy.sh --portraits` uploads
-  these files to the production art directory without restarting the
-  relay. Run both commands from the relay directory with the Sango
-  build environment for the export.
+  and `live-hud.json` for the web HUD and result graphics.
+  `deploy.sh --portraits` uploads these files to the production art
+  directory without restarting the relay. Run both commands from the
+  relay directory with the Sango build environment for the export.
 
   ```bash
   sh tools/portraits.sh            # Optional argument overrides Sango's ROM folder

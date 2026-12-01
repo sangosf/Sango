@@ -492,6 +492,16 @@ async function webPages() {
   check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
   check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${B}"`), "the web card does not display the embed banner");
   const cardPath = `/spectate/${pubCode}/live`;
+  const listPath = "/spectate/matches.json";
+  const listPage = await pagesGet("/spectate/");
+  check(listPage.status === 200 && listPage.body.includes("Public live matches") && listPage.body.includes('id="refresh-matches"') &&
+    listPage.body.includes(`href="sango://spectate/${pubCode}"`) && !listPage.body.includes(hidCode) &&
+    !listPage.body.includes('location.href=document.getElementById("open").href'), "the public list page shows only listed matches and opens Sango on click");
+  const currentList = await pagesGet(listPath);
+  const currentRow = JSON.parse(currentList.body).cards.find(({ key }) => key.startsWith(pubCode));
+  check(currentList.headers["cache-control"] === "no-store" && currentRow.startedAtMs > 0 && currentRow.players[0].noise === 345 &&
+    currentRow.players[1].noise == null && currentRow.card.includes(`data-copy-link="https://sango.f-00.xyz/spectate/${pubCode}"`),
+    "the web list shares the public readings and copies the full spectate link");
   const { headers: liveHeaders, body: liveBody } = await pagesGet(cardPath);
   const { card: publicCard, heading } = JSON.parse(liveBody);
   check(heading === "Ongoing match" && publicCard.includes('data-tip="HP Bug level 2: loses 1 HP every 0.67 s"'), "the live card exposes the desktop HP Bug tooltip");
@@ -590,6 +600,9 @@ async function webPages() {
   check(endedCard.endedAtMs > 0 && endedCard.players == null && endedCard.card.includes("WON!") &&
     endedCard.card.includes("LOST") && endedCard.card.includes('alt="HP: 1500"') && endedCard.card.includes("just now"),
     "an ended match refreshes to the final score, max HP, result banners and stopped clock");
+  const archivedRow = JSON.parse((await pagesGet(listPath)).body).cards.find(({ key }) => key.startsWith(pubCode));
+  check(archivedRow.endedAtMs === endedCard.endedAtMs && archivedRow.players == null && archivedRow.card.includes('aria-disabled="true"'),
+    "the web list keeps the same recently ended entry with disabled actions");
   const endedEmbed = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
   check(endedEmbed.content.includes(GENERIC) && endedEmbed.attachment.length === 0 && !endedPage.body.includes('property="og:image"'),
     "an ended match still has generic Discord metadata");
@@ -599,7 +612,7 @@ async function webPages() {
   await hid.drain(3000);
 
   // Codes are checked strictly.
-  for (const bad of ["/spectate/abc", `/spectate/${"a".repeat(25)}1`, `/spectate/${"a".repeat(27)}`, "/spectate/%3Cscript%3E", "/spectate/", "/nothing"]) {
+  for (const bad of ["/spectate/abc", `/spectate/${"a".repeat(25)}1`, `/spectate/${"a".repeat(27)}`, "/spectate/%3Cscript%3E", "/nothing"]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
   check((await pagesGet(`/spectate/${pubCode.toUpperCase()}`)).status === 200, "a code in capitals still works");

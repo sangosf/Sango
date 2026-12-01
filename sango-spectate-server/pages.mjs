@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { BANNER_H, BANNER_W, SCALE, makeBanners } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
-import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, PLAY_ICON, VIDEO_ICON } from "./lucide.mjs";
+import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
 /// Match codes (as server.mjs): 26 characters of lowercase base32.
 const MATCH_ID_RE = /^[a-z2-7]{26}$/;
@@ -50,6 +50,8 @@ const GENERIC_SPECTATE = "Sango match, click to watch";
 const ONGOING_SPECTATE = "Ongoing match";
 const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
+const PUBLIC_LIST = "Public live matches";
+const EMPTY_LIST = "No public matches right now. Hidden matches can still be watched with their link.";
 const GENERIC_PLAY = "Fight me in Sango";
 const GET_SANGO_URL = "https://f-00.xyz";
 const THEME = "#fbd300";
@@ -130,7 +132,7 @@ export function describeMatch(info, startedAtMs) {
 /// (the relay decides what is public). `portraitsDir` holds the game art
 /// (never in the repo: made from the user's own ROM): the Noise portraits
 /// and the banner's parts; `iconPath` Sango's own icon.
-export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinished = () => null }) {
+export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
   const banners = makeBanners(join(portraitsDir, "banner-parts.json"));
   const { render: liveCard, hudAtlas } = makeLiveCard({ portraitsDir, noiseForms: NOISE_FORMS, gameName: GAME_NAME, esc });
@@ -185,12 +187,12 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     };
   }
 
-  function cardData(v, animated) {
+  function cardData(v, animated, idPrefix = "") {
     const data = { card: "" };
     if (!v.match) return data;
     const { match } = v;
     const elapsed = Math.max(0, Math.floor((Date.now() - match.startedAtMs) / 1000));
-    data.card = liveCard(v, { ...match, rounds: match.info.rounds }, elapsed, animated);
+    data.card = liveCard(v, { ...match, rounds: match.info.rounds }, elapsed, animated, idPrefix);
     if (match.endedAtMs) data.endedAtMs = match.endedAtMs;
     else if (animated) {
       data.startedAtMs = match.startedAtMs;
@@ -199,6 +201,20 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       }));
     }
     return data;
+  }
+
+  function publicCards(animated) {
+    return lookupList().map((match) => {
+      const { matchId: code, startedAtMs, endedAtMs } = match;
+      const key = `${code}-${startedAtMs}`;
+      const v = { ...describeMatch(match.info, startedAtMs), match };
+      const data = cardData(v, animated, `${key}-`);
+      const watch = endedAtMs ? 'aria-disabled="true"' : `href="sango://spectate/${code}"`;
+      const copy = endedAtMs ? "disabled" : `data-copy-link="${esc(`${baseUrl}/spectate/${code}`)}"`;
+      const actions = `<button class="copy-code" id="${key}-copy" type="button" aria-label="Copy the spectate link" data-tip="Copy the spectate link" ${copy}>${LINK_ICON}</button>
+<a class="open" id="${key}-watch" ${watch}><canvas class="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}Watch</a>`;
+      return { ...data, key, card: `<article class="matchup" data-state="${endedAtMs ? "ended" : "live"}">${data.card}${actions}</article>` };
+    });
   }
 
   function activityJson(v) {
@@ -232,9 +248,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
 
   function page(v) {
     const nonce = randomBytes(16).toString("base64");
-    const isSpectate = v.kind === "spectate";
+    const isList = v.kind === "spectate-list";
+    const isSpectate = v.kind !== "play";
     const ended = Boolean(v.match?.endedAtMs);
-    const unavailable = isSpectate && !v.match;
+    const unavailable = isSpectate && !isList && !v.match;
     const description = v.lines.join(" • ");
     const og = [
       ["og:title", v.embedTitle ?? v.title],
@@ -246,16 +263,19 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     if (v.images[0]) og.push(["og:image", v.images[0]], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
     const meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     const header = isSpectate
-      ? `<header class="top-bar">${iconUrl ? `<img src="${esc(iconUrl)}" width="35" height="35" alt="Sango">` : ""}<span class="spectate-tab">${VIDEO_ICON}Spectate</span><canvas id="brother-band" aria-hidden="true"></canvas></header>\n<canvas id="backdrop" aria-hidden="true"></canvas>`
+      ? `<header class="top-bar">${iconUrl ? `<img src="${esc(iconUrl)}" width="35" height="35" alt="Sango">` : ""}<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a><canvas id="brother-band" aria-hidden="true"></canvas></header>\n<canvas id="backdrop" aria-hidden="true"></canvas>`
       : "";
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
     const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isSpectate && v.match && !ended ? " data-auto-open" : ""}>${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span>` : "Open in Sango"}</a>`;
-    const heading = isSpectate
+    const heading = isList ? `<div class="match-list-heading"><h1>${RADIO_TOWER_ICON}${PUBLIC_LIST}</h1><button id="refresh-matches" class="copy-code" type="button" data-tip="Refresh the list" aria-label="Refresh the list">${REFRESH_ICON}</button></div>`
+      : isSpectate
       ? `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`
       : `<h1>${esc(v.title)}</h1>`;
     const code = `<code id="code">${esc(v.code)}</code>`;
-    const details = isSpectate
+    const details = isList
+      ? `<p id="match-list-note" class="match-list-note" role="status"${v.cards.length ? " hidden" : ""}>${EMPTY_LIST}</p><div id="public-match-grid">${v.cards.map(({ card }) => card).join("")}</div>`
+      : isSpectate
       ? `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>
 <div class="matchup"${ended ? ' data-state="ended"' : ""}><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>
 ${open}
@@ -270,7 +290,7 @@ ${open}
 <title>${esc(v.title)}</title>
 ${meta}
 <meta name="theme-color" content="${THEME}">
-<link rel="alternate" type="application/activity+json" href="${esc(v.pageUrl)}.json">
+${isList ? "" : `<link rel="alternate" type="application/activity+json" href="${esc(v.pageUrl)}.json">`}
 ${iconUrl ? `<link rel="icon" href="${esc(iconUrl)}" type="image/png">` : ""}
 <style nonce="${nonce}">
 ${isSpectate ? SPECTATE_STYLE : `:root{color-scheme:dark}
@@ -293,10 +313,10 @@ a.open:hover{filter:brightness(1.08)}
 </style>
 </head>
 <body>${header ? `\n${header}` : ""}
-<main>
+<main${isList ? ' class="public-match-pane"' : ""}>
 ${heading}
 ${details}${isSpectate ? `\n<canvas id="match-sprites" aria-hidden="true" hidden></canvas>\n${SPECTATE_TEXT_FILTERS}` : ""}
-<p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>
+${isList ? "" : `<p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>`}
 </main>
 ${isSpectate ? '<div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>\n' : ""}<script nonce="${nonce}">
 ${isSpectate ? "" : 'document.getElementById("copy").onclick=function(){var b=this;navigator.clipboard.writeText(document.getElementById("code").textContent).then(function(){b.textContent="Copied!";setTimeout(function(){b.textContent="Copy code"},1500)})};\nlocation.href=document.getElementById("open").href;'}
@@ -398,6 +418,11 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
       if (!PORTRAIT_FILES.has(portrait[1]) || !sendFile(res, head, join(portraitsDir, portrait[1]), "image/png")) notFound(res, head);
       return;
     }
+    if (path === "/spectate" || path === "/spectate/") {
+      return sendPage(res, head, { kind: "spectate-list", title: PUBLIC_LIST, pageUrl: `${baseUrl}/spectate/`, lines: [], images: [], cards: publicCards(false) }, "no-store");
+    }
+    if (path === "/spectate/matches.json") return sendLiveJson(res, head, { cards: publicCards(true) });
+
     const livePath = /^\/spectate\/([^/]+)\/live\/?$/.exec(path);
     if (livePath) {
       const code = livePath[1].toLowerCase();

@@ -148,7 +148,7 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     return `<img class="${cls}" src="${img.src}" width="${img.w}" height="${img.h}" alt="${esc(label)}">`;
   }
 
-  function player(pl, live, seat, animated, outcome, finished) {
+  function player(pl, live, seat, animated, outcome, finished, idPrefix) {
     const form = noiseForms[pl.form ?? 0][1];
     const face = [form, "none"].find((name) => existsSync(join(portraitsDir, `${name}.png`)));
     const lost = outcome === 0 || outcome === 3;
@@ -169,7 +169,7 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
         : hudImage(`noise/${band}/${noise}`, () => noiseGauge(art, band, noise), noiseLabel, "noise-gauge");
       const level = finished ? 0 : clamp(live.hpBug, 4);
       const seconds = Math.round(HP_BUG_EVERY[level] / 30 * 100) / 100;
-      const hpTip = tip(`match-hp-${seat}`, level ? `HP Bug level ${level}: loses 1 HP every ${seconds} s` : "");
+      const hpTip = tip(`${idPrefix}match-hp-${seat}`, level ? `HP Bug level ${level}: loses 1 HP every ${seconds} s` : "");
       vitals = (hpTip ? `<span class="hp-tip"${hpTip}>${hpImage}</span>` : hpImage) + (finished ? "" : noiseImage);
     }
     if (outcome != null) vitals += hudImage(`result/${outcome}`, () => art.ended.results[outcome],
@@ -178,7 +178,7 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name" title="${name}">${name}</span></div>`;
   }
 
-  function render(v, liveState, seconds, animated = false) {
+  function render(v, liveState, seconds, animated = false, idPrefix = "") {
     if (liveState) loadArt();
     const live = liveState?.live ?? [];
     const turn = clamp(liveState?.turn, 99) || (live.length > 0 ? 1 : 0);
@@ -198,18 +198,18 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
       turnBanner = hudImage(`turn/${turn}`, () => art.turns[turn], turnLabel, "turn-banner");
     }
     const [p1, p2] = v.players.map((pl, i) => player(pl, live[i], i === 0 ? "left" : "right", animated && !ended,
-      ended ? resultKind(liveState, i) : null, finished));
+      ended ? resultKind(liveState, i) : null, finished, idPrefix));
     const score = liveState?.rounds > 1 && b != null && (!ended || liveState.disconnected || liveState.error)
       ? `<span class="match-score">${liveState.roundsWon.map((n) => clamp(n, 99)).join(" - ")}</span>` : "";
     const mods = esc(v.packages.mods.join(", "));
     const patches = v.packages.patches;
-    const patchTip = tip(`match-patches`, patches.length ? `Patches:\n${patches.join("\n")}` : "");
+    const patchTip = tip(`${idPrefix}match-patches`, patches.length ? `Patches:\n${patches.join("\n")}` : "");
     const viewers = liveState?.viewers ?? 0;
     const time = animated ? '<time class="match-elapsed"></time>' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
     const status = ended ? endedStatus(liveState.startedAtMs, liveState.endedAtMs)
       : liveState ? `${time} · ${viewers} ${viewers === 1 ? "spectator" : "spectators"}` : "";
-    const viewerTip = ended ? `${tip(`match-ended-at`, `Ended ${new Date(liveState.endedAtMs).toISOString().slice(0, 16).replace("T", " ")} UTC`)} data-ended-at="${liveState.endedAtMs}"`
-      : tip(`match-viewers`, (liveState?.viewerNames ?? []).join("\n"));
+    const viewerTip = ended ? `${tip(`${idPrefix}match-ended-at`, `Ended ${new Date(liveState.endedAtMs).toISOString().slice(0, 16).replace("T", " ")} UTC`)} data-ended-at="${liveState.endedAtMs}"`
+      : tip(`${idPrefix}match-viewers`, (liveState?.viewerNames ?? []).join("\n"));
     return `<div class="players">${p1}<div class="match-center">${turnBanner}<span class="vs">VS</span>${score}</div>${p2}</div>` +
       `<p class="match-game"${patchTip}><span class="match-game-name">${gameName}</span>${mods ? `<span class="match-mods">${mods}</span>` : ""}</p>` +
       `<p class="match-status"${viewerTip}>${status}</p>`;

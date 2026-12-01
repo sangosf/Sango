@@ -949,15 +949,18 @@ function pruneFinished(now) {
   }
 }
 
-function liveList() {
+function publicEntries() {
   // Listed matches only: an unlisted match's code never shows here.
   const live = [...rooms.values()]
     .filter((r) => r.listed)
     .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))
     .map((r) => r.listEntry());
   pruneFinished(Date.now());
-  const ended = [...finished].reverse();
-  return LiveList.encode(LiveList.fromObject({ matches: [...live, ...ended] })).finish();
+  return [...live, ...[...finished].reverse()];
+}
+
+function liveList() {
+  return LiveList.encode(LiveList.fromObject({ matches: publicEntries() })).finish();
 }
 
 /// Whether a live match may be shown on its web page: only a listed one
@@ -991,6 +994,7 @@ const pages = makePages({
   iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../tango/src/icon.png")),
   lookup: publicMatch,
   lookupFinished: finishedMatch,
+  lookupList: publicEntries,
 });
 
 const server = createServer((req, res) => {

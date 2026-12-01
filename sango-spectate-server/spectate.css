@@ -169,6 +169,63 @@ h1 {
   font-size: var(--caption-size);
 }
 
+.public-match-pane {
+  place-self: start stretch;
+  width: auto;
+  margin: 8px 10px 24px;
+  padding: 15px;
+}
+
+a.spectate-tab {
+  text-decoration: none;
+}
+
+.match-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.match-list-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 18.75px;
+  text-align: left;
+}
+
+.match-list-heading .copy-code {
+  width: 51px;
+  min-height: 36.125px;
+  font-size: var(--body-size);
+}
+
+.match-list-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--caption-size);
+  text-align: left;
+}
+
+.match-list-note[data-error] {
+  color: #ff6b6b;
+}
+
+#public-match-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+#public-match-grid .matchup {
+  flex-shrink: 0;
+  margin-inline: 0;
+}
+
 .matchup:not(:has(.players)) {
   display: flex;
   flex-wrap: wrap;
@@ -436,7 +493,7 @@ h1 {
   --open-bottom: color-mix(in srgb, var(--accent), black 20%);
 }
 
-.open:has(#open-plate:not([hidden])) {
+.open:has(:is(#open-plate, .open-plate):not([hidden])) {
   background: none;
   box-shadow: none;
 }
@@ -467,7 +524,7 @@ h1 {
   box-shadow: inset 0 0 0 var(--field-border) var(--field-edge);
 }
 
-#code-plate, #open-plate {
+#code-plate, #open-plate, .open-plate {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -475,7 +532,7 @@ h1 {
   pointer-events: none;
 }
 
-#open-plate {
+#open-plate, .open-plate {
   z-index: -1;
 }
 

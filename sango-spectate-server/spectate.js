@@ -192,6 +192,9 @@ if (bandPen) new ResizeObserver(drawBrotherBand).observe(bandCanvas);
 // aligned to the viewport avoids CSS filtering of individual sprite edges
 // at fractional device pixel ratios. The images still provide layout and alt text.
 const matchCard = document.getElementById("match-card");
+const matchList = document.getElementById("public-match-grid");
+const matchArea = matchList ?? matchCard;
+let listCards = new Map();
 const spriteCanvas = document.getElementById("match-sprites");
 const spritePen = spriteCanvas.getContext("2d");
 const spriteScale = (ratio) => 1.25 * ratio >= 1.75 - 1e-3 ? 2 : 1;
@@ -199,8 +202,8 @@ let spriteFrame = 0;
 
 function paintGameArt() {
   spriteFrame = 0;
-  const images = [...matchCard.querySelectorAll(".players img")];
-  if (!images.length && !(hudAtlas && hudSlots.length)) {
+  const images = [...matchArea.querySelectorAll(".players img")];
+  if (!images.length && !(hudAtlas && cardHuds().some(({ hudSlots }) => hudSlots.length))) {
     spriteCanvas.hidden = true;
     spriteCanvas.width = 0;
     spriteCanvas.height = 0;
@@ -240,8 +243,7 @@ function layoutGameArt() {
   const ratio = window.devicePixelRatio || 1;
   const pixel = spriteScale(ratio) / ratio;
   document.documentElement.style.setProperty("--game-pixel", `${pixel}px`);
-  const players = matchCard.querySelector(".players");
-  if (players) {
+  for (const players of matchArea.querySelectorAll(".players")) {
     for (const image of players.querySelectorAll("img")) {
       image.style.width = `${Number(image.getAttribute("width")) * pixel}px`;
       image.style.height = `${Number(image.getAttribute("height")) * pixel}px`;
@@ -255,17 +257,15 @@ function layoutGameArt() {
 new ResizeObserver(layoutGameArt).observe(document.querySelector("main"));
 window.addEventListener("resize", layoutGameArt);
 window.addEventListener("scroll", scheduleGamePaint, { passive: true });
-matchCard.addEventListener("load", scheduleGamePaint, true);
+matchArea.addEventListener("load", scheduleGamePaint, true);
 document.fonts.ready.then(layoutGameArt);
 layoutGameArt();
 
 const codeInput = document.getElementById("code");
 const codePlate = document.getElementById("code-plate");
-const codePen = codePlate.getContext("2d");
+const codePen = codePlate?.getContext("2d");
 const openButton = document.getElementById("open");
-const openLabel = openButton.querySelector(".open-label");
-const openPlate = document.getElementById("open-plate");
-const openPen = openPlate.getContext("2d");
+const openLabel = openButton?.querySelector(".open-label");
 const forcedColors = window.matchMedia("(forced-colors: active)");
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
 
@@ -316,10 +316,12 @@ function paintCodePlate() {
     heightTrim: 0.5, topOffset: 0.3,
   });
 }
-new ResizeObserver(paintCodePlate).observe(codeInput);
-for (const event of ["mouseenter", "mouseleave", "focus", "blur"]) codeInput.addEventListener(event, paintCodePlate);
-window.addEventListener("resize", paintCodePlate);
-forcedColors.addEventListener("change", paintCodePlate);
+if (codeInput) {
+  new ResizeObserver(paintCodePlate).observe(codeInput);
+  for (const event of ["mouseenter", "mouseleave", "focus", "blur"]) codeInput.addEventListener(event, paintCodePlate);
+  window.addEventListener("resize", paintCodePlate);
+  forcedColors.addEventListener("change", paintCodePlate);
+}
 
 // Watch uses tinted_button in tango-ui/src/widgets.rs. Its gradient
 // quad draws the stops bottom-to-top and has no visible outer shadow.
@@ -333,25 +335,34 @@ const openStops = {
   hover: [accent, mix(openLight, white, 0.10)],
   pressed: [mix(openDark, black, 0.10), openDark],
 };
-let lastOpenPlate;
-function paintOpenPlate() {
-  if (openButton.hasAttribute("aria-disabled")) {
-    lastOpenPlate = undefined;
-    openPlate.hidden = true;
+const watchPlates = new WeakMap();
+function paintWatchPlate(button) {
+  const plate = button.querySelector("canvas");
+  if (button.hasAttribute("aria-disabled")) {
+    watchPlates.delete(button);
+    plate.hidden = true;
     return;
   }
-  const state = openButton.matches(":active") ? "pressed" : openButton.matches(":hover") ? "hover" : "idle";
-  const bounds = openButton.getBoundingClientRect();
+  const state = button.matches(":active") ? "pressed" : button.matches(":hover") ? "hover" : "idle";
+  const bounds = button.getBoundingClientRect();
   const key = `${state}/${bounds.width}/${bounds.height}/${window.devicePixelRatio}/${forcedColors.matches}`;
-  if (lastOpenPlate === key) return;
-  lastOpenPlate = key;
+  if (watchPlates.get(button) === key) return;
+  watchPlates.set(button, key);
   const [top, bottom] = openStops[state];
-  paintControlPlate(openPlate, openPen, bounds, { top, bottom, border: openEdge, edgeWidth: 1.25 });
+  paintControlPlate(plate, plate.getContext("2d"), bounds, { top, bottom, border: openEdge, edgeWidth: 1.25 });
 }
 
-new ResizeObserver(paintOpenPlate).observe(openButton);
-for (const event of ["pointerenter", "pointerleave", "pointerdown", "keydown", "keyup", "blur"]) {
-  openButton.addEventListener(event, () => requestAnimationFrame(paintOpenPlate));
+function paintOpenPlate() {
+  if (openButton) paintWatchPlate(openButton);
+  else for (const button of matchList.querySelectorAll(".open")) paintWatchPlate(button);
+}
+
+new ResizeObserver(paintOpenPlate).observe(openButton ?? matchList);
+for (const event of ["pointerover", "pointerout", "pointerdown", "keydown", "keyup", "focusout"]) {
+  (openButton ?? matchList).addEventListener(event, (e) => {
+    const watch = e.target.closest(".open");
+    if (watch) requestAnimationFrame(() => paintWatchPlate(watch));
+  });
 }
 for (const event of ["pointerup", "pointercancel", "resize"]) window.addEventListener(event, () => requestAnimationFrame(paintOpenPlate));
 forcedColors.addEventListener("change", paintOpenPlate);
@@ -409,7 +420,7 @@ document.addEventListener("focusout", (event) => {
 document.addEventListener("pointerup", (event) => {
   if (event.pointerType !== "touch") return;
   const anchor = event.target.closest("[data-tip]");
-  if (anchor !== copyButton) showTooltip(tipAnchor === anchor ? null : anchor);
+  if (!anchor?.matches(".copy-code")) showTooltip(tipAnchor === anchor ? null : anchor);
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") showTooltip(null);
@@ -418,7 +429,7 @@ window.addEventListener("resize", placeTooltip);
 window.addEventListener("scroll", placeTooltip, { passive: true });
 
 let copyTimer;
-copyButton.onclick = async () => {
+if (copyButton) copyButton.onclick = async () => {
   await navigator.clipboard.writeText(codeInput.dataset.code);
   clearTimeout(copyTimer);
   copyButton.dataset.tip = "Copied!";
@@ -431,10 +442,24 @@ copyButton.onclick = async () => {
   }, 1500);
 };
 
+const listCopyTimers = new WeakMap();
+matchList?.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-copy-link]");
+  if (!button) return;
+  await navigator.clipboard.writeText(button.dataset.copyLink);
+  clearTimeout(listCopyTimers.get(button));
+  button.dataset.tip = "Copied!";
+  showTooltip(button);
+  listCopyTimers.set(button, setTimeout(() => {
+    button.dataset.tip = "Copy the spectate link";
+    if (tipAnchor === button) showTooltip(button.matches(":hover, :focus-visible") ? button : null);
+  }, 1500));
+});
+
 const headingText = document.getElementById("match-heading-text");
 const unavailableNote = document.getElementById("match-unavailable");
-const liveUrl = new URL(matchCard.dataset.live, location.href);
-liveUrl.searchParams.set("animated", "1");
+const liveUrl = matchList ? new URL("/spectate/matches.json", location.href) : new URL(matchCard.dataset.live, location.href);
+if (!matchList) liveUrl.searchParams.set("animated", "1");
 let pollTimer;
 let clockTimer;
 let pending = false;
@@ -450,13 +475,23 @@ let hudRandom = 0;
 let hudFrame;
 let hudTime;
 
+function cardHuds() {
+  return matchList ? [...listCards.values()] : [{ hudRolls, hudSlots, clock, startedAtMs }];
+}
+
 function tickMatchClock() {
   clearTimeout(clockTimer);
-  if (!clock || startedAtMs == null || document.hidden) return;
-  const ms = Math.max(0, Date.now() - startedAtMs);
-  const seconds = Math.floor(ms / 1000);
-  clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  clockTimer = setTimeout(tickMatchClock, 1000 - ms % 1000);
+  if (document.hidden) return;
+  const now = Date.now();
+  let delay = Infinity;
+  for (const { clock, startedAtMs } of cardHuds()) {
+    if (!clock || startedAtMs == null) continue;
+    const ms = Math.max(0, now - startedAtMs);
+    const seconds = Math.floor(ms / 1000);
+    clock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    delay = Math.min(delay, 1000 - ms % 1000);
+  }
+  if (Number.isFinite(delay)) clockTimer = setTimeout(tickMatchClock, delay);
 }
 
 async function loadHudAtlas() {
@@ -486,10 +521,16 @@ function hudReadingText(roll) {
   };
 }
 
-function updateHudLabels() {
-  hudRolls.forEach((roll, i) => {
+function forEachHud(callback) {
+  for (const { hudSlots, hudRolls } of cardHuds()) hudRolls.forEach((roll, i) => {
     const slots = hudSlots[i];
     if (!slots?.hp || !slots.noise) return;
+    callback(roll, slots);
+  });
+}
+
+function updateHudLabels() {
+  forEachHud((roll, slots) => {
     const { hp, noise } = hudReadingText(roll);
     slots.hp.setAttribute("aria-label", `HP: ${hp}`);
     slots.noise.setAttribute("aria-label", `Noise: ${noise}`);
@@ -514,9 +555,7 @@ function paintLiveHud(ratio, scale, clear = false) {
       spritePen.drawImage(hudAtlas.image, sx, sy, width, rows, x + dx * scale, y + dy * scale, width * scale, rows * scale);
     };
   }
-  hudRolls.forEach((roll, i) => {
-    const slots = hudSlots[i];
-    if (!slots?.hp || !slots.noise) return;
+  forEachHud((roll, slots) => {
     const hp = Math.min(9999, roll.shown);
     const noise = roll.noiseShown == null ? null : Math.min(9999, roll.noiseShown);
     drawHudHp(drawAt(slots.hp, 18), hudAtlas.hp[roll.palette], hp);
@@ -525,7 +564,7 @@ function paintLiveHud(ratio, scale, clear = false) {
 }
 
 function scheduleHudStep() {
-  if (!hudRolls.some((roll) => roll.moving)) {
+  if (!cardHuds().some(({ hudRolls }) => hudRolls.some((roll) => roll.moving))) {
     hudTime = undefined;
     return;
   }
@@ -538,7 +577,7 @@ function stepHud(now) {
   if (document.hidden || hudTime == null) return;
   const steps = Math.min(600, Math.floor((now - hudTime) / HUD_STEP));
   if (steps > 0) {
-    for (const roll of hudRolls) {
+    for (const { hudRolls } of cardHuds()) for (const roll of hudRolls) {
       for (let i = 0; i < steps; i++) hudRandom = roll.step(hudRandom);
     }
     hudTime += steps * HUD_STEP;
@@ -581,6 +620,54 @@ function restoreCardFocus(focused, previousTip) {
   if (previousTip) showTooltip(document.getElementById(previousTip));
 }
 
+const listNote = document.getElementById("match-list-note");
+const emptyListText = listNote?.textContent;
+function updateMatchList(cards) {
+  const focused = matchList.contains(document.activeElement) ? document.activeElement.id : "";
+  const previousTip = matchList.contains(tipAnchor) ? tipAnchor.id : "";
+  const next = new Map();
+  const template = document.createElement("template");
+  let geometryChanged = cards.length !== matchList.children.length;
+  if (!listCards.size) matchList.replaceChildren();
+  let cursor = matchList.firstElementChild;
+  for (const { key, card, startedAtMs, endedAtMs, players = [] } of cards) {
+    const previous = listCards.get(key);
+    let node = previous?.node;
+    if (previous?.card !== card) {
+      template.innerHTML = card;
+      const replacement = template.content.firstElementChild;
+      if (node) {
+        if (cursor === node) cursor = replacement;
+        node.replaceWith(replacement);
+      }
+      node = replacement;
+      localEndTime(node, endedAtMs);
+      geometryChanged = true;
+    }
+    if (node !== cursor) {
+      matchList.insertBefore(node, cursor);
+      geometryChanged = true;
+    }
+    cursor = node.nextElementSibling;
+    next.set(key, {
+      node, card, startedAtMs, clock: node.querySelector(".match-elapsed"),
+      hudRolls: updateRolls(previous?.hudRolls ?? [], players),
+      hudSlots: previous?.node === node ? previous.hudSlots : cardSlots(node),
+    });
+  }
+  for (const [key, { node }] of listCards) if (!next.has(key)) node.remove();
+  listCards = next;
+  listNote.hidden = cards.length > 0;
+  listNote.textContent = emptyListText;
+  listNote.removeAttribute("data-error");
+  if (geometryChanged) {
+    layoutGameArt();
+    paintOpenPlate();
+    restoreCardFocus(focused, previousTip);
+  }
+  tickMatchClock();
+}
+
 // Poll on Sango's two-second cadence. The clock and HUD advance locally
 // between readings. Listing and Noise privacy still come from the relay.
 async function refreshCard() {
@@ -589,6 +676,15 @@ async function refreshCard() {
   try {
     const response = await fetch(liveUrl, { cache: "no-store" });
     if (!response.ok) throw new Error(String(response.status));
+    if (matchList) {
+      const { cards } = await response.json();
+      updateMatchList(cards);
+      updateHudLabels();
+      if (cardHuds().some(({ hudRolls }) => hudRolls.length)) loadHudAtlas();
+      scheduleHudStep();
+      scheduleGamePaint();
+      return;
+    }
     const { card, heading, title, startedAtMs: started, endedAtMs, players = [] } = await response.json();
     const autoOpen = openButton.hasAttribute("data-auto-open");
     openButton.removeAttribute("data-auto-open");
@@ -631,8 +727,12 @@ async function refreshCard() {
     scheduleHudStep();
     scheduleGamePaint();
     if (autoOpen && card && !ended) location.href = openButton.href;
-  } catch {
-    // Keep the last reading across a brief network failure.
+  } catch (error) {
+    if (matchList) {
+      updateMatchList([]);
+      listNote.dataset.error = "";
+      listNote.textContent = `Couldn't load the list of matches: ${error.message}`;
+    }
   } finally {
     pending = false;
   }
@@ -650,4 +750,5 @@ function resumeLiveCard() {
   pollTimer = setInterval(refreshCard, 2000);
 }
 document.addEventListener("visibilitychange", resumeLiveCard);
+document.getElementById("refresh-matches")?.addEventListener("click", refreshCard);
 resumeLiveCard();
