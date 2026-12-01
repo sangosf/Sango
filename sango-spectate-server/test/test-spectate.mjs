@@ -472,7 +472,9 @@ async function webPages() {
   }));
   pub.send({ settings: { shown: 128, hidden: false } });
   pub.send({ score: { roundsWon: [1, 0] } });
-  pub.send({ live: { players: [{ hp: 1111, maxHp: 1500, noiseBand: 0, noise: 345, hpBug: 2 }, { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 } });
+  const customLive = { players: [{ hp: 1111, maxHp: 1500, noiseBand: 0, noise: 345, hpBug: 2, customScreen: true },
+    { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 };
+  pub.send({ live: customLive });
   await sleep(300);
   const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png`;
   const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
@@ -504,11 +506,31 @@ async function webPages() {
   const atlas = JSON.parse((await pagesGet("/spectate-hud.json")).body);
   check(atlas.hp.length === 3 && atlas.noise.hidden.every((frames) => frames.length === 3) &&
     decodePng(Buffer.from(atlas.src.split(",")[1], "base64")) != null, "the animated HUD serves the palette and question-mark frames");
-  pub.send({ settings: { shown: 0, hidden: false } });
-  await sleep(100);
+  async function syncPublicHost() {
+    pub.send({ ping: {} });
+    if (!(await pub.until("pong", 2000)).msg?.pong) throw new Error("public host did not answer the relay sync ping");
+  }
+  pub.send({ settings: { shown: 0, passwordShown: 128, hidden: false } });
+  await syncPublicHost();
   check(!JSON.parse((await pagesGet(cardPath)).body).card.includes("34.5%"), "hiding Noise removes the exact value from the next refresh");
   const masked = JSON.parse((await pagesGet(animatedPath)).body);
   check(masked.card === animated.card && masked.players[0].noise == null, "a HUD change leaves layout stable and clears a newly hidden value");
+
+  // The host may send no new HUD reading when only a setting changes.
+  // A reading received while hidden is still the latest one on reveal.
+  pub.send({ live: { ...customLive, players: [{ ...customLive.players[0], noise: 678, noiseBand: 1 }, customLive.players[1]] } });
+  await syncPublicHost();
+  const hiddenReading = (await live()).find((match) => match.matchId === pubCode)?.live[0];
+  check(hiddenReading?.customScreen === true && hiddenReading.noiseBand === 1 && hiddenReading.noise == null &&
+    JSON.parse((await pagesGet(animatedPath)).body).players[0].noise == null, "password-only Noise stays hidden on the public list and web card");
+  pub.send({ settings: { shown: 128, passwordShown: 128, hidden: false } });
+  await syncPublicHost();
+  const revealed = (await live()).find((match) => match.matchId === pubCode)?.live[0];
+  const revealedCard = JSON.parse((await pagesGet(animatedPath)).body).players[0];
+  check(revealed?.customScreen === true && revealed.noise === 678 && revealedCard.customScreen && revealedCard.noise === 678 &&
+    JSON.parse((await pagesGet(cardPath)).body).card.includes('alt="Noise: 67.8%"'),
+    "showing Noise updates both cards during the Custom Screen without another live reading");
+
   const banner = await pagesGet("/banner/1-11-1500-2000.png");
   const decoded = banner.status === 200 ? decodePng(banner.raw) : null;
   check(banner.headers["content-type"] === "image/png" && decoded?.w === 400 && decoded?.h === 108, "the banner is a 400x108 PNG");
@@ -560,6 +582,8 @@ async function webPages() {
   await pub.drain(3000);
   check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "an ended match: generic");
   check(JSON.parse((await pagesGet(cardPath)).body).card === "", "an ended match: the card clears on refresh");
+  const finishedReading = (await listed()).find((match) => match.matchId === pubCode)?.live[0];
+  check(finishedReading?.customScreen === true && finishedReading.noise == null, "an ended match's public entry also masks private Noise");
   hid.send({ end: { completed: true } });
   await hid.drain(3000);
 

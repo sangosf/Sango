@@ -163,6 +163,10 @@ class Sender {
 }
 
 class Room {
+  /// The latest readings stay private to the room. A visibility change
+  /// can reveal the last reading before another one arrives.
+  #live = [];
+
   constructor(id, ip, info, header, listed, passwords, proof, hidden) {
     const now = Date.now();
     this.id = id;
@@ -176,8 +180,6 @@ class Room {
     /// Rounds each player (P1, P2) has won, as the senders report them
     /// (null until a round ends).
     this.roundsWon = null;
-    /// Each player's HP and Noise, as last sent (null until then).
-    this.live = null;
     this.turn = 0;
     this.disconnected = 0;
     /// An End blaming a player whose upload still looked up, waiting a
@@ -253,13 +255,17 @@ class Room {
 
   /// This match as the public list shows it.
   listEntry() {
+    const live = this.#live.map(({ noise, ...player }, i) => {
+      if (noise != null && this.showsNoise(i)) player.noise = noise;
+      return player;
+    });
     return {
       matchId: this.id,
       info: this.info,
       startedAtMs: this.startedAt,
       viewers: this.joined().length,
       roundsWon: this.roundsWon ?? [],
-      live: this.live ?? [],
+      live,
       turn: this.turn,
       disconnected: this.disconnected,
       error: this.error,
@@ -324,6 +330,7 @@ class Room {
       finished.push({ ...this.listEntry(), viewers: 0, viewerNames: [], endedAtMs: Date.now() });
       pruneFinished(Date.now());
     }
+    this.#live = [];
     if (this.askTimer != null) clearTimeout(this.askTimer);
     totalBytes -= this.stored;
     this.stored = 0;
@@ -357,8 +364,8 @@ class Room {
         return;
       }
       case "live": {
-        // HP and Noise: small numbers; a hidden Noise stays unset.
-        const players = (msg.live.players ?? []).slice(0, 2).map((p, i) => {
+        // Keep only the most recent pair. listEntry filters private Noise.
+        const players = (msg.live.players ?? []).slice(0, 2).map((p) => {
           const out = {
             hp: Math.min(p.hp >>> 0, 99999),
             maxHp: Math.min(p.maxHp >>> 0, 99999),
@@ -367,10 +374,10 @@ class Room {
             noiseBand: Math.min(p.noiseBand >>> 0, 2),
             customScreen: p.customScreen === true,
           };
-          if (p.noise != null && this.showsNoise(i)) out.noise = Math.min(p.noise >>> 0, 99999);
+          if (p.noise != null) out.noise = Math.min(p.noise >>> 0, 99999);
           return out;
         });
-        if (players.length === 2) this.live = players;
+        if (players.length === 2) this.#live = players;
         this.turn = Math.min(msg.live.turn >>> 0, 99);
         return;
       }
@@ -654,8 +661,6 @@ class Room {
       this.listed = listed;
       log(this, listed ? "listed" : "unlisted");
     }
-    // A Noise number now hidden leaves the list at once.
-    if (this.live?.[slot] && !this.showsNoise(slot)) delete this.live[slot].noise;
     this.fanOut(encode({ settings: { player: slot, shown: player.shown, passwordShown: player.passwordShown, listed } }));
   }
 
@@ -963,7 +968,8 @@ function publicMatch(code) {
   if (r == null || !r.listed) return null;
   // The banner's HP boxes: each player's max HP (their save's, the same
   // all match long), never the HP now; unknown until the first update.
-  return { ...r.listEntry(), maxHps: [0, 1].map((i) => r.live?.[i]?.maxHp || null) };
+  const entry = r.listEntry();
+  return { ...entry, maxHps: [0, 1].map((i) => entry.live[i]?.maxHp || null) };
 }
 
 // The pages behind https://sango.f-00.xyz links (pages.mjs): the same
