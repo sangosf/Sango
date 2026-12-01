@@ -404,10 +404,13 @@ const STANDARD_CARD_COPIES: usize = 5;
 /// cap, Regular/Tag memory) are surfaced in the folder header and enforced
 /// by disabled, explained library rows plus disabled REG / TAG toggles that
 /// would break their separate memory rules.
+/// A reason from `disabled_card_reason(folder, card)` keeps the card visible
+/// in the library and prevents adding it from either pane.
 pub fn render_folder_edit<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
     state: &'a State,
+    disabled_card_reason: impl Fn(usize, usize) -> Option<String>,
 ) -> Element<'a, Action> {
     // Only reached while editing, so the EditState is present.
     let Some(edit) = state.editing.as_ref() else {
@@ -464,6 +467,7 @@ pub fn render_folder_edit<'a>(
         let more = chip.as_ref().and_then(|c| {
             let addable = filled < folder_size
                 && limits.id_is_legal(assets, c.id)
+                && disabled_card_reason(folder_idx, c.id).is_none()
                 && usage.chip_issues(assets, c.id, &limits, 1).is_empty();
             let standard = assets
                 .chip(c.id)
@@ -589,8 +593,11 @@ pub fn render_folder_edit<'a>(
     let folder_pane = editor_pane(folder_header, folder_list);
 
     // ----- Right pane: the card library -----
-    let legal = |id| limits.id_is_legal(assets, id);
-    let library = library_pane(lang, loaded, state, legal, |id, name, shown| {
+    let visible = |id| limits.id_is_legal(assets, id) || disabled_card_reason(folder_idx, id).is_some();
+    let library = library_pane(lang, loaded, state, visible, |id, name, shown| {
+        if let Some(reason) = disabled_card_reason(folder_idx, id) {
+            return Some(library_row(loaded, Some(folder_idx), id, name, shown, Some(reason), None, None));
+        }
         // A full folder and any addition that would violate a folder limit are
         // disabled with the same gray wash. The tooltip explains the reason.
         let full = filled >= folder_size;

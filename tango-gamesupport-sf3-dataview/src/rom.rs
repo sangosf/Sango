@@ -1986,6 +1986,18 @@ impl Assets {
         }
     }
 
+    /// The edition required by a version-exclusive Giga that can go in a folder.
+    pub fn exclusive_giga_version(&self, id: usize) -> Option<Version> {
+        match (
+            self.card_is_legal_for(id, Version::BlackAce.byte()),
+            self.card_is_legal_for(id, Version::RedJoker.byte()),
+        ) {
+            (true, false) => Some(Version::BlackAce),
+            (false, true) => Some(Version::RedJoker),
+            _ => None,
+        }
+    }
+
     /// A card's version byte (0 Black Ace, 1 Red Joker, 0xff both).
     pub fn card_version(&self, id: usize) -> Option<u8> {
         Some(self.raw(id)?[1])
@@ -2277,6 +2289,8 @@ mod tests {
                 let version = (id >= 0x0c9) as u8;
                 assert_eq!(assets.chip(id).unwrap().class(), ChipClass::Giga, "{var} {id:x}");
                 assert_eq!(assets.card_version(id), Some(version), "{var} {id:x}");
+                let edition = if version == 0 { Version::BlackAce } else { Version::RedJoker };
+                assert_eq!(assets.exclusive_giga_version(id), Some(edition), "{var} {id:x}");
                 assert!(assets.chip(id).unwrap().name().is_some(), "{var} {id:x} has a name");
                 assert!(assets.pictures(id).is_some(), "{var} {id:x} has art");
                 assert!(assets.card_is_legal_for(id, version), "{var} {id:x}");
@@ -2284,6 +2298,7 @@ mod tests {
             }
             // Other cards go by the cart, whoever holds them.
             assert!(assets.card_is_legal_for(0x001, 0) && assets.card_is_legal_for(0x001, 1));
+            assert_eq!(assets.exclusive_giga_version(0x001), None);
         }
     }
 

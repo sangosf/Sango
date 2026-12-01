@@ -135,7 +135,7 @@ impl GameSaveEditor for Ui {
             Tab::Purpose => purpose::render_edit(lang, loaded, state),
             Tab::WhiteCards => white_cards::render_edit(lang, loaded, state),
             Tab::BrotherFolders if state.brother_folders_advanced => {
-                sv::render_standard_edit(lang, Tab::Folder, loaded, state)
+                brother_folders::render_advanced_edit(lang, loaded, state)
             }
             Tab::BrotherFolders => brother_folders::render_edit(lang, loaded, state),
             Tab::Miscellaneous => miscellaneous::render_edit(lang, loaded, state),

@@ -5,10 +5,8 @@
 //! (Brothers 1-3 and 4-6) while the window is at least 16:10 and, in the
 //! editor, the cards fit. Shown is the first Mega and Giga wherever they
 //! sit; a change touches only those ([`SetBrotherClassCards`]), and any
-//! others stay, with a warning. A Brother's Giga is one of the version
-//! they play: the cards list both versions' while Brothers play both, and
-//! gives each only to the Brothers who can hold it. Advanced mode is the
-//! shared folder view, whose list keeps to the Brother's version.
+//! others stay, with a warning. Both modes show Gigas from both editions
+//! and enable each exclusive Giga only for a Brother of its edition.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -28,11 +26,10 @@ use tango_gamesupport_sf3_dataview::edit::{
     brother_can_hold, brother_class_card, brother_extra_class_cards, brother_opposing_gigas, BrotherClassCards,
     SetBrotherClassCards,
 };
-use tango_gamesupport_sf3_dataview::rom;
-use tango_gamesupport_sf3_dataview::save::{Save, Version, NUM_BROTHER_FOLDERS};
+use tango_gamesupport_sf3_dataview::save::{Save, Version, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS};
 use unic_langid::LanguageIdentifier;
 
-use crate::abilities::save_of;
+use crate::abilities::{cart_of, save_of};
 use crate::brothers::version_label;
 use crate::purpose::owner_label;
 
@@ -336,31 +333,30 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         without_card(loaded, save, ChipClass::Giga),
     );
     let assets = loaded.assets.as_ref();
-    // A card some Brother can hold: a Giga of either version while
-    // Brothers play both.
-    let legal = move |id| (0..NUM_BROTHER_FOLDERS).any(|b| brother_can_hold(save, assets, b, id));
-    let library = folder::library_pane(lang, loaded, state, legal, move |id, name, shown| {
+    let cart = cart_of(loaded);
+    let visible = |id| match cart {
+        Some(cart) => {
+            cart.card_is_legal_for(id, Version::BlackAce.byte()) || cart.card_is_legal_for(id, Version::RedJoker.byte())
+        }
+        None => assets.chip_is_legal(id),
+    };
+    let library = folder::library_pane(lang, loaded, state, visible, |id, name, shown| {
         let class = loaded.assets.chip(id)?.class();
         let without = match class {
             ChipClass::Mega => &no_mega,
             ChipClass::Giga => &no_giga,
             _ => return None,
         };
-        let open: Vec<usize> = without.iter().copied().filter(|&b| brother_can_hold(save, assets, b, id)).collect();
+        let can_hold = |brother| brother_can_hold(save, assets, brother, id);
+        let open: Vec<usize> = without.iter().copied().filter(|&b| can_hold(b)).collect();
         let card = Some(id as u16);
         let issue = open.is_empty().then(|| {
-            // Some Brothers have room, but none who plays the card's version.
-            let version = assets
-                .underlying_any()
-                .downcast_ref::<rom::Assets>()
-                .and_then(|cart| cart.card_version(id))
-                .filter(|&v| v != 0xff && !without.is_empty());
-            match version {
-                Some(v) => {
-                    let version = if v == 0 { Version::BlackAce } else { Version::RedJoker };
+            match cart.and_then(|cart| cart.exclusive_giga_version(id)) {
+                Some(version) if !(0..NUM_BROTHER_FOLDERS).any(can_hold) => required_brother(lang, version),
+                Some(version) if !without.is_empty() => {
                     t!(lang, "sf3-brother-folders-cannot-add-version", version = version_label(lang, version))
                 }
-                None => t!(lang, "sf3-brother-folders-cannot-add-full"),
+                _ => t!(lang, "sf3-brother-folders-cannot-add-full"),
             }
         });
         let on_press = open.first().map(|&b| set_cards([b], class, card));
@@ -368,6 +364,20 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         Some(folder::library_row(loaded, None, id, name, shown, issue, on_press, on_right))
     });
     editor_panes(brothers.into(), library)
+}
+
+fn required_brother(lang: &LanguageIdentifier, version: Version) -> String {
+    t!(lang, "sf3-brother-folders-version-required", version = version_label(lang, version))
+}
+
+pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state: &'a State) -> Element<'a, Action> {
+    let save = save_of(loaded);
+    let cart = cart_of(loaded);
+    folder::render_folder_edit(lang, loaded, state, |folder_idx, id| {
+        let brother = folder_idx.checked_sub(FIRST_BROTHER_FOLDER).filter(|&b| b < NUM_BROTHER_FOLDERS)?;
+        let version = cart?.exclusive_giga_version(id)?;
+        (!brother_can_hold(save?, loaded.assets.as_ref(), brother, id)).then(|| required_brother(lang, version))
+    })
 }
 
 /// The tab as text: a Brother a line, "Brother 1: Mega, Giga".
@@ -385,4 +395,16 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
         out.push_str(&format!("{}: {mega}, {giga}\n", owner_label(lang, brother + 1)));
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_brother_reason_names_the_required_edition() {
+        let lang = "en-US".parse().unwrap();
+        assert_eq!(required_brother(&lang, Version::RedJoker), "Cannot add: a Red Joker brother is required");
+        assert_eq!(required_brother(&lang, Version::BlackAce), "Cannot add: a Black Ace brother is required");
+    }
 }

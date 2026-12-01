@@ -622,12 +622,16 @@ pub fn brother_extra_class_cards(save: &Save, assets: &dyn Assets, brother: usiz
         .saturating_sub(1)
 }
 
-/// Whether the Brother's folder can hold `card`: a Giga of their own
-/// version, not the cart's ([`rom::Assets::card_is_legal_for`]).
+/// A version-exclusive Giga requires a Brother of its edition in the slot.
 pub fn brother_can_hold(save: &Save, assets: &dyn Assets, brother: usize, card: usize) -> bool {
-    match assets.underlying_any().downcast_ref::<rom::Assets>() {
-        Some(cart) => cart.card_is_legal_for(card, save.profile_version(brother + 1).byte()),
-        None => assets.chip_is_legal(card),
+    let Some(cart) = assets.underlying_any().downcast_ref::<rom::Assets>() else {
+        return assets.chip_is_legal(card);
+    };
+    let profile = brother + 1;
+    let version = save.profile_version(profile);
+    match cart.exclusive_giga_version(card) {
+        Some(required) => save.brother_slot(profile) == BrotherSlot::Brother && version == required,
+        None => cart.card_is_legal_for(card, version.byte()),
     }
 }
 
@@ -782,6 +786,25 @@ pub fn with_noise_card(equipped: &[u16], number: u16, key: impl Fn(u16) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs SF3_ROM and SF3_SAVE"]
+    fn exclusive_gigas_require_matching_brother_slots() {
+        let read = |name| std::fs::read(std::env::var(name).unwrap()).unwrap();
+        let assets = rom::Assets::new(&rom::CRRE_00, read("SF3_ROM"));
+        let mut save = Save::new(&read("SF3_SAVE")).unwrap();
+        for (edition, card, other) in [(Version::BlackAce, 0x0c4, 0x0c9), (Version::RedJoker, 0x0c9, 0x0c4)] {
+            save.set_profile_version(1, edition);
+            for kind in [BrotherSlot::Empty, BrotherSlot::Server(1), BrotherSlot::OpponentNoise(0)] {
+                save.set_brother_kind(1, kind);
+                assert!(!brother_can_hold(&save, &assets, 0, card), "{edition:?}, {kind:?}");
+                assert!(brother_can_hold(&save, &assets, 0, 0x001), "{kind:?}");
+            }
+            save.set_brother_kind(1, BrotherSlot::Brother);
+            assert!(brother_can_hold(&save, &assets, 0, card), "{edition:?}");
+            assert!(!brother_can_hold(&save, &assets, 0, other), "{edition:?}");
+        }
+    }
 
     /// The RJ US dumps in `SF3_SAVE_DIR` against the cart in `SF3_ROM`: a
     /// Brother's folder takes the Gigas of the version they play, and a

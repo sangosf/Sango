@@ -265,6 +265,7 @@ sf3-brother-folders-advanced-hint-more = turn on Advanced Mode to view them
 sf3-brother-folders-fill-tip = Pro tip: Right-clicking a card, here or in the list, fills every empty slot with it
 sf3-brother-folders-cannot-add-full = Cannot add: every Brother already has one.
 sf3-brother-folders-cannot-add-version = Cannot add: every { $version } Brother already has one.
+sf3-brother-folders-version-required = Cannot add: a { $version } brother is required
 sf3-folder-equip = Equip
 sf3-folder-name = Name
 sf3-folder-transformation-archive = Mark as Transformation Archive folder
