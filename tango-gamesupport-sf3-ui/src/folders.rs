@@ -307,7 +307,7 @@ pub fn controls<'a>(
                     text(t!(lang, "sf3-folder-name")).size(TEXT_BODY),
                     text_input("", &save.folder_name(folder))
                         .on_input(move |s| Action::Game(Arc::new(SetFolderName(folder, s))))
-                        .padding(CONTROL_PADDING)
+                        .padding(style::CONTROL_PADDING)
                         .size(TEXT_BODY)
                         .width(Length::Fixed(NAME_FIELD_WIDTH))
                         // A Transformation Archive folder's name is red here too.
