@@ -41,7 +41,7 @@ trap 'rm -rf "$stage"' EXIT
 cp "$here/../tango/src/icon.png" "$stage/icon.png"
 mkdir "$stage/fonts"
 cp "$here/../tango/fonts/NotoSans-Regular.ttf" "$stage/fonts/"
-tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js constellations.json live-card.mjs lucide.mjs banner.mjs \
+tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js spectate-hud.js constellations.json live-card.mjs lucide.mjs banner.mjs \
   package.json package-lock.json proto/spectate.proto \
   deploy/sango-spectate.service deploy/sango-spectate.env -C "$stage" icon.png fonts |
   ssh "$@" "$target" 'set -e

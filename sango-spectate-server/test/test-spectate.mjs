@@ -437,7 +437,8 @@ async function webPages() {
   check(!versionLeak.test(page.body) && !versionLeak.test((await pagesGet(`/spectate/${pubCode}.json`)).body), "no game version on the page or in the embed");
   check(page.body.includes(`href="https://sango.f-00.xyz/spectate/${pubCode}.json"`), "the page links its ActivityStreams JSON");
   check(/max-age=\d+/.test(page.headers["cache-control"] ?? ""), "a short Cache-Control");
-  check(!/\b(LIVE|viewers?|HP)\b/.test(page.body.replace(/<style[\s\S]*?<\/style>/, "")), "cacheable HTML does not include live readings");
+  const markup = page.body.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/g, "");
+  check(!/\b(LIVE|viewers?|HP)\b/.test(markup), "cacheable page markup does not include live readings");
 
   const json = await pagesGet(`/spectate/${pubCode}.json`);
   check(/^application\/activity\+json/.test(json.headers["content-type"] ?? ""), "the embed JSON is application/activity+json");
@@ -495,9 +496,19 @@ async function webPages() {
   check(publicCard.includes('alt="Noise: 34.5%"') && publicCard.includes('alt="Noise: ?.?%"'), "the card shows visible Noise and masks hidden Noise");
   check(publicCard.includes("0 spectators") && publicCard.includes(">1 - 0<"), "the card shows the spectator count and round score");
   check(publicCard.includes("&lt;b&gt;") && !publicCard.includes(evil) && !versionLeak.test(publicCard), "the card escapes names and keeps the game version private");
+  const animatedPath = `${cardPath}?animated=1`;
+  const animated = JSON.parse((await pagesGet(animatedPath)).body);
+  check(animated.startedAtMs > 0 && animated.card.includes('<time class="match-elapsed"></time>') &&
+    animated.players[0].hp === 1111 && animated.players[0].noise === 345 && animated.players[1].noise == null,
+    "the animated card supplies a start time and only public HUD readings");
+  const atlas = JSON.parse((await pagesGet("/spectate-hud.json")).body);
+  check(atlas.hp.length === 3 && atlas.noise.hidden.every((frames) => frames.length === 3) &&
+    decodePng(Buffer.from(atlas.src.split(",")[1], "base64")) != null, "the animated HUD serves the palette and question-mark frames");
   pub.send({ settings: { shown: 0, hidden: false } });
   await sleep(100);
   check(!JSON.parse((await pagesGet(cardPath)).body).card.includes("34.5%"), "hiding Noise removes the exact value from the next refresh");
+  const masked = JSON.parse((await pagesGet(animatedPath)).body);
+  check(masked.card === animated.card && masked.players[0].noise == null, "a HUD change leaves layout stable and clears a newly hidden value");
   const banner = await pagesGet("/banner/1-11-1500-2000.png");
   const decoded = banner.status === 200 ? decodePng(banner.raw) : null;
   check(banner.headers["content-type"] === "image/png" && decoded?.w === 400 && decoded?.h === 108, "the banner is a 400x108 PNG");
@@ -539,6 +550,8 @@ async function webPages() {
   await sleep(300);
   check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "a match taken out of the list: generic");
   check(JSON.parse((await pagesGet(cardPath)).body).card === "", "a match taken out of the list: the card clears on refresh");
+  const unlisted = JSON.parse((await pagesGet(animatedPath)).body);
+  check(unlisted.card === "" && unlisted.players == null && unlisted.startedAtMs == null, "an unlisted match exposes no animation data");
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
   await sleep(300);
   check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "back in the list: shown again");

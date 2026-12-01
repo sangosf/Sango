@@ -53,7 +53,8 @@ const GENERIC_PLAY = "Fight me in Sango";
 const GET_SANGO_URL = "https://f-00.xyz";
 const THEME = "#fbd300";
 const SPECTATE_STYLE = readFileSync(new URL("./spectate.css", import.meta.url), "utf8").trim();
-const SPECTATE_SCRIPT = readFileSync(new URL("./spectate.js", import.meta.url), "utf8").trim();
+const SPECTATE_SCRIPT = ["spectate-hud.js", "spectate.js"]
+  .map((file) => readFileSync(new URL(file, import.meta.url), "utf8").trim()).join("\n");
 const CONSTELLATIONS = readFileSync(new URL("./constellations.json", import.meta.url), "utf8").trim();
 const SPECTATE_TEXT_FILTERS = `<svg class="spectate-text-filters" width="0" height="0" aria-hidden="true" focusable="false">
   <filter id="spectate-body-ink" color-interpolation-filters="sRGB">
@@ -131,7 +132,7 @@ export function describeMatch(info, startedAtMs) {
 export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
   const banners = makeBanners(join(portraitsDir, "banner-parts.json"));
-  const liveCard = makeLiveCard({ portraitsDir, noiseForms: NOISE_FORMS, gameName: GAME_NAME, esc });
+  const { render: liveCard, hudAtlas } = makeLiveCard({ portraitsDir, noiseForms: NOISE_FORMS, gameName: GAME_NAME, esc });
   /// The banner's address: everything it shows is in it (Discord fetches
   /// images later, maybe after the match ended), so it never looks a
   /// match up. Each HP box shows its player's max HP (the save's, the
@@ -223,7 +224,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
       : "";
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
-    const open = `<a class="open" id="open" href="${esc(v.appLink)}">${isSpectate ? `${PLAY_ICON}Open Sango` : "Open in Sango"}</a>`;
+    const open = `<a class="open" id="open" href="${esc(v.appLink)}">${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}Open Sango` : "Open in Sango"}</a>`;
     const heading = isSpectate
       ? `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`
       : `<h1>${esc(v.title)}</h1>`;
@@ -315,9 +316,11 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
       res.writeHead(405, { Allow: "GET, HEAD", "Content-Type": "text/plain" }).end("method not allowed");
       return;
     }
+    let url;
     let path;
     try {
-      path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
+      url = new URL(req.url ?? "/", "http://localhost");
+      path = decodeURIComponent(url.pathname);
     } catch {
       return notFound(res, head);
     }
@@ -360,8 +363,22 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
       if (!MATCH_ID_RE.test(code)) return notFound(res, head);
       const v = spectateView(code, false);
       const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(v.published)) / 1000));
-      const body = JSON.stringify({ title: v.title, heading: v.heading, card: v.match ? liveCard(v, { ...v.match, rounds: v.match.info.rounds }, elapsed) : "" });
+      const animated = url.searchParams.get("animated") === "1";
+      const body = { title: v.title, heading: v.heading, card: v.match ? liveCard(v, { ...v.match, rounds: v.match.info.rounds }, elapsed, animated) : "" };
+      if (animated && v.match) {
+        body.startedAtMs = v.match.startedAtMs;
+        body.players = (v.match.live ?? []).map(({ hp, maxHp, noise, noiseBand, customScreen }) => ({
+          hp, maxHp, noise, noiseBand, customScreen,
+        }));
+      }
       res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(head ? undefined : JSON.stringify(body));
+      return;
+    }
+    if (path === "/spectate-hud.json") {
+      const body = hudAtlas();
+      if (!body) return notFound(res, head);
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" });
       res.end(head ? undefined : body);
       return;
     }
