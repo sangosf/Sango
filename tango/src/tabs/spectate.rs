@@ -544,7 +544,10 @@ impl State {
                 self.section = section;
                 None
             }
-            Message::CopyLink(code) => Some(Effect::Copy(crate::spectate_link::web_link(&code))),
+            Message::CopyLink(code) => {
+                crate::ui::copy_feedback::flash(&copy_link_feedback_key(&code));
+                Some(Effect::Copy(crate::spectate_link::web_link(&code)))
+            }
             Message::Tick => None,
             Message::HpFrame => {
                 self.step_hp();
@@ -1294,9 +1297,14 @@ fn list_row<'a>(
             .into()
         }
     };
+    let copy_tip = if !ended && crate::ui::copy_feedback::is_lit(&copy_link_feedback_key(&e.m.match_id)) {
+        t!(lang, "copied")
+    } else {
+        t!(lang, "spectate-list-copy-link")
+    };
     let copy = widgets::icon_button_maybe(
         Icon::Link,
-        t!(lang, "spectate-list-copy-link"),
+        copy_tip,
         (!ended).then(|| Message::CopyLink(e.m.match_id.clone())),
         STANDARD_PADDING,
     );
@@ -1328,4 +1336,8 @@ fn list_row<'a>(
     }
     // As the Brother tab's cards.
     container(card).padding([8.0, 12.0]).width(card_width(banner_pixels(banner_key))).style(widgets::pane).into()
+}
+
+fn copy_link_feedback_key(code: &str) -> String {
+    format!("spectate-list-link:{code}")
 }
