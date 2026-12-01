@@ -9,9 +9,8 @@
 // Embeds are cached by whoever fetches them, so they only say what stays
 // true for the whole match (names, Noise forms, Mod and Patches), never
 // anything live. Never which version each player plays: that's each
-// player's own business (Sango's Spectate list doesn't show it either). Only a listed match shows anything: an
-// unlisted, unknown or ended match gets the same generic page as a code
-// that never existed, so a page can't tell them apart.
+// player's own business (Sango's Spectate list doesn't show it either).
+// Public cards use the relay's live and retained list entries.
 
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -49,6 +48,7 @@ const BANNER_SIZE = { width: BANNER_W * SCALE, height: BANNER_H * SCALE };
 const GAME_NAME = "Mega Man Star Force 3";
 const GENERIC_SPECTATE = "Sango match, click to watch";
 const ONGOING_SPECTATE = "Ongoing match";
+const ENDED_SPECTATE = "Match ended";
 const GENERIC_PLAY = "Fight me in Sango";
 const GET_SANGO_URL = "https://f-00.xyz";
 const THEME = "#fbd300";
@@ -129,7 +129,7 @@ export function describeMatch(info, startedAtMs) {
 /// (the relay decides what is public). `portraitsDir` holds the game art
 /// (never in the repo: made from the user's own ROM): the Noise portraits
 /// and the banner's parts; `iconPath` Sango's own icon.
-export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
+export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinished = () => null }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
   const banners = makeBanners(join(portraitsDir, "banner-parts.json"));
   const { render: liveCard, hudAtlas } = makeLiveCard({ portraitsDir, noiseForms: NOISE_FORMS, gameName: GAME_NAME, esc });
@@ -145,12 +145,16 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
 
   /// What one link's page and embed say.
-  function spectateView(code, includeEmbed = true) {
-    const m = lookup(code);
+  function spectateView(code, { includeEmbed = true, human = false } = {}) {
+    const m = lookup(code) ?? (human ? lookupFinished(code) : null);
     const pageUrl = `${baseUrl}/spectate/${code}`;
     const base = { kind: "spectate", code, pageUrl, appLink: `sango://spectate/${code}` };
     if (m == null) return { ...base, title: GENERIC_SPECTATE, heading: GENERIC_SPECTATE, lines: [], images: [], published: new Date().toISOString() };
     const d = describeMatch(m.info, m.startedAtMs);
+    if (m.endedAtMs) return {
+      ...base, title: ENDED_SPECTATE, embedTitle: GENERIC_SPECTATE, heading: ENDED_SPECTATE,
+      players: d.players, packages: d.packages, lines: [], images: [], match: m,
+    };
     const lines = [GAME_NAME];
     for (const p of d.players) {
       lines.push(p.noise ? `${p.name}: Noise: ${p.noise}` : p.name);
@@ -175,6 +179,22 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
       images: [],
       published: new Date().toISOString(),
     };
+  }
+
+  function cardData(v, animated) {
+    const data = { card: "" };
+    if (!v.match) return data;
+    const { match } = v;
+    const elapsed = Math.max(0, Math.floor((Date.now() - match.startedAtMs) / 1000));
+    data.card = liveCard(v, { ...match, rounds: match.info.rounds }, elapsed, animated);
+    if (match.endedAtMs) data.endedAtMs = match.endedAtMs;
+    else if (animated) {
+      data.startedAtMs = match.startedAtMs;
+      data.players = (match.live ?? []).map(({ hp, maxHp, noise, noiseBand, customScreen }) => ({
+        hp, maxHp, noise, noiseBand, customScreen,
+      }));
+    }
+    return data;
   }
 
   function activityJson(v) {
@@ -209,9 +229,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
   function page(v) {
     const nonce = randomBytes(16).toString("base64");
     const isSpectate = v.kind === "spectate";
+    const ended = Boolean(v.match?.endedAtMs);
     const description = v.lines.join(" • ");
     const og = [
-      ["og:title", v.title],
+      ["og:title", v.embedTitle ?? v.title],
       ["og:url", v.pageUrl],
       ["og:site_name", "Sango"],
       ["og:type", "website"],
@@ -224,15 +245,15 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup }) {
       : "";
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
-    const open = `<a class="open" id="open" href="${esc(v.appLink)}">${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}Open Sango` : "Open in Sango"}</a>`;
+    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}>${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span>` : "Open in Sango"}</a>`;
     const heading = isSpectate
       ? `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`
       : `<h1>${esc(v.title)}</h1>`;
     const code = `<code id="code">${esc(v.code)}</code>`;
     const details = isSpectate
-      ? `<div class="matchup"><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v) : ""}</div>
+      ? `<div class="matchup"${ended ? ' data-state="ended"' : ""}><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>
 ${open}
-<button id="copy" class="copy-code" type="button" data-tip="Copy code" data-tip-position="bottom">${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
+<button id="copy" class="copy-code" type="button" data-tip="Copy code" data-tip-position="bottom"${ended ? " disabled" : ""}>${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
 <div class="code"><canvas id="code-plate" aria-hidden="true" hidden></canvas><input id="code" type="text" readonly aria-label="Spectate link" value="${esc(v.appLink)}" data-code="${esc(v.code)}"></div>`
       : `<p class="sub">${GAME_NAME}</p>\n\n${open}\n<div class="code">${code}<button id="copy" type="button">Copy code</button></div>`;
     const html = `<!doctype html>
@@ -272,7 +293,7 @@ ${details}${isSpectate ? `\n<canvas id="match-sprites" aria-hidden="true" hidden
 <p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>
 </main>
 ${isSpectate ? '<div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>\n' : ""}<script nonce="${nonce}">
-${isSpectate ? "" : 'document.getElementById("copy").onclick=function(){var b=this;navigator.clipboard.writeText(document.getElementById("code").textContent).then(function(){b.textContent="Copied!";setTimeout(function(){b.textContent="Copy code"},1500)})};\n'}location.href=document.getElementById("open").href;
+${isSpectate ? "" : 'document.getElementById("copy").onclick=function(){var b=this;navigator.clipboard.writeText(document.getElementById("code").textContent).then(function(){b.textContent="Copied!";setTimeout(function(){b.textContent="Copy code"},1500)})};\n'}${ended ? "" : 'location.href=document.getElementById("open").href;'}
 ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n` : ""}</script>
 </body>${isSpectate ? `\n${LUCIDE_NOTICE}` : ""}
 </html>
@@ -308,6 +329,20 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
     if (head) res.end();
     else createReadStream(path).pipe(res);
     return true;
+  }
+
+  function sendPage(res, head, view, cache) {
+    const { html, csp } = page(view);
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache,
+      "Content-Security-Policy": csp, "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : html);
+  }
+
+  function sendLiveJson(res, head, data) {
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+    res.end(head ? undefined : JSON.stringify(data));
   }
 
   return function handle(req, res) {
@@ -361,19 +396,9 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
     if (livePath) {
       const code = livePath[1].toLowerCase();
       if (!MATCH_ID_RE.test(code)) return notFound(res, head);
-      const v = spectateView(code, false);
-      const elapsed = Math.max(0, Math.floor((Date.now() - Date.parse(v.published)) / 1000));
+      const v = spectateView(code, { includeEmbed: false, human: true });
       const animated = url.searchParams.get("animated") === "1";
-      const body = { title: v.title, heading: v.heading, card: v.match ? liveCard(v, { ...v.match, rounds: v.match.info.rounds }, elapsed, animated) : "" };
-      if (animated && v.match) {
-        body.startedAtMs = v.match.startedAtMs;
-        body.players = (v.match.live ?? []).map(({ hp, maxHp, noise, noiseBand, customScreen }) => ({
-          hp, maxHp, noise, noiseBand, customScreen,
-        }));
-      }
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
-      res.end(head ? undefined : JSON.stringify(body));
-      return;
+      return sendLiveJson(res, head, { title: v.title, heading: v.heading, ...cardData(v, animated) });
     }
     if (path === "/spectate-hud.json") {
       const body = hudAtlas();
@@ -389,7 +414,7 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
     const code = m[2].toLowerCase();
     const valid = m[1] === "spectate" ? MATCH_ID_RE.test(code) : LINK_CODE_RE.test(code);
     if (!valid) return notFound(res, head);
-    const v = m[1] === "spectate" ? spectateView(code) : playView(code);
+    const v = m[1] === "spectate" ? spectateView(code, { human: !m[3] }) : playView(code);
     // Short: an embed may be fetched again a little later, and a match
     // can be taken out of the list while it runs.
     const cache = "public, max-age=60";
@@ -404,15 +429,7 @@ ${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n`
       res.end(head ? undefined : body);
       return;
     }
-    const { html, csp } = page(v);
-    res.writeHead(200, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": cache,
-      "Content-Security-Policy": csp,
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-    });
-    res.end(head ? undefined : html);
+    sendPage(res, head, v, v.match?.endedAtMs ? "no-store" : cache);
   };
 }
 

@@ -972,6 +972,12 @@ function publicMatch(code) {
   return { ...entry, maxHps: [0, 1].map((i) => entry.live[i]?.maxHp || null) };
 }
 
+function finishedMatch(code) {
+  if (rooms.has(code)) return null;
+  pruneFinished(Date.now());
+  return finished.findLast((match) => match.matchId === code) ?? null;
+}
+
 // The pages behind https://sango.f-00.xyz links (pages.mjs): the same
 // process, told apart by the Host header the tunnel passes on.
 const PAGES_HOST = process.env.SPECTATE_PAGES_HOST ?? "sango.f-00.xyz";
@@ -984,6 +990,7 @@ const pages = makePages({
   // Deployed next to server.mjs; in the repo, Sango's own.
   iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../tango/src/icon.png")),
   lookup: publicMatch,
+  lookupFinished: finishedMatch,
 });
 
 const server = createServer((req, res) => {

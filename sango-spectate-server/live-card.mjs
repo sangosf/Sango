@@ -26,6 +26,39 @@ function noiseGauge(art, band, noise) {
   return { w: 48, h: 17, rgba: gauge.px };
 }
 
+// Match list_score_banner and result_kind in the desktop Spectate tab.
+function finalScore({ bar, digits, dash }, a, b) {
+  const cells = String(a).length + String(b).length + 7;
+  const score = canvas(cells * 8, 16);
+  const [left, middle, right] = bar;
+  const first = [...String(a)];
+  const second = [...String(b)];
+  const parts = [left, middle, ...first.map(() => middle), middle, dash, middle,
+    ...second.map(() => middle), middle, right];
+  parts.forEach((part, i) => score.put(part, i * 8, 0));
+  first.forEach((digit, i) => score.put(digits[digit], (i + 2) * 8, 0));
+  second.forEach((digit, i) => score.put(digits[digit], (i + 5 + first.length) * 8, 0));
+  return { w: score.w, h: score.h, rgba: score.px };
+}
+
+function resultKind(match, seat) {
+  if (match.error) return null;
+  if (match.disconnected === 1 || match.disconnected === 2) return match.disconnected === seat + 1 ? 3 : 2;
+  const [a, b] = match.roundsWon ?? [];
+  return !match.disconnected && b != null && a !== b ? Number((a > b) === (seat === 0)) : null;
+}
+
+function endedStatus(started, ended) {
+  const length = Math.max(0, Math.floor((ended - started) / 1000));
+  const two = (n) => String(n).padStart(2, "0");
+  const duration = length >= 3600 ? `${Math.floor(length / 3600)}h${two(Math.floor(length / 60) % 60)}m`
+    : `${Math.floor(length / 60)}m`;
+  const minutes = Math.max(0, Math.floor((Date.now() - ended) / 60_000));
+  const [n, unit] = minutes < 60 ? [minutes, "minute"]
+    : minutes < 1440 ? [Math.floor(minutes / 60), "hour"] : [Math.floor(minutes / 1440), "day"];
+  return `${duration}${two(length % 60)}s · ${n ? `${n} ${unit}${n === 1 ? "" : "s"} ago` : "just now"}`;
+}
+
 export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
   const hudPath = join(portraitsDir, "live-hud.json");
   let art = null;
@@ -55,6 +88,12 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
         noiseDecimals: source.noiseDecimals.map(requiredPicture),
         noisePercent: requiredPicture(source.noisePercent),
         turns: source.turns.map(requiredPicture),
+        ended: source.ended && {
+          results: source.ended.results.map(requiredPicture), draw: requiredPicture(source.ended.draw),
+          error: requiredPicture(source.ended.error), disconnect: requiredPicture(source.ended.disconnect),
+          bar: source.ended.bar.map(requiredPicture), digits: source.ended.digits.map(requiredPicture),
+          dash: requiredPicture(source.ended.dash), grey: source.ended.grey.map((p) => p && picture(p)),
+        },
       };
       if (art.hp.length !== 3 || art.hp.some(({ hp }) => hp.digits.length !== 10 || hp.shadow.length !== 3) ||
           art.hidden.length !== 3 || art.hidden.some((band) => !band[0]) || art.noiseBoxes.length !== 3 ||
@@ -97,8 +136,8 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     return atlas;
   }
 
-  function hudImage(key, make, label, cls) {
-    if (!art) return `<span class="${cls} hud-text">${esc(label)}</span>`;
+  function hudImage(key, make, label, cls, available = Boolean(art)) {
+    if (!available) return `<span class="${cls} hud-text">${esc(label)}</span>`;
     let img = images.get(key);
     if (!img) {
       const { w, h, rgba } = make();
@@ -109,15 +148,18 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     return `<img class="${cls}" src="${img.src}" width="${img.w}" height="${img.h}" alt="${esc(label)}">`;
   }
 
-  function player(pl, live, seat, animated) {
+  function player(pl, live, seat, animated, outcome, finished) {
     const form = noiseForms[pl.form ?? 0][1];
     const face = [form, "none"].find((name) => existsSync(join(portraitsDir, `${name}.png`)));
-    const portrait = face ? `<img src="/portraits/${face}.png" width="40" height="48" alt="${esc(pl.noise ?? "")}" title="${esc(pl.noise ?? "")}">`
+    const lost = outcome === 0 || outcome === 3;
+    const grey = lost && (art?.ended?.grey[pl.form ?? 0] ?? art?.ended?.grey[0]);
+    const portrait = grey ? hudImage(`grey/${pl.form ?? 0}`, () => grey, pl.noise ?? "", "portrait")
+      : face ? `<img${lost ? ' class="portrait-muted"' : ""} src="/portraits/${face}.png" width="40" height="48" alt="${esc(pl.noise ?? "")}" title="${esc(pl.noise ?? "")}">`
       : `<span class="face-space">${esc(pl.noise ?? "")}</span>`;
     let vitals = "";
     if (live) {
-      const hp = clamp(live.hp, MAX_HUD_NUMBER);
-      const palette = live.maxHp > 0 && live.hp < Math.floor(live.maxHp / 4) ? 1 : 0;
+      const hp = clamp(finished && live.maxHp ? live.maxHp : live.hp, MAX_HUD_NUMBER);
+      const palette = !finished && live.maxHp > 0 && live.hp < Math.floor(live.maxHp / 4) ? 1 : 0;
       const noise = live.noise == null ? null : clamp(live.noise, MAX_HUD_NUMBER);
       const band = clamp(live.noiseBand, 2);
       const noiseLabel = noise == null ? "Noise: ?.?%" : `Noise: ${(noise / 10).toFixed(1)}%`;
@@ -125,11 +167,13 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
         : hudImage(`hp/${palette}/${hp}`, () => hpBox(art.hp[palette], hp), `HP: ${hp}`, "hp");
       const noiseImage = animated ? '<span class="noise-gauge hud-slot hud-text" role="img"></span>'
         : hudImage(`noise/${band}/${noise}`, () => noiseGauge(art, band, noise), noiseLabel, "noise-gauge");
-      const level = clamp(live.hpBug, 4);
+      const level = finished ? 0 : clamp(live.hpBug, 4);
       const seconds = Math.round(HP_BUG_EVERY[level] / 30 * 100) / 100;
       const hpTip = tip(`match-hp-${seat}`, level ? `HP Bug level ${level}: loses 1 HP every ${seconds} s` : "");
-      vitals = (hpTip ? `<span class="hp-tip"${hpTip}>${hpImage}</span>` : hpImage) + noiseImage;
+      vitals = (hpTip ? `<span class="hp-tip"${hpTip}>${hpImage}</span>` : hpImage) + (finished ? "" : noiseImage);
     }
+    if (outcome != null) vitals += hudImage(`result/${outcome}`, () => art.ended.results[outcome],
+      ["LOST", "WON!", "WON?", "D/C"][outcome], "match-result", Boolean(art?.ended));
     const name = esc(pl.name);
     return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name" title="${name}">${name}</span></div>`;
   }
@@ -139,17 +183,33 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     const live = liveState?.live ?? [];
     const turn = clamp(liveState?.turn, 99) || (live.length > 0 ? 1 : 0);
     const turnLabel = turn ? `Turn ${turn}` : "Start!";
-    const turnBanner = liveState ? hudImage(`turn/${turn}`, () => art.turns[turn], turnLabel, "turn-banner") : '<span class="turn-banner"></span>';
-    const [p1, p2] = v.players.map((pl, i) => player(pl, live[i], i === 0 ? "left" : "right", animated));
-    const score = liveState?.rounds > 1 && liveState.roundsWon?.length === 2
+    const ended = Boolean(liveState?.endedAtMs);
+    const finished = ended && !liveState.error;
+    const [a, b] = liveState?.roundsWon ?? [];
+    const blankBanner = '<span class="turn-banner"></span>';
+    const endedArt = Boolean(art?.ended);
+    let turnBanner = blankBanner;
+    if (ended) {
+      if (liveState.error) turnBanner = hudImage("end/error", () => art.ended.error, "ERROR", "turn-banner", endedArt);
+      else if (liveState.disconnected) turnBanner = hudImage("end/disconnect", () => art.ended.disconnect, "! D/C !", "turn-banner", endedArt);
+      else if (b != null) turnBanner = a === b ? hudImage("end/draw", () => art.ended.draw, "DRAW!", "turn-banner", endedArt)
+        : hudImage(`score/${a}/${b}`, () => finalScore(art.ended, a, b), `${a} - ${b}`, "turn-banner", endedArt);
+    } else if (liveState) {
+      turnBanner = hudImage(`turn/${turn}`, () => art.turns[turn], turnLabel, "turn-banner");
+    }
+    const [p1, p2] = v.players.map((pl, i) => player(pl, live[i], i === 0 ? "left" : "right", animated && !ended,
+      ended ? resultKind(liveState, i) : null, finished));
+    const score = liveState?.rounds > 1 && b != null && (!ended || liveState.disconnected || liveState.error)
       ? `<span class="match-score">${liveState.roundsWon.map((n) => clamp(n, 99)).join(" - ")}</span>` : "";
     const mods = esc(v.packages.mods.join(", "));
     const patches = v.packages.patches;
-    const patchTip = tip("match-patches", patches.length ? `Patches:\n${patches.join("\n")}` : "");
+    const patchTip = tip(`match-patches`, patches.length ? `Patches:\n${patches.join("\n")}` : "");
     const viewers = liveState?.viewers ?? 0;
     const time = animated ? '<time class="match-elapsed"></time>' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    const status = liveState ? `${time} · ${viewers} ${viewers === 1 ? "spectator" : "spectators"}` : "";
-    const viewerTip = tip("match-viewers", (liveState?.viewerNames ?? []).join("\n"));
+    const status = ended ? endedStatus(liveState.startedAtMs, liveState.endedAtMs)
+      : liveState ? `${time} · ${viewers} ${viewers === 1 ? "spectator" : "spectators"}` : "";
+    const viewerTip = ended ? `${tip(`match-ended-at`, `Ended ${new Date(liveState.endedAtMs).toISOString().slice(0, 16).replace("T", " ")} UTC`)} data-ended-at="${liveState.endedAtMs}"`
+      : tip(`match-viewers`, (liveState?.viewerNames ?? []).join("\n"));
     return `<div class="players">${p1}<div class="match-center">${turnBanner}<span class="vs">VS</span>${score}</div>${p2}</div>` +
       `<p class="match-game"${patchTip}><span class="match-game-name">${gameName}</span>${mods ? `<span class="match-mods">${mods}</span>` : ""}</p>` +
       `<p class="match-status"${viewerTip}>${status}</p>`;

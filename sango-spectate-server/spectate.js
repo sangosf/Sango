@@ -224,9 +224,11 @@ function paintGameArt() {
     const { left, top } = image.getBoundingClientRect();
     const w = Number(image.getAttribute("width")) * scale;
     const h = Number(image.getAttribute("height")) * scale;
+    spritePen.filter = image.classList.contains("portrait-muted") ? "grayscale(1)" : "none";
     spritePen.drawImage(image, Math.round(left * ratio), Math.round(top * ratio), w, h);
     image.classList.add("sprite-painted");
   }
+  spritePen.filter = "none";
   paintLiveHud(ratio, scale);
 }
 
@@ -261,6 +263,7 @@ const codeInput = document.getElementById("code");
 const codePlate = document.getElementById("code-plate");
 const codePen = codePlate.getContext("2d");
 const openButton = document.getElementById("open");
+const openLabel = openButton.querySelector(".open-label");
 const openPlate = document.getElementById("open-plate");
 const openPen = openPlate.getContext("2d");
 const forcedColors = window.matchMedia("(forced-colors: active)");
@@ -332,6 +335,11 @@ const openStops = {
 };
 let lastOpenPlate;
 function paintOpenPlate() {
+  if (openButton.hasAttribute("aria-disabled")) {
+    lastOpenPlate = undefined;
+    openPlate.hidden = true;
+    return;
+  }
   const state = openButton.matches(":active") ? "pressed" : openButton.matches(":hover") ? "hover" : "idle";
   const bounds = openButton.getBoundingClientRect();
   const key = `${state}/${bounds.width}/${bounds.height}/${window.devicePixelRatio}/${forcedColors.matches}`;
@@ -541,6 +549,37 @@ function stepHud(now) {
   scheduleHudStep();
 }
 
+function updateRolls(rolls, players) {
+  return players.map((reading, i) => {
+    const roll = rolls[i];
+    if (!roll) return new SpectateHudRoll(reading);
+    roll.update(reading);
+    return roll;
+  });
+}
+
+function cardSlots(node) {
+  return [...node.querySelectorAll(".match-player")].map((player) => ({
+    hp: player.querySelector(".hp.hud-slot"), noise: player.querySelector(".noise-gauge.hud-slot"),
+  }));
+}
+
+function localEndTime(node, endedAtMs) {
+  const endedTip = node.querySelector("[data-ended-at]");
+  if (endedTip) endedTip.dataset.tip = `Ended ${new Date(endedAtMs).toLocaleString("sv-SE", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  })}`;
+}
+
+function restoreCardFocus(focused, previousTip) {
+  if (focused && document.activeElement.id !== focused) {
+    restoringFocus = true;
+    document.getElementById(focused)?.focus({ preventScroll: true });
+    restoringFocus = false;
+  }
+  if (previousTip) showTooltip(document.getElementById(previousTip));
+}
+
 // Poll on Sango's two-second cadence. The clock and HUD advance locally
 // between readings. Listing and Noise privacy still come from the relay.
 async function refreshCard() {
@@ -548,11 +587,25 @@ async function refreshCard() {
   pending = true;
   try {
     const response = await fetch(liveUrl, { cache: "no-store" });
-    if (!response.ok) return;
-    const { card, heading, title, startedAtMs: started, players = [] } = await response.json();
+    if (!response.ok) throw new Error(String(response.status));
+    const { card, heading, title, startedAtMs: started, endedAtMs, players = [] } = await response.json();
     document.title = title;
     if (headingText.textContent !== heading) headingText.textContent = heading;
     headingText.parentElement.classList.toggle("ongoing", Boolean(card));
+    const ended = Boolean(endedAtMs);
+    if (copyButton.disabled !== ended) {
+      copyButton.disabled = ended;
+      if (ended) {
+        openButton.setAttribute("aria-disabled", "true");
+        openButton.removeAttribute("href");
+      } else {
+        openButton.removeAttribute("aria-disabled");
+        openButton.href = codeInput.value;
+      }
+      openLabel.textContent = ended ? "Watch" : "Open Sango";
+      paintOpenPlate();
+    }
+    matchCard.parentElement.dataset.state = ended ? "ended" : card ? "live" : "";
     if (startedAtMs !== started) hudRolls = [];
     const clockChanged = startedAtMs !== started || lastCard !== card;
     startedAtMs = started;
@@ -561,24 +614,13 @@ async function refreshCard() {
       const focused = matchCard.contains(document.activeElement) ? document.activeElement.id : "";
       const previousTip = tipAnchor?.id;
       matchCard.innerHTML = card;
+      localEndTime(matchCard, endedAtMs);
       clock = matchCard.querySelector(".match-elapsed");
-      hudSlots = [...matchCard.querySelectorAll(".match-player")].map((player) => ({
-        hp: player.querySelector(".hp.hud-slot"), noise: player.querySelector(".noise-gauge.hud-slot"),
-      }));
-      if (focused) {
-        restoringFocus = true;
-        document.getElementById(focused)?.focus({ preventScroll: true });
-        restoringFocus = false;
-      }
+      hudSlots = cardSlots(matchCard);
       layoutGameArt();
-      if (previousTip) showTooltip(document.getElementById(previousTip));
+      restoreCardFocus(focused, previousTip);
     }
-    hudRolls = players.map((reading, i) => {
-      const roll = hudRolls[i];
-      if (!roll) return new SpectateHudRoll(reading);
-      roll.update(reading);
-      return roll;
-    });
+    hudRolls = updateRolls(hudRolls, players);
     updateHudLabels();
     if (clockChanged) tickMatchClock();
     if (hudRolls.length) loadHudAtlas();

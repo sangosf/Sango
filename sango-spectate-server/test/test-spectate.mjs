@@ -577,11 +577,20 @@ async function webPages() {
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
   await sleep(300);
   check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "back in the list: shown again");
-  // Ended: generic.
+  // The result stays visible for as long as it stays in the public list.
   pub.send({ end: { completed: true } });
   await pub.drain(3000);
-  check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "an ended match: generic");
-  check(JSON.parse((await pagesGet(cardPath)).body).card === "", "an ended match: the card clears on refresh");
+  const endedPage = await pagesGet(`/spectate/${pubCode}`);
+  check(endedPage.body.includes('id="match-heading-text">Match ended</span>') &&
+    endedPage.body.includes('aria-disabled="true"') && endedPage.headers["cache-control"] === "no-store" &&
+    !endedPage.body.includes('location.href=document.getElementById("open").href'), "an ended match opens its results without launching Sango");
+  const endedCard = JSON.parse((await pagesGet(animatedPath)).body);
+  check(endedCard.endedAtMs > 0 && endedCard.players == null && endedCard.card.includes("WON!") &&
+    endedCard.card.includes("LOST") && endedCard.card.includes('alt="HP: 1500"') && endedCard.card.includes("just now"),
+    "an ended match refreshes to the final score, max HP, result banners and stopped clock");
+  const endedEmbed = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
+  check(endedEmbed.content.includes(GENERIC) && endedEmbed.attachment.length === 0 && !endedPage.body.includes('property="og:image"'),
+    "an ended match still has generic Discord metadata");
   const finishedReading = (await listed()).find((match) => match.matchId === pubCode)?.live[0];
   check(finishedReading?.customScreen === true && finishedReading.noise == null, "an ended match's public entry also masks private Noise");
   hid.send({ end: { completed: true } });
