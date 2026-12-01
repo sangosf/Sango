@@ -92,7 +92,7 @@ play-patch-toggle = Use a patch…
 play-version-placeholder = —
 
 # Play bottom strip
-play-link-code = Link code (leave empty for a random one)
+play-link-code = Link code (leave blank to find a match)
 play-link-code-random = Random link code
 play-play = Play
 play-training = Training
@@ -103,7 +103,7 @@ opponent-view-picture-in-picture = Picture-in-picture
 opponent-view-stack-horizontally = Stack horizontally
 opponent-view-stack-vertically = Stack vertically
 training-swap = Switch sides
-play-fight = Fight
+play-search = Search
 play-fight-blocked = This save can't be used until these are fixed:
 play-cancel = Leave
 play-status-idle = Enter a link code to start netplay, or leave blank for single-player.

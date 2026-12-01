@@ -66,7 +66,7 @@ play-play = 开始游戏
 play-version-placeholder = —
 
 # Play bottom strip
-play-link-code = 链接代码（留空则随机生成）
+play-link-code = 链接代码（留空以搜索对手）
 play-link-code-random = 随机链接代码
 play-training = 训练
 training-pip = 对手画面
@@ -76,7 +76,7 @@ opponent-view-picture-in-picture = 画中画
 opponent-view-stack-horizontally = 水平排列
 opponent-view-stack-vertically = 垂直排列
 training-swap = 交换位置
-play-fight = 战斗
+play-search = 搜索
 play-cancel = 离开
 play-status-idle = 输入链接代码开始联机对战，留空则进行单人游戏。
 play-status-connecting = 正在连接匹配服务器…

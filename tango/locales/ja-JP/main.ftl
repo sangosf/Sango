@@ -66,7 +66,7 @@ play-play = プレイ
 play-version-placeholder = —
 
 # Play bottom strip
-play-link-code = リンクコード（空欄でランダム生成）
+play-link-code = リンクコード（空欄で対戦相手を検索）
 play-link-code-random = ランダムリンクコード
 play-training = トレーニング
 training-pip = 相手の画面
@@ -76,7 +76,7 @@ opponent-view-picture-in-picture = ピクチャーインピクチャー
 opponent-view-stack-horizontally = 横に並べる
 opponent-view-stack-vertically = 縦に並べる
 training-swap = 左右を入れ替える
-play-fight = 対戦
+play-search = 検索
 play-cancel = キャンセル
 play-status-idle = ネットプレイするにはリンクコードを入力、空欄で一人用モードになります。
 play-status-connecting = マッチメイキングサーバーに接続中…

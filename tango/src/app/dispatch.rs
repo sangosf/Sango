@@ -106,10 +106,6 @@ impl App {
         let lobby_after = self.lobby_on_screen();
         if let (Some(snap), false) = (lobby_live, lobby_after) {
             self.lobby_exit_snapshot = Some(snap);
-            // A Fight-generated code never touched the input on the way in
-            // (it debuted in the lobby band) — drop it in now that the
-            // strip is coming back, so a retry re-hosts the same code.
-            self.play.restore_generated_link_code();
         }
         self.lobby_swap.set(lobby_after, now);
         // A different family swaps the entire bottom of the tab —

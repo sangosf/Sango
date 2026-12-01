@@ -7,10 +7,9 @@ use crate::tabs::play::loadout_strip;
 use crate::{netplay, session, tabs};
 
 impl App {
-    /// A clicked `sango://play/<link code>` link: the Play tab with the
-    /// code filled in, searching at once as Fight would, whether or not
-    /// anyone is waiting with that code yet. Over a match, a watch or a
-    /// search already going, it is only filled in.
+    /// A clicked `sango://play/<link code>` link fills in the Play tab and
+    /// searches immediately. During a match, a watch, or an active search,
+    /// it only fills in the code.
     pub(super) fn open_play_link(&mut self, code: String) -> iced::Task<Message> {
         self.tab = super::Tab::Play;
         self.play.adopt_link_code(code);
@@ -24,7 +23,7 @@ impl App {
     }
 
     /// Search with a play link's code (already in the Play tab's field)
-    /// once the library is scanned, if Fight could be pressed: the
+    /// once the library is scanned, if Search could be pressed: the
     /// selected patch is there and nothing keeps the save from a match.
     /// Otherwise it stays filled in for the user.
     pub(super) fn start_pending_play_link(&mut self) -> iced::Task<Message> {
@@ -39,7 +38,7 @@ impl App {
             return iced::Task::none();
         }
         log::info!("play link: searching");
-        self.update_play(tabs::play::Message::FightPressed)
+        self.update_play(tabs::play::Message::SearchPressed)
     }
 
     /// Apply a loadout-strip message to the shared
@@ -136,7 +135,7 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
-            E::Connect { ident, copy_code } => {
+            E::Connect(ident) => {
                 let task = match ident {
                     netplay::LinkIdent::Matchmaking(link_code) => netplay::connect(
                         &mut self.netplay,
@@ -160,13 +159,7 @@ impl App {
                 // mid-lobby toggle still sticks.
                 self.netplay.lobby.blind_setup = self.config.last_blind_setup;
                 self.netplay.lobby.spectators = self.spectators_from_config();
-                match copy_code {
-                    // Fight auto-generated this code — put it straight on
-                    // the clipboard so the host can paste it to their
-                    // opponent right away.
-                    Some(code) => iced::Task::batch([iced::clipboard::write(code), task]),
-                    None => task,
-                }
+                task
             }
             E::Disconnect => {
                 self.netplay.disconnect();

@@ -2,7 +2,7 @@
 //! (family / save / patch pickers + save management, the latter in
 //! [`save_manage`]) and the save viewer/editor fill the body, and a
 //! netplay band rides the bottom —
-//! the link-code strip + Fight CTA when idle, the full lobby
+//! the link-code strip and Search button when idle, the full lobby
 //! ([`lobby`]) once a connection attempt is in flight. The save view
 //! stays on screen through it all, so what you're bringing to the
 //! match is always visible (and switchable) even mid-lobby. The
@@ -43,7 +43,7 @@ pub enum Message {
     /// button. Carries the real code even when streamer mode masks it
     /// on screen.
     CopyText(String),
-    FightPressed,
+    SearchPressed,
     Disconnect,
     /// Lobby UI: user picked a different match type. App routes
     /// this through Effect::SetMatchType so the resend
@@ -112,15 +112,6 @@ pub enum Message {
 
 pub struct State {
     link_code: String,
-    /// A link code Fight auto-generated for an empty input, parked here
-    /// instead of `link_code` while the lobby is up: the outgoing strip
-    /// renders for the first half of the band morph, so writing the input
-    /// immediately would flash the code on screen before the lobby's
-    /// connection line (which masks it in streamer mode) gets to debut it.
-    /// [`restore_generated_link_code`](Self::restore_generated_link_code)
-    /// moves it into the input when the lobby band leaves, so a retry
-    /// re-hosts the same code.
-    pending_generated_code: Option<String>,
     /// Inline state for the save-management actions (rename / delete).
     save_action: SaveAction,
     /// Entrance glide for the whole save-view pane under the selector
@@ -149,7 +140,6 @@ impl Default for State {
     fn default() -> Self {
         Self {
             link_code: String::new(),
-            pending_generated_code: None,
             save_action: SaveAction::None,
             save_body_enter: crate::ui::anim::Enter::default(),
             save_form: crate::ui::anim::Transition::swap(false),
@@ -169,14 +159,8 @@ impl Default for State {
 pub enum Effect {
     /// Kick off netplay. The `LinkIdent` variant tells the app
     /// handler whether to route via matchmaking signaling or direct
-    /// TCP transport. `copy_code` is `Some` when Fight auto-generated
-    /// the code for an empty input — the App puts it straight on the
-    /// clipboard so the host can paste it to their opponent without
-    /// hunting for the lobby's copy button.
-    Connect {
-        ident: crate::netplay::LinkIdent,
-        copy_code: Option<String>,
-    },
+    /// TCP transport.
+    Connect(crate::netplay::LinkIdent),
     /// Leave the lobby / cancel a connection attempt.
     Disconnect,
     /// Lobby match-type picker moved. App records it and resends Settings.
@@ -291,17 +275,10 @@ impl State {
         effect
     }
 
-    /// Move a Fight-generated link code into the input. The App calls this
-    /// the moment the lobby band leaves (failure, cancel, or handoff into a
-    /// match), so the returning strip shows what was hosted and a retry
-    /// re-hosts the same code — without the code ever rendering in the
-    /// input on the way *into* the lobby.
-    pub fn restore_generated_link_code(&mut self) {
-        if let Some(code) = self.pending_generated_code.take() {
-            if self.link_code.trim().is_empty() {
-                self.link_code = code;
-            }
-        }
+    fn search_link_ident(&self) -> Option<crate::netplay::LinkIdent> {
+        let code = self.link_code.trim();
+        let code = if code.is_empty() { "sango" } else { code };
+        crate::netplay::LinkIdent::parse(code)
     }
 
     /// Prefill the link-code input from an external source — the CLI
@@ -359,38 +336,7 @@ impl State {
                 crate::ui::copy_feedback::flash(lobby::LINK_CODE_FLASH_KEY);
                 Some(Effect::CopyText(s))
             }
-            Message::FightPressed => {
-                // An empty bar means "just get me a lobby": generate a
-                // fresh random adjective-word-noun code and connect with
-                // it directly. The code deliberately skips the input —
-                // the outgoing strip still renders through the first
-                // half of the band morph, so the lobby's connection
-                // line (which masks in streamer mode) should be the
-                // first place it shows. It rides the Connect effect
-                // onto the clipboard, and `pending_generated_code`
-                // refills the input once the lobby band leaves.
-                let generated = self
-                    .link_code
-                    .trim()
-                    .is_empty()
-                    .then(|| crate::netplay::randomcode::generate(&config.language));
-                // The Fight CTA is gated at the view layer to require
-                // an empty or submittable link code, so reaching this
-                // handler with a malformed one is a stale message +
-                // safe to ignore.
-                let ident = crate::netplay::LinkIdent::parse(generated.as_deref().unwrap_or(self.link_code.trim()))?;
-                if let Some(code) = &generated {
-                    self.pending_generated_code = Some(code.clone());
-                    // Light the lobby copy button's "Copied!" flash as
-                    // the band rises — the cue that the code is already
-                    // in hand.
-                    crate::ui::copy_feedback::flash(lobby::LINK_CODE_FLASH_KEY);
-                }
-                Some(Effect::Connect {
-                    ident,
-                    copy_code: generated,
-                })
-            }
+            Message::SearchPressed => self.search_link_ident().map(Effect::Connect),
             Message::Noop => None,
             Message::Disconnect => Some(Effect::Disconnect),
             Message::SetMatchType(mt) => Some(Effect::SetMatchType(mt)),
@@ -562,7 +508,7 @@ impl State {
         // the bottom band — it carries the versus cards, match
         // settings, and the verdict/cancel/ready chrome, while the
         // save view above stays visible. Otherwise the normal bottom
-        // strip handles the link code + Fight CTA.
+        // strip handles the link code and Search button.
         //
         // The swap between them is a two-phase morph on
         // `bottom_swap`'s unified timeline: the outgoing band sinks
@@ -791,17 +737,9 @@ impl State {
             .map(Message::SaveEditor)
     }
 
-    /// The idle bottom band: link-code input + Fight CTA. The lobby
-    /// band replaces this strip for every in-flight netplay phase, so
-    /// this strip is pure "enter a link code and fight" —
-    /// singleplayer lives in the save view's Play button. An empty
-    /// input is fair game: Fight generates a random code on the spot
-    /// (see the FightPressed handler) which never renders here on the
-    /// way in — it debuts in the lobby's connection line and only
-    /// lands in this input when the lobby band leaves. In streamer
-    /// mode the input renders secure (masked) — typed, pasted, and
-    /// restored-generated codes are all scrapeable off a stream
-    /// otherwise.
+    /// The idle bottom band with the link-code input and Search button.
+    /// An empty input searches with the shared code. Streamer mode masks
+    /// the input so typed and pasted codes stay hidden.
     ///
     /// `patch_ready` is false while the selected patch is still being
     /// downloaded: committing to a match then would negotiate a setup we
@@ -809,7 +747,7 @@ impl State {
     /// version slot is already reporting.
     ///
     /// `blocking` is what keeps the loaded save from being saved (see
-    /// `SaveEditor::blocking_errors`): while there is any, Fight is
+    /// `SaveEditor::blocking_errors`): while there is any, Search is
     /// greyed out and hovering it lists why.
     fn bottom_strip<'a>(
         &'a self,
@@ -821,20 +759,11 @@ impl State {
         const BOTTOM_SIZE: f32 = 15.0;
         const BOTTOM_PAD: [f32; 2] = [10.0, 16.0];
         const BOTTOM_CTA_PAD: [f32; 2] = [10.0, 22.0];
-        let trimmed = self.link_code.trim();
-        let can_submit = patch_ready
-            && blocking.is_empty()
-            && (trimmed.is_empty() || crate::netplay::LinkIdent::parse(trimmed).is_some());
-        let fight_button: Element<'a, Message> = {
-            // Same chrome as the lobby's Ready button — both are
-            // "commit to a match" CTAs. ready_button_style for
-            // ReadyPalette::Idle falls back to neutral when the
-            // button is disabled, so the empty-link-code case
-            // renders as a plain greyed-out pill without a
-            // separate branch here.
+        let can_submit = patch_ready && blocking.is_empty() && self.search_link_ident().is_some();
+        let search_button: Element<'a, Message> = {
             let label = row![
-                Icon::Swords.widget().size(BOTTOM_SIZE),
-                text(t!(lang, "play-fight")).size(BOTTOM_SIZE),
+                Icon::Search.widget().size(BOTTOM_SIZE),
+                text(t!(lang, "play-search")).size(BOTTOM_SIZE),
             ]
             .spacing(8)
             .align_y(Alignment::Center);
@@ -843,7 +772,7 @@ impl State {
                 .height(Length::Fixed(crate::ui::style::BAR_CONTROL_HEIGHT))
                 .style(|theme: &iced::Theme, status| ready_button_style(theme, status, ReadyPalette::Idle));
             if can_submit {
-                btn = btn.on_press(Message::FightPressed);
+                btn = btn.on_press(Message::SearchPressed);
             }
             if blocking.is_empty() {
                 btn.into()
@@ -860,14 +789,14 @@ impl State {
             }
         };
         // Link-code input fills all the slack to the left of the
-        // Fight CTA. text_input doesn't expose a `.height()` method,
+        // Search button. text_input doesn't expose a `.height()` method,
         // so we wrap it in a fixed-height container to match the
         // surrounding controls.
         let link_input: Element<'a, Message> = container(
             text_input(&t!(lang, "play-link-code"), &self.link_code)
                 .secure(streamer_mode)
                 .on_input(Message::LinkCodeChanged)
-                .on_submit_maybe(blocking.is_empty().then_some(Message::FightPressed))
+                .on_submit_maybe(can_submit.then_some(Message::SearchPressed))
                 .size(BOTTOM_SIZE)
                 .padding(BOTTOM_PAD)
                 .width(Length::Fill)
@@ -878,7 +807,7 @@ impl State {
         .into();
 
         container(
-            row![link_input, fight_button]
+            row![link_input, search_button]
                 .spacing(10)
                 .align_y(Alignment::Center)
                 .padding([10, 8]),
@@ -886,6 +815,40 @@ impl State {
         .width(Fill)
         .style(widgets::hud_bar)
         .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::netplay::{DirectRole, LinkIdent};
+
+    #[test]
+    fn search_uses_shared_code_only_for_blank_input() {
+        let mut state = State::default();
+        let catalog = Catalog::default();
+        let config = config::Config::default();
+        let loadout = Selection::default();
+        let mut search = |input: &str| {
+            state.adopt_link_code(input.to_owned());
+            state.update(Message::SearchPressed, &catalog, &config, None, &loadout)
+        };
+
+        for (input, expected) in [("", "sango"), (" \t\u{2003}", "sango"), (" friend-code ", "friend-code")] {
+            assert!(matches!(
+                search(input),
+                Some(Effect::Connect(LinkIdent::Matchmaking(code))) if code == expected
+            ));
+        }
+        assert!(matches!(
+            search(" /host 1234 "),
+            Some(Effect::Connect(LinkIdent::Direct(DirectRole::Host { port: 1234 })))
+        ));
+        assert!(matches!(
+            search("/connect [::1]:1234"),
+            Some(Effect::Connect(LinkIdent::Direct(DirectRole::Connect { addr }))) if addr == "[::1]:1234"
+        ));
+        assert!(search("/host nope").is_none());
     }
 }
 
@@ -930,7 +893,7 @@ fn empty_state_card(
         .into()
 }
 
-// ---------- Commit-button styling (Fight + Ready) ----------
+// ---------- Search and Ready button styling ----------
 
 /// Which ready-button state we're painting. Drives
 /// [`ready_button_style`]'s color choice.

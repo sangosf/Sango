@@ -66,7 +66,7 @@ play-play = 開始遊戲
 play-version-placeholder = —
 
 # Play bottom strip
-play-link-code = 連線代碼（留空則隨機產生）
+play-link-code = 連線代碼（留空以搜尋對手）
 play-link-code-random = 隨機連線代碼
 play-training = 訓練
 training-pip = 對手畫面
@@ -76,7 +76,7 @@ opponent-view-picture-in-picture = 子母畫面
 opponent-view-stack-horizontally = 水平排列
 opponent-view-stack-vertically = 垂直排列
 training-swap = 交換位置
-play-fight = 戰鬥
+play-search = 搜尋
 play-cancel = 離開
 play-status-idle = 輸入連線代碼開始連線對戰，留空則進行單人遊戲。
 play-status-connecting = 正在連線至配對伺服器…
