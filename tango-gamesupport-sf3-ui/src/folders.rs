@@ -283,7 +283,7 @@ pub fn controls<'a>(
     let archive = archive_name(save, cart, folder);
 
     let lines: Vec<Vec<Span>> = (0..NUM_FOLDERS).map(|f| label(lang, save, cart, f)).collect();
-    let picker_padding = if editing { style::CONTROL_PADDING } else { CONTROL_PADDING };
+    let picker_padding = style::CONTROL_PADDING;
     let width = fit_width(&lines, TEXT_BODY, picker_padding).max(PICKER_WIDTH);
     let picker = rich_pick_list(
         lines,
