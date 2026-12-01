@@ -34,7 +34,7 @@ const FORMS = 12;
 /// The HP box shows up to 4 digits (`HudArt::hp_box`).
 const MAX_HP = 9999;
 
-const picture = (o) => {
+export const picture = (o) => {
   if (o == null || !Number.isInteger(o.w) || !Number.isInteger(o.h) || typeof o.rgba !== "string") throw new Error("bad picture");
   const rgba = Buffer.from(o.rgba, "hex");
   if (rgba.length !== o.w * o.h * 4) throw new Error("bad picture size");
@@ -42,7 +42,7 @@ const picture = (o) => {
 };
 
 /// An RGBA canvas; `put` draws a picture over it (source over).
-function canvas(w, h) {
+export function canvas(w, h) {
   const px = Buffer.alloc(w * h * 4);
   const put = (p, x0, y0) => {
     for (let y = 0; y < p.h; y++) {
@@ -75,7 +75,7 @@ function canvas(w, h) {
 /// The HP box with `hp` right-aligned (none: an empty box), 48x18: left
 /// cap, blank cells, the digits, right cap, and the shadow under it, as
 /// `HudArt::hp_box` builds it.
-function hpBox(parts, hp) {
+export function hpBox(parts, hp) {
   const box = canvas(48, 18);
   const digits = hp == null ? "" : String(Math.min(hp, MAX_HP));
   const cells = [parts.hp.left, ...Array(4 - digits.length).fill(parts.hp.blank), ...[...digits].map((d) => parts.hp.digits[d]), parts.hp.right];

@@ -4,8 +4,7 @@
 #
 #   sh deploy/deploy.sh root@<relay-host> [ssh options]
 #
-# Copies server.mjs, pages.mjs, banner.mjs, package files, the protocol and Sango's
-# icon to /opt/sango-spectate,
+# Copies the relay, protocol and web page assets to /opt/sango-spectate,
 # installs the dependencies, installs the service, and restarts it. The
 # settings file /etc/sango-spectate.env is only written the first time, so
 # changes made on the server stay.
@@ -13,8 +12,8 @@
 #   sh deploy/deploy.sh --portraits root@<relay-host> [ssh options]
 #
 # Copies only the art that tools/portraits.sh made from your ROM
-# (../portraits, gitignored: the portraits and banner-parts.json) to
-# /opt/sango-spectate/portraits, for the link pages' embeds. No restart:
+# (../portraits, gitignored) to /opt/sango-spectate/portraits for the
+# link page and its embeds. No restart:
 # the relay looks for them on each request (and reads the parts again
 # when they change).
 set -eu
@@ -24,24 +23,27 @@ if [ "${1:-}" = "--portraits" ]; then
   target="$1"; shift
   ls "$here"/portraits/*.png >/dev/null 2>&1 || { echo "no portraits: run tools/portraits.sh first" >&2; exit 1; }
   [ -f "$here/portraits/banner-parts.json" ] || { echo "no banner-parts.json: run tools/portraits.sh again" >&2; exit 1; }
-  (cd "$here/portraits" && tar -cf - *.png banner-parts.json) |
+  [ -f "$here/portraits/live-hud.json" ] || { echo "no live-hud.json: run tools/portraits.sh again" >&2; exit 1; }
+  (cd "$here/portraits" && tar -cf - *.png banner-parts.json live-hud.json) |
     ssh "$@" "$target" 'set -e
       d=/opt/sango-spectate/portraits
       install -d -m 0755 "$d"
       tar -C "$d" --no-same-owner --no-same-permissions -xf -
       chown -R root:root "$d"
-      chmod 0644 "$d"/*.png "$d"/banner-parts.json
+      chmod 0644 "$d"/*.png "$d"/banner-parts.json "$d"/live-hud.json
       ls "$d" | wc -l'
   exit 0
 fi
 target="$1"; shift
-# Sango's own icon (the link pages' favicon and embed icon) goes next to
-# server.mjs.
+# Use the desktop app's own icon and fonts in the web pages.
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 cp "$here/../tango/src/icon.png" "$stage/icon.png"
-tar -cf - -C "$here" server.mjs pages.mjs banner.mjs package.json package-lock.json proto/spectate.proto \
-  deploy/sango-spectate.service deploy/sango-spectate.env -C "$stage" icon.png |
+mkdir "$stage/fonts"
+cp "$here/../tango/fonts/NotoSans-Regular.ttf" "$stage/fonts/"
+tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js constellations.json live-card.mjs lucide.mjs banner.mjs \
+  package.json package-lock.json proto/spectate.proto \
+  deploy/sango-spectate.service deploy/sango-spectate.env -C "$stage" icon.png fonts |
   ssh "$@" "$target" 'set -e
     d=/opt/sango-spectate
     install -d -m 0755 "$d"

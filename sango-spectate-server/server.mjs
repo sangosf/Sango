@@ -963,7 +963,7 @@ function publicMatch(code) {
   if (r == null || !r.listed) return null;
   // The banner's HP boxes: each player's max HP (their save's, the same
   // all match long), never the HP now; unknown until the first update.
-  return { info: r.info, startedAtMs: r.startedAt, maxHps: [0, 1].map((i) => r.live?.[i]?.maxHp || null) };
+  return { ...r.listEntry(), maxHps: [0, 1].map((i) => r.live?.[i]?.maxHp || null) };
 }
 
 // The pages behind https://sango.f-00.xyz links (pages.mjs): the same

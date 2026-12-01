@@ -2,7 +2,7 @@
 # Makes the link pages' art from your own SF3 ROMs into ../portraits,
 # which git ignores: every Noise form's portrait (the Spectate tab's
 # match-box art) as a PNG, and banner-parts.json, the pieces the embed's
-# banner is put together from (portraits, HP box cells, VS). Capcom's art never goes in a repo or
+# banner is put together from, plus live-hud.json for the web match card. Capcom's art never goes in a repo or
 # in sango.exe; it is copied to the server with
 #
 #   sh deploy/deploy.sh --portraits root@<relay-host> -i ~/.ssh/<key>
@@ -25,4 +25,11 @@ done
 # From the workspace, with the build's own patches (as sango.exe's build),
 # so Cargo.lock stays as it is.
 cd "$here/.."
-cargo run --quiet --release   --config 'patch."https://github.com/tangobattle/melonds-rs".melonds.path="../ref/melonds-rs"'   --config 'patch."https://github.com/tangobattle/melonds-rollback".melonds-rollback.path="../ref/melonds-rollback"'   --config 'patch."https://github.com/tangobattle/getgud".getgud.path="../ref/getgud"'   -p tango-gamesupport-sf3-dataview --example noise_portraits -- "$out" "$@"
+run_export() {
+  cargo run --quiet --release \
+    --config 'patch."https://github.com/tangobattle/melonds-rs".melonds.path="../ref/melonds-rs"' \
+    --config 'patch."https://github.com/tangobattle/melonds-rollback".melonds-rollback.path="../ref/melonds-rollback"' \
+    --config 'patch."https://github.com/tangobattle/getgud".getgud.path="../ref/getgud"' "$@"
+}
+run_export -p tango-gamesupport-sf3-dataview --example noise_portraits -- "$out" "$@"
+run_export -p tango-gamesupport-sf3 --example spectate_card_art -- "$out" "$@"

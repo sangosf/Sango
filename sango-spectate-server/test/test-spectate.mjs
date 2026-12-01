@@ -419,7 +419,7 @@ async function webPages() {
   const evil = `<b>"Eve'</b>&`;
   const pub = new Host("10.7.0.1");
   const pubCode = newCode();
-  await pub.start({ code: pubCode, names: [evil, "Beta 2029"], noiseForms: [1, 11] });
+  await pub.start({ code: pubCode, names: [evil, "Beta 2029"], noiseForms: [1, 11], rounds: 3 });
   const hid = new Host("10.7.0.2");
   const hidCode = newCode();
   await hid.start({ code: hidCode, names: ["Secretname", "Otherhidden"], listed: false, noiseForms: [2, 3] });
@@ -427,16 +427,17 @@ async function webPages() {
   const page = await pagesGet(`/spectate/${pubCode}`);
   check(page.status === 200 && /^text\/html/.test(page.headers["content-type"]), "a listed match's page answers HTML");
   check(page.body.includes(`sango://spectate/${pubCode}`), "the page opens the sango:// link");
+  check(page.body.includes('id="match-heading-text">Ongoing match</span>') && page.body.includes(`value="sango://spectate/${pubCode}"`), "the web heading and visible link use the new labels");
   check(page.body.includes("Watch &lt;b&gt;&quot;Eve&#39;&lt;/b&gt;&amp; vs Beta 2029 in Sango"), "the title has both names, escaped");
   check(!page.body.includes(evil) && !page.body.includes("<b>\"Eve"), "a name's HTML never gets into the page raw");
   check(page.body.includes("Libra") && page.body.includes("Rogue"), "the page shows both Noise forms");
-  check(page.body.includes("Test Mod 1.2.0") && page.body.includes("Dimmed cards 1.0.0"), "the page shows the Mod and Patches");
+  check(page.body.includes('class="match-mods">Test Mod 1.2.0</span>') && page.body.includes('data-tip="Patches:\nDimmed cards 1.0.0"'), "the page shows mods and keeps patches in the tooltip");
   // Which version each plays is theirs to keep: never on a page or embed.
   const versionLeak = /Red Joker|Black Ace|\(JP\)/;
   check(!versionLeak.test(page.body) && !versionLeak.test((await pagesGet(`/spectate/${pubCode}.json`)).body), "no game version on the page or in the embed");
   check(page.body.includes(`href="https://sango.f-00.xyz/spectate/${pubCode}.json"`), "the page links its ActivityStreams JSON");
   check(/max-age=\d+/.test(page.headers["cache-control"] ?? ""), "a short Cache-Control");
-  check(!/\b(LIVE|viewers?|HP)\b/.test(page.body.replace(/<style[\s\S]*?<\/style>/, "")), "nothing live on the page");
+  check(!/\b(LIVE|viewers?|HP)\b/.test(page.body.replace(/<style[\s\S]*?<\/style>/, "")), "cacheable HTML does not include live readings");
 
   const json = await pagesGet(`/spectate/${pubCode}.json`);
   check(/^application\/activity\+json/.test(json.headers["content-type"] ?? ""), "the embed JSON is application/activity+json");
@@ -457,8 +458,20 @@ async function webPages() {
 
   // The banner: once the art is there (read again when it changes), one
   // 400x108 picture with both portraits, each player's max HP and VS.
-  writeFileSync(join(portraitsDir, "banner-parts.json"), JSON.stringify(fakeBannerParts()));
-  pub.send({ live: { players: [{ hp: 1111, maxHp: 1500, noiseBand: 0 }, { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 } });
+  const parts = fakeBannerParts();
+  writeFileSync(join(portraitsDir, "banner-parts.json"), JSON.stringify(parts));
+  writeFileSync(join(portraitsDir, "live-hud.json"), JSON.stringify({
+    hp: Array(3).fill(parts.hp),
+    turns: Array(100).fill(parts.vs),
+    hidden: Array(3).fill([parts.vs]),
+    noiseBoxes: Array(3).fill(parts.vs),
+    noiseDigits: parts.hp.digits,
+    noiseDecimals: parts.hp.digits,
+    noisePercent: parts.hp.blank,
+  }));
+  pub.send({ settings: { shown: 128, hidden: false } });
+  pub.send({ score: { roundsWon: [1, 0] } });
+  pub.send({ live: { players: [{ hp: 1111, maxHp: 1500, noiseBand: 0, noise: 345, hpBug: 2 }, { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 } });
   await sleep(300);
   const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png`;
   const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
@@ -472,7 +485,19 @@ async function webPages() {
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
   check(bpage.body.includes(`<meta property="og:image" content="${B}">`) && bpage.body.includes('content="400"'), "og:image is the banner");
-  check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "the HP now never shows (only max HP, in the banner)");
+  check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
+  check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${B}"`), "the web card does not display the embed banner");
+  const cardPath = `/spectate/${pubCode}/live`;
+  const { headers: liveHeaders, body: liveBody } = await pagesGet(cardPath);
+  const { card: publicCard, heading } = JSON.parse(liveBody);
+  check(heading === "Ongoing match" && publicCard.includes('data-tip="HP Bug level 2: loses 1 HP every 0.67 s"'), "the live card exposes the desktop HP Bug tooltip");
+  check(liveHeaders["cache-control"] === "no-store" && publicCard.includes('alt="HP: 1111"') && publicCard.includes('alt="Turn 2"'), "the uncached card shows live HP and the turn");
+  check(publicCard.includes('alt="Noise: 34.5%"') && publicCard.includes('alt="Noise: ?.?%"'), "the card shows visible Noise and masks hidden Noise");
+  check(publicCard.includes("0 spectators") && publicCard.includes(">1 - 0<"), "the card shows the spectator count and round score");
+  check(publicCard.includes("&lt;b&gt;") && !publicCard.includes(evil) && !versionLeak.test(publicCard), "the card escapes names and keeps the game version private");
+  pub.send({ settings: { shown: 0, hidden: false } });
+  await sleep(100);
+  check(!JSON.parse((await pagesGet(cardPath)).body).card.includes("34.5%"), "hiding Noise removes the exact value from the next refresh");
   const banner = await pagesGet("/banner/1-11-1500-2000.png");
   const decoded = banner.status === 200 ? decodePng(banner.raw) : null;
   check(banner.headers["content-type"] === "image/png" && decoded?.w === 400 && decoded?.h === 108, "the banner is a 400x108 PNG");
@@ -500,6 +525,8 @@ async function webPages() {
     const p = await pagesGet(`/spectate/${code}`);
     const j = await pagesGet(`/spectate/${code}.json`);
     check(p.status === 200 && p.body.includes(GENERIC) && p.body.includes(`sango://spectate/${code}`), `${what}: the generic page, still opening the link`);
+    const liveResponse = JSON.parse((await pagesGet(`/spectate/${code}/live`)).body);
+    check(liveResponse.title === GENERIC && liveResponse.heading === GENERIC && liveResponse.card === "", `${what}: an empty live card`);
     const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
     check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).attachment.length === 0, `${what}: no banner or portraits`);
@@ -511,6 +538,7 @@ async function webPages() {
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: true } });
   await sleep(300);
   check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "a match taken out of the list: generic");
+  check(JSON.parse((await pagesGet(cardPath)).body).card === "", "a match taken out of the list: the card clears on refresh");
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
   await sleep(300);
   check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "back in the list: shown again");
@@ -518,6 +546,7 @@ async function webPages() {
   pub.send({ end: { completed: true } });
   await pub.drain(3000);
   check((await pagesGet(`/spectate/${pubCode}`)).body.includes(GENERIC), "an ended match: generic");
+  check(JSON.parse((await pagesGet(cardPath)).body).card === "", "an ended match: the card clears on refresh");
   hid.send({ end: { completed: true } });
   await hid.drain(3000);
 
@@ -526,6 +555,7 @@ async function webPages() {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
   check((await pagesGet(`/spectate/${pubCode.toUpperCase()}`)).status === 200, "a code in capitals still works");
+  check((await pagesGet("/spectate/abc/live")).status === 404, "the live card validates the match code");
   check((await pagesGet("/spectate/" + pubCode, "HEAD")).status === 200, "HEAD answers");
   // The relay's own paths stay off the pages host, and the relay host
   // never answers pages.

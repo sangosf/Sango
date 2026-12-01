@@ -1,0 +1,591 @@
+@font-face {
+  font-family: "Noto Sans";
+  src: url("/fonts/NotoSans-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  /* Sango Dark and GutsMan Yellow from tango/src/ui/theme.rs. */
+  --surface: #0e1011;
+  --pane: #1b1d1c;
+  /* Iced's background.strong for the desktop dark palette. */
+  --surface-strong: #2e3438;
+  --text: #eceeed;
+  --accent: #e6b422;
+  /* Dark widget recipes from tango-ui/src/widgets.rs. */
+  --ink: #0a2012;
+  --muted: color-mix(in srgb, var(--text) 75%, var(--surface));
+  --lift: color-mix(in srgb, var(--text) 82%, var(--accent));
+  --neutral: color-mix(in srgb, var(--lift) 13%, var(--surface));
+  --button-corners: 12.5px 3.125px;
+  --control-height: 44px;
+  /* Shared desktop metrics at 125%. Game art has its own pixel scale. */
+  --body-size: 16.25px;
+  --caption-size: 13.75px;
+  --game-pixel: 1px;
+  --face-width: calc(40 * var(--game-pixel));
+  --face-height: calc(48 * var(--game-pixel));
+  --gauge-width: calc(48 * var(--game-pixel));
+  --turn-height: calc(16 * var(--game-pixel));
+  --match-card-width: min(100%, max(350px, calc(264 * var(--game-pixel) + 80px)));
+}
+
+body {
+  position: relative;
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.45 "Noto Sans", system-ui, sans-serif;
+}
+
+#backdrop {
+  position: absolute;
+  grid-area: 2 / 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.top-bar {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  box-sizing: border-box;
+  height: 73px;
+  padding: 0 20px 3.75px;
+  background:
+    /* hud_scanline rotates the primary hue 45 degrees and boosts saturation. */
+    linear-gradient(to right, var(--accent), #85ff00) bottom / 100% 3.75px no-repeat,
+    linear-gradient(#060607, #0a0b0c);
+  box-shadow: 0 4px 12px #0007;
+}
+
+.top-bar img {
+  flex: none;
+  object-fit: contain;
+}
+
+.spectate-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 22.5px;
+  border-radius: 15px 3.75px;
+  background: linear-gradient(color-mix(in srgb, var(--accent), black 18%),
+    color-mix(in srgb, var(--accent), white 22%));
+  color: var(--ink);
+  font-size: 18.75px;
+  line-height: 24px;
+}
+
+#brother-band {
+  flex: 0 1 195.68px;
+  width: 195.68px;
+  min-width: 0;
+  height: auto;
+  aspect-ratio: 195.68 / 40;
+  margin-inline-start: auto;
+}
+
+.lucide {
+  display: block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+/* Iced's pane uses a 1px stroke and 4px radius before 125% zoom. */
+main,
+.matchup:has(.players) {
+  border-radius: 5px;
+}
+
+main {
+  position: relative;
+  z-index: 1;
+  grid-area: 2 / 1;
+  place-self: center;
+  box-sizing: border-box;
+  width: min(520px, calc(100% - 32px));
+  margin: 24px auto;
+  padding: clamp(16px, 4vw, 24px);
+  background: #e6b42233;
+  text-align: center;
+}
+
+/* The translucent stroke blends with the backdrop around the pane fill. */
+main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  clip-path: inset(1.25px round 3.75px);
+  background: var(--pane);
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: clamp(18px, 5vw, 22px);
+  font-weight: normal;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.match-heading .lucide {
+  display: none;
+}
+
+/* The Public live matches header at 125%, including the refresh row's height. */
+.match-heading.ongoing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: var(--match-card-width);
+  min-height: 36.125px;
+  margin: 0 auto 10px;
+  font-size: 18.75px;
+  text-align: left;
+}
+
+.match-heading.ongoing .lucide {
+  display: block;
+}
+
+.get {
+  color: var(--muted);
+}
+
+.matchup:not(:has(.players)) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+#match-card {
+  display: contents;
+}
+
+.matchup:has(.players) {
+  box-sizing: border-box;
+  width: var(--match-card-width);
+  margin-inline: auto;
+  padding: 10px 15px;
+  background: var(--pane);
+  box-shadow: inset 0 0 0 1.25px #e6b42233;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "players players players" "game game copy" "status open open";
+  align-items: center;
+  gap: 12.5px 10px;
+  font: var(--body-size)/1.3 "Noto Sans", system-ui, sans-serif;
+}
+
+.players {
+  grid-area: players;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(88 * var(--game-pixel)) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+
+.match-player {
+  display: grid;
+  grid-template-columns: var(--gauge-width) var(--face-width);
+  grid-template-rows: var(--face-height) auto;
+  justify-content: center;
+  gap: 5px;
+  align-items: start;
+}
+
+.match-player.right {
+  grid-template-columns: var(--face-width) var(--gauge-width);
+}
+
+.match-player.right .vitals {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.match-player.right .face {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.vitals {
+  display: grid;
+  width: var(--gauge-width);
+  margin-top: calc(6.5 * var(--game-pixel));
+}
+
+.hp-tip {
+  display: block;
+}
+
+.face, .match-center {
+  display: grid;
+  justify-items: center;
+  overflow-wrap: anywhere;
+}
+
+.face {
+  width: var(--face-width);
+}
+
+.player-name {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  justify-self: end;
+  min-width: var(--face-width);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match-player.right .player-name {
+  justify-self: start;
+}
+
+.matchup img {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.matchup img.sprite-painted {
+  opacity: 0;
+}
+
+#match-sprites {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.face-space {
+  display: grid;
+  align-items: center;
+  min-height: var(--face-height);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.turn-banner {
+  min-height: var(--turn-height);
+}
+
+.hud-text {
+  color: var(--muted);
+  font-size: min(11px, calc(11 * var(--game-pixel)));
+}
+
+.match-score {
+  font-size: var(--caption-size);
+}
+
+.vs {
+  margin-top: max(0px, calc((var(--face-height) - var(--turn-height) - 27px) / 2));
+  font-size: 22.5px;
+  line-height: 27px;
+}
+
+.match-game, .match-status {
+  margin: 0;
+  max-width: 100%;
+  justify-self: start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.match-game {
+  grid-area: game;
+}
+
+.match-status {
+  grid-area: status;
+}
+
+.match-game-name {
+  display: block;
+}
+
+.match-mods, .match-status {
+  display: block;
+  color: var(--muted);
+  font-size: var(--caption-size);
+}
+
+.spectate-text-filters {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Chromium renders heavier translucent edges than the desktop at 125%.
+   Match the visible coverage without changing Noto Sans or its layout metrics. */
+@media (forced-colors: none) {
+  main h1, .match-game-name, .player-name, .vs {
+    filter: url(#spectate-body-ink);
+  }
+
+  .match-mods, .match-status, .match-score, .match-tooltip > span {
+    filter: url(#spectate-caption-ink);
+  }
+}
+
+.match-game-name, .player-name {
+  position: relative;
+  top: 1px;
+}
+
+.vs, .match-status {
+  position: relative;
+  top: -1px;
+}
+
+.open, .copy-code {
+  box-sizing: border-box;
+  min-height: var(--control-height);
+  padding: 6px 14px;
+  border: 1px solid;
+  border-radius: var(--button-corners);
+  font: inherit;
+  cursor: pointer;
+}
+
+.open {
+  display: flex;
+  align-items: center;
+  gap: 7.5px;
+  width: fit-content;
+  padding-inline: 17.5px;
+  /* The desktop Watch bar's ReadyPalette::Idle gradient and frame. */
+  background: linear-gradient(color-mix(in srgb, var(--accent), black 25%),
+    color-mix(in srgb, var(--accent), white 30%));
+  border: 2px solid color-mix(in srgb, var(--accent), white 45%);
+  color: var(--ink);
+  font-size: var(--body-size);
+  text-decoration: none;
+}
+
+.matchup:has(.players) .open {
+  grid-area: open;
+  justify-self: end;
+  min-height: 36.125px;
+}
+
+.open:hover {
+  background: linear-gradient(color-mix(in srgb, var(--accent), white 5%),
+    color-mix(in srgb, var(--accent), white 42.6%));
+}
+
+.open:active {
+  background: linear-gradient(color-mix(in srgb, var(--accent), black 34%),
+    color-mix(in srgb, var(--accent), black 25%));
+}
+
+.code {
+  --field-edge: var(--surface-strong);
+  --field-border: 1.25px;
+  display: grid;
+  position: relative;
+  margin-top: 12px;
+  border-radius: var(--button-corners);
+  background: linear-gradient(color-mix(in srgb, var(--lift) 15%, var(--surface)),
+    color-mix(in srgb, var(--lift) 9%, var(--surface)));
+  box-shadow: inset 0 0 0 var(--field-border) var(--field-edge);
+}
+
+#code-plate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.code:has(#code-plate:not([hidden])) {
+  background: none;
+  box-shadow: none;
+}
+
+/* BAR_CONTROL_HEIGHT, BAR_SIZE and BAR_PAD, at the desktop's 125%. */
+.code input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 50px;
+  padding: 0 20px;
+  position: relative;
+  border: 0;
+  border-radius: var(--button-corners);
+  background: transparent;
+  color: var(--text);
+  font: 18.75px/1.3 "Noto Sans", system-ui, sans-serif;
+}
+
+.code:hover {
+  --field-edge: #e6b42299;
+}
+
+.code:focus-within {
+  --field-edge: var(--accent);
+  --field-border: 2.5px;
+}
+
+.code input:focus {
+  outline: 0;
+}
+
+@media (forced-colors: none) {
+  .code input:not(:focus) {
+    filter: url(#spectate-input-ink);
+  }
+}
+
+.code input::selection {
+  background: #e6b42259;
+}
+
+.copy-code {
+  --copy-top: var(--neutral);
+  --copy-bottom: color-mix(in srgb, var(--neutral), white 5%);
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  /* The desktop neutral gradient runs dark-to-light with smoothstep stops. */
+  background: linear-gradient(var(--copy-top),
+    color-mix(in srgb, var(--copy-top) 84.375%, var(--copy-bottom)) 25%,
+    color-mix(in srgb, var(--copy-top), var(--copy-bottom)) 50%,
+    color-mix(in srgb, var(--copy-top) 15.625%, var(--copy-bottom)) 75%, var(--copy-bottom));
+  border-color: var(--surface-strong);
+  color: var(--text);
+}
+
+.matchup:has(.players) .copy-code {
+  grid-area: copy;
+  justify-self: end;
+  width: 51px;
+  min-height: 36.125px;
+}
+
+.matchup:has(.players) #copy-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.copy-code:hover {
+  --copy-bottom: color-mix(in srgb, var(--neutral), white 15%);
+  border-color: #e6b422b3;
+}
+
+.copy-code:active {
+  --copy-top: color-mix(in srgb, var(--neutral), black 12%);
+  --copy-bottom: color-mix(in srgb, var(--neutral), black 8%);
+  border-color: color-mix(in srgb, var(--neutral), var(--accent) 40%);
+}
+
+.get {
+  margin: 12px 0 0;
+}
+
+.get a {
+  color: var(--accent);
+}
+
+/* tooltip_chrome, with the caption and padding from tooltip_bubble at 125%. */
+.match-tooltip {
+  box-sizing: border-box;
+  position: fixed;
+  z-index: 3;
+  width: max-content;
+  max-width: calc(100vw - 12.5px);
+  max-height: calc(100vh - 12.5px);
+  overflow: hidden;
+  pointer-events: none;
+  padding: 7.5px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.25px #e6b42273;
+  background: var(--surface-strong);
+  color: var(--text);
+  font: var(--caption-size)/1.3 "Noto Sans", system-ui, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.match-tooltip > span {
+  display: block;
+}
+
+a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+.players.stack-gauges .match-player {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--face-height) auto auto;
+}
+
+.players.stack-gauges .vitals {
+  grid-column: 1;
+  grid-row: 3;
+  justify-self: center;
+  margin-top: 0;
+}
+
+.players.stack-gauges .face, .players.stack-gauges .player-name {
+  justify-self: center;
+}
+
+@media (max-width: 480px) {
+  .top-bar {
+    gap: 10px;
+    padding-inline: 12px;
+  }
+
+  main {
+    width: calc(100% - 12px);
+    padding-inline: 12px;
+  }
+
+  .matchup:has(.players) .open, .matchup:has(.players) .copy-code {
+    min-height: var(--control-height);
+  }
+
+  .code input {
+    padding-inline: 12px;
+    font-size: clamp(11.25px, 3.5vw, 18.75px);
+  }
+}
+
+@media (max-width: 365px) {
+  main {
+    padding-inline: 8px;
+  }
+
+  .matchup:has(.players) {
+    padding-inline: 5px;
+  }
+
+  .players {
+    column-gap: 2px;
+  }
+}
