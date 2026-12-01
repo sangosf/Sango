@@ -140,20 +140,33 @@ Cloudflare Tunnel sends that host name here too, `http://localhost:8790`).
 Every other host behaves as above; the pages host answers nothing else
 (no `/live`, no websockets). The code is `pages.mjs`.
 
-- `GET /spectate/CODE`: a small page that opens `sango://spectate/CODE`
-  at once, with an "Open in Sango" button, the code with a copy button
-  and where to get Sango. Its head has Open Graph tags and a
+- `GET /spectate/CODE` opens `sango://spectate/CODE` at once. The
+  GutsMan Yellow page has an **Open Sango** button, a read-only field
+  showing the full link, and a button that copies the bare match code.
+  Its head has Open Graph tags and a
   `<link rel="alternate" type="application/activity+json">` to
   `/spectate/CODE.json`, an ActivityStreams `Person` that Discord shows as
   a rich embed.
-- What it shows is decided here: only a **live, listed** match shows its
-  players' names and saved Noise forms, its Mod and Patches (never which
-  version each plays), and "Mega Man Star Force 3". Never anything live (no
-  viewer count, HP or round): embeds are cached. An unlisted match
-  (either player ticked "Don't allow spectators"), an unknown code and an
-  ended match all get the same generic page, "Sango match, click to
-  watch", with nothing else; a match taken out of the list mid-match goes
-  generic at once.
+- `GET /spectate/CODE/live?animated=1` supplies the card markup, start
+  time, and public HUD readings for a **live, listed** match. The browser
+  polls every two seconds while visible, runs its clock every second,
+  and animates HP and Noise at 30 steps per second. It loads the HUD
+  sprite sheet from `/spectate-hud.json` and draws it at whole pixels.
+  The live endpoint uses `Cache-Control: no-store`. Without the query
+  parameter, it returns a card with the current readings rendered by the
+  relay.
+- The relay holds the last exact Noise reading for each player inside
+  the room and checks current public visibility on every list or card
+  response. A settings change updates the cards on the next refresh,
+  including during the Custom Screen. Hidden and password-only numbers
+  stay private when a match finishes. The relay discards the private
+  readings when it closes the room.
+- The card shows the players' names and saved Noise forms, the game,
+  Mods, and the latest public match readings. Patches, HP Bug details,
+  and spectator names appear in tooltips when available. Game versions
+  stay private. The cached Discord preview contains stable metadata and
+  the banner. Unlisted, unknown, and ended matches share a generic
+  page, and the next refresh clears any card that stops being listed.
 - `GET /play/LINKCODE` (and `/play/LINKCODE.json`): the same kind of
   page and embed for a play link, a generic invite ("Fight me in Sango",
   the link code, no lookups) that opens `sango://play/LINKCODE`; Sango
@@ -176,19 +189,21 @@ Every other host behaves as above; the pages host answers nothing else
   HP box shows that player's **max HP** (their save's, the same all match
   long, from the senders' live updates), never the HP now; unknown yet:
   an empty box. Nothing a player typed is ever drawn.
-- The art is Capcom's, so it is never committed (`portraits/` is
-  gitignored) and never built into Sango: `tools/portraits.sh` makes it
-  from your own ROMs (each form's portrait as a PNG, served at
-  `/portraits/<form>.png` for older embeds, and `banner-parts.json`),
-  and `deploy.sh --portraits` copies it to `SPECTATE_PORTRAITS` (default
-  `portraits/` next to `server.mjs`):
+- `tools/portraits.sh` exports art from your own ROMs to the gitignored
+  `portraits/` directory. It writes each form's PNG, served at
+  `/portraits/<form>.png`, plus `banner-parts.json` for Discord previews
+  and `live-hud.json` for the web HUD. `deploy.sh --portraits` uploads
+  these files to the production art directory without restarting the
+  relay. Run both commands from the relay directory with the Sango
+  build environment for the export.
 
   ```bash
-  sh tools/portraits.sh            # from Sango's roms folder, with Sango's build env
+  sh tools/portraits.sh            # Optional argument overrides Sango's ROM folder
   sh deploy/deploy.sh --portraits root@<relay-host> -i ~/.ssh/<key>
   ```
 
-  Without the parts the embed is text only.
+  If the art is unavailable, the page displays the HUD readings as text
+  and the embed uses text when its banner parts are missing.
 
 ## Settings and limits
 
