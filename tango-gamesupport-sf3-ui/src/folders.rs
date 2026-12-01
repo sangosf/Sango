@@ -16,7 +16,7 @@ use iced::{Alignment, Element, Length};
 use sweeten::widget::{pick_list, text_input};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{folder_group_tick, wrap_bar, Action};
-use tango_gamesupport_common_ui::style::{TEXT_BODY, TEXT_CAPTION};
+use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use lucide_icons::Icon;
@@ -35,8 +35,7 @@ use tango_gamesupport_sf3_dataview::rom;
 
 const PICKER_WIDTH: f32 = 210.0;
 const NAME_FIELD_WIDTH: f32 = 130.0;
-/// The bar's controls: as tall as its Edit and Save buttons, so the bar
-/// keeps its height from tab to tab.
+/// Padding for compact controls in the editor bar.
 const CONTROL_PADDING: [f32; 2] = [4.0, 10.0];
 /// Folder 4 (entry 0x3003): the game never lets you edit it, whatever
 /// its flag says.
@@ -205,7 +204,7 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
         t!(lang, "sf3-brothers-to-team-tip")
     };
     let put = button(text(t!(lang, "sf3-brothers-to-team")).size(TEXT_BODY))
-        .padding(CONTROL_PADDING)
+        .padding(style::CONTROL_PADDING)
         .style(widgets::neutral)
         .on_press_maybe((has_team && !off_team.is_empty()).then(|| Action::Game(Arc::new(PutBrothersOnTeam))));
     let put = tooltip(
@@ -227,7 +226,7 @@ pub fn brother_team_control<'a>(lang: &LanguageIdentifier, save: &Save, editing:
         .spacing(6)
         .align_y(Alignment::Center),
     )
-    .padding(CONTROL_PADDING)
+    .padding(style::CONTROL_PADDING)
     .style(widgets::neutral)
     .on_press_maybe(paste);
     wrap_bar().spacing(12.0).push(put).push(paste).into()
@@ -284,13 +283,14 @@ pub fn controls<'a>(
     let archive = archive_name(save, cart, folder);
 
     let lines: Vec<Vec<Span>> = (0..NUM_FOLDERS).map(|f| label(lang, save, cart, f)).collect();
-    let width = fit_width(&lines, TEXT_BODY, CONTROL_PADDING).max(PICKER_WIDTH);
+    let picker_padding = if editing { style::CONTROL_PADDING } else { CONTROL_PADDING };
+    let width = fit_width(&lines, TEXT_BODY, picker_padding).max(PICKER_WIDTH);
     let picker = rich_pick_list(
         lines,
         label(lang, save, cart, folder),
         Action::ShowFolder,
         width,
-        CONTROL_PADDING,
+        picker_padding,
         TEXT_BODY,
     );
 
