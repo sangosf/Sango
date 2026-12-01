@@ -1,6 +1,6 @@
 //! Network readiness, receive pumping, reconnection, and orderly shutdown.
 
-use super::{EndState, Metrics};
+use super::{EndState, MatchDisconnect, Metrics};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -57,7 +57,7 @@ pub(super) fn spawn_primed_announcer(
                 // opens is a match that hangs with both sides idle. End
                 // it as the disconnect it is.
                 log::warn!("pvp: could not announce primed, ending match: {e}");
-                end.remote_disconnected.store(true, Ordering::Release);
+                end.mark_disconnect(MatchDisconnect::RemoteUnknown);
                 cancel.cancel();
             }
         }
@@ -150,8 +150,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
     tango_platform::spawn(async move {
         // Why the receive loop ended this iteration.
         enum Trip {
-            /// Clean local teardown (user closed / cancelled). Announces the
-            /// quit to the peer (best-effort `Goodbye`), never reconnects.
+            /// Local teardown (user quit, match ended, or a fatal error).
             Cancelled,
             /// The peer announced a deliberate quit (the control channel's
             /// `Goodbye`): it is leaving and will never be at a rendezvous,
@@ -210,15 +209,17 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
                 _ = stall_watch => Trip::Stalled,
             };
 
-            // Our own deliberate close: announce it, then stop. The
-            // session's teardown drops the peer connection gracefully, and
-            // its DTLS close_notify hands the peer a prompt EOF — but that
-            // EOF alone is ambiguous over there (our reconnect's transport
-            // drop looks identical), so send the goodbye first to let the
-            // peer end at once instead of entering its reconnect path on us.
-            // Best-effort: if it's lost, ordinary reconnect is the fallback.
+            // Announce a deliberate quit before closing the transport. An
+            // internal failure can also cancel the session; don't send a
+            // deliberate-quit signal for that. Keep orderly teardown for a
+            // match the simulations already ended.
             if matches!(trip, Trip::Cancelled) {
-                link.send_goodbye().await;
+                if matches!(end.disconnect(), Some(MatchDisconnect::LocalQuit))
+                    || completed.load(Ordering::Acquire)
+                    || end.aborted.load(Ordering::Acquire)
+                {
+                    link.send_goodbye().await;
+                }
                 break;
             }
 
@@ -241,7 +242,11 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
                 // channel's EOF) is expected, not a disconnect, so don't
                 // dress the end as one.
                 if !end.aborted.load(Ordering::Acquire) {
-                    end.remote_disconnected.store(true, Ordering::Release);
+                    end.mark_disconnect(if matches!(trip, Trip::PeerQuit) {
+                        MatchDisconnect::RemoteQuit
+                    } else {
+                        MatchDisconnect::RemoteUnknown
+                    });
                 }
                 cancel.cancel();
                 break;
@@ -284,7 +289,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
                             _ = watchdog_done.cancelled() => {}
                             _ = cancel.cancelled() => {}
                             _ = tango_platform::sleep(timeout) => {
-                                end.remote_disconnected.store(true, Ordering::Release);
+                                end.mark_disconnect(MatchDisconnect::RemoteTimeout);
                                 drive_paused.set(false);
                                 cancel.cancel();
                                 wake.notify_one();
@@ -302,8 +307,11 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             };
 
             if !restored {
-                // Timed out or cancelled — give up and end the match.
-                end.remote_disconnected.store(true, Ordering::Release);
+                // A failed rebuild without cancellation exhausted the
+                // reconnect budget. The watchdog may have recorded it first.
+                if !cancel.is_cancelled() {
+                    end.mark_disconnect(MatchDisconnect::RemoteTimeout);
+                }
                 cancel.cancel();
                 drive_paused.set(false);
                 break;
@@ -326,7 +334,7 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             if local_primed.load(Ordering::Acquire) {
                 if let Err(e) = link.send_primed().await {
                     log::warn!("pvp: primed re-announce failed after reconnect, ending match: {e}");
-                    end.remote_disconnected.store(true, Ordering::Release);
+                    end.mark_disconnect(MatchDisconnect::RemoteUnknown);
                     cancel.cancel();
                     drive_paused.set(false);
                     break;

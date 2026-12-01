@@ -217,7 +217,7 @@ impl App {
             self.exit_pending = true;
             iced::Task::perform(
                 async move {
-                    let _ = tokio::time::timeout(PVP_EXIT_TIMEOUT, done.cancelled()).await;
+                    let _ = tokio::time::timeout(PVP_EXIT_TIMEOUT, done).await;
                 },
                 |_| Message::Exit,
             )

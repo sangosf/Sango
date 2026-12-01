@@ -16,7 +16,7 @@
 //! when the match completed) is the replay file byte for byte.
 
 use futures::{SinkExt, StreamExt};
-use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tango_replay::stream::Input;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -66,25 +66,25 @@ const MAX_BATCH_BYTES: usize = 256 * 1024;
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// What the stream is doing, for the host's UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     /// Opening the connection and starting the match on the relay.
-    Connecting = 0,
+    #[default]
+    Connecting,
     /// Live: inputs are going out.
-    Streaming = 1,
+    Streaming,
     /// The connection dropped; coming back with the resume token.
-    Reconnecting = 2,
+    Reconnecting,
     /// The match is over and the relay was told.
-    Ended = 3,
+    Ended,
     /// The stream stopped early (no connection, refused, or lost).
-    Stopped = 4,
+    Stopped,
 }
 
 /// The stream's state and audience, shared with the UI.
 #[derive(Default)]
 pub struct Status {
-    state: AtomicU8,
+    state: tokio::sync::watch::Sender<State>,
     viewers: AtomicU32,
     /// Who the viewers are (their nicknames; anonymous ones left out).
     viewer_names: Mutex<Vec<String>>,
@@ -98,13 +98,12 @@ pub struct Status {
 
 impl Status {
     pub fn state(&self) -> State {
-        match self.state.load(Ordering::Relaxed) {
-            0 => State::Connecting,
-            1 => State::Streaming,
-            2 => State::Reconnecting,
-            3 => State::Ended,
-            _ => State::Stopped,
-        }
+        *self.state.borrow()
+    }
+
+    /// Wait for the upload to report its end or stop trying.
+    pub async fn wait_finished(&self) {
+        let _ = self.state.subscribe().wait_for(|state| matches!(state, State::Ended | State::Stopped)).await;
     }
 
     pub fn viewers(&self) -> u32 {
@@ -125,7 +124,7 @@ impl Status {
     }
 
     fn set(&self, state: State) {
-        self.state.store(state as u8, Ordering::Relaxed);
+        self.state.send_replace(state);
     }
 
     fn stop(&self, why: impl Into<String>) {
@@ -175,8 +174,7 @@ enum Command {
     Score([u32; 2]),
     /// Each player's (P1, P2) HP and Noise now.
     Live(Vec<proto::PlayerLive>, u32),
-    /// The other player (absolute: 0 P1, 1 P2) disconnected.
-    Disconnected(u32),
+    Disconnected(Option<u32>, proto::DisconnectReason),
     /// The local player's spectator settings, changed mid-match.
     Settings(proto::to_server::Settings),
     /// Tests: drop the connection as if the network had.
@@ -283,11 +281,11 @@ impl Streamer {
         self.finish(completed);
     }
 
-    /// Before finishing: the match ended because `player` (absolute: 0
-    /// P1, 1 P2) disconnected, as this side saw it.
-    pub fn disconnected(&mut self, player: u32) {
+    /// Before finishing: the other player disconnected (0 P1, 1 P2), or
+    /// this player quit (`None`).
+    pub fn disconnected(&mut self, player: Option<u32>, reason: proto::DisconnectReason) {
         if !self.finished {
-            let _ = self.tx.send(Command::Disconnected(player));
+            let _ = self.tx.send(Command::Disconnected(player, reason));
         }
     }
 
@@ -340,8 +338,7 @@ struct Encoded {
     score_sent: Option<[u32; 2]>,
     /// The latest HP and Noise, and whether the relay has it.
     live: Option<(Vec<proto::PlayerLive>, u32)>,
-    /// The other player who disconnected, for the End.
-    disconnected: Option<u32>,
+    disconnect: (Option<u32>, proto::DisconnectReason),
     live_sent: bool,
     /// The local player's latest changed spectator settings, and
     /// whether the relay has them.
@@ -374,7 +371,7 @@ impl Encoded {
             score_sent: None,
             live: None,
             live_sent: false,
-            disconnected: None,
+            disconnect: (None, proto::DisconnectReason::Unspecified),
             settings: None,
             settings_sent: false,
         }
@@ -514,7 +511,7 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
             Some(Command::Stats(s)) => encoded.stats = s,
             Some(Command::Score(s)) => encoded.score = Some(s),
             Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
-            Some(Command::Disconnected(p)) => encoded.disconnected = Some(p),
+            Some(Command::Disconnected(player, reason)) => encoded.disconnect = (player, reason),
             Some(Command::Settings(s)) => encoded.set_settings(s),
             Some(Command::Finish { .. }) | None => {
                 status.stop("the match ended before it started");
@@ -612,7 +609,7 @@ fn take(cmd: Option<Command>, encoded: &mut Encoded, finish: &mut Option<bool>) 
         Some(Command::Stats(s)) => encoded.stats = s,
         Some(Command::Score(s)) => encoded.score = Some(s),
         Some(Command::Live(l, turn)) => encoded.set_live((l, turn)),
-        Some(Command::Disconnected(p)) => encoded.disconnected = Some(p),
+        Some(Command::Disconnected(player, reason)) => encoded.disconnect = (player, reason),
         Some(Command::Settings(s)) => encoded.set_settings(s),
         None => *finish = Some(false),
         Some(Command::Header { .. }) | Some(Command::DropConnection) => {}
@@ -741,7 +738,8 @@ async fn session(
                 .send(encode(proto::to_server::Which::End(proto::to_server::End {
                     completed,
                     stats: encoded.stats.clone(),
-                    disconnected: encoded.disconnected.map_or(0, |p| p + 1),
+                    disconnected: encoded.disconnect.0.map_or(0, |player| player + 1),
+                    disconnect_reason: encoded.disconnect.1 as i32,
                 })))
                 .await
             {

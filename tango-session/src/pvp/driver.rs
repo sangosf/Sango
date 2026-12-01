@@ -1,6 +1,6 @@
 //! Boot and advance a match, publish frames, and finalize confirmed inputs.
 
-use super::{EndState, Metrics, TpsCounter, MAX_FRAME_DELAY, MIN_FRAME_DELAY, PEER_END_GRACE};
+use super::{EndState, MatchDisconnect, Metrics, TpsCounter, MAX_FRAME_DELAY, MIN_FRAME_DELAY, PEER_END_GRACE};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tango_match::telemetry;
@@ -446,7 +446,7 @@ impl PvpDriver {
             .is_err()
         {
             log::warn!("pvp: send pump terminated; ending match");
-            self.ctx.end.remote_disconnected.store(true, Ordering::Release);
+            self.ctx.end.mark_disconnect(MatchDisconnect::RemoteUnknown);
             self.ctx.cancel.cancel();
             return false;
         }
@@ -663,8 +663,10 @@ impl PvpDriver {
         if let Some(mut s) = self.ctx.spectate.take() {
             let stats = self.ctx.stats.lock().unwrap().snapshot();
             let completed = self.ctx.completed.load(Ordering::Acquire);
-            if !completed && self.ctx.end.remote_disconnected.load(Ordering::Acquire) {
-                s.remote_disconnected();
+            if !completed && !self.ctx.end.aborted.load(Ordering::Acquire) {
+                if let Some(reason) = self.ctx.end.disconnect() {
+                    s.disconnected(reason);
+                }
             }
             s.finish(completed, &stats);
         }

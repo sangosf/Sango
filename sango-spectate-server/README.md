@@ -169,7 +169,9 @@ Every other host behaves as above; the pages host answers nothing else
   the banner.
 - A retained public result shows the final score or outcome, elapsed
   duration, and end time. The page uses the desktop list's retention and
-  result graphics. An expired, unknown, or unlisted code shares an
+  result graphics. Both D/C graphics show the reported disconnect reason
+  on hover. Older uploads and unclassified disconnects show that the
+  reason is unavailable. An expired, unknown, or unlisted code shares an
   unavailable view with a manual Open Sango action for private matches.
 - `GET /spectate/` shows the Public live matches pane. It uses the same
   order and recently ended entries as the desktop relay list. The browser

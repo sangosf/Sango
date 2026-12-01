@@ -30,6 +30,12 @@ enum Preset {
   PRESET_SHOW_EVERYTHING = 3;
 }
 
+enum DisconnectReason {
+  DISCONNECT_REASON_UNSPECIFIED = 0;
+  DISCONNECT_REASON_TIMEOUT = 1;
+  DISCONNECT_REASON_QUIT = 2;
+}
+
 // One player, as P1 or P2. Each player sets what viewers may see of
 // their own screens: without and with that player's password.
 message Player {
@@ -198,6 +204,9 @@ message ToServer {
     // The match ended because the other player disconnected, as this
     // sender saw it: 1 P1, 2 P2 (0: not a disconnect).
     uint32 disconnected = 3;
+    // Reason for the reported opponent's disconnect. When disconnected
+    // is zero, QUIT reports that the sender themselves chose to leave.
+    DisconnectReason disconnect_reason = 4;
   }
   // Host, first message on a new `/spectate/host` socket after its old
   // one dropped: the match code and the token from `Started`. The match
@@ -440,6 +449,7 @@ message LiveMatch {
   // The match ended by the relay's doing (its limits or errors, its
   // network, its shutdown), not the players'.
   bool error = 12;
+  DisconnectReason disconnect_reason = 13;
 }
 
 message LiveList {

@@ -638,6 +638,9 @@ spectate-list-ago-days = { $n ->
    *[other] { $n } days ago
     }
 spectate-list-ended-at = Ended { $when }
+spectate-list-disconnect-timeout = Connection timed out
+spectate-list-disconnect-quit = Deliberate disconnection
+spectate-list-disconnect-unknown = Disconnect reason unavailable
 spectate-list-copy-link = Copy the spectate link
 session-spectate-unlock-title = Unlock details
 playback-pov-versus = { $a } vs { $b }

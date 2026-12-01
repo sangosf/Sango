@@ -1074,6 +1074,23 @@ fn with_hp_bug<'a>(lang: &'a LanguageIdentifier, hp: Element<'a, Message>, level
     .into()
 }
 
+fn with_disconnect_reason<'a>(
+    lang: &'a LanguageIdentifier,
+    picture: Element<'a, Message>,
+    reason: i32,
+) -> Element<'a, Message> {
+    use tango_spectate::proto::DisconnectReason;
+
+    let label = match DisconnectReason::try_from(reason) {
+        Ok(DisconnectReason::Timeout) => t!(lang, "spectate-list-disconnect-timeout"),
+        Ok(DisconnectReason::Quit) => t!(lang, "spectate-list-disconnect-quit"),
+        _ => t!(lang, "spectate-list-disconnect-unknown"),
+    };
+    iced::widget::tooltip(picture, widgets::tooltip_bubble(label), iced::widget::tooltip::Position::Top)
+        .gap(4)
+        .into()
+}
+
 /// The list's HP boxes and Noise Gauges, drawn ([`State::draw_hud`]),
 /// and the viewer's hidden Noise style.
 struct Hud<'a> {
@@ -1148,15 +1165,18 @@ fn list_row<'a>(
         // LOST, D/C or WON?; with none, alone, centred.
         // Ended by the relay: as it last stood, Noise Gauge and all.
         if ended && !e.m.error {
-            return match result_kind(e, i) {
-                Some(kind) => gauges
-                    .push(picture(
-                        Some(HudPicture::Result(kind)),
-                        (tango_library::game::SpectateHud::result_width(kind), TURN_PIXELS.1),
-                    ))
-                    .into(),
-                None => gauges.into(),
-            };
+            let Some(kind) = result_kind(e, i) else { return gauges.into() };
+            let result = picture(
+                Some(HudPicture::Result(kind)),
+                (tango_library::game::SpectateHud::result_width(kind), TURN_PIXELS.1),
+            );
+            return gauges
+                .push(if kind == 3 {
+                    with_disconnect_reason(lang, result, e.m.disconnect_reason)
+                } else {
+                    result
+                })
+                .into();
         }
         gauges
             .push(picture(
@@ -1203,6 +1223,11 @@ fn list_row<'a>(
     // An ended match: its final score, DRAW! or DISCONNECT there instead.
     let banner_key = top_banner(e);
     let banner = picture(banner_key, banner_pixels(banner_key));
+    let banner = if matches!(banner_key, Some(HudPicture::Disconnect)) {
+        with_disconnect_reason(lang, banner, e.m.disconnect_reason)
+    } else {
+        banner
+    };
     // VS centred in the portraits' room under the banner, the same spot
     // with a score or without; the score right under it.
     let vs_top = ((size.1 - game_pixels(TURN_PIXELS).1 - VS_SIZE * VS_LINE) / 2.0).max(0.0);

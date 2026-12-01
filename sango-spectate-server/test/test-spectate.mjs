@@ -28,6 +28,7 @@ const FromServer = root.lookupType("sango.spectate.FromServer");
 const LiveList = root.lookupType("sango.spectate.LiveList");
 const Preset = root.lookupEnum("sango.spectate.Preset").values;
 const Ended = root.lookupEnum("sango.spectate.FromServer.Ended.Reason").values;
+const DisconnectReason = root.lookupEnum("sango.spectate.DisconnectReason").values;
 const Refused = root.lookupEnum("sango.spectate.FromServer.Refused.Reason").values;
 const ModKind = root.lookupEnum("sango.spectate.ModEntry.Kind").values;
 
@@ -1043,6 +1044,8 @@ async function twoSenders() {
   const askedA = await a2.until("snapshotWanted", 2000);
   check(askedA.msg != null, "with that sender gone, the other one is asked");
   // Unanswered: asked again once the limit allows, while a viewer waits.
+  // Keep the host alive while deliberately withholding the snapshot.
+  a2.send({ ping: {} });
   const askedAgain = await a2.until("snapshotWanted", freshS * 1000 + 1500);
   check(askedAgain.msg != null, "a snapshot not sent is asked for again once the limit allows");
   const lateSnap = random(400 * 1024);
@@ -1088,6 +1091,18 @@ async function twoSenders() {
 /// A player who leaves a match their Sango ends (no one blamed) left it.
 async function leaverEnds() {
   console.log("\n-- a player leaves");
+  async function checkReason(code, expectedReason, label, player) {
+    const row = (await listed()).find((match) => match.matchId === code);
+    check(row?.disconnectReason === expectedReason, `desktop list retains ${label}`);
+    const page = await pagesGet(`/spectate/${code}`);
+    const { card } = JSON.parse((await pagesGet(`/spectate/${code}/live`)).body);
+    const { cards } = JSON.parse((await pagesGet("/spectate/matches.json")).body);
+    const listCard = cards.find(({ key }) => key.startsWith(code));
+    const bannerTip = `match-disconnect" tabindex="0" data-tip="${label}"`;
+    const playerTip = `match-disconnect-${player}" tabindex="0" data-tip="${label}"`;
+    check([page.body, card, listCard?.card].every((html) => html?.includes(bannerTip) && html.includes(playerTip)),
+      `web detail, detail refresh, and public list label both D/C graphics: ${label}`);
+  }
   const code = newCode();
   const proof = random(32);
   const a = new Host("10.6.1.1");
@@ -1107,6 +1122,7 @@ async function leaverEnds() {
     if (mm.which === "ended") endedMsg = mm.ended;
   }
   check(endedMsg?.disconnected === 2, `P2 ending an unfinished match with both uploading: P2 left (${endedMsg?.disconnected})`);
+  await checkReason(code, DisconnectReason.DISCONNECT_REASON_UNSPECIFIED, "Disconnect reason unavailable", "right");
   a.close();
 
   // P2 blames P1 while P1's upload still looks up; it goes a moment
@@ -1121,7 +1137,7 @@ async function leaverEnds() {
   upload(c, s, 0, 200);
   upload(d, s, 0, 200);
   await w.pump(500);
-  d.send({ end: { completed: false, disconnected: 1 } });
+  d.send({ end: { disconnected: 1, disconnectReason: DisconnectReason.DISCONNECT_REASON_TIMEOUT } });
   await sleep(500);
   c.close();
   let ended2 = null;
@@ -1130,6 +1146,24 @@ async function leaverEnds() {
     if (mm.which === "ended") ended2 = mm.ended;
   }
   check(ended2?.disconnected === 1, `blamed while still up, then gone: P1 left (${ended2?.disconnected})`);
+  await checkReason(code2, DisconnectReason.DISCONNECT_REASON_TIMEOUT, "Connection timed out", "left");
+
+  const solo = new Host("10.6.1.5");
+  await solo.start();
+  solo.send({ end: { disconnectReason: DisconnectReason.DISCONNECT_REASON_QUIT } });
+  await solo.until("ended", 2000);
+  await checkReason(solo.matchId, DisconnectReason.DISCONNECT_REASON_QUIT, "Deliberate disconnection", "left");
+
+  const code3 = newCode();
+  const e = new Host("10.6.1.6");
+  await e.start({ code: code3, proof, sender: 0 });
+  const f = new Host("10.6.1.7");
+  await f.start({ code: code3, proof, sender: 1 });
+  e.send({ end: { disconnected: 2, disconnectReason: DisconnectReason.DISCONNECT_REASON_TIMEOUT } });
+  await sleep(100);
+  f.send({ end: { disconnectReason: DisconnectReason.DISCONNECT_REASON_QUIT } });
+  await f.until("ended", 2000);
+  await checkReason(code3, DisconnectReason.DISCONNECT_REASON_QUIT, "Deliberate disconnection", "right");
 }
 
 /// A viewer gives a player's password while watching.

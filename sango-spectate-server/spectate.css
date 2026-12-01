@@ -308,7 +308,7 @@ a.spectate-tab {
   filter: grayscale(1);
 }
 
-.hp-tip {
+.hp-tip, .disconnect-tip {
   display: block;
 }
 

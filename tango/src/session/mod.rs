@@ -320,16 +320,32 @@ impl State {
 
     /// Start an orderly application shutdown. PvP returns a completion token
     /// because its supervisor must get a chance to send `Goodbye` before the
-    /// process runtime disappears; other session kinds have no asynchronous
-    /// network teardown to await.
-    pub(crate) fn request_app_close(&self) -> Option<tokio_util::sync::CancellationToken> {
+    /// process runtime disappears. Give the spectator upload time to report
+    /// the result to the relay within that same shutdown deadline.
+    pub(crate) fn request_app_close(&self) -> Option<impl std::future::Future<Output = ()> + use<>> {
         let done = self
             .active_as::<pvp::PvpSession>()
-            .map(pvp::PvpSession::supervisor_done);
+            .map(|session| {
+                session.note_local_quit();
+                session.supervisor_done()
+            });
         if let Some(session) = self.active.as_ref() {
             session.request_close();
         }
-        done
+        let done = done?;
+        let status = self
+            .pvp_panes
+            .as_ref()
+            .and_then(|panes| panes.spectate.as_ref())
+            .and_then(|info| info.status.clone());
+        Some(async move {
+            let upload = async move {
+                if let Some(status) = status {
+                    status.wait_finished().await;
+                }
+            };
+            tokio::join!(done.cancelled(), upload);
+        })
     }
 
     /// The active session as concrete kind `T` — `None` while idle or
@@ -458,7 +474,7 @@ impl State {
         // finish line.
         if self.esc_hold.is_some_and(|t| t.elapsed() >= ESC_QUIT_HOLD) {
             if self.active.is_some() {
-                self.close_session();
+                self.quit_session();
             } else {
                 // The session went away mid-hold with the release
                 // swallowed by the view unmount — disarm so the tick
@@ -527,11 +543,7 @@ impl State {
     }
 
     /// Tear down the active session: drop it, and reset every piece of
-    /// per-session UI state to its default. Shared by [`Message::Close`]
-    /// (the Close button / disconnect confirm), the Esc hold-to-quit
-    /// expiry in [`update`](State::update), and the App's replay-queue
-    /// advance — which has to wind the finished session down before
-    /// installing the next one over the slot.
+    /// per-session UI state to its default.
     ///
     /// Survivors: the install counter and the frame revisions stay
     /// monotonic (a reused revision would let the GPU skip uploading the
@@ -547,6 +559,13 @@ impl State {
             results: self.results.take(),
             ..Self::default()
         };
+    }
+
+    fn quit_session(&mut self) {
+        if let Some(session) = self.active_as::<pvp::PvpSession>() {
+            session.note_local_quit();
+        }
+        self.close_session();
     }
 
     fn autosave_singleplayer(&mut self) {
@@ -581,7 +600,7 @@ impl State {
         let mapping = &config.input_mapping;
         match msg {
             Message::Close => {
-                self.close_session();
+                self.quit_session();
             }
             Message::Input(ev) => {
                 self.input_held.apply(&ev);

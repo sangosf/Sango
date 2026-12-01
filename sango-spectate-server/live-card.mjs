@@ -48,6 +48,13 @@ function resultKind(match, seat) {
   return !match.disconnected && b != null && a !== b ? Number((a > b) === (seat === 0)) : null;
 }
 
+function disconnectLabel(reason) {
+  // DisconnectReason in proto/spectate.proto.
+  if (reason === 1) return "Connection timed out";
+  if (reason === 2) return "Deliberate disconnection";
+  return "Disconnect reason unavailable";
+}
+
 function endedStatus(started, ended) {
   const length = Math.max(0, Math.floor((ended - started) / 1000));
   const two = (n) => String(n).padStart(2, "0");
@@ -148,7 +155,7 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     return `<img class="${cls}" src="${img.src}" width="${img.w}" height="${img.h}" alt="${esc(label)}">`;
   }
 
-  function player(pl, live, seat, animated, outcome, finished, idPrefix) {
+  function player(pl, live, seat, animated, outcome, finished, idPrefix, disconnectReason) {
     const form = noiseForms[pl.form ?? 0][1];
     const face = [form, "none"].find((name) => existsSync(join(portraitsDir, `${name}.png`)));
     const lost = outcome === 0 || outcome === 3;
@@ -172,8 +179,13 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
       const hpTip = tip(`${idPrefix}match-hp-${seat}`, level ? `HP Bug level ${level}: loses 1 HP every ${seconds} s` : "");
       vitals = (hpTip ? `<span class="hp-tip"${hpTip}>${hpImage}</span>` : hpImage) + (finished ? "" : noiseImage);
     }
-    if (outcome != null) vitals += hudImage(`result/${outcome}`, () => art.ended.results[outcome],
-      ["LOST", "WON!", "WON?", "D/C"][outcome], "match-result", Boolean(art?.ended));
+    if (outcome != null) {
+      const result = hudImage(`result/${outcome}`, () => art.ended.results[outcome],
+        ["LOST", "WON!", "WON?", "D/C"][outcome], "match-result", Boolean(art?.ended));
+      vitals += outcome === 3
+        ? `<span class="disconnect-tip"${tip(`${idPrefix}match-disconnect-${seat}`, disconnectLabel(disconnectReason))}>${result}</span>`
+        : result;
+    }
     const name = esc(pl.name);
     return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name" title="${name}">${name}</span></div>`;
   }
@@ -191,14 +203,17 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
     let turnBanner = blankBanner;
     if (ended) {
       if (liveState.error) turnBanner = hudImage("end/error", () => art.ended.error, "ERROR", "turn-banner", endedArt);
-      else if (liveState.disconnected) turnBanner = hudImage("end/disconnect", () => art.ended.disconnect, "! D/C !", "turn-banner", endedArt);
+      else if (liveState.disconnected) {
+        const banner = hudImage("end/disconnect", () => art.ended.disconnect, "! D/C !", "turn-banner", endedArt);
+        turnBanner = `<span class="disconnect-tip"${tip(`${idPrefix}match-disconnect`, disconnectLabel(liveState.disconnectReason))}>${banner}</span>`;
+      }
       else if (b != null) turnBanner = a === b ? hudImage("end/draw", () => art.ended.draw, "DRAW!", "turn-banner", endedArt)
         : hudImage(`score/${a}/${b}`, () => finalScore(art.ended, a, b), `${a} - ${b}`, "turn-banner", endedArt);
     } else if (liveState) {
       turnBanner = hudImage(`turn/${turn}`, () => art.turns[turn], turnLabel, "turn-banner");
     }
     const [p1, p2] = v.players.map((pl, i) => player(pl, live[i], i === 0 ? "left" : "right", animated && !ended,
-      ended ? resultKind(liveState, i) : null, finished, idPrefix));
+      ended ? resultKind(liveState, i) : null, finished, idPrefix, liveState?.disconnectReason));
     const score = liveState?.rounds > 1 && b != null && (!ended || liveState.disconnected || liveState.error)
       ? `<span class="match-score">${liveState.roundsWon.map((n) => clamp(n, 99)).join(" - ")}</span>` : "";
     const mods = esc(v.packages.mods.join(", "));

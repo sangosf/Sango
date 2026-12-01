@@ -34,6 +34,11 @@ const FromServer = root.lookupType("sango.spectate.FromServer");
 const MatchInfo = root.lookupType("sango.spectate.MatchInfo");
 const LiveList = root.lookupType("sango.spectate.LiveList");
 const EndReason = root.lookupEnum("sango.spectate.FromServer.Ended.Reason").values;
+const {
+  DISCONNECT_REASON_UNSPECIFIED: UNKNOWN_DISCONNECT,
+  DISCONNECT_REASON_TIMEOUT: TIMEOUT,
+  DISCONNECT_REASON_QUIT: QUIT,
+} = root.lookupEnum("sango.spectate.DisconnectReason").values;
 const RefuseReason = root.lookupEnum("sango.spectate.FromServer.Refused.Reason").values;
 
 const encode = (obj) => FromServer.encode(FromServer.fromObject(obj)).finish();
@@ -182,8 +187,9 @@ class Room {
     this.roundsWon = null;
     this.turn = 0;
     this.disconnected = 0;
+    this.disconnectReason = UNKNOWN_DISCONNECT;
     /// An End blaming a player whose upload still looked up, waiting a
-    /// little for that upload to go: { claimed, by, results, timer }.
+    /// little for that upload to go: { claimed, by, reason, results, timer }.
     this.pendingEnd = null;
     /// The match ended by the relay's doing (its limits, its errors, its
     /// network or its shutdown), not the players'.
@@ -268,6 +274,7 @@ class Room {
       live,
       turn: this.turn,
       disconnected: this.disconnected,
+      disconnectReason: this.disconnectReason,
       error: this.error,
       viewerNames: this.viewerNames(),
     };
@@ -305,6 +312,7 @@ class Room {
     clearTimeout(pending.timer);
     this.pendingEnd = null;
     this.disconnected = disconnected;
+    this.disconnectReason = pending.reason;
     this.end(EndReason.REASON_HOST_ENDED, false, pending.results);
   }
 
@@ -389,19 +397,28 @@ class Room {
         // A disconnect, as this sender saw it: the other player left.
         const claimed = (msg.end.disconnected >>> 0) - 1;
         const by = ws.state.sender?.slot;
+        const completed = msg.end.completed === true;
+        const blamesOpponent = !completed && (claimed === 0 || claimed === 1) && claimed !== by;
+        const ownQuit = !completed && claimed === -1 && msg.end.disconnectReason === QUIT;
+        const reported = msg.end.disconnectReason;
+        const reason = blamesOpponent && (reported === TIMEOUT || reported === QUIT) ? reported : UNKNOWN_DISCONNECT;
         const pending = this.pendingEnd;
         if (pending != null) {
-          // The blamed player spoke first: blaming the other back, the
-          // link between them broke (someone left); ending it unfinished
-          // and blaming no one, they left it.
+          // A resumed sender can repeat its End. Wait for the other player.
+          if (by === pending.by) return;
           clearTimeout(pending.timer);
           this.pendingEnd = null;
-          this.disconnected = by === pending.claimed && claimed !== pending.by ? pending.claimed + 1 : 3;
+          this.disconnected = blamesOpponent ? 3 : pending.claimed + 1;
+          // A self-reported quit takes precedence. If both blame the other
+          // player, keep the known reason unless their reports conflict.
+          this.disconnectReason = ownQuit ? QUIT : pending.reason || reason;
+          if (reason && pending.reason && reason !== pending.reason) this.disconnectReason = UNKNOWN_DISCONNECT;
           return this.end(EndReason.REASON_HOST_ENDED, false, pending.results ?? results);
         }
-        if (msg.end.completed !== true && (claimed === 0 || claimed === 1) && claimed !== by) {
+        if (blamesOpponent) {
           if (this.senders.get(claimed)?.ws == null) {
             this.disconnected = claimed + 1;
+            this.disconnectReason = reason;
           } else {
             // Their upload still looks up: a Sango that closed loses
             // its link to the other player and to the relay at once, but
@@ -410,19 +427,20 @@ class Room {
             this.pendingEnd = {
               claimed,
               by,
+              reason,
               results,
               timer: setTimeout(() => this.settlePending(3), L.blameWaitMs),
             };
             log(this, `P${by + 1} says P${claimed + 1} left; waiting for P${claimed + 1}'s upload`);
             return;
           }
-        } else if (msg.end.completed !== true && by != null && this.senders.size === 2) {
-          // An unfinished match ended with no one blamed, by one of two
-          // uploads: that player left it (quit or closed their match);
-          // the other would blame them, but this End comes first.
+        } else if (!completed && by != null && (ownQuit || this.senders.size === 2)) {
+          // A player said they quit, or one of two uploads ended the
+          // match without blaming anyone (legacy attribution).
           this.disconnected = by + 1;
+          if (ownQuit) this.disconnectReason = QUIT;
         }
-        return this.end(EndReason.REASON_HOST_ENDED, msg.end.completed === true, results);
+        return this.end(EndReason.REASON_HOST_ENDED, completed, results);
       }
       default:
         return this.end(EndReason.REASON_PROTOCOL_ERROR);

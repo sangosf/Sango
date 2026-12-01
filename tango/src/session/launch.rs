@@ -453,9 +453,18 @@ impl pvp::SpectateSink for SpectateFeed {
         self.streamer.push(inputs);
     }
 
-    fn remote_disconnected(&mut self) {
-        // The other player (absolute) left.
-        self.streamer.disconnected(1 - self.local_player_index.min(1) as u32);
+    fn disconnected(&mut self, disconnect: pvp::MatchDisconnect) {
+        use pvp::MatchDisconnect;
+        use tango_spectate::proto::DisconnectReason;
+
+        let opponent = Some(1 - self.local_player_index.min(1) as u32);
+        let (player, reason) = match disconnect {
+            MatchDisconnect::RemoteUnknown => (opponent, DisconnectReason::Unspecified),
+            MatchDisconnect::RemoteTimeout => (opponent, DisconnectReason::Timeout),
+            MatchDisconnect::RemoteQuit => (opponent, DisconnectReason::Quit),
+            MatchDisconnect::LocalQuit => (None, DisconnectReason::Quit),
+        };
+        self.streamer.disconnected(player, reason);
     }
 
     fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats) {

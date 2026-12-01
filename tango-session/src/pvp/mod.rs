@@ -31,7 +31,7 @@ const _: () = assert!(
 );
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use web_time::Instant;
@@ -90,11 +90,9 @@ struct EndState {
     /// `is_ended` honors it so the lagging side gets time to write its
     /// replay tail before we drop the data channel.
     remote_ended: Arc<AtomicBool>,
-    /// Remote's channel closed (clean RTC `on_closed` or receiver `Err`)
-    /// or it announced a deliberate quit (the control channel's `Goodbye`)
-    /// — raised by the supervisor. No more packets are coming, so
-    /// `is_ended` skips straight past the grace window.
-    remote_disconnected: Arc<AtomicBool>,
+    /// The first terminal disconnect or explicit local quit. For a remote
+    /// disconnect `is_ended` skips straight past the grace window.
+    disconnect: Arc<AtomicU8>,
     /// Wall-clock instant we first observed local completion, or `None`
     /// until then. Pulls double duty: the drive thread fires our
     /// `EndOfMatch` exactly once on the `None → Some` edge, and `is_ended`
@@ -109,6 +107,36 @@ struct EndState {
     /// itself — the supervisor reads it to keep the peer's near-
     /// simultaneous teardown from being mistaken for a disconnect.
     aborted: Arc<AtomicBool>,
+}
+
+/// Why an unfinished PvP match lost a player, as observed by this client.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum MatchDisconnect {
+    RemoteUnknown = 1,
+    RemoteTimeout = 2,
+    RemoteQuit = 3,
+    LocalQuit = 4,
+}
+
+impl EndState {
+    fn disconnect(&self) -> Option<MatchDisconnect> {
+        match self.disconnect.load(Ordering::Acquire) {
+            1 => Some(MatchDisconnect::RemoteUnknown),
+            2 => Some(MatchDisconnect::RemoteTimeout),
+            3 => Some(MatchDisconnect::RemoteQuit),
+            4 => Some(MatchDisconnect::LocalQuit),
+            _ => None,
+        }
+    }
+
+    fn mark_disconnect(&self, reason: MatchDisconnect) {
+        let _ = self.disconnect.compare_exchange(0, reason as u8, Ordering::AcqRel, Ordering::Acquire);
+    }
+
+    fn remote_disconnected(&self) -> bool {
+        matches!(self.disconnect(), Some(reason) if !matches!(reason, MatchDisconnect::LocalQuit))
+    }
 }
 
 /// Live per-frame readouts the drive thread publishes for the UI —
@@ -270,9 +298,8 @@ pub trait SpectateSink: Send {
     /// match's statistics as this side folded them, for viewers' results
     /// screen.
     fn finish(&mut self, completed: bool, stats: &tango_match::analysis::MatchStats);
-    /// Before [`finish`](Self::finish), for a match that ended because
-    /// the other side disconnected (this side saw them go).
-    fn remote_disconnected(&mut self) {}
+    /// Before [`finish`](Self::finish), if a player left this match.
+    fn disconnected(&mut self, _reason: MatchDisconnect) {}
     /// Raised when a spectator wants a snapshot of now: the drive loop
     /// lowers it and hands [`snapshot`](Self::snapshot) the session's
     /// settled state on its next tick. Asked once, at start.
@@ -395,7 +422,17 @@ impl PvpSession {
     /// supervisor). Never set by our own quit paths. Gates the
     /// disconnect dress of the results screen.
     pub fn remote_disconnected(&self) -> bool {
-        self.end.remote_disconnected.load(Ordering::Acquire)
+        self.end.remote_disconnected()
+    }
+
+    /// Record a player-initiated quit before closing the session.
+    pub fn note_local_quit(&self) {
+        if !self.completed.load(Ordering::Acquire)
+            && !self.end.aborted.load(Ordering::Acquire)
+            && !self.cancellation_token.is_cancelled()
+        {
+            self.end.mark_disconnect(MatchDisconnect::LocalQuit);
+        }
     }
 
     /// Median ping over the last few seconds — drives the frame-delay
@@ -548,7 +585,7 @@ impl crate::Session for PvpSession {
         // Remote's data channel closed (RTCPeerConnection drop or
         // SCTP-level disconnect): no EndOfMatch is ever coming, so skip
         // straight to teardown without burning the grace window.
-        if self.end.remote_disconnected.load(Ordering::Acquire) {
+        if self.end.remote_disconnected() {
             return true;
         }
         // The players abandoned the match in-game before any battle:
