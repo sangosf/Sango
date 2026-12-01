@@ -51,6 +51,8 @@ pub struct State {
     joining: Joining,
     /// The tab shown.
     section: Section,
+    /// The public match card whose copy confirmation is visible.
+    copied_link: Option<String>,
     /// The Noise forms' portraits (0 none ... 11 Rogue), read from an SF3
     /// cart here once the list first comes; `None` until then (or with
     /// no SF3 cart). Each in colour and in grey (an ended match's loser).
@@ -326,6 +328,11 @@ impl State {
     }
 
     pub fn set_list(&mut self, list: Result<Vec<ListEntry>, String>) {
+        self.copied_link = self.copied_link.take().filter(|code| {
+            list.as_ref().is_ok_and(|entries| {
+                entries.iter().any(|entry| &entry.m.match_id == code && entry.m.ended_at_ms == 0)
+            })
+        });
         self.list = Some(list);
         // Each player's box rolls from what it showed to the new HP; a
         // player first seen shows theirs at once. Gone matches go.
@@ -494,6 +501,8 @@ pub enum Message {
     /// A list box's link button: that match's spectate link to the
     /// clipboard.
     CopyLink(String),
+    /// The cursor left that list card's copy button.
+    CopyLinkExited(String),
     /// Once a second while the tab shows: the boxes' running clocks.
     Tick,
     /// About every battle frame while an HP box rolls or is coloured.
@@ -541,12 +550,22 @@ impl State {
             }),
             Message::Refresh => Some(Effect::Refresh),
             Message::Section(section) => {
+                if self.section != section {
+                    self.copied_link = None;
+                }
                 self.section = section;
                 None
             }
             Message::CopyLink(code) => {
-                crate::ui::copy_feedback::flash(&copy_link_feedback_key(&code));
-                Some(Effect::Copy(crate::spectate_link::web_link(&code)))
+                let link = crate::spectate_link::web_link(&code);
+                self.copied_link = Some(code);
+                Some(Effect::Copy(link))
+            }
+            Message::CopyLinkExited(code) => {
+                if self.copied_link.as_deref() == Some(code.as_str()) {
+                    self.copied_link = None;
+                }
+                None
             }
             Message::Tick => None,
             Message::HpFrame => {
@@ -884,7 +903,8 @@ impl State {
                 };
                 let mut boxes = row![].spacing(style::PANE_GAP);
                 for e in entries {
-                    boxes = boxes.push(list_row(lang, e, joining, portraits, &hud));
+                    let copied = self.copied_link.as_deref() == Some(e.m.match_id.as_str());
+                    boxes = boxes.push(list_row(lang, e, joining, copied, portraits, &hud));
                 }
                 list_col = list_col.push(boxes.wrap().vertical_spacing(style::PANE_GAP));
             }
@@ -1075,6 +1095,7 @@ fn list_row<'a>(
     lang: &'a LanguageIdentifier,
     e: &'a ListEntry,
     joining: bool,
+    copied: bool,
     portraits: Option<&'a [Option<[iced::widget::image::Handle; 2]>]>,
     hud: &Hud<'a>,
 ) -> Element<'a, Message> {
@@ -1301,7 +1322,7 @@ fn list_row<'a>(
             .into()
         }
     };
-    let copy_tip = if !ended && crate::ui::copy_feedback::is_lit(&copy_link_feedback_key(&e.m.match_id)) {
+    let copy_tip = if copied && !ended {
         t!(lang, "copied")
     } else {
         t!(lang, "spectate-list-copy-link")
@@ -1312,6 +1333,7 @@ fn list_row<'a>(
         (!ended).then(|| Message::CopyLink(e.m.match_id.clone())),
         STANDARD_PADDING,
     );
+    let copy = iced::widget::mouse_area(copy).on_exit(Message::CopyLinkExited(e.m.match_id.clone()));
     let mut watch = button(
         row![Icon::Play.widget().size(TEXT_BODY), text(t!(lang, "spectate-watch-button")).size(TEXT_BODY)]
             .spacing(6)
@@ -1340,8 +1362,4 @@ fn list_row<'a>(
     }
     // As the Brother tab's cards.
     container(card).padding([8.0, 12.0]).width(card_width(banner_pixels(banner_key))).style(widgets::pane).into()
-}
-
-fn copy_link_feedback_key(code: &str) -> String {
-    format!("spectate-list-link:{code}")
 }
