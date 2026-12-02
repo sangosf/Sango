@@ -1152,7 +1152,7 @@ async function leaverEnds() {
   await solo.start();
   solo.send({ end: { disconnectReason: DisconnectReason.DISCONNECT_REASON_QUIT } });
   await solo.until("ended", 2000);
-  await checkReason(solo.matchId, DisconnectReason.DISCONNECT_REASON_QUIT, "Deliberate disconnection", "left");
+  await checkReason(solo.matchId, DisconnectReason.DISCONNECT_REASON_QUIT, "Manual disconnection", "left");
 
   const code3 = newCode();
   const e = new Host("10.6.1.6");
@@ -1163,7 +1163,7 @@ async function leaverEnds() {
   await sleep(100);
   f.send({ end: { disconnectReason: DisconnectReason.DISCONNECT_REASON_QUIT } });
   await f.until("ended", 2000);
-  await checkReason(code3, DisconnectReason.DISCONNECT_REASON_QUIT, "Deliberate disconnection", "right");
+  await checkReason(code3, DisconnectReason.DISCONNECT_REASON_QUIT, "Manual disconnection", "right");
 }
 
 /// A viewer gives a player's password while watching.

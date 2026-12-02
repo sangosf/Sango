@@ -51,7 +51,7 @@ function resultKind(match, seat) {
 function disconnectLabel(reason) {
   // DisconnectReason in proto/spectate.proto.
   if (reason === 1) return "Connection timed out";
-  if (reason === 2) return "Deliberate disconnection";
+  if (reason === 2) return "Manual disconnection";
   return "Disconnect reason unavailable";
 }
 
