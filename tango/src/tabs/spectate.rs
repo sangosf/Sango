@@ -562,17 +562,7 @@ impl State {
         }
     }
 
-    /// This player's spectator settings: the tab's Spectator Settings,
-    /// and the same in a match (the session's Spectator Settings button).
-    pub fn settings_view<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
-        container(Self::settings_body(lang, config))
-            .padding(style::PANE_PADDING)
-            .width(Fill)
-            .style(widgets::pane)
-            .into()
-    }
-
-    /// Settings content that can scroll inside a stationary pane.
+    /// Settings content shared by the Spectate tab and the in-match dialog.
     pub fn settings_body<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
         let note = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
         // --- this player's settings ---
@@ -882,13 +872,6 @@ impl State {
                 list_col = list_col.push(boxes.wrap().vertical_spacing(style::PANE_GAP));
             }
         }
-        let list = container(list_col)
-            .padding(style::PANE_PADDING)
-            .width(Fill)
-            .style(widgets::pane);
-
-        let settings = Self::settings_view(lang, config);
-
         // The two tabs, as the Play area's.
         let tab = |icon: Icon, label: String, section: Section| {
             tango_ui::widgets::pill_tab(icon, Some(label), Message::Section(section), self.section == section, false)
@@ -904,21 +887,29 @@ impl State {
         .padding([4, 8])
         .width(Fill)
         .style(widgets::pane);
-        let body = match self.section {
-            Section::LiveMatches => list.into(),
-            Section::Settings => settings,
+        let (body, pane_height) = match self.section {
+            Section::LiveMatches => (list_col.into(), Length::Shrink),
+            Section::Settings => (Self::settings_body(lang, config), Fill),
         };
-
-        column![
-            scrollable(column![tabs, body].spacing(style::PANE_GAP).padding(style::PANE_GAP))
+        // Keep the frame and tabs outside the scroll viewport so the
+        // pane has a visible bottom edge above the watch status.
+        let pane = container(
+            scrollable(container(body).padding(style::PANE_PADDING).width(Fill))
                 .style(widgets::chunky_scrollable)
-                .height(Fill),
-            watch,
-            widgets::hud_scanline_bottom(),
-            bar,
-        ]
+                .width(Fill)
+                .height(pane_height),
+        )
         .width(Fill)
-        .into()
+        .height(pane_height)
+        .clip(true)
+        .style(widgets::pane);
+        let content = column![tabs, pane]
+            .spacing(style::PANE_GAP)
+            .padding(style::PANE_GAP)
+            .width(Fill)
+            .height(Fill);
+
+        column![content, watch, widgets::hud_scanline_bottom(), bar].width(Fill).into()
     }
 }
 
