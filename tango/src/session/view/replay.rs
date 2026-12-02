@@ -18,7 +18,7 @@ mod pov;
 use clip::{clip_lift, clip_strip};
 use inputs::input_display_overlay;
 pub(crate) use pov::POV_SLOT;
-use pov::pov_overlay;
+use pov::{live_pov_labels, pov_overlay};
 
 /// Vertical clearance that floats a bottom-anchored popover just
 /// above the replay transport bar (bottom margin + strip padding
@@ -166,11 +166,12 @@ fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<
             .unwrap_or_default()
     };
     let results = live.status.unlock();
+    let colors = live.status.firmware_colors();
     let player = |i: usize| -> Element<'a, Message> {
-        let accent = if i == 0 { widgets::FIELD_RED } else { widgets::FIELD_BLUE };
+        let color = colors[i];
         let dot = container(iced::widget::Space::new().width(Length::Fixed(8.0)).height(Length::Fixed(8.0))).style(
-            move |_: &iced::Theme| iced::widget::container::Style {
-                background: Some(iced::Background::Color(accent)),
+            move |theme: &iced::Theme| iced::widget::container::Style {
+                background: Some(crate::ui::theme::player_color(theme, color).into()),
                 border: iced::Border {
                     radius: 999.0.into(),
                     ..Default::default()
@@ -907,7 +908,7 @@ fn replay_bar<'a>(
     let controls = row![].spacing(10).align_y(Alignment::Center);
     // A live match plays forward only: no scrub bar, transport, speed or
     // clips; the LIVE status and the display toggles.
-    if state.live.is_some() {
+    if let Some(live) = state.live.as_ref() {
         let controls = controls
             .push_maybe(live_badge(lang, r, state))
             .push(
@@ -916,7 +917,7 @@ fn replay_bar<'a>(
                     .font(iced::Font::MONOSPACE)
                     .style(widgets::muted_text_style),
             )
-            .push(pov_line(lang, r, opponent_view))
+            .push(pov_line(lang, r, opponent_view, Some(live.status.firmware_colors())))
             .push(iced::widget::space::horizontal())
             .push(pov_toggle)
             .push(input_toggle)
@@ -926,7 +927,7 @@ fn replay_bar<'a>(
             .push_maybe(resolution_menu);
         return column![].spacing(4).padding([8, 8]).width(Fill).push(controls).into();
     }
-    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view))
+    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view, None))
         .push(clip_toggle)
         .push(speed_menu)
         .push(pov_toggle)
@@ -1096,30 +1097,44 @@ pub(super) struct Povs {
     pub p2: String,
     pub main: String,
     pub other: String,
+    pub main_seat: usize,
 }
 
 pub(super) fn povs(r: &ReplaySession) -> Povs {
     let (local, remote) = r.nicknames();
-    let (p1, p2) = if r.local_player() == 0 { (local, remote) } else { (remote, local) };
-    let (main, other) = if r.swap_perspective() { (remote, local) } else { (local, remote) };
+    let local_seat = r.local_player();
+    let names = if local_seat == 0 { [local, remote] } else { [remote, local] };
+    let main_seat = local_seat ^ usize::from(r.swap_perspective());
     Povs {
-        p1: p1.to_string(),
-        p2: p2.to_string(),
-        main: main.to_string(),
-        other: other.to_string(),
+        p1: names[0].to_owned(),
+        p2: names[1].to_owned(),
+        main: names[main_seat].to_owned(),
+        other: names[1 - main_seat].to_owned(),
+        main_seat,
     }
 }
 
 /// After the time in the bar: "| P1 vs P2 | " and whose view shows
 /// where, by the opponent view (one screen: the current POV; stacked:
 /// left and right, or up and down; the main screen comes first).
-fn pov_line<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, view: crate::config::OpponentView) -> Element<'a, Message> {
+fn pov_line<'a>(
+    lang: &'a LanguageIdentifier,
+    r: &ReplaySession,
+    view: crate::config::OpponentView,
+    colors: Option<[Option<u8>; 2]>,
+) -> Element<'a, Message> {
     use crate::config::OpponentView as V;
     let p = povs(r);
-    let where_ = match view {
-        V::Off | V::PictureInPicture => t!(lang, "playback-pov-current", name = p.main.as_str()),
-        V::StackHorizontally => t!(lang, "playback-pov-left-right", left = p.main.as_str(), right = p.other.as_str()),
-        V::StackVertically => t!(lang, "playback-pov-up-down", up = p.main.as_str(), down = p.other.as_str()),
+    let positions: Element<'a, Message> = if let Some(colors) = colors {
+        let [first, second] = live_pov_labels(lang, &p, view, colors);
+        row![first.widget(14.0), second.widget(14.0)].spacing(10).align_y(Alignment::Center).into()
+    } else {
+        let where_ = match view {
+            V::Off | V::PictureInPicture => t!(lang, "playback-pov-current", name = p.main.as_str()),
+            V::StackHorizontally => t!(lang, "playback-pov-left-right", left = p.main.as_str(), right = p.other.as_str()),
+            V::StackVertically => t!(lang, "playback-pov-up-down", up = p.main.as_str(), down = p.other.as_str()),
+        };
+        text(where_).size(14).style(widgets::muted_text_style).wrapping(iced::advanced::text::Wrapping::None).into()
     };
     let bar = || text("|").size(14).style(widgets::muted_text_style);
     row![
@@ -1129,10 +1144,7 @@ fn pov_line<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, view: crate::co
             .style(widgets::muted_text_style)
             .wrapping(iced::advanced::text::Wrapping::None),
         bar(),
-        text(where_)
-            .size(14)
-            .style(widgets::muted_text_style)
-            .wrapping(iced::advanced::text::Wrapping::None),
+        positions,
     ]
     .spacing(10)
     .align_y(Alignment::Center)

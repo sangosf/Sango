@@ -96,6 +96,15 @@ impl WatchStatus {
         self.joined.lock().unwrap().clone()
     }
 
+    /// Firmware palette indices in match order (P1, P2).
+    pub fn firmware_colors(&self) -> [Option<u8>; 2] {
+        let joined = self.joined.lock().unwrap();
+        std::array::from_fn(|seat| {
+            let index = joined.as_ref()?.info.players.get(seat)?.firmware_color?;
+            (index < 16).then_some(index as u8)
+        })
+    }
+
     pub fn error(&self) -> Option<String> {
         self.error.lock().unwrap().clone()
     }
