@@ -23,6 +23,20 @@ use hud::{
 };
 pub use results::results_view;
 
+/// A directional player marker in the original 8-pixel legend slot.
+fn player_arrow<'a, M: 'a>(arrow: Icon, firmware_color: Option<u8>) -> Element<'a, M> {
+    arrow
+        .widget()
+        .size(12.0)
+        .width(8.0)
+        .align_x(iced::alignment::Horizontal::Center)
+        .wrapping(iced::advanced::text::Wrapping::None)
+        .style(move |theme| iced::widget::text::Style {
+            color: Some(crate::ui::theme::player_color(theme, firmware_color)),
+        })
+        .into()
+}
+
 /// Pre-digested view of the watched replay's export job, for the
 /// transport bar's clip strip. The job itself lives in the replays
 /// tab's per-replay state (the App owns it and its canceller); the

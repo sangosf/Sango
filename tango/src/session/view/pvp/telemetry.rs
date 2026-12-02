@@ -8,7 +8,6 @@
 
 use super::super::*;
 use super::{Message, PvpSession};
-use crate::ui::theme::player_color;
 // Explicit so these win over iced's prelude `column!`/`row!` macros (see mod.rs).
 use sweeten::widget::{column, row};
 
@@ -507,21 +506,20 @@ fn fmt_ping(ping_ms: u128) -> String {
     format!("{ping_ms:3} ms")
 }
 
-/// Persistent player legend. The arrows and colors follow each player across seats.
+/// Persistent player legend. Each arrow marks that player's battlefield position.
 fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Element<'a, Message> {
-    let side = |seat: &'static str, name: String, color_index: Option<u8>| -> Element<'a, Message> {
+    let side = |arrow: Icon, seat: &'static str, name: String, color_index: Option<u8>| -> Element<'a, Message> {
         // Never wrapped: the lanes beside give way (their charts shrink)
         // rather than the legend folding onto two lines.
         row![
+            player_arrow(arrow, color_index),
             text(seat)
                 .size(TEXT_CAPTION)
                 .font(iced::Font::MONOSPACE)
                 .wrapping(iced::advanced::text::Wrapping::None),
             text(name)
                 .size(TEXT_CAPTION)
-                .style(move |theme: &Theme| iced::widget::text::Style {
-                    color: Some(player_color(theme, color_index)),
-                })
+                .style(widgets::muted_text_style)
                 .wrapping(iced::advanced::text::Wrapping::None),
         ]
         .spacing(4)
@@ -537,8 +535,8 @@ fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Elem
     let [local_color, remote_color] = pvp.firmware_colors();
     let (you, opponent) = (t!(lang, "play-you"), t!(lang, "play-opponent"));
     row![
-        side(local_seat, format!("↓ {you}"), local_color),
-        side(remote_seat, format!("↑ {opponent}"), remote_color),
+        side(Icon::ArrowDown, local_seat, you, local_color),
+        side(Icon::ArrowUp, remote_seat, opponent, remote_color),
     ]
     .spacing(12)
     .align_y(Alignment::Center)

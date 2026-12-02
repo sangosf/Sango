@@ -18,7 +18,7 @@ mod pov;
 use clip::{clip_lift, clip_strip};
 use inputs::input_display_overlay;
 pub(crate) use pov::POV_SLOT;
-use pov::{live_pov_labels, pov_overlay};
+use pov::pov_overlay;
 
 /// Vertical clearance that floats a bottom-anchored popover just
 /// above the replay transport bar (bottom margin + strip padding
@@ -145,7 +145,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             stacked = stacked.push(o);
         }
     }
-    if let Some(o) = unlock_overlay(lang, state) {
+    if let Some(o) = unlock_overlay(lang, r, state) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
     finish_session_stack(lang, state, stacked)
@@ -154,7 +154,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
 /// Watching a live match: the unlock details card under the corner
 /// buttons, as the players' spectate link and password card. A password
 /// per player, one Unlock for both, and how each went.
-fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<Element<'a, Message>> {
+fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, state: &'a State) -> Option<Element<'a, Message>> {
     use tango_spectate::watch::UnlockState;
     let live = state.live.as_ref().filter(|l| l.unlock_open)?;
     let joined = live.status.joined();
@@ -167,19 +167,10 @@ fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<
     };
     let results = live.status.unlock();
     let colors = live.status.firmware_colors();
+    let main_seat = if r.swap_perspective() { 1 - r.local_player() } else { r.local_player() };
     let player = |i: usize| -> Element<'a, Message> {
-        let color = colors[i];
-        let dot = container(iced::widget::Space::new().width(Length::Fixed(8.0)).height(Length::Fixed(8.0))).style(
-            move |theme: &iced::Theme| iced::widget::container::Style {
-                background: Some(crate::ui::theme::player_color(theme, color).into()),
-                border: iced::Border {
-                    radius: 999.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
-        );
-        // The coloured dot and the seat, a small dot, the name.
+        let arrow = if i == main_seat { Icon::ArrowDown } else { Icon::ArrowUp };
+        // The arrow and seat, followed by the name with its text separator.
         let small = container(iced::widget::Space::new().width(Length::Fixed(3.0)).height(Length::Fixed(3.0))).style(
             |theme: &iced::Theme| iced::widget::container::Style {
                 background: Some(iced::Background::Color(widgets::muted_color(theme))),
@@ -191,7 +182,7 @@ fn unlock_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<
             },
         );
         let who = row![
-            dot,
+            player_arrow(arrow, colors[i]),
             text(format!("P{}", i + 1)).size(TEXT_CAPTION).font(iced::Font::MONOSPACE),
             small,
             text(name(i)).size(TEXT_CAPTION),
@@ -908,7 +899,7 @@ fn replay_bar<'a>(
     let controls = row![].spacing(10).align_y(Alignment::Center);
     // A live match plays forward only: no scrub bar, transport, speed or
     // clips; the LIVE status and the display toggles.
-    if let Some(live) = state.live.as_ref() {
+    if state.live.is_some() {
         let controls = controls
             .push_maybe(live_badge(lang, r, state))
             .push(
@@ -917,7 +908,7 @@ fn replay_bar<'a>(
                     .font(iced::Font::MONOSPACE)
                     .style(widgets::muted_text_style),
             )
-            .push(pov_line(lang, r, opponent_view, Some(live.status.firmware_colors())))
+            .push(pov_line(lang, r, opponent_view))
             .push(iced::widget::space::horizontal())
             .push(pov_toggle)
             .push(input_toggle)
@@ -927,7 +918,7 @@ fn replay_bar<'a>(
             .push_maybe(resolution_menu);
         return column![].spacing(4).padding([8, 8]).width(Fill).push(controls).into();
     }
-    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view, None))
+    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view))
         .push(clip_toggle)
         .push(speed_menu)
         .push(pov_toggle)
@@ -1097,44 +1088,30 @@ pub(super) struct Povs {
     pub p2: String,
     pub main: String,
     pub other: String,
-    pub main_seat: usize,
 }
 
 pub(super) fn povs(r: &ReplaySession) -> Povs {
     let (local, remote) = r.nicknames();
-    let local_seat = r.local_player();
-    let names = if local_seat == 0 { [local, remote] } else { [remote, local] };
-    let main_seat = local_seat ^ usize::from(r.swap_perspective());
+    let (p1, p2) = if r.local_player() == 0 { (local, remote) } else { (remote, local) };
+    let (main, other) = if r.swap_perspective() { (remote, local) } else { (local, remote) };
     Povs {
-        p1: names[0].to_owned(),
-        p2: names[1].to_owned(),
-        main: names[main_seat].to_owned(),
-        other: names[1 - main_seat].to_owned(),
-        main_seat,
+        p1: p1.to_string(),
+        p2: p2.to_string(),
+        main: main.to_string(),
+        other: other.to_string(),
     }
 }
 
 /// After the time in the bar: "| P1 vs P2 | " and whose view shows
 /// where, by the opponent view (one screen: the current POV; stacked:
 /// left and right, or up and down; the main screen comes first).
-fn pov_line<'a>(
-    lang: &'a LanguageIdentifier,
-    r: &ReplaySession,
-    view: crate::config::OpponentView,
-    colors: Option<[Option<u8>; 2]>,
-) -> Element<'a, Message> {
+fn pov_line<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, view: crate::config::OpponentView) -> Element<'a, Message> {
     use crate::config::OpponentView as V;
     let p = povs(r);
-    let positions: Element<'a, Message> = if let Some(colors) = colors {
-        let [first, second] = live_pov_labels(lang, &p, view, colors);
-        row![first.widget(14.0), second.widget(14.0)].spacing(10).align_y(Alignment::Center).into()
-    } else {
-        let where_ = match view {
-            V::Off | V::PictureInPicture => t!(lang, "playback-pov-current", name = p.main.as_str()),
-            V::StackHorizontally => t!(lang, "playback-pov-left-right", left = p.main.as_str(), right = p.other.as_str()),
-            V::StackVertically => t!(lang, "playback-pov-up-down", up = p.main.as_str(), down = p.other.as_str()),
-        };
-        text(where_).size(14).style(widgets::muted_text_style).wrapping(iced::advanced::text::Wrapping::None).into()
+    let where_ = match view {
+        V::Off | V::PictureInPicture => t!(lang, "playback-pov-current", name = p.main.as_str()),
+        V::StackHorizontally => t!(lang, "playback-pov-left-right", left = p.main.as_str(), right = p.other.as_str()),
+        V::StackVertically => t!(lang, "playback-pov-up-down", up = p.main.as_str(), down = p.other.as_str()),
     };
     let bar = || text("|").size(14).style(widgets::muted_text_style);
     row![
@@ -1144,7 +1121,10 @@ fn pov_line<'a>(
             .style(widgets::muted_text_style)
             .wrapping(iced::advanced::text::Wrapping::None),
         bar(),
-        positions,
+        text(where_)
+            .size(14)
+            .style(widgets::muted_text_style)
+            .wrapping(iced::advanced::text::Wrapping::None),
     ]
     .spacing(10)
     .align_y(Alignment::Center)

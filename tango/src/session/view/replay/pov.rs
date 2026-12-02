@@ -17,70 +17,6 @@ const MARGIN: f32 = 12.0;
 /// card is this one.
 pub(crate) const POV_SLOT: usize = 2;
 
-#[derive(Clone, Copy)]
-enum PovInk {
-    Default,
-    Muted,
-    Player(Option<u8>),
-}
-
-pub(super) struct PovLabel {
-    text: String,
-    arrow: Option<Icon>,
-    ink: PovInk,
-}
-
-impl PovLabel {
-    pub(super) fn widget<'a>(&self, size: f32) -> Element<'a, Message> {
-        let ink = self.ink;
-        let style = move |theme: &iced::Theme| match ink {
-            PovInk::Default => iced::widget::text::Style::default(),
-            PovInk::Muted => widgets::muted_text_style(theme),
-            PovInk::Player(index) => iced::widget::text::Style {
-                color: Some(crate::ui::theme::player_color(theme, index)),
-            },
-        };
-        let label = text(self.text.clone()).size(size).wrapping(iced::advanced::text::Wrapping::None).style(style);
-        match self.arrow {
-            Some(arrow) => row![arrow.widget().size(size).style(style), label]
-                .spacing(size * 0.3)
-                .align_y(Alignment::Center)
-                .into(),
-            None => label.into(),
-        }
-    }
-
-    fn estimated_width(&self, size: f32) -> f32 {
-        self.text.chars().count() as f32 * size * 0.62 + if self.arrow.is_some() { size * 1.3 } else { 0.0 }
-    }
-}
-
-pub(super) fn live_pov_labels(
-    lang: &LanguageIdentifier,
-    p: &Povs,
-    view: crate::config::OpponentView,
-    colors: [Option<u8>; 2],
-) -> [PovLabel; 2] {
-    use crate::config::OpponentView as V;
-    let player = |text, arrow, seat: usize| PovLabel { text, arrow, ink: PovInk::Player(colors[seat]) };
-    let (main, other) = (p.main_seat, 1 - p.main_seat);
-    match view {
-        // On the main player's battlefield, they are the lower player.
-        V::Off | V::PictureInPicture => [
-            player(p.other.clone(), Some(Icon::ArrowUp), other),
-            player(p.main.clone(), Some(Icon::ArrowDown), main),
-        ],
-        V::StackHorizontally => [
-            player(t!(lang, "playback-pov-left", name = p.main.as_str()), None, main),
-            player(t!(lang, "playback-pov-right", name = p.other.as_str()), None, other),
-        ],
-        V::StackVertically => [
-            player(t!(lang, "playback-pov-up", name = p.main.as_str()), None, main),
-            player(t!(lang, "playback-pov-down", name = p.other.as_str()), None, other),
-        ],
-    }
-}
-
 pub(super) fn pov_overlay<'a>(
     lang: &'a LanguageIdentifier,
     r: &'a ReplaySession,
@@ -94,34 +30,31 @@ pub(super) fn pov_overlay<'a>(
         return None;
     }
     let p = povs(r);
-    let big = matches!(view, V::Off | V::PictureInPicture);
-    let [first, second] = if let Some(live) = state.live.as_ref() {
-        live_pov_labels(lang, &p, view, live.status.firmware_colors())
-    } else {
-        let [first, second] = match view {
-            V::Off | V::PictureInPicture => [
-                t!(lang, "playback-pov-opponent", name = p.other.as_str()),
-                t!(lang, "playback-pov-current", name = p.main.as_str()),
-            ],
-            V::StackHorizontally => [
-                t!(lang, "playback-pov-left", name = p.main.as_str()),
-                t!(lang, "playback-pov-right", name = p.other.as_str()),
-            ],
-            V::StackVertically => [
-                t!(lang, "playback-pov-up", name = p.main.as_str()),
-                t!(lang, "playback-pov-down", name = p.other.as_str()),
-            ],
-        };
-        let label = |text, ink| PovLabel { text, arrow: None, ink };
-        [label(first, if big { PovInk::Muted } else { PovInk::Default }), label(second, PovInk::Default)]
+    let (first, second, big) = match view {
+        V::Off | V::PictureInPicture => (
+            t!(lang, "playback-pov-opponent", name = p.other.as_str()),
+            t!(lang, "playback-pov-current", name = p.main.as_str()),
+            true,
+        ),
+        V::StackHorizontally => (
+            t!(lang, "playback-pov-left", name = p.main.as_str()),
+            t!(lang, "playback-pov-right", name = p.other.as_str()),
+            false,
+        ),
+        V::StackVertically => (
+            t!(lang, "playback-pov-up", name = p.main.as_str()),
+            t!(lang, "playback-pov-down", name = p.other.as_str()),
+            false,
+        ),
     };
     // Its size at scale 1, for keeping it whole inside the pane and
     // starting a drag from: the longer line at its size, the two lines
     // and the padding.
     let (small, large) = (TEXT_CAPTION, if big { TEXT_BODY + 3.0 } else { TEXT_CAPTION });
     // A little over the font's average glyph, so no line spills out.
+    let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62;
     let (cw1, ch1) = (
-        first.estimated_width(small).max(second.estimated_width(large)) + 28.0,
+        line_w(&first, small).max(line_w(&second, large)) + 28.0,
         small * 1.3 + large * 1.3 + 4.0 + 16.0,
     );
     Some(
@@ -152,10 +85,12 @@ pub(super) fn pov_overlay<'a>(
                     chip_h: ch1,
                 })
             };
+            let first_line = text(first.clone()).size(small * scale).wrapping(iced::advanced::text::Wrapping::None);
+            let first_line = if big { first_line.style(widgets::muted_text_style) } else { first_line };
             let body = container(
                 column![
-                    first.widget(small * scale),
-                    second.widget(large * scale),
+                    first_line,
+                    text(second.clone()).size(large * scale).wrapping(iced::advanced::text::Wrapping::None)
                 ]
                 .spacing(4.0 * scale),
             )

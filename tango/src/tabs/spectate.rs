@@ -1169,11 +1169,9 @@ fn list_row<'a>(
             ),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
-        let color = p.and_then(|p| p.firmware_color).and_then(|index| u8::try_from(index).ok());
-        let name = text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY).style(move |theme| {
-            iced::widget::text::Style { color: Some(crate::ui::theme::player_color(theme, color)) }
-        });
-        let face = column![face, name].spacing(4).align_x(Alignment::Center);
+        let face = column![face, text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY)]
+            .spacing(4)
+            .align_x(Alignment::Center);
         let gauges = container(gauges(i)).height(size.1).align_y(Alignment::Center);
         let block = if i == 0 { row![gauges, face] } else { row![face, gauges] };
         container(block.spacing(4).align_y(Alignment::Start))
