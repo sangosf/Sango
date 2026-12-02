@@ -187,10 +187,7 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
         : result;
     }
     const name = esc(pl.name);
-    const colorIndex = pl.firmwareColor;
-    const color = Number.isInteger(colorIndex) && colorIndex >= 0 && colorIndex <= 15
-      ? ` data-firmware-color="${colorIndex}"` : "";
-    return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name"${color} title="${name}">${name}</span></div>`;
+    return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name" title="${name}">${name}</span></div>`;
   }
 
   function render(v, liveState, seconds, animated = false, idPrefix = "") {

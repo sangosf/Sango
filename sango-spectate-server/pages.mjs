@@ -112,7 +112,6 @@ export function describeMatch(info, startedAtMs) {
       name: cleanName(p.name),
       noise: form == null ? null : NOISE_FORMS[form][0],
       form,
-      firmwareColor: p.firmwareColor,
     };
   });
   const packages = matchPackages(info);

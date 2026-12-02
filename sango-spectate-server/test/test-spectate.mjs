@@ -507,11 +507,12 @@ async function webPages() {
     currentRow.card.includes(">Open Sango</a>"), "the web list shares public readings and keeps the copy link and action label on refresh");
   const { headers: liveHeaders, body: liveBody } = await pagesGet(cardPath);
   const { card: publicCard, heading } = JSON.parse(liveBody);
-  const hasFirmwareColors = (html) =>
-    html.includes('class="player-name" data-firmware-color="0" title="&lt;b&gt;') &&
-    html.includes('class="player-name" data-firmware-color="15" title="Beta 2029"');
-  check([page.body, listPage.body, currentRow.card, publicCard].every(hasFirmwareColors),
-    "initial and refreshed web matchup cards tint each player's own name");
+  const hasNeutralPlayerNames = (html) =>
+    !html.includes("data-firmware-color") &&
+    html.includes('class="player-name" title="&lt;b&gt;') &&
+    html.includes('class="player-name" title="Beta 2029"');
+  check([page.body, listPage.body, currentRow.card, publicCard].every(hasNeutralPlayerNames),
+    "initial and refreshed web matchup cards keep neutral names when firmware colors are supplied");
   check(heading === "Ongoing match" && publicCard.includes('data-tip="HP Bug level 2: loses 1 HP every 0.67 s"'), "the live card exposes the desktop HP Bug tooltip");
   check(liveHeaders["cache-control"] === "no-store" && publicCard.includes('alt="HP: 1111"') && publicCard.includes('alt="Turn 2"'), "the uncached card shows live HP and the turn");
   check(publicCard.includes('alt="Noise: 34.5%"') && publicCard.includes('alt="Noise: ?.?%"'), "the card shows visible Noise and masks hidden Noise");
@@ -612,7 +613,7 @@ async function webPages() {
   check(archivedRow.endedAtMs === endedCard.endedAtMs && archivedRow.players == null &&
     archivedRow.card.includes('aria-disabled="true"') && archivedRow.card.includes(">Open Sango</a>"),
     "the web list keeps the same recently ended entry with disabled actions");
-  check(hasFirmwareColors(endedPage.body) && hasFirmwareColors(archivedRow.card), "ended web cards retain the player tints");
+  check([endedPage.body, endedCard.card, archivedRow.card].every(hasNeutralPlayerNames), "ended web cards keep neutral names");
   const endedEmbed = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
   check(endedEmbed.content.includes(GENERIC) && endedEmbed.attachment.length === 0 && !endedPage.body.includes('property="og:image"'),
     "an ended match still has generic Discord metadata");

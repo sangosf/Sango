@@ -337,25 +337,6 @@ a.spectate-tab {
   justify-self: start;
 }
 
-/* Firmware index order from DS_FIRMWARE_PALETTE in tango/src/ui/theme.rs.
-   Lighten darker swatches to keep the names readable on the matchup pane. */
-.player-name[data-firmware-color="0"] { color: #7d98ab; }
-.player-name[data-firmware-color="1"] { color: #ce8b5f; }
-.player-name[data-firmware-color="2"] { color: #f55f6d; }
-.player-name[data-firmware-color="3"] { color: #fb8afb; }
-.player-name[data-firmware-color="4"] { color: #fb9200; }
-.player-name[data-firmware-color="5"] { color: #f3e300; }
-.player-name[data-firmware-color="6"] { color: #aafb00; }
-.player-name[data-firmware-color="7"] { color: #00fb00; }
-.player-name[data-firmware-color="8"] { color: #00a238; }
-.player-name[data-firmware-color="9"] { color: #49db8a; }
-.player-name[data-firmware-color="10"] { color: #30baf3; }
-.player-name[data-firmware-color="11"] { color: #5e95f1; }
-.player-name[data-firmware-color="12"] { color: #8e8fc9; }
-.player-name[data-firmware-color="13"] { color: #c58fe3; }
-.player-name[data-firmware-color="14"] { color: #dd5fec; }
-.player-name[data-firmware-color="15"] { color: #fb00f6; }
-
 .matchup img {
   display: block;
   image-rendering: pixelated;

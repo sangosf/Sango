@@ -163,9 +163,7 @@ Every other host behaves as above; the pages host answers nothing else
   stay private when a match finishes. The relay discards the private
   readings when it closes the room.
 - The card shows the players' names and saved Noise forms, the game,
-  Mods, and the latest public match readings. Names use each player's
-  firmware color when supplied. Missing or invalid colors use the
-  normal text color. Patches, HP Bug details,
+  Mods, and the latest public match readings. Patches, HP Bug details,
   and spectator names appear in tooltips when available. Game versions
   stay private. The cached Discord preview contains stable metadata and
   the banner.
