@@ -124,7 +124,7 @@ impl App {
     }
 
     pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
-        if self.shows_welcome() && !allowed_in_setup(&message) {
+        if !self.main_ready() && !allowed_in_setup(&message) {
             return iced::Task::none();
         }
         match message {
@@ -313,7 +313,7 @@ impl App {
                 };
                 self.finish_pvp_handoff(ticket, result)
             }
-            Message::Rescanned(followup) => self.finish_rescan(followup),
+            Message::Rescanned(followup, succeeded) => self.finish_rescan(followup, succeeded),
             Message::RomCheckFinished(root, ready) => self.finish_rom_check(root, ready),
         }
     }
@@ -333,7 +333,7 @@ impl App {
                         | (Page::Nickname, Message::Welcome(W::Continue)),
                 );
         }
-        matches!(
+        self.main_ready() && matches!(
             message,
             Message::Play(
                 P::SearchPressed | P::Ready
@@ -349,7 +349,7 @@ impl App {
 fn allowed_in_setup(message: &Message) -> bool {
     matches!(
         message,
-        Message::NoOp | Message::AnimTick | Message::Welcome(_) | Message::Rescanned(_)
+        Message::NoOp | Message::AnimTick | Message::Welcome(_) | Message::Rescanned(..)
             | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
     )

@@ -4,7 +4,7 @@
 //! reduction makes the top-level app module an orchestrator instead of a
 //! second home for every screen's presentation details.
 
-use super::{App, EnterScope, Message, Tab, ROOT_SLIDE};
+use super::{App, EnterScope, LibraryScan, Message, Tab, ROOT_SLIDE};
 use crate::i18n::t;
 use crate::session;
 use crate::tabs;
@@ -368,7 +368,7 @@ impl App {
                         self.config.streamer_mode,
                         &self.config,
                         self.downloads.entries(),
-                        !self.library_scanned,
+                        self.library_scan == LibraryScan::Pending,
                         tabs::play::LobbyBandCtx {
                             phase: &self.netplay.phase,
                             lobby: &self.netplay.lobby,
@@ -394,7 +394,7 @@ impl App {
                 .map(Message::Replays),
             Tab::Patches => self
                 .patches
-                .view(lang, &self.config, !self.library_scanned)
+                .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
             Tab::Debug => debug_view(self.debug_gallery),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),

@@ -111,13 +111,9 @@ pub struct App {
     /// (e.g. the patch autoupdater fires its own rescan separately
     /// from an automatic one).
     rescans_in_flight: u32,
-    /// False until the startup scan's first stage lands (roms, saves,
-    /// patches — everything the play tab is built from). Deliberately
-    /// not `rescans_in_flight > 0`: this one means "the library has
-    /// never been read", which is what tells an empty scanner apart
-    /// from an empty library. A later background rescan must not flip
-    /// a settled empty state back to "scanning…".
-    library_scanned: bool,
+    /// State of the initial library read for the current data folder,
+    /// or of a check that failed to produce a fresh ROM result.
+    library_scan: LibraryScan,
     /// Same, for the startup scan's second stage — the replay index,
     /// which only the replays tab waits on.
     replays_scanned: bool,
@@ -190,6 +186,21 @@ enum ScreenKey {
     /// `session.results` is set).
     Results,
     Tabs(Tab),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LibraryScan {
+    Pending,
+    Complete,
+    Failed,
+}
+
+impl LibraryScan {
+    /// During the initial scan, a configured install keeps the normal
+    /// loading view. Only a completed check can send it to ROM setup.
+    fn shows_welcome(self, first_launch: bool, roms_ready: bool) -> bool {
+        first_launch || (self != Self::Pending && !roms_ready)
+    }
 }
 
 impl App {
@@ -313,7 +324,7 @@ impl App {
             replay_controller: replay_controller::Controller::default(),
             updater,
             rescans_in_flight: 0,
-            library_scanned: false,
+            library_scan: LibraryScan::Pending,
             replays_scanned: false,
             // Start at rest (no launch animation) — progress 1.0
             // and not animating until first triggered.
@@ -337,11 +348,16 @@ impl App {
 
 impl App {
     fn sf3_roms_ready(&self) -> bool {
-        self.library_scanned && self.scanners.roms.read().sf3_complete(&self.config.roms_path())
+        self.library_scan == LibraryScan::Complete
+            && self.scanners.roms.read().sf3_complete(&self.config.roms_path())
     }
 
     fn shows_welcome(&self) -> bool {
-        self.config.shows_first_launch() || !self.sf3_roms_ready()
+        self.library_scan.shows_welcome(self.config.shows_first_launch(), self.sf3_roms_ready())
+    }
+
+    fn main_ready(&self) -> bool {
+        !self.config.shows_first_launch() && self.sf3_roms_ready()
     }
 
     pub fn title(&self) -> String {
@@ -397,12 +413,13 @@ impl App {
         ];
         // Spectating: a joining watch opens its session, and a new live
         // session catches up to the live edge, off this tick.
-        if !self.shows_welcome() && self.live_tick_wanted() {
+        let main_ready = self.main_ready();
+        if main_ready && self.live_tick_wanted() {
             subs.push(iced::time::every(std::time::Duration::from_millis(250)).map(|_| Message::LiveTick));
         }
         // The Spectate tab's public list keeps itself fresh while shown
         // (its boxes' HP and Noise come about once a second).
-        if !self.shows_welcome() && self.tab == Tab::Spectate && !self.session.is_active() {
+        if main_ready && self.tab == Tab::Spectate && !self.session.is_active() {
             subs.push(
                 iced::time::every(std::time::Duration::from_secs(2))
                     .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),
@@ -456,7 +473,17 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{RescanFollowup, Tab};
+    use super::{LibraryScan, RescanFollowup, Tab};
+
+    #[test]
+    fn configured_startup_only_shows_welcome_after_an_incomplete_scan() {
+        assert!(!LibraryScan::Pending.shows_welcome(false, false));
+        assert!(!LibraryScan::Complete.shows_welcome(false, true));
+        assert!(LibraryScan::Complete.shows_welcome(false, false));
+        assert!(LibraryScan::Failed.shows_welcome(false, false));
+        assert!(LibraryScan::Pending.shows_welcome(true, false));
+        assert!(LibraryScan::Complete.shows_welcome(true, true));
+    }
 
     #[test]
     fn clicking_play_forces_the_loaded_selection_to_be_rebuilt() {

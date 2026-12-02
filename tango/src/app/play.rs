@@ -27,7 +27,7 @@ impl App {
     /// selected patch is there and nothing keeps the save from a match.
     /// Otherwise it stays filled in for the user.
     pub(super) fn start_pending_play_link(&mut self) -> iced::Task<Message> {
-        if !self.pending_play_link || !self.library_scanned {
+        if !self.pending_play_link || !self.main_ready() {
             return iced::Task::none();
         }
         self.pending_play_link = false;

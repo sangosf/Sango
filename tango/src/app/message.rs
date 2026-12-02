@@ -124,7 +124,7 @@ pub enum Message {
     /// a rescan with the Replays tab on screen also warms the stats
     /// cache, and the save-delete handler asks for a fresh "first
     /// save" pick now that the scan results are in.
-    Rescanned(RescanFollowup),
+    Rescanned(RescanFollowup, bool),
     RomCheckFinished(std::path::PathBuf, bool),
 }
 
@@ -146,9 +146,8 @@ pub(super) enum RomAction {
 pub enum RescanFollowup {
     /// The startup scan's first stage — roms, saves and patches, the
     /// only scanners the play tab reads. Resolves the saved selection
-    /// now that there is something to resolve it against, and flips
-    /// `library_scanned`: the play and patches tabs say "scanning…"
-    /// rather than "your library is empty" until it does.
+    /// now that there is something to resolve it against. The play and
+    /// patches tabs say "scanning…" until it lands.
     Boot,
     /// The startup scan's second stage — the replay index. Flips
     /// `replays_scanned` and warms the stats cache.

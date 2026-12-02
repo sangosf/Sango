@@ -1,7 +1,7 @@
 //! Settings and first-run actions.
 
 use super::desktop::open_url;
-use super::{App, Message, RescanFollowup};
+use super::{App, LibraryScan, Message, RescanFollowup};
 use crate::platform::input;
 use crate::tabs;
 
@@ -58,7 +58,7 @@ impl App {
                     return iced::Task::none();
                 }
                 self.config.data_path = path;
-                self.library_scanned = false;
+                self.library_scan = LibraryScan::Pending;
                 self.loaded = None;
                 // Make sure the standard subfolders exist in the new location
                 // so scanners and writers have somewhere to go.

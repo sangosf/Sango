@@ -1,6 +1,6 @@
 //! Library scans and reconstruction of the selected save.
 
-use super::{App, Message, RescanFollowup, RomAction, Tab};
+use super::{App, LibraryScan, Message, RescanFollowup, RomAction, Tab};
 use crate::library::{rom, Catalog};
 use crate::selection;
 
@@ -53,14 +53,14 @@ impl App {
         let current_ready = self.sf3_roms_ready();
         if !ready || !current_ready {
             if !ready && current_ready {
-                self.library_scanned = false;
+                self.library_scan = LibraryScan::Failed;
             }
             self.stop_pending_rom_activity();
             return iced::Task::none();
         }
         iced::Task::batch(actions.into_iter().map(|action| match action {
             RomAction::Dispatch(message) => self.update_inner(*message),
-            _ if self.shows_welcome() => iced::Task::none(),
+            _ if !self.main_ready() => iced::Task::none(),
             RomAction::SinglePlayer => self.launch_verified_solo(false),
             RomAction::Training => self.launch_verified_solo(true),
             RomAction::StartMatch => self.start_verified_pvp_handoff(),
@@ -96,28 +96,32 @@ impl App {
                 }
                 let listings = Catalog::list(crate::library::storage(), &config).await;
                 let replays = listings.replays.clone();
-                let _ = tokio::task::spawn_blocking(move || {
+                let succeeded = tokio::task::spawn_blocking(move || {
                     scanners.rescan_library(crate::library::storage(), &config, &listings)
                 })
-                .await;
-                replays
+                .await
+                .inspect_err(|e| log::error!("initial library scan failed: {e}"))
+                .is_ok();
+                (replays, succeeded)
             },
-            |listing| listing,
+            |result| result,
         )
         .then({
             let scanners = self.scanners.clone();
-            move |listing| {
+            move |(listing, succeeded)| {
                 let scanners = scanners.clone();
                 // The play tab is live from here; the replay index
                 // lands whenever it lands.
-                iced::Task::done(Message::Rescanned(RescanFollowup::Boot)).chain(iced::Task::perform(
+                iced::Task::done(Message::Rescanned(RescanFollowup::Boot, succeeded)).chain(iced::Task::perform(
                     async move {
-                        let _ = tokio::task::spawn_blocking(move || {
+                        tokio::task::spawn_blocking(move || {
                             scanners.rescan_replays(crate::library::storage(), &listing)
                         })
-                        .await;
+                        .await
+                        .inspect_err(|e| log::error!("initial replay scan failed: {e}"))
+                        .is_ok()
                     },
-                    |()| Message::Rescanned(RescanFollowup::BootReplays),
+                    |succeeded| Message::Rescanned(RescanFollowup::BootReplays, succeeded),
                 ))
             }
         })
@@ -126,7 +130,7 @@ impl App {
     /// Run a full [`Catalog::rescan`] on a tokio blocking worker so
     /// the disk walk + TOML parse for patches (the slowest of the
     /// four) doesn't stall iced's update loop. Returns a task that
-    /// emits `Message::Rescanned(followup)` once the worker is
+    /// emits `Message::Rescanned` once the worker is
     /// done; the followup tells the handler which post-scan work to
     /// chain (refresh `self.loaded`, warm stats, auto-pick a save).
     ///
@@ -151,16 +155,18 @@ impl App {
                     log::warn!("mod list fetch failed: {e}");
                 }
                 let listings = Catalog::list(crate::library::storage(), &config).await;
-                let _ = tokio::task::spawn_blocking(move || {
+                tokio::task::spawn_blocking(move || {
                     let storage = crate::library::storage();
                     if followup == RescanFollowup::Welcome {
                         scanners.rescan_roms(storage, &listings.roms, true);
                     }
                     scanners.rescan(storage, &config, &listings);
                 })
-                .await;
+                .await
+                .inspect_err(|e| log::error!("library rescan failed: {e}"))
+                .is_ok()
             },
-            move |()| Message::Rescanned(followup),
+            move |succeeded| Message::Rescanned(followup, succeeded),
         )
     }
 
@@ -197,7 +203,7 @@ impl App {
     /// ROM/assets need a fresh parse (BPS + asset parsing + icon
     /// decode), which is why we don't call it from view().
     pub(super) fn refresh_loaded(&mut self) {
-        if self.shows_welcome() {
+        if !self.main_ready() {
             return;
         }
         // A region or mod can change the ROM data while the same save is
@@ -289,26 +295,30 @@ impl App {
             .map(selection::load);
     }
 
-    pub(super) fn finish_rescan(&mut self, followup: RescanFollowup) -> iced::Task<Message> {
+    pub(super) fn finish_rescan(&mut self, followup: RescanFollowup, succeeded: bool) -> iced::Task<Message> {
         self.rescans_in_flight = self.rescans_in_flight.saturating_sub(1);
         match followup {
-            RescanFollowup::Boot => {
-                self.library_scanned = true;
-                log::info!(
-                    "initial scan: {} rom(s), {} save game(s), {} patch(es)",
-                    self.scanners.roms.read().len(),
-                    self.scanners.saves.read().values().map(|v| v.len()).sum::<usize>(),
-                    self.scanners.patches.read().installed.len(),
-                );
+            RescanFollowup::Boot | RescanFollowup::DataFolder | RescanFollowup::Welcome => {
+                self.library_scan = if succeeded { LibraryScan::Complete } else { LibraryScan::Failed };
+                if followup == RescanFollowup::Boot && succeeded {
+                    log::info!(
+                        "initial scan: {} rom(s), {} save game(s), {} patch(es)",
+                        self.scanners.roms.read().len(),
+                        self.scanners.saves.read().values().map(|v| v.len()).sum::<usize>(),
+                        self.scanners.patches.read().installed.len(),
+                    );
+                }
             }
-            RescanFollowup::DataFolder | RescanFollowup::Welcome => self.library_scanned = true,
             RescanFollowup::BootReplays => self.replays_scanned = true,
             _ => {}
         }
-        if self.shows_welcome() {
+        if !self.main_ready() {
             if !self.sf3_roms_ready() {
                 self.stop_pending_rom_activity();
             }
+            return iced::Task::none();
+        }
+        if !succeeded {
             return iced::Task::none();
         }
         let task = match followup {
@@ -374,7 +384,7 @@ impl App {
     }
 
     pub(super) fn resume_after_setup(&mut self) -> iced::Task<Message> {
-        if self.shows_welcome() {
+        if !self.main_ready() {
             return iced::Task::none();
         }
         if self.loaded.is_none() {
