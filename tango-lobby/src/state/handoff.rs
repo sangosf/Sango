@@ -51,8 +51,8 @@ impl State {
         else {
             return None;
         };
-        let local_settings = self.lobby.local.clone()?;
-        let remote_settings = self.lobby.remote.clone()?;
+        let mut local_settings = self.lobby.local.clone()?;
+        let mut remote_settings = self.lobby.remote.clone()?;
         // Decompress + decode peer's NegotiatedState — we already
         // verified its hash in maybe_finish_handshake; this is just
         // to recover the nonce + save_data.
@@ -74,6 +74,11 @@ impl State {
                 })
             }
         };
+        // Use the colors bound to the reveals. Settings can be refreshed
+        // independently of Ready, and both peers must boot the same firmware.
+        let valid_color = tango_net_protocol::control::ds_firmware_color;
+        local_settings.firmware_color = local_commit.state.firmware_color.and_then(valid_color);
+        remote_settings.firmware_color = peer_state.firmware_color.and_then(valid_color);
         // Direct codes carry no remote-discoverable identity, so the
         // replay metadata's `link_code` slot is left empty for them — the
         // replay filename and view substitute their own placeholder.

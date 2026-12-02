@@ -513,6 +513,7 @@ mod tests {
                 match_type: (0, 0),
                 blind_setup: false,
             spectators: Default::default(),
+                firmware_color: None,
                 game_info: Some(info),
             }
         };

@@ -191,6 +191,7 @@ impl App {
             C::Sf3SoloInput(b) => self.config.sf3_solo_input = b,
             C::Theme(t) => self.config.theme = t,
             C::Accent(a) => self.config.accent = a,
+            C::FirmwareColor(color) => self.config.firmware_color = Some(color),
             C::AddInputBinding(slot, binding) => {
                 let bindings = self.config.input_mapping.slot_mut(slot);
                 // Avoid dupes — a single binding could be added

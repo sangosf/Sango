@@ -132,6 +132,11 @@ fn main() {
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].parse::<u32>().unwrap());
     let lag = flag("--lag").unwrap_or(4) as usize;
     let max_ticks = flag("--ticks").unwrap_or(9000);
+    let firmware_colors = if args.iter().any(|arg| arg == "--firmware-colors") {
+        [Some(0), Some(15)]
+    } else {
+        [None; 2]
+    };
     // `--only 2:611,2:6774`: check just these (peer:frame) exports.
     let only: Option<Vec<(usize, u32)>> = args.iter().position(|a| a == "--only").map(|i| {
         args[i + 1]
@@ -151,7 +156,7 @@ fn main() {
         .expect("not a registered Star Force 3 cart");
     let rng_seed: [u8; 16] = *b"sango-rollback01";
     let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
-    let match_type = (1u8, 0u8);
+    let match_type = (if args.iter().any(|arg| arg == "--practice") { 0 } else { 1 }, 0);
     let peer_rom = tango_match::PeerRom {
         code: *game.rom_code,
         revision: game.revision,
@@ -162,6 +167,7 @@ fn main() {
                 .start(tango_match::StartConfig {
                     roms: [&rom, &rom],
                     saves: [Some(&saves[0]), Some(&saves[1])],
+                    firmware_colors,
                     rng_seed,
                     rtc,
                     match_type,
@@ -249,11 +255,11 @@ fn main() {
         }
     }
     let n = rows[0].len().min(rows[1].len());
+    let rows_agree = rows[0][..n] == rows[1][..n];
     println!(
-        "{max_ticks} ticks played: {} rollbacks (deepest {deepest} ticks), {n} confirmed rows; peers' rows agree: {}",
-        rollbacks,
-        rows[0][..n] == rows[1][..n]
+        "{max_ticks} ticks played: {rollbacks} rollbacks (deepest {deepest} ticks), {n} confirmed rows; peers' rows agree: {rows_agree}"
     );
+    assert!(rows_agree, "the two peers disagree on confirmed inputs");
     let rows: Vec<[HostInput; 2]> = rows[0][..n].to_vec();
     let total = rows.len() as u32;
     // Exports past the last confirmed row can't be played on.
@@ -268,6 +274,7 @@ fn main() {
             .open_replay(tango_match::ReplayConfig {
                 roms: [rom.clone(), rom.clone()],
                 saves: saves.clone(),
+                firmware_colors,
                 inputs: std::sync::Arc::new(tango_match::ReplayInputs::complete(rows.clone())),
                 rng_seed,
                 rtc,
@@ -315,6 +322,7 @@ fn main() {
         "control: the from-start replay again ends {}\n",
         if control_diff.is_empty() { "the same".to_string() } else { format!("DIFFERENT at {control_diff:?}") }
     );
+    assert!(control_diff.is_empty(), "the reference replay did not reproduce its own result");
 
     let mut failures = 0;
     for e in &exports {

@@ -43,6 +43,7 @@ fn main() {
         .start_solo(tango_match::SoloConfig {
             rom: &rom,
             save: Some(&saves[0]),
+            firmware_color: None,
             rtc: Some(rtc),
             audio: None,
         })
@@ -105,6 +106,7 @@ fn main() {
             .start(tango_match::StartConfig {
                 roms: [&rom, &rom],
                 saves: [Some(&saves[0]), Some(&saves[1])],
+                firmware_colors: [None; 2],
                 rng_seed: *b"sango-sf3-test01",
                 rtc,
                 match_type: (0, 0),

@@ -545,6 +545,8 @@ pub struct StartConfig<'a> {
     pub roms: [&'a [u8]; 2],
     /// Per-console save memory.
     pub saves: [Option<&'a [u8]>; 2],
+    /// Optional DS firmware color indices in console order.
+    pub firmware_colors: [Option<u8>; 2],
     /// The negotiated match seed, for whatever reseeding the game's
     /// priming does.
     pub rng_seed: [u8; 16],

@@ -73,6 +73,12 @@ impl EngineReplay {
             config: tango_match::ReplayConfig {
                 roms,
                 saves: replay.srams.clone(),
+                firmware_colors: [0, 1].map(|seat| {
+                    replay.metadata.side(seat)
+                        .and_then(|side| side.firmware_color)
+                        .and_then(|color| u8::try_from(color).ok())
+                        .and_then(tango_net_protocol::control::ds_firmware_color)
+                }),
                 inputs: rows.unwrap_or_else(|| Arc::new(tango_match::ReplayInputs::complete(inputs))),
                 rng_seed: replay.rng_seed,
                 rtc: replay.rtc_time(),

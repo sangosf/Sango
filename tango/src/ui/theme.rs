@@ -11,7 +11,56 @@
 //! them.
 
 use crate::config;
-use iced::Theme;
+use iced::{Color, Theme};
+
+/// melonDS's DS firmware swatches in firmware index order.
+pub(crate) const DS_FIRMWARE_PALETTE: [[u8; 3]; tango_net_protocol::control::DS_FIRMWARE_COLOR_COUNT as usize] = [
+    [97, 130, 154],
+    [186, 73, 0],
+    [251, 0, 24],
+    [251, 138, 251],
+    [251, 146, 0],
+    [243, 227, 0],
+    [170, 251, 0],
+    [0, 251, 0],
+    [0, 162, 56],
+    [73, 219, 138],
+    [48, 186, 243],
+    [0, 89, 243],
+    [0, 0, 146],
+    [138, 0, 211],
+    [211, 0, 235],
+    [251, 0, 246],
+];
+
+pub(crate) fn player_color(theme: &Theme, index: Option<u8>) -> Color {
+    let palette = theme.palette();
+    let Some(&[r, g, b]) = index.and_then(|id| DS_FIRMWARE_PALETTE.get(usize::from(id))) else {
+        return palette.text;
+    };
+    let color = Color::from_rgb8(r, g, b);
+    let background = luminance(palette.background);
+    // Keep the original swatch if it reads against the theme. Move low-contrast
+    // colors toward the foreground just enough for the small player markers.
+    for weight in [0.0, 0.2, 0.4, 0.6, 0.8] {
+        let mix = |original, foreground| original * (1.0 - weight) + foreground * weight;
+        let mixed = Color::from_rgb(
+            mix(color.r, palette.text.r),
+            mix(color.g, palette.text.g),
+            mix(color.b, palette.text.b),
+        );
+        let foreground = luminance(mixed);
+        if (foreground.max(background) + 0.05) / (foreground.min(background) + 0.05) >= 3.0 {
+            return mixed;
+        }
+    }
+    palette.text
+}
+
+fn luminance(color: Color) -> f32 {
+    let [r, g, b, _] = color.into_linear();
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
 
 /// The default accent color — primary CTA buttons, the active tab
 /// chip, panel frames, the cyberworld backdrop, markdown link color

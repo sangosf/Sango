@@ -32,6 +32,32 @@ fn accent_choice(lang: &LanguageIdentifier, accent: config::AccentColor) -> Choi
     )
 }
 
+fn firmware_color_picker<'a>(lang: &LanguageIdentifier, selected: Option<u8>) -> Element<'a, Message> {
+    use crate::ui::theme::DS_FIRMWARE_PALETTE;
+    let names = [
+        "greyish-blue", "brown", "red", "light-pink", "orange", "yellow", "lime", "light-green", "dark-green",
+        "turquoise", "light-blue", "blue", "dark-blue", "dark-purple", "light-purple", "dark-pink",
+    ];
+    let options: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| Choice::new(index as u8, crate::i18n::t(lang, &format!("settings-ds-color-{name}"))))
+        .collect();
+    let choice = options.iter().find(|c| Some(c.value) == selected).cloned();
+    let swatch = selected.and_then(|id| DS_FIRMWARE_PALETTE.get(usize::from(id))).map(|&[r, g, b]| {
+        container(Space::new().width(18).height(18)).style(move |_: &iced::Theme| iced::widget::container::Style {
+            background: Some(iced::Color::from_rgb8(r, g, b).into()),
+            border: iced::border::rounded(4),
+            ..Default::default()
+        })
+    });
+    row![widgets::picker(options, choice, |c: Choice<u8>| Message::FirmwareColorChanged(c.value))]
+        .push_maybe(swatch)
+        .spacing(8)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
 pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
     let page = column![
         settings_group(
@@ -92,6 +118,10 @@ pub(super) fn settings_general<'a>(lang: &'a LanguageIdentifier, config: &'a con
                         Message::AccentChanged(c.value)
                     })
                 }),
+                option_row::<Message>(
+                    t!(lang, "settings-ds-firmware-color"),
+                    firmware_color_picker(lang, config.firmware_color),
+                ),
             ],
         ),
         settings_group(

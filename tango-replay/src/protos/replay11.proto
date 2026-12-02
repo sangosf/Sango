@@ -43,6 +43,8 @@ message Metadata {
     // reused, since recorders written while it existed still put it on the
     // wire.
     reserved 5;
+    // DS firmware palette index at Ready, absent on older recordings.
+    optional uint32 firmware_color = 6;
   }
 
   uint64 ts = 1;

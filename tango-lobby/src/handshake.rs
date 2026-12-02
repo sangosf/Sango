@@ -220,6 +220,7 @@ impl State {
                 .unwrap_or_default()
                 .as_millis() as u64,
             save_data: save_sram,
+            firmware_color: self.lobby.local.as_ref().and_then(|settings| settings.firmware_color),
         };
         let bin = match state.serialize() {
             Ok(b) => b,
@@ -426,6 +427,7 @@ mod tests {
             nonce: [nonce; 16],
             ts: 1,
             save_data: vec![0xab; 64],
+            firmware_color: None,
         };
         let compressed = zstd::stream::encode_all(std::io::Cursor::new(state.serialize().unwrap()), 3).unwrap();
         (make_commitment(&compressed), compressed)
@@ -436,6 +438,25 @@ mod tests {
     fn reveal(state: &mut State, compressed: &[u8]) -> Option<Event> {
         state.apply(Incoming(Inbound::RemoteChunkStart(compressed.len() as u64)));
         state.apply(Incoming(Inbound::RemoteChunk(compressed.to_vec())))
+    }
+
+    #[test]
+    fn ready_freezes_firmware_color_across_lobby_updates() {
+        let mut state = lobby();
+        state.send_local_settings(tango_net_protocol::control::Settings {
+            firmware_color: Some(0),
+            ..Default::default()
+        });
+        state.commit(vec![1]);
+        state.send_local_settings(tango_net_protocol::control::Settings {
+            firmware_color: Some(15),
+            ..Default::default()
+        });
+        let LocalReady::Committed(commit) = &state.handshake.local else {
+            panic!("a color change invalidated Ready");
+        };
+        assert_eq!(commit.state.firmware_color, Some(0));
+        assert_eq!(state.lobby.local.as_ref().unwrap().firmware_color, Some(15));
     }
 
     /// Our Uncommit makes the peer revoke the StartMatch they'd already

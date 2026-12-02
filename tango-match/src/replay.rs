@@ -1269,6 +1269,8 @@ pub struct ReplayConfig {
     pub roms: [Vec<u8>; 2],
     /// Per-seat save memory as it stood when the match started.
     pub saves: [Vec<u8>; 2],
+    /// DS firmware colors from the recording in absolute seat order.
+    pub firmware_colors: [Option<u8>; 2],
     /// The recorded input rows, `(p0, p1)` per tick.
     pub inputs: Arc<ReplayInputs>,
     /// The match's negotiated seed and clock, so re-simulation lands

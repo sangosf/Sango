@@ -235,8 +235,18 @@ impl Link {
         saves: [Option<&[u8]>; 2],
         rtc: std::time::SystemTime,
     ) -> Result<Self, melonds::Error> {
+        Self::new_pair_with_firmware_colors(roms, saves, rtc, [None; 2])
+    }
+
+    /// Boot with the selected DS firmware color for each console.
+    pub fn new_pair_with_firmware_colors(
+        roms: [&[u8]; 2],
+        saves: [Option<&[u8]>; 2],
+        rtc: std::time::SystemTime,
+        firmware_colors: [Option<u8>; 2],
+    ) -> Result<Self, melonds::Error> {
         Ok(Link {
-            inner: melonds_rollback::Link::new_pair(roms, saves, rtc_parts(rtc))?,
+            inner: melonds_rollback::Link::new_pair_with_firmware_colors(roms, saves, rtc_parts(rtc), firmware_colors)?,
             live_tick: 0,
             telemetry: None,
             screens: Screens::BOTH,

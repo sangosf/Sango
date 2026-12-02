@@ -243,7 +243,7 @@ impl tango_match::Backend for DsBackend {
         // Each console runs its own player's cart: usually the same
         // one, but two versions that link with each other (Star Force
         // 3's Red Joker and Black Ace) are two images.
-        let mut link = Link::new_pair(config.roms, config.saves, config.rtc)
+        let mut link = Link::new_pair_with_firmware_colors(config.roms, config.saves, config.rtc, config.firmware_colors)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(config.match_type));
         self.support.arm(&mut link);
@@ -274,7 +274,7 @@ impl tango_match::Backend for DsBackend {
         // One console, no pair: the game runs from power-on exactly as
         // a lone cart would, and the ride is the seam's.
         let rtc = config.rtc.unwrap_or_else(std::time::SystemTime::now);
-        let console = crate::solo::SoloConsole::new(config.rom, config.save, rtc)
+        let console = crate::solo::SoloConsole::new(config.rom, config.save, rtc, config.firmware_color)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         Ok(tango_match::Solo::new(console, config.audio))
     }
@@ -284,6 +284,7 @@ impl tango_match::Backend for DsBackend {
             support: self.support,
             roms: config.roms.clone(),
             saves: config.saves.clone(),
+            firmware_colors: config.firmware_colors,
             rtc: config.rtc,
             match_type: config.match_type,
             rng_seed: config.rng_seed,
@@ -304,6 +305,7 @@ struct Boot {
     roms: [Vec<u8>; 2],
     /// Per-seat saves as they stood when the match started.
     saves: [Vec<u8>; 2],
+    firmware_colors: [Option<u8>; 2],
     /// The negotiated match clock, so the re-sim lands where the
     /// original did.
     rtc: std::time::SystemTime,
@@ -390,10 +392,11 @@ impl Boot {
     /// the screens the live match did, so a replay of it fills the same
     /// pane and exports at the same size.
     fn pair(&self) -> Result<Link, tango_match::Error> {
-        let mut link = Link::new_pair(
+        let mut link = Link::new_pair_with_firmware_colors(
             [&self.roms[0], &self.roms[1]],
             [Some(self.saves[0].as_slice()), Some(self.saves[1].as_slice())],
             self.rtc,
+            self.firmware_colors,
         )
         .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(self.match_type));

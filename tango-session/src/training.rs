@@ -66,6 +66,7 @@ impl TrainingSession {
         save_sram: Vec<u8>,
         rtc: std::time::SystemTime,
         rng_seed: [u8; 16],
+        firmware_color: Option<u8>,
         sample_rate: u32,
     ) -> Result<(Self, Driver, crate::audio::Stream), crate::Error> {
         // The engine's local core is core 0; `advance` always feeds core
@@ -84,6 +85,7 @@ impl TrainingSession {
         let mut match_ = game.pvp.start(tango_match::StartConfig {
             roms: [rom.as_ref(), rom.as_ref()],
             saves: [Some(&save_sram), Some(&save_sram)],
+            firmware_colors: [firmware_color, None],
             match_type: TRAINING_MATCH_TYPE,
             rng_seed,
             rtc,

@@ -55,7 +55,11 @@ pub const EXTENSION: &str = "sangoreplay";
 /// recording made since reads on an older build as a match with one
 /// round. A bump would instead have [`read_metadata`] reject every
 /// replay already on disk.
-pub const VERSION: u8 = 0x1E;
+///
+/// 0x1F records the DS firmware color used to boot each side. The
+/// 0x1E stream reads with the original firmware defaults.
+pub const VERSION: u8 = 0x1F;
+const VERSION_WITH_DEFAULT_FIRMWARE: u8 = 0x1E;
 
 pub struct Writer {
     /// Everything after the header framing is the shared stream
@@ -121,7 +125,7 @@ pub enum DecodeError {
 
 pub fn decode_metadata(version: u8, raw: &[u8]) -> Result<Metadata, DecodeError> {
     Ok(match version {
-        VERSION => protos::replay11::Metadata::decode(raw)?,
+        VERSION | VERSION_WITH_DEFAULT_FIRMWARE => protos::replay11::Metadata::decode(raw)?,
         _ => return Err(DecodeError::UnsupportedVersion(version)),
     })
 }
@@ -143,7 +147,7 @@ pub fn read_metadata(r: &mut impl std::io::Read) -> Result<(u8, u8, Metadata), D
     // proto's leading field tag as its high byte and asks for ~128 MiB
     // per file, which is what made scanning a library carried across
     // the 0x1D bump take minutes.
-    if version != VERSION {
+    if !matches!(version, VERSION | VERSION_WITH_DEFAULT_FIRMWARE) {
         return Err(DecodeError::UnsupportedVersion(version));
     }
     let local_player_index = r.read_u8()?;
@@ -314,6 +318,21 @@ mod tests {
             }),
             ..Default::default()
         })
+    }
+
+    #[test]
+    fn replay_headers_keep_optional_firmware_colors_in_seat_order() {
+        for (version, colors) in [(VERSION_WITH_DEFAULT_FIRMWARE, [None; 2]), (VERSION, [Some(0), Some(15)])] {
+            let metadata = Metadata {
+                p1_side: side("alice").map(|side| metadata::Side { firmware_color: colors[0], ..side }),
+                p2_side: side("bob").map(|side| metadata::Side { firmware_color: colors[1], ..side }),
+                ..Default::default()
+            };
+            let bytes = encode_header(version, 1, &metadata, [0; 16], [b"p1", b"p2"]).unwrap();
+            let (decoded_version, recorder, decoded) = read_metadata(&mut bytes.as_slice()).unwrap();
+            assert_eq!((decoded_version, recorder), (version, 1));
+            assert_eq!([0, 1].map(|i| decoded.side(i).unwrap().firmware_color), colors);
+        }
     }
 
     fn write_replay(local_player_index: u8) -> Vec<u8> {

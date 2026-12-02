@@ -154,6 +154,7 @@ fn main() {
                         _ => [&rom, rom1],
                     },
                     saves: [Some(&saves[0]), Some(&saves[1])],
+                    firmware_colors: [None; 2],
                     rng_seed,
                     rtc,
                     match_type,

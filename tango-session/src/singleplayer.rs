@@ -62,6 +62,7 @@ impl SinglePlayerSession {
         rom: Arc<Vec<u8>>,
         save: Option<Vec<u8>>,
         rtc: Option<std::time::SystemTime>,
+        firmware_color: Option<u8>,
         sample_rate: u32,
     ) -> Result<(Self, Driver, crate::audio::Stream), crate::Error> {
         // The console pushes into the ring on its way out of every
@@ -71,6 +72,7 @@ impl SinglePlayerSession {
         let console = game.pvp.start_solo(tango_match::SoloConfig {
             rom: rom.as_ref(),
             save: save.as_deref(),
+            firmware_color,
             rtc,
             audio: Some(audio_in),
         })?;

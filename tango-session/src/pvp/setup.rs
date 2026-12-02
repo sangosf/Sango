@@ -65,6 +65,10 @@ impl PvpSession {
         use rand::SeedableRng;
         let mut rng = rand_pcg::Mcg128Xsl64::from_seed(pre_match.terms.rng_seed);
         let local_player_index = pick_local_player_index(&mut rng, pre_match.terms.is_offerer);
+        let firmware_colors = [
+            pre_match.terms.local_settings.firmware_color,
+            pre_match.terms.remote_settings.firmware_color,
+        ];
 
         // The match clock, pinned into both carts' RTC and recorded in the
         // replay metadata so playback re-primes to the identical state.
@@ -184,6 +188,11 @@ impl PvpSession {
         let pieces = BootPieces {
             roms,
             saves,
+            firmware_colors: if local_player_index == 0 {
+                firmware_colors
+            } else {
+                [firmware_colors[1], firmware_colors[0]]
+            },
             pvp: supports,
             peer_rom: tango_match::PeerRom {
                 code: *remote_game.rom_code,
@@ -298,6 +307,7 @@ impl PvpSession {
             metrics,
             link_code: pre_match.terms.link_code,
             remote_nickname: pre_match.terms.remote_settings.nickname,
+            firmware_colors,
             frame_delay,
             stats,
             replay_path,

@@ -220,6 +220,7 @@ pub struct PvpSession {
     metrics: Arc<Metrics>,
     pub link_code: String,
     pub remote_nickname: String,
+    firmware_colors: [Option<u8>; 2],
     /// Live local frame delay — realized as the engine's present delay
     /// (how far the displayed tick trails the local input frontier). The
     /// footer slider writes it; the drive loop applies changes each frame.
@@ -333,6 +334,11 @@ impl PvpSession {
     /// pulling it from the per-round [`RoundStats`].
     pub fn local_player_index(&self) -> u8 {
         self.local_player_index
+    }
+
+    /// Player colors in local, then opponent order.
+    pub fn firmware_colors(&self) -> [Option<u8>; 2] {
+        self.firmware_colors
     }
 
     /// Current local frame delay — drives the footer slider's

@@ -517,6 +517,7 @@ pub struct Config {
     pub streamer_mode: bool,
     pub theme: ThemeMode,
     pub accent: AccentColor,
+    pub firmware_color: Option<u8>,
     /// When `true`, the patch autoupdater (`patch::Autoupdater`)
     /// runs in the background and refreshes the local patch
     /// directory every 15 minutes. Defaults to true; off
@@ -791,6 +792,7 @@ impl Default for Config {
             streamer_mode: false,
             theme: ThemeMode::default(),
             accent: AccentColor::GutsManYellow,
+            firmware_color: None,
             enable_patch_autoupdate: true,
             video_filter: String::new(),
             fractional_scaling: false,
@@ -866,6 +868,16 @@ impl std::ops::DerefMut for Config {
 }
 
 impl Config {
+    pub(crate) fn pick_default_firmware_color(&mut self) -> bool {
+        use rand::Rng as _;
+        use tango_net_protocol::control::DS_FIRMWARE_COLOR_COUNT;
+        if self.firmware_color.is_some_and(|color| color < DS_FIRMWARE_COLOR_COUNT) {
+            return false;
+        }
+        self.firmware_color = Some(rand::thread_rng().gen_range(0..DS_FIRMWARE_COLOR_COUNT));
+        true
+    }
+
     /// Whether the first-launch setup screen covers the app: always
     /// before a nickname is set, and again while the Settings tick
     /// asks for it.
@@ -1054,6 +1066,7 @@ mod tests {
             "streamer_mode": true,
             "theme": "Light",
             "accent": "RollPink",
+            "firmware_color": 13,
             "data_path": "/home/someone/Tango",
             "matchmaking_endpoint": "wss://example.invalid/mm",
             "spectate_endpoint": "wss://example.invalid/spectate",
@@ -1274,6 +1287,17 @@ mod tests {
         assert!(!d.swap);
         let d = carried(serde_json::json!({}));
         assert_eq!(d, DsDisplay::default());
+    }
+
+    #[test]
+    fn firmware_color_is_picked_once_for_existing_profiles() {
+        let mut config: Config = serde_json::from_str("{}").unwrap();
+        assert!(config.pick_default_firmware_color());
+        let color = config.firmware_color.unwrap();
+        assert_eq!(tango_net_protocol::control::ds_firmware_color(color), Some(color));
+        let mut reloaded: Config = serde_json::from_value(serde_json::to_value(config).unwrap()).unwrap();
+        assert!(!reloaded.pick_default_firmware_color());
+        assert_eq!(reloaded.firmware_color, Some(color));
     }
 
     #[test]

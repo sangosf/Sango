@@ -44,6 +44,7 @@ fn main() {
                 .start(tango_match::StartConfig {
                     roms: [&rom, &rom],
                     saves: [Some(&saves[0]), Some(&saves[1])],
+                    firmware_colors: [None; 2],
                     rng_seed: *b"sango-sf3-test01",
                     rtc,
                     match_type: (0, 0),

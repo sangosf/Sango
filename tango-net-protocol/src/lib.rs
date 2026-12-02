@@ -122,4 +122,5 @@ pub mod derive;
 // without their password item by item (the advanced toggles).
 // 0x5b (Sango): `Spectators::password_shown`, the same for viewers with
 // the password (everything before).
-pub const PROTOCOL_VERSION: u32 = 0x5b;
+// 0x5c: lobby Settings shows each player's DS color; the ready reveal binds it for simulation.
+pub const PROTOCOL_VERSION: u32 = 0x5c;

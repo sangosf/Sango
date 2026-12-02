@@ -9,6 +9,7 @@ use tango_match::telemetry;
 pub(super) struct BootPieces {
     pub(super) roms: [Vec<u8>; 2],
     pub(super) saves: [Vec<u8>; 2],
+    pub(super) firmware_colors: [Option<u8>; 2],
     /// Both sides' netplay support, in seat order. Starting the match
     /// goes through these rather than an engine, so a DS game boots the
     /// same way a GBA one does.
@@ -80,6 +81,7 @@ impl DriveContext {
         let match_ = local.start(tango_match::StartConfig {
             roms: [&pieces.roms[0], &pieces.roms[1]],
             saves: [Some(&pieces.saves[0]), Some(&pieces.saves[1])],
+            firmware_colors: pieces.firmware_colors,
             rng_seed: pieces.rng_seed,
             rtc: pieces.rtc,
             match_type: pieces.match_type,

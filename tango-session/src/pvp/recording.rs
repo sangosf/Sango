@@ -118,6 +118,7 @@ pub(super) fn replay_header(
         // blind-setup inversion and still stores the
         // positive "reveal" sense.
         reveal_setup: !local_settings.blind_setup,
+        firmware_color: local_settings.firmware_color.map(u32::from),
     });
     let remote_side = Some(tango_replay::metadata::Side {
         nickname: remote_settings.nickname.clone(),
@@ -142,6 +143,7 @@ pub(super) fn replay_header(
                 }),
         }),
         reveal_setup: !remote_settings.blind_setup,
+        firmware_color: remote_settings.firmware_color.map(u32::from),
     });
     // The recorder is where perspective enters the format: everything in
     // the file is absolute player order, so seat the two sides (and the

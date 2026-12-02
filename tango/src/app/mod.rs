@@ -205,7 +205,8 @@ impl LibraryScan {
 
 impl App {
     pub fn new() -> (Self, iced::Task<Message>) {
-        let config = config::Config::load_or_create();
+        let mut config = config::Config::load_or_create();
+        let picked_firmware_color = config.pick_default_firmware_color();
         tango_ui::widgets::set_ui_scale(config.ui_scale);
         tango_library::game::set_sf3_direct_input(config.sf3_direct_input);
 
@@ -334,6 +335,9 @@ impl App {
             lobby_exit_snapshot: None,
             exit_pending: false,
         };
+        if picked_firmware_color {
+            app.persist_config();
+        }
         let scan = app.boot_scan();
         (app, scan)
     }

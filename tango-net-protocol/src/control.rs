@@ -159,6 +159,14 @@ pub struct Settings {
     /// Live spectating (Sango): this player's choices for spectators.
     /// See [`Spectators`].
     pub spectators: Spectators,
+    /// Index in the DS firmware palette (0–15), or absent.
+    pub firmware_color: Option<u8>,
+}
+
+pub const DS_FIRMWARE_COLOR_COUNT: u8 = 16;
+
+pub fn ds_firmware_color(color: u8) -> Option<u8> {
+    (color < DS_FIRMWARE_COLOR_COUNT).then_some(color)
 }
 
 /// One player's live spectating choices, sent with their lobby
@@ -279,6 +287,8 @@ pub struct NegotiatedState {
     /// and on playback.
     pub ts: u64,
     pub save_data: Vec<u8>,
+    /// Firmware color at Ready, bound to the committed save and clock.
+    pub firmware_color: Option<u8>,
 }
 
 impl NegotiatedState {

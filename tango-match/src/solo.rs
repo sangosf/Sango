@@ -123,6 +123,8 @@ pub struct SoloConfig<'a> {
     pub rom: &'a [u8],
     /// Save memory, or `None` for a blank cart.
     pub save: Option<&'a [u8]>,
+    /// Optional DS firmware color index.
+    pub firmware_color: Option<u8>,
     /// Pins the cart clock. `None` leaves it on the real one, which is
     /// what a desktop wants and what a browser — where there is no such
     /// clock to read — must fill in.

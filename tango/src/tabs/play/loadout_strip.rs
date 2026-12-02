@@ -109,6 +109,7 @@ pub fn local_settings(
         game_info: selection.game_info(),
         blind_setup: lobby.blind_setup,
         spectators: lobby.spectators,
+        firmware_color: config.firmware_color,
     }
 }
 

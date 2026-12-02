@@ -321,7 +321,7 @@ fn spectate_config(
     pre_match: &crate::netplay::PreMatchData,
     local_game: &'static tango_gamesupport::Game,
 ) -> Option<tango_spectate::Config> {
-    use tango_net_protocol::control::{PasswordHash, Settings, SpectatorPreset};
+    use tango_net_protocol::control::{PasswordHash, Settings, SpectatorPreset, DS_FIRMWARE_COLOR_COUNT};
     use tango_spectate::proto;
     let terms = &pre_match.terms;
     if config.spectate_endpoint.trim().is_empty() {
@@ -366,6 +366,7 @@ fn spectate_config(
             // tell more than the list should.
             noise_form: gi.and_then(|gi| tango_library::game::spectate_noise_form(&gi.family_and_variant.0, save)),
             mods: own_mods,
+            firmware_color: s.firmware_color.filter(|&index| index < DS_FIRMWARE_COLOR_COUNT).map(u32::from),
         }
     };
     let password = |h: &PasswordHash| {
@@ -559,6 +560,7 @@ pub fn spawn_singleplayer(
         Some(save.clone()),
         // Leave the cart clock on the real one, as it has always been.
         None,
+        config.firmware_color,
         audio_binder.sample_rate(),
     )?;
     let mut runtime = RunningSession::new(session, audio);
@@ -588,6 +590,7 @@ pub fn spawn_training(
         save,
         std::time::SystemTime::now(),
         rand::random(),
+        config.firmware_color,
         audio_binder.sample_rate(),
     )?;
     session.set_opponent_visible(config.opponent_view != config::OpponentView::Off);

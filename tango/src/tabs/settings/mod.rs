@@ -201,6 +201,7 @@ pub enum Message {
     UpdateNow,
     ThemeChanged(config::ThemeMode),
     AccentChanged(config::AccentColor),
+    FirmwareColorChanged(u8),
     /// User clicked key `k` on the drawn console — the screen
     /// switches to showing its bindings.
     BindingSlotSelected(input::MappedKey),
@@ -271,6 +272,7 @@ pub enum ConfigChange {
     KeepAudioPitch(bool),
     Theme(config::ThemeMode),
     Accent(config::AccentColor),
+    FirmwareColor(u8),
     AddInputBinding(input::MappedKey, input::PhysicalInput),
     RemoveInputBinding(input::MappedKey, usize),
     ResetInputBindings,
@@ -367,6 +369,7 @@ impl State {
             Message::ToggleKeepAudioPitch(b) => Some(ConfigChange::KeepAudioPitch(b)),
             Message::ThemeChanged(t) => Some(ConfigChange::Theme(t)),
             Message::AccentChanged(a) => Some(ConfigChange::Accent(a)),
+            Message::FirmwareColorChanged(color) => Some(ConfigChange::FirmwareColor(color)),
             Message::BindingSlotSelected(k) => {
                 // Clicking a console key retargets the screen; any
                 // in-flight capture is dropped rather than silently

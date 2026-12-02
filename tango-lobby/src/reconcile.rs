@@ -123,6 +123,7 @@ mod tests {
             match_type,
             blind_setup: false,
             spectators: Default::default(),
+            firmware_color: None,
             game_info: Some(protocol::GameInfo {
                 family_and_variant: ("example".into(), 0),
                 patch: None,
