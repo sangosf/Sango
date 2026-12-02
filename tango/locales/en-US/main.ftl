@@ -575,6 +575,7 @@ spectate-show-card-class = Show Cards Class
 spectate-show-lock-on = Show Lock-On reticule
 spectate-show-lock-on-type = Show Lock-On indicator and type
 spectate-show-noise-number = Show Noise Gauge percentage
+spectate-group-presets = Presets
 spectate-group-misc = Miscellaneous
 spectate-group-custom-screen = Custom Screen
 spectate-group-card-bar = Battlecard Bar

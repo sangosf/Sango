@@ -667,30 +667,31 @@ impl State {
                 .align_y(Alignment::Center)
                 .into()
         };
-        let columns = column![
-            // The tip on its own row, then the column names.
-            container(
-                row![
-                    Icon::Info.widget().size(TEXT_BODY),
-                    text(t!(lang, "spectate-presets-tip")).size(TEXT_BODY),
-                ]
-                .spacing(8),
-            )
-            .padding([0, 10])
-            .width(Fill),
-            two(
-                Space::new().into(),
-                heading(Icon::Lock, t!(lang, "spectate-column-normal")),
-                heading(Icon::LockOpen, t!(lang, "spectate-column-password")),
-            ),
-            two(
-                text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
-                picker(false).into(),
-                picker(true).into(),
-            ),
-        ]
-        .spacing(6);
-        let mut page = column![columns];
+        let tip = container(
+            row![
+                Icon::Info.widget().size(TEXT_BODY),
+                text(t!(lang, "spectate-presets-tip")).size(TEXT_BODY),
+            ]
+            .spacing(8),
+        )
+        .padding([0, 10])
+        .width(Fill);
+        let presets = crate::tabs::settings::settings_group(
+            t!(lang, "spectate-group-presets"),
+            vec![
+                two(
+                    Space::new().into(),
+                    heading(Icon::Lock, t!(lang, "spectate-column-normal")),
+                    heading(Icon::LockOpen, t!(lang, "spectate-column-password")),
+                ),
+                two(
+                    text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
+                    picker(false).into(),
+                    picker(true).into(),
+                ),
+            ],
+        );
+        let mut page = column![column![tip, presets].spacing(6)];
         for (title, toggles) in groups {
           let mut rows: Vec<Element<'a, Message>> = vec![];
           for (bit, label) in toggles {
