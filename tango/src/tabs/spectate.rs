@@ -878,7 +878,7 @@ impl State {
             STANDARD_PADDING,
         );
         let mut list_col = column![row![
-            heading(Icon::Eye, t!(lang, "spectate-list")),
+            heading(Icon::RadioTower, t!(lang, "spectate-list")),
             iced::widget::space::horizontal(),
             refresh
         ]
@@ -923,7 +923,7 @@ impl State {
         };
         let tabs = container(
             row![
-                tab(Icon::Eye, t!(lang, "spectate-tab-live"), Section::LiveMatches),
+                tab(Icon::Radio, t!(lang, "spectate-tab-live"), Section::LiveMatches),
                 tab(Icon::SlidersHorizontal, t!(lang, "spectate-tab-settings"), Section::Settings),
             ]
             .spacing(2),
