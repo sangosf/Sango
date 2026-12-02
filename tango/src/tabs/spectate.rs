@@ -825,12 +825,15 @@ impl State {
         .height(Length::Fixed(style::BAR_CONTROL_HEIGHT))
         .width(Fill);
         let bar = container(
-            row![link_input, watch_button].spacing(10).align_y(Alignment::Center).padding([10, 8]),
+            column![
+                container(status).padding([0, 4]).width(Fill),
+                row![link_input, watch_button].spacing(10).align_y(Alignment::Center),
+            ]
+            .spacing(4)
+            .padding([10, 8]),
         )
         .width(Fill)
         .style(widgets::hud_bar);
-        // What the field holds, or how joining goes, just above it.
-        let watch = container(status).padding([4, 12]).width(Fill);
 
         // --- the public list ---
         let refresh = widgets::icon_button_maybe(
@@ -892,7 +895,7 @@ impl State {
             Section::Settings => (Self::settings_body(lang, config), Fill),
         };
         // Keep the frame and tabs outside the scroll viewport so the
-        // pane has a visible bottom edge above the watch status.
+        // pane has a visible bottom edge above the link bar.
         let pane = container(
             scrollable(container(body).padding(style::PANE_PADDING).width(Fill))
                 .style(widgets::chunky_scrollable)
@@ -909,7 +912,7 @@ impl State {
             .width(Fill)
             .height(Fill);
 
-        column![content, watch, widgets::hud_scanline_bottom(), bar].width(Fill).into()
+        column![content, widgets::hud_scanline_bottom(), bar].width(Fill).into()
     }
 }
 
