@@ -12,7 +12,6 @@ pub type Scanner = scanner::Scanner<Library>;
 pub struct Sf3Release {
     pub code: &'static [u8; 4],
     pub revision: u8,
-    pub label: &'static str,
     sha1: &'static str,
 }
 
@@ -20,25 +19,21 @@ pub const SF3_RELEASES: [Sf3Release; 4] = [
     Sf3Release {
         code: b"CRRE",
         revision: 0,
-        label: "welcome-rom-sf3-us-red-joker",
         sha1: "f7f55361305c7bacba775537c20abbdf26041e67",
     },
     Sf3Release {
         code: b"CRBE",
         revision: 0,
-        label: "welcome-rom-sf3-us-black-ace",
         sha1: "882eea04f7cc46ffd8aa17fd030d3f6366d112e1",
     },
     Sf3Release {
         code: b"CRRJ",
         revision: 1,
-        label: "welcome-rom-sf3-jp-red-joker",
         sha1: "eab4677a8b1bf28eb15dad2398f7c2a7fd15c117",
     },
     Sf3Release {
         code: b"CRBJ",
         revision: 1,
-        label: "welcome-rom-sf3-jp-black-ace",
         sha1: "00bac5447254891f2d1c53b254d23d80318d2c7b",
     },
 ];

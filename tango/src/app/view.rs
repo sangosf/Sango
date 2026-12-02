@@ -37,7 +37,22 @@ impl App {
 
         if self.shows_welcome() {
             let roms_path = self.config.roms_path();
-            let roms = self.scanners.roms.read().sf3_checklist(&roms_path);
+            let ready = self.sf3_roms_ready();
+            let roms = {
+                let roms = self.scanners.roms.read();
+                let has = |variant| {
+                    roms.keys()
+                        .any(|game| matches!(game.family.id, "sf3" | "rnr3") && game.variant == variant)
+                };
+                let [sf1, sf2] = crate::library::rom::older_star_force_found();
+                tabs::welcome::RomChecklist {
+                    black_ace: has(1),
+                    red_joker: has(0),
+                    sf1,
+                    sf2,
+                    ready,
+                }
+            };
             let saves = {
                 let saves = self.scanners.saves.read();
                 let count = |variant: u8| {

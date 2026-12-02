@@ -548,19 +548,7 @@ welcome-saves-none = No saves found yet. If you don't have any, you can create n
 welcome-step-nickname = Set your nickname
 welcome-step-nickname-description = You can change this at any time in Settings.
 welcome-open-folder = Open ROMs folder
-welcome-sf3-rom-folder = Put your uncompressed .nds or .srl files in this folder.
 welcome-sf3-retail-required = Add a clean retail dump of each of the four Star Force 3 releases, then select Rescan.
-welcome-rom-sf3-us-red-joker = Red Joker (US)
-welcome-rom-sf3-us-black-ace = Black Ace (US)
-welcome-rom-sf3-jp-red-joker = Red Joker (JP, Rev 1)
-welcome-rom-sf3-jp-black-ace = Black Ace (JP, Rev 1)
-welcome-rom-verified = Verified
-welcome-rom-missing = Missing
-welcome-rom-invalid = Invalid
-welcome-rom-checking = Checking…
-welcome-rom-invalid-revision = { $file } has revision { $revision }. Revision { $expected } is required.
-welcome-rom-invalid-checksum = { $file } does not match the clean retail checksum.
-welcome-rom-optional-art = Optional card art
 welcome-roms-needed = Add at least one ROM before continuing.
 
 # Common actions

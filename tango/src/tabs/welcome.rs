@@ -2,11 +2,10 @@ use crate::i18n::{t, SUPPORTED_LANGS};
 use crate::ui::style::{STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_DISPLAY, TEXT_TITLE};
 use crate::ui::widgets;
 use crate::ui::widgets::labeled;
-use iced::widget::{button, container, scrollable, text, Space};
+use iced::widget::{button, container, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use sweeten::widget::{column, row, text_input};
-use tango_library::rom::{self, Rejection, Sf3Checklist, SF3_RELEASES};
 use unic_langid::LanguageIdentifier;
 
 #[derive(Debug, Clone)]
@@ -76,12 +75,21 @@ impl State {
     }
 
     /// Returns Some(trimmed_nickname) if the user finalized the
-/// welcome step (clicked Continue or pressed Enter on a non-empty
+    /// welcome step (clicked Continue or pressed Enter on a non-empty
     /// input). The caller is expected to write it to `config.nickname`.
     pub fn finalize_nickname(&self, roms_ready: bool) -> Option<String> {
         let trimmed = self.nickname_draft.trim();
         (roms_ready && self.page == Page::Nickname && !trimmed.is_empty()).then(|| trimmed.to_owned())
     }
+}
+
+#[derive(Default)]
+pub struct RomChecklist {
+    pub black_ace: bool,
+    pub red_joker: bool,
+    pub sf1: bool,
+    pub sf2: bool,
+    pub ready: bool,
 }
 
 /// How many saves of each SF3 version (US or JP) the save scan found.
@@ -107,7 +115,7 @@ fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 pub fn view<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
-    roms: Sf3Checklist,
+    roms: RomChecklist,
     repair_only: bool,
     roms_path: &std::path::Path,
     saves: SaveCounts,
@@ -115,8 +123,7 @@ pub fn view<'a>(
     rescanning: bool,
     ui_scale: f32,
 ) -> Element<'a, Message> {
-    let has_roms = roms.complete();
-    let current_page = state.visible_page(has_roms, repair_only);
+    let current_page = state.visible_page(roms.ready, repair_only);
 
     // Language selector — lets the user switch before nickname so the
     // rest of the welcome flow shows in the language they picked.
@@ -169,8 +176,8 @@ pub fn view<'a>(
 
     // ROMs.
     let mut roms_block = column![
-        step_header(has_roms, t!(lang, "welcome-step-roms")),
-        text(t!(lang, "welcome-sf3-rom-folder"))
+        step_header(roms.ready, t!(lang, "welcome-step-roms")),
+        text(t!(lang, "welcome-step-roms-description"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),
         text(roms_path.display().to_string())
@@ -193,9 +200,6 @@ pub fn view<'a>(
             ),
         ]
         .spacing(8),
-        text(t!(lang, "welcome-sf3-retail-required"))
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style),
     ]
     .spacing(6);
     let rom_row = |found: bool, name: String, note: String| {
@@ -218,45 +222,46 @@ pub fn view<'a>(
         .spacing(8)
         .align_y(Alignment::Center)
     };
-    for (i, release) in SF3_RELEASES.iter().enumerate() {
-        let found = roms.verified[i];
-        let rejected = &roms.rejected[i];
-        let status = if found {
-            t!(lang, "welcome-rom-verified")
-        } else if rescanning {
-            t!(lang, "welcome-rom-checking")
-        } else if rejected.is_empty() {
-            t!(lang, "welcome-rom-missing")
+    let sf3_note = |found: bool, other_found: bool| {
+        if !found && other_found {
+            t!(lang, "welcome-rom-required-art")
         } else {
-            t!(lang, "welcome-rom-invalid")
-        };
-        roms_block = roms_block.push(rom_row(found, t(lang, release.label), status));
-        for item in rejected {
-            let file = item.path.strip_prefix(roms_path).unwrap_or(&item.path).display().to_string();
-            let detail = match item.reason {
-                Rejection::Revision(Some(revision)) => t!(
-                    lang, "welcome-rom-invalid-revision",
-                    file = file, revision = i64::from(revision), expected = i64::from(release.revision)
-                ),
-                Rejection::Revision(None) | Rejection::Checksum => t!(lang, "welcome-rom-invalid-checksum", file = file),
-            };
-            roms_block = roms_block.push(
-                text(detail).size(TEXT_CAPTION).style(warning_text_style),
-            );
+            t!(lang, "welcome-rom-required")
         }
-    }
-    let [sf1, sf2] = rom::older_star_force_found();
-    let art_note = t!(lang, "welcome-rom-optional-art");
-    roms_block = roms_block
-        .push(rom_row(sf1, t!(lang, "welcome-rom-sf1"), art_note.clone()))
-        .push(rom_row(sf2, t!(lang, "welcome-rom-sf2"), art_note));
-    if !rescanning && (!sf1 || !sf2) {
+    };
+    roms_block = roms_block.push(
+        column![
+            rom_row(
+                roms.black_ace,
+                t!(lang, "welcome-rom-sf3-black-ace"),
+                sf3_note(roms.black_ace, roms.red_joker),
+            ),
+            rom_row(
+                roms.red_joker,
+                t!(lang, "welcome-rom-sf3-red-joker"),
+                sf3_note(roms.red_joker, roms.black_ace),
+            ),
+            rom_row(roms.sf1, t!(lang, "welcome-rom-sf1"), t!(lang, "welcome-rom-required-art")),
+            rom_row(roms.sf2, t!(lang, "welcome-rom-sf2"), t!(lang, "welcome-rom-required-art")),
+        ]
+        .spacing(4)
+        .padding([4, 0]),
+    );
+    if !(roms.black_ace && roms.red_joker && roms.sf1 && roms.sf2) {
         roms_block = roms_block.push(
             text(t!(lang, "welcome-roms-art-missing"))
                 .size(TEXT_CAPTION)
                 .style(warning_text_style),
         );
     }
+    if !(roms.black_ace || roms.red_joker) {
+        roms_block = roms_block.push(
+            text(t!(lang, "welcome-roms-needed"))
+                .size(TEXT_CAPTION)
+                .style(widgets::muted_text_style),
+        );
+    }
+
     // Saves: optional to continue, but a game needs a save to play
     // (Sango can't make a new SF3 save).
     let has_saves = saves.black_ace + saves.red_joker > 0;
@@ -354,9 +359,9 @@ pub fn view<'a>(
     // Back (not on the first page) and Next, or Finish on the last.
     let last = current_page == Page::Nickname;
     let forward_enabled = if last {
-        !rescanning && state.finalize_nickname(has_roms).is_some()
+        !rescanning && state.finalize_nickname(roms.ready).is_some()
     } else {
-        current_page != Page::Roms || (!rescanning && has_roms)
+        current_page != Page::Roms || (!rescanning && roms.ready)
     };
     let mut forward = button(text(if last {
         t!(lang, "welcome-finish")
@@ -382,7 +387,7 @@ pub fn view<'a>(
     }
     nav = nav.push(Space::new().width(Fill)).push(forward);
 
-    let content = container(
+    container(
         column![
             row![
                 text(t!(lang, "welcome-title")).size(TEXT_DISPLAY),
@@ -394,18 +399,18 @@ pub fn view<'a>(
                 .size(TEXT_BODY)
                 .style(widgets::muted_text_style),
             (!repair_only).then_some(indicator),
-            Space::new().height(12),
+            Space::new().height(16),
             page,
+            (!repair_only).then_some(Space::new().height(20)),
             (!repair_only).then_some(nav),
         ]
         .spacing(8)
         .align_x(Alignment::Start)
         .padding(24)
         .max_width(560),
-    );
-    container(scrollable(container(content).center_x(Fill)).height(Length::Shrink))
-        .center(Fill)
-        .into()
+    )
+    .center(Fill)
+    .into()
 }
 
 /// The theme's accent color, for the current page's number.
@@ -418,6 +423,47 @@ fn accent_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iced::advanced::{layout, widget::Tree};
+    use iced::{Pixels, Size};
+    use std::path::Path;
+
+    #[test]
+    fn welcome_card_is_centered_in_the_window() {
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            crate::ui::style::DEFAULT_FONT,
+            Pixels(16.0),
+        ));
+        let lang = "en-US".parse().unwrap();
+        let state = State::default();
+        for repair_only in [false, true] {
+            let mut welcome = view(
+                &lang,
+                &state,
+                RomChecklist::default(),
+                repair_only,
+                Path::new("roms"),
+                SaveCounts { black_ace: 0, red_joker: 0 },
+                Path::new("saves"),
+                false,
+                1.25,
+            );
+            for size in [Size::new(960.0, 620.0), Size::new(1536.0, 864.0)] {
+                let mut tree = Tree::new(welcome.as_widget());
+                let node = welcome.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, size));
+                let mut panel = &node;
+                let mut x = panel.bounds().x;
+                while panel.bounds().width > 560.0 {
+                    panel = &panel.children()[0];
+                    x += panel.bounds().x;
+                }
+                assert!(
+                    (x + panel.bounds().width / 2.0 - size.width / 2.0).abs() < 1.0,
+                    "welcome card at x={x}, width={} in a window of width {} (repair={repair_only})",
+                    panel.bounds().width, size.width,
+                );
+            }
+        }
+    }
 
     #[test]
     fn setup_with_a_saved_nickname_still_requires_the_roms() {
