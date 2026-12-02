@@ -6,45 +6,6 @@ use super::*;
 // Explicit: a macro reached only through the glob above is ambiguous.
 use sweeten::widget::row;
 
-/// Rotate a color's hue by `deg` degrees (HSV space; saturation and
-/// value hold). This is how accent-relative companion tones are
-/// derived — e.g. the scanline's far stop sits a quarter-turn from
-/// the accent so the pair reads as one energy family no matter
-/// which chrome color the user picked.
-pub fn rotate_hue(c: iced::Color, deg: f32) -> iced::Color {
-    let max = c.r.max(c.g).max(c.b);
-    let min = c.r.min(c.g).min(c.b);
-    let d = max - min;
-    let h = if d == 0.0 {
-        0.0
-    } else if max == c.r {
-        60.0 * ((c.g - c.b) / d).rem_euclid(6.0)
-    } else if max == c.g {
-        60.0 * ((c.b - c.r) / d + 2.0)
-    } else {
-        60.0 * ((c.r - c.g) / d + 4.0)
-    };
-    let h = (h + deg).rem_euclid(360.0);
-    let (s, v) = (if max == 0.0 { 0.0 } else { d / max }, max);
-    let chroma = v * s;
-    let x = chroma * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
-    let m = v - chroma;
-    let (r, g, b) = match (h / 60.0) as u32 {
-        0 => (chroma, x, 0.0),
-        1 => (x, chroma, 0.0),
-        2 => (0.0, chroma, x),
-        3 => (0.0, x, chroma),
-        4 => (x, 0.0, chroma),
-        _ => (chroma, 0.0, x),
-    };
-    iced::Color {
-        r: r + m,
-        g: g + m,
-        b: b + m,
-        a: c.a,
-    }
-}
-
 /// Top nav strip background. Vertical gradient (lighter top, darker
 /// bottom) so it reads as a console plate catching overhead light
 /// rather than a flat sheet of pixels. Drops a soft shadow onto
@@ -511,9 +472,7 @@ pub fn brother_band<'a, M: 'a>(height: f32) -> Element<'a, M> {
         .into()
 }
 
-/// The top accent strip, rendered under the HUD bar. 3-px tall,
-/// normally a left→right primary→cooler gradient so the rule has
-/// motion — not a single flat color stripe across the window.
+/// The top accent strip, rendered under the HUD bar.
 pub fn hud_scanline_top<'a, M: 'a>() -> Element<'a, M> {
     hud_scanline(crate::ui::theme::is_gay_time().then(|| flag_background(&crate::ui::theme::rainbow_flag_stops())))
 }
@@ -532,9 +491,7 @@ fn flag_background(stops: &[(f32, iced::Color)]) -> iced::Background {
     )))
 }
 
-/// Shared scanline body. `override_bg` replaces the fill when `Some`
-/// (e.g. a pride-flag gradient in June); when `None` it falls back to
-/// the usual primary→cooler accent rule derived from the live theme.
+/// Shared 3-px divider, filled by the live theme's primary color or a seasonal override.
 fn hud_scanline<'a, M: 'a>(override_bg: Option<iced::Background>) -> Element<'a, M> {
     container(
         iced::widget::Space::new()
@@ -543,35 +500,9 @@ fn hud_scanline<'a, M: 'a>(override_bg: Option<iced::Background>) -> Element<'a,
     )
     .width(Length::Fill)
     .height(Length::Fixed(3.0))
-    .style(move |theme: &Theme| {
-        let background = override_bg.unwrap_or_else(|| {
-            let primary = theme.palette().primary;
-            // Shift the right edge a quarter-turn around the hue
-            // wheel (green→teal, blue→violet, red→orange…) so the
-            // rule has motion without leaving the accent's family —
-            // the old green-tuned channel math landed off-brand
-            // colors under other accents.
-            let shifted = rotate_hue(primary, 45.0);
-            // Re-punch the rotated stop: push it away from gray so
-            // the far end burns as hot as the old hand-tuned teal
-            // did, instead of a mid-tone accent fading politely.
-            let gray = (shifted.r + shifted.g + shifted.b) / 3.0;
-            let right = iced::Color {
-                r: (gray + (shifted.r - gray) * 1.4).clamp(0.0, 1.0),
-                g: (gray + (shifted.g - gray) * 1.4).clamp(0.0, 1.0),
-                b: (gray + (shifted.b - gray) * 1.4).clamp(0.0, 1.0),
-                a: 1.0,
-            };
-            iced::Background::Gradient(iced::Gradient::Linear(
-                iced::gradient::Linear::new(std::f32::consts::FRAC_PI_2)
-                    .add_stop(0.0, primary)
-                    .add_stop(1.0, right),
-            ))
-        });
-        iced::widget::container::Style {
-            background: Some(background),
-            ..Default::default()
-        }
+    .style(move |theme: &Theme| iced::widget::container::Style {
+        background: Some(override_bg.unwrap_or_else(|| iced::Background::Color(theme.palette().primary))),
+        ..Default::default()
     })
     .into()
 }
