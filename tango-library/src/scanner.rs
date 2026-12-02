@@ -77,9 +77,13 @@ where
     /// tabs with nothing new on disk costs a metadata walk instead of
     /// re-reading and re-parsing every file.
     pub fn rescan_if_changed(&self, listing: &Listing, scan: impl FnOnce() -> Option<T>) {
+        self.rescan_listing(listing, false, scan);
+    }
+
+    pub(crate) fn rescan_listing(&self, listing: &Listing, force: bool, scan: impl FnOnce() -> Option<T>) {
         {
             let mut inner = self.inner.write().unwrap();
-            if inner.scanning || inner.listing.as_ref() == Some(listing) {
+            if inner.scanning || (!force && inner.listing.as_ref() == Some(listing)) {
                 return;
             }
             inner.scanning = true;

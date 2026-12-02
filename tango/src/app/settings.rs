@@ -54,7 +54,12 @@ impl App {
             C::RelayMode(m) => self.config.relay_mode = m,
             C::ModList(s) => self.config.mod_list = s,
             C::DataPath(path) => {
+                if self.config.data_path == path {
+                    return iced::Task::none();
+                }
                 self.config.data_path = path;
+                self.library_scanned = false;
+                self.loaded = None;
                 // Make sure the standard subfolders exist in the new location
                 // so scanners and writers have somewhere to go.
                 for dir in [
@@ -77,7 +82,7 @@ impl App {
                     self.scanners.patches.clone(),
                 );
                 self.persist_config();
-                return self.rescan_off_thread(RescanFollowup::Refresh);
+                return self.rescan_off_thread(RescanFollowup::DataFolder);
             }
             C::VideoFilter(s) => self.config.video_filter = s,
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
@@ -206,16 +211,21 @@ impl App {
 
     pub(super) fn update_welcome(&mut self, msg: tabs::welcome::Message) -> iced::Task<Message> {
         use tabs::welcome::Message as M;
+        use tabs::welcome::Page;
+        let wizard = self.config.shows_first_launch();
+        let roms_ready = self.sf3_roms_ready();
+        let page = self.welcome.visible_page(roms_ready, !wizard);
         match msg {
             M::NicknameChanged(s) => {
                 self.welcome.nickname_draft = s;
                 iced::Task::none()
             }
-            M::Continue => {
-                if let Some(nickname) = self.welcome.finalize_nickname() {
+            M::Continue if wizard && page == Page::Nickname && !self.is_rescanning() && self.rom_actions.is_empty() => {
+                if let Some(nickname) = self.welcome.finalize_nickname(roms_ready) {
                     self.config.nickname = Some(nickname);
                     self.config.show_first_launch = false;
                     self.persist_config();
+                    return self.resume_after_setup();
                 }
                 iced::Task::none()
             }
@@ -230,12 +240,12 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
-            M::Next => {
-                self.welcome.page = self.welcome.page.next();
+            M::Next if wizard && (page != Page::Roms || (roms_ready && !self.is_rescanning() && self.rom_actions.is_empty())) => {
+                self.welcome.page = page.next();
                 iced::Task::none()
             }
-            M::Back => {
-                self.welcome.page = self.welcome.page.back();
+            M::Back if wizard => {
+                self.welcome.page = page.back();
                 iced::Task::none()
             }
             M::OpenRomsFolder => {
@@ -246,7 +256,7 @@ impl App {
                 }
                 iced::Task::none()
             }
-            M::OpenSavesFolder => {
+            M::OpenSavesFolder if wizard && page == Page::Saves => {
                 let p = self.config.saves_path();
                 let _ = std::fs::create_dir_all(&p);
                 if let Err(e) = open::that(&p) {
@@ -254,7 +264,10 @@ impl App {
                 }
                 iced::Task::none()
             }
-            M::RescanRoms => self.rescan_off_thread(RescanFollowup::Refresh),
+            M::RescanRoms if !self.is_rescanning() && self.rom_actions.is_empty() => {
+                self.rescan_off_thread(RescanFollowup::Welcome)
+            }
+            _ => iced::Task::none(),
         }
     }
 }

@@ -2,10 +2,11 @@ use crate::i18n::{t, SUPPORTED_LANGS};
 use crate::ui::style::{STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_DISPLAY, TEXT_TITLE};
 use crate::ui::widgets;
 use crate::ui::widgets::labeled;
-use iced::widget::{button, container, text, Space};
+use iced::widget::{button, container, scrollable, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use lucide_icons::Icon;
 use sweeten::widget::{column, row, text_input};
+use tango_library::rom::{self, Rejection, Sf3Checklist, SF3_RELEASES};
 use unic_langid::LanguageIdentifier;
 
 #[derive(Debug, Clone)]
@@ -51,8 +52,7 @@ impl Page {
 
 /// Setup-screen state: the page shown and the in-progress nickname
 /// draft until the user hits Finish, at which point App copies it into
-/// `config.nickname` and the screen isn't shown again (unless Settings'
-/// "Show first launch screen" brings it back).
+/// `config.nickname`.
 #[derive(Default)]
 pub struct State {
     pub page: Page,
@@ -67,43 +67,20 @@ impl State {
         }
     }
 
-    /// Whether Next may leave `page`: the ROM page needs one SF3 ROM.
-    pub fn can_leave(page: Page, roms: RomChecklist) -> bool {
-        page != Page::Roms || roms.can_play()
+    pub fn visible_page(&self, roms_ready: bool, repair_only: bool) -> Page {
+        if repair_only || (!roms_ready && matches!(self.page, Page::Saves | Page::Nickname)) {
+            Page::Roms
+        } else {
+            self.page
+        }
     }
 
     /// Returns Some(trimmed_nickname) if the user finalized the
-    /// welcome step (clicked Continue or pressed Enter on a non-empty
+/// welcome step (clicked Continue or pressed Enter on a non-empty
     /// input). The caller is expected to write it to `config.nickname`.
-    pub fn finalize_nickname(&self) -> Option<String> {
+    pub fn finalize_nickname(&self, roms_ready: bool) -> Option<String> {
         let trimmed = self.nickname_draft.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    }
-}
-
-/// Which games the ROM scan found, for the ROM step's checklist. One
-/// SF3 version is enough to continue; the rest only add art: the other
-/// SF3 version (its icon), Star Force 1 and 2 (the older card pictures
-/// some Noise Cards borrow).
-#[derive(Debug, Clone, Copy)]
-pub struct RomChecklist {
-    pub black_ace: bool,
-    pub red_joker: bool,
-    pub sf1: bool,
-    pub sf2: bool,
-}
-
-impl RomChecklist {
-    pub fn can_play(&self) -> bool {
-        self.black_ace || self.red_joker
-    }
-
-    fn all_found(&self) -> bool {
-        self.black_ace && self.red_joker && self.sf1 && self.sf2
+        (roms_ready && self.page == Page::Nickname && !trimmed.is_empty()).then(|| trimmed.to_owned())
     }
 }
 
@@ -130,15 +107,16 @@ fn warning_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
 pub fn view<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
-    roms: RomChecklist,
-    unclean_roms: Vec<String>,
+    roms: Sf3Checklist,
+    repair_only: bool,
     roms_path: &std::path::Path,
     saves: SaveCounts,
     saves_path: &std::path::Path,
     rescanning: bool,
     ui_scale: f32,
 ) -> Element<'a, Message> {
-    let has_roms = roms.can_play();
+    let has_roms = roms.complete();
+    let current_page = state.visible_page(has_roms, repair_only);
 
     // Language selector — lets the user switch before nickname so the
     // rest of the welcome flow shows in the language they picked.
@@ -192,7 +170,7 @@ pub fn view<'a>(
     // ROMs.
     let mut roms_block = column![
         step_header(has_roms, t!(lang, "welcome-step-roms")),
-        text(t!(lang, "welcome-step-roms-description"))
+        text(t!(lang, "welcome-sf3-rom-folder"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),
         text(roms_path.display().to_string())
@@ -215,12 +193,11 @@ pub fn view<'a>(
             ),
         ]
         .spacing(8),
+        text(t!(lang, "welcome-sf3-retail-required"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
     ]
     .spacing(6);
-    // One row per game: a check when found, a warning sign when
-    // missing, and what the game is needed for. A missing SF3 version
-    // is "Required" only while no SF3 ROM is there at all; next to the
-    // other version it only adds art.
     let rom_row = |found: bool, name: String, note: String| {
         let icon = if found {
             Icon::Check.widget().size(14.0).style(widgets::success_text_style)
@@ -241,62 +218,45 @@ pub fn view<'a>(
         .spacing(8)
         .align_y(Alignment::Center)
     };
-    let sf3_note = |other_found: bool| {
-        if other_found {
-            t!(lang, "welcome-rom-required-art")
+    for (i, release) in SF3_RELEASES.iter().enumerate() {
+        let found = roms.verified[i];
+        let rejected = &roms.rejected[i];
+        let status = if found {
+            t!(lang, "welcome-rom-verified")
+        } else if rescanning {
+            t!(lang, "welcome-rom-checking")
+        } else if rejected.is_empty() {
+            t!(lang, "welcome-rom-missing")
         } else {
-            t!(lang, "welcome-rom-required")
+            t!(lang, "welcome-rom-invalid")
+        };
+        roms_block = roms_block.push(rom_row(found, t(lang, release.label), status));
+        for item in rejected {
+            let file = item.path.strip_prefix(roms_path).unwrap_or(&item.path).display().to_string();
+            let detail = match item.reason {
+                Rejection::Revision(Some(revision)) => t!(
+                    lang, "welcome-rom-invalid-revision",
+                    file = file, revision = i64::from(revision), expected = i64::from(release.revision)
+                ),
+                Rejection::Revision(None) | Rejection::Checksum => t!(lang, "welcome-rom-invalid-checksum", file = file),
+            };
+            roms_block = roms_block.push(
+                text(detail).size(TEXT_CAPTION).style(warning_text_style),
+            );
         }
-    };
-    roms_block = roms_block.push(
-        column![
-            rom_row(
-                roms.black_ace,
-                t!(lang, "welcome-rom-sf3-black-ace"),
-                if roms.black_ace {
-                    t!(lang, "welcome-rom-required")
-                } else {
-                    sf3_note(roms.red_joker)
-                },
-            ),
-            rom_row(
-                roms.red_joker,
-                t!(lang, "welcome-rom-sf3-red-joker"),
-                if roms.red_joker {
-                    t!(lang, "welcome-rom-required")
-                } else {
-                    sf3_note(roms.black_ace)
-                },
-            ),
-            rom_row(roms.sf1, t!(lang, "welcome-rom-sf1"), t!(lang, "welcome-rom-required-art")),
-            rom_row(roms.sf2, t!(lang, "welcome-rom-sf2"), t!(lang, "welcome-rom-required-art")),
-        ]
-        .spacing(4)
-        .padding([4, 0]),
-    );
-    // A ROM that isn't a clean dump is used anyway, with a warning.
-    for file in unclean_roms {
-        roms_block = roms_block.push(
-            text(t!(lang, "welcome-rom-unclean", file = file))
-                .size(TEXT_CAPTION)
-                .style(warning_text_style),
-        );
     }
-    if !roms.all_found() {
+    let [sf1, sf2] = rom::older_star_force_found();
+    let art_note = t!(lang, "welcome-rom-optional-art");
+    roms_block = roms_block
+        .push(rom_row(sf1, t!(lang, "welcome-rom-sf1"), art_note.clone()))
+        .push(rom_row(sf2, t!(lang, "welcome-rom-sf2"), art_note));
+    if !rescanning && (!sf1 || !sf2) {
         roms_block = roms_block.push(
             text(t!(lang, "welcome-roms-art-missing"))
                 .size(TEXT_CAPTION)
                 .style(warning_text_style),
         );
     }
-    if !has_roms {
-        roms_block = roms_block.push(
-            text(t!(lang, "welcome-roms-needed"))
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
-        );
-    }
-
     // Saves: optional to continue, but a game needs a save to play
     // (Sango can't make a new SF3 save).
     let has_saves = saves.black_ace + saves.red_joker > 0;
@@ -366,7 +326,7 @@ pub fn view<'a>(
     ]
     .spacing(6);
 
-    let page: Element<'a, Message> = match state.page {
+    let page: Element<'a, Message> = match current_page {
         Page::Intro => intro_block.into(),
         Page::Roms => roms_block.into(),
         Page::Saves => saves_block.into(),
@@ -379,7 +339,7 @@ pub fn view<'a>(
         .iter()
         .enumerate()
         .fold(row![].spacing(10), |r, (i, &p)| {
-            let current = p == state.page;
+            let current = p == current_page;
             r.push(
                 text(format!("{}", i + 1))
                     .size(TEXT_BODY)
@@ -392,11 +352,11 @@ pub fn view<'a>(
         });
 
     // Back (not on the first page) and Next, or Finish on the last.
-    let last = state.page == Page::Nickname;
+    let last = current_page == Page::Nickname;
     let forward_enabled = if last {
-        !state.nickname_draft.trim().is_empty() && roms.can_play()
+        !rescanning && state.finalize_nickname(has_roms).is_some()
     } else {
-        State::can_leave(state.page, roms)
+        current_page != Page::Roms || (!rescanning && has_roms)
     };
     let mut forward = button(text(if last {
         t!(lang, "welcome-finish")
@@ -412,7 +372,7 @@ pub fn view<'a>(
         forward.style(widgets::neutral)
     };
     let mut nav = row![].spacing(8).align_y(Alignment::Center);
-    if state.page != Page::Intro {
+    if current_page != Page::Intro {
         nav = nav.push(
             button(text(t!(lang, "welcome-back")))
                 .padding(STANDARD_PADDING)
@@ -422,7 +382,7 @@ pub fn view<'a>(
     }
     nav = nav.push(Space::new().width(Fill)).push(forward);
 
-    container(
+    let content = container(
         column![
             row![
                 text(t!(lang, "welcome-title")).size(TEXT_DISPLAY),
@@ -433,24 +393,40 @@ pub fn view<'a>(
             text(t!(lang, "welcome-subtitle"))
                 .size(TEXT_BODY)
                 .style(widgets::muted_text_style),
-            indicator,
-            Space::new().height(16),
+            (!repair_only).then_some(indicator),
+            Space::new().height(12),
             page,
-            Space::new().height(20),
-            nav,
+            (!repair_only).then_some(nav),
         ]
         .spacing(8)
         .align_x(Alignment::Start)
         .padding(24)
         .max_width(560),
-    )
-    .center(Fill)
-    .into()
+    );
+    container(scrollable(container(content).center_x(Fill)).height(Length::Shrink))
+        .center(Fill)
+        .into()
 }
 
 /// The theme's accent color, for the current page's number.
 fn accent_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
     iced::widget::text::Style {
         color: Some(theme.palette().primary),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_with_a_saved_nickname_still_requires_the_roms() {
+        let mut state = State::from_nickname(Some("Player"));
+        assert_eq!(state.visible_page(false, true), Page::Roms);
+        state.page = Page::Nickname;
+        assert_eq!(state.visible_page(false, false), Page::Roms);
+        assert_eq!(state.finalize_nickname(false), None);
+        assert_eq!(state.visible_page(true, false), Page::Nickname);
+        assert_eq!(state.finalize_nickname(true).as_deref(), Some("Player"));
     }
 }

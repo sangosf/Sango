@@ -125,6 +125,18 @@ pub enum Message {
     /// cache, and the save-delete handler asks for a fresh "first
     /// save" pick now that the scan results are in.
     Rescanned(RescanFollowup),
+    RomCheckFinished(std::path::PathBuf, bool),
+}
+
+#[derive(Debug)]
+pub(super) enum RomAction {
+    Dispatch(Box<Message>),
+    SinglePlayer,
+    Training,
+    StartMatch,
+    WatchReplay(std::path::PathBuf),
+    JoinSpectate { code: String, password: String },
+    OpenLivePlayback,
 }
 
 /// Per-call-site cue for `Message::Rescanned`. Lets one handler
@@ -141,6 +153,10 @@ pub enum RescanFollowup {
     /// The startup scan's second stage — the replay index. Flips
     /// `replays_scanned` and warms the stats cache.
     BootReplays,
+    /// The welcome screen's explicit rescan rereads the ROM contents.
+    Welcome,
+    /// Changing the data folder rechecks readiness against the new library.
+    DataFolder,
     /// A patch a replay was waiting on just installed — start playback
     /// now that the scan can see it.
     RetryPendingWatch,

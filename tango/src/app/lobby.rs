@@ -1,6 +1,6 @@
 //! Lobby settings, compatibility, and handoff into a live session.
 
-use super::{App, Message};
+use super::{App, Message, RomAction};
 use crate::{netplay, session};
 
 impl App {
@@ -29,6 +29,10 @@ impl App {
     /// lobby can tell an abandoned build (the user left mid-build, which
     /// is always allowed) from a live one.
     pub(super) fn start_pvp_handoff(&mut self) -> iced::Task<Message> {
+        self.verify_roms_then(RomAction::StartMatch)
+    }
+
+    pub(super) fn start_verified_pvp_handoff(&mut self) -> iced::Task<Message> {
         let spectator_password = self.netplay.lobby.spectator_password.clone();
         let Some((ticket, pre_match)) = self.netplay.take_pre_match() else {
             return iced::Task::none();

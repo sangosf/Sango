@@ -2,9 +2,131 @@ use crate::scanner;
 /// A DS cart's menu icon, for the pickers that show one.
 pub use tango_gamesupport_common_dataview::nds::banner_icon;
 use crate::storage::{Listing, Storage};
+use sha1::{Digest, Sha1};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 pub type GameRef = tango_gamesupport::GameRef;
-pub type Scanner = scanner::Scanner<std::collections::HashMap<GameRef, Vec<u8>>>;
+pub type Scanner = scanner::Scanner<Library>;
+
+pub struct Sf3Release {
+    pub code: &'static [u8; 4],
+    pub revision: u8,
+    pub label: &'static str,
+    sha1: &'static str,
+}
+
+pub const SF3_RELEASES: [Sf3Release; 4] = [
+    Sf3Release {
+        code: b"CRRE",
+        revision: 0,
+        label: "welcome-rom-sf3-us-red-joker",
+        sha1: "f7f55361305c7bacba775537c20abbdf26041e67",
+    },
+    Sf3Release {
+        code: b"CRBE",
+        revision: 0,
+        label: "welcome-rom-sf3-us-black-ace",
+        sha1: "882eea04f7cc46ffd8aa17fd030d3f6366d112e1",
+    },
+    Sf3Release {
+        code: b"CRRJ",
+        revision: 1,
+        label: "welcome-rom-sf3-jp-red-joker",
+        sha1: "eab4677a8b1bf28eb15dad2398f7c2a7fd15c117",
+    },
+    Sf3Release {
+        code: b"CRBJ",
+        revision: 1,
+        label: "welcome-rom-sf3-jp-black-ace",
+        sha1: "00bac5447254891f2d1c53b254d23d80318d2c7b",
+    },
+];
+
+impl Sf3Release {
+    fn verify(&self, bytes: &[u8]) -> Result<(), Rejection> {
+        let revision = bytes.get(0x1e).copied();
+        if revision != Some(self.revision) {
+            return Err(Rejection::Revision(revision));
+        }
+        if bytes.get(0x0c..0x10) != Some(self.code.as_slice())
+            || format!("{:x}", Sha1::digest(bytes)) != self.sha1
+        {
+            return Err(Rejection::Checksum);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rejection {
+    Revision(Option<u8>),
+    Checksum,
+}
+
+#[derive(Debug, Clone)]
+pub struct RejectedRom {
+    pub path: PathBuf,
+    pub reason: Rejection,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct Sf3Checklist {
+    pub verified: [bool; SF3_RELEASES.len()],
+    pub rejected: [Vec<RejectedRom>; SF3_RELEASES.len()],
+}
+
+impl Sf3Checklist {
+    pub fn complete(&self) -> bool {
+        self.verified.into_iter().all(|verified| verified)
+    }
+}
+
+#[derive(Default)]
+pub struct Library {
+    games: HashMap<GameRef, Vec<u8>>,
+    sources: [Option<PathBuf>; SF3_RELEASES.len()],
+    rejected: [Vec<RejectedRom>; SF3_RELEASES.len()],
+}
+
+impl std::ops::Deref for Library {
+    type Target = HashMap<GameRef, Vec<u8>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.games
+    }
+}
+
+impl Library {
+    pub fn sf3_complete(&self, root: &Path) -> bool {
+        self.sources.iter().all(|path| path.as_ref().is_some_and(|path| path.starts_with(root)))
+    }
+
+    pub fn sf3_checklist(&self, root: &Path) -> Sf3Checklist {
+        Sf3Checklist {
+            verified: std::array::from_fn(|i| self.sources[i].as_ref().is_some_and(|path| path.starts_with(root))),
+            rejected: std::array::from_fn(|i| self.rejected[i].iter().filter(|item| item.path.starts_with(root)).cloned().collect()),
+        }
+    }
+
+    pub fn sf3_sources(&self) -> [Option<PathBuf>; SF3_RELEASES.len()] {
+        self.sources.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_games(games: impl IntoIterator<Item = (GameRef, Vec<u8>)>) -> Self {
+        Self { games: games.into_iter().collect(), ..Self::default() }
+    }
+}
+
+/// Recheck the selected sources even if their file metadata is unchanged.
+pub fn verify_sf3_sources(storage: &dyn Storage, sources: &[Option<PathBuf>; SF3_RELEASES.len()]) -> bool {
+    SF3_RELEASES.iter().zip(sources).all(|(release, path)| {
+        path.as_deref()
+            .and_then(|path| storage.read(path).ok())
+            .is_some_and(|bytes| release.verify(&bytes).is_ok())
+    })
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -91,41 +213,16 @@ pub fn save_picker_icon(id: u32) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
-/// Discover ROMs in the library's roms directory.
-///
-/// `listing` is the snapshot of [`scan_roots`] the caller already
-/// gathered; see [`Listing`] for why the enumeration happens there and
-/// not here.
-pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::HashMap<GameRef, Vec<u8>> {
-    scan_stored_roms(storage, listing)
-}
-
-/// `len` header bytes at `at` as text for the log: printable ASCII kept,
-/// anything else as `\xNN`.
-fn header_text(rom: &[u8], at: usize, len: usize) -> String {
-    rom.get(at..at + len)
-        .unwrap_or_default()
-        .iter()
-        .map(|&b| {
-            if (0x20..0x7f).contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("\\x{b:02x}")
-            }
-        })
-        .collect()
-}
-
 /// A file the ROM scan reads: a DS ROM, `.nds` or `.srl` (any case).
-fn is_rom_file(path: &std::path::Path) -> bool {
+fn is_rom_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("nds") || e.eq_ignore_ascii_case("srl"))
 }
 
-fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collections::HashMap<GameRef, Vec<u8>> {
-    let mut roms = std::collections::HashMap::new();
-    let mut unclean: std::collections::HashMap<GameRef, std::path::PathBuf> = std::collections::HashMap::new();
+/// Discover verified SF3 ROMs and optional art in the configured folder.
+pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> Library {
+    let mut library = Library::default();
     // Star Force 1 and 2 aren't playable, but SF3's editor draws some of
     // their Battle Card art, read from their ROMs here.
     #[cfg(feature = "gamesupport-sf3")]
@@ -142,8 +239,6 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
     if listing.is_empty() {
         log::warn!("rom scan: no files found: the roms folder is empty or missing");
     }
-    // Which file each game's kept ROM came from, for the summary.
-    let mut sources: std::collections::HashMap<GameRef, std::path::PathBuf> = std::collections::HashMap::new();
     for entry in listing.entries() {
         let path = entry.path.display();
         // Only DS ROM files are read: anything else in the folder (a
@@ -152,75 +247,41 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
             log::info!("rom scan: {path} ({} bytes): skipped, not a .nds / .srl file", entry.len);
             continue;
         }
-        let mut buf = match storage.read(&entry.path) {
+        let buf = match storage.read(&entry.path) {
             Ok(b) => b,
             Err(e) => {
                 log::warn!("rom scan: {path}: can't read: {e}");
                 continue;
             }
         };
-        // What the header says, before detection pads a trimmed dump.
-        let size = buf.len();
-        let crc = crc32fast::hash(&buf);
-        let title = header_text(&buf, 0x00, 12);
-        let code = header_text(&buf, 0x0c, 4);
-        let revision = buf.get(0x1e).copied();
-        log::info!(
-            "rom scan: {path}: {size} bytes, header title {title:?}, code {code:?}, revision {}, CRC32 {crc:08x}",
-            revision.map_or_else(|| "none".to_string(), |r| r.to_string()),
-        );
-        // A clean dump (header and CRC32 match), or else one whose
-        // header names a supported game: used anyway, with a warning.
-        let (game, clean) = if let Some(game) = crate::game::detect(&mut buf) {
-            (game, true)
-        } else if let Some(game) = crate::game::detect_by_header(&mut buf) {
-            (game, false)
-        } else {
-            log::info!(
-                "rom scan: {path}: not a supported SF3 game (code {code:?} revision {}); offered as a Star Force 1 / 2 art source",
-                revision.map_or_else(|| "none".to_string(), |r| r.to_string()),
-            );
+        let code = buf.get(0x0c..0x10);
+        let Some((index, release)) = SF3_RELEASES.iter().enumerate().find(|(_, release)| {
+            code == Some(release.code.as_slice())
+        }) else {
             #[cfg(feature = "gamesupport-sf3")]
             older.offer(&buf);
             continue;
         };
-        if size < game.rom_size() {
-            log::info!(
-                "rom scan: {path}: trimmed dump ({size} of {} bytes), padded with 0xff",
-                game.rom_size()
-            );
-        }
-        if clean {
-            log::info!("rom scan: {path}: {:?}, clean dump", game.family_and_variant());
-        } else {
-            log::warn!(
-                "rom scan: {path}: {:?} by its header, but not a clean dump (CRC32 {:08x}, clean is {:08x}); used anyway",
-                game.family_and_variant(),
-                crc32fast::hash(&buf),
-                game.crc32(),
-            );
-        }
-        // A clean dump of a game wins over an unclean one, whatever
-        // order the files come in.
-        if clean {
-            if let Some(old) = unclean.remove(&game) {
-                log::info!("rom scan: {path}: replaces the unclean {}", old.display());
-            } else if let Some(old) = sources.get(&game) {
-                log::info!("rom scan: {path}: another clean copy, replaces {}", old.display());
-            }
-        } else if let Some(old) = sources.get(&game) {
-            log::info!("rom scan: {path}: skipped, already have {}", old.display());
+        let Some(game) = crate::game::find_by_rom_info(release.code, release.revision) else {
             continue;
-        } else {
-            unclean.insert(game, entry.path.clone());
+        };
+        if let Err(reason) = release.verify(&buf) {
+            log::warn!("rom scan: {path}: {:?}, rejected ({reason:?})", game.family_and_variant());
+            library.rejected[index].push(RejectedRom { path: entry.path.clone(), reason });
+            continue;
+        }
+        if library.sources[index].is_some() {
+            log::info!("rom scan: {path}: duplicate verified copy of {:?}", game.family_and_variant());
+            continue;
         }
         #[cfg(feature = "gamesupport-sf3")]
         {
             sf3_icons.offer(&buf);
             sf3_cards.offer(&buf);
         }
-        sources.insert(game, entry.path.clone());
-        roms.insert(game, buf);
+        log::info!("rom scan: {path}: {:?}, verified retail dump", game.family_and_variant());
+        library.sources[index] = Some(entry.path.clone());
+        library.games.insert(game, buf);
     }
     #[cfg(feature = "gamesupport-sf3")]
     {
@@ -228,37 +289,15 @@ fn scan_stored_roms(storage: &dyn Storage, listing: &Listing) -> std::collection
         sf3_icons.finish();
         sf3_cards.finish();
     }
-    let mut summary: Vec<String> = sources
-        .iter()
-        .map(|(game, path)| {
-            format!(
-                "{:?} = {}{}",
-                game.family_and_variant(),
-                path.display(),
-                if unclean.contains_key(game) { " (unclean)" } else { "" }
-            )
-        })
-        .collect();
-    summary.sort();
     let [sf1, sf2] = older_star_force_found();
     log::info!(
-        "rom scan: done: {} game(s): [{}]; Star Force 1 art {}, Star Force 2 art {}",
-        summary.len(),
-        summary.join(", "),
+        "rom scan: done: {} verified SF3 games; Star Force 1 art {}, Star Force 2 art {}",
+        library.games.len(),
         if sf1 { "found" } else { "missing" },
         if sf2 { "found" } else { "missing" },
     );
-    *UNCLEAN.write().unwrap_or_else(|e| e.into_inner()) = unclean;
-    roms
+    library
 }
 
-/// The games whose ROM in the last scan isn't a clean dump, with its file.
-static UNCLEAN: std::sync::LazyLock<std::sync::RwLock<std::collections::HashMap<GameRef, std::path::PathBuf>>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// The file of `game`'s ROM when the last scan found only an unclean
-/// dump of it (its header names the game but the CRC32 isn't the clean
-/// dump's). Sango plays it anyway; the UI warns.
-pub fn unclean_rom(game: GameRef) -> Option<std::path::PathBuf> {
-    UNCLEAN.read().unwrap_or_else(|e| e.into_inner()).get(&game).cloned()
-}
+#[cfg(all(test, feature = "gamesupport-sf3"))]
+mod tests;

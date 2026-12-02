@@ -1,7 +1,7 @@
 //! Replay playback, queueing, statistics, and video export.
 
 use super::desktop::{copy_html_to_clipboard, copy_image_to_clipboard, open_path, reveal_path};
-use super::{App, Message};
+use super::{App, Message, RomAction};
 use crate::library::{patch, replays};
 use crate::{session, tabs};
 
@@ -24,6 +24,10 @@ impl App {
     /// need a patch you never installed — including a version that was
     /// superseded years ago, which is exactly why the repo keeps them.
     pub(super) fn watch_replay(&mut self, p: std::path::PathBuf) -> iced::Task<Message> {
+        self.verify_roms_then(RomAction::WatchReplay(p))
+    }
+
+    pub(super) fn open_verified_replay(&mut self, p: std::path::PathBuf) -> iced::Task<Message> {
         if let Some(key) = self.replay_missing_patch(&p) {
             log::info!("replay {} needs {} {}, fetching", p.display(), key.0, key.1);
             self.replay_controller.defer(p);

@@ -82,7 +82,7 @@ fn catalog(saves: &[(rom::GameRef, &str)], patch_games: &[rom::GameRef]) -> Cata
     let catalog = Catalog::new();
     catalog
         .roms
-        .rescan(|| Some([(&GAME, b"rom".to_vec()), (&OTHER_VARIANT, b"rom".to_vec())].into()));
+        .rescan(|| Some(rom::Library::with_games([(&GAME, b"rom".to_vec()), (&OTHER_VARIANT, b"rom".to_vec())])));
     rescan_saves(&catalog, saves);
     let version = patch::Version {
         path: "/patches/p.tangopatch".into(),
@@ -232,7 +232,7 @@ fn a_persisted_selection_restores_once_scanned() {
     let catalog = Catalog::new();
     catalog
         .roms
-        .rescan(|| Some([(red_joker, b"rom".to_vec()), (black_ace, b"rom".to_vec())].into()));
+        .rescan(|| Some(rom::Library::with_games([(red_joker, b"rom".to_vec()), (black_ace, b"rom".to_vec())])));
     rescan_saves(
         &catalog,
         &[
@@ -314,13 +314,11 @@ fn region_switch_keeps_sf3_save_and_edition() {
     ];
     let catalog = Catalog::new();
     catalog.roms.rescan(|| {
-        Some(
-            releases.iter().map(|&(family, edition, code, rev)| {
-                let game = game::find_by_family_and_variant(family, edition).unwrap();
-                assert_eq!(game.rom_code_and_revision(), (code, rev));
-                (game, code.to_vec())
-            }).collect(),
-        )
+        Some(rom::Library::with_games(releases.iter().map(|&(family, edition, code, rev)| {
+            let game = game::find_by_family_and_variant(family, edition).unwrap();
+            assert_eq!(game.rom_code_and_revision(), (code, rev));
+            (game, code.to_vec())
+        })))
     });
 
     let mut config = Config::with_data_path("/library".into());
@@ -380,7 +378,7 @@ fn region_switch_with_missing_counterpart_uses_the_installed_rom() {
     let us_red = game::find_by_family_and_variant("sf3", 0).unwrap();
     let jp_black = game::find_by_family_and_variant("rnr3", 1).unwrap();
     let catalog = Catalog::new();
-    catalog.roms.rescan(|| Some([(us_red, vec![]), (jp_black, vec![])].into()));
+    catalog.roms.rescan(|| Some(rom::Library::with_games([(us_red, vec![]), (jp_black, vec![])])));
     rescan_saves(&catalog, &[(us_red, "/saves/red.sav"), (jp_black, "/saves/black.sav")]);
     let config = Config::with_data_path("/".into());
     let mut selection = Selection::default();
@@ -398,7 +396,7 @@ fn committed_snapshot_takes_precedence_and_validation_is_headless() {
     let path = PathBuf::from("/save.sav");
     files.write(&path, &[1, 1]).unwrap();
     let roms = rom::Scanner::new();
-    roms.rescan(|| Some([(&GAME, b"rom".to_vec())].into()));
+    roms.rescan(|| Some(rom::Library::with_games([(&GAME, b"rom".to_vec())])));
     let catalog = patch::Scanner::new();
     let resolver = Resolver {
         storage: &files,
@@ -450,7 +448,7 @@ fn broken_selection_fails_before_launch_and_missing_patch_never_falls_back() {
         resolver.resolve(&selection, Some(&[1, 1])),
         Err(Error::Rom(rom::LoadError::MissingRom { .. }))
     ));
-    roms.rescan(|| Some([(&GAME, b"rom".to_vec())].into()));
+    roms.rescan(|| Some(rom::Library::with_games([(&GAME, b"rom".to_vec())])));
     selection.patch = Some("missing".into());
     selection.patch_version = Some(semver::Version::new(1, 0, 0));
     assert!(matches!(

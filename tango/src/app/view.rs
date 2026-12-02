@@ -35,28 +35,9 @@ impl App {
         let now = iced::time::Instant::now();
         let enter = self.screen_enter.progress(now);
 
-        // First-run gate: no main UI until the user picks a nickname.
-        // Sits on the same cyberworld backdrop as the main shell so
-        // the first thing a new user sees is already the PET screen.
-        if self.config.shows_first_launch() {
-            // Only Star Force 3 ROMs (US or JP) count toward the ROM
-            // step: a Battle Network ROM alone can't get a new player
-            // past it. Variant 0 is Red Joker, 1 Black Ace, in both
-            // families.
-            let roms = {
-                let roms = self.scanners.roms.read();
-                let has = |variant: u8| {
-                    roms.keys()
-                        .any(|g| matches!(g.family.id, "sf3" | "rnr3") && g.variant == variant)
-                };
-                let [sf1, sf2] = crate::library::rom::older_star_force_found();
-                tabs::welcome::RomChecklist {
-                    black_ace: has(1),
-                    red_joker: has(0),
-                    sf1,
-                    sf2,
-                }
-            };
+        if self.shows_welcome() {
+            let roms_path = self.config.roms_path();
+            let roms = self.scanners.roms.read().sf3_checklist(&roms_path);
             let saves = {
                 let saves = self.scanners.saves.read();
                 let count = |variant: u8| {
@@ -71,31 +52,15 @@ impl App {
                     red_joker: count(0),
                 }
             };
-            // SF3 ROMs found only as unclean dumps, by file name.
-            let unclean_roms: Vec<String> = {
-                let roms = self.scanners.roms.read();
-                let mut files: Vec<String> = roms
-                    .keys()
-                    .filter(|g| matches!(g.family.id, "sf3" | "rnr3"))
-                    .filter_map(|&g| crate::library::rom::unclean_rom(g))
-                    .map(|p| {
-                        p.file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_else(|| p.display().to_string())
-                    })
-                    .collect();
-                files.sort();
-                files
-            };
             let welcome = tabs::welcome::view(
                 lang,
                 &self.welcome,
                 roms,
-                unclean_roms,
-                &self.config.roms_path(),
+                !self.config.shows_first_launch(),
+                &roms_path,
                 saves,
                 &self.config.saves_path(),
-                self.is_rescanning(),
+                self.is_rescanning() || !self.rom_actions.is_empty(),
                 self.config.ui_scale,
             )
             .map(Message::Welcome);

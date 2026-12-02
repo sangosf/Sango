@@ -6257,7 +6257,6 @@ name = "tango-library"
 version = "0.1.0"
 dependencies = [
  "bps",
- "crc32fast",
  "fluent-templates",
  "futures",
  "log",
@@ -6267,6 +6266,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sha1",
  "tango-gamesupport",
  "tango-gamesupport-common-dataview",
  "tango-gamesupport-sf3",

@@ -29,6 +29,7 @@ mod spectate;
 mod view;
 
 pub use message::{Message, RescanFollowup, Tab};
+use message::RomAction;
 
 pub struct App {
     config: config::Config,
@@ -75,6 +76,8 @@ pub struct App {
     /// A sango://play/<link code> link's search, waiting for the library
     /// scan (the code is already in the Play tab's field).
     pending_play_link: bool,
+    startup_watch_link: Option<String>,
+    rom_actions: Vec<RomAction>,
     welcome: tabs::welcome::State,
     netplay: netplay::State,
 
@@ -290,6 +293,8 @@ impl App {
             live_follow: None,
             spectate_portraits_loading: false,
             pending_play_link: init_play_link.is_some(),
+            startup_watch_link: init_spectate_code,
+            rom_actions: Vec::new(),
             scanners,
             audio_binder,
             _audio_backend: audio_backend,
@@ -318,14 +323,8 @@ impl App {
             lobby_exit_snapshot: None,
             exit_pending: false,
         };
-        app.refresh_loaded();
         let scan = app.boot_scan();
-        // Started by a clicked sango:// link: watch that match.
-        let watch = match init_spectate_code {
-            Some(code) => app.start_watch(code, String::new()),
-            None => iced::Task::none(),
-        };
-        (app, iced::Task::batch([scan, watch]))
+        (app, scan)
     }
 
     /// Queue `self.config` for persistence on the background writer —
@@ -337,6 +336,14 @@ impl App {
 }
 
 impl App {
+    fn sf3_roms_ready(&self) -> bool {
+        self.library_scanned && self.scanners.roms.read().sf3_complete(&self.config.roms_path())
+    }
+
+    fn shows_welcome(&self) -> bool {
+        self.config.shows_first_launch() || !self.sf3_roms_ready()
+    }
+
     pub fn title(&self) -> String {
         t!(&self.config.language, "window-title")
     }
@@ -345,7 +352,7 @@ impl App {
     /// across an `update` dispatch means the screen was swapped
     /// wholesale — the trigger for [`App::screen_enter`].
     fn screen_key(&self) -> ScreenKey {
-        if self.config.shows_first_launch() {
+        if self.shows_welcome() {
             ScreenKey::Welcome
         } else if self.session.is_active() {
             ScreenKey::Session
@@ -390,12 +397,12 @@ impl App {
         ];
         // Spectating: a joining watch opens its session, and a new live
         // session catches up to the live edge, off this tick.
-        if self.live_tick_wanted() {
+        if !self.shows_welcome() && self.live_tick_wanted() {
             subs.push(iced::time::every(std::time::Duration::from_millis(250)).map(|_| Message::LiveTick));
         }
         // The Spectate tab's public list keeps itself fresh while shown
         // (its boxes' HP and Noise come about once a second).
-        if self.tab == Tab::Spectate && !self.session.is_active() {
+        if !self.shows_welcome() && self.tab == Tab::Spectate && !self.session.is_active() {
             subs.push(
                 iced::time::every(std::time::Duration::from_secs(2))
                     .map(|_| Message::Spectate(tabs::spectate::Message::Refresh)),

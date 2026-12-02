@@ -1,7 +1,7 @@
 //! Play tab actions and selection persistence.
 
 use super::desktop::{copy_html_to_clipboard, copy_image_to_clipboard, open_path, reveal_path};
-use super::{App, Message, RescanFollowup};
+use super::{App, Message, RescanFollowup, RomAction};
 use crate::library::save;
 use crate::tabs::play::loadout_strip;
 use crate::{netplay, session, tabs};
@@ -38,7 +38,7 @@ impl App {
             return iced::Task::none();
         }
         log::info!("play link: searching");
-        self.update_play(tabs::play::Message::SearchPressed)
+        self.verify_roms_then(RomAction::Dispatch(Box::new(Message::Play(tabs::play::Message::SearchPressed))))
     }
 
     /// Apply a loadout-strip message to the shared
@@ -222,38 +222,8 @@ impl App {
                 copy_image_to_clipboard(img);
                 iced::Task::none()
             }
-            E::StartSinglePlayer => {
-                if self.loaded.is_none() {
-                    return iced::Task::none();
-                }
-                match session::spawn_singleplayer(&self.scanners, &self.config, &self.audio_binder, &self.loadout) {
-                    Ok(launch) => self.session.install(launch, &self.audio_binder, &self.config),
-                    Err(e) => {
-                        log::error!("singleplayer start failed: {e:#}");
-                    }
-                }
-                iced::Task::none()
-            }
-            E::StartTraining => {
-                // Snapshot staged edits at the UI boundary. Launch preparation
-                // uses the selected identity, independent of preview assets.
-                let Some(loaded) = self.loaded.as_ref() else {
-                    return iced::Task::none();
-                };
-                match session::spawn_training(
-                    &self.scanners,
-                    &self.config,
-                    &self.audio_binder,
-                    &self.loadout,
-                    &loaded.snapshot_sram(),
-                ) {
-                    Ok(launch) => self.session.install(launch, &self.audio_binder, &self.config),
-                    Err(e) => {
-                        log::error!("training start failed: {e:#}");
-                    }
-                }
-                iced::Task::none()
-            }
+            E::StartSinglePlayer => self.verify_roms_then(RomAction::SinglePlayer),
+            E::StartTraining => self.verify_roms_then(RomAction::Training),
             E::SaveDuplicate { new_stem } => {
                 if let Some(src) = self.loadout.save().map(std::path::Path::to_path_buf) {
                     match save::duplicate(crate::library::storage(), &src, &new_stem) {
@@ -436,6 +406,28 @@ impl App {
     /// startup scan has filled them. Only the family half is restorable
     /// without a scan (see [`App::new`]); the game, its save and that
     /// save's patch overlay each have to still exist to come back.
+    pub(super) fn launch_verified_solo(&mut self, training: bool) -> iced::Task<Message> {
+        let Some(loaded) = self.loaded.as_ref().filter(|_| !self.session.is_active()) else {
+            return iced::Task::none();
+        };
+        let launcher = if training {
+            session::spawn_training(
+                &self.scanners,
+                &self.config,
+                &self.audio_binder,
+                &self.loadout,
+                &loaded.snapshot_sram(),
+            )
+        } else {
+            session::spawn_singleplayer(&self.scanners, &self.config, &self.audio_binder, &self.loadout)
+        };
+        match launcher {
+            Ok(launch) => self.session.install(launch, &self.audio_binder, &self.config),
+            Err(e) => log::error!("solo session start failed: {e:#}"),
+        }
+        iced::Task::none()
+    }
+
     pub(super) fn restore_selection(&mut self) {
         self.loadout.restore(&self.config, &self.scanners);
     }

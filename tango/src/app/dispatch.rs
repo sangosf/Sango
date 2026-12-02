@@ -1,6 +1,6 @@
 //! Central message dispatch and screen transition bookkeeping.
 
-use super::{App, EnterScope, Message, ScreenKey, Tab, PANE_SLIDE, ROOT_SLIDE};
+use super::{App, EnterScope, Message, RomAction, ScreenKey, Tab, PANE_SLIDE, ROOT_SLIDE};
 use crate::tabs;
 
 /// Logs a window message (or a draw) that held the window for more than
@@ -73,7 +73,11 @@ impl App {
         });
         // A window that doesn't answer for a while: which message held it.
         let what = SlowWatch::start(&message);
-        let task = self.update_inner(message);
+        let task = if self.needs_rom_preflight(&message) {
+            self.verify_roms_then(RomAction::Dispatch(Box::new(message)))
+        } else {
+            self.update_inner(message)
+        };
         what.check("handling");
         let now = iced::time::Instant::now();
         let screen_after = self.screen_key();
@@ -119,7 +123,10 @@ impl App {
         task
     }
 
-    fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
+    pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
+        if self.shows_welcome() && !allowed_in_setup(&message) {
+            return iced::Task::none();
+        }
         match message {
             Message::NoOp => iced::Task::none(),
             Message::AnimTick => iced::Task::none(),
@@ -233,7 +240,7 @@ impl App {
                 self.netplay.lobby.spectators = self.spectators_from_config();
                 self.resend_settings_if_lobby()
             }
-            Message::LiveTick => self.live_tick(),
+            Message::LiveTick => self.live_tick(false),
             Message::OpenSpectateLink(code) => {
                 self.spectate.open_link(&code);
                 self.tab = Tab::Spectate;
@@ -296,7 +303,8 @@ impl App {
             }
             Message::Replays(m) => self.update_replays(m),
             Message::Settings(m) => self.update_settings(m),
-            Message::Welcome(m) => self.update_welcome(m),
+            Message::Welcome(m) if self.shows_welcome() => self.update_welcome(m),
+            Message::Welcome(_) => iced::Task::none(),
             Message::Session(m) => self.update_session(m),
             Message::Netplay(delivery) => self.update_netplay(delivery),
             Message::PvpSessionBuilt(ticket, slot) => {
@@ -306,6 +314,59 @@ impl App {
                 self.finish_pvp_handoff(ticket, result)
             }
             Message::Rescanned(followup) => self.finish_rescan(followup),
+            Message::RomCheckFinished(root, ready) => self.finish_rom_check(root, ready),
         }
+    }
+
+    fn needs_rom_preflight(&self, message: &Message) -> bool {
+        use tabs::play::{loadout_strip::Message as L, Message as P};
+        use tabs::replays::{ExportMessage as E, Message as R};
+        use tabs::welcome::{Message as W, Page};
+        if self.shows_welcome() {
+            return self.config.shows_first_launch()
+                && self.sf3_roms_ready()
+                && self.rom_actions.is_empty()
+                && !self.is_rescanning()
+                && matches!(
+                    (self.welcome.page, message),
+                    (Page::Roms, Message::Welcome(W::Next))
+                        | (Page::Nickname, Message::Welcome(W::Continue)),
+                );
+        }
+        matches!(
+            message,
+            Message::Play(
+                P::SearchPressed | P::Ready
+                | P::Loadout(L::FamilySelected(_) | L::VersionSelected(_) | L::SaveSelected(_)
+                    | L::DataFileSelected(_) | L::PatchSelected(_) | L::ModsChanged(_) | L::SangoPatchPicked(_))
+            )
+                | Message::Replays(R::Selected(_) | R::BuildSelected(_)
+                    | R::Export(E::PanelOpen(_) | E::Start { .. } | E::StartClip { .. }))
+        )
+    }
+}
+
+fn allowed_in_setup(message: &Message) -> bool {
+    matches!(
+        message,
+        Message::NoOp | Message::AnimTick | Message::Welcome(_) | Message::Rescanned(_)
+            | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
+            | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hard_gate_blocks_tabs_and_deep_links_but_allows_rom_repair() {
+        assert!(!allowed_in_setup(&Message::TabSelected(Tab::Settings)));
+        assert!(!allowed_in_setup(&Message::TabSelected(Tab::Patches)));
+        assert!(!allowed_in_setup(&Message::TabSelected(Tab::Replays)));
+        assert!(!allowed_in_setup(&Message::OpenPlayLink("test".to_owned())));
+        assert!(!allowed_in_setup(&Message::OpenSpectateLink("test".to_owned())));
+        assert!(allowed_in_setup(&Message::Welcome(tabs::welcome::Message::RescanRoms)));
+        assert!(allowed_in_setup(&Message::Welcome(tabs::welcome::Message::OpenRomsFolder)));
     }
 }

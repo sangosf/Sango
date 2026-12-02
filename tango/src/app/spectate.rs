@@ -2,7 +2,7 @@
 //! joining one (by the list or a link/code), which ends in the replay
 //! player following the match as it is played.
 
-use super::{App, Message};
+use super::{App, Message, RomAction};
 use crate::{session, tabs};
 use std::sync::{Arc, Mutex};
 
@@ -216,6 +216,13 @@ impl App {
     /// session opens once the match's start data and first ticks are in
     /// ([`Self::live_tick`]).
     pub(super) fn start_watch(&mut self, code: String, password: String) -> iced::Task<Message> {
+        self.verify_roms_then(RomAction::JoinSpectate { code, password })
+    }
+
+    pub(super) fn join_verified_watch(&mut self, code: String, password: String) -> iced::Task<Message> {
+        if self.session.is_active() || self.pending_watch.is_some() {
+            return iced::Task::none();
+        }
         let feed = Arc::new(LiveFeed {
             header: Mutex::new(None),
             inputs: Arc::new(tango_match::ReplayInputs::growing(Vec::new())),
@@ -249,7 +256,7 @@ impl App {
         self.pending_watch.is_some() || self.session.live.is_some()
     }
 
-    pub(super) fn live_tick(&mut self) -> iced::Task<Message> {
+    pub(super) fn live_tick(&mut self, verified: bool) -> iced::Task<Message> {
         if let Some(pending) = self.pending_watch.as_ref() {
             use tango_spectate::watch::WatchState;
             if pending.status.state() == WatchState::Failed {
@@ -260,6 +267,12 @@ impl App {
             }
             let header = pending.feed.header.lock().unwrap().clone();
             if let Some(header) = header.filter(|_| !pending.feed.inputs.is_empty()) {
+                if !verified {
+                    if self.rom_actions.iter().any(|action| matches!(action, RomAction::OpenLivePlayback)) {
+                        return iced::Task::none();
+                    }
+                    return self.verify_roms_then(RomAction::OpenLivePlayback);
+                }
                 let PendingWatch { watch, code, status, feed } = self.pending_watch.take().unwrap();
                 let hiding = std::sync::Arc::new(tango_match::spectator::Hiding::new(shown_of(status.joined().as_ref())));
                 hiding.set_hidden_noise(self.config.spectate_hidden_noise());

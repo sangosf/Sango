@@ -479,30 +479,6 @@ impl State {
 
         let mut col = column![].width(Fill).height(Fill);
         col = col.push(inner);
-        // The picked game's ROM isn't a clean dump: Sango plays it, but
-        // says so above the bottom band (an opponent's copy may differ).
-        if let Some(path) = loadout.game().and_then(rom::unclean_rom) {
-            let file = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.display().to_string());
-            let warn = |theme: &iced::Theme| iced::widget::text::Style {
-                color: Some(theme.palette().warning),
-            };
-            col = col.push(
-                container(
-                    row![
-                        Icon::TriangleAlert.widget().size(TEXT_CAPTION).style(warn),
-                        text(t!(lang, "play-rom-unclean", file = file))
-                            .size(TEXT_CAPTION)
-                            .style(warn),
-                    ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                )
-                .padding([4.0, style::PANE_GAP]),
-            );
-        }
         // While a netplay attempt is in flight (Connecting /
         // Negotiating / Lobby, sticky Failed, handoff) the lobby IS
         // the bottom band — it carries the versus cards, match

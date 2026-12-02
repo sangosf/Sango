@@ -1,10 +1,75 @@
 //! Library scans and reconstruction of the selected save.
 
-use super::{App, Message, RescanFollowup, Tab};
+use super::{App, Message, RescanFollowup, RomAction, Tab};
 use crate::library::{rom, Catalog};
 use crate::selection;
 
 impl App {
+    /// Check all four source files once, off the UI thread, before the
+    /// queued actions open ROMs. If a source changed, rescan the folder
+    /// so a different clean copy can take its place and setup can show
+    /// the current diagnostics.
+    pub(super) fn verify_roms_then(&mut self, action: RomAction) -> iced::Task<Message> {
+        if !self.sf3_roms_ready() {
+            return iced::Task::none();
+        }
+        let start = self.rom_actions.is_empty();
+        self.rom_actions.push(action);
+        if !start {
+            return iced::Task::none();
+        }
+
+        let root = self.config.roms_path();
+        let scanners = self.scanners.clone();
+        let sources = scanners.roms.read().sf3_sources();
+        iced::Task::perform(
+            async move {
+                let storage = crate::library::storage();
+                if tokio::task::spawn_blocking(move || rom::verify_sf3_sources(storage, &sources))
+                    .await
+                    .unwrap_or(false)
+                {
+                    return (root, true);
+                }
+                let listing = storage.list(&rom::scan_roots(&root)).await;
+                let scan_root = root.clone();
+                let ready = tokio::task::spawn_blocking(move || {
+                    scanners.rescan_roms(storage, &listing, true);
+                    scanners.roms.read().sf3_complete(&scan_root)
+                })
+                .await
+                .unwrap_or(false);
+                (root, ready)
+            },
+            |(root, ready)| Message::RomCheckFinished(root, ready),
+        )
+    }
+
+    pub(super) fn finish_rom_check(&mut self, root: std::path::PathBuf, ready: bool) -> iced::Task<Message> {
+        let actions = std::mem::take(&mut self.rom_actions);
+        if root != self.config.roms_path() {
+            return iced::Task::none();
+        }
+        let current_ready = self.sf3_roms_ready();
+        if !ready || !current_ready {
+            if !ready && current_ready {
+                self.library_scanned = false;
+            }
+            self.stop_pending_rom_activity();
+            return iced::Task::none();
+        }
+        iced::Task::batch(actions.into_iter().map(|action| match action {
+            RomAction::Dispatch(message) => self.update_inner(*message),
+            _ if self.shows_welcome() => iced::Task::none(),
+            RomAction::SinglePlayer => self.launch_verified_solo(false),
+            RomAction::Training => self.launch_verified_solo(true),
+            RomAction::StartMatch => self.start_verified_pvp_handoff(),
+            RomAction::WatchReplay(path) => self.open_verified_replay(path),
+            RomAction::JoinSpectate { code, password } => self.join_verified_watch(code, password),
+            RomAction::OpenLivePlayback => self.live_tick(true),
+        }))
+    }
+
     /// The startup scan, in two stages: first everything the play tab
     /// is built from, then the replay index. They're separate because
     /// they're waited on separately — the play tab has no reason to sit
@@ -86,9 +151,14 @@ impl App {
                     log::warn!("mod list fetch failed: {e}");
                 }
                 let listings = Catalog::list(crate::library::storage(), &config).await;
-                let _ =
-                    tokio::task::spawn_blocking(move || scanners.rescan(crate::library::storage(), &config, &listings))
-                        .await;
+                let _ = tokio::task::spawn_blocking(move || {
+                    let storage = crate::library::storage();
+                    if followup == RescanFollowup::Welcome {
+                        scanners.rescan_roms(storage, &listings.roms, true);
+                    }
+                    scanners.rescan(storage, &config, &listings);
+                })
+                .await;
             },
             move |()| Message::Rescanned(followup),
         )
@@ -127,6 +197,9 @@ impl App {
     /// ROM/assets need a fresh parse (BPS + asset parsing + icon
     /// decode), which is why we don't call it from view().
     pub(super) fn refresh_loaded(&mut self) {
+        if self.shows_welcome() {
+            return;
+        }
         // A region or mod can change the ROM data while the same save is
         // open. Rebuild the assets and carry over the live editor session.
         let keep_session = self.loaded.as_ref().is_some_and(|previous| {
@@ -218,7 +291,7 @@ impl App {
 
     pub(super) fn finish_rescan(&mut self, followup: RescanFollowup) -> iced::Task<Message> {
         self.rescans_in_flight = self.rescans_in_flight.saturating_sub(1);
-        let task = match followup {
+        match followup {
             RescanFollowup::Boot => {
                 self.library_scanned = true;
                 log::info!(
@@ -227,13 +300,20 @@ impl App {
                     self.scanners.saves.read().values().map(|v| v.len()).sum::<usize>(),
                     self.scanners.patches.read().installed.len(),
                 );
-                self.restore_selection();
-                self.refresh_loaded();
-                // Sango was started by a play link: search now.
-                self.start_pending_play_link()
             }
+            RescanFollowup::DataFolder | RescanFollowup::Welcome => self.library_scanned = true,
+            RescanFollowup::BootReplays => self.replays_scanned = true,
+            _ => {}
+        }
+        if self.shows_welcome() {
+            if !self.sf3_roms_ready() {
+                self.stop_pending_rom_activity();
+            }
+            return iced::Task::none();
+        }
+        let task = match followup {
+            RescanFollowup::Boot | RescanFollowup::Welcome | RescanFollowup::DataFolder => self.resume_after_setup(),
             RescanFollowup::BootReplays => {
-                self.replays_scanned = true;
                 log::info!("initial scan: {} replay(s)", self.scanners.replays.read().len());
                 self.refresh_replay_stats().map(Message::Replays)
             }
@@ -290,6 +370,28 @@ impl App {
             iced::Task::batch([task, fetch])
         } else {
             task
+        }
+    }
+
+    pub(super) fn resume_after_setup(&mut self) -> iced::Task<Message> {
+        if self.shows_welcome() {
+            return iced::Task::none();
+        }
+        if self.loaded.is_none() {
+            self.restore_selection();
+        }
+        self.refresh_loaded();
+        let link = self.startup_watch_link.take();
+        let watch = link.map_or_else(iced::Task::none, |code| self.start_watch(code, String::new()));
+        iced::Task::batch([watch, self.start_pending_play_link()])
+    }
+
+    fn stop_pending_rom_activity(&mut self) {
+        if self.pending_watch.take().is_some() {
+            self.spectate.watch_failed(crate::i18n::t!(&self.config.language, "welcome-sf3-retail-required"));
+        }
+        if self.lobby_on_screen() {
+            self.netplay.disconnect();
         }
     }
 }

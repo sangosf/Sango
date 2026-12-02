@@ -22,7 +22,7 @@ impl Fixture {
             game::find_by_rom_info(b"CRBE", 0).unwrap(),
         ];
         let roms = rom::Scanner::new();
-        roms.rescan(|| Some([(games[0], b"rom".to_vec()), (games[1], b"rom".to_vec())].into()));
+        roms.rescan(|| Some(rom::Library::with_games([(games[0], b"rom".to_vec()), (games[1], b"rom".to_vec())])));
         let side = |game: rom::GameRef| {
             Some(tango_replay::metadata::Side {
                 game_info: Some(tango_replay::metadata::GameInfo {
@@ -141,7 +141,7 @@ fn reports_the_seat_with_a_missing_rom() {
     let fixture = Fixture::new();
     fixture
         .roms
-        .rescan(|| Some([(fixture.games[0], b"rom".to_vec())].into()));
+        .rescan(|| Some(rom::Library::with_games([(fixture.games[0], b"rom".to_vec())])));
     assert!(matches!(
         fixture.resolve(),
         Err(ResolveError::Rom {
