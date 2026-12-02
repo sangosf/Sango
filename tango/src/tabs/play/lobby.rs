@@ -6,7 +6,7 @@
 //! what's happening (status / verdict, with the connection detail
 //! tucked under it), what the terms are (the match settings cluster),
 //! and the Ready CTA at the far right, where the idle strip parks its
-//! Fight button. One home per kind of information.
+//! Search button.
 //!
 //! Everything renders off [`Lobby`], the per-frame bundle the Play
 //! tab assembles in [`super::State::view`], and [`Status`], the one
@@ -146,7 +146,7 @@ impl<'a> Lobby<'a> {
     /// left — the exit sits by the exit door, well away from the
     /// commit button — then the status stack (verdict line +
     /// connection detail), the match settings cluster, and the Ready
-    /// CTA at the far right, where the idle strip parks its Fight
+    /// CTA at the far right, where the idle strip parks its Search
     /// button. On failure the bar powers down: the settings and Ready
     /// disappear entirely (a dead lobby has nothing left to set or
     /// commit — Leave is the only move), and the pane picks up a
@@ -818,12 +818,8 @@ fn gated<T>(inert: bool, live: fn(T) -> Message) -> fn(T) -> Message {
 
 /// Compact "you / opponent" card — a 2-line waiting placeholder that
 /// grows to 3 lines once that side's settings land. `ready` lights the
-/// dot and tints the nickname when that side has committed. A green
-/// eye rides the nickname row while that side is revealing their
-/// setup — the same indicator on both cards, so your own card (which
-/// gains it when you tick Reveal setup) teaches what the opponent's
-/// means; `reveal_tip` is the side-appropriate sentence for its
-/// tooltip.
+/// dot and tints the nickname when that side has committed. Settings
+/// indicators sit beside the nickname in the same order on both cards.
 fn side_card(
     lang: &LanguageIdentifier,
     label: String,
@@ -856,25 +852,27 @@ fn side_card(
     } else {
         |_theme: &iced::Theme| iced::widget::text::Style { color: None }
     };
-    // The reveal eye rides the nickname row at heading size, success
-    // tinted — a green open eye reads as "you can see this". The
-    // title-size nickname dominates the row's height, so the eye
-    // appearing still moves nothing.
+    // The title-sized nickname keeps the row height stable.
     let mut name_row = row![text(settings.nickname.clone()).size(TEXT_TITLE).style(nickname_style)]
         .spacing(8)
         .align_y(Alignment::Center);
+    let indicator = |icon: Icon, style: fn(&iced::Theme) -> iced::widget::text::Style, tip: String| {
+        iced::widget::tooltip(
+            icon.widget().size(TEXT_HEADING).style(style),
+            widgets::tooltip_bubble(tip),
+            iced::widget::tooltip::Position::Top,
+        )
+        .gap(4)
+    };
+    if settings.spectators.hidden {
+        name_row = name_row.push(indicator(
+            Icon::ScreenShareOff,
+            widgets::danger_text_style,
+            t!(lang, "session-spectate-unlisted"),
+        ));
+    }
     if !settings.blind_setup {
-        name_row = name_row.push(
-            iced::widget::tooltip(
-                Icon::Eye
-                    .widget()
-                    .size(TEXT_HEADING)
-                    .style(widgets::success_text_style),
-                widgets::tooltip_bubble(reveal_tip),
-                iced::widget::tooltip::Position::Top,
-            )
-            .gap(4),
-        );
+        name_row = name_row.push(indicator(Icon::Eye, widgets::success_text_style, reveal_tip));
     }
     container(
         row![

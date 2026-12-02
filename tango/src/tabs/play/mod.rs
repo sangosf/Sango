@@ -535,10 +535,9 @@ impl State {
             // loadout so the "You" slot fills in immediately —
             // pre-Lobby phases haven't populated `lobby.local` yet,
             // but everything it needs is already on hand locally.
-            // Same builder the netplay loop uses to ship settings on
-            // the wire, so the visible info during the handshake
-            // exactly matches what gets sent.
-            let local_fallback = loadout_strip::local_settings(loadout, config, band.lobby);
+            // Use the same lobby state as the cards, including the exit
+            // snapshot, so the indicators stay stable through the swap.
+            let local_fallback = loadout_strip::local_settings(loadout, config, band_lobby);
             lobby::Lobby {
                 lang,
                 state: band_lobby,
@@ -762,7 +761,7 @@ impl State {
         let can_submit = patch_ready && blocking.is_empty() && self.search_link_ident().is_some();
         let search_button: Element<'a, Message> = {
             let label = row![
-                Icon::Search.widget().size(BOTTOM_SIZE),
+                Icon::UserSearch.widget().size(BOTTOM_SIZE),
                 text(t!(lang, "play-search")).size(BOTTOM_SIZE),
             ]
             .spacing(8)
@@ -849,6 +848,59 @@ mod tests {
             Some(Effect::Connect(LinkIdent::Direct(DirectRole::Connect { addr }))) if addr == "[::1]:1234"
         ));
         assert!(search("/host nope").is_none());
+    }
+
+    #[test]
+    fn leaving_a_search_preserves_lobby_indicators() {
+        use crate::netplay::{LobbyState, Phase, ReadyView};
+        use iced::advanced::widget::{tree::Tag, Tree};
+        use iced::widget::tooltip;
+
+        fn count_tooltips(tree: &Tree, tooltip_tag: Tag) -> usize {
+            let children = tree.children.iter().map(|child| count_tooltips(child, tooltip_tag));
+            usize::from(tree.tag == tooltip_tag) + children.sum::<usize>()
+        }
+
+        let tooltip: Element<'_, Message> = tooltip(text(""), text(""), tooltip::Position::Top).into();
+        let tooltip_tag = tooltip.as_widget().tag();
+        let state = State::default();
+        let lang = "en-US".parse().unwrap();
+        let catalog = Catalog::default();
+        let loadout = Selection::default();
+        let config = config::Config::default();
+        let downloads = crate::library::patch::Downloads::default();
+        let searching = Phase::Connecting {
+            ident: LinkIdent::Matchmaking("sango".into()),
+            waiting_for_opponent: true,
+        };
+        let ready = ReadyView::default();
+        let reset_lobby = LobbyState::default();
+        let count = |blind_setup, hidden, leaving: bool| {
+            let mut swap = crate::ui::anim::Transition::swap(true);
+            let mut lobby = LobbyState {
+                blind_setup,
+                ..LobbyState::default()
+            };
+            lobby.spectators.hidden = hidden;
+            let snapshot = (searching.clone(), lobby, ready);
+            swap.set(!leaving, iced::time::Instant::now());
+            let band = LobbyBandCtx {
+                phase: if leaving { &Phase::Idle } else { &searching },
+                lobby: if leaving { &reset_lobby } else { &snapshot.1 },
+                ready,
+                handoff_pending: false,
+                swap: &swap,
+                exit_snapshot: leaving.then_some(&snapshot),
+            };
+            let view = state.view(&lang, &catalog, &loadout, None, false, &config, &downloads, true, band);
+            count_tooltips(&Tree::new(view.as_widget()), tooltip_tag)
+        };
+        let baseline = count(true, false, false);
+        let cases = [(true, false, 0), (true, true, 1), (false, false, 1), (false, true, 2)];
+        for (blind_setup, hidden, expected) in cases {
+            assert_eq!(count(blind_setup, hidden, false), baseline + expected);
+            assert_eq!(count(blind_setup, hidden, true), baseline + expected);
+        }
     }
 }
 
