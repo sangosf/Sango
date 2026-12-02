@@ -20,6 +20,7 @@ use crate::library::Catalog;
 use crate::netplay::{self, Phase};
 use crate::session::pvp::suggest_frame_delay;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING, TEXT_TITLE};
+use crate::ui::theme::player_color;
 use crate::ui::widgets;
 use iced::widget::{button, container, text};
 use iced::{Alignment, Element, Fill, Length};
@@ -452,29 +453,32 @@ impl<'a> Lobby<'a> {
         )
     }
 
-    /// Matchup pane ([`widgets::matchup_pane`]): the you / opponent
-    /// side cards. On failure the matchup powers down — both ready
+    /// The You and Opponent matchup cards. On failure both ready
     /// lights go dark, since the lobby those flags belonged to is
     /// gone — but the opponent card keeps their info ("who just
     /// left" is exactly what you want to read off a dead lobby;
     /// netplay deliberately doesn't wipe it).
     fn matchup_pane(&self, failed: bool) -> Element<'a, Message> {
         let lang = self.lang;
-        widgets::matchup_pane(
+        let local = self.state.local.as_ref().unwrap_or(&self.local_fallback);
+        let remote = self.state.remote.as_ref();
+        let colors = [local.firmware_color, remote.and_then(|settings| settings.firmware_color)];
+        widgets::matchup_pane_with_tints(
             side_card(
                 lang,
                 t!(lang, "play-you"),
                 t!(lang, "lobby-reveal-self-on"),
-                Some(self.state.local.as_ref().unwrap_or(&self.local_fallback)),
+                Some(local),
                 self.ready.local_ready && !failed,
             ),
             side_card(
                 lang,
                 t!(lang, "play-opponent"),
                 t!(lang, "lobby-reveal-peer-on"),
-                self.state.remote.as_ref(),
+                remote,
                 self.ready.remote_ready && !failed,
             ),
+            move |theme| colors.map(|index| player_color(theme, index)),
         )
     }
 

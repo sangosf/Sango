@@ -8,6 +8,7 @@
 
 use super::super::*;
 use super::{Message, PvpSession};
+use crate::ui::theme::player_color;
 // Explicit so these win over iced's prelude `column!`/`row!` macros (see mod.rs).
 use sweeten::widget::{column, row};
 
@@ -506,35 +507,21 @@ fn fmt_ping(ping_ms: u128) -> String {
     format!("{ping_ms:3} ms")
 }
 
-/// Persistent player/seat legend above the charts. Red and blue describe field
-/// halves everywhere except games that color players by seat; those keep the
-/// game-native P1/P2 color assignment while You/Opponent follows the local seat.
+/// Persistent player legend. The arrows and colors follow each player across seats.
 fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Element<'a, Message> {
-    let side = |accent: Color, seat: &'static str, name: String| -> Element<'a, Message> {
-        let dot = container(
-            iced::widget::Space::new()
-                .width(Length::Fixed(8.0))
-                .height(Length::Fixed(8.0)),
-        )
-        .style(move |_: &iced::Theme| iced::widget::container::Style {
-            background: Some(iced::Background::Color(accent)),
-            border: iced::Border {
-                radius: 999.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        });
+    let side = |seat: &'static str, name: String, color_index: Option<u8>| -> Element<'a, Message> {
         // Never wrapped: the lanes beside give way (their charts shrink)
         // rather than the legend folding onto two lines.
         row![
-            dot,
             text(seat)
                 .size(TEXT_CAPTION)
                 .font(iced::Font::MONOSPACE)
                 .wrapping(iced::advanced::text::Wrapping::None),
             text(name)
                 .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style)
+                .style(move |theme: &Theme| iced::widget::text::Style {
+                    color: Some(player_color(theme, color_index)),
+                })
                 .wrapping(iced::advanced::text::Wrapping::None),
         ]
         .spacing(4)
@@ -542,19 +529,17 @@ fn players_header<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) -> Elem
         .into()
     };
 
-    use widgets::{FIELD_BLUE, FIELD_RED};
-    let local_is_p1 = pvp.local_player_index() == 0;
-    let (you, opponent) = (t!(lang, "play-you"), t!(lang, "play-opponent"));
-    if pvp.local_game().family.players_colored_by_seat {
-        let (p1, p2) = if local_is_p1 { (you, opponent) } else { (opponent, you) };
-        row![side(FIELD_RED, "P1", p1), side(FIELD_BLUE, "P2", p2)]
+    let (local_seat, remote_seat) = if pvp.local_player_index() == 0 {
+        ("P1", "P2")
     } else {
-        let (local_seat, remote_seat) = if local_is_p1 { ("P1", "P2") } else { ("P2", "P1") };
-        row![
-            side(FIELD_RED, local_seat, you),
-            side(FIELD_BLUE, remote_seat, opponent),
-        ]
-    }
+        ("P2", "P1")
+    };
+    let [local_color, remote_color] = pvp.firmware_colors();
+    let (you, opponent) = (t!(lang, "play-you"), t!(lang, "play-opponent"));
+    row![
+        side(local_seat, format!("↓ {you}"), local_color),
+        side(remote_seat, format!("↑ {opponent}"), remote_color),
+    ]
     .spacing(12)
     .align_y(Alignment::Center)
     .into()

@@ -593,15 +593,18 @@ pub fn modal_layer<'a, M: Clone + 'a>(
     iced::widget::stack![Element::from(backdrop), Element::from(placement)].into()
 }
 
-/// The "you vs opponent" matchup pane shared by the lobby band and
-/// the replay detail: the two side cards with a wide gap so the
-/// diagonal cut + VS badge from [`vs_splitter`] paints through the
-/// middle. The splitter canvas (which also paints the red/blue half
-/// tints) is layered *under* the row, so the cards sit on top of
-/// the colored plate. Top-aligned so the left card doesn't bounce
-/// when the right one grows (the lobby's opponent card gains a line
-/// when their settings land).
+/// Matchup pane with the replay detail's standard red and blue tints.
 pub fn matchup_pane<'a, M: 'a>(left: Element<'a, M>, right: Element<'a, M>) -> Element<'a, M> {
+    matchup_pane_with_tints(left, right, |_| [FIELD_RED, FIELD_BLUE])
+}
+
+/// Top-aligned side cards with a gap for the splitter and its VS badge.
+/// The tint colors are supplied in left-to-right order.
+pub fn matchup_pane_with_tints<'a, M: 'a>(
+    left: Element<'a, M>,
+    right: Element<'a, M>,
+    tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a,
+) -> Element<'a, M> {
     let sides_row = row![left, right].spacing(56).align_y(Alignment::Start);
     container(
         iced::widget::Stack::new()
@@ -610,11 +613,29 @@ pub fn matchup_pane<'a, M: 'a>(left: Element<'a, M>, right: Element<'a, M>) -> E
                     .padding(crate::ui::style::PANE_PADDING)
                     .width(Length::Fill),
             )
-            .push_under(vs_splitter()),
+            .push_under(vs_splitter(tints)),
     )
     .width(Length::Fill)
     .style(pane)
     .into()
+}
+
+fn matchup_tint(theme: &Theme, color: iced::Color) -> iced::Color {
+    fn luminance(color: iced::Color) -> f32 {
+        let [r, g, b, _] = color.into_linear();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    // Keep the tint's luminance change from exceeding the replay tints'
+    // range. Bright swatches would otherwise wash out the card text.
+    const OPACITY: f32 = 0.35;
+    let plate_luminance = luminance(plate_color(theme));
+    let shift = |tint| (luminance(tint) - plate_luminance).abs();
+    let max_shift = OPACITY * shift(FIELD_RED).max(shift(FIELD_BLUE));
+    iced::Color {
+        a: OPACITY.min(max_shift / shift(color)),
+        ..color
+    }
 }
 
 /// Full-height "VS" splitter: paints a near-vertical band in the
@@ -628,7 +649,7 @@ pub fn matchup_pane<'a, M: 'a>(left: Element<'a, M>, right: Element<'a, M>) -> E
 /// itself to whatever the layered content needs, so the cut
 /// reaches the pane's top and bottom edges automatically. See
 /// [`matchup_pane`] for the layout pattern.
-pub fn vs_splitter<'a, M: 'a>() -> Element<'a, M> {
+fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> Element<'a, M> {
     use iced::widget::canvas::{Canvas, Frame, LineCap, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
@@ -674,9 +695,9 @@ pub fn vs_splitter<'a, M: 'a>() -> Element<'a, M> {
     /// pair a fighting-game-style diagonal stack.
     const GLYPH_DY: f32 = 3.0;
 
-    struct VsDiagonal;
+    struct VsDiagonal<Tints>(Tints);
 
-    impl<M> iced::widget::canvas::Program<M> for VsDiagonal {
+    impl<M, Tints: Fn(&Theme) -> [iced::Color; 2]> iced::widget::canvas::Program<M> for VsDiagonal<Tints> {
         type State = ();
 
         fn draw(
@@ -692,22 +713,10 @@ pub fn vs_splitter<'a, M: 'a>() -> Element<'a, M> {
             let w = bounds.width;
             let h = bounds.height;
 
-            // Player-color tints — left half red (P1), right half
-            // blue (P2), split by the diagonal cut. Outer corners
-            // are rounded to [`PANE_RADIUS`] so the painted halves
-            // match the pane plate's rounded chrome; inner edge is
-            // the straight diagonal. Alpha is moderate so the
-            // pane plate underneath still reads as the dominant
-            // surface and the side cards' text stays legible.
+            // Match the plate's rounded outer corners. A translucent tint
+            // keeps the plate and the side cards' text legible.
             const PANE_RADIUS: f32 = 4.0;
-            let red = iced::Color {
-                a: 0.35,
-                ..iced::Color::from_rgb(0.85, 0.22, 0.28)
-            };
-            let blue = iced::Color {
-                a: 0.35,
-                ..iced::Color::from_rgb(0.18, 0.40, 0.85)
-            };
+            let [left_tint, right_tint] = (self.0)(theme).map(|color| matchup_tint(theme, color));
             let left = Path::new(|p| {
                 // Start on the top edge, just right of the
                 // top-left arc; trace the top edge to the
@@ -722,7 +731,7 @@ pub fn vs_splitter<'a, M: 'a>() -> Element<'a, M> {
                 p.arc_to(Point::new(0.0, 0.0), Point::new(w, 0.0), PANE_RADIUS);
                 p.close();
             });
-            frame.fill(&left, red);
+            frame.fill(&left, left_tint);
             let right = Path::new(|p| {
                 p.move_to(Point::new(w - PANE_RADIUS, 0.0));
                 p.line_to(Point::new(cx + TILT, 0.0));
@@ -732,7 +741,7 @@ pub fn vs_splitter<'a, M: 'a>() -> Element<'a, M> {
                 p.arc_to(Point::new(w, 0.0), Point::new(0.0, 0.0), PANE_RADIUS);
                 p.close();
             });
-            frame.fill(&right, blue);
+            frame.fill(&right, right_tint);
 
             // Body-bg-colored band so the pane plate reads as
             // cut, with the page surface showing through. The
@@ -843,11 +852,9 @@ pub fn vs_splitter<'a, M: 'a>() -> Element<'a, M> {
         }
     }
 
-    Canvas::new(VsDiagonal).width(Length::Fill).height(Length::Fill).into()
+    Canvas::new(VsDiagonal(tints)).width(Length::Fill).height(Length::Fill).into()
 }
 
-/// The battlefield seat colors: this side reads red, the opponent blue —
-/// one pair everywhere a you-vs-opponent split is drawn (the PvP
-/// telemetry header's seat dots, the HP graphs and their legends).
+/// Legacy colors for replay setups, HP traces, and their legends.
 pub const FIELD_RED: iced::Color = iced::Color::from_rgb(0.85, 0.22, 0.28);
 pub const FIELD_BLUE: iced::Color = iced::Color::from_rgb(0.18, 0.40, 0.85);

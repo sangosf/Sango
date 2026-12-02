@@ -7,6 +7,7 @@ use super::*;
 use crate::session::pvp::PvpSession;
 pub use crate::session::update::pvp::Message;
 use crate::session::Message as SessionMessage;
+use crate::ui::theme::player_color;
 use tango_gamesupport::OpaqueBuildWarnings;
 // Explicit so these win over iced's prelude `column!`/`row!` macros (see mod.rs).
 use sweeten::widget::{column, row};
@@ -98,7 +99,14 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     if state.controls_anim.visible(now) {
         // The setup toggles ride the screen edges as drawer handles
         // (the replay transport's slot in the layer order).
-        game_stack = game_stack.push(setup_handles_overlay(lang, state, state.controls_anim.progress(now), [true; 2]));
+        let colors = p.firmware_colors();
+        game_stack = game_stack.push(setup_handles_overlay_with_tints(
+            lang,
+            state,
+            state.controls_anim.progress(now),
+            [true; 2],
+            move |theme, side| player_color(theme, colors[side]),
+        ));
         // Settings + tear-down, top-right; a live link routes the
         // tear-down through the disconnect confirm (whose copy
         // carries the unplug framing); once the link is already gone
@@ -523,38 +531,50 @@ fn keep_above_drawers(el: Element<'_, SessionMessage>, drawer_moving: bool) -> E
     }
 }
 
-/// PvP setup-panel handles, riding the screen edges they control:
-/// the red "my setup" handle vertically centered on the LEFT edge
-/// (the side its pane occupies), the blue opponent handle on the
-/// RIGHT. Each is drawn as a tab emerging from its edge — square
-/// against the edge, rounded on the inner corners — with a
-/// chevron that points the way the click will move the drawer
-/// (inward to open, back out to close) tinted in the side's
-/// accent. They ride the shared auto-hide, slipping out through
-/// their own edges; the opponent handle isn't rendered at all
-/// while the peer has blinded their setup.
+/// Setup-panel handles with the replay view's standard seat colors.
 pub(in crate::session::view) fn setup_handles_overlay<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
     hide_progress: f32,
     seats: [bool; 2],
 ) -> Element<'a, SessionMessage> {
+    setup_handles_overlay_with_tints(lang, state, hide_progress, seats, |_, side| {
+        [widgets::FIELD_RED, widgets::FIELD_BLUE][side]
+    })
+}
+
+/// Setup-panel handles, riding the screen edges they control.
+/// The local setup sits on the left and the opponent on the right in live PvP.
+/// Each is drawn as a tab emerging from its edge — square
+/// against the edge, rounded on the inner corners — with a
+/// chevron that points the way the click will move the drawer
+/// (inward to open, back out to close) tinted in the side's
+/// accent. They ride the shared auto-hide, slipping out through
+/// their own edges; the opponent handle isn't rendered at all
+/// while the peer has blinded their setup.
+fn setup_handles_overlay_with_tints<'a>(
+    lang: &'a LanguageIdentifier,
+    state: &'a State,
+    hide_progress: f32,
+    seats: [bool; 2],
+    accent_for: impl Fn(&Theme, usize) -> Color + Copy + 'a,
+) -> Element<'a, SessionMessage> {
     let now = iced::time::Instant::now();
     let panes = state.pvp_panes.as_ref();
 
-    // `on_left`: which screen edge the tab grows out of.
+    // `side`: which screen edge the tab grows out of (0 = left).
     // `drawer_progress`: how far the tab's drawer is out (0..1) —
     // the tab rides the drawer's moving inner edge.
     // `drawer_width`: that drawer's travel, so the tab lands on the
     // edge wherever the user has dragged it.
-    let handle = |on_left: bool,
+    let handle = |side: usize,
                   open: bool,
                   drawer_progress: f32,
                   drawer_width: f32,
-                  accent: Color,
                   label: String,
                   msg: Option<SessionMessage>|
      -> Element<'a, SessionMessage> {
+        let on_left = side == 0;
         // Open chevrons point back toward the edge (push the
         // drawer shut), closed ones inward (pull it open).
         let icon = match (on_left, open) {
@@ -579,6 +599,7 @@ pub(in crate::session::view) fn setup_handles_overlay<'a>(
         };
         let enabled = msg.is_some();
         let style = move |theme: &iced::Theme, status: iced::widget::button::Status| {
+            let accent = accent_for(theme, side);
             let mut st = if open {
                 // Lit accent plate while the pane is out.
                 widgets::tinted_button(theme, status, accent)
@@ -655,9 +676,6 @@ pub(in crate::session::view) fn setup_handles_overlay<'a>(
         }
     };
 
-    const FIELD_RED: Color = Color::from_rgb(0.85, 0.22, 0.28);
-    const FIELD_BLUE: Color = Color::from_rgb(0.18, 0.40, 0.85);
-
     let mut edges = row![].width(Fill).align_y(Alignment::Center);
     // A viewer's drawers are the players', by name.
     let label = |side: usize, own: String| match panes.and_then(|p| p.viewer_names.as_ref()) {
@@ -666,11 +684,10 @@ pub(in crate::session::view) fn setup_handles_overlay<'a>(
     };
     if let Some(panes) = panes.filter(|panes| seats[0] && panes.local_loaded.is_some()) {
         edges = edges.push(handle(
-            true,
+            0,
             state.self_panel.shown(),
             state.self_panel.progress(now),
             panes.pane_width(0),
-            FIELD_RED,
             label(0, t!(lang, "session-self")),
             Some(SessionMessage::Pvp(Message::ToggleSelfPanel)),
         ));
@@ -680,11 +697,10 @@ pub(in crate::session::view) fn setup_handles_overlay<'a>(
     // permanently dead handle is just clutter on the edge.
     if let Some(panes) = panes.filter(|panes| seats[1] && panes.opponent_loaded.is_some()) {
         edges = edges.push(handle(
-            false,
+            1,
             state.opponent_panel.shown(),
             state.opponent_panel.progress(now),
             panes.pane_width(1),
-            FIELD_BLUE,
             label(1, t!(lang, "session-opponent")),
             Some(SessionMessage::Pvp(Message::ToggleOpponentPanel)),
         ));
