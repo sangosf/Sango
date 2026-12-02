@@ -674,24 +674,25 @@ impl State {
             ]
             .spacing(8),
         )
-        .padding([0, 10])
+        .padding(iced::Padding { top: 8.0, right: 10.0, bottom: 0.0, left: 10.0 })
         .width(Fill);
-        let presets = crate::tabs::settings::settings_group(
-            t!(lang, "spectate-group-presets"),
-            vec![
-                two(
-                    Space::new().into(),
-                    heading(Icon::Lock, t!(lang, "spectate-column-normal")),
-                    heading(Icon::LockOpen, t!(lang, "spectate-column-password")),
-                ),
-                two(
-                    text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
-                    picker(false).into(),
-                    picker(true).into(),
-                ),
-            ],
+        let visibility_columns = two_rows(
+            Space::new().into(),
+            heading(Icon::Lock, t!(lang, "spectate-column-normal")),
+            heading(Icon::LockOpen, t!(lang, "spectate-column-password")),
+            Length::Shrink,
         );
-        let mut page = column![column![tip, presets].spacing(6)];
+        let presets = column![
+            crate::tabs::settings::settings_group_heading(t!(lang, "spectate-group-presets")),
+            two(
+                text(t!(lang, "spectate-public-preset")).size(TEXT_BODY).into(),
+                picker(false).into(),
+                picker(true).into(),
+            ),
+        ];
+        // The visibility columns apply to every group. Keep the labels
+        // just above the first separator and its preset controls.
+        let mut page = column![column![tip, column![visibility_columns, presets]].spacing(32)];
         for (title, toggles) in groups {
           let mut rows: Vec<Element<'a, Message>> = vec![];
           for (bit, label) in toggles {

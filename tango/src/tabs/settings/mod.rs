@@ -43,16 +43,8 @@ pub(crate) fn accent_hairline<'a, M: 'a>() -> Element<'a, M> {
         .into()
 }
 
-/// A titled cluster of related rows inside a settings pane. The
-/// flat column-of-everything panes read as a mishmash once they
-/// pass a handful of controls; headers + tight intra-group spacing
-/// (vs. the wide inter-group gap the caller sets) give the pane a
-/// scannable shape. The header is a caption in the accent color
-/// with a hairline rule running off it — text hierarchy, not more
-/// panel chrome, since these panes also render inside the
-/// in-session settings modal where a framed card per group would
-/// fight the modal's own frame.
-pub(crate) fn settings_group<'a, M: 'a>(title: String, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
+/// A settings caption with an accent tick and hairline.
+pub(crate) fn settings_group_heading<'a, M: 'a>(title: String) -> Element<'a, M> {
     // Accent tick ahead of the title — the small "this is a
     // section" mark game menus hang their headers on.
     let tick =
@@ -65,7 +57,7 @@ pub(crate) fn settings_group<'a, M: 'a>(title: String, rows: Vec<Element<'a, M>>
     // Uppercased in code so every locale's Fluent string stays
     // natural-case for reuse elsewhere; CJK passes through
     // unchanged.
-    let header = row![
+    row![
         tick,
         text(title.to_uppercase())
             .size(TEXT_CAPTION)
@@ -73,11 +65,16 @@ pub(crate) fn settings_group<'a, M: 'a>(title: String, rows: Vec<Element<'a, M>>
         accent_hairline(),
     ]
     .spacing(8)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// A titled cluster of related rows inside a settings pane.
+pub(crate) fn settings_group<'a, M: 'a>(title: String, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
     // Rows sit tight (they're full-width plates that light up on
     // hover — see [`widgets::option_row`]); the wide gap between
     // GROUPS is the caller's spacing.
-    column![header, column(rows).spacing(2)].spacing(8).into()
+    column![settings_group_heading(title), column(rows).spacing(2)].spacing(8).into()
 }
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
