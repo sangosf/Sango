@@ -341,6 +341,24 @@ mod tests {
     use super::*;
     use crate::test_support::Memory;
 
+    #[cfg(feature = "gamesupport-sf3")]
+    #[test]
+    fn black_ace_default_creates_a_readable_save_for_both_regions() {
+        let patches = crate::patch::Catalog::default();
+        for game in [&tango_gamesupport_sf3::SF3_BA_US, &tango_gamesupport_sf3::RNR3_BA] {
+            let templates = templates(game, &patches, None);
+            assert_eq!(templates.len(), 1);
+            let (name, template) = &templates[0];
+            assert!(name.is_empty());
+            assert!(template.files().into_iter().any(|readable| readable));
+
+            let files = Memory::default();
+            let path = create(&files, Path::new("/saves"), "Black Ace", template.as_ref()).unwrap();
+            let save = game.parse_save(&files.read(&path).unwrap()).unwrap();
+            assert_eq!(save.files(), template.files());
+        }
+    }
+
     #[test]
     fn names_are_sanitized_validated_and_disambiguated() {
         assert_eq!(sanitize_filename(" a:b/c\u{1}  d "), "a b c d");

@@ -19,12 +19,14 @@ pub mod spectator;
 
 use tango_gamesupport::{Family, Game, Region};
 
-/// The "New save" template: the project owner's maxed-out Red Joker
-/// save, for the US and JP Red Joker carts (they read the same saves).
-/// Black Ace has none (a Red Joker save converts, see the save actions
-/// menu).
+/// The project owner's Red Joker "New save" template, shared by US and JP.
 static RED_JOKER_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
     vec![("", parse_save_red_joker(include_bytes!("saves/red_joker.sav")).unwrap())]
+});
+
+/// The project owner's Black Ace "New save" template, shared by US and JP.
+static BLACK_ACE_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
+    vec![("", parse_save_black_ace(include_bytes!("saves/black_ace.sav")).unwrap())]
 });
 
 /// What the WaveBattle menu offers, as two modes of two subtypes each:
@@ -98,7 +100,7 @@ pub static SF3_BA_US: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRBE_00,
-    save_templates: None,
+    save_templates: Some(&BLACK_ACE_T),
     logo_image: None,
 };
 
@@ -140,7 +142,7 @@ pub static RNR3_BA: Game = Game {
     }),
 
     pvp: &ENGINE_PVP_CRBJ_01,
-    save_templates: None,
+    save_templates: Some(&BLACK_ACE_T),
     logo_image: None,
 };
 
