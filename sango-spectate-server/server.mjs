@@ -828,6 +828,12 @@ function startMatch(ws, start) {
     return existing.addSender(ws, slot);
   }
   const info = MatchInfo.toObject(MatchInfo.decode(MatchInfo.encode(start.info ?? {}).finish()), { defaults: false });
+  // Start's players are already in P1/P2 order, even when P2 uploads first.
+  for (const player of info.players ?? []) {
+    if (!Number.isInteger(player.firmwareColor) || player.firmwareColor < 0 || player.firmwareColor > 15) {
+      delete player.firmwareColor;
+    }
+  }
   const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? [], proof, start.hidden);
   rooms.set(room.id, room);
   log(room, `started by P${slot + 1} (${room.listed ? "listed" : "unlisted"})`);

@@ -66,6 +66,8 @@ message Player {
   // bits of `shown`; a viewer sees what either allows). Unset (an older
   // Sango): everything.
   optional uint32 password_shown = 12;
+  // The player's DS firmware palette index (0–15). Older senders omit it.
+  optional uint32 firmware_color = 13;
 }
 
 // A player's state now, for the list (sent about once a second).

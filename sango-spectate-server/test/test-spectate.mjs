@@ -269,6 +269,7 @@ class Host extends Socket {
     sender = 0,
     proof = undefined,
     noiseForms = [undefined, undefined],
+    firmwareColors = [undefined, undefined],
     rounds = 0,
   } = {}) {
     await this.opened;
@@ -279,8 +280,8 @@ class Host extends Socket {
       // P1 hides everything from the public and shows all with its
       // password; P2 shows its hand to everyone, everything with its.
       players: [
-        { name: names[0], publicPreset: Preset.PRESET_SHOW_NOTHING, passwordPreset: Preset.PRESET_SHOW_EVERYTHING, noiseForm: noiseForms[0] },
-        { name: names[1], publicPreset: Preset.PRESET_SHOW_HAND, passwordPreset: Preset.PRESET_SHOW_EVERYTHING, noiseForm: noiseForms[1] },
+        { name: names[0], publicPreset: Preset.PRESET_SHOW_NOTHING, passwordPreset: Preset.PRESET_SHOW_EVERYTHING, noiseForm: noiseForms[0], firmwareColor: firmwareColors[0] },
+        { name: names[1], publicPreset: Preset.PRESET_SHOW_HAND, passwordPreset: Preset.PRESET_SHOW_EVERYTHING, noiseForm: noiseForms[1], firmwareColor: firmwareColors[1] },
       ],
       rounds,
       mods: [
@@ -421,7 +422,7 @@ async function webPages() {
   const evil = `<b>"Eve'</b>&`;
   const pub = new Host("10.7.0.1");
   const pubCode = newCode();
-  await pub.start({ code: pubCode, names: [evil, "Beta 2029"], noiseForms: [1, 11], rounds: 3 });
+  await pub.start({ code: pubCode, names: [evil, "Beta 2029"], noiseForms: [1, 11], firmwareColors: [0, 15], rounds: 3 });
   const hid = new Host("10.7.0.2");
   const hidCode = newCode();
   await hid.start({ code: hidCode, names: ["Secretname", "Otherhidden"], listed: false, noiseForms: [2, 3] });
@@ -506,6 +507,11 @@ async function webPages() {
     currentRow.card.includes(">Open Sango</a>"), "the web list shares public readings and keeps the copy link and action label on refresh");
   const { headers: liveHeaders, body: liveBody } = await pagesGet(cardPath);
   const { card: publicCard, heading } = JSON.parse(liveBody);
+  const hasFirmwareColors = (html) =>
+    html.includes('class="player-name" data-firmware-color="0" title="&lt;b&gt;') &&
+    html.includes('class="player-name" data-firmware-color="15" title="Beta 2029"');
+  check([page.body, listPage.body, currentRow.card, publicCard].every(hasFirmwareColors),
+    "initial and refreshed web matchup cards tint each player's own name");
   check(heading === "Ongoing match" && publicCard.includes('data-tip="HP Bug level 2: loses 1 HP every 0.67 s"'), "the live card exposes the desktop HP Bug tooltip");
   check(liveHeaders["cache-control"] === "no-store" && publicCard.includes('alt="HP: 1111"') && publicCard.includes('alt="Turn 2"'), "the uncached card shows live HP and the turn");
   check(publicCard.includes('alt="Noise: 34.5%"') && publicCard.includes('alt="Noise: ?.?%"'), "the card shows visible Noise and masks hidden Noise");
@@ -606,6 +612,7 @@ async function webPages() {
   check(archivedRow.endedAtMs === endedCard.endedAtMs && archivedRow.players == null &&
     archivedRow.card.includes('aria-disabled="true"') && archivedRow.card.includes(">Open Sango</a>"),
     "the web list keeps the same recently ended entry with disabled actions");
+  check(hasFirmwareColors(endedPage.body) && hasFirmwareColors(archivedRow.card), "ended web cards retain the player tints");
   const endedEmbed = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
   check(endedEmbed.content.includes(GENERIC) && endedEmbed.attachment.length === 0 && !endedPage.body.includes('property="og:image"'),
     "an ended match still has generic Discord metadata");
@@ -835,7 +842,7 @@ async function mainMatch() {
 async function listDetails() {
   console.log("\n-- the list's details: Noise forms, score, who watches, ended matches");
   const host = new Host("10.1.0.9");
-  await host.start({ noiseForms: [3, 0], rounds: 3 });
+  await host.start({ noiseForms: [3, 0], firmwareColors: [undefined, 256], rounds: 3 });
   const keepAlive = setInterval(() => {
     try {
       host.send({ ping: {} });
@@ -843,10 +850,14 @@ async function listDetails() {
   }, 1000);
   let entry = (await live()).find((m) => m.matchId === host.matchId);
   check(entry?.info?.players?.[0]?.noiseForm === 3 && entry.info.players[1].noiseForm === 0 && entry.info.rounds === 3, "list entry has each player's Noise form and the match length");
+  check(entry?.info?.players?.length === 2 && entry.info.players.every((player) => player.firmwareColor == null),
+    "legacy and out-of-range palette indices are absent from the public list");
   check((entry?.roundsWon ?? []).length === 0 && !(Number(entry?.endedAtMs) > 0), "no score before a round ends; not ended");
 
   const named = new Viewer(host.matchId);
   await named.join("", false, "  Watcher\u0007One  ");
+  check(named.joined?.info?.players?.length === 2 && named.joined.info.players.every((player) => player.firmwareColor == null),
+    "legacy and out-of-range palette indices are absent for viewers");
   const anonymous = new Viewer(host.matchId);
   await anonymous.join();
   let names = [];
@@ -901,6 +912,25 @@ async function listDetails() {
   check((await refusedReason({ join: { matchId: host.matchId } })) === Refused.REASON_NOT_FOUND, "it can't be watched any more");
   named.close();
   anonymous.close();
+}
+
+async function firmwareColors() {
+  console.log("\n-- firmware colors in match order");
+  const code = newCode();
+  const proof = random(32);
+  const p2 = new Host("10.6.4.2");
+  const p1 = new Host("10.6.4.1");
+  await p2.start({ code, proof, sender: 1, firmwareColors: [0, 15] });
+  await p1.start({ code, proof, sender: 0, firmwareColors: [0, 15] });
+  const viewer = new Viewer(code);
+  await viewer.join();
+  const isMatchOrder = (info) => info?.players?.[0]?.firmwareColor === 0 && info.players[1]?.firmwareColor === 15;
+  check(isMatchOrder(viewer.joined?.info), "viewer receives P1/P2 colors when P2 uploaded first, including palette index zero");
+  check(isMatchOrder((await live()).find((match) => match.matchId === code)?.info), "public list uses the same P1/P2 colors");
+  p1.send({ end: { completed: true } });
+  await p1.until("ended");
+  const ended = (await listed()).find((match) => match.matchId === code);
+  check(Number(ended?.endedAtMs) > 0 && isMatchOrder(ended.info), "retained result keeps the P1/P2 colors");
 }
 
 /// A host's Sango coming back: a new socket on the same match, sending
@@ -1402,6 +1432,7 @@ try {
   check(await waitReady(), "the relay is up");
   await mainMatch();
   await listDetails();
+  await firmwareColors();
   await resume();
   await twoSenders();
   await leaverEnds();
