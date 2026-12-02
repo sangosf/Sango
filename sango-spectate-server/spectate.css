@@ -548,7 +548,8 @@ a.spectate-tab {
   width: 100%;
   min-width: 0;
   height: 50px;
-  padding: 0 20px;
+  /* Match the Iced text baseline at 125% with the same outer field size. */
+  padding: 0 20px 2px;
   position: relative;
   border: 0;
   border-radius: var(--button-corners);

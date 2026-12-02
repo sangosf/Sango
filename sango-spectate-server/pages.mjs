@@ -212,7 +212,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       const watch = endedAtMs ? 'aria-disabled="true"' : `href="sango://spectate/${code}"`;
       const copy = endedAtMs ? "disabled" : `data-copy-link="${esc(`${baseUrl}/spectate/${code}`)}"`;
       const actions = `<button class="copy-code" id="${key}-copy" type="button" aria-label="Copy the spectate link" data-tip="Copy the spectate link" ${copy}>${LINK_ICON}</button>
-<a class="open" id="${key}-watch" ${watch}><canvas class="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}Watch</a>`;
+<a class="open" id="${key}-watch" ${watch}><canvas class="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}Open Sango</a>`;
       return { ...data, key, card: `<article class="matchup" data-state="${endedAtMs ? "ended" : "live"}">${data.card}${actions}</article>` };
     });
   }
