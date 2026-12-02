@@ -2,6 +2,7 @@
 
 use super::desktop::open_url;
 use super::{App, LibraryScan, Message, RescanFollowup};
+use crate::config::nickname_overflow;
 use crate::platform::input;
 use crate::tabs;
 
@@ -40,7 +41,10 @@ impl App {
         use tabs::settings::ConfigChange as C;
         match change {
             C::Language(l) => self.config.language = l,
-            C::Nickname(s) => self.config.nickname = if s.is_empty() { None } else { Some(s) },
+            C::Nickname(s) if nickname_overflow(&s).is_none() => {
+                self.config.nickname = if s.is_empty() { None } else { Some(s) };
+            }
+            C::Nickname(_) => return iced::Task::none(),
             C::StreamerMode(b) => self.config.streamer_mode = b,
             C::ShowFirstLaunch(b) => {
                 self.config.show_first_launch = b;
@@ -216,7 +220,7 @@ impl App {
         let roms_ready = self.sf3_roms_ready();
         let page = self.welcome.visible_page(roms_ready, !wizard);
         match msg {
-            M::NicknameChanged(s) => {
+            M::NicknameChanged(s) if nickname_overflow(&s).is_none() => {
                 self.welcome.nickname_draft = s;
                 iced::Task::none()
             }

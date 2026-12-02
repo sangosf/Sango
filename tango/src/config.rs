@@ -19,6 +19,12 @@ use serde::{Deserialize, Serialize};
 const DATA_DIR_NAME: &str = "Sango";
 /// File name of the config within the platform config directory.
 const FILE_NAME: &str = "config.json";
+const MAX_NICKNAME_CHARS: usize = 24;
+
+/// Byte index where a nickname first exceeds the character limit.
+pub(crate) fn nickname_overflow(nickname: &str) -> Option<usize> {
+    nickname.char_indices().nth(MAX_NICKNAME_CHARS).map(|(index, _)| index)
+}
 
 fn default_spectate_public_preset() -> tango_net_protocol::control::SpectatorPreset {
     tango_net_protocol::control::Spectators::default().public_preset
@@ -116,6 +122,16 @@ fn ser_language<S: serde::Serializer>(lang: &unic_langid::LanguageIdentifier, s:
 fn de_language<'de, D: serde::Deserializer<'de>>(d: D) -> Result<unic_langid::LanguageIdentifier, D::Error> {
     let s = String::deserialize(d)?;
     s.parse().map_err(serde::de::Error::custom)
+}
+
+fn de_nickname<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let mut nickname = Option::<String>::deserialize(d)?;
+    if let Some(name) = nickname.as_mut() {
+        if let Some(index) = nickname_overflow(name) {
+            name.truncate(index);
+        }
+    }
+    Ok(nickname)
 }
 
 /// A stored frame delay from outside the supported range (hand-edited,
@@ -489,6 +505,7 @@ pub struct Config {
     #[serde(flatten)]
     pub library: tango_library::config::Config,
 
+    #[serde(deserialize_with = "de_nickname")]
     pub nickname: Option<String>,
     /// Settings > General > Other "Show first launch screen": when on,
     /// the first-launch setup screen shows again on top of an existing
@@ -1257,6 +1274,20 @@ mod tests {
         assert!(!d.swap);
         let d = carried(serde_json::json!({}));
         assert_eq!(d, DsDisplay::default());
+    }
+
+    #[test]
+    fn nickname_limit_counts_unicode_characters() {
+        let name = "星".repeat(24);
+        assert_eq!(nickname_overflow(&name), None);
+        assert_eq!(nickname_overflow(&format!("{name}光")), Some(name.len()));
+    }
+
+    #[test]
+    fn a_long_saved_nickname_is_shortened_on_load() {
+        let name = "星".repeat(24);
+        let config: Config = serde_json::from_value(serde_json::json!({ "nickname": format!("{name}光") })).unwrap();
+        assert_eq!(config.nickname.as_deref(), Some(name.as_str()));
     }
 
     #[test]
