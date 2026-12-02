@@ -44,8 +44,6 @@ pub enum Section {
 pub struct State {
     /// What is in the "spectate link or code" field.
     pub code_input: String,
-    /// What is in the password field.
-    pub password_input: String,
     /// The public list, once fetched (or why it couldn't be).
     list: Option<Result<Vec<ListEntry>, String>>,
     joining: Joining,
@@ -490,7 +488,6 @@ pub enum Message {
     /// Watching: the battle camera for both players.
     SetCamera(tango_match::spectator::CameraOverride),
     CodeChanged(String),
-    PasswordChanged(String),
     /// Watch the match the link/code field names.
     WatchField,
     /// Watch a match from the list.
@@ -518,7 +515,7 @@ pub enum Effect {
     SetShown { with_password: bool, item: u32, on: bool },
     SetHiddenNoise(tango_match::spectator::HiddenNoise),
     SetCamera(tango_match::spectator::CameraOverride),
-    Watch { code: String, password: String },
+    Watch(String),
     Refresh,
     /// Put this on the clipboard.
     Copy(String),
@@ -536,18 +533,8 @@ impl State {
                 self.code_input = s;
                 None
             }
-            Message::PasswordChanged(s) => {
-                self.password_input = s;
-                None
-            }
-            Message::WatchField => crate::spectate_link::parse(&self.code_input).map(|code| Effect::Watch {
-                code,
-                password: self.password_input.trim().to_string(),
-            }),
-            Message::WatchCode(code) => Some(Effect::Watch {
-                code,
-                password: self.password_input.trim().to_string(),
-            }),
+            Message::WatchField => crate::spectate_link::parse(&self.code_input).map(Effect::Watch),
+            Message::WatchCode(code) => Some(Effect::Watch(code)),
             Message::Refresh => Some(Effect::Refresh),
             Message::Section(section) => {
                 if self.section != section {
@@ -819,8 +806,7 @@ impl State {
                 .style(widgets::danger_text_style)
                 .into(),
         };
-        // The Play tab's bottom bar, for watching: the link field takes
-        // the slack, then the password, then Watch where Fight stands.
+        // The link field takes the slack beside Watch, as in the Play tab.
         const BAR_SIZE: f32 = 15.0;
         const BAR_PAD: [f32; 2] = [10.0, 16.0];
         const BAR_CTA_PAD: [f32; 2] = [10.0, 22.0];
@@ -837,34 +823,19 @@ impl State {
         if parsed.is_some() && !joining {
             watch_button = watch_button.on_press(Message::WatchField);
         }
-        let bar_input = |placeholder: String, value: &'a str, on_input: fn(String) -> Message, width: Length| -> Element<'a, Message> {
-            container(
-                text_input(&placeholder, value)
-                    .on_input(on_input)
-                    .on_submit(Message::WatchField)
-                    .size(BAR_SIZE)
-                    .padding(BAR_PAD)
-                    .width(Length::Fill)
-                    .style(widgets::chunky_text_input),
-            )
-            .height(Length::Fixed(style::BAR_CONTROL_HEIGHT))
-            .width(width)
-            .into()
-        };
+        let link_input = container(
+            text_input(&t!(lang, "spectate-watch-placeholder"), &self.code_input)
+                .on_input(Message::CodeChanged)
+                .on_submit(Message::WatchField)
+                .size(BAR_SIZE)
+                .padding(BAR_PAD)
+                .width(Length::Fill)
+                .style(widgets::chunky_text_input),
+        )
+        .height(Length::Fixed(style::BAR_CONTROL_HEIGHT))
+        .width(Fill);
         let bar = container(
-            row![
-                bar_input(t!(lang, "spectate-watch-placeholder"), &self.code_input, Message::CodeChanged, Length::Fill),
-                bar_input(
-                    t!(lang, "spectate-password-placeholder"),
-                    &self.password_input,
-                    Message::PasswordChanged,
-                    Length::Fixed(220.0)
-                ),
-                watch_button,
-            ]
-            .spacing(10)
-            .align_y(Alignment::Center)
-            .padding([10, 8]),
+            row![link_input, watch_button].spacing(10).align_y(Alignment::Center).padding([10, 8]),
         )
         .width(Fill)
         .style(widgets::hud_bar);

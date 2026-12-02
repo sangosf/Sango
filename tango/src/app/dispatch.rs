@@ -188,7 +188,7 @@ impl App {
             Message::Spectate(m) => {
                 use tabs::spectate::Effect as E;
                 match self.spectate.update(m) {
-                    Some(E::Watch { code, password }) => return self.start_watch(code, password),
+                    Some(E::Watch(code)) => return self.start_watch(code, String::new()),
                     Some(E::Refresh) => return self.refresh_live_list(),
                     Some(E::Copy(s)) => return iced::clipboard::write(s),
                     Some(E::SetDontAllow(v)) => self.config.spectate_dont_allow = v,
