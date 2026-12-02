@@ -7,6 +7,7 @@
 - 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Build presets: TBA
 - Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
+- Live spectating: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - [Countless open source projects](https://tango.n1gp.net/licenses) (need to change this, this page is outdated, might as well make our own)
 
@@ -16,7 +17,7 @@
 
 ## Art
 
-- Logo: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
+- Logo: [F-00](https://f-00.xyz), Magicjohn, [Claude](https://claude.ai)
 
 ## Special thanks
 
