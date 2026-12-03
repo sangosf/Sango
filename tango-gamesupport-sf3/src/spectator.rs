@@ -78,6 +78,14 @@ struct Addrs {
     /// 2 Off), read when Mega Man steps forward to use a card; display
     /// only (RE notes docs/save.md).
     camera: u32,
+    /// The Wi-Fi Custom Screen timer (Sango runs it in every match): its
+    /// count on the Custom Screen object (30 a second), and where OK
+    /// clears it (`ldr r0, =count; movs r1, #0; str r1, [r5, r0]` in state
+    /// 7's first step), with that code as its guard (RE notes
+    /// docs/wifi_timer.md).
+    timer: u32,
+    timer_clear: u32,
+    timer_clear_guard: u32,
 }
 
 const US_RJ: Addrs = Addrs {
@@ -95,6 +103,9 @@ const US_RJ: Addrs = Addrs {
     bg3_shadow: 0x020f136c,
     bg3_shadow_seen: true,
     camera: 0x020ffe18,
+    timer: 0x2d5c,
+    timer_clear: 0x02131a92,
+    timer_clear_guard: 0x2100481a,
 };
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
@@ -111,6 +122,9 @@ const US_BA: Addrs = Addrs {
     bg3_shadow: 0x020f134c,
     bg3_shadow_seen: false,
     camera: 0x020ffdf8,
+    timer: 0x2d5c,
+    timer_clear: 0x02131a72,
+    timer_clear_guard: 0x2100481a,
 };
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
@@ -127,6 +141,9 @@ const JP_RJ: Addrs = Addrs {
     bg3_shadow: 0x020eb3ac,
     bg3_shadow_seen: false,
     camera: 0x020f9dd8,
+    timer: 0x2d34,
+    timer_clear: 0x0212b952,
+    timer_clear_guard: 0x21004817,
 };
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
@@ -143,6 +160,9 @@ const JP_BA: Addrs = Addrs {
     bg3_shadow: 0x020eb38c,
     bg3_shadow_seen: true,
     camera: 0x020f9db8,
+    timer: 0x2d34,
+    timer_clear: 0x0212b932,
+    timer_clear_guard: 0x21004817,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -265,6 +285,25 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
             if skip {
                 count(2);
                 skip_call(nds);
+            }
+        }),
+    ));
+
+    // The Custom Screen timer: OK clears it, and its digits go with it.
+    // While a player hides being done, their console's count goes on
+    // instead, so the game draws it (and blinks it) as if they were
+    // still choosing. Nothing but its drawing reads it until the screen
+    // opens again and sets it afresh (the time-up test runs only while
+    // choosing).
+    let h = hiding.clone();
+    traps.push((
+        a.timer_clear,
+        Box::new(move |nds: &mut Nds| {
+            let here = (0..4).fold(0u32, |v, i| v | (nds.read8(a.timer_clear + i) as u32) << (8 * i));
+            if here == a.timer_clear_guard && h.hides(seat, item::CUSTOM_DONE) {
+                // Past the store, as after it: r1 0.
+                nds.set_reg(1, 0);
+                nds.jump_here(a.timer_clear + 6);
             }
         }),
     ));
@@ -899,6 +938,13 @@ struct Console {
     /// Lit or not, as the banner should show the last few ticks (the
     /// screen trails the counter, see [`COUNTER_TO_SCREEN_TICKS`]).
     lit_trail: std::collections::VecDeque<bool>,
+    /// The Custom Screen timer's count, this tick.
+    timer: u32,
+    /// This Custom Screen's timer counts on from what this console
+    /// counted: seen choosing, or filled in. Not after a jump past OK
+    /// (the snapshot holds the cleared count), nor while being done is
+    /// shown (the game's clear stands then).
+    timer_own: bool,
 }
 
 /// Whether the top screen is faded: its engine's master brightness (the
@@ -1260,6 +1306,13 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 c.lit_trail.clear();
             }
             c.in_custom = in_custom;
+            c.timer = nds.read32(a.custom + a.timer);
+            if in_custom && !done {
+                c.timer_own = true;
+            }
+            if !in_custom {
+                c.timer_own = false;
+            }
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
             if c.tick % NOISE_STEP_TICKS == 0 {
                 // xorshift32, seeded per console.
@@ -1348,6 +1401,39 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let lit_parts = map.as_deref().zip(looks.as_ref()).filter(|_| lit);
             set_banner(link.console(seat), lit_parts, shadow, cover);
         }
+        // A done player's timer, while they hide being done: the trap
+        // keeps its count going from OK. Where the count was cleared
+        // anyway (a viewer who came in after OK, or hiding turned on since),
+        // it starts again from the other console's, still choosing: its
+        // own was not seen, so no viewer can tell. Shown done: the game's
+        // clear, as the game draws it. Both done: both cleared together,
+        // on their next step, so neither tells which went last (the screen
+        // closes a fixed time after the last OK anyway), and no count is
+        // left standing for the game to draw over the turn.
+        let both_done = consoles.iter().all(|c| c.in_custom && c.done);
+        for seat in 0..2 {
+            let [c0, c1] = &mut *consoles;
+            let (c, o) = if seat == 0 { (c0, &*c1) } else { (c1, &*c0) };
+            let Some(a) = addrs_of(link.console(seat)) else { continue };
+            if !(c.in_custom && c.done) || both_done {
+                if both_done && c.timer != 0 {
+                    link.console(seat).write32(a.custom + a.timer, 0);
+                    c.timer = 0;
+                }
+                continue;
+            }
+            if !self.hiding.hides(seat, item::CUSTOM_DONE) {
+                if c.timer != 0 {
+                    link.console(seat).write32(a.custom + a.timer, 0);
+                    c.timer = 0;
+                }
+                c.timer_own = false;
+            } else if !c.timer_own && o.in_custom && !o.done && o.timer != 0 {
+                link.console(seat).write32(a.custom + a.timer, o.timer);
+                c.timer = o.timer;
+                c.timer_own = true;
+            }
+        }
     }
 
     fn restored(&self, link: &mut Link) {
@@ -1369,6 +1455,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.lit_map = None;
             c.looks = None;
             c.lit_trail.clear();
+            // Its timer counts on its own only while still choosing.
+            c.timer = nds.read32(a.custom + a.timer);
+            c.timer_own = c.in_custom && !c.done;
             // Of another moment too: the memory it would put back is the
             // snapshot's now.
             c.banner_cover = None;
