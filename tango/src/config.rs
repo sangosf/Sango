@@ -600,6 +600,9 @@ pub struct Config {
     /// stays centred.
     #[serde(default)]
     pub netgraph_moves_screen: bool,
+    /// Hide the PvP telemetry bar during matches.
+    #[serde(default)]
+    pub hide_netgraph: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -817,6 +820,7 @@ impl Default for Config {
             ds_screen_stacking: None,
             ds_primary_screen: None,
             netgraph_moves_screen: false,
+            hide_netgraph: false,
             show_replay_inputs: false,
             show_replay_pov: true,
             replay_pov_place: None,
@@ -1135,6 +1139,7 @@ mod tests {
             "replay_input_players": [true, false],
             "vsync": true,
             "netgraph_moves_screen": true,
+            "hide_netgraph": true,
             "show_replay_inputs": true,
             "show_replay_pov": false,
             "replay_pov_place": { "x": 0.5, "y": 0.25, "scale": 1.0 },
@@ -1247,6 +1252,7 @@ mod tests {
         assert_eq!(config.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);
         assert!(config.enable_patch_autoupdate);
         assert!(config.enable_updater);
+        assert!(!config.hide_netgraph);
         assert_eq!(config.ui_scale, 1.0);
         assert_eq!(config.volume, 1.0);
         assert_eq!(config.pvp_setup_pane_widths, [0.0; 2]);

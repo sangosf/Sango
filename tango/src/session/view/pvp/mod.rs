@@ -61,6 +61,7 @@ fn setup_grip_plate(theme: &iced::Theme) -> iced::widget::container::Style {
 pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMessage> {
     let Ctx { lang, state, .. } = ctx;
     let now = iced::time::Instant::now();
+    let show_netgraph = !ctx.hide_netgraph;
     let frame = framebuffer_view(
         ctx,
         None,
@@ -70,7 +71,7 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     // The telemetry bar takes its height off the bottom of the game
     // region; the same off the top keeps the screen centred in the window
     // rather than pushed up by the bar, unless the user lets it move.
-    let top = if ctx.netgraph_moves_screen { 0.0 } else { state.telemetry_height };
+    let top = if show_netgraph && !ctx.netgraph_moves_screen { state.telemetry_height } else { 0.0 };
     let frame = container(frame)
         .padding(iced::Padding {
             top,
@@ -142,17 +143,18 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
         game_stack = game_stack.push(keep_above_drawers(o.map(SessionMessage::Pvp), drawer_moving));
     }
 
-    // Telemetry is a real status region below the game stack, not an overlay:
-    // it is always present, never covers the emulator or setup drawers, and
-    // its fixed lanes update without moving neighboring readings.
+    // The enabled netgraph has its own status region below the game stack.
     let game = container(game_stack).width(Fill).height(Fill);
-    let layout = column![game, telemetry_panel(lang, p, state).map(SessionMessage::Pvp)]
+    let layout = column![game]
+        .push_maybe(show_netgraph.then(|| telemetry_panel(lang, p, state).map(SessionMessage::Pvp)))
         .width(Fill)
         .height(Fill);
     let mut stacked = stack![layout];
 
-    if let Some(o) = frame_delay_overlay(lang, p, state) {
-        stacked = stacked.push(o.map(SessionMessage::Pvp));
+    if show_netgraph {
+        if let Some(o) = frame_delay_overlay(lang, p, state) {
+            stacked = stacked.push(o.map(SessionMessage::Pvp));
+        }
     }
 
     if let Some(o) = disconnect_overlay(lang, state) {

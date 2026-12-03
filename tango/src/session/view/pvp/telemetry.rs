@@ -642,7 +642,7 @@ fn frame_delay_chip<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession, open:
     .into()
 }
 
-/// Always-visible PvP telemetry. P1/P2 and all five tiny charts occupy one
+/// PvP netgraph. P1/P2 and all five tiny charts occupy one
 /// stable row; the trailing chip is the only disclosure control.
 pub(super) fn telemetry_panel<'a>(
     lang: &'a LanguageIdentifier,

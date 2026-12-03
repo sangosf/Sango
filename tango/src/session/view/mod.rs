@@ -63,6 +63,8 @@ pub struct Ctx<'a> {
     /// Whether the PvP telemetry bar may push the game screen up (see
     /// [`crate::config::Config::netgraph_moves_screen`]).
     pub netgraph_moves_screen: bool,
+    /// Omit the netgraph and its frame-delay popover during a match.
+    pub hide_netgraph: bool,
     pub show_replay_inputs: bool,
     /// The whose-view card shown, and where it was dragged.
     pub show_replay_pov: bool,

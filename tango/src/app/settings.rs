@@ -123,6 +123,12 @@ impl App {
             // Taken when the window is made: applies after a restart.
             C::Vsync(b) => self.config.vsync = b,
             C::NetgraphMovesScreen(b) => self.config.netgraph_moves_screen = b,
+            C::HideNetgraph(b) => {
+                self.config.hide_netgraph = b;
+                if b {
+                    self.session.frame_delay_control = crate::ui::anim::Overlay::new(false);
+                }
+            }
             C::Fullscreen(b) => {
                 self.config.fullscreen = b;
                 self.persist_config();

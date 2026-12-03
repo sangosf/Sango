@@ -344,6 +344,10 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-netgraph-moves-screen"),
                     toggle(config.netgraph_moves_screen, Message::ToggleNetgraphMovesScreen),
                 ),
+                option_row(
+                    t!(lang, "settings-hide-netgraph"),
+                    toggle(config.hide_netgraph, Message::ToggleHideNetgraph),
+                ),
                 option_row(t!(lang, "settings-vsync"), toggle(config.vsync, Message::ToggleVsync)),
             ],
         ),
