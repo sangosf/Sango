@@ -590,12 +590,21 @@ impl tango_match::Side for DsSide<'_> {
     /// A screen the composition leaves out is therefore never displayed
     /// whatever the host asks for, which is what gets a cart that spends
     /// its netbattle on one screen the saving without anyone opting in.
+    ///
+    /// A display renderer draws both screens whichever are shown, and
+    /// melonDS keeps the console's own renderer dark only while both are
+    /// (`GPU::MainRenderEnabled`): one shown screen would have it draw
+    /// that screen, 3D and all, as well. So while a display renderer has
+    /// a picture, any shown screen counts as both.
     fn set_displayed_screens(&mut self, screens: u8) {
         let mut mask = 0u8;
         for (i, &screen) in self.1 .0.iter().enumerate() {
             if screens & (1 << i) != 0 {
                 mask |= 1 << screen as u8;
             }
+        }
+        if mask != 0 && self.1 == Screens::BOTH && self.0.console().display_frame().is_some() {
+            mask = 0b11;
         }
         self.0.console().set_displayed_screens(mask);
     }
