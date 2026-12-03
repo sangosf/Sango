@@ -371,7 +371,8 @@ pub enum ReplaySideError {
 /// support that has changed since it was recorded produces a different
 /// match. `tango_match::Backend::sim_version` is the lever for that:
 /// bumping it invalidates the games that changed and their existing
-/// recordings, and nobody else's. This is the one place the recorded and
+/// recordings, and nobody else's, unless the backend keeps the older
+/// behavior around for them (`replays_sim_version`). This is the one place the recorded and
 /// current versions are compared — every path that re-simulates a
 /// replay (playback, stats, export, the library scan's filter) resolves
 /// its sides through here.
@@ -384,7 +385,7 @@ pub fn find_for_replay_side(gi: &tango_replay::metadata::GameInfo) -> Result<Gam
         .ok()
         .and_then(|variant| find_by_family_and_variant(&gi.rom_family, variant))
         .ok_or_else(unknown)?;
-    if gi.sim_version != game.pvp.sim_version() {
+    if !game.pvp.replays_sim_version(gi.sim_version) {
         return Err(ReplaySideError::SimVersionMismatch {
             family: gi.rom_family.clone(),
             recorded: gi.sim_version,

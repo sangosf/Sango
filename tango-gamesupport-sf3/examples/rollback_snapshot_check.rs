@@ -283,6 +283,7 @@ fn main() {
                 peer_rom,
                 want_stats: false,
                 hiding: None,
+                sim_version: game.pvp.sim_version(),
             })
             .expect("open replay");
         set.playback().expect("boot replay")

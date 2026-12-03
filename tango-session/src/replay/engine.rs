@@ -90,6 +90,15 @@ impl EngineReplay {
                 },
                 want_stats: false,
                 hiding: None,
+                // The local seat's game ran the match, at the version its
+                // side recorded; a recording without one is taken as the
+                // current version (the library's resolve has already
+                // checked a recorded one is playable).
+                sim_version: replay
+                    .local_side()
+                    .and_then(|side| side.game_info.as_ref())
+                    .map(|gi| gi.sim_version)
+                    .unwrap_or_else(|| games[local_player].pvp.sim_version()),
             },
         })
     }

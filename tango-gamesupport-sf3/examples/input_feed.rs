@@ -96,9 +96,9 @@ fn run(
 ) -> Run {
     let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
     let mut link = Link::new(rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("boot");
-    pvp.arm(&mut link);
+    pvp.arm(&mut link, pvp.sim_version());
     let events = tango_match::telemetry::EventSink::new();
-    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None)
+    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version())
         .expect("walk");
 
     // FEED_GL: console 0 drawn by the OpenGL compute renderer at 4x as

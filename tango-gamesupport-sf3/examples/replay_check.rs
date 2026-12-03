@@ -67,7 +67,7 @@ fn main() {
     )
     .expect("boot");
     link.set_screens(pvp.pvp_screens((replay.metadata.match_type as u8, replay.metadata.match_subtype as u8)));
-    pvp.arm(&mut link);
+    pvp.arm(&mut link, pvp.sim_version());
     let events = tango_match::telemetry::EventSink::new();
     pvp.prime(
         &mut link,
@@ -75,6 +75,7 @@ fn main() {
         replay.rng_seed,
         &events,
         None,
+        pvp.sim_version(),
     )
     .expect("prime");
     let sides = [0, 1].map(|c| link.console(c).read8(BATTLE + 0xa) & 1);

@@ -814,9 +814,9 @@ fn main() {
     let t0 = Instant::now();
     let rtc = std::time::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
     let mut link = Link::new(&rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("boot");
-    pvp.arm(&mut link);
+    pvp.arm(&mut link, pvp.sim_version());
     let events = tango_match::telemetry::EventSink::new();
-    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None).expect("walk");
+    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version()).expect("walk");
     let sides = [0, 1].map(|c| link.console(c).read8(BATTLE + 0xa) & 1);
     let snap = link.snapshot(None).expect("snapshot");
     println!(

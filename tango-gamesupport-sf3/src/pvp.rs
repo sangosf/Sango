@@ -136,6 +136,29 @@ impl Pvp {
     }
 }
 
+/// What a game half (sim version) runs: the version a pair was armed
+/// with, live or a recording's.
+#[derive(Clone, Copy, Default)]
+struct Rules {
+    /// The direct input feed ([`priming::feed`]).
+    direct: bool,
+    /// The Wi-Fi battle's Custom Screen timer (`CodeOffsets::wifi_timer`).
+    wifi_timer: bool,
+}
+
+impl Rules {
+    /// The versions this build still runs; `None` for the rest.
+    fn of(sim: u16) -> Option<Rules> {
+        match sim {
+            1 => Some(Rules { direct: false, wifi_timer: false }),
+            6 => Some(Rules { direct: true, wifi_timer: false }),
+            7 => Some(Rules { direct: true, wifi_timer: true }),
+            8 => Some(Rules { direct: false, wifi_timer: true }),
+            _ => None,
+        }
+    }
+}
+
 impl tango_backend_melonds::GameSupport for Pvp {
     /// 1: the first shipped walk.
     /// 2: the direct input feed (only with it on; 1 with it off).
@@ -145,19 +168,35 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 6: a whole pair's live record follows the pad each console actually
     ///    reads, also when its frame straddles a tick; and the battle's link
     ///    check passes while fighting (RJ US).
+    /// 7: 6 with the Wi-Fi battle's Custom Screen timer (120 s, then OK is
+    ///    pressed for the player).
+    /// 8: 1 (the feed off) with that timer.
+    ///
+    /// Recordings at 1 and 6 still replay as they were made
+    /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            6
+            7
         } else {
-            1
+            8
         }
     }
 
-    /// The direct feed stands for the pair's whole life, replay stats
-    /// pairs included: its between-ticks step and its traps.
-    fn arm(&self, link: &mut Link) {
-        if self.direct() {
-            self.layout.arm_feed(link);
+    fn replays(&self, sim: u16) -> bool {
+        Rules::of(sim).is_some()
+    }
+
+    /// The direct feed and the Custom Screen timer stand for the pair's
+    /// whole life, replay stats pairs included: the feed's between-ticks
+    /// step and both's traps.
+    fn arm(&self, link: &mut Link, sim: u16) {
+        let rules = Rules::of(sim).unwrap_or_default();
+        if rules.direct {
+            self.layout.arm_feed(link, rules.wifi_timer);
+        } else if rules.wifi_timer {
+            for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
+                link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
+            }
         }
     }
 
@@ -168,14 +207,15 @@ impl tango_backend_melonds::GameSupport for Pvp {
         rng_seed: [u8; 16],
         events: &tango_match::telemetry::EventSink,
         cancel: Option<&std::sync::atomic::AtomicBool>,
+        sim: u16,
     ) -> Result<(), tango_match::Error> {
         // The walk installs everything (its own traps and the standing
         // lifecycle set) and runs to the first round's start on both
-        // consoles; see `Layout::walk`. The feed rides along exactly when
-        // `arm` installed it, so a setting flipped in between can't split
-        // the pair's own setup.
-        let direct = link.has_post_tick();
-        self.layout.walk(link, match_type, rng_seed, events, cancel, direct)
+        // consoles; see `Layout::walk`. The feed and the timer ride along
+        // by the same version `arm` was given, so a setting flipped in
+        // between can't split the pair's own setup.
+        let rules = Rules::of(sim).unwrap_or_default();
+        self.layout.walk(link, match_type, rng_seed, events, cancel, rules.direct, rules.wifi_timer)
     }
 
     /// A live match viewer's pair: the frame edits that hide what the
@@ -457,6 +497,14 @@ pub mod priming {
         /// state 5 (link lost). The feed passes it while fighting. `None`
         /// as above.
         link_check: Option<Gate>,
+        /// The Wi-Fi battle's Custom Screen timer: the three
+        /// `bl <is Wi-Fi>` calls in its start (sets 120 s), its count and
+        /// draw (every Custom Screen update) and its time-up test (which
+        /// presses OK at 0). Each is skipped with r0 = 1, so the timer runs
+        /// in this local wireless battle as it does over Wi-Fi. The rest of
+        /// the game's Wi-Fi checks stay as they are. RE notes
+        /// `docs/wifi_timer.md`.
+        wifi_timer: [Gate; 3],
     }
 
     /// The game's own variables in main RAM.
@@ -530,6 +578,7 @@ pub mod priming {
             frame_gate:         Some(0x0200_0cd6),
             frame_pace:         Some(0x0201_3a48),
             link_check:         Some(Gate { site: 0x0203_17f8, guard: 0xd010_2800, target: 0 }),
+            wifi_timer:         [Gate { site: 0x0213_7758, guard: 0xfe88_f008, target: 0x0213_775c }, Gate { site: 0x0213_7780, guard: 0xfe74_f008, target: 0x0213_7784 }, Gate { site: 0x0213_788c, guard: 0xfdee_f008, target: 0x0213_7890 }],
         },
         ram: RAMOffsets {
             scene:              0x020f_8ca0,
@@ -589,6 +638,7 @@ pub mod priming {
             frame_gate:         None,
             frame_pace:         None,
             link_check:         None,
+            wifi_timer:         [Gate { site: 0x0213_7734, guard: 0xfe88_f008, target: 0x0213_7738 }, Gate { site: 0x0213_775c, guard: 0xfe74_f008, target: 0x0213_7760 }, Gate { site: 0x0213_7868, guard: 0xfdee_f008, target: 0x0213_786c }],
         },
         ram: RAMOffsets {
             scene:              0x020f_8c80,
@@ -647,6 +697,7 @@ pub mod priming {
             frame_gate:         None,
             frame_pace:         None,
             link_check:         None,
+            wifi_timer:         [Gate { site: 0x0213_157c, guard: 0xfe70_f008, target: 0x0213_1580 }, Gate { site: 0x0213_15a4, guard: 0xfe5c_f008, target: 0x0213_15a8 }, Gate { site: 0x0213_16b0, guard: 0xfdd6_f008, target: 0x0213_16b4 }],
             match_end:          [(0x0212_78f8, 4), (0x0212_7650, 5)],
             card_use:           Gate { site: 0x0213_b938, guard: 0x1c20_d00c, target: 0 },
             pad_feed:           Gate { site: 0x0212_694c, guard: 0x4d25_b538, target: 0 },
@@ -701,6 +752,7 @@ pub mod priming {
             frame_gate:         None,
             frame_pace:         None,
             link_check:         None,
+            wifi_timer:         [Gate { site: 0x0213_1558, guard: 0xfe70_f008, target: 0x0213_155c }, Gate { site: 0x0213_1580, guard: 0xfe5c_f008, target: 0x0213_1584 }, Gate { site: 0x0213_168c, guard: 0xfdd6_f008, target: 0x0213_1690 }],
             round_start:        0x0212_715a,
             round_outcome:      0x0212_746c,
             match_end:          [(0x0212_78d8, 4), (0x0212_7630, 5)],
@@ -841,7 +893,7 @@ pub mod priming {
 
     /// One trap per address: a set keeps only the last handler given
     /// for an address, so handlers sharing one run in turn under it.
-    fn merge(mut traps: Vec<Trap>) -> Vec<Trap> {
+    pub(super) fn merge(mut traps: Vec<Trap>) -> Vec<Trap> {
         if let Some(observer) = *OBSERVER.lock().unwrap() {
             traps.extend(observer());
         }
@@ -1114,6 +1166,29 @@ pub mod priming {
             )
         }
 
+        /// The Wi-Fi battle's Custom Screen timer in this local wireless
+        /// battle: its three Wi-Fi tests skipped as passed (r0 = 1). Both
+        /// consoles run it, so both count the same 120 s from the same
+        /// opening and press OK at 0 alike. Not merged; callers merge.
+        pub(super) fn wifi_timer_traps(&'static self) -> Vec<Trap> {
+            self.code
+                .wifi_timer
+                .iter()
+                .map(|&g| -> Trap {
+                    (
+                        g.site,
+                        Box::new(move |nds: &mut Nds| {
+                            // Overlay 8 shares the address with others.
+                            if g.resident(nds) {
+                                nds.set_reg(0, 1);
+                                nds.jump_here(g.target);
+                            }
+                        }),
+                    )
+                })
+                .collect()
+        }
+
         /// The ARM7's trap: the backup server's flash wait, capped.
         fn traps7() -> Vec<Trap> {
             vec![(
@@ -1140,16 +1215,21 @@ pub mod priming {
             events: &tango_match::telemetry::EventSink,
             cancel: Option<&std::sync::atomic::AtomicBool>,
             direct_input: bool,
+            wifi_timer: bool,
         ) -> Result<(), tango_match::Error> {
             // Each console walks its own cart's addresses: the pair may
             // be Red Joker and Black Ace.
             let lays = self.pair(link);
-            // The direct feed's traps ride along in every set the walk
-            // installs, since a set replaces whatever stood before.
+            // The direct feed's and the timer's traps ride along in every
+            // set the walk installs, since a set replaces whatever stood
+            // before.
             let feed = |seat: usize, traps: Vec<Trap>| {
                 let mut traps = traps;
                 if direct_input {
                     traps.extend(lays[seat].feed_traps(Layout::whole_pair(lays)));
+                }
+                if wifi_timer {
+                    traps.extend(lays[seat].wifi_timer_traps());
                 }
                 merge(traps)
             };
@@ -1976,8 +2056,9 @@ pub mod priming {
         }
 
         /// Install the feed on a fresh pair: the between-ticks step and
-        /// the traps (which the walk re-installs with its own sets).
-        pub(super) fn arm_feed(&'static self, link: &mut Link) {
+        /// the traps (which the walk re-installs with its own sets), with
+        /// the timer's when `wifi_timer`.
+        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool) {
             let lays = self.pair(link);
             link.set_post_tick(Some(Box::new(move |link: &mut Link| Self::stage_records(lays, link))));
             link.set_pre_tick(Some(Box::new(move |link: &mut Link, inputs: [HostInput; 2]| {
@@ -1985,7 +2066,11 @@ pub mod priming {
             })));
             let whole = Self::whole_pair(lays);
             for seat in 0..2 {
-                link.console(seat).set_traps(merge(lays[seat].feed_traps(whole)));
+                let mut traps = lays[seat].feed_traps(whole);
+                if wifi_timer {
+                    traps.extend(lays[seat].wifi_timer_traps());
+                }
+                link.console(seat).set_traps(merge(traps));
             }
         }
 
@@ -2037,10 +2122,26 @@ mod tests {
     #[test]
     fn the_sim_version_follows_the_direct_input_setting() {
         super::set_direct_input(false);
-        assert_eq!(super::US_RJ.sim_version(), 1);
+        assert_eq!(super::US_RJ.sim_version(), 8);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 6);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 6);
-        assert_eq!(super::US_RJ_DATASHARING.sim_version(), 1);
+        assert_eq!(super::US_RJ.sim_version(), 7);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 7);
+        assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
+    }
+
+    /// Recordings from before the Custom Screen timer still replay, each
+    /// with the feed it was made with and no timer.
+    #[test]
+    fn older_recordings_keep_their_rules() {
+        let rules = |sim| super::Rules::of(sim).map(|r| (r.direct, r.wifi_timer));
+        assert_eq!(rules(1), Some((false, false)));
+        assert_eq!(rules(6), Some((true, false)));
+        assert_eq!(rules(7), Some((true, true)));
+        assert_eq!(rules(8), Some((false, true)));
+        for gone in [0, 2, 3, 4, 5, 9] {
+            assert_eq!(rules(gone), None);
+        }
+        assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));
+        assert!(!super::US_RJ.replays(5));
     }
 }

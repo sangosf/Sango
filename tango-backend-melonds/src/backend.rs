@@ -25,6 +25,14 @@ pub trait GameSupport: Sync {
     /// down at the time.
     fn sim_version(&self) -> u16;
 
+    /// Whether this support can still run a match the way an older game
+    /// half `sim` did, for that version's recordings. [`arm`](GameSupport::arm)
+    /// and [`prime`](GameSupport::prime) then get that version instead of
+    /// the current one. The default runs only the current one.
+    fn replays(&self, sim: u16) -> bool {
+        sim == self.sim_version()
+    }
+
     /// Set up a freshly booted pair for a link battle, before anything
     /// runs on it: whatever the game keeps standing for the pair's whole
     /// life ([`Link::set_post_tick`], traps). Called on every PvP pair —
@@ -32,8 +40,11 @@ pub trait GameSupport: Sync {
     /// lands on a capture without ever walking — so a standing
     /// mechanism that changes the match must be installed here and not
     /// only by [`prime`](GameSupport::prime). The default does nothing.
-    fn arm(&self, link: &mut Link) {
-        let _ = link;
+    /// `sim` is the game half to run: the current
+    /// [`sim_version`](GameSupport::sim_version) live, a recording's own
+    /// (one [`replays`](GameSupport::replays) takes) on its replay pairs.
+    fn arm(&self, link: &mut Link, sim: u16) {
+        let _ = (link, sim);
     }
 
     /// A live match viewer's pair, primed: install whatever hides what
@@ -86,6 +97,7 @@ pub trait GameSupport: Sync {
         rng_seed: [u8; 16],
         events: &tango_match::telemetry::EventSink,
         cancel: Option<&AtomicBool>,
+        sim: u16,
     ) -> Result<(), tango_match::Error>;
 
     /// The telemetry reader for one console running this game. `player`
@@ -203,6 +215,12 @@ impl tango_match::Backend for DsBackend {
         ((BACKEND_SIM_VERSION as u32) << 16) | self.support.sim_version() as u32
     }
 
+    /// The engine half must be this one; the game half may be an older
+    /// one the game's support still runs.
+    fn replays_sim_version(&self, recorded: u32) -> bool {
+        recorded >> 16 == BACKEND_SIM_VERSION as u32 && self.support.replays(recorded as u16)
+    }
+
     fn screen_layout(&self, mode: tango_match::SessionMode) -> tango_match::ScreenLayout {
         match mode {
             // What `start`/`open_replay` set on the pair below.
@@ -246,7 +264,8 @@ impl tango_match::Backend for DsBackend {
         let mut link = Link::new_pair_with_firmware_colors(config.roms, config.saves, config.rtc, config.firmware_colors)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(config.match_type));
-        self.support.arm(&mut link);
+        let sim = self.support.sim_version();
+        self.support.arm(&mut link, sim);
 
         // The sink is alive across the walk, exactly as the mgba primer
         // traps' is: the walk leaves round 1's report in it at its
@@ -260,6 +279,7 @@ impl tango_match::Backend for DsBackend {
             config.rng_seed,
             &events,
             config.cancel,
+            sim,
         )?;
         let handle = observe(&mut link, self.support, events);
 
@@ -280,6 +300,9 @@ impl tango_match::Backend for DsBackend {
     }
 
     fn open_replay(&self, config: tango_match::ReplayConfig) -> Result<tango_match::ReplaySet, tango_match::Error> {
+        if !self.replays_sim_version(config.sim_version) {
+            return Err(tango_match::Error::Unsupported("this recording's sim version can't be replayed here"));
+        }
         let boot = Boot {
             support: self.support,
             roms: config.roms.clone(),
@@ -289,6 +312,7 @@ impl tango_match::Backend for DsBackend {
             match_type: config.match_type,
             rng_seed: config.rng_seed,
             hiding: config.hiding.clone(),
+            sim: config.sim_version as u16,
         };
         Ok(tango_match::ReplaySet::new(&config, boot))
     }
@@ -317,6 +341,8 @@ struct Boot {
     rng_seed: [u8; 16],
     /// A live match's viewer: what it may see ([`Link::set_spectator`]).
     hiding: Option<std::sync::Arc<tango_match::spectator::Hiding>>,
+    /// The game half the recording was made at, which its pairs run.
+    sim: u16,
 }
 
 impl tango_match::ReplayBoot for Boot {
@@ -330,6 +356,7 @@ impl tango_match::ReplayBoot for Boot {
             self.rng_seed,
             &events,
             Some(cancel),
+            self.sim,
         )?;
         if link.spectator().is_some() {
             self.support.spectate(&mut link, [&self.roms[0], &self.roms[1]]);
@@ -401,7 +428,7 @@ impl Boot {
         .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
         link.set_screens(self.support.pvp_screens(self.match_type));
         link.set_spectator(self.hiding.clone());
-        self.support.arm(&mut link);
+        self.support.arm(&mut link, self.sim);
         Ok(link)
     }
 }
@@ -421,11 +448,12 @@ fn prime_dark(
     rng_seed: [u8; 16],
     events: &tango_match::telemetry::EventSink,
     cancel: Option<&AtomicBool>,
+    sim: u16,
 ) -> Result<(), tango_match::Error> {
     for player in 0..2 {
         link.console(player).set_render(false);
     }
-    let walked = support.prime(link, match_type, rng_seed, events, cancel);
+    let walked = support.prime(link, match_type, rng_seed, events, cancel, sim);
     for player in 0..2 {
         link.console(player).set_render(true);
     }

@@ -439,6 +439,16 @@ pub trait Backend: Sync {
     /// in the lobby, for which of the two peers is behind).
     fn sim_version(&self) -> u32;
 
+    /// Whether this backend can still re-simulate a recording made at
+    /// sim version `recorded` ([`ReplayConfig::sim_version`](crate::ReplayConfig::sim_version)
+    /// tells [`open_replay`](Self::open_replay) which). A backend that
+    /// keeps an older behavior around for its recordings says so here;
+    /// netplay still pairs on [`sim_version`](Self::sim_version) alone.
+    /// The default plays only the current one.
+    fn replays_sim_version(&self, recorded: u32) -> bool {
+        recorded == self.sim_version()
+    }
+
     /// How this game's console presents its display in `mode`, known
     /// before a session exists so a host can lay out its pane.
     ///

@@ -75,9 +75,9 @@ fn main() {
         use tango_backend_melonds::GameSupport;
         let pvp = &tango_gamesupport_sf3::pvp::US_RJ_DIRECT;
         let mut link = tango_backend_melonds::Link::new(&rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("pair");
-        pvp.arm(&mut link);
+        pvp.arm(&mut link, pvp.sim_version());
         let events = tango_match::telemetry::EventSink::new();
-        pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None)
+        pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version())
             .expect("walk");
         link.console(1).set_render(false);
         let mut bare = Vec::new();

@@ -1289,6 +1289,10 @@ pub struct ReplayConfig {
     /// The display pair's game support hides the rest (display and sound
     /// only). `None` everywhere else: players and replays see it all.
     pub hiding: Option<Arc<crate::spectator::Hiding>>,
+    /// The sim version the recording was made at (its local side's), one
+    /// the backend [`replays`](crate::Backend::replays_sim_version): the
+    /// re-simulation runs the match the way that version did.
+    pub sim_version: u32,
 }
 
 #[cfg(test)]

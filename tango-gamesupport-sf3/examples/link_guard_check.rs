@@ -167,9 +167,9 @@ fn main() {
     tango_gamesupport_sf3::pvp::priming::set_observer(Some(observer));
     let rtc = std::time::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
     let mut link = Link::new(&rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("boot");
-    pvp.arm(&mut link);
+    pvp.arm(&mut link, pvp.sim_version());
     let events = tango_match::telemetry::EventSink::new();
-    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None).expect("walk");
+    pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version()).expect("walk");
     println!("primed, sim_version {}", pvp.sim_version());
     // Fight in: past the first Custom Screen and some frames of fighting.
     let mut confirm: [Vec<u32>; 2] = Default::default();
