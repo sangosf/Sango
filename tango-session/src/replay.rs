@@ -810,7 +810,7 @@ impl crate::Session for ReplaySession {
         self.surfaces.screen.read()
     }
 
-    fn frame_scaled(&self) -> (u32, Vec<u8>) {
+    fn frame_scaled(&self) -> (u32, std::sync::Arc<Vec<u8>>) {
         self.surfaces.screen.read_scaled()
     }
 
@@ -839,7 +839,7 @@ impl crate::Session for ReplaySession {
         self.surfaces.pip_frame()
     }
 
-    fn pip_frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
+    fn pip_frame_scaled(&self) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
         self.surfaces.pip_frame_scaled()
     }
 

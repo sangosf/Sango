@@ -195,7 +195,7 @@ impl crate::Session for SinglePlayerSession {
         self.screen.main_engine_history()
     }
 
-    fn frame_scaled(&self) -> (u32, Vec<u8>) {
+    fn frame_scaled(&self) -> (u32, std::sync::Arc<Vec<u8>>) {
         self.screen.read_scaled()
     }
 

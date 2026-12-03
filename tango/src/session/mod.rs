@@ -740,9 +740,18 @@ impl State {
                         // Sized by the session: a DS lays out two screens
                         // where a GBA has one.
                         let (width, height) = session.frame_size();
-                        self.frame_revision = self.frame_revision.wrapping_add(1);
+                        // The same buffer as the frame up is the same frame
+                        // (a wake with no new frame): it keeps its revision,
+                        // so the GPU isn't sent it again.
+                        let same = self
+                            .current_frame
+                            .as_ref()
+                            .is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels));
+                        if !same {
+                            self.frame_revision = self.frame_revision.wrapping_add(1);
+                        }
                         self.current_frame = Some(crate::platform::video::framebuffer::Frame {
-                            pixels: std::sync::Arc::new(pixels),
+                            pixels,
                             width: width * scale,
                             height: height * scale,
                             revision: self.frame_revision,
@@ -755,10 +764,13 @@ impl State {
                         sample = session.downcast_ref::<pvp::PvpSession>().map(MetricSample::capture);
                         // Replay PiP: the opponent's screen while the bar
                         // toggle is on.
+                        let pip_before = self.pip_frame.take();
                         self.pip_frame = session.pip_frame_scaled().map(|(pip_scale, pixels)| {
-                            self.pip_revision = self.pip_revision.wrapping_add(1);
+                            if !pip_before.as_ref().is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels)) {
+                                self.pip_revision = self.pip_revision.wrapping_add(1);
+                            }
                             crate::platform::video::framebuffer::Frame {
-                                pixels: std::sync::Arc::new(pixels),
+                                pixels,
                                 // The PiP surface shares the main
                                 // screen's layout, at its own renderer's
                                 // resolution.

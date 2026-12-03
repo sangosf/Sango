@@ -265,17 +265,35 @@ impl PauseGate {
 /// state worth a repaint that isn't a frame at all, so the wake is the
 /// session's ([`Session::wake`]) rather than the surface's.
 pub struct Framebuffer(
-    std::sync::Mutex<(u32, Vec<u8>)>,
+    std::sync::Mutex<Surface>,
     std::sync::atomic::AtomicU8,
     /// The frame's size at native resolution.
     usize,
 );
 
+/// What a [`Framebuffer`] holds: the frame up, shared with the host by
+/// reference (a display renderer's frame is megabytes), and the frames
+/// it put up before, for the emu side to draw into again once the host
+/// has let go of them.
+struct Surface {
+    scale: u32,
+    pixels: std::sync::Arc<Vec<u8>>,
+    retired: Vec<std::sync::Arc<Vec<u8>>>,
+}
+
+/// Frames kept for reuse: the host holds the one on screen and the one
+/// before it for a moment; past that a buffer is just dropped.
+const RETIRED_KEPT: usize = 4;
+
 impl Framebuffer {
     /// A surface for `layout`'s screens, black until the first frame.
     pub fn new(layout: &tango_match::ScreenLayout) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Self(
-            std::sync::Mutex::new((1, vec![0u8; layout.buffer_len()])),
+            std::sync::Mutex::new(Surface {
+                scale: 1,
+                pixels: std::sync::Arc::new(vec![0u8; layout.buffer_len()]),
+                retired: Vec::new(),
+            }),
             std::sync::atomic::AtomicU8::new(0),
             layout.buffer_len(),
         ))
@@ -294,25 +312,35 @@ impl Framebuffer {
             return;
         }
         let mut vbuf = self.0.lock().unwrap();
-        if vbuf.0 == scale {
-            vbuf.1.copy_from_slice(pixels);
-        } else {
-            *vbuf = (scale, pixels.to_vec());
+        let same = vbuf.scale == scale;
+        match std::sync::Arc::get_mut(&mut vbuf.pixels) {
+            // Nobody else holds it: overwrite in place.
+            Some(px) if same => px.copy_from_slice(pixels),
+            _ => vbuf.pixels = std::sync::Arc::new(pixels.to_vec()),
         }
+        vbuf.scale = scale;
         diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Emu side: put `pixels` up by swapping buffers with the surface,
-    /// handing back the old frame's buffer in `pixels` for the next one:
-    /// no copy, no allocation. A wrong-sized frame is dropped (and left
-    /// in `pixels`) as in [`write_scaled`](Self::write_scaled).
+    /// Emu side: put `pixels` up by moving its buffer into the surface,
+    /// handing back in `pixels` an earlier frame's buffer the host no
+    /// longer holds (or an empty one): no copy, and once the buffers go
+    /// round, no allocation. A wrong-sized frame is dropped (and left in
+    /// `pixels`) as in [`write_scaled`](Self::write_scaled).
     pub fn swap_scaled(&self, scale: u32, pixels: &mut Vec<u8>) {
         if scale == 0 || pixels.len() != self.2 * (scale * scale) as usize {
             return;
         }
         let mut vbuf = self.0.lock().unwrap();
-        vbuf.0 = scale;
-        std::mem::swap(&mut vbuf.1, pixels);
+        vbuf.scale = scale;
+        let old = std::mem::replace(&mut vbuf.pixels, std::sync::Arc::new(std::mem::take(pixels)));
+        vbuf.retired.push(old);
+        if let Some(i) = vbuf.retired.iter().position(|b| std::sync::Arc::strong_count(b) == 1) {
+            *pixels = std::sync::Arc::try_unwrap(vbuf.retired.swap_remove(i)).unwrap_or_default();
+        }
+        while vbuf.retired.len() > RETIRED_KEPT {
+            vbuf.retired.remove(0);
+        }
         diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -320,19 +348,21 @@ impl Framebuffer {
     /// [`Session::frame`] hands out — at native size only.
     pub fn read(&self) -> Vec<u8> {
         let vbuf = self.0.lock().unwrap();
-        if vbuf.0 == 1 {
-            vbuf.1.clone()
+        if vbuf.scale == 1 {
+            vbuf.pixels.as_ref().clone()
         } else {
             vec![0; self.2]
         }
     }
 
-    /// Host side: a copy of the frame currently up, with its scale.
-    pub fn read_scaled(&self) -> (u32, Vec<u8>) {
+    /// Host side: the frame currently up, with its scale. Shared, not
+    /// copied: the emu side never writes a buffer the host still holds.
+    pub fn read_scaled(&self) -> (u32, std::sync::Arc<Vec<u8>>) {
         use std::sync::atomic::Ordering;
         diag::FRAME_READ_US.store(diag::now_us(), Ordering::Relaxed);
         diag::FRAME_READ.store(diag::FRAME_WRITTEN.load(Ordering::Relaxed), Ordering::Relaxed);
-        self.0.lock().unwrap().clone()
+        let vbuf = self.0.lock().unwrap();
+        (vbuf.scale, vbuf.pixels.clone())
     }
 
     /// Emu side: the frame just written's
@@ -455,8 +485,8 @@ pub trait Session: std::any::Any {
 
     /// [`frame`](Self::frame) at the display renderer's resolution, with
     /// its scale (`1` at native).
-    fn frame_scaled(&self) -> (u32, Vec<u8>) {
-        (1, self.frame())
+    fn frame_scaled(&self) -> (u32, std::sync::Arc<Vec<u8>>) {
+        (1, std::sync::Arc::new(self.frame()))
     }
 
     /// Draw the presented console with this display renderer: the host's
@@ -468,8 +498,8 @@ pub trait Session: std::any::Any {
 
     /// [`pip_frame`](Self::pip_frame) at a display renderer's
     /// resolution: `(scale, pixels)`.
-    fn pip_frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
-        self.pip_frame().map(|f| (1, f))
+    fn pip_frame_scaled(&self) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        self.pip_frame().map(|f| (1, std::sync::Arc::new(f)))
     }
 
     /// Signalled whenever the host should take another look: a new

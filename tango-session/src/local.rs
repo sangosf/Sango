@@ -100,7 +100,7 @@ impl Surfaces {
 
     /// [`pip_frame`](Self::pip_frame) at a display renderer's
     /// resolution, with its scale.
-    pub(crate) fn pip_frame_scaled(&self) -> Option<(u32, Vec<u8>)> {
+    pub(crate) fn pip_frame_scaled(&self) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
         (self.show_pip.load(Ordering::Relaxed) && self.pip_fresh.load(Ordering::Relaxed)).then(|| self.pip.read_scaled())
     }
 }
