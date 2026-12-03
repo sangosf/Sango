@@ -210,7 +210,6 @@ playback-disconnect-prompt = この試合から切断しますか？
 playback-disconnect-detail = 相手との試合を終了します。
 playback-cancel = キャンセル
 replays-select-prompt = リプレイを選択してください。
-replays-streamer-hidden = HPとチップの履歴は配信モードでは非表示です。
 replays-streamer-hidden-cards = HPとカードの履歴は配信モードでは非表示です。
 replays-streamer-show = 表示
 replays-queue-add = キューに追加
@@ -251,13 +250,13 @@ patches-update-failed = 更新に失敗しました: { $error }
 patches-open-folder = フォルダを開く
 patches-favorite = お気に入り
 patches-unfavorite = お気に入り解除
-patches-search-placeholder = パッチを検索…
+patches-search-placeholder = Modとパッチを検索…
 patches-filter-all = すべて
 patches-filter-installed = インストール済み
 patches-filter-available = 利用可能
-patches-select-prompt = パッチを選択してください。
-patches-scanning = パッチをスキャンしています…
-patches-readme-placeholder = このパッチにはREADMEがありません。
+patches-select-prompt = Modまたはパッチを選択してください。
+patches-scanning = Modとパッチを検索中…
+patches-readme-placeholder = このパッケージにREADMEはありません。
 patches-details-authors = 作者:
 patches-details-license = ライセンス:
 patches-details-source = ソース:
@@ -426,3 +425,376 @@ playback-priming-elapsed = { $secs }秒
 playback-priming-failed = ゲームがバトルまで到達しませんでした。
 settings-data-folder = データフォルダ
 settings-data-folder-change = 変更…
+
+# Sango localization
+tab-spectate = 観戦
+save-convert = バージョン { $version } に変換…
+save-convert-confirm = 変換
+save-convert-prompt = { $name } を { $version } に変換しますか？セーブのバックアップは save-backups フォルダに保存されます。
+save-delete-file = { $data } を削除
+save-copy-file = { $data } を…にコピー
+save-copy-file-to = { $data } を上書きしてコピー
+save-copy-file-pick = セーブを選択…
+save-copy-confirm = コピー
+save-copy-overwrites = コピーすると、セーブの既存 DATA スロットが上書きされます。
+save-delete-file-prompt = { $data } を { $name } から削除しますか？セーブのバックアップは save-backups フォルダに保存されます。
+empty-data-slot-title = { $data } は空です
+empty-data-slot-body = この DATA スロットにはセーブデータがありません。もう一方を選択するか、セーブアクションメニューからコピーしてください。
+play-patches-none-selected = パッチが選択されていません
+play-patches-one-selected = 1 つのパッチが選択されています
+play-patches-n-selected = { $count } 個のパッチが選択されています
+play-patches-selection = パッチ選択
+patches-selection-order-hint = 互換性の問題が発生した場合、最も新しいパッチが優先されます
+patches-selection-done = 完了
+patches-selection-clear = すべてをクリア
+patches-selection-available = 利用可能なパッチ
+patches-selection-selected = 選択されたパッチ
+patches-selection-none-available = このバージョンにはパッチがまだありません
+patches-selection-none-selected = パッチが選択されていません。右側のパッチをクリックして追加してください。
+lobby-no-mod = Mod がありません
+play-mods-no-mod = Mod がありません
+play-fight-blocked = このセーブは以下の問題を修正するまで使用できません:
+lobby-frame-delay-below-hardware = フレーム遅延が 2 未満は元のハードウェアより低く、推奨されません。自己責任でご使用ください。
+lobby-compat-mods-mismatch = Mod とパッチが一致していません: 共有するものは同じでなければなりませんし、お互いに相手が使用しているものをすべてインストールする必要があります。
+session-spectate-title = 観戦リンクとパスワード
+session-spectate-link = 観戦リンク
+session-spectate-copy-link = 観戦リンクをコピー
+session-copied = コピーしました！
+session-spectate-password = 観戦パスワード
+session-spectate-copy-password = パスワードをコピー
+session-spectate-password-tip = リンクを知っていれば誰でも観戦できます。パスワードを知っている観戦者には、観戦タブで設定した追加の情報が表示されます。
+session-spectate-listed = このマッチは公開マッチリストに表示されています。
+session-spectate-unlisted = このマッチは公開リストにありません: リンクを持つ人だけが観戦できます。
+session-spectate-connecting = 接続中
+session-spectate-connecting-tip = 観戦者を招待しています。
+session-spectate-streaming-tip =
+    { $viewers ->
+        [1] 1人が観戦中
+       *[other] { $viewers }人が観戦中
+    }
+session-spectate-reconnecting = 再接続中
+session-spectate-reconnecting-tip = 観戦者がマッチとの接続を失いましたが、再接続中です。マッチ自体は影響を受けません。
+session-spectate-ended = 終了
+session-spectate-ended-tip = 観戦者がマッチを最後まで観戦しました。
+session-spectate-stopped = 利用不可
+session-spectate-stopped-tip = 観戦者がこのマッチをもう観戦できません。マッチ自体は影響を受けません。
+session-spectate-stopped-tip-error = 観戦者がこのマッチをもう観戦できません ({ $error })。マッチ自体は影響を受けません。
+session-results-spectated-winner = { $nickname }が勝ちました！
+session-results-spectated-left = プレイヤーがマッチを離脱しました
+session-results-spectated-disconnected = { $nickname }が切断されました
+replays-export-size-range = 各プレイヤーは { $min } から { $max } まででなければなりません
+replays-hp-graph-hide = カードとHPグラフを非表示
+replays-hp-graph-show = カードとHPグラフを表示
+replays-export-no-rounds = エクスポートするラウンドが選択されていません
+replays-export-size = 動画サイズ
+replays-export-input-display = 入力表示
+replays-export-input-players-both = 両プレイヤー
+replays-export-input-display-off = オフ
+replays-export-custom-screen-speedup = カスタム画面中は2×速度
+replays-export-size-fit = 画面をフィットさせる
+replays-export-size-custom = カスタム
+replays-export-copy-graphics = グラフィック設定からインポート
+playback-speed-custom-screen = カスタム画面中は2×速度
+playback-input-display-show = 入力表示を表示
+playback-input-display-player = プレイヤー { $number }
+playback-input-display-recorder = 録画者
+playback-priming-live = ライブマッチを初期化しています…
+playback-priming-live-loading-detail = 戦闘の状態を読み込み中
+playback-priming-live-catchup-detail = 初期キャッチアップを実行中
+playback-priming-live-catchup-hint = 時間がかかりすぎていますか？3Dレンダラーの設定を下げるのを試してください（右下のボタン）
+settings-keep-audio-pitch = 音楽のピッチを他の速度で維持
+settings-ds-firmware-color = DS ファームウェアの色
+settings-ds-color-greyish-blue = 青みがかった灰色
+settings-ds-color-brown = ブラウン
+settings-ds-color-red = レッド
+settings-ds-color-light-pink = ライトピンク
+settings-ds-color-orange = オレンジ
+settings-ds-color-yellow = イエロー
+settings-ds-color-lime = 黄緑色
+settings-ds-color-light-green = ライトグリーン
+settings-ds-color-dark-green = ダークグリーン
+settings-ds-color-turquoise = ターコイズ
+settings-ds-color-light-blue = ライトブルー
+settings-ds-color-blue = ブルー
+settings-ds-color-dark-blue = ダークブルー
+settings-ds-color-dark-purple = ダークパープル
+settings-ds-color-light-purple = ライトパープル
+settings-ds-color-dark-pink = ダークピンク
+settings-spectate-endpoint = 観戦サーバー
+settings-group-mods = Modとパッチ
+settings-mod-list = Mod リスト（ファイル、フォルダまたは URL）
+settings-mod-list-reload = 再読み込み
+patches-filter-mods = Mod
+patches-filter-patches = パッチ
+patches-kind-mod = Mod
+patches-kind-patch = Patch
+patches-details-kind = 種類:
+patches-built-in = Sango に同梱
+settings-sf3-direct-input = ゲームのデフォルト入力遅延を削除（知識がある場合以外は無効にしないでください）
+settings-sf3-solo-input = シングルプレイ時のゲームのデフォルト入力遅延を削除（知識がある場合以外は無効にしないでください）
+settings-ds-layout = 画面レイアウト
+settings-ds-layout-natural = 自然
+settings-ds-layout-vertical = 縦
+settings-ds-layout-horizontal = 横
+settings-ds-layout-hybrid = ハイブリッド
+settings-ds-swap = 画面を交換
+settings-ds-swap-emphasis = 画面強調を切り替える
+settings-ds-rotation = 画面回転
+settings-ds-gap = 画面間のギャップ
+settings-ds-sizing = 画面サイズ
+settings-ds-sizing-even = 均等
+settings-ds-sizing-emphasize-top = 上部を強調
+settings-ds-sizing-emphasize-bottom = 下部を強調
+settings-ds-sizing-auto = 自動
+settings-ds-sizing-top-only = 上部のみ
+settings-ds-sizing-bottom-only = 下部のみ
+settings-ds-sizing-custom = カスタム
+settings-ds-custom-top = 上部画面のサイズ倍率
+settings-ds-custom-bottom = 下部画面のサイズ倍率
+settings-ds-custom-reduced = スペースが足りないため、現在 { $size } に縮小されています
+settings-ds-custom-invalid = サイズではありません
+settings-ds-custom-invalid-whole = 整数のみ（分数スケーリングはオフになっています）
+settings-ds-aspect-top = 上部画面のアスペクト比
+settings-ds-aspect-bottom = 下部画面のアスペクト比
+settings-ds-aspect-native = 4:3（ネイティブ）
+settings-ds-aspect-3ds = 5:3（3DS）
+settings-ds-aspect-window = ウィンドウ
+settings-ds-filter = 双線性フィルタ
+settings-group-ds-rendering = 3D レンダリング
+settings-ds-renderer = 3D レンダラー
+settings-ds-renderer-graphics = 3Dレンダラー
+settings-ds-renderer-software = ソフトウェア
+settings-ds-renderer-opengl = OpenGL（クラシック）
+settings-ds-renderer-opengl-compute = OpenGL（コンピュートシェーダ）
+settings-ds-renderer-latency-warning = OpenGL レンダラーは considerable なレイテンシーを追加し、ゲームの体感を悪化させます（これはこのプログラムの目的と逆の結果をもたらします）。警告しますが、選択はあなたのものです…
+settings-ds-internal-resolution = 内部解像度
+session-resolution = 内部解像度: { $scale }×
+session-resolution-lowered = 内部解像度: { $scale }×（下げて { $lowered }× に）
+settings-ds-better-polygons = ポリゴン分割の改善
+settings-ds-hires-coordinates = 高解像度座標を使用
+settings-vsync = VSync（再起動後に適用）
+settings-netgraph-moves-screen = ネットグラフに合わせてゲーム画面の位置を調整する
+settings-hide-netgraph = ネットグラフを非表示にする
+spectate-tab-live = ライブ対戦
+spectate-tab-settings = 観戦設定
+spectate-dont-allow = 観戦を許可しない
+spectate-dont-allow-tip = 対戦は公開一覧に表示されません。観戦リンクを知っていれば引き続き観戦できるので、観戦を許可する相手にだけリンクを共有してください。対戦中は右上のボタンでリンクのコピーと観戦パスワードの確認ができます。
+spectate-public-preset = 観戦者に表示する内容
+spectate-show-custom-screen = カスタム画面を表示
+spectate-show-custom-done = カスタム画面終了時に表示
+spectate-show-hand-when-done = カスタム画面終了時にカードを表示
+spectate-show-inputs-in-custom = カスタム画面中に入力状態を表示
+spectate-show-setup = 構成を表示
+spectate-setup-overridden = 「構築を公開」がマッチで有効になっている場合、自動的に強制的に表示されます。
+spectate-show-hand-cards = 手札の現在のカードを表示
+spectate-show-hand-count = 手札にあるカードの数を表示
+spectate-hand-when-done-needs = 「手札の現在のカードを表示」または「手札にあるカードの数を表示」が有効になっている必要があります
+spectate-card-class-needs = 「手札にあるカードの数を表示」が有効になっている必要があります
+spectate-show-card-class = カードのクラスを表示
+spectate-show-lock-on = ロックオンレティクルを表示
+spectate-show-lock-on-type = ロックオンインジケーターとタイプを表示
+spectate-show-noise-number = ノイズゲージのパーセンテージを表示
+spectate-group-presets = プリセット
+spectate-group-misc = その他
+spectate-group-custom-screen = カスタム画面
+spectate-group-card-bar = バトルカードバー
+spectate-group-other = その他
+spectate-group-when-spectating = 観戦中
+spectate-hidden-noise = 隠されたノイズゲージタイプ
+spectate-hidden-noise-questions = 質問符
+spectate-hidden-noise-ranges = 範囲
+spectate-hidden-noise-colour = 色のみ
+spectate-hidden-noise-tip = プレイヤーがノイズゲージのパーセンテージを隠した場合、質問符、色によって示される範囲（50%未満、50%〜200%未満、200%以上）を表示するか、色のみを表示するかを選択できます。
+spectate-camera = ロックオンカメラの上書き
+spectate-camera-dont-override = 上書きしない
+spectate-camera-normal = 通常
+spectate-camera-side = サイド
+spectate-camera-off = オフ
+spectate-camera-tip = マッチを観戦中: メガマンがカードを使用する際にカメラが切り替わる戦闘カメラを、両プレイヤーに表示します。「上書きしない」で各プレイヤーの設定を保持します。
+spectate-presets-tip = 観戦者に表示する内容を設定できます。パスワードを知っている観戦者には、通常の表示に加え、「パスワードあり」で選んだ項目が表示されます。パスワードは対戦ごとにランダムに生成されます。
+spectate-column-normal = 通常
+spectate-preset-custom = カスタム
+spectate-column-password = パスワードあり
+spectate-show-everything = すべて表示
+spectate-show-hand = 手札を表示
+spectate-show-nothing = 何も表示しない
+spectate-watch-placeholder = 観戦リンクまたはコード
+spectate-watch-tip = プレイヤーから受け取った観戦リンク（https://sango.f-00.xyz/spectate/...）を貼り付けるか、公開ライブ対戦一覧から対戦を選んでください。
+spectate-watch-ready = 有効な観戦リンクまたはコードです。「観戦する」を押すと観戦できます。
+spectate-watch-button = 観戦する
+spectate-watch-joining = マッチに参加しています...
+spectate-watch-failed = このマッチを観戦できません: { $error }
+spectate-list = 公開中マッチ
+spectate-list-refresh = リストを再読み込み
+spectate-list-loading = マッチリストを読み込み中...
+spectate-list-failed = マッチリストを読み込めませんでした: { $error }
+spectate-list-empty = 現在公開中のマッチはありません。隠されたマッチはリンクを使って観戦可能です。
+spectate-list-patches =
+    パッチ：
+    { $patches }
+spectate-list-running =
+    { $time } · { $viewers ->
+        [1] 1人の観戦者
+       *[other] { $viewers }人の観戦者
+    }
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = 今すぐ
+spectate-list-ago-minutes =
+    { $n ->
+        [1] 1分前
+       *[other] { $n }分前
+    }
+spectate-list-ago-hours =
+    { $n ->
+        [1] 1時間前
+       *[other] { $n }時間前
+    }
+spectate-list-ago-days =
+    { $n ->
+        [1] 1日前
+       *[other] { $n }日前
+    }
+spectate-list-ended-at = 終了: { $when }
+spectate-list-disconnect-timeout = 接続タイムアウト
+spectate-list-disconnect-quit = 手動で切断
+spectate-list-disconnect-unknown = 切断理由不明
+spectate-list-copy-link = 観戦リンクをコピー
+session-spectate-unlock-title = 詳細を解除
+playback-pov-versus = { $a } vs { $b }
+playback-pov-current = 現在のPOV: { $name }
+playback-pov-left-right = 左: { $left } - 右: { $right }
+playback-pov-up-down = 上: { $up } - 下: { $down }
+playback-pov-card = POVインジケーター (P)
+playback-pov-opponent = 相手: { $name }
+playback-pov-left = 左: { $name }
+playback-pov-right = 右: { $name }
+playback-pov-up = 上: { $name }
+playback-pov-down = 下: { $name }
+session-spectate-setup-of = P{ $seat }：{ $name }の構成
+session-spectate-unlock-tip = プレイヤーのパスワードを入力して、設定で設定した追加詳細を解除します。
+session-spectate-unlock-field = パスワード
+session-spectate-unlock-ok = 解除
+session-spectate-unlock-done = 解除済み
+session-spectate-lock = ロック
+session-spectate-locked = ロック中
+session-spectate-unlock-checking = 確認中…
+session-spectate-unlock-success = { $name }のビューを解除しました！
+session-spectate-unlock-wrong = { $name }のパスワードが違います。
+session-spectate-unlock-too-soon = 少々お待ちください。
+spectate-list-hp-bug = HPバグレベル { $level }: { $seconds }秒ごとに1HP減少
+spectate-list-missing = このマッチを観戦できません。不足: { $missing }
+spectate-missing-game = { $game } (このSangoにはありません)
+spectate-missing-sim = { $game }用のSangoの対応バージョン
+spectate-missing-rom = { $game } ROM
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = マッチが再開するのを待っています…
+spectate-live-host-reconnecting = このマッチを送信したプレイヤーが接続を失いました。戻ってくるのを待っています…
+spectate-live-reconnecting = 接続を失いました。再接続中…
+spectate-live-ended = マッチが終了しました。
+spectate-live-badge = ライブ
+spectate-live-catching-up = 追いついています
+spectate-live-catching-up-speed = 追いついています… ({ $speed }x)
+spectate-live-watching = リアルタイムで観戦中
+spectate-live-behind = { $seconds }秒遅れで配信を観戦中、追いついています
+spectate-live-failed = 観戦停止: { $error }
+spectate-watch-not-a-code = 有効な観戦リンクまたはコードを入力してください。
+debug-tab = デバッグ
+debug-backdrop = バックドロップの星座
+debug-active-constellations = バックドロップに表示中: { $constellations }
+debug-reroll = 再ロール
+debug-show-all = すべて13個表示
+debug-save-editor = セーブエディタ
+debug-ignore-editor-limits = エディタの制限を無視
+debug-ignore-editor-limits-tip = セーブはタブにエラーがある間クリック可能です（赤で表示されます）。能力リストはリンクパワー、1つしか使えない能力、9コピー制限を強制しなくなります。起動時にオフです。
+settings-ds-native-resolution = ネイティブの{ $scale }倍（{ $width }×{ $height }）
+mod-error-unavailable = { $name } { $version } は利用不可です
+mod-error-unsupported-version = { $name } はこのゲームバージョンをサポートしていません
+mod-error-missing-rom = このバージョンのROMが見つかりません
+mod-error-check = 選択したModとパッチを使用できませんでした: { $details }
+save-copy-suffix = コピー
+mod-error-rom-image = 無効なDSイメージ: { $details }
+mod-error-missing-region = ゲームには{ $region }がありません。
+mod-error-not-for-game = { $package }は{ $target }をサポートしていません。
+mod-error-two-mods = Modを1つだけ選択してください。{ $first }と{ $second }はどちらもModです。
+mod-error-duplicate = { $package }は2回選択されています。
+mod-error-missing-source = { $package }には次のROMが必要です: { $games }
+mod-error-missing-file = { $package }はファイル{ $file }が不足しています。
+mod-error-out-of-range = { $package }は{ $region }外の編集を含んでいます({ $offset })。
+mod-error-original-mismatch = { $package }は{ $region }({ $offset })で予期せぬデータを見つけました。このパッケージは別のバージョンのものかもしれません。
+mod-error-conflict = { $first }と{ $second }は衝突しています: { $reason }
+mod-error-conflict-region = どちらも{ $region }を変更しています
+mod-error-conflict-layout = 一方は{ $resized }をリサイズし、もう一方が変更するコードを動かしています({ $other })
+mod-error-conflict-files = どちらもファイルを追加または削除しています
+mod-error-bps = { $package }のBPSパッチに失敗しました: { $details }
+mod-error-bps-plain = { $package }はROM全体をパッチします。パッチリストの最後に配置し、Modを解除してください。
+patch-builtin-jp-sounds = 日本語の音声
+patch-builtin-jp-sounds-description = US版ゲームで日本語版の音楽、サウンドエフェクト、ボイスを再生します。日本語ROM（レッドジョーカーまたはブラックエース）をインポートする必要があります。
+about-sango-credits =
+    { "[Sango](https://TBA)は、多くの人々の協力によって実現されたものです。" }
+
+    { "## 開発" }
+
+    { "- エミュレーション: [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- 逆コンピューティング: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- 100%セーブ: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- ビルドプリセット: TBA" }
+    { "- ゲームサポート: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- ライブ観戦: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- 仕上げ: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- [オープンソースプロジェクト](https://tango.n1gp.net/licenses)（このページは古いため変更が必要、自作するのもいいかもしれません）" }
+
+    { "## 翻訳 (TBD)" }
+
+    { "- TBD" }
+
+    { "## アート" }
+
+    { "- ロゴ: [F-00](https://f-00.xyz), Magicjohn, [Claude](https://claude.ai)" }
+
+    { "## 謝辞" }
+
+    { "- プレイテスト: [F-00](https://f-00.xyz), Darkcross" }
+    { "- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Discordサーバー" }
+    { "- 日本コミュニティ" }
+    { "- このプロジェクトの基盤: [Tango](https://github.com/tangobattle)" }
+    { "- [CAPCOM](https://www.capcom.com)がMega Man Star Forceを作成してくれたこと" }
+
+    { "数年間このシリーズを維持し、このプロジェクトを可能にしてくれた皆様に感謝します。" }
+
+    { "そして最後に、このプロジェクトの基盤を可能にしてくれた人々、複数のエントリが[Sango](https://TBA)に様々な程度で適用可能" }
+about-tango-credits =
+    { "[Tango](https://tango.n1gp.net)は、多くの人々の協力によって実現されたものです。" }
+
+    { "## 開発" }
+
+    { "- エミュレーション: [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- 逆コンピューティング: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
+    { "- 100%セーブ: [ore4545](https://github.com/ore4545)" }
+    { "- 移植: [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)" }
+    { "- ゲームサポート: [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)" }
+    { "- 雑項: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- [オープンソースプロジェクト](https://tango.n1gp.net/licenses)" }
+
+    { "## 翻訳" }
+
+    { "- 日本語: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
+    { "- 中国語（大陸）: [weenie](https://github.com/bigfarts)" }
+    { "- 中国語（台湾）: [weenie](https://github.com/bigfarts)" }
+    { "- スペイン語（ラテンアメリカ）: [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- ポルトガル語（ブラジル）: [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- フランス語（フランス）: [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- ドイツ語（ドイツ）: [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- ベトナム語: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
+    { "- ロシア語（ロシア）: パスバイワード, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- オランダ語（オランダ）: [Virillion](https://twitter.com/Virillion)" }
+
+    { "## アート" }
+
+    { "- ロゴ: [saladdammit](https://twitter.com/saladdammit)" }
+
+    { "## 謝辞" }
+
+    { "- プレイテスト: [N1GP](https://n1gp.net)" }
+    { "- #1 ファン: [playerzero](https://twitter.com/Playerzero_exe)" }
+
+    { "そして、もちろん、メガマンバトルネットワークを作った[CAPCOM](https://www.capcom.com)さんに大変な感謝を申し上げます！" }

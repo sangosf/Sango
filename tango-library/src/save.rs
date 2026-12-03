@@ -180,16 +180,16 @@ pub fn free_name(storage: &dyn Storage, saves_dir: &Path, base: &str) -> String 
 
 /// Next free "<stem> (copy)" / "<stem> (copy N)" stem for `src` — the
 /// prefill for a duplicate, so accepting it as-is never collides.
-pub fn suggest_duplicate_stem(storage: &dyn Storage, src: &Path) -> String {
+pub fn suggest_duplicate_stem(storage: &dyn Storage, src: &Path, copy: &str) -> String {
     let stem = src
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     for n in 1..1000 {
         let candidate = if n == 1 {
-            format!("{stem} (copy)")
+            format!("{stem} ({copy})")
         } else {
-            format!("{stem} (copy {n})")
+            format!("{stem} ({copy} {n})")
         };
         let taken = src
             .parent()
@@ -198,7 +198,7 @@ pub fn suggest_duplicate_stem(storage: &dyn Storage, src: &Path) -> String {
             return candidate;
         }
     }
-    format!("{stem} (copy)")
+    format!("{stem} ({copy})")
 }
 
 /// `new_stem` in `parent`, carrying `src`'s extension over.
@@ -375,9 +375,10 @@ mod tests {
         files.write(&dir.join("x.sav"), b"1").unwrap();
         files.write(&dir.join("x 2.sav"), b"1").unwrap();
         assert_eq!(free_name(&files, dir, "x"), "x 3");
-        assert_eq!(suggest_duplicate_stem(&files, &dir.join("x.sav")), "x (copy)");
+        assert_eq!(suggest_duplicate_stem(&files, &dir.join("x.sav"), "copy"), "x (copy)");
         files.write(&dir.join("x (copy).sav"), b"1").unwrap();
-        assert_eq!(suggest_duplicate_stem(&files, &dir.join("x.sav")), "x (copy 2)");
+        assert_eq!(suggest_duplicate_stem(&files, &dir.join("x.sav"), "copy"), "x (copy 2)");
+        assert_eq!(suggest_duplicate_stem(&files, &dir.join("x.sav"), "Kopie"), "x (Kopie)");
     }
 
     #[test]

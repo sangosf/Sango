@@ -64,7 +64,11 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
         ),
     ];
     let scales: Vec<Choice<u8>> = (1..=16u8)
-        .map(|s| Choice::new(s, format!("{s}x native ({}x{})", 256 * s as u32, 192 * s as u32)))
+        .map(|scale| {
+            let width = 256 * u32::from(scale);
+            let height = 192 * u32::from(scale);
+            Choice::new(scale, t!(lang, "settings-ds-native-resolution", scale = scale, width = width, height = height))
+        })
         .collect();
     let opengl = r.renderer != config::DsRenderer3d::Software;
     let mut rows = vec![option_row::<Message>(

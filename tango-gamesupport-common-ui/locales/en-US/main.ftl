@@ -16,7 +16,7 @@ folder-edit-count = { $count } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
 folder-edit-limits-or = or
-folder-edit-copies-tip = Pro tip: Right-clicking a Standard card adds 5 copies of it
+folder-edit-copies-tip = Pro tip: Right-clicking a Standard card fills up to five copies of it in the folder.
 build-card-unknown = Card #{ $id }
 build-violation = { $subject }: { $reason }
 build-violation-folder-not-full-cards = { $required ->
@@ -461,3 +461,5 @@ purpose-bonus-gnull-panel = GNull Panel (all opponent panels)
 purpose-bonus-holy-panel = Holy Panel (own row)
 purpose-bonus-paralyze-panel = Paralyze Panel (all opponent panels)
 
+brother-logo-default-filename = Team logo
+brother-logo-error-picture-size = Invalid picture size

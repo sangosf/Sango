@@ -682,7 +682,9 @@ impl App {
     ) -> iced::Task<Message> {
         let raw_output = self.replays.export_settings.scale == 0;
         let replay_for_msg = path.clone();
-        self.export_save_dialog(path, raw_output, "-clip", move |output| {
+        let clip_label = crate::t!(&self.config.language, "playback-clip-tools");
+        let clip_suffix = crate::library::save::sanitize_filename(&clip_label.to_lowercase());
+        self.export_save_dialog(path, raw_output, &format!("-{clip_suffix}"), move |output| {
             tabs::replays::Message::Export(tabs::replays::ExportMessage::StartClip {
                 replay: replay_for_msg.clone(),
                 output,

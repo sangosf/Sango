@@ -218,7 +218,6 @@ playback-priming-replay-detail = 游戏正在启动到战斗画面。
 playback-priming-elapsed = { $secs } 秒
 playback-priming-failed = 游戏未能进入战斗。
 replays-select-prompt = 选择一个录像。
-replays-streamer-hidden = HP 与芯片记录在直播模式下隐藏。
 replays-streamer-hidden-cards = HP 与卡片记录在直播模式下隐藏。
 replays-streamer-show = 显示
 replays-queue-add = 加入队列
@@ -259,13 +258,13 @@ patches-update-failed = 更新失败：{ $error }
 patches-open-folder = 打开文件夹
 patches-favorite = 收藏
 patches-unfavorite = 取消收藏
-patches-search-placeholder = 搜索补丁…
+patches-search-placeholder = 搜索模组和补丁…
 patches-filter-all = 全部
 patches-filter-installed = 已安装
 patches-filter-available = 可用
-patches-select-prompt = 选择一个补丁。
-patches-scanning = 正在扫描补丁…
-patches-readme-placeholder = 此补丁没有 README。
+patches-select-prompt = 请选择一个模组或补丁。
+patches-scanning = 正在扫描模组和补丁…
+patches-readme-placeholder = 此软件包没有 README。
 patches-details-authors = 作者：
 patches-details-license = 许可证：
 patches-details-source = 来源：
@@ -425,3 +424,376 @@ welcome-roms-needed = 继续前请至少添加一个 ROM。
 
 # Common actions
 rescan = 重新扫描
+
+# Sango localization
+tab-spectate = 观战
+save-convert = 转换为 { $version }…
+save-convert-confirm = 转换
+save-convert-prompt = 将 { $name } 转换为 { $version }？存档的备份将保存到存档备份文件夹。
+save-delete-file = 删除 { $data }
+save-copy-file = 将 { $data } 复制到…
+save-copy-file-to = 将 { $data } 覆盖
+save-copy-file-pick = 选择一个存档…
+save-copy-confirm = 复制
+save-copy-overwrites = 复制会覆盖存档中的现有 DATA 槽。
+save-delete-file-prompt = 删除 { $data } 的 { $name }？存档的备份将保存到存档备份文件夹。
+empty-data-slot-title = { $data } 是空的
+empty-data-slot-body = 此 DATA 槽中没有存档数据。请选择另一个，或从存档操作菜单中复制一个进来。
+play-patches-none-selected = 未选择补丁
+play-patches-one-selected = 选择了 1 个补丁
+play-patches-n-selected = { $count } 个补丁已选择
+play-patches-selection = 补丁选择
+patches-selection-order-hint = 最高补丁在出现不兼容时具有优先级
+patches-selection-done = 完成
+patches-selection-clear = 清除全部
+patches-selection-available = 可用补丁
+patches-selection-selected = 已选补丁
+patches-selection-none-available = 此版本暂无补丁。
+patches-selection-none-selected = 未选择补丁。点击右侧的补丁以添加。
+lobby-no-mod = 无模组
+play-mods-no-mod = 无模组
+play-fight-blocked = 此存档在修复这些问题前无法使用：
+lobby-frame-delay-below-hardware = 帧延迟低于 2 的值小于原始硬件性能，不推荐使用，敬请自行承担风险。
+lobby-compat-mods-mismatch = 模组和补丁不匹配：共享的模组必须相同，且双方都需要安装对方所使用的全部内容。
+session-spectate-title = 观战链接和密码
+session-spectate-link = 观战链接
+session-spectate-copy-link = 复制观战链接
+session-copied = 已复制！
+session-spectate-password = 你的观战密码
+session-spectate-copy-password = 复制您的密码
+session-spectate-password-tip = 有链接的人都能观战。知道你密码的观众还能看到你在“观战”标签页中设置的更多内容。
+session-spectate-listed = 此比赛在公开的比赛列表中。
+session-spectate-unlisted = 此比赛不在公共列表中：只有拥有链接的人可以观看。
+session-spectate-connecting = 正在连接
+session-spectate-connecting-tip = 正在向观众开放比赛。
+session-spectate-streaming-tip =
+    { $viewers ->
+        [1] 1 人正在观战
+       *[other] { $viewers } 人正在观战
+    }
+session-spectate-reconnecting = 正在重新连接
+session-spectate-reconnecting-tip = 观众失去了与比赛的连接，比赛正在恢复。比赛本身不受影响。
+session-spectate-ended = 已结束
+session-spectate-ended-tip = 观众观看了比赛的全过程。
+session-spectate-stopped = 不可用
+session-spectate-stopped-tip = 观众不能再追踪此比赛。比赛本身不受影响。
+session-spectate-stopped-tip-error = 观众不能再追踪此比赛（{ $error }）。比赛本身不受影响。
+session-results-spectated-winner = { $nickname }获胜！
+session-results-spectated-left = 有玩家离开了比赛
+session-results-spectated-disconnected = { $nickname }断开连接
+replays-export-size-range = 每方必须在{ $min }到{ $max }之间
+replays-hp-graph-hide = 隐藏卡片和HP图
+replays-hp-graph-show = 显示卡片和HP图
+replays-export-no-rounds = 未选择要导出的回合
+replays-export-size = 视频尺寸
+replays-export-input-display = 输入显示
+replays-export-input-players-both = 双方玩家
+replays-export-input-display-off = 关闭
+replays-export-custom-screen-speedup = 自定义屏幕期间2×速度
+replays-export-size-fit = 适应屏幕
+replays-export-size-custom = 自定义
+replays-export-copy-graphics = 从图形设置导入
+playback-speed-custom-screen = 自定义屏幕期间2×速度
+playback-input-display-show = 显示输入显示
+playback-input-display-player = 玩家{ $number }
+playback-input-display-recorder = 录像者
+playback-priming-live = 正在初始化直播比赛…
+playback-priming-live-loading-detail = 正在加载战斗状态。
+playback-priming-live-catchup-detail = 正在运行初始回放。
+playback-priming-live-catchup-hint = 加载太慢？尝试降低3D渲染设置（右下角按钮）。
+settings-keep-audio-pitch = 保持音乐音调在其他速度下不变
+settings-ds-firmware-color = DS 固件颜色
+settings-ds-color-greyish-blue = 灰蓝色
+settings-ds-color-brown = 棕色
+settings-ds-color-red = 红色
+settings-ds-color-light-pink = 浅粉色
+settings-ds-color-orange = 橙色
+settings-ds-color-yellow = 黄色
+settings-ds-color-lime = 青柠绿
+settings-ds-color-light-green = 浅绿色
+settings-ds-color-dark-green = 深绿色
+settings-ds-color-turquoise = 绿松石色
+settings-ds-color-light-blue = 浅蓝色
+settings-ds-color-blue = 蓝色
+settings-ds-color-dark-blue = 深蓝色
+settings-ds-color-dark-purple = 深紫色
+settings-ds-color-light-purple = 浅紫色
+settings-ds-color-dark-pink = 深粉色
+settings-spectate-endpoint = 观看服务器
+settings-group-mods = 模组和补丁
+settings-mod-list = 模组列表（文件、文件夹或网址）
+settings-mod-list-reload = 重新加载
+patches-filter-mods = 模组
+patches-filter-patches = 补丁
+patches-kind-mod = 模组
+patches-kind-patch = 补丁
+patches-details-kind = 类型：
+patches-built-in = 随 Sango 附带
+settings-sf3-direct-input = 移除游戏默认输入延迟（除非你清楚自己在做什么，否则不要禁用）
+settings-sf3-solo-input = 移除单人游戏默认输入延迟（除非你清楚自己在做什么，否则不要禁用）
+settings-ds-layout = 屏幕布局
+settings-ds-layout-natural = 自然
+settings-ds-layout-vertical = 垂直
+settings-ds-layout-horizontal = 水平
+settings-ds-layout-hybrid = 混合
+settings-ds-swap = 交换屏幕
+settings-ds-swap-emphasis = 切换屏幕重点
+settings-ds-rotation = 屏幕旋转
+settings-ds-gap = 屏幕间距
+settings-ds-sizing = 屏幕尺寸
+settings-ds-sizing-even = 均分
+settings-ds-sizing-emphasize-top = 强调顶部
+settings-ds-sizing-emphasize-bottom = 强调底部
+settings-ds-sizing-auto = 自动
+settings-ds-sizing-top-only = 仅顶部
+settings-ds-sizing-bottom-only = 仅底部
+settings-ds-sizing-custom = 自定义
+settings-ds-custom-top = 顶部屏幕尺寸倍率
+settings-ds-custom-bottom = 底部屏幕尺寸倍率
+settings-ds-custom-reduced = 空间不足，当前已缩减至 { $size }
+settings-ds-custom-invalid = 不是有效尺寸
+settings-ds-custom-invalid-whole = 仅支持整数（分数缩放已关闭）
+settings-ds-aspect-top = 顶部屏幕宽高比
+settings-ds-aspect-bottom = 底部屏幕宽高比
+settings-ds-aspect-native = 4:3（原生）
+settings-ds-aspect-3ds = 5:3（3DS）
+settings-ds-aspect-window = 窗口
+settings-ds-filter = 双线性过滤
+settings-group-ds-rendering = 3D 渲染
+settings-ds-renderer = 3D 渲染器
+settings-ds-renderer-graphics = 3D 渲染器
+settings-ds-renderer-software = 软件
+settings-ds-renderer-opengl = OpenGL（经典）
+settings-ds-renderer-opengl-compute = OpenGL（计算着色器）
+settings-ds-renderer-latency-warning = OpenGL 渲染器会带来显著延迟，使游戏体验变差（这与本程序的目的相违背），您已收到警告，选择权在您。
+settings-ds-internal-resolution = 内部分辨率
+session-resolution = 内部分辨率：{ $scale }×
+session-resolution-lowered = 内部分辨率：{ $scale }×（已降低至 { $lowered }×）
+settings-ds-better-polygons = 改进多边形分割
+settings-ds-hires-coordinates = 使用高分辨率坐标
+settings-vsync = VSync（重启后生效）
+settings-netgraph-moves-screen = 允许网络状态栏调整游戏画面的位置
+settings-hide-netgraph = 隐藏网络状态栏
+spectate-tab-live = 直播中的对战
+spectate-tab-settings = 观战设置
+spectate-dont-allow = 不允许观战
+spectate-dont-allow-tip = 你的对战不会出现在公开列表中。只要有观战链接就仍可观看，请只把链接分享给你愿意让其观战的人。对战时，右上角的按钮可以复制链接和查看观战密码。
+spectate-public-preset = 观众可见内容
+spectate-show-custom-screen = 显示自定义屏幕
+spectate-show-custom-done = 完成自定义屏幕后显示
+spectate-show-hand-when-done = 完成自定义屏幕后显示手牌
+spectate-show-inputs-in-custom = 自定义屏幕期间显示输入
+spectate-show-setup = 显示配置
+spectate-setup-overridden = 如果对战中启用了“公开配置”，则会自动强制开启。
+spectate-show-hand-cards = 显示手牌
+spectate-show-hand-count = 显示手牌数量
+spectate-hand-when-done-needs = 需要开启“显示手牌”或“显示手牌数量”
+spectate-card-class-needs = 需要开启“显示手牌数量”
+spectate-show-card-class = 显示卡片类型
+spectate-show-lock-on = 显示锁定瞄准标记
+spectate-show-lock-on-type = 显示锁定瞄准指示器和类型
+spectate-show-noise-number = 显示噪音量百分比
+spectate-group-presets = 预设
+spectate-group-misc = 其他
+spectate-group-custom-screen = 自定义屏幕
+spectate-group-card-bar = 战斗卡条
+spectate-group-other = 其他
+spectate-group-when-spectating = 当观看时
+spectate-hidden-noise = 隐藏噪音量类型
+spectate-hidden-noise-questions = 隐藏噪音量类型
+spectate-hidden-noise-ranges = 范围
+spectate-hidden-noise-colour = 颜色仅
+spectate-hidden-noise-tip = 当玩家隐藏噪音量百分比时，显示问号、通过颜色表示的范围（低于50%、50%到低于200%、或至少200%）或仅显示颜色。
+spectate-camera = 锁定摄像机覆盖
+spectate-camera-dont-override = 不要覆盖
+spectate-camera-normal = 普通
+spectate-camera-side = 侧边
+spectate-camera-off = 关闭
+spectate-camera-tip = 当您观看比赛时：当 Mega Man 锁定使用卡片时的战斗镜头，适用于双方玩家。"不要覆盖"保持每位玩家各自的设置。
+spectate-presets-tip = 可在此设置观众能看到的内容。知道密码的观众除了能看到普通观战内容，还能看到“使用密码”中勾选的项目。每场对战都会随机生成密码。
+spectate-column-normal = 普通观战
+spectate-preset-custom = 自定义
+spectate-column-password = 使用密码
+spectate-show-everything = 显示全部
+spectate-show-hand = 显示手牌
+spectate-show-nothing = 不显示任何内容
+spectate-watch-placeholder = 观战链接或代码
+spectate-watch-tip = 粘贴玩家发来的观战链接（https://sango.f-00.xyz/spectate/...），或从公开直播对战列表中选择一场。
+spectate-watch-ready = 观战链接或代码有效。请选择“观战”观看对战。
+spectate-watch-button = 观战
+spectate-watch-joining = 加入比赛中...
+spectate-watch-failed = 无法观看这场比赛：{ $error }
+spectate-list = 公开直播比赛
+spectate-list-refresh = 刷新列表
+spectate-list-loading = 加载比赛列表中...
+spectate-list-failed = 无法加载比赛列表：{ $error }
+spectate-list-empty = 目前没有公开比赛。隐藏的比赛仍可通过链接观看。
+spectate-list-patches =
+    补丁：
+    { $patches }
+spectate-list-running =
+    { $time } · { $viewers ->
+        [1] 1 名观众
+       *[other] { $viewers } 名观众
+    }
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = 刚刚
+spectate-list-ago-minutes =
+    { $n ->
+        [1] 1 分钟前
+       *[other] { $n } 分钟前
+    }
+spectate-list-ago-hours =
+    { $n ->
+        [1] 1 小时前
+       *[other] { $n } 小时前
+    }
+spectate-list-ago-days =
+    { $n ->
+        [1] 1 天前
+       *[other] { $n } 天前
+    }
+spectate-list-ended-at = 结束于 { $when }
+spectate-list-disconnect-timeout = 连接超时
+spectate-list-disconnect-quit = 手动断开连接
+spectate-list-disconnect-unknown = 断开原因不可用
+spectate-list-copy-link = 复制观看链接
+session-spectate-unlock-title = 解锁详情
+playback-pov-versus = { $a } vs { $b }
+playback-pov-current = 当前视角: { $name }
+playback-pov-left-right = 左: { $left } - 右: { $right }
+playback-pov-up-down = 上: { $up } - 下: { $down }
+playback-pov-card = 视角指示器 (P)
+playback-pov-opponent = 对手: { $name }
+playback-pov-left = 左: { $name }
+playback-pov-right = 右: { $name }
+playback-pov-up = 上: { $name }
+playback-pov-down = 下: { $name }
+session-spectate-setup-of = P{ $seat }：{ $name }的配置
+session-spectate-unlock-tip = 输入玩家密码以解锁他们设置中的额外信息。
+session-spectate-unlock-field = 密码
+session-spectate-unlock-ok = 解锁
+session-spectate-unlock-done = 已解锁
+session-spectate-lock = 锁定
+session-spectate-locked = 已锁定
+session-spectate-unlock-checking = 正在检查…
+session-spectate-unlock-success = { $name } 视角已解锁！
+session-spectate-unlock-wrong = { $name } 密码错误。
+session-spectate-unlock-too-soon = 请稍后再试。
+spectate-list-hp-bug = HP Bug 等级 { $level }: 每 { $seconds } 秒损失 1 HP
+spectate-list-missing = 你暂时无法观看此比赛。缺少: { $missing }
+spectate-missing-game = { $game } (不在本 Sango 中)
+spectate-missing-sim = 需要 { $game } 的 Sango 版本
+spectate-missing-rom = { $game } 的 ROM
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = 等待比赛继续...
+spectate-live-host-reconnecting = 发送此比赛的玩家失去连接。等待他们回来...
+spectate-live-reconnecting = 失去连接。正在重新连接...
+spectate-live-ended = 比赛已结束。
+spectate-live-badge = 直播
+spectate-live-catching-up = 正在同步
+spectate-live-catching-up-speed = 正在同步... ({ $speed }x)
+spectate-live-watching = 正在观看直播
+spectate-live-behind = { $seconds } 秒落后观看，正在追上
+spectate-live-failed = 观看已停止: { $error }
+spectate-watch-not-a-code = 请输入有效的观战链接或代码。
+debug-tab = 调试
+debug-backdrop = 背景星群
+debug-active-constellations = 当前背景星群: { $constellations }
+debug-reroll = 重新生成
+debug-show-all = 显示全部 13 个
+debug-save-editor = 存档编辑器
+debug-ignore-editor-limits = 忽略编辑器限制
+debug-ignore-editor-limits-tip = 存档在标签有错误时仍保持可点击状态（错误仍以红色显示），且能力列表不再强制链接力量、单次使用能力和 9 张复制限制。每次启动时关闭。
+settings-ds-native-resolution = 原生分辨率的 { $scale } 倍（{ $width }×{ $height }）
+mod-error-unavailable = { $name } { $version } 不可用。
+mod-error-unsupported-version = { $name } 不支持此游戏版本。
+mod-error-missing-rom = 此版本缺少 ROM 文件。
+mod-error-check = 无法使用所选的模组和补丁: { $details }
+save-copy-suffix = 副本
+mod-error-rom-image = 无效的 DS 镜像：{ $details }
+mod-error-missing-region = 游戏没有 { $region }。
+mod-error-not-for-game = { $package } 不支持 { $target }。
+mod-error-two-mods = 只能选择一个模组。{ $first } 和 { $second } 都是模组。
+mod-error-duplicate = { $package } 被选择了两次。
+mod-error-missing-source = { $package } 需要以下 ROM 之一：{ $games }
+mod-error-missing-file = { $package } 缺少文件 { $file }。
+mod-error-out-of-range = { $package } 在 { $offset } 处有超出 { $region } 的编辑。
+mod-error-original-mismatch = { $package } 在 { $region } 处 { $offset } 发现了意外数据。该模组可能是另一个版本的。
+mod-error-conflict = { $first } 和 { $second } 冲突：{ $reason }
+mod-error-conflict-region = 两者都修改了 { $region }
+mod-error-conflict-layout = 一个调整了 { $resized }，移动了另一个修改的代码在 { $other }
+mod-error-conflict-files = 两者都添加或删除了文件
+mod-error-bps = 模组 { $package } 的 BPS 补丁失败：{ $details }
+mod-error-bps-plain = { $package } 补丁整个 ROM。将其放在补丁列表最后并取消选择模组。
+patch-builtin-jp-sounds = 日语声音
+patch-builtin-jp-sounds-description = 在美版游戏中播放日版的音乐、音效和语音。需要导入日版 ROM（红 Joker 或黑 Ace）
+about-sango-credits =
+    { "[Sango](https://TBA) 没有众多人士（直接或间接）的贡献，这一切都不可能实现。" }
+
+    { "## 开发" }
+
+    { "- 模拟：[Arisotura](https://github.com/Arisotura)（melonDS）" }
+    { "- 逆向工程：[Claude](https://claude.ai)，[F-00](https://f-00.xyz)（SF3/RnR3），[Prof. 9](https://twitter.com/Prof9)（[TextPet](https://github.com/Prof9/TextPet)），[National Security Agency](https://www.nsa.gov)（Ghidra）" }
+    { "- 100%存档：[Leokirb](https://gamefaqs.gamespot.com/community/Leokirb)，[F-00](https://f-00.xyz)，[Claude](https://claude.ai)（SF3/RnR3）" }
+    { "- 构建预设：TBA" }
+    { "- 游戏支持：[F-00](https://f-00.xyz)，[Claude](https://claude.ai)（SF3/RnR3）" }
+    { "- 实时观战：[F-00](https://f-00.xyz)，[Claude](https://claude.ai)" }
+    { "- 润色：[F-00](https://f-00.xyz)，[Claude](https://claude.ai)" }
+    { "- [无数开源项目](https://tango.n1gp.net/licenses)（需要修改，此页面已过时，干脆自己做吧）" }
+
+    { "## 翻译 (TBD)" }
+
+    { "- TBD" }
+
+    { "## 美术" }
+
+    { "- 标志：[F-00](https://f-00.xyz)，Magicjohn，[Claude](https://claude.ai)" }
+
+    { "## 特别感谢" }
+
+    { "- 测试：[F-00](https://f-00.xyz)，Darkcross" }
+    { "- The [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) 社区Discord服务器" }
+    { "- 日本社区" }
+    { "- 本项目基于：[Tango](https://github.com/tangobattle)" }
+    { "- [CAPCOM](https://www.capcom.com)为创作《Mega Man Star Force》" }
+
+    { "感谢大家多年来让这个系列得以延续，并使本项目成为可能。" }
+
+    { "最后但同样重要的是，所有帮助实现本项目基础的人，此处有多项适用于[Sango](https://TBA)，程度不一：" }
+about-tango-credits =
+    { "[Tango](https://tango.n1gp.net) 没有众多人士（直接或间接）的贡献，这一切都不可能实现。" }
+
+    { "## 开发" }
+
+    { "- 模拟：[endrift](https://twitter.com/endrift)（mGBA），[Arisotura](https://github.com/Arisotura)（melonDS）" }
+    { "- 逆向工程：[pnw_ssbmars](https://twitter.com/pnw_ssbmars)（BN3），[XKirby](https://github.com/XKirby)（BN3），[luckytyphlosion](https://github.com/luckytyphlosion)（BN6），[LanHikari22](https://github.com/LanHikari22)（BN6），[GreigaMaster](https://twitter.com/GreigaMaster)（BN），[Prof. 9](https://twitter.com/Prof9)（BN），[National Security Agency](https://www.nsa.gov)（Ghidra），[aldelaro5](https://twitter.com/aldelaro5)（Ghidra）" }
+    { "- 100%存档：[ore4545](https://github.com/ore4545)" }
+    { "- 移植：[ubergeek77](https://github.com/ubergeek77)（Linux），[Akatsuki](https://github.com/Akatsuki)（macOS）" }
+    { "- 游戏支持：[weenie](https://github.com/bigfarts)（BN1-6），[GreigaMaster](https://twitter.com/GreigaMaster)（EXE4.5）" }
+    { "- 杂项：[zachristmas](https://github.com/zachristmas)，[Akatsuki](https://github.com/Akatsuki)，[sailormoon](https://github.com/sailormoon)，[Shiz](https://twitter.com/dev_console)，[Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- [无数开源项目](https://tango.n1gp.net/licenses)" }
+
+    { "## 翻译" }
+
+    { "- 日语：[weenie](https://github.com/bigfarts)，[Nonstopmop](https://twitter.com/seventhfonist42)，[dhenva](https://twitch.tv/dhenva)" }
+    { "- 普通话（中国大陆）：[weenie](https://github.com/bigfarts)" }
+    { "- 普通话（台湾）：[weenie](https://github.com/bigfarts)" }
+    { "- 西班牙语（拉丁美洲）：[Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- 葡萄牙语（巴西）：[Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- 法语（法国）：[Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- 德语（德国）：[KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- 越南语：[ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
+    { "- 俄语（俄罗斯）：Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- 荷兰语（荷兰）：[Virillion](https://twitter.com/Virillion)" }
+
+    { "## 美术" }
+
+    { "- 标志：[saladdammit](https://twitter.com/saladdammit)" }
+
+    { "## 特别感谢" }
+
+    { "- 试玩：[N1GP](https://n1gp.net)" }
+    { "- #1 粉丝：[playerzero](https://twitter.com/Playerzero_exe)" }
+
+    { "当然，还要感谢 [CAPCOM](https://www.capcom.com) 制作《Mega Man Battle Network》！" }

@@ -54,7 +54,7 @@ replays-export-open = Ouvrir
 patches-open-folder = Ouvrir le dossier
 patches-favorite = Favori
 patches-unfavorite = Retirer des favoris
-patches-search-placeholder = Rechercher des patchs…
+patches-search-placeholder = Rechercher des mods et patchs…
 patches-filter-all = Tous
 patches-filter-installed = Installés
 patches-filter-available = Disponibles
@@ -230,7 +230,7 @@ session-results-disconnected = L'adversaire s'est déconnecté
 session-results-no-rounds = Le match s'est terminé avant qu'un round ne soit décidé.
 session-results-vs = contre { $nickname }
 session-results-you = Vous
-session-results-round = Round { $number }
+session-results-round = Manche { $number }
 session-results-draws = { $count ->
     [one] 1 round s'est terminé par une égalité
    *[other] { $count } rounds se sont terminés par une égalité
@@ -284,7 +284,6 @@ playback-disconnect-prompt = Se déconnecter de ce match ?
 playback-disconnect-detail = Vous mettrez fin au match avec votre adversaire.
 playback-cancel = Annuler
 replays-select-prompt = Sélectionnez un replay.
-replays-streamer-hidden = Historique des HP et des puces masqué en mode streamer.
 replays-streamer-hidden-cards = Historique des HP et des cartes masqué en mode streamer.
 replays-streamer-show = Afficher
 replays-queue-add = Ajouter à la file
@@ -300,15 +299,15 @@ play-opponent = Adversaire
 replays-match-type = Type de match :
 replays-duration = Durée :
 replays-round-count = { $count ->
-    [one] 1 round
-   *[other] { $count } rounds
-}
+    [1] 1 manche
+   *[other] { $count } manches
+    }
 replays-incomplete = incomplet
 patches-updating = Mise à jour…
 patches-update-failed = Échec de la mise à jour: { $error }
-patches-select-prompt = Sélectionnez un patch.
-patches-scanning = Analyse des patchs…
-patches-readme-placeholder = Ce patch n'a pas de README.
+patches-select-prompt = Sélectionnez un mod ou un patch.
+patches-scanning = Analyse des mods et patchs…
+patches-readme-placeholder = Ce paquet ne contient pas de fichier README.
 patches-netplay-compatibility = Compatibilité netplay :
 patches-netplay-isolated = Cette version uniquement
 patches-netplay-vanilla = Compatible avec le jeu non patché
@@ -424,3 +423,376 @@ playback-priming-elapsed = { $secs } s
 playback-priming-failed = Les jeux n'ont pas atteint leur combat.
 settings-data-folder = Dossier des données
 settings-data-folder-change = Changer…
+
+# Sango localization
+tab-spectate = Spectateur
+save-convert = Convertir en { $version }…
+save-convert-confirm = Convertir
+save-convert-prompt = Convertir { $name } en { $version } ? Une sauvegarde de secours est placée dans le dossier save-backups.
+save-delete-file = Supprimer { $data }
+save-copy-file = Copier { $data } vers…
+save-copy-file-to = Copier { $data } sur
+save-copy-file-pick = Choisir une sauvegarde…
+save-copy-confirm = Copier
+save-copy-overwrites = La copie écrase les données de l’emplacement DATA de destination.
+save-delete-file-prompt = Supprimer { $data } de { $name } ? Une sauvegarde de secours est placée dans le dossier save-backups.
+empty-data-slot-title = { $data } est vide
+empty-data-slot-body = Cette emplacement de sauvegarde ne contient pas de données. Choisissez l'autre, ou copiez-en une depuis le menu des actions de sauvegarde.
+play-patches-none-selected = Aucun patch sélectionné
+play-patches-one-selected = 1 patch sélectionné
+play-patches-n-selected = { $count } patches sélectionnés
+play-patches-selection = Sélection des patches
+patches-selection-order-hint = Le patch le plus récent a la priorité en cas de conflits
+patches-selection-done = Terminé
+patches-selection-clear = Tout effacer
+patches-selection-available = Patches disponibles
+patches-selection-selected = Patches sélectionnés
+patches-selection-none-available = Aucun patch pour cette version pour l'instant.
+patches-selection-none-selected = Aucun patch sélectionné. Cliquez sur un patch à droite pour l'ajouter.
+lobby-no-mod = Aucun mod
+play-mods-no-mod = Aucun mod
+play-fight-blocked = Cette sauvegarde ne peut pas être utilisée tant que ces problèmes ne sont pas résolus :
+lobby-frame-delay-below-hardware = Un délai d'image inférieur à 2 est inférieur à l'original, pas recommandé, à utiliser à vos risques et responsabilités.
+lobby-compat-mods-mismatch = Les mods et patches ne correspondent pas : les partagés doivent être identiques, et chacun doit avoir installé tout ce que l'autre utilise.
+session-spectate-title = Lien et mot de passe spectateur
+session-spectate-link = Lien spectateur
+session-spectate-copy-link = Copier le lien spectateur
+session-copied = Copié !
+session-spectate-password = Votre mot de passe spectateur
+session-spectate-copy-password = Copier votre mot de passe
+session-spectate-password-tip = Toute personne qui a le lien peut regarder. Votre mot de passe donne accès aux détails supplémentaires que vous autorisez dans l’onglet « Spectateur ».
+session-spectate-listed = Cette partie figure dans la liste publique des parties.
+session-spectate-unlisted = Cette partie n'est pas dans la liste publique : seul les personnes ayant le lien peuvent la regarder.
+session-spectate-connecting = Connexion
+session-spectate-connecting-tip = Ouverture de la partie aux spectateurs.
+session-spectate-streaming-tip =
+    { $viewers ->
+        [1] 1 spectateur suit le match
+       *[other] { $viewers } spectateurs suivent le match
+    }
+session-spectate-reconnecting = Reconnexion
+session-spectate-reconnecting-tip = Les spectateurs ont perdu la connexion à la partie et elle revient. La partie elle-même n'est pas affectée.
+session-spectate-ended = Terminée
+session-spectate-ended-tip = Les spectateurs ont vu la partie jusqu'à la fin.
+session-spectate-stopped = Indisponible
+session-spectate-stopped-tip = Les spectateurs ne peuvent plus suivre cette partie. La partie elle-même n'est pas affectée.
+session-spectate-stopped-tip-error = Les spectateurs ne peuvent plus suivre cette partie ({ $error }). La partie elle-même n'est pas affectée.
+session-results-spectated-winner = { $nickname } gagne !
+session-results-spectated-left = Un joueur a quitté la partie
+session-results-spectated-disconnected = { $nickname } s'est déconnecté
+replays-export-size-range = Chaque côté doit être entre { $min } et { $max }
+replays-hp-graph-hide = Masquer les cartes et le graphique des HP
+replays-hp-graph-show = Afficher le graphique des HP des cartes
+replays-export-no-rounds = Aucune manche sélectionnée pour l'export
+replays-export-size = Taille de la vidéo
+replays-export-input-display = Affichage d'entrée
+replays-export-input-players-both = Les deux joueurs
+replays-export-input-display-off = Désactivé
+replays-export-custom-screen-speedup = 2× vitesse pendant l'écran personnalisé
+replays-export-size-fit = Adapter la taille des écrans
+replays-export-size-custom = Personnalisé
+replays-export-copy-graphics = Importer depuis les paramètres graphiques
+playback-speed-custom-screen = 2× pendant l'écran personnalisé
+playback-input-display-show = Afficher l'affichage d'entrée
+playback-input-display-player = Joueur { $number }
+playback-input-display-recorder = Enregistreur
+playback-priming-live = Initialisation de la partie en direct…
+playback-priming-live-loading-detail = Chargement de l'état de la bataille.
+playback-priming-live-catchup-detail = Exécution de la mise à jour initiale.
+playback-priming-live-catchup-hint = Cela prend trop de temps ? Essayez de baisser les paramètres du moteur 3D (bouton en bas à droite).
+settings-keep-audio-pitch = Maintenir la hauteur du son à d'autres vitesses
+settings-ds-firmware-color = Couleur du firmware DS
+settings-ds-color-greyish-blue = Bleu gris
+settings-ds-color-brown = Marron
+settings-ds-color-red = Rouge
+settings-ds-color-light-pink = Rose clair
+settings-ds-color-orange = Orange
+settings-ds-color-yellow = Jaune
+settings-ds-color-lime = Vert citron
+settings-ds-color-light-green = Vert clair
+settings-ds-color-dark-green = Vert foncé
+settings-ds-color-turquoise = Turquoise
+settings-ds-color-light-blue = Bleu clair
+settings-ds-color-blue = Bleu
+settings-ds-color-dark-blue = Bleu foncé
+settings-ds-color-dark-purple = Pourpre foncé
+settings-ds-color-light-purple = Pourpre clair
+settings-ds-color-dark-pink = Rose foncé
+settings-spectate-endpoint = Serveur d'observation
+settings-group-mods = Mods et patchs
+settings-mod-list = Liste des mods (fichier, dossier ou URL)
+settings-mod-list-reload = Recharger
+patches-filter-mods = Mods
+patches-filter-patches = Patchs
+patches-kind-mod = Mod
+patches-kind-patch = Patch
+patches-details-kind = Type:
+patches-built-in = Inclus avec Sango
+settings-sf3-direct-input = Retirer le délai d'entrée par défaut du jeu (NE DÉSACTIVER PAS SAUF SI VOUS SAVEZ CE QUE VOUS FAITES)
+settings-sf3-solo-input = Retirer le délai d'entrée par défaut du jeu en solo (NE DÉSACTIVER PAS SAUF SI VOUS SAVEZ CE QUE VOUS FAITES)
+settings-ds-layout = Disposition de l'écran
+settings-ds-layout-natural = Naturel
+settings-ds-layout-vertical = Vertical
+settings-ds-layout-horizontal = Horizontal
+settings-ds-layout-hybrid = Hybride
+settings-ds-swap = Échanger les écrans
+settings-ds-swap-emphasis = Inverser l'accent visuel
+settings-ds-rotation = Rotation de l'écran
+settings-ds-gap = Espace entre écrans
+settings-ds-sizing = Taille des écrans
+settings-ds-sizing-even = Égal
+settings-ds-sizing-emphasize-top = Accentuer le haut
+settings-ds-sizing-emphasize-bottom = Accentuer le bas
+settings-ds-sizing-auto = Automatique
+settings-ds-sizing-top-only = Seulement le haut
+settings-ds-sizing-bottom-only = Seulement le bas
+settings-ds-sizing-custom = Personnalisé
+settings-ds-custom-top = Multiplicateur de taille de l'écran supérieur
+settings-ds-custom-bottom = Multiplicateur de taille de l'écran inférieur
+settings-ds-custom-reduced = Pas assez d'espace, réduit actuellement à { $size }
+settings-ds-custom-invalid = Ce n'est pas une taille
+settings-ds-custom-invalid-whole = Seulement des nombres entiers (l'échelle fractionnelle est désactivée)
+settings-ds-aspect-top = Ratio d'aspect de l'écran supérieur
+settings-ds-aspect-bottom = Ratio d'aspect de l'écran inférieur
+settings-ds-aspect-native = 4:3 (natif)
+settings-ds-aspect-3ds = 5:3 (3DS)
+settings-ds-aspect-window = Fenêtre
+settings-ds-filter = Filtrage bilinéaire
+settings-group-ds-rendering = Rendu 3D
+settings-ds-renderer = Rendeur 3D
+settings-ds-renderer-graphics = Moteur de rendu 3D
+settings-ds-renderer-software = Logiciel
+settings-ds-renderer-opengl = OpenGL (Classique)
+settings-ds-renderer-opengl-compute = OpenGL (Shader de calcul)
+settings-ds-renderer-latency-warning = Les rendus OpenGL ajoutent une latence considérable et rendent le jeu moins agréable (ce qui va à l'encontre du but de ce programme), vous avez été mis en garde, la décision vous appartient.
+settings-ds-internal-resolution = Résolution interne
+session-resolution = Résolution interne : { $scale }×
+session-resolution-lowered = Résolution interne : { $scale }× (réduite à { $lowered }×)
+settings-ds-better-polygons = Division améliorée des polygones
+settings-ds-hires-coordinates = Utiliser des coordonnées à haute résolution
+settings-vsync = VSync (prend effet après redémarrage)
+settings-netgraph-moves-screen = Autoriser le panneau réseau à décaler l’écran de jeu
+settings-hide-netgraph = Masquer le panneau réseau
+spectate-tab-live = Matchs en direct
+spectate-tab-settings = Paramètres des spectateurs
+spectate-dont-allow = Ne pas autoriser les spectateurs
+spectate-dont-allow-tip = Vos matchs sont masqués dans la liste publique. Toute personne disposant du lien peut encore les regarder. Partagez-le uniquement avec les personnes que vous souhaitez inviter. En cours de match, les boutons en haut à droite permettent de copier le lien et d’afficher votre mot de passe spectateur.
+spectate-public-preset = Ce que voient les spectateurs
+spectate-show-custom-screen = Afficher l'écran personnalisé
+spectate-show-custom-done = Afficher quand vous avez fini l'écran personnalisé
+spectate-show-hand-when-done = Afficher les cartes quand vous avez fini l'écran personnalisé
+spectate-show-inputs-in-custom = Afficher les entrées pendant l'écran personnalisé
+spectate-show-setup = Afficher la configuration
+spectate-setup-overridden = Automatiquement forcé par « Montrer ma configuration » si activé dans le match.
+spectate-show-hand-cards = Afficher la carte actuelle en main
+spectate-show-hand-count = Afficher la quantité de cartes en main
+spectate-hand-when-done-needs = Exige « Afficher la carte actuelle en main » ou « Afficher la quantité de cartes » activés
+spectate-card-class-needs = Exige « Afficher la quantité de cartes » activé
+spectate-show-card-class = Afficher la classe des cartes
+spectate-show-lock-on = Afficher le réticule de visée
+spectate-show-lock-on-type = Afficher l'indicateur et le type de visée
+spectate-show-noise-number = Afficher le pourcentage du compteur de bruit
+spectate-group-presets = Préférences
+spectate-group-misc = Autres
+spectate-group-custom-screen = Écran personnalisé
+spectate-group-card-bar = Barre des cartes de combat
+spectate-group-other = Autres
+spectate-group-when-spectating = Quand on est spectateur
+spectate-hidden-noise = Type de compteur de bruit caché
+spectate-hidden-noise-questions = Points d'interrogation
+spectate-hidden-noise-ranges = Plages
+spectate-hidden-noise-colour = Couleur seulement
+spectate-hidden-noise-tip = Quand un joueur cache le pourcentage de son compteur de bruit, afficher des points d'interrogation, la plage indiquée par sa couleur (moins de 50 %, 50 % à moins de 200 %, ou au moins 200 %), ou seulement sa couleur.
+spectate-camera = Surcharge de la caméra de visée
+spectate-camera-dont-override = Ne pas surcharger
+spectate-camera-normal = Normale
+spectate-camera-side = Côté
+spectate-camera-off = Désactivé
+spectate-camera-tip = Quand vous regardez une partie : la caméra de combat lorsque Mega Man s'aligne pour utiliser une carte, pour les deux joueurs. « Ne pas surcharger » conserve les paramètres de chaque joueur.
+spectate-presets-tip = Choisissez ce que voient les spectateurs. Ceux qui disposent du mot de passe voient aussi les options cochées dans « Avec mot de passe ». Un mot de passe aléatoire est généré pour chaque match.
+spectate-column-normal = Sans mot de passe
+spectate-preset-custom = Personnalisé
+spectate-column-password = Avec mot de passe
+spectate-show-everything = Afficher tout
+spectate-show-hand = Afficher la main
+spectate-show-nothing = Afficher rien
+spectate-watch-placeholder = Lien ou code spectateur
+spectate-watch-tip = Collez le lien spectateur (https://sango.f-00.xyz/spectate/...) partagé par un joueur ou choisissez un match dans la liste des matchs publics en direct.
+spectate-watch-ready = Lien ou code spectateur valide. Sélectionnez « Regarder » pour suivre le match.
+spectate-watch-button = Regarder
+spectate-watch-joining = Rejoindre la partie...
+spectate-watch-failed = Impossible de suivre cette partie : { $error }
+spectate-list = Parties en direct publiques
+spectate-list-refresh = Recharger la liste
+spectate-list-loading = Chargement de la liste des parties...
+spectate-list-failed = Impossible de charger la liste des parties : { $error }
+spectate-list-empty = Aucune partie publique en ce moment. Les parties cachées peuvent toujours être suivies avec leur lien.
+spectate-list-patches =
+    Patchs :
+    { $patches }
+spectate-list-running =
+    { $time } · { $viewers ->
+        [1] 1 spectateur
+       *[other] { $viewers } spectateurs
+    }
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = Il y a tout juste
+spectate-list-ago-minutes =
+    { $n ->
+        [1] Il y a 1 minute
+       *[other] Il y a { $n } minutes
+    }
+spectate-list-ago-hours =
+    { $n ->
+        [1] Il y a 1 heure
+       *[other] Il y a { $n } heures
+    }
+spectate-list-ago-days =
+    { $n ->
+        [1] Il y a 1 jour
+       *[other] Il y a { $n } jours
+    }
+spectate-list-ended-at = Fin { $when }
+spectate-list-disconnect-timeout = Temps de connexion dépassé
+spectate-list-disconnect-quit = Déconnexion manuelle
+spectate-list-disconnect-unknown = Raison de déconnexion inconnue
+spectate-list-copy-link = Copier le lien de spectation
+session-spectate-unlock-title = Détails de déblocage
+playback-pov-versus = { $a } vs { $b }
+playback-pov-current = Vue actuelle : { $name }
+playback-pov-left-right = Gauche : { $left } - Droite : { $right }
+playback-pov-up-down = Haut : { $up } - Bas : { $down }
+playback-pov-card = Indicateur de vue (P)
+playback-pov-opponent = Adversaire : { $name }
+playback-pov-left = Gauche : { $name }
+playback-pov-right = Droite : { $name }
+playback-pov-up = Haut : { $name }
+playback-pov-down = Bas : { $name }
+session-spectate-setup-of = P{ $seat } : configuration de { $name }
+session-spectate-unlock-tip = Entrez le mot de passe d'un joueur pour déblocage de détails supplémentaires comme ils l'ont défini dans leurs paramètres.
+session-spectate-unlock-field = Mot de passe
+session-spectate-unlock-ok = Déblocage
+session-spectate-unlock-done = Déblocé
+session-spectate-lock = Verrouiller
+session-spectate-locked = Verrouillé
+session-spectate-unlock-checking = Vérification...
+session-spectate-unlock-success = { $name } vue déblocée !
+session-spectate-unlock-wrong = { $name } mot de passe incorrect.
+session-spectate-unlock-too-soon = Attendez un moment et réessayez.
+spectate-list-hp-bug = Niveau de bug HP { $level }: perd 1 HP toutes les { $seconds } s
+spectate-list-missing = Vous ne pouvez pas regarder cette partie. Manquant : { $missing }
+spectate-missing-game = { $game } (pas dans ce Sango)
+spectate-missing-sim = Une version correspondante de Sango pour { $game }
+spectate-missing-rom = la ROM { $game }
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = En attente que la partie continue...
+spectate-live-host-reconnecting = Le joueur qui a envoyé cette partie a perdu la connexion. En attente qu'il revienne...
+spectate-live-reconnecting = Perte de connexion. Réconnexion...
+spectate-live-ended = La partie est terminée.
+spectate-live-badge = EN DIRECT
+spectate-live-catching-up = Rattrapage
+spectate-live-catching-up-speed = Rattrapage... ({ $speed }x)
+spectate-live-watching = En direct
+spectate-live-behind = { $seconds } s en retard, rattrapage
+spectate-live-failed = Observation interrompue : { $error }
+spectate-watch-not-a-code = Saisissez un lien ou un code spectateur valide.
+debug-tab = Debug
+debug-backdrop = Constellations d'arrière-plan
+debug-active-constellations = Sur l'arrière-plan : { $constellations }
+debug-reroll = Relancer
+debug-show-all = Afficher toutes les 13
+debug-save-editor = Éditeur de sauvegarde
+debug-ignore-editor-limits = Ignorer les limites de l'éditeur
+debug-ignore-editor-limits-tip = La sauvegarde reste cliquable tant qu'une onglet a des erreurs (elles apparaissent toujours en rouge), et la liste des capacités cesse de faire respecter la puissance de lien, les capacités uniques et la limite des 9 copies. Désactivé à chaque lancement.
+settings-ds-native-resolution = { $scale }× la définition native ({ $width }×{ $height })
+mod-error-unavailable = { $name } { $version } n'est pas disponible.
+mod-error-unsupported-version = { $name } ne prend pas en charge cette version du jeu.
+mod-error-missing-rom = Le ROM pour cette version est manquant.
+mod-error-check = Impossible d'utiliser les Mods et Patches sélectionnés : { $details }
+save-copy-suffix = copie
+mod-error-rom-image = Image DS invalide : { $details }
+mod-error-missing-region = Le jeu n'a pas de { $region }.
+mod-error-not-for-game = { $package } ne prend pas en charge { $target }.
+mod-error-two-mods = Sélectionnez uniquement un Mod. { $first } et { $second } sont tous les deux des Mods.
+mod-error-duplicate = { $package } est sélectionné deux fois.
+mod-error-missing-source = { $package } a besoin d'une de ces ROMs : { $games }
+mod-error-missing-file = { $package } manque le fichier { $file }.
+mod-error-out-of-range = { $package } a un éditeur en dehors de { $region } à { $offset }.
+mod-error-original-mismatch = { $package } a trouvé des données inattendues dans { $region } à { $offset }. Le package pourrait être pour une autre version.
+mod-error-conflict = { $first } et { $second } sont en conflit : { $reason }
+mod-error-conflict-region = Les deux modifient { $region }
+mod-error-conflict-layout = L'un redimensionne { $resized }, déplaçant le code que l'autre modifie dans { $other }
+mod-error-conflict-files = Les deux ajoutent ou suppriment des fichiers
+mod-error-bps = Le patch BPS dans { $package } a échoué : { $details }
+mod-error-bps-plain = { $package } applique le patch à toute la ROM. Placez-le en dernier dans la liste des Patchs et désélectionnez le Mod.
+patch-builtin-jp-sounds = Musiques japonaises
+patch-builtin-jp-sounds-description = Joue les musiques, effets sonores et voix de la version japonaise dans les jeux US. Nécessite une ROM japonaise (Red Joker ou Black Ace) importée.
+about-sango-credits =
+    { "[Sango](https://TBA) ne serait pas une réalité sans le travail de toutes les personnes qui ont (directement ou indirectement) contribué à rendre cela possible." }
+
+    { "## Développement" }
+
+    { "- Emulation : [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Reverse engineering : [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- Sauvegardes à 100 % : [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Préférences de build : TBA" }
+    { "- Support jeu : [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Observation en direct : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Polissage : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- [Projets open source nombreux](https://tango.n1gp.net/licenses) (il faut changer cela, cette page est obsolète, autant en faire un nouveau)" }
+
+    { "## Traduction (TBD)" }
+
+    { "- TBD" }
+
+    { "## Graphismes" }
+
+    { "- Logo : [F-00](https://f-00.xyz), Magicjohn, [Claude](https://claude.ai)" }
+
+    { "## Remerciements" }
+
+    { "- Test de jeu : [F-00](https://f-00.xyz), Darkcross" }
+    { "- Le serveur Discord de la communauté [SSR3 Netplay](https://discord.gg/tW7dxYbgEP)" }
+    { "- La communauté japonaise" }
+    { "- Ce projet s'appuie sur : [Tango](https://github.com/tangobattle)" }
+    { "- [CAPCOM](https://www.capcom.com) pour la création de Mega Man Star Force." }
+
+    { "Merci à tous pour avoir maintenu cette série vivante tout au long des années et pour avoir rendu possible ce projet." }
+
+    { "Et enfin, tout le monde qui a contribué à rendre possible ce sur quoi ce projet s'appuie, plusieurs entrées ici s'appliquent à [Sango](https://TBA) dans une certaine mesure :" }
+about-tango-credits =
+    { "[Tango](https://tango.n1gp.net) ne serait pas une réalité sans le travail de toutes les personnes qui ont contribué à rendre cela possible." }
+
+    { "## Développement" }
+
+    { "- Emulation : [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Reverse engineering : [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
+    { "- Sauvegardes à 100 % : [ore4545](https://github.com/ore4545)" }
+    { "- Portage : [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)" }
+    { "- Support jeu : [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)" }
+    { "- Divers : [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- [Projets open source nombreux](https://tango.n1gp.net/licenses)" }
+
+    { "## Traduction" }
+
+    { "- Japonais : [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
+    { "- Mandarin (Chine continentale) : [weenie](https://github.com/bigfarts)" }
+    { "- Mandarin (Taïwan) : [weenie](https://github.com/bigfarts)" }
+    { "- Espagnol (Amérique latine) : [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- Portugais (Brésil) : [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- Français (France) : [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- Allemand (Allemagne) : [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- Vietnamien : [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
+    { "- Russe (Russie) : Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- Néerlandais (Pays-Bas) : [Virillion](https://twitter.com/Virillion)" }
+
+    { "## Graphismes" }
+
+    { "- Logo : [saladdammit](https://twitter.com/saladdammit)" }
+
+    { "## Remerciements" }
+
+    { "- Test de jeu : [N1GP](https://n1gp.net)" }
+    { "- #1 fan : [playerzero](https://twitter.com/Playerzero_exe)" }
+
+    { "Et, bien sûr, un grand merci à [CAPCOM](https://www.capcom.com) pour avoir créé Mega Man Battle Network !" }

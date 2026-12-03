@@ -185,7 +185,7 @@ pub fn button_in_strip<'a>(loadout: &Selection, lang: &LanguageIdentifier, open:
     btn.into()
 }
 
-pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Option<String>) -> Element<'a, Message> {
+pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Option<&mods::Error>) -> Element<'a, Message> {
     let (the_mod, picked) = split(loadout);
     let Some(game) = loadout.game() else {
         return column![].into();
@@ -195,7 +195,7 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
     for (index, (name, version)) in picked.iter().enumerate() {
         let package = mods::find(name, version);
-        let title = package.as_ref().map_or_else(|| name.clone(), |p| p.manifest.title.clone());
+        let title = package.as_ref().map_or_else(|| name.clone(), |p| crate::tabs::patches::package_title(lang, p));
         let version_picker = {
             let picked = picked.clone();
             let the_mod = the_mod.clone();
@@ -304,7 +304,9 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
             .into()
     };
 
-    let problem = error.or_else(|| mods::problem(game, loadout.mods()));
+    let problem = error.map(|issue| super::mods_problem_text(lang, issue)).or_else(|| {
+        mods::problem(game, loadout.mods()).map(|issue| super::mods_problem_text(lang, &issue))
+    });
     let mut selected_header = column![row![
         text(t!(lang, "patches-selection-selected")).size(TEXT_BODY),
         text(t!(lang, "patches-selection-order-hint"))
@@ -363,10 +365,11 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
             next.push((name.clone(), newest));
             Message::SangoPatchPicked(stack_of(&the_mod, next))
         });
-        let mut inner = column![text(p.manifest.title.clone()).size(TEXT_BODY)].spacing(2).width(Fill);
-        if !p.manifest.description.is_empty() {
+        let mut inner = column![text(crate::tabs::patches::package_title(lang, &p)).size(TEXT_BODY)].spacing(2).width(Fill);
+        let description = crate::tabs::patches::package_description(lang, &p);
+        if !description.is_empty() {
             inner = inner.push(
-                text(p.manifest.description.clone())
+                text(description)
                     .size(TEXT_CAPTION)
                     .style(widgets::muted_text_style),
             );

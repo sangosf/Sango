@@ -54,7 +54,7 @@ replays-export-open = Mở
 patches-open-folder = Mở thư mục
 patches-favorite = Yêu thích
 patches-unfavorite = Bỏ yêu thích
-patches-search-placeholder = Tìm bản vá…
+patches-search-placeholder = Tìm mod và bản vá…
 patches-filter-all = Tất cả
 patches-filter-installed = Đã cài đặt
 patches-filter-available = Có sẵn
@@ -93,7 +93,7 @@ settings-video-filter = Bộ lọc ảnh
     .hq4x = hq4x
     .mmpx = MMPX
 settings-language = Ngôn ngữ
-settings-nickname = Nickname
+settings-nickname = Biệt danh
 settings-streamer-mode = Chế độ streamer
 settings-section-experimental = Thử nghiệm
 settings-enable-save-editor = Bật trình chỉnh sửa save
@@ -281,7 +281,6 @@ playback-disconnect-prompt = Ngắt kết nối khỏi trận này?
 playback-disconnect-detail = Bạn sẽ kết thúc trận đấu với đối thủ.
 playback-cancel = Hủy
 replays-select-prompt = Chọn một replay.
-replays-streamer-hidden = Lịch sử HP và chip bị ẩn trong chế độ streamer.
 replays-streamer-hidden-cards = Lịch sử HP và thẻ bị ẩn trong chế độ streamer.
 replays-streamer-show = Hiện
 replays-queue-add = Thêm vào hàng đợi
@@ -300,9 +299,9 @@ replays-round-count = { $count } vòng
 replays-incomplete = chưa hoàn tất
 patches-updating = Đang cập nhật…
 patches-update-failed = Cập nhật thất bại: { $error }
-patches-select-prompt = Chọn một bản vá.
-patches-scanning = Đang quét bản vá…
-patches-readme-placeholder = Bản vá này không có README.
+patches-select-prompt = Chọn một mod hoặc bản vá.
+patches-scanning = Đang quét mod và bản vá…
+patches-readme-placeholder = Gói này không có tệp README.
 patches-netplay-compatibility = Tương thích netplay:
 patches-netplay-isolated = Chỉ phiên bản này
 patches-netplay-vanilla = Chơi được với bản game gốc
@@ -347,12 +346,12 @@ input-gamepad-dpad-up = D-Pad lên
 input-gamepad-dpad-down = D-Pad xuống
 input-gamepad-dpad-left = D-Pad trái
 input-gamepad-dpad-right = D-Pad phải
-input-gamepad-misc1 = Misc 1
-input-gamepad-misc2 = Misc 2
-input-gamepad-misc3 = Misc 3
-input-gamepad-misc4 = Misc 4
-input-gamepad-misc5 = Misc 5
-input-gamepad-misc6 = Misc 6
+input-gamepad-misc1 = Nút phụ 1
+input-gamepad-misc2 = Nút phụ 2
+input-gamepad-misc3 = Nút phụ 3
+input-gamepad-misc4 = Nút phụ 4
+input-gamepad-misc5 = Nút phụ 5
+input-gamepad-misc6 = Nút phụ 6
 input-gamepad-right-paddle1 = Lẫy sau phải 1
 input-gamepad-left-paddle1 = Lẫy sau trái 1
 input-gamepad-right-paddle2 = Lẫy sau phải 2
@@ -418,3 +417,376 @@ playback-priming-elapsed = { $secs } giây
 playback-priming-failed = Các game không đến được trận chiến.
 settings-data-folder = Thư mục dữ liệu
 settings-data-folder-change = Thay đổi…
+
+# Sango localization
+tab-spectate = Xem trận
+save-convert = Chuyển đổi sang { $version }…
+save-convert-confirm = Chuyển đổi
+save-convert-prompt = Chuyển đổi { $name } sang { $version }? Một bản sao lưu của save sẽ được lưu vào thư mục save-backups.
+save-delete-file = Xóa { $data }
+save-copy-file = Sao chép { $data } sang…
+save-copy-file-to = Sao chép { $data } lên
+save-copy-file-pick = Chọn một save…
+save-copy-confirm = Sao chép
+save-copy-overwrites = Sao chép sẽ ghi đè lên DATA slot hiện tại trong save.
+save-delete-file-prompt = Xóa { $data } của { $name }? Một bản sao lưu của save sẽ được lưu vào thư mục save-backups.
+empty-data-slot-title = { $data } đang trống
+empty-data-slot-body = DATA slot này không có dữ liệu save. Chọn DATA slot kia, hoặc sao chép một vào đây từ menu hành động save.
+play-patches-none-selected = Không có Patches được chọn
+play-patches-one-selected = 1 Patch được chọn
+play-patches-n-selected = { $count } Patches được chọn
+play-patches-selection = Chọn Patches
+patches-selection-order-hint = Patch có độ ưu tiên cao nhất sẽ được áp dụng trước trong trường hợp xung đột
+patches-selection-done = Xong
+patches-selection-clear = Xóa tất cả
+patches-selection-available = Patches có sẵn
+patches-selection-selected = Patches đã chọn
+patches-selection-none-available = Chưa có Patches cho phiên bản này.
+patches-selection-none-selected = Không có Patches được chọn. Nhấp vào một trong các Patches bên phải để thêm vào.
+lobby-no-mod = Không có Mod
+play-mods-no-mod = Không có Mod
+play-fight-blocked = Save này không thể sử dụng cho đến khi các lỗi sau được khắc phục:
+lobby-frame-delay-below-hardware = Độ trễ khung hình dưới 2 là thấp hơn so với thiết bị gốc, không được khuyến khích, sử dụng tại chính bạn.
+lobby-compat-mods-mismatch = Mod và Patches không khớp: các mod chia sẻ phải giống nhau, và mỗi người cần cài đặt tất cả những gì người kia sử dụng.
+session-spectate-title = Liên kết và mật khẩu xem trận
+session-spectate-link = Liên kết xem trận
+session-spectate-copy-link = Sao chép liên kết xem trận
+session-copied = Đã sao chép!
+session-spectate-password = Mật khẩu xem trận của bạn
+session-spectate-copy-password = Sao chép mật khẩu của bạn
+session-spectate-password-tip = Ai có liên kết đều xem được. Mật khẩu cho phép người xem thấy thêm các nội dung bạn cho phép trong thẻ “Xem trận”.
+session-spectate-listed = Trận đấu này có trong danh sách trận đấu công khai.
+session-spectate-unlisted = Trận đấu này không có trong danh sách công khai: chỉ những người có mã kết nối mới có thể xem.
+session-spectate-connecting = Đang kết nối
+session-spectate-connecting-tip = Đang mở trận đấu cho người xem.
+session-spectate-streaming-tip =
+    { $viewers ->
+        [1] 1 người đang xem
+       *[other] { $viewers } người đang xem
+    }
+session-spectate-reconnecting = Đang kết nối lại
+session-spectate-reconnecting-tip = Người xem đã mất kết nối với trận đấu và đang được khôi phục. Trận đấu không bị ảnh hưởng.
+session-spectate-ended = Đã kết thúc
+session-spectate-ended-tip = Người xem đã xem trận đấu đến cuối.
+session-spectate-stopped = Không khả dụng
+session-spectate-stopped-tip = Người xem không thể theo dõi trận đấu nữa. Trận đấu không bị ảnh hưởng.
+session-spectate-stopped-tip-error = Người xem không thể theo dõi trận đấu nữa ({ $error }). Trận đấu không bị ảnh hưởng.
+session-results-spectated-winner = { $nickname } chiến thắng!
+session-results-spectated-left = Một người chơi rời khỏi trận đấu
+session-results-spectated-disconnected = { $nickname } đã bị ngắt kết nối
+replays-export-size-range = Mỗi bên phải nằm trong khoảng { $min } đến { $max }
+replays-hp-graph-hide = Ẩn Thẻ và biểu đồ HP
+replays-hp-graph-show = Hiển thị biểu đồ HP và Thẻ
+replays-export-no-rounds = Không có vòng đấu nào được chọn để xuất
+replays-export-size = Kích thước video
+replays-export-input-display = Hiển thị màn hình đầu vào
+replays-export-input-players-both = Cả hai người chơi
+replays-export-input-display-off = Tắt
+replays-export-custom-screen-speedup = Tăng tốc 2× trong màn hình tùy chỉnh
+replays-export-size-fit = Phù hợp với màn hình
+replays-export-size-custom = Tùy chỉnh
+replays-export-copy-graphics = Nhập từ cài đặt đồ họa
+playback-speed-custom-screen = Tăng tốc 2× trong màn hình tùy chỉnh
+playback-input-display-show = Hiển thị màn hình đầu vào
+playback-input-display-player = Người chơi { $number }
+playback-input-display-recorder = Nhà ghi hình
+playback-priming-live = Đang khởi động trận đấu trực tiếp…
+playback-priming-live-loading-detail = Đang tải trạng thái trận đấu.
+playback-priming-live-catchup-detail = Đang chạy bắt kịp trận đấu.
+playback-priming-live-catchup-hint = Đang mất quá nhiều thời gian? Hãy thử giảm cài đặt bộ render 3D (nút ở góc dưới bên phải).
+settings-keep-audio-pitch = Giữ nguyên tần số âm thanh khi tốc độ khác
+settings-ds-firmware-color = Màu sắc firmware DS
+settings-ds-color-greyish-blue = Xanh lam xám
+settings-ds-color-brown = Nâu
+settings-ds-color-red = Đỏ
+settings-ds-color-light-pink = Hồng nhạt
+settings-ds-color-orange = Cam
+settings-ds-color-yellow = Vàng
+settings-ds-color-lime = Xanh chanh
+settings-ds-color-light-green = Xanh lá nhạt
+settings-ds-color-dark-green = Xanh lá đậm
+settings-ds-color-turquoise = Xanh turquoise
+settings-ds-color-light-blue = Xanh nhạt
+settings-ds-color-blue = Xanh
+settings-ds-color-dark-blue = Xanh đậm
+settings-ds-color-dark-purple = Tím đậm
+settings-ds-color-light-purple = Tím nhạt
+settings-ds-color-dark-pink = Hồng đậm
+settings-spectate-endpoint = Máy chủ xem trận
+settings-group-mods = Mod và bản vá
+settings-mod-list = Danh sách mod (tập tin, thư mục hoặc URL)
+settings-mod-list-reload = Tải lại
+patches-filter-mods = Mod
+patches-filter-patches = Bản vá
+patches-kind-mod = Mod
+patches-kind-patch = Bản vá
+patches-details-kind = Loại:
+patches-built-in = Đến cùng Sango
+settings-sf3-direct-input = Loại bỏ độ trễ đầu vào mặc định của trò chơi (ĐỪNG KHÁC KHI BẠN KHÔNG BIẾT ĐIỀU ĐANG XẢY RA)
+settings-sf3-solo-input = Loại bỏ độ trễ đầu vào mặc định của trò chơi trong chơi đơn (ĐỪNG KHÁC KHI BẠN KHÔNG BIẾT ĐIỀU ĐANG XẢY RA)
+settings-ds-layout = Bố cục màn hình
+settings-ds-layout-natural = Tự nhiên
+settings-ds-layout-vertical = Dọc
+settings-ds-layout-horizontal = Ngang
+settings-ds-layout-hybrid = Kết hợp
+settings-ds-swap = Đổi màn hình
+settings-ds-swap-emphasis = Chuyển đổi trọng tâm màn hình
+settings-ds-rotation = Quay màn hình
+settings-ds-gap = Khoảng cách màn hình
+settings-ds-sizing = Kích thước màn hình
+settings-ds-sizing-even = Đều
+settings-ds-sizing-emphasize-top = Tăng trọng tâm phía trên
+settings-ds-sizing-emphasize-bottom = Tăng trọng tâm phía dưới
+settings-ds-sizing-auto = Tự động
+settings-ds-sizing-top-only = Chỉ phía trên
+settings-ds-sizing-bottom-only = Chỉ phía dưới
+settings-ds-sizing-custom = Tùy chỉnh
+settings-ds-custom-top = Tỷ lệ kích thước màn hình phía trên
+settings-ds-custom-bottom = Tỷ lệ kích thước màn hình phía dưới
+settings-ds-custom-reduced = Không đủ không gian, hiện đang giảm xuống { $size }
+settings-ds-custom-invalid = Không phải là kích thước
+settings-ds-custom-invalid-whole = Chỉ chấp nhận số nguyên (Tỷ lệ phân giải phân số đã bị tắt)
+settings-ds-aspect-top = Tỷ lệ khung hình màn hình phía trên
+settings-ds-aspect-bottom = Tỷ lệ khung hình màn hình phía dưới
+settings-ds-aspect-native = 4:3 (nguyên bản)
+settings-ds-aspect-3ds = 5:3 (3DS)
+settings-ds-aspect-window = Cửa sổ
+settings-ds-filter = Lọc bilinear
+settings-group-ds-rendering = Hiệu ứng 3D
+settings-ds-renderer = Renderer 3D
+settings-ds-renderer-graphics = Bộ kết xuất 3D
+settings-ds-renderer-software = Phần mềm
+settings-ds-renderer-opengl = OpenGL (cổ điển)
+settings-ds-renderer-opengl-compute = OpenGL (Shader tính toán)
+settings-ds-renderer-latency-warning = Renderer OpenGL sẽ làm tăng độ trễ đáng kể và khiến trò chơi cảm giác tệ hơn (đi ngược với mục đích của chương trình này), bạn đã được cảnh báo, quyết định thuộc về bạn...
+settings-ds-internal-resolution = Kích thước nội bộ
+session-resolution = Kích thước nội bộ: { $scale }×
+session-resolution-lowered = Kích thước nội bộ: { $scale }× (đã giảm xuống { $lowered }×)
+settings-ds-better-polygons = Cải thiện việc chia đa giác
+settings-ds-hires-coordinates = Sử dụng tọa độ độ phân giải cao
+settings-vsync = VSync (áp dụng sau khi khởi động lại)
+settings-netgraph-moves-screen = Cho phép thanh thông tin mạng dịch chuyển màn hình trò chơi
+settings-hide-netgraph = Ẩn thanh thông tin mạng
+spectate-tab-live = Trận đấu trực tiếp
+spectate-tab-settings = Cài đặt người xem
+spectate-dont-allow = Không cho phép người xem
+spectate-dont-allow-tip = Trận của bạn sẽ không hiện trong danh sách công khai. Ai có liên kết vẫn xem được, nên chỉ chia sẻ với những người bạn muốn mời xem. Trong trận, các nút ở góc trên bên phải cho phép sao chép liên kết và xem mật khẩu dành cho người xem.
+spectate-public-preset = Thông tin người xem được thấy
+spectate-show-custom-screen = Hiển thị màn hình tùy chỉnh
+spectate-show-custom-done = Hiển thị khi hoàn tất màn hình tùy chỉnh
+spectate-show-hand-when-done = Hiển thị thẻ khi hoàn tất màn hình tùy chỉnh
+spectate-show-inputs-in-custom = Hiển thị thao tác trong màn hình tùy chỉnh
+spectate-show-setup = Hiện thiết lập
+spectate-setup-overridden = Tự động bật do 'Hiện thiết lập' được kích hoạt trong trận đấu.
+spectate-show-hand-cards = Hiển thị thẻ đang cầm
+spectate-show-hand-count = Hiển thị số lượng thẻ đang cầm
+spectate-hand-when-done-needs = Yêu cầu bật 'Hiển thị thẻ đang cầm' hoặc 'Hiển thị số lượng thẻ'
+spectate-card-class-needs = Yêu cầu bật 'Hiển thị số lượng thẻ'
+spectate-show-card-class = Hiển thị lớp thẻ
+spectate-show-lock-on = Hiển thị vòng tròn mục tiêu Lock-On
+spectate-show-lock-on-type = Hiển thị chỉ số và loại Lock-On
+spectate-show-noise-number = Hiển thị tỷ lệ thanh Noise
+spectate-group-presets = Các cài đặt sẵn
+spectate-group-misc = Khác
+spectate-group-custom-screen = Màn hình tùy chỉnh
+spectate-group-card-bar = Thanh thẻ chiến đấu
+spectate-group-other = Khác
+spectate-group-when-spectating = Khi đang xem trận đấu
+spectate-hidden-noise = Loại thanh Noise ẩn
+spectate-hidden-noise-questions = Dấu hỏi
+spectate-hidden-noise-ranges = Khoảng giá trị
+spectate-hidden-noise-colour = Màu sắc chỉ
+spectate-hidden-noise-tip = Khi một người chơi ẩn tỷ lệ thanh Noise, hiển thị dấu hỏi, khoảng giá trị được chỉ ra bằng màu (dưới 50%, 50% đến dưới 200%, hoặc ít nhất 200%), hoặc chỉ màu sắc.
+spectate-camera = Chế độ camera Lock-On
+spectate-camera-dont-override = Không thay đổi
+spectate-camera-normal = Bình thường
+spectate-camera-side = Cạnh
+spectate-camera-off = Tắt
+spectate-camera-tip = Khi bạn xem một trận đấu: máy quay chiến đấu khi Mega Man khóa mục tiêu để sử dụng thẻ, cho cả hai người chơi. 'Không ghi đè' giữ nguyên cài đặt riêng của từng người chơi.
+spectate-presets-tip = Chọn nội dung hiển thị cho người xem. Người có mật khẩu còn xem được các mục bạn đánh dấu trong cột “Có mật khẩu”. Mỗi trận sẽ tạo một mật khẩu ngẫu nhiên mới.
+spectate-column-normal = Không có mật khẩu
+spectate-preset-custom = Tùy chỉnh
+spectate-column-password = Có mật khẩu
+spectate-show-everything = Hiển thị tất cả
+spectate-show-hand = Hiển thị tay
+spectate-show-nothing = Không hiển thị gì
+spectate-watch-placeholder = Liên kết hoặc mã xem trận
+spectate-watch-tip = Dán liên kết xem trận (https://sango.f-00.xyz/spectate/...) do người chơi gửi hoặc chọn một trận trong danh sách trận trực tiếp công khai.
+spectate-watch-ready = Liên kết hoặc mã hợp lệ. Chọn “Xem” để theo dõi trận đấu.
+spectate-watch-button = Xem
+spectate-watch-joining = Đang tham gia trận đấu...
+spectate-watch-failed = Không thể xem trận đấu này: { $error }
+spectate-list = Trận đấu trực tiếp công khai
+spectate-list-refresh = Làm mới danh sách
+spectate-list-loading = Đang tải danh sách trận đấu...
+spectate-list-failed = Không thể tải danh sách trận đấu: { $error }
+spectate-list-empty = Không có trận đấu công khai nào lúc này. Trận đấu ẩn vẫn có thể xem bằng liên kết của chúng.
+spectate-list-patches =
+    Bản vá:
+    { $patches }
+spectate-list-running =
+    { $time } · { $viewers ->
+        [1] 1 người xem
+       *[other] { $viewers } người xem
+    }
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = Vừa rồi
+spectate-list-ago-minutes =
+    { $n ->
+        [1] 1 phút trước
+       *[other] { $n } phút trước
+    }
+spectate-list-ago-hours =
+    { $n ->
+        [1] 1 giờ trước
+       *[other] { $n } giờ trước
+    }
+spectate-list-ago-days =
+    { $n ->
+        [1] 1 ngày trước
+       *[other] { $n } ngày trước
+    }
+spectate-list-ended-at = Kết thúc lúc { $when }
+spectate-list-disconnect-timeout = Kết nối bị thời gian chờ
+spectate-list-disconnect-quit = Ngắt kết nối thủ công
+spectate-list-disconnect-unknown = Lý do ngắt kết nối không khả dụng
+spectate-list-copy-link = Sao chép liên kết xem
+session-spectate-unlock-title = Mở khóa chi tiết
+playback-pov-versus = { $a } vs { $b }
+playback-pov-current = POV hiện tại: { $name }
+playback-pov-left-right = Trái: { $left } - Phải: { $right }
+playback-pov-up-down = Trên: { $up } - Dưới: { $down }
+playback-pov-card = Chỉ số POV (P)
+playback-pov-opponent = Đối thủ: { $name }
+playback-pov-left = Trái: { $name }
+playback-pov-right = Phải: { $name }
+playback-pov-up = Trên: { $name }
+playback-pov-down = Dưới: { $name }
+session-spectate-setup-of = P{ $seat }: thiết lập của { $name }
+session-spectate-unlock-tip = Nhập mật khẩu của người chơi để mở khóa thêm thông tin như họ đã thiết lập trong cài đặt.
+session-spectate-unlock-field = Mật khẩu
+session-spectate-unlock-ok = Mở khóa
+session-spectate-unlock-done = Đã mở khóa
+session-spectate-lock = Khóa
+session-spectate-locked = Đã khóa
+session-spectate-unlock-checking = Đang kiểm tra...
+session-spectate-unlock-success = { $name } đã mở khóa!
+session-spectate-unlock-wrong = { $name } mật khẩu sai.
+session-spectate-unlock-too-soon = Hãy đợi một chút và thử lại.
+spectate-list-hp-bug = Mức lỗi HP { $level }: Mất 1 HP mỗi { $seconds } giây
+spectate-list-missing = Bạn chưa thể xem trận này. Thiếu: { $missing }
+spectate-missing-game = { $game } (không có trong Sango này)
+spectate-missing-sim = Phiên bản Sango tương thích với { $game }
+spectate-missing-rom = ROM của { $game }
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = Đang chờ trận tiếp tục...
+spectate-live-host-reconnecting = Người chơi gửi trận này đã mất kết nối. Đang chờ họ quay lại...
+spectate-live-reconnecting = Mất kết nối. Đang kết nối lại...
+spectate-live-ended = Trận đấu đã kết thúc.
+spectate-live-badge = TRỰC TIẾP
+spectate-live-catching-up = Đang cập nhật
+spectate-live-catching-up-speed = Đang cập nhật... ({ $speed }x)
+spectate-live-watching = Đang xem trực tiếp
+spectate-live-behind = { $seconds } giây sau trận đấu, đang đuổi kịp
+spectate-live-failed = Đang xem trận đấu: { $error }
+spectate-watch-not-a-code = Nhập liên kết hoặc mã xem trận hợp lệ.
+debug-tab = Chẩn đoán
+debug-backdrop = Hoa văn nền
+debug-active-constellations = Hoa văn nền hiện tại: { $constellations }
+debug-reroll = Quay lại
+debug-show-all = Hiển thị tất cả 13
+debug-save-editor = Chỉnh sửa save
+debug-ignore-editor-limits = Bỏ qua giới hạn chỉnh sửa
+debug-ignore-editor-limits-tip = Save vẫn có thể chọn khi tab có lỗi (chúng vẫn hiển thị màu đỏ), và danh sách Khả năng ngừng áp dụng Sức mạnh Liên kết, khả năng chỉ dùng một lần và giới hạn 9 bản sao. Tắt khi khởi động lần đầu.
+settings-ds-native-resolution = { $scale }× độ phân giải gốc ({ $width }×{ $height })
+mod-error-unavailable = { $name } { $version } không khả dụng.
+mod-error-unsupported-version = { $name } không hỗ trợ phiên bản trò chơi này.
+mod-error-missing-rom = ROM cho phiên bản này bị thiếu.
+mod-error-check = Không thể sử dụng các Mod và Bản vá đã chọn: { $details }
+save-copy-suffix = bản sao
+mod-error-rom-image = Hình ảnh DS không hợp lệ: { $details }
+mod-error-missing-region = Trò chơi không có { $region }.
+mod-error-not-for-game = { $package } không hỗ trợ { $target }.
+mod-error-two-mods = Chọn chỉ một Mod. { $first } và { $second } đều là Mod.
+mod-error-duplicate = { $package } được chọn hai lần.
+mod-error-missing-source = { $package } cần một trong các ROM sau: { $games }
+mod-error-missing-file = { $package } thiếu tệp { $file }.
+mod-error-out-of-range = { $package } có chỉnh sửa ngoài phạm vi { $region } tại { $offset }.
+mod-error-original-mismatch = { $package } tìm thấy dữ liệu không mong đợi tại { $region } và { $offset }. Tệp có thể dành cho phiên bản khác.
+mod-error-conflict = { $first } và { $second } xung đột: { $reason }
+mod-error-conflict-region = Cả hai đều thay đổi { $region }
+mod-error-conflict-layout = Một thay đổi kích thước { $resized }, di chuyển mã mà cái kia thay đổi tại { $other }
+mod-error-conflict-files = Cả hai đều thêm hoặc xóa tệp
+mod-error-bps = BPS patch trong { $package } thất bại: { $details }
+mod-error-bps-plain = { $package } vá toàn bộ ROM. Đặt nó cuối danh sách Vá và bỏ chọn Mod.
+patch-builtin-jp-sounds = Âm thanh tiếng Nhật
+patch-builtin-jp-sounds-description = Phát nhạc, hiệu ứng âm thanh và giọng nói của phiên bản Nhật Bản trong các trò chơi Mỹ. Cần nhập ROM Nhật Bản (Red Joker hoặc Black Ace).
+about-sango-credits =
+    { "[Sango](https://TBA) sẽ không trở thành hiện thực nếu không có sự đóng góp của nhiều người đã (trực tiếp hoặc gián tiếp) giúp cho điều này trở nên có thể." }
+
+    { "## Phát triển" }
+
+    { "- Độ chính xác: [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Phân tích ngược: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- Lưu game 100%: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Cài đặt xây dựng: TBA" }
+    { "- Hỗ trợ trò chơi: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Xem trực tiếp: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Điều chỉnh: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- [Nhiều dự án mã nguồn mở](https://tango.n1gp.net/licenses) (cần thay đổi, trang này đã lỗi thời, có thể tự tạo một trang mới)" }
+
+    { "## Dịch thuật (TBD)" }
+
+    { "- TBD" }
+
+    { "## Đồ họa" }
+
+    { "- Logo: [F-00](https://f-00.xyz), Magicjohn, [Claude](https://claude.ai)" }
+
+    { "## Lời cảm ơn" }
+
+    { "- Thử nghiệm: [F-00](https://f-00.xyz), Darkcross" }
+    { "- Máy chủ Discord cộng đồng [SSR3 Netplay](https://discord.gg/tW7dxYbgEP)" }
+    { "- Cộng đồng Nhật Bản" }
+    { "- Điều này dựa trên: [Tango](https://github.com/tangobattle)" }
+    { "- [CAPCOM](https://www.capcom.com) cho việc tạo ra Mega Man Star Force." }
+
+    { "Cảm ơn tất cả các bạn đã giữ cho series này sống sót suốt những năm qua và giúp cho dự án này trở nên có thể." }
+
+    { "Và cuối cùng nhưng không kém phần quan trọng, tất cả những người đã giúp cho điều này trở nên có thể, nhiều mục nhập ở đây có thể áp dụng cho [Sango](https://TBA) theo nhiều mức độ khác nhau:" }
+about-tango-credits =
+    { "[Tango](https://tango.n1gp.net) sẽ không trở thành hiện thực nếu không có sự đóng góp của nhiều người đã giúp cho điều này trở nên có thể." }
+
+    { "## Phát triển" }
+
+    { "- Độ chính xác: [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Phân tích ngược: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
+    { "- Lưu game 100%: [ore4545](https://github.com/ore4545)" }
+    { "- Chuyển đổi: [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)" }
+    { "- Hỗ trợ trò chơi: [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)" }
+    { "- Các điều khác: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- [Nhiều dự án mã nguồn mở](https://tango.n1gp.net/licenses)" }
+
+    { "## Dịch thuật" }
+
+    { "- Tiếng Nhật: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
+    { "- Tiếng Trung (Trung Quốc đại lục): [weenie](https://github.com/bigfarts)" }
+    { "- Tiếng Trung (Đài Loan): [weenie](https://github.com/bigfarts)" }
+    { "- Tiếng Tây Ban Nha (Nam Mỹ): [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- Tiếng Bồ Đào Nha (Brazil): [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- Tiếng Pháp (Pháp): [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- Tiếng Đức (Đức): [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- Tiếng Việt: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
+    { "- Tiếng Nga (Nga): Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- Tiếng Hà Lan (Hà Lan): [Virillion](https://twitter.com/Virillion)" }
+
+    { "## Đồ họa" }
+
+    { "- Logo: [saladdammit](https://twitter.com/saladdammit)" }
+
+    { "## Lời cảm ơn" }
+
+    { "- Thử nghiệm chơi: [N1GP](https://n1gp.net)" }
+    { "- #1 fan: [playerzero](https://twitter.com/Playerzero_exe)" }
+
+    { "Và, tất nhiên, xin chân thành cảm ơn [CAPCOM](https://www.capcom.com) vì đã tạo ra Mega Man Battle Network!" }

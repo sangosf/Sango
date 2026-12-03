@@ -397,7 +397,7 @@ impl App {
                 .patches
                 .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
-            Tab::Debug => debug_view(self.debug_gallery),
+            Tab::Debug => debug_view(lang, self.debug_gallery),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
             Tab::Settings => {
                 tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
@@ -493,7 +493,7 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         ),
         tab(Icon::MonitorPlay, t!(lang, "tab-spectate"), Tab::Spectate),
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
-        tab(Icon::Bug, "Debug".to_string(), Tab::Debug),
+        tab(Icon::Bug, t!(lang, "debug-tab"), Tab::Debug),
         horizontal_space(),
         // Decorative Brother Band chain, trailing off ahead of
         // the utility tabs. Sized just shy of the chips so it
@@ -541,7 +541,7 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
 /// for drawn art: a strip of controls, then every SF1 boss constellation
 /// in a grid, drawn exactly as the backdrop draws them; hide the grid to
 /// see the backdrop alone.
-fn debug_view<'a>(gallery: bool) -> Element<'a, Message> {
+fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
     use widgets::constellations::{picks, ALL};
@@ -549,17 +549,17 @@ fn debug_view<'a>(gallery: bool) -> Element<'a, Message> {
     let on_backdrop: Vec<&str> = picks(5).into_iter().map(|i| ALL[i].name).collect();
     let controls = container(
         column![
-            text("Backdrop constellations").size(18),
-            text(format!("On the backdrop now: {}", on_backdrop.join(", "))).size(13),
+            text(t!(lang, "debug-backdrop")).size(18),
+            text(t!(lang, "debug-active-constellations", constellations = on_backdrop.join(", "))).size(13),
             row![
                 tango_ui::widgets::labeled_icon_button(
                     Icon::Shuffle,
-                    "Reroll".to_string(),
+                    t!(lang, "debug-reroll"),
                     Message::DebugReroll,
                     [6.0, 12.0],
                     tango_ui::widgets::primary_button,
                 ),
-                checkbox(gallery).label("Show all 13").on_toggle(Message::DebugGallery),
+                checkbox(gallery).label(t!(lang, "debug-show-all")).on_toggle(Message::DebugGallery),
             ]
             .spacing(16)
             .align_y(Alignment::Center),
@@ -574,13 +574,11 @@ fn debug_view<'a>(gallery: bool) -> Element<'a, Message> {
     // testing only.
     let editor = container(
         column![
-            text("Save editor").size(18),
+            text(t!(lang, "debug-save-editor")).size(18),
             checkbox(tango_ui::widgets::ignore_editor_limits())
-                .label("Ignore editor limits")
+                .label(t!(lang, "debug-ignore-editor-limits"))
                 .on_toggle(Message::DebugIgnoreLimits),
-            text(
-                "Save stays clickable while a tab has errors (they still show in red), and the Abilities                  list stops enforcing Link Power, one-only abilities and the 9-copy limit. Off at every launch."
-            )
+            text(t!(lang, "debug-ignore-editor-limits-tip"))
             .size(13),
         ]
         .spacing(8),

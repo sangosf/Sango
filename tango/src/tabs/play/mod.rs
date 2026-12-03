@@ -29,6 +29,49 @@ use sweeten::widget::{column, row, text_input};
 use tango_library::loadout::Selection;
 use unic_langid::LanguageIdentifier;
 
+fn mods_problem_text(lang: &LanguageIdentifier, error: &crate::library::mods::Error) -> String {
+    use crate::library::mods::Error;
+    match error {
+        Error::Unknown(name, version) =>
+            t!(lang, "mod-error-unavailable", name = name.as_str(), version = version.to_string()),
+        Error::UnsupportedVersion(name) => t!(lang, "mod-error-unsupported-version", name = name.as_str()),
+        Error::MissingRom => t!(lang, "mod-error-missing-rom"),
+        Error::Build(issue) => mod_build_problem_text(lang, issue),
+    }
+}
+
+fn mod_build_problem_text(lang: &LanguageIdentifier, issue: &crate::library::mods::BuildError) -> String {
+    use crate::library::mods::{BuildCollision as Collision, BuildError as Error};
+    match issue {
+        Error::Invalid(details) => t!(lang, "mod-error-check", details = details.as_str()),
+        Error::BadRom(details) => t!(lang, "mod-error-rom-image", details = details.as_str()),
+        Error::NoSuchRegion(region) => t!(lang, "mod-error-missing-region", region = region.to_string()),
+        Error::NotForGame { package, target } =>
+            t!(lang, "mod-error-not-for-game", package = package.as_str(), target = target.to_string()),
+        Error::TwoMods(first, second) =>
+            t!(lang, "mod-error-two-mods", first = first.as_str(), second = second.as_str()),
+        Error::Duplicate(package) => t!(lang, "mod-error-duplicate", package = package.as_str()),
+        Error::MissingSourceRom { package, games } =>
+            t!(lang, "mod-error-missing-source", package = package.as_str(), games = games.as_str()),
+        Error::MissingPackageFile { package, file } =>
+            t!(lang, "mod-error-missing-file", package = package.as_str(), file = file.as_str()),
+        Error::EditOutOfRange { package, region, offset } =>
+            t!(lang, "mod-error-out-of-range", package = package.as_str(), region = region.to_string(), offset = format!("{offset:#x}")),
+        Error::OriginalMismatch { package, region, offset } =>
+            t!(lang, "mod-error-original-mismatch", package = package.as_str(), region = region.to_string(), offset = format!("{offset:#x}")),
+        Error::Conflict { first, second, why } => {
+            let reason = match why {
+                Collision::SameRegion(region) => t!(lang, "mod-error-conflict-region", region = region.to_string()),
+                Collision::CodeLayout { resized, other } => t!(lang, "mod-error-conflict-layout", resized = resized.to_string(), other = other.to_string()),
+                Collision::FileTable => t!(lang, "mod-error-conflict-files"),
+            };
+            t!(lang, "mod-error-conflict", first = first.as_str(), second = second.as_str(), reason = reason)
+        }
+        Error::Bps(package, details) => t!(lang, "mod-error-bps", package = package.as_str(), details = details.as_str()),
+        Error::BpsNeedsPlainRom(package) => t!(lang, "mod-error-bps-plain", package = package.as_str()),
+    }
+}
+
 // ---------- Messages ----------
 
 #[derive(Debug, Clone)]
@@ -131,7 +174,7 @@ pub struct State {
     /// already gone).
     save_action_exit: SaveAction,
     /// Why the last Mods & Patches pick was refused, until the next one.
-    mods_error: Option<String>,
+    mods_error: Option<crate::library::mods::Error>,
     /// The Patches Selection screen is showing in the save view's place.
     patches_open: bool,
 }
@@ -249,7 +292,7 @@ impl State {
 
     /// Record why a Mods & Patches pick was refused (`None` once one
     /// goes through).
-    pub fn set_mods_error(&mut self, error: Option<String>) {
+    pub fn set_mods_error(&mut self, error: Option<crate::library::mods::Error>) {
         self.mods_error = error;
     }
 
@@ -601,7 +644,7 @@ impl State {
         }
         // The Patches Selection screen takes the save view's place.
         if self.patches_open && loadout.game().is_some() {
-            return patches_screen::view(loadout, lang, self.mods_error.clone()).map(Message::Loadout);
+            return patches_screen::view(loadout, lang, self.mods_error.as_ref()).map(Message::Loadout);
         }
         // The picked DATA file of the save is empty: nothing to show.
         if loaded.is_none() {
@@ -642,8 +685,12 @@ impl State {
         // stack no longer builds.
         let mods_problem: Option<Element<'a, Message>> = self
             .mods_error
-            .clone()
-            .or_else(|| loadout.game().and_then(|g| crate::library::mods::problem(g, loadout.mods())))
+            .as_ref()
+            .map(|error| mods_problem_text(lang, error))
+            .or_else(|| {
+                loadout.game().and_then(|game| crate::library::mods::problem(game, loadout.mods()))
+                    .map(|error| mods_problem_text(lang, &error))
+            })
             .map(|problem| {
                 row![
                     lucide_icons::Icon::AlertTriangle

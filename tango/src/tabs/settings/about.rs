@@ -5,36 +5,23 @@ use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
 use sweeten::widget::{column, row};
 
-/// Holder for the parsed-once markdown Contents (Sango's credits, then
-/// Tango's). Tab state field because `markdown::Content` is `!Sync`
-/// (interior mutability for incremental parsing) and the parsed Items
-/// must outlive the `Element<'_>` that `markdown::view` borrows from.
-/// `OnceCell` so each parse only runs the first time the About tab
-/// renders.
+type CreditPages = [std::cell::OnceCell<iced::widget::markdown::Content>; SUPPORTED_LANGS.len()];
+
+/// Cache the parsed credits separately for each language. The Markdown
+/// view borrows the cached content across a layout pass.
 #[derive(Default)]
 pub struct AboutMarkdown {
-    sango: std::cell::OnceCell<iced::widget::markdown::Content>,
-    tango: std::cell::OnceCell<iced::widget::markdown::Content>,
+    sango: CreditPages,
+    tango: CreditPages,
 }
 
-impl AboutMarkdown {
-    /// Sango's own credits, headed by its version.
-    fn sango(&self) -> &iced::widget::markdown::Content {
-        self.sango.get_or_init(|| {
-            iced::widget::markdown::Content::parse(&format!(
-                "# Sango {}\n{}",
-                env!("CARGO_PKG_VERSION"),
-                include_str!("../../../../SANGO_CREDITS.md")
-            ))
-        })
-    }
-
-    /// Tango's credits, kept as they were (Sango is built on Tango).
-    fn tango(&self) -> &iced::widget::markdown::Content {
-        self.tango.get_or_init(|| {
-            iced::widget::markdown::Content::parse(&format!("# Tango\n{}", include_str!("../../../../TANGO_CREDITS.md")))
-        })
-    }
+fn credit_page<'a>(pages: &'a CreditPages, lang: &LanguageIdentifier, heading: &str, key: &str, english: &str) -> &'a iced::widget::markdown::Content {
+    let index = SUPPORTED_LANGS.iter().position(|id| id == lang).unwrap_or_default();
+    pages[index].get_or_init(|| {
+        let translated = crate::i18n::t_opt(lang, key);
+        let text = translated.as_deref().unwrap_or(english);
+        iced::widget::markdown::Content::parse(&format!("# {heading}\n{text}"))
+    })
 }
 
 pub(super) fn settings_about<'a>(
@@ -56,8 +43,6 @@ pub(super) fn settings_about<'a>(
         Handle::from_bytes(raw)
     });
 
-    let _ = lang; // about screen is English-only, matching legacy.
-
     let centered = |handle: &Handle| {
         iced::widget::container(Image::new(handle.clone()).width(Length::Fixed(200.0)))
             .width(Fill)
@@ -72,11 +57,13 @@ pub(super) fn settings_about<'a>(
     let theme = crate::ui::theme::theme_for(config);
     let style = crate::ui::theme::markdown_style(&theme);
     let settings = markdown::Settings::with_text_size(TEXT_BODY, style);
-    let sango: Element<'a, Message> = markdown::view(about.sango().items(), settings).map(Message::OpenUrl);
-    let tango: Element<'a, Message> = markdown::view(about.tango().items(), settings).map(Message::OpenUrl);
-
-    // Sango's logo and credits first, then Tango's (its emblem and
-    // credits, untouched) underneath.
+    let sango_title = concat!("Sango ", env!("CARGO_PKG_VERSION"));
+    let sango_page = credit_page(&about.sango, lang, sango_title, "about-sango-credits",
+        include_str!("../../../../SANGO_CREDITS.md"));
+    let tango_page = credit_page(&about.tango, lang, "Tango", "about-tango-credits",
+        include_str!("../../../../TANGO_CREDITS.md"));
+    let sango: Element<'a, Message> = markdown::view(sango_page.items(), settings).map(Message::OpenUrl);
+    let tango: Element<'a, Message> = markdown::view(tango_page.items(), settings).map(Message::OpenUrl);
     column![
         centered(&LOGO),
         sango,

@@ -448,7 +448,8 @@ fn export_team_logo(lang: &LanguageIdentifier, profile: usize, name: &str, rgba:
     let title = t!(lang, "brother-logo-export-title");
     let base: String = name.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-' || *c == '_').collect();
     let base = base.trim();
-    let file_name = if base.is_empty() { "Team logo.png".to_owned() } else { format!("{base} Team logo.png") };
+    let logo_name = t!(lang, "brother-logo-default-filename");
+    let file_name = if base.is_empty() { format!("{logo_name}.png") } else { format!("{base} {logo_name}.png") };
     let Some(path) = rfd::FileDialog::new()
         .set_title(&title)
         .add_filter("PNG", &["png"])
@@ -459,7 +460,7 @@ fn export_team_logo(lang: &LanguageIdentifier, profile: usize, name: &str, rgba:
     };
     let (w, h) = EMBLEM_SIZE;
     let saved = ::image::RgbaImage::from_raw(w, h, rgba.to_vec())
-        .ok_or_else(|| "bad picture size".to_owned())
+        .ok_or_else(|| t!(lang, "brother-logo-error-picture-size"))
         .and_then(|p| p.save_with_format(&path, ::image::ImageFormat::Png).map_err(|e| e.to_string()));
     match saved {
         Ok(()) => stay,

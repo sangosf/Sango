@@ -167,9 +167,10 @@ impl State {
             Message::SaveDuplicateStart => {
                 // Prefill with the next free "<stem> (copy)" name so a
                 // plain Enter behaves like the old one-click duplicate.
+                let copy = t!(&config.language, "save-copy-suffix");
                 let draft = loadout
                     .save()
-                    .map(|p| save::suggest_duplicate_stem(crate::library::storage(), p))
+                    .map(|p| save::suggest_duplicate_stem(crate::library::storage(), p, &copy))
                     .unwrap_or_default();
                 self.save_action = SaveAction::Duplicating { draft };
                 None
@@ -325,7 +326,7 @@ impl State {
                                 &save::sanitize_filename(&game::family_display_name(&config.language, f)),
                             )
                         })
-                        .unwrap_or_else(|| "new save".to_string()),
+                        .unwrap_or_else(|| t!(&config.language, "save-new")),
                 };
                 self.save_action = SaveAction::NewSave {
                     auto_default: Some(draft.clone()),

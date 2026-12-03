@@ -559,6 +559,24 @@ pub fn family_matches_language(lang: &unic_langid::LanguageIdentifier, family: &
 mod tests {
     use super::*;
 
+    #[cfg(feature = "gamesupport-sf3")]
+    #[test]
+    fn sf3_match_types_load_in_every_supported_language() {
+        for family in ["sf3", "rnr3"] {
+            for lang in crate::lang::SUPPORTED_LANGS {
+                let bundle = &FAMILY_LOCALES[family][lang];
+                for (mode, subtype) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                    let key = format!("match-type-{mode}-{subtype}");
+                    let message = bundle.get_message(&key).unwrap_or_else(|| panic!("{family} {lang}: {key}"));
+                    let mut errors = vec![];
+                    let output = bundle.format_pattern(message.value().unwrap(), None, &mut errors);
+                    assert!(errors.is_empty() && !output.is_empty(), "{family} {lang}: {key} {errors:?}");
+                    assert_eq!(output, match_type_name(lang, family, mode, subtype));
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_game_round_trips_through_its_family_and_rom_identity() {
         let mut families = std::collections::HashSet::new();

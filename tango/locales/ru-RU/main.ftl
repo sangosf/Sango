@@ -54,7 +54,7 @@ replays-export-open = Открыть видео
 patches-open-folder = Открыть папку
 patches-favorite = В избранное
 patches-unfavorite = Убрать из избранного
-patches-search-placeholder = Поиск патчей…
+patches-search-placeholder = Поиск модов и патчей…
 patches-filter-all = Все
 patches-filter-installed = Установленные
 patches-filter-available = Доступные
@@ -285,7 +285,6 @@ playback-disconnect-prompt = Отключиться от этого матча?
 playback-disconnect-detail = Вы завершите матч с соперником.
 playback-cancel = Отмена
 replays-select-prompt = Выберите повтор.
-replays-streamer-hidden = История HP и чипов скрыта в режиме стримера.
 replays-streamer-hidden-cards = История HP и карт скрыта в режиме стримера.
 replays-streamer-show = Показать
 replays-queue-add = Добавить в очередь
@@ -308,9 +307,9 @@ replays-round-count = { $count ->
 replays-incomplete = неполный
 patches-updating = Обновление…
 patches-update-failed = Сбой обновления: { $error }
-patches-select-prompt = Выберите патч.
-patches-scanning = Сканирование патчей…
-patches-readme-placeholder = У этого патча нет README.
+patches-select-prompt = Выберите мод или патч.
+patches-scanning = Поиск модов и патчей…
+patches-readme-placeholder = В этом пакете нет файла README.
 patches-netplay-compatibility = Совместимость netplay:
 patches-netplay-isolated = Только эта версия
 patches-netplay-vanilla = Играет с непропатченной игрой
@@ -426,3 +425,381 @@ playback-priming-elapsed = { $secs } с
 playback-priming-failed = Игры не дошли до боя.
 settings-data-folder = Папка данных
 settings-data-folder-change = Изменить…
+
+# Sango localization
+tab-spectate = Просмотр матчей
+save-convert = Конвертировать в { $version }…
+save-convert-confirm = Конвертировать
+save-convert-prompt = Конвертировать { $name } в { $version }? Резервная копия сохранения будет сохранена в папку save-backups.
+save-delete-file = Удалить { $data }
+save-copy-file = Копировать { $data } в…
+save-copy-file-to = Копировать { $data } поверх
+save-copy-file-pick = Выбрать сохранение…
+save-copy-confirm = Копировать
+save-copy-overwrites = Копирование перезапишет существующий слот DATA в сохранении.
+save-delete-file-prompt = Удалить { $data } из { $name }? Резервная копия сохранения будет сохранена в папку save-backups.
+empty-data-slot-title = { $data } пуст
+empty-data-slot-body = Этот слот DATA не содержит сохранения. Выберите другой или скопируйте сохранение из меню действий.
+play-patches-none-selected = Нет выбранных патчей
+play-patches-one-selected = Выбран 1 патч
+play-patches-n-selected = { $count } патчей выбрано
+play-patches-selection = Выбор патчей
+patches-selection-order-hint = Патч с высоким номером имеет приоритет в случае несовместимости
+patches-selection-done = Готово
+patches-selection-clear = Очистить всё
+patches-selection-available = Доступные патчи
+patches-selection-selected = Выбранные патчи
+patches-selection-none-available = Для этой версии патчей пока нет.
+patches-selection-none-selected = Нет выбранных патчей. Нажмите на один справа, чтобы добавить.
+lobby-no-mod = Нет мода
+play-mods-no-mod = Нет мода
+play-fight-blocked = Это сохранение нельзя использовать, пока не будут исправлены следующие ошибки:
+lobby-frame-delay-below-hardware = Задержка кадров меньше 2 меньше, чем у оригинального оборудования. Не рекомендуется, используйте на свой страх и риск.
+lobby-compat-mods-mismatch = Моды и патчи не совместимы: общие моды должны быть одинаковыми, и у каждого из вас должно быть установлено всё, что использует другой.
+session-spectate-title = Ссылка и пароль для зрителей
+session-spectate-link = Ссылка для зрителей
+session-spectate-copy-link = Скопировать ссылку для зрителей
+session-copied = Скопировано!
+session-spectate-password = Ваш пароль для зрителей
+session-spectate-copy-password = Скопировать ваш пароль
+session-spectate-password-tip = Любой, у кого есть ссылка, может смотреть матч. С вашим паролем зрители увидят дополнительные сведения, выбранные на вкладке «Просмотр матчей».
+session-spectate-listed = Этот матч находится в общем списке матчей.
+session-spectate-unlisted = Этот матч не входит в общую список: только те, у кого есть ссылка, могут смотреть.
+session-spectate-connecting = Подключение
+session-spectate-connecting-tip = Открывается матч для зрителей.
+session-spectate-streaming-tip =
+    { $viewers ->
+        [one] Матч смотрит { $viewers } зритель
+        [few] Матч смотрят { $viewers } зрителя
+       *[other] Матч смотрят { $viewers } зрителей
+    }
+session-spectate-reconnecting = Переподключение
+session-spectate-reconnecting-tip = Зрители потеряли соединение с матчем и оно возвращается. Сам матч не затронут.
+session-spectate-ended = Завершён
+session-spectate-ended-tip = Зрители увидели матч до конца.
+session-spectate-stopped = Недоступно
+session-spectate-stopped-tip = Зрители больше не могут следить за этим матчем. Сам матч не затронут.
+session-spectate-stopped-tip-error = Зрители больше не могут следить за этим матчем ({ $error }). Сам матч не затронут.
+session-results-spectated-winner = { $nickname } выигрывает!
+session-results-spectated-left = Игрок покинул матч
+session-results-spectated-disconnected = { $nickname } отключился
+replays-export-size-range = Каждая сторона должна быть от { $min } до { $max }
+replays-hp-graph-hide = Скрыть карты и график HP
+replays-hp-graph-show = Показать график HP карт
+replays-export-no-rounds = Нет выбранных раундов для экспорта
+replays-export-size = Размер видео
+replays-export-input-display = Отображение ввода
+replays-export-input-players-both = Оба игрока
+replays-export-input-display-off = Выкл.
+replays-export-custom-screen-speedup = 2× скорость во время кастомного экрана
+replays-export-size-fit = Подогнать экраны
+replays-export-size-custom = Кастомный
+replays-export-copy-graphics = Импорт из настроек графики
+playback-speed-custom-screen = 2× скорость во время любого кастомного экрана
+playback-input-display-show = Показать отображение ввода
+playback-input-display-player = Игрок { $number }
+playback-input-display-recorder = Записывающий
+playback-priming-live = Инициализация живого матча…
+playback-priming-live-loading-detail = Загрузка состояния боя.
+playback-priming-live-catchup-detail = Запуск начального обновления.
+playback-priming-live-catchup-hint = Заняло слишком много времени? Попробуйте уменьшить настройки 3D-рендерера (кнопка в правом нижнем углу).
+settings-keep-audio-pitch = Поддерживать высоту тона музыки при других скоростях
+settings-ds-firmware-color = Цвет прошивки DS
+settings-ds-color-greyish-blue = Серо-синий
+settings-ds-color-brown = Коричневый
+settings-ds-color-red = Красный
+settings-ds-color-light-pink = Светло-розовый
+settings-ds-color-orange = Оранжевый
+settings-ds-color-yellow = Желтый
+settings-ds-color-lime = Лаймовый
+settings-ds-color-light-green = Светло-зеленый
+settings-ds-color-dark-green = Темно-зеленый
+settings-ds-color-turquoise = Цитрусовый
+settings-ds-color-light-blue = Светло-голубой
+settings-ds-color-blue = Голубой
+settings-ds-color-dark-blue = Темно-голубой
+settings-ds-color-dark-purple = Темно-фиолетовый
+settings-ds-color-light-purple = Светло-фиолетовый
+settings-ds-color-dark-pink = Темно-розовый
+settings-spectate-endpoint = Сервер для просмотра
+settings-group-mods = Моды и патчи
+settings-mod-list = Список модов (файл, папка или URL)
+settings-mod-list-reload = Перезагрузить
+patches-filter-mods = Моды
+patches-filter-patches = Патчи
+patches-kind-mod = Мод
+patches-kind-patch = Патч
+patches-details-kind = Тип:
+patches-built-in = Входит в комплект Sango
+settings-sf3-direct-input = Убрать задержку ввода игры (НЕ ДЕСТАВЛЯЙТЕ, ЕСЛИ НЕ ЗНАЕТЕ, ЧТО ДЕЛАЕТЕ)
+settings-sf3-solo-input = Убрать задержку ввода игры в одиночной игре (НЕ ДЕСТАВЛЯЙТЕ, ЕСЛИ НЕ ЗНАЕТЕ, ЧТО ДЕЛАЕТЕ)
+settings-ds-layout = Расположение экрана
+settings-ds-layout-natural = Естественный
+settings-ds-layout-vertical = Вертикальный
+settings-ds-layout-horizontal = Горизонтальный
+settings-ds-layout-hybrid = Гибридный
+settings-ds-swap = Переключить экраны
+settings-ds-swap-emphasis = Переключить акцент на экране
+settings-ds-rotation = Поворот экрана
+settings-ds-gap = Промежуток между экранами
+settings-ds-sizing = Размер экрана
+settings-ds-sizing-even = Равномерно
+settings-ds-sizing-emphasize-top = Акцент на верхнем экране
+settings-ds-sizing-emphasize-bottom = Акцент на нижнем экране
+settings-ds-sizing-auto = Автоматически
+settings-ds-sizing-top-only = Только верхний экран
+settings-ds-sizing-bottom-only = Только нижний экран
+settings-ds-sizing-custom = Пользовательский
+settings-ds-custom-top = Множитель размера верхнего экрана
+settings-ds-custom-bottom = Множитель размера нижнего экрана
+settings-ds-custom-reduced = Недостаточно места, текущий размер уменьшен до { $size }
+settings-ds-custom-invalid = Не является размером
+settings-ds-custom-invalid-whole = Только целые числа (дробное масштабирование отключено)
+settings-ds-aspect-top = Пропорции верхнего экрана
+settings-ds-aspect-bottom = Пропорции нижнего экрана
+settings-ds-aspect-native = 4:3 (нativo)
+settings-ds-aspect-3ds = 5:3 (3DS)
+settings-ds-aspect-window = Окно
+settings-ds-filter = Билинейное фильтрование
+settings-group-ds-rendering = 3D-рендеринг
+settings-ds-renderer = 3D-рендерер
+settings-ds-renderer-graphics = 3D-рендерер
+settings-ds-renderer-software = ПО
+settings-ds-renderer-opengl = OpenGL (Классический)
+settings-ds-renderer-opengl-compute = OpenGL (Шейдер вычислений)
+settings-ds-renderer-latency-warning = Рендереры OpenGL добавляют значительную задержку и делают игру менее приятной (что противоречит цели этой программы), вы были предупреждены, решение за вами...
+settings-ds-internal-resolution = Внутренне разрешение
+session-resolution = Внутреннее разрешение: { $scale }×
+session-resolution-lowered = Внутреннее разрешение: { $scale }× (снижено до { $lowered }×)
+settings-ds-better-polygons = Улучшенное разделение полигонов
+settings-ds-hires-coordinates = Использовать высокое разрешение координат
+settings-vsync = VSync (применяется после перезагрузки)
+settings-netgraph-moves-screen = Разрешить панели сети сдвигать экран игры
+settings-hide-netgraph = Скрыть панель сети
+spectate-tab-live = Матчи в прямом эфире
+spectate-tab-settings = Настройки для зрителей
+spectate-dont-allow = Не разрешать зрителей
+spectate-dont-allow-tip = Ваши матчи скрыты из общего списка. Любой, у кого есть ссылка на просмотр, всё равно может смотреть матч. Делитесь ссылкой только с теми, кого хотите пригласить. Во время матча кнопки вверху справа позволяют скопировать ссылку и посмотреть пароль зрителя.
+spectate-public-preset = Что видят зрители
+spectate-show-custom-screen = Показать кастомный экран
+spectate-show-custom-done = Показать после завершения кастомного экрана
+spectate-show-hand-when-done = Показать карты после завершения кастомного экрана
+spectate-show-inputs-in-custom = Показывать вводы во время кастомного экрана
+spectate-show-setup = Показывать сборку
+spectate-setup-overridden = Автоматически включается, если включен параметр «Показать сборку» в матче.
+spectate-show-hand-cards = Показать карту в руке
+spectate-show-hand-count = Показать количество карт в руке
+spectate-hand-when-done-needs = Требуется включить «Показать карту в руке» или «Показать количество карт»
+spectate-card-class-needs = Требуется включить «Показать количество карт»
+spectate-show-card-class = Показать класс карт
+spectate-show-lock-on = Показать прицел Lock-On
+spectate-show-lock-on-type = Показать индикатор и тип Lock-On
+spectate-show-noise-number = Показать процент шкалы шума
+spectate-group-presets = Предустановки
+spectate-group-misc = Разное
+spectate-group-custom-screen = Кастомный экран
+spectate-group-card-bar = Панель бойцовских карт
+spectate-group-other = Прочее
+spectate-group-when-spectating = При просмотре матча
+spectate-hidden-noise = Тип скрытой шкалы шума
+spectate-hidden-noise-questions = Знаки вопросов
+spectate-hidden-noise-ranges = Диапазоны
+spectate-hidden-noise-colour = Только цвет
+spectate-hidden-noise-tip = Если игрок скрывает процент шкалы шума, показывать знаки вопросов, диапазон, указанный его цветом (менее 50%, 50% до менее 200%, или не менее 200%), или только цвет.
+spectate-camera = Переопределение камеры Lock-On
+spectate-camera-dont-override = Не переопределять
+spectate-camera-normal = Обычная
+spectate-camera-side = Сторона
+spectate-camera-off = Выкл.
+spectate-camera-tip = При просмотре матча: камера боя, когда Mega Man фокусируется на использовании карты, для обоих игроков. "Не перезаписывать" сохраняет настройки каждого игрока.
+spectate-presets-tip = Выберите, что показывать зрителям. Зрители с паролем дополнительно увидят пункты, отмеченные в колонке «С паролем». Для каждого матча создаётся новый случайный пароль.
+spectate-column-normal = Без пароля
+spectate-preset-custom = Пользовательский
+spectate-column-password = С паролем
+spectate-show-everything = Показать всё
+spectate-show-hand = Показать руку
+spectate-show-nothing = Показать ничего
+spectate-watch-placeholder = Ссылка или код для просмотра
+spectate-watch-tip = Вставьте полученную от игрока ссылку на просмотр (https://sango.f-00.xyz/spectate/...) или выберите матч из списка общедоступных матчей в прямом эфире.
+spectate-watch-ready = Ссылка или код действительны. Нажмите «Смотреть», чтобы открыть матч.
+spectate-watch-button = Смотреть
+spectate-watch-joining = Подключение к матчу...
+spectate-watch-failed = Невозможно просмотреть этот матч: { $error }
+spectate-list = Публичные живые матчи
+spectate-list-refresh = Обновить список
+spectate-list-loading = Загрузка списка матчей...
+spectate-list-failed = Не удалось загрузить список матчей: { $error }
+spectate-list-empty = В данный момент нет публичных матчей. Скрытые матчи всё ещё можно просматривать по ссылке.
+spectate-list-patches =
+    Патчи:
+    { $patches }
+spectate-list-running =
+    { $time } · { $viewers ->
+        [one] { $viewers } зритель
+        [few] { $viewers } зрителя
+       *[other] { $viewers } зрителей
+    }
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = только что
+spectate-list-ago-minutes =
+    { $n ->
+        [one] { $n } минуту назад
+        [few] { $n } минуты назад
+       *[other] { $n } минут назад
+    }
+spectate-list-ago-hours =
+    { $n ->
+        [one] { $n } час назад
+        [few] { $n } часа назад
+       *[other] { $n } часов назад
+    }
+spectate-list-ago-days =
+    { $n ->
+        [one] { $n } день назад
+        [few] { $n } дня назад
+       *[other] { $n } дней назад
+    }
+spectate-list-ended-at = Завершён { $when }
+spectate-list-disconnect-timeout = Таймаут соединения
+spectate-list-disconnect-quit = Ручное отключение
+spectate-list-disconnect-unknown = Причина отключения недоступна
+spectate-list-copy-link = Скопировать ссылку на просмотр
+session-spectate-unlock-title = Раскрыть детали
+playback-pov-versus = { $a } против { $b }
+playback-pov-current = Текущая точка зрения: { $name }
+playback-pov-left-right = Левый: { $left } - Правый: { $right }
+playback-pov-up-down = Верх: { $up } - Низ: { $down }
+playback-pov-card = Показатель POV (P)
+playback-pov-opponent = Соперник: { $name }
+playback-pov-left = Левый: { $name }
+playback-pov-right = Правый: { $name }
+playback-pov-up = Верх: { $name }
+playback-pov-down = Низ: { $name }
+session-spectate-setup-of = Игрок { $seat }: сборка { $name }
+session-spectate-unlock-tip = Введите пароль игрока, чтобы разблокировать дополнительные детали, как они заданы в настройках.
+session-spectate-unlock-field = Пароль
+session-spectate-unlock-ok = Разблокировать
+session-spectate-unlock-done = Разблокировано
+session-spectate-lock = Заблокировать
+session-spectate-locked = Заблокировано
+session-spectate-unlock-checking = Проверка...
+session-spectate-unlock-success = { $name } вид разблокирован!
+session-spectate-unlock-wrong = { $name } неправильный пароль.
+session-spectate-unlock-too-soon = Подождите немного и попробуйте снова.
+spectate-list-hp-bug = Уровень ошибки HP { $level }: теряет 1 HP каждые { $seconds } с
+spectate-list-missing = Вы еще не можете смотреть этот матч. Недостающее: { $missing }
+spectate-missing-game = { $game } (не в этом Sango)
+spectate-missing-sim = Версия Sango для { $game }
+spectate-missing-rom = ROM для { $game }
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = Ожидание продолжения матча...
+spectate-live-host-reconnecting = Игрок, отправивший этот матч, потерял соединение. Ожидание, пока вернётся...
+spectate-live-reconnecting = Потеряно соединение. Переподключение...
+spectate-live-ended = Матч завершён.
+spectate-live-badge = ПРЯМОЙ ЭФИР
+spectate-live-catching-up = Обновление
+spectate-live-catching-up-speed = Обновление... ({ $speed }x)
+spectate-live-watching = Смотрю в режиме live
+spectate-live-behind = { $seconds } с за задержкой, обгоняя
+spectate-live-failed = Спектакль остановлен: { $error }
+spectate-watch-not-a-code = Введите действительную ссылку или код для просмотра.
+debug-tab = Отладка
+debug-backdrop = Фоновые констелляции
+debug-active-constellations = На фоне сейчас: { $constellations }
+debug-reroll = Перезапустить
+debug-show-all = Показать все 13
+debug-save-editor = Редактор сохранений
+debug-ignore-editor-limits = Игнорировать ограничения редактора
+debug-ignore-editor-limits-tip = Сохранение остается кликабельным, пока вкладка содержит ошибки (они все еще отображаются красным), и список способностей перестает соблюдать ограничения по Связи, однозначные способности и ограничение на 9 копий. Включено при каждом запуске.
+settings-ds-native-resolution = { $scale }× исходное разрешение ({ $width }×{ $height })
+mod-error-unavailable = { $name } { $version } недоступен.
+mod-error-unsupported-version = { $name } не поддерживает эту версию игры.
+mod-error-missing-rom = ROM для этой версии отсутствует.
+mod-error-check = Не удалось использовать выбранные Моды и Патчи: { $details }
+save-copy-suffix = копия
+mod-error-rom-image = Некорректный образ DS: { $details }
+mod-error-missing-region = Игра не имеет { $region }.
+mod-error-not-for-game = { $package } не поддерживает { $target }.
+mod-error-two-mods = Выберите только один Мод. { $first } и { $second } оба Моды.
+mod-error-duplicate = { $package } выбран дважды.
+mod-error-missing-source = { $package } требует один из этих ROM-файлов: { $games }
+mod-error-missing-file = { $package } отсутствует файл { $file }.
+mod-error-out-of-range = { $package } имеет редактирование вне { $region } на { $offset }.
+mod-error-original-mismatch = { $package } нашёл неожиданные данные в { $region } на { $offset }. Пакет может быть для другой версии.
+mod-error-conflict = { $first } и { $second } конфликтуют: { $reason }
+mod-error-conflict-region = Оба изменяют { $region }
+mod-error-conflict-layout = Один изменяет { $resized }, сдвигая код, который изменяет другой в { $other }
+mod-error-conflict-files = Оба добавляют или удаляют файлы
+mod-error-bps = Патч BPS в { $package } не прошёл: { $details }
+mod-error-bps-plain = { $package } патчит весь ROM. Поместите его последним в список Патчей и снимите отметку с Мода.
+patch-builtin-jp-sounds = Звук на японском
+patch-builtin-jp-sounds-description = В играх на английском воспроизводятся музыка, звуки и голоса японской версии. Требуется импортировать японский ROM (Red Joker или Black Ace).
+about-sango-credits =
+    { "[Sango](https://TBA) не был бы возможен без работы многих людей, которые (непосредственно или косвенно) помогли сделать это возможным." }
+
+    { "## Разработка" }
+
+    { "- Эмуляция: [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Разработка: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- 100% сохранения: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Предустановки сборки: TBA" }
+    { "- Поддержка игры: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Прямое просмотра: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Полировка: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- [Большое количество открытых проектов](https://tango.n1gp.net/licenses) (нужно изменить это, эта страница устарела, можно просто создать свою)" }
+
+    { "## Перевод (TBD)" }
+
+    { "- TBD" }
+
+    { "## Графика" }
+
+    { "- Логотип: [F-00](https://f-00.xyz), Magicjohn, [Claude](https://claude.ai)" }
+
+    { "## Особая благодарность" }
+
+    { "- Тестирование: [F-00](https://f-00.xyz), Darkcross" }
+    { "- Сервер Discord сообщества [SSR3 Netplay](https://discord.gg/tW7dxYbgEP)" }
+    { "- Японское сообщество" }
+    { "- На что основан этот проект: [Tango](https://github.com/tangobattle)" }
+    { "- [CAPCOM](https://www.capcom.com) за создание Mega Man Star Force." }
+
+    { "Спасибо всем за то, что поддерживали эту серию на протяжении лет и сделали этот проект возможным." }
+
+    { "И, наконец, всем, кто помог сделать возможным то, на чем основан этот проект, множество записей здесь подходят для [Sango](https://TBA) в разной степени:" }
+about-tango-credits =
+    { "[Tango](https://tango.n1gp.net) не был бы возможен без работы многих людей, которые помогли сделать это возможным." }
+
+    { "## Разработка" }
+
+    { "- Эмуляция: [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Разработка: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
+    { "- 100% сохранения: [ore4545](https://github.com/ore4545)" }
+    { "- Перенос: [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)" }
+    { "- Поддержка игры: [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)" }
+    { "- Разные вещи: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- [Большое количество открытых проектов](https://tango.n1gp.net/licenses)" }
+
+    { "## Перевод" }
+
+    { "- Японский: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
+    { "- Мандарин (континентальная Китай): [weenie](https://github.com/bigfarts)" }
+    { "- Мандарин (Тайвань): [weenie](https://github.com/bigfarts)" }
+    { "- Испанский (Латинская Америка): [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- Португальский (Бразилия): [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- Французский (Франция): [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- Немецкий (Германия): [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- Вьетнамский: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
+    { "- Русский (Россия): Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- Нидерландский (Нидерланды): [Virillion](https://twitter.com/Virillion)" }
+
+    { "## Графика" }
+
+    { "- Логотип: [saladdammit](https://twitter.com/saladdammit)" }
+
+    { "## Особая благодарность" }
+
+    { "- Тестирование: [N1GP](https://n1gp.net)" }
+    { "- #1 фан: [playerzero](https://twitter.com/Playerzero_exe)" }
+
+    { "И, конечно же, огромное спасибо [CAPCOM](https://www.capcom.com) за создание Mega Man Battle Network!" }

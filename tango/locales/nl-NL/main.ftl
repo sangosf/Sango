@@ -54,7 +54,7 @@ replays-export-open = Open
 patches-open-folder = Map openen
 patches-favorite = Favoriet
 patches-unfavorite = Favoriet verwijderen
-patches-search-placeholder = Patches zoeken…
+patches-search-placeholder = Mods en patches zoeken…
 patches-filter-all = Alle
 patches-filter-installed = Geïnstalleerd
 patches-filter-available = Beschikbaar
@@ -180,7 +180,7 @@ lobby-no-game = (geen spel gekozen)
 lobby-latency = Ping: { $ms } ms
 lobby-latency-direct = Ping (direct): { $ms } ms
 lobby-latency-relayed = Ping (via relay): { $ms } ms
-lobby-link-code = Link code: { $code }
+lobby-link-code = Linkcode: { $code }
 lobby-direct-host = Hosten op UDP-poort: { $port }
 lobby-direct-connect = Verbinden via UDP: { $target }
 lobby-handshake = Instellingen uitwisselen…
@@ -284,7 +284,6 @@ playback-disconnect-prompt = Verbinding met deze wedstrijd verbreken?
 playback-disconnect-detail = Je beëindigt hiermee de wedstrijd met je tegenstander.
 playback-cancel = Annuleren
 replays-select-prompt = Selecteer een herhaling.
-replays-streamer-hidden = HP- en chipgeschiedenis verborgen in streamermodus.
 replays-streamer-hidden-cards = HP- en kaartgeschiedenis verborgen in streamermodus.
 replays-streamer-show = Tonen
 replays-queue-add = Aan wachtrij toevoegen
@@ -306,9 +305,9 @@ replays-round-count = { $count ->
 replays-incomplete = onvolledig
 patches-updating = Bijwerken…
 patches-update-failed = Bijwerken mislukt: { $error }
-patches-select-prompt = Selecteer een patch.
-patches-scanning = Patches scannen…
-patches-readme-placeholder = Deze patch heeft geen README.
+patches-select-prompt = Kies een mod of patch.
+patches-scanning = Mods en patches worden gescand…
+patches-readme-placeholder = Dit pakket heeft geen README-bestand.
 patches-netplay-compatibility = Netplay-compatibiliteit:
 patches-netplay-isolated = Alleen deze versie
 patches-netplay-vanilla = Speelt met het ongepatchte spel
@@ -424,3 +423,376 @@ playback-priming-elapsed = { $secs } s
 playback-priming-failed = De spellen hebben hun gevecht niet bereikt.
 settings-data-folder = Gegevensmap
 settings-data-folder-change = Wijzigen…
+
+# Sango localization
+tab-spectate = Toekijken
+save-convert = Omzetten naar { $version }…
+save-convert-confirm = Omzetten
+save-convert-prompt = Omzetten { $name } naar { $version }? Een back-up van de save gaat naar de save-backups map.
+save-delete-file = Verwijder { $data }
+save-copy-file = Kopieer { $data } naar…
+save-copy-file-to = Kopieer { $data } over
+save-copy-file-pick = Kies een save…
+save-copy-confirm = Kopiëren
+save-copy-overwrites = Kopieer over schrijft de bestaande DATA slot op de save.
+save-delete-file-prompt = Verwijder { $data } van { $name }? Een back-up van de save gaat naar de save-backups map.
+empty-data-slot-title = { $data } is leeg
+empty-data-slot-body = Dit DATA slot heeft geen save gegevens. Kies het andere, of kopieer er een uit de save acties menu.
+play-patches-none-selected = Geen Patches geselecteerd
+play-patches-one-selected = 1 Patch geselecteerd
+play-patches-n-selected = { $count } Patches geselecteerd
+play-patches-selection = Patch Selectie
+patches-selection-order-hint = De hoogste patch heeft voorrang bij incompatibiliteiten
+patches-selection-done = Klaar
+patches-selection-clear = Alles wissen
+patches-selection-available = Beschikbare Patches
+patches-selection-selected = Geselecteerde Patches
+patches-selection-none-available = Geen Patches voor deze versie nog niet.
+patches-selection-none-selected = Geen Patches geselecteerd. Klik op één op de rechterkant om het toe te voegen.
+lobby-no-mod = Geen Mod
+play-mods-no-mod = Geen Mod
+play-fight-blocked = Deze save kan niet gebruikt worden totdat deze zijn aangepast:
+lobby-frame-delay-below-hardware = Frame Vertraging van minder dan 2 is minder dan originele hardware, niet aanbevolen, gebruik op eigen risico.
+lobby-compat-mods-mismatch = Mods en Patches komen niet overeen: gedeelde moeten hetzelfde zijn, en iedereen moet alles wat de ander gebruikt geïnstalleerd hebben.
+session-spectate-title = Kijklink en wachtwoord
+session-spectate-link = Kijklink
+session-spectate-copy-link = Kijklink kopiëren
+session-copied = Gekopieerd!
+session-spectate-password = Je kijkerswachtwoord
+session-spectate-copy-password = Kopieer je wachtwoord
+session-spectate-password-tip = Iedereen met de link kan meekijken. Met je wachtwoord kunnen kijkers ook zien wat je op het tabblad ‘Toekijken’ extra deelt.
+session-spectate-listed = Deze match staat in de openbare lijst van matches.
+session-spectate-unlisted = Deze match staat niet in de openbare lijst: alleen mensen met de link kunnen kijken.
+session-spectate-connecting = Verbinden
+session-spectate-connecting-tip = De match wordt geopend voor toeschouwers.
+session-spectate-streaming-tip =
+    { $viewers ->
+        [1] 1 kijker kijkt mee
+       *[other] { $viewers } kijkers kijken mee
+    }
+session-spectate-reconnecting = Opnieuw verbinden
+session-spectate-reconnecting-tip = Toeschouwers verloren de verbinding met de match en deze komt terug. De match zelf is onveranderd.
+session-spectate-ended = Eindigd
+session-spectate-ended-tip = Toeschouwers zagen de match tot het einde.
+session-spectate-stopped = Niet beschikbaar
+session-spectate-stopped-tip = Toeschouwers kunnen deze match niet meer volgen. De match zelf is onveranderd.
+session-spectate-stopped-tip-error = Toeschouwers kunnen deze match niet meer volgen ({ $error }). De match zelf is onveranderd.
+session-results-spectated-winner = { $nickname } wint!
+session-results-spectated-left = Een speler verliet de match
+session-results-spectated-disconnected = { $nickname } is afgekoppeld
+replays-export-size-range = Elk kant moet tussen { $min } en { $max } liggen
+replays-hp-graph-hide = Verberg kaarten en HP grafiek
+replays-hp-graph-show = Toon kaarten en HP grafiek
+replays-export-no-rounds = Geen rondes geselecteerd voor export
+replays-export-size = Video grootte
+replays-export-input-display = Invoer weergave
+replays-export-input-players-both = Beide spelers
+replays-export-input-display-off = Uit
+replays-export-custom-screen-speedup = 2× snelheid tijdens aangepaste schermweergave
+replays-export-size-fit = Schermen passend maken
+replays-export-size-custom = Aangepaste grootte
+replays-export-copy-graphics = Importeren vanaf Grafiek-instellingen
+playback-speed-custom-screen = 2× snelheid tijdens aangepaste schermweergave
+playback-input-display-show = Toon invoerweergave
+playback-input-display-player = Speler { $number }
+playback-input-display-recorder = Opnemer
+playback-priming-live = Live match initialiseren…
+playback-priming-live-loading-detail = Toon de toestand van de gevechtssessie.
+playback-priming-live-catchup-detail = Start van het inhaalspel.
+playback-priming-live-catchup-hint = Takes too long? Probeer de 3D renderer instellingen te verlagen (knop in de onderste rechterhoek).
+settings-keep-audio-pitch = Muziektoon behouden bij andere snelheden
+settings-ds-firmware-color = DS Firmware kleur
+settings-ds-color-greyish-blue = Grijsblauw
+settings-ds-color-brown = Bruin
+settings-ds-color-red = Rood
+settings-ds-color-light-pink = Lichtroze
+settings-ds-color-orange = Oranje
+settings-ds-color-yellow = Geel
+settings-ds-color-lime = Limoengroen
+settings-ds-color-light-green = Lichtgroen
+settings-ds-color-dark-green = Donkergroen
+settings-ds-color-turquoise = Turkis
+settings-ds-color-light-blue = Lichtblauw
+settings-ds-color-blue = Blauw
+settings-ds-color-dark-blue = Donkerblauw
+settings-ds-color-dark-purple = Donkerpaars
+settings-ds-color-light-purple = Lichtpaars
+settings-ds-color-dark-pink = Donkerroze
+settings-spectate-endpoint = Spektatorserver
+settings-group-mods = Mods en patches
+settings-mod-list = Modlijst (bestand, map of URL)
+settings-mod-list-reload = Opnieuw laden
+patches-filter-mods = Mods
+patches-filter-patches = Patches
+patches-kind-mod = Mod
+patches-kind-patch = Patch
+patches-details-kind = Type:
+patches-built-in = Begint met Sango
+settings-sf3-direct-input = Verwijder standaard invoersnelheid van het spel (GEEN UITZAKKEN ALS JE NIET WETTIG WAT JE DOET)
+settings-sf3-solo-input = Verwijder standaard invoersnelheid van het spel in enkelvoud (GEEN UITZAKKEN ALS JE NIET WETTIG WAT JE DOET)
+settings-ds-layout = Schermindeling
+settings-ds-layout-natural = Natuurlijk
+settings-ds-layout-vertical = Verticaal
+settings-ds-layout-horizontal = Horizontaal
+settings-ds-layout-hybrid = Hybride
+settings-ds-swap = Schermwisselen
+settings-ds-swap-emphasis = Wissel schermaccent
+settings-ds-rotation = Schermrotatie
+settings-ds-gap = Schermafstand
+settings-ds-sizing = Schermgroep
+settings-ds-sizing-even = Even
+settings-ds-sizing-emphasize-top = Top accentueren
+settings-ds-sizing-emphasize-bottom = Onderste accentueren
+settings-ds-sizing-auto = Automatisch
+settings-ds-sizing-top-only = Alleen boven
+settings-ds-sizing-bottom-only = Alleen onder
+settings-ds-sizing-custom = Aangepast
+settings-ds-custom-top = Vermenigvuldiger van boven schermgrootte
+settings-ds-custom-bottom = Vermenigvuldiger van onder schermgrootte
+settings-ds-custom-reduced = Niet genoeg ruimte, momenteel gereduceerd naar { $size }
+settings-ds-custom-invalid = Geen grootte
+settings-ds-custom-invalid-whole = Alleen hele getallen (Fractale schaling is uitgeschakeld)
+settings-ds-aspect-top = Verhouding van boven scherm
+settings-ds-aspect-bottom = Verhouding van onder scherm
+settings-ds-aspect-native = 4:3 (natief)
+settings-ds-aspect-3ds = 5:3 (3DS)
+settings-ds-aspect-window = Venster
+settings-ds-filter = Bilineaire filtering
+settings-group-ds-rendering = 3D-weergave
+settings-ds-renderer = 3D-renderer
+settings-ds-renderer-graphics = 3D-renderer
+settings-ds-renderer-software = Software
+settings-ds-renderer-opengl = OpenGL (Klassiek)
+settings-ds-renderer-opengl-compute = OpenGL (Compute shader)
+settings-ds-renderer-latency-warning = OpenGL renderers voegen aanzienlijke vertraging toe en maken het spel slechter, wat in tegenspraak is met de doelstelling van dit programma, je bent gewaarschuwd, de keuze is aan jou...
+settings-ds-internal-resolution = Interne resolutie
+session-resolution = Interne resolutie: { $scale }×
+session-resolution-lowered = Interne resolutie: { $scale }× (verlaagd naar { $lowered }×)
+settings-ds-better-polygons = Verbeterde veelhoekverdeling
+settings-ds-hires-coordinates = Gebruik van hoge resolutie coördinaten
+settings-vsync = VSync (werkt na herstart)
+settings-netgraph-moves-screen = Netwerkbalk mag het spelscherm verplaatsen
+settings-hide-netgraph = Netwerkbalk verbergen
+spectate-tab-live = Livepartijen
+spectate-tab-settings = Kijkersinstellingen
+spectate-dont-allow = Geen kijkers toestaan
+spectate-dont-allow-tip = Je partijen staan niet in de openbare lijst. Iedereen met de kijklink kan nog meekijken. Deel de link alleen met mensen die je wilt laten meekijken. Tijdens een partij kun je met de knoppen rechtsboven de link kopiëren en je kijkerswachtwoord bekijken.
+spectate-public-preset = Wat kijkers zien
+spectate-show-custom-screen = Toon Aangepaste Scherm
+spectate-show-custom-done = Toon wanneer klaar met Aangepaste Scherm
+spectate-show-hand-when-done = Toon kaarten wanneer klaar met Aangepaste Scherm
+spectate-show-inputs-in-custom = Toon ingave tijdens Aangepaste Scherm
+spectate-show-setup = Opstelling tonen
+spectate-setup-overridden = Automatisch aangezet door 'Opzet tonen' als ingeschakeld in de match.
+spectate-show-hand-cards = Toon huidige kaart in hand
+spectate-show-hand-count = Toon hoeveel kaarten in hand
+spectate-hand-when-done-needs = Vereist 'Toon huidige kaart in hand' of 'Toon hoeveel kaarten' ingeschakeld
+spectate-card-class-needs = Vereist 'Toon hoeveel kaarten' ingeschakeld
+spectate-show-card-class = Toon kaartklasse
+spectate-show-lock-on = Toon Lock-On reticule
+spectate-show-lock-on-type = Toon Lock-On aanduiding en type
+spectate-show-noise-number = Toon Noise Gauge percentage
+spectate-group-presets = Presets
+spectate-group-misc = Verschillende
+spectate-group-custom-screen = Aangepaste Scherm
+spectate-group-card-bar = Gevechtskaartenbalk
+spectate-group-other = Overig
+spectate-group-when-spectating = Wanneer je toeschouwt
+spectate-hidden-noise = Verborgen Noise Gauge type
+spectate-hidden-noise-questions = Vraagtekens
+spectate-hidden-noise-ranges = Bereiken
+spectate-hidden-noise-colour = Kleur alleen
+spectate-hidden-noise-tip = Wanneer een speler hun Noise Gauge percentage verbergt, toon vraagtekens, het bereik aangegeven door de kleur (onder 50%, 50% tot onder 200%, of minstens 200%), of alleen de kleur.
+spectate-camera = Lock-On Camera Overrulen
+spectate-camera-dont-override = Geen overrulen
+spectate-camera-normal = Normaal
+spectate-camera-side = Kant
+spectate-camera-off = Uit
+spectate-camera-tip = Wanneer je een match bekeekt: de gevechtscamera wanneer Mega Man op een kaart lock-on, voor beide spelers. 'Niet overschrijven' houdt elke speler zijn eigen instelling.
+spectate-presets-tip = Kies wat kijkers te zien krijgen. Kijkers met het wachtwoord zien ook wat je onder ‘Met wachtwoord’ aanvinkt. Voor elke partij wordt een willekeurig wachtwoord aangemaakt.
+spectate-column-normal = Zonder wachtwoord
+spectate-preset-custom = Aangepast
+spectate-column-password = Met wachtwoord
+spectate-show-everything = Alles tonen
+spectate-show-hand = Hand tonen
+spectate-show-nothing = Niets tonen
+spectate-watch-placeholder = Kijklink of kijkcode
+spectate-watch-tip = Plak een kijklink (https://sango.f-00.xyz/spectate/...) die je van een speler hebt gekregen, of kies een partij uit de openbare lijst met livepartijen.
+spectate-watch-ready = Geldige kijklink of kijkcode. Kies ‘Kijken’ om de partij te volgen.
+spectate-watch-button = Kijken
+spectate-watch-joining = Aan het bijvoegen...
+spectate-watch-failed = Kan deze match niet bekeken worden: { $error }
+spectate-list = Open live matches
+spectate-list-refresh = Lijst vernieuwen
+spectate-list-loading = Laden van de lijst...
+spectate-list-failed = Kan de lijst niet laden: { $error }
+spectate-list-empty = Geen open matches nu. Verborgen matches kunnen nog steeds bekeken worden met hun link.
+spectate-list-patches =
+    Patches:
+    { $patches }
+spectate-list-running =
+    { $time } · { $viewers ->
+        [1] 1 toeschouwer
+       *[other] { $viewers } toeschouwers
+    }
+spectate-list-ended = { $time } · { $ago }
+spectate-list-ago-now = juist nu
+spectate-list-ago-minutes =
+    { $n ->
+        [1] 1 minuut geleden
+       *[other] { $n } minuten geleden
+    }
+spectate-list-ago-hours =
+    { $n ->
+        [1] 1 uur geleden
+       *[other] { $n } uren geleden
+    }
+spectate-list-ago-days =
+    { $n ->
+        [1] 1 dag geleden
+       *[other] { $n } dagen geleden
+    }
+spectate-list-ended-at = Eindigd { $when }
+spectate-list-disconnect-timeout = Verbinding verloopt
+spectate-list-disconnect-quit = Handmatige afmelding
+spectate-list-disconnect-unknown = Oorzaak van afmelding niet beschikbaar
+spectate-list-copy-link = Link kopiëren
+session-spectate-unlock-title = Ontgrendel details
+playback-pov-versus = { $a } vs { $b }
+playback-pov-current = Huidige POV: { $name }
+playback-pov-left-right = Links: { $left } - Rechts: { $right }
+playback-pov-up-down = Omhoog: { $up } - Omlaag: { $down }
+playback-pov-card = POV aanduiding (P)
+playback-pov-opponent = Tegenstander: { $name }
+playback-pov-left = Links: { $name }
+playback-pov-right = Rechts: { $name }
+playback-pov-up = Omhoog: { $name }
+playback-pov-down = Omlaag: { $name }
+session-spectate-setup-of = P{ $seat }: opstelling van { $name }
+session-spectate-unlock-tip = Voer het wachtwoord van een speler in om extra details te ontgrendelen zoals ze in hun instellingen zijn ingesteld.
+session-spectate-unlock-field = Wachtwoord
+session-spectate-unlock-ok = Ontgrendelen
+session-spectate-unlock-done = Ontgrendeld
+session-spectate-lock = Verzegelen
+session-spectate-locked = Verzegeld
+session-spectate-unlock-checking = Controleert…
+session-spectate-unlock-success = { $name } view ontgrendeld!
+session-spectate-unlock-wrong = { $name } verkeerd wachtwoord.
+session-spectate-unlock-too-soon = Wacht even en probeer opnieuw.
+spectate-list-hp-bug = HP Bug niveau { $level }: verliest 1 HP elke { $seconds } s
+spectate-list-missing = Je kan nog niet naar deze match kijken. Ontbrekend: { $missing }
+spectate-missing-game = { $game } (niet in deze Sango)
+spectate-missing-sim = Een passende versie van Sango voor { $game }
+spectate-missing-rom = de { $game } ROM
+spectate-missing-mod = { $name } { $version }
+spectate-live-waiting = Wacht op de match om door te gaan...
+spectate-live-host-reconnecting = De speler die deze match heeft gestuurd verloor hun verbinding. Wacht op hen om terug te keren...
+spectate-live-reconnecting = Verbinding verloren. Herstel...
+spectate-live-ended = De match is afgelopen.
+spectate-live-badge = LIVE
+spectate-live-catching-up = Inhaal
+spectate-live-catching-up-speed = Inhaal... ({ $speed }x)
+spectate-live-watching = Live bekijken
+spectate-live-behind = { $seconds } s achter live, opnieuw bij te houden
+spectate-live-failed = Bekijken gestopt: { $error }
+spectate-watch-not-a-code = Voer een geldige kijklink of kijkcode in.
+debug-tab = Debug
+debug-backdrop = Achtergrondconstellaties
+debug-active-constellations = Op de achtergrond nu: { $constellations }
+debug-reroll = Opnieuw rollen
+debug-show-all = Alle 13 tonen
+debug-save-editor = Save-editor
+debug-ignore-editor-limits = Editor- beperkingen negeren
+debug-ignore-editor-limits-tip = Save blijft klikbaar terwijl een tab fouten heeft (die blijven rood), en de Abilities-laat stopt met het aanwenden van Link Power, one-only abilities en de 9-copy beperking. Uitgeschakeld bij elke start.
+settings-ds-native-resolution = { $scale }× de oorspronkelijke resolutie ({ $width }×{ $height })
+mod-error-unavailable = { $name } { $version } is niet beschikbaar.
+mod-error-unsupported-version = { $name } ondersteunt deze versie van het spel niet.
+mod-error-missing-rom = De ROM voor deze versie is ontbreekt.
+mod-error-check = Kon de geselecteerde Mods en Patches niet gebruiken: { $details }
+save-copy-suffix = kopie
+mod-error-rom-image = Ongeldig DS-afbeelding: { $details }
+mod-error-missing-region = Het spel heeft geen { $region }.
+mod-error-not-for-game = { $package } ondersteunt { $target } niet.
+mod-error-two-mods = Kies slechts één Mod. { $first } en { $second } zijn beide Mods.
+mod-error-duplicate = { $package } is twee keer geselecteerd.
+mod-error-missing-source = { $package } heeft één van deze ROMs nodig: { $games }
+mod-error-missing-file = { $package } ontbreekt het bestand { $file }.
+mod-error-out-of-range = { $package } heeft een bewerking buiten { $region } op { $offset }.
+mod-error-original-mismatch = { $package } vond onverwacht gegevens in { $region } op { $offset }. Het pakket kan voor een andere versie zijn.
+mod-error-conflict = { $first } en { $second } conflicteren: { $reason }
+mod-error-conflict-region = beiden veranderen { $region }
+mod-error-conflict-layout = één verandert { $resized }, verplaatst code die de ander verandert in { $other }
+mod-error-conflict-files = beiden voegen of verwijderen bestanden toe
+mod-error-bps = De BPS-patch in { $package } is mislukt: { $details }
+mod-error-bps-plain = { $package } patches de hele ROM. Plaats het laatst in de Patch-lijst en deselecteer de Mod.
+patch-builtin-jp-sounds = Japanse geluiden
+patch-builtin-jp-sounds-description = Speelt de muziek, geluidseffecten en stemmen van de Japanse versie in de Amerikaanse spellen. Vereist een Japanse ROM (Red Joker of Black Ace) geïmporteerd.
+about-sango-credits =
+    { "[Sango](https://TBA) zou geen realiteit zijn zonder het werk van de vele mensen die (direct of indirect) hebben bijgedragen aan de mogelijkheid van dit project." }
+
+    { "## Ontwikkeling" }
+
+    { "- Emulatie: [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Build presets: TBA" }
+    { "- Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
+    { "- Live spectating: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- [Duizenden open source projecten](https://tango.n1gp.net/licenses) (deze pagina is verouderd, het is misschien beter om onze eigen te maken)" }
+
+    { "## Vertaling (TBD)" }
+
+    { "- TBD" }
+
+    { "## Vormgeving" }
+
+    { "- Logo: [F-00](https://f-00.xyz), Magicjohn, [Claude](https://claude.ai)" }
+
+    { "## Met dank aan" }
+
+    { "- Playtesting: [F-00](https://f-00.xyz), Darkcross" }
+    { "- Het [SSR3 Netplay](https://discord.gg/tW7dxYbgEP) Community Discord server" }
+    { "- De Japanse gemeenschap" }
+    { "- Wat dit project is gebaseerd op: [Tango](https://github.com/tangobattle)" }
+    { "- [CAPCOM](https://www.capcom.com) voor het maken van Mega Man Star Force." }
+
+    { "Bedankt aan iedereen die deze serie levend heeft gehouden door de jaren en voor het mogelijk maken van dit project." }
+
+    { "En ten slotte, iedereen die heeft bijgedragen aan het maken van wat dit project is gebaseerd op, meerdere entries hier zijn van toepassing voor [Sango](https://TBA) in verschillende mate:" }
+about-tango-credits =
+    { "[Tango](https://tango.n1gp.net) zou geen realiteit zijn zonder het werk van de vele mensen die hebben bijgedragen aan de mogelijkheid van dit project." }
+
+    { "## Ontwikkeling" }
+
+    { "- Emulatie: [endrift](https://twitter.com/endrift) (mGBA), [Arisotura](https://github.com/Arisotura) (melonDS)" }
+    { "- Reverse engineering: [pnw_ssbmars](https://twitter.com/pnw_ssbmars) (BN3), [XKirby](https://github.com/XKirby) (BN3), [luckytyphlosion](https://github.com/luckytyphlosion) (BN6), [LanHikari22](https://github.com/LanHikari22) (BN6), [GreigaMaster](https://twitter.com/GreigaMaster) (BN), [Prof. 9](https://twitter.com/Prof9) (BN), [National Security Agency](https://www.nsa.gov) (Ghidra), [aldelaro5](https://twitter.com/aldelaro5) (Ghidra)" }
+    { "- 100% saves: [ore4545](https://github.com/ore4545)" }
+    { "- Porting: [ubergeek77](https://github.com/ubergeek77) (Linux), [Akatsuki](https://github.com/Akatsuki) (macOS)" }
+    { "- Game support: [weenie](https://github.com/bigfarts) (BN1-6), [GreigaMaster](https://twitter.com/GreigaMaster) (EXE4.5)" }
+    { "- Odds and ends: [zachristmas](https://github.com/zachristmas), [Akatsuki](https://github.com/Akatsuki), [sailormoon](https://github.com/sailormoon), [Shiz](https://twitter.com/dev_console), [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- [Duizenden open source projecten](https://tango.n1gp.net/licenses)" }
+
+    { "## Vertaling" }
+
+    { "- Japanse: [weenie](https://github.com/bigfarts), [Nonstopmop](https://twitter.com/seventhfonist42), [dhenva](https://twitch.tv/dhenva)" }
+    { "- Mandarijn (mainland China): [weenie](https://github.com/bigfarts)" }
+    { "- Mandarijn (Taiwan): [weenie](https://github.com/bigfarts)" }
+    { "- Spaans (Latijns-Amerika): [Karate_Bugman](https://twitter.com/Karate_Bugman)" }
+    { "- Portugees (Brazilië): [Darkgaia](https://ayo.so/darkgaiagames), [mushiguchi](https://twitter.com/mushiguchi)" }
+    { "- Frans (Frankrijk): [Sheriel Phoenix](https://twitter.com/Sheriel_Phoenix), [Justplay](https://twitter.com/justplayfly)" }
+    { "- Duits (Duitsland): [KenDeep](https://twitch.tv/kendeep_fgc), [ChinaTV](https://twitter.com/ChinaTV9)" }
+    { "- Vietnamees: [ExeDesmond](https://twitter.com/exedesmond), [ShironaNep](https://www.youtube.com/user/minhduc1411vip)" }
+    { "- Russisch (Russland): Passbyword, [Sest0E1emento5](https://www.youtube.com/channel/UCwpjuY9bYqNzsUG1QP50PLQ)" }
+    { "- Nederlands (Nederland): [Virillion](https://twitter.com/Virillion)" }
+
+    { "## Vormgeving" }
+
+    { "- Logo: [saladdammit](https://twitter.com/saladdammit)" }
+
+    { "## Met dank aan" }
+
+    { "- Testen: [N1GP](https://n1gp.net)" }
+    { "- #1 fan: [playerzero](https://twitter.com/Playerzero_exe)" }
+
+    { "En natuurlijk, een groot dankjewijt aan [CAPCOM](https://www.capcom.com) voor het maken van Mega Man Battle Network!" }

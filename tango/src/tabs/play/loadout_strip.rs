@@ -348,7 +348,7 @@ fn mod_options(loadout: &Selection, lang: &LanguageIdentifier) -> (Vec<widgets::
         let mut seen = std::collections::HashSet::new();
         for p in mods::available_for(game).into_iter().filter(|p| p.manifest.kind == Kind::Mod) {
             if seen.insert(p.manifest.name.clone()) {
-                options.push(widgets::Choice::new(p.manifest.name.clone(), p.manifest.title.clone()));
+                options.push(widgets::Choice::new(p.manifest.name.clone(), crate::tabs::patches::package_title(lang, &p)));
             }
         }
     }

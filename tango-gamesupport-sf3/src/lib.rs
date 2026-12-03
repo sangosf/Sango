@@ -146,12 +146,32 @@ pub static RNR3_BA: Game = Game {
     logo_image: None,
 };
 
+// Both retail regions offer the same four match types. Their localized
+// labels are shared, while each region's title remains its own.
+macro_rules! family_translations {
+    ($family:literal, $japanese:expr) => {
+        &[
+            ("en-US", include_str!(concat!("../locales/en-US/", $family, ".ftl"))),
+            ("ja-JP", $japanese),
+            ("zh-CN", include_str!("../locales/zh-CN/match.ftl")),
+            ("zh-TW", include_str!("../locales/zh-TW/match.ftl")),
+            ("de-DE", include_str!("../locales/de-DE/match.ftl")),
+            ("es-419", include_str!("../locales/es-419/match.ftl")),
+            ("fr-FR", include_str!("../locales/fr-FR/match.ftl")),
+            ("nl-NL", include_str!("../locales/nl-NL/match.ftl")),
+            ("pt-BR", include_str!("../locales/pt-BR/match.ftl")),
+            ("ru-RU", include_str!("../locales/ru-RU/match.ftl")),
+            ("vi-VN", include_str!("../locales/vi-VN/match.ftl")),
+        ]
+    };
+}
+
 pub static SF3_FAMILY: Family = Family {
     id: "sf3",
     games: &[&SF3_RJ_US, &SF3_BA_US],
     match_types: MATCH_TYPES,
     players_colored_by_seat: false,
-    translations: &[("en-US", include_str!("../locales/en-US/sf3.ftl"))],
+    translations: family_translations!("sf3", include_str!("../locales/ja-JP/match.ftl")),
 };
 
 pub static RNR3_FAMILY: Family = Family {
@@ -159,7 +179,10 @@ pub static RNR3_FAMILY: Family = Family {
     games: &[&RNR3_RJ, &RNR3_BA],
     match_types: MATCH_TYPES,
     players_colored_by_seat: false,
-    translations: &[("en-US", include_str!("../locales/en-US/rnr3.ftl"))],
+    translations: family_translations!(
+        "rnr3",
+        concat!(include_str!("../locales/ja-JP/rnr3.ftl"), include_str!("../locales/ja-JP/match.ftl"))
+    ),
 };
 
 /// Every game family this crate provides.

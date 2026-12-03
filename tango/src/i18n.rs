@@ -141,8 +141,13 @@ mod tests {
     /// panics the bundle build at startup, before any window opens.
     #[test]
     fn every_locale_loads() {
-        for lang in super::SUPPORTED_LANGS.iter() {
-            assert!(super::t_opt(lang, "play-mods-no-mod").is_some(), "{lang}");
+        for lang in super::SUPPORTED_LANGS {
+            for key in ["LANGUAGE", "play-mods-no-mod", "tab-spectate", "settings-hide-netgraph"] {
+                assert!(
+                    super::LOCALES.lookup_single_language::<&str>(lang, key, None).is_ok(),
+                    "{key} is missing in {lang}"
+                );
+            }
         }
     }
 }

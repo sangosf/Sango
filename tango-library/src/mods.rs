@@ -22,7 +22,8 @@ use crate::storage::{Listing, Storage};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tango_mods::index::{Entry, Index};
-pub use tango_mods::{HiddenLabel, Kind, Netplay, Package};
+pub use tango_mods::footprint::Collision as BuildCollision;
+pub use tango_mods::{Error as BuildError, HiddenLabel, Kind, Netplay, Package};
 
 /// One package version, the unit a selection, the wire and a replay
 /// all name.
@@ -32,6 +33,10 @@ pub type ModKey = (String, semver::Version);
 pub enum Error {
     #[error("{0} {1} isn't available here")]
     Unknown(String, semver::Version),
+    #[error("{0} doesn't support this version")]
+    UnsupportedVersion(String),
+    #[error("the ROM for this version isn't imported")]
+    MissingRom,
     #[error(transparent)]
     Build(#[from] tango_mods::Error),
 }
@@ -424,26 +429,26 @@ pub fn apply(roms: &Scanner, game: GameRef, clean: Vec<u8>, mods: &[ModKey]) -> 
 /// Why `mods` can't be used on `game`, or `None` when it can, for a
 /// picker to explain itself without building anything. Collisions are
 /// only found by [`apply`], which needs the ROMs.
-pub fn problem(game: GameRef, mods: &[ModKey]) -> Option<String> {
+pub fn problem(game: GameRef, mods: &[ModKey]) -> Option<Error> {
     let mut packages = Vec::new();
     for (name, version) in mods {
         let Some(p) = find(name, version) else {
-            return Some(Error::Unknown(name.clone(), version.clone()).to_string());
+            return Some(Error::Unknown(name.clone(), version.clone()));
         };
         if !supports(&p, game) {
-            return Some(format!("{} doesn't support this version", p.manifest.title));
+            return Some(Error::UnsupportedVersion(p.manifest.title.clone()));
         }
         packages.push(p);
     }
     let packages: Vec<&Package> = packages.iter().map(|p| &**p).collect();
-    tango_mods::apply::order(&packages).err().map(|e| e.to_string())
+    tango_mods::apply::order(&packages).err().map(Error::from)
 }
 
 /// Whether `mods` can be built on `game` with the ROMs this player has:
 /// [`problem`]'s checks, then an actual build, which is what finds
 /// clashes and a missing source ROM. Builds and throws the cart away,
 /// so it's for when the stack changes, not for every frame.
-pub fn check(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Result<(), String> {
+pub fn check(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Result<(), Error> {
     if let Some(problem) = problem(game, mods) {
         return Err(problem);
     }
@@ -451,8 +456,8 @@ pub fn check(roms: &Scanner, game: GameRef, mods: &[ModKey]) -> Result<(), Strin
         .read()
         .get(&game)
         .cloned()
-        .ok_or_else(|| "the ROM for this version isn't imported".to_owned())?;
-    apply(roms, game, clean, mods).map(|_| ()).map_err(|e| e.to_string())
+        .ok_or(Error::MissingRom)?;
+    apply(roms, game, clean, mods).map(|_| ())
 }
 
 #[cfg(all(test, feature = "gamesupport-sf3"))]
@@ -469,9 +474,9 @@ mod tests {
         let jp_ba = crate::game::find_by_rom_info(b"CRBJ", 1).unwrap();
         assert!(available_for(us_ba).iter().any(|p| p.manifest.name == "sf3_jp_sound"));
         assert!(available_for(jp_ba).is_empty());
-        assert_eq!(problem(us_ba, &[key("sf3_jp_sound")]), None);
-        assert!(problem(jp_ba, &[key("sf3_jp_sound")]).is_some());
-        assert!(problem(us_ba, &[key("nope")]).is_some());
+        assert!(problem(us_ba, &[key("sf3_jp_sound")]).is_none());
+        assert!(matches!(problem(jp_ba, &[key("sf3_jp_sound")]), Some(Error::UnsupportedVersion(_))));
+        assert!(matches!(problem(us_ba, &[key("nope")]), Some(Error::Unknown(..))));
     }
 
     #[test]

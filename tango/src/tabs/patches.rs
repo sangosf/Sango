@@ -99,6 +99,26 @@ pub enum Effect {
     ToggleFavorite(String),
 }
 
+fn is_builtin_japanese_sounds(package: &Package) -> bool {
+    package.file.is_none() && package.manifest.name == "sf3_jp_sound"
+}
+
+pub(crate) fn package_title(lang: &LanguageIdentifier, package: &Package) -> String {
+    if is_builtin_japanese_sounds(package) {
+        t!(lang, "patch-builtin-jp-sounds")
+    } else {
+        package.manifest.title.clone()
+    }
+}
+
+pub(crate) fn package_description(lang: &LanguageIdentifier, package: &Package) -> String {
+    if is_builtin_japanese_sounds(package) {
+        t!(lang, "patch-builtin-jp-sounds-description")
+    } else {
+        package.manifest.description.clone()
+    }
+}
+
 /// Every version of `name`, newest first.
 fn versions_of(name: &str) -> Vec<Arc<Package>> {
     let mut out: Vec<_> = mods::all().iter().filter(|p| p.manifest.name == name).cloned().collect();
@@ -246,6 +266,7 @@ impl PatchesState {
                 query.is_empty()
                     || p.manifest.name.to_lowercase().contains(&query)
                     || p.manifest.title.to_lowercase().contains(&query)
+                    || package_title(lang, p).to_lowercase().contains(&query)
             })
             .collect();
         rows.sort_by(|a, b| {
@@ -268,7 +289,7 @@ impl PatchesState {
                     }
                 }));
             }
-            title_row = title_row.push(text(p.manifest.title.clone()).size(TEXT_BODY));
+            title_row = title_row.push(text(package_title(lang, &p)).size(TEXT_BODY));
             let caption = format!("{}  ·  {}", kind_label(lang, p.manifest.kind), name);
             list = list.push(
                 button(
@@ -352,7 +373,7 @@ impl PatchesState {
         let version_choices: Vec<semver::Version> = versions.iter().map(|p| p.manifest.version.clone()).collect();
         let header = row![
             favorite_toggle,
-            container(text(m.title.clone()).size(TEXT_TITLE)).padding([4, 0]).width(Fill),
+            container(text(package_title(lang, &package)).size(TEXT_TITLE)).padding([4, 0]).width(Fill),
             widgets::picker(version_choices, Some(m.version.clone()), Message::VersionSelected),
         ]
         .spacing(8)
@@ -383,8 +404,9 @@ impl PatchesState {
         };
 
         let mut details = column![].spacing(3);
-        if !m.description.is_empty() {
-            details = details.push(text(m.description.clone()).size(TEXT_BODY));
+        let description = package_description(lang, &package);
+        if !description.is_empty() {
+            details = details.push(text(description).size(TEXT_BODY));
         }
         details = details.push(detail_row(t!(lang, "patches-details-kind"), kind_label(lang, m.kind)));
         if !m.authors.is_empty() {

@@ -989,7 +989,7 @@ fn side_card_mods<'a>(
         let package = mods::find(&info.name, &info.version);
         let title = package
             .as_ref()
-            .map_or_else(|| info.name.clone(), |p| p.manifest.title.clone());
+            .map_or_else(|| info.name.clone(), |p| crate::tabs::patches::package_title(lang, &p));
         match package.map(|p| p.manifest.kind) {
             Some(Kind::Mod) => mod_label = format!("{title} v{}", info.version),
             // Not one we have: list it with the patches, where its name

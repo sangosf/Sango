@@ -610,10 +610,10 @@ impl State {
         let two = |label: Element<'a, Message>, normal: Element<'a, Message>, password: Element<'a, Message>| two_rows(label, normal, password, Length::Fixed(40.0));
         use tango_match::spectator as item;
         // The items, in groups.
-        let groups: [(String, Vec<(u32, String)>); 4] = [
-            (t!(lang, "spectate-group-misc"), vec![(item::SETUP, t!(lang, "spectate-show-setup"))]),
+        let groups: [(&str, Vec<(u32, String)>); 4] = [
+            ("spectate-group-misc", vec![(item::SETUP, t!(lang, "spectate-show-setup"))]),
             (
-                t!(lang, "spectate-group-custom-screen"),
+                "spectate-group-custom-screen",
                 vec![
                     (item::CUSTOM_SCREEN, t!(lang, "spectate-show-custom-screen")),
                     (item::HAND_WHEN_DONE, t!(lang, "spectate-show-hand-when-done")),
@@ -622,7 +622,7 @@ impl State {
                 ],
             ),
             (
-                t!(lang, "spectate-group-card-bar"),
+                "spectate-group-card-bar",
                 vec![
                     (item::HAND, t!(lang, "spectate-show-hand-cards")),
                     (item::HAND_COUNT, t!(lang, "spectate-show-hand-count")),
@@ -630,7 +630,7 @@ impl State {
                 ],
             ),
             (
-                t!(lang, "spectate-group-other"),
+                "spectate-group-other",
                 vec![
                     (item::NOISE_NUMBER, t!(lang, "spectate-show-noise-number")),
                     (item::LOCK_ON_TYPE, t!(lang, "spectate-show-lock-on-type")),
@@ -670,7 +670,7 @@ impl State {
         // The visibility columns apply to every group. Keep the labels
         // just above the first separator and its preset controls.
         let mut page = column![column![tip, column![visibility_columns, presets]].spacing(32)];
-        for (title, toggles) in groups {
+        for (group_key, toggles) in groups {
           let mut rows: Vec<Element<'a, Message>> = vec![];
           for (bit, label) in toggles {
             let cb = |with_password: bool| -> Element<'a, Message> {
@@ -703,7 +703,7 @@ impl State {
                 rows.push(note(t!(lang, "spectate-card-class-needs")).into());
             }
           }
-          if title == t!(lang, "spectate-group-other") {
+          if group_key == "spectate-group-other" {
               // One tick for the match, across both columns.
               rows.push(
                   row![
@@ -726,7 +726,7 @@ impl State {
               );
               rows.push(note(t!(lang, "spectate-dont-allow-tip")).into());
           }
-          page = page.push(crate::tabs::settings::settings_group(title, rows));
+          page = page.push(crate::tabs::settings::settings_group(crate::i18n::t(lang, group_key), rows));
         }
         // The viewer's own choices, for matches they watch.
         use tango_match::spectator::{CameraOverride, HiddenNoise};
@@ -1350,4 +1350,53 @@ fn list_row<'a>(
     }
     // As the Brother tab's cards.
     container(card).padding([8.0, 12.0]).width(card_width(banner_pixels(banner_key))).style(widgets::pane).into()
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    use iced::advanced::{layout, widget::Tree, Layout};
+    use iced::{Pixels, Size};
+
+    #[test]
+    fn spectator_settings_lay_out_for_each_language() {
+        {
+            let mut fonts = iced_graphics::text::font_system().write().unwrap();
+            for bytes in [
+                crate::FONT_NOTO_SANS,
+                crate::FONT_NOTO_SANS_JP,
+                crate::FONT_NOTO_SANS_SC,
+                crate::FONT_NOTO_SANS_TC,
+                lucide_icons::LUCIDE_FONT_BYTES,
+            ] {
+                fonts.load_font(std::borrow::Cow::Borrowed(bytes));
+            }
+        }
+        let renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            crate::ui::style::DEFAULT_FONT,
+            Pixels(16.0),
+        ));
+        fn node_count(node: &layout::Node) -> usize {
+            1 + node.children().iter().map(node_count).sum::<usize>()
+        }
+
+        let config = crate::config::Config::default();
+        for width in [768.0, 960.0, 1536.0] {
+            let mut reference_count = None;
+            for lang in crate::i18n::SUPPORTED_LANGS {
+                let mut view = State::settings_body(lang, &config);
+                let mut tree = Tree::new(view.as_widget());
+                let limits = layout::Limits::new(Size::ZERO, Size::new(width, 1080.0));
+                let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
+                let area = Layout::new(&node).bounds();
+                assert!(area.width <= width + 1.0 && area.height > 0.0, "{lang}: {area:?}");
+                let count = node_count(&node);
+                assert_eq!(
+                    count,
+                    *reference_count.get_or_insert(count),
+                    "{lang} at width {width}: the settings widget count changed"
+                );
+            }
+        }
+    }
 }
