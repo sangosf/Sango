@@ -143,7 +143,8 @@ fn archive_picker<'a>(
     let held = save.folder_archive(folder);
     let selected = ids.iter().position(|&id| id == held).map_or(0, |i| i + 1);
     let shown = lines[selected].iter().map(|s| Span { text: s.text.clone(), color: s.color }).collect();
-    let width = fit_width(&lines, TEXT_BODY, CONTROL_PADDING);
+    let padding = style::CONTROL_PADDING;
+    let width = fit_width(&lines, TEXT_BODY, padding);
     rich_pick_list(
         lines,
         shown,
@@ -152,7 +153,7 @@ fn archive_picker<'a>(
             Action::Game(Arc::new(SetFolderArchive(folder, id)))
         },
         width,
-        CONTROL_PADDING,
+        padding,
         TEXT_BODY,
     )
 }

@@ -5,14 +5,13 @@
 //!
 //! The closed field is a real pick_list, drawn for its look only (its
 //! plate, border, hover and arrow) with an empty label, the colored
-//! label drawn over it. A click opens this widget's own menu under it,
-//! drawn like the pick_list's; picking a line, clicking away or Escape
-//! closes it.
+//! label drawn over it. A click opens a scrollable menu beside the field.
+//! Picking a line, clicking away or Escape closes it.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{overlay, renderer, Clipboard, Renderer as _, Shell};
-use iced::widget::{button, column, row, text};
+use iced::widget::{button, column, row, scrollable, text};
 use iced::{keyboard, mouse, Element, Event, Length, Point, Rectangle, Size, Vector};
 use sweeten::widget::overlay::menu;
 use sweeten::widget::pick_list;
@@ -93,9 +92,10 @@ pub fn rich_pick_list<'a>(
             })
             .into()
     }))
-    .width(Length::Fixed(width));
+    .width(Length::Fill);
+    let menu = scrollable(menu_lines).width(Length::Fixed(width));
     Element::new(RichPickList {
-        children: [field.into(), label, menu_lines.into()],
+        children: [field.into(), label, menu.into()],
         padding_left: padding[1],
     })
 }
@@ -276,19 +276,20 @@ impl Menu<'_, '_> {
 
 impl overlay::Overlay<Action, iced::Theme, iced::Renderer> for Menu<'_, '_> {
     fn layout(&mut self, renderer: &iced::Renderer, bounds: Size) -> layout::Node {
-        let node = self
-            .content
-            .as_widget_mut()
-            .layout(self.tree, renderer, &layout::Limits::new(Size::ZERO, Size::new(bounds.width, bounds.height)));
+        let above = (self.position.y - self.field_height).clamp(0.0, bounds.height);
+        let below = self.position.y.clamp(0.0, bounds.height);
+        let space_below = bounds.height - below;
+        let available = Size::new(bounds.width, space_below.max(above));
+        let node = self.content.as_widget_mut().layout(
+            self.tree,
+            renderer,
+            &layout::Limits::new(Size::ZERO, available),
+        );
         let size = node.size();
-        // Under the field, or above it when there's no room below.
-        let mut position = self.position;
-        if position.y + size.height > bounds.height && position.y - self.field_height - size.height >= 0.0 {
-            position.y -= self.field_height + size.height;
-        }
-        position.x = position.x.min((bounds.width - size.width).max(0.0));
-        let child = node.move_to(Point::ORIGIN);
-        layout::Node::with_children(size, vec![child]).move_to(position)
+        // Prefer below when it fits. Longer menus scroll on the roomier side.
+        let y = if size.height <= space_below { below } else { (above - size.height).max(0.0) };
+        let x = self.position.x.clamp(0.0, (bounds.width - size.width).max(0.0));
+        layout::Node::with_children(size, vec![node]).move_to(Point::new(x, y))
     }
 
     fn draw(
@@ -328,16 +329,20 @@ impl overlay::Overlay<Action, iced::Theme, iced::Renderer> for Menu<'_, '_> {
     ) {
         let bounds = layout.bounds();
         if let Some(child) = layout.children().next() {
+            let mut messages = Vec::new();
+            let mut menu_shell = Shell::new(&mut messages);
             self.content
                 .as_widget_mut()
-                .update(self.tree, event, child, cursor, renderer, clipboard, shell, &bounds);
-        }
-        match event {
-            // A line picked (its button fires on release) closes the menu.
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if cursor.is_over(bounds) => {
+                .update(self.tree, event, child, cursor, renderer, clipboard, &mut menu_shell, &bounds);
+            let selected = !menu_shell.is_empty();
+            shell.merge(menu_shell, |action| action);
+            if selected {
                 self.close(shell);
                 shell.capture_event();
+                return;
             }
+        }
+        match event {
             // A click away closes it, and does nothing else.
             Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(bounds) => {
                 self.close(shell);
@@ -362,6 +367,73 @@ impl overlay::Overlay<Action, iced::Theme, iced::Renderer> for Menu<'_, '_> {
                 .as_widget()
                 .mouse_interaction(self.tree, child, cursor, &bounds, renderer)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::advanced::renderer::Headless;
+    use tango_gamesupport_common_ui::style::{CONTROL_PADDING, TEXT_BODY};
+
+    #[test]
+    fn archive_size_menu_fits_and_can_select_the_last_row() {
+        let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(TEXT_BODY),
+            Some("tiny-skia"),
+        ))
+        .unwrap();
+        let span = |i| Span { text: format!("Archive {i}"), color: None };
+        let mut picker = rich_pick_list(
+            (0..31).map(|i| vec![span(i)]).collect(),
+            vec![span(0)],
+            Action::ShowFolder,
+            180.0,
+            CONTROL_PADDING,
+            TEXT_BODY,
+        );
+        let viewport = Rectangle::with_size(Size::new(600.0, 420.0));
+        let mut tree = Tree::new(picker.as_widget());
+        let field = picker.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, viewport.size()),
+        );
+        assert!((field.size().height - crate::BAR_CONTROL_HEIGHT).abs() < 0.1);
+        let field = field.move_to(Point::new(490.0, 155.0));
+        tree.state.downcast_mut::<State>().open = true;
+        let mut overlay = picker
+            .as_widget_mut()
+            .overlay(&mut tree, Layout::new(&field), &renderer, &viewport, Vector::ZERO)
+            .unwrap();
+        let menu = overlay.as_overlay_mut().layout(&renderer, viewport.size());
+        let bounds = menu.bounds();
+        assert!(bounds.height > 100.0);
+        assert!(bounds.y >= field.bounds().y + field.bounds().height - 0.1);
+        assert!(bounds.y + bounds.height <= viewport.height + 0.1);
+        assert!(bounds.x + bounds.width <= viewport.width + 0.1);
+
+        let cursor = mouse::Cursor::Available(Point::new(bounds.x + 15.0, bounds.y + bounds.height - 5.0));
+        let mut messages = Vec::new();
+        let mut shell = Shell::new(&mut messages);
+        for event in [
+            mouse::Event::WheelScrolled { delta: mouse::ScrollDelta::Lines { x: 0.0, y: -100.0 } },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            overlay.as_overlay_mut().update(
+                &Event::Mouse(event),
+                Layout::new(&menu),
+                cursor,
+                &renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut shell,
+            );
+        }
+        assert!(matches!(messages.as_slice(), [Action::ShowFolder(30)]));
+        drop(overlay);
+        assert!(!tree.state.downcast_ref::<State>().open);
     }
 }
 
