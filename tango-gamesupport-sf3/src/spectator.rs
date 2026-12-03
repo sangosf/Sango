@@ -1530,7 +1530,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             for y in 0..H * scale {
                 let at = y * stride + 256 * scale * 4;
                 if at + 256 * scale * 4 <= frame.len() {
-                    frame[at..at + 256 * scale * 4].iter_mut().enumerate().for_each(|(i, b)| *b = if i % 4 == 3 { 0xff } else { 0 });
+                    for px in frame[at..at + 256 * scale * 4].chunks_exact_mut(4) {
+                        px.copy_from_slice(&[0, 0, 0, 0xff]);
+                    }
                 }
             }
         }
