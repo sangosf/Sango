@@ -65,6 +65,10 @@ pub struct LiveWatch {
     /// The unlock details card open, and what's typed for each player.
     pub unlock_open: bool,
     pub unlock_text: [String; 2],
+    /// The viewer picked a view by hand this match: theirs from then on
+    /// (until then, a stacked one turns to fit; see
+    /// [`view::live_opponent_view`]).
+    pub view_picked: bool,
     _watch: tango_spectate::watch::Watch,
 }
 
@@ -81,6 +85,7 @@ impl LiveWatch {
             at_live: false,
             unlock_open: false,
             unlock_text: Default::default(),
+            view_picked: false,
             _watch: watch,
         }
     }

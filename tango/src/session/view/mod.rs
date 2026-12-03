@@ -16,6 +16,7 @@ pub mod replay;
 pub mod results;
 pub mod singleplayer;
 pub mod training;
+pub(crate) use frame::live_opponent_view;
 use frame::{framebuffer_view, pip_overlay, stacked_framebuffers};
 use hud::{
     corner_commands_overlay, exit_hold_overlay, hud_chip_plate, lit_plate_button, telemetry_plate_button,

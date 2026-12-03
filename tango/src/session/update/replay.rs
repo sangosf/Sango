@@ -590,6 +590,9 @@ pub(crate) fn update(state: &mut State, msg: Message, config: &config::Config) -
             return Some(Effect::PersistReplayInputPads(pads));
         }
         Message::SetOpponentView(view) => {
+            if let Some(live) = state.live.as_mut() {
+                live.view_picked = true;
+            }
             if let Some(s) = state.active_as::<ReplaySession>() {
                 s.set_opponent_visible(view != config::OpponentView::Off);
             }

@@ -1071,6 +1071,18 @@ static WINDOW_WIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 pub fn set_window_size(size: iced::Size) {
     WINDOW_WIDE.store(size.width * 10.0 >= size.height * 16.0, std::sync::atomic::Ordering::Relaxed);
     WINDOW_WIDTH.store(size.width.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    WINDOW_HEIGHT.store(size.height.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The window's height as the window system gives it; 0 until known.
+static WINDOW_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The window's size as the window system gives it (before the app's UI
+/// scale), if known: its shape, for laying views out by.
+pub fn window_size() -> Option<(f32, f32)> {
+    let load = |a: &std::sync::atomic::AtomicU32| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed));
+    let (w, h) = (load(&WINDOW_WIDTH), load(&WINDOW_HEIGHT));
+    (w > 0.0 && h > 0.0).then_some((w, h))
 }
 
 /// The window's width as the window system gives it (before the app's UI

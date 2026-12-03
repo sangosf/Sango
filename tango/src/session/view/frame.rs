@@ -27,34 +27,7 @@ struct Presentation {
 impl Presentation {
     fn of(ctx: Ctx<'_>) -> Self {
         let active = ctx.state.active.as_ref();
-        let layout = active.map(|s| s.screen_layout());
-        let two_screens = layout
-            .as_ref()
-            .is_some_and(|layout| layout.screens.len() == 2 && layout.composite_size() == DS_COMPOSITE);
-        let ds = two_screens.then(|| {
-            let d = ctx.ds_display;
-            let sizing = match d.sizing {
-                // melonDS's guess, from which screen the 3D engine is on;
-                // even until the session has said.
-                ds_layout::Sizing::Auto => active
-                    .and_then(|s| s.main_engine_history())
-                    .map(ds_layout::auto_sizing)
-                    .unwrap_or(ds_layout::Sizing::Even),
-                s => s,
-            };
-            let (sizing, custom) = d.resolve(sizing);
-            ds_layout::Params {
-                custom,
-                layout: d.layout,
-                rotation: d.rotation,
-                sizing,
-                gap: d.gap,
-                integer: !ctx.fractional_scaling,
-                swap: d.swap,
-                aspect_top: d.aspect_top,
-                aspect_bottom: d.aspect_bottom,
-            }
-        });
+        let ds = ds_params(ctx.state, ctx.ds_display, ctx.fractional_scaling);
         let native = active
             .map(|s| s.frame_size())
             // Unreachable in practice — the app only renders this view
@@ -72,6 +45,93 @@ impl Presentation {
             Some(ds_layout::Sizing::BottomOnly) => 0b10,
             _ => u8::MAX,
         }
+    }
+}
+
+/// The DS layout the active session's screens are drawn with, for a
+/// two-screen console: the display settings, with Auto's guess made.
+/// A live match's viewer whose players both hide their Custom Screen
+/// (their touch screens black all battle) gets their top screens only.
+fn ds_params(state: &State, d: crate::config::DsDisplay, fractional_scaling: bool) -> Option<ds_layout::Params> {
+    let active = state.active.as_ref();
+    let layout = active.map(|s| s.screen_layout());
+    let two_screens = layout
+        .as_ref()
+        .is_some_and(|layout| layout.screens.len() == 2 && layout.composite_size() == DS_COMPOSITE);
+    two_screens.then(|| {
+        let sizing = match d.sizing {
+            // melonDS's guess, from which screen the 3D engine is on;
+            // even until the session has said.
+            ds_layout::Sizing::Auto => active
+                .and_then(|s| s.main_engine_history())
+                .map(ds_layout::auto_sizing)
+                .unwrap_or(ds_layout::Sizing::Even),
+            s => s,
+        };
+        let (sizing, custom) = d.resolve(sizing);
+        let sizing = if live_custom_screens_hidden(state) {
+            ds_layout::Sizing::TopOnly
+        } else {
+            sizing
+        };
+        ds_layout::Params {
+            custom,
+            layout: d.layout,
+            rotation: d.rotation,
+            sizing,
+            gap: d.gap,
+            integer: !fractional_scaling,
+            swap: d.swap,
+            aspect_top: d.aspect_top,
+            aspect_bottom: d.aspect_bottom,
+        }
+    })
+}
+
+/// A live match's viewer, both of whose players hide their Custom
+/// Screen from spectators: the touch screens show nothing all battle.
+pub(crate) fn live_custom_screens_hidden(state: &State) -> bool {
+    use tango_match::spectator::CUSTOM_SCREEN;
+    state.live.is_some()
+        && state
+            .active
+            .as_deref()
+            .and_then(|s| s.downcast_ref::<crate::session::replay::ReplaySession>())
+            .is_some_and(|r| !r.shows(0, CUSTOM_SCREEN) && !r.shows(1, CUSTOM_SCREEN))
+}
+
+/// The view a live match's viewer gets when they keep a stacked one and
+/// haven't picked a view by hand this match: the stack, side by side or
+/// one over the other, that draws the screens bigger in this window.
+/// With the touch screens hidden, the top screens alone; with them
+/// shown, the whole console, so side by side only where the window is
+/// wide enough for that (one over the other on a tie).
+pub(crate) fn live_opponent_view(
+    state: &State,
+    chosen: crate::config::OpponentView,
+    picked: bool,
+    d: crate::config::DsDisplay,
+) -> crate::config::OpponentView {
+    use crate::config::OpponentView as V;
+    if picked || !matches!(chosen, V::StackHorizontally | V::StackVertically) {
+        return chosen;
+    }
+    let (Some((w, h)), Some(params)) = (tango_ui::widgets::window_size(), ds_params(state, d, true)) else {
+        return chosen;
+    };
+    // The screens' area in a pane of this size, at the smooth fit (the
+    // window's shape is what decides, not its whole-pixel steps).
+    let area = |pw: f32, ph: f32| {
+        ds_layout::setup(pw, ph, params)
+            .screens
+            .iter()
+            .map(|(_, m)| (m[0] * m[3] - m[1] * m[2]).abs())
+            .sum::<f32>()
+    };
+    if area(w / 2.0, h) > area(w, h / 2.0) * 1.001 {
+        V::StackHorizontally
+    } else {
+        V::StackVertically
     }
 }
 

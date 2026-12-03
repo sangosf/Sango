@@ -119,8 +119,13 @@ impl App {
                 show_replay_pov: self.config.show_replay_pov,
                 replay_pov_place: self.config.replay_pov_place,
                 // A live match being watched has a view of its own.
-                opponent_view: if self.session.live.is_some() {
-                    self.config.live_opponent_view
+                opponent_view: if let Some(live) = self.session.live.as_ref() {
+                    session::view::live_opponent_view(
+                        &self.session,
+                        self.config.live_opponent_view,
+                        live.view_picked,
+                        self.config.ds_display,
+                    )
                 } else {
                     self.config.opponent_view
                 },
