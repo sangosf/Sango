@@ -545,6 +545,12 @@ struct DsGpu {
     uniforms: wgpu::Buffer,
     /// The composite after the effect, at the effect's scale.
     filtered: Option<Filtered>,
+    /// The unfiltered composite bound for the placement, for the
+    /// pass-through effect (an identity copy, so the placement samples
+    /// the uploaded frame itself), with the source texture generation.
+    direct: Option<(u64, wgpu::BindGroup)>,
+    /// The last `prepare` placed the unfiltered composite.
+    use_direct: bool,
     /// Where `draw` puts the layout, in physical pixels, and how many
     /// screens it draws.
     viewport: (f32, f32, f32, f32),
@@ -707,41 +713,53 @@ impl Pipeline {
         let target_format = self.target_format;
         let gpu = self.ds.get_or_insert_with(|| DsGpu::new(device, target_format));
 
-        // The filtered composite: the effect's own pass, into a texture
-        // of the size the effect magnifies to.
-        let size = (frame.width * frame.effect.scale, frame.height * frame.effect.scale);
-        if gpu.filtered.as_ref().is_none_or(|f| f.size != size) {
-            gpu.filtered = Some(gpu.filtered_texture(device, target_format, size));
-        }
-        let filtered = gpu.filtered.as_mut().expect("just ensured");
-        let holds = (frame.revision, frame.effect.id, texture_generation);
-        if filtered.holds != Some(holds) {
-            let Some(compiled) = self.compiled.get(frame.effect.id) else {
-                return;
-            };
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ds filter pass"),
-            });
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("ds filter pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &filtered.view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                compiled.draw(&mut pass);
+        // The pass-through effect only copies: place the uploaded frame
+        // itself, no pass and no second full-size texture.
+        gpu.use_direct = frame.effect.id == crate::platform::video::effects::PASSTHROUGH.id;
+        if gpu.use_direct {
+            if gpu.direct.as_ref().is_none_or(|(g, _)| *g != texture_generation) {
+                let view = &self.texture.as_ref().expect("checked above").view;
+                gpu.direct = Some((texture_generation, gpu.bind(device, view)));
             }
-            queue.submit([encoder.finish()]);
-            filtered.holds = Some(holds);
+            // A big filtered texture left from another effect isn't kept.
+            gpu.filtered = None;
+        } else {
+            // The filtered composite: the effect's own pass, into a
+            // texture of the size the effect magnifies to.
+            let size = (frame.width * frame.effect.scale, frame.height * frame.effect.scale);
+            if gpu.filtered.as_ref().is_none_or(|f| f.size != size) {
+                gpu.filtered = Some(gpu.filtered_texture(device, target_format, size));
+            }
+            let filtered = gpu.filtered.as_mut().expect("just ensured");
+            let holds = (frame.revision, frame.effect.id, texture_generation);
+            if filtered.holds != Some(holds) {
+                let Some(compiled) = self.compiled.get(frame.effect.id) else {
+                    return;
+                };
+                let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("ds filter pass"),
+                });
+                {
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("ds filter pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &filtered.view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                    });
+                    compiled.draw(&mut pass);
+                }
+                queue.submit([encoder.finish()]);
+                filtered.holds = Some(holds);
+            }
         }
 
         // The drawn area: the widget's physical rectangle, edges rounded
@@ -780,11 +798,16 @@ impl Pipeline {
 
     fn draw_ds(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         let Some(gpu) = &self.ds else { return };
-        let Some(filtered) = &gpu.filtered else { return };
+        let bind_group = if gpu.use_direct {
+            gpu.direct.as_ref().map(|(_, b)| b)
+        } else {
+            gpu.filtered.as_ref().map(|f| &f.bind_group)
+        };
+        let Some(bind_group) = bind_group else { return };
         let (x, y, w, h) = gpu.viewport;
         render_pass.set_viewport(x, y, w, h, 0.0, 1.0);
         render_pass.set_pipeline(&gpu.pipeline);
-        render_pass.set_bind_group(0, &filtered.bind_group, &[]);
+        render_pass.set_bind_group(0, bind_group, &[]);
         render_pass.draw(0..6, 0..gpu.count);
     }
 
@@ -899,6 +922,8 @@ impl DsGpu {
             smooth: sampler(wgpu::FilterMode::Linear),
             uniforms,
             filtered: None,
+            direct: None,
+            use_direct: false,
             viewport: (0.0, 0.0, 1.0, 1.0),
             count: 0,
         }
@@ -922,13 +947,24 @@ impl DsGpu {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind_group = self.bind(device, &view);
+        Filtered {
+            view,
+            bind_group,
+            size,
+            holds: None,
+        }
+    }
+
+    /// The placement's bind group, sampling `view`.
+    fn bind(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ds placement bind group"),
             layout: &self.bind_group_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
+                    resource: wgpu::BindingResource::TextureView(view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -943,13 +979,7 @@ impl DsGpu {
                     resource: self.uniforms.as_entire_binding(),
                 },
             ],
-        });
-        Filtered {
-            view,
-            bind_group,
-            size,
-            holds: None,
-        }
+        })
     }
 }
 
