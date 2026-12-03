@@ -30,29 +30,34 @@ pub(super) fn pov_overlay<'a>(
         return None;
     }
     let p = povs(r);
-    let (first, second, big) = match view {
+    // Each line after an arrow to where that player is: one screen
+    // (off, picture-in-picture) shows the current POV's battlefield,
+    // where the opponent stands at the far (upper) end.
+    let ((first, first_arrow), (second, second_arrow), big) = match view {
         V::Off | V::PictureInPicture => (
-            t!(lang, "playback-pov-opponent", name = p.other.as_str()),
-            t!(lang, "playback-pov-current", name = p.main.as_str()),
+            (t!(lang, "playback-pov-opponent", name = p.other.as_str()), Icon::ArrowUp),
+            (t!(lang, "playback-pov-current", name = p.main.as_str()), Icon::ArrowDown),
             true,
         ),
         V::StackHorizontally => (
-            t!(lang, "playback-pov-left", name = p.main.as_str()),
-            t!(lang, "playback-pov-right", name = p.other.as_str()),
+            (t!(lang, "playback-pov-left", name = p.main.as_str()), Icon::ArrowLeft),
+            (t!(lang, "playback-pov-right", name = p.other.as_str()), Icon::ArrowRight),
             false,
         ),
         V::StackVertically => (
-            t!(lang, "playback-pov-up", name = p.main.as_str()),
-            t!(lang, "playback-pov-down", name = p.other.as_str()),
+            (t!(lang, "playback-pov-up", name = p.main.as_str()), Icon::ArrowUp),
+            (t!(lang, "playback-pov-down", name = p.other.as_str()), Icon::ArrowDown),
             false,
         ),
     };
     // Its size at scale 1, for keeping it whole inside the pane and
     // starting a drag from: the longer line at its size, the two lines
-    // and the padding.
-    let (small, large) = (TEXT_CAPTION, if big { TEXT_BODY + 3.0 } else { TEXT_CAPTION });
-    // A little over the font's average glyph, so no line spills out.
-    let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62;
+    // and the padding. The text at least the input display's A B X Y
+    // keys' size.
+    let (small, large) = (TEXT_BODY, if big { TEXT_BODY + 3.0 } else { TEXT_BODY });
+    // A little over the font's average glyph, so no line spills out,
+    // and the arrow before it with its gap.
+    let line_w = |s: &str, size: f32| s.chars().count() as f32 * size * 0.62 + size * (1.0 + ARROW_GAP);
     let (cw1, ch1) = (
         line_w(&first, small).max(line_w(&second, large)) + 28.0,
         small * 1.3 + large * 1.3 + 4.0 + 16.0,
@@ -87,10 +92,11 @@ pub(super) fn pov_overlay<'a>(
             };
             let first_line = text(first.clone()).size(small * scale).wrapping(iced::advanced::text::Wrapping::None);
             let first_line = if big { first_line.style(widgets::muted_text_style) } else { first_line };
+            let second_line = text(second.clone()).size(large * scale).wrapping(iced::advanced::text::Wrapping::None);
             let body = container(
                 column![
-                    first_line,
-                    text(second.clone()).size(large * scale).wrapping(iced::advanced::text::Wrapping::None)
+                    with_arrow(first_arrow, small * scale, first_line),
+                    with_arrow(second_arrow, large * scale, second_line),
                 ]
                 .spacing(4.0 * scale),
             )
@@ -173,4 +179,27 @@ pub(super) fn pov_overlay<'a>(
         })
         .into(),
     )
+}
+
+/// The gap between a line's arrow and its text, in the text's size.
+const ARROW_GAP: f32 = 0.35;
+
+/// `line` after a white `arrow` of its size (in a light theme, the
+/// text's color: white wouldn't show on its plate).
+fn with_arrow<'a>(arrow: Icon, size: f32, line: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let arrow = arrow
+        .widget()
+        .size(size)
+        .wrapping(iced::advanced::text::Wrapping::None)
+        .style(|theme: &iced::Theme| iced::widget::text::Style {
+            color: Some(if theme.extended_palette().is_dark {
+                iced::Color::WHITE
+            } else {
+                theme.palette().text
+            }),
+        });
+    sweeten::widget::row![arrow, line.into()]
+        .spacing(size * ARROW_GAP)
+        .align_y(Alignment::Center)
+        .into()
 }
