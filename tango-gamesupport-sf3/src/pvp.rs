@@ -303,6 +303,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
                     units: [p0, p1],
                     custom_self: nds.read8(ram.battle + battle::CUSTOM) == CUSTOM_OPEN,
                     gauge_self: noise_of(nds),
+                    custom_ready: custom_gauge_full(nds),
                     turn: nds.read8(ram.turn),
                 })
             }
@@ -313,6 +314,21 @@ impl tango_backend_melonds::GameSupport for Pvp {
             player,
         })
     }
+}
+
+/// The Custom Gauge is full: the Custom Screen may be opened. The gauge
+/// is a u32 (ov8 data, battle object + 0x584c US / + 0x5644 JP) that
+/// counts up to 0x4000 (its test, RJ US `0x021456f0`, called from the
+/// L/R check `0x0212cbc0`; RE notes docs/wireless_netcode.md).
+fn custom_gauge_full(nds: &mut Nds) -> bool {
+    let gauge = match &nds.read32(0x027f_fe0c).to_le_bytes() {
+        b"CRRE" => 0x0218eff8,
+        b"CRBE" => 0x0218efd8,
+        b"CRRJ" => 0x02188910,
+        b"CRBJ" => 0x021888d0,
+        _ => return false,
+    };
+    nds.read32(gauge) >= 0x4000
 }
 
 /// This console's own player's Noise (tenths of a percent: 3317 is

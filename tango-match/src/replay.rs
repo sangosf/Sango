@@ -427,28 +427,36 @@ impl Playback {
     /// Whose custom screen (P1, P2) was open on the current tick; see
     /// [`Self::either_player_in_custom_screen`].
     pub fn players_in_custom_screen(&mut self) -> [bool; 2] {
-        let Some(telemetry) = self.telemetry.as_ref() else {
-            return [false; 2];
-        };
+        self.current_obs().map_or([false; 2], |obs| obs.custom)
+    }
+
+    /// The Custom Gauge is full on the current tick (see
+    /// [`CoreObs::custom_ready`](crate::telemetry::CoreObs::custom_ready)).
+    pub fn custom_gauge_full(&mut self) -> bool {
+        self.current_obs().is_some_and(|obs| obs.custom_ready)
+    }
+
+    /// The battle's reading on the current tick, if there is one; see
+    /// [`Self::either_player_in_custom_screen`].
+    fn current_obs(&mut self) -> Option<crate::telemetry::BattleObs> {
+        let telemetry = self.telemetry.as_ref()?;
         let telemetry = telemetry.lock().unwrap();
-        let Some((sample_tick, obs)) = telemetry.samples().last() else {
-            return [false; 2];
-        };
+        let (sample_tick, obs) = telemetry.samples().last()?;
         let offset = match self.telemetry_cursor_offset {
             Some(offset) => offset,
             None => {
                 let offset = self.cursor.saturating_sub(*sample_tick);
                 if offset > 1 {
-                    return [false; 2];
+                    return None;
                 }
                 self.telemetry_cursor_offset = Some(offset);
                 offset
             }
         };
         if sample_tick.checked_add(offset) == Some(self.cursor) {
-            obs.custom
+            Some(*obs)
         } else {
-            [false; 2]
+            None
         }
     }
 
@@ -708,6 +716,11 @@ impl Replay {
     /// Whose custom screen (P1, P2) was open on the current tick.
     pub fn players_in_custom_screen(&mut self) -> [bool; 2] {
         self.playback.lock().unwrap().players_in_custom_screen()
+    }
+
+    /// See [`Playback::custom_gauge_full`].
+    pub fn custom_gauge_full(&mut self) -> bool {
+        self.playback.lock().unwrap().custom_gauge_full()
     }
 
     /// Advance a pending seek by at most `budget` ticks, planning one

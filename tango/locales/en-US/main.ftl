@@ -696,6 +696,8 @@ spectate-live-catching-up = Catching up
 spectate-live-catching-up-speed = Catching up... ({ $speed }x)
 spectate-live-watching = Watching live
 spectate-live-behind = { $seconds } s behind live, catching up
+spectate-live-behind-badge = Behind
+spectate-live-behind-waiting = { $seconds } s behind live, catching up at the next Custom Screen
 spectate-live-failed = Spectating stopped: { $error }
 spectate-watch-not-a-code = Enter a valid spectate link or code.
 

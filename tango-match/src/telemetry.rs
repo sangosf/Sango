@@ -100,6 +100,9 @@ pub struct CoreObs {
     /// knows for its local side (Star Force: the Noise Gauge, in tenths
     /// of a percent). For the spectating list, not the analysis.
     pub gauge_self: Option<u16>,
+    /// The Custom Gauge is full: the Custom Screen can be opened (Star
+    /// Force). For a live match's viewer, not the analysis.
+    pub custom_ready: bool,
     /// The battle's turn as this core counts it (Star Force: up by one
     /// each time the Custom Screen opens; 0 before the first). For the
     /// spectating list, not the analysis.
@@ -255,6 +258,8 @@ pub struct BattleObs {
     pub custom: [bool; 2],
     /// Each player's [`CoreObs::gauge_self`].
     pub gauge: [Option<u16>; 2],
+    /// [`CoreObs::custom_ready`], from player 0's core.
+    pub custom_ready: bool,
     /// [`CoreObs::turn`], from player 0's core.
     pub turn: u8,
 }
@@ -447,6 +452,7 @@ impl<Core> Telemetry<Core> {
                 units: c0.units,
                 custom: [c0.custom_self, c1.custom_self],
                 gauge: [c0.gauge_self, c1.gauge_self],
+                custom_ready: c0.custom_ready,
                 turn: c0.turn,
             }),
             _ => None,

@@ -1156,15 +1156,23 @@ fn live_badge<'a>(lang: &'a LanguageIdentifier, r: &'a ReplaySession, state: &St
             ..Default::default()
         }
     });
+    // Behind: catching up only while playing faster (a Custom Screen, or
+    // a Custom Gauge left full too long); until then, just behind.
+    let catching_up = r.live_trim() > 1.0;
+    let seconds = format!("{:.1}", behind as f32 / 60.0);
     let label = if at_live {
         text(t!(lang, "spectate-live-badge")).size(TEXT_BODY)
-    } else {
+    } else if catching_up {
         text(t!(lang, "spectate-live-catching-up")).size(TEXT_BODY).style(widgets::muted_text_style)
+    } else {
+        text(t!(lang, "spectate-live-behind-badge")).size(TEXT_BODY).style(widgets::muted_text_style)
     };
     let tip = if at_live {
         t!(lang, "spectate-live-watching")
+    } else if catching_up {
+        t!(lang, "spectate-live-behind", seconds = seconds.as_str())
     } else {
-        t!(lang, "spectate-live-behind", seconds = format!("{:.1}", behind as f32 / 60.0))
+        t!(lang, "spectate-live-behind-waiting", seconds = seconds.as_str())
     };
     Some(
         iced::widget::tooltip(

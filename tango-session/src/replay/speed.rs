@@ -22,6 +22,10 @@ const LIVE_AVERAGE_TICKS: usize = 60;
 /// behind: a Custom Screen then plays faster until back at the target.
 /// One batch of moves (six ticks), so the batches' own sawtooth isn't.
 const LIVE_BEHIND: f32 = 6.0;
+/// How long (ticks, 15 s) the Custom Gauge may stay full with no Custom
+/// Screen opened before a viewer behind catches up in battle anyway: a
+/// player holding the Custom Screen off would keep it behind for good.
+const LIVE_FORCE_AFTER: u32 = 15 * 60;
 
 use crate::local::Pacing;
 
@@ -52,6 +56,13 @@ struct SpeedState {
     live_trim: f32,
     /// Behind the target ([`LIVE_BEHIND`]) and not back at it yet.
     catching_up: bool,
+    /// The tick the Custom Gauge filled at, while it's full and no Custom
+    /// Screen is open.
+    ready_from: Option<u32>,
+    /// Catching up in battle: the gauge stayed full past
+    /// [`LIVE_FORCE_AFTER`] (until back at the target, or a Custom Screen
+    /// opens).
+    forced: bool,
     /// The last [`LIVE_AVERAGE_TICKS`] distances behind the edge.
     behind: std::collections::VecDeque<u32>,
 }
@@ -67,6 +78,8 @@ impl SpeedControl {
                 live_trim: 1.0,
                 behind: Default::default(),
                 catching_up: false,
+                ready_from: None,
+                forced: false,
             }),
             live_target: AtomicU32::new(0),
             custom_from: [AtomicU32::new(u32::MAX), AtomicU32::new(u32::MAX)],
@@ -75,7 +88,19 @@ impl SpeedControl {
 
     /// Whose Custom Screen is open at `cursor`: keeps when each opened,
     /// and engages the custom-screen speedup while either is.
-    pub(super) fn set_custom_screens(&self, open: [bool; 2], cursor: u32) {
+    pub(super) fn set_custom_screens(&self, open: [bool; 2], gauge_full: bool, cursor: u32) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if gauge_full && !open.iter().any(|&o| o) {
+                let from = *state.ready_from.get_or_insert(cursor);
+                if cursor.saturating_sub(from) >= LIVE_FORCE_AFTER && state.catching_up {
+                    state.forced = true;
+                }
+            } else {
+                state.ready_from = None;
+                state.forced = false;
+            }
+        }
         for (from, open) in self.custom_from.iter().zip(open) {
             if !open {
                 from.store(u32::MAX, Ordering::Relaxed);
@@ -108,6 +133,7 @@ impl SpeedControl {
         let mut state = self.state.lock().unwrap();
         state.behind.clear();
         state.catching_up = false;
+        state.forced = false;
         state.live_trim = 1.0;
         self.refresh_locked(&state);
     }
@@ -120,6 +146,7 @@ impl SpeedControl {
         let mut state = self.state.lock().unwrap();
         state.live_trim = 1.0;
         state.catching_up = false;
+        state.forced = false;
         state.behind.clear();
         self.refresh_locked(&state);
     }
@@ -143,8 +170,9 @@ impl SpeedControl {
             state.catching_up = true;
         } else if off <= 0.0 {
             state.catching_up = false;
+            state.forced = false;
         }
-        let trim = if state.catching_up && state.custom_screen_active {
+        let trim = if state.catching_up && (state.custom_screen_active || state.forced) {
             LIVE_CATCH_UP
         } else {
             1.0
@@ -198,7 +226,7 @@ impl SpeedControl {
         }
         state.custom_screen_active = active;
         // Back in battle: the match's own speed from its first tick.
-        if !active {
+        if !active && !state.forced {
             state.live_trim = 1.0;
         }
         self.refresh_locked(&state);

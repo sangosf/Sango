@@ -177,7 +177,7 @@ impl Playhead {
         self.speed.pacing().note_tick();
         self.speed.follow_live(pb.len().saturating_sub(pb.cursor()));
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
-        self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.cursor());
+        self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.custom_gauge_full(), pb.cursor());
         let publishing = web_time::Instant::now();
         self.perspective.publish_live(pb);
         let done = web_time::Instant::now();
@@ -407,7 +407,7 @@ impl SeekWorker {
             &mut |frames| self.perspective.publish_frames(frames),
             &mut || self.paused.set(false),
         ) == tango_match::SeekStep::Working;
-        self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.cursor());
+        self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.custom_gauge_full(), pb.cursor());
         working
     }
 
