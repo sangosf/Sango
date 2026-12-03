@@ -370,6 +370,9 @@ const BANNER_MAP_ROWS: u32 = 2;
 /// The banner on screen, "CUSTOMIZING"'s plate included (x 81..175,
 /// y 3..14).
 const BANNER_RECT: Rect = Rect { x: 81, y: 3, w: 95, h: 12 };
+/// The banner and the rows the game's letters spill into when they
+/// land under a lit cover (x 72..183, y 0..15; the timer starts at y 16).
+const BANNER_PASTE_RECT: Rect = Rect { x: 72, y: 0, w: 112, h: 16 };
 /// The Custom Screen object's counter, +1 every battle step (30 a
 /// second): "MORE n TURN" (and "CUSTOMIZING") is lit while bit 4 is set,
 /// on screen 3 ticks after the counter (checked on every tick of a
@@ -929,8 +932,16 @@ struct Console {
     looks: Option<BannerLooks>,
     /// Frames still to cover after a jump: the first one shown is drawn
     /// from before it (the emulator shows a frame a tick late), with the
-    /// game's "CUSTOMIZING".
+    /// game's "CUSTOMIZING". Also after the game put its "CUSTOMIZING"
+    /// letters into the tiles our lit banner stands on (garbled letters
+    /// for a frame or two): then with the banner as last shown
+    /// (`paste_banner`).
     cover_frames: u8,
+    paste_banner: bool,
+    /// Our banner lit, as last written over a done player's.
+    banner_lit: bool,
+    /// The banner as last shown without a cover (scale, its rows).
+    shown_banner: Option<(usize, Vec<u8>)>,
     /// This console's build (its game code), to share what's found.
     build: u32,
     /// Background 3's map in main memory, once found ([`find_shadow`]).
@@ -1035,6 +1046,12 @@ impl BannerCover {
         }
         entry.1 = value;
         nds.write32(at, value);
+    }
+
+    /// Whether the game wrote over our graphics since we did (its
+    /// "CUSTOMIZING" letters go into the same tiles).
+    fn overwritten(&self, nds: &mut Nds) -> bool {
+        self.words32.iter().any(|(&at, &(_, ours))| nds.read32(at) != ours)
     }
 
     /// At the Custom Screen's close: the game's graphics back where ours
@@ -1398,7 +1415,16 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let looks = if o.done { c.looks.clone().or_else(|| o.looks.clone()) } else { o.looks.clone() };
             let shadow = c.shadow.flatten();
             let cover = c.banner_cover.get_or_insert_with(Default::default);
+            // The game's "CUSTOMIZING" letters went into the tiles under
+            // our lit banner during this tick (its first step after the
+            // hold): the frames drawn meanwhile show garbled letters, so
+            // they get the banner as last shown.
+            if c.banner_lit && cover.overwritten(link.console(seat)) {
+                c.cover_frames = c.cover_frames.max(4);
+                c.paste_banner = true;
+            }
             let lit_parts = map.as_deref().zip(looks.as_ref()).filter(|_| lit);
+            c.banner_lit = lit_parts.is_some();
             set_banner(link.console(seat), lit_parts, shadow, cover);
         }
         // A done player's timer, while they hide being done: the trap
@@ -1455,6 +1481,8 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.lit_map = None;
             c.looks = None;
             c.lit_trail.clear();
+            c.banner_lit = false;
+            c.paste_banner = false;
             // Its timer counts on its own only while still choosing.
             c.timer = nds.read32(a.custom + a.timer);
             c.timer_own = c.in_custom && !c.done;
@@ -1507,9 +1535,32 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             }
         }
         // Right after a jump, a done player's banner as drawn before it:
-        // the sky beside it over it, for that frame.
+        // the sky beside it over it, for that frame. Garbled by the game's
+        // letters: the banner as last shown.
+        let stride = 512 * scale * 4;
+        let banner_rows = |y: usize| {
+            let at = (BANNER_PASTE_RECT.y * scale + y) * stride + BANNER_PASTE_RECT.x * scale * 4;
+            at..at + BANNER_PASTE_RECT.w * scale * 4
+        };
         if c.cover_frames > 0 {
-            fill_rows(frame, scale, BANNER_RECT, BANNER_RECT.x - 1);
+            match &c.shown_banner {
+                Some((s, rows)) if c.paste_banner && *s == scale && BANNER_PASTE_RECT.y * scale * stride + rows.len() <= frame.len() => {
+                    let w = BANNER_PASTE_RECT.w * scale * 4;
+                    for y in 0..BANNER_PASTE_RECT.h * scale {
+                        frame[banner_rows(y)].copy_from_slice(&rows[y * w..(y + 1) * w]);
+                    }
+                }
+                _ => fill_rows(frame, scale, BANNER_RECT, BANNER_RECT.x - 1),
+            }
+        } else {
+            c.paste_banner = false;
+            if (BANNER_PASTE_RECT.y + BANNER_PASTE_RECT.h) * scale * stride <= frame.len() {
+                let mut rows = Vec::with_capacity(BANNER_PASTE_RECT.w * BANNER_PASTE_RECT.h * scale * scale * 4);
+                for y in 0..BANNER_PASTE_RECT.h * scale {
+                    rows.extend_from_slice(&frame[banner_rows(y)]);
+                }
+                c.shown_banner = Some((scale, rows));
+            }
         }
         // The Noise number: the box's colour over the digits, then what
         // stands in its place for this box colour.
