@@ -595,15 +595,15 @@ pub fn modal_layer<'a, M: Clone + 'a>(
 
 /// Matchup pane with the replay detail's standard red and blue tints.
 pub fn matchup_pane<'a, M: 'a>(left: Element<'a, M>, right: Element<'a, M>) -> Element<'a, M> {
-    matchup_pane_with_tints(left, right, |_| [FIELD_RED, FIELD_BLUE])
+    matchup_pane_with_fills(left, right, [FIELD_RED, FIELD_BLUE].map(|color| color.scale_alpha(0.35)))
 }
 
 /// Top-aligned side cards with a gap for the splitter and its VS badge.
-/// The tint colors are supplied in left-to-right order.
-pub fn matchup_pane_with_tints<'a, M: 'a>(
+/// The panel fills are supplied in left-to-right order.
+pub(crate) fn matchup_pane_with_fills<'a, M: 'a>(
     left: Element<'a, M>,
     right: Element<'a, M>,
-    tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a,
+    fills: [iced::Color; 2],
 ) -> Element<'a, M> {
     let sides_row = row![left, right].spacing(56).align_y(Alignment::Start);
     container(
@@ -613,29 +613,35 @@ pub fn matchup_pane_with_tints<'a, M: 'a>(
                     .padding(crate::ui::style::PANE_PADDING)
                     .width(Length::Fill),
             )
-            .push_under(vs_splitter(tints)),
+            .push_under(vs_splitter(fills)),
     )
     .width(Length::Fill)
     .style(pane)
     .into()
 }
 
-fn matchup_tint(theme: &Theme, color: iced::Color) -> iced::Color {
-    fn luminance(color: iced::Color) -> f32 {
-        let [r, g, b, _] = color.into_linear();
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-
-    // Keep the tint's luminance change from exceeding the replay tints'
-    // range. Bright swatches would otherwise wash out the card text.
-    const OPACITY: f32 = 0.35;
-    let plate_luminance = luminance(plate_color(theme));
-    let shift = |tint| (luminance(tint) - plate_luminance).abs();
-    let max_shift = OPACITY * shift(FIELD_RED).max(shift(FIELD_BLUE));
-    iced::Color {
-        a: OPACITY.min(max_shift / shift(color)),
-        ..color
-    }
+/// Opaque lobby fills, listed in DS firmware palette order.
+pub(crate) fn matchup_player_fill(index: Option<u8>) -> Option<iced::Color> {
+    const FILLS: [u32; tango_net_protocol::control::DS_FIRMWARE_COLOR_COUNT as usize] = [
+        0x3c4349, // Greyish Blue
+        0x472c1b, // Brown
+        0x5e272b, // Red
+        0x913c91, // Light Pink
+        0x604725, // Orange
+        0x5d5924, // Yellow
+        0x4d6025, // Lime
+        0x256025, // Light Green
+        0x183e25, // Dark Green
+        0x36644b, // Turquoise
+        0x2f596b, // Light Blue
+        0x22375e, // Blue
+        0x161638, // Dark Blue
+        0x3f1f50, // Dark Purple
+        0x542359, // Light Purple
+        0x602547, // Dark Pink
+    ];
+    let &rgb = FILLS.get(usize::from(index?))?;
+    Some(iced::Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8))
 }
 
 /// Full-height "VS" splitter: paints a near-vertical band in the
@@ -649,7 +655,7 @@ fn matchup_tint(theme: &Theme, color: iced::Color) -> iced::Color {
 /// itself to whatever the layered content needs, so the cut
 /// reaches the pane's top and bottom edges automatically. See
 /// [`matchup_pane`] for the layout pattern.
-fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> Element<'a, M> {
+fn vs_splitter<'a, M: 'a>(fills: [iced::Color; 2]) -> Element<'a, M> {
     use iced::widget::canvas::{Canvas, Frame, LineCap, Path, Stroke, Style};
     use iced::{Point, Rectangle, Renderer};
 
@@ -695,9 +701,9 @@ fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> El
     /// pair a fighting-game-style diagonal stack.
     const GLYPH_DY: f32 = 3.0;
 
-    struct VsDiagonal<Tints>(Tints);
+    struct VsDiagonal([iced::Color; 2]);
 
-    impl<M, Tints: Fn(&Theme) -> [iced::Color; 2]> iced::widget::canvas::Program<M> for VsDiagonal<Tints> {
+    impl<M> iced::widget::canvas::Program<M> for VsDiagonal {
         type State = ();
 
         fn draw(
@@ -713,10 +719,9 @@ fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> El
             let w = bounds.width;
             let h = bounds.height;
 
-            // Match the plate's rounded outer corners. A translucent tint
-            // keeps the plate and the side cards' text legible.
+            // Match the plate's rounded outer corners.
             const PANE_RADIUS: f32 = 4.0;
-            let [left_tint, right_tint] = (self.0)(theme).map(|color| matchup_tint(theme, color));
+            let [left_fill, right_fill] = self.0;
             let left = Path::new(|p| {
                 // Start on the top edge, just right of the
                 // top-left arc; trace the top edge to the
@@ -731,7 +736,7 @@ fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> El
                 p.arc_to(Point::new(0.0, 0.0), Point::new(w, 0.0), PANE_RADIUS);
                 p.close();
             });
-            frame.fill(&left, left_tint);
+            frame.fill(&left, left_fill);
             let right = Path::new(|p| {
                 p.move_to(Point::new(w - PANE_RADIUS, 0.0));
                 p.line_to(Point::new(cx + TILT, 0.0));
@@ -741,7 +746,7 @@ fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> El
                 p.arc_to(Point::new(w, 0.0), Point::new(0.0, 0.0), PANE_RADIUS);
                 p.close();
             });
-            frame.fill(&right, right_tint);
+            frame.fill(&right, right_fill);
 
             // Body-bg-colored band so the pane plate reads as
             // cut, with the page surface showing through. The
@@ -852,9 +857,23 @@ fn vs_splitter<'a, M: 'a>(tints: impl Fn(&Theme) -> [iced::Color; 2] + 'a) -> El
         }
     }
 
-    Canvas::new(VsDiagonal(tints)).width(Length::Fill).height(Length::Fill).into()
+    Canvas::new(VsDiagonal(fills)).width(Length::Fill).height(Length::Fill).into()
 }
 
 /// Legacy colors for replay setups, HP traces, and their legends.
 pub const FIELD_RED: iced::Color = iced::Color::from_rgb(0.85, 0.22, 0.28);
 pub const FIELD_BLUE: iced::Color = iced::Color::from_rgb(0.18, 0.40, 0.85);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lobby_fills_use_opaque_colors_in_firmware_order() {
+        for (index, (r, g, b)) in [(0, (0x3c, 0x43, 0x49)), (2, (0x5e, 0x27, 0x2b)), (11, (0x22, 0x37, 0x5e))] {
+            assert_eq!(matchup_player_fill(Some(index)), Some(iced::Color::from_rgb8(r, g, b)));
+        }
+        assert_eq!(matchup_player_fill(Some(16)), None);
+        assert_eq!(matchup_player_fill(None), None);
+    }
+}

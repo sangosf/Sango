@@ -20,7 +20,6 @@ use crate::library::Catalog;
 use crate::netplay::{self, Phase};
 use crate::session::pvp::suggest_frame_delay;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING, TEXT_TITLE};
-use crate::ui::theme::player_color;
 use crate::ui::widgets;
 use iced::widget::{button, container, text};
 use iced::{Alignment, Element, Fill, Length};
@@ -462,14 +461,16 @@ impl<'a> Lobby<'a> {
         let lang = self.lang;
         let local = self.state.local.as_ref().unwrap_or(&self.local_fallback);
         let remote = self.state.remote.as_ref();
-        let colors = [local.firmware_color, remote.and_then(|settings| settings.firmware_color)];
-        widgets::matchup_pane_with_tints(
+        let fills = [local.firmware_color, remote.and_then(|settings| settings.firmware_color)]
+            .map(widgets::matchup_player_fill);
+        widgets::matchup_pane_with_fills(
             side_card(
                 lang,
                 t!(lang, "play-you"),
                 t!(lang, "lobby-reveal-self-on"),
                 Some(local),
                 self.ready.local_ready && !failed,
+                fills[0].is_some(),
             ),
             side_card(
                 lang,
@@ -477,8 +478,9 @@ impl<'a> Lobby<'a> {
                 t!(lang, "lobby-reveal-peer-on"),
                 remote,
                 self.ready.remote_ready && !failed,
+                fills[1].is_some(),
             ),
-            move |theme| colors.map(|index| player_color(theme, index)),
+            fills.map(|fill| fill.unwrap_or(iced::Color::TRANSPARENT)),
         )
     }
 
@@ -830,6 +832,7 @@ fn side_card(
     reveal_tip: String,
     settings: Option<&Settings>,
     ready: bool,
+    has_player_fill: bool,
 ) -> Element<'static, Message> {
     let Some(settings) = settings else {
         return container(
@@ -851,10 +854,27 @@ fn side_card(
     };
     // Nickname is the marquee — title-sized, primary tinted when this
     // side is ready so the card lights up visibly as commitment lands.
-    let nickname_style: fn(&iced::Theme) -> iced::widget::text::Style = if ready {
-        widgets::primary_text_style
-    } else {
-        |_theme: &iced::Theme| iced::widget::text::Style { color: None }
+    // The chosen fills are dark in both themes. Light theme needs light ink on these cards.
+    let light_ink = move |theme: &iced::Theme| has_player_fill && !theme.extended_palette().is_dark;
+    let muted_style = move |theme: &iced::Theme| {
+        if light_ink(theme) {
+            iced::widget::text::Style { color: Some(iced::Color::from_rgb8(0xdd, 0xdd, 0xdd)) }
+        } else {
+            widgets::muted_text_style(theme)
+        }
+    };
+    let readable_tint = move |theme: &iced::Theme, mut style: iced::widget::text::Style| {
+        if light_ink(theme) {
+            style.color = style.color.map(|color| widgets::mix(color, iced::Color::WHITE, 0.85));
+        }
+        style
+    };
+    let nickname_style = move |theme: &iced::Theme| {
+        if ready {
+            readable_tint(theme, widgets::primary_text_style(theme))
+        } else {
+            iced::widget::text::Style::default()
+        }
     };
     // The title-sized nickname keeps the row height stable.
     let mut name_row = row![text(settings.nickname.clone()).size(TEXT_TITLE).style(nickname_style)]
@@ -862,7 +882,7 @@ fn side_card(
         .align_y(Alignment::Center);
     let indicator = |icon: Icon, style: fn(&iced::Theme) -> iced::widget::text::Style, tip: String| {
         iced::widget::tooltip(
-            icon.widget().size(TEXT_HEADING).style(style),
+            icon.widget().size(TEXT_HEADING).style(move |theme| readable_tint(theme, style(theme))),
             widgets::tooltip_bubble(tip),
             iced::widget::tooltip::Position::Top,
         )
@@ -882,17 +902,21 @@ fn side_card(
         row![
             ready_dot(ready),
             column![
-                text(label).size(TEXT_CAPTION).style(widgets::muted_text_style),
+                text(label).size(TEXT_CAPTION).style(muted_style),
                 name_row,
                 text(side_card_subline(lang, settings)).size(TEXT_CAPTION),
             ]
-            .push_maybe(side_card_mods(lang, settings))
+            .push_maybe(side_card_mods(lang, settings, muted_style))
             .spacing(2),
         ]
         .spacing(10)
         .align_y(Alignment::Start),
     )
     .width(Length::Fill)
+    .style(move |theme| iced::widget::container::Style {
+        text_color: light_ink(theme).then_some(iced::Color::WHITE),
+        ..Default::default()
+    })
     .into()
 }
 
@@ -952,7 +976,11 @@ fn ready_dot(ready: bool) -> Element<'static, Message> {
 /// "n Patches selected", which lists each Patch and its version when
 /// hovered. Names come from this side's catalog when it has the
 /// package, and stay the package's id when it doesn't.
-fn side_card_mods<'a>(lang: &LanguageIdentifier, settings: &Settings) -> Option<Element<'a, Message>> {
+fn side_card_mods<'a>(
+    lang: &LanguageIdentifier,
+    settings: &Settings,
+    muted_style: impl Fn(&iced::Theme) -> iced::widget::text::Style + Copy + 'a,
+) -> Option<Element<'a, Message>> {
     use crate::library::mods::{self, Kind};
     let gi = settings.game_info.as_ref()?;
     let mut mod_label = t!(lang, "lobby-no-mod");
@@ -974,9 +1002,7 @@ fn side_card_mods<'a>(lang: &LanguageIdentifier, settings: &Settings) -> Option<
         1 => t!(lang, "play-patches-one-selected"),
         n => t!(lang, "play-patches-n-selected", count = n as i64),
     };
-    let patches_text = text(patches_label)
-        .size(TEXT_CAPTION)
-        .style(widgets::muted_text_style);
+    let patches_text = text(patches_label).size(TEXT_CAPTION).style(muted_style);
     let patches_el: Element<'a, Message> = if patches.is_empty() {
         patches_text.into()
     } else {
@@ -991,7 +1017,7 @@ fn side_card_mods<'a>(lang: &LanguageIdentifier, settings: &Settings) -> Option<
     Some(
         row![
             text(mod_label).size(TEXT_CAPTION),
-            text("·").size(TEXT_CAPTION).style(widgets::muted_text_style),
+            text("·").size(TEXT_CAPTION).style(muted_style),
             patches_el,
         ]
         .spacing(6)
