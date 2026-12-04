@@ -270,7 +270,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
 <canvas id="backdrop" aria-hidden="true"></canvas>`;
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
-    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
+    const open = `<a class="${isPlay ? "open play-action" : "open"}" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
     const heading = isList ? `<div class="match-list-heading"><h1>${RADIO_TOWER_ICON}${PUBLIC_LIST}</h1><button id="refresh-matches" class="copy-code" type="button" data-tip="Refresh the list" aria-label="Refresh the list">${REFRESH_ICON}</button></div>`
       : `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
     const notice = isPlay ? "" : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>\n`;

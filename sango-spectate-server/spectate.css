@@ -460,6 +460,8 @@ a.spectate-tab {
 .open {
   --open-top: color-mix(in srgb, var(--accent), black 20%);
   --open-bottom: color-mix(in srgb, var(--accent), white 20%);
+  --open-edge: color-mix(in srgb, var(--accent), white 35%);
+  --open-edge-width: 1.25px;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -468,7 +470,7 @@ a.spectate-tab {
   width: fit-content;
   padding: 7.5px 17.5px;
   background: linear-gradient(var(--open-top), var(--open-bottom));
-  box-shadow: inset 0 0 0 1.25px color-mix(in srgb, var(--accent), white 35%);
+  box-shadow: inset 0 0 0 var(--open-edge-width) var(--open-edge);
   border: 0;
   color: var(--ink);
   font-size: var(--body-size);
@@ -490,6 +492,36 @@ a.spectate-tab {
 .open:active {
   --open-top: color-mix(in srgb, var(--accent), black 28%);
   --open-bottom: color-mix(in srgb, var(--accent), black 20%);
+}
+
+/* Play::bottom_strip's Search action and ReadyPalette::Idle at 125%. */
+.open.play-action {
+  --play-dark: color-mix(in srgb, var(--accent), black 25%);
+  --play-light: color-mix(in srgb, var(--accent), white 30%);
+  --open-top: var(--play-dark);
+  --open-bottom: var(--play-light);
+  --open-edge: color-mix(in srgb, var(--accent), white 45%);
+  --open-edge-width: 2.5px;
+  height: 50px;
+  padding: 12.5px 27.5px;
+  gap: 10px;
+  font-size: 18.75px;
+}
+
+/* Align Noto Sans with Iced's text baseline inside the 50px Play control. */
+.play-action .open-label {
+  position: relative;
+  top: -1px;
+}
+
+.open.play-action:hover {
+  --open-top: color-mix(in srgb, var(--accent), white 5%);
+  --open-bottom: color-mix(in srgb, var(--play-light), white 18%);
+}
+
+.open.play-action:active {
+  --open-top: color-mix(in srgb, var(--play-dark), black 12%);
+  --open-bottom: var(--play-dark);
 }
 
 .open:has(:is(#open-plate, .open-plate):not([hidden])) {

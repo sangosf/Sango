@@ -325,45 +325,56 @@ if (codeInput) {
   forcedColors.addEventListener("change", paintCodePlate);
 }
 
-// Watch uses tinted_button in tango-ui/src/widgets.rs. Its gradient
-// quad draws the stops bottom-to-top and has no visible outer shadow.
+// Iced's gradient quad draws these stops bottom-to-top. The shader in
+// vendor/iced_wgpu/src/shader/quad/gradient.wgsl does not render a shadow.
 const white = [255, 255, 255];
 const black = [0, 0, 0];
-const openLight = mix(accent, white, 0.20);
-const openDark = mix(accent, black, 0.20);
-const openEdge = mix(accent, white, 0.35);
-const openStops = {
-  idle: [openDark, openLight],
-  hover: [accent, mix(openLight, white, 0.10)],
-  pressed: [mix(openDark, black, 0.10), openDark],
+// Spectate card Watch: tango-ui/src/widgets.rs::tinted_button.
+const watchLight = mix(accent, white, 0.20);
+const watchDark = mix(accent, black, 0.20);
+const watchPlate = {
+  idle: [watchDark, watchLight],
+  hover: [accent, mix(watchLight, white, 0.10)],
+  pressed: [mix(watchDark, black, 0.10), watchDark],
+  border: mix(accent, white, 0.35), edgeWidth: 1.25,
 };
-const watchPlates = new WeakMap();
-function paintWatchPlate(button) {
+// Play tab Search: tango/src/tabs/play/mod.rs::ready_button_style (Idle).
+const searchLight = mix(accent, white, 0.30);
+const searchDark = mix(accent, black, 0.25);
+const searchPlate = {
+  idle: [searchDark, searchLight],
+  hover: [mix(accent, white, 0.05), mix(searchLight, white, 0.18)],
+  pressed: [mix(searchDark, black, 0.12), searchDark],
+  border: mix(accent, white, 0.45), edgeWidth: 2.5,
+};
+const paintedButtons = new WeakMap();
+function paintOpenButton(button) {
   const plate = button.querySelector("canvas");
   if (button.hasAttribute("aria-disabled")) {
-    watchPlates.delete(button);
+    paintedButtons.delete(button);
     plate.hidden = true;
     return;
   }
   const state = button.matches(":active") ? "pressed" : button.matches(":hover") ? "hover" : "idle";
   const bounds = button.getBoundingClientRect();
   const key = `${state}/${bounds.width}/${bounds.height}/${window.devicePixelRatio}/${forcedColors.matches}`;
-  if (watchPlates.get(button) === key) return;
-  watchPlates.set(button, key);
-  const [top, bottom] = openStops[state];
-  paintControlPlate(plate, plate.getContext("2d"), bounds, { top, bottom, border: openEdge, edgeWidth: 1.25 });
+  if (paintedButtons.get(button) === key) return;
+  paintedButtons.set(button, key);
+  const style = button.classList.contains("play-action") ? searchPlate : watchPlate;
+  const [top, bottom] = style[state];
+  paintControlPlate(plate, plate.getContext("2d"), bounds, { top, bottom, border: style.border, edgeWidth: style.edgeWidth });
 }
 
 function paintOpenPlate() {
-  if (openButton) paintWatchPlate(openButton);
-  else for (const button of matchList.querySelectorAll(".open")) paintWatchPlate(button);
+  if (openButton) paintOpenButton(openButton);
+  else for (const button of matchList.querySelectorAll(".open")) paintOpenButton(button);
 }
 
 new ResizeObserver(paintOpenPlate).observe(openButton ?? matchList);
 for (const event of ["pointerover", "pointerout", "pointerdown", "keydown", "keyup", "focusout"]) {
   (openButton ?? matchList).addEventListener(event, (e) => {
-    const watch = e.target.closest(".open");
-    if (watch) requestAnimationFrame(() => paintWatchPlate(watch));
+    const button = e.target.closest(".open");
+    if (button) requestAnimationFrame(() => paintOpenButton(button));
   });
 }
 for (const event of ["pointerup", "pointercancel", "resize"]) window.addEventListener(event, () => requestAnimationFrame(paintOpenPlate));

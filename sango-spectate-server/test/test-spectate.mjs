@@ -639,6 +639,7 @@ async function webPages() {
   check(play.status === 200 && play.body.includes("<title>Match code</title>") && playBody.includes('id="match-heading-text">Match code</span>'), "the play page is titled Match code");
   check(!playBody.includes("Fight me in Sango") && !playBody.includes("Mega Man Star Force 3"), "the play page shows neither invite copy nor a game name");
   check(playBody.includes('class="top-bar"') && playBody.includes('id="backdrop"') && playBody.includes('id="code-plate"'), "the play page uses the shared Sango page styling");
+  check(playBody.includes('class="open play-action" id="open"') && !currentRow.card.includes("play-action"), "only the play link uses the desktop Search button style");
   check(playBody.includes('href="sango://play/brave-blue-wolf" data-auto-open') && playBody.includes(">Open Sango</span>"), "the play page opens sango://play/CODE");
   check(playBody.includes('readonly aria-label="Match code" value="brave-blue-wolf" data-code="brave-blue-wolf"') && playBody.includes('class="copy-code" type="button" data-tip="Copy code"'), "the play page displays and copies the normalized code");
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");
