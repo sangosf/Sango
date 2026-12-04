@@ -93,6 +93,7 @@ impl SinglePlayerSession {
             screen: screen.clone(),
             wake: wake.clone(),
             spare: Default::default(),
+            timing: std::sync::Mutex::new(SoloTiming::open()),
         };
 
         Ok((
@@ -246,6 +247,82 @@ pub struct Driver {
     /// The buffer the next frame is read into, swapped with the screen's
     /// (no per-tick allocation of a display renderer's big frame).
     spare: std::sync::Mutex<Vec<u8>>,
+    /// The timing log, while the diagnostics logs are on.
+    timing: std::sync::Mutex<Option<SoloTiming>>,
+}
+
+/// Single-player's timing log: one line a second of where the time went,
+/// written only while the diagnostics logs are on
+/// ([`crate::diag::log_dir`]). Times in milliseconds, average/max over
+/// the second: from one tick's start to the next, emulating the tick
+/// (the display renderer draws and reads back inside it), taking and
+/// publishing its picture; on the UI thread, reading the frame and
+/// preparing it on the GPU; then the picture's scale.
+struct SoloTiming {
+    out: std::io::BufWriter<std::fs::File>,
+    started: std::time::Instant,
+    second: std::time::Instant,
+    last: Option<std::time::Instant>,
+    ticks: u32,
+    /// Tick to tick, emulate, publish: summed and max.
+    parts: [(std::time::Duration, std::time::Duration); 3],
+}
+
+impl SoloTiming {
+    fn open() -> Option<Self> {
+        use std::io::Write as _;
+        let dir = crate::diag::log_dir()?;
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("single_timing_{}.log", std::process::id()));
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&path).ok()?);
+        log::info!("sango diag: single-player timing log {}", path.display());
+        let _ = writeln!(
+            out,
+            "# secs ticks | period emulate publish (avg/max ms) | ui: read prep_main prep_opp (avg/max ms, count) | scale"
+        );
+        let now = std::time::Instant::now();
+        Some(Self {
+            out,
+            started: now,
+            second: now,
+            last: None,
+            ticks: 0,
+            parts: Default::default(),
+        })
+    }
+
+    fn tick(&mut self, start: std::time::Instant, emulate: std::time::Duration, publish: std::time::Duration, scale: u32) {
+        use std::io::Write as _;
+        let period = self.last.map_or(std::time::Duration::ZERO, |l| start - l);
+        self.last = Some(start);
+        self.ticks += 1;
+        for (acc, d) in self.parts.iter_mut().zip([period, emulate, publish]) {
+            acc.0 += d;
+            acc.1 = acc.1.max(d);
+        }
+        if self.second.elapsed() < std::time::Duration::from_secs(1) {
+            return;
+        }
+        let n = self.ticks.max(1) as f64;
+        let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+        let mut line = format!("{:7.1} {:4} |", self.started.elapsed().as_secs_f64(), self.ticks);
+        for (sum, max) in self.parts {
+            line += &format!(" {:6.2}/{:6.2}", ms(sum) / n, ms(max));
+        }
+        line += " | ui:";
+        for w in &crate::diag::HOST_WORK {
+            let sum = w[0].swap(0, Ordering::Relaxed);
+            let count = w[1].swap(0, Ordering::Relaxed);
+            let max = w[2].swap(0, Ordering::Relaxed);
+            let avg = if count > 0 { sum as f64 / count as f64 / 1000.0 } else { 0.0 };
+            line += &format!(" {avg:6.2}/{:6.2} x{count:<4}", max as f64 / 1000.0);
+        }
+        let _ = writeln!(self.out, "{line} | {scale}x");
+        let _ = self.out.flush();
+        self.second = std::time::Instant::now();
+        self.ticks = 0;
+        self.parts = Default::default();
+    }
 }
 
 impl crate::Drive for Driver {
@@ -271,15 +348,22 @@ impl Driver {
             return false;
         }
         self.pacing.note_tick();
+        let start = std::time::Instant::now();
         if let Err(e) = self.console.tick(self.input.load()) {
             log::error!("single-player emulation failed: {e}");
             self.stop.store(true, Ordering::Relaxed);
             return false;
         }
+        let emulated = std::time::Instant::now();
         let mut spare = self.spare.lock().unwrap();
+        let mut shown = 0;
         if let Some((scale, frame)) = self.console.frame_scaled_shared(&mut spare) {
+            shown = scale;
             self.screen.put_shared(scale, frame, &mut spare);
             self.screen.push_main_engine(self.console.main_engine_upper());
+        }
+        if let Some(timing) = self.timing.lock().unwrap().as_mut() {
+            timing.tick(start, emulated - start, emulated.elapsed(), shown);
         }
         // Wake the host's frame subscription so the UI rebuilds the
         // texture for this frame. Notify coalesces — a slow UI doesn't
