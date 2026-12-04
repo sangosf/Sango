@@ -4,7 +4,10 @@
 //! emulation step (melonDS draws and reads back inside it) and the
 //! session's take of the frame (`frame_scaled_shared`).
 //!
-//! Usage: display_cost_probe <replay.sangoreplay>:<rom> [--from N] [--ticks N]
+//! Usage: display_cost_probe <replay.sangoreplay>:<rom> [--from N] [--ticks N] [--muted]
+//!
+//! `--muted` steps as a catch-up or a seek does (`step_muted`: frames as
+//! fast as they go, GPU work allowed to queue up).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,6 +31,7 @@ fn main() {
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let from: u32 = flag("--from").map(|v| v.parse().unwrap()).unwrap_or(1500);
     let ticks: u32 = flag("--ticks").map(|v| v.parse().unwrap()).unwrap_or(600);
+    let muted = args.iter().any(|a| a == "--muted");
     let replay = Arc::new(tango_replay::Replay::decode(&std::fs::read(replay_path).unwrap()[..]).unwrap());
     let games = [0u8, 1].map(|p| {
         let gi = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()).unwrap();
@@ -86,7 +90,11 @@ fn main() {
         let mut held = None;
         for _ in 0..ticks {
             let t = Instant::now();
-            pb.step_bare();
+            if muted {
+                pb.step_muted();
+            } else {
+                pb.step_bare();
+            }
             let t1 = Instant::now();
             let s = pb.frame_scaled_shared(0, &mut spare);
             let t2 = Instant::now();
