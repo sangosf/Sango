@@ -124,6 +124,11 @@ pub struct DisplayRenderer {
     pub hires_coordinates: bool,
     /// Classic renderer: "improved polygon splitting".
     pub better_polygons: bool,
+    /// The scale frames come out at, 1 to `scale`, when the window shows
+    /// the screens smaller than they are drawn: the GPU shrinks them
+    /// before they are copied out (the 3D is still drawn at `scale`).
+    /// 0 is `scale`.
+    pub output_scale: u8,
 }
 
 impl Default for DisplayRenderer {
@@ -133,6 +138,7 @@ impl Default for DisplayRenderer {
             scale: 1,
             hires_coordinates: true,
             better_polygons: false,
+            output_scale: 0,
         }
     }
 }
@@ -148,6 +154,7 @@ impl DisplayRenderer {
         kind | (self.scale.clamp(1, 16) as u32) << 2
             | (self.hires_coordinates as u32) << 7
             | (self.better_polygons as u32) << 8
+            | (self.output_scale.min(16) as u32) << 9
     }
 
     pub fn from_bits(bits: u32) -> Self {
@@ -160,6 +167,7 @@ impl DisplayRenderer {
             scale: ((bits >> 2) & 0x1f).clamp(1, 16) as u8,
             hires_coordinates: bits & (1 << 7) != 0,
             better_polygons: bits & (1 << 8) != 0,
+            output_scale: ((bits >> 9) & 0x1f).min(16) as u8,
         }
     }
 }

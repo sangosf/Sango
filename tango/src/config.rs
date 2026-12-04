@@ -391,6 +391,7 @@ impl DsRendering {
             scale: self.scale.clamp(1, 16),
             hires_coordinates: self.hires_coordinates,
             better_polygons: self.better_polygons,
+            output_scale: 0,
         }
     }
 }

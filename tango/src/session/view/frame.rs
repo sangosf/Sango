@@ -151,6 +151,14 @@ pub(crate) fn needed_scale(state: &State) -> Option<u8> {
     if !replay || state.pip_frame.is_none() {
         return None;
     }
+    shown_scale(state)
+}
+
+/// The scale the screens are drawn at on screen, the biggest of them,
+/// rounded up: what a display renderer's frames are read back at (the
+/// GPU shrinks a bigger picture first, so only what is shown is copied
+/// out). `None` before anything is drawn.
+pub(crate) fn shown_scale(state: &State) -> Option<u8> {
     let most = state
         .ds_published
         .iter()
@@ -295,6 +303,10 @@ pub(super) fn framebuffer_view<'a>(
             if let Some(needed) = needed_scale(state) {
                 renderer.scale = renderer.scale.min(needed);
             }
+            // Read back no bigger than shown: the 3D is still drawn at
+            // the resolution picked, as melonDS draws its big picture
+            // into a smaller window.
+            renderer.output_scale = shown_scale(state).unwrap_or(0);
             active.set_display_renderer(renderer);
         }
     }

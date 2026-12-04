@@ -509,7 +509,7 @@ impl tango_match::Side for DsSide<'_> {
     /// stays the console's own.
     fn set_display_renderer(&mut self, renderer: tango_match::DisplayRenderer) -> bool {
         use tango_match::DisplayRendererKind as K;
-        self.0.console().set_display_renderer(melonds::DisplayRenderer {
+        let ok = self.0.console().set_display_renderer(melonds::DisplayRenderer {
             kind: match renderer.kind {
                 K::Native => melonds::DisplayRendererKind::Software,
                 K::OpenGl => melonds::DisplayRendererKind::OpenGl,
@@ -518,7 +518,10 @@ impl tango_match::Side for DsSide<'_> {
             scale: renderer.scale,
             hires_coordinates: renderer.hires_coordinates,
             better_polygons: renderer.better_polygons,
-        })
+        });
+        // Read back at the size shown (melonDS skips settings it has).
+        self.0.console().set_display_output_scale(renderer.output_scale);
+        ok
     }
 
     /// The display renderer's frame when it has one (both screens side

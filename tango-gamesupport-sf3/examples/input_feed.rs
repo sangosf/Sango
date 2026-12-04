@@ -109,6 +109,7 @@ fn run(
             scale: 4,
             hires_coordinates: true,
             better_polygons: false,
+            output_scale: 0,
         });
         println!("  display renderer on console 0: {ok}");
     }
