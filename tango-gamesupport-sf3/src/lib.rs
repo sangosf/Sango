@@ -19,9 +19,28 @@ pub mod spectator;
 
 use tango_gamesupport::{Family, Game, Region};
 
-/// The project owner's Red Joker "New save" template, shared by US and JP.
+/// The project owner's Red Joker "New save" templates, shared by US and
+/// JP: the clean 100% save (the default), then his sample builds.
 static RED_JOKER_T: tango_gamesupport::SaveTemplates = std::sync::LazyLock::new(|| {
-    vec![("", parse_save_red_joker(include_bytes!("saves/red_joker.sav")).unwrap())]
+    vec![
+        ("", parse_save_red_joker(include_bytes!("saves/red_joker.sav")).unwrap()),
+        (
+            "Gemini Whistle 5x BushidoX [f-00.xyz]",
+            parse_save_red_joker(include_bytes!("saves/red_joker_gemini.sav")).unwrap(),
+        ),
+        (
+            "Rogue Atomic Blazers Grassburn [f-00.xyz]",
+            parse_save_red_joker(include_bytes!("saves/red_joker_rogue.sav")).unwrap(),
+        ),
+        (
+            "Taurus CardRevive Panel Bug Dreadlock [f-00.xyz]",
+            parse_save_red_joker(include_bytes!("saves/red_joker_taurus.sav")).unwrap(),
+        ),
+        (
+            "Virgo Panel Format Bushido [f-00.xyz]",
+            parse_save_red_joker(include_bytes!("saves/red_joker_virgo.sav")).unwrap(),
+        ),
+    ]
 });
 
 /// The project owner's Black Ace "New save" template, shared by US and JP.

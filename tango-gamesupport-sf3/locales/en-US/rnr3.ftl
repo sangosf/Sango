@@ -4,6 +4,7 @@ variant-0 = Ryuusei no Rockman 3: Red Joker
 variant-0-short = Red Joker
 variant-1 = Ryuusei no Rockman 3: Black Ace
 variant-1-short = Black Ace
+save-megaman = Clean 100% Save
 match-type-0-0 = 1 Match Practice
 match-type-0-1 = 3 Match Practice
 match-type-1-0 = 1 Match Battle

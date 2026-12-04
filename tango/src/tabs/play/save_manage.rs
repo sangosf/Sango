@@ -300,11 +300,17 @@ impl State {
                 // there's exactly one option; otherwise force an explicit
                 // pick (Confirm stays disabled until they do).
                 let options = creation_template_options(&config.language, loadout, scanners);
-                let (game, template) = if options.len() == 1 {
-                    let (game, raw) = options[0].value.clone();
-                    (Some(game), Some(raw))
-                } else {
-                    (None, None)
+                // The default template when there is one, else the only one.
+                let preselected = options
+                    .iter()
+                    .find(|o| o.choice.value.1.is_empty())
+                    .or((options.len() == 1).then(|| &options[0]));
+                let (game, template) = match preselected {
+                    Some(o) => {
+                        let (game, raw) = o.choice.value.clone();
+                        (Some(game), Some(raw))
+                    }
+                    None => (None, None),
                 };
                 let storage = crate::library::storage();
                 let draft = match game {
@@ -632,7 +638,10 @@ impl State {
                 // user picks color + template in one go.
                 let options = creation_template_options(lang, loadout, scanners);
                 let selected = match (game, template) {
-                    (Some(g), Some(t)) => options.iter().find(|o| o.value.0 == *g && &o.value.1 == t).cloned(),
+                    (Some(g), Some(t)) => options
+                        .iter()
+                        .find(|o| o.choice.value.0 == *g && &o.choice.value.1 == t)
+                        .map(|o| (o.icon.clone(), o.choice.label.clone())),
                     _ => None,
                 };
                 let can_confirm = game.is_some() && template.is_some() && !draft.trim().is_empty();
@@ -653,13 +662,31 @@ impl State {
                         widgets::neutral,
                     )
                 };
-                row![
-                    widgets::picker(options, selected, |o: widgets::Choice<(rom::GameRef, String)>| {
-                        Message::SaveNewTemplateSelected(o.value.0, o.value.1)
+                // Each template leads with the card the save picker would
+                // show for it, and the picker takes two fifths of the row
+                // so the sample saves' longer names fit.
+                let lines = options
+                    .into_iter()
+                    .map(|o| {
+                        let (g, raw) = o.choice.value;
+                        widgets::IconLine {
+                            icon: o.icon,
+                            label: o.choice.label,
+                            on_select: Some(Message::SaveNewTemplateSelected(g, raw)),
+                        }
                     })
-                    .placeholder(t!(lang, "save-template-pick"))
-                    .width(Length::Fixed(180.0)),
-                    save_name_input(lang, draft, Message::SaveNewDraftChanged, Message::SaveNewConfirm),
+                    .collect();
+                let picker = widgets::icon_pick_list(
+                    lines,
+                    selected,
+                    t!(lang, "save-template-pick"),
+                    loadout_strip::save_file_icon_size(),
+                    STANDARD_PADDING,
+                );
+                row![
+                    container(picker).width(Length::FillPortion(2)),
+                    container(save_name_input(lang, draft, Message::SaveNewDraftChanged, Message::SaveNewConfirm))
+                        .width(Length::FillPortion(3)),
                     save_action_cancel_button(lang),
                     confirm_btn,
                 ]
@@ -804,19 +831,29 @@ fn creation_games(loadout: &Selection, scanners: &Catalog) -> Vec<rom::GameRef> 
     if owned && supported { vec![game] } else { Vec::new() }
 }
 
+/// One new-save template: its pick and the picture the save picker
+/// would lead with for it.
+struct TemplateOption {
+    choice: widgets::Choice<(rom::GameRef, String)>,
+    icon: Option<iced::widget::image::Handle>,
+}
+
 /// Picker entries for the new-save dialog: the picked version's
 /// templates, patch-provided templates first.
 fn creation_template_options(
     lang: &unic_langid::LanguageIdentifier,
     loadout: &Selection,
     scanners: &Catalog,
-) -> Vec<widgets::Choice<(rom::GameRef, String)>> {
+) -> Vec<TemplateOption> {
     let games = creation_games(loadout, scanners);
     let patches = scanners.patches.read();
     let mut out = Vec::new();
     for g in games {
-        for (name, _) in save::templates(g, &patches, loadout.patch()) {
-            out.push(save_template_choice(lang, g, &name));
+        for (name, template) in save::templates(g, &patches, loadout.patch()) {
+            out.push(TemplateOption {
+                choice: save_template_choice(lang, g, &name),
+                icon: loadout_strip::save_data_icon(template.as_ref()),
+            });
         }
     }
     out

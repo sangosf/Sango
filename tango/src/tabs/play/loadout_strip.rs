@@ -678,6 +678,13 @@ pub(super) fn save_file_icon(
     save_icon(id, factor)
 }
 
+/// The picture a save that isn't a file (a new-save template) leads
+/// with, as the save picker would draw it for its selected file.
+pub(super) fn save_data_icon(save: &dyn tango_gamesupport::SaveData) -> Option<iced::widget::image::Handle> {
+    let (_, factor) = save_icon_size();
+    save_icon(save.picker_icon_id(save.selected_file())?, factor)
+}
+
 /// The size [`save_file_icon`]'s pictures are drawn at.
 pub(super) fn save_file_icon_size() -> iced::Size {
     save_icon_size().0
