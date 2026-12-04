@@ -21,6 +21,7 @@
   --button-corners: 12.5px 3.125px;
   --control-height: 44px;
   /* Shared desktop metrics at 125%. Game art has its own pixel scale. */
+  --bar-control-height: 50px;
   --body-size: 16.25px;
   --caption-size: 13.75px;
   --game-pixel: 1px;
@@ -502,7 +503,7 @@ a.spectate-tab {
   --open-bottom: var(--play-light);
   --open-edge: color-mix(in srgb, var(--accent), white 45%);
   --open-edge-width: 2.5px;
-  height: 50px;
+  height: var(--bar-control-height);
   padding: 12.5px 27.5px;
   gap: 10px;
   font-size: 18.75px;
@@ -577,7 +578,7 @@ a.spectate-tab {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 50px;
+  height: var(--bar-control-height);
   /* Match the Iced text baseline at 125% with the same outer field size. */
   padding: 0 20px 2px;
   position: relative;
@@ -634,6 +635,11 @@ a.spectate-tab {
   width: 51px;
   min-height: 36.125px;
   font-size: var(--body-size);
+}
+
+.matchup:has(> .play-action) > .copy-code {
+  height: var(--bar-control-height);
+  font-size: 18.75px;
 }
 
 .matchup:has(.players) .copy-code {
