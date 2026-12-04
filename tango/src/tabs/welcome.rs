@@ -83,13 +83,50 @@ impl State {
     }
 }
 
-#[derive(Default)]
+/// What the ROM scan found of one SF3 release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RomState {
+    #[default]
+    Missing,
+    /// Only copies that aren't clean (a patched or bad dump).
+    Modified,
+    Clean,
+}
+
+/// One SF3 release on the checklist: its state, and the names of the
+/// copies found that aren't clean (also when a clean one is there).
+#[derive(Debug, Clone, Default)]
+pub struct ReleaseCheck {
+    pub state: RomState,
+    pub modified: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct RomChecklist {
-    pub black_ace: bool,
-    pub red_joker: bool,
+    /// `[region][version]`: region 0 US, 1 Japan, version
+    /// 0 Black Ace, 1 Red Joker.
+    pub sf3: [[ReleaseCheck; 2]; 2],
     pub sf1: bool,
     pub sf2: bool,
+    /// A clean Black Ace and Red Joker of one region.
     pub ready: bool,
+}
+
+impl RomChecklist {
+    /// The regions a release of must be fixed to go on: none once a
+    /// region has both, else those with a clean copy already (both when
+    /// neither has one).
+    fn required_regions(&self) -> [bool; 2] {
+        if self.ready {
+            return [false, false];
+        }
+        let started = self.sf3.clone().map(|r| r.iter().any(|c| c.state == RomState::Clean));
+        if started.iter().any(|&s| s) {
+            started
+        } else {
+            [true, true]
+        }
+    }
 }
 
 /// How many saves of each SF3 version (US or JP) the save scan found.
@@ -97,6 +134,11 @@ pub struct RomChecklist {
 pub struct SaveCounts {
     pub black_ace: usize,
     pub red_joker: usize,
+}
+
+/// The theme's danger color, for a ROM needed to go on.
+fn danger_text_style(theme: &iced::Theme) -> iced::widget::text::Style {
+    widgets::danger_text_style(theme)
 }
 
 /// The theme's warning color, for a missing game and the note under the
@@ -208,65 +250,124 @@ pub fn view<'a>(
         .spacing(8),
     ]
     .spacing(6);
-    let rom_row = |found: bool, name: String, note: String| {
-        let icon = if found {
-            Icon::Check.widget().size(14.0).style(widgets::success_text_style)
-        } else {
-            Icon::TriangleAlert.widget().size(14.0).style(warning_text_style)
-        };
+    type Style = fn(&iced::Theme) -> iced::widget::text::Style;
+    let rom_row = |icon: Icon, style: Style, name: String, note: String, note_style: Style| {
         row![
-            icon,
+            icon.widget().size(14.0).style(style),
             text(name).size(TEXT_CAPTION),
-            text(note)
-                .size(TEXT_CAPTION)
-                .style(if found {
-                    widgets::muted_text_style as fn(&iced::Theme) -> iced::widget::text::Style
-                } else {
-                    warning_text_style
-                }),
+            text(note).size(TEXT_CAPTION).style(note_style),
         ]
         .spacing(8)
         .align_y(Alignment::Center)
     };
-    let sf3_note = |found: bool, other_found: bool| {
-        if !found && other_found {
-            t!(lang, "welcome-rom-required-art")
+    // Each region on a line of its own, its Black Ace and Red Joker under
+    // it. What keeps setup from going on is red; a modified copy Sango
+    // won't use otherwise is yellow.
+    let required = roms.required_regions();
+    let mut sf3_list = column![].spacing(4).padding([4, 0]);
+    for (region, checks) in roms.sf3.iter().enumerate() {
+        sf3_list = sf3_list.push(
+            text(if region == 0 { t!(lang, "welcome-rom-sf3-us") } else { t!(lang, "welcome-rom-sf3-jp") }).size(TEXT_BODY),
+        );
+        let mut releases = column![].spacing(4).padding(iced::Padding { left: 22.0, ..Default::default() });
+        for (version, check) in checks.iter().enumerate() {
+            let name = if version == 0 {
+                t!(lang, "welcome-rom-black-ace")
+            } else {
+                t!(lang, "welcome-rom-red-joker")
+            };
+            let files = check.modified.join(", ");
+            let alert: Style = if required[region] { danger_text_style } else { warning_text_style };
+            releases = releases.push(match check.state {
+                RomState::Clean => rom_row(
+                    Icon::Check,
+                    widgets::success_text_style,
+                    name,
+                    t!(lang, "welcome-rom-clean"),
+                    widgets::muted_text_style,
+                ),
+                RomState::Modified => rom_row(
+                    Icon::TriangleAlert,
+                    alert,
+                    name,
+                    t!(lang, "welcome-rom-modified", file = files.clone()),
+                    alert,
+                ),
+                RomState::Missing if required[region] => rom_row(
+                    Icon::CircleX,
+                    danger_text_style,
+                    name,
+                    t!(lang, "welcome-rom-missing-required"),
+                    danger_text_style,
+                ),
+                RomState::Missing => rom_row(
+                    Icon::Minus,
+                    widgets::muted_text_style,
+                    name,
+                    t!(lang, "welcome-rom-missing-optional"),
+                    widgets::muted_text_style,
+                ),
+            });
+            // A modified copy beside the clean one: not used, but said.
+            if check.state == RomState::Clean && !check.modified.is_empty() {
+                releases = releases.push(
+                    row![
+                        Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
+                        text(t!(lang, "welcome-rom-modified-ignored", file = files))
+                            .size(TEXT_CAPTION)
+                            .style(warning_text_style),
+                    ]
+                    .spacing(8)
+                    .align_y(Alignment::Center),
+                );
+            }
+        }
+        sf3_list = sf3_list.push(releases);
+    }
+    let art = |found: bool, name: String| {
+        if found {
+            rom_row(
+                Icon::Check,
+                widgets::success_text_style,
+                name,
+                t!(lang, "welcome-rom-required-art"),
+                widgets::muted_text_style,
+            )
         } else {
-            t!(lang, "welcome-rom-required")
+            rom_row(
+                Icon::TriangleAlert,
+                warning_text_style,
+                name,
+                t!(lang, "welcome-rom-required-art"),
+                warning_text_style,
+            )
         }
     };
-    roms_block = roms_block.push(
-        column![
-            rom_row(
-                roms.black_ace,
-                t!(lang, "welcome-rom-sf3-black-ace"),
-                sf3_note(roms.black_ace, roms.red_joker),
-            ),
-            rom_row(
-                roms.red_joker,
-                t!(lang, "welcome-rom-sf3-red-joker"),
-                sf3_note(roms.red_joker, roms.black_ace),
-            ),
-            rom_row(roms.sf1, t!(lang, "welcome-rom-sf1"), t!(lang, "welcome-rom-required-art")),
-            rom_row(roms.sf2, t!(lang, "welcome-rom-sf2"), t!(lang, "welcome-rom-required-art")),
-        ]
-        .spacing(4)
-        .padding([4, 0]),
+    roms_block = roms_block.push(sf3_list).push(
+        column![art(roms.sf1, t!(lang, "welcome-rom-sf1")), art(roms.sf2, t!(lang, "welcome-rom-sf2"))].spacing(4),
     );
-    if !(roms.black_ace && roms.red_joker && roms.sf1 && roms.sf2) {
+    if !(roms.sf1 && roms.sf2) {
         roms_block = roms_block.push(
             text(t!(lang, "welcome-roms-art-missing"))
                 .size(TEXT_CAPTION)
                 .style(warning_text_style),
         );
     }
-    if !(roms.black_ace || roms.red_joker) {
-        roms_block = roms_block.push(
-            text(t!(lang, "welcome-roms-needed"))
-                .size(TEXT_CAPTION)
-                .style(widgets::muted_text_style),
-        );
-    }
+    roms_block = roms_block.push(if roms.ready {
+        row![
+            Icon::Check.widget().size(14.0).style(widgets::success_text_style),
+            text(t!(lang, "welcome-roms-ready")).size(TEXT_CAPTION).style(widgets::success_text_style),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+    } else {
+        row![
+            Icon::CircleX.widget().size(14.0).style(danger_text_style),
+            text(t!(lang, "welcome-roms-pair-needed")).size(TEXT_CAPTION).style(danger_text_style),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+    });
 
     // Saves: optional to continue, but a game needs a save to play
     // (Sango can't make a new SF3 save).

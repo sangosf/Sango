@@ -39,15 +39,26 @@ impl App {
             let roms_path = self.config.roms_path();
             let ready = self.sf3_roms_ready();
             let roms = {
-                let roms = self.scanners.roms.read();
-                let has = |variant| {
-                    roms.keys()
-                        .any(|game| matches!(game.family.id, "sf3" | "rnr3") && game.variant == variant)
+                use crate::library::rom::SF3_REGION_PAIRS;
+                use tabs::welcome::{ReleaseCheck, RomState};
+                let checklist = self.scanners.roms.read().sf3_checklist(&roms_path);
+                let check = |i: usize| {
+                    let modified: Vec<String> = checklist.rejected[i]
+                        .iter()
+                        .map(|r| r.path.file_name().unwrap_or(r.path.as_os_str()).to_string_lossy().into_owned())
+                        .collect();
+                    let state = if checklist.verified[i] {
+                        RomState::Clean
+                    } else if !modified.is_empty() {
+                        RomState::Modified
+                    } else {
+                        RomState::Missing
+                    };
+                    ReleaseCheck { state, modified }
                 };
                 let [sf1, sf2] = crate::library::rom::older_star_force_found();
                 tabs::welcome::RomChecklist {
-                    black_ace: has(1),
-                    red_joker: has(0),
+                    sf3: SF3_REGION_PAIRS.map(|pair| pair.map(check)),
                     sf1,
                     sf2,
                     ready,
