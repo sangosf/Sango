@@ -142,13 +142,17 @@ pub(crate) fn live_opponent_view(
 ///
 /// Only a replay or a live match's viewer showing both consoles at once
 /// (the opponent view, stacked or inset) is held to it: everywhere else
-/// the internal resolution is the one picked. `None` there too.
-pub(crate) fn needed_scale(state: &State) -> Option<u8> {
+/// the internal resolution is the one picked. `None` there too. Told by
+/// the opponent view setting, not by an opponent picture being up: a
+/// joining live viewer has none until it is caught up, and a cap that
+/// came only then changed the 3D resolution (a shader rebuild and a
+/// stall) right as the match was shown.
+pub(crate) fn needed_scale(state: &State, opponent_view: crate::config::OpponentView) -> Option<u8> {
     let replay = state
         .active
         .as_deref()
         .is_some_and(|s| s.downcast_ref::<crate::session::replay::ReplaySession>().is_some());
-    if !replay || state.pip_frame.is_none() {
+    if !replay || opponent_view == crate::config::OpponentView::Off {
         return None;
     }
     shown_scale(state)
@@ -300,7 +304,7 @@ pub(super) fn framebuffer_view<'a>(
             // match's viewer showing both consoles, its resolution no
             // higher than the screens are drawn at (see `needed_scale`).
             let mut renderer = ctx.ds_renderer;
-            if let Some(needed) = needed_scale(state) {
+            if let Some(needed) = needed_scale(state, ctx.opponent_view) {
                 renderer.scale = renderer.scale.min(needed);
             }
             // Read back no bigger than shown: the 3D is still drawn at
