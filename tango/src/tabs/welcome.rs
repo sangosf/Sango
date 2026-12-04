@@ -139,10 +139,11 @@ pub fn view<'a>(
         Message::LanguageSelected(c.id)
     });
 
-    // Step header: status glyph (check once done, refresh while
-    // pending) + title. `label` is pre-resolved (t! at the call site).
-    let step_header = |done: bool, label: String| {
-        let icon = if done { Icon::Check } else { Icon::RefreshCw };
+    // Step header: status glyph (check once done, the page's own icon
+    // while pending) + title. `label` is pre-resolved (t! at the call
+    // site).
+    let step_header = |done: bool, pending: Icon, label: String| {
+        let icon = if done { Icon::Check } else { pending };
         row![icon.widget().size(16.0), text(label).size(TEXT_TITLE)]
             .spacing(8)
             .align_y(Alignment::Center)
@@ -159,7 +160,12 @@ pub fn view<'a>(
         .find(|c| (c.value - ui_scale).abs() < f32::EPSILON)
         .cloned();
     let intro_block = column![
-        text(t!(lang, "welcome-step-intro")).size(TEXT_TITLE),
+        row![
+            Icon::CircleQuestionMark.widget().size(16.0),
+            text(t!(lang, "welcome-step-intro")).size(TEXT_TITLE)
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
         text(t!(lang, "welcome-intro-description")).size(TEXT_BODY),
         text(t!(lang, "welcome-intro-display")).size(TEXT_BODY),
         // The "UI scale" label in body text, not `labeled`'s small gray
@@ -176,7 +182,7 @@ pub fn view<'a>(
 
     // ROMs.
     let mut roms_block = column![
-        step_header(roms.ready, t!(lang, "welcome-step-roms")),
+        step_header(roms.ready, Icon::FolderInput, t!(lang, "welcome-step-roms")),
         text(t!(lang, "welcome-step-roms-description"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),
@@ -266,7 +272,7 @@ pub fn view<'a>(
     // (Sango can't make a new SF3 save).
     let has_saves = saves.black_ace + saves.red_joker > 0;
     let saves_block = column![
-        step_header(has_saves, t!(lang, "welcome-step-saves")),
+        step_header(has_saves, Icon::FilePlusCorner, t!(lang, "welcome-step-saves")),
         text(t!(lang, "welcome-step-saves-description"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),
@@ -314,6 +320,7 @@ pub fn view<'a>(
     let nickname_block = column![
         step_header(
             !state.nickname_draft.trim().is_empty(),
+            Icon::RefreshCw,
             t!(lang, "welcome-step-nickname")
         ),
         text(t!(lang, "welcome-step-nickname-description"))
