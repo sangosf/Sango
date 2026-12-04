@@ -115,6 +115,12 @@ pub mod diag {
     /// µs, count and max, reset by each line of the log.
     pub static HOST_WORK: [[AtomicU64; 3]; 3] = [const { [const { AtomicU64::new(0) }; 3] }; 3];
 
+    /// Window presents, per part: 0 = waiting for the surface texture,
+    /// 1 = drawing and submitting, 2 = `present`. Summed µs, count and
+    /// max, reset by each line of a timing log.
+    pub static PRESENT_WORK: [[AtomicU64; 3]; 3] = [const { [const { AtomicU64::new(0) }; 3] }; 3];
+    static PRESENT_STAGE_US: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
     /// Host side: note `us` of work of `kind` (see [`HOST_WORK`]).
     pub fn note_host(kind: usize, us: u64) {
         let Some(w) = HOST_WORK.get(kind) else { return };
@@ -147,7 +153,29 @@ pub mod diag {
     /// was drawn are kept for the timing log.
     pub fn note_present(stage: u8) {
         let now = now_us();
+        // Each part's time, for the timing logs: begin -> acquired ->
+        // submitted -> presented.
+        let part = |i: usize, since: u64| {
+            let w = &PRESENT_WORK[i];
+            let us = now.saturating_sub(since);
+            w[0].fetch_add(us, Ordering::Relaxed);
+            w[1].fetch_add(1, Ordering::Relaxed);
+            w[2].fetch_max(us, Ordering::Relaxed);
+        };
         match stage {
+            3 => PRESENT_STAGE_US[0].store(now, Ordering::Relaxed),
+            0 => {
+                part(0, PRESENT_STAGE_US[0].load(Ordering::Relaxed));
+                PRESENT_STAGE_US[1].store(now, Ordering::Relaxed);
+            }
+            1 => {
+                part(1, PRESENT_STAGE_US[1].load(Ordering::Relaxed));
+                PRESENT_STAGE_US[2].store(now, Ordering::Relaxed);
+            }
+            _ => part(2, PRESENT_STAGE_US[2].load(Ordering::Relaxed)),
+        }
+        match stage {
+            3 => {}
             0 | 1 => PRESENT_CURRENT[stage as usize].store(now, Ordering::Relaxed),
             _ => {
                 let frame = FRAME_DRAWN.load(Ordering::Relaxed);

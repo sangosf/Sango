@@ -38,6 +38,8 @@ pub mod present_hook {
     pub const SUBMITTED: u8 = 1;
     /// `frame.present()` returned.
     pub const PRESENTED: u8 = 2;
+    /// About to ask for the surface texture (`get_current_texture`).
+    pub const BEGIN: u8 = 3;
 
     /// Called with one of the stages above.
     pub static HOOK: OnceLock<fn(u8)> = OnceLock::new();

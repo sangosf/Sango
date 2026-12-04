@@ -222,6 +222,7 @@ pub fn present(
     background_color: Color,
     on_pre_present: impl FnOnce(),
 ) -> Result<(), compositor::SurfaceError> {
+    crate::present_hook::note(crate::present_hook::BEGIN);
     let acquired = surface.get_current_texture();
     crate::present_hook::note(crate::present_hook::ACQUIRED);
     match acquired {

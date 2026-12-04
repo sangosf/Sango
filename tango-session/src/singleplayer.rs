@@ -257,7 +257,9 @@ pub struct Driver {
 /// the second: from one tick's start to the next, emulating the tick
 /// (the display renderer draws and reads back inside it), taking and
 /// publishing its picture; on the UI thread, reading the frame and
-/// preparing it on the GPU; then the picture's scale.
+/// preparing it on the GPU; the window's presents (waiting for the
+/// surface texture, drawing and submitting, presenting); then the
+/// picture's scale.
 struct SoloTiming {
     out: std::io::BufWriter<std::fs::File>,
     started: std::time::Instant,
@@ -278,7 +280,7 @@ impl SoloTiming {
         log::info!("sango diag: single-player timing log {}", path.display());
         let _ = writeln!(
             out,
-            "# secs ticks | period emulate publish (avg/max ms) | ui: read prep_main prep_opp (avg/max ms, count) | scale"
+            "# secs ticks | period emulate publish (avg/max ms) | ui: read prep_main prep_opp (avg/max ms, count) | present: acquire draw present (avg/max ms, count) | scale"
         );
         let now = std::time::Instant::now();
         Some(Self {
@@ -311,6 +313,14 @@ impl SoloTiming {
         }
         line += " | ui:";
         for w in &crate::diag::HOST_WORK {
+            let sum = w[0].swap(0, Ordering::Relaxed);
+            let count = w[1].swap(0, Ordering::Relaxed);
+            let max = w[2].swap(0, Ordering::Relaxed);
+            let avg = if count > 0 { sum as f64 / count as f64 / 1000.0 } else { 0.0 };
+            line += &format!(" {avg:6.2}/{:6.2} x{count:<4}", max as f64 / 1000.0);
+        }
+        line += " | present:";
+        for w in &crate::diag::PRESENT_WORK {
             let sum = w[0].swap(0, Ordering::Relaxed);
             let count = w[1].swap(0, Ordering::Relaxed);
             let max = w[2].swap(0, Ordering::Relaxed);
