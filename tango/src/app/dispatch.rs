@@ -314,6 +314,7 @@ impl App {
                 self.finish_pvp_handoff(ticket, result)
             }
             Message::Rescanned(followup, succeeded) => self.finish_rescan(followup, succeeded),
+            Message::AutoScanned(succeeded) => self.finish_auto_scan(succeeded),
             Message::RomCheckFinished(root, ready) => self.finish_rom_check(root, ready),
         }
     }
@@ -350,7 +351,7 @@ fn allowed_in_setup(message: &Message) -> bool {
     matches!(
         message,
         Message::NoOp | Message::AnimTick | Message::Welcome(_) | Message::Rescanned(..)
-            | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
+            | Message::AutoScanned(..) | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
     )
 }

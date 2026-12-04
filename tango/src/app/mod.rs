@@ -111,6 +111,10 @@ pub struct App {
     /// (e.g. the patch autoupdater fires its own rescan separately
     /// from an automatic one).
     rescans_in_flight: u32,
+    /// The welcome screen's automatic folder look is running (see
+    /// [`Self::auto_scan`]). Kept apart from `rescans_in_flight` so it
+    /// never grays out Next or Rescan.
+    auto_scan_in_flight: bool,
     /// State of the initial library read for the current data folder,
     /// or of a check that failed to produce a fresh ROM result.
     library_scan: LibraryScan,
@@ -325,6 +329,7 @@ impl App {
             replay_controller: replay_controller::Controller::default(),
             updater,
             rescans_in_flight: 0,
+            auto_scan_in_flight: false,
             library_scan: LibraryScan::Pending,
             replays_scanned: false,
             // Start at rest (no launch animation) — progress 1.0
@@ -468,6 +473,13 @@ impl App {
         let input_pane_on_screen = !self.session.is_active()
             && self.tab == Tab::Settings
             && self.settings.active_tab == tabs::settings::SettingsTab::Input;
+        // The welcome screen's ROMs page looks at its folder by itself.
+        if self.shows_welcome() && self.auto_scan_page() {
+            subs.push(
+                iced::time::every(std::time::Duration::from_secs(2))
+                    .map(|_| Message::Welcome(tabs::welcome::Message::AutoScan)),
+            );
+        }
         if anim::any_active() || waiting_pulse_on_screen || input_pane_on_screen {
             subs.push(iced::window::frames().map(|_| Message::AnimTick));
         }

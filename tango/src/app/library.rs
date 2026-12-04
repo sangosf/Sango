@@ -170,6 +170,54 @@ impl App {
         )
     }
 
+    /// Whether the welcome page on screen scans its folder by itself.
+    pub(super) fn auto_scan_page(&self) -> bool {
+        use crate::tabs::welcome::Page;
+        let page = self
+            .welcome
+            .visible_page(self.sf3_roms_ready(), !self.config.shows_first_launch());
+        matches!(page, Page::Roms)
+    }
+
+    /// The welcome screen's automatic look at the ROMs folder: list it
+    /// and reread only when files were added, removed or changed (the
+    /// listing gate), so an unchanged folder costs a directory walk.
+    /// No mod list fetch and no forced reread, unlike Rescan. Skipped
+    /// while Rescan or a ROM check runs.
+    pub(super) fn auto_scan(&mut self) -> iced::Task<Message> {
+        if self.auto_scan_in_flight || self.is_rescanning() || !self.rom_actions.is_empty() {
+            return iced::Task::none();
+        }
+        self.auto_scan_in_flight = true;
+        let scanners = self.scanners.clone();
+        let roots = rom::scan_roots(&self.config.roms_path());
+        iced::Task::perform(
+            async move {
+                let storage = crate::library::storage();
+                let roms = storage.list(&roots).await;
+                tokio::task::spawn_blocking(move || scanners.rescan_roms(storage, &roms, false))
+                    .await
+                    .inspect_err(|e| log::error!("welcome auto scan failed: {e}"))
+                    .is_ok()
+            },
+            Message::AutoScanned,
+        )
+    }
+
+    pub(super) fn finish_auto_scan(&mut self, succeeded: bool) -> iced::Task<Message> {
+        self.auto_scan_in_flight = false;
+        if !succeeded {
+            return iced::Task::none();
+        }
+        // ROMs put back while the main screen waited on them: it comes
+        // back as after a Rescan.
+        if self.main_ready() {
+            self.library_scan = LibraryScan::Complete;
+            return self.resume_after_setup();
+        }
+        iced::Task::none()
+    }
+
     /// Whether any rescan worker spawned by [`Self::rescan_off_thread`] is
     /// still in flight. Gates the automatic rescan triggers and the
     /// welcome screen's rescan button.
