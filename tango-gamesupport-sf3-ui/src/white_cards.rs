@@ -218,6 +218,18 @@ pub(crate) fn art_grid_spaced<'a>(loaded: &'a OpenSave, cards: [u16; 4], gap: u3
 /// `fallback`, the cards are the Roulette's fallback for the empty set,
 /// said under the names.
 fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4], fallback: bool) -> Element<'a, Action> {
+    set_cells_with_issue(lang, loaded, cards, fallback, None)
+}
+
+/// [`set_cells`], the names with `issue` as their tooltip. The card art
+/// keeps its own flyouts, so the issue never covers one.
+fn set_cells_with_issue<'a>(
+    lang: &LanguageIdentifier,
+    loaded: &'a OpenSave,
+    cards: [u16; 4],
+    fallback: bool,
+    issue: Option<String>,
+) -> Element<'a, Action> {
     let names: Element<'a, Action> = if is_empty(&cards) {
         text(t!(lang, "white-cards-none")).size(TEXT_BODY).style(muted_text_style).into()
     } else {
@@ -232,7 +244,12 @@ fn set_cells<'a>(lang: &LanguageIdentifier, loaded: &'a OpenSave, cards: [u16; 4
         }
         lines.into()
     };
-    row![art_grid(loaded, cards), container(names).width(Fill)]
+    let names = container(names).width(Fill).into();
+    let names = match issue {
+        Some(issue) => folder::detail_popover_with_issue(names, None, None, None, Some(issue)),
+        None => names,
+    };
+    row![art_grid(loaded, cards), names]
         .spacing(12)
         .align_y(Alignment::Center)
         .into()
@@ -360,10 +377,8 @@ fn set_white_card(profile: usize, set: u8) -> Action {
 /// One set row: the whole row gives the set to `open`, the first
 /// profile without one, like the Folder library adds a card to the first
 /// empty slot; right-clicked, it gives it to every profile without one
-/// (`on_fill`). With no such profile it is unavailable (not dimmed), its
-/// tooltip saying why.
+/// (`on_fill`). With no such profile it is unavailable (not dimmed).
 fn library_row<'a>(
-    lang: &LanguageIdentifier,
     inner: Element<'a, Action>,
     row_idx: usize,
     on_add: Option<Action>,
@@ -388,13 +403,8 @@ fn library_row<'a>(
         return row.into();
     }
     // Every profile having one is a full list: unavailable, not dimmed.
-    folder::detail_popover_with_issue(
-        body.into(),
-        None,
-        None,
-        None,
-        Some(t!(lang, "white-cards-cannot-add-full")),
-    )
+    // The tooltip saying so sits on the number and names (see the caller).
+    body.into()
 }
 
 /// Whether set `n` matches the (lowercase) filter: one of its card
@@ -487,7 +497,14 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .style(muted_text_style)
             .width(Length::Fixed(NUMBER_WIDTH));
         let fallback = n == 0;
-        let inner = row![number, set_cells(lang, loaded, cards, fallback)]
+        // With every profile holding one the row is unavailable. The
+        // number and names say why; the card art keeps its own flyouts.
+        let issue = (open.is_none() && !fallback).then(|| t!(lang, "white-cards-cannot-add-full"));
+        let number: Element<'a, Action> = match &issue {
+            Some(issue) => folder::detail_popover_with_issue(number.into(), None, None, None, Some(issue.clone())),
+            None => number.into(),
+        };
+        let inner = row![number, set_cells_with_issue(lang, loaded, cards, fallback, issue)]
             .spacing(8)
             .align_y(Alignment::Center);
         if fallback {
@@ -508,7 +525,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         }
         let on_add = open.map(|p| set_white_card(p, n as u8));
         let on_fill = open.map(|_| set_white_cards(empty.iter().map(|&p| (p, n as u8)).collect()));
-        library = library.push(library_row(lang, inner.into(), shown, on_add, on_fill));
+        library = library.push(library_row(inner.into(), shown, on_add, on_fill));
         shown += 1;
     }
     let library_header = sorted_library_header(

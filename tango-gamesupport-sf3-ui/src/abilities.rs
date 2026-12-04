@@ -512,8 +512,13 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 ability = format!("{} ({}p)", name(cart, joker, r), p_value(cart, r))
             )
         });
-        // All 20 slots taken is a full list: not dimmed.
-        let dim = next.is_some();
+        // All 20 slots taken, or too little Link Power left, is a full
+        // list: not dimmed. Only the one-only and copy rules dim.
+        let dim = next.is_some()
+            && issue.is_some()
+            && replaced != Some(a.id)
+            && (UNIQUE.contains(&a.id) && equipped.contains(&a.id)
+                || equipped.iter().filter(|&&e| e == a.id).count() >= MAX_COPIES);
         let on_add = next.filter(|_| issue.is_none()).map(set);
         library = library.push(library_row(cart, joker, a.id, count, shown, on_add, note, issue, dim));
         shown += 1;
