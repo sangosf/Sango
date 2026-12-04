@@ -46,24 +46,27 @@ fn main() {
     let native = (512, 192);
     drop(pb);
 
-    let runs: &[(&str, K, u8)] = &[
-        ("software", K::Native, 1),
-        ("opengl 1x", K::OpenGl, 1),
-        ("opengl 2x", K::OpenGl, 2),
-        ("opengl 3x", K::OpenGl, 3),
-        ("opengl 5x", K::OpenGl, 5),
-        ("compute 5x", K::OpenGlCompute, 5),
-        ("compute 8x", K::OpenGlCompute, 8),
-        ("compute 16x", K::OpenGlCompute, 16),
-        ("software", K::Native, 1),
+    // The last field is the scale frames are read back at (0: drawn).
+    let runs: &[(&str, K, u8, u8)] = &[
+        ("software", K::Native, 1, 0),
+        ("opengl 1x", K::OpenGl, 1, 0),
+        ("opengl 5x", K::OpenGl, 5, 0),
+        ("compute 5x", K::OpenGlCompute, 5, 0),
+        ("compute 8x", K::OpenGlCompute, 8, 0),
+        ("compute 16x", K::OpenGlCompute, 16, 0),
+        ("16x shown 4x", K::OpenGlCompute, 16, 4),
+        ("16x shown 3x", K::OpenGlCompute, 16, 3),
+        ("16x shown 5x", K::OpenGlCompute, 16, 5),
+        ("software", K::Native, 1, 0),
     ];
-    for &(name, kind, scale) in runs {
+    for &(name, kind, scale, output_scale) in runs {
         let mut pb = open();
         pb.import_state(&state, from).unwrap();
         pb.set_seat_render(1, false);
         let renderer = DisplayRenderer {
             kind,
             scale,
+            output_scale,
             ..DisplayRenderer::default()
         };
         if !pb.set_display_renderer(0, renderer, native) {
@@ -95,10 +98,19 @@ fn main() {
                 held = Some(frame);
             }
         }
+        // PROBE_DUMP=<dir>: each run's last frame as a .ppm, to look at.
+        if let (Some(dir), Some(frame)) = (std::env::var_os("PROBE_DUMP"), &held) {
+            let (w, h) = (512 * got as usize, 192 * got as usize);
+            let mut ppm = format!("P6 {w} {h} 255
+").into_bytes();
+            ppm.extend(frame.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]));
+            let file = std::path::Path::new(&dir).join(format!("{}.ppm", name.trim().replace(' ', "_")));
+            std::fs::write(file, ppm).unwrap();
+        }
         drop(held);
         let ms = |d: Duration| d.as_secs_f64() * 1000.0 / ticks as f64;
         println!(
-            "{name:>11}: step {:.2} ms, take {:.2} ms a tick (frame {}x, {:.1} MB)",
+            "{name:>12}: step {:.2} ms, take {:.2} ms a tick (frame {}x, {:.1} MB)",
             ms(step),
             ms(copy),
             got,
