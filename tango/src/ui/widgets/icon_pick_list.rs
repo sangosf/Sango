@@ -124,6 +124,12 @@ pub fn icon_pick_list<'a, M: Clone + 'a>(
         .text_size(crate::ui::style::TEXT_BODY)
         .width(Length::Fill)
         .style(super::chunky_pick_list);
+    // What the wheel and Up / Down step through: each line's message,
+    // from the line showing in the field (found by its label).
+    let current = selected
+        .as_ref()
+        .and_then(|(_, label)| lines.iter().position(|l| &l.label == label));
+    let steps: Vec<Option<M>> = lines.iter().map(|l| l.on_select.clone()).collect();
     let label = match selected {
         Some((icon, label)) => line_content(icon, label, icon_size, false),
         None => line_content(None, placeholder, icon_size, true),
@@ -150,6 +156,8 @@ pub fn icon_pick_list<'a, M: Clone + 'a>(
     Element::new(IconPickList {
         children: [field.into(), label, menu],
         padding,
+        steps,
+        current,
     })
 }
 
@@ -158,11 +166,16 @@ struct IconPickList<'a, M> {
     /// the menu.
     children: [Element<'a, M>; 3],
     padding: [f32; 2],
+    /// Each line's message (`None`: greyed out), and the line shown.
+    steps: Vec<Option<M>>,
+    current: Option<usize>,
 }
 
 #[derive(Default)]
 struct State {
     open: bool,
+    /// A touchpad's scroll not yet a whole line.
+    wheel_pixels: f32,
 }
 
 impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for IconPickList<'_, M> {
@@ -258,6 +271,21 @@ impl<M: Clone> Widget<M, iced::Theme, iced::Renderer> for IconPickList<'_, M> {
         shell: &mut Shell<'_, M>,
         _viewport: &Rectangle,
     ) {
+        // The wheel over the field and Up / Down step through the lines.
+        {
+            let state = tree.state.downcast_mut::<State>();
+            let over = cursor.is_over(layout.bounds());
+            if let Some(steps) = super::dropdown_steps(event, over, state.open, &mut state.wheel_pixels) {
+                let enabled: Vec<bool> = self.steps.iter().map(Option::is_some).collect();
+                if let Some(i) = super::dropdown_step_to(&enabled, self.current, steps) {
+                    if let Some(message) = self.steps[i].clone() {
+                        shell.publish(message);
+                    }
+                }
+                shell.capture_event();
+                return;
+            }
+        }
         // The field's pick_list gets no events: its own menu never opens.
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
             if cursor.is_over(layout.bounds()) {

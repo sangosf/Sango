@@ -1231,3 +1231,70 @@ impl<M> iced::advanced::Widget<M, Theme, iced::Renderer> for PixelSnap<'_, M> {
             .operate(&mut tree.children[0], layout, renderer, operation);
     }
 }
+
+/// A dropdown's step through its entries for `event`, as sweeten's
+/// pick_list takes them (Sango's vendored copy): the wheel over the closed
+/// field, Up / Down over it or with its menu open. `wheel_pixels` keeps a
+/// touchpad's scroll that isn't a whole entry yet. `Some(steps)` (+ down,
+/// - up) when the event is the dropdown's to take; capture it then.
+pub fn dropdown_steps(event: &iced::Event, over_field: bool, open: bool, wheel_pixels: &mut f32) -> Option<i32> {
+    use iced::{keyboard, mouse};
+    const STEP_PIXELS: f32 = 40.0;
+    match event {
+        iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) if over_field && !open => Some(match *delta {
+            mouse::ScrollDelta::Lines { y, .. } => {
+                *wheel_pixels = 0.0;
+                if y < 0.0 {
+                    1
+                } else if y > 0.0 {
+                    -1
+                } else {
+                    0
+                }
+            }
+            mouse::ScrollDelta::Pixels { y, .. } => {
+                *wheel_pixels += y;
+                let whole = (*wheel_pixels / STEP_PIXELS).trunc();
+                *wheel_pixels -= whole * STEP_PIXELS;
+                -(whole as i32)
+            }
+        }),
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(named),
+            ..
+        }) if open || over_field => match named {
+            keyboard::key::Named::ArrowUp => Some(-1),
+            keyboard::key::Named::ArrowDown => Some(1),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The entry `steps` away from `current` among those `enabled` (from the
+/// first or last with no `current`), skipping disabled ones, without
+/// wrapping: the last one reached, `None` when it can't move.
+pub fn dropdown_step_to(enabled: &[bool], current: Option<usize>, steps: i32) -> Option<usize> {
+    let dir = steps.signum() as i64;
+    if dir == 0 || enabled.is_empty() {
+        return None;
+    }
+    let mut at = current.map(|c| c as i64);
+    let mut reached = None;
+    for _ in 0..steps.unsigned_abs() {
+        let mut next = match at {
+            Some(i) => i + dir,
+            None if dir > 0 => 0,
+            None => enabled.len() as i64 - 1,
+        };
+        while next >= 0 && (next as usize) < enabled.len() && !enabled[next as usize] {
+            next += dir;
+        }
+        if next < 0 || next as usize >= enabled.len() {
+            break;
+        }
+        at = Some(next);
+        reached = Some(next as usize);
+    }
+    reached
+}

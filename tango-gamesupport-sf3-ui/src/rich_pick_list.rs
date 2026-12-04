@@ -75,6 +75,14 @@ pub fn rich_pick_list<'a>(
         .text_size(text_size)
         .width(Length::Fixed(width))
         .style(widgets::chunky_pick_list);
+    // What the wheel and Up / Down step through: every line, from the
+    // one showing in the field (found by its text).
+    let joined = |line: &[Span]| line.iter().map(|s| s.text.as_str()).collect::<String>();
+    let current = {
+        let shown = joined(&selected);
+        lines.iter().position(|l| joined(l) == shown)
+    };
+    let steps: Vec<Action> = (0..lines.len()).map(&on_select).collect();
     let label = spans(selected, text_size);
     let menu_lines = column(lines.into_iter().enumerate().map(|(i, line)| {
         button(spans(line, text_size))
@@ -97,6 +105,8 @@ pub fn rich_pick_list<'a>(
     Element::new(RichPickList {
         children: [field.into(), label, menu.into()],
         padding_left: padding[1],
+        steps,
+        current,
     })
 }
 
@@ -105,11 +115,16 @@ struct RichPickList<'a> {
     /// the menu.
     children: [Element<'a, Action>; 3],
     padding_left: f32,
+    /// Each line's message, and the line shown.
+    steps: Vec<Action>,
+    current: Option<usize>,
 }
 
 #[derive(Default)]
 struct State {
     open: bool,
+    /// A touchpad's scroll not yet a whole line.
+    wheel_pixels: f32,
 }
 
 impl Widget<Action, iced::Theme, iced::Renderer> for RichPickList<'_> {
@@ -201,6 +216,19 @@ impl Widget<Action, iced::Theme, iced::Renderer> for RichPickList<'_> {
         shell: &mut Shell<'_, Action>,
         _viewport: &Rectangle,
     ) {
+        // The wheel over the field and Up / Down step through the lines.
+        {
+            let state = tree.state.downcast_mut::<State>();
+            let over = cursor.is_over(layout.bounds());
+            if let Some(steps) = widgets::dropdown_steps(event, over, state.open, &mut state.wheel_pixels) {
+                let enabled = vec![true; self.steps.len()];
+                if let Some(i) = widgets::dropdown_step_to(&enabled, self.current, steps) {
+                    shell.publish(self.steps[i].clone());
+                }
+                shell.capture_event();
+                return;
+            }
+        }
         // The field's pick_list gets no events: its own menu never opens.
         if let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event {
             if cursor.is_over(layout.bounds()) {

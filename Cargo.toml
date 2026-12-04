@@ -140,3 +140,6 @@ needless_lifetimes = "allow"
 [patch.crates-io]
 iced_graphics = { path = "vendor/iced_graphics" }
 iced_wgpu = { path = "vendor/iced_wgpu" }
+# sweeten 0.14.0 whose pick_list steps through its entries with the
+# mouse wheel and the Up/Down keys (no Ctrl needed).
+sweeten = { path = "vendor/sweeten" }
