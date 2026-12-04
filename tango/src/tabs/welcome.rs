@@ -315,12 +315,7 @@ pub fn view<'a>(
         .find(|c| (c.value - ui_scale).abs() < f32::EPSILON)
         .cloned();
     let intro_block = column![
-        row![
-            Icon::CircleQuestionMark.widget().size(16.0),
-            text(t!(lang, "welcome-step-intro")).size(TEXT_TITLE)
-        ]
-        .spacing(8)
-        .align_y(Alignment::Center),
+        text(t!(lang, "welcome-step-intro")).size(TEXT_TITLE),
         text(t!(lang, "welcome-intro-description")).size(TEXT_BODY),
         text(t!(lang, "welcome-intro-display")).size(TEXT_BODY),
         // The "UI scale" label in body text, not `labeled`'s small gray
