@@ -342,6 +342,7 @@ brother-field-link-power-shown = 顯示的連線力
 brother-field-link-power-given = 提供的連線力
 brother-field-ds-wireless = DS無線對戰 / 勝利
 brother-field-online = 線上對戰 / 勝利
+brother-field-online-null = 線上無效對戰
 brother-hint-chars = 最多 { $count } 個字元
 brother-hint-message = 兩行，每行最多 16 個字元
 brother-hint-team-logo = 40×48，15 色加透明

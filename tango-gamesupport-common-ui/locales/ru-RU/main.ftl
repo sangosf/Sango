@@ -351,6 +351,7 @@ brother-field-link-power-shown = Отображаемая сила связи
 brother-field-link-power-given = Предоставляемая сила связи
 brother-field-ds-wireless = Битвы/победы DS по беспроводному соединению
 brother-field-online = Онлайн-битвы/победы
+brother-field-online-null = Онлайн несостоявшиеся бои
 brother-hint-chars = до { $count } символов
 brother-hint-message = два ряда по 16 символов
 brother-hint-team-logo = 40×48, 15 цветов и прозрачность

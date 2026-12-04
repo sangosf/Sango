@@ -345,6 +345,7 @@ brother-field-link-power-shown = Angezeigte Link-Power
 brother-field-link-power-given = Vergebene Link-Power
 brother-field-ds-wireless = DS Wireless Kämpfe / Siege
 brother-field-online = Online Kämpfe / Siege
+brother-field-online-null = Online ungültige Kämpfe
 brother-hint-chars = bis zu { $count } Zeichen
 brother-hint-message = zwei Zeilen mit bis zu 16 Zeichen
 brother-hint-team-logo = 40×48, 15 Farben plus Transparenz

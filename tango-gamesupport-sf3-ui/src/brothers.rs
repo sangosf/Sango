@@ -2254,6 +2254,11 @@ fn page<'a>(
             max(ProfileNumber::OnlineBattles),
             pair(ProfileNumber::OnlineBattles, ProfileNumber::OnlineWins)
         ),
+        field_row(
+            t!(lang, "brother-field-online-null"),
+            max(ProfileNumber::OnlineNullMatches),
+            number_input(save, edit, profile, ProfileNumber::OnlineNullMatches)
+        ),
     ]);
 
     // The flavor text: the three the profile page shows, then the five

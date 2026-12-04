@@ -345,6 +345,7 @@ brother-field-link-power-shown = Puissance de lien affichée
 brother-field-link-power-given = Puissance de lien accordée
 brother-field-ds-wireless = Batailles/gagnés via DS sans fil
 brother-field-online = Batailles/gagnés en ligne
+brother-field-online-null = Matchs nuls en ligne
 brother-hint-chars = jusqu'à { $count } caractères
 brother-hint-message = deux lignes de jusqu'à 16 caractères
 brother-hint-team-logo = 40×48, 15 couleurs et une couleur transparente

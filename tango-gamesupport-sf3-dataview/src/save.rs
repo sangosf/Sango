@@ -754,6 +754,11 @@ pub enum ProfileNumber {
     DsWirelessWins,
     OnlineBattles,
     OnlineWins,
+    /// Online null matches ("NulMtch" under the Online results on the
+    /// profile page): the Brother screen reads it with the Online battles
+    /// and wins (RJ US `func_ov114_02169e60`, message 0x40). What adds to
+    /// it wasn't found.
+    OnlineNullMatches,
     /// This player's own Link Power; on a Brother's page it is shown only.
     LinkPowerShown,
     /// The Link Power this player gives as a Brother.
@@ -767,6 +772,7 @@ impl ProfileNumber {
             ProfileNumber::DsWirelessWins => 0x58,
             ProfileNumber::OnlineBattles => 0x5a,
             ProfileNumber::OnlineWins => 0x5c,
+            ProfileNumber::OnlineNullMatches => 0x5e,
             ProfileNumber::LinkPowerShown => 0x60,
             ProfileNumber::LinkPowerGiven => 0x62,
         }

@@ -342,6 +342,7 @@ brother-field-link-power-shown = Link Power hiển thị
 brother-field-link-power-given = Link Power cung cấp
 brother-field-ds-wireless = Trận đấu / chiến thắng qua DS không dây
 brother-field-online = Trận đấu / chiến thắng trực tuyến
+brother-field-online-null = Trận vô hiệu trực tuyến
 brother-hint-chars = Tối đa { $count } ký tự
 brother-hint-message = Hai dòng, mỗi dòng tối đa 16 ký tự
 brother-hint-team-logo = 40×48, 15 màu và trong suốt

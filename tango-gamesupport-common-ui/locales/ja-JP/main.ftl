@@ -342,6 +342,7 @@ brother-field-link-power-shown = 表示リンクパワー
 brother-field-link-power-given = 付与リンクパワー
 brother-field-ds-wireless = DSワイヤレス戦闘/勝利
 brother-field-online = オンライン戦闘/勝利
+brother-field-online-null = オンライン無効試合
 brother-hint-chars = 最大{ $count }文字
 brother-hint-message = 2行、最大16文字
 brother-hint-team-logo = 40×48、15色＋透明

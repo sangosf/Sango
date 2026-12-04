@@ -348,6 +348,7 @@ brother-field-link-power-shown = Link Power shown
 brother-field-link-power-given = Link Power given
 brother-field-ds-wireless = DS Wireless battles / wins
 brother-field-online = Online battles / wins
+brother-field-online-null = Online null matches
 brother-hint-chars = up to { $count } characters
 brother-hint-message = two lines of up to 16 characters
 brother-hint-team-logo = 40x48, 15 colors and transparent

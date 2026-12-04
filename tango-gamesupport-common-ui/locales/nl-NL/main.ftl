@@ -345,6 +345,7 @@ brother-field-link-power-shown = Getoonde Link Power
 brother-field-link-power-given = Gegeven Link Power
 brother-field-ds-wireless = DS draadloze battles / overwinningen
 brother-field-online = Online battles / overwinningen
+brother-field-online-null = Online ongeldige wedstrijden
 brother-hint-chars = Tot { $count } karakters
 brother-hint-message = Twee regels van maximaal 16 karakters
 brother-hint-team-logo = 40×48, 15 kleuren plus transparantie
