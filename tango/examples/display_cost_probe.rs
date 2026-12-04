@@ -54,6 +54,8 @@ fn main() {
         ("opengl 3x", K::OpenGl, 3),
         ("opengl 5x", K::OpenGl, 5),
         ("compute 5x", K::OpenGlCompute, 5),
+        ("compute 8x", K::OpenGlCompute, 8),
+        ("compute 16x", K::OpenGlCompute, 16),
         ("software", K::Native, 1),
     ];
     for &(name, kind, scale) in runs {
