@@ -358,6 +358,7 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                 widgets::option_row_noted(
                     t!(lang, "settings-fast-vsync"),
                     t!(lang, "settings-fast-vsync-note"),
+                    config.vsync,
                     iced::widget::checkbox(config.fast_vsync)
                         .on_toggle_maybe(config.vsync.then_some(Message::ToggleFastVsync as fn(bool) -> Message))
                         .size(crate::ui::style::TEXT_HEADING)

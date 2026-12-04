@@ -177,11 +177,21 @@ pub fn option_row<'a, M: 'a>(label: String, ctrl: impl Into<Element<'a, M>>) -> 
 
 /// [`option_row`] with a small muted note under the label: a row a
 /// little taller than the rest, for a setting that needs a word of
-/// warning.
-pub fn option_row_noted<'a, M: 'a>(label: String, note: String, ctrl: impl Into<Element<'a, M>>) -> Element<'a, M> {
+/// warning. Not `enabled`, the label is grayed out too (the control
+/// shows its own disabled look).
+pub fn option_row_noted<'a, M: 'a>(
+    label: String,
+    note: String,
+    enabled: bool,
+    ctrl: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut label = text(label).size(TEXT_BODY);
+    if !enabled {
+        label = label.style(muted_text_style);
+    }
     row![
         iced::widget::column![
-            text(label).size(TEXT_BODY),
+            label,
             text(note).size(crate::ui::style::TEXT_CAPTION).style(muted_text_style),
         ]
         .spacing(2),
