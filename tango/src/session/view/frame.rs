@@ -140,22 +140,22 @@ pub(crate) fn live_opponent_view(
 /// and opponent view), rounded up (one pixel past a whole scale is the
 /// next one). `None` before anything is drawn.
 ///
-/// Only a live match's viewer with both screens shown is held to it:
-/// everywhere else the internal resolution is the one picked. `None`
-/// there too.
+/// Only a replay or a live match's viewer showing both consoles at once
+/// (the opponent view, stacked or inset) is held to it: everywhere else
+/// the internal resolution is the one picked. `None` there too.
 pub(crate) fn needed_scale(state: &State) -> Option<u8> {
-    if state.live.is_none() {
+    let replay = state
+        .active
+        .as_deref()
+        .is_some_and(|s| s.downcast_ref::<crate::session::replay::ReplaySession>().is_some());
+    if !replay || state.pip_frame.is_none() {
         return None;
     }
-    let drawn: Vec<ds_layout::Layout> = state
+    let most = state
         .ds_published
         .iter()
-        .filter_map(|p| p.lock().unwrap().as_ref().map(|p| p.layout.clone()))
-        .collect();
-    if drawn.iter().any(|layout| layout.screens.len() < 2) {
-        return None;
-    }
-    let most = drawn.iter().map(|l| l.max_screen_scale()).fold(0.0f32, f32::max);
+        .filter_map(|p| p.lock().unwrap().as_ref().map(|p| p.layout.max_screen_scale()))
+        .fold(0.0f32, f32::max);
     (most > 0.0).then(|| ((most - 0.001).ceil() as u8).clamp(1, 16))
 }
 
@@ -288,9 +288,9 @@ pub(super) fn framebuffer_view<'a>(
         if presentation.ds.is_some() {
             active.set_displayed_screens(presentation.presented_mask());
             // The display renderer, the same way: the session applies
-            // a change and ignores the rest. For a live match's viewer
-            // with both screens shown, its resolution no higher than the
-            // screens are drawn at (see `needed_scale`).
+            // a change and ignores the rest. For a replay or a live
+            // match's viewer showing both consoles, its resolution no
+            // higher than the screens are drawn at (see `needed_scale`).
             let mut renderer = ctx.ds_renderer;
             if let Some(needed) = needed_scale(state) {
                 renderer.scale = renderer.scale.min(needed);
