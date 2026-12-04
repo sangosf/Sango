@@ -161,6 +161,10 @@ impl GameSaveEditor for Ui {
             .width(iced::Fill)
             .height(iced::Fill)
             .into(),
+            // Cards the game never gives this folder are listed grayed out.
+            Tab::Folder => sv::folder::render_folder_edit(lang, loaded, state, |folder_idx, id| {
+                folders::unobtainable_reason(lang, loaded, folder_idx, id)
+            }),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }

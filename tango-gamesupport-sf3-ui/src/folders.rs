@@ -162,6 +162,25 @@ fn archive_picker<'a>(
 /// Cards' "Turned On", Mega Man's White Card's), like the Brother Folders'
 /// Advanced Mode tick, with what it does on hover. It changes the save,
 /// so only while editing.
+/// Why the player's folder editor can't take `id` though the card table
+/// has it: one of the GX cards the game never gave out, or a Giga of the
+/// other version (shown, grayed out, so it can be found). None for the
+/// rest; Brother folders go by their Brother (see `brother_folders`).
+pub fn unobtainable_reason(lang: &LanguageIdentifier, loaded: &OpenSave, folder_idx: usize, id: usize) -> Option<String> {
+    use tango_gamesupport_sf3_dataview::rom::NEVER_OBTAINABLE_CARDS;
+    use tango_gamesupport_sf3_dataview::save::FIRST_BROTHER_FOLDER;
+    if NEVER_OBTAINABLE_CARDS.contains(&id) {
+        return Some(t!(lang, "sf3-card-never-obtainable"));
+    }
+    if folder_idx >= FIRST_BROTHER_FOLDER {
+        return None;
+    }
+    let (save, cart) = (crate::abilities::save_of(loaded)?, crate::abilities::cart_of(loaded)?);
+    let version = cart.exclusive_giga_version(id)?;
+    (version != save.version())
+        .then(|| t!(lang, "sf3-card-version-only", version = crate::brothers::version_label(lang, version)))
+}
+
 pub fn switch_control<'a>(
     label: String,
     on: bool,

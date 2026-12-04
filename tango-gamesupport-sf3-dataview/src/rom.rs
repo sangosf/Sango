@@ -25,6 +25,10 @@ use tango_gamesupport_common_dataview::rom::ChipClass;
 /// `gBattleCards` holds cards 0x001-0x197, the first at index 0; IDs past
 /// 0x18d are unused entries, so no folder takes them.
 pub const NUM_CARDS: usize = 407;
+
+/// PegasusMagic GX, LeoKingdom GX and DragonSky GX: in the card table
+/// of every cart, for both versions, but never obtainable in Star Force 3.
+pub const NEVER_OBTAINABLE_CARDS: [usize; 3] = [0x183, 0x184, 0x185];
 const LAST_CARD: usize = 0x18d;
 
 pub struct Offsets {

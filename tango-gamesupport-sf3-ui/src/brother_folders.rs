@@ -347,12 +347,16 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             ChipClass::Giga => &no_giga,
             _ => return None,
         };
-        let can_hold = |brother| brother_can_hold(save, assets, brother, id);
+        let never = tango_gamesupport_sf3_dataview::rom::NEVER_OBTAINABLE_CARDS.contains(&id);
+        let can_hold = |brother| !never && brother_can_hold(save, assets, brother, id);
         let open: Vec<usize> = without.iter().copied().filter(|&b| can_hold(b)).collect();
         let card = Some(id as u16);
         // Every Brother holding one already is a full list, not dimmed.
         let mut full = false;
         let issue = open.is_empty().then(|| {
+            if never {
+                return t!(lang, "sf3-card-never-obtainable");
+            }
             match cart.and_then(|cart| cart.exclusive_giga_version(id)) {
                 Some(version) if !(0..NUM_BROTHER_FOLDERS).any(can_hold) => required_brother(lang, version),
                 Some(version) if !without.is_empty() => {
@@ -379,6 +383,9 @@ pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSa
     let save = save_of(loaded);
     let cart = cart_of(loaded);
     folder::render_folder_edit(lang, loaded, state, |folder_idx, id| {
+        if tango_gamesupport_sf3_dataview::rom::NEVER_OBTAINABLE_CARDS.contains(&id) {
+            return Some(t!(lang, "sf3-card-never-obtainable"));
+        }
         let brother = folder_idx.checked_sub(FIRST_BROTHER_FOLDER).filter(|&b| b < NUM_BROTHER_FOLDERS)?;
         let version = cart?.exclusive_giga_version(id)?;
         (!brother_can_hold(save?, loaded.assets.as_ref(), brother, id)).then(|| required_brother(lang, version))
