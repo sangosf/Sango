@@ -553,6 +553,23 @@ impl tango_match::Side for DsSide<'_> {
         Some(1)
     }
 
+    fn frame_scaled_shared(&mut self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        if self.1 == Screens::BOTH {
+            if let Some((w, _, pixels)) = self.0.console().display_frame_shared() {
+                let scale = w / 512;
+                let Some((filter, seat)) = &self.2 else {
+                    return Some((scale, pixels));
+                };
+                // A viewer's hiding edits the picture: on a copy.
+                spare.clear();
+                spare.extend_from_slice(&pixels);
+                filter.apply(*seat, spare, scale.max(1) as usize);
+                return Some((scale, std::sync::Arc::new(std::mem::take(spare))));
+            }
+        }
+        self.frame().map(|f| (1, std::sync::Arc::new(f)))
+    }
+
     /// The display renderer's frame point sampled down to native (the
     /// center of each `scale`² block): no full-size copy, a read per
     /// native pixel.

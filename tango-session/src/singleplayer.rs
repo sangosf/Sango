@@ -277,8 +277,8 @@ impl Driver {
             return false;
         }
         let mut spare = self.spare.lock().unwrap();
-        if let Some(scale) = self.console.frame_scaled_into(&mut spare) {
-            self.screen.swap_scaled(scale, &mut spare);
+        if let Some((scale, frame)) = self.console.frame_scaled_shared(&mut spare) {
+            self.screen.put_shared(scale, frame, &mut spare);
             self.screen.push_main_engine(self.console.main_engine_upper());
         }
         // Wake the host's frame subscription so the UI rebuilds the

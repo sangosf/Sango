@@ -105,6 +105,11 @@ impl Solo {
         self.inner.lock().unwrap().console.side().frame_scaled_into(out)
     }
 
+    /// See [`Side::frame_scaled_shared`](crate::Side::frame_scaled_shared).
+    pub fn frame_scaled_shared(&self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        self.inner.lock().unwrap().console.side().frame_scaled_shared(spare)
+    }
+
     /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper).
     pub fn main_engine_upper(&self) -> Option<bool> {
         self.inner.lock().unwrap().console.side().main_engine_upper()

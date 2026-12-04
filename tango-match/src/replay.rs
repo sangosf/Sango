@@ -364,6 +364,11 @@ impl Playback {
         self.link.side(seat).frame_scaled_into(out)
     }
 
+    /// See [`Side::frame_scaled_shared`](crate::Side::frame_scaled_shared).
+    pub fn frame_scaled_shared(&mut self, seat: usize, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        self.link.side(seat).frame_scaled_shared(spare)
+    }
+
     /// `seat`'s display at native resolution — the display renderer's
     /// picture shrunk back down while one draws it.
     fn native_frame(&mut self, seat: usize) -> Vec<u8> {
@@ -809,6 +814,11 @@ impl Replay {
     /// See [`Playback::frame_scaled_into`].
     pub fn frame_scaled_into(&self, seat: usize, out: &mut Vec<u8>) -> Option<u32> {
         self.playback.lock().unwrap().frame_scaled_into(seat, out)
+    }
+
+    /// See [`Playback::frame_scaled_shared`].
+    pub fn frame_scaled_shared(&self, seat: usize, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        self.playback.lock().unwrap().frame_scaled_shared(seat, spare)
     }
 
     /// Play whichever seat `seat` currently names into `into` — the

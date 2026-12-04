@@ -202,6 +202,15 @@ pub trait Side {
         Some(scale)
     }
 
+    /// [`frame_scaled`](Self::frame_scaled), shared: a display
+    /// renderer's frame as the console holds it, not copied. `spare` is
+    /// for a frame that has to be made here (edited, or native), and is
+    /// taken when it is used.
+    fn frame_scaled_shared(&mut self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        let _ = spare;
+        self.frame_scaled().map(|(scale, f)| (scale, std::sync::Arc::new(f)))
+    }
+
     /// Whether the display renderer has drawn a frame yet (it takes a
     /// moment to start: until then [`frame_scaled`](Self::frame_scaled)
     /// is the native picture). The default has none.

@@ -607,8 +607,8 @@ impl PvpDriver {
                 .set_display_renderer(tango_match::DisplayRenderer::from_bits(renderer));
             self.display_applied = Some(renderer);
         }
-        if let Some(scale) = self.match_.frame_scaled_into(&mut self.spare) {
-            self.ctx.screen.swap_scaled(scale, &mut self.spare);
+        if let Some((scale, frame)) = self.match_.frame_scaled_shared(&mut self.spare) {
+            self.ctx.screen.put_shared(scale, frame, &mut self.spare);
             self.ctx.screen.push_main_engine(self.match_.main_engine_upper());
         }
         self.ctx.tps_counter.lock().unwrap().mark();

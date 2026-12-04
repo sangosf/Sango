@@ -283,7 +283,7 @@ struct Surface {
 
 /// Frames kept for reuse: the host holds the one on screen and the one
 /// before it for a moment; past that a buffer is just dropped.
-const RETIRED_KEPT: usize = 4;
+const RETIRED_KEPT: usize = 2;
 
 impl Framebuffer {
     /// A surface for `layout`'s screens, black until the first frame.
@@ -337,6 +337,32 @@ impl Framebuffer {
         vbuf.retired.push(old);
         if let Some(i) = vbuf.retired.iter().position(|b| std::sync::Arc::strong_count(b) == 1) {
             *pixels = std::sync::Arc::try_unwrap(vbuf.retired.swap_remove(i)).unwrap_or_default();
+        }
+        while vbuf.retired.len() > RETIRED_KEPT {
+            vbuf.retired.remove(0);
+        }
+        diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Emu side: put up a shared frame (a display renderer's, as the
+    /// console holds it). The same frame again changes nothing. `spare`,
+    /// when empty, gets back an earlier frame's buffer nobody holds any
+    /// more, for a frame the caller has to make itself.
+    pub fn put_shared(&self, scale: u32, pixels: std::sync::Arc<Vec<u8>>, spare: &mut Vec<u8>) {
+        if scale == 0 || pixels.len() != self.2 * (scale * scale) as usize {
+            return;
+        }
+        let mut vbuf = self.0.lock().unwrap();
+        if std::sync::Arc::ptr_eq(&vbuf.pixels, &pixels) {
+            return;
+        }
+        vbuf.scale = scale;
+        let old = std::mem::replace(&mut vbuf.pixels, pixels);
+        vbuf.retired.push(old);
+        if spare.capacity() == 0 {
+            if let Some(i) = vbuf.retired.iter().position(|b| std::sync::Arc::strong_count(b) == 1) {
+                *spare = std::sync::Arc::try_unwrap(vbuf.retired.swap_remove(i)).unwrap_or_default();
+            }
         }
         while vbuf.retired.len() > RETIRED_KEPT {
             vbuf.retired.remove(0);

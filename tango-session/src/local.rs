@@ -92,6 +92,30 @@ impl Surfaces {
         self.wake.notify_one();
     }
 
+    /// [`publish_scaled`](Self::publish_scaled) with shared frames (see
+    /// [`crate::Framebuffer::put_shared`]): each spare gets an old
+    /// frame's buffer back when it was used up.
+    pub(crate) fn publish_shared(
+        &self,
+        main: Option<(u32, std::sync::Arc<Vec<u8>>)>,
+        other: Option<(u32, std::sync::Arc<Vec<u8>>)>,
+        main_spare: &mut Vec<u8>,
+        other_spare: &mut Vec<u8>,
+    ) {
+        if let Some((scale, main)) = main {
+            self.screen.put_shared(scale, main, main_spare);
+        }
+        if self.pip_visible() {
+            if let Some((scale, other)) = other {
+                self.pip.put_shared(scale, other, other_spare);
+                self.pip_fresh.store(true, Ordering::Relaxed);
+            }
+        } else {
+            self.pip_fresh.store(false, Ordering::Relaxed);
+        }
+        self.wake.notify_one();
+    }
+
     /// The auxiliary screen — `None` while it is off or before its first
     /// captured frame.
     pub(crate) fn pip_frame(&self) -> Option<Vec<u8>> {

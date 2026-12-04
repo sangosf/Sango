@@ -919,14 +919,13 @@ impl Perspective {
         // frame is megabytes, too big to allocate every tick.
         let mut spare = self.spare.lock().unwrap();
         let [main_buf, other_buf] = &mut *spare;
-        let main = pb.frame_scaled_into(shown, main_buf).filter(|_| !main_buf.is_empty());
+        let main = pb.frame_scaled_shared(shown, main_buf).filter(|(_, f)| !f.is_empty());
         let other = if self.surfaces.pip_visible() {
-            pb.frame_scaled_into(1 - shown, other_buf).filter(|_| !other_buf.is_empty())
+            pb.frame_scaled_shared(1 - shown, other_buf).filter(|(_, f)| !f.is_empty())
         } else {
             None
         };
-        self.surfaces
-            .publish_swapped(main.map(|s| (s, &mut *main_buf)), other.map(|s| (s, &mut *other_buf)));
+        self.surfaces.publish_shared(main, other, main_buf, other_buf);
     }
 
     /// Give each seat its renderer, then pick the seat to show: the one

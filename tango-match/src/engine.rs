@@ -368,6 +368,12 @@ impl Match {
         self.with_link(|link| link.side(player).frame_scaled_into(out))
     }
 
+    /// See [`Side::frame_scaled_shared`](crate::Side::frame_scaled_shared).
+    pub fn frame_scaled_shared(&mut self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).frame_scaled_shared(spare))
+    }
+
     /// See [`Side::main_engine_upper`](crate::Side::main_engine_upper),
     /// for the local console.
     pub fn main_engine_upper(&mut self) -> Option<bool> {
