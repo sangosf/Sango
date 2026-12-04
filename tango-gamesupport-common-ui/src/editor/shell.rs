@@ -181,6 +181,16 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
         into.state = state;
     }
 
+    fn revert_save(&self, data: &mut LoadedSave, save: tango_gamesupport::BoxedSave) -> bool {
+        // The art is all the ROM's (the save never feeds it), so only
+        // the save and what it can edit change.
+        let open = loaded::open_mut(&mut *data.payload);
+        let mut save = crate::dataview::unwrap_save(save);
+        open.model.editability = crate::model::probe_editability(&mut *save);
+        open.model.save = save;
+        true
+    }
+
     fn restart_view_entrance(&self, state: &mut dyn tango_gamesupport::SaveEditorState) {
         view_state_mut(state).restart_entrance();
     }

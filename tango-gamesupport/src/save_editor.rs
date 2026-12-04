@@ -182,6 +182,14 @@ pub trait SaveEditor: Send + Sync {
         self.carry_view_position(from.state.as_ref(), into.state.as_mut());
     }
 
+    /// Put `save`, the same save as read from disk, back in place of the
+    /// edited copy, keeping the ROM's art and the view as they are: how
+    /// Cancel reverts without rebuilding everything from the ROM.
+    /// Returns false when this editor can't, and the host rebuilds.
+    fn revert_save(&self, _data: &mut LoadedSave, _save: crate::BoxedSave) -> bool {
+        false
+    }
+
     /// Restart the same presentation-only entrance used when this save is
     /// first loaded. Hosts call this when an already-loaded save becomes the
     /// active view again (for example, switching replay participants).

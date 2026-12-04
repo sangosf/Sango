@@ -299,6 +299,39 @@ impl App {
         }
     }
 
+    /// Cancel's revert: the loaded save's scanned copy (the file on disk,
+    /// its dump picked as [`Self::refresh_loaded_inner`] picks it) put
+    /// back in place of the edited one, keeping the ROM's art. False when
+    /// there's nothing to put back that way, and the caller rebuilds.
+    pub(super) fn revert_loaded_save(&mut self) -> bool {
+        let Some(loaded) = self.loaded.as_mut() else {
+            return false;
+        };
+        let mut save = {
+            let saves = self.scanners.saves.read();
+            match saves
+                .get(&loaded.game)
+                .and_then(|v| v.iter().find(|s| s.path == loaded.save_path))
+            {
+                Some(scanned) => scanned.save.clone_box(),
+                None => return false,
+            }
+        };
+        let picked = self
+            .config
+            .data_relative_string(&loaded.save_path)
+            .and_then(|rel| self.config.save_file_per_save.get(&rel).copied())
+            .map(usize::from);
+        if let Some(file) = picked {
+            save.select_file(file);
+        }
+        let wanted = picked.unwrap_or(save.selected_file());
+        if !save.files().get(wanted).copied().unwrap_or(false) {
+            return false;
+        }
+        loaded.editor.revert_save(loaded, save)
+    }
+
     fn refresh_loaded_inner(&mut self) {
         let Some((game, save_path, patch)) = self.loaded_key() else {
             self.loaded = None;

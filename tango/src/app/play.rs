@@ -386,7 +386,12 @@ impl App {
             E::SaveEditCancel => {
                 // Staged edits live only in the in-memory loaded save;
                 // the on-disk file and the scanner cache still hold the
-                // original. Drop and rebuild loaded to revert every tab
+                // original. Put the scanned copy back in place: the ROM's
+                // art stays, so Cancel answers as fast as Save.
+                if self.revert_loaded_save() {
+                    return iced::Task::none();
+                }
+                // Otherwise drop and rebuild loaded to revert every tab
                 // — then put the view back where it was, since a commit
                 // leaves it there and a cancel should read the same.
                 let previous = self.loaded.take();
