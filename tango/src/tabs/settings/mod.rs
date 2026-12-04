@@ -186,6 +186,8 @@ pub enum Message {
     ToggleDsBetterPolygons(bool),
     /// VSync, applied at the next start.
     ToggleVsync(bool),
+    /// Fast VSync, applied at the next start.
+    ToggleFastVsync(bool),
     ToggleNetgraphMovesScreen(bool),
     ToggleHideNetgraph(bool),
     ToggleShowFps(bool),
@@ -264,6 +266,7 @@ pub enum ConfigChange {
     DsHiresCoordinates(bool),
     DsBetterPolygons(bool),
     Vsync(bool),
+    FastVsync(bool),
     NetgraphMovesScreen(bool),
     HideNetgraph(bool),
     ShowFps(bool),
@@ -363,6 +366,7 @@ impl State {
             Message::ToggleDsHiresCoordinates(b) => Some(ConfigChange::DsHiresCoordinates(b)),
             Message::ToggleDsBetterPolygons(b) => Some(ConfigChange::DsBetterPolygons(b)),
             Message::ToggleVsync(b) => Some(ConfigChange::Vsync(b)),
+            Message::ToggleFastVsync(b) => Some(ConfigChange::FastVsync(b)),
             Message::ToggleNetgraphMovesScreen(b) => Some(ConfigChange::NetgraphMovesScreen(b)),
             Message::ToggleHideNetgraph(b) => Some(ConfigChange::HideNetgraph(b)),
             Message::ToggleShowFps(b) => Some(ConfigChange::ShowFps(b)),

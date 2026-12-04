@@ -44,6 +44,13 @@ pub mod present_hook {
     /// Called with one of the stages above.
     pub static HOOK: OnceLock<fn(u8)> = OnceLock::new();
 
+    /// Sango: the surface's `desired_maximum_frame_latency`, read when it
+    /// is configured: 2 lets the next frame be drawn while the GPU still
+    /// works on the last one (a busy GPU then doesn't hold the window
+    /// up); 1 waits for it, a frame less delay with VSync on. The app
+    /// sets it before the window is made.
+    pub static FRAME_LATENCY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(2);
+
     pub(crate) fn note(stage: u8) {
         if let Some(hook) = HOOK.get() {
             hook(stage);

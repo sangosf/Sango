@@ -338,15 +338,13 @@ impl graphics::Compositor for Compositor {
                 height,
                 alpha_mode: self.alpha_mode,
                 view_formats: vec![],
-                // Sango: 2, not iced's 1. With 1, asking for the next
-                // surface texture waits until the GPU has finished the
-                // last window frame, and while a display renderer keeps
-                // the GPU busy (melonDS's OpenGL work on its own
-                // context, queued ahead of ours) that wait took 30-38
-                // ms, so the window drew ~28 of 45 frames a second. An
-                // idle GPU finishes a frame long before the next one, so
-                // this adds no delay there.
-                desired_maximum_frame_latency: 2,
+                // Sango: 2 by default, not iced's 1 (see
+                // `present_hook::FRAME_LATENCY`). With 1, asking for the
+                // next surface texture waits until the GPU has finished
+                // the last window frame, which a busy GPU makes long.
+                desired_maximum_frame_latency: crate::present_hook::FRAME_LATENCY
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    .clamp(1, 3),
             },
         );
     }

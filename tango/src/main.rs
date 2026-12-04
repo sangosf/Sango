@@ -296,7 +296,12 @@ fn run_app() -> iced::Result {
     // mostly-static framebuffer the residual tearing risk on
     // Linux/Win is barely perceptible.
     // The VSync setting: taken here, when the window is made.
-    let vsync = config::Config::load_or_create().vsync;
+    let startup_config = config::Config::load_or_create();
+    let vsync = startup_config.vsync;
+    // Fast VSync: one frame in flight, with VSync only.
+    if vsync && startup_config.fast_vsync {
+        iced_wgpu::present_hook::FRAME_LATENCY.store(1, std::sync::atomic::Ordering::Relaxed);
+    }
     // Latency diagnostics (only with `sango-log.on` / SANGO_DIAG_DIR):
     // timestamp each window present for the timing log.
     if tango_session::diag::log_dir().is_some() {

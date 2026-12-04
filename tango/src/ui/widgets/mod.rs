@@ -175,6 +175,26 @@ pub fn option_row<'a, M: 'a>(label: String, ctrl: impl Into<Element<'a, M>>) -> 
     .into()
 }
 
+/// [`option_row`] with a small muted note under the label: a row a
+/// little taller than the rest, for a setting that needs a word of
+/// warning.
+pub fn option_row_noted<'a, M: 'a>(label: String, note: String, ctrl: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    row![
+        iced::widget::column![
+            text(label).size(TEXT_BODY),
+            text(note).size(crate::ui::style::TEXT_CAPTION).style(muted_text_style),
+        ]
+        .spacing(2),
+        iced::widget::space::horizontal(),
+        ctrl.into(),
+    ]
+    .spacing(12)
+    .padding([4, 10])
+    .align_y(Alignment::Center)
+    .width(Length::Fill)
+    .into()
+}
+
 /// Larger pill for the global top nav (Play / Replays).
 /// TEXT_HEADING-sized icon + label so the chrome reads as the
 /// primary navigation for the whole app.

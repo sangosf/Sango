@@ -122,6 +122,7 @@ impl App {
             C::DsBetterPolygons(b) => self.config.ds_rendering.better_polygons = b,
             // Taken when the window is made: applies after a restart.
             C::Vsync(b) => self.config.vsync = b,
+            C::FastVsync(b) => self.config.fast_vsync = b,
             C::NetgraphMovesScreen(b) => self.config.netgraph_moves_screen = b,
             C::ShowFps(b) => self.config.show_fps = b,
             C::HideNetgraph(b) => {

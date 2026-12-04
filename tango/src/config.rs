@@ -589,6 +589,11 @@ pub struct Config {
     /// is created, so a change applies after a restart.
     #[serde(default)]
     pub vsync: bool,
+    /// With VSync on, present with one frame in flight instead of two:
+    /// VSync's delay down to what it is without, at the cost of the
+    /// window waiting on a busy GPU. Taken with `vsync`, at the start.
+    #[serde(default)]
+    pub fast_vsync: bool,
     /// The arrangement settings before [`ds_display`](Self::ds_display):
     /// read from an old config once, carried over, never written.
     #[serde(default, skip_serializing)]
@@ -827,6 +832,7 @@ impl Default for Config {
             netgraph_moves_screen: false,
             hide_netgraph: false,
             show_fps: false,
+            fast_vsync: false,
             show_replay_inputs: false,
             show_replay_pov: true,
             replay_pov_place: None,
@@ -1147,6 +1153,7 @@ mod tests {
             "netgraph_moves_screen": true,
             "hide_netgraph": true,
             "show_fps": true,
+            "fast_vsync": true,
             "show_replay_inputs": true,
             "show_replay_pov": false,
             "replay_pov_place": { "x": 0.5, "y": 0.25, "scale": 1.0 },

@@ -354,6 +354,15 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                 ),
                 option_row(t!(lang, "settings-show-fps"), toggle(config.show_fps, Message::ToggleShowFps)),
                 option_row(t!(lang, "settings-vsync"), toggle(config.vsync, Message::ToggleVsync)),
+                // Only with VSync on: greyed out without.
+                widgets::option_row_noted(
+                    t!(lang, "settings-fast-vsync"),
+                    t!(lang, "settings-fast-vsync-note"),
+                    iced::widget::checkbox(config.fast_vsync)
+                        .on_toggle_maybe(config.vsync.then_some(Message::ToggleFastVsync as fn(bool) -> Message))
+                        .size(crate::ui::style::TEXT_HEADING)
+                        .style(widgets::chunky_checkbox),
+                ),
             ],
         ),
         settings_group(
