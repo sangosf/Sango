@@ -120,6 +120,7 @@ settings-ds-primary-screen-touch = Màn hình cảm ứng
 
 # Auto Battle Data editor
 welcome-open-folder = Mở thư mục
+welcome-sf3-retail-required = Thêm Black Ace và Red Joker sạch của cùng một khu vực (Mega Man Star Force 3 hoặc Ryuusei no Rockman 3) vào thư mục ROM.
 discord-presence-looking = Đang tìm trận
 discord-presence-in-single-player = Trong chế độ 1 người chơi
 discord-presence-in-lobby = Trong hàng chờ

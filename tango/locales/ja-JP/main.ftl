@@ -404,6 +404,7 @@ welcome-saves-none = セーブデータがまだ見つかりません。持っ�
 welcome-step-nickname = ニックネームを設定
 welcome-step-nickname-description = 設定からいつでも変更できます。
 welcome-open-folder = ROM フォルダを開く
+welcome-sf3-retail-required = 同じ地域のブラックエースとレッドジョーカー（Mega Man Star Force 3 または 流星のロックマン3）の正規の ROM を ROM フォルダに追加してください。
 welcome-roms-needed = 続行するには ROM を 1 つ以上追加してください。
 
 # Common actions

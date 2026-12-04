@@ -120,6 +120,7 @@ settings-ds-primary-screen-touch = Сенсорный экран
 
 # Auto Battle Data editor
 welcome-open-folder = Открыть папку
+welcome-sf3-retail-required = Добавьте чистые Black Ace и Red Joker одного региона (Mega Man Star Force 3 или Ryuusei no Rockman 3) в папку ROM.
 discord-presence-looking = Поиск матча
 discord-presence-in-single-player = В одиночной игре
 discord-presence-in-lobby = В лобби

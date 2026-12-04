@@ -420,6 +420,7 @@ welcome-saves-none = 尚未找到存檔。如果你沒有存檔，可以用存�
 welcome-step-nickname = 設定你的暱稱
 welcome-step-nickname-description = 你可以隨時在設定中變更。
 welcome-open-folder = 開啟 ROM 資料夾
+welcome-sf3-retail-required = 請將同一地區的乾淨 Black Ace 和 Red Joker（Mega Man Star Force 3 或 Ryuusei no Rockman 3）放入 ROM 資料夾。
 welcome-roms-needed = 繼續前請至少新增一個 ROM。
 
 # Common actions

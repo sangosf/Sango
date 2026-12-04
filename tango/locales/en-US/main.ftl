@@ -568,7 +568,7 @@ welcome-saves-none = No saves found yet. If you don't have any, you can create n
 welcome-step-nickname = Set your nickname
 welcome-step-nickname-description = You can change this at any time in Settings.
 welcome-open-folder = Open ROMs folder
-welcome-sf3-retail-required = Add a clean retail dump of each of the four Star Force 3 releases, then select Rescan.
+welcome-sf3-retail-required = Add a clean Black Ace and Red Joker of the same region (Mega Man Star Force 3 or Ryuusei no Rockman 3) to the ROMs folder.
 welcome-roms-needed = Add at least one ROM before continuing.
 
 # Common actions

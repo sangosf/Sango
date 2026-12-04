@@ -71,9 +71,21 @@ pub struct Sf3Checklist {
     pub rejected: [Vec<RejectedRom>; SF3_RELEASES.len()],
 }
 
+/// The SF3 releases by region, as indexes into [`SF3_RELEASES`]: Mega
+/// Man Star Force 3 (US) and Ryuusei no Rockman 3 (Japan), each as
+/// (Black Ace, Red Joker). Sango needs both versions of one region.
+pub const SF3_REGION_PAIRS: [[usize; 2]; 2] = [[1, 0], [3, 2]];
+
+/// Whether `verified` (by [`SF3_RELEASES`] index) holds both versions of
+/// one region.
+pub fn sf3_pair_complete(verified: &[bool; SF3_RELEASES.len()]) -> bool {
+    SF3_REGION_PAIRS.iter().any(|pair| pair.iter().all(|&i| verified[i]))
+}
+
 impl Sf3Checklist {
+    /// Both versions of one region are verified (see [`SF3_REGION_PAIRS`]).
     pub fn complete(&self) -> bool {
-        self.verified.into_iter().all(|verified| verified)
+        sf3_pair_complete(&self.verified)
     }
 }
 
@@ -93,8 +105,9 @@ impl std::ops::Deref for Library {
 }
 
 impl Library {
+    /// A clean Black Ace and Red Joker of one region in `root`.
     pub fn sf3_complete(&self, root: &Path) -> bool {
-        self.sources.iter().all(|path| path.as_ref().is_some_and(|path| path.starts_with(root)))
+        self.sf3_checklist(root).complete()
     }
 
     pub fn sf3_checklist(&self, root: &Path) -> Sf3Checklist {
@@ -114,13 +127,15 @@ impl Library {
     }
 }
 
-/// Recheck the selected sources even if their file metadata is unchanged.
+/// Recheck the selected sources even if their file metadata is unchanged:
+/// every one found must still be clean, and they must still make a pair.
 pub fn verify_sf3_sources(storage: &dyn Storage, sources: &[Option<PathBuf>; SF3_RELEASES.len()]) -> bool {
-    SF3_RELEASES.iter().zip(sources).all(|(release, path)| {
-        path.as_deref()
-            .and_then(|path| storage.read(path).ok())
-            .is_some_and(|bytes| release.verify(&bytes).is_ok())
-    })
+    let verified: [bool; SF3_RELEASES.len()] = std::array::from_fn(|i| sources[i].is_some());
+    sf3_pair_complete(&verified)
+        && SF3_RELEASES.iter().zip(sources).all(|(release, path)| match path {
+            Some(path) => storage.read(path).ok().is_some_and(|bytes| release.verify(&bytes).is_ok()),
+            None => true,
+        })
 }
 
 #[derive(Debug, thiserror::Error)]

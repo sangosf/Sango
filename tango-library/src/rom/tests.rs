@@ -53,7 +53,9 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     assert_eq!(unchanged_listing, listing);
     assert!(!verify_sf3_sources(&storage, &catalog.roms.read().sf3_sources()));
     catalog.rescan_roms(&storage, &unchanged_listing, true);
-    assert!(!catalog.roms.read().sf3_complete(&root));
+    // The US Red Joker is out; the Japanese pair still makes the set.
+    assert!(!catalog.roms.read().sf3_checklist(&root).verified[0]);
+    assert!(catalog.roms.read().sf3_complete(&root));
     assert_eq!(catalog.roms.read().sf3_checklist(&root).rejected[0][0].reason, Rejection::Checksum);
     assert!(matches!(
         load(&storage, &catalog.roms, Path::new("patches"), red_joker, None, &[]),
@@ -87,6 +89,7 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     catalog.rescan_roms(&storage, &storage.list(&roots).await, true);
     let checklist = catalog.roms.read().sf3_checklist(&root);
     assert_eq!(checklist.verified, [false, true, false, false]);
+    assert!(!checklist.complete());
     assert_eq!(checklist.rejected[0][0].reason, Rejection::Checksum);
     assert_eq!(checklist.rejected[2][0].reason, Rejection::Revision(Some(0)));
     assert!(!catalog.roms.read().contains_key(&jp_red_joker));

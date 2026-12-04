@@ -120,6 +120,7 @@ settings-ds-primary-screen-touch = Aanraakscherm
 
 # Auto Battle Data editor
 welcome-open-folder = Map openen
+welcome-sf3-retail-required = Voeg een schone Black Ace en Red Joker van dezelfde regio (Mega Man Star Force 3 of Ryuusei no Rockman 3) toe aan de ROM-map.
 discord-presence-looking = Op zoek naar een spel
 discord-presence-in-single-player = In de singleplayer
 discord-presence-in-lobby = In de lobby
