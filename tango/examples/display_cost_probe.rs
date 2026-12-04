@@ -1,9 +1,8 @@
 //! What the display renderer's picture costs per tick, headless: steps a
 //! recorded match from `--from` for `--ticks` with seat 0 drawn by each
 //! renderer and scale in turn (seat 1 dark), and splits the time into the
-//! emulation step (melonDS draws and reads back inside it), the session's
-//! copy out of melonDS (`frame_scaled_into`) and the host's copy of the
-//! screen (`read_scaled`'s clone).
+//! emulation step (melonDS draws and reads back inside it) and the
+//! session's take of the frame (`frame_scaled_shared`).
 //!
 //! Usage: display_cost_probe <replay.sangoreplay>:<rom> [--from N] [--ticks N]
 
@@ -71,36 +70,39 @@ fn main() {
             println!("{name}: renderer not available");
             continue;
         }
-        let mut out = Vec::new();
+        let mut spare = Vec::new();
         // Settle: shaders, the readback ring, the first frames.
         for _ in 0..10 {
             pb.step_bare();
-            pb.frame_scaled_into(0, &mut out);
+            pb.frame_scaled_shared(0, &mut spare);
         }
-        let (mut step, mut copy, mut clone) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
+        let (mut step, mut copy) = (Duration::ZERO, Duration::ZERO);
         let mut got = 0;
+        let mut len = 0;
+        // What the host holds: the frame up, as the window would.
+        let mut held = None;
         for _ in 0..ticks {
             let t = Instant::now();
             pb.step_bare();
             let t1 = Instant::now();
-            let s = pb.frame_scaled_into(0, &mut out);
+            let s = pb.frame_scaled_shared(0, &mut spare);
             let t2 = Instant::now();
-            let held = std::hint::black_box(out.clone());
-            let t3 = Instant::now();
-            drop(held);
             step += t1 - t;
             copy += t2 - t1;
-            clone += t3 - t2;
-            got = s.unwrap_or(0);
+            if let Some((scale, frame)) = s {
+                got = scale;
+                len = frame.len();
+                held = Some(frame);
+            }
         }
+        drop(held);
         let ms = |d: Duration| d.as_secs_f64() * 1000.0 / ticks as f64;
         println!(
-            "{name:>11}: step {:.2} ms, copy out {:.2} ms, host copy {:.2} ms a tick (frame {}x, {:.1} MB)",
+            "{name:>11}: step {:.2} ms, take {:.2} ms a tick (frame {}x, {:.1} MB)",
             ms(step),
             ms(copy),
-            ms(clone),
             got,
-            out.len() as f64 / 1e6
+            len as f64 / 1e6
         );
     }
 }
