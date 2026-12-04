@@ -280,7 +280,6 @@ impl App {
             M::RescanRoms if !self.is_rescanning() && self.rom_actions.is_empty() => {
                 self.rescan_off_thread(RescanFollowup::Welcome)
             }
-            M::AutoScan if self.auto_scan_page() => self.auto_scan(),
             _ => iced::Task::none(),
         }
     }

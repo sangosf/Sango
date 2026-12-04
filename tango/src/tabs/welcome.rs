@@ -19,9 +19,6 @@ pub enum Message {
     OpenSavesFolder,
     /// Rescan the roms and saves folders.
     RescanRoms,
-    /// The ROMs page's look at its folder, every couple of seconds:
-    /// new or removed files are picked up without a Rescan.
-    AutoScan,
     Next,
     Back,
 }

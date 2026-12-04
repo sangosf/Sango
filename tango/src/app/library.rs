@@ -170,51 +170,79 @@ impl App {
         )
     }
 
-    /// Whether the welcome page on screen scans its folder by itself.
-    pub(super) fn auto_scan_page(&self) -> bool {
+    /// Which folders scan themselves on the screen showing, as (ROMs,
+    /// saves): the welcome screen's ROMs page its ROMs, its Saves page
+    /// its saves, and the Play tab its saves while no game runs.
+    pub(super) fn auto_scan_targets(&self) -> (bool, bool) {
         use crate::tabs::welcome::Page;
-        let page = self
-            .welcome
-            .visible_page(self.sf3_roms_ready(), !self.config.shows_first_launch());
-        matches!(page, Page::Roms)
+        if self.shows_welcome() {
+            let page = self
+                .welcome
+                .visible_page(self.sf3_roms_ready(), !self.config.shows_first_launch());
+            return (page == Page::Roms, page == Page::Saves);
+        }
+        (false, self.main_ready() && self.tab == Tab::Play && !self.session.is_active())
     }
 
-    /// The welcome screen's automatic look at the ROMs folder: list it
-    /// and reread only when files were added, removed or changed (the
-    /// listing gate), so an unchanged folder costs a directory walk.
-    /// No mod list fetch and no forced reread, unlike Rescan. Skipped
-    /// while Rescan or a ROM check runs.
+    /// The automatic look at those folders: list them and reread only
+    /// when files were added, removed or changed (the listing gate), so
+    /// an unchanged folder costs a directory walk. No mod list fetch and
+    /// no forced reread, unlike Rescan. Skipped while a rescan or a ROM
+    /// check runs.
     pub(super) fn auto_scan(&mut self) -> iced::Task<Message> {
-        if self.auto_scan_in_flight || self.is_rescanning() || !self.rom_actions.is_empty() {
+        let (roms, saves) = self.auto_scan_targets();
+        if !(roms || saves) || self.auto_scan_in_flight || self.is_rescanning() || !self.rom_actions.is_empty() {
             return iced::Task::none();
         }
         self.auto_scan_in_flight = true;
         let scanners = self.scanners.clone();
-        let roots = rom::scan_roots(&self.config.roms_path());
+        let rom_roots = roms.then(|| rom::scan_roots(&self.config.roms_path()));
+        let saves_root = saves.then(|| self.config.saves_path());
         iced::Task::perform(
             async move {
                 let storage = crate::library::storage();
-                let roms = storage.list(&roots).await;
-                tokio::task::spawn_blocking(move || scanners.rescan_roms(storage, &roms, false))
-                    .await
-                    .inspect_err(|e| log::error!("welcome auto scan failed: {e}"))
-                    .is_ok()
+                let rom_listing = match rom_roots {
+                    Some(roots) => Some(storage.list(&roots).await),
+                    None => None,
+                };
+                let save_listing = match saves_root {
+                    Some(root) => Some(storage.list(&[root]).await),
+                    None => None,
+                };
+                tokio::task::spawn_blocking(move || {
+                    if let Some(listing) = rom_listing {
+                        scanners.rescan_roms(storage, &listing, false);
+                    }
+                    if let Some(listing) = save_listing {
+                        scanners.rescan_saves(storage, &listing);
+                    }
+                })
+                .await
+                .inspect_err(|e| log::error!("auto scan failed: {e}"))
+                .is_ok()
             },
-            Message::AutoScanned,
+            move |succeeded| Message::AutoScanned(succeeded, roms),
         )
     }
 
-    pub(super) fn finish_auto_scan(&mut self, succeeded: bool) -> iced::Task<Message> {
+    pub(super) fn finish_auto_scan(&mut self, succeeded: bool, roms: bool) -> iced::Task<Message> {
         self.auto_scan_in_flight = false;
         if !succeeded {
             return iced::Task::none();
         }
-        // ROMs put back while the main screen waited on them: it comes
-        // back as after a Rescan.
-        if self.main_ready() {
+        if !self.main_ready() {
+            return iced::Task::none();
+        }
+        // ROMs put back while the main screen waited on them (only the
+        // welcome screen looks at the ROMs): it comes back as after a
+        // Rescan.
+        if roms {
             self.library_scan = LibraryScan::Complete;
             return self.resume_after_setup();
         }
+        // The Play tab: a save removed on disk leaves the picker, as a
+        // click on the tab does; the open save stays as it is.
+        self.refresh_loaded();
         iced::Task::none()
     }
 

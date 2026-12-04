@@ -125,8 +125,13 @@ pub enum Message {
     /// cache, and the save-delete handler asks for a fresh "first
     /// save" pick now that the scan results are in.
     Rescanned(RescanFollowup, bool),
-    /// The welcome screen's automatic folder look finished.
-    AutoScanned(bool),
+    /// A look at the ROMs or saves folder every couple of seconds, on
+    /// the welcome screen's ROMs and Saves pages and the Play tab: new
+    /// or removed files are picked up without a Rescan.
+    AutoScan,
+    /// That look finished: whether it worked, and whether it looked at
+    /// the ROMs.
+    AutoScanned(bool, bool),
     RomCheckFinished(std::path::PathBuf, bool),
 }
 

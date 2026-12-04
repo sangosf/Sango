@@ -16,6 +16,9 @@ use tango_net_protocol::control as protocol;
 pub struct Catalog {
     pub roms: rom::Scanner,
     rom_scan: std::sync::Arc<std::sync::Mutex<()>>,
+    /// Like `rom_scan`, for the saves: a second scan waits for the one
+    /// running instead of skipping, so it never reports stale saves.
+    save_scan: std::sync::Arc<std::sync::Mutex<()>>,
     pub saves: save::Scanner,
     pub patches: patch::Scanner,
     pub replays: replays::Scanner,
@@ -56,6 +59,7 @@ impl Catalog {
         Self {
             roms: rom::Scanner::new(),
             rom_scan: Default::default(),
+            save_scan: Default::default(),
             saves: save::Scanner::new(),
             patches: patch::Scanner::new(),
             replays: replays::Scanner::new(),
@@ -91,8 +95,7 @@ impl Catalog {
         let start = web_time::Instant::now();
         self.rescan_roms(storage, &listings.roms, false);
         let roms = start.elapsed();
-        self.saves
-            .rescan_if_changed(&listings.saves, || Some(save::scan_saves(storage, &listings.saves)));
+        self.rescan_saves(storage, &listings.saves);
         let saves = start.elapsed() - roms;
         self.patches.rescan_if_changed(&listings.patches, || {
             match patch::scan(storage, &patches_path, &listings.patches) {
@@ -111,6 +114,12 @@ impl Catalog {
     pub fn rescan_roms(&self, storage: &dyn Storage, listing: &Listing, force: bool) {
         let _scan_lock = self.rom_scan.lock().unwrap_or_else(|e| e.into_inner());
         self.roms.rescan_listing(listing, force, || Some(rom::scan_roms(storage, listing)));
+    }
+
+    /// Refresh the saves from their own listing.
+    pub fn rescan_saves(&self, storage: &dyn Storage, listing: &Listing) {
+        let _scan_lock = self.save_scan.lock().unwrap_or_else(|e| e.into_inner());
+        self.saves.rescan_if_changed(listing, || Some(save::scan_saves(storage, listing)));
     }
 
     /// Refresh the replay index from its own listing.

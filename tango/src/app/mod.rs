@@ -473,12 +473,10 @@ impl App {
         let input_pane_on_screen = !self.session.is_active()
             && self.tab == Tab::Settings
             && self.settings.active_tab == tabs::settings::SettingsTab::Input;
-        // The welcome screen's ROMs page looks at its folder by itself.
-        if self.shows_welcome() && self.auto_scan_page() {
-            subs.push(
-                iced::time::every(std::time::Duration::from_secs(2))
-                    .map(|_| Message::Welcome(tabs::welcome::Message::AutoScan)),
-            );
+        // The welcome screen's ROMs and Saves pages and the Play tab look
+        // at their folders by themselves.
+        if self.auto_scan_targets() != (false, false) {
+            subs.push(iced::time::every(std::time::Duration::from_secs(2)).map(|_| Message::AutoScan));
         }
         if anim::any_active() || waiting_pulse_on_screen || input_pane_on_screen {
             subs.push(iced::window::frames().map(|_| Message::AnimTick));
