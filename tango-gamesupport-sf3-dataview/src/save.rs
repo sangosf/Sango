@@ -443,6 +443,16 @@ const PLAYER_ID: usize = PROFILES + 0x454;
 const PLAYER_ID_SIZE: usize = 12;
 /// A profile's player ID, the same place in every profile.
 const PROFILE_PLAYER_ID: usize = 0x454;
+/// The profile fields a Brother paste leaves as the target has them,
+/// (offset, length): the Brothers tab edits each in a section of its own
+/// (owner, 2026-12-04): Purpose effect, boss times, White Card set and
+/// the Brother folder.
+const PASTE_KEEPS: [(usize, usize); 4] = [
+    (PROFILE_PURPOSE, 1),
+    (PROFILE_BOSS_TIMES, 4 * NUM_BOSS_TIMES),
+    (PROFILE_WHITE_CARD, 1),
+    (PROFILE_FOLDER, 2 * FOLDER_SIZE),
+];
 /// What [`Save::copy_brother`] puts before the profile: the slot's kind,
 /// what it holds (u16) and whether it was Mega Man's.
 const COPY_HEADER: usize = 4;
@@ -2417,32 +2427,46 @@ impl Save {
                     && (!matches!(copy[0], 2 | 4) || self.brother_slot_allowed(slot)))
     }
 
-    /// Paste a copy over Mega Man's own profile: everything but what is
-    /// his alone, his player ID, game version, the Link Power fields the
-    /// game recomputes (+0x60-0x63), the Brother mark and the team byte.
-    fn paste_over_player(&mut self, copy: &[u8]) {
-        let at = Self::profile(0);
-        let kept: Vec<(usize, Vec<u8>)> = [
-            (PROFILE_PLAYER_ID, PLAYER_ID_SIZE),
-            (PROFILE_VERSION, 1),
-            (ProfileNumber::LinkPowerShown.offset(), 4),
-            (PROFILE_BROTHER_MARK, 1),
-            (PROFILE_TEAM_BONUS, 1),
-        ]
-        .into_iter()
-        .map(|(off, len)| (off, self.data[at + off..at + off + len].to_vec()))
-        .collect();
+    /// Write a copy's profile over profile `profile`, keeping the
+    /// target's own fields at `kept` (offset, length) and the ones every
+    /// paste keeps ([`PASTE_KEEPS`]).
+    fn paste_profile(&mut self, profile: usize, copy: &[u8], kept: &[(usize, usize)]) {
+        let at = Self::profile(profile);
+        let kept: Vec<(usize, Vec<u8>)> = kept
+            .iter()
+            .chain(PASTE_KEEPS.iter())
+            .map(|&(off, len)| (off, self.data[at + off..at + off + len].to_vec()))
+            .collect();
         self.data[at..at + PROFILE_SIZE].copy_from_slice(&copy[COPY_HEADER..]);
         for (off, bytes) in kept {
             self.data[at + off..at + off + bytes.len()].copy_from_slice(&bytes);
         }
+    }
+
+    /// Paste a copy over Mega Man's own profile: everything but what is
+    /// his alone, his player ID, game version, the Link Power fields the
+    /// game recomputes (+0x60-0x63), the Brother mark and the team byte,
+    /// and what every paste keeps ([`PASTE_KEEPS`]).
+    fn paste_over_player(&mut self, copy: &[u8]) {
+        self.paste_profile(
+            0,
+            copy,
+            &[
+                (PROFILE_PLAYER_ID, PLAYER_ID_SIZE),
+                (PROFILE_VERSION, 1),
+                (ProfileNumber::LinkPowerShown.offset(), 4),
+                (PROFILE_BROTHER_MARK, 1),
+                (PROFILE_TEAM_BONUS, 1),
+            ],
+        );
         self.edited = true;
     }
 
     /// Paste a [`Save::copy_brother`] copy into Brother slot `slot` (over
     /// Mega Man's profile with 0, see [`Save::paste_over_player`]): its
     /// kind ([`Save::set_brother_kind`]), then the whole profile, team byte
-    /// included, but the slot keeps its own player ID (+0x454). A server
+    /// included, but the slot keeps its own player ID (+0x454) and what
+    /// every paste keeps ([`PASTE_KEEPS`]). A server
     /// or Opponent Noise record another slot holds isn't taken twice: the
     /// slot gets the first free server, or no record. A copy of Mega Man
     /// becomes a real Brother on his team. False, changing nothing, when
@@ -2467,10 +2491,7 @@ impl Save {
             self.set_brother_kind(slot, kind);
         }
         let at = Self::profile(slot);
-        let id = at + PROFILE_PLAYER_ID;
-        let own_id: Vec<u8> = self.data[id..id + PLAYER_ID_SIZE].to_vec();
-        self.data[at..at + PROFILE_SIZE].copy_from_slice(&copy[COPY_HEADER..]);
-        self.data[id..id + PLAYER_ID_SIZE].copy_from_slice(&own_id);
+        self.paste_profile(slot, copy, &[(PROFILE_PLAYER_ID, PLAYER_ID_SIZE)]);
         if copy[3] != 0 {
             self.data[at + PROFILE_TEAM_BONUS] = 1;
             if self.data[at + PROFILE_BROTHER_MARK] == 0 {
@@ -4257,8 +4278,18 @@ mod tests {
 
         // The Brother into empty slot 5: kind, profile and team byte, but
         // slot 5's own player ID.
+        save.data[profile(1) + PROFILE_PURPOSE] = 3;
+        save.data[profile(1) + PROFILE_WHITE_CARD] = 7;
+        save.data[profile(1) + PROFILE_FOLDER] = 0x55;
+        save.data[profile(1) + PROFILE_BOSS_TIMES] = 0x66;
+        save.data[profile(5) + PROFILE_PURPOSE] = 4;
         let copy = save.copy_brother(1);
         assert!(save.paste_brother(5, &copy));
+        // Purpose, White Card, folder and boss times stay slot 5's own.
+        assert_eq!(save.data[profile(5) + PROFILE_PURPOSE], 4);
+        assert_eq!(save.data[profile(5) + PROFILE_WHITE_CARD], 0);
+        assert_eq!(save.data[profile(5) + PROFILE_FOLDER], 0);
+        assert_eq!(save.data[profile(5) + PROFILE_BOSS_TIMES], 0);
         assert_eq!(save.brother_slot(5), BrotherSlot::Brother);
         assert_eq!(save.profile_text(5, ProfileText::Name), "A");
         assert!(save.profile_team_bonus(5));
