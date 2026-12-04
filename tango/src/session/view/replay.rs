@@ -148,7 +148,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     if let Some(o) = unlock_overlay(lang, r, state) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
-    finish_session_stack(lang, state, stacked)
+    finish_session_stack(ctx, stacked)
 }
 
 /// Watching a live match: the unlock details card under the corner

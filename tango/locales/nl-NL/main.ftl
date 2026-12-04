@@ -573,6 +573,7 @@ settings-ds-hires-coordinates = Gebruik van hoge resolutie coördinaten
 settings-vsync = VSync (werkt na herstart)
 settings-netgraph-moves-screen = Netwerkbalk mag het spelscherm verplaatsen
 settings-hide-netgraph = Netwerkbalk verbergen
+settings-show-fps = FPS tonen
 spectate-tab-live = Livepartijen
 spectate-tab-settings = Kijkersinstellingen
 spectate-dont-allow = Geen kijkers toestaan

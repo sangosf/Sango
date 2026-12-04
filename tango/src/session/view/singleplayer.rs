@@ -19,5 +19,5 @@ pub(crate) fn view(ctx: Ctx<'_>) -> Element<'_, SessionMessage> {
     if state.controls_anim.visible(now) {
         stacked = stacked.push(corner_commands_overlay(lang, state, SessionMessage::Close, false));
     }
-    finish_session_stack(lang, state, stacked)
+    finish_session_stack(ctx, stacked)
 }

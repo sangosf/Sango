@@ -115,6 +115,7 @@ impl App {
                 fractional_scaling: self.config.fractional_scaling,
                 netgraph_moves_screen: self.config.netgraph_moves_screen,
                 hide_netgraph: self.config.hide_netgraph,
+                show_fps: self.config.show_fps,
                 show_replay_inputs: self.config.show_replay_inputs,
                 show_replay_pov: self.config.show_replay_pov,
                 replay_pov_place: self.config.replay_pov_place,

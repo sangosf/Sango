@@ -567,6 +567,7 @@ settings-ds-hires-coordinates = Sử dụng tọa độ độ phân giải cao
 settings-vsync = VSync (áp dụng sau khi khởi động lại)
 settings-netgraph-moves-screen = Cho phép thanh thông tin mạng dịch chuyển màn hình trò chơi
 settings-hide-netgraph = Ẩn thanh thông tin mạng
+settings-show-fps = Hiện FPS
 spectate-tab-live = Trận đấu trực tiếp
 spectate-tab-settings = Cài đặt người xem
 spectate-dont-allow = Không cho phép người xem

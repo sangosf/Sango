@@ -66,6 +66,8 @@ pub struct Ctx<'a> {
     pub netgraph_moves_screen: bool,
     /// Omit the netgraph and its frame-delay popover during a match.
     pub hide_netgraph: bool,
+    /// The frames-per-second chip in the session's corner.
+    pub show_fps: bool,
     pub show_replay_inputs: bool,
     /// The whose-view card shown, and where it was dragged.
     pub show_replay_pov: bool,
@@ -135,10 +137,13 @@ pub fn view(ctx: Ctx<'_>) -> Element<'_, Message> {
 /// bounds, which makes `on_exit` unreachable (the cursor is
 /// outside by definition when it fires).
 fn finish_session_stack<'a>(
-    lang: &'a LanguageIdentifier,
-    state: &'a State,
+    ctx: Ctx<'a>,
     mut stacked: iced::widget::Stack<'a, Message>,
 ) -> Element<'a, Message> {
+    let (lang, state) = (ctx.lang, ctx.state);
+    if ctx.show_fps {
+        stacked = stacked.push(hud::fps_overlay(state));
+    }
     // Topmost: the Esc hold-to-quit countdown chip (see
     // `exit_hold_overlay` for why it outranks even the reconnect
     // modal).

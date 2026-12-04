@@ -165,7 +165,7 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     if let Some(o) = reconnecting_overlay(lang, p) {
         stacked = stacked.push(o);
     }
-    finish_session_stack(lang, state, stacked)
+    finish_session_stack(ctx, stacked)
 }
 
 /// The spectators card under the corner buttons: the match's spectate

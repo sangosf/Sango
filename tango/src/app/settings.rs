@@ -123,6 +123,7 @@ impl App {
             // Taken when the window is made: applies after a restart.
             C::Vsync(b) => self.config.vsync = b,
             C::NetgraphMovesScreen(b) => self.config.netgraph_moves_screen = b,
+            C::ShowFps(b) => self.config.show_fps = b,
             C::HideNetgraph(b) => {
                 self.config.hide_netgraph = b;
                 if b {

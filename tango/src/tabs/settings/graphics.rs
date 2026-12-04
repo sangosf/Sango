@@ -352,6 +352,7 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-hide-netgraph"),
                     toggle(config.hide_netgraph, Message::ToggleHideNetgraph),
                 ),
+                option_row(t!(lang, "settings-show-fps"), toggle(config.show_fps, Message::ToggleShowFps)),
                 option_row(t!(lang, "settings-vsync"), toggle(config.vsync, Message::ToggleVsync)),
             ],
         ),

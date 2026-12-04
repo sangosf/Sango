@@ -574,6 +574,7 @@ settings-ds-hires-coordinates = 使用高解析度座標
 settings-vsync = VSync（需重啟後生效）
 settings-netgraph-moves-screen = 允許網路狀態列調整遊戲畫面的位置
 settings-hide-netgraph = 隱藏網路狀態列
+settings-show-fps = 顯示 FPS
 spectate-tab-live = 即時對戰
 spectate-tab-settings = 觀戰設定
 spectate-dont-allow = 不允許觀戰

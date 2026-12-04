@@ -603,6 +603,10 @@ pub struct Config {
     /// Hide the PvP telemetry bar during matches.
     #[serde(default)]
     pub hide_netgraph: bool,
+    /// Show the frames per second the game screen gets, in a corner of
+    /// every session.
+    #[serde(default)]
+    pub show_fps: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -821,6 +825,7 @@ impl Default for Config {
             ds_primary_screen: None,
             netgraph_moves_screen: false,
             hide_netgraph: false,
+            show_fps: false,
             show_replay_inputs: false,
             show_replay_pov: true,
             replay_pov_place: None,
@@ -1140,6 +1145,7 @@ mod tests {
             "vsync": true,
             "netgraph_moves_screen": true,
             "hide_netgraph": true,
+            "show_fps": true,
             "show_replay_inputs": true,
             "show_replay_pov": false,
             "replay_pov_place": { "x": 0.5, "y": 0.25, "scale": 1.0 },

@@ -305,6 +305,21 @@ impl<M> canvas::Program<M> for HoldRing {
     }
 }
 
+/// The frames-per-second chip, top left: how many new frames the game
+/// screen got in the last second (the Show FPS setting).
+pub(super) fn fps_overlay(state: &State) -> Element<'_, Message> {
+    let chip = container(text(format!("{} FPS", state.fps.per_second())).size(TEXT_CAPTION))
+        .padding([4, 8])
+        .style(hud_chip_plate);
+    container(chip)
+        .width(Fill)
+        .height(Fill)
+        .align_x(iced::alignment::Horizontal::Left)
+        .align_y(iced::alignment::Vertical::Top)
+        .padding(12)
+        .into()
+}
+
 /// The hold-Esc-to-quit readout: appears the moment the hold arms
 /// and counts down to the [`ESC_QUIT_HOLD`] deadline, where
 /// [`State::update`]'s wrapper closes the session. Deliberately NOT

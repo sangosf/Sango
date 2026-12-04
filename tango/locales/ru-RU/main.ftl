@@ -576,6 +576,7 @@ settings-ds-hires-coordinates = Использовать высокое разр
 settings-vsync = VSync (применяется после перезагрузки)
 settings-netgraph-moves-screen = Разрешить панели сети сдвигать экран игры
 settings-hide-netgraph = Скрыть панель сети
+settings-show-fps = Показывать FPS
 spectate-tab-live = Матчи в прямом эфире
 spectate-tab-settings = Настройки для зрителей
 spectate-dont-allow = Не разрешать зрителей

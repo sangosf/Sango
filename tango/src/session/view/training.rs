@@ -28,7 +28,7 @@ pub(crate) fn view<'a>(s: &'a TrainingSession, ctx: Ctx<'a>) -> Element<'a, Sess
         stacked = stacked.push(bottom_bar(lang, s, state, ctx.opponent_view));
         stacked = stacked.push(corner_commands_overlay(lang, state, SessionMessage::Close, false));
     }
-    finish_session_stack(lang, state, stacked)
+    finish_session_stack(ctx, stacked)
 }
 
 /// One 32×32 icon toggle, lit (primary text + hairline) while `active` —

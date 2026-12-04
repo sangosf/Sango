@@ -573,6 +573,7 @@ settings-ds-hires-coordinates = Hohe Auflösungskoordinaten verwenden
 settings-vsync = VSync (wirkt nach einem Neustart)
 settings-netgraph-moves-screen = Netzwerkleiste darf den Spielbildschirm verschieben
 settings-hide-netgraph = Netzwerkleiste ausblenden
+settings-show-fps = FPS anzeigen
 spectate-tab-live = Live-Kämpfe
 spectate-tab-settings = Zuschauereinstellungen
 spectate-dont-allow = Keine Zuschauer zulassen

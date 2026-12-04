@@ -573,6 +573,7 @@ settings-ds-hires-coordinates = Usar coordenadas de alta resolução
 settings-vsync = VSync (aplica-se após uma reinicialização)
 settings-netgraph-moves-screen = Permitir que o painel de rede desloque a tela do jogo
 settings-hide-netgraph = Ocultar o painel de rede
+settings-show-fps = Mostrar FPS
 spectate-tab-live = Partidas ao vivo
 spectate-tab-settings = Configurações de espectadores
 spectate-dont-allow = Não permitir espectadores

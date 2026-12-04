@@ -575,6 +575,7 @@ settings-ds-hires-coordinates = 高解像度座標を使用
 settings-vsync = VSync（再起動後に適用）
 settings-netgraph-moves-screen = ネットグラフに合わせてゲーム画面の位置を調整する
 settings-hide-netgraph = ネットグラフを非表示にする
+settings-show-fps = FPSを表示する
 spectate-tab-live = ライブ対戦
 spectate-tab-settings = 観戦設定
 spectate-dont-allow = 観戦を許可しない

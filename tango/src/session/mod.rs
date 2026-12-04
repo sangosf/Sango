@@ -204,6 +204,9 @@ pub struct State {
     /// framebuffer pipeline can skip re-uploading when the same frame
     /// is presented twice (a UI redraw with no new emu frame).
     pub frame_revision: u64,
+    /// When the game screen's last new frames arrived, for the Show FPS
+    /// chip.
+    pub fps: FpsMeter,
     /// Replay-only: the opponent's screen while the PiP toggle is on,
     /// drawn as a picture-in-picture inset by the session view. `None`
     /// whenever the PiP isn't live. Rebuilt alongside
@@ -292,6 +295,7 @@ impl Default for State {
             frame_delay_control: anim::Overlay::new(false),
             current_frame: None,
             frame_revision: 0,
+            fps: FpsMeter::default(),
             pip_frame: None,
             pip_revision: 0,
             ds_published: Default::default(),
@@ -749,6 +753,7 @@ impl State {
                             .is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels));
                         if !same {
                             self.frame_revision = self.frame_revision.wrapping_add(1);
+                            self.fps.mark();
                         }
                         self.current_frame = Some(crate::platform::video::framebuffer::Frame {
                             pixels,
@@ -963,5 +968,29 @@ pub fn format_tick(tick: u32) -> String {
         format!("{h}:{m:02}:{s:02}")
     } else {
         format!("{m}:{s:02}")
+    }
+}
+
+/// New frames per second on the game screen: the arrival times of the
+/// last second's frames.
+#[derive(Default)]
+pub struct FpsMeter(std::collections::VecDeque<std::time::Instant>);
+
+impl FpsMeter {
+    const SPAN: std::time::Duration = std::time::Duration::from_secs(1);
+
+    /// A new frame arrived now.
+    pub fn mark(&mut self) {
+        let now = std::time::Instant::now();
+        self.0.push_back(now);
+        while self.0.front().is_some_and(|&t| now - t > Self::SPAN) {
+            self.0.pop_front();
+        }
+    }
+
+    /// Frames in the last second, as of now.
+    pub fn per_second(&self) -> usize {
+        let now = std::time::Instant::now();
+        self.0.iter().filter(|&&t| now - t <= Self::SPAN).count()
     }
 }
