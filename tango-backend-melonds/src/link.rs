@@ -504,6 +504,10 @@ impl tango_match::Side for DsSide<'_> {
         self.0.console().set_render(on);
     }
 
+    fn set_display_paced(&mut self, paced: bool) {
+        self.0.console().set_display_paced(paced);
+    }
+
     /// melonDS's OpenGL renderer as the console's display-only second
     /// renderer (melonds-rs `set_display_renderer`): the software one
     /// stays the console's own.

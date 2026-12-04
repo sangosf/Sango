@@ -346,6 +346,13 @@ impl Playback {
         self.link.side(seat).set_render(on);
     }
 
+    /// Both consoles' [`Side::set_display_paced`](crate::Side::set_display_paced).
+    fn set_paced(&mut self, paced: bool) {
+        for seat in 0..2 {
+            self.link.side(seat).set_display_paced(paced);
+        }
+    }
+
     /// Whether `seat`'s picture is at its renderer's resolution yet: a
     /// display renderer just set draws its first frame a moment later
     /// (compiling its shaders), the native picture meanwhile.
@@ -470,6 +477,7 @@ impl Playback {
         let Some(row) = self.inputs.get(self.cursor as usize) else {
             return false;
         };
+        self.set_paced(true);
         self.link.tick(row);
         if let Some(audio) = self.audio.as_mut() {
             audio.pump(&mut *self.link);
@@ -490,6 +498,9 @@ impl Playback {
         let Some(row) = self.inputs.get(self.cursor as usize) else {
             return false;
         };
+        // Run as fast as it goes, unwatched: the display renderers' GPU
+        // work may queue up (see `Side::set_display_paced`).
+        self.set_paced(false);
         self.link.tick(row);
         self.discard_audio();
         self.cursor += 1;

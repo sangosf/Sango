@@ -245,6 +245,15 @@ pub trait Side {
         let _ = on;
     }
 
+    /// Whether the console's frames run at the pace they are watched
+    /// (the default) or as fast as they go (a catch-up, a seek): a
+    /// display renderer keeps its GPU work shallow for the first, so the
+    /// window drawing beside it isn't held up, and lets it queue up for
+    /// the second. The default has no display renderer to tell.
+    fn set_display_paced(&mut self, paced: bool) {
+        let _ = paced;
+    }
+
     /// Which of this console's screens the host will actually put in
     /// front of someone, as a bitmask over the order
     /// [`Backend::screen_layout`] declares.
