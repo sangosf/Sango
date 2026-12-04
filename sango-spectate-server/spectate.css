@@ -638,6 +638,7 @@ a.spectate-tab {
 }
 
 .matchup:has(> .play-action) > .copy-code {
+  width: var(--bar-control-height);
   height: var(--bar-control-height);
   font-size: 18.75px;
 }
