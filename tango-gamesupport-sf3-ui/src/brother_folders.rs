@@ -350,18 +350,23 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         let can_hold = |brother| brother_can_hold(save, assets, brother, id);
         let open: Vec<usize> = without.iter().copied().filter(|&b| can_hold(b)).collect();
         let card = Some(id as u16);
+        // Every Brother holding one already is a full list, not dimmed.
+        let mut full = false;
         let issue = open.is_empty().then(|| {
             match cart.and_then(|cart| cart.exclusive_giga_version(id)) {
                 Some(version) if !(0..NUM_BROTHER_FOLDERS).any(can_hold) => required_brother(lang, version),
                 Some(version) if !without.is_empty() => {
                     t!(lang, "sf3-brother-folders-cannot-add-version", version = version_label(lang, version))
                 }
-                _ => t!(lang, "sf3-brother-folders-cannot-add-full"),
+                _ => {
+                    full = true;
+                    t!(lang, "sf3-brother-folders-cannot-add-full")
+                }
             }
         });
         let on_press = open.first().map(|&b| set_cards([b], class, card));
         let on_right = (!open.is_empty()).then(|| set_cards(open.iter().copied(), class, card));
-        Some(folder::library_row(loaded, None, id, name, shown, issue, on_press, on_right))
+        Some(folder::library_row(loaded, None, id, name, shown, issue, on_press, on_right, !full))
     });
     editor_panes(brothers.into(), library)
 }

@@ -596,10 +596,11 @@ pub fn render_folder_edit<'a>(
     let visible = |id| limits.id_is_legal(assets, id) || disabled_card_reason(folder_idx, id).is_some();
     let library = library_pane(lang, loaded, state, visible, |id, name, shown| {
         if let Some(reason) = disabled_card_reason(folder_idx, id) {
-            return Some(library_row(loaded, Some(folder_idx), id, name, shown, Some(reason), None, None));
+            return Some(library_row(loaded, Some(folder_idx), id, name, shown, Some(reason), None, None, true));
         }
-        // A full folder and any addition that would violate a folder limit are
-        // disabled with the same gray wash. The tooltip explains the reason.
+        // A full folder and any addition that would violate a folder limit
+        // are disabled, the tooltip saying why. Only a limit grays the row
+        // out: a full folder leaves the list in its own colors.
         let full = filled >= folder_size;
         let issues = if full {
             vec![]
@@ -753,7 +754,7 @@ fn folder_slot_row<'a>(
 /// One card in the editor's right pane (the library). Shows the card's
 /// stats (element / ATK, like the read-only list). The whole row is a
 /// click-to-add button that drops this card into the folder. A full folder or a folder-limit violation
-/// grays it out and makes it unavailable.
+/// makes it unavailable; only the limit grays it out.
 fn library_entry_row<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
@@ -794,11 +795,13 @@ fn library_entry_row<'a>(
         issue,
         addable.then_some(Action::AddChip { chip_id }),
         on_right,
+        !issues.is_empty(),
     )
 }
 
 /// One library entry: pressing the row sends `on_press`, right-clicking it
-/// `on_right`. Without `on_press` it is washed out, `issue` saying why.
+/// `on_right`. Without `on_press` it is unavailable, `issue` saying why,
+/// and washed out when `dim` (not when the list it goes in is just full).
 /// `folder` is the folder it would go in, for the attack's bonus.
 pub fn library_row<'a>(
     loaded: &'a OpenSave,
@@ -809,6 +812,7 @@ pub fn library_row<'a>(
     issue: Option<String>,
     on_press: Option<Action>,
     on_right: Option<Action>,
+    dim: bool,
 ) -> Element<'a, Action> {
     use crate::widgets;
     let info = loaded.assets.chip(chip_id);
@@ -847,12 +851,14 @@ pub fn library_row<'a>(
     let body = button(content).width(Fill).padding(0);
     let body = body.style(widgets::list_item(false, row_idx)).on_press_maybe(on_press);
     // Unavailable choices use a translucent pane-coloured wash over the whole
-    // row, whether the folder is full or the addition would violate a limit.
+    // row when the addition would break a rule; a full list isn't dimmed.
     let row_el: Element<'a, Action> = if addable {
         match on_right {
             Some(action) => iced::widget::mouse_area(body).on_right_press(action).into(),
             None => body.into(),
         }
+    } else if !dim {
+        body.into()
     } else {
         stack![
             body,

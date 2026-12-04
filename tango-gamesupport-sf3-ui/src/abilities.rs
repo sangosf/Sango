@@ -512,8 +512,10 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 ability = format!("{} ({}p)", name(cart, joker, r), p_value(cart, r))
             )
         });
+        // All 20 slots taken is a full list: not dimmed.
+        let dim = next.is_some();
         let on_add = next.filter(|_| issue.is_none()).map(set);
-        library = library.push(library_row(cart, joker, a.id, count, shown, on_add, note, issue));
+        library = library.push(library_row(cart, joker, a.id, count, shown, on_add, note, issue, dim));
         shown += 1;
     }
     let library_header = sorted_library_header(
@@ -617,8 +619,8 @@ fn cheapest(all: &[&rom::Ability], a: &rom::Ability) -> bool {
 }
 
 /// One library row: the whole row equips the ability. One that can't be
-/// equipped is washed out like the folder library's, its tooltip saying
-/// why.
+/// equipped has a tooltip saying why, and is washed out like the folder
+/// library's when `dim` (not when the list is just full).
 fn library_row<'a>(
     cart: &rom::Assets,
     joker: bool,
@@ -628,6 +630,7 @@ fn library_row<'a>(
     on_add: Option<Action>,
     note: Option<String>,
     issue: Option<String>,
+    dim: bool,
 ) -> Element<'a, Action> {
     let accent = accent(cart, id);
     let line = cells(cart, joker, id);
@@ -669,7 +672,7 @@ fn library_row<'a>(
     if let Some(action) = on_add {
         body = body.on_press(action);
     }
-    let row: Element<'a, Action> = if addable {
+    let row: Element<'a, Action> = if addable || !dim {
         body.into()
     } else {
         stack![

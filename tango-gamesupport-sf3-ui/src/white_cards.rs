@@ -360,8 +360,8 @@ fn set_white_card(profile: usize, set: u8) -> Action {
 /// One set row: the whole row gives the set to `open`, the first
 /// profile without one, like the Folder library adds a card to the first
 /// empty slot; right-clicked, it gives it to every profile without one
-/// (`on_fill`). With no such profile it is washed out, its tooltip saying
-/// why.
+/// (`on_fill`). With no such profile it is unavailable (not dimmed), its
+/// tooltip saying why.
 fn library_row<'a>(
     lang: &LanguageIdentifier,
     inner: Element<'a, Action>,
@@ -387,8 +387,9 @@ fn library_row<'a>(
         }
         return row.into();
     }
+    // Every profile having one is a full list: unavailable, not dimmed.
     folder::detail_popover_with_issue(
-        washed_out(body.into()),
+        body.into(),
         None,
         None,
         None,

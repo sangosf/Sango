@@ -719,8 +719,20 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             .filter(|&r| r != number)
             .and_then(|r| cart.noise_card(r as usize))
             .map(|r| t!(lang, "noise-card-replaces", card = label(cart, r)));
+        // All 5 slots taken is a full list: not dimmed.
+        let dim = next.is_some() || equipped.contains(&number);
         let on_add = next.filter(|_| issue.is_none()).map(set);
-        library = library.push(library_row(loaded, cart, card, state.noise_card_inverted, shown, on_add, note, issue));
+        library = library.push(library_row(
+            loaded,
+            cart,
+            card,
+            state.noise_card_inverted,
+            shown,
+            on_add,
+            note,
+            issue,
+            dim,
+        ));
         shown += 1;
     }
     let library_header = sorted_library_header(
@@ -804,8 +816,8 @@ mod tests {
 }
 
 /// One library row: the whole row equips the card. One that can't be
-/// equipped is washed out like the folder library's, its tooltip saying
-/// why.
+/// equipped has a tooltip saying why, and is washed out like the folder
+/// library's when `dim` (not when the slots are just full).
 fn library_row<'a>(
     loaded: &OpenSave,
     cart: &rom::Assets,
@@ -815,6 +827,7 @@ fn library_row<'a>(
     on_add: Option<Action>,
     note: Option<String>,
     issue: Option<String>,
+    dim: bool,
 ) -> Element<'a, Action> {
     let [suit, icon, label] = cells(loaded, cart, card, inverted);
     let inner = row![suit, icon, label]
@@ -841,7 +854,7 @@ fn library_row<'a>(
     if let Some(action) = on_add {
         body = body.on_press(action);
     }
-    let row: Element<'a, Action> = if addable {
+    let row: Element<'a, Action> = if addable || !dim {
         body.into()
     } else {
         stack![

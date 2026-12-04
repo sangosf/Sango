@@ -867,8 +867,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
 
 /// One Purpose row: the whole row gives the Purpose to the first of
 /// `open`, the places without one; right-clicked, to all of them. With no
-/// such place it is washed out like the Noise Cards library's, its
-/// tooltip saying why.
+/// such place it is unavailable (not dimmed), its tooltip saying why.
 fn library_row<'a>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
@@ -901,23 +900,11 @@ fn library_row<'a>(
         }
         None => Some(t!(lang, "purpose-cannot-add-full")),
     };
+    // With no place left the list is full: unavailable, but not dimmed.
     let row: Element<'a, Action> = if !open.is_empty() {
         mouse_area(body).on_right_press(fill_purpose(open, purpose)).into()
     } else {
-        stack![
-            body,
-            container(Space::new())
-                .width(Fill)
-                .height(Fill)
-                .style(|theme: &iced::Theme| container::Style {
-                    background: Some(iced::Background::Color(iced::Color {
-                        a: 0.6,
-                        ..widgets::plate_color(theme)
-                    })),
-                    ..Default::default()
-                }),
-        ]
-        .into()
+        body.into()
     };
     folder::detail_popover_with_issue(row, purpose_art_image(loaded, purpose), None, None, issue)
 }
