@@ -222,11 +222,48 @@ impl App {
         iced::Task::none()
     }
 
+    /// The first-launch ROMs page's checklist, from the last scan.
+    pub(super) fn rom_checklist(&self) -> tabs::welcome::RomChecklist {
+        use crate::library::rom::SF3_REGION_PAIRS;
+        use tabs::welcome::{ReleaseCheck, RomState};
+        let checklist = self.scanners.roms.read().sf3_checklist(&self.config.roms_path());
+        let check = |i: usize| {
+            let modified: Vec<String> = checklist.rejected[i]
+                .iter()
+                .map(|r| r.path.file_name().unwrap_or(r.path.as_os_str()).to_string_lossy().into_owned())
+                .collect();
+            let state = if checklist.verified[i] {
+                RomState::Clean
+            } else if !modified.is_empty() {
+                RomState::Modified
+            } else {
+                RomState::Missing
+            };
+            ReleaseCheck { state, modified }
+        };
+        let [sf1, sf2] = crate::library::rom::older_star_force_found();
+        tabs::welcome::RomChecklist {
+            sf3: SF3_REGION_PAIRS.map(|pair| pair.map(check)),
+            sf1,
+            sf2,
+            ready: self.sf3_roms_ready(),
+        }
+    }
+
+    /// Whether the first-launch screen lets setup go on past the ROMs
+    /// page: the scan's answer, or the debug buttons' made-up one.
+    pub(super) fn welcome_roms_ready(&self) -> bool {
+        self.welcome
+            .debug
+            .ready_over(&self.rom_checklist())
+            .unwrap_or_else(|| self.sf3_roms_ready())
+    }
+
     pub(super) fn update_welcome(&mut self, msg: tabs::welcome::Message) -> iced::Task<Message> {
         use tabs::welcome::Message as M;
         use tabs::welcome::Page;
         let wizard = self.config.shows_first_launch();
-        let roms_ready = self.sf3_roms_ready();
+        let roms_ready = self.welcome_roms_ready();
         let page = self.welcome.visible_page(roms_ready, !wizard);
         match msg {
             M::NicknameChanged(s) if nickname_overflow(&s).is_none() => {
@@ -280,7 +317,7 @@ impl App {
             M::RescanRoms if !self.is_rescanning() && self.rom_actions.is_empty() => {
                 self.rescan_off_thread(RescanFollowup::Welcome)
             }
-            M::DebugRelease(..) | M::DebugArt(_) | M::DebugReset => {
+            M::DebugRelease(..) | M::DebugArt(..) | M::DebugReset => {
                 self.welcome.debug.update(&msg);
                 iced::Task::none()
             }

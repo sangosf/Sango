@@ -21,11 +21,11 @@ pub enum Message {
     RescanRoms,
     Next,
     Back,
-    /// Debug: the next made-up state for an SF3 release (`[region,
-    /// version]` as [`RomChecklist::sf3`]).
-    DebugRelease(usize, usize),
-    /// Debug: the next made-up state for Star Force 1 (0) or 2 (1).
-    DebugArt(usize),
+    /// Debug: a made-up state for an SF3 release (`[region, version]`
+    /// as [`RomChecklist::sf3`]); `None` is the scan's.
+    DebugRelease(usize, usize, Option<DebugRom>),
+    /// Debug: Star Force 1 (0) or 2 (1) found or not; `None` the scan's.
+    DebugArt(usize, Option<bool>),
     /// Debug: back to what the scan found.
     DebugReset,
 }
@@ -42,15 +42,8 @@ pub enum DebugRom {
 }
 
 impl DebugRom {
-    fn next(state: Option<Self>) -> Option<Self> {
-        match state {
-            None => Some(Self::Clean),
-            Some(Self::Clean) => Some(Self::Modified),
-            Some(Self::Modified) => Some(Self::CleanAndModified),
-            Some(Self::CleanAndModified) => Some(Self::Missing),
-            Some(Self::Missing) => None,
-        }
-    }
+    const CHOICES: [Option<Self>; 5] =
+        [None, Some(Self::Clean), Some(Self::Modified), Some(Self::CleanAndModified), Some(Self::Missing)];
 
     fn label(state: Option<Self>) -> &'static str {
         match state {
@@ -74,17 +67,8 @@ pub struct DebugRoms {
 impl DebugRoms {
     pub fn update(&mut self, message: &Message) {
         match *message {
-            Message::DebugRelease(region, version) => {
-                let slot = &mut self.sf3[region][version];
-                *slot = DebugRom::next(*slot);
-            }
-            Message::DebugArt(game) => {
-                self.art[game] = match self.art[game] {
-                    None => Some(true),
-                    Some(true) => Some(false),
-                    Some(false) => None,
-                };
-            }
+            Message::DebugRelease(region, version, state) => self.sf3[region][version] = state,
+            Message::DebugArt(game, found) => self.art[game] = found,
             Message::DebugReset => *self = Self::default(),
             _ => {}
         }
@@ -115,6 +99,16 @@ impl DebugRoms {
             .sf3
             .iter()
             .any(|versions| versions.iter().all(|c| c.state == RomState::Clean));
+    }
+
+    /// Whether setup may go on with `roms` (the scan's) as the buttons
+    /// have made them up; `None` with no button picked.
+    pub fn ready_over(&self, roms: &RomChecklist) -> Option<bool> {
+        self.is_active().then(|| {
+            let mut roms = roms.clone();
+            self.apply(&mut roms);
+            roms.ready
+        })
     }
 
     fn apply_if_active(&self, roms: &mut RomChecklist) {
@@ -273,12 +267,11 @@ pub fn view<'a>(
     rescanning: bool,
     ui_scale: f32,
 ) -> Element<'a, Message> {
-    // Where setup can go stays the scan's; the debug buttons only change
-    // what the ROMs page says.
-    let real_ready = roms.ready;
+    // The debug buttons' made-up ROMs, if any, decide what the page says
+    // and whether Next goes on (see `App::welcome_roms_ready`).
     let mut roms = roms;
     state.debug.apply_if_active(&mut roms);
-    let current_page = state.visible_page(real_ready, repair_only);
+    let current_page = state.visible_page(roms.ready, repair_only);
 
     // Language selector — lets the user switch before nickname so the
     // rest of the welcome flow shows in the language they picked.
@@ -575,9 +568,9 @@ pub fn view<'a>(
     // Back (not on the first page) and Next, or Finish on the last.
     let last = current_page == Page::Nickname;
     let forward_enabled = if last {
-        !rescanning && state.finalize_nickname(real_ready).is_some()
+        !rescanning && state.finalize_nickname(roms.ready).is_some()
     } else {
-        current_page != Page::Roms || (!rescanning && real_ready)
+        current_page != Page::Roms || (!rescanning && roms.ready)
     };
     let mut forward = button(text(if last {
         t!(lang, "welcome-finish")
@@ -632,35 +625,45 @@ pub fn view<'a>(
     iced::widget::stack![card, debug_buttons(&state.debug)].into()
 }
 
-/// The ROMs page's debug buttons, top left: each SF3 release and Star
-/// Force 1 / 2 steps through made-up states (the scan's first), to see
-/// every text the page can show. English only, like the Debug tab.
+/// The ROMs page's debug buttons, top left: a row per SF3 release and
+/// for Star Force 1 / 2, one button per state (the scan's first), the
+/// picked one lit, to see every text the page can show and when Next
+/// lets setup go on. English only, like the Debug tab.
 fn debug_buttons<'a>(debug: &DebugRoms) -> Element<'a, Message> {
-    let small = |label: String, message: Message| {
+    let choice = |label: &'static str, picked: bool, message: Message| {
         button(text(label).size(TEXT_CAPTION))
-            .padding([2, 8])
-            .style(widgets::neutral)
+            .padding([2, 6])
+            .style(if picked { widgets::primary_button } else { widgets::neutral })
             .on_press(message)
+    };
+    let line = |name: String, buttons: Vec<Element<'a, Message>>| {
+        row![text(name).size(TEXT_CAPTION).width(Length::Fixed(36.0))]
+            .extend(buttons)
+            .spacing(4)
+            .align_y(Alignment::Center)
     };
     let mut list = column![text("Debug: ROMs page").size(TEXT_CAPTION).style(widgets::muted_text_style)].spacing(4);
     for (region, name) in ["US", "JP"].into_iter().enumerate() {
         for (version, version_name) in ["BA", "RJ"].into_iter().enumerate() {
-            let state = debug.sf3[region][version];
-            list = list.push(small(
-                format!("{name} {version_name}: {}", DebugRom::label(state)),
-                Message::DebugRelease(region, version),
-            ));
+            let current = debug.sf3[region][version];
+            let buttons = DebugRom::CHOICES
+                .into_iter()
+                .map(|state| {
+                    choice(DebugRom::label(state), current == state, Message::DebugRelease(region, version, state)).into()
+                })
+                .collect();
+            list = list.push(line(format!("{name} {version_name}"), buttons));
         }
     }
     for (game, name) in ["SF1", "SF2"].into_iter().enumerate() {
-        let label = match debug.art[game] {
-            None => "scan",
-            Some(true) => "found",
-            Some(false) => "missing",
-        };
-        list = list.push(small(format!("{name}: {label}"), Message::DebugArt(game)));
+        let current = debug.art[game];
+        let buttons = [(None, "scan"), (Some(true), "found"), (Some(false), "missing")]
+            .into_iter()
+            .map(|(found, label)| choice(label, current == found, Message::DebugArt(game, found)).into())
+            .collect();
+        list = list.push(line(name.to_string(), buttons));
     }
-    list = list.push(small("Reset".to_string(), Message::DebugReset));
+    list = list.push(choice("Reset all", false, Message::DebugReset));
     container(list).padding(8).into()
 }
 
