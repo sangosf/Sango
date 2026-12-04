@@ -55,9 +55,9 @@ const EMPTY_LIST = "No public matches right now. Hidden matches can still be wat
 const GENERIC_PLAY = "Fight me in Sango";
 const GET_SANGO_URL = "https://f-00.xyz";
 const THEME = "#fbd300";
-const SPECTATE_STYLE = readFileSync(new URL("./spectate.css", import.meta.url), "utf8").trim();
-const SPECTATE_SCRIPT = ["spectate-hud.js", "spectate.js"]
-  .map((file) => readFileSync(new URL(file, import.meta.url), "utf8").trim()).join("\n");
+const LINK_STYLE = readFileSync(new URL("./spectate.css", import.meta.url), "utf8").trim();
+const LINK_SCRIPT = readFileSync(new URL("./spectate.js", import.meta.url), "utf8").trim();
+const SPECTATE_HUD_SCRIPT = readFileSync(new URL("./spectate-hud.js", import.meta.url), "utf8").trim();
 const CONSTELLATIONS = readFileSync(new URL("./constellations.json", import.meta.url), "utf8").trim();
 const SPECTATE_TEXT_FILTERS = `<svg class="spectate-text-filters" width="0" height="0" aria-hidden="true" focusable="false">
   <filter id="spectate-body-ink" color-interpolation-filters="sRGB">
@@ -181,6 +181,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       pageUrl: `${baseUrl}/play/${code}`,
       appLink: `sango://play/${code}`,
       title: GENERIC_PLAY,
+      heading: "Match code",
       lines: [GAME_NAME, `Link code: ${code}`],
       images: [],
       published: new Date().toISOString(),
@@ -249,9 +250,9 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   function page(v) {
     const nonce = randomBytes(16).toString("base64");
     const isList = v.kind === "spectate-list";
-    const isSpectate = v.kind !== "play";
+    const isPlay = v.kind === "play";
     const ended = Boolean(v.match?.endedAtMs);
-    const unavailable = isSpectate && !isList && !v.match;
+    const unavailable = !isPlay && !isList && !v.match;
     const description = v.lines.join(" • ");
     const og = [
       ["og:title", v.embedTitle ?? v.title],
@@ -262,69 +263,56 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     if (description) og.push(["og:description", description]);
     if (v.images[0]) og.push(["og:image", v.images[0]], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
     const meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
-    const header = isSpectate
-      ? `<header class="top-bar">${iconUrl ? `<img src="${esc(iconUrl)}" width="35" height="35" alt="Sango">` : ""}<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a><canvas id="brother-band" aria-hidden="true"></canvas></header>\n<canvas id="backdrop" aria-hidden="true"></canvas>`
-      : "";
+    const tab = isPlay
+      ? `<a class="spectate-tab" href="${esc(v.pageUrl)}" aria-current="page">${GAMEPAD_ICON}Play</a>`
+      : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`;
+    const header = `<header class="top-bar">${iconUrl ? `<img src="${esc(iconUrl)}" width="35" height="35" alt="Sango">` : ""}${tab}<canvas id="brother-band" aria-hidden="true"></canvas></header>
+<canvas id="backdrop" aria-hidden="true"></canvas>`;
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
-    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isSpectate && v.match && !ended ? " data-auto-open" : ""}>${isSpectate ? `<canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span>` : "Open in Sango"}</a>`;
+    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
     const heading = isList ? `<div class="match-list-heading"><h1>${RADIO_TOWER_ICON}${PUBLIC_LIST}</h1><button id="refresh-matches" class="copy-code" type="button" data-tip="Refresh the list" aria-label="Refresh the list">${REFRESH_ICON}</button></div>`
-      : isSpectate
-      ? `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`
-      : `<h1>${esc(v.title)}</h1>`;
-    const code = `<code id="code">${esc(v.code)}</code>`;
+      : `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
+    const notice = isPlay ? "" : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>\n`;
+    const matchCard = isPlay ? "" : `<div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>`;
     const details = isList
       ? `<p id="match-list-note" class="match-list-note" role="status"${v.cards.length ? " hidden" : ""}>${EMPTY_LIST}</p><div id="public-match-grid">${v.cards.map(({ card }) => card).join("")}</div>`
-      : isSpectate
-      ? `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>
-<div class="matchup"${ended ? ' data-state="ended"' : ""}><div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>
+      : `${notice}<div class="matchup"${ended ? ' data-state="ended"' : ""}>${matchCard}
 ${open}
-<button id="copy" class="copy-code" type="button" data-tip="Copy the spectate link" data-tip-position="bottom"${ended ? " disabled" : ""}>${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
-<div class="code"><canvas id="code-plate" aria-hidden="true" hidden></canvas><input id="code" type="text" readonly aria-label="Spectate link" value="${esc(v.appLink)}" data-code="${esc(v.code)}"></div>`
-      : `<p class="sub">${GAME_NAME}</p>\n\n${open}\n<div class="code">${code}<button id="copy" type="button">Copy code</button></div>`;
+<button id="copy" class="copy-code" type="button" data-tip="${isPlay ? "Copy code" : "Copy the spectate link"}" data-tip-position="bottom"${ended ? " disabled" : ""}>${LINK_ICON}<span id="copy-label" aria-live="polite">Copy code</span></button></div>
+<div class="code"><canvas id="code-plate" aria-hidden="true" hidden></canvas><input id="code" type="text" readonly aria-label="${isPlay ? "Match code" : "Spectate link"}" value="${esc(isPlay ? v.code : v.appLink)}" data-code="${esc(v.code)}"></div>`;
     const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(v.title)}</title>
+<title>${esc(isPlay ? v.heading : v.title)}</title>
 ${meta}
 <meta name="theme-color" content="${THEME}">
 ${isList ? "" : `<link rel="alternate" type="application/activity+json" href="${esc(v.pageUrl)}.json">`}
 ${iconUrl ? `<link rel="icon" href="${esc(iconUrl)}" type="image/png">` : ""}
 <style nonce="${nonce}">
-${isSpectate ? SPECTATE_STYLE : `:root{color-scheme:dark}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0e1220;color:#e6e8ef;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:460px;width:calc(100% - 32px);padding:28px 24px;background:#171c2e;border:1px solid #2a3150;border-radius:14px;text-align:center}
-h1{font-size:22px;margin:0 0 6px}
-.sub{color:#9aa3bd;margin:0 0 18px;font-size:14px}
-.players{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 18px}
-.player{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:110px}
-.banner{display:block;max-width:100%;height:auto;margin:0 auto 12px;image-rendering:pixelated}
-.player span{color:#9aa3bd;font-size:13px}
-.vs{font-weight:700;color:${THEME}}
-a.open{display:block;padding:14px;border-radius:10px;background:${THEME};color:#1a1a1a;font-weight:700;font-size:18px;text-decoration:none}
-a.open:hover{filter:brightness(1.08)}
-.code{display:flex;gap:8px;margin:16px 0 0}
-.code code{flex:1;padding:9px 10px;background:#0e1220;border:1px solid #2a3150;border-radius:8px;font:14px ui-monospace,Consolas,monospace;overflow-wrap:anywhere;text-align:left}
-.code button{padding:0 14px;border-radius:8px;border:1px solid #2a3150;background:#232a44;color:#e6e8ef;font:inherit;cursor:pointer}
-.get{margin:18px 0 0;color:#9aa3bd;font-size:14px}
-.get a{color:${THEME}}`}
+${LINK_STYLE}
 </style>
 </head>
-<body>${header ? `\n${header}` : ""}
+<body>
+${header}
 <main${isList ? ' class="public-match-pane"' : ""}>
 ${heading}
-${details}${isSpectate ? `\n<canvas id="match-sprites" aria-hidden="true" hidden></canvas>\n${SPECTATE_TEXT_FILTERS}` : ""}
+${details}${isPlay ? "" : '\n<canvas id="match-sprites" aria-hidden="true" hidden></canvas>'}
+${SPECTATE_TEXT_FILTERS}
 ${isList ? "" : `<p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>`}
 </main>
-${isSpectate ? '<div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>\n' : ""}<script nonce="${nonce}">
-${isSpectate ? "" : 'document.getElementById("copy").onclick=function(){var b=this;navigator.clipboard.writeText(document.getElementById("code").textContent).then(function(){b.textContent="Copied!";setTimeout(function(){b.textContent="Copy code"},1500)})};\nlocation.href=document.getElementById("open").href;'}
-${isSpectate ? `const constellations = ${CONSTELLATIONS};\n${SPECTATE_SCRIPT}\n` : ""}</script>
-</body>${isSpectate ? `\n${LUCIDE_NOTICE}` : ""}
+<div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>
+<script nonce="${nonce}">
+const constellations = ${CONSTELLATIONS};
+${isPlay ? "" : `${SPECTATE_HUD_SCRIPT}\n`}${LINK_SCRIPT}
+</script>
+</body>
+${LUCIDE_NOTICE}
 </html>
 `;
-    const csp = `default-src 'none'; img-src 'self'${isSpectate ? " data:; connect-src 'self'; font-src 'self'" : ""}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+    const csp = `default-src 'none'; img-src 'self'${isPlay ? "" : " data:; connect-src 'self'"}; font-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
     return { html, csp };
   }
 

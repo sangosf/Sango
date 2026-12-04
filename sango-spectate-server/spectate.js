@@ -196,7 +196,7 @@ const matchList = document.getElementById("public-match-grid");
 const matchArea = matchList ?? matchCard;
 let listCards = new Map();
 const spriteCanvas = document.getElementById("match-sprites");
-const spritePen = spriteCanvas.getContext("2d");
+const spritePen = spriteCanvas?.getContext("2d");
 const spriteScale = (ratio) => 1.25 * ratio >= 1.75 - 1e-3 ? 2 : 1;
 let spriteFrame = 0;
 
@@ -254,12 +254,14 @@ function layoutGameArt() {
   }
   scheduleGamePaint();
 }
-new ResizeObserver(layoutGameArt).observe(document.querySelector("main"));
-window.addEventListener("resize", layoutGameArt);
-window.addEventListener("scroll", scheduleGamePaint, { passive: true });
-matchArea.addEventListener("load", scheduleGamePaint, true);
-document.fonts.ready.then(layoutGameArt);
-layoutGameArt();
+if (matchArea) {
+  new ResizeObserver(layoutGameArt).observe(document.querySelector("main"));
+  window.addEventListener("resize", layoutGameArt);
+  window.addEventListener("scroll", scheduleGamePaint, { passive: true });
+  matchArea.addEventListener("load", scheduleGamePaint, true);
+  document.fonts.ready.then(layoutGameArt);
+  layoutGameArt();
+}
 
 const codeInput = document.getElementById("code");
 const codePlate = document.getElementById("code-plate");
@@ -369,6 +371,7 @@ forcedColors.addEventListener("change", paintOpenPlate);
 
 const copyButton = document.getElementById("copy");
 const copyLabel = document.getElementById("copy-label");
+const copyTip = copyButton?.dataset.tip;
 const COPY_CONTROL = "#copy, [data-copy-link]";
 const copyRequests = new WeakMap();
 const tooltip = document.getElementById("match-tooltip");
@@ -405,7 +408,7 @@ function showTooltip(anchor) {
 
 function resetCopyFeedback(button) {
   if (!button || !copyRequests.delete(button)) return;
-  button.dataset.tip = "Copy the spectate link";
+  button.dataset.tip = button === copyButton ? copyTip : "Copy the spectate link";
   if (button === copyButton) copyLabel.textContent = "Copy code";
   if (tipAnchor === button) showTooltip(button);
 }
@@ -486,8 +489,8 @@ function retainCopyFeedback(previous, replacement) {
 
 const headingText = document.getElementById("match-heading-text");
 const unavailableNote = document.getElementById("match-unavailable");
-const liveUrl = matchList ? new URL("/spectate/matches.json", location.href) : new URL(matchCard.dataset.live, location.href);
-if (!matchList) liveUrl.searchParams.set("animated", "1");
+const liveUrl = matchList ? new URL("/spectate/matches.json", location.href) : matchCard && new URL(matchCard.dataset.live, location.href);
+if (matchCard) liveUrl.searchParams.set("animated", "1");
 let pollTimer;
 let clockTimer;
 let pending = false;
@@ -779,6 +782,10 @@ function resumeLiveCard() {
   refreshCard();
   pollTimer = setInterval(refreshCard, 2000);
 }
-document.addEventListener("visibilitychange", resumeLiveCard);
-document.getElementById("refresh-matches")?.addEventListener("click", refreshCard);
-resumeLiveCard();
+if (liveUrl) {
+  document.addEventListener("visibilitychange", resumeLiveCard);
+  document.getElementById("refresh-matches")?.addEventListener("click", refreshCard);
+  resumeLiveCard();
+} else if (openButton?.hasAttribute("data-auto-open")) {
+  location.href = openButton.href;
+}

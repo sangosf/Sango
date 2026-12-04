@@ -177,11 +177,12 @@ Every other host behaves as above; the pages host answers nothing else
   order and recently ended entries as the desktop relay list. The browser
   polls `GET /spectate/matches.json` and offers the desktop refresh,
   Watch, and copy-link controls.
-- `GET /play/LINKCODE` (and `/play/LINKCODE.json`): the same kind of
-  page and embed for a play link, a generic invite ("Fight me in Sango",
-  the link code, no lookups) that opens `sango://play/LINKCODE`; Sango
-  fills the code into the Play tab and searches at once. Link codes as
-  the Play tab takes them: `a-z`, `0-9` and `-`, 1 to 100, lowercased.
+- `GET /play/LINKCODE` shows the match code and opens `sango://play/LINKCODE`.
+  Sango fills the code into the Play tab and searches at once. The page
+  uses the Spectate theme and needs no lookup. Link previews, including
+  `/play/LINKCODE.json`, show a generic invite ("Fight me in Sango").
+  Play codes accept 1 to 100 characters from `a-z`, `0-9` and `-` and
+  are normalized to lowercase.
 - Codes are checked strictly (26 of `a-z`, `2-7`, any case); anything
   else is a 404. Every name is escaped; pages and JSON say
   `Cache-Control: public, max-age=60`.

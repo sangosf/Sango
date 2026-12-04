@@ -633,10 +633,16 @@ async function webPages() {
   // never answers pages.
   check((await pagesGet("/live")).status === 404, "/live isn't on the pages host");
 
-  // Play links: a generic invite, no lookups.
+  // The play page shows the code directly without looking up a game.
   const play = await pagesGet("/play/Brave-Blue-Wolf");
-  check(play.status === 200 && play.body.includes("Fight me in Sango") && play.body.includes("sango://play/brave-blue-wolf"), "a play link's page opens sango://play/CODE");
-  check(play.body.includes(">brave-blue-wolf<"), "a play link's page shows the code");
+  const playBody = play.body.split("<body>")[1]?.split("<script")[0] ?? "";
+  check(play.status === 200 && play.body.includes("<title>Match code</title>") && playBody.includes('id="match-heading-text">Match code</span>'), "the play page is titled Match code");
+  check(!playBody.includes("Fight me in Sango") && !playBody.includes("Mega Man Star Force 3"), "the play page shows neither invite copy nor a game name");
+  check(playBody.includes('class="top-bar"') && playBody.includes('id="backdrop"') && playBody.includes('id="code-plate"'), "the play page uses the shared Sango page styling");
+  check(playBody.includes('href="sango://play/brave-blue-wolf" data-auto-open') && playBody.includes(">Open Sango</span>"), "the play page opens sango://play/CODE");
+  check(playBody.includes('readonly aria-label="Match code" value="brave-blue-wolf" data-code="brave-blue-wolf"') && playBody.includes('class="copy-code" type="button" data-tip="Copy code"'), "the play page displays and copies the normalized code");
+  check(!playBody.includes("data-live="), "the play page needs no live match lookup");
+  check(play.body.includes('<meta property="og:title" content="Fight me in Sango">'), "the play link uses generic invite metadata");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
   check(playDoc.type === "Person" && playDoc.content.includes("Fight me in Sango") && playDoc.content.includes("brave-blue-wolf"), "a play link's embed invites with the code");
   for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
