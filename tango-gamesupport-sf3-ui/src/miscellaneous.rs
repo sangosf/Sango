@@ -23,7 +23,7 @@ use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
     SetBattleCamera, SetFolderArchive, SetOpponentNoiseForm, SetOpponentNoiseName, SetOpponentNoiseOwned, SetOpponentNoiseWhiteCard, SetOwnerKeys,
-    SetKeyItemCount, SetSaveCheck, SetSubCardCount,
+    SetKeyItemCount, SetOnlinePoweroff, SetSaveCheck, SetSubCardCount,
 };
 use tango_gamesupport_sf3_dataview::rom;
 use tango_gamesupport_sf3_dataview::save::{
@@ -132,6 +132,16 @@ fn settings<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Elemen
         !save.owner_keys_match() as usize,
         editing.then_some(|picked| Action::Game(Arc::new(SetOwnerKeys(picked == 0)))),
     );
+    // The online match poweroff flag, when the small region reads.
+    let online_poweroff = save.online_poweroff().map(|on| {
+        setting(
+            t!(lang, "sf3-check-online-poweroff"),
+            t!(lang, "sf3-check-online-poweroff-description"),
+            [t!(lang, "sf3-check-online-poweroff-clean"), t!(lang, "sf3-check-online-poweroff-set")],
+            on as usize,
+            editing.then_some(|picked| Action::Game(Arc::new(SetOnlinePoweroff(picked == 1)))),
+        )
+    });
     container(
         column![
             check(
@@ -184,6 +194,7 @@ fn settings<'a>(lang: &LanguageIdentifier, save: &Save, editing: bool) -> Elemen
                 t!(lang, "sf3-check-code-mismatch-description"),
             ),
         ]
+        .extend(online_poweroff)
         .spacing(14),
     )
     .padding([8, 12])

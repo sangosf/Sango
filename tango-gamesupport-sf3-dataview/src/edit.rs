@@ -21,6 +21,20 @@ impl GameEdit for SetSaveCheck {
     }
 }
 
+/// Set or clear the online match poweroff flag
+/// ([`Save::set_online_poweroff`]).
+#[derive(Debug)]
+pub struct SetOnlinePoweroff(pub bool);
+
+impl GameEdit for SetOnlinePoweroff {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            save.set_online_poweroff(self.0);
+        }
+        Invalidation::default()
+    }
+}
+
 /// The most Zenny the game holds (`ZennyList_SetCount`).
 pub const MAX_ZENNY: u32 = 999_999;
 

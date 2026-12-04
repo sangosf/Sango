@@ -52,6 +52,23 @@ const PLAY_TIME: usize = 0x44;
 pub const PLAY_TIME_TICKS_PER_SECOND: u32 = 60;
 pub const MAX_PLAY_TIME: u32 = 0xcdfe5ff;
 
+/// The online match poweroff flag in the small region (RJ US
+/// `0x021002a5`). An online Wi-Fi battle sets it to 1 and saves the small
+/// region as it starts (ov111 `func_ov111_02166a88`, only when the
+/// battle setup's mode byte is 1), then clears it and saves again after
+/// the battle (ov115 `func_ov115_02166148`). Still set at boot means the
+/// console was turned off mid-match: the title screen (ov107
+/// `func_ov107_02166e54`) shows the disconnect warning (ov136), which
+/// clears it and adds to [`NULL_MATCHES`].
+const ONLINE_POWEROFF: usize = 0x41;
+/// Mega Man's null match count in the small region (RJ US `0x021002ac`,
+/// a u8): one per disconnect warning (ov136 `func_ov136_021660b4`, which
+/// picks the warning by it: 0, 1, 2, then 3 and more), stopping at
+/// [`MAX_NULL_MATCHES`]. The stats refresh (`func_0202cb08`) copies it
+/// into Mega Man's profile +0x5e, the "NulMtch" his profile page shows.
+const NULL_MATCHES: usize = 0x48;
+pub const MAX_NULL_MATCHES: u16 = 99;
+
 /// The title screen's 8 marks, each lit by its game flags: all of them
 /// when there are several, the version's own for the one the versions
 /// split (Black Ace 0x18c5, Red Joker 0x18c6, checked on the 12 dumps).
@@ -756,8 +773,10 @@ pub enum ProfileNumber {
     OnlineWins,
     /// Online null matches ("NulMtch" under the Online results on the
     /// profile page): the Brother screen reads it with the Online battles
-    /// and wins (RJ US `func_ov114_02169e60`, message 0x40). What adds to
-    /// it wasn't found.
+    /// and wins (RJ US `func_ov114_02169e60`, message 0x40). A Brother's
+    /// is theirs; Mega Man's is the small region's count of online
+    /// matches the console was turned off in ([`NULL_MATCHES`]), which
+    /// [`Save::profile_number`] reads and writes in its place.
     OnlineNullMatches,
     /// This player's own Link Power; on a Brother's page it is shown only.
     LinkPowerShown,
@@ -2091,15 +2110,55 @@ impl Save {
         self.edited = true;
     }
 
-    /// A profile's number field, as the save holds it.
+    /// A profile's number field, as the save holds it. Mega Man's online
+    /// null matches are the small region's count the game shows
+    /// ([`NULL_MATCHES`]), 0 when the small region doesn't read.
     pub fn profile_number(&self, profile: usize, field: ProfileNumber) -> u16 {
+        if profile == 0 && field == ProfileNumber::OnlineNullMatches {
+            return self.small.as_ref().map_or(0, |small| small[NULL_MATCHES] as u16);
+        }
         u16_at(&self.data, Self::profile(profile) + field.offset())
     }
 
-    /// Set a profile's number field, capped at its [`ProfileNumber::max`].
+    /// The most a profile's number field takes: [`MAX_NULL_MATCHES`] for
+    /// Mega Man's online null matches, else [`ProfileNumber::max`].
+    pub fn profile_number_max(profile: usize, field: ProfileNumber) -> u16 {
+        if profile == 0 && field == ProfileNumber::OnlineNullMatches {
+            MAX_NULL_MATCHES
+        } else {
+            field.max()
+        }
+    }
+
+    /// Set a profile's number field, capped at [`Save::profile_number_max`].
+    /// Mega Man's online null matches go to the small region's count and
+    /// its +0x5e copy (nothing when the small region doesn't read).
     pub fn set_profile_number(&mut self, profile: usize, field: ProfileNumber, value: u16) {
-        put_u16(&mut self.data, Self::profile(profile) + field.offset(), value.min(field.max()));
+        let value = value.min(Self::profile_number_max(profile, field));
+        if profile == 0 && field == ProfileNumber::OnlineNullMatches {
+            let Some(small) = self.small.as_mut() else {
+                return;
+            };
+            small[NULL_MATCHES] = value as u8;
+            self.small_edited = true;
+        }
+        put_u16(&mut self.data, Self::profile(profile) + field.offset(), value);
         self.edited = true;
+    }
+
+    /// Whether the online match poweroff flag is set ([`ONLINE_POWEROFF`]),
+    /// None when the small region doesn't read.
+    pub fn online_poweroff(&self) -> Option<bool> {
+        self.small.as_ref().map(|small| small[ONLINE_POWEROFF] != 0)
+    }
+
+    /// Set or clear the online match poweroff flag. Nothing when the small
+    /// region doesn't read.
+    pub fn set_online_poweroff(&mut self, on: bool) {
+        if let Some(small) = self.small.as_mut() {
+            small[ONLINE_POWEROFF] = on as u8;
+            self.small_edited = true;
+        }
     }
 
     /// Brother slot `slot`'s kind byte (1-6), see [`BrotherSlot`].
@@ -3828,13 +3887,24 @@ mod tests {
             save.set_zenny(123456);
             save.set_folder_card(0, 0, 0x001);
             save.set_card_count(0x001, 7);
-            save.set_play_time(time + 30);
+            // 30 ticks on, or back when a maxed play time leaves no room.
+            let moved = if time <= MAX_PLAY_TIME - 30 { time + 30 } else { time - 30 };
+            save.set_play_time(moved);
             save.set_main_menu_star(MAIN_MENU_STARS[5], false);
+            // Mega Man's null matches live in the small region, capped at
+            // 99; a Brother's stay in its profile.
+            save.set_profile_number(0, ProfileNumber::OnlineNullMatches, 500);
+            save.set_profile_number(1, ProfileNumber::OnlineNullMatches, 1337);
+            save.set_online_poweroff(true);
             let out = save.to_sram_dump();
             let back = Save::new(&out).unwrap();
             assert_eq!(back.data(), save.data());
-            assert_eq!(back.play_time(), Some(time + 30));
+            assert_eq!(back.play_time(), Some(moved));
             assert!(!back.main_menu_star(MAIN_MENU_STARS[5]));
+            assert_eq!(back.profile_number(0, ProfileNumber::OnlineNullMatches), MAX_NULL_MATCHES);
+            assert_eq!(back.small.as_ref().unwrap()[NULL_MATCHES], 99);
+            assert_eq!(back.profile_number(1, ProfileNumber::OnlineNullMatches), 1337);
+            assert_eq!(back.online_poweroff(), Some(true));
             if i == 0 {
                 if let Ok(to) = std::env::var("SF3_EDIT_OUT") {
                     std::fs::write(to, &out).unwrap();

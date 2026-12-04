@@ -1718,7 +1718,7 @@ fn number_input<'a>(save: &Save, edit: &EditState, profile: usize, field: Profil
     edit_number_field(
         (profile * 8) as u32 + field as u32,
         save.profile_number(profile, field) as u32,
-        field.max() as u32,
+        Save::profile_number_max(profile, field) as u32,
         edit,
         Length::Fixed(80.0),
         move |value| Action::Game(Arc::new(SetProfileNumber(profile, field, value as u16))),
@@ -2256,7 +2256,7 @@ fn page<'a>(
         ),
         field_row(
             t!(lang, "brother-field-online-null"),
-            max(ProfileNumber::OnlineNullMatches),
+            t!(lang, "brother-hint-max", max = Save::profile_number_max(profile, ProfileNumber::OnlineNullMatches) as i64),
             number_input(save, edit, profile, ProfileNumber::OnlineNullMatches)
         ),
     ]);
