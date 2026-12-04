@@ -280,6 +280,10 @@ impl App {
             M::RescanRoms if !self.is_rescanning() && self.rom_actions.is_empty() => {
                 self.rescan_off_thread(RescanFollowup::Welcome)
             }
+            M::DebugRelease(..) | M::DebugArt(_) | M::DebugReset => {
+                self.welcome.debug.update(&msg);
+                iced::Task::none()
+            }
             _ => iced::Task::none(),
         }
     }

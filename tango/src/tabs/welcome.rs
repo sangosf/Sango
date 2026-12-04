@@ -21,6 +21,111 @@ pub enum Message {
     RescanRoms,
     Next,
     Back,
+    /// Debug: the next made-up state for an SF3 release (`[region,
+    /// version]` as [`RomChecklist::sf3`]).
+    DebugRelease(usize, usize),
+    /// Debug: the next made-up state for Star Force 1 (0) or 2 (1).
+    DebugArt(usize),
+    /// Debug: back to what the scan found.
+    DebugReset,
+}
+
+/// A made-up state for one SF3 release, to see the ROMs page's texts
+/// without the files (the debug buttons). `None` everywhere: the scan's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugRom {
+    Clean,
+    Modified,
+    /// A clean copy and a modified one.
+    CleanAndModified,
+    Missing,
+}
+
+impl DebugRom {
+    fn next(state: Option<Self>) -> Option<Self> {
+        match state {
+            None => Some(Self::Clean),
+            Some(Self::Clean) => Some(Self::Modified),
+            Some(Self::Modified) => Some(Self::CleanAndModified),
+            Some(Self::CleanAndModified) => Some(Self::Missing),
+            Some(Self::Missing) => None,
+        }
+    }
+
+    fn label(state: Option<Self>) -> &'static str {
+        match state {
+            None => "scan",
+            Some(Self::Clean) => "clean",
+            Some(Self::Modified) => "modified",
+            Some(Self::CleanAndModified) => "clean + modified",
+            Some(Self::Missing) => "missing",
+        }
+    }
+}
+
+/// The debug buttons' made-up ROMs page state.
+#[derive(Debug, Default, Clone)]
+pub struct DebugRoms {
+    pub sf3: [[Option<DebugRom>; 2]; 2],
+    /// Star Force 1 and 2: found or not.
+    pub art: [Option<bool>; 2],
+}
+
+impl DebugRoms {
+    pub fn update(&mut self, message: &Message) {
+        match *message {
+            Message::DebugRelease(region, version) => {
+                let slot = &mut self.sf3[region][version];
+                *slot = DebugRom::next(*slot);
+            }
+            Message::DebugArt(game) => {
+                self.art[game] = match self.art[game] {
+                    None => Some(true),
+                    Some(true) => Some(false),
+                    Some(false) => None,
+                };
+            }
+            Message::DebugReset => *self = Self::default(),
+            _ => {}
+        }
+    }
+
+    /// `roms` as the buttons have made it up.
+    fn apply(&self, roms: &mut RomChecklist) {
+        for (region, versions) in self.sf3.iter().enumerate() {
+            for (version, state) in versions.iter().enumerate() {
+                let Some(state) = state else { continue };
+                let check = &mut roms.sf3[region][version];
+                let example = || vec![format!("example-{region}{version}.nds")];
+                *check = match state {
+                    DebugRom::Clean => ReleaseCheck { state: RomState::Clean, modified: vec![] },
+                    DebugRom::Modified => ReleaseCheck { state: RomState::Modified, modified: example() },
+                    DebugRom::CleanAndModified => ReleaseCheck { state: RomState::Clean, modified: example() },
+                    DebugRom::Missing => ReleaseCheck { state: RomState::Missing, modified: vec![] },
+                };
+            }
+        }
+        if let Some(found) = self.art[0] {
+            roms.sf1 = found;
+        }
+        if let Some(found) = self.art[1] {
+            roms.sf2 = found;
+        }
+        roms.ready = roms
+            .sf3
+            .iter()
+            .any(|versions| versions.iter().all(|c| c.state == RomState::Clean));
+    }
+
+    fn apply_if_active(&self, roms: &mut RomChecklist) {
+        if self.is_active() {
+            self.apply(roms);
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        self.sf3.iter().flatten().any(Option::is_some) || self.art.iter().any(Option::is_some)
+    }
 }
 
 /// The setup screen's pages, in order.
@@ -56,6 +161,8 @@ impl Page {
 pub struct State {
     pub page: Page,
     pub nickname_draft: String,
+    /// The ROMs page's debug buttons' made-up state.
+    pub debug: DebugRoms,
 }
 
 impl State {
@@ -63,6 +170,7 @@ impl State {
         Self {
             page: Page::Intro,
             nickname_draft: nickname.unwrap_or_default().to_string(),
+            debug: DebugRoms::default(),
         }
     }
 
@@ -165,7 +273,12 @@ pub fn view<'a>(
     rescanning: bool,
     ui_scale: f32,
 ) -> Element<'a, Message> {
-    let current_page = state.visible_page(roms.ready, repair_only);
+    // Where setup can go stays the scan's; the debug buttons only change
+    // what the ROMs page says.
+    let real_ready = roms.ready;
+    let mut roms = roms;
+    state.debug.apply_if_active(&mut roms);
+    let current_page = state.visible_page(real_ready, repair_only);
 
     // Language selector — lets the user switch before nickname so the
     // rest of the welcome flow shows in the language they picked.
@@ -467,9 +580,9 @@ pub fn view<'a>(
     // Back (not on the first page) and Next, or Finish on the last.
     let last = current_page == Page::Nickname;
     let forward_enabled = if last {
-        !rescanning && state.finalize_nickname(roms.ready).is_some()
+        !rescanning && state.finalize_nickname(real_ready).is_some()
     } else {
-        current_page != Page::Roms || (!rescanning && roms.ready)
+        current_page != Page::Roms || (!rescanning && real_ready)
     };
     let mut forward = button(text(if last {
         t!(lang, "welcome-finish")
@@ -495,7 +608,7 @@ pub fn view<'a>(
     }
     nav = nav.push(Space::new().width(Fill)).push(forward);
 
-    container(
+    let card = container(
         column![
             row![
                 text(t!(lang, "welcome-title")).size(TEXT_DISPLAY),
@@ -517,8 +630,43 @@ pub fn view<'a>(
         .padding(24)
         .max_width(560),
     )
-    .center(Fill)
-    .into()
+    .center(Fill);
+    if current_page != Page::Roms {
+        return card.into();
+    }
+    iced::widget::stack![card, debug_buttons(&state.debug)].into()
+}
+
+/// The ROMs page's debug buttons, top left: each SF3 release and Star
+/// Force 1 / 2 steps through made-up states (the scan's first), to see
+/// every text the page can show. English only, like the Debug tab.
+fn debug_buttons<'a>(debug: &DebugRoms) -> Element<'a, Message> {
+    let small = |label: String, message: Message| {
+        button(text(label).size(TEXT_CAPTION))
+            .padding([2, 8])
+            .style(widgets::neutral)
+            .on_press(message)
+    };
+    let mut list = column![text("Debug: ROMs page").size(TEXT_CAPTION).style(widgets::muted_text_style)].spacing(4);
+    for (region, name) in ["US", "JP"].into_iter().enumerate() {
+        for (version, version_name) in ["BA", "RJ"].into_iter().enumerate() {
+            let state = debug.sf3[region][version];
+            list = list.push(small(
+                format!("{name} {version_name}: {}", DebugRom::label(state)),
+                Message::DebugRelease(region, version),
+            ));
+        }
+    }
+    for (game, name) in ["SF1", "SF2"].into_iter().enumerate() {
+        let label = match debug.art[game] {
+            None => "scan",
+            Some(true) => "found",
+            Some(false) => "missing",
+        };
+        list = list.push(small(format!("{name}: {label}"), Message::DebugArt(game)));
+    }
+    list = list.push(small("Reset".to_string(), Message::DebugReset));
+    container(list).padding(8).into()
 }
 
 /// The theme's accent color, for the current page's number.
