@@ -60,7 +60,8 @@ impl App {
                 &roms_path,
                 saves,
                 &self.config.saves_path(),
-                self.is_rescanning() || !self.rom_actions.is_empty(),
+                self.is_rescanning(),
+                !self.rom_actions.is_empty(),
                 self.config.ui_scale,
             )
             .map(Message::Welcome);

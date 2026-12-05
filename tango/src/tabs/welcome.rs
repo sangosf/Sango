@@ -275,6 +275,9 @@ pub fn view<'a>(
     saves: SaveCounts,
     saves_path: &std::path::Path,
     rescanning: bool,
+    // The ROM check Next starts: holds Next, but not Rescan (the page is
+    // just moving on).
+    checking: bool,
     ui_scale: f32,
 ) -> Element<'a, Message> {
     // The debug buttons' made-up ROMs, if any, decide what the page says
@@ -612,9 +615,9 @@ pub fn view<'a>(
     // Back (not on the first page) and Next, or Finish on the last.
     let last = current_page == Page::Nickname;
     let forward_enabled = if last {
-        !rescanning && state.finalize_nickname(roms.ready).is_some()
+        !rescanning && !checking && state.finalize_nickname(roms.ready).is_some()
     } else {
-        current_page != Page::Roms || (!rescanning && roms.ready)
+        current_page != Page::Roms || (!rescanning && !checking && roms.ready)
     };
     let mut forward = button(text(if last {
         t!(lang, "welcome-finish")
