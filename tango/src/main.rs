@@ -302,6 +302,12 @@ fn run_app() -> iced::Result {
     if vsync && startup_config.fast_vsync {
         iced_wgpu::present_hook::FRAME_LATENCY.store(1, std::sync::atomic::Ordering::Relaxed);
     }
+    // The netplay log: one file per match in logs/netplay, always on,
+    // for a player to send in after a match that felt wrong.
+    tango_session::diag::set_netplay_log_dir(
+        startup_config.logs_path().join("netplay"),
+        env!("CARGO_PKG_VERSION").to_string(),
+    );
     // Latency diagnostics (only with `sango-log.on` / SANGO_DIAG_DIR):
     // timestamp each window present for the timing log.
     if tango_session::diag::log_dir().is_some() {

@@ -344,6 +344,24 @@ impl Link {
             .map(|c| c.latest().unwrap_or(std::time::Duration::ZERO))
     }
 
+    /// The ICE candidate types of the connection's selected pair, local
+    /// then remote (`host`, `srflx`, `prflx` or `relay`), for a
+    /// diagnostics log: a `relay` on either end means the match runs
+    /// through the TURN server. Types only, never addresses. `None` when
+    /// the pair can't be read.
+    pub fn path_kinds(&self) -> Option<(String, String)> {
+        let guard = self.peer_conn.lock().unwrap();
+        let (local, remote) = guard.as_ref()?.selected_candidate_pair().ok()?;
+        let kind = |c: &str| {
+            c.split_whitespace()
+                .skip_while(|w| *w != "typ")
+                .nth(1)
+                .unwrap_or("unknown")
+                .to_string()
+        };
+        Some((kind(&local), kind(&remote)))
+    }
+
     /// Retire the latency readout (reads become `None`). Called at teardown so
     /// the instrument panel retires rather than sticking at its last reading.
     pub fn retire_latency(&self) {

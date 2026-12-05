@@ -14,6 +14,7 @@
 //! the driver's first tick, after the host can display the session's status.
 
 mod driver;
+mod netlog;
 mod recording;
 pub mod snapshots;
 mod setup;
@@ -110,7 +111,7 @@ struct EndState {
 }
 
 /// Why an unfinished PvP match lost a player, as observed by this client.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[repr(u8)]
 pub enum MatchDisconnect {
     RemoteUnknown = 1,

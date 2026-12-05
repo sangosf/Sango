@@ -217,6 +217,22 @@ impl PvpSession {
             event_rx,
             sender,
             in_match: in_match.clone(),
+            link: link.clone(),
+            netlog_header: super::netlog::Header {
+                local_player: local_player_index as usize,
+                games: {
+                    let name = |g: &tango_gamesupport::Game| {
+                        format!("{} rev {}", String::from_utf8_lossy(g.rom_code), g.revision)
+                    };
+                    if local_player_index == 0 {
+                        [name(local_game), name(remote_game)]
+                    } else {
+                        [name(remote_game), name(local_game)]
+                    }
+                },
+                frame_delay: frame_delay.load(Ordering::Relaxed),
+                match_type: pre_match.terms.match_type,
+            },
             replay_writer,
             spectate,
             stats: stats.clone(),

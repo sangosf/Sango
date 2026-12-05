@@ -40,6 +40,11 @@ pub(super) struct DriveContext {
     pub(super) event_rx: std::sync::mpsc::Receiver<tango_net::data::Input>,
     pub(super) sender: tango_net::PvpSender,
     pub(super) in_match: tango_net::InMatchTx,
+    /// The peer link, read by the netplay log for the ping and the
+    /// connection path.
+    pub(super) link: Arc<tango_net::link::Link>,
+    /// What the netplay log's first lines say about the match.
+    pub(super) netlog_header: super::netlog::Header,
     pub(super) replay_writer: Option<tango_replay::Writer>,
     /// The live spectating stream, fed the same confirmed ticks.
     pub(super) spectate: Option<Box<dyn super::SpectateSink>>,
@@ -106,6 +111,7 @@ impl DriveContext {
         self.announce_primed.notify_one();
 
         let timing = TimingLog::open(self.local_player);
+        let netlog = super::netlog::NetLog::open(&self.netlog_header);
         let snapshot_wanted = self.spectate.as_ref().and_then(|s| s.snapshot_wanted());
         Ok(PvpDriver {
             ctx: self,
@@ -119,6 +125,8 @@ impl DriveContext {
             rounds_won: [0; 2],
             live_sent_at: 0,
             timing,
+            netlog,
+            last_remote_keys: 0,
             spare: Vec::new(),
         })
     }
@@ -290,6 +298,11 @@ pub struct PvpDriver {
     live_sent_at: u32,
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
+    /// The netplay log ([`super::netlog`]), on whenever the host names
+    /// a directory for it.
+    netlog: Option<super::netlog::NetLog>,
+    /// The last remote input's keys, to count the peer's key changes.
+    last_remote_keys: u32,
     /// The buffer the next frame is read into, swapped with the screen's
     /// as it's presented: a display renderer's frame is megabytes, too
     /// big to allocate every tick.
@@ -345,6 +358,9 @@ impl PvpDriver {
             return false;
         }
         if self.ctx.drive_paused.paused() {
+            if let Some(n) = self.netlog.as_mut() {
+                n.paused();
+            }
             // The reconnect supervisor releases the gate on every
             // exit path. Nothing to advance meanwhile, so the tick
             // goes back to the host — which is also what lets a
@@ -380,7 +396,16 @@ impl PvpDriver {
 
         // Drain the network before advancing: every confirmed tick we
         // ingest now is a rollback we don't take deeper.
+        let t_start = web_time::Instant::now();
+        let mut received = 0u32;
+        let mut remote_changes = 0u32;
         for input in self.ctx.event_rx.try_iter() {
+            received += 1;
+            let keys = input.joyflags as u32;
+            if keys != self.last_remote_keys {
+                remote_changes += 1;
+                self.last_remote_keys = keys;
+            }
             self.match_
                 .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
         }
@@ -417,8 +442,12 @@ impl PvpDriver {
             // yields too — the supervisor owns what happens next,
             // and spinning on it would burn the host's loop.
             if let Ok(input) = self.ctx.event_rx.try_recv() {
+                self.last_remote_keys = input.joyflags as u32;
                 self.match_
                     .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
+            }
+            if let Some(n) = self.netlog.as_mut() {
+                n.stalled();
             }
             return true;
         }
@@ -466,6 +495,7 @@ impl PvpDriver {
             .depth
             .store(self.match_.last_rollback_depth(), Ordering::Relaxed);
         let t_advanced = self.timing.as_ref().map(|t| t.us());
+        let advance_us = t_start.elapsed().as_micros() as u64;
 
         // A successful advance returns every row it settled. Nothing else
         // settles the engine, so every early return below is already consumed
@@ -641,6 +671,27 @@ impl PvpDriver {
             }
         }
 
+        if let Some(n) = self.netlog.as_mut() {
+            n.tick(
+                super::netlog::Tick {
+                    tick: input_tick,
+                    start: t_start,
+                    advance_us,
+                    total_us: t_start.elapsed().as_micros() as u64,
+                    received,
+                    queue_len,
+                    skew,
+                    depth: self.match_.last_rollback_depth(),
+                    local_keys: local.keys as u32,
+                    frame_delay: pd,
+                    fps_target: f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed)),
+                    work: self.match_.take_work(),
+                    remote_changes,
+                },
+                &self.ctx.link,
+            );
+        }
+
         // Whatever the host is arranging to show, handed over each tick:
         // a console composes nothing for a screen nobody is looking at,
         // and the setting behind this can move mid-match.
@@ -662,6 +713,19 @@ impl PvpDriver {
     /// [`crate::Drive::finish`], which is why a host must wind a driver
     /// down rather than drop it.
     pub fn finish(mut self) {
+        if let Some(mut n) = self.netlog.take() {
+            let how = if self.ctx.completed.load(Ordering::Acquire) {
+                "end completed".to_string()
+            } else if self.ctx.end.aborted.load(Ordering::Acquire) {
+                "end aborted in game".to_string()
+            } else {
+                match self.ctx.end.disconnect() {
+                    Some(reason) => format!("end disconnect {reason:?}"),
+                    None => "end closed".to_string(),
+                }
+            };
+            n.finish(&how);
+        }
         if let Some(mut s) = self.ctx.spectate.take() {
             let stats = self.ctx.stats.lock().unwrap().snapshot();
             let completed = self.ctx.completed.load(Ordering::Acquire);

@@ -424,6 +424,7 @@ impl tango_match::Link for Link {
             .inner
             .snapshot_into(recycled)
             .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
+        tango_match::diag::SNAPSHOT_REDOS.store(crate::Nds::savestate_redos(), std::sync::atomic::Ordering::Relaxed);
         Ok(Box::new(DsSnapshot {
             snap,
             tick: self.live_tick,

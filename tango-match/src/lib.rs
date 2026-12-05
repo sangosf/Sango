@@ -32,6 +32,14 @@
 pub mod analysis;
 pub mod audio;
 pub mod engine;
+
+/// Counters an engine's backend keeps for a host's diagnostics log.
+pub mod diag {
+    /// Snapshots a backend had to take again (a buffer too small, say),
+    /// since the process started. Each is a whole extra snapshot on the
+    /// tick that took it.
+    pub static SNAPSHOT_REDOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+}
 #[cfg(target_arch = "wasm32")]
 pub mod hosting;
 pub mod input;
@@ -46,7 +54,7 @@ pub mod telemetry;
 pub mod throttler;
 
 pub use audio::{AudioIn, AudioOut};
-pub use engine::{Advance, Match, TickInput};
+pub use engine::{Advance, Match, TickInput, Work};
 pub use input::HostInput;
 pub use link::{
     Backend, DisplayRenderer, DisplayRendererKind, Link, PeerRom, Screen, ScreenLayout, SessionMode, Side, Snapshot,

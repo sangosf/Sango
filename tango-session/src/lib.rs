@@ -129,6 +129,20 @@ pub mod diag {
         w[2].fetch_max(us, Ordering::Relaxed);
     }
 
+    static NETPLAY_LOG: std::sync::OnceLock<(std::path::PathBuf, String)> = std::sync::OnceLock::new();
+
+    /// Where the netplay log ([`crate::pvp`]) goes, and the app version
+    /// its first line names. Once, at startup; without it no netplay log
+    /// is written.
+    pub fn set_netplay_log_dir(dir: std::path::PathBuf, app_version: String) {
+        let _ = NETPLAY_LOG.set((dir, app_version));
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn netplay_log_dir() -> Option<(&'static std::path::Path, &'static str)> {
+        NETPLAY_LOG.get().map(|(dir, version)| (dir.as_path(), version.as_str()))
+    }
+
     /// Whether the diagnostics logs are on: `SANGO_DIAG_DIR` set, or a
     /// `sango-log.on` file beside the executable. Where they go.
     pub fn log_dir() -> Option<std::path::PathBuf> {

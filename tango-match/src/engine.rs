@@ -32,8 +32,38 @@ struct SnapshotAt {
     audio_mark: u64,
 }
 
+/// What the simulation spent, by kind, since a host last asked
+/// ([`Match::take_work`]): pair steps, snapshots taken and snapshots
+/// restored, each with its count, summed time and longest one. A
+/// rollback is a restore followed by steps and snapshots, so this is
+/// where a slow tick's time went.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Work {
+    pub steps: u32,
+    pub step_us: u64,
+    pub step_max_us: u64,
+    pub saves: u32,
+    pub save_us: u64,
+    pub save_max_us: u64,
+    pub loads: u32,
+    pub load_us: u64,
+    pub load_max_us: u64,
+}
+
+impl Work {
+    fn note(count: &mut u32, sum: &mut u64, max: &mut u64, since: web_time::Instant) {
+        let us = since.elapsed().as_micros() as u64;
+        *count += 1;
+        *sum += us;
+        *max = (*max).max(us);
+    }
+}
+
 /// The [`getgud::World`] over a linked pair.
 struct World {
+    /// Shared with the [`Match`], which hands it to a host
+    /// ([`Match::take_work`]).
+    work: Arc<Mutex<Work>>,
     /// Shared with the [`Match`], which hands it out for video, audio
     /// and RAM readout while the session simulates.
     link: Arc<Mutex<dyn Link>>,
@@ -79,6 +109,7 @@ impl getgud::World for World {
     type Error = crate::Error;
 
     fn step(&mut self, local: &HostInput, remotes: &[HostInput]) -> Result<(), crate::Error> {
+        let started = web_time::Instant::now();
         let inputs = player_inputs(self.local_player, *local, remotes);
         let mut link = self.link.lock().unwrap();
         let render = self.live_tick + 1 >= self.render_from.load(Ordering::Relaxed);
@@ -97,22 +128,33 @@ impl getgud::World for World {
             audio.pump(&mut *link);
         }
         self.live_tick += 1;
+        drop(link);
+        let mut w = self.work.lock().unwrap();
+        let w = &mut *w;
+        Work::note(&mut w.steps, &mut w.step_us, &mut w.step_max_us, started);
         Ok(())
     }
 
     fn save(&mut self) -> Result<SnapshotAt, crate::Error> {
+        let started = web_time::Instant::now();
         let mut link = self.link.lock().unwrap();
-        Ok(SnapshotAt {
+        let state = SnapshotAt {
             audio_mark: self.audio.as_ref().map_or(0, |a| a.produced()),
             snapshot: link.snapshot(self.pool.pop())?,
             tick: self.live_tick,
-        })
+        };
+        drop(link);
+        let mut w = self.work.lock().unwrap();
+        let w = &mut *w;
+        Work::note(&mut w.saves, &mut w.save_us, &mut w.save_max_us, started);
+        Ok(state)
     }
 
     fn load(&mut self, state: &SnapshotAt) -> Result<(), crate::Error> {
         // getgud loads only to move the pair: never the snapshot of the
         // tick it is parked at, except after an error, when the pair may be
         // part-way through a tick and has to be restored wherever it is.
+        let started = web_time::Instant::now();
         let mut link = self.link.lock().unwrap();
         link.restore(&state.snapshot)?;
         // The restore does not reach the audio the speculation voiced —
@@ -123,6 +165,10 @@ impl getgud::World for World {
             audio.revoke_to(state.audio_mark);
         }
         self.live_tick = state.tick;
+        drop(link);
+        let mut w = self.work.lock().unwrap();
+        let w = &mut *w;
+        Work::note(&mut w.loads, &mut w.load_us, &mut w.load_max_us, started);
         Ok(())
     }
 
@@ -187,6 +233,8 @@ pub struct Match {
     /// live so an arrangement setting takes effect mid-session.
     displayed_screens: Arc<AtomicU8>,
     render_from: Arc<AtomicU32>,
+    /// See [`Work`].
+    work: Arc<Mutex<Work>>,
     /// How deep the last [`advance`](Match::advance) rolled back, kept
     /// because that is the only moment it is knowable and a host reads
     /// it on its own schedule.
@@ -222,7 +270,9 @@ impl Match {
         let displayed_screens = Arc::new(AtomicU8::new(u8::MAX));
         let audio_seat = Arc::new(std::sync::atomic::AtomicUsize::new(local_player));
         let audio = audio.map(|into| crate::audio::Pump::new(into, audio_seat.clone()));
+        let work = Arc::new(Mutex::new(Work::default()));
         let mut world = World {
+            work: work.clone(),
             link: link.clone(),
             live_tick: 0,
             local_player,
@@ -255,6 +305,7 @@ impl Match {
             visible,
             displayed_screens,
             render_from,
+            work,
             last_rollback_depth: 0,
             audio_seat,
             telemetry: None,
@@ -318,6 +369,12 @@ impl Match {
             .collect();
         self.last_rollback_depth = self.inner.last_misprediction_depth();
         Ok(Advance { confirmed_inputs })
+    }
+
+    /// What the simulation spent since the last call ([`Work`]), and
+    /// start counting afresh.
+    pub fn take_work(&self) -> Work {
+        std::mem::take(&mut *self.work.lock().unwrap())
     }
 
     /// The session's settled state, the one built only from confirmed
