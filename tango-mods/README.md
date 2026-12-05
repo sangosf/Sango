@@ -153,6 +153,19 @@ hidden_label = "standard" # how live spectating writes "Hidden" over a hidden ca
                           # (US "Hidden", JP かくれた). The top Patch that sets it wins, then the Mod.
 ```
 
+### Save editor rules
+
+An `[editor]` table loosens what the save editor allows for a ROM running the package, for a package that changes what the game itself allows. It never changes the game:
+
+```toml
+[editor]
+version_exclusive_cards = false  # either version's Giga cards can go in any folder (default true: each version's own)
+unobtainable_cards = true        # offer the cards the game has but never gives out (PegasusMagic GX,
+                                 # LeoKingdom GX, DragonSky GX); default false
+```
+
+When several packages set them, any one loosening a rule is enough. A package can be nothing but these rules (no `[[changes]]`): it then leaves the ROM alone and isn't part of netplay, so your opponent doesn't need it. Picking or dropping a package with `[editor]` rules reloads the editor.
+
 ### 4. Netplay
 
 The same values as a Tango patch:
@@ -175,6 +188,15 @@ Two clashes can't be settled by order, and Sango refuses the combination (saying
 
 - one package resizes code (`arm9`, `arm7` or an overlay) and another changes any code, since a resize moves what comes after it in memory;
 - two packages both add or remove files.
+
+A package can also refuse others by name (any version), whatever the order:
+
+```toml
+incompatible_with = ["rnr3_english"]   # never with these
+only_with = ["sf3_custom_dimmed_cards"] # or: only with these, nothing else alongside
+```
+
+These go with the other top-level keys, above the first `[[changes]]`. Left out, packages go together as above, the top Patch winning.
 
 The order is part of what both players need to match in netplay.
 

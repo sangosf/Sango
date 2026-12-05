@@ -391,6 +391,13 @@ pub struct AssetDisplay {
     /// wide space as the standard ones, so text written with them reads
     /// and searches as plain text.
     pub standard_letters: bool,
+    /// Let a folder of either version hold the other version's
+    /// exclusive cards (a package's `[editor] version_exclusive_cards =
+    /// false`).
+    pub any_version_cards: bool,
+    /// Offer the cards the game has but never gives out (a package's
+    /// `[editor] unobtainable_cards = true`).
+    pub unobtainable_cards: bool,
 }
 
 impl AssetDisplay {
@@ -415,7 +422,7 @@ mod asset_display_tests {
 
     #[test]
     fn standard_letters_turns_full_width_forms_plain() {
-        let on = AssetDisplay { standard_letters: true };
+        let on = AssetDisplay { standard_letters: true, ..Default::default() };
         assert_eq!(on.apply("Ｐ．Ｃａｎｎｏｎ\u{3000}１＋".into()), "P.Cannon 1+");
         // Kana and kanji stay as they are.
         assert_eq!(on.apply("キャノン".into()), "キャノン");

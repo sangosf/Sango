@@ -51,6 +51,8 @@ fn mod_build_problem_text(lang: &LanguageIdentifier, issue: &crate::library::mod
         Error::TwoMods(first, second) =>
             t!(lang, "mod-error-two-mods", first = first.as_str(), second = second.as_str()),
         Error::Duplicate(package) => t!(lang, "mod-error-duplicate", package = package.as_str()),
+        Error::Incompatible { package, other } =>
+            t!(lang, "mod-error-incompatible", package = package.as_str(), other = other.as_str()),
         Error::MissingSourceRom { package, games } =>
             t!(lang, "mod-error-missing-source", package = package.as_str(), games = games.as_str()),
         Error::MissingPackageFile { package, file } =>

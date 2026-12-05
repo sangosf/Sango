@@ -727,6 +727,7 @@ mod-error-missing-region = Trò chơi không có { $region }.
 mod-error-not-for-game = { $package } không hỗ trợ { $target }.
 mod-error-two-mods = Chọn chỉ một Mod. { $first } và { $second } đều là Mod.
 mod-error-duplicate = { $package } được chọn hai lần.
+mod-error-incompatible = { $package } không thể dùng cùng { $other }.
 mod-error-missing-source = { $package } cần một trong các ROM sau: { $games }
 mod-error-missing-file = { $package } thiếu tệp { $file }.
 mod-error-out-of-range = { $package } có chỉnh sửa ngoài phạm vi { $region } tại { $offset }.
@@ -739,6 +740,8 @@ mod-error-bps = BPS patch trong { $package } thất bại: { $details }
 mod-error-bps-plain = { $package } vá toàn bộ ROM. Đặt nó cuối danh sách Vá và bỏ chọn Mod.
 patch-builtin-jp-sounds = Âm thanh tiếng Nhật
 patch-builtin-jp-sounds-description = Phát nhạc, hiệu ứng âm thanh và giọng nói của phiên bản Nhật Bản trong các trò chơi Mỹ. Cần nhập ROM Nhật Bản (Red Joker hoặc Black Ace).
+patch-builtin-unobtainable-cards = Thẻ không thể nhận
+patch-builtin-unobtainable-cards-description = Cho phép trình chỉnh sửa save đặt PegasusMagic GX, LeoKingdom GX và DragonSky GX vào thư mục. Trò chơi có những thẻ này nhưng không bao giờ trao chúng. Không thay đổi gì trong trò chơi.
 about-sango-credits =
     { "[Sango](https://TBA) sẽ không trở thành hiện thực nếu không có sự đóng góp của nhiều người đã (trực tiếp hoặc gián tiếp) giúp cho điều này trở nên có thể." }
 

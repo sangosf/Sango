@@ -103,9 +103,15 @@ fn is_builtin_japanese_sounds(package: &Package) -> bool {
     package.file.is_none() && package.manifest.name == "sf3_jp_sound"
 }
 
+fn is_builtin_unobtainable_cards(package: &Package) -> bool {
+    package.file.is_none() && package.manifest.name == "sf3_unobtainable_cards"
+}
+
 pub(crate) fn package_title(lang: &LanguageIdentifier, package: &Package) -> String {
     if is_builtin_japanese_sounds(package) {
         t!(lang, "patch-builtin-jp-sounds")
+    } else if is_builtin_unobtainable_cards(package) {
+        t!(lang, "patch-builtin-unobtainable-cards")
     } else {
         package.manifest.title.clone()
     }
@@ -114,6 +120,8 @@ pub(crate) fn package_title(lang: &LanguageIdentifier, package: &Package) -> Str
 pub(crate) fn package_description(lang: &LanguageIdentifier, package: &Package) -> String {
     if is_builtin_japanese_sounds(package) {
         t!(lang, "patch-builtin-jp-sounds-description")
+    } else if is_builtin_unobtainable_cards(package) {
+        t!(lang, "patch-builtin-unobtainable-cards-description")
     } else {
         package.manifest.description.clone()
     }

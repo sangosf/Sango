@@ -735,6 +735,7 @@ mod-error-missing-region = ゲームには{ $region }がありません。
 mod-error-not-for-game = { $package }は{ $target }をサポートしていません。
 mod-error-two-mods = Modを1つだけ選択してください。{ $first }と{ $second }はどちらもModです。
 mod-error-duplicate = { $package }は2回選択されています。
+mod-error-incompatible = { $package }は{ $other }と一緒に使えません。
 mod-error-missing-source = { $package }には次のROMが必要です: { $games }
 mod-error-missing-file = { $package }はファイル{ $file }が不足しています。
 mod-error-out-of-range = { $package }は{ $region }外の編集を含んでいます({ $offset })。
@@ -747,6 +748,8 @@ mod-error-bps = { $package }のBPSパッチに失敗しました: { $details }
 mod-error-bps-plain = { $package }はROM全体をパッチします。パッチリストの最後に配置し、Modを解除してください。
 patch-builtin-jp-sounds = 日本語の音声
 patch-builtin-jp-sounds-description = US版ゲームで日本語版の音楽、サウンドエフェクト、ボイスを再生します。日本語ROM（レッドジョーカーまたはブラックエース）をインポートする必要があります。
+patch-builtin-unobtainable-cards = 入手不可能なカード
+patch-builtin-unobtainable-cards-description = セーブエディタでペガサスマジックGX、レオキングダムGX、ドラゴンスカイGXをフォルダに入れられるようにします。ゲームにはこれらのカードがありますが、入手する方法はありません。ゲーム自体は何も変わりません。
 about-sango-credits =
     { "[Sango](https://TBA)は、多くの人々の協力によって実現されたものです。" }
 

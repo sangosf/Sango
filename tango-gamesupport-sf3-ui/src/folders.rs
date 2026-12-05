@@ -167,9 +167,8 @@ fn archive_picker<'a>(
 /// other version (shown, grayed out, so it can be found). None for the
 /// rest; Brother folders go by their Brother (see `brother_folders`).
 pub fn unobtainable_reason(lang: &LanguageIdentifier, loaded: &OpenSave, folder_idx: usize, id: usize) -> Option<String> {
-    use tango_gamesupport_sf3_dataview::rom::NEVER_OBTAINABLE_CARDS;
     use tango_gamesupport_sf3_dataview::save::FIRST_BROTHER_FOLDER;
-    if NEVER_OBTAINABLE_CARDS.contains(&id) {
+    if crate::abilities::cart_of(loaded).is_some_and(|cart| cart.never_obtainable(id)) {
         return Some(t!(lang, "sf3-card-never-obtainable"));
     }
     if folder_idx >= FIRST_BROTHER_FOLDER {

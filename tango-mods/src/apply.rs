@@ -49,6 +49,20 @@ pub fn order<'a>(stack: &[&'a Package]) -> Result<Vec<&'a Package>, Error> {
             return Err(Error::Duplicate(p.manifest.name.clone()));
         }
     }
+    // Each package's own list of what it won't go with, and of the only
+    // ones it will.
+    for p in stack {
+        for q in stack.iter().filter(|q| q.manifest.name != p.manifest.name) {
+            let refused = p.manifest.incompatible_with.contains(&q.manifest.name)
+                || (!p.manifest.only_with.is_empty() && !p.manifest.only_with.contains(&q.manifest.name));
+            if refused {
+                return Err(Error::Incompatible {
+                    package: p.manifest.title.clone(),
+                    other: q.manifest.title.clone(),
+                });
+            }
+        }
+    }
     let mut out: Vec<&Package> = mods.into_iter().copied().collect();
     // Patches come in priority order, the first one winning; the one
     // that wins goes on last.

@@ -734,6 +734,7 @@ mod-error-missing-region = 游戏没有 { $region }。
 mod-error-not-for-game = { $package } 不支持 { $target }。
 mod-error-two-mods = 只能选择一个模组。{ $first } 和 { $second } 都是模组。
 mod-error-duplicate = { $package } 被选择了两次。
+mod-error-incompatible = { $package } 不能与 { $other } 一起使用。
 mod-error-missing-source = { $package } 需要以下 ROM 之一：{ $games }
 mod-error-missing-file = { $package } 缺少文件 { $file }。
 mod-error-out-of-range = { $package } 在 { $offset } 处有超出 { $region } 的编辑。
@@ -746,6 +747,8 @@ mod-error-bps = 模组 { $package } 的 BPS 补丁失败：{ $details }
 mod-error-bps-plain = { $package } 补丁整个 ROM。将其放在补丁列表最后并取消选择模组。
 patch-builtin-jp-sounds = 日语声音
 patch-builtin-jp-sounds-description = 在美版游戏中播放日版的音乐、音效和语音。需要导入日版 ROM（红 Joker 或黑 Ace）
+patch-builtin-unobtainable-cards = 无法获得的卡片
+patch-builtin-unobtainable-cards-description = 让存档编辑器可以把 PegasusMagic GX、LeoKingdom GX 和 DragonSky GX 放进文件夹。游戏中有这些卡片，但从不发放。不改变游戏本身。
 about-sango-credits =
     { "[Sango](https://TBA) 没有众多人士（直接或间接）的贡献，这一切都不可能实现。" }
 

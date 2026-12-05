@@ -138,10 +138,13 @@ impl Selection {
                 name: name.to_owned(),
                 version: version.clone(),
             }),
-            // Local ones too: the peer runs this console with them.
+            // Local ones too: the peer runs this console with them. Not the
+            // ones that leave the ROM alone (only editor rules or display
+            // settings): they're nobody else's business.
             mods: self
                 .mods
                 .iter()
+                .filter(|(name, version)| mods::find(name, version).is_none_or(|p| p.manifest.changes_rom()))
                 .map(|(name, version)| protocol::PatchInfo {
                     name: name.clone(),
                     version: version.clone(),

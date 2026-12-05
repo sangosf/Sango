@@ -372,6 +372,9 @@ fn built_ins_parse() {
     let all = builtin::all();
     assert_eq!(all[0].manifest.name, "sf3_jp_sound");
     assert_eq!(all[0].manifest.netplay, Netplay::Vanilla);
+    let cards = &all[1].manifest;
+    assert_eq!(cards.name, "sf3_unobtainable_cards");
+    assert!(cards.editor.unobtainable_cards && !cards.changes_rom());
 }
 
 /// The real thing, when `SANGO_TEST_ROMS` names a folder holding the
@@ -587,4 +590,45 @@ fn hidden_label_is_written_as_a_display_setting() {
     assert_eq!(with("standard").unwrap().display.hidden_label.unwrap().text(), "Hidden");
     assert!(with("Hidden").is_err());
     assert_eq!(patch("q", &edit("a.bin", 0, "01")).manifest.display.hidden_label, None);
+}
+
+#[test]
+fn a_package_can_refuse_others_by_name() {
+    let a = patch("a", &format!("incompatible_with = [\"b\"]\n{}", edit("a.bin", 0, "01")));
+    let b = patch("b", &edit("dir/b.bin", 0, "02"));
+    let c = patch("c", &edit("dir/b.bin", 1, "03"));
+    assert!(matches!(run(&[&a, &b]), Err(Error::Incompatible { .. })));
+    // Either order, since the refusal is a's.
+    assert!(matches!(run(&[&b, &a]), Err(Error::Incompatible { .. })));
+    assert!(run(&[&a, &c]).is_ok());
+    let only = patch("o", &format!("only_with = [\"c\"]\n{}", edit("a.bin", 0, "01")));
+    assert!(run(&[&only, &c]).is_ok());
+    assert!(run(&[&only]).is_ok());
+    assert!(matches!(run(&[&only, &b]), Err(Error::Incompatible { .. })));
+    // A name that can't be a package's is refused when read.
+    let bad = format!(
+        "format = 1\nkind = \"patch\"\nname = \"x\"\nversion = \"1.0.0\"\ntitle = \"x\"\ngames = [\"{GAME}\"]\nincompatible_with = [\"Bad Name\"]\n{}",
+        edit("a.bin", 0, "01")
+    );
+    assert!(Manifest::parse(&bad).is_err());
+}
+
+#[test]
+fn a_package_may_only_change_the_editor() {
+    let raw = format!(
+        "format = 1\nkind = \"patch\"\nname = \"e\"\nversion = \"1.0.0\"\ntitle = \"e\"\ngames = [\"{GAME}\"]\n[editor]\nunobtainable_cards = true\n"
+    );
+    let m = Manifest::parse(&raw).unwrap();
+    assert!(!m.changes_rom());
+    assert!(m.reloads_editor());
+    assert!(m.editor.unobtainable_cards && m.editor.version_exclusive_cards);
+    let e = package(&raw);
+    assert_eq!(run(&[&e]).unwrap().rom, test_rom());
+    // Each package loosens what the editor allows.
+    let any = crate::Editor { version_exclusive_cards: false, unobtainable_cards: false };
+    let merged = m.editor.merge(any);
+    assert!(merged.unobtainable_cards && !merged.version_exclusive_cards);
+    // Nothing at all is still refused, and so is an unknown rule.
+    assert!(Manifest::parse(&raw.replace("[editor]\nunobtainable_cards = true\n", "")).is_err());
+    assert!(Manifest::parse(&raw.replace("unobtainable_cards", "nope")).is_err());
 }

@@ -1248,6 +1248,9 @@ pub fn archive_table() -> &'static [Archive] {
 
 pub struct Assets {
     offsets: &'static Offsets,
+    /// How the packages the ROM runs ask the editor to show and allow
+    /// things (letters, either version's cards, unobtainable cards).
+    display: tango_gamesupport::AssetDisplay,
     cards: Vec<[u8; 16]>,
     names: Vec<String>,
     descriptions: Vec<String>,
@@ -1625,6 +1628,7 @@ impl Assets {
 
         Self {
             offsets,
+            display,
             cards,
             names,
             descriptions,
@@ -1982,12 +1986,19 @@ impl Assets {
         use tango_gamesupport_common_dataview::rom::Assets as _;
         match self.raw(id) {
             Some(card) if card[0] & 0x3 == 3 && card[1] != 0xff => {
-                card[1] == version
+                (card[1] == version || self.display.any_version_cards)
                     && (1..=LAST_CARD).contains(&id)
                     && self.names.get(id).is_some_and(|n| !n.is_empty())
             }
             _ => self.chip_is_legal(id),
         }
+    }
+
+    /// Whether card `id` is one the game never gives out
+    /// ([`NEVER_OBTAINABLE_CARDS`]) and no package the ROM runs offers it
+    /// (`[editor] unobtainable_cards`).
+    pub fn never_obtainable(&self, id: usize) -> bool {
+        NEVER_OBTAINABLE_CARDS.contains(&id) && !self.display.unobtainable_cards
     }
 
     /// The edition required by a version-exclusive Giga that can go in a folder.
@@ -2024,7 +2035,7 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
         (1..=LAST_CARD).contains(&id)
             && self
                 .raw(id)
-                .is_some_and(|c| c[1] == self.offsets.version || c[1] == 0xff)
+                .is_some_and(|c| c[1] == self.offsets.version || c[1] == 0xff || self.display.any_version_cards)
             && self.names.get(id).is_some_and(|n| !n.is_empty())
     }
 

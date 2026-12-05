@@ -88,12 +88,69 @@ pub struct Manifest {
     pub netplay: Netplay,
     /// The ROM builds this package applies to.
     pub games: Vec<RomTarget>,
+    /// Packages (by name, any version) this one refuses to be picked
+    /// with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub incompatible_with: Vec<String>,
+    /// When set, the only packages (by name, any version) this one can
+    /// be picked with; anything else alongside it is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_with: Vec<String>,
     #[serde(default)]
     pub changes: Vec<Change>,
     /// How the save viewer/editor shows the data of a ROM running this
     /// package. Leaves the game itself alone.
     #[serde(default, skip_serializing_if = "Display::is_default")]
     pub display: Display,
+    /// Rules the save editor follows for a ROM running this package.
+    /// Leaves the game itself alone.
+    #[serde(default, skip_serializing_if = "Editor::is_default")]
+    pub editor: Editor,
+}
+
+/// `[editor]`: rules the save editor follows for a ROM running the
+/// package, for a package that changes what the game allows. The game
+/// itself is untouched.
+///
+/// ```toml
+/// [editor]
+/// version_exclusive_cards = false   # either version's Gigas in any folder
+/// unobtainable_cards = true         # the GX cards the game never gives out
+/// ```
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Editor {
+    /// Whether cards of one version (Red Joker or Black Ace Gigas) stay
+    /// that version's in the editor. false lets a folder of either
+    /// version hold them.
+    pub version_exclusive_cards: bool,
+    /// Whether the editor offers the cards the game has but never gives
+    /// out (PegasusMagic GX, LeoKingdom GX, DragonSky GX) for folders.
+    pub unobtainable_cards: bool,
+}
+
+impl Default for Editor {
+    fn default() -> Self {
+        Editor {
+            version_exclusive_cards: true,
+            unobtainable_cards: false,
+        }
+    }
+}
+
+impl Editor {
+    fn is_default(&self) -> bool {
+        *self == Editor::default()
+    }
+
+    /// Two packages' rules: each one loosens what the editor allows, so
+    /// either package loosening it is enough.
+    pub fn merge(self, other: Editor) -> Editor {
+        Editor {
+            version_exclusive_cards: self.version_exclusive_cards && other.version_exclusive_cards,
+            unobtainable_cards: self.unobtainable_cards || other.unobtainable_cards,
+        }
+    }
 }
 
 /// `[display]`: settings for how Sango's save viewer/editor shows a ROM
@@ -293,8 +350,15 @@ impl Manifest {
         if self.kind == Kind::Mod && self.netplay == Netplay::Vanilla {
             return bad("a Mod changes too much to play against the unpatched game".into());
         }
-        if self.changes.is_empty() {
+        // A package may change only what the editor allows or shows,
+        // and leave the ROM alone.
+        if self.changes.is_empty() && self.editor.is_default() && self.display == Display::default() {
             return bad("no changes".into());
+        }
+        for other in self.incompatible_with.iter().chain(&self.only_with) {
+            if let Err(e) = tango_patch::validate_name(other) {
+                return bad(format!("{other}: {e}"));
+            }
         }
         for change in &self.changes {
             if let Some(games) = change.games() {
@@ -362,7 +426,16 @@ impl Manifest {
     /// Whether a change to this package reloads the save editor (see
     /// [`Display::reload_editor`]).
     pub fn reloads_editor(&self) -> bool {
-        self.display.reload_editor.unwrap_or(self.kind == Kind::Mod)
+        self.display
+            .reload_editor
+            .unwrap_or(self.kind == Kind::Mod || !self.editor.is_default())
+    }
+
+    /// Whether the package changes the ROM at all. One that doesn't (only
+    /// editor rules or display settings) is this player's own business:
+    /// it isn't sent to an opponent.
+    pub fn changes_rom(&self) -> bool {
+        !self.changes.is_empty()
     }
 
     pub fn label(&self) -> String {

@@ -347,8 +347,14 @@ pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
         .iter()
         .filter_map(|(name, version)| find(name, version))
         .fold(tango_mods::Display::default(), |d, p| d.merge(p.manifest.display));
+    let editor = mods
+        .iter()
+        .filter_map(|(name, version)| find(name, version))
+        .fold(tango_mods::Editor::default(), |e, p| e.merge(p.manifest.editor));
     tango_gamesupport::AssetDisplay {
         standard_letters: merged.standard_letters,
+        any_version_cards: !editor.version_exclusive_cards,
+        unobtainable_cards: editor.unobtainable_cards,
     }
 }
 
@@ -473,7 +479,7 @@ mod tests {
         let us_ba = crate::game::find_by_rom_info(b"CRBE", 0).unwrap();
         let jp_ba = crate::game::find_by_rom_info(b"CRBJ", 1).unwrap();
         assert!(available_for(us_ba).iter().any(|p| p.manifest.name == "sf3_jp_sound"));
-        assert!(available_for(jp_ba).is_empty());
+        assert!(!available_for(jp_ba).iter().any(|p| p.manifest.name == "sf3_jp_sound"));
         assert!(problem(us_ba, &[key("sf3_jp_sound")]).is_none());
         assert!(matches!(problem(jp_ba, &[key("sf3_jp_sound")]), Some(Error::UnsupportedVersion(_))));
         assert!(matches!(problem(us_ba, &[key("nope")]), Some(Error::Unknown(..))));

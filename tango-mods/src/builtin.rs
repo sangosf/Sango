@@ -94,8 +94,27 @@ pub fn solo_battle_input() -> Package {
 }
 
 /// Every built-in package.
+/// The three GX cards every version carries but never gives out
+/// (PegasusMagic GX, LeoKingdom GX, DragonSky GX), offered by the save
+/// editor for folders. Editor rules only: the ROM is untouched, so it
+/// isn't sent to an opponent and plays against anyone.
+pub const UNOBTAINABLE_CARDS: &str = r#"
+format = 1
+kind = "patch"
+name = "sf3_unobtainable_cards"
+version = "1.0.0"
+title = "Unobtainable Cards"
+description = "Lets the save editor put PegasusMagic GX, LeoKingdom GX and DragonSky GX in folders. The game has these cards but never gives them out. Changes nothing in the game itself."
+authors = ["Sango"]
+netplay = "vanilla"
+games = ["CRRE_00", "CRBE_00", "CRRJ_01", "CRBJ_01"]
+
+[editor]
+unobtainable_cards = true
+"#;
+
 pub fn all() -> Vec<Package> {
-    [JP_SOUND]
+    [JP_SOUND, UNOBTAINABLE_CARDS]
         .into_iter()
         .map(|raw| Package::new(Manifest::parse(raw).expect("built-in manifests are valid")))
         .collect()

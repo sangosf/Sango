@@ -746,6 +746,7 @@ mod-error-missing-region = Игра не имеет { $region }.
 mod-error-not-for-game = { $package } не поддерживает { $target }.
 mod-error-two-mods = Выберите только один Мод. { $first } и { $second } оба Моды.
 mod-error-duplicate = { $package } выбран дважды.
+mod-error-incompatible = { $package } нельзя использовать вместе с { $other }.
 mod-error-missing-source = { $package } требует один из этих ROM-файлов: { $games }
 mod-error-missing-file = { $package } отсутствует файл { $file }.
 mod-error-out-of-range = { $package } имеет редактирование вне { $region } на { $offset }.
@@ -758,6 +759,8 @@ mod-error-bps = Патч BPS в { $package } не прошёл: { $details }
 mod-error-bps-plain = { $package } патчит весь ROM. Поместите его последним в список Патчей и снимите отметку с Мода.
 patch-builtin-jp-sounds = Звук на японском
 patch-builtin-jp-sounds-description = В играх на английском воспроизводятся музыка, звуки и голоса японской версии. Требуется импортировать японский ROM (Red Joker или Black Ace).
+patch-builtin-unobtainable-cards = Недоступные карты
+patch-builtin-unobtainable-cards-description = Позволяет редактору сохранений класть PegasusMagic GX, LeoKingdom GX и DragonSky GX в папки. Эти карты есть в игре, но она их никогда не выдаёт. Саму игру не меняет.
 about-sango-credits =
     { "[Sango](https://TBA) не был бы возможен без работы многих людей, которые (непосредственно или косвенно) помогли сделать это возможным." }
 

@@ -22,7 +22,7 @@ pub mod nds;
 pub mod package;
 
 pub use apply::{build, Built, Package};
-pub use manifest::{Change, Display, HiddenLabel, Kind, Manifest, Netplay, RomTarget};
+pub use manifest::{Change, Display, Editor, HiddenLabel, Kind, Manifest, Netplay, RomTarget};
 pub use nds::{Cart, Region};
 
 #[cfg(test)]
@@ -40,6 +40,8 @@ pub enum Error {
     NotForGame { package: String, target: RomTarget },
     #[error("only one Mod at a time ({0} and {1} are both Mods)")]
     TwoMods(String, String),
+    #[error("{package} can't be used with {other}")]
+    Incompatible { package: String, other: String },
     #[error("{0} is in the list twice")]
     Duplicate(String),
     #[error("{package} needs one of these ROMs imported: {games}")]

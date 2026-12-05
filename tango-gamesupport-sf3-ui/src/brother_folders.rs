@@ -347,7 +347,7 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             ChipClass::Giga => &no_giga,
             _ => return None,
         };
-        let never = tango_gamesupport_sf3_dataview::rom::NEVER_OBTAINABLE_CARDS.contains(&id);
+        let never = cart.is_some_and(|cart| cart.never_obtainable(id));
         let can_hold = |brother| !never && brother_can_hold(save, assets, brother, id);
         let open: Vec<usize> = without.iter().copied().filter(|&b| can_hold(b)).collect();
         let card = Some(id as u16);
@@ -383,7 +383,7 @@ pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSa
     let save = save_of(loaded);
     let cart = cart_of(loaded);
     folder::render_folder_edit(lang, loaded, state, |folder_idx, id| {
-        if tango_gamesupport_sf3_dataview::rom::NEVER_OBTAINABLE_CARDS.contains(&id) {
+        if cart.is_some_and(|cart| cart.never_obtainable(id)) {
             return Some(t!(lang, "sf3-card-never-obtainable"));
         }
         let brother = folder_idx.checked_sub(FIRST_BROTHER_FOLDER).filter(|&b| b < NUM_BROTHER_FOLDERS)?;
