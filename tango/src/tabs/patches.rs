@@ -277,7 +277,7 @@ impl PatchesState {
             .align_y(Alignment::Center)
             .push(horizontal_space())
             .push(widgets::labeled_icon_button(
-                Icon::Hammer,
+                Icon::Package,
                 t!(lang, "make-patch-open"),
                 Message::OpenMake,
                 [4.0, 10.0],

@@ -24,6 +24,14 @@ pub struct Request {
     pub description: String,
     pub authors: Vec<String>,
     pub netplay: Netplay,
+    /// The versions an editor-only package (no edited ROM) is for.
+    pub games: Vec<GameRef>,
+    pub source: Option<String>,
+    pub incompatible_with: Vec<String>,
+    pub only_with: Vec<String>,
+    pub display: tango_mods::Display,
+    pub editor: tango_mods::Editor,
+    pub readme: Option<String>,
 }
 
 /// What came out.
@@ -129,7 +137,7 @@ pub fn make(
     lang: &unic_langid::LanguageIdentifier,
     request: &Request,
 ) -> Result<Made, Error> {
-    if request.roms.is_empty() {
+    if request.roms.is_empty() && request.games.is_empty() {
         return Err(Error::NoRoms);
     }
     let version = semver::Version::parse(request.version.trim())
@@ -155,7 +163,31 @@ pub fn make(
         });
     }
 
-    let (mut package, report) = tango_mods::diff::package(&request.name, &pairs)?;
+    // No edited ROM: a package of rules only, for the versions picked.
+    let (mut package, report) = if pairs.is_empty() {
+        let mut games: Vec<_> = request.games.iter().map(|g| crate::mods::target(*g)).collect();
+        games.dedup();
+        let manifest = tango_mods::Manifest {
+            format: tango_mods::manifest::FORMAT,
+            kind: request.kind,
+            name: request.name.clone(),
+            version: version.clone(),
+            title: String::new(),
+            description: String::new(),
+            authors: Vec::new(),
+            source: None,
+            netplay: Netplay::Isolated,
+            games,
+            incompatible_with: Vec::new(),
+            only_with: Vec::new(),
+            changes: Vec::new(),
+            display: Default::default(),
+            editor: Default::default(),
+        };
+        (tango_mods::Package::new(manifest), tango_mods::diff::Report::default())
+    } else {
+        tango_mods::diff::package(&request.name, &pairs)?
+    };
     {
         let m = &mut package.manifest;
         m.kind = request.kind;
@@ -168,6 +200,11 @@ pub fn make(
         m.description = request.description.trim().to_owned();
         m.authors = request.authors.clone();
         m.netplay = request.netplay.clone();
+        m.source = request.source.clone().filter(|s| !s.trim().is_empty());
+        m.incompatible_with = request.incompatible_with.clone();
+        m.only_with = request.only_with.clone();
+        m.display = request.display;
+        m.editor = request.editor;
         m.validate()?;
     }
     let wrong = tango_mods::diff::check(&package, &pairs)?;
@@ -176,7 +213,8 @@ pub fn make(
     }
 
     let mut raw = std::io::Cursor::new(Vec::new());
-    tango_mods::package::write(&package, None, &mut raw)?;
+    let readme = request.readme.as_deref().filter(|r| !r.trim().is_empty());
+    tango_mods::package::write(&package, readme, &mut raw)?;
     let raw = raw.into_inner();
     let dir = config.mods_path();
     let file_name = tango_mods::package::file_name(&package.manifest);
@@ -273,6 +311,13 @@ mod tests {
             description: "A test.".into(),
             authors: vec!["Me".into()],
             netplay: Netplay::Isolated,
+            games: Vec::new(),
+            source: None,
+            incompatible_with: Vec::new(),
+            only_with: Vec::new(),
+            display: Default::default(),
+            editor: Default::default(),
+            readme: Some("# Test".into()),
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
         let made = make(&storage, &roms, &config, &lang, &request).unwrap();
@@ -286,5 +331,40 @@ mod tests {
         let found = crate::mods::find("rnr3_test_edit", &semver::Version::new(1, 0, 0)).unwrap();
         assert_eq!(found.manifest.title, "Test edit");
         assert!(make(&storage, &roms, &config, &lang, &request).unwrap().replaced);
+        assert_eq!(found.readme.as_deref(), Some("# Test"));
+    }
+
+    #[test]
+    fn a_rules_only_package_needs_no_rom() {
+        let storage = crate::test_support::Memory::default();
+        let roms = Scanner::new();
+        let config = Config {
+            data_path: PathBuf::from("/data"),
+            ..Config::default()
+        };
+        let rj_us = crate::game::find_by_rom_info(b"CRRE", 0).unwrap();
+        let mut request = Request {
+            roms: Vec::new(),
+            name: "sf3_rules".into(),
+            version: "1.0.0".into(),
+            kind: Kind::Patch,
+            title: "Rules".into(),
+            description: String::new(),
+            authors: Vec::new(),
+            netplay: Netplay::Vanilla,
+            games: vec![rj_us],
+            source: None,
+            incompatible_with: Vec::new(),
+            only_with: Vec::new(),
+            display: Default::default(),
+            editor: tango_mods::Editor { version_exclusive_cards: false, unobtainable_cards: false },
+            readme: None,
+        };
+        let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
+        let made = make(&storage, &roms, &config, &lang, &request).unwrap();
+        assert_eq!(made.edits + made.replaced_files + made.added_files, 0);
+        // Nothing at all to make.
+        request.editor = Default::default();
+        assert!(make(&storage, &roms, &config, &lang, &request).is_err());
     }
 }
