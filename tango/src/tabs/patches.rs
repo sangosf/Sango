@@ -39,6 +39,9 @@ pub enum Message {
     ToggleFavorite(String),
     SearchChanged(String),
     FilterChanged(Filter),
+    /// Open the Make a Patch screen in the tab's place.
+    OpenMake,
+    Make(super::make_patch::Message),
 }
 
 /// Which kind the list shows.
@@ -82,6 +85,10 @@ pub struct PatchesState {
     /// Entrance restarted when a different package is selected — the
     /// detail panel slides in.
     pub detail_enter: crate::ui::anim::Enter,
+    /// The Make a Patch screen, while it's open. Kept as it was when
+    /// closed, so the next package starts from the last one's fields.
+    pub make: Option<super::make_patch::State>,
+    make_kept: Option<super::make_patch::State>,
 }
 
 #[derive(Debug)]
@@ -97,6 +104,11 @@ pub enum Effect {
     /// A Tango download landed — rescan.
     Rescan,
     ToggleFavorite(String),
+    /// Ask for the edited ROMs (Make a Patch).
+    PickRoms,
+    /// Make the package (off the UI thread), answering with
+    /// `Make(Saved(_))`.
+    MakePackage(crate::library::mod_maker::Request),
 }
 
 fn is_builtin_japanese_sounds(package: &Package) -> bool {
@@ -172,6 +184,30 @@ impl PatchesState {
                 self.filter = f;
                 None
             }
+            Message::OpenMake => {
+                self.make = Some(self.make_kept.take().unwrap_or_default());
+                None
+            }
+            Message::Make(m) => {
+                use super::make_patch::Effect as M;
+                let effect = self.make.as_mut()?.update(m)?;
+                match effect {
+                    M::Close => {
+                        self.make_kept = self.make.take();
+                        None
+                    }
+                    M::PickRoms => Some(Effect::PickRoms),
+                    M::Make(request) => Some(Effect::MakePackage(request)),
+                    M::Rescan => Some(Effect::Rescan),
+                    M::Reveal(path) => Some(Effect::RevealPath(path)),
+                    M::ShowInList(name) => {
+                        self.make_kept = self.make.take();
+                        self.search.clear();
+                        self.filter = Filter::All;
+                        self.update(Message::Selected(name))
+                    }
+                }
+            }
         }
     }
 
@@ -204,6 +240,9 @@ impl PatchesState {
         // holds only the built-ins.
         scanning: bool,
     ) -> Element<'a, Message> {
+        if let Some(make) = &self.make {
+            return make.view(lang).map(Message::Make);
+        }
         let top = self.top_strip(lang);
         let left = self.package_list(lang, config, scanning);
         let right: Element<'_, Message> = match self.selected.as_ref().filter(|n| !versions_of(n).is_empty()) {
@@ -237,6 +276,13 @@ impl PatchesState {
             .spacing(8)
             .align_y(Alignment::Center)
             .push(horizontal_space())
+            .push(widgets::labeled_icon_button(
+                Icon::Hammer,
+                t!(lang, "make-patch-open"),
+                Message::OpenMake,
+                [4.0, 10.0],
+                widgets::neutral,
+            ))
             .push(widgets::icon_button(
                 Icon::RefreshCw,
                 t!(lang, "settings-mod-list-reload"),

@@ -26,6 +26,7 @@ pub mod http;
 pub mod lang;
 pub mod loadout;
 pub mod marker;
+pub mod mod_maker;
 pub mod mods;
 pub mod patch;
 pub mod replays;

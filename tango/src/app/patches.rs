@@ -34,6 +34,50 @@ impl App {
                 self.replay_controller.cancel_pending();
                 iced::Task::none()
             }
+            E::PickRoms => iced::Task::perform(
+                async move {
+                    let picked = rfd::AsyncFileDialog::new()
+                        .add_filter("DS ROM", &["nds"])
+                        .pick_files()
+                        .await
+                        .unwrap_or_default();
+                    picked
+                        .into_iter()
+                        .map(|h| {
+                            let path = h.path().to_path_buf();
+                            let mut header = [0u8; 0x200];
+                            let game = std::fs::File::open(&path)
+                                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut header))
+                                .ok()
+                                .and_then(|()| crate::library::mod_maker::identify(&header));
+                            (path, game)
+                        })
+                        .collect::<Vec<_>>()
+                },
+                |picked| Message::Patches(tabs::patches::Message::Make(tabs::make_patch::Message::RomsPicked(picked))),
+            ),
+            E::MakePackage(request) => {
+                let scanners = self.scanners.clone();
+                let config = self.config.clone();
+                iced::Task::perform(
+                    async move {
+                        tokio::task::spawn_blocking(move || {
+                            let lang = config.language.clone();
+                            crate::library::mod_maker::make(
+                                crate::library::storage(),
+                                &scanners.roms,
+                                &config,
+                                &lang,
+                                &request,
+                            )
+                            .map_err(|e| tabs::make_patch::error_text(&lang, &e))
+                        })
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
+                    },
+                    |result| Message::Patches(tabs::patches::Message::Make(tabs::make_patch::Message::Saved(result))),
+                )
+            }
             E::ToggleFavorite(name) => {
                 if !self.config.favorite_patches.remove(&name) {
                     self.config.favorite_patches.insert(name);

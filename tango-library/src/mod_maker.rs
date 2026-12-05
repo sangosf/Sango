@@ -1,0 +1,290 @@
+//! Making a package from ROM edits, inside Sango: the player's edited
+//! ROMs against the clean ones already imported, diffed
+//! ([`tango_mods::diff`]), checked, packed and added to the local mod
+//! list, so the next rescan offers it. What `sango_mod diff` + `pack` +
+//! `index` do by hand.
+
+use crate::config::Config;
+use crate::rom::GameRef;
+use crate::mods::{Kind, ModKey, Netplay, Source};
+use crate::rom::Scanner;
+use crate::storage::Storage;
+use std::path::{Path, PathBuf};
+use tango_mods::index::{Entry, Index};
+use tango_mods::Change;
+
+/// What the player filled in.
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub roms: Vec<PathBuf>,
+    pub name: String,
+    pub version: String,
+    pub kind: Kind,
+    pub title: String,
+    pub description: String,
+    pub authors: Vec<String>,
+    pub netplay: Netplay,
+}
+
+/// What came out.
+#[derive(Debug, Clone)]
+pub struct Made {
+    pub key: ModKey,
+    pub file: PathBuf,
+    /// The same name and version was there already, and this replaced it.
+    pub replaced: bool,
+    /// It went in the mod list (only the default local one is written
+    /// to; otherwise it's a loose package in the mods folder).
+    pub listed: bool,
+    pub edits: usize,
+    pub replaced_files: usize,
+    pub added_files: usize,
+    /// Differences the package can't carry (header, banner, an
+    /// overlay's load address).
+    pub not_carried: Vec<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("{0}: {1}")]
+    Read(PathBuf, String),
+    #[error("{0} isn't a DS ROM")]
+    NotARom(PathBuf),
+    #[error("{0} isn't a version Sango supports")]
+    Unsupported(PathBuf),
+    #[error("the clean {0} ROM isn't imported")]
+    NoCleanRom(String),
+    #[error("two ROMs of {0}")]
+    SameVersionTwice(String),
+    #[error("{0} is the same as the clean ROM")]
+    NoDifferences(PathBuf),
+    #[error("no edited ROM picked")]
+    NoRoms,
+    #[error("{0} isn't a version number like 1.0.0")]
+    BadVersion(String),
+    #[error("the package wouldn't rebuild: {0}")]
+    WouldNotRebuild(String),
+    #[error("{0}: {1}")]
+    Write(PathBuf, String),
+    #[error(transparent)]
+    Build(#[from] tango_mods::Error),
+}
+
+/// The game an edited ROM is: by its header's code and revision, or,
+/// when the edit changed the revision byte (the English translation
+/// does), the one supported revision with that code.
+pub fn identify(header: &[u8]) -> Option<GameRef> {
+    let code: &[u8; 4] = header.get(0xc..0x10)?.try_into().ok()?;
+    let revision = *header.get(0x1e)?;
+    crate::game::find_by_rom_info(code, revision).or_else(|| {
+        let mut same_code = crate::game::GAMES
+            .iter()
+            .copied()
+            .filter(|g| g.rom_code_and_revision().0 == code);
+        match (same_code.next(), same_code.next()) {
+            (Some(g), None) => Some(g),
+            _ => None,
+        }
+    })
+}
+
+/// A package name from a title: lowercase letters, digits and `_`, with
+/// the naming rule's prefix (`rnr3_` when every ROM is Japanese, `sf3_`
+/// otherwise) unless it already has one.
+pub fn suggest_name(title: &str, games: &[GameRef]) -> String {
+    let mut body = String::new();
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            body.push(c.to_ascii_lowercase());
+        } else if !body.ends_with('_') && !body.is_empty() {
+            body.push('_');
+        }
+    }
+    let body = body.trim_end_matches('_');
+    let japanese = !games.is_empty() && games.iter().all(|g| g.rom_code_and_revision().0[3] == b'J');
+    let prefix = if japanese { "rnr3_" } else { "sf3_" };
+    if body.is_empty() {
+        return format!("{prefix}my_patch");
+    }
+    if body.starts_with("rnr3_") || body.starts_with("sf3_") {
+        return body.to_owned();
+    }
+    format!("{prefix}{body}")
+}
+
+fn read_rom(storage: &dyn Storage, path: &Path) -> Result<Vec<u8>, Error> {
+    let raw = storage.read(path).map_err(|e| Error::Read(path.to_path_buf(), e.to_string()))?;
+    if raw.len() < 0x200 {
+        return Err(Error::NotARom(path.to_path_buf()));
+    }
+    Ok(raw)
+}
+
+/// Diff, check, pack, write and list. Blocking: it reads and rebuilds
+/// whole ROMs.
+pub fn make(
+    storage: &dyn Storage,
+    roms: &Scanner,
+    config: &Config,
+    lang: &unic_langid::LanguageIdentifier,
+    request: &Request,
+) -> Result<Made, Error> {
+    if request.roms.is_empty() {
+        return Err(Error::NoRoms);
+    }
+    let version = semver::Version::parse(request.version.trim())
+        .map_err(|_| Error::BadVersion(request.version.clone()))?;
+    let mut pairs = Vec::new();
+    let mut seen = Vec::new();
+    for path in &request.roms {
+        let edited = read_rom(storage, path)?;
+        let game = identify(&edited).ok_or_else(|| Error::Unsupported(path.clone()))?;
+        let label = crate::game::display_name(lang, game);
+        if seen.contains(&game) {
+            return Err(Error::SameVersionTwice(label));
+        }
+        seen.push(game);
+        let clean = roms.read().get(&game).cloned().ok_or(Error::NoCleanRom(label))?;
+        if clean == edited {
+            return Err(Error::NoDifferences(path.clone()));
+        }
+        pairs.push(tango_mods::diff::Pair {
+            target: crate::mods::target(game),
+            clean,
+            edited,
+        });
+    }
+
+    let (mut package, report) = tango_mods::diff::package(&request.name, &pairs)?;
+    {
+        let m = &mut package.manifest;
+        m.kind = request.kind;
+        m.version = version.clone();
+        m.title = if request.title.trim().is_empty() {
+            request.name.clone()
+        } else {
+            request.title.trim().to_owned()
+        };
+        m.description = request.description.trim().to_owned();
+        m.authors = request.authors.clone();
+        m.netplay = request.netplay.clone();
+        m.validate()?;
+    }
+    let wrong = tango_mods::diff::check(&package, &pairs)?;
+    if !wrong.is_empty() {
+        return Err(Error::WouldNotRebuild(wrong.join(", ")));
+    }
+
+    let mut raw = std::io::Cursor::new(Vec::new());
+    tango_mods::package::write(&package, None, &mut raw)?;
+    let raw = raw.into_inner();
+    let dir = config.mods_path();
+    let file_name = tango_mods::package::file_name(&package.manifest);
+    let file = dir.join(&file_name);
+    let replaced = storage.is_file(&file);
+    storage.create_dir_all(&dir).map_err(|e| Error::Write(dir.clone(), e.to_string()))?;
+    crate::storage::write_atomic(storage, &file, &raw).map_err(|e| Error::Write(file.clone(), e.to_string()))?;
+
+    // The default list lives in the mods folder: add it there, so it's
+    // listed like any other. Any other list is the player's own to edit;
+    // the loose file is still found.
+    let default_list = dir.join(tango_mods::index::FILE_NAME);
+    let listed = Source::from_setting(config) == Source::Local(default_list.clone());
+    if listed {
+        let mut index = match crate::storage::read_opt(storage, &default_list) {
+            Ok(Some(raw)) => Index::parse(&String::from_utf8_lossy(&raw))?,
+            _ => Index::default(),
+        };
+        index.insert(
+            package.manifest.name.clone(),
+            version.clone(),
+            Entry::describe(&package.manifest, file_name, &raw),
+        );
+        crate::storage::write_atomic(storage, &default_list, index.to_json().as_bytes())
+            .map_err(|e| Error::Write(default_list.clone(), e.to_string()))?;
+    }
+
+    let count = |f: fn(&Change) -> bool| package.manifest.changes.iter().filter(|c| f(c)).count();
+    Ok(Made {
+        key: (package.manifest.name.clone(), version),
+        file,
+        replaced,
+        listed,
+        edits: count(|c| matches!(c, Change::Edit { .. })),
+        replaced_files: count(|c| matches!(c, Change::ReplaceFile { .. })),
+        added_files: count(|c| matches!(c, Change::AddFile { .. } | Change::AddOverlay { .. })),
+        not_carried: report.not_carried,
+    })
+}
+
+#[cfg(all(test, feature = "gamesupport-sf3"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_follow_the_prefix_rule() {
+        let rj_jp = crate::game::find_by_rom_info(b"CRRJ", 1).unwrap();
+        let ba_us = crate::game::find_by_rom_info(b"CRBE", 0).unwrap();
+        assert_eq!(suggest_name("Faster Custom Screen!", &[rj_jp]), "rnr3_faster_custom_screen");
+        assert_eq!(suggest_name("Faster Custom Screen", &[rj_jp, ba_us]), "sf3_faster_custom_screen");
+        assert_eq!(suggest_name("sf3_mine", &[rj_jp]), "sf3_mine");
+        assert_eq!(suggest_name("  ", &[]), "sf3_my_patch");
+    }
+
+    #[test]
+    fn an_edited_revision_byte_still_finds_the_game() {
+        let mut header = vec![0u8; 0x200];
+        header[0xc..0x10].copy_from_slice(b"CRBJ");
+        header[0x1e] = 0;
+        let game = identify(&header).unwrap();
+        assert_eq!(game.rom_code_and_revision(), (b"CRBJ", 1));
+        header[0xc..0x10].copy_from_slice(b"XXXX");
+        assert!(identify(&header).is_none());
+    }
+
+    /// The real thing, when `SANGO_TEST_ROMS` names a folder with the
+    /// clean `rj_jp.nds` and `SANGO_TEST_EDITED` an edited copy of it
+    /// (the English translation, say): a package lands in the mods
+    /// folder and the list, the catalog finds it after a scan, and saving
+    /// again replaces it.
+    #[test]
+    fn makes_a_listed_package_from_a_real_edit() {
+        let (Ok(dir), Ok(edited)) = (std::env::var("SANGO_TEST_ROMS"), std::env::var("SANGO_TEST_EDITED")) else {
+            eprintln!("SANGO_TEST_ROMS / SANGO_TEST_EDITED not set, skipping");
+            return;
+        };
+        let rj_jp = crate::game::find_by_rom_info(b"CRRJ", 1).unwrap();
+        let clean = std::fs::read(Path::new(&dir).join("rj_jp.nds")).unwrap();
+        let storage = crate::test_support::Memory::default();
+        let edited_path = PathBuf::from("/edits/edited.nds");
+        storage.write(&edited_path, &std::fs::read(edited).unwrap()).unwrap();
+        let roms = Scanner::new();
+        roms.rescan(|| Some(crate::rom::Library::with_games([(rj_jp, clean)])));
+        let config = Config {
+            data_path: PathBuf::from("/data"),
+            ..Config::default()
+        };
+        let request = Request {
+            roms: vec![edited_path],
+            name: "rnr3_test_edit".into(),
+            version: "1.0.0".into(),
+            kind: Kind::Patch,
+            title: "Test edit".into(),
+            description: "A test.".into(),
+            authors: vec!["Me".into()],
+            netplay: Netplay::Isolated,
+        };
+        let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
+        let made = make(&storage, &roms, &config, &lang, &request).unwrap();
+        eprintln!("{made:?}");
+        assert!(made.listed && !made.replaced);
+        assert!(made.edits + made.replaced_files + made.added_files > 0);
+        let list = storage.read(&config.mods_path().join(tango_mods::index::FILE_NAME)).unwrap();
+        assert!(String::from_utf8_lossy(&list).contains("rnr3_test_edit"));
+        let listing = crate::storage::Listing::new(vec![]);
+        assert!(crate::mods::scan(&storage, &config, &listing).is_empty());
+        let found = crate::mods::find("rnr3_test_edit", &semver::Version::new(1, 0, 0)).unwrap();
+        assert_eq!(found.manifest.title, "Test edit");
+        assert!(make(&storage, &roms, &config, &lang, &request).unwrap().replaced);
+    }
+}

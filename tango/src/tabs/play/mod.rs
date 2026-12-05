@@ -40,7 +40,7 @@ fn mods_problem_text(lang: &LanguageIdentifier, error: &crate::library::mods::Er
     }
 }
 
-fn mod_build_problem_text(lang: &LanguageIdentifier, issue: &crate::library::mods::BuildError) -> String {
+pub(crate) fn mod_build_problem_text(lang: &LanguageIdentifier, issue: &crate::library::mods::BuildError) -> String {
     use crate::library::mods::{BuildCollision as Collision, BuildError as Error};
     match issue {
         Error::Invalid(details) => t!(lang, "mod-error-check", details = details.as_str()),
