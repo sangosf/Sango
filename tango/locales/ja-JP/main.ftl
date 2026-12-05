@@ -53,7 +53,7 @@ empty-scanning-body = ROM・セーブ・パッチを読み込んでいます。
 
 # Empty-state hints
 empty-no-roms-title = ROMが見つかりません
-empty-no-roms-body = 流星のロックマン／Mega Man Star Force の .nds ファイルを次の場所に置いてください：
+empty-no-roms-body = 流星のロックマン／Mega Man Star Force の .nds ファイルを次の場所にコピーしてください：
 play-rom-unclean = このゲームの ROM（{ $file }）は正規のダンプではありません。Sango はこのまま使いますが、対戦相手のものと一致しない場合があります。
 empty-no-saves-title = このゲームのセーブがありません
 empty-no-saves-body = このゲームの .sav ファイルを次の場所に置いてください：

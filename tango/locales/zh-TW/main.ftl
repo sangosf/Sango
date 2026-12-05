@@ -53,7 +53,7 @@ empty-scanning-body = 正在讀取 ROM、存檔與補丁。
 
 # Empty-state hints
 empty-no-roms-title = 找不到遊戲 ROM
-empty-no-roms-body = 將你的 Mega Man Star Force / 流星洛克人 .nds 檔案放入：
+empty-no-roms-body = 將你的 Mega Man Star Force / 流星洛克人 .nds 檔案複製到：
 play-rom-unclean = 此遊戲的 ROM（{ $file }）不是乾淨的傾印。Sango 仍會使用它，但可能與對手的副本不一致。
 empty-no-saves-title = 此遊戲沒有存檔檔案
 empty-no-saves-body = 將此遊戲的 .sav 檔案放入：
