@@ -80,7 +80,7 @@ impl DebugRoms {
             for (version, state) in versions.iter().enumerate() {
                 let Some(state) = state else { continue };
                 let check = &mut roms.sf3[region][version];
-                let example = || vec![format!("example-{region}{version}.nds")];
+                let example = || vec![format!("example-{region}{version}a.nds"), format!("example-{region}{version}b.nds")];
                 *check = match state {
                     DebugRom::Clean => ReleaseCheck { state: RomState::Clean, modified: vec![] },
                     DebugRom::Modified => ReleaseCheck { state: RomState::Modified, modified: example() },
@@ -218,6 +218,16 @@ impl RomChecklist {
     /// The regions a release of must be fixed to go on: none once a
     /// region has both, else those with a clean copy already (both when
     /// neither has one).
+    /// The regions whose found ROMs count as required: the one(s) making
+    /// the pair once there is one, else [`Self::required_regions`].
+    fn counted_regions(&self) -> [bool; 2] {
+        if self.ready {
+            self.sf3.clone().map(|r| r.iter().all(|c| c.state == RomState::Clean))
+        } else {
+            self.required_regions()
+        }
+    }
+
     fn required_regions(&self) -> [bool; 2] {
         if self.ready {
             return [false, false];
@@ -365,6 +375,14 @@ pub fn view<'a>(
     // it. What keeps setup from going on is red; a modified copy Sango
     // won't use otherwise is yellow.
     let required = roms.required_regions();
+    let counted = roms.counted_regions();
+    // The names of copies that aren't clean, under their release's row.
+    let file_line = |files: String| {
+        text(files)
+            .size(TEXT_CAPTION)
+            .font(iced::Font::MONOSPACE)
+            .style(widgets::muted_text_style)
+    };
     let mut sf3_list = column![].spacing(4).padding([4, 0]);
     for (region, checks) in roms.sf3.iter().enumerate() {
         sf3_list = sf3_list.push(
@@ -377,25 +395,29 @@ pub fn view<'a>(
             } else {
                 t!(lang, "welcome-rom-red-joker")
             };
-            let files = check.modified.join(", ");
+            let count = check.modified.len() as i64;
             let alert: Style = if required[region] { danger_text_style } else { warning_text_style };
             releases = releases.push(match check.state {
                 RomState::Clean => rom_row(
                     Icon::Check,
                     widgets::success_text_style,
                     name,
-                    t!(lang, "welcome-rom-clean"),
+                    if counted[region] {
+                        t!(lang, "welcome-rom-clean")
+                    } else {
+                        t!(lang, "welcome-rom-found-optional")
+                    },
                     widgets::muted_text_style,
                 ),
                 RomState::Modified => rom_row(
                     Icon::TriangleAlert,
                     alert,
                     name,
-                    t!(lang, "welcome-rom-modified", file = files.clone()),
+                    t!(lang, "welcome-rom-modified", count = count),
                     alert,
                 ),
                 RomState::Missing if required[region] => rom_row(
-                    Icon::CircleX,
+                    Icon::X,
                     danger_text_style,
                     name,
                     t!(lang, "welcome-rom-missing-required"),
@@ -414,12 +436,19 @@ pub fn view<'a>(
                 releases = releases.push(
                     row![
                         Icon::TriangleAlert.widget().size(14.0).style(warning_text_style),
-                        text(t!(lang, "welcome-rom-modified-ignored", file = files))
+                        text(t!(lang, "welcome-rom-modified-ignored", count = count))
                             .size(TEXT_CAPTION)
                             .style(warning_text_style),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
+                );
+            }
+            // Every copy that isn't clean, by file name.
+            if !check.modified.is_empty() {
+                releases = releases.push(
+                    container(file_line(check.modified.join(", ")))
+                        .padding(iced::Padding { left: 22.0, ..Default::default() }),
                 );
             }
         }

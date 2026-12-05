@@ -396,11 +396,18 @@ welcome-rom-sf3-us = Mega Man Star Force 3 (US)
 welcome-rom-sf3-jp = Ryuusei no Rockman 3 (Japon)
 welcome-rom-black-ace = Black Ace
 welcome-rom-red-joker = Red Joker
-welcome-rom-clean = Copie propre trouvée
-welcome-rom-missing-required = Manquant : requis
-welcome-rom-missing-optional = Introuvable (facultatif)
-welcome-rom-modified = Copie modifiée trouvée : { $file }. Seuls les dumps propres et non modifiés peuvent être utilisés.
-welcome-rom-modified-ignored = Copie modifiée également trouvée : { $file } (non utilisée)
+welcome-rom-clean = Trouvé (requis)
+welcome-rom-found-optional = Trouvé (facultatif)
+welcome-rom-missing-required = Manquant (requis)
+welcome-rom-missing-optional = Manquant (facultatif)
+welcome-rom-modified = { $count ->
+    [one] Copie modifiée trouvée
+   *[other] { $count } copies modifiées trouvées
+} (seuls les dumps propres non modifiés peuvent être utilisés)
+welcome-rom-modified-ignored = { $count ->
+    [one] Copie modifiée également trouvée
+   *[other] { $count } copies modifiées également trouvées
+} (non utilisées)
 welcome-roms-pair-needed = Pour continuer, ajoutez un Black Ace et un Red Joker propres de la même région : les deux de Mega Man Star Force 3 (US), ou les deux de Ryuusei no Rockman 3 (Japon).
 welcome-roms-ready = Prêt : un Black Ace et un Red Joker propres ont été trouvés. Vous pouvez continuer.
 welcome-roms-art-missing = Sans les jeux manquants, certaines images de cartes ne s'afficheront pas. Vous pourrez les ajouter plus tard.
