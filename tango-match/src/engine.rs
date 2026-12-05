@@ -42,6 +42,10 @@ pub struct Work {
     pub steps: u32,
     pub step_us: u64,
     pub step_max_us: u64,
+    /// The steps above that drew a frame (the rest are rollback
+    /// re-simulation nobody sees), and their summed time.
+    pub drawn_steps: u32,
+    pub drawn_step_us: u64,
     pub saves: u32,
     pub save_us: u64,
     pub save_max_us: u64,
@@ -131,6 +135,10 @@ impl getgud::World for World {
         drop(link);
         let mut w = self.work.lock().unwrap();
         let w = &mut *w;
+        if render {
+            w.drawn_steps += 1;
+            w.drawn_step_us += started.elapsed().as_micros() as u64;
+        }
         Work::note(&mut w.steps, &mut w.step_us, &mut w.step_max_us, started);
         Ok(())
     }

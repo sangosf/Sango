@@ -1,0 +1,215 @@
+//! Wall-clock cost of rollbacks in a primed battle, on this machine:
+//! one peer's `Match`, its opponent's inputs (a bot pressing buttons)
+//! delivered `lag` ticks late, so every change of the opponent's keys
+//! rolls back about `lag` ticks, as on a link with that much delay.
+//!
+//!     rollback_cost <rom.nds> <save0> <save1> [ticks 3000] [lag 0 3 5]
+//!
+//! Prints, per lag, the advance time by rollback depth and what the
+//! simulation spent (pair steps, snapshots, restores), and the ticks
+//! that went over one 60 Hz frame.
+
+use tango_match::{keys, HostInput};
+
+/// The opponent: taps a key now and then, as a player does.
+struct Bot {
+    t: u32,
+}
+
+impl Bot {
+    fn next(&mut self) -> u32 {
+        self.t += 1;
+        // A press every ~20 ticks, held 4: L for the Custom Screen,
+        // A to confirm and use cards, B to shoot, a step now and then.
+        let cycle = [keys::L, 0, keys::A, keys::A, keys::RIGHT, keys::UP, keys::A, keys::B, keys::B, keys::LEFT, keys::A, keys::B];
+        let slot = self.t / 20;
+        if self.t % 20 < 4 {
+            cycle[slot as usize % cycle.len()]
+        } else {
+            0
+        }
+    }
+}
+
+fn pct(v: &mut [f64], p: f64) -> f64 {
+    if v.is_empty() {
+        return 0.0;
+    }
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[((v.len() - 1) as f64 * p) as usize]
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let rom = std::fs::read(&args[0]).expect("rom");
+    let saves = [
+        std::fs::read(&args[1]).expect("save0"),
+        std::fs::read(&args[2]).expect("save1"),
+    ];
+    let ticks: u32 = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(3000);
+    let lags: Vec<usize> = if args.len() > 4 {
+        args[4..].iter().map(|s| s.parse().unwrap()).collect()
+    } else {
+        vec![0, 3, 5]
+    };
+    let game = *tango_gamesupport_sf3::FAMILIES
+        .iter()
+        .flat_map(|f| f.games.iter())
+        .find(|g| &rom[0xc..0x10] == g.rom_code && rom[0x1e] == g.revision)
+        .expect("not a registered Star Force 3 cart");
+    let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
+
+    // A primed pair, bare, under different render settings: what a step
+    // costs, and how much of it is each console's frame and the radio
+    // wait between them.
+    {
+        use tango_backend_melonds::GameSupport;
+        use tango_match::Link as _;
+        let pvp = &tango_gamesupport_sf3::pvp::US_RJ_DIRECT;
+        let mut link = tango_backend_melonds::Link::new(&rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("pair");
+        pvp.arm(&mut link, pvp.sim_version());
+        let events = tango_match::telemetry::EventSink::new();
+        pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version())
+            .expect("walk");
+        let mut bots = [Bot { t: 7 }, Bot { t: 0 }];
+        for (name, render) in [
+            ("both consoles draw", [true, true]),
+            ("local console draws (live tick)", [true, false]),
+            ("neither draws (re-run tick)", [false, false]),
+            ("local console draws (again)", [true, false]),
+        ] {
+            link.console(0).set_render(render[0]);
+            link.console(1).set_render(render[1]);
+            let _ = tango_backend_melonds::pair_diag::take();
+            let mut v = Vec::new();
+            for _ in 0..ticks {
+                let inputs = [0, 1].map(|p| HostInput {
+                    keys: bots[p].next(),
+                    touch: None,
+                });
+                let t = std::time::Instant::now();
+                link.tick(inputs);
+                v.push(t.elapsed().as_secs_f64() * 1000.0);
+            }
+            let p = tango_backend_melonds::pair_diag::take();
+            let n = p.ticks.max(1) as f64;
+            let ms = |ns: u64| ns as f64 / 1e6 / n;
+            println!(
+                "{name:34} tick median {:5.2} ms p95 {:5.2} | pair tick {:5.2}: console 0 frame {:5.2} (radio wait {:5.2}, {:.1}/tick), console 1 frame {:5.2} (radio wait {:5.2}, {:.1}/tick)",
+                pct(&mut v.clone(), 0.5),
+                pct(&mut v, 0.95),
+                ms(p.tick_ns),
+                ms(p.run_frame_ns[0]),
+                ms(p.air_wait_ns[0]),
+                p.air_waits[0] as f64 / n,
+                ms(p.run_frame_ns[1]),
+                ms(p.air_wait_ns[1]),
+                p.air_waits[1] as f64 / n,
+            );
+        }
+    }
+
+    for lag in lags {
+        let t = std::time::Instant::now();
+        let mut m = game
+            .pvp
+            .start(tango_match::StartConfig {
+                roms: [&rom, &rom],
+                saves: [Some(&saves[0]), Some(&saves[1])],
+                firmware_colors: [None; 2],
+                rng_seed: *b"sango-sf3-test01",
+                rtc,
+                match_type: (0, 0),
+                peer_rom: tango_match::PeerRom {
+                    code: *game.rom_code,
+                    revision: game.revision,
+                },
+                local_player: 0,
+                present_delay: 0,
+                audio: None,
+                cancel: None,
+            })
+            .expect("match");
+        println!("lag {lag}: primed in {:.1?}", t.elapsed());
+        let _ = m.take_work();
+        let redos0 = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed);
+
+        let mut me = Bot { t: 7 };
+        let mut them = Bot { t: 0 };
+        let mut wire = std::collections::VecDeque::new();
+        let mut by_depth: std::collections::BTreeMap<u32, Vec<f64>> = Default::default();
+        let mut total = tango_match::Work::default();
+        let mut rendered_step = Vec::new();
+        let mut slow = 0;
+        let mut redo_ticks = 0;
+        let mut last_redos = redos0;
+        for _ in 0..ticks {
+            wire.push_back(HostInput {
+                keys: them.next(),
+                touch: None,
+            });
+            while wire.len() > lag {
+                m.add_remote_input(wire.pop_front().unwrap(), 0);
+            }
+            let start = std::time::Instant::now();
+            let input = m.prepare(HostInput {
+                keys: me.next(),
+                touch: None,
+            });
+            m.advance(input).unwrap();
+            let _ = m.frame();
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            let depth = m.last_rollback_depth();
+            let w = m.take_work();
+            if w.steps == 1 {
+                rendered_step.push(w.step_us as f64 / 1000.0);
+            }
+            total.steps += w.steps;
+            total.drawn_steps += w.drawn_steps;
+            total.drawn_step_us += w.drawn_step_us;
+            total.step_us += w.step_us;
+            total.saves += w.saves;
+            total.save_us += w.save_us;
+            total.loads += w.loads;
+            total.load_us += w.load_us;
+            if ms > 16.7 {
+                slow += 1;
+            }
+            let redos = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed);
+            if redos != last_redos {
+                redo_ticks += 1;
+            }
+            last_redos = redos;
+            by_depth.entry(depth).or_default().push(ms);
+        }
+        let redos = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed) - redos0;
+        println!(
+            "lag {lag}: {ticks} ticks, {slow} over 16.7 ms; steps {} avg {:.2} ms (single-step ticks: median {:.2} p95 {:.2}); saves {} avg {:.2} ms; loads {} avg {:.2} ms; snapshot redos {redos} on {redo_ticks} ticks",
+            total.steps,
+            total.step_us as f64 / 1000.0 / total.steps.max(1) as f64,
+            pct(&mut rendered_step.clone(), 0.5),
+            pct(&mut rendered_step, 0.95),
+            total.saves,
+            total.save_us as f64 / 1000.0 / total.saves.max(1) as f64,
+            total.loads,
+            total.load_us as f64 / 1000.0 / total.loads.max(1) as f64,
+        );
+        let undrawn = total.steps - total.drawn_steps;
+        println!(
+            "  drawn steps {} avg {:.2} ms; undrawn (re-run) steps {} avg {:.2} ms",
+            total.drawn_steps,
+            total.drawn_step_us as f64 / 1000.0 / total.drawn_steps.max(1) as f64,
+            undrawn,
+            (total.step_us - total.drawn_step_us) as f64 / 1000.0 / undrawn.max(1) as f64
+        );
+        for (depth, mut v) in by_depth {
+            let n = v.len();
+            println!(
+                "  depth {depth:2}: {n:5} ticks, advance median {:6.2} ms  p95 {:6.2}  max {:6.2}",
+                pct(&mut v, 0.5),
+                pct(&mut v, 0.95),
+                pct(&mut v, 1.0)
+            );
+        }
+    }
+}

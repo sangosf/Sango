@@ -34,6 +34,9 @@ pub use solo::SoloConsole;
 /// without depending on the emulator crates itself.
 pub use melonds_rollback::Input;
 
+/// A pair's tick profile, for profiling harnesses.
+pub use melonds_rollback::diag as pair_diag;
+
 /// One console of a pair. A game crate needs this to reach past the
 /// link when priming: execution traps are installed per console.
 pub use melonds::{Nds, UnpackedBgr666};
