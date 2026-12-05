@@ -789,6 +789,7 @@ make-patch-netplay-group = 组
 make-patch-group = 组名
 make-patch-group-hint = 同组的包彼此兼容，例如组“Apple”中的包可以与组“Apple”中的任何其他 Mod 或补丁对战。
 make-patch-advanced = 高级
+make-patch-advanced-settings = 高级设置
 make-patch-versions = 版本
 make-patch-versions-hint = 没有修改过的 ROM 时，包只包含下面的规则，适用于这些版本。
 make-patch-source = 来源

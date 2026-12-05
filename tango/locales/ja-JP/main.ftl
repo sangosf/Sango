@@ -790,6 +790,7 @@ make-patch-netplay-group = グループ
 make-patch-group = グループ名
 make-patch-group-hint = 同じグループのパッケージは互いに互換性があります。例：グループ「Apple」のパッケージは、グループ「Apple」の他のどのMODやパッチとも対戦できます。
 make-patch-advanced = 詳細設定
+make-patch-advanced-settings = 詳細設定を表示
 make-patch-versions = バージョン
 make-patch-versions-hint = 編集したROMがない場合、パッケージは以下のルールだけを、これらのバージョン向けに持ちます。
 make-patch-source = 出典

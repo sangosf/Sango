@@ -782,6 +782,7 @@ make-patch-netplay-group = Nhóm
 make-patch-group = Tên nhóm
 make-patch-group-hint = Các gói cùng nhóm tương thích với nhau, vd. một gói trong nhóm "Apple" có thể chơi với bất kỳ mod hoặc bản vá nào khác trong nhóm "Apple".
 make-patch-advanced = Nâng cao
+make-patch-advanced-settings = Cài đặt nâng cao
 make-patch-versions = Phiên bản
 make-patch-versions-hint = Không có ROM đã sửa, gói chỉ chứa các quy tắc bên dưới, cho những phiên bản này.
 make-patch-source = Nguồn

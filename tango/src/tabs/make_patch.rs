@@ -592,6 +592,13 @@ impl State {
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
+                // The rest of a sango.toml, kept out of the way until asked for.
+                iced::widget::checkbox(self.advanced)
+                    .label(t!(lang, "make-patch-advanced-settings"))
+                    .on_toggle(|_| Message::ToggleAdvanced)
+                    .size(TEXT_BODY)
+                    .text_size(TEXT_BODY)
+                    .style(widgets::chunky_checkbox),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -736,25 +743,6 @@ impl State {
         }
 
         // Advanced: the rest of a sango.toml.
-        // Its heading is a group heading that folds the rest away.
-        let advanced_heading = iced::widget::button(
-            row![
-                (if self.advanced { Icon::ChevronDown } else { Icon::ChevronRight })
-                    .widget()
-                    .size(TEXT_CAPTION)
-                    .style(widgets::primary_text_style),
-                text(t!(lang, "make-patch-advanced").to_uppercase())
-                    .size(TEXT_CAPTION)
-                    .style(widgets::primary_text_style),
-                crate::tabs::settings::accent_hairline(),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center),
-        )
-        .on_press(Message::ToggleAdvanced)
-        .padding([4, 0])
-        .width(Fill)
-        .style(widgets::flat);
         let mut advanced: Vec<Element<'a, Message>> = vec![];
         let mut rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-editor-rules-hint"))];
         let mut card_types: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-types-hint"))];
@@ -1066,11 +1054,11 @@ impl State {
             column![tip, start_from].spacing(16),
             group(t!(lang, "make-patch-roms"), roms),
             group(t!(lang, "make-patch-details"), details),
-            column![advanced_heading, iced::widget::Column::with_children(advanced).spacing(2)].spacing(8),
         ]
         .spacing(24);
         if self.advanced {
             page = page
+                .push(group(t!(lang, "make-patch-advanced"), advanced))
                 .push(group(t!(lang, "make-patch-editor-rules"), rules))
                 .push(group(t!(lang, "make-patch-card-types"), card_types))
                 .push(group(t!(lang, "make-patch-readme"), readme));

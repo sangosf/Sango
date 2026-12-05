@@ -794,6 +794,7 @@ make-patch-netplay-group = Grupo
 make-patch-group = Nome do grupo
 make-patch-group-hint = Pacotes do mesmo grupo são compatíveis entre si; ex.: um pacote do grupo "Apple" pode jogar com qualquer outro mod ou patch do grupo "Apple".
 make-patch-advanced = Avançado
+make-patch-advanced-settings = Configurações avançadas
 make-patch-versions = Versões
 make-patch-versions-hint = Sem ROM editada, o pacote só leva as regras abaixo, para estas versões.
 make-patch-source = Fonte
