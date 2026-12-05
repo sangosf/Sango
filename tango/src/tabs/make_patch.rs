@@ -346,6 +346,18 @@ fn startable() -> Vec<Arc<Package>> {
 }
 
 impl State {
+    /// With no edited ROM picked, the package started from keeps its own
+    /// game changes: there's one, and it changes the game.
+    fn keeps_base(&self) -> bool {
+        self.roms.is_empty()
+            && match &self.start_from {
+                StartFrom::Package(name, version) => {
+                    mods::find(name, version).is_some_and(|p| !p.manifest.changes.is_empty())
+                }
+                StartFrom::New => false,
+            }
+    }
+
     fn rom_games(&self) -> Vec<GameRef> {
         self.roms.iter().filter_map(|(_, g)| *g).collect()
     }
@@ -536,6 +548,10 @@ impl State {
                         card_types,
                     },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
+                    base: match &self.start_from {
+                        StartFrom::Package(name, version) => mods::find(name, version),
+                        StartFrom::New => None,
+                    },
                 }));
             }
             Message::Saved(result) => {
@@ -654,6 +670,16 @@ impl State {
             ))
             .padding([4, 10]),
         );
+        if self.keeps_base() {
+            roms = roms.push(
+                container(
+                    text(t!(lang, "make-patch-keeps-changes"))
+                        .size(TEXT_CAPTION)
+                        .style(widgets::muted_text_style),
+                )
+                .padding([0, 10]),
+            );
+        }
 
         let kinds = [Kind::Patch, Kind::Mod].map(|k| widgets::Choice::new(k, kind_label(lang, k)));
         let kind = widgets::picker(
@@ -722,7 +748,7 @@ impl State {
         .padding([0, 4]);
         let mut advanced = column![].spacing(2);
         if self.advanced {
-            if self.roms.is_empty() {
+            if self.roms.is_empty() && !self.keeps_base() {
                 let mut boxes = row![].spacing(14).align_y(Alignment::Center);
                 for g in sf3_games() {
                     boxes = boxes.push(
@@ -913,7 +939,7 @@ impl State {
         }
 
         // Save, and what came of it.
-        let has_input = if self.roms.is_empty() { !self.games.is_empty() } else { self.roms.iter().all(|(_, g)| g.is_some()) };
+        let has_input = if self.roms.is_empty() { self.keeps_base() || !self.games.is_empty() } else { self.roms.iter().all(|(_, g)| g.is_some()) };
         let can_save = !self.working() && has_input;
         let mut result = column![].spacing(4);
         match &self.status {

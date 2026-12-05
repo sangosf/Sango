@@ -751,6 +751,7 @@ make-patch-back = 返回
 make-patch-roms = 修改过的 ROM
 make-patch-roms-hint = 选择你修改过的 ROM，每个版本一个。Sango 会把每个与你导入的原版 ROM 比较。仅含编辑器规则的包不需要。
 make-patch-add-rom = 添加修改过的 ROM…
+make-patch-keeps-changes = 未选择修改过的 ROM：起始包对游戏的修改保持不变，只更新下面的内容。
 make-patch-remove-rom = 移除
 make-patch-unknown-rom = Sango 不支持此版本
 make-patch-details = 详细信息

@@ -32,6 +32,10 @@ pub struct Request {
     pub display: tango_mods::Display,
     pub editor: tango_mods::Editor,
     pub readme: Option<String>,
+    /// The package the form started from. With no edited ROM picked,
+    /// its changes and files are kept as they are, so its details and
+    /// rules can be changed without the edited ROMs.
+    pub base: Option<std::sync::Arc<tango_mods::Package>>,
 }
 
 /// What came out.
@@ -137,7 +141,11 @@ pub fn make(
     lang: &unic_langid::LanguageIdentifier,
     request: &Request,
 ) -> Result<Made, Error> {
-    if request.roms.is_empty() && request.games.is_empty() {
+    let base = request
+        .base
+        .as_deref()
+        .filter(|b| request.roms.is_empty() && !b.manifest.changes.is_empty());
+    if request.roms.is_empty() && request.games.is_empty() && base.is_none() {
         return Err(Error::NoRoms);
     }
     let version = semver::Version::parse(request.version.trim())
@@ -163,8 +171,14 @@ pub fn make(
         });
     }
 
+    // No edited ROM, starting from a package that changes the game: its
+    // changes, files and versions, rebuilt with the form's details.
+    let (mut package, report) = if let Some(base) = base {
+        let mut package = tango_mods::Package::new(base.manifest.clone());
+        package.files = base.files.clone();
+        (package, tango_mods::diff::Report::default())
     // No edited ROM: a package of rules only, for the versions picked.
-    let (mut package, report) = if pairs.is_empty() {
+    } else if pairs.is_empty() {
         let mut games: Vec<_> = request.games.iter().map(|g| crate::mods::target(*g)).collect();
         games.dedup();
         let manifest = tango_mods::Manifest {
@@ -318,6 +332,7 @@ mod tests {
             display: Default::default(),
             editor: Default::default(),
             readme: Some("# Test".into()),
+            base: None,
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
         let made = make(&storage, &roms, &config, &lang, &request).unwrap();
@@ -359,6 +374,7 @@ mod tests {
             display: Default::default(),
             editor: tango_mods::Editor { version_exclusive_cards: false, ..Default::default() },
             readme: None,
+            base: None,
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
         let made = make(&storage, &roms, &config, &lang, &request).unwrap();
@@ -366,5 +382,73 @@ mod tests {
         // Nothing at all to make.
         request.editor = Default::default();
         assert!(make(&storage, &roms, &config, &lang, &request).is_err());
+    }
+
+    /// Starting from a package that changes the game, with no edited ROM:
+    /// its changes and files stay, the form's details and rules replace
+    /// its own, and it's written over itself.
+    #[test]
+    fn a_package_rebuilds_without_its_roms() {
+        let storage = crate::test_support::Memory::default();
+        let roms = Scanner::new();
+        let config = Config {
+            data_path: PathBuf::from("/data"),
+            ..Config::default()
+        };
+        let raw = "format = 1
+kind = \"mod\"
+name = \"rnr3_base\"
+version = \"1.0.0\"
+title = \"Base\"
+games = [\"CRRJ_01\"]
+[[changes]]
+type = \"add_file\"
+file = \"datbin/new.bin\"
+from_package = \"files/new.bin\"
+";
+        let mut base = tango_mods::Package::new(tango_mods::Manifest::parse(raw).unwrap());
+        base.files.insert("files/new.bin".into(), vec![1, 2, 3]);
+        let base = std::sync::Arc::new(base);
+        let card_types = vec![tango_mods::CardType {
+            name: "Example Type".into(),
+            color: Some("#5a7ab0".into()),
+            strip: true,
+            folder_limit: Some(3),
+            copies: true,
+            def_reg: true,
+            tag: true,
+            when: tango_mods::CardMatch { byte: 0, mask: 0xff, values: vec![2] },
+        }];
+        let request = Request {
+            roms: Vec::new(),
+            name: "rnr3_base".into(),
+            version: "1.0.0".into(),
+            kind: Kind::Mod,
+            title: "Base, recolored".into(),
+            description: String::new(),
+            authors: Vec::new(),
+            netplay: Netplay::Isolated,
+            games: Vec::new(),
+            source: None,
+            incompatible_with: Vec::new(),
+            only_with: Vec::new(),
+            display: Default::default(),
+            editor: tango_mods::Editor { card_types: card_types.clone(), ..Default::default() },
+            readme: None,
+            base: Some(base.clone()),
+        };
+        let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
+        let made = make(&storage, &roms, &config, &lang, &request).unwrap();
+        assert_eq!(made.added_files, 1);
+        let (written, _) = tango_mods::package::read(std::io::Cursor::new(storage.read(&made.file).unwrap())).unwrap();
+        assert_eq!(written.manifest.changes, base.manifest.changes);
+        assert_eq!(written.manifest.games, base.manifest.games);
+        assert_eq!(written.files, base.files);
+        assert_eq!(written.manifest.title, "Base, recolored");
+        assert_eq!(written.manifest.editor.card_types, card_types);
+        // An edited ROM picked still wins: without the clean one it fails.
+        let mut with_rom = request.clone();
+        with_rom.roms = vec![PathBuf::from("/missing.nds")];
+        assert!(make(&storage, &roms, &config, &lang, &with_rom).is_err());
     }
 }

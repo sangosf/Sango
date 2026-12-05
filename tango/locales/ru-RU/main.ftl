@@ -763,6 +763,7 @@ make-patch-back = Назад
 make-patch-roms = Изменённые ROM
 make-patch-roms-hint = Выберите изменённые ROM, по одному на версию. Sango сравнит каждый с импортированным чистым ROM. Ни одного — для пакета только с правилами редактора.
 make-patch-add-rom = Добавить изменённый ROM…
+make-patch-keeps-changes = Изменённый ROM не выбран: изменения игры из пакета, с которого вы начали, сохраняются как есть, обновляется только то, что ниже.
 make-patch-remove-rom = Убрать
 make-patch-unknown-rom = Эту версию Sango не поддерживает
 make-patch-details = Подробности

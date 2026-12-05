@@ -744,6 +744,7 @@ make-patch-back = Quay lại
 make-patch-roms = ROM đã chỉnh sửa
 make-patch-roms-hint = Chọn các ROM bạn đã chỉnh sửa, mỗi phiên bản một ROM. Sango so sánh từng ROM với ROM gốc bạn đã nhập. Không cần, nếu gói chỉ có quy tắc trình chỉnh sửa.
 make-patch-add-rom = Thêm ROM đã chỉnh sửa…
+make-patch-keeps-changes = Chưa chọn ROM đã chỉnh sửa: các thay đổi trò chơi của gói bạn bắt đầu được giữ nguyên, chỉ những mục bên dưới được cập nhật.
 make-patch-remove-rom = Gỡ
 make-patch-unknown-rom = Không phải phiên bản Sango hỗ trợ
 make-patch-details = Chi tiết

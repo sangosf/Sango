@@ -752,6 +752,7 @@ make-patch-back = 戻る
 make-patch-roms = 編集したROM
 make-patch-roms-hint = 編集したROMをバージョンごとに1つ選んでください。Sangoはそれぞれをインポート済みのクリーンROMと比較します。エディタのルールだけのパッケージなら不要です。
 make-patch-add-rom = 編集したROMを追加…
+make-patch-keeps-changes = 編集したROMが選ばれていません。元にしたパッケージのゲームの変更はそのまま残り、下の内容だけが更新されます。
 make-patch-remove-rom = 削除
 make-patch-unknown-rom = Sangoが対応していないバージョンです
 make-patch-details = 詳細

@@ -756,6 +756,7 @@ make-patch-back = Zurück
 make-patch-roms = Bearbeitete ROMs
 make-patch-roms-hint = Wähle die bearbeiteten ROMs, eine pro Version. Sango vergleicht jede mit der importierten sauberen ROM. Keine für ein Paket nur mit Editor-Regeln.
 make-patch-add-rom = Bearbeitete ROM hinzufügen…
+make-patch-keeps-changes = Kein bearbeitetes ROM gewählt: Die Spieländerungen des Pakets, mit dem du begonnen hast, bleiben unverändert; nur die Angaben unten werden aktualisiert.
 make-patch-remove-rom = Entfernen
 make-patch-unknown-rom = Keine von Sango unterstützte Version
 make-patch-details = Details
