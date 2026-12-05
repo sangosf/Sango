@@ -468,7 +468,7 @@ pub fn render_folder_edit<'a>(
             let addable = filled < folder_size
                 && limits.id_is_legal(assets, c.id)
                 && disabled_card_reason(folder_idx, c.id).is_none()
-                && usage.chip_issues(assets, c.id, &limits, 1).is_empty();
+                && !usage.chip_issues(assets, c.id, &limits, 1).iter().any(blocks_adding);
             let standard = assets
                 .chip(c.id)
                 .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
@@ -615,7 +615,13 @@ pub fn render_folder_edit<'a>(
         let issues = if full {
             vec![]
         } else {
-            usage.chip_issues(loaded.assets.as_ref(), id, &limits, 1)
+            // A class at its limit (Mega, Giga, a package's card type)
+            // leaves its cards addable: the folder header shows it over.
+            usage
+                .chip_issues(loaded.assets.as_ref(), id, &limits, 1)
+                .into_iter()
+                .filter(blocks_adding)
+                .collect()
         };
         let addable = !full && issues.is_empty();
         Some(library_entry_row(
@@ -1253,6 +1259,17 @@ pub fn icon_cell<M: 'static>(loaded: &OpenSave, handle: Option<iced_image::Handl
         .center_x(Length::Fixed(fit.0.max(28.0)))
         .center_y(Length::Fixed(fit.1.max(28.0)))
         .into()
+}
+
+/// Whether an issue one more copy of a card would have keeps the library
+/// from adding it: the card's own copy limit or legality, not a class
+/// total, which the folder header shows instead.
+fn blocks_adding(kind: &crate::build::BuildViolationKind) -> bool {
+    use crate::build::BuildViolationKind as K;
+    match kind {
+        K::ChipIllegalForGame | K::TooManyCopiesOfChip { .. } => true,
+        K::TooManyMegaChips { .. } | K::TooManyGigaChips { .. } | K::TooManyCustomCards { .. } => false,
+    }
 }
 
 /// Screen pixels per art pixel in the card popover: 2 up to 175% display
