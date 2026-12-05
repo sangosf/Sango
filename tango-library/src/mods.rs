@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tango_mods::index::{Entry, Index};
 pub use tango_mods::footprint::Collision as BuildCollision;
-pub use tango_mods::{CardMatch, CardType, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
+pub use tango_mods::{CardMatch, CardType, ColorOrder, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
 
 /// One package version, the unit a selection, the wire and a replay
 /// all name.
@@ -416,6 +416,7 @@ pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
             byte: t.when.byte as usize,
             mask: t.when.mask,
             values: t.when.values.clone(),
+            color_slot: t.color_order.map(|o| o.slot()),
         })
         .collect();
     tango_gamesupport::AssetDisplay {

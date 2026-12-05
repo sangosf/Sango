@@ -409,6 +409,11 @@ pub struct CardType {
     pub byte: usize,
     pub mask: u8,
     pub values: Vec<u8>,
+    /// Where these sort by Color, in the game's color order: a card of
+    /// color `c` sorts at `2c + 1`, so `2c` is just before that color
+    /// and `2c + 2` just after it. `None`: just after the cards' own
+    /// color.
+    pub color_slot: Option<usize>,
 }
 
 impl CardType {
@@ -435,6 +440,7 @@ mod card_type_tests {
             byte: 1,
             mask: 0x03,
             values: vec![2],
+            color_slot: None,
         };
         assert!(t.matches(&[0, 0x02]));
         assert!(t.matches(&[0, 0xfe]));

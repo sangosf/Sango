@@ -2239,6 +2239,7 @@ mod tests {
             byte: 0,
             mask: 0xff,
             values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15],
+            color_slot: None,
         };
         let display = tango_gamesupport::AssetDisplay { card_types: vec![example_type], ..Default::default() };
         let modded = Assets::new_with(&CRRJ_01, rom.clone(), display);

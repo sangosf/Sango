@@ -114,6 +114,7 @@ pub enum CardTypeEdit {
     Copies(bool),
     DefReg(bool),
     Tag(bool),
+    ColorOrder(Option<mods::ColorOrder>),
     Byte(String),
     Mask(String),
     Values(String),
@@ -130,6 +131,7 @@ struct CardTypeForm {
     copies: bool,
     def_reg: bool,
     tag: bool,
+    color_order: Option<mods::ColorOrder>,
     byte: String,
     mask: String,
     values: String,
@@ -149,6 +151,7 @@ impl CardTypeForm {
             copies: t.copies,
             def_reg: t.def_reg,
             tag: t.tag,
+            color_order: t.color_order,
             byte: t.when.byte.to_string(),
             mask: if t.when.mask == 0xff { String::new() } else { format!("0x{:02X}", t.when.mask) },
             values: t.when.values.iter().map(|v| format!("0x{v:02X}")).collect::<Vec<_>>().join(", "),
@@ -164,6 +167,7 @@ impl CardTypeForm {
             CardTypeEdit::Copies(b) => self.copies = b,
             CardTypeEdit::DefReg(b) => self.def_reg = b,
             CardTypeEdit::Tag(b) => self.tag = b,
+            CardTypeEdit::ColorOrder(o) => self.color_order = o,
             CardTypeEdit::Byte(s) => self.byte = s,
             CardTypeEdit::Mask(s) => self.mask = s,
             CardTypeEdit::Values(s) => self.values = s,
@@ -210,6 +214,7 @@ impl CardTypeForm {
             copies: self.copies,
             def_reg: self.def_reg,
             tag: self.tag,
+            color_order: self.color_order,
             when: mods::CardMatch { byte, mask, values },
         })
     }
@@ -904,6 +909,26 @@ impl State {
                     ))
                     .push(widgets::option_row(t!(lang, "make-patch-card-type-tag"), tick(form.tag, CardTypeEdit::Tag)))
                     .push(widgets::option_row_noted(
+                        t!(lang, "make-patch-card-type-color-order"),
+                        t!(lang, "make-patch-card-type-color-order-hint"),
+                        true,
+                        {
+                            let label = |o: Option<mods::ColorOrder>| color_order_label(lang, o);
+                            let choices: Vec<_> = std::iter::once(None)
+                                .chain(mods::ColorOrder::ALL.into_iter().map(Some))
+                                .map(|o| widgets::Choice::new(o, label(o)))
+                                .collect();
+                            widgets::picker(
+                                choices,
+                                Some(widgets::Choice::new(form.color_order, label(form.color_order))),
+                                move |c: widgets::Choice<Option<mods::ColorOrder>>| {
+                                    Message::CardTypeEdited(i, CardTypeEdit::ColorOrder(c.value))
+                                },
+                            )
+                            .width(Length::Fixed(FIELD))
+                        },
+                    ))
+                    .push(widgets::option_row_noted(
                         t!(lang, "make-patch-card-type-byte"),
                         t!(lang, "make-patch-card-type-byte-hint"),
                         true,
@@ -1142,6 +1167,22 @@ fn chunky_text_editor(theme: &iced::Theme, status: text_editor::Status) -> text_
     }
 }
 
+/// A card type's place in the Color sort, as the picker names it.
+fn color_order_label(lang: &LanguageIdentifier, order: Option<mods::ColorOrder>) -> String {
+    use mods::ColorOrder as O;
+    match order {
+        None => t!(lang, "make-patch-color-order-default"),
+        Some(O::BeforeWhite) => t!(lang, "make-patch-color-order-before-white"),
+        Some(O::AfterWhite) => t!(lang, "make-patch-color-order-after-white"),
+        Some(O::BeforeStandard) => t!(lang, "make-patch-color-order-before-standard"),
+        Some(O::AfterStandard) => t!(lang, "make-patch-color-order-after-standard"),
+        Some(O::BeforeMega) => t!(lang, "make-patch-color-order-before-mega"),
+        Some(O::AfterMega) => t!(lang, "make-patch-color-order-after-mega"),
+        Some(O::BeforeGiga) => t!(lang, "make-patch-color-order-before-giga"),
+        Some(O::AfterGiga) => t!(lang, "make-patch-color-order-after-giga"),
+    }
+}
+
 fn kind_label(lang: &LanguageIdentifier, kind: Kind) -> String {
     match kind {
         Kind::Mod => t!(lang, "patches-kind-mod"),
@@ -1181,6 +1222,7 @@ mod tests {
             copies: true,
             def_reg: true,
             tag: true,
+            color_order: Some(mods::ColorOrder::BeforeGiga),
             when: mods::CardMatch { byte: 0, mask: 0xff, values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15] },
         };
         let mut form = CardTypeForm::from_type(&example_type);

@@ -179,8 +179,49 @@ pub struct CardType {
     /// May be a Tag card.
     #[serde(default)]
     pub tag: bool,
+    /// Where these land in the editor's Color sort. Left out: just after
+    /// their own in-game color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color_order: Option<ColorOrder>,
     /// Which cards are this type.
     pub when: CardMatch,
+}
+
+/// A [`CardType`]'s place in the Color sort: just before or after one of
+/// Star Force 3's card colors, in the game's ascending order (White,
+/// Standard, Mega, Giga).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorOrder {
+    BeforeWhite,
+    AfterWhite,
+    BeforeStandard,
+    AfterStandard,
+    BeforeMega,
+    AfterMega,
+    BeforeGiga,
+    AfterGiga,
+}
+
+impl ColorOrder {
+    pub const ALL: [ColorOrder; 8] = [
+        ColorOrder::BeforeWhite,
+        ColorOrder::AfterWhite,
+        ColorOrder::BeforeStandard,
+        ColorOrder::AfterStandard,
+        ColorOrder::BeforeMega,
+        ColorOrder::AfterMega,
+        ColorOrder::BeforeGiga,
+        ColorOrder::AfterGiga,
+    ];
+
+    /// The sort slot: Star Force 3's color `c` (White 0, Standard 1,
+    /// Mega 2, Giga 3) sorts at `2c + 1`; before it is `2c`, after it
+    /// `2c + 2`.
+    pub fn slot(self) -> usize {
+        let i = self as usize;
+        i + i % 2
+    }
 }
 
 /// The cards of a [`CardType`]: byte `byte` of a card's stats entry (Star
@@ -569,4 +610,22 @@ pub fn parse_hex(s: &str) -> Result<Vec<u8>, Error> {
                 .ok_or_else(|| Error::Invalid(format!("bad hex in {s:?}")))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod color_order_tests {
+    use super::ColorOrder as O;
+
+    #[test]
+    fn color_order_slots_sit_around_the_colors() {
+        // Color c sorts at 2c + 1.
+        assert_eq!(O::BeforeWhite.slot(), 0);
+        assert_eq!(O::AfterWhite.slot(), 2);
+        assert_eq!(O::BeforeStandard.slot(), 2);
+        assert_eq!(O::AfterMega.slot(), 6);
+        assert_eq!(O::BeforeGiga.slot(), 6);
+        assert_eq!(O::AfterGiga.slot(), 8);
+        let t: super::CardType = toml::from_str("name = \"X\"\ncolor_order = \"before_mega\"\nwhen = { byte = 0, in = [2] }").unwrap();
+        assert_eq!(t.color_order, Some(O::BeforeMega));
+    }
 }

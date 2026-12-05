@@ -22,7 +22,7 @@ pub mod nds;
 pub mod package;
 
 pub use apply::{build, Built, Package};
-pub use manifest::{CardMatch, CardType, Change, Display, Editor, HiddenLabel, Kind, Manifest, Netplay, RomTarget};
+pub use manifest::{CardMatch, CardType, Change, ColorOrder, Display, Editor, HiddenLabel, Kind, Manifest, Netplay, RomTarget};
 pub use nds::{Cart, Region};
 
 #[cfg(test)]

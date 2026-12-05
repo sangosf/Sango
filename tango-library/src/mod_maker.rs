@@ -417,6 +417,7 @@ from_package = \"files/new.bin\"
             copies: true,
             def_reg: true,
             tag: true,
+            color_order: None,
             when: tango_mods::CardMatch { byte: 0, mask: 0xff, values: vec![2] },
         }];
         let request = Request {

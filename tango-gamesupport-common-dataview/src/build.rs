@@ -268,6 +268,7 @@ mod tests {
             byte: 0,
             mask: 0xff,
             values: vec![2],
+            color_slot: None,
         });
         let usage = FolderUsage {
             mega: 0,
