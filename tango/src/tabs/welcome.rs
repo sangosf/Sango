@@ -385,8 +385,23 @@ pub fn view<'a>(
     };
     let mut sf3_list = column![].spacing(4).padding([4, 0]);
     for (region, checks) in roms.sf3.iter().enumerate() {
+        // Whether this region can be played: both clean (check), not yet
+        // and no pair at all (red X), or not needed beside a pair (dash).
+        let (region_icon, region_style): (Icon, Style) = if checks.iter().all(|c| c.state == RomState::Clean) {
+            (Icon::Check, widgets::success_text_style)
+        } else if roms.ready {
+            (Icon::Minus, widgets::muted_text_style)
+        } else {
+            (Icon::X, danger_text_style)
+        };
         sf3_list = sf3_list.push(
-            text(if region == 0 { t!(lang, "welcome-rom-sf3-us") } else { t!(lang, "welcome-rom-sf3-jp") }).size(TEXT_BODY),
+            row![
+                region_icon.widget().size(14.0).style(region_style),
+                text(if region == 0 { t!(lang, "welcome-rom-sf3-us") } else { t!(lang, "welcome-rom-sf3-jp") })
+                    .size(TEXT_BODY),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
         );
         let mut releases = column![].spacing(4).padding(iced::Padding { left: 22.0, ..Default::default() });
         for (version, check) in checks.iter().enumerate() {
@@ -492,7 +507,7 @@ pub fn view<'a>(
         .align_y(Alignment::Center)
     } else {
         row![
-            Icon::CircleX.widget().size(14.0).style(danger_text_style),
+            Icon::X.widget().size(14.0).style(danger_text_style),
             text(t!(lang, "welcome-roms-pair-needed")).size(TEXT_CAPTION).style(danger_text_style),
         ]
         .spacing(8)

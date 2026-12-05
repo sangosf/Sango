@@ -408,7 +408,7 @@ welcome-rom-modified-ignored = { $count ->
     [one] Außerdem eine veränderte Kopie gefunden
    *[other] Außerdem { $count } veränderte Kopien gefunden
 } (nicht verwendet)
-welcome-roms-pair-needed = Um fortzufahren, füge ein sauberes Black Ace und Red Joker derselben Region hinzu: beide von Mega Man Star Force 3 (US) oder beide von Ryuusei no Rockman 3 (Japan).
+welcome-roms-pair-needed = Um fortzufahren, müssen die ROMs von Black Ace und Red Joker aus derselben Region hinzugefügt werden: entweder Mega Man Star Force 3 Black Ace und Red Joker (US) oder Ryuusei no Rockman 3 Black Ace und Red Joker (Japan) (oder die US- und die Japan-Versionen).
 welcome-roms-ready = Bereit: Ein sauberes Black Ace und Red Joker wurden gefunden. Du kannst fortfahren.
 welcome-roms-art-missing = Ohne die fehlenden Spiele werden manche Kartenbilder nicht angezeigt. Du kannst sie später hinzufügen.
 welcome-step-saves = Spielstände hinzufügen
