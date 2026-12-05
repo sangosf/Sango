@@ -3,11 +3,11 @@
 //! validation findings.
 
 use super::{Error, Selection};
-use crate::{game, patch, rom, storage::Storage};
+use crate::{game, rom, storage::Storage};
 use std::path::PathBuf;
 use tango_net_protocol::control as protocol;
 
-/// Exact ROM, parsed save, patch overrides, and structured validation findings.
+/// Exact ROM, parsed save, and structured validation findings.
 pub struct ResolvedLoadout {
     pub sram: Vec<u8>,
     pub rom: std::sync::Arc<Vec<u8>>,
@@ -36,8 +36,6 @@ pub struct PreparedMatch {
 pub struct Resolver<'a> {
     pub storage: &'a dyn Storage,
     pub roms: &'a rom::Scanner,
-    pub patches: &'a patch::Scanner,
-    pub patches_path: PathBuf,
 }
 impl Resolver<'_> {
     pub fn resolve(&self, selection: &Selection, snapshot: Option<&[u8]>) -> Result<ResolvedLoadout, Error> {
@@ -49,21 +47,12 @@ impl Resolver<'_> {
                 .read(selection.save.as_deref().ok_or(Error::MissingSave)?)?,
         };
         let save = game.parse_save(&bytes)?;
-        let rom = rom::load(
-            self.storage,
-            self.roms,
-            &self.patches_path,
-            game,
-            selection.patch(),
-            selection.mods(),
-        )?;
-        let applied_patch = selection.patch().map(|patch| self.applied_patch(game, patch));
+        let rom = rom::load(self.roms, game, selection.mods())?;
         let prepared = tango_gamesupport_common_dataview::model::prepare(
             game,
             &rom,
             selection.save.clone().unwrap_or_default(),
             save,
-            applied_patch,
             crate::mods::display(selection.mods()),
         );
         let validation = prepared.validate();
@@ -74,9 +63,9 @@ impl Resolver<'_> {
             validation,
         })
     }
-    /// Prepare `save` for the save editor's preview, best-effort: a patch
-    /// that fails to apply (not installed, or unreadable) falls back to
-    /// the clean ROM, logged, so the save still renders. Simulation input
+    /// Prepare `save` for the save editor's preview, best-effort: a stack
+    /// that fails to apply (not installed, or clashing) falls back to the
+    /// clean ROM, logged, so the save still renders. Simulation input
     /// preparation goes through [`resolve`](Self::resolve), which never
     /// substitutes a clean ROM.
     pub fn preview(
@@ -84,20 +73,15 @@ impl Resolver<'_> {
         game: rom::GameRef,
         save_path: PathBuf,
         save: tango_gamesupport::BoxedSave,
-        patch: Option<(&str, &semver::Version)>,
         mods: &[crate::mods::ModKey],
     ) -> Result<tango_gamesupport::PreparedSave, rom::LoadError> {
         // The editor reads the ROM the match would run, Sango Mod and
         // Patches included, so a changed card shows changed.
-        let (rom, applied_patch, display) = match rom::load(self.storage, self.roms, &self.patches_path, game, patch, mods) {
-            Ok(rom) => (rom, patch.map(|patch| self.applied_patch(game, patch)), crate::mods::display(mods)),
-            Err(e @ (rom::LoadError::Patch { .. } | rom::LoadError::Mods(_))) => {
+        let (rom, display) = match rom::load(self.roms, game, mods) {
+            Ok(rom) => (rom, crate::mods::display(mods)),
+            Err(e @ rom::LoadError::Mods(_)) => {
                 log::warn!("{e} for {:?}; previewing the clean ROM", game.family_and_variant());
-                (
-                    rom::load(self.storage, self.roms, &self.patches_path, game, None, &[])?,
-                    None,
-                    tango_gamesupport::AssetDisplay::default(),
-                )
+                (rom::load(self.roms, game, &[])?, tango_gamesupport::AssetDisplay::default())
             }
             Err(e) => return Err(e),
         };
@@ -106,14 +90,14 @@ impl Resolver<'_> {
             &rom,
             save_path,
             save,
-            applied_patch,
             display,
         ))
     }
 
     /// [`preview`](Self::preview) one absolute player seat of a
     /// recording: that seat's game (checked against this build's
-    /// simulation version) and recorded patch, and its embedded SRAM.
+    /// simulation version) and recorded Mod and Patches, and its
+    /// embedded SRAM.
     pub fn preview_replay_seat(
         &self,
         replay: &tango_replay::Replay,
@@ -132,42 +116,12 @@ impl Resolver<'_> {
             .get(player as usize)
             .ok_or(Error::MissingReplaySeat(player))?;
         let save = game.parse_save(sram)?;
-        // A recorded version that doesn't parse previews unpatched.
-        let patch = info
-            .patch
-            .as_ref()
-            .and_then(|p| Some((p.name.as_str(), semver::Version::parse(&p.version).ok()?)));
         let mods: Vec<crate::mods::ModKey> = info
             .mods
             .iter()
             .filter_map(|m| Some((m.name.clone(), semver::Version::parse(&m.version).ok()?)))
             .collect();
-        Ok(self.preview(
-            game,
-            PathBuf::new(),
-            save,
-            patch.as_ref().map(|(name, version)| (*name, version)),
-            &mods,
-        )?)
-    }
-
-    /// The patch record a prepared save carries, with the catalog's ROM
-    /// overrides for `game`.
-    fn applied_patch(
-        &self,
-        game: rom::GameRef,
-        (name, version): (&str, &semver::Version),
-    ) -> tango_gamesupport::AppliedPatch {
-        tango_gamesupport::AppliedPatch {
-            name: name.to_owned(),
-            version: version.clone(),
-            rom_overrides: self
-                .patches
-                .read()
-                .version(name, version)
-                .map(|meta| meta.rom_overrides_for(game))
-                .unwrap_or_default(),
-        }
+        Ok(self.preview(game, PathBuf::new(), save, &mods)?)
     }
 
     pub fn prepare_match(

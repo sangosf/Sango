@@ -1,8 +1,8 @@
-//! Patch downloads and patch-tab actions.
+//! Package downloads and Mods and Patches tab actions.
 
 use super::desktop::{open_path, reveal_path};
 use super::{App, Message, RescanFollowup};
-use crate::library::patch;
+use crate::library::download;
 use crate::tabs;
 
 impl App {
@@ -88,52 +88,19 @@ impl App {
         }
     }
 
-    /// Download one patch version, reporting byte progress as it goes.
+    /// Download one package version from the mod list, reporting byte
+    /// progress as it goes.
     ///
     /// Progress and the terminal result travel down one channel, so the
     /// stream ends exactly when the download does — no polling and no
     /// separate completion signal to keep in sync.
-    pub(super) fn install_patch(&mut self, key: patch::VersionKey) -> iced::Task<Message> {
-        self.downloads
-            .start(
-                key,
-                &self.scanners.patches.read(),
-                self.config.patch_repo_url(),
-                self.config.patches_path(),
-            )
-            .map(Message::Download)
+    pub(super) fn install_package(&mut self, key: download::VersionKey) -> iced::Task<Message> {
+        self.downloads.start(key, &self.config).map(Message::Download)
     }
 
-    pub(super) fn cancel_download(&mut self, key: patch::VersionKey) -> iced::Task<Message> {
+    pub(super) fn cancel_download(&mut self, key: download::VersionKey) -> iced::Task<Message> {
         self.downloads.cancel(&key);
         self.replay_controller.cancel_pending();
         iced::Task::none()
-    }
-
-    /// Fetch the patch the loadout currently names, if we don't have it.
-    ///
-    /// The picker lists everything the repo offers, not just what's on
-    /// disk, so choosing an entry is how you install it — and the same
-    /// goes for the selection restored at startup, which comes back off
-    /// the same index and can equally name something this machine has
-    /// never downloaded. Cheap to call on every selection change:
-    /// `install_patch` ignores a request for something already
-    /// downloading, and this returns early for anything already
-    /// installed. A download that failed is retried, so a selection
-    /// change picks up again once the network comes back.
-    pub(super) fn fetch_selected_patch(&mut self) -> iced::Task<Message> {
-        let Some((name, version)) = self.loadout.patch().map(|(n, v)| (n.to_owned(), v.clone())) else {
-            return iced::Task::none();
-        };
-        {
-            let patches = self.scanners.patches.read();
-            // Nothing to do if we have it, and nothing we *can* do if the
-            // repo doesn't offer it (a sideloaded patch that was deleted).
-            if patches.is_installed(&name, &version) || patches.entry(&name, &version).is_none() {
-                return iced::Task::none();
-            }
-        }
-        log::info!("selection needs {name} {version}, fetching");
-        self.install_patch((name, version))
     }
 }

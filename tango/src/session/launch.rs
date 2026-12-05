@@ -35,7 +35,7 @@ impl std::fmt::Debug for Launch {
     }
 }
 
-/// Decode a replay, resolve its exact ROMs and patches, and start a
+/// Decode a replay, resolve its exact ROMs and Mod and Patches, and start a
 /// playback runtime ready for [`super::State::install`].
 pub fn build_playback(
     scanners: &Catalog,
@@ -49,7 +49,7 @@ pub fn build_playback(
     // cached, so the scrub bar draws them from the first frame.
     round_boundaries: Vec<u32>,
 ) -> anyhow::Result<Launch> {
-    let (replay, resolved) = scanners.open_replay(crate::library::storage(), config, path)?;
+    let (replay, resolved) = scanners.open_replay(crate::library::storage(), path)?;
     let replay = std::sync::Arc::new(replay);
     let (session, workers, audio) = replay::ReplaySession::new(
         resolved.games,
@@ -128,7 +128,7 @@ pub fn build_live_playback(
     hiding: std::sync::Arc<tango_match::spectator::Hiding>,
 ) -> anyhow::Result<Launch> {
     let replay = tango_replay::Replay::decode(header)?;
-    let resolved = scanners.resolve_replay(crate::library::storage(), config, &replay.metadata)?;
+    let resolved = scanners.resolve_replay(&replay.metadata)?;
     // Spectating needs both versions of the match's region, as searching
     // for a match does (the list greys such matches out; a code skips it).
     if let Some(other) = resolved.games.iter().find_map(|&game| scanners.region_partner_missing(game)) {
@@ -142,7 +142,7 @@ pub fn build_live_playback(
     }
     // Each player's setup, from the save the match runs (the recording
     // carries both), for the drawers; shown as each player allows.
-    let resolver = scanners.resolver(crate::library::storage(), config);
+    let resolver = scanners.resolver(crate::library::storage());
     let seat = |player: u8| {
         resolver
             .preview_replay_seat(&replay, player)
@@ -235,8 +235,7 @@ pub fn build_live_playback(
 /// plus the local selection + scanners, along with the [`PvpPanes`]
 /// presentation state (both sides' Loadeds + save-view panels) the
 /// App installs beside it. Async because PvpSession::new awaits the
-/// lobby loop's receiver handoff, and because remote-side rom
-/// resolution might apply a patch.
+/// lobby loop's receiver handoff.
 pub async fn spawn_pvp(
     scanners: Catalog,
     config: config::Config,
@@ -246,7 +245,7 @@ pub async fn spawn_pvp(
     // hash went to the peer).
     spectator_password: String,
 ) -> anyhow::Result<Launch> {
-    let prepared = scanners.resolver(crate::library::storage(), &config).prepare_match(
+    let prepared = scanners.resolver(crate::library::storage()).prepare_match(
         &pre_match.terms.local_settings,
         &pre_match.terms.remote_settings,
         [&pre_match.terms.local_save_data, &pre_match.terms.remote_save_data],
@@ -554,7 +553,7 @@ pub fn spawn_singleplayer(
     selection: &tango_library::loadout::Selection,
 ) -> anyhow::Result<Launch> {
     let resolved = scanners
-        .resolver(crate::library::storage(), config)
+        .resolver(crate::library::storage())
         .resolve(selection, None)?;
     let game = resolved.prepared.game;
     let save = resolved.sram;
@@ -591,7 +590,7 @@ pub fn spawn_training(
     snapshot: &[u8],
 ) -> anyhow::Result<Launch> {
     let resolved = scanners
-        .resolver(crate::library::storage(), config)
+        .resolver(crate::library::storage())
         .resolve(selection, Some(snapshot))?;
     let game = resolved.prepared.game;
     let save = resolved.sram;

@@ -2,7 +2,7 @@
 
 use super::desktop::{copy_html_to_clipboard, copy_image_to_clipboard, open_path, reveal_path};
 use super::{App, Message, RomAction};
-use crate::library::{patch, replays};
+use crate::library::{download, replays};
 use crate::{session, tabs};
 
 /// What [`App::replay_stats_takeover`] settled for a playback session:
@@ -16,22 +16,20 @@ struct ReplayStatsDuty {
 }
 
 impl App {
-    /// Start playback of a replay, downloading the patch it was
-    /// recorded with if we don't have it.
+    /// Start playback of a replay, downloading a Mod or Patch it was
+    /// recorded with from the mod list if it isn't here.
     ///
-    /// Under the old format every patch was already mirrored, so this
-    /// could never come up; now a replay is the most likely reason to
-    /// need a patch you never installed — including a version that was
-    /// superseded years ago, which is exactly why the repo keeps them.
+    /// A replay is the most likely reason to need a package you never
+    /// had, including a version that was superseded long ago.
     pub(super) fn watch_replay(&mut self, p: std::path::PathBuf) -> iced::Task<Message> {
         self.verify_roms_then(RomAction::WatchReplay(p))
     }
 
     pub(super) fn open_verified_replay(&mut self, p: std::path::PathBuf) -> iced::Task<Message> {
-        if let Some(key) = self.replay_missing_patch(&p) {
+        if let Some(key) = self.replay_missing_package(&p) {
             log::info!("replay {} needs {} {}, fetching", p.display(), key.0, key.1);
             self.replay_controller.defer(p);
-            return self.install_patch(key);
+            return self.install_package(key);
         }
 
         let duty = self.replay_stats_takeover(&p);
@@ -59,30 +57,33 @@ impl App {
         duty.task
     }
 
-    /// The first patch a replay needs that isn't installed but is
-    /// offered by the repo. `None` when playback can go ahead — or when
-    /// the patch is one we could never get, which fails as before.
-    fn replay_missing_patch(&self, path: &std::path::Path) -> Option<patch::VersionKey> {
+    /// The first Mod or Patch a replay needs that isn't here, when the
+    /// mod list is a URL to download it from. `None` when playback can
+    /// go ahead, or when there's nowhere to get it, which fails at
+    /// playback as before.
+    fn replay_missing_package(&self, path: &std::path::Path) -> Option<download::VersionKey> {
+        if !matches!(
+            crate::library::mods::Source::from_setting(&self.config),
+            crate::library::mods::Source::Remote(_)
+        ) {
+            return None;
+        }
         // The replay scanner already parsed every metadata header, so
         // this costs a lookup rather than a decode.
-        let wanted: Vec<(String, String)> = {
-            let replays = self.scanners.replays.read();
-            let scanned = replays.iter().find(|r| r.path == path)?;
-            [scanned.metadata.side(0), scanned.metadata.side(1)]
-                .into_iter()
-                .flatten()
-                .filter_map(|s| s.game_info.as_ref()?.patch.as_ref())
-                .map(|p| (p.name.clone(), p.version.clone()))
-                .collect()
-        };
-        let patches = self.scanners.patches.read();
-        wanted.into_iter().find_map(|(name, version)| {
-            let version = semver::Version::parse(&version).ok()?;
-            // Only worth waiting on something the repo actually offers;
-            // a patch nobody publishes fails at playback as it always did.
-            (!patches.is_installed(&name, &version) && patches.entry(&name, &version).is_some())
-                .then_some((name, version))
-        })
+        let replays = self.scanners.replays.read();
+        let scanned = replays.iter().find(|r| r.path == path)?;
+        let missing = [scanned.metadata.side(0), scanned.metadata.side(1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.game_info.as_ref())
+            .flat_map(|info| info.mods.iter())
+            .find_map(|m| {
+                let version = semver::Version::parse(&m.version).ok()?;
+                crate::library::mods::find(&m.name, &version)
+                    .is_none()
+                    .then(|| (m.name.clone(), version))
+            });
+        missing
     }
 
     pub(super) fn update_replays(&mut self, msg: tabs::replays::Message) -> iced::Task<Message> {
@@ -130,7 +131,7 @@ impl App {
             }
             E::RevealPath(p) => reveal_path(p),
             E::Watch(p) => self.watch_replay(p),
-            E::CancelPatchDownload(key) => self.cancel_download(key),
+            E::CancelDownload(key) => self.cancel_download(key),
             // The dropped job closes its stream, whose completion
             // message clears the tab's pending marker — a later
             // focus retries the analysis.
@@ -200,12 +201,11 @@ impl App {
                 // Full re-simulation of the replay — seconds of CPU on a
                 // blocking worker, with per-tick progress streamed back for
                 // the detail pane's bar. The final message clears the tab's
-                // pending marker either way; failure (missing ROM/patch,
+                // pending marker either way; failure (missing ROM/package,
                 // undecodable) just means no chart, retried on re-focus.
                 // `replay_stats_takeover` can cancel the whole job mid-pass
                 // when a playback session's prefetcher takes the work over.
                 let scanners = self.scanners.clone();
-                let patches_path = self.config.patches_path();
                 let cache_path = self.config.cache_path();
                 let replays_path = self.config.replays_path();
                 let (progress_tx, progress_rx) =
@@ -227,7 +227,6 @@ impl App {
                     let mut last_preview = std::time::Instant::now();
                     let result = replays::compute_and_cache_match_stats(
                         scanners,
-                        patches_path,
                         cache_path,
                         replays_path,
                         p.clone(),
@@ -357,9 +356,7 @@ impl App {
         // finished job with an error — same as runtime errors.
         // The nicknames come along for the input display's captions.
         let prep = (|| -> anyhow::Result<(session::replay::EngineReplay, [String; 2])> {
-            let (replay, resolved) =
-                self.scanners
-                    .open_replay(crate::library::storage(), &self.config, &replay_path)?;
+            let (replay, resolved) = self.scanners.open_replay(crate::library::storage(), &replay_path)?;
             let nick = |side: Option<&tango_replay::metadata::Side>| side.map(|s| s.nickname.clone()).unwrap_or_default();
             let nicknames = [nick(replay.local_side()), nick(replay.remote_side())];
             Ok((
@@ -698,7 +695,7 @@ impl App {
 /// Read what selecting the replay at `path` needs: its stats sidecar and,
 /// when `builds`, each participant's save-view build — the library's
 /// best-effort preview of that seat, which renders even when the seat's
-/// patch can't be applied.
+/// Mod and Patches can't be applied.
 fn load_replay_preview(
     scanners: &crate::library::Catalog,
     config: &crate::config::Config,
@@ -708,7 +705,7 @@ fn load_replay_preview(
     let builds = builds.then(|| {
         let f = std::fs::File::open(path)?;
         let replay = tango_replay::Replay::decode(f)?;
-        let resolver = scanners.resolver(crate::library::storage(), config);
+        let resolver = scanners.resolver(crate::library::storage());
         let seat = |player: u8, side: &str| {
             resolver
                 .preview_replay_seat(&replay, player)

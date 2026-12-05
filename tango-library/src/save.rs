@@ -210,20 +210,10 @@ fn sibling(parent: &Path, src: &Path, new_stem: &str) -> PathBuf {
 }
 
 /// The save templates `game` can be created from, by name (empty string
-/// = the default template), in offer order: the patch's own first, then
-/// the game's bundled ones. A patch template overrides a bundled one of
-/// the same name. Empty when neither ships any.
-pub fn templates(
-    game: GameRef,
-    patches: &crate::patch::Catalog,
-    patch: Option<(&str, &semver::Version)>,
-) -> Vec<(String, tango_gamesupport::BoxedSave)> {
+/// = the default template), in the game's own order. Empty when it ships
+/// none.
+pub fn templates(game: GameRef) -> Vec<(String, tango_gamesupport::BoxedSave)> {
     let mut out: Vec<(String, tango_gamesupport::BoxedSave)> = Vec::new();
-    if let Some(version) = patch.and_then(|(name, version)| patches.version(name, version)) {
-        if let Some(templates) = version.save_templates.get(&game) {
-            out.extend(templates.iter().map(|(name, save)| (name.clone(), save.clone_box())));
-        }
-    }
     for (name, save) in game.save_templates.iter().flat_map(|t| t.iter()) {
         if !out.iter().any(|(existing, _)| existing == name) {
             out.push(((*name).to_string(), save.clone_box()));
@@ -234,13 +224,8 @@ pub fn templates(
 
 /// The template to create from for a `(game, name)` pick. Falls back to
 /// the default, then the first template, if the exact name vanished.
-pub fn template(
-    game: GameRef,
-    patches: &crate::patch::Catalog,
-    patch: Option<(&str, &semver::Version)>,
-    name: &str,
-) -> Option<tango_gamesupport::BoxedSave> {
-    let mut templates = templates(game, patches, patch);
+pub fn template(game: GameRef, name: &str) -> Option<tango_gamesupport::BoxedSave> {
+    let mut templates = templates(game);
     let index = templates
         .iter()
         .position(|(n, _)| n == name)
@@ -344,9 +329,8 @@ mod tests {
     #[cfg(feature = "gamesupport-sf3")]
     #[test]
     fn black_ace_default_creates_a_readable_save_for_both_regions() {
-        let patches = crate::patch::Catalog::default();
         for game in [&tango_gamesupport_sf3::SF3_BA_US, &tango_gamesupport_sf3::RNR3_BA] {
-            let templates = templates(game, &patches, None);
+            let templates = templates(game);
             assert_eq!(templates.len(), 1);
             let (name, template) = &templates[0];
             assert!(name.is_empty());

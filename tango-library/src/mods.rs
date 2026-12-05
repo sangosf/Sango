@@ -104,7 +104,7 @@ impl Source {
 }
 
 /// Where a remote list and its packages are kept.
-fn remote_dir(config: &Config) -> PathBuf {
+pub fn remote_dir(config: &Config) -> PathBuf {
     config.mods_path().join("remote")
 }
 
@@ -232,8 +232,26 @@ pub async fn fetch_remote(
     storage: &dyn Storage,
     config: &Config,
 ) -> Result<(), String> {
+    if !fetch_list(http, storage, config).await? {
+        return Ok(());
+    }
     let Source::Remote(url) = Source::from_setting(config) else {
         return Ok(());
+    };
+    let dir = remote_dir(config);
+    let list_path = dir.join(tango_mods::index::FILE_NAME);
+    fetch_packages(http, storage, &url, &dir, &list_path).await
+}
+
+/// Bring a remote mod list itself up to date (by ETag), without its
+/// packages. `false` for a local list: nothing to fetch.
+pub async fn fetch_list(
+    http: &dyn crate::http::Http,
+    storage: &dyn Storage,
+    config: &Config,
+) -> Result<bool, String> {
+    let Source::Remote(url) = Source::from_setting(config) else {
+        return Ok(false);
     };
     let dir = remote_dir(config);
     storage.create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -268,10 +286,21 @@ pub async fn fetch_remote(
             }
         }
     }
+    Ok(true)
+}
 
-    let raw = storage.read(&list_path).map_err(|e| e.to_string())?;
+/// Every package `list_path` names that isn't in `dir` yet or no longer
+/// matches the list.
+async fn fetch_packages(
+    http: &dyn crate::http::Http,
+    storage: &dyn Storage,
+    url: &str,
+    dir: &Path,
+    list_path: &Path,
+) -> Result<(), String> {
+    let raw = storage.read(list_path).map_err(|e| e.to_string())?;
     let index = Index::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
-    let base = url.rsplit_once('/').map_or(url.as_str(), |(base, _)| base);
+    let base = url.rsplit_once('/').map_or(url, |(base, _)| base);
     for (name, version, entry) in index.entries() {
         let file = dir.join(format!("{name}-{version}.{}", tango_mods::package::EXTENSION));
         let current = crate::storage::read_opt(storage, &file)
@@ -306,6 +335,27 @@ pub async fn fetch_remote(
         log::info!("mods: fetched {name} {version}");
     }
     Ok(())
+}
+
+/// Author strings for display: an `Name <email>` entry shows as just the
+/// name.
+pub fn display_authors(authors: &[String]) -> Vec<String> {
+    authors
+        .iter()
+        .map(|s| match mailparse::addrparse(s) {
+            Ok(addrs) => addrs
+                .iter()
+                .filter_map(|addr| match addr {
+                    mailparse::MailAddr::Single(info) => {
+                        Some(info.display_name.clone().unwrap_or_else(|| info.addr.clone()))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(", "),
+            Err(_) => s.clone(),
+        })
+        .collect()
 }
 
 pub fn target(game: GameRef) -> tango_mods::RomTarget {

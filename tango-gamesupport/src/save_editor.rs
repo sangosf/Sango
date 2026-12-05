@@ -10,7 +10,7 @@
 //! over its per-game interface). The library registry pairs enabled games
 //! with these editors; the core Game and Family types stay UI-independent.
 
-use crate::{AppliedPatch, PreparedSave};
+use crate::PreparedSave;
 use unic_langid::LanguageIdentifier;
 
 /// A complete opponent-facing warning report. Implementations retain their
@@ -60,7 +60,7 @@ pub trait LoadedSavePayload: std::any::Any + Send + Sync {
 }
 
 /// A loaded save, ready to render: the game-agnostic facts the app
-/// needs for launching and committing (game, path, patch), the UI to
+/// needs for launching and committing (game, path), the UI to
 /// drive it with, the view state that UI is currently in, and the
 /// private layer's loaded bundle behind an opaque payload.
 pub struct LoadedSave {
@@ -79,7 +79,6 @@ pub struct LoadedSave {
     /// Where a commit writes back to. Empty for saves without a backing
     /// file (a replay's embedded SRAM).
     pub save_path: std::path::PathBuf,
-    pub patch: Option<AppliedPatch>,
     /// Where the view for this save currently is (open tab, edit
     /// session, scroll). Lives here so it is born and dropped with the
     /// save it describes — there is nothing for the embedder to

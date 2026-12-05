@@ -23,8 +23,8 @@ impl App {
     }
 
     /// Search with a play link's code (already in the Play tab's field)
-    /// once the library is scanned, if Search could be pressed: the
-    /// selected patch is there and nothing keeps the save from a match.
+    /// once the library is scanned, if Search could be pressed: nothing
+    /// keeps the save from a match.
     /// Otherwise it stays filled in for the user.
     pub(super) fn start_pending_play_link(&mut self) -> iced::Task<Message> {
         if !self.pending_play_link || !self.main_ready() {
@@ -33,8 +33,8 @@ impl App {
         self.pending_play_link = false;
         let lang = self.config.language.clone();
         let blocking = self.loaded.as_ref().map(|l| l.editor.blocking_errors(&lang, l)).unwrap_or_default();
-        if !self.loadout.patch_ready(&self.scanners) || !blocking.is_empty() {
-            log::info!("play link: filled in only (patch not ready, or the save can't play)");
+        if !blocking.is_empty() {
+            log::info!("play link: filled in only (the save can't play)");
             return iced::Task::none();
         }
         log::info!("play link: searching");
@@ -44,14 +44,12 @@ impl App {
     /// Apply a loadout-strip message to the shared
     /// App-level selection and run the selection-change
     /// follow-ups. The caller batches a lobby settings-resend after
-    /// this, so a mid-lobby save/patch switch reaches the peer.
+    /// this, so a mid-lobby save or Mod and Patches switch reaches the peer.
     pub(super) fn update_loadout(&mut self, msg: loadout_strip::Message) -> iced::Task<Message> {
         // Download controls act on the fetch, not the selection, so they
         // carry their own key and skip the selection-changed follow-ups.
         let download_key = match &msg {
-            loadout_strip::Message::RetryPatchDownload(key) | loadout_strip::Message::CancelPatchDownload(key) => {
-                Some(key.clone())
-            }
+            loadout_strip::Message::RetryDownload(key) => Some(key.clone()),
             _ => None,
         };
         // A new Mods & Patches stack is taken only if it builds: clashes
@@ -75,17 +73,11 @@ impl App {
             return iced::Task::none();
         };
         match effect {
-            loadout_strip::Effect::CancelDownload => {
-                let Some(key) = download_key else {
-                    return iced::Task::none();
-                };
-                return self.cancel_download(key);
-            }
             loadout_strip::Effect::RetryDownload => {
                 let Some(key) = download_key else {
                     return iced::Task::none();
                 };
-                return self.install_patch(key);
+                return self.install_package(key);
             }
             loadout_strip::Effect::TogglePatchesScreen => {
                 self.play.toggle_patches_screen();
@@ -97,7 +89,7 @@ impl App {
                 };
                 self.config.save_file_per_save.insert(rel, file);
                 self.persist_config();
-                // Same game, save and patch, so the cache would be kept.
+                // Same game and save, so the cache would be kept.
                 self.loaded = None;
                 self.refresh_loaded();
                 iced::Task::none()
@@ -110,9 +102,7 @@ impl App {
                 // type (Triple where supported) instead of the
                 // last game's pick.
                 self.apply_default_match_type();
-                // The picker offers patches that aren't downloaded, so
-                // picking one is a request to fetch it.
-                self.fetch_selected_patch()
+                iced::Task::none()
             }
         }
     }
@@ -308,7 +298,7 @@ impl App {
                 match self.convert_save() {
                     Ok((game, dst)) => {
                         log::info!("converted save to {:?}: {}", game.family_and_variant(), dst.display());
-                        self.loadout.adopt_created_save(game, dst, &self.scanners);
+                        self.loadout.adopt_created_save(game, dst);
                         self.persist_selection();
                         return self.rescan_off_thread(RescanFollowup::Refresh);
                     }
@@ -321,7 +311,7 @@ impl App {
                 // user picked), which may differ from the currently
                 // selected one — so adopt it as the loadout's game too,
                 // keeping game/save consistent for `refresh_loaded`.
-                let template = save::template(game, &self.scanners.patches.read(), self.loadout.patch(), &template);
+                let template = save::template(game, &template);
                 if let Some(template) = template {
                     match save::create(
                         crate::library::storage(),
@@ -335,10 +325,7 @@ impl App {
                                 game.family_and_variant(),
                                 dst.display()
                             );
-                            self.loadout.adopt_created_save(game, dst, &self.scanners);
-                            // Records the save→patch association too — a
-                            // template-created save is born remembering the
-                            // patch it was created under.
+                            self.loadout.adopt_created_save(game, dst);
                             self.persist_selection();
                             return self.rescan_off_thread(RescanFollowup::Refresh);
                         }

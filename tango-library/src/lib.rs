@@ -4,7 +4,7 @@
 //!   by, and the game-name localizer.
 //! * [`scanner`]: the shared fingerprint-gated rescan machinery the
 //!   content scans below build on.
-//! * [`rom`] / [`save`] / [`patch`] / [`replays`]: one module per kind of
+//! * [`rom`] / [`save`] / [`mods`] / [`replays`]: one module per kind of
 //!   content the library folders hold.
 //! * [`catalog`]: the four scanners bundled, with the rescan pipeline
 //!   and the preparation helpers that read them.
@@ -21,6 +21,7 @@
 
 pub mod catalog;
 pub mod config;
+pub mod download;
 pub mod game;
 pub mod http;
 pub mod lang;
@@ -28,7 +29,6 @@ pub mod loadout;
 pub mod marker;
 pub mod mod_maker;
 pub mod mods;
-pub mod patch;
 pub mod replays;
 pub mod rom;
 pub mod save;

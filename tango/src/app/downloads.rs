@@ -1,5 +1,5 @@
 //! Owns download lifetime and progress independently of application navigation.
-use crate::library::patch;
+use crate::library::download;
 use crate::tabs;
 use std::collections::HashMap;
 
@@ -10,15 +10,15 @@ pub struct Event {
 }
 #[derive(Default)]
 pub struct Coordinator {
-    entries: patch::Downloads,
-    flights: HashMap<patch::VersionKey, (u64, tokio_util::sync::CancellationToken)>,
+    entries: download::Downloads,
+    flights: HashMap<download::VersionKey, (u64, tokio_util::sync::CancellationToken)>,
     next_generation: u64,
 }
 impl Coordinator {
-    pub fn entries(&self) -> &patch::Downloads {
+    pub fn entries(&self) -> &download::Downloads {
         &self.entries
     }
-    pub fn cancel(&mut self, key: &patch::VersionKey) {
+    pub fn cancel(&mut self, key: &download::VersionKey) {
         if let Some((_, token)) = self.flights.remove(key) {
             token.cancel();
         }
@@ -37,7 +37,7 @@ impl Coordinator {
             M::InstallProgress(_, downloaded, total) => {
                 self.entries.insert(
                     key.clone(),
-                    patch::Download::Running(patch::Progress {
+                    download::Download::Running(download::Progress {
                         downloaded: *downloaded,
                         total: *total,
                     }),
@@ -45,7 +45,7 @@ impl Coordinator {
             }
             M::InstallFinished(_, Err(_)) => {
                 self.flights.remove(key);
-                self.entries.insert(key.clone(), patch::Download::Failed);
+                self.entries.insert(key.clone(), download::Download::Failed);
             }
             _ => {
                 self.flights.remove(key);
@@ -54,13 +54,7 @@ impl Coordinator {
         }
         true
     }
-    pub fn start(
-        &mut self,
-        key: patch::VersionKey,
-        catalog: &patch::Catalog,
-        url: String,
-        root: std::path::PathBuf,
-    ) -> iced::Task<Event> {
+    pub fn start(&mut self, key: download::VersionKey, config: &crate::config::Config) -> iced::Task<Event> {
         if self.flights.contains_key(&key) {
             return iced::Task::none();
         }
@@ -69,15 +63,10 @@ impl Coordinator {
         let token = tokio_util::sync::CancellationToken::new();
         self.flights.insert(key.clone(), (generation, token.clone()));
         let (name, version) = key.clone();
-        let Some(entry) = catalog.entry(&name, &version).cloned() else {
-            return iced::Task::done(Event {
-                generation,
-                message: tabs::patches::Message::InstallFinished(key, Err("not offered by this patch repo".into())),
-            });
-        };
+        let config = config.clone();
         self.entries.insert(
             key.clone(),
-            patch::Download::Running(patch::Progress {
+            download::Download::Running(download::Progress {
                 downloaded: 0,
                 total: 0,
             }),
@@ -86,14 +75,12 @@ impl Coordinator {
         let progress_tx = tx.clone();
         let progress_key = key.clone();
         tokio::spawn(async move {
-            let result = patch::download(
+            let result = download::download(
                 crate::library::http(),
                 crate::library::storage(),
-                &url,
-                &root,
+                &config,
                 &name,
                 &version,
-                &entry,
                 move |p| {
                     let _ = progress_tx.unbounded_send(Event {
                         generation,
@@ -104,8 +91,8 @@ impl Coordinator {
             )
             .await;
             let message = match result {
-                Ok(patch::Outcome::Cancelled) => tabs::patches::Message::InstallCancelled(key),
-                Ok(patch::Outcome::Installed) => tabs::patches::Message::InstallFinished(key, Ok(())),
+                Ok(download::Outcome::Cancelled) => tabs::patches::Message::InstallCancelled(key),
+                Ok(download::Outcome::Installed) => tabs::patches::Message::InstallFinished(key, Ok(())),
                 Err(e) => tabs::patches::Message::InstallFinished(key, Err(format!("{e:#}"))),
             };
             let _ = tx.unbounded_send(Event { generation, message });
@@ -127,7 +114,7 @@ mod tests {
     #[test]
     fn cancelled_attempt_cannot_overwrite_a_retry() {
         let mut owner = Coordinator::default();
-        let key = ("patch".into(), semver::Version::new(1, 0, 0));
+        let key = ("package".into(), semver::Version::new(1, 0, 0));
         let first = tokio_util::sync::CancellationToken::new();
         owner.flights.insert(key.clone(), (1, first.clone()));
         owner.cancel(&key);

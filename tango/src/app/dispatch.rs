@@ -313,9 +313,19 @@ impl App {
                 };
                 self.finish_pvp_handoff(ticket, result)
             }
-            Message::Rescanned(followup, succeeded) => self.finish_rescan(followup, succeeded),
+            // A package a lobby opponent uses may have just come in: the
+            // verdict is looked at again (a no-op outside a lobby).
+            Message::Rescanned(followup, succeeded) => {
+                let task = self.finish_rescan(followup, succeeded);
+                iced::Task::batch([task, self.resend_settings_if_lobby()])
+            }
             Message::AutoScan => self.auto_scan(),
             Message::AutoScanned(succeeded, roms) => self.finish_auto_scan(succeeded, roms),
+            Message::RefreshModList => self.refresh_mod_list(),
+            Message::ModListRefreshed => {
+                self.mod_list_refresh_in_flight = false;
+                iced::Task::none()
+            }
             Message::RomCheckFinished(root, ready) => self.finish_rom_check(root, ready),
         }
     }
@@ -340,7 +350,7 @@ impl App {
             Message::Play(
                 P::SearchPressed | P::Ready
                 | P::Loadout(L::FamilySelected(_) | L::VersionSelected(_) | L::SaveSelected(_)
-                    | L::DataFileSelected(_) | L::PatchSelected(_) | L::ModsChanged(_) | L::SangoPatchPicked(_))
+                    | L::DataFileSelected(_) | L::ModsChanged(_) | L::SangoPatchPicked(_))
             )
                 | Message::Replays(R::Selected(_) | R::BuildSelected(_)
                     | R::Export(E::PanelOpen(_) | E::Start { .. } | E::StartClip { .. }))
@@ -352,7 +362,7 @@ fn allowed_in_setup(message: &Message) -> bool {
     matches!(
         message,
         Message::NoOp | Message::AnimTick | Message::Welcome(_) | Message::Rescanned(..)
-            | Message::AutoScan | Message::AutoScanned(..) | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
+            | Message::AutoScan | Message::AutoScanned(..) | Message::RefreshModList | Message::ModListRefreshed | Message::RomCheckFinished(..) | Message::Quit | Message::Exit
             | Message::Window(..) | Message::WindowMaximizedQueried { .. } | Message::WindowScaleQueried { .. }
     )
 }

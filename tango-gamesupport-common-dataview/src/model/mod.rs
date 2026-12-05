@@ -1,15 +1,10 @@
 //! Headless save preparation, staged edits, and session snapshots.
 
 pub mod edit;
-pub mod rom_overrides;
 pub mod rules;
 
 pub use edit::*;
 pub use tango_gamesupport::GameRef;
-
-use rom_overrides::OverridenAssets;
-
-pub use tango_gamesupport::AppliedPatch;
 
 /// Which sections of a loaded save can be edited in place. Each flag is a
 /// capability probe — `view_*_mut().is_some()` — which needs `&mut save`,
@@ -36,8 +31,6 @@ pub struct SaveModel {
     pub save: Box<dyn crate::save::Save + Send + Sync>,
     /// Which sections of this save can be edited in place. See [`Editability`].
     pub editability: Editability,
-    /// Patch+version baked into this SaveModel, if any. `None` = raw ROM.
-    pub patch: Option<AppliedPatch>,
     pub assets: Box<dyn crate::rom::Assets + Send + Sync>,
 }
 
@@ -63,32 +56,22 @@ pub fn prepare(
     rom: &[u8],
     save_path: std::path::PathBuf,
     save: tango_gamesupport::BoxedSave,
-    applied_patch: Option<AppliedPatch>,
     display: tango_gamesupport::AssetDisplay,
 ) -> tango_gamesupport::PreparedSave {
     let save = crate::unwrap_save(save);
     let wram = save.as_raw_wram().into_owned();
-    let charset_owned: Option<Vec<&str>> = applied_patch
-        .as_ref()
-        .and_then(|p| p.rom_overrides.charset.as_ref())
-        .map(|c| c.iter().map(|s| s.as_str()).collect());
     // A netplay-only game has no ROM assets behind its save — bake from
     // empty ones, and the editor shell renders its empty state.
     let inner: Box<dyn crate::rom::Assets + Send + Sync> =
-        match game.load_rom_assets(rom, &wram, charset_owned.as_deref(), display) {
+        match game.load_rom_assets(rom, &wram, None, display) {
             Some(assets) => crate::unwrap_assets(assets),
             None => Box::new(crate::rom::EmptyAssets),
         };
-    let overrides = applied_patch
-        .as_ref()
-        .map(|p| p.rom_overrides.clone())
-        .unwrap_or_default();
-    let assets: Box<dyn crate::rom::Assets + Send + Sync> = Box::new(OverridenAssets::new(inner, overrides));
+    let assets = inner;
 
     tango_gamesupport::PreparedSave {
         game,
         save_path,
-        patch: applied_patch,
         save: crate::wrap_save(save),
         assets: crate::wrap_assets(assets),
     }
@@ -103,7 +86,6 @@ pub fn from_prepared(prepared: tango_gamesupport::PreparedSave) -> SaveModel {
         save_path: prepared.save_path,
         save,
         editability,
-        patch: prepared.patch,
         assets: crate::unwrap_assets(prepared.assets),
     }
 }

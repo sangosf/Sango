@@ -22,13 +22,13 @@ pub fn write_match_stats(path: &std::path::Path, stats: &tango_match::analysis::
 
 /// Re-simulate a replay to produce its match stats and write the sidecar.
 /// A full replay simulation — seconds of CPU; spawn on a blocking worker.
-/// Resolves both sides' ROMs (with recorded patches applied) the same way
-/// playback does, so it fails cleanly when a ROM or patch isn't installed.
+/// Resolves both sides' ROMs (with recorded Mod and Patches applied) the
+/// same way playback does, so it fails cleanly when a ROM or package isn't
+/// here.
 /// `on_progress` is the analysis's per-tick reporter: `(ticks done,
 /// ticks total)` plus the in-flight builder for live partial previews.
 pub fn compute_and_cache_match_stats(
     scanners: super::Catalog,
-    patches_path: std::path::PathBuf,
     cache_path: std::path::PathBuf,
     replays_path: std::path::PathBuf,
     path: std::path::PathBuf,
@@ -38,7 +38,7 @@ pub fn compute_and_cache_match_stats(
     // prefetcher takes over the same analysis.
     cancel: &std::sync::atomic::AtomicBool,
 ) -> anyhow::Result<tango_match::analysis::MatchStats> {
-    let (replay, resolved) = open(crate::library::storage(), &scanners.roms, &patches_path, &path)?;
+    let (replay, resolved) = open(crate::library::storage(), &scanners.roms, &path)?;
     let stats = tango_session::replay::analyze(resolved.games, resolved.roms, &replay, on_progress, cancel)?;
     write_match_stats(&stats_path(&cache_path, &replays_path, &path), &stats)?;
     Ok(stats)

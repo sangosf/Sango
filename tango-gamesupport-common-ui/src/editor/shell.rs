@@ -72,14 +72,12 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
         let model = crate::model::from_prepared(prepared);
         let game = model.game;
         let save_path = model.save_path.clone();
-        let patch = model.patch.clone();
         let open = crate::editor::loaded::from_model(model, &self.0);
         LoadedSave {
             editor: self,
             game,
             chips: crate::editor::loaded::chip_display_table(&open),
             save_path,
-            patch,
             state: Box::new(State::new()),
             payload: Box::new(open),
         }

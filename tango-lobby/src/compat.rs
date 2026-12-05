@@ -42,11 +42,10 @@ pub enum Verdict {
     /// both sides commit, as a "remote rom not scanned" error at match
     /// spawn. Unlike a patch, a ROM isn't something we can go get.
     MissingRom,
-    /// Everything agrees, but a patch package isn't installed here yet.
-    /// Fixable: the app downloads it and the verdict clears itself.
+    /// A Sango package the opponent uses isn't here yet. Fixable: the app
+    /// downloads it from the mod list and the verdict clears itself.
     MissingPatch { name: String, version: semver::Version },
-    /// Games + patches resolve but to different tags. Cross-version play
-    /// not allowed.
+    /// Different game families (or a Tango patch on one side).
     DifferentVersions,
     /// The same game, but the peer's build simulates it the way an
     /// older one of ours did — its engine support for this game
@@ -76,6 +75,11 @@ pub fn check(local: &protocol::Settings, remote: &protocol::Settings, facts: Fac
     if !facts.matching_tags {
         return Verdict::DifferentVersions;
     }
+    // A package of theirs we don't have yet is fetched first: whether
+    // the stacks then match is only known once it's here.
+    if let Some((name, version)) = facts.missing_package.clone() {
+        return Verdict::MissingPatch { name, version };
+    }
     if !facts.matching_mods {
         return Verdict::DifferentMods;
     }
@@ -89,10 +93,6 @@ pub fn check(local: &protocol::Settings, remote: &protocol::Settings, facts: Fac
         std::cmp::Ordering::Less => return Verdict::SimVersionTooOld,
         std::cmp::Ordering::Greater => return Verdict::SimVersionTooNew,
         std::cmp::Ordering::Equal => {}
-    }
-
-    if let Some((name, version)) = facts.missing_patch {
-        return Verdict::MissingPatch { name, version };
     }
 
     if local.match_type != remote.match_type {
@@ -135,7 +135,7 @@ mod tests {
             remote_rom_available: true,
             matching_tags: true,
             matching_mods: true,
-            missing_patch: None,
+            missing_package: None,
         }
     }
     #[test]
@@ -172,7 +172,7 @@ mod tests {
                 &remote,
                 Facts {
                     matching_tags: false,
-                    missing_patch: missing.clone(),
+                    missing_package: missing.clone(),
                     ..facts()
                 }
             ),
@@ -183,7 +183,7 @@ mod tests {
                 &local,
                 &remote,
                 Facts {
-                    missing_patch: missing,
+                    missing_package: missing,
                     ..facts()
                 }
             ),

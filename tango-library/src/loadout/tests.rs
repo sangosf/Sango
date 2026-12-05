@@ -76,35 +76,13 @@ fn scanned_save(path: &str) -> crate::save::ScannedSave {
     }
 }
 
-/// A catalog owning both test variants, with `saves` scanned and one
-/// installed patch "p" 1.0.0 that supports `patch_games`.
-fn catalog(saves: &[(rom::GameRef, &str)], patch_games: &[rom::GameRef]) -> Catalog {
+/// A catalog owning both test variants, with `saves` scanned.
+fn catalog(saves: &[(rom::GameRef, &str)]) -> Catalog {
     let catalog = Catalog::new();
     catalog
         .roms
         .rescan(|| Some(rom::Library::with_games([(&GAME, b"rom".to_vec()), (&OTHER_VARIANT, b"rom".to_vec())])));
     rescan_saves(&catalog, saves);
-    let version = patch::Version {
-        path: "/patches/p.tangopatch".into(),
-        netplay: tango_patch::Compatibility::Isolated,
-        rom_overrides: Default::default(),
-        supported_games: patch_games.iter().copied().collect(),
-        save_templates: Default::default(),
-        readme: None,
-    };
-    let installed = patch::Patch {
-        title: "P".into(),
-        authors: vec![],
-        license: None,
-        source: None,
-        versions: [(semver::Version::new(1, 0, 0), std::sync::Arc::new(version))].into(),
-    };
-    catalog.patches.rescan(|| {
-        Some(patch::Catalog {
-            installed: [("p".to_owned(), std::sync::Arc::new(installed))].into(),
-            index: Default::default(),
-        })
-    });
     catalog
 }
 
@@ -116,105 +94,18 @@ fn rescan_saves(catalog: &Catalog, saves: &[(rom::GameRef, &str)]) {
     catalog.saves.rescan(|| Some(by_game));
 }
 
-fn p() -> Option<(&'static str, semver::Version)> {
-    Some(("p", semver::Version::new(1, 0, 0)))
-}
-
-fn overlay(selection: &Selection) -> Option<(&str, semver::Version)> {
-    selection.patch().map(|(name, version)| (name, version.clone()))
-}
-
-#[test]
-fn the_patch_overlay_follows_the_save() {
-    let catalog = catalog(
-        &[
-            (&GAME, "/saves/a.sav"),
-            (&GAME, "/saves/b.sav"),
-            (&OTHER_VARIANT, "/saves/c.sav"),
-        ],
-        &[&GAME],
-    );
-    let mut config = Config::with_data_path("/".into());
-    let mut selection = Selection::default();
-
-    selection.pick_save(&GAME, "/saves/a.sav".into(), &catalog, &config);
-    assert_eq!(selection.family(), Some("test"));
-    assert_eq!(overlay(&selection), None);
-    selection.pick_patch(Some("p".into()), &catalog, &config);
-    assert_eq!(overlay(&selection), p());
-    assert_eq!(selection.save(), Some(Path::new("/saves/a.sav")));
-    selection.persist(&mut config);
-    assert_eq!(config.last_save_per_family["test"], "saves/a.sav");
-    assert_eq!(
-        config.last_patch_per_save["saves/a.sav"],
-        Some(("p".to_owned(), semver::Version::new(1, 0, 0)))
-    );
-
-    // A save with no memory inherits a patch that can run it...
-    selection.pick_save(&GAME, "/saves/b.sav".into(), &catalog, &config);
-    assert_eq!(overlay(&selection), p());
-    // ...and remembers being explicitly unpatched.
-    selection.pick_patch(None, &catalog, &config);
-    selection.persist(&mut config);
-    selection.pick_save(&GAME, "/saves/a.sav".into(), &catalog, &config);
-    assert_eq!(overlay(&selection), p());
-    selection.pick_save(&GAME, "/saves/b.sav".into(), &catalog, &config);
-    assert_eq!(overlay(&selection), None);
-
-    // A variant the patch can't run drops it.
-    selection.pick_save(&GAME, "/saves/a.sav".into(), &catalog, &config);
-    selection.pick_save(&OTHER_VARIANT, "/saves/c.sav".into(), &catalog, &config);
-    assert_eq!(overlay(&selection), None);
-    assert_eq!(selection.game(), Some(&OTHER_VARIANT as rom::GameRef));
-}
-
-#[test]
-fn an_explicitly_picked_patch_wins_over_the_save() {
-    let catalog = catalog(&[(&GAME, "/saves/a.sav"), (&OTHER_VARIANT, "/saves/c.sav")], &[&GAME]);
-    let config = Config::with_data_path("/".into());
-    let mut selection = Selection::default();
-    selection.pick_save(&OTHER_VARIANT, "/saves/c.sav".into(), &catalog, &config);
-
-    selection.pick_patch(Some("p".into()), &catalog, &config);
-    assert_eq!(overlay(&selection), p());
-    assert_eq!(selection.game(), None);
-    assert_eq!(selection.save(), None);
-    assert_eq!(selection.family(), Some("test"));
-    assert!(selection.patch_ready(&catalog));
-    assert!(selection.patch_supports(&catalog, &GAME));
-    assert!(!selection.patch_supports(&catalog, &OTHER_VARIANT));
-
-    // A created save adopts the patch it was created under, and one the
-    // patch can't run drops it.
-    selection.adopt_created_save(&GAME, "/saves/new.sav".into(), &catalog);
-    assert_eq!(overlay(&selection), p());
-    selection.adopt_created_save(&OTHER_VARIANT, "/saves/new2.sav".into(), &catalog);
-    assert_eq!(overlay(&selection), None);
-    assert_eq!(selection.save(), Some(Path::new("/saves/new2.sav")));
-}
-
 #[test]
 fn reconcile_drops_what_a_rescan_retired() {
-    let catalog = catalog(&[(&GAME, "/saves/a.sav"), (&GAME, "/saves/b.sav")], &[&GAME]);
+    let catalog = catalog(&[(&GAME, "/saves/a.sav"), (&GAME, "/saves/b.sav")]);
     let mut config = Config::with_data_path("/".into());
     let mut selection = Selection::default();
-    selection.pick_save(&GAME, "/saves/b.sav".into(), &catalog, &config);
-    selection.pick_patch(Some("p".into()), &catalog, &config);
+    selection.pick_save(&GAME, "/saves/b.sav".into(), &config);
     selection.persist(&mut config);
-    selection.pick_save(&GAME, "/saves/a.sav".into(), &catalog, &config);
-    selection.pick_patch(None, &catalog, &config);
+    selection.pick_save(&GAME, "/saves/a.sav".into(), &config);
 
-    // The picked save is gone: fall back to the remembered one, with
-    // its patch memory.
+    // The picked save is gone: fall back to the remembered one.
     rescan_saves(&catalog, &[(&GAME, "/saves/b.sav")]);
     selection.reconcile(&catalog, &config);
-    assert_eq!(selection.save(), Some(Path::new("/saves/b.sav")));
-    assert_eq!(overlay(&selection), p());
-
-    // An uninstalled patch is dropped.
-    catalog.patches.rescan(|| Some(patch::Catalog::default()));
-    selection.reconcile(&catalog, &config);
-    assert_eq!(overlay(&selection), None);
     assert_eq!(selection.save(), Some(Path::new("/saves/b.sav")));
 
     // A game whose ROM is gone clears everything.
@@ -243,7 +134,7 @@ fn a_persisted_selection_restores_once_scanned() {
     );
     let mut config = Config::with_data_path("/".into());
     let mut selection = Selection::default();
-    selection.pick_save(black_ace, "/saves/f.sav".into(), &catalog, &config);
+    selection.pick_save(black_ace, "/saves/f.sav".into(), &config);
     selection.persist(&mut config);
 
     // Before the first scan only the family comes back.
@@ -287,9 +178,9 @@ fn a_persisted_selection_restores_once_scanned() {
             (red_joker, "/saves/g.sav"),
         ],
     );
-    picked.pick_save(red_joker, "/saves/g.sav".into(), &catalog, &config);
+    picked.pick_save(red_joker, "/saves/g.sav".into(), &config);
     picked.persist(&mut config);
-    picked.pick_save(black_ace, "/saves/f.sav".into(), &catalog, &config);
+    picked.pick_save(black_ace, "/saves/f.sav".into(), &config);
     picked.persist(&mut config);
     picked.pick_game(red_joker, &catalog, &config);
     assert_eq!(picked.save(), Some(Path::new("/saves/g.sav")));
@@ -342,7 +233,7 @@ fn region_switch_keeps_sf3_save_and_edition() {
         let edition_memory = config.data_relative_string(&other[i]).unwrap();
         config.save_file_per_save.insert(rel.clone(), 1);
         let mut selection = Selection::default();
-        selection.pick_save(game::find_by_family_and_variant("sf3", edition).unwrap(), path.clone(), &catalog, &config);
+        selection.pick_save(game::find_by_family_and_variant("sf3", edition).unwrap(), path.clone(), &config);
         for family in ["rnr3", "sf3"] {
             config.last_save_per_family.insert(family.into(), family_memory.clone());
             config.last_save_per_version.insert(Config::version_key(family, edition), edition_memory.clone());
@@ -360,7 +251,7 @@ fn region_switch_keeps_sf3_save_and_edition() {
                 assert!(!selection.keeps_editor_session(opposite, path));
             }
             let expected_code = releases.iter().find(|r| (r.0, r.1) == (family, edition)).unwrap().2;
-            let loaded_rom = rom::load(&files, &catalog.roms, &config.patches_path(), game, None, &[]).unwrap();
+            let loaded_rom = rom::load(&catalog.roms, game, &[]).unwrap();
             assert_eq!(loaded_rom.as_slice(), expected_code);
             selection.persist(&mut config);
             let picked_file = usize::from(config.save_file_per_save[&rel]);
@@ -382,7 +273,7 @@ fn region_switch_with_missing_counterpart_uses_the_installed_rom() {
     rescan_saves(&catalog, &[(us_red, "/saves/red.sav"), (jp_black, "/saves/black.sav")]);
     let config = Config::with_data_path("/".into());
     let mut selection = Selection::default();
-    selection.pick_save(us_red, "/saves/red.sav".into(), &catalog, &config);
+    selection.pick_save(us_red, "/saves/red.sav".into(), &config);
 
     selection.pick_family("rnr3", &catalog, &config);
     assert_eq!(selection.save(), Some(Path::new("/saves/black.sav")));
@@ -397,12 +288,9 @@ fn committed_snapshot_takes_precedence_and_validation_is_headless() {
     files.write(&path, &[1, 1]).unwrap();
     let roms = rom::Scanner::new();
     roms.rescan(|| Some(rom::Library::with_games([(&GAME, b"rom".to_vec())])));
-    let catalog = patch::Scanner::new();
     let resolver = Resolver {
         storage: &files,
         roms: &roms,
-        patches: &catalog,
-        patches_path: PathBuf::from("/patches"),
     };
     let selection = Selection {
         game: Some(&GAME),
@@ -425,15 +313,12 @@ fn committed_snapshot_takes_precedence_and_validation_is_headless() {
     assert_eq!(disk.sram, [1, 1]);
 }
 #[test]
-fn broken_selection_fails_before_launch_and_missing_patch_never_falls_back() {
+fn broken_selection_fails_before_launch_and_missing_mods_never_fall_back() {
     let files = Memory::default();
     let roms = rom::Scanner::new();
-    let catalog = patch::Scanner::new();
     let resolver = Resolver {
         storage: &files,
         roms: &roms,
-        patches: &catalog,
-        patches_path: PathBuf::from("/patches"),
     };
     assert!(matches!(
         resolver.resolve(&Selection::default(), Some(&[1, 1])),
@@ -449,24 +334,16 @@ fn broken_selection_fails_before_launch_and_missing_patch_never_falls_back() {
         Err(Error::Rom(rom::LoadError::MissingRom { .. }))
     ));
     roms.rescan(|| Some(rom::Library::with_games([(&GAME, b"rom".to_vec())])));
-    selection.patch = Some("missing".into());
-    selection.patch_version = Some(semver::Version::new(1, 0, 0));
+    selection.mods = vec![("missing".into(), semver::Version::new(1, 0, 0))];
     assert!(matches!(
         resolver.resolve(&selection, Some(&[1, 1])),
-        Err(Error::Rom(rom::LoadError::Patch { .. }))
+        Err(Error::Rom(rom::LoadError::Mods(_)))
     ));
     assert_eq!(roms.read()[&GAME], b"rom");
 
-    // The save editor's preview recovers from the same missing patch.
+    // The save editor's preview recovers from the same missing package.
     let preview = resolver
-        .preview(
-            &GAME,
-            PathBuf::new(),
-            GAME.parse_save(&[1, 1]).unwrap(),
-            selection.patch(),
-            &[],
-        )
+        .preview(&GAME, PathBuf::new(), GAME.parse_save(&[1, 1]).unwrap(), selection.mods())
         .unwrap();
-    assert!(preview.patch.is_none());
     assert_eq!(preview.save.to_sram_dump(), [1, 1]);
 }

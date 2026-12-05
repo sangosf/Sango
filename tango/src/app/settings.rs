@@ -69,22 +69,14 @@ impl App {
                 for dir in [
                     self.config.roms_path(),
                     self.config.saves_path(),
-                    self.config.patches_path(),
                     self.config.replays_path(),
                     self.config.logs_path(),
                 ] {
                     let _ = std::fs::create_dir_all(&dir);
                 }
-                // Re-point the patch autoupdater at the new patches folder
-                // (it captured the old path at construction), and re-scan
-                // off the UI thread so the new folder's contents show up.
-                // The self-updater cache and log file follow the new path
-                // on next launch.
-                self.patch_autoupdater = crate::library::autoupdate::Autoupdater::new(
-                    self.config.patches_path(),
-                    self.config.patch_repo.clone(),
-                    self.scanners.patches.clone(),
-                );
+                // Re-scan off the UI thread so the new folder's contents
+                // show up. The self-updater cache and log file follow the
+                // new path on next launch.
                 self.persist_config();
                 return self.rescan_off_thread(RescanFollowup::DataFolder);
             }

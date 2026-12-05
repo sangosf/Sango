@@ -142,46 +142,19 @@ pub fn verify_sf3_sources(storage: &dyn Storage, sources: &[Option<PathBuf>; SF3
 pub enum LoadError {
     #[error("ROM for {family} v{variant} is not in the library")]
     MissingRom { family: &'static str, variant: u8 },
-    #[error("apply {name} {version}: {source}")]
-    Patch {
-        name: String,
-        version: semver::Version,
-        #[source]
-        source: crate::patch::Error,
-    },
     #[error(transparent)]
     Mods(#[from] crate::mods::Error),
 }
 
-/// Load the scanned ROM with the exact requested patch, then the Sango
-/// Mod and Patches in `mods`. The scanner keeps the clean image; every
-/// session and replay consumer gets its own bytes. Release the scanner
-/// lock before reading or applying a patch.
-pub fn load(
-    storage: &dyn Storage,
-    roms: &Scanner,
-    patches_path: &std::path::Path,
-    game: GameRef,
-    patch: Option<(&str, &semver::Version)>,
-    mods: &[crate::mods::ModKey],
-) -> Result<Vec<u8>, LoadError> {
+/// Load the scanned ROM with the Sango Mod and Patches in `mods`. The
+/// scanner keeps the clean image; every session and replay consumer gets
+/// its own bytes.
+pub fn load(roms: &Scanner, game: GameRef, mods: &[crate::mods::ModKey]) -> Result<Vec<u8>, LoadError> {
     let raw = roms.read().get(&game).cloned().ok_or(LoadError::MissingRom {
         family: game.family.id,
         variant: game.variant,
     })?;
-    let patched = match patch {
-        None => raw,
-        Some((name, version)) => {
-            crate::patch::apply_patch(storage, &raw, game, patches_path, name, version).map_err(|source| {
-                LoadError::Patch {
-                    name: name.to_owned(),
-                    version: version.clone(),
-                    source,
-                }
-            })?
-        }
-    };
-    Ok(crate::mods::apply(roms, game, patched, mods)?)
+    Ok(crate::mods::apply(roms, game, raw, mods)?)
 }
 
 /// Everything [`scan_roms`] reads: the configured roms dir. Feeds the

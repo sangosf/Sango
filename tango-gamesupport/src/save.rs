@@ -1,21 +1,11 @@
 //! Headless save preparation and validation contracts.
 
-/// A patch applied on top of a ROM, as the save UI needs to know it:
-/// its identity plus the exact ROM's object from `[rom_overrides]`
-/// (charset, display-name, and chip-legality overrides).
-#[derive(Clone)]
-pub struct AppliedPatch {
-    pub name: String,
-    pub version: semver::Version,
-    pub rom_overrides: tango_patch::Overrides,
-}
-
-/// A parsed save plus the effective assets derived from its ROM and patch,
+/// A parsed save plus the effective assets derived from its ROM (with its
+/// Mod and Patches),
 /// prepared before either validation or presentation is involved.
 pub struct PreparedSave {
     pub game: crate::GameRef,
     pub save_path: std::path::PathBuf,
-    pub patch: Option<AppliedPatch>,
     pub save: crate::BoxedSave,
     pub assets: crate::BoxedAssets,
 }

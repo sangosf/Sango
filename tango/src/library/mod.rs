@@ -3,7 +3,7 @@
 //! The library itself lives in the [`tango_library`] crate. Its core
 //! operations are independent of UI and reach storage and the network only
 //! through its `Storage` / `Http` traits — so a browser build can reuse
-//! the registry, the scanners, and the patch catalog over IndexedDB and
+//! the registry, the scanners, and the mods catalog over IndexedDB and
 //! `fetch`. This module re-exports that surface (so `crate::library::*`
 //! keeps resolving), binds the native implementations of the two seams,
 //! and adds the parts that are genuinely host-side:
@@ -11,12 +11,9 @@
 //! * [`replays`]: the crate's replay index, plus the re-simulation that
 //!   produces match stats — that one needs an emulator core and the
 //!   analysis engine, so it stays out of the library.
-//! * [`autoupdate`]: the background index refresher, which owns a tokio
-//!   task and so belongs to whoever owns the runtime.
 
-pub mod autoupdate;
 pub mod replays;
-pub use tango_library::{game, mod_maker, mods, patch, rom, save, Catalog};
+pub use tango_library::{download, game, mod_maker, mods, rom, save, Catalog};
 
 use tango_library::http::Http;
 use tango_library::storage::Storage;

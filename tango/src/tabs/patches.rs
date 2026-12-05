@@ -1,11 +1,10 @@
 //! The Patches tab: Sango's Mods and Patches, from the built-ins, the
 //! mod list and any loose `.sangomod` (see [`crate::library::mods`]).
-//! Tango's patch repo isn't shown: it has nothing for Star Force 3.
 
 use crate::i18n::t;
 use crate::library::game;
 use crate::library::mods::{self, Kind, Netplay, Package};
-use crate::library::patch::VersionKey;
+use crate::library::download::VersionKey;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_TITLE};
 use crate::ui::widgets;
 use iced::widget::space::horizontal as horizontal_space;
@@ -29,9 +28,9 @@ pub enum Message {
     ReadmeLinkClicked(iced::widget::markdown::Uri),
     /// Read the mod list again (fetching it first when it's a URL).
     Refresh,
-    /// Tango patch downloads still report here (the Play tab can start
-    /// one for a lobby peer or a replay); the tab has nothing to show
-    /// for them.
+    /// Package downloads report here (the Play tab starts one for a
+    /// lobby opponent, the Replays tab for a replay); the tab has
+    /// nothing to show for them, but a finished one is rescanned in.
     InstallProgress(VersionKey, u64, u64),
     InstallFinished(VersionKey, Result<(), String>),
     InstallCancelled(VersionKey),
@@ -464,7 +463,7 @@ impl PatchesState {
         }
         details = details.push(detail_row(t!(lang, "patches-details-kind"), kind_label(lang, m.kind)));
         if !m.authors.is_empty() {
-            let authors = crate::library::patch::display_authors(&m.authors);
+            let authors = crate::library::mods::display_authors(&m.authors);
             details = details.push(detail_row(t!(lang, "patches-details-authors"), authors.join(", ")));
         }
         if let Some(source) = &m.source {

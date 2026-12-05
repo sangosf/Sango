@@ -156,9 +156,9 @@ fn selected_picker_open(
     }
 }
 
-/// The patch slot's button on the Play tab.
+/// The Patches Selection button on the Play tab.
 pub fn button_in_strip<'a>(loadout: &Selection, lang: &LanguageIdentifier, open: bool) -> Element<'a, Message> {
-    let count = loadout.mods().iter().filter(|k| is_patch(k)).count() + loadout.patch_name().iter().count();
+    let count = loadout.mods().iter().filter(|k| is_patch(k)).count();
     let mut label = t!(lang, "play-patches-selection");
     if count > 0 {
         label = format!("{label} ({count})");
@@ -254,27 +254,6 @@ pub fn view<'a>(loadout: &'a Selection, lang: &'a LanguageIdentifier, error: Opt
             .into(),
         );
     }
-    if let Some(name) = loadout.patch_name() {
-        // A Tango patch from an old config: listed so it can go.
-        let idx = rows.len();
-        rows.push(
-            container(
-                row![
-                    text(name.to_owned()).size(TEXT_BODY).width(Fill),
-                    button(Icon::X.widget().size(TEXT_BODY))
-                        .padding([3, 8])
-                        .style(widgets::neutral)
-                        .on_press(Message::PatchSelected(String::new())),
-                ]
-                .align_y(Alignment::Center)
-                .padding(ROW_INNER_PADDING),
-            )
-            .width(Fill)
-            .style(zebra_row(idx))
-            .into(),
-        );
-    }
-
     let selected_body: Element<'a, Message> = if rows.is_empty() {
         container(
             text(t!(lang, "patches-selection-none-selected"))

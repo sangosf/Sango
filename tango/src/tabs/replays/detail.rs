@@ -1,31 +1,32 @@
 //! The selected replay's detail panel: matchup and build selector, HP
-//! chart, patch download line, and actions.
+//! chart, package download line, and actions.
 
 use super::*;
 // Explicit: macros reached only through the glob above are ambiguous.
 use sweeten::widget::{column, row};
 
-/// The replay's own patch download, when it has one in flight or
-/// failed: the same row the patches tab, play strip and lobby use.
-/// Absent the rest of the time, so the detail carries no empty slot.
-fn patch_download_line<'a>(
+/// The download of a Mod or Patch the replay needs, when it has one in
+/// flight or failed: the same row the lobby uses. Absent the rest of the
+/// time, so the detail carries no empty slot.
+fn package_download_line<'a>(
     lang: &'a LanguageIdentifier,
     r: &replays::ScannedReplay,
-    scanners: &'a Catalog,
-    downloads: &'a crate::library::patch::Downloads,
+    downloads: &'a crate::library::download::Downloads,
 ) -> Option<Element<'a, Message>> {
-    // Same pick App makes when Watch fires: the first side's patch we
-    // don't have. Both sides matter -- playback runs both games.
-    let patches = scanners.patches.read();
+    // Same pick App makes when Watch fires: the first package either
+    // side used that isn't here. Both sides matter -- playback runs
+    // both games.
     let key = [r.metadata.side(0), r.metadata.side(1)]
         .into_iter()
         .flatten()
-        .filter_map(|s| s.game_info.as_ref()?.patch.as_ref())
-        .find_map(|p| {
-            let version = semver::Version::parse(&p.version).ok()?;
-            (!patches.is_installed(&p.name, &version)).then_some((p.name.clone(), version))
-        });
-    let key = key?;
+        .filter_map(|s| s.game_info.as_ref())
+        .flat_map(|info| info.mods.iter())
+        .find_map(|m| {
+            let version = semver::Version::parse(&m.version).ok()?;
+            crate::library::mods::find(&m.name, &version)
+                .is_none()
+                .then(|| (m.name.clone(), version))
+        })?;
     match downloads.get(&key) {
         Some(download) if download.is_running() => {
             let caption = match download.percent() {
@@ -37,10 +38,10 @@ fn patch_download_line<'a>(
                 download.fraction(),
                 false,
                 None,
-                Some((t!(lang, "patches-cancel"), Message::CancelPatchDownload(key))),
+                Some((t!(lang, "patches-cancel"), Message::CancelDownload(key))),
             ))
         }
-        Some(crate::library::patch::Download::Failed) => Some(widgets::download_row(
+        Some(crate::library::download::Download::Failed) => Some(widgets::download_row(
             t!(lang, "replays-patch-download-failed"),
             None,
             true,
@@ -116,7 +117,7 @@ pub(super) fn replay_detail<'a>(
     scanners: &'a Catalog,
     netplay_active: bool,
     streamer_mode: bool,
-    downloads: &'a crate::library::patch::Downloads,
+    downloads: &'a crate::library::download::Downloads,
     // The replay list, handed in while the build view is widened: the
     // detail then lays it out beside its upper panes, and the save view
     // runs under both at the full width.
@@ -274,13 +275,13 @@ pub(super) fn replay_detail<'a>(
             // Top-align so the action buttons stay anchored when
             // a long title wraps to a second line.
             .align_y(Alignment::Start),
-            // Watch on a replay whose patch we lack starts a download;
+            // Watch on a replay with a package we lack starts a download;
             // without this the click looked like it did nothing at all
             // until playback appeared, and a failure looked like
             // nothing happening forever. Only present while there is
             // one -- no reserved gap the rest of the time.
             Element::from(
-                patch_download_line(lang, r, scanners, downloads)
+                package_download_line(lang, r, downloads)
                     .unwrap_or_else(|| iced::widget::space::vertical().height(Length::Fixed(0.0)).into())
             ),
             // Metadata rows: file path, timestamp, match type,

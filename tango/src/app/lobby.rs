@@ -82,7 +82,7 @@ impl App {
     /// meaningful while netplay is in Lobby phase; outside that this
     /// returns `Task::none()`. Pushes our current Settings (deduped),
     /// unreadies us if the verdict is no longer Compatible, and fetches a
-    /// patch the lobby needs but doesn't have. Called after every
+    /// package the opponent uses that isn't here, from the mod list. Called after every
     /// netplay report and every Play-tab dispatch.
     pub(super) fn resend_settings_if_lobby(&mut self) -> iced::Task<Message> {
         if !matches!(self.netplay.phase, netplay::Phase::Lobby { .. }) {
@@ -102,7 +102,7 @@ impl App {
             return iced::Task::none();
         };
         log::info!("lobby needs {} {}, fetching", key.0, key.1);
-        self.install_patch(key)
+        self.install_package(key)
     }
 
     pub(super) fn update_netplay(&mut self, delivery: netplay::Delivery) -> iced::Task<Message> {

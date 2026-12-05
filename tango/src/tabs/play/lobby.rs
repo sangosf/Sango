@@ -74,9 +74,9 @@ pub(super) struct Lobby<'a> {
     /// Settings → Netplay's SF3 input delay removal
     /// (`config.sf3_direct_input`).
     pub(super) sf3_direct_input: bool,
-    /// In-flight patch downloads, so a `MissingPatch` verdict can say
+    /// In-flight package downloads, so a `MissingPatch` verdict can say
     /// how the fetch it triggered is actually going.
-    pub(super) downloads: &'a crate::library::patch::Downloads,
+    pub(super) downloads: &'a crate::library::download::Downloads,
 }
 
 impl<'a> Lobby<'a> {
@@ -386,14 +386,14 @@ impl<'a> Lobby<'a> {
                         };
                         widgets::download_row(caption, download.fraction(), false, None, None)
                     }
-                    Some(crate::library::patch::Download::Failed) => widgets::download_row(
+                    Some(crate::library::download::Download::Failed) => widgets::download_row(
                         t!(lang, "lobby-compat-patch-failed"),
                         None,
                         true,
                         Some((
                             t!(lang, "patches-retry"),
-                            // Same handler the play strip's retry uses.
-                            Message::Loadout(super::loadout_strip::Message::RetryPatchDownload(key)),
+                            // Same handler a replay's retry uses.
+                            Message::Loadout(super::loadout_strip::Message::RetryDownload(key)),
                         )),
                         None,
                     ),

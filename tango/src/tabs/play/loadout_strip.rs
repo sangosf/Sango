@@ -1,20 +1,18 @@
-//! The loadout strip: the family, save, patch, and version pickers
-//! over the App-level [`Selection`], and the messages they emit.
+//! The loadout strip: the family, save, version, Mod and Patches
+//! pickers over the App-level [`Selection`], and the messages they emit.
 //!
 //! The selection policy — what each pick does to the rest of the
 //! selection, and what's remembered per family and per save — is
 //! [`tango_library::loadout::Selection`]'s, shared with the browser
-//! host. What's here is only the iced side: option lists, pickers, and
-//! the download strip that stands in for them.
+//! host. What's here is only the iced side: option lists and pickers.
 
 use crate::config;
 use crate::i18n::t;
 use crate::library::Catalog;
 use crate::library::mods::{self, Kind, ModKey};
 use crate::library::{game, rom};
-use crate::ui::style::TEXT_CAPTION;
 use crate::ui::widgets;
-use iced::widget::{container, row, text};
+use iced::widget::{container, row};
 use iced::{Alignment, Element, Length};
 use tango_library::loadout::Selection;
 use unic_langid::LanguageIdentifier;
@@ -27,18 +25,14 @@ pub enum Message {
     SaveSelected(SaveOption),
     /// A file of a multi-file dump (Star Force 3's DATA01 / DATA02).
     DataFileSelected(DataFileOption),
-    /// Real patch name; empty string is the "no patch" sentinel.
-    PatchSelected(String),
-    /// Start a failed patch download again / stop one in flight. Act on
-    /// the fetch, not on the selection.
-    RetryPatchDownload(crate::library::patch::VersionKey),
-    CancelPatchDownload(crate::library::patch::VersionKey),
+    /// Start a failed package download again (the lobby's, for an
+    /// opponent's package). Acts on the fetch, not on the selection.
+    RetryDownload(crate::library::download::VersionKey),
     /// The whole new Sango Mod and Patches stack, from the Mod and Mod
     /// version pickers. The App checks it can be built before taking it.
     ModsChanged(Vec<crate::library::mods::ModKey>),
-    /// A Sango Patch (or one of its versions) picked in the patch
-    /// picker: the new stack, as with `ModsChanged`, and the Tango patch
-    /// goes, since the picker holds one patch.
+    /// A Sango Patch (or one of its versions) picked in the Patches
+    /// Selection screen: the new stack, as with `ModsChanged`.
     SangoPatchPicked(Vec<crate::library::mods::ModKey>),
     /// Open or close the Patches Selection screen.
     PatchesScreenToggled,
@@ -51,17 +45,15 @@ pub enum Message {
 /// that needs App-level collaborators comes back as an `Effect`.
 #[derive(Debug, Clone, Copy)]
 pub enum Effect {
-    /// Selection (family / game / save / patch / version) changed.
+    /// Selection (family / game / save / version / Mod and Patches) changed.
     /// App should rebuild its `LoadedSave` cache, persist config, and
     /// resend lobby settings if one is live.
     SelectionChanged,
     /// The selected save's file was picked: remember it for the save
     /// and rebuild the `LoadedSave`.
     DataFileSelected(u8),
-    /// Start a failed patch download again.
+    /// Start a failed package download again.
     RetryDownload,
-    /// Stop the download the play strip is reporting on.
-    CancelDownload,
     /// Open or close the Patches Selection screen.
     TogglePatchesScreen,
 }
@@ -71,24 +63,13 @@ pub fn update(selection: &mut Selection, msg: Message, scanners: &Catalog, confi
     match msg {
         Message::FamilySelected(f) => selection.pick_family(f.family, scanners, config),
         Message::VersionSelected(game) => selection.pick_game(game, scanners, config),
-        Message::SaveSelected(s) => selection.pick_save(s.game, s.path, scanners, config),
-        // Empty string is the "no patch" sentinel. Either way a Sango
-        // Patch picked before goes: the picker holds one patch.
-        Message::PatchSelected(name) => {
-            let stack = without_kind(selection.mods(), Kind::Patch);
-            selection.set_mods(stack);
-            selection.pick_patch((!name.is_empty()).then_some(name), scanners, config)
-        }
-        Message::RetryPatchDownload(_) => return Some(Effect::RetryDownload),
-        Message::CancelPatchDownload(_) => return Some(Effect::CancelDownload),
+        Message::SaveSelected(s) => selection.pick_save(s.game, s.path, config),
+        Message::RetryDownload(_) => return Some(Effect::RetryDownload),
         Message::DataFileSelected(f) => return Some(Effect::DataFileSelected(f.file)),
         Message::ModsChanged(stack) => selection.set_mods(stack),
         Message::PatchesScreenToggled => return Some(Effect::TogglePatchesScreen),
         Message::Nothing => return None,
-        Message::SangoPatchPicked(stack) => {
-            selection.pick_patch(None, scanners, config);
-            selection.set_mods(stack);
-        }
+        Message::SangoPatchPicked(stack) => selection.set_mods(stack),
     }
     Some(Effect::SelectionChanged)
 }
@@ -273,10 +254,7 @@ pub fn family_options(lang: &LanguageIdentifier, scanners: &Catalog) -> Vec<Fami
 
 /// Every save of the selected version (the concrete game), tagged with
 /// that game and whether its ROM is owned (so the row can grey out).
-/// De-duped defensively. The list itself isn't trimmed by the active
-/// patch — `save_picker` instead greys out (disables) saves the active
-/// patch can't run, so the set stays stable while the patch comes and
-/// goes.
+/// De-duped defensively.
 pub fn save_options(
     loadout: &Selection,
     scanners: &Catalog,
@@ -362,7 +340,7 @@ fn mod_options(loadout: &Selection, lang: &LanguageIdentifier) -> (Vec<widgets::
 
 // ---------- Views ----------
 
-/// The selector strip's controls (game, patch, version, save, DATA slot
+/// The selector strip's controls (game, version, Mod, Patches, save, DATA slot
 /// pickers and the buttons beside them): one pixel more top and bottom
 /// padding than elsewhere, so a save's DS banner (32 screen pixels)
 /// sits inside the save picker with room to spare at 125% UI scale.
@@ -372,37 +350,22 @@ pub const STRIP_PICKER_HEIGHT: f32 = crate::ui::style::TEXT_BODY * 1.3 + STRIP_P
 
 const PATCH_SLOT_FLEX_WIDTH: Length = Length::FillPortion(2);
 
+/// Width of a version picker.
+const VERSION_PICKER_WIDTH: f32 = 100.0;
 
-/// The full game row for the Play tab's selector strip: family
-/// picker, patch + version pickers. The patch controls are always
-/// visible. No rescan button — scans re-run on their own (tab
-/// entry, session close).
+
+/// The full game row for the Play tab's selector strip: family and
+/// version pickers, the Mod pickers and the Patches menu. No rescan
+/// button — scans re-run on their own (tab entry, session close).
 pub fn game_row<'a>(
     loadout: &'a Selection,
     lang: &'a LanguageIdentifier,
     scanners: &'a Catalog,
     _config: &'a config::Config,
-    downloads: &'a crate::library::patch::Downloads,
     patches_open: bool,
 ) -> Element<'a, Message> {
-    // Gaps are explicit children rather than row spacing, because a
-    // fetch replaces the patch AND version pickers with one unbroken
-    // download strip -- and a uniform spacing would leave a seam down
-    // the middle of it. Laid out this way the fixed 8 + 8 + version
-    // width comes off the row identically in both states, so the game
-    // picker never moves.
     let gap = || iced::widget::space::horizontal().width(Length::Fixed(8.0));
-    let download = patch_download(loadout, lang, downloads);
-    let downloading = download.is_some();
-    // The game the download belongs to can't be changed out from under
-    // it, so its picker goes inert for the duration -- same footprint,
-    // same name on it, just not something you can open. Cancelling the
-    // fetch hands it back.
-    let game_width = Length::FillPortion(13);
-    let game: Element<'a, Message> = match (&download, family_label(loadout, lang, scanners)) {
-        (Some(_), Some(label)) => widgets::disabled_pick_list(label).width(game_width).into(),
-        _ => family_picker(loadout, lang, scanners).width(game_width).into(),
-    };
+    let game: Element<'a, Message> = family_picker(loadout, lang, scanners).width(Length::FillPortion(13)).into();
     // The game and Mod groups share four fifths of the flexible width.
     // The Mod gets more room for its name beside its fixed-width version.
     let mut rest: Vec<Element<'a, Message>> = vec![
@@ -416,20 +379,16 @@ pub fn game_row<'a>(
         .into(),
         gap().into(),
     ];
-    match download {
-        Some((bar, controls)) => rest.extend([bar, controls]),
-        // The Patches menu takes the patch picker's and its version
-        // picker's room: versions are picked inside it.
-        None => rest.push(
-            row![super::patches_screen::button_in_strip(loadout, lang, patches_open)]
-                .width(PATCH_SLOT_FLEX_WIDTH)
-                .into(),
-        ),
-    }
+    // The Patches menu: versions are picked inside it.
+    rest.push(
+        row![super::patches_screen::button_in_strip(loadout, lang, patches_open)]
+            .width(PATCH_SLOT_FLEX_WIDTH)
+            .into(),
+    );
 
-    // Keep the version beside its game. Both go inert during a download.
+    // Keep the version beside its game.
     let mut game_slot = row![game].spacing(0).align_y(Alignment::Center);
-    if let Some(version) = game_version_picker(loadout, lang, scanners, downloading) {
+    if let Some(version) = game_version_picker(loadout, lang, scanners) {
         game_slot = game_slot.push(gap()).push(version);
     }
     let mut strip = row![game_slot.width(Length::FillPortion(5)), gap()]
@@ -439,118 +398,6 @@ pub fn game_row<'a>(
         strip = strip.push(element);
     }
     strip.into()
-}
-
-/// Width of the version slot. Shared by the picker and the download
-/// strip that replaces it, so a swap can't change the row's shape.
-const VERSION_PICKER_WIDTH: f32 = 100.0;
-
-/// The download strip that replaces the patch and version pickers
-/// while a fetch is in flight or has failed: one continuous run of
-/// bar, percent and a ✕ to call it off, returned as the two adjacent
-/// pieces the row needs to keep its widths (they abut, so it reads as
-/// one). `None` whenever there's nothing to report, which is the
-/// normal case.
-///
-/// The pieces carry exactly the width and height the pickers they
-/// stand in for lay out to, so nothing around them moves.
-fn patch_download<'a>(
-    loadout: &'a Selection,
-    lang: &'a LanguageIdentifier,
-    downloads: &'a crate::library::patch::Downloads,
-) -> Option<(Element<'a, Message>, Element<'a, Message>)> {
-    let key = (loadout.patch_name()?.to_owned(), loadout.patch_version()?.clone());
-    let piece = |content: Element<'a, Message>, width| {
-        Element::from(
-            container(content)
-                .width(width)
-                .height(Length::Fixed(STRIP_PICKER_HEIGHT))
-                .align_y(Alignment::Center),
-        )
-    };
-    // The trailing piece swallows the gap the pickers had between them,
-    // so the strip has no seam.
-    let trailing = Length::Fixed(VERSION_PICKER_WIDTH + 8.0);
-
-    match downloads.get(&key) {
-        Some(download) if download.is_running() => {
-            let caption = match download.percent() {
-                Some(percent) => t!(lang, "play-patch-downloading-progress", percent = percent as i64),
-                None => t!(lang, "play-patch-downloading"),
-            };
-            Some((
-                piece(
-                    iced::widget::progress_bar(0.0..=1.0, download.fraction().unwrap_or(0.0))
-                        .girth(Length::Fixed(4.0))
-                        .length(Length::Fill)
-                        .style(widgets::slim_progress_bar)
-                        .into(),
-                    PATCH_SLOT_FLEX_WIDTH,
-                ),
-                piece(
-                    // Percent and ✕ sit as one group at the row's right
-                    // edge, which puts the slack in a single place
-                    // instead of splitting it either side of the
-                    // readout. Right-aligning also pins the number's
-                    // right edge, so 9% → 100% grows leftwards into
-                    // that slack and moves nothing.
-                    row![
-                        iced::widget::space::horizontal(),
-                        text(caption).size(TEXT_CAPTION).style(widgets::muted_text_style),
-                        // Calling it off puts both pickers straight back.
-                        widgets::icon_button(
-                            lucide_icons::Icon::X,
-                            t!(lang, "patches-cancel"),
-                            Message::CancelPatchDownload(key),
-                            [1.0, 1.0],
-                        ),
-                    ]
-                    .spacing(4)
-                    .align_y(Alignment::Center)
-                    .into(),
-                    trailing,
-                ),
-            ))
-        }
-        Some(crate::library::patch::Download::Failed) => Some((
-            piece(
-                text(t!(lang, "play-patch-download-failed"))
-                    .size(TEXT_CAPTION)
-                    .style(widgets::danger_text_style)
-                    .into(),
-                PATCH_SLOT_FLEX_WIDTH,
-            ),
-            piece(
-                row![
-                    iced::widget::space::horizontal(),
-                    widgets::icon_button(
-                        lucide_icons::Icon::RefreshCw,
-                        t!(lang, "patches-retry"),
-                        Message::RetryPatchDownload(key),
-                        [1.0, 1.0],
-                    ),
-                ]
-                .align_y(Alignment::Center)
-                .into(),
-                trailing,
-            ),
-        )),
-        _ => None,
-    }
-}
-
-/// What the family picker currently reads, for the inert stand-in that
-/// replaces it while a download runs. `None` with nothing selected —
-/// then the picker itself (with its placeholder) is the better thing
-/// to show anyway.
-fn family_label(loadout: &Selection, lang: &LanguageIdentifier, scanners: &Catalog) -> Option<String> {
-    let family = loadout.family()?;
-    Some(
-        family_options(lang, scanners)
-            .into_iter()
-            .find(|opt| opt.family == family)?
-            .to_string(),
-    )
 }
 
 fn family_picker<'a>(
@@ -576,7 +423,6 @@ fn game_version_picker<'a>(
     loadout: &'a Selection,
     lang: &'a LanguageIdentifier,
     scanners: &'a Catalog,
-    inert: bool,
 ) -> Option<Element<'a, Message>> {
     let family = loadout.family()?;
     let games: Vec<rom::GameRef> = game::games_in_family(family).collect();
@@ -599,7 +445,7 @@ fn game_version_picker<'a>(
         .map(|(&g, owned)| widgets::IconLine {
             icon: icon(g),
             label: game::variant_short_name(lang, g),
-            on_select: (owned && !inert).then_some(Message::VersionSelected(g)),
+            on_select: owned.then_some(Message::VersionSelected(g)),
         })
         .collect();
     Some(
@@ -625,11 +471,6 @@ pub fn save_picker<'a>(
     config: &'a config::Config,
 ) -> Element<'a, Message> {
     let options = save_options(loadout, scanners, config);
-    // Grey out saves the active patch can't run (alongside saves whose
-    // ROM isn't owned) so an incompatible save can't be picked under a
-    // patch — switch/clear the patch first. `None` (no patch) disables
-    // nothing on this axis.
-    let patch_supported = loadout.patch_supported_games(scanners);
     // Each save leads with what the game draws for it (Star Force 3: the
     // card with the most copies in its equipped folder), in the file it
     // plays.
@@ -649,11 +490,10 @@ pub fn save_picker<'a>(
     let lines = options
         .into_iter()
         .map(|o| {
-            let pickable = o.available && patch_supported.as_ref().is_none_or(|s| s.contains(&o.game));
             widgets::IconLine {
                 icon: icon(&o),
                 label: o.display.clone(),
-                on_select: pickable.then(|| Message::SaveSelected(o)),
+                on_select: o.available.then(|| Message::SaveSelected(o)),
             }
         })
         .collect();

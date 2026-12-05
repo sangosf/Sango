@@ -250,8 +250,7 @@ pub enum ConfigChange {
     Sf3SoloInput(bool),
     ModList(String),
     /// New root data folder picked. The App points `config.data_path` at it,
-    /// creates the standard subfolders, re-scans, and re-points the patch
-    /// autoupdater.
+    /// creates the standard subfolders and re-scans.
     DataPath(std::path::PathBuf),
     VideoFilter(String),
     FractionalScaling(bool),

@@ -225,6 +225,33 @@ impl App {
         )
     }
 
+    /// The 15-minute look at a URL mod list: the list again (a 304 when
+    /// nothing changed), any package it names that isn't here yet, and
+    /// the mods catalog rebuilt. Only the mods: ROMs, saves and replays
+    /// stay as they are. Skipped while a rescan runs (that fetches the
+    /// list itself) and while a game runs.
+    pub(super) fn refresh_mod_list(&mut self) -> iced::Task<Message> {
+        if self.mod_list_refresh_in_flight || self.is_rescanning() || self.session.is_active() {
+            return iced::Task::none();
+        }
+        self.mod_list_refresh_in_flight = true;
+        let config = self.config.clone();
+        iced::Task::perform(
+            async move {
+                let storage = crate::library::storage();
+                if let Err(e) = crate::library::mods::fetch_remote(crate::library::http(), storage, &config).await {
+                    log::warn!("mod list refresh failed: {e}");
+                    return;
+                }
+                let listing = storage.list(&crate::library::mods::scan_roots(&config)).await;
+                let _ = tokio::task::spawn_blocking(move || crate::library::mods::scan(storage, &config, &listing))
+                    .await
+                    .inspect_err(|e| log::error!("mods scan failed: {e}"));
+            },
+            |()| Message::ModListRefreshed,
+        )
+    }
+
     pub(super) fn finish_auto_scan(&mut self, succeeded: bool, roms: bool) -> iced::Task<Message> {
         self.auto_scan_in_flight = false;
         if !succeeded {
@@ -254,11 +281,10 @@ impl App {
     }
 
     /// Inputs that determine `loaded`, used to skip unchanged rebuilds.
-    fn loaded_key(&self) -> Option<(rom::GameRef, std::path::PathBuf, Option<(String, semver::Version)>)> {
+    fn loaded_key(&self) -> Option<(rom::GameRef, std::path::PathBuf)> {
         let game = self.loadout.game()?;
         let save_path = self.loadout.save()?.to_path_buf();
-        let patch = self.loadout.patch().map(|(n, v)| (n.to_owned(), v.clone()));
-        Some((game, save_path, patch))
+        Some((game, save_path))
     }
 
     /// Whether a picked, dropped, or changed package asks for an editor
@@ -274,8 +300,7 @@ impl App {
         })
     }
 
-    /// Recompute `self.loaded` from the loadout's game + save +
-    /// patch[+version]. Cheap when nothing's changed; expensive when
+    /// Recompute `self.loaded` from the loadout's game + save. Cheap when nothing's changed; expensive when
     /// ROM/assets need a fresh parse (BPS + asset parsing + icon
     /// decode), which is why we don't call it from view().
     pub(super) fn refresh_loaded(&mut self) {
@@ -333,15 +358,14 @@ impl App {
     }
 
     fn refresh_loaded_inner(&mut self) {
-        let Some((game, save_path, patch)) = self.loaded_key() else {
+        let Some((game, save_path)) = self.loaded_key() else {
             self.loaded = None;
             return;
         };
 
         // Reuse existing if all inputs still match.
         if let Some(l) = &self.loaded {
-            let cur_patch = l.patch.as_ref().map(|p| (p.name.clone(), p.version.clone()));
-            if l.game == game && l.save_path == save_path && cur_patch == patch {
+            if l.game == game && l.save_path == save_path {
                 return;
             }
         }
@@ -383,22 +407,15 @@ impl App {
             return;
         }
         log::info!(
-            "loading selection: {:?} {} {}",
+            "loading selection: {:?} {}",
             game.family_and_variant(),
             save_path.display(),
-            patch.as_ref().map(|(n, v)| format!("[{n} v{v}]")).unwrap_or_default(),
         );
         // A disk load starts with the game's default editor state.
         self.loaded = self
             .scanners
-            .resolver(crate::library::storage(), &self.config)
-            .preview(
-                game,
-                save_path,
-                save,
-                patch.as_ref().map(|(name, version)| (name.as_str(), version)),
-                self.loadout.mods(),
-            )
+            .resolver(crate::library::storage())
+            .preview(game, save_path, save, self.loadout.mods())
             .inspect_err(|e| log::warn!("save preview failed: {e}"))
             .ok()
             .map(selection::load);
@@ -411,10 +428,10 @@ impl App {
                 self.library_scan = if succeeded { LibraryScan::Complete } else { LibraryScan::Failed };
                 if followup == RescanFollowup::Boot && succeeded {
                     log::info!(
-                        "initial scan: {} rom(s), {} save game(s), {} patch(es)",
+                        "initial scan: {} rom(s), {} save game(s), {} package(s)",
                         self.scanners.roms.read().len(),
                         self.scanners.saves.read().values().map(|v| v.len()).sum::<usize>(),
-                        self.scanners.patches.read().installed.len(),
+                        crate::library::mods::all().len(),
                     );
                 }
             }
@@ -475,21 +492,7 @@ impl App {
                 iced::Task::none()
             }
         };
-        // One rule for every landing: the selection's patch
-        // should be on disk. At startup that's the restored
-        // selection, which resolves against the repo index and
-        // so can name a version this machine never downloaded;
-        // afterwards it's the play tab re-asserting itself on
-        // entry, since a trip to the patches tab can have
-        // removed the package underneath it. Deliberately not
-        // while the patches tab is up: re-downloading what the
-        // user just removed, as they watch, is not help.
-        if followup == RescanFollowup::Boot || self.tab == Tab::Play {
-            let fetch = self.fetch_selected_patch();
-            iced::Task::batch([task, fetch])
-        } else {
-            task
-        }
+        task
     }
 
     pub(super) fn resume_after_setup(&mut self) -> iced::Task<Message> {

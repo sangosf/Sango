@@ -519,11 +519,11 @@ pub struct Config {
     pub theme: ThemeMode,
     pub accent: AccentColor,
     pub firmware_color: Option<u8>,
-    /// When `true`, the patch autoupdater (`patch::Autoupdater`)
-    /// runs in the background and refreshes the local patch
-    /// directory every 15 minutes. Defaults to true; off
-    /// disables the background loop but leaves the Update button
-    /// in the Patches tab working.
+    /// When `true`, a URL mod list is fetched again every 15 minutes
+    /// (with the packages it names that aren't here yet). Defaults to
+    /// true; off leaves the fetch at startup and on Reload / Rescan.
+    /// The name is from Tango's patch autoupdater, kept so config
+    /// files keep their setting.
     #[serde(default = "default_true")]
     pub enable_patch_autoupdate: bool,
     /// GPU upscale effect applied to the emulator frame while it's
@@ -1088,7 +1088,6 @@ mod tests {
             "spectate_endpoint": "wss://example.invalid/spectate",
             "spectate_noise_ranges": true,
             "spectate_public_shown": 1023,
-            "patch_repo": "https://example.invalid/patches",
             "mod_list": "",
             "enable_patch_autoupdate": false,
             "video_filter": "hq3x",
@@ -1166,10 +1165,6 @@ mod tests {
             "last_family": "sf3",
             "last_save_per_family": { "sf3": "saves/black_ace.sav" },
             "last_save_per_version": { "sf3/0": "saves/red_joker.sav", "sf3/1": "saves/black_ace.sav" },
-            "last_patch_per_save": {
-                "saves/black_ace.sav": ["sf3_pvp", "1.2.3"],
-                "saves/red_joker.sav": null,
-            },
             "last_mods_per_version": { "sf3/1": [["sf3_jp_sound", "1.0.0"]] },
             "save_file_per_save": { "saves/black_ace.sav": 1 },
             "last_match_type_per_family": { "sf3": [1, 0] },
@@ -1261,7 +1256,6 @@ mod tests {
         let config: Config = serde_json::from_str(raw).unwrap();
         assert_eq!(config.nickname.as_deref(), Some("someone"));
         assert!(config.streamer_mode);
-        assert_eq!(config.patch_repo, "https://example.invalid/patches");
         assert_eq!(config.frame_delay, 7);
         assert_eq!(config.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);
         assert!(config.enable_patch_autoupdate);

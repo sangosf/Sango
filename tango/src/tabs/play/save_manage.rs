@@ -700,7 +700,7 @@ impl State {
     /// The "new save" button, leading the row from the picker's left —
     /// creation stands apart from the manage-what's-there actions on
     /// the picker's right. Enabled whenever the selected family has an
-    /// owned-ROM variant that ships (bundled or patch) save templates
+    /// owned-ROM variant that ships save templates
     /// — independent of whether a save is currently selected, so the
     /// first save of an empty family can still be created.
     fn new_save_button<'a>(
@@ -710,12 +710,7 @@ impl State {
         loadout: &'a Selection,
     ) -> Element<'a, Message> {
         let games = creation_games(loadout, scanners);
-        let can_new = {
-            let patches = scanners.patches.read();
-            games
-                .into_iter()
-                .any(|g| !save::templates(g, &patches, loadout.patch()).is_empty())
-        };
+        let can_new = games.into_iter().any(|g| !save::templates(g).is_empty());
         widgets::icon_button_maybe(
             Icon::FilePlus,
             t!(lang, "save-new"),
@@ -819,16 +814,14 @@ fn suggest_save_name(lang: &unic_langid::LanguageIdentifier, game: rom::GameRef,
 }
 
 /// The target for creating a new save: the picked version (it is picked
-/// even before any save of it exists), when its ROM is owned and the
-/// selected patch, if any, supports it — creating a save under an
-/// active patch is a patch-specific flow. Empty otherwise.
+/// even before any save of it exists), when its ROM is owned. Empty
+/// otherwise.
 fn creation_games(loadout: &Selection, scanners: &Catalog) -> Vec<rom::GameRef> {
     let Some(game) = loadout.game() else {
         return Vec::new();
     };
     let owned = scanners.roms.read().contains_key(&game);
-    let supported = loadout.patch_supports(scanners, game);
-    if owned && supported { vec![game] } else { Vec::new() }
+    if owned { vec![game] } else { Vec::new() }
 }
 
 /// One new-save template: its pick and the picture the save picker
@@ -839,17 +832,16 @@ struct TemplateOption {
 }
 
 /// Picker entries for the new-save dialog: the picked version's
-/// templates, patch-provided templates first.
+/// templates.
 fn creation_template_options(
     lang: &unic_langid::LanguageIdentifier,
     loadout: &Selection,
     scanners: &Catalog,
 ) -> Vec<TemplateOption> {
     let games = creation_games(loadout, scanners);
-    let patches = scanners.patches.read();
     let mut out = Vec::new();
     for g in games {
-        for (name, template) in save::templates(g, &patches, loadout.patch()) {
+        for (name, template) in save::templates(g) {
             out.push(TemplateOption {
                 choice: save_template_choice(lang, g, &name),
                 icon: loadout_strip::save_data_icon(template.as_ref()),
@@ -860,9 +852,8 @@ fn creation_template_options(
 }
 
 /// Bare localized template label (e.g. "Heat Guts"), without any
-/// variant prefix. Empty `raw` is the unnamed default-template file that
-/// patches ship as `<rom>_<rev>.sav`; the `.save-megaman` attr usually
-/// carries the right label for it.
+/// variant prefix. Empty `raw` is an unnamed default template; the
+/// `.save-megaman` attr usually carries the right label for it.
 fn template_label(lang: &unic_langid::LanguageIdentifier, family: &str, raw: &str) -> String {
     save::template_label(lang, family, raw).unwrap_or_else(|| {
         if raw.is_empty() {

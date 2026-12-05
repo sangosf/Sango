@@ -1,7 +1,7 @@
 //! Pick and resolve launch inputs independently of UI, devices, and
 //! session scheduling: the selection policy both hosts share, and the
 //! preparation that turns a selection into a bootable ROM and save.
-use crate::{config::Config, game, mods, patch, rom, Catalog};
+use crate::{config::Config, game, mods, rom, Catalog};
 use std::path::{Path, PathBuf};
 use tango_net_protocol::control as protocol;
 
@@ -37,19 +37,13 @@ pub enum Error {
 }
 
 /// What the user is bringing to a session: a game family, the concrete
-/// game and save picked within it, and an optional patch overlay.
+/// game and save picked within it, and the Sango Mod and Patches stack.
 ///
-/// The *identity* of a selection is `(family, game, save)`. The patch is
-/// deliberately not part of it: it's an overlay, selectable per
-/// selection and remembered per save ([`Config::last_patch_per_save`]).
-/// Picking a save restores the patch it was last used with; picking a
-/// patch sticks to the current save. Saves whose patch association is
-/// intrinsic (created from a patch's save template) keep it
-/// automatically; vanilla-compatible saves just remember whatever they
-/// last ran under.
+/// The *identity* of a selection is `(family, game, save)`. The stack is
+/// remembered per version ([`Config::last_mods_per_version`]).
 ///
-/// Fields change only through the methods below, which keep game, save,
-/// and patch consistent with each other and with the catalog.
+/// Fields change only through the methods below, which keep game, save
+/// and stack consistent with each other and with the catalog.
 #[derive(Clone, PartialEq, Default)]
 pub struct Selection {
     /// The family picker's value. The concrete `game` is resolved from
@@ -57,10 +51,6 @@ pub struct Selection {
     family: Option<&'static str>,
     game: Option<rom::GameRef>,
     save: Option<PathBuf>,
-    patch: Option<String>,
-    /// `None` with a patch named when no version of it resolves; such a
-    /// selection is never [`patch_ready`](Self::patch_ready).
-    patch_version: Option<semver::Version>,
     /// The Sango Mod and Patches stack ([`crate::mods`]), normalized.
     /// Remembered per version, not per save.
     mods: Vec<mods::ModKey>,
@@ -77,19 +67,6 @@ impl Selection {
 
     pub fn save(&self) -> Option<&Path> {
         self.save.as_deref()
-    }
-
-    pub fn patch_name(&self) -> Option<&str> {
-        self.patch.as_deref()
-    }
-
-    pub fn patch_version(&self) -> Option<&semver::Version> {
-        self.patch_version.as_ref()
-    }
-
-    /// The patch overlay, when both its name and version are chosen.
-    pub fn patch(&self) -> Option<(&str, &semver::Version)> {
-        self.patch.as_deref().zip(self.patch_version.as_ref())
     }
 
     /// The Sango Mod and Patches stack, sorted by name.
@@ -134,10 +111,9 @@ impl Selection {
         let game = self.game?;
         Some(protocol::GameInfo {
             family_and_variant: (game.family.id.to_owned(), game.variant),
-            patch: self.patch().map(|(name, version)| protocol::PatchInfo {
-                name: name.to_owned(),
-                version: version.clone(),
-            }),
+            // Tango's patch field, kept on the wire: Sango has only Mods
+            // and Patches.
+            patch: None,
             // Local ones too: the peer runs this console with them. Not the
             // ones that leave the ROM alone (only editor rules or display
             // settings): they're nobody else's business.
@@ -166,15 +142,13 @@ impl Selection {
             family: Some(game.family_and_variant().0),
             game: Some(game),
             save: None,
-            patch: info.patch.as_ref().map(|p| p.name.clone()),
-            patch_version: info.patch.as_ref().map(|p| p.version.clone()),
             mods: mods::normalize(info.mods.iter().map(|p| (p.name.clone(), p.version.clone())).collect()),
         })
     }
 
     /// Bring back the selection [`persist`](Self::persist) recorded. The
     /// family needs no scan and is restored whenever none is picked yet;
-    /// the game, its save, and that save's patch overlay each have to
+    /// the game and its save each have to
     /// still be in `catalog` to come back, so a host calls this again
     /// once its first scan lands.
     pub fn restore(&mut self, config: &Config, catalog: &Catalog) {
@@ -207,21 +181,11 @@ impl Selection {
             return;
         }
         self.save = Some(abs);
-        // The patch overlay hangs off the save — restore whatever this
-        // save was last used with, if the patch still exists and
-        // supports the variant.
-        if let Some(Some((name, version))) = config.last_patch_per_save.get(rel) {
-            if catalog.patches.read().supported_games(name, version).contains(&game) {
-                self.patch = Some(name.clone());
-                self.patch_version = Some(version.clone());
-            }
-        }
     }
 
     /// Record the selection in `config` so the next launch restores it.
-    /// The save is remembered per family, and the patch overlay per save
-    /// — so every save carries the patch it was last used with,
-    /// including the patch a template-created save was born under.
+    /// The save is remembered per family and per version, the stack per
+    /// version.
     pub fn persist(&self, config: &mut Config) {
         config.last_family = self.family.map(str::to_owned);
         config.last_game = self
@@ -239,9 +203,7 @@ impl Selection {
                 config.last_save_per_family.insert(family.to_owned(), rel.clone());
                 config
                     .last_save_per_version
-                    .insert(Config::version_key(family, variant), rel.clone());
-                let overlay = self.patch().map(|(name, version)| (name.to_owned(), version.clone()));
-                config.last_patch_per_save.insert(rel, overlay);
+                    .insert(Config::version_key(family, variant), rel);
             }
         }
     }
@@ -277,11 +239,7 @@ impl Selection {
                 .find(|g| roms.contains_key(g));
             self.save = None;
         }
-        // A family switch resets the overlay baseline; the landed save's
-        // own patch memory then has the last word.
-        self.patch = None;
-        self.patch_version = None;
-        self.restore_patch_memory(config, catalog);
+        self.restore_mods(config);
     }
 
     /// Whether an open editor for `game` and `path` can carry its session
@@ -294,80 +252,26 @@ impl Selection {
     }
 
     /// Switch to one concrete game, landing on its remembered (or first)
-    /// save and that save's patch memory — for a host whose picker lists
+    /// save — for a host whose picker lists
     /// games rather than families.
     pub fn pick_game(&mut self, game: rom::GameRef, catalog: &Catalog, config: &Config) {
         self.family = Some(game.family_and_variant().0);
         self.game = Some(game);
         self.save = remembered_save_for_game(config, catalog, game);
-        self.restore_patch_memory(config, catalog);
+        self.restore_mods(config);
     }
 
-    /// Pick a save, which carries the concrete game it resolves to. The
-    /// patch follows the save: its remembered overlay applies, and only
-    /// saves with no memory inherit the current patch (kept only if it
-    /// supports the new variant). Also the programmatic pick after a
-    /// delete, with the same semantics.
-    pub fn pick_save(&mut self, game: rom::GameRef, path: PathBuf, catalog: &Catalog, config: &Config) {
+    /// Pick a save, which carries the concrete game it resolves to (and
+    /// that version's stack). Also the programmatic pick after a delete.
+    pub fn pick_save(&mut self, game: rom::GameRef, path: PathBuf, config: &Config) {
         self.game = Some(game);
         self.family = Some(game.family_and_variant().0);
         self.save = Some(path);
-        self.restore_patch_memory(config, catalog);
+        self.restore_mods(config);
     }
 
-    /// Pick a patch by name (`None` for no patch), at its newest version
-    /// supporting the current game.
-    ///
-    /// A patch the current save can't run can still be picked. The
-    /// actively-chosen patch wins: the save (and the game it resolved
-    /// to) is deselected rather than the patch, and the version is then
-    /// picked unconstrained by the dropped game.
-    pub fn pick_patch(&mut self, name: Option<String>, catalog: &Catalog, config: &Config) {
-        match name {
-            None => {
-                self.patch = None;
-                self.patch_version = None;
-            }
-            Some(name) => {
-                let patches = catalog.patches.read();
-                let mut version = patches.newest_version(&name, self.game);
-                if self.game.is_some() && version.is_none() {
-                    self.save = None;
-                    self.game = None;
-                    version = patches.newest_version(&name, None);
-                }
-                self.patch_version = version;
-                self.patch = Some(name);
-            }
-        }
-        // With no save selected yet, land on the game's remembered/first
-        // save (without applying that save's patch memory — the user just
-        // picked this patch explicitly; it'll be recorded for the save
-        // instead).
-        if self.save.is_none() {
-            if let Some(game) = self.game {
-                self.save = remembered_save_for_game(config, catalog, game);
-            }
-        }
-    }
-
-    /// Pick a version of the current patch. Hosts offer only versions
-    /// supporting the current game, so nothing else needs fixing up.
-    pub fn pick_patch_version(&mut self, version: semver::Version) {
-        self.patch_version = Some(version);
-    }
-
-    /// Adopt a save just created for `game` from a template. Templates
-    /// are only offered for patch-supported variants, so the patch
-    /// normally still applies; it's dropped only if it somehow doesn't
-    /// support the created variant. The save's own patch memory is not
-    /// consulted: it's new, and [`persist`](Self::persist) records the
-    /// patch it was born under.
-    pub fn adopt_created_save(&mut self, game: rom::GameRef, path: PathBuf, catalog: &Catalog) {
-        if !self.patch_supports(catalog, game) {
-            self.patch = None;
-            self.patch_version = None;
-        }
+    /// Adopt a save just created for `game` from a template.
+    pub fn adopt_created_save(&mut self, game: rom::GameRef, path: PathBuf) {
         self.game = Some(game);
         self.family = Some(game.family_and_variant().0);
         self.save = Some(path);
@@ -375,13 +279,13 @@ impl Selection {
     }
 
     /// The selected save's file was renamed, or duplicated and the copy
-    /// is taking over: point at `path`, keeping the game and patch.
+    /// is taking over: point at `path`, keeping the game and stack.
     pub fn follow_save_file(&mut self, path: PathBuf) {
         self.save = Some(path);
     }
 
     /// Drop the save — deleted, or gone from the latest scan — keeping
-    /// the family, game, and patch.
+    /// the family, game and stack.
     pub fn clear_save(&mut self) {
         self.save = None;
     }
@@ -397,7 +301,7 @@ impl Selection {
         }
         if let Some(game) = self.game {
             if let Some(path) = remembered_save_for_game(config, catalog, game) {
-                self.pick_save(game, path, catalog, config);
+                self.pick_save(game, path, config);
             }
             return;
         }
@@ -405,14 +309,13 @@ impl Selection {
             .family
             .and_then(|family| first_available_family_save(catalog, family))
         {
-            self.pick_save(game, path, catalog, config);
+            self.pick_save(game, path, config);
         }
     }
 
     /// Re-validate after a rescan, for a host with no download-on-pick
     /// flow: a game whose ROM is gone clears everything, a save that's
-    /// gone falls back to the game's remembered (or first) save, and a
-    /// patch that isn't installed is dropped.
+    /// gone falls back to the game's remembered (or first) save.
     pub fn reconcile(&mut self, catalog: &Catalog, config: &Config) {
         let Some(game) = self.game.filter(|game| catalog.roms.read().contains_key(game)) else {
             *self = Self::default();
@@ -421,100 +324,7 @@ impl Selection {
         self.family = Some(game.family_and_variant().0);
         if !self.save.as_ref().is_some_and(|path| has_save(catalog, game, path)) {
             self.save = remembered_save_for_game(config, catalog, game);
-            self.restore_patch_memory(config, catalog);
-        }
-        let installed = match self.patch() {
-            Some((name, version)) => catalog.patches.read().is_installed(name, version),
-            None => self.patch.is_none(),
-        };
-        if !installed {
-            self.patch = None;
-            self.patch_version = None;
-        }
-    }
-
-    /// The games the selected patch version supports, or `None` when no
-    /// patch (or no version) is selected — meaning "don't filter".
-    pub fn patch_supported_games(&self, catalog: &Catalog) -> Option<std::collections::HashSet<rom::GameRef>> {
-        let (name, version) = self.patch()?;
-        let games = catalog.patches.read().supported_games(name, version);
-        (!games.is_empty()).then_some(games)
-    }
-
-    /// Whether the selected patch version supports `game`. True when no
-    /// patch (or no version) is selected — there's nothing for the save
-    /// to be incompatible with.
-    pub fn patch_supports(&self, catalog: &Catalog, game: rom::GameRef) -> bool {
-        self.patch_supported_games(catalog)
-            .map(|games| games.contains(&game))
-            .unwrap_or(true)
-    }
-
-    /// Whether the selected patch is actually installed.
-    ///
-    /// False while its package is downloading, after a failed download,
-    /// and for a patch with no resolvable version — in every one of those
-    /// the session would run unpatched, so the entry points stay shut
-    /// until it lands. `true` when no patch is selected, which is a valid
-    /// setup.
-    pub fn patch_ready(&self, catalog: &Catalog) -> bool {
-        match (&self.patch, &self.patch_version) {
-            (None, _) => true,
-            (Some(name), Some(version)) => catalog.patches.read().is_installed(name, version),
-            (Some(_), None) => false,
-        }
-    }
-
-    /// Apply the selected save's remembered patch overlay:
-    /// * recorded patch → restore it (if it still exists and supports
-    ///   the save's variant);
-    /// * recorded "explicitly unpatched" → clear the patch;
-    /// * no record (brand-new save) → keep the current patch if it
-    ///   supports the new variant, else clear it.
-    fn restore_patch_memory(&mut self, config: &Config, catalog: &Catalog) {
-        self.restore_mods(config);
-        let rel = self.save.as_ref().and_then(|p| config.data_relative_string(p));
-        match rel.and_then(|r| config.last_patch_per_save.get(&r).cloned()) {
-            Some(Some((name, version))) => {
-                let supported = self
-                    .game
-                    .is_some_and(|g| catalog.patches.read().supported_games(&name, &version).contains(&g));
-                if supported {
-                    self.patch = Some(name);
-                    self.patch_version = Some(version);
-                } else {
-                    self.retain_patch_for_game(catalog);
-                }
-            }
-            Some(None) => {
-                self.patch = None;
-                self.patch_version = None;
-            }
-            None => self.retain_patch_for_game(catalog),
-        }
-    }
-
-    /// Keep the active patch only if it can run the current game: prefer
-    /// the already-selected version, fall back to the newest version that
-    /// supports the variant, clear the patch entirely when none does.
-    fn retain_patch_for_game(&mut self, catalog: &Catalog) {
-        let (Some(name), Some(game)) = (self.patch.clone(), self.game) else {
-            return;
-        };
-        let patches = catalog.patches.read();
-        let current_ok = self
-            .patch_version
-            .as_ref()
-            .is_some_and(|v| patches.supported_games(&name, v).contains(&game));
-        if current_ok {
-            return;
-        }
-        match patches.newest_version(&name, Some(game)) {
-            Some(version) => self.patch_version = Some(version),
-            None => {
-                self.patch = None;
-                self.patch_version = None;
-            }
+            self.restore_mods(config);
         }
     }
 }
@@ -590,29 +400,6 @@ fn first_available_family_save(catalog: &Catalog, family: &str) -> Option<(rom::
     }
     candidates.sort_by(|a, b| a.1.file_stem().cmp(&b.1.file_stem()).then_with(|| a.1.cmp(&b.1)));
     candidates.into_iter().next()
-}
-
-/// Patch names the picker offers for `games`: every patch, installed or
-/// merely indexed, with a version supporting any of them. Favorites sort
-/// first, alphabetical within each group.
-pub fn patch_names_for(
-    patches: &patch::Catalog,
-    games: &[rom::GameRef],
-    favorites: &std::collections::BTreeSet<String>,
-) -> Vec<String> {
-    let mut names: Vec<String> = patches
-        .names()
-        .into_iter()
-        .filter(|name| {
-            patches
-                .versions(name)
-                .keys()
-                .any(|v| games.iter().any(|g| patches.supported_games(name, v).contains(g)))
-        })
-        .map(str::to_owned)
-        .collect();
-    names.sort_by(|a, b| favorites.contains(b).cmp(&favorites.contains(a)).then_with(|| a.cmp(b)));
-    names
 }
 
 #[cfg(test)]

@@ -17,6 +17,6 @@ pub struct Facts {
     /// Both sides' shared Sango Mod and Patches are the same, and we
     /// have every package the peer uses (we run their console with it).
     pub matching_mods: bool,
-    /// A patch either side picked that isn't installed here yet.
-    pub missing_patch: Option<(String, semver::Version)>,
+    /// A package the opponent uses that isn't here yet, to download.
+    pub missing_package: Option<(String, semver::Version)>,
 }

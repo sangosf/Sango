@@ -132,6 +132,10 @@ pub enum Message {
     /// That look finished: whether it worked, and whether it looked at
     /// the ROMs.
     AutoScanned(bool, bool),
+    /// Time for the 15-minute look at a URL mod list.
+    RefreshModList,
+    /// That look finished.
+    ModListRefreshed,
     RomCheckFinished(std::path::PathBuf, bool),
 }
 

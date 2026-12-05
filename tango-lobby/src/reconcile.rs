@@ -138,7 +138,7 @@ mod tests {
             remote_rom_available: true,
             matching_tags: true,
             matching_mods: true,
-            missing_patch: None,
+            missing_package: None,
         }
     }
 
@@ -196,12 +196,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_patch_is_returned_for_fetching() {
+    fn missing_package_is_returned_for_fetching() {
         let (mut state, _rx) = lobby();
         state.apply(Incoming(Inbound::RemoteSettings(Box::new(settings((0, 0))))));
         let missing = ("patch".to_owned(), semver::Version::new(1, 0, 0));
         let fetch = state.reconcile(local, |_, _| compat::Facts {
-            missing_patch: Some(missing.clone()),
+            missing_package: Some(missing.clone()),
             ..facts(&settings((0, 0)), &settings((0, 0)))
         });
         assert_eq!(fetch, Some(missing));

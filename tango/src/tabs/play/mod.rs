@@ -478,7 +478,7 @@ impl State {
         loaded: Option<&'a selection::LoadedSave>,
         streamer_mode: bool,
         config: &'a config::Config,
-        downloads: &'a crate::library::patch::Downloads,
+        downloads: &'a crate::library::download::Downloads,
         // The startup scan hasn't landed yet, so empty scanners mean
         // "not read yet" rather than "nothing installed".
         scanning: bool,
@@ -518,7 +518,7 @@ impl State {
         // the user. The scanning card holds the pane on its own.
         let mut inner = column![].spacing(style::PANE_GAP).padding(style::PANE_GAP).height(Fill);
         if !scanning {
-            inner = inner.push(self.selector_strip(lang, scanners, loadout, config, downloads, band.handoff_pending));
+            inner = inner.push(self.selector_strip(lang, scanners, loadout, config, band.handoff_pending));
         }
         let inner = inner.push(save_body);
 
@@ -590,7 +590,7 @@ impl State {
                     folder = config.roms_path().display().to_string()
                 )
             });
-            self.bottom_strip(lang, streamer_mode, loadout.patch_ready(scanners), blocking, pair_missing)
+            self.bottom_strip(lang, streamer_mode, blocking, pair_missing)
         };
         let mut group: Element<'a, Message> = column![widgets::hud_scanline_bottom(), bottom].width(Fill).into();
         if let Some(phase) = swap {
@@ -669,13 +669,7 @@ impl State {
                 );
             }
         }
-        self.save_editor(
-            lang,
-            loaded,
-            streamer_mode,
-            netplay_phase,
-            loadout.patch_ready(scanners),
-        )
+        self.save_editor(lang, loaded, streamer_mode, netplay_phase)
     }
 
     fn selector_strip<'a>(
@@ -684,7 +678,6 @@ impl State {
         scanners: &'a Catalog,
         loadout: &'a Selection,
         config: &'a config::Config,
-        downloads: &'a crate::library::patch::Downloads,
         inert: bool,
     ) -> Element<'a, Message> {
         // Inert during the PvP handoff window — the loadout pickers
@@ -693,7 +686,7 @@ impl State {
         // shape.
         let gate = move |m: loadout_strip::Message| if inert { Message::Noop } else { Message::Loadout(m) };
         let game_row: Element<'a, Message> =
-            loadout_strip::game_row(loadout, lang, scanners, config, downloads, self.patches_open).map(gate);
+            loadout_strip::game_row(loadout, lang, scanners, config, self.patches_open).map(gate);
         // Why the last Mod or Patch pick was refused, or why the current
         // stack no longer builds.
         let mods_problem: Option<Element<'a, Message>> = self
@@ -743,9 +736,8 @@ impl State {
         loaded: Option<&'a selection::LoadedSave>,
         streamer_mode: bool,
         netplay_phase: &'a crate::netplay::Phase,
-        patch_ready: bool,
     ) -> Element<'a, Message> {
-        let playable = matches!(netplay_phase, crate::netplay::Phase::Idle) && patch_ready;
+        let playable = matches!(netplay_phase, crate::netplay::Phase::Idle);
         let Some(loaded) = loaded else {
             return container(text(t!(lang, "play-no-selection")).size(TEXT_BODY))
                 .center(Fill)
@@ -753,9 +745,7 @@ impl State {
         };
         // Play button is the singleplayer entry point — disabled
         // whenever a netplay attempt is anywhere in flight so it
-        // can't fight with the lobby for the same save/emulator slot,
-        // and while the selected patch is still downloading, since the
-        // session would otherwise boot the game unpatched.
+        // can't fight with the lobby for the same save/emulator slot.
         let play_button = Some(playable);
         loaded
             .editor
@@ -776,11 +766,6 @@ impl State {
     /// An empty input searches with the shared code. Streamer mode masks
     /// the input so typed and pasted codes stay hidden.
     ///
-    /// `patch_ready` is false while the selected patch is still being
-    /// downloaded: committing to a match then would negotiate a setup we
-    /// can't actually run, so the CTA waits alongside the download the
-    /// version slot is already reporting.
-    ///
     /// `blocking` is what keeps the loaded save from being saved (see
     /// `SaveEditor::blocking_errors`): while there is any, Search is
     /// greyed out and hovering it lists why.
@@ -788,15 +773,13 @@ impl State {
         &'a self,
         lang: &'a LanguageIdentifier,
         streamer_mode: bool,
-        patch_ready: bool,
         blocking: Vec<String>,
         pair_missing: Option<String>,
     ) -> Element<'a, Message> {
         const BOTTOM_SIZE: f32 = 15.0;
         const BOTTOM_PAD: [f32; 2] = [10.0, 16.0];
         const BOTTOM_CTA_PAD: [f32; 2] = [10.0, 22.0];
-        let can_submit =
-            patch_ready && blocking.is_empty() && pair_missing.is_none() && self.search_link_ident().is_some();
+        let can_submit = blocking.is_empty() && pair_missing.is_none() && self.search_link_ident().is_some();
         let search_button: Element<'a, Message> = {
             let label = row![
                 Icon::UserSearch.widget().size(BOTTOM_SIZE),
@@ -912,7 +895,7 @@ mod tests {
         let catalog = Catalog::default();
         let loadout = Selection::default();
         let config = config::Config::default();
-        let downloads = crate::library::patch::Downloads::default();
+        let downloads = crate::library::download::Downloads::default();
         let searching = Phase::Connecting {
             ident: LinkIdent::Matchmaking("sango".into()),
             waiting_for_opponent: true,

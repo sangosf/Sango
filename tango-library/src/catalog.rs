@@ -1,14 +1,15 @@
 //! Everything the library folders hold, scanned: the one bundle both
 //! hosts keep and hand to their screens and session launchers.
 //!
-//! The individual ROM, save, patch, and replay scanners live beside the
+//! The individual ROM, save and replay scanners (and the Mods and
+//! Patches catalog) live beside the
 //! formats they index. A [`Catalog`] groups them, runs the rescan
 //! pipeline over a [`Storage`], and builds the preparation helpers that
 //! read from them, so neither host assembles those by hand.
 
 use crate::config::Config;
 use crate::storage::{Listing, Storage};
-use crate::{game, loadout, patch, replays, rom, save};
+use crate::{game, loadout, replays, rom, save};
 use tango_net_protocol::control as protocol;
 
 /// The scanned library. Cloning shares the same scanners.
@@ -20,7 +21,6 @@ pub struct Catalog {
     /// running instead of skipping, so it never reports stale saves.
     save_scan: std::sync::Arc<std::sync::Mutex<()>>,
     pub saves: save::Scanner,
-    pub patches: patch::Scanner,
     pub replays: replays::Scanner,
 }
 
@@ -34,7 +34,6 @@ impl Default for Catalog {
 pub struct Listings {
     pub roms: Listing,
     pub saves: Listing,
-    pub patches: Listing,
     pub replays: Listing,
     pub mods: Listing,
 }
@@ -52,7 +51,7 @@ pub enum WatchMissing {
     /// spectating need both versions of a region
     /// ([`Catalog::region_partner_missing`]).
     RegionPair { game: crate::rom::GameRef },
-    /// A legacy patch that isn't installed.
+    /// A Tango patch: Sango doesn't run them.
     Patch { name: String, version: String },
     /// A Sango Mod or Patch that isn't installed.
     Mod { name: String, version: String },
@@ -65,7 +64,6 @@ impl Catalog {
             rom_scan: Default::default(),
             save_scan: Default::default(),
             saves: save::Scanner::new(),
-            patches: patch::Scanner::new(),
             replays: replays::Scanner::new(),
         }
     }
@@ -77,7 +75,6 @@ impl Catalog {
         Listings {
             roms: storage.list(&rom::scan_roots(&config.roms_path())).await,
             saves: storage.list(&[config.saves_path()]).await,
-            patches: storage.list(&patch::scan_roots(&config.patches_path())).await,
             replays: storage.list(&[config.replays_path()]).await,
             mods: storage.list(&crate::mods::scan_roots(config)).await,
         }
@@ -95,24 +92,13 @@ impl Catalog {
     /// replay index so startup can show the main screen without waiting on a
     /// replay collection that can grow without bound.
     pub fn rescan_library(&self, storage: &dyn Storage, config: &Config, listings: &Listings) {
-        let patches_path = config.patches_path();
         let start = web_time::Instant::now();
         self.rescan_roms(storage, &listings.roms, false);
         let roms = start.elapsed();
         self.rescan_saves(storage, &listings.saves);
         let saves = start.elapsed() - roms;
-        self.patches.rescan_if_changed(&listings.patches, || {
-            match patch::scan(storage, &patches_path, &listings.patches) {
-                Ok(catalog) => Some(catalog),
-                Err(e) => {
-                    log::warn!("patch scan failed: {e}");
-                    None
-                }
-            }
-        });
-        let patches = start.elapsed() - roms - saves;
         crate::mods::scan(storage, config, &listings.mods);
-        log::debug!("rescan: roms {roms:.1?}, saves {saves:.1?}, patches {patches:.1?}");
+        log::debug!("rescan: roms {roms:.1?}, saves {saves:.1?}");
     }
 
     pub fn rescan_roms(&self, storage: &dyn Storage, listing: &Listing, force: bool) {
@@ -134,35 +120,30 @@ impl Catalog {
         log::debug!("rescan: replays {:.1?}", start.elapsed());
     }
 
-    /// Launch preparation over this catalog's ROMs and patches.
-    pub fn resolver<'a>(&'a self, storage: &'a dyn Storage, config: &Config) -> loadout::Resolver<'a> {
-        loadout::Resolver {
-            storage,
-            roms: &self.roms,
-            patches: &self.patches,
-            patches_path: config.patches_path(),
-        }
+    /// Launch preparation over this catalog's ROMs.
+    pub fn resolver<'a>(&'a self, storage: &'a dyn Storage) -> loadout::Resolver<'a> {
+        loadout::Resolver { storage, roms: &self.roms }
     }
 
     /// The library facts the lobby's compatibility verdict needs for
     /// `local` and `remote`'s settings: whether the opponent's game is
-    /// one we own a ROM for, whether both sides' patches carry the same
-    /// compatibility tag, and the first patch either side named that
-    /// isn't installed here.
+    /// one we own a ROM for, whether both sides play the same game
+    /// family, whether their Mod and Patches match, and the first package
+    /// the opponent uses that isn't here (to download).
     pub fn compatibility_facts(
         &self,
         local: &protocol::Settings,
         remote: &protocol::Settings,
     ) -> tango_net_protocol::compat::Facts {
-        let patches = self.patches.read();
         let resolve = |info: &protocol::GameInfo| {
             game::find_by_family_and_variant(&info.family_and_variant.0, info.family_and_variant.1)
         };
+        // A Tango patch on either side is a game Sango can't run.
         let tag = |info: &protocol::GameInfo| {
-            patches.tag(
-                resolve(info)?,
-                info.patch.as_ref().map(|p| (p.name.as_str(), &p.version)),
-            )
+            info.patch
+                .is_none()
+                .then(|| resolve(info).map(|g| g.family_and_variant().0))
+                .flatten()
         };
         let local_tag = local.game_info.as_ref().and_then(tag);
         let remote_tag = remote.game_info.as_ref().and_then(tag);
@@ -189,17 +170,17 @@ impl Catalog {
                 .is_some_and(|game| self.roms.read().contains_key(&game)),
             matching_tags: local_tag.is_some() && local_tag == remote_tag,
             matching_mods: mods_match,
-            missing_patch: [local, remote]
-                .into_iter()
-                .filter_map(|s| s.game_info.as_ref()?.patch.as_ref())
-                .find(|p| !patches.is_installed(&p.name, &p.version))
-                .map(|p| (p.name.clone(), p.version.clone())),
+            missing_package: remote_mods
+                .iter()
+                .flatten()
+                .find(|(name, version)| crate::mods::find(name, version).is_none())
+                .cloned(),
         }
     }
 
     /// What this library lacks to watch a match whose two sides ran
     /// `sides` (P1, P2): a game this build doesn't have or simulates
-    /// differently, a ROM, a legacy patch, or a Sango Mod or Patch.
+    /// differently, a ROM, a Tango patch, or a Sango Mod or Patch.
     /// Empty: it can be watched. Cheap (no ROM is loaded), for a list
     /// of live matches.
     /// The other version of `game`'s region (Black Ace for Red Joker,
@@ -213,7 +194,6 @@ impl Catalog {
     pub fn watch_missing(&self, sides: [&tango_replay::metadata::GameInfo; 2]) -> Vec<WatchMissing> {
         let mut missing = Vec::new();
         let roms = self.roms.read();
-        let patches = self.patches.read();
         for info in sides {
             match game::find_for_replay_side(info) {
                 Err(game::ReplaySideError::UnknownGame { family, variant }) => {
@@ -232,13 +212,10 @@ impl Catalog {
                 }
             }
             if let Some(p) = info.patch.as_ref() {
-                let installed = semver::Version::parse(&p.version).is_ok_and(|v| patches.is_installed(&p.name, &v));
-                if !installed {
-                    missing.push(WatchMissing::Patch {
-                        name: p.name.clone(),
-                        version: p.version.clone(),
-                    });
-                }
+                missing.push(WatchMissing::Patch {
+                    name: p.name.clone(),
+                    version: p.version.clone(),
+                });
             }
             for m in &info.mods {
                 let have = semver::Version::parse(&m.version).is_ok_and(|v| crate::mods::find(&m.name, &v).is_some());
@@ -259,11 +236,9 @@ impl Catalog {
     /// [`replays::resolve_roms`].
     pub fn resolve_replay(
         &self,
-        storage: &dyn Storage,
-        config: &Config,
         metadata: &tango_replay::Metadata,
     ) -> Result<replays::ResolvedRoms, replays::ResolveError> {
-        replays::resolve_roms(storage, &self.roms, &config.patches_path(), metadata)
+        replays::resolve_roms(&self.roms, metadata)
     }
 
     /// Open the recording at `path` with the exact games and patched
@@ -271,10 +246,9 @@ impl Catalog {
     pub fn open_replay(
         &self,
         storage: &dyn Storage,
-        config: &Config,
         path: &std::path::Path,
     ) -> Result<(tango_replay::Replay, replays::ResolvedRoms), replays::OpenError> {
-        replays::open(storage, &self.roms, &config.patches_path(), path)
+        replays::open(storage, &self.roms, path)
     }
 }
 

@@ -5,7 +5,7 @@
 //! feature modules own their actions and effects; [`view`] renders the shell.
 //! The host wires these methods into `iced::application` in `main.rs`.
 
-use crate::library::{autoupdate, Catalog};
+use crate::library::Catalog;
 use crate::platform::audio;
 use crate::ui::anim;
 use crate::{config, discord, i18n, netplay, selection, session, tabs, updater, INIT_LINK_CODE, INIT_PLAY_LINK, INIT_SPECTATE_CODE};
@@ -93,10 +93,9 @@ pub struct App {
     /// `make_single_player_activity` / `make_in_progress_activity`
     /// timestamps. Reset to `None` when the session ends.
     session_started_at: Option<std::time::SystemTime>,
-    /// Background loop that re-fetches the patch index every 15 min
-    /// (a conditional GET of metadata, not the packages) and refreshes
-    /// the patches scanner in place.
-    patch_autoupdater: autoupdate::Autoupdater,
+    /// The 15-minute look at a URL mod list (see
+    /// [`Self::refresh_mod_list`]) is running.
+    mod_list_refresh_in_flight: bool,
     downloads: downloads::Coordinator,
     /// Self-updater. Polls GitHub every 30 min, streams the
     /// platform installer into the cache dir, and on the
@@ -108,8 +107,7 @@ pub struct App {
     /// automatic rescan trigger (tab entry) so it doesn't stack
     /// workers, and the welcome screen's rescan button. A counter
     /// (not a bool) because rescans can overlap
-    /// (e.g. the patch autoupdater fires its own rescan separately
-    /// from an automatic one).
+    /// (e.g. a Rescan pressed while an automatic one runs).
     rescans_in_flight: u32,
     /// The welcome screen's automatic folder look is running (see
     /// [`Self::auto_scan`]). Kept apart from `rescans_in_flight` so it
@@ -177,6 +175,10 @@ const PANE_SLIDE: f32 = 28.0;
 /// How far the whole window starts off-position on a Root enter.
 const ROOT_SLIDE: f32 = 10.0;
 
+/// How often a URL mod list is looked at again: soon enough to notice
+/// a new package within the hour, rarely enough not to hammer the host.
+const MOD_LIST_REFRESH: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
 /// Identity of what `view` is fundamentally showing. Computed
 /// before and after every `update` dispatch; a change means the
 /// screen got swapped wholesale and triggers [`App::screen_enter`].
@@ -241,16 +243,6 @@ impl App {
                 None
             }
         };
-
-        let patch_autoupdater = autoupdate::Autoupdater::new(
-            config.patches_path(),
-            config.patch_repo.clone(),
-            scanners.patches.clone(),
-        );
-        // Tango's patch index isn't fetched: Sango doesn't show Tango
-        // patches (its repo has nothing for Star Force 3). The setting is
-        // kept for the config file's sake.
-        let _ = config.enable_patch_autoupdate;
 
         // Self-updater. Cache dir must exist before the
         // download stream tries to write into it.
@@ -324,7 +316,7 @@ impl App {
             netplay: netplay::State::new(),
             discord: discord::Client::new(),
             session_started_at: None,
-            patch_autoupdater,
+            mod_list_refresh_in_flight: false,
             downloads: downloads::Coordinator::default(),
             replay_controller: replay_controller::Controller::default(),
             updater,
@@ -477,6 +469,17 @@ impl App {
         // at their folders by themselves.
         if self.auto_scan_targets() != (false, false) {
             subs.push(iced::time::every(std::time::Duration::from_secs(2)).map(|_| Message::AutoScan));
+        }
+        // A URL mod list is looked at again every 15 minutes, so a
+        // package published meanwhile shows up without a restart.
+        if main_ready
+            && self.config.enable_patch_autoupdate
+            && matches!(
+                crate::library::mods::Source::from_setting(&self.config),
+                crate::library::mods::Source::Remote(_)
+            )
+        {
+            subs.push(iced::time::every(MOD_LIST_REFRESH).map(|_| Message::RefreshModList));
         }
         if anim::any_active() || waiting_pulse_on_screen || input_pane_on_screen {
             subs.push(iced::window::frames().map(|_| Message::AnimTick));

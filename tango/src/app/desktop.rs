@@ -113,7 +113,7 @@ impl App {
         let game_info = self
             .loadout
             .game()
-            .map(|g| discord::make_game_info(g, self.loadout.patch(), lang));
+            .map(|g| discord::make_game_info(g, lang));
 
         if let Some(active) = self.session.active() {
             let start = self.session_started_at.unwrap_or_else(std::time::SystemTime::now);

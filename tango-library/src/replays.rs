@@ -65,7 +65,9 @@ pub enum ResolveError {
         #[source]
         source: crate::game::ReplaySideError,
     },
-    #[error("replay player {player}: invalid patch version: {source}")]
+    #[error("replay player {player} ran the Tango patch {name} {version}, which Sango doesn't run")]
+    TangoPatch { player: u8, name: String, version: String },
+    #[error("replay player {player}: invalid package version: {source}")]
     PatchVersion {
         player: u8,
         #[source]
@@ -80,14 +82,9 @@ pub enum ResolveError {
 }
 
 /// Resolve both recorded seats, checking simulation versions and applying
-/// the recorded patch versions. Never substitutes a newer patch or a clean
-/// ROM when a recording's patch is unavailable.
-pub fn resolve_roms(
-    storage: &dyn Storage,
-    roms: &crate::rom::Scanner,
-    patches_path: &std::path::Path,
-    metadata: &tango_replay::Metadata,
-) -> Result<ResolvedRoms, ResolveError> {
+/// the recorded Mod and Patches. Never substitutes a newer package or a
+/// clean ROM when a recording's package is unavailable.
+pub fn resolve_roms(roms: &crate::rom::Scanner, metadata: &tango_replay::Metadata) -> Result<ResolvedRoms, ResolveError> {
     let resolve = |index: u8| {
         let player = index + 1;
         let info = metadata
@@ -95,17 +92,13 @@ pub fn resolve_roms(
             .and_then(|side| side.game_info.as_ref())
             .ok_or(ResolveError::MissingGameInfo { player })?;
         let game = crate::game::find_for_replay_side(info).map_err(|source| ResolveError::Game { player, source })?;
-        let patch = info
-            .patch
-            .as_ref()
-            .map(|patch| {
-                patch
-                    .version
-                    .parse::<semver::Version>()
-                    .map(|version| (patch.name.as_str(), version))
-                    .map_err(|source| ResolveError::PatchVersion { player, source })
-            })
-            .transpose()?;
+        if let Some(p) = &info.patch {
+            return Err(ResolveError::TangoPatch {
+                player,
+                name: p.name.clone(),
+                version: p.version.clone(),
+            });
+        }
         let mods = info
             .mods
             .iter()
@@ -116,15 +109,7 @@ pub fn resolve_roms(
                     .map_err(|source| ResolveError::PatchVersion { player, source })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let rom = crate::rom::load(
-            storage,
-            roms,
-            patches_path,
-            game,
-            patch.as_ref().map(|(name, version)| (*name, version)),
-            &mods,
-        )
-        .map_err(|source| ResolveError::Rom { player, source })?;
+        let rom = crate::rom::load(roms, game, &mods).map_err(|source| ResolveError::Rom { player, source })?;
         Ok((game, rom))
     };
     let (p1, p1_rom) = resolve(0)?;
@@ -152,11 +137,10 @@ pub enum OpenError {
 pub fn open(
     storage: &dyn Storage,
     roms: &crate::rom::Scanner,
-    patches_path: &std::path::Path,
     path: &std::path::Path,
 ) -> Result<(tango_replay::Replay, ResolvedRoms), OpenError> {
     let replay = tango_replay::Replay::decode(storage.open(path)?)?;
-    let resolved = resolve_roms(storage, roms, patches_path, &replay.metadata)?;
+    let resolved = resolve_roms(roms, &replay.metadata)?;
     Ok((replay, resolved))
 }
 

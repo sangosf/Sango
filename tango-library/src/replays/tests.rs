@@ -1,11 +1,9 @@
 //! Exercise replay preparation without emulating or needing a real ROM.
 
 use super::*;
-use crate::{game, rom, storage::StdStorage};
-use std::path::{Path, PathBuf};
+use crate::{game, rom};
 
 struct Fixture {
-    patches: PathBuf,
     roms: rom::Scanner,
     games: [rom::GameRef; 2],
     metadata: tango_replay::Metadata,
@@ -13,10 +11,6 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let patches = std::env::temp_dir().join(format!("tango-resolve-{}-{seq}", std::process::id()));
-        std::fs::create_dir_all(&patches).unwrap();
         let games = [
             game::find_by_rom_info(b"CRRE", 0).unwrap(),
             game::find_by_rom_info(b"CRBE", 0).unwrap(),
@@ -40,65 +34,30 @@ impl Fixture {
             p2_side: side(games[1]),
             ..Default::default()
         };
-        Self {
-            patches,
-            roms,
-            games,
-            metadata,
-        }
+        Self { roms, games, metadata }
     }
 
-    fn patch(&mut self, player: u8, version: &str) {
+    fn info(&mut self, player: u8) -> &mut tango_replay::metadata::GameInfo {
         let side = if player == 0 {
             &mut self.metadata.p1_side
         } else {
             &mut self.metadata.p2_side
         };
-        side.as_mut().unwrap().game_info.as_mut().unwrap().patch = Some(tango_replay::metadata::game_info::Patch {
-            name: "test".into(),
+        side.as_mut().unwrap().game_info.as_mut().unwrap()
+    }
+
+    /// Record a Sango package `name` `version` for `player`.
+    fn package(&mut self, player: u8, name: &str, version: &str) {
+        self.info(player).mods.push(tango_replay::metadata::game_info::Patch {
+            name: name.into(),
             version: version.into(),
         });
     }
 
     fn resolve(&self) -> Result<ResolvedRoms, ResolveError> {
-        resolve_roms(&StdStorage, &self.roms, &self.patches, &self.metadata)
-    }
-
-    fn install(&self, version: &str, bps: &[u8]) {
-        let manifest = tango_patch::Manifest::parse(&format!(
-            r#"
-format = 2
-name = "test"
-version = "{version}"
-title = "Resolver fixture"
-authors = []
-netplay = "group:test"
-"#
-        ))
-        .unwrap();
-        let mut builder = tango_patch::bundle::Builder::new(manifest);
-        for game in self.games {
-            builder.add_rom(tango_patch::RomTarget::new(*game.rom_code, game.revision), bps.to_vec());
-        }
-        builder.write_file(&self.patches).unwrap();
+        resolve_roms(&self.roms, &self.metadata)
     }
 }
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.patches);
-    }
-}
-
-// BPS TargetRead fixtures replacing the three bytes "rom" with "one"/"two".
-const ONE: &[u8] = &[
-    0x42, 0x50, 0x53, 0x31, 0x83, 0x83, 0x80, 0x89, 0x6f, 0x6e, 0x65, 0xa1, 0x0f, 0x52, 0x79, 0xf1, 0x86, 0x6c, 0x7a,
-    0x3a, 0xd8, 0xac, 0x51,
-];
-const TWO: &[u8] = &[
-    0x42, 0x50, 0x53, 0x31, 0x83, 0x83, 0x80, 0x89, 0x74, 0x77, 0x6f, 0xa1, 0x0f, 0x52, 0x79, 0x66, 0x8a, 0xca, 0x11,
-    0xcf, 0x38, 0x5e, 0x99,
-];
 
 #[test]
 fn resolves_in_absolute_seat_order_without_mutating_the_library() {
@@ -111,27 +70,24 @@ fn resolves_in_absolute_seat_order_without_mutating_the_library() {
 }
 
 #[test]
-fn applies_each_seats_exact_recorded_patch_version() {
+fn refuses_a_tango_patch() {
     let mut fixture = Fixture::new();
-    fixture.install("1.0.0", ONE);
-    fixture.install("2.0.0", TWO);
-    fixture.patch(0, "1.0.0");
-    fixture.patch(1, "2.0.0");
-    let resolved = fixture.resolve().unwrap();
-    assert_eq!(resolved.roms, [b"one".to_vec(), b"two".to_vec()]);
-    assert_eq!(fixture.roms.read()[&fixture.games[0]], b"rom");
+    fixture.info(0).patch = Some(tango_replay::metadata::game_info::Patch {
+        name: "test".into(),
+        version: "1.0.0".into(),
+    });
+    assert!(matches!(fixture.resolve(), Err(ResolveError::TangoPatch { player: 1, .. })));
 }
 
 #[test]
-fn missing_recorded_patch_does_not_fall_back_to_newer_or_clean_rom() {
+fn missing_recorded_package_does_not_fall_back_to_the_clean_rom() {
     let mut fixture = Fixture::new();
-    fixture.install("2.0.0", TWO);
-    fixture.patch(0, "1.0.0");
+    fixture.package(0, "sango_test_missing", "1.0.0");
     assert!(matches!(
         fixture.resolve(),
         Err(ResolveError::Rom {
             player: 1,
-            source: rom::LoadError::Patch { .. }
+            source: rom::LoadError::Mods(_)
         })
     ));
 }
@@ -152,7 +108,7 @@ fn reports_the_seat_with_a_missing_rom() {
 }
 
 #[test]
-fn rejects_incompatible_simulation_and_malformed_patch_version() {
+fn rejects_incompatible_simulation_and_malformed_package_version() {
     let mut fixture = Fixture::new();
     fixture
         .metadata
@@ -179,7 +135,7 @@ fn rejects_incompatible_simulation_and_malformed_patch_version() {
         .as_mut()
         .unwrap()
         .sim_version = fixture.games[0].pvp.sim_version();
-    fixture.patch(1, "not-a-version");
+    fixture.package(1, "sango_test", "not-a-version");
     assert!(matches!(
         fixture.resolve(),
         Err(ResolveError::PatchVersion { player: 2, .. })
@@ -189,12 +145,7 @@ fn rejects_incompatible_simulation_and_malformed_patch_version() {
 #[test]
 fn rejects_missing_game_metadata() {
     assert!(matches!(
-        resolve_roms(
-            &StdStorage,
-            &rom::Scanner::new(),
-            Path::new("unused"),
-            &Default::default()
-        ),
+        resolve_roms(&rom::Scanner::new(), &Default::default()),
         Err(ResolveError::MissingGameInfo { player: 1 })
     ));
 }

@@ -44,7 +44,7 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     let mut modified = retail.clone();
     modified[0x4000] ^= 1;
     let sound_patch = [("sf3_jp_sound".to_owned(), semver::Version::new(1, 0, 0))];
-    let patched = load(&storage, &catalog.roms, Path::new("patches"), red_joker, None, &sound_patch).unwrap();
+    let patched = load(&catalog.roms, red_joker, &sound_patch).unwrap();
     assert!(patched != retail);
     assert!(catalog.roms.read().get(&red_joker) == Some(&retail));
 
@@ -58,7 +58,7 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     assert!(catalog.roms.read().sf3_complete(&root));
     assert_eq!(catalog.roms.read().sf3_checklist(&root).rejected[0][0].reason, Rejection::Checksum);
     assert!(matches!(
-        load(&storage, &catalog.roms, Path::new("patches"), red_joker, None, &[]),
+        load(&catalog.roms, red_joker, &[]),
         Err(LoadError::MissingRom { .. }),
     ));
 
@@ -97,7 +97,7 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     storage.write(&clean_paths[0], &retail).unwrap();
     catalog.rescan_roms(&storage, &storage.list(&roots).await, true);
     assert!(matches!(
-        load(&storage, &catalog.roms, Path::new("patches"), red_joker, None, &sound_patch),
+        load(&catalog.roms, red_joker, &sound_patch),
         Err(LoadError::Mods(_)),
     ));
     for i in [2, 3] {

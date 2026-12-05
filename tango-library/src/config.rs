@@ -15,7 +15,6 @@ pub const DEFAULT_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.f-00.xyz";
 /// still holds it never chose it, so it loads as the current default; any
 /// other address the user typed is kept as is.
 const TANGO_MATCHMAKING_ENDPOINT: &str = "wss://matchmaking.tango.n1gp.net";
-pub const DEFAULT_PATCH_REPO: &str = "https://patches.tango.n1gp.net";
 /// Sango's live spectating relay (`sango-spectate-server`).
 pub const DEFAULT_SPECTATE_ENDPOINT: &str = "wss://spectate.f-00.xyz";
 
@@ -36,10 +35,6 @@ fn matchmaking_endpoint_from_disk<'de, D: serde::Deserializer<'de>>(d: D) -> Res
     })
 }
 
-fn default_patch_repo() -> String {
-    DEFAULT_PATCH_REPO.to_string()
-}
-
 /// The settings every host shares: where the library lives, which
 /// services it talks to, and what the user last picked in it. A host's
 /// own preferences (window, theme, audio…) live in a host-side struct
@@ -52,7 +47,6 @@ pub struct Config {
     pub matchmaking_endpoint: String,
     /// The live spectating relay a streamed match goes to.
     pub spectate_endpoint: String,
-    pub patch_repo: String,
     /// Where Sango's mod list comes from (see `mods::Source`): blank for
     /// the local list in the data folder, a path to a list or its
     /// folder, or a URL.
@@ -84,18 +78,6 @@ pub struct Config {
     /// data-relative path.
     #[serde(default)]
     pub last_save_per_version: std::collections::BTreeMap<String, String>,
-    /// Per-save memory of the patch each save was last used with — the
-    /// patch is an *overlay* on a loadout (game + save), dynamically
-    /// selectable and remembered per save. Key: the save's data-relative
-    /// path (same convention as `last_save_per_family` values). Value:
-    /// `Some((patch_name, version))`, or `None` for "this save was last
-    /// used unpatched" — distinct from a missing entry (save never
-    /// selected), which lets the current patch carry over to brand-new
-    /// saves. Saves created from a patch's template are seeded with that
-    /// patch, encoding the intrinsic save↔patch association where one
-    /// exists.
-    #[serde(default)]
-    pub last_patch_per_save: std::collections::BTreeMap<String, Option<(String, semver::Version)>>,
     /// Per-version memory of the Sango Mod and Patches stack last used
     /// with each version (key: [`version_key`](Self::version_key)).
     /// The stack belongs to the ROM rather than the save: what a package
@@ -104,7 +86,7 @@ pub struct Config {
     pub last_mods_per_version: std::collections::BTreeMap<String, Vec<(String, semver::Version)>>,
     /// Per-save memory of which file of a multi-file dump is picked
     /// (Star Force 3's DATA01 = 0, DATA02 = 1). Key: the save's
-    /// data-relative path, as in `last_patch_per_save`. A missing entry
+    /// data-relative path, as in `last_save_per_family`. A missing entry
     /// is the first file.
     #[serde(default)]
     pub save_file_per_save: std::collections::BTreeMap<String, u8>,
@@ -149,13 +131,11 @@ impl Default for Config {
             data_path,
             matchmaking_endpoint: default_matchmaking_endpoint(),
             spectate_endpoint: default_spectate_endpoint(),
-            patch_repo: default_patch_repo(),
             mod_list: String::new(),
             last_game: None,
             last_family: None,
             last_save_per_family: std::collections::BTreeMap::new(),
             last_save_per_version: std::collections::BTreeMap::new(),
-            last_patch_per_save: std::collections::BTreeMap::new(),
             last_mods_per_version: std::collections::BTreeMap::new(),
             save_file_per_save: std::collections::BTreeMap::new(),
             last_match_type_per_family: std::collections::BTreeMap::new(),
@@ -179,22 +159,10 @@ impl Config {
     pub fn save_backups_path(&self) -> std::path::PathBuf {
         self.data_path.join("save-backups")
     }
-    /// The configured patch repo, or the default when the setting is
-    /// blank (which is how the settings field spells "use the default").
-    pub fn patch_repo_url(&self) -> String {
-        if self.patch_repo.is_empty() {
-            DEFAULT_PATCH_REPO.to_string()
-        } else {
-            self.patch_repo.clone()
-        }
-    }
     /// Sango's Mods and Patches: the local mod list, loose packages, and
     /// a remote list's downloads.
     pub fn mods_path(&self) -> std::path::PathBuf {
         self.data_path.join("mods")
-    }
-    pub fn patches_path(&self) -> std::path::PathBuf {
-        self.data_path.join("patches")
     }
     pub fn replays_path(&self) -> std::path::PathBuf {
         self.data_path.join("replays")
@@ -215,7 +183,7 @@ impl Config {
 
     /// Convert an absolute path under `data_path` to the
     /// forward-slash-separated relative string used as a value in
-    /// `last_save_per_family` and keyed by in `last_patch_per_save`.
+    /// `last_save_per_family`.
     /// Returns `None` if the path is
     /// outside `data_path` (shouldn't normally happen since saves
     /// live under `saves_path()`).
@@ -337,7 +305,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(config.data_path, std::path::Path::new("/tango"));
-        assert_eq!(config.patch_repo_url(), "https://example.invalid/patches");
         assert_eq!(config.last_family.as_deref(), Some("sf3"));
         assert!(config.favorite_patches.contains("exe6_pvp"));
         assert_eq!(config.matchmaking_endpoint, DEFAULT_MATCHMAKING_ENDPOINT);

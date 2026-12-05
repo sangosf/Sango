@@ -1,7 +1,7 @@
 //! The network seam: one conditional, size-capped, cancellable GET.
 //!
-//! Only the patch repo is fetched from here — the index (small, polled
-//! on an ETag) and packages (large, hash-verified). A browser frontend
+//! Only the mod list is fetched from here — the list (small, polled on
+//! an ETag) and its packages (larger, hash-verified). A browser frontend
 //! implements this over `fetch`; the native one over reqwest, behind the
 //! `native` feature.
 
