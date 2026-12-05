@@ -558,7 +558,9 @@ impl State {
                     boxes = boxes.push(
                         row![
                             toggle(self.games.contains(&g), move |on| Message::GameToggled(g, on)),
-                            text(game::display_name(lang, g)).size(TEXT_CAPTION),
+                            text(format!("{} {}", game::short_name(lang, g), game::variant_short_name(lang, g)))
+                                .size(TEXT_CAPTION)
+                                .wrapping(iced::widget::text::Wrapping::None),
                         ]
                         .spacing(4)
                         .align_y(Alignment::Center),
@@ -734,10 +736,8 @@ impl State {
             save,
         ]
         .spacing(10)
-        // Clear of the scrollbar, and no wider than a label and its
-        // control can be read together.
-        .padding(iced::Padding { top: 12.0, right: 28.0, bottom: 12.0, left: 12.0 })
-        .max_width(1000);
+        // Controls clear of the scrollbar.
+        .padding(iced::Padding { top: 12.0, right: 16.0, bottom: 12.0, left: 0.0 });
         let form = container(scrollable(body).style(widgets::chunky_scrollable).height(Fill))
             .width(Fill)
             .height(Fill)
