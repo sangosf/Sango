@@ -749,6 +749,7 @@ mod tests {
                 SaveCounts { black_ace: 0, red_joker: 0 },
                 Path::new("saves"),
                 false,
+                false,
                 1.25,
             );
             for size in [Size::new(960.0, 620.0), Size::new(1536.0, 864.0)] {

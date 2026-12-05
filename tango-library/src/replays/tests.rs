@@ -118,7 +118,9 @@ fn rejects_incompatible_simulation_and_malformed_package_version() {
         .game_info
         .as_mut()
         .unwrap()
-        .sim_version += 1;
+        // Another backend's simulation: the game half alone can land on
+        // an older version this build still replays.
+        .sim_version += 1 << 16;
     assert!(matches!(
         fixture.resolve(),
         Err(ResolveError::Game {
