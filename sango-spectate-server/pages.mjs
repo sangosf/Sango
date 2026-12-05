@@ -273,7 +273,9 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const open = `<a class="${isPlay ? "open play-action" : "open"}" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
     const heading = isList ? `<div class="match-list-heading"><h1>${RADIO_TOWER_ICON}${PUBLIC_LIST}</h1><button id="refresh-matches" class="copy-code" type="button" data-tip="Refresh the list" aria-label="Refresh the list">${REFRESH_ICON}</button></div>`
       : `<h1 class="match-heading${v.players ? " ongoing" : ""}">${GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
-    const notice = isPlay ? "" : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>\n`;
+    const notice = isPlay
+      ? `<p class="play-note">Clicking on the "Open Sango" button will start searching for an opponent on this code.</p>\n`
+      : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>\n`;
     const matchCard = isPlay ? "" : `<div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>`;
     const details = isList
       ? `<p id="match-list-note" class="match-list-note" role="status"${v.cards.length ? " hidden" : ""}>${EMPTY_LIST}</p><div id="public-match-grid">${v.cards.map(({ card }) => card).join("")}</div>`

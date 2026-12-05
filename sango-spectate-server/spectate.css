@@ -162,10 +162,14 @@ h1 {
   color: var(--muted);
 }
 
-.match-unavailable {
+.match-unavailable, .play-note {
   margin: 0 0 16px;
   color: var(--muted);
   font-size: var(--caption-size);
+}
+
+.play-note {
+  text-wrap: balance;
 }
 
 .public-match-pane {
