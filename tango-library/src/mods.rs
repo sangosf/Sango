@@ -142,6 +142,22 @@ fn read_package(
     })
 }
 
+/// A listed package whose file no longer matches its entry but is still
+/// a good package of that name and version, with the entry it has now.
+fn replaced_package(
+    storage: &dyn Storage,
+    path: &Path,
+    name: &str,
+    version: &semver::Version,
+    entry: &Entry,
+) -> Option<(Package, Entry)> {
+    let raw = storage.read(path).ok()?;
+    let package = read_package(storage, path, None).ok()?;
+    let fresh = Entry::describe(&package.manifest, entry.path.clone(), &raw);
+    fresh.matches(name, version, &package.manifest).ok()?;
+    Some((package, fresh))
+}
+
 /// Rebuild the catalog from the built-ins, the mod list, and the loose
 /// packages in `listing` (a listing of [`scan_roots`]). Returns what
 /// went wrong along the way, one line each, for the log and the UI;
@@ -181,6 +197,12 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         Ok(Some(raw)) => match Index::parse(&String::from_utf8_lossy(&raw)) {
             Ok(index) => {
                 let remote = matches!(Source::from_setting(config), Source::Remote(_));
+                // Sango's own list in the mods folder follows its files: a
+                // package swapped in by hand under the same name and
+                // version (one a friend sent) is listed as it is now.
+                let own = list_path == config.mods_path().join(tango_mods::index::FILE_NAME);
+                let mut refreshed = index.clone();
+                let mut changed = false;
                 for (name, version, entry) in index.entries() {
                     let file = if remote {
                         base.join(format!("{name}-{version}.{}", tango_mods::package::EXTENSION))
@@ -190,7 +212,20 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
                     listed_files.insert(file.clone());
                     match read_package(storage, &file, Some((name, version, entry))) {
                         Ok(p) => push(&mut packages, p),
-                        Err(e) => problems.push(e),
+                        Err(e) => match own.then(|| replaced_package(storage, &file, name, version, entry)).flatten() {
+                            Some((p, fresh)) => {
+                                log::info!("mods: {name} {version} was replaced; listing it as it is now");
+                                refreshed.insert(name.clone(), version.clone(), fresh);
+                                changed = true;
+                                push(&mut packages, p);
+                            }
+                            None => problems.push(e),
+                        },
+                    }
+                }
+                if changed {
+                    if let Err(e) = crate::storage::write_atomic(storage, &list_path, refreshed.to_json().as_bytes()) {
+                        problems.push(format!("{}: {e}", list_path.display()));
                     }
                 }
             }
@@ -698,6 +733,41 @@ bytes = \"00\"
             Source::from_setting(&config),
             Source::Local(config.mods_path().join("index.json"))
         );
+
+        // Sango's own list: a package swapped in by hand under the same
+        // name and version is listed as it is now, not dropped.
+        let (old, old_raw) = pack("swapped");
+        let mut index = Index::default();
+        index.insert(
+            "swapped".into(),
+            v.clone(),
+            Entry::describe(&old.manifest, "swapped-1.0.0.sangomod".into(), &old_raw),
+        );
+        let list = config.mods_path().join("index.json");
+        storage.write(&list, index.to_json().as_bytes()).unwrap();
+        let mut new = old.clone();
+        new.manifest.title = "Swapped again".into();
+        let mut out = std::io::Cursor::new(Vec::new());
+        tango_mods::package::write(&new, None, &mut out).unwrap();
+        let new_raw = out.into_inner();
+        assert_ne!(new_raw, old_raw);
+        storage.write(&config.mods_path().join("swapped-1.0.0.sangomod"), &new_raw).unwrap();
+        let roots = scan_roots(&config);
+        let listing = Listing::new(
+            storage
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(p, _)| roots.iter().any(|r| p.starts_with(r)))
+                .map(|(path, data)| FileEntry { path: path.clone(), len: data.len() as u64, modified: None })
+                .collect(),
+        );
+        scan(&storage, &config, &listing);
+        assert_eq!(find("swapped", &v).unwrap().manifest.title, "Swapped again");
+        let index = Index::parse(&String::from_utf8_lossy(&storage.read(&list).unwrap())).unwrap();
+        let entry = index.entries().find(|(n, _, _)| n.as_str() == "swapped").unwrap().2;
+        assert!(entry.verify(&new_raw).is_ok(), "the list follows the file");
     }
 
     #[test]
