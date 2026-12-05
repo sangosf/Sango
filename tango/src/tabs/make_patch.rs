@@ -14,7 +14,7 @@ use crate::library::game;
 use crate::library::mod_maker::{self, Made, Request};
 use crate::library::mods::{self, HiddenLabel, Kind, Netplay, Package};
 use crate::library::rom::GameRef;
-use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING, TEXT_TITLE};
+use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING};
 use crate::ui::widgets;
 use iced::widget::{container, scrollable, text, text_editor};
 use iced::{Alignment, Element, Fill, Length};
@@ -583,10 +583,15 @@ impl State {
                     Icon::ArrowLeft,
                     t!(lang, "make-patch-back"),
                     Message::Close,
-                    [4.0, 10.0],
+                    STANDARD_PADDING,
                     widgets::neutral,
                 ),
-                text(t!(lang, "make-patch-heading")).size(TEXT_TITLE),
+                row![
+                    Icon::Package.widget().size(TEXT_HEADING),
+                    text(t!(lang, "make-patch-heading")).size(TEXT_HEADING),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -595,15 +600,14 @@ impl State {
         .width(Fill)
         .style(widgets::pane);
 
-        let section = |title: String, hint: String| -> Element<'a, Message> {
-            column![
-                text(title).size(TEXT_BODY),
-                text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style),
-            ]
-            .spacing(2)
-            .padding([0, 10])
-            .into()
+        // A group's muted caption, in line with its rows' labels.
+        let note = |s: String| -> Element<'a, Message> {
+            container(text(s).size(TEXT_CAPTION).style(widgets::muted_text_style))
+                .padding([0, 10])
+                .width(Fill)
+                .into()
         };
+        let group = crate::tabs::settings::settings_group::<'a, Message>;
         let field = |value: &'a str, placeholder: String, on: fn(String) -> Message| {
             text_input(&placeholder, value)
                 .on_input(on)
@@ -637,7 +641,7 @@ impl State {
         );
 
         // The edited ROMs.
-        let mut roms = column![].spacing(2);
+        let mut roms: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-roms-hint"))];
         for (i, (path, game)) in self.roms.iter().enumerate() {
             let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let which: Element<'_, Message> = match game {
@@ -647,7 +651,7 @@ impl State {
                     .style(widgets::danger_text_style)
                     .into(),
             };
-            roms = roms.push(
+            roms.push(
                 container(
                     row![
                         container(which).width(Length::Fixed(200.0)),
@@ -657,28 +661,23 @@ impl State {
                     .spacing(12)
                     .align_y(Alignment::Center),
                 )
-                .padding([4, 10]),
+                .padding([4, 10])
+                .into(),
             );
         }
-        roms = roms.push(
+        roms.push(
             container(widgets::labeled_icon_button(
                 Icon::Plus,
                 t!(lang, "make-patch-add-rom"),
                 Message::AddRoms,
-                [4.0, 10.0],
+                STANDARD_PADDING,
                 widgets::neutral,
             ))
-            .padding([4, 10]),
+            .padding([4, 10])
+            .into(),
         );
         if self.keeps_base() {
-            roms = roms.push(
-                container(
-                    text(t!(lang, "make-patch-keeps-changes"))
-                        .size(TEXT_CAPTION)
-                        .style(widgets::muted_text_style),
-                )
-                .padding([0, 10]),
-            );
+            roms.push(note(t!(lang, "make-patch-keeps-changes")));
         }
 
         let kinds = [Kind::Patch, Kind::Mod].map(|k| widgets::Choice::new(k, kind_label(lang, k)));
@@ -702,7 +701,7 @@ impl State {
         )
         .width(Length::Fixed(FIELD));
 
-        let mut details = column![
+        let mut details: Vec<Element<'a, Message>> = vec![
             widgets::option_row(t!(lang, "make-patch-kind"), kind),
             widgets::option_row(t!(lang, "make-patch-field-title"), field(&self.title, String::new(), Message::Title)),
             widgets::option_row_noted(
@@ -726,10 +725,9 @@ impl State {
                 true,
                 netplay,
             ),
-        ]
-        .spacing(2);
+        ];
         if self.netplay == NetplayChoice::Group {
-            details = details.push(widgets::option_row_noted(
+            details.push(widgets::option_row_noted(
                 t!(lang, "make-patch-group"),
                 t!(lang, "make-patch-group-hint"),
                 true,
@@ -738,15 +736,29 @@ impl State {
         }
 
         // Advanced: the rest of a sango.toml.
-        let advanced_toggle = container(widgets::labeled_icon_button(
-            if self.advanced { Icon::ChevronDown } else { Icon::ChevronRight },
-            t!(lang, "make-patch-advanced"),
-            Message::ToggleAdvanced,
-            [4.0, 10.0],
-            widgets::flat,
-        ))
-        .padding([0, 4]);
-        let mut advanced = column![].spacing(2);
+        // Its heading is a group heading that folds the rest away.
+        let advanced_heading = iced::widget::button(
+            row![
+                (if self.advanced { Icon::ChevronDown } else { Icon::ChevronRight })
+                    .widget()
+                    .size(TEXT_CAPTION)
+                    .style(widgets::primary_text_style),
+                text(t!(lang, "make-patch-advanced").to_uppercase())
+                    .size(TEXT_CAPTION)
+                    .style(widgets::primary_text_style),
+                crate::tabs::settings::accent_hairline(),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        )
+        .on_press(Message::ToggleAdvanced)
+        .padding([4, 0])
+        .width(Fill)
+        .style(widgets::flat);
+        let mut advanced: Vec<Element<'a, Message>> = vec![];
+        let mut rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-editor-rules-hint"))];
+        let mut card_types: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-types-hint"))];
+        let mut readme: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-readme-hint"))];
         if self.advanced {
             if self.roms.is_empty() && !self.keeps_base() {
                 let mut boxes = row![].spacing(14).align_y(Alignment::Center);
@@ -762,40 +774,37 @@ impl State {
                         .align_y(Alignment::Center),
                     );
                 }
-                advanced = advanced.push(widgets::option_row_noted(
+                advanced.push(widgets::option_row_noted(
                     t!(lang, "make-patch-versions"),
                     t!(lang, "make-patch-versions-hint"),
                     true,
                     boxes,
                 ));
             }
-            advanced = advanced
-                .push(widgets::option_row(
-                    t!(lang, "make-patch-source"),
-                    field(&self.source, t!(lang, "make-patch-source-placeholder"), Message::Source),
-                ))
-                .push(widgets::option_row_noted(
-                    t!(lang, "make-patch-incompatible"),
-                    t!(lang, "make-patch-incompatible-hint"),
-                    true,
-                    field(&self.incompatible_with, t!(lang, "make-patch-names-placeholder"), Message::IncompatibleWith),
-                ))
-                .push(widgets::option_row_noted(
-                    t!(lang, "make-patch-only-with"),
-                    t!(lang, "make-patch-only-with-hint"),
-                    true,
-                    field(&self.only_with, t!(lang, "make-patch-names-placeholder"), Message::OnlyWith),
-                ))
-                .push(section(t!(lang, "make-patch-editor-rules"), t!(lang, "make-patch-editor-rules-hint")))
-                .push(widgets::option_row(
-                    t!(lang, "make-patch-any-version-cards"),
-                    toggle(self.any_version_cards, Message::AnyVersionCards),
-                ))
-                .push(widgets::option_row(
-                    t!(lang, "make-patch-unobtainable-cards"),
-                    toggle(self.unobtainable_cards, Message::UnobtainableCards),
-                ));
-            advanced = advanced.push(section(t!(lang, "make-patch-card-types"), t!(lang, "make-patch-card-types-hint")));
+            advanced.push(widgets::option_row(
+                t!(lang, "make-patch-source"),
+                field(&self.source, t!(lang, "make-patch-source-placeholder"), Message::Source),
+            ));
+            advanced.push(widgets::option_row_noted(
+                t!(lang, "make-patch-incompatible"),
+                t!(lang, "make-patch-incompatible-hint"),
+                true,
+                field(&self.incompatible_with, t!(lang, "make-patch-names-placeholder"), Message::IncompatibleWith),
+            ));
+            advanced.push(widgets::option_row_noted(
+                t!(lang, "make-patch-only-with"),
+                t!(lang, "make-patch-only-with-hint"),
+                true,
+                field(&self.only_with, t!(lang, "make-patch-names-placeholder"), Message::OnlyWith),
+            ));
+            rules.push(widgets::option_row(
+                t!(lang, "make-patch-any-version-cards"),
+                toggle(self.any_version_cards, Message::AnyVersionCards),
+            ));
+            rules.push(widgets::option_row(
+                t!(lang, "make-patch-unobtainable-cards"),
+                toggle(self.unobtainable_cards, Message::UnobtainableCards),
+            ));
             for (i, form) in self.card_types.iter().enumerate() {
                 let input = move |value: &'a str, placeholder: String, make: fn(String) -> CardTypeEdit| {
                     text_input(&placeholder, value)
@@ -827,10 +836,14 @@ impl State {
                     .push(input(&form.color, t!(lang, "make-patch-card-type-color-placeholder"), CardTypeEdit::Color))
                     .spacing(8)
                     .align_y(Alignment::Center);
-                advanced = advanced
+                // Each type under its own name, a little apart.
+                if i > 0 {
+                    card_types.push(iced::widget::Space::new().height(Length::Fixed(10.0)).into());
+                }
+                let rows = column![]
                     .push(
                         row![
-                            text(title).size(TEXT_BODY).width(Fill),
+                            text(title).size(TEXT_BODY).style(widgets::primary_text_style).width(Fill),
                             widgets::icon_button(
                                 Icon::X,
                                 t!(lang, "make-patch-card-type-remove"),
@@ -877,31 +890,33 @@ impl State {
                     .push(widgets::option_row(
                         t!(lang, "make-patch-card-type-values"),
                         input(&form.values, t!(lang, "make-patch-card-type-values-placeholder"), CardTypeEdit::Values),
-                    ));
+                    ))
+                    .spacing(2);
+                card_types.push(rows.into());
             }
-            advanced = advanced.push(
+            card_types.push(
                 container(widgets::labeled_icon_button(
                     Icon::Plus,
                     t!(lang, "make-patch-card-type-add"),
                     Message::AddCardType,
-                    [4.0, 10.0],
+                    STANDARD_PADDING,
                     widgets::neutral,
                 ))
-                .padding([4, 10]),
+                .padding([4, 10])
+                .into(),
             );
-            advanced = advanced
-                .push(widgets::option_row_noted(
+            rules.push(widgets::option_row_noted(
                     t!(lang, "make-patch-standard-letters"),
                     t!(lang, "make-patch-standard-letters-hint"),
                     true,
-                    toggle(self.standard_letters, Message::StandardLetters),
-                ));
+                toggle(self.standard_letters, Message::StandardLetters),
+            ));
             let tri_label = |t: Tri| match t {
                 Tri::Default => t!(lang, "make-patch-reload-default"),
                 Tri::Yes => t!(lang, "make-patch-yes"),
                 Tri::No => t!(lang, "make-patch-no"),
             };
-            advanced = advanced.push(widgets::option_row(
+            rules.push(widgets::option_row(
                 t!(lang, "make-patch-reload-editor"),
                 widgets::picker(
                     [Tri::Default, Tri::Yes, Tri::No].map(|t| widgets::Choice::new(t, tri_label(t))).to_vec(),
@@ -915,8 +930,7 @@ impl State {
                 Some(h) => h.text().to_owned(),
             };
             let labels = [None, Some(HiddenLabel::Standard), Some(HiddenLabel::FullWidth), Some(HiddenLabel::Japanese)];
-            advanced = advanced
-                .push(widgets::option_row(
+            rules.push(widgets::option_row(
                     t!(lang, "make-patch-hidden-label"),
                     widgets::picker(
                         labels.map(|h| widgets::Choice::new(h, hidden_label(h))).to_vec(),
@@ -924,18 +938,19 @@ impl State {
                         |c: widgets::Choice<Option<HiddenLabel>>| Message::HiddenLabelPicked(c.value),
                     )
                     .width(Length::Fixed(FIELD)),
-                ))
-                .push(section(t!(lang, "make-patch-readme"), t!(lang, "make-patch-readme-hint")))
-                .push(
-                    container(
-                        text_editor(&self.readme)
-                            .on_action(Message::Readme)
-                            .height(Length::Fixed(180.0))
-                            .padding(STANDARD_PADDING)
-                            .size(TEXT_BODY),
-                    )
-                    .padding([0, 10]),
-                );
+            ));
+            readme.push(
+                container(
+                    text_editor(&self.readme)
+                        .on_action(Message::Readme)
+                        .height(Length::Fixed(180.0))
+                        .padding(STANDARD_PADDING)
+                        .size(TEXT_BODY)
+                        .style(chunky_text_editor),
+                )
+                .padding([4, 10])
+                .into(),
+            );
         }
 
         // Save, and what came of it.
@@ -1006,14 +1021,14 @@ impl State {
                             Icon::List,
                             t!(lang, "make-patch-show"),
                             Message::ShowInList,
-                            [4.0, 10.0],
+                            STANDARD_PADDING,
                             widgets::neutral,
                         ),
                         widgets::labeled_icon_button(
                             Icon::FolderOpen,
                             t!(lang, "make-patch-reveal"),
                             Message::Reveal,
-                            [4.0, 10.0],
+                            STANDARD_PADDING,
                             widgets::neutral,
                         ),
                     ]
@@ -1026,33 +1041,77 @@ impl State {
                 Icon::Package,
                 t!(lang, "make-patch-save"),
                 can_save.then_some(Message::Save),
-                [6.0, 14.0],
+                STANDARD_PADDING,
                 widgets::primary_button,
             ),
-            result.width(Fill),
+            // A one-line result sits level with the button.
+            container(result).width(Fill).padding(iced::Padding { top: 7.0, ..iced::Padding::ZERO }),
         ]
         .spacing(12)
-        .padding([4, 10])
         .align_y(Alignment::Start);
+        // Saving stays in reach below the form, as a bar of its own.
+        let footer = container(save).padding(style::PANE_PADDING).width(Fill).style(widgets::pane);
 
-        let body = column![
-            start_from,
-            section(t!(lang, "make-patch-roms"), t!(lang, "make-patch-roms-hint")),
-            roms,
-            section(t!(lang, "make-patch-details"), t!(lang, "make-patch-details-hint")),
-            details,
-            advanced_toggle,
-            advanced,
-            save,
+        // As Spectator Settings: a tip, the top choice, then the groups.
+        let tip = container(
+            row![
+                Icon::Info.widget().size(TEXT_BODY),
+                text(t!(lang, "make-patch-details-hint")).size(TEXT_BODY),
+            ]
+            .spacing(8),
+        )
+        .padding(iced::Padding { top: 8.0, right: 10.0, bottom: 0.0, left: 10.0 })
+        .width(Fill);
+        let mut page = column![
+            column![tip, start_from].spacing(16),
+            group(t!(lang, "make-patch-roms"), roms),
+            group(t!(lang, "make-patch-details"), details),
+            column![advanced_heading, iced::widget::Column::with_children(advanced).spacing(2)].spacing(8),
         ]
-        .spacing(10)
-        // Controls clear of the scrollbar.
-        .padding(iced::Padding { top: 12.0, right: 16.0, bottom: 12.0, left: 0.0 });
-        let form = container(scrollable(body).style(widgets::chunky_scrollable).height(Fill))
+        .spacing(24);
+        if self.advanced {
+            page = page
+                .push(group(t!(lang, "make-patch-editor-rules"), rules))
+                .push(group(t!(lang, "make-patch-card-types"), card_types))
+                .push(group(t!(lang, "make-patch-readme"), readme));
+        }
+        let form = container(
+            scrollable(container(page).padding(style::PANE_PADDING).width(Fill))
+                .style(widgets::chunky_scrollable)
+                .width(Fill)
+                .height(Fill),
+        )
+        .width(Fill)
+        .height(Fill)
+        .clip(true)
+        .style(widgets::pane);
+        column![header, form, footer]
+            .spacing(style::PANE_GAP)
+            .padding(style::PANE_GAP)
             .width(Fill)
             .height(Fill)
-            .style(widgets::pane);
-        column![header, form].spacing(style::PANE_GAP).width(Fill).height(Fill).into()
+            .into()
+    }
+}
+
+/// The README box in the same chrome as the text fields.
+fn chunky_text_editor(theme: &iced::Theme, status: text_editor::Status) -> text_editor::Style {
+    use sweeten::widget::text_input::Status as S;
+    let s = widgets::chunky_text_input(
+        theme,
+        match status {
+            text_editor::Status::Active => S::Active,
+            text_editor::Status::Hovered => S::Hovered,
+            text_editor::Status::Focused { is_hovered } => S::Focused { is_hovered },
+            text_editor::Status::Disabled => S::Disabled,
+        },
+    );
+    text_editor::Style {
+        background: s.background,
+        border: s.border,
+        placeholder: s.placeholder,
+        value: s.value,
+        selection: s.selection,
     }
 }
 

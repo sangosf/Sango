@@ -279,7 +279,7 @@ impl PatchesState {
                 Icon::Package,
                 t!(lang, "make-patch-open"),
                 Message::OpenMake,
-                [4.0, 10.0],
+                STANDARD_PADDING,
                 widgets::neutral,
             ))
             .push(widgets::icon_button(
