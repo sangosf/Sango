@@ -586,8 +586,9 @@ pub fn render_folder_edit<'a>(
                 r = r.push(limit_caption(label, over));
             }
         }
-        // A mod's card types with a folder limit, after the classes.
-        for t in assets.card_types() {
+        // A mod's card types with a folder limit, after the classes
+        // (none in a folder the game doesn't check).
+        for t in assets.card_types().iter().filter(|_| limits.card_type_limits) {
             let Some(limit) = t.folder_limit else { continue };
             let used = usage.custom.get(&t.name).copied().unwrap_or(0);
             r = r.push(limit_caption(

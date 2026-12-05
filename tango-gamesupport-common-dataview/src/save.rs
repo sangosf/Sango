@@ -46,6 +46,9 @@ pub struct FolderLimits {
     /// Only Standard chips may be the Regular or a Tag chip (Star Force's
     /// default and tag cards); clearing a mark is always allowed.
     pub reg_tag_standard_only: bool,
+    /// Whether a package's card types hold to their own folder limits.
+    /// Off where the game doesn't check the folder at all.
+    pub card_type_limits: bool,
     /// Max copies of one card.
     pub max_copies: fn(&dyn crate::rom::Chip) -> usize,
     /// Which IDs this folder may hold, by ID, in place of the ROM's
@@ -71,6 +74,7 @@ impl Default for FolderLimits {
             giga_limit: Default::default(),
             class_limit_choices: Default::default(),
             reg_tag_standard_only: false,
+            card_type_limits: false,
             max_copies: |_| usize::MAX,
             legal_ids: None,
         }

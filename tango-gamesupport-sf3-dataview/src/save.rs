@@ -3335,6 +3335,7 @@ impl save::NaviView for NaviView<'_> {
                 tango_gamesupport_common_dataview::rom::ChipClass::Standard => 5,
             },
             reg_tag_standard_only: true,
+            card_type_limits: true,
             ..Default::default()
         }
     }

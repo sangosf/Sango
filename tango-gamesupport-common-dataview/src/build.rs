@@ -106,7 +106,7 @@ impl FolderUsage {
                     .filter(|&limit| used > limit)
                     .map(|limit| BuildViolationKind::TooManyGigaChips { used, limit })
             }
-            ChipClass::Custom => info.card_type().and_then(|t| {
+            ChipClass::Custom => info.card_type().filter(|_| limits.card_type_limits).and_then(|t| {
                 let used = self.custom.get(&t.name).copied().unwrap_or(0) + additional;
                 t.folder_limit
                     .filter(|&limit| used > limit)
@@ -211,5 +211,81 @@ pub fn validate(save: &dyn save::Save, assets: &dyn rom::Assets) -> Validation {
             vec![]
         },
         game: save.game_violations(assets),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One card, of a package card type limited to 3 per folder.
+    struct Dark(tango_gamesupport::CardType);
+    impl rom::Chip for &Dark {
+        fn name(&self) -> Option<String> {
+            None
+        }
+        fn description(&self) -> Option<String> {
+            None
+        }
+        fn icon(&self) -> image::RgbaImage {
+            image::RgbaImage::new(1, 1)
+        }
+        fn image(&self) -> image::RgbaImage {
+            image::RgbaImage::new(1, 1)
+        }
+        fn element(&self) -> usize {
+            0
+        }
+        fn class(&self) -> rom::ChipClass {
+            rom::ChipClass::Custom
+        }
+        fn attack_power(&self) -> u32 {
+            0
+        }
+        fn library_sort_order(&self) -> Option<usize> {
+            None
+        }
+        fn card_type(&self) -> Option<&tango_gamesupport::CardType> {
+            Some(&self.0)
+        }
+    }
+    impl rom::Assets for Dark {
+        fn chip(&self, _id: usize) -> Option<Box<dyn rom::Chip + '_>> {
+            Some(Box::new(self))
+        }
+    }
+
+    #[test]
+    fn a_card_type_limit_holds_only_in_a_checked_folder() {
+        let assets = Dark(tango_gamesupport::CardType {
+            name: "Example Type".into(),
+            color: None,
+            strip: false,
+            folder_limit: Some(3),
+            copies: true,
+            regular: true,
+            tag: true,
+            byte: 0,
+            mask: 0xff,
+            values: vec![2],
+        });
+        let usage = FolderUsage {
+            mega: 0,
+            giga: 0,
+            copies: Default::default(),
+            custom: [("Example Type".to_string(), 3)].into(),
+        };
+        let legal = Some(vec![true; 2]);
+        // A checked folder (the player's limits)...
+        let checked = save::FolderLimits { card_type_limits: true, legal_ids: legal.clone(), ..Default::default() };
+        assert_eq!(
+            usage.chip_issues(&assets, 1, &checked, 1),
+            [BuildViolationKind::TooManyCustomCards { name: "Example Type".into(), used: 4, limit: 3 }]
+        );
+        assert!(usage.chip_issues(&assets, 1, &checked, 0).is_empty());
+        // ...and one the game doesn't check, such as a Transformation
+        // Archive folder: no limit.
+        let unchecked = save::FolderLimits { legal_ids: legal, ..Default::default() };
+        assert!(usage.chip_issues(&assets, 1, &unchecked, 1).is_empty());
     }
 }
