@@ -943,7 +943,11 @@ struct SortEntry {
     name: String,
     atk: u32,
     elem: usize,
-    color: usize,
+    /// The game's color, then the package card type: a type shares its
+    /// cards' in-game color (Example Type is Mega's), so without the type
+    /// its cards would only part from that class by the ID tiebreak,
+    /// which no order flips.
+    color: (usize, Option<String>),
     count: usize,
 }
 
@@ -956,7 +960,7 @@ impl SortEntry {
             name,
             atk: info.library_attack(),
             elem: info.element(),
-            color: info.library_color(),
+            color: (info.library_color(), info.card_type().map(|t| t.name.clone())),
             count,
         }
     }
