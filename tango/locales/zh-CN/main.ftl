@@ -403,6 +403,7 @@ welcome-back = 返回
 welcome-finish = 完成
 welcome-step-roms = 导入你的 ROM
 welcome-step-roms-description = 将你的 Mega Man Star Force / 流星洛克人 .nds 文件放入：
+welcome-step-roms-clean-only = 只允许使用干净、未打补丁的 ROM，不得预先应用汉化补丁等修改。
 welcome-rom-sf1 = Star Force 1 / Ryuusei no Rockman（任意版本）
 welcome-rom-sf2 = Star Force 2 / Ryuusei no Rockman 2（任意版本）
 welcome-rom-required-art = 部分图像需要

@@ -389,6 +389,7 @@ welcome-back = Voltar
 welcome-finish = Concluir
 welcome-step-roms = Importe suas ROMs
 welcome-step-roms-description = Coloque seus arquivos .nds de Mega Man Star Force / Ryuusei no Rockman em:
+welcome-step-roms-clean-only = Só são permitidas ROMs limpas e sem patch; modificações como patches de tradução não devem estar pré-aplicadas.
 welcome-rom-sf1 = Star Force 1 / Ryuusei no Rockman (qualquer versão)
 welcome-rom-sf2 = Star Force 2 / Ryuusei no Rockman 2 (qualquer versão)
 welcome-rom-required-art = Necessário para algumas imagens

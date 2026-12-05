@@ -387,6 +387,7 @@ welcome-back = 戻る
 welcome-finish = 完了
 welcome-step-roms = ROM をインポート
 welcome-step-roms-description = 流星のロックマン／Mega Man Star Force の .nds ファイルを次の場所に置いてください：
+welcome-step-roms-clean-only = 改変されていない正規のROMのみ使用できます。翻訳パッチなどの改変をあらかじめ当てないでください。
 welcome-rom-sf1 = 流星のロックマン（どのバージョンでも可）
 welcome-rom-sf2 = 流星のロックマン2（どのバージョンでも可）
 welcome-rom-required-art = 一部の画像に必要

@@ -345,6 +345,9 @@ pub fn view<'a>(
         text(roms_path.display().to_string())
             .size(TEXT_CAPTION)
             .font(iced::Font::MONOSPACE),
+        text(t!(lang, "welcome-step-roms-clean-only"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
         row![
             widgets::labeled_icon_button(
                 Icon::Folder,
