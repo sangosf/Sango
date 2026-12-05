@@ -11,6 +11,7 @@ folder-edit-folder = Папка
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = Мега { $used } / { $limit }
 folder-edit-giga = Гига { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }: { $reason }
 build-violation-chip-illegal-for-game = Недопустимо в этой игре или версии.
 build-violation-too-many-copies-of-chip = { $used ->
@@ -53,6 +54,12 @@ build-violation-too-many-giga-cards =
         [few] В папке { $used } гигакарты. Максимум: { $limit }.
        *[other] В папке { $used } гигакарт. Максимум: { $limit }.
     }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [one] В папке { $used } карта типа { $name }. Максимум: { $limit }.
+        [few] В папке { $used } карты типа { $name }. Максимум: { $limit }.
+       *[other] В папке { $used } карт типа { $name }. Максимум: { $limit }.
+    }
 folder-cannot-add-card-limit = Нельзя добавить: папка уже содержит { $current }; лимит — { $limit }.
 folder-cannot-add-mega-card-limit =
     { $current ->
@@ -65,6 +72,12 @@ folder-cannot-add-giga-card-limit =
         [one] Нельзя добавить: в папке уже { $current } гигакарта. Максимум: { $limit }.
         [few] Нельзя добавить: в папке уже { $current } гигакарты. Максимум: { $limit }.
        *[other] Нельзя добавить: в папке уже { $current } гигакарт. Максимум: { $limit }.
+    }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [one] Нельзя добавить: в папке уже { $current } карта типа { $name }. Максимум: { $limit }.
+        [few] Нельзя добавить: в папке уже { $current } карты типа { $name }. Максимум: { $limit }.
+       *[other] Нельзя добавить: в папке уже { $current } карт типа { $name }. Максимум: { $limit }.
     }
 save-edit-sort-ascending = По возрастанию
 save-edit-sort-descending = По убыванию

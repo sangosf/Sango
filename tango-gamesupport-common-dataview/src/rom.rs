@@ -44,6 +44,9 @@ pub enum ChipClass {
     Standard,
     Mega,
     Giga,
+    /// A card type a package adds ([`Chip::card_type`] says which): its
+    /// own color, folder limit and Regular/Tag rules.
+    Custom,
 }
 
 /// The color a game draws a Standard-class chip in, where it colors them
@@ -81,6 +84,29 @@ pub trait Chip {
     fn library_attack(&self) -> u32 {
         self.attack_power()
     }
+    /// The package card type of a [`ChipClass::Custom`] chip.
+    fn card_type(&self) -> Option<&tango_gamesupport::CardType> {
+        None
+    }
+}
+
+/// Whether `chip` may be the folder's Regular card under a rule that
+/// keeps it to Standard cards: Standard, or a card type that allows it.
+pub fn may_be_regular(chip: &dyn Chip) -> bool {
+    match chip.class() {
+        ChipClass::Standard => true,
+        ChipClass::Custom => chip.card_type().is_some_and(|t| t.regular),
+        _ => false,
+    }
+}
+
+/// [`may_be_regular`] for Tag cards.
+pub fn may_be_tag(chip: &dyn Chip) -> bool {
+    match chip.class() {
+        ChipClass::Standard => true,
+        ChipClass::Custom => chip.card_type().is_some_and(|t| t.tag),
+        _ => false,
+    }
 }
 
 /// A game's ROM-derived tables, as the shared views consume them.
@@ -102,6 +128,10 @@ pub trait Assets: crate::save::AsAny {
     }
     fn num_chips(&self) -> usize {
         0
+    }
+    /// The card types the running mod's package adds, in its order.
+    fn card_types(&self) -> &[tango_gamesupport::CardType] {
+        &[]
     }
     /// The short label the editor gives the folder's Regular chip (its
     /// toggle, badge and copy-as-text mark): "REG" unless the game names

@@ -15,6 +15,7 @@ folder-edit-folder = Folder
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 folder-edit-limits-or = or
 folder-edit-copies-tip = Pro tip: Right-clicking a Standard card fills up to five copies of it in the folder.
 build-card-unknown = Card #{ $id }
@@ -36,6 +37,11 @@ build-violation-too-many-giga-cards = { $used ->
     [one] The folder contains 1 Giga card; the limit is { $limit }.
    *[other] The folder contains { $used } Giga cards; the limit is { $limit }.
 }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [1] The folder contains 1 { $name } card; the limit is { $limit }.
+       *[other] The folder contains { $used } { $name } cards; the limit is { $limit }.
+    }
 folder-cannot-add-full = Cannot add: the folder is full.
 folder-cannot-add-card-limit = Cannot add: the folder already contains { $current }; the limit is { $limit }.
 folder-cannot-add-mega-card-limit = { $current ->
@@ -46,6 +52,11 @@ folder-cannot-add-giga-card-limit = { $current ->
     [one] Cannot add: the folder already contains 1 Giga card; the limit is { $limit }.
    *[other] Cannot add: the folder already contains { $current } Giga cards; the limit is { $limit }.
 }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [1] Cannot add: the folder already contains 1 { $name } card; the limit is { $limit }.
+       *[other] Cannot add: the folder already contains { $current } { $name } cards; the limit is { $limit }.
+    }
 save-edit-sort = Sort
 save-edit-sort-ascending = Ascending
 save-edit-sort-descending = Descending

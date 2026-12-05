@@ -11,6 +11,7 @@ folder-edit-folder = 卡组
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = MEGA { $used } / { $limit }
 folder-edit-giga = GIGA { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }：{ $reason }
 build-violation-chip-illegal-for-game = 在此游戏或版本中不可用。
 build-violation-too-many-copies-of-chip = 已安装 { $used } 张；上限为 { $limit } 张。
@@ -46,6 +47,11 @@ build-violation-too-many-giga-cards =
         [1] 卡组包含 1 张 GIGA 卡；上限为 { $limit }。
        *[other] 卡组包含 { $used } 张 GIGA 卡；上限为 { $limit }。
     }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [1] 卡组包含 1 张 { $name } 卡；上限为 { $limit }。
+       *[other] 卡组包含 { $used } 张 { $name } 卡；上限为 { $limit }。
+    }
 folder-cannot-add-card-limit = 无法添加：卡组已包含 { $current }；上限为 { $limit }。
 folder-cannot-add-mega-card-limit =
     { $current ->
@@ -56,6 +62,11 @@ folder-cannot-add-giga-card-limit =
     { $current ->
         [1] 无法添加：卡组已包含 1 张 GIGA 卡；上限为 { $limit }。
        *[other] 无法添加：卡组已包含 { $current } 张 GIGA 卡；上限为 { $limit }。
+    }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [1] 无法添加：卡组已包含 1 张 { $name } 卡；上限为 { $limit }。
+       *[other] 无法添加：卡组已包含 { $current } 张 { $name } 卡；上限为 { $limit }。
     }
 save-edit-sort-ascending = 升序
 save-edit-sort-descending = 降序

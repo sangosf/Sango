@@ -142,6 +142,9 @@ pub struct State {
     hidden_label: Option<HiddenLabel>,
     any_version_cards: bool,
     unobtainable_cards: bool,
+    /// The card types of the package the form started from, kept as
+    /// they are: the form shows them but doesn't edit them.
+    card_types: Vec<mods::CardType>,
     readme: text_editor::Content,
     status: Status,
 }
@@ -170,6 +173,7 @@ impl Default for State {
             hidden_label: None,
             any_version_cards: false,
             unobtainable_cards: false,
+            card_types: Vec::new(),
             readme: text_editor::Content::new(),
             status: Status::Idle,
         }
@@ -241,6 +245,7 @@ impl State {
         self.hidden_label = m.display.hidden_label;
         self.any_version_cards = !m.editor.version_exclusive_cards;
         self.unobtainable_cards = m.editor.unobtainable_cards;
+        self.card_types = m.editor.card_types.clone();
         self.games = sf3_games()
             .into_iter()
             .filter(|g| m.games.contains(&mods::target(g)))
@@ -364,6 +369,7 @@ impl State {
                     editor: mods::Editor {
                         version_exclusive_cards: !self.any_version_cards,
                         unobtainable_cards: self.unobtainable_cards,
+                        card_types: self.card_types.clone(),
                     },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
                 }));
@@ -598,7 +604,17 @@ impl State {
                 .push(widgets::option_row(
                     t!(lang, "make-patch-unobtainable-cards"),
                     toggle(self.unobtainable_cards, Message::UnobtainableCards),
-                ))
+                ));
+            if !self.card_types.is_empty() {
+                let names = self.card_types.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
+                advanced = advanced.push(widgets::option_row_noted(
+                    t!(lang, "make-patch-card-types"),
+                    t!(lang, "make-patch-card-types-hint"),
+                    true,
+                    text(names),
+                ));
+            }
+            advanced = advanced
                 .push(widgets::option_row_noted(
                     t!(lang, "make-patch-standard-letters"),
                     t!(lang, "make-patch-standard-letters-hint"),

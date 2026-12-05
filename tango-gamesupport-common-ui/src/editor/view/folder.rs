@@ -442,21 +442,21 @@ pub fn render_folder_edit<'a>(
         let chip = chips_view.chip(folder_idx, slot);
         let is_regular = regular_idx == Some(slot);
         let is_tag = edit.tags.contains(&slot);
-        // Where the folder allows only Standard cards as the default or a
-        // tag card, any other card can't be newly marked.
-        let class_ok = !limits.reg_tag_standard_only
-            || chip
-                .as_ref()
-                .and_then(|c| assets.chip(c.id))
-                .is_some_and(|c| matches!(c.class(), crate::dataview::rom::ChipClass::Standard));
+        // Where the folder allows only Standard cards (and package card
+        // types that say so) as the default or a tag card, any other card
+        // can't be newly marked.
+        let info = chip.as_ref().and_then(|c| assets.chip(c.id));
+        let class_ok = |rule: fn(&dyn crate::dataview::rom::Chip) -> bool| {
+            !limits.reg_tag_standard_only || info.as_ref().is_some_and(|c| rule(c.as_ref()))
+        };
         // A card can be the default only if it isn't already a tag card (a
         // card can't be both); clearing the current default is always
         // allowed.
-        let reg_allowed = is_regular || (!is_tag && class_ok);
+        let reg_allowed = is_regular || (!is_tag && class_ok(crate::dataview::rom::may_be_regular));
         // It can join the tag pair only if it isn't the default card. A
         // third tag can't be added: once two are picked, only the
         // already-tagged cards stay toggleable (so one can be deselected).
-        let tag_allowed = is_tag || (!is_regular && class_ok && edit.tags.len() < 2);
+        let tag_allowed = is_tag || (!is_regular && class_ok(crate::dataview::rom::may_be_tag) && edit.tags.len() < 2);
         // Mark every equivalent card that contributes to a violation; no
         // arbitrary copy becomes "the" bad one merely because the folder
         // was reordered.
@@ -585,6 +585,15 @@ pub fn render_folder_edit<'a>(
             for (label, over) in [mega_stat(mega_b), giga_stat(giga_b)] {
                 r = r.push(limit_caption(label, over));
             }
+        }
+        // A mod's card types with a folder limit, after the classes.
+        for t in assets.card_types() {
+            let Some(limit) = t.folder_limit else { continue };
+            let used = usage.custom.get(&t.name).copied().unwrap_or(0);
+            r = r.push(limit_caption(
+                t!(lang, "folder-edit-custom", name = t.name.clone(), used = used as i64, limit = limit as i64),
+                used > limit,
+            ));
         }
         r
     };
@@ -768,7 +777,7 @@ fn library_entry_row<'a>(
     let info = loaded.assets.chip(chip_id);
     let issue = if !issues.is_empty() {
         let mut reasons: Vec<String> = vec![];
-        for reason in issues.iter().map(|&issue| crate::build::library_add_reason(lang, issue)) {
+        for reason in issues.iter().map(|issue| crate::build::library_add_reason(lang, issue.clone())) {
             if !reasons.contains(&reason) {
                 reasons.push(reason);
             }
@@ -887,7 +896,7 @@ fn render_build_violation_reasons(
     (!issues.is_empty()).then(|| {
         issues
             .iter()
-            .copied()
+            .cloned()
             .map(|issue| crate::build::slot_violation_reason(lang, issue))
             .collect::<Vec<_>>()
             .join("\n")
@@ -1264,6 +1273,10 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>) -> Option<ic
 /// [`class_accent`] for a chip from the ROM, plus a stripe for SF3's
 /// White cards (Standard by every rule, which stay unstriped).
 pub fn chip_accent(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
+    // A mod's card type is striped only when its package says so.
+    if let Some(t) = info.and_then(|i| i.card_type()) {
+        return if t.strip { chip_tint(info) } else { None };
+    }
     match info.and_then(|i| i.standard_color()) {
         Some(crate::dataview::rom::StandardColor::White) => Some(iced::Color::from_rgb8(0xc0, 0xc0, 0xc0)),
         _ => chip_tint(info),
@@ -1273,6 +1286,10 @@ pub fn chip_accent(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Opti
 /// The popover tint for a chip from the ROM: its class color only, so
 /// Standard chips keep the plain popover even where they're striped.
 pub fn chip_tint(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
+    // A card type from a mod's package brings its own color.
+    if let Some(t) = info.and_then(|i| i.card_type()) {
+        return t.color.map(|[r, g, b]| iced::Color::from_rgb8(r, g, b));
+    }
     class_accent(info.map(|i| i.class()))
 }
 

@@ -116,8 +116,18 @@ pub struct Manifest {
 /// [editor]
 /// version_exclusive_cards = false   # either version's Gigas in any folder
 /// unobtainable_cards = true         # the GX cards the game never gives out
+///
+/// [[editor.card_types]]             # a kind of card the package adds
+/// name = "Example Type"
+/// color = "#3a5a8c"                 # popover tint (and stripe)
+/// strip = true                      # stripe the folder row, like Mega and Giga
+/// folder_limit = 3                  # at most 3 in a folder
+/// copies = true                     # the same card more than once
+/// def_reg = true                    # may be the Regular card
+/// tag = true                        # may be a Tag card
+/// when = { byte = 0, in = [0x01, 0x05, 0x09, 0x0D, 0x11, 0x15] }
 /// ```
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Editor {
     /// Whether cards of one version (Red Joker or Black Ace Gigas) stay
@@ -127,6 +137,9 @@ pub struct Editor {
     /// Whether the editor offers the cards the game has but never gives
     /// out (PegasusMagic GX, LeoKingdom GX, DragonSky GX) for folders.
     pub unobtainable_cards: bool,
+    /// Kinds of card the package adds, matched on the cards' stats.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub card_types: Vec<CardType>,
 }
 
 impl Default for Editor {
@@ -134,7 +147,93 @@ impl Default for Editor {
         Editor {
             version_exclusive_cards: true,
             unobtainable_cards: false,
+            card_types: Vec::new(),
         }
+    }
+}
+
+/// `[[editor.card_types]]`: a kind of card the package adds, for a
+/// package whose game tells some cards apart by their stats. The editor
+/// colors them, counts them against their own folder limit and lets them
+/// be the Regular or a Tag card as set here, in place of their class's
+/// rules.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CardType {
+    pub name: String,
+    /// `#rrggbb`: the card popover's tint, and the folder row's stripe
+    /// with `strip`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub strip: bool,
+    /// How many of these one folder may hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_limit: Option<u32>,
+    /// The same card more than once (up to the folder limit).
+    #[serde(default)]
+    pub copies: bool,
+    /// May be the folder's Regular card.
+    #[serde(default)]
+    pub def_reg: bool,
+    /// May be a Tag card.
+    #[serde(default)]
+    pub tag: bool,
+    /// Which cards are this type.
+    pub when: CardMatch,
+}
+
+/// The cards of a [`CardType`]: byte `byte` of a card's stats entry (Star
+/// Force 3: its 16 bytes in `gBattleCards`), ANDed with `mask`, is one of
+/// `in`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CardMatch {
+    pub byte: u8,
+    #[serde(default = "full_mask", skip_serializing_if = "is_full_mask")]
+    pub mask: u8,
+    #[serde(rename = "in")]
+    pub values: Vec<u8>,
+}
+
+fn full_mask() -> u8 {
+    0xff
+}
+
+fn is_full_mask(mask: &u8) -> bool {
+    *mask == 0xff
+}
+
+impl CardType {
+    /// `color` as RGB. `None` when it's left out; an error when it isn't
+    /// `#rrggbb`.
+    pub fn rgb(&self) -> Result<Option<[u8; 3]>, String> {
+        let Some(color) = &self.color else {
+            return Ok(None);
+        };
+        let hex = color.trim().trim_start_matches('#');
+        if hex.len() != 6 {
+            return Err(format!("color {color:?} isn't #rrggbb"));
+        }
+        let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| format!("color {color:?} isn't #rrggbb"));
+        Ok(Some([channel(0)?, channel(2)?, channel(4)?]))
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty() {
+            return Err("a card type needs a name".into());
+        }
+        self.rgb()?;
+        if self.when.byte >= 16 {
+            return Err(format!("{}: when.byte {} is past a card's 16 bytes", self.name, self.when.byte));
+        }
+        if self.when.values.is_empty() {
+            return Err(format!("{}: when.in lists no values", self.name));
+        }
+        if self.folder_limit == Some(0) {
+            return Err(format!("{}: folder_limit 0 leaves no room for one", self.name));
+        }
+        Ok(())
     }
 }
 
@@ -145,10 +244,19 @@ impl Editor {
 
     /// Two packages' rules: each one loosens what the editor allows, so
     /// either package loosening it is enough.
+    /// The card types are both packages', the first package's first
+    /// where two name the same type.
     pub fn merge(self, other: Editor) -> Editor {
+        let mut card_types = self.card_types;
+        for t in other.card_types {
+            if !card_types.iter().any(|c| c.name == t.name) {
+                card_types.push(t);
+            }
+        }
         Editor {
             version_exclusive_cards: self.version_exclusive_cards && other.version_exclusive_cards,
             unobtainable_cards: self.unobtainable_cards || other.unobtainable_cards,
+            card_types,
         }
     }
 }
@@ -354,6 +462,9 @@ impl Manifest {
         // and leave the ROM alone.
         if self.changes.is_empty() && self.editor.is_default() && self.display == Display::default() {
             return bad("no changes".into());
+        }
+        for t in &self.editor.card_types {
+            t.validate().or_else(bad)?;
         }
         for other in self.incompatible_with.iter().chain(&self.only_with) {
             if let Err(e) = tango_patch::validate_name(other) {

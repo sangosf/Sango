@@ -11,6 +11,7 @@ folder-edit-folder = Folder
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }: { $reason }
 build-violation-chip-illegal-for-game = Không hợp lệ trong trò chơi hoặc phiên bản này.
 build-violation-too-many-copies-of-chip = Đã cài { $used } bản sao; giới hạn là { $limit }.
@@ -46,6 +47,11 @@ build-violation-too-many-giga-cards =
         [1] Folder chứa 1 thẻ Giga; giới hạn là { $limit }.
        *[other] Folder chứa { $used } thẻ Giga; giới hạn là { $limit }.
     }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [1] Folder chứa 1 thẻ { $name }; giới hạn là { $limit }.
+       *[other] Folder chứa { $used } thẻ { $name }; giới hạn là { $limit }.
+    }
 folder-cannot-add-card-limit = Không thể thêm: Folder đã chứa { $current }; giới hạn là { $limit }.
 folder-cannot-add-mega-card-limit =
     { $current ->
@@ -56,6 +62,11 @@ folder-cannot-add-giga-card-limit =
     { $current ->
         [1] Không thể thêm: Folder đã chứa 1 thẻ Giga; giới hạn là { $limit }.
        *[other] Không thể thêm: Folder đã chứa { $current } thẻ Giga; giới hạn là { $limit }.
+    }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [1] Không thể thêm: Folder đã chứa 1 thẻ { $name }; giới hạn là { $limit }.
+       *[other] Không thể thêm: Folder đã chứa { $current } thẻ { $name }; giới hạn là { $limit }.
     }
 save-edit-sort-ascending = Tăng dần
 save-edit-sort-descending = Giảm dần

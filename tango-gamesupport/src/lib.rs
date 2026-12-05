@@ -383,9 +383,70 @@ pub fn detect(games: &[GameRef], rom: &mut Vec<u8>) -> Option<GameRef> {
     None
 }
 
+/// A kind of card a package adds to the editor (a package's
+/// `[[editor.card_types]]`): the cards whose stats entry matches, with
+/// their own color, folder limit and Regular/Tag rules in place of their
+/// class's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardType {
+    pub name: String,
+    /// The card popover's tint, and the folder row's stripe when
+    /// [`Self::strip`].
+    pub color: Option<[u8; 3]>,
+    pub strip: bool,
+    /// How many of these cards one folder may hold. `None`: no limit of
+    /// their own.
+    pub folder_limit: Option<usize>,
+    /// Whether a folder may hold the same card more than once (up to
+    /// the folder limit).
+    pub copies: bool,
+    /// Whether one of these may be the folder's Regular card.
+    pub regular: bool,
+    /// Whether these may be Tag cards.
+    pub tag: bool,
+    /// Which cards: byte `byte` of a card's stats entry, ANDed with
+    /// `mask`, is one of `values`.
+    pub byte: usize,
+    pub mask: u8,
+    pub values: Vec<u8>,
+}
+
+impl CardType {
+    /// Whether the card with stats entry `entry` is of this type.
+    pub fn matches(&self, entry: &[u8]) -> bool {
+        entry.get(self.byte).is_some_and(|b| self.values.contains(&(b & self.mask)))
+    }
+}
+
+#[cfg(test)]
+mod card_type_tests {
+    use super::CardType;
+
+    #[test]
+    fn a_card_type_matches_one_masked_byte() {
+        let t = CardType {
+            name: "T".into(),
+            color: None,
+            strip: false,
+            folder_limit: None,
+            copies: false,
+            regular: false,
+            tag: false,
+            byte: 1,
+            mask: 0x03,
+            values: vec![2],
+        };
+        assert!(t.matches(&[0, 0x02]));
+        assert!(t.matches(&[0, 0xfe]));
+        assert!(!t.matches(&[0x02, 0x01]));
+        // An entry too short for the byte is no match.
+        assert!(!t.matches(&[0x02]));
+    }
+}
+
 /// How a ROM's text is shown in the save viewer/editor, as the packages
 /// it runs ask (a Sango Patch's `[display]`). Never changes the game.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AssetDisplay {
     /// Show full-width letters, digits and symbols (Ａ, ｂ, １, ＋) and the
     /// wide space as the standard ones, so text written with them reads
@@ -398,6 +459,9 @@ pub struct AssetDisplay {
     /// Offer the cards the game has but never gives out (a package's
     /// `[editor] unobtainable_cards = true`).
     pub unobtainable_cards: bool,
+    /// Card types the packages add (`[[editor.card_types]]`), the first
+    /// that matches a card wins.
+    pub card_types: Vec<CardType>,
 }
 
 impl AssetDisplay {

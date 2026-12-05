@@ -122,14 +122,15 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
         chips.set_tag_chip_indexes(folder_idx, tags);
     }
 
-    /// Whether the chip in `slot` is a Standard chip (for games where only
-    /// those can be the Regular or a Tag chip).
-    fn slot_is_standard(save: &SaveModel, folder_idx: usize, slot: usize) -> bool {
+    /// Whether the chip in `slot` passes `rule` (for games where only
+    /// Standard chips, and package card types that allow it, can be the
+    /// Regular or a Tag chip).
+    fn slot_may(save: &SaveModel, folder_idx: usize, slot: usize, rule: fn(&dyn crate::rom::Chip) -> bool) -> bool {
         save.save
             .view_chips()
             .and_then(|v| v.chip(folder_idx, slot))
             .and_then(|c| save.assets.chip(c.id))
-            .is_some_and(|c| matches!(c.class(), crate::rom::ChipClass::Standard))
+            .is_some_and(|c| rule(c.as_ref()))
     }
 
     let folder_idx = match save.save.view_chips() {
@@ -152,7 +153,7 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
                 .flatten();
             if current != Some(*slot) {
                 let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
-                if limits.reg_tag_standard_only && !slot_is_standard(save, folder_idx, *slot) {
+                if limits.reg_tag_standard_only && !slot_may(save, folder_idx, *slot, crate::rom::may_be_regular) {
                     return;
                 }
             }
@@ -164,7 +165,8 @@ pub fn apply_chip_edit(save: &mut SaveModel, folder: Option<usize>, edit: ChipEd
             // is always allowed.
             let limits = crate::build::folder_limits(save.save.as_ref(), &*save.assets, folder_idx);
             if limits.reg_tag_standard_only
-                && !(slot_is_standard(save, folder_idx, *a) && slot_is_standard(save, folder_idx, *b))
+                && !(slot_may(save, folder_idx, *a, crate::rom::may_be_tag)
+                    && slot_may(save, folder_idx, *b, crate::rom::may_be_tag))
             {
                 return;
             }

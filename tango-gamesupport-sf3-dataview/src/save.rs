@@ -3320,10 +3320,19 @@ impl save::NaviView for NaviView<'_> {
         save::FolderLimits {
             mega_limit: Some(5 + mega),
             giga_limit: Some(1 + giga),
+            // A mod's card type allows copies like a Standard card (its
+            // own folder limit still applies) or one, like a Mega.
             max_copies: |card| match card.class() {
                 tango_gamesupport_common_dataview::rom::ChipClass::Mega
                 | tango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
-                _ => 5,
+                tango_gamesupport_common_dataview::rom::ChipClass::Custom => {
+                    if card.card_type().is_some_and(|t| t.copies) {
+                        5
+                    } else {
+                        1
+                    }
+                }
+                tango_gamesupport_common_dataview::rom::ChipClass::Standard => 5,
             },
             reg_tag_standard_only: true,
             ..Default::default()

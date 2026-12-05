@@ -625,10 +625,69 @@ fn a_package_may_only_change_the_editor() {
     let e = package(&raw);
     assert_eq!(run(&[&e]).unwrap().rom, test_rom());
     // Each package loosens what the editor allows.
-    let any = crate::Editor { version_exclusive_cards: false, unobtainable_cards: false };
+    let any = crate::Editor { version_exclusive_cards: false, ..Default::default() };
     let merged = m.editor.merge(any);
     assert!(merged.unobtainable_cards && !merged.version_exclusive_cards);
     // Nothing at all is still refused, and so is an unknown rule.
     assert!(Manifest::parse(&raw.replace("[editor]\nunobtainable_cards = true\n", "")).is_err());
     assert!(Manifest::parse(&raw.replace("unobtainable_cards", "nope")).is_err());
+}
+
+#[test]
+fn card_types_are_read_checked_and_merged() {
+    let with = |rule: &str| {
+        format!(
+            "format = 1
+kind = \"patch\"
+name = \"e\"
+version = \"1.0.0\"
+title = \"e\"
+games = [\"{GAME}\"]
+[[editor.card_types]]
+{rule}
+"
+        )
+    };
+    let example_type = "name = \"Example Type\"
+color = \"#3a5a8c\"
+strip = true
+folder_limit = 3
+copies = true
+def_reg = true
+tag = true
+when = { byte = 0, in = [0x01, 0x05, 0x09, 0x0D, 0x11, 0x15] }";
+    // A card type alone is an editor change.
+    let m = Manifest::parse(&with(example_type)).unwrap();
+    assert!(!m.changes_rom() && m.reloads_editor());
+    let t = &m.editor.card_types[0];
+    assert_eq!(t.name, "Example Type");
+    assert_eq!(t.rgb(), Ok(Some([0x3a, 0x5a, 0x8c])));
+    assert_eq!((t.strip, t.folder_limit, t.copies, t.def_reg, t.tag), (true, Some(3), true, true, true));
+    assert_eq!((t.when.byte, t.when.mask), (0, 0xff));
+    assert_eq!(t.when.values, [0x01, 0x05, 0x09, 0x0d, 0x11, 0x15]);
+    // Written back as it was read.
+    assert_eq!(Manifest::parse(&m.to_toml().unwrap()).unwrap().editor, m.editor);
+
+    // Only a name and a match are needed; the rest are off.
+    let bare = Manifest::parse(&with("name = \"Plain\"
+when = { byte = 0, mask = 3, in = [2] }")).unwrap();
+    let t = &bare.editor.card_types[0];
+    assert_eq!((t.rgb(), t.strip, t.folder_limit, t.copies, t.when.mask), (Ok(None), false, None, false, 3));
+
+    for bad in [
+        example_type.replace("#3a5a8c", "#3a5a8"),
+        example_type.replace("#3a5a8c", "blue"),
+        example_type.replace("byte = 0", "byte = 16"),
+        example_type.replace("in = [0x01, 0x05, 0x09, 0x0D, 0x11, 0x15]", "in = []"),
+        example_type.replace("folder_limit = 3", "folder_limit = 0"),
+        example_type.replace("name = \"Example Type\"", "name = \" \""),
+        example_type.replace("tag = true", "tags = true"),
+    ] {
+        assert!(Manifest::parse(&with(&bad)).is_err(), "{bad}");
+    }
+
+    // Two packages' types are both kept; the first wins a shared name.
+    let merged = m.editor.clone().merge(bare.editor.clone()).merge(m.editor.clone());
+    let names: Vec<_> = merged.card_types.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["Example Type", "Plain"]);
 }

@@ -3,12 +3,14 @@
 
 use crate::{rom, save};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BuildViolationKind {
     ChipIllegalForGame,
     TooManyCopiesOfChip { used: usize, limit: usize },
     TooManyMegaChips { used: usize, limit: usize },
     TooManyGigaChips { used: usize, limit: usize },
+    /// Over a package card type's folder limit.
+    TooManyCustomCards { name: String, used: usize, limit: usize },
 }
 
 /// One headless legality finding. Subjects retain their save/ROM facts, but no
@@ -31,6 +33,8 @@ pub struct FolderUsage {
     pub mega: usize,
     pub giga: usize,
     pub copies: std::collections::HashMap<usize, usize>,
+    /// Package card types in the folder, by name.
+    pub custom: std::collections::BTreeMap<String, usize>,
 }
 
 impl FolderUsage {
@@ -39,6 +43,7 @@ impl FolderUsage {
         let mut mega = 0;
         let mut giga = 0;
         let mut copies = std::collections::HashMap::new();
+        let mut custom = std::collections::BTreeMap::new();
         if let Some(view) = save.view_chips() {
             for slot in 0..view.folder_size() {
                 let Some(chip) = view.chip(folder_idx, slot) else {
@@ -51,11 +56,16 @@ impl FolderUsage {
                 match info.class() {
                     ChipClass::Mega => mega += 1,
                     ChipClass::Giga => giga += 1,
+                    ChipClass::Custom => {
+                        if let Some(t) = info.card_type() {
+                            *custom.entry(t.name.clone()).or_insert(0) += 1;
+                        }
+                    }
                     ChipClass::Standard => {}
                 }
             }
         }
-        Self { mega, giga, copies }
+        Self { mega, giga, copies, custom }
     }
 
     pub fn chip_issues(
@@ -96,6 +106,16 @@ impl FolderUsage {
                     .filter(|&limit| used > limit)
                     .map(|limit| BuildViolationKind::TooManyGigaChips { used, limit })
             }
+            ChipClass::Custom => info.card_type().and_then(|t| {
+                let used = self.custom.get(&t.name).copied().unwrap_or(0) + additional;
+                t.folder_limit
+                    .filter(|&limit| used > limit)
+                    .map(|limit| BuildViolationKind::TooManyCustomCards {
+                        name: t.name.clone(),
+                        used,
+                        limit,
+                    })
+            }),
             ChipClass::Standard => None,
         };
         issues.extend(issue);

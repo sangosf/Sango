@@ -204,7 +204,7 @@ pub fn make(
         m.incompatible_with = request.incompatible_with.clone();
         m.only_with = request.only_with.clone();
         m.display = request.display;
-        m.editor = request.editor;
+        m.editor = request.editor.clone();
         m.validate()?;
     }
     let wrong = tango_mods::diff::check(&package, &pairs)?;
@@ -357,7 +357,7 @@ mod tests {
             incompatible_with: Vec::new(),
             only_with: Vec::new(),
             display: Default::default(),
-            editor: tango_mods::Editor { version_exclusive_cards: false, unobtainable_cards: false },
+            editor: tango_mods::Editor { version_exclusive_cards: false, ..Default::default() },
             readme: None,
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();

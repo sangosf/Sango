@@ -1628,7 +1628,6 @@ impl Assets {
 
         Self {
             offsets,
-            display,
             cards,
             names,
             descriptions,
@@ -1679,6 +1678,8 @@ impl Assets {
             team_logos,
             team_purposes,
             character_names: text((offsets.names.0, CHARACTER_NAMES_BLOCK)),
+            // Last: `text` above borrows it.
+            display,
         }
     }
 
@@ -2052,6 +2053,10 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
         FIRST_SPECIAL_ID + NUM_CARDS_500
     }
 
+    fn card_types(&self) -> &[tango_gamesupport::CardType] {
+        &self.display.card_types
+    }
+
     /// The default card: DEF on the US carts, REG (as the JP carts'
     /// own text has it) on the JP ones.
     fn regular_chip_label(&self) -> &'static str {
@@ -2124,6 +2129,9 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
     }
 
     fn class(&self) -> ChipClass {
+        if self.card_type().is_some() {
+            return ChipClass::Custom;
+        }
         match self.raw()[0] & 0x3 {
             0 | 1 => ChipClass::Standard,
             2 => ChipClass::Mega,
@@ -2134,6 +2142,17 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
 
     fn attack_power(&self) -> u32 {
         u16::from_le_bytes([self.raw()[8], self.raw()[9]]) as u32
+    }
+
+    /// The first of the running package's card types this card's
+    /// `gBattleCards` entry matches. Only folder cards (below 0x500)
+    /// take one: the special cards' entries aren't folder cards.
+    fn card_type(&self) -> Option<&tango_gamesupport::CardType> {
+        if self.id >= FIRST_SPECIAL_ID {
+            return None;
+        }
+        let raw = self.raw();
+        self.assets.display.card_types.iter().find(|t| t.matches(raw))
     }
 
     /// Where the game's Card Box lists the card when it sorts by ID
@@ -2200,6 +2219,49 @@ mod tests {
             assert_eq!(assets.purpose(i).unwrap().abilities, *abilities, "Purpose {i}");
         }
         (0..NUM_PURPOSES).map(|i| assets.purpose(i).unwrap().name.clone()).collect()
+    }
+
+    /// A Mod's custom card type, against the mod's Japanese Red Joker
+    /// cart in `SF3_ROM_EXAMPLE_MOD`: the package's card type rule picks
+    /// out exactly the mod's twelve, and nothing without the rule.
+    #[test]
+    #[ignore = "needs SF3_ROM_EXAMPLE_MOD"]
+    fn example_mod_card_types() {
+        let rom = std::fs::read(std::env::var("SF3_ROM_EXAMPLE_MOD").unwrap()).unwrap();
+        let example_type = tango_gamesupport::CardType {
+            name: "Example Type".into(),
+            color: Some([0x3a, 0x5a, 0x8c]),
+            strip: true,
+            folder_limit: Some(3),
+            copies: true,
+            regular: true,
+            tag: true,
+            byte: 0,
+            mask: 0xff,
+            values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15],
+        };
+        let display = tango_gamesupport::AssetDisplay { card_types: vec![example_type], ..Default::default() };
+        let modded = Assets::new_with(&CRRJ_01, rom.clone(), display);
+        let plain = Assets::new(&CRRJ_01, rom);
+        let custom: Vec<usize> = (0..modded.num_chips())
+            .filter(|&id| modded.chip(id).is_some_and(|c| c.class() == ChipClass::Custom))
+            .collect();
+        assert_eq!(
+            custom,
+            [0x001, 0x002]
+        );
+        for &id in &custom {
+            let card = modded.chip(id).unwrap();
+            assert_eq!(card.card_type().map(|t| t.name.as_str()), Some("Example Type"));
+            assert!(tango_gamesupport_common_dataview::rom::may_be_regular(card.as_ref()));
+            assert!(tango_gamesupport_common_dataview::rom::may_be_tag(card.as_ref()));
+            // Without the rule they read as the game's class bits say.
+            assert_eq!(plain.chip(id).unwrap().class(), ChipClass::Mega);
+            assert!(plain.chip(id).unwrap().card_type().is_none());
+        }
+        // A real Mega keeps its class.
+        assert!((1..LAST_CARD).any(|id| modded.chip(id).is_some_and(|c| c.class() == ChipClass::Mega)));
+        assert_eq!(modded.card_types().len(), 1);
     }
 
     /// Against a real Black Ace US cart in `SF3_ROM_BA_US`.

@@ -11,6 +11,7 @@ folder-edit-folder = Folder
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }: { $reason }
 build-violation-chip-illegal-for-game = Não é permitido neste jogo ou versão.
 build-violation-too-many-copies-of-chip = { $used ->
@@ -49,6 +50,11 @@ build-violation-too-many-giga-cards =
         [1] O Folder contém 1 carta Giga; o limite é { $limit }.
        *[other] O Folder contém { $used } cartas Giga; o limite é { $limit }.
     }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [1] O Folder contém 1 carta { $name }; o limite é { $limit }.
+       *[other] O Folder contém { $used } cartas { $name }; o limite é { $limit }.
+    }
 folder-cannot-add-card-limit = Não é possível adicionar: o Folder já contém { $current }; o limite é { $limit }.
 folder-cannot-add-mega-card-limit =
     { $current ->
@@ -59,6 +65,11 @@ folder-cannot-add-giga-card-limit =
     { $current ->
         [1] Não é possível adicionar: o Folder já contém 1 carta Giga; o limite é { $limit }.
        *[other] Não é possível adicionar: o Folder já contém { $current } cartas Giga; o limite é { $limit }.
+    }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [1] Não é possível adicionar: o Folder já contém 1 carta { $name }; o limite é { $limit }.
+       *[other] Não é possível adicionar: o Folder já contém { $current } cartas { $name }; o limite é { $limit }.
     }
 save-edit-sort-ascending = Ascendente
 save-edit-sort-descending = Descendente

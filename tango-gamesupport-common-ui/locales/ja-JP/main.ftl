@@ -11,6 +11,7 @@ folder-edit-folder = フォルダ
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = メガ { $used } / { $limit }
 folder-edit-giga = ギガ { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }：{ $reason }
 build-violation-chip-illegal-for-game = このゲームまたはバージョンでは使用できません。
 build-violation-too-many-copies-of-chip = { $used }枚入っています。上限は{ $limit }枚です。
@@ -46,6 +47,11 @@ build-violation-too-many-giga-cards =
         [1] フォルダには1枚のギガカードが含まれています。上限は{ $limit }です。
        *[other] フォルダには{ $used }枚のギガカードが含まれています。上限は{ $limit }です。
     }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [1] フォルダには1枚の{ $name }カードが含まれています。上限は{ $limit }です。
+       *[other] フォルダには{ $used }枚の{ $name }カードが含まれています。上限は{ $limit }です。
+    }
 folder-cannot-add-card-limit = 追加できません：フォルダにはすでに{ $current }が含まれています。上限は{ $limit }です。
 folder-cannot-add-mega-card-limit =
     { $current ->
@@ -56,6 +62,11 @@ folder-cannot-add-giga-card-limit =
     { $current ->
         [1] 追加できません：フォルダにはすでに1枚のギガカードが含まれています。上限は{ $limit }です。
        *[other] 追加できません：フォルダにはすでに{ $current }枚のギガカードが含まれています。上限は{ $limit }です。
+    }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [1] 追加できません：フォルダにはすでに1枚の{ $name }カードが含まれています。上限は{ $limit }です。
+       *[other] 追加できません：フォルダにはすでに{ $current }枚の{ $name }カードが含まれています。上限は{ $limit }です。
     }
 save-edit-sort-ascending = 昇順
 save-edit-sort-descending = 降順

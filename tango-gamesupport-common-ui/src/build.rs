@@ -54,6 +54,13 @@ pub fn violation_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildViola
             used = used as i64,
             limit = limit as i64
         ),
+        BuildViolationKind::TooManyCustomCards { name, used, limit } => t!(
+            lang,
+            "build-violation-too-many-custom-cards",
+            name = name,
+            used = used as i64,
+            limit = limit as i64
+        ),
         BuildViolationKind::ChipIllegalForGame => t!(lang, "build-violation-chip-illegal-for-game"),
         BuildViolationKind::TooManyCopiesOfChip { used, limit } => t!(
             lang,
@@ -97,6 +104,13 @@ pub fn library_add_reason(lang: &unic_langid::LanguageIdentifier, kind: BuildVio
             current = used.saturating_sub(1) as i64,
             limit = limit as i64
         ),
+        BuildViolationKind::TooManyCustomCards { name, used, limit } => t!(
+            lang,
+            "folder-cannot-add-custom-card-limit",
+            name = name,
+            current = used.saturating_sub(1) as i64,
+            limit = limit as i64
+        ),
         BuildViolationKind::TooManyCopiesOfChip { used, limit } => t!(
             lang,
             "folder-cannot-add-card-limit",
@@ -116,7 +130,7 @@ pub fn folder_not_full(lang: &unic_langid::LanguageIdentifier, used: usize, requ
     )
 }
 
-fn group_by_kind<'a, K: Copy + PartialEq>(
+fn group_by_kind<'a, K: Clone + PartialEq>(
     findings: impl IntoIterator<Item = (&'a RawBuildViolation, K)>,
 ) -> Vec<(K, Vec<&'a RawBuildViolation>)> {
     let mut groups: Vec<(K, Vec<&RawBuildViolation>)> = vec![];
@@ -125,7 +139,7 @@ fn group_by_kind<'a, K: Copy + PartialEq>(
             .iter()
             .position(|(grouped_kind, _)| grouped_kind == &kind)
             .unwrap_or_else(|| {
-                groups.push((kind, vec![]));
+                groups.push((kind.clone(), vec![]));
                 groups.len() - 1
             });
         groups[group_idx].1.push(finding);
@@ -153,7 +167,7 @@ impl Warnings {
             let RawBuildViolation::Chip { kind, .. } = violation else {
                 unreachable!("filtered to chip violations")
             };
-            (violation, *kind)
+            (violation, kind.clone())
         }))
         .into_iter()
         .map(|(kind, findings)| {
@@ -255,12 +269,13 @@ mod tests {
     use super::*;
     use tango_gamesupport::BuildWarnings as _;
 
-    fn kinds() -> [BuildViolationKind; 4] {
+    fn kinds() -> [BuildViolationKind; 5] {
         [
             BuildViolationKind::ChipIllegalForGame,
             BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 },
             BuildViolationKind::TooManyMegaChips { used: 6, limit: 5 },
             BuildViolationKind::TooManyGigaChips { used: 2, limit: 1 },
+            BuildViolationKind::TooManyCustomCards { name: "Example Type".into(), used: 4, limit: 3 },
         ]
     }
 
@@ -284,6 +299,7 @@ mod tests {
                 "6 copies are installed; the limit is 5.",
                 "The folder contains 6 Mega cards; the limit is 5.",
                 "The folder contains 2 Giga cards; the limit is 1.",
+                "The folder contains 4 Example Type cards; the limit is 3.",
             ]
         );
     }
@@ -296,13 +312,14 @@ mod tests {
         let translated = [
             BuildViolationKind::ChipIllegalForGame,
             BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 },
+            BuildViolationKind::TooManyCustomCards { name: "Example Type".into(), used: 4, limit: 3 },
         ];
-        let english_reasons = translated.map(|kind| violation_reason(&english, kind));
+        let english_reasons = translated.clone().map(|kind| violation_reason(&english, kind));
         for language in [
             "de-DE", "es-419", "fr-FR", "ja-JP", "nl-NL", "pt-BR", "ru-RU", "vi-VN", "zh-CN", "zh-TW",
         ] {
             let language = language.parse().unwrap();
-            for (kind, english_reason) in translated.into_iter().zip(&english_reasons) {
+            for (kind, english_reason) in translated.iter().cloned().zip(&english_reasons) {
                 assert_ne!(violation_reason(&language, kind), *english_reason);
             }
         }
@@ -370,6 +387,13 @@ mod tests {
             library_add_reason(&english, BuildViolationKind::TooManyCopiesOfChip { used: 2, limit: 1 }),
             "Cannot add: the folder already contains 1; the limit is 1."
         );
+        assert_eq!(
+            library_add_reason(
+                &english,
+                BuildViolationKind::TooManyCustomCards { name: "Example Type".into(), used: 4, limit: 3 }
+            ),
+            "Cannot add: the folder already contains 3 Example Type cards; the limit is 3."
+        );
     }
 
     #[test]
@@ -378,6 +402,6 @@ mod tests {
         let japanese = "ja-JP".parse().unwrap();
         let kind = BuildViolationKind::TooManyCopiesOfChip { used: 6, limit: 5 };
 
-        assert_ne!(violation_reason(&english, kind), violation_reason(&japanese, kind));
+        assert_ne!(violation_reason(&english, kind.clone()), violation_reason(&japanese, kind));
     }
 }

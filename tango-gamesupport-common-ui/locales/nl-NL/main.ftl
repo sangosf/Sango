@@ -11,6 +11,7 @@ folder-edit-folder = Map
 folder-edit-count = { $count } / { $limit }
 folder-edit-mega = Mega { $used } / { $limit }
 folder-edit-giga = Giga { $used } / { $limit }
+folder-edit-custom = { $name } { $used } / { $limit }
 build-violation = { $subject }: { $reason }
 build-violation-chip-illegal-for-game = Niet toegestaan in dit spel of deze versie.
 build-violation-too-many-copies-of-chip = { $used ->
@@ -49,6 +50,11 @@ build-violation-too-many-giga-cards =
         [1] De map bevat 1 Giga-kaart; de limiet is { $limit }.
        *[other] De map bevat { $used } Giga-kaarten; de limiet is { $limit }.
     }
+build-violation-too-many-custom-cards =
+    { $used ->
+        [1] De map bevat 1 kaart van het type { $name }; de limiet is { $limit }.
+       *[other] De map bevat { $used } kaarten van het type { $name }; de limiet is { $limit }.
+    }
 folder-cannot-add-card-limit = Kan niet toevoegen: de map bevat al { $current }; de limiet is { $limit }.
 folder-cannot-add-mega-card-limit =
     { $current ->
@@ -59,6 +65,11 @@ folder-cannot-add-giga-card-limit =
     { $current ->
         [1] Kan niet toevoegen: de map bevat al 1 Giga-kaart; de limiet is { $limit }.
        *[other] Kan niet toevoegen: de map bevat al { $current } Giga-kaarten; de limiet is { $limit }.
+    }
+folder-cannot-add-custom-card-limit =
+    { $current ->
+        [1] Kan niet toevoegen: de map bevat al 1 kaart van het type { $name }; de limiet is { $limit }.
+       *[other] Kan niet toevoegen: de map bevat al { $current } kaarten van het type { $name }; de limiet is { $limit }.
     }
 save-edit-sort-ascending = Oplopend
 save-edit-sort-descending = Afnemend

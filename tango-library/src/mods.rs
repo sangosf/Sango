@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tango_mods::index::{Entry, Index};
 pub use tango_mods::footprint::Collision as BuildCollision;
-pub use tango_mods::{Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
+pub use tango_mods::{CardType, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
 
 /// One package version, the unit a selection, the wire and a replay
 /// all name.
@@ -400,11 +400,29 @@ pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
     let editor = mods
         .iter()
         .filter_map(|(name, version)| find(name, version))
-        .fold(tango_mods::Editor::default(), |e, p| e.merge(p.manifest.editor));
+        .fold(tango_mods::Editor::default(), |e, p| e.merge(p.manifest.editor.clone()));
+    let card_types = editor
+        .card_types
+        .iter()
+        .map(|t| tango_gamesupport::CardType {
+            name: t.name.clone(),
+            // Checked when the package was read.
+            color: t.rgb().ok().flatten(),
+            strip: t.strip,
+            folder_limit: t.folder_limit.map(|l| l as usize),
+            copies: t.copies,
+            regular: t.def_reg,
+            tag: t.tag,
+            byte: t.when.byte as usize,
+            mask: t.when.mask,
+            values: t.when.values.clone(),
+        })
+        .collect();
     tango_gamesupport::AssetDisplay {
         standard_letters: merged.standard_letters,
         any_version_cards: !editor.version_exclusive_cards,
         unobtainable_cards: editor.unobtainable_cards,
+        card_types,
     }
 }
 
