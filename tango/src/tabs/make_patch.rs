@@ -845,16 +845,18 @@ impl State {
                 } else {
                     form.name.trim().to_owned()
                 };
-                let swatch = form.rgb().map(|c| {
-                    container(iced::widget::space::horizontal())
-                        .width(Length::Fixed(24.0))
-                        .height(Length::Fixed(24.0))
-                        .style(move |_: &iced::Theme| container::Style {
-                            background: Some(iced::Background::Color(c)),
-                            border: iced::Border { radius: 4.0.into(), width: 1.0, color: iced::Color::from_rgba8(255, 255, 255, 0.3) },
-                            ..Default::default()
-                        })
-                });
+                // Always there, empty while the color doesn't read: a
+                // swatch that came and went would shift the field in the
+                // widget tree and drop its focus mid-edit.
+                let fill = form.rgb();
+                let swatch = container(iced::widget::space::horizontal())
+                    .width(Length::Fixed(24.0))
+                    .height(Length::Fixed(24.0))
+                    .style(move |_: &iced::Theme| container::Style {
+                        background: fill.map(iced::Background::Color),
+                        border: iced::Border { radius: 4.0.into(), width: 1.0, color: iced::Color::from_rgba8(255, 255, 255, 0.3) },
+                        ..Default::default()
+                    });
                 let color = row![]
                     .push(swatch)
                     .push(input(&form.color, t!(lang, "make-patch-card-type-color-placeholder"), CardTypeEdit::Color))
