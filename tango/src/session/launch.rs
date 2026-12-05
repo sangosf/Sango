@@ -129,6 +129,17 @@ pub fn build_live_playback(
 ) -> anyhow::Result<Launch> {
     let replay = tango_replay::Replay::decode(header)?;
     let resolved = scanners.resolve_replay(crate::library::storage(), config, &replay.metadata)?;
+    // Spectating needs both versions of the match's region, as searching
+    // for a match does (the list greys such matches out; a code skips it).
+    if let Some(other) = resolved.games.iter().find_map(|&game| scanners.region_partner_missing(game)) {
+        let lang = &config.language;
+        anyhow::bail!(crate::i18n::t!(
+            lang,
+            "spectate-watch-pair-missing",
+            game = tango_library::game::display_name(lang, other),
+            folder = config.roms_path().display().to_string()
+        ));
+    }
     // Each player's setup, from the save the match runs (the recording
     // carries both), for the drawers; shown as each player allows.
     let resolver = scanners.resolver(crate::library::storage(), config);

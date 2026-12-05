@@ -136,6 +136,11 @@ impl App {
                 iced::Task::none()
             }
             E::Connect(ident) => {
+                // Search is greyed out without both versions of the
+                // selected game's region; nothing else may start one.
+                if self.loadout.game().is_some_and(|game| self.scanners.region_partner_missing(game).is_some()) {
+                    return iced::Task::none();
+                }
                 let task = match ident {
                     netplay::LinkIdent::Matchmaking(link_code) => netplay::connect(
                         &mut self.netplay,

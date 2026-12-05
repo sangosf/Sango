@@ -501,6 +501,7 @@ impl App {
         result: Result<Vec<tango_spectate::proto::LiveMatch>, String>,
     ) -> iced::Task<Message> {
         let lang = self.config.language.clone();
+        let roms_folder = self.config.roms_path().display().to_string();
         let result = result.map(|matches| {
             matches
                 .into_iter()
@@ -511,7 +512,7 @@ impl App {
                         .scanners
                         .watch_missing([&sides[0], &sides[1]])
                         .into_iter()
-                        .map(|w| missing_text(&lang, w))
+                        .map(|w| missing_text(&lang, &roms_folder, w))
                         .collect();
                     tabs::spectate::ListEntry { m, missing }
                 })
@@ -580,13 +581,23 @@ fn side_infos(info: &tango_spectate::proto::MatchInfo) -> [tango_replay::metadat
     [side(0), side(1)]
 }
 
-fn missing_text(lang: &unic_langid::LanguageIdentifier, w: tango_library::catalog::WatchMissing) -> String {
+fn missing_text(
+    lang: &unic_langid::LanguageIdentifier,
+    roms_folder: &str,
+    w: tango_library::catalog::WatchMissing,
+) -> String {
     use crate::i18n::t;
     use tango_library::catalog::WatchMissing as W;
     match w {
         W::Game { family, variant } => t!(lang, "spectate-missing-game", game = format!("{family} {variant}")),
         W::SimVersion { family } => t!(lang, "spectate-missing-sim", game = family),
         W::Rom { game } => t!(lang, "spectate-missing-rom", game = tango_library::game::display_name(lang, game)),
+        W::RegionPair { game } => t!(
+            lang,
+            "spectate-missing-pair",
+            game = tango_library::game::display_name(lang, game),
+            folder = roms_folder
+        ),
         W::Patch { name, version } | W::Mod { name, version } => {
             t!(lang, "spectate-missing-mod", name = name, version = version)
         }

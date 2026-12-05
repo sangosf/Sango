@@ -48,6 +48,10 @@ pub enum WatchMissing {
     SimVersion { family: String },
     /// A game whose ROM isn't in the library.
     Rom { game: crate::rom::GameRef },
+    /// The other version of a game whose ROM is here: matches and
+    /// spectating need both versions of a region
+    /// ([`Catalog::region_partner_missing`]).
+    RegionPair { game: crate::rom::GameRef },
     /// A legacy patch that isn't installed.
     Patch { name: String, version: String },
     /// A Sango Mod or Patch that isn't installed.
@@ -198,6 +202,14 @@ impl Catalog {
     /// differently, a ROM, a legacy patch, or a Sango Mod or Patch.
     /// Empty: it can be watched. Cheap (no ROM is loaded), for a list
     /// of live matches.
+    /// The other version of `game`'s region (Black Ace for Red Joker,
+    /// in the same family) when its ROM isn't here. Searching for a
+    /// match and spectating need both versions of a region: either
+    /// player may pick either one.
+    pub fn region_partner_missing(&self, game: crate::rom::GameRef) -> Option<crate::rom::GameRef> {
+        partner_missing(&self.roms.read(), game)
+    }
+
     pub fn watch_missing(&self, sides: [&tango_replay::metadata::GameInfo; 2]) -> Vec<WatchMissing> {
         let mut missing = Vec::new();
         let roms = self.roms.read();
@@ -213,6 +225,9 @@ impl Catalog {
                 Ok(g) => {
                     if !roms.contains_key(&g) {
                         missing.push(WatchMissing::Rom { game: g });
+                    }
+                    if let Some(other) = partner_missing(&roms, g) {
+                        missing.push(WatchMissing::RegionPair { game: other });
                     }
                 }
             }
@@ -261,4 +276,13 @@ impl Catalog {
     ) -> Result<(tango_replay::Replay, replays::ResolvedRoms), replays::OpenError> {
         replays::open(storage, &self.roms, &config.patches_path(), path)
     }
+}
+
+/// See [`Catalog::region_partner_missing`].
+fn partner_missing(roms: &rom::Library, game: crate::rom::GameRef) -> Option<crate::rom::GameRef> {
+    game.family
+        .games
+        .iter()
+        .copied()
+        .find(|g| g.variant != game.variant && !roms.contains_key(g))
 }

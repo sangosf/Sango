@@ -577,7 +577,18 @@ impl State {
             // What keeps the save from being saved keeps it from a
             // match too (the game wouldn't start with it).
             let blocking = loaded.map(|l| l.editor.blocking_errors(lang, l)).unwrap_or_default();
-            self.bottom_strip(lang, streamer_mode, loadout.patch_ready(scanners), blocking)
+            // Matches need both versions of the region (either player
+            // may pick either one): without the other, say which and
+            // where it goes.
+            let pair_missing = loadout.game().and_then(|game| scanners.region_partner_missing(game)).map(|other| {
+                t!(
+                    lang,
+                    "play-search-pair-missing",
+                    game = crate::library::game::display_name(lang, other),
+                    folder = config.roms_path().display().to_string()
+                )
+            });
+            self.bottom_strip(lang, streamer_mode, loadout.patch_ready(scanners), blocking, pair_missing)
         };
         let mut group: Element<'a, Message> = column![widgets::hud_scanline_bottom(), bottom].width(Fill).into();
         if let Some(phase) = swap {
@@ -777,11 +788,13 @@ impl State {
         streamer_mode: bool,
         patch_ready: bool,
         blocking: Vec<String>,
+        pair_missing: Option<String>,
     ) -> Element<'a, Message> {
         const BOTTOM_SIZE: f32 = 15.0;
         const BOTTOM_PAD: [f32; 2] = [10.0, 16.0];
         const BOTTOM_CTA_PAD: [f32; 2] = [10.0, 22.0];
-        let can_submit = patch_ready && blocking.is_empty() && self.search_link_ident().is_some();
+        let can_submit =
+            patch_ready && blocking.is_empty() && pair_missing.is_none() && self.search_link_ident().is_some();
         let search_button: Element<'a, Message> = {
             let label = row![
                 Icon::UserSearch.widget().size(BOTTOM_SIZE),
@@ -796,11 +809,17 @@ impl State {
             if can_submit {
                 btn = btn.on_press(Message::SearchPressed);
             }
-            if blocking.is_empty() {
+            if blocking.is_empty() && pair_missing.is_none() {
                 btn.into()
             } else {
-                let mut reasons = vec![t!(lang, "play-fight-blocked")];
-                reasons.extend(blocking.iter().map(|e| format!("• {e}")));
+                let mut reasons = Vec::new();
+                if let Some(why) = pair_missing {
+                    reasons.push(why);
+                }
+                if !blocking.is_empty() {
+                    reasons.push(t!(lang, "play-fight-blocked"));
+                    reasons.extend(blocking.iter().map(|e| format!("• {e}")));
+                }
                 iced::widget::tooltip(
                     btn,
                     widgets::tooltip_bubble(reasons.join("\n")),
