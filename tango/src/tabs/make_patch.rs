@@ -734,7 +734,10 @@ impl State {
             save,
         ]
         .spacing(10)
-        .padding([12, 0]);
+        // Clear of the scrollbar, and no wider than a label and its
+        // control can be read together.
+        .padding(iced::Padding { top: 12.0, right: 28.0, bottom: 12.0, left: 12.0 })
+        .max_width(1000);
         let form = container(scrollable(body).style(widgets::chunky_scrollable).height(Fill))
             .width(Fill)
             .height(Fill)
