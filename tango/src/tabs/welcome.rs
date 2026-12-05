@@ -339,15 +339,15 @@ pub fn view<'a>(
     // ROMs.
     let mut roms_block = column![
         step_header(roms.ready, Icon::FolderInput, t!(lang, "welcome-step-roms")),
+        text(t!(lang, "welcome-step-roms-clean-only"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
         text(t!(lang, "welcome-step-roms-description"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),
         text(roms_path.display().to_string())
             .size(TEXT_CAPTION)
             .font(iced::Font::MONOSPACE),
-        text(t!(lang, "welcome-step-roms-clean-only"))
-            .size(TEXT_CAPTION)
-            .style(widgets::muted_text_style),
         row![
             widgets::labeled_icon_button(
                 Icon::Folder,
