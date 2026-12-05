@@ -94,11 +94,134 @@ pub enum Message {
     HiddenLabelPicked(Option<HiddenLabel>),
     AnyVersionCards(bool),
     UnobtainableCards(bool),
+    AddCardType,
+    RemoveCardType(usize),
+    CardTypeEdited(usize, CardTypeEdit),
     Readme(text_editor::Action),
     Save,
     Saved(Result<Made, String>),
     ShowInList,
     Reveal,
+}
+
+/// One field of a card type in the form.
+#[derive(Debug, Clone)]
+pub enum CardTypeEdit {
+    Name(String),
+    Color(String),
+    Strip(bool),
+    Limit(String),
+    Copies(bool),
+    DefReg(bool),
+    Tag(bool),
+    Byte(String),
+    Mask(String),
+    Values(String),
+}
+
+/// A card type as the form holds it: the numbers as typed, read when
+/// the package is made.
+#[derive(Debug, Clone, Default)]
+struct CardTypeForm {
+    name: String,
+    color: String,
+    strip: bool,
+    limit: String,
+    copies: bool,
+    def_reg: bool,
+    tag: bool,
+    byte: String,
+    mask: String,
+    values: String,
+}
+
+impl CardTypeForm {
+    fn new() -> Self {
+        CardTypeForm { byte: "0".into(), ..Default::default() }
+    }
+
+    fn from_type(t: &mods::CardType) -> Self {
+        CardTypeForm {
+            name: t.name.clone(),
+            color: t.color.clone().unwrap_or_default(),
+            strip: t.strip,
+            limit: t.folder_limit.map(|l| l.to_string()).unwrap_or_default(),
+            copies: t.copies,
+            def_reg: t.def_reg,
+            tag: t.tag,
+            byte: t.when.byte.to_string(),
+            mask: if t.when.mask == 0xff { String::new() } else { format!("0x{:02X}", t.when.mask) },
+            values: t.when.values.iter().map(|v| format!("0x{v:02X}")).collect::<Vec<_>>().join(", "),
+        }
+    }
+
+    fn edit(&mut self, edit: CardTypeEdit) {
+        match edit {
+            CardTypeEdit::Name(s) => self.name = s,
+            CardTypeEdit::Color(s) => self.color = s,
+            CardTypeEdit::Strip(b) => self.strip = b,
+            CardTypeEdit::Limit(s) => self.limit = s,
+            CardTypeEdit::Copies(b) => self.copies = b,
+            CardTypeEdit::DefReg(b) => self.def_reg = b,
+            CardTypeEdit::Tag(b) => self.tag = b,
+            CardTypeEdit::Byte(s) => self.byte = s,
+            CardTypeEdit::Mask(s) => self.mask = s,
+            CardTypeEdit::Values(s) => self.values = s,
+        }
+    }
+
+    /// The color as typed, with or without its `#`, when it's `rrggbb`.
+    fn rgb(&self) -> Option<iced::Color> {
+        let hex = self.color.trim().trim_start_matches('#');
+        let v = (hex.len() == 6).then(|| u32::from_str_radix(hex, 16).ok()).flatten()?;
+        Some(iced::Color::from_rgb8((v >> 16) as u8, (v >> 8) as u8, v as u8))
+    }
+
+    /// The manifest's card type. A number that doesn't read names its
+    /// field; the rest is checked with the manifest.
+    fn to_type(&self, n: usize) -> Result<mods::CardType, BadNumber> {
+        let bad = |field: NumberField, value: &str| BadNumber {
+            card_type: if self.name.trim().is_empty() { (n + 1).to_string() } else { self.name.trim().to_owned() },
+            field,
+            value: value.trim().to_owned(),
+        };
+        let color = self.color.trim();
+        let color = (!color.is_empty()).then(|| format!("#{}", color.trim_start_matches('#')));
+        let limit = match self.limit.trim() {
+            "" => None,
+            s => Some(s.parse::<u32>().map_err(|_| bad(NumberField::Limit, s))?),
+        };
+        let byte = number(&self.byte).ok_or_else(|| bad(NumberField::Byte, &self.byte))?;
+        let mask = match self.mask.trim() {
+            "" => 0xff,
+            s => number(s).ok_or_else(|| bad(NumberField::Mask, s))?,
+        };
+        let values = self
+            .values
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|v| !v.is_empty())
+            .map(|v| number(v).ok_or_else(|| bad(NumberField::Values, v)))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(mods::CardType {
+            name: self.name.trim().to_owned(),
+            color,
+            strip: self.strip,
+            folder_limit: limit,
+            copies: self.copies,
+            def_reg: self.def_reg,
+            tag: self.tag,
+            when: mods::CardMatch { byte, mask, values },
+        })
+    }
+}
+
+/// A byte as typed: decimal, or hex with `0x`.
+fn number(raw: &str) -> Option<u8> {
+    let raw = raw.trim();
+    match raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
+        Some(hex) => u8::from_str_radix(hex, 16).ok(),
+        None => raw.parse().ok(),
+    }
 }
 
 pub enum Effect {
@@ -116,6 +239,25 @@ enum Status {
     Working,
     Done(Made),
     Failed(String),
+    /// A card type's number that doesn't read, said in the view's
+    /// language.
+    BadNumber(BadNumber),
+}
+
+/// Which card type field didn't read as a number.
+#[derive(Debug, Clone, Copy)]
+enum NumberField {
+    Limit,
+    Byte,
+    Mask,
+    Values,
+}
+
+#[derive(Debug, Clone)]
+struct BadNumber {
+    card_type: String,
+    field: NumberField,
+    value: String,
 }
 
 pub struct State {
@@ -142,9 +284,7 @@ pub struct State {
     hidden_label: Option<HiddenLabel>,
     any_version_cards: bool,
     unobtainable_cards: bool,
-    /// The card types of the package the form started from, kept as
-    /// they are: the form shows them but doesn't edit them.
-    card_types: Vec<mods::CardType>,
+    card_types: Vec<CardTypeForm>,
     readme: text_editor::Content,
     status: Status,
 }
@@ -245,7 +385,7 @@ impl State {
         self.hidden_label = m.display.hidden_label;
         self.any_version_cards = !m.editor.version_exclusive_cards;
         self.unobtainable_cards = m.editor.unobtainable_cards;
-        self.card_types = m.editor.card_types.clone();
+        self.card_types = m.editor.card_types.iter().map(CardTypeForm::from_type).collect();
         self.games = sf3_games()
             .into_iter()
             .filter(|g| m.games.contains(&mods::target(g)))
@@ -337,11 +477,35 @@ impl State {
             Message::HiddenLabelPicked(h) => self.hidden_label = h,
             Message::AnyVersionCards(b) => self.any_version_cards = b,
             Message::UnobtainableCards(b) => self.unobtainable_cards = b,
+            Message::AddCardType => self.card_types.push(CardTypeForm::new()),
+            Message::RemoveCardType(i) => {
+                if i < self.card_types.len() {
+                    self.card_types.remove(i);
+                }
+            }
+            Message::CardTypeEdited(i, edit) => {
+                if let Some(form) = self.card_types.get_mut(i) {
+                    form.edit(edit);
+                }
+            }
             Message::Readme(action) => self.readme.perform(action),
             Message::Save => {
                 if self.working() {
                     return None;
                 }
+                let card_types = match self
+                    .card_types
+                    .iter()
+                    .enumerate()
+                    .map(|(n, f)| f.to_type(n))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(types) => types,
+                    Err(e) => {
+                        self.status = Status::BadNumber(e);
+                        return None;
+                    }
+                };
                 self.status = Status::Working;
                 let readme = self.readme.text();
                 return Some(Effect::Make(Request {
@@ -369,7 +533,7 @@ impl State {
                     editor: mods::Editor {
                         version_exclusive_cards: !self.any_version_cards,
                         unobtainable_cards: self.unobtainable_cards,
-                        card_types: self.card_types.clone(),
+                        card_types,
                     },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
                 }));
@@ -605,15 +769,100 @@ impl State {
                     t!(lang, "make-patch-unobtainable-cards"),
                     toggle(self.unobtainable_cards, Message::UnobtainableCards),
                 ));
-            if !self.card_types.is_empty() {
-                let names = self.card_types.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ");
-                advanced = advanced.push(widgets::option_row_noted(
-                    t!(lang, "make-patch-card-types"),
-                    t!(lang, "make-patch-card-types-hint"),
-                    true,
-                    text(names),
-                ));
+            advanced = advanced.push(section(t!(lang, "make-patch-card-types"), t!(lang, "make-patch-card-types-hint")));
+            for (i, form) in self.card_types.iter().enumerate() {
+                let input = move |value: &'a str, placeholder: String, make: fn(String) -> CardTypeEdit| {
+                    text_input(&placeholder, value)
+                        .on_input(move |s| Message::CardTypeEdited(i, make(s)))
+                        .padding(STANDARD_PADDING)
+                        .width(Length::Fixed(FIELD))
+                        .style(widgets::chunky_text_input)
+                };
+                let tick = move |checked: bool, make: fn(bool) -> CardTypeEdit| {
+                    toggle(checked, move |b| Message::CardTypeEdited(i, make(b)))
+                };
+                let title = if form.name.trim().is_empty() {
+                    t!(lang, "make-patch-card-type-n", n = (i + 1) as i64)
+                } else {
+                    form.name.trim().to_owned()
+                };
+                let swatch = form.rgb().map(|c| {
+                    container(iced::widget::space::horizontal())
+                        .width(Length::Fixed(24.0))
+                        .height(Length::Fixed(24.0))
+                        .style(move |_: &iced::Theme| container::Style {
+                            background: Some(iced::Background::Color(c)),
+                            border: iced::Border { radius: 4.0.into(), width: 1.0, color: iced::Color::from_rgba8(255, 255, 255, 0.3) },
+                            ..Default::default()
+                        })
+                });
+                let color = row![]
+                    .push(swatch)
+                    .push(input(&form.color, t!(lang, "make-patch-card-type-color-placeholder"), CardTypeEdit::Color))
+                    .spacing(8)
+                    .align_y(Alignment::Center);
+                advanced = advanced
+                    .push(
+                        row![
+                            text(title).size(TEXT_BODY).width(Fill),
+                            widgets::icon_button(
+                                Icon::X,
+                                t!(lang, "make-patch-card-type-remove"),
+                                Message::RemoveCardType(i),
+                                [4.0, 6.0]
+                            ),
+                        ]
+                        .spacing(12)
+                        .padding([4, 10])
+                        .align_y(Alignment::Center),
+                    )
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-name"),
+                        input(&form.name, String::new(), CardTypeEdit::Name),
+                    ))
+                    .push(widgets::option_row(t!(lang, "make-patch-card-type-color"), color))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-strip"),
+                        tick(form.strip, CardTypeEdit::Strip),
+                    ))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-limit"),
+                        input(&form.limit, t!(lang, "make-patch-card-type-limit-placeholder"), CardTypeEdit::Limit),
+                    ))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-copies"),
+                        tick(form.copies, CardTypeEdit::Copies),
+                    ))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-def-reg"),
+                        tick(form.def_reg, CardTypeEdit::DefReg),
+                    ))
+                    .push(widgets::option_row(t!(lang, "make-patch-card-type-tag"), tick(form.tag, CardTypeEdit::Tag)))
+                    .push(widgets::option_row_noted(
+                        t!(lang, "make-patch-card-type-byte"),
+                        t!(lang, "make-patch-card-type-byte-hint"),
+                        true,
+                        input(&form.byte, "0".into(), CardTypeEdit::Byte),
+                    ))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-mask"),
+                        input(&form.mask, t!(lang, "make-patch-card-type-mask-placeholder"), CardTypeEdit::Mask),
+                    ))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-card-type-values"),
+                        input(&form.values, t!(lang, "make-patch-card-type-values-placeholder"), CardTypeEdit::Values),
+                    ));
             }
+            advanced = advanced.push(
+                container(widgets::labeled_icon_button(
+                    Icon::Plus,
+                    t!(lang, "make-patch-card-type-add"),
+                    Message::AddCardType,
+                    [4.0, 10.0],
+                    widgets::neutral,
+                ))
+                .padding([4, 10]),
+            );
             advanced = advanced
                 .push(widgets::option_row_noted(
                     t!(lang, "make-patch-standard-letters"),
@@ -672,7 +921,26 @@ impl State {
             Status::Working => {
                 result = result.push(text(t!(lang, "make-patch-working")).size(TEXT_CAPTION).style(widgets::muted_text_style))
             }
-            Status::Failed(e) => {
+            Status::Failed(_) | Status::BadNumber(_) => {
+                let e = match &self.status {
+                    Status::BadNumber(b) => {
+                        let field = match b.field {
+                            NumberField::Limit => t!(lang, "make-patch-card-type-limit"),
+                            NumberField::Byte => t!(lang, "make-patch-card-type-byte"),
+                            NumberField::Mask => t!(lang, "make-patch-card-type-mask"),
+                            NumberField::Values => t!(lang, "make-patch-card-type-values"),
+                        };
+                        t!(
+                            lang,
+                            "make-patch-card-type-bad-number",
+                            name = b.card_type.clone(),
+                            field = field,
+                            value = b.value.clone()
+                        )
+                    }
+                    Status::Failed(e) => e.clone(),
+                    _ => unreachable!(),
+                };
                 result = result.push(
                     row![
                         Icon::AlertTriangle.widget().size(TEXT_CAPTION).style(widgets::danger_text_style),
@@ -784,5 +1052,51 @@ pub fn error_text(lang: &LanguageIdentifier, error: &mod_maker::Error) -> String
         E::BadVersion(v) => t!(lang, "make-patch-error-version", version = v.clone()),
         E::WouldNotRebuild(what) => t!(lang, "make-patch-error-rebuild", what = what.clone()),
         E::Build(e) => crate::tabs::play::mod_build_problem_text(lang, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_type_reads_back_from_the_form() {
+        let example_type = mods::CardType {
+            name: "Example Type".into(),
+            color: Some("#5a7ab0".into()),
+            strip: true,
+            folder_limit: Some(3),
+            copies: true,
+            def_reg: true,
+            tag: true,
+            when: mods::CardMatch { byte: 0, mask: 0xff, values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15] },
+        };
+        let mut form = CardTypeForm::from_type(&example_type);
+        assert_eq!((form.mask.as_str(), form.values.as_str()), ("", "0x01, 0x05, 0x09, 0x0D, 0x11, 0x15"));
+        assert_eq!(form.to_type(0).unwrap(), example_type);
+
+        // Typed loosely: no #, decimal and hex mixed, spaces for commas.
+        for edit in [
+            CardTypeEdit::Color("5A7AB0".into()),
+            CardTypeEdit::Values("1 5 0x09,13, 0x11 21".into()),
+            CardTypeEdit::Mask("0xFF".into()),
+        ] {
+            form.edit(edit);
+        }
+        let read = form.to_type(0).unwrap();
+        assert_eq!((read.color.as_deref(), &read.when.values[..]), (Some("#5A7AB0"), &example_type.when.values[..]));
+        assert!(form.rgb().is_some());
+
+        // A number that doesn't read names the type and the field.
+        form.edit(CardTypeEdit::Limit("three".into()));
+        let bad = form.to_type(0).unwrap_err();
+        assert_eq!((bad.card_type.as_str(), bad.value.as_str()), ("Example Type", "three"));
+        assert!(matches!(bad.field, NumberField::Limit));
+        form.edit(CardTypeEdit::Limit(String::new()));
+        form.edit(CardTypeEdit::Name(String::new()));
+        form.edit(CardTypeEdit::Byte("0x100".into()));
+        let bad = form.to_type(1).unwrap_err();
+        assert_eq!(bad.card_type, "2");
+        assert!(matches!(bad.field, NumberField::Byte));
     }
 }
