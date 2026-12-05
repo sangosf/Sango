@@ -638,9 +638,10 @@ a.spectate-tab {
 }
 
 .matchup:has(> .play-action) > .copy-code {
-  width: var(--bar-control-height);
+  width: auto;
   height: var(--bar-control-height);
-  border-radius: 0;
+  /* Keep the original desktop copy button's proportions at the Play bar height. */
+  aspect-ratio: 51 / 36.125;
   font-size: 18.75px;
 }
 
