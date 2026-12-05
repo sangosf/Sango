@@ -232,6 +232,39 @@ pub enum Effect {
     Rescan,
     ShowInList(String),
     Reveal(PathBuf),
+    /// The form grew or shrank: pin its scroll where it shows now.
+    SettleScroll,
+}
+
+/// The form's scrollable.
+pub const FORM_ID: &str = "make-patch-form";
+
+/// Sets the form's stored scroll to the one it shows. A scrollable
+/// keeps the offset it had even after its content shrinks below it,
+/// and only clamps it while drawing, so without this the form jumps
+/// back to that old depth when the Advanced settings come back.
+pub fn settle_scroll<T: Send + 'static>() -> iced::Task<T> {
+    use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, Scrollable};
+    use iced::advanced::widget::{Id, Operation};
+    struct Settle;
+    impl<T> Operation<T> for Settle {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+            operate(self);
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _bounds: iced::Rectangle,
+            _content_bounds: iced::Rectangle,
+            translation: iced::Vector,
+            state: &mut dyn Scrollable,
+        ) {
+            if id == Some(&Id::new(FORM_ID)) {
+                state.scroll_to(AbsoluteOffset { x: None, y: Some(translation.y) });
+            }
+        }
+    }
+    iced::advanced::widget::operate(Settle)
 }
 
 enum Status {
@@ -472,7 +505,10 @@ impl State {
             Message::Authors(s) => self.authors = s,
             Message::KindChanged(k) => self.kind = k,
             Message::NetplayChanged(n) => self.netplay = n,
-            Message::ToggleAdvanced => self.advanced = !self.advanced,
+            Message::ToggleAdvanced => {
+                self.advanced = !self.advanced;
+                return Some(Effect::SettleScroll);
+            }
             Message::GameToggled(g, on) => {
                 self.games.retain(|x| *x != g);
                 if on {
@@ -1065,6 +1101,7 @@ impl State {
         }
         let form = container(
             scrollable(container(page).padding(style::PANE_PADDING).width(Fill))
+                .id(iced::widget::Id::new(FORM_ID))
                 .style(widgets::chunky_scrollable)
                 .width(Fill)
                 .height(Fill),

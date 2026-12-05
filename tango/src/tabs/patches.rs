@@ -108,6 +108,8 @@ pub enum Effect {
     /// Make the package (off the UI thread), answering with
     /// `Make(Saved(_))`.
     MakePackage(crate::library::mod_maker::Request),
+    /// See [`super::make_patch::settle_scroll`].
+    SettleMakeScroll,
 }
 
 fn is_builtin_japanese_sounds(package: &Package) -> bool {
@@ -199,6 +201,7 @@ impl PatchesState {
                     M::Make(request) => Some(Effect::MakePackage(request)),
                     M::Rescan => Some(Effect::Rescan),
                     M::Reveal(path) => Some(Effect::RevealPath(path)),
+                    M::SettleScroll => Some(Effect::SettleMakeScroll),
                     M::ShowInList(name) => {
                         self.make_kept = self.make.take();
                         self.search.clear();

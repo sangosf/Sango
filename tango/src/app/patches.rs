@@ -34,6 +34,7 @@ impl App {
                 self.replay_controller.cancel_pending();
                 iced::Task::none()
             }
+            E::SettleMakeScroll => tabs::make_patch::settle_scroll(),
             E::PickRoms => iced::Task::perform(
                 async move {
                     let picked = rfd::AsyncFileDialog::new()
