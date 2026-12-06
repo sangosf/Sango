@@ -4,6 +4,8 @@ fn generate_rc(icon_path: Option<&str>) -> Result<String, Box<dyn std::error::Er
     let major = std::env::var("CARGO_PKG_VERSION_MAJOR")?;
     let minor = std::env::var("CARGO_PKG_VERSION_MINOR")?;
     let patch = std::env::var("CARGO_PKG_VERSION_PATCH")?;
+    // The build number: the n of a `0.9.4-n` test build, 0 for a release.
+    let build: u16 = std::env::var("CARGO_PKG_VERSION_PRE")?.parse().unwrap_or(0);
     // The icon is produced by win/build.sh at release time and isn't checked
     // in, so emit the ICON resource only when it's present; the VERSIONINFO
     // block is always embedded.
@@ -17,16 +19,16 @@ fn generate_rc(icon_path: Option<&str>) -> Result<String, Box<dyn std::error::Er
 {icon}
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION    {major},{minor},{patch},0
-PRODUCTVERSION {major},{minor},{patch},0
+FILEVERSION    {major},{minor},{patch},{build}
+PRODUCTVERSION {major},{minor},{patch},{build}
 BEGIN
 BLOCK "StringFileInfo"
 BEGIN
     BLOCK "040904b0"
     BEGIN
         VALUE "FileDescription", "Sango\0"
-        VALUE "ProductVersion", "{major}.{minor}.{patch}.0\0"
-        VALUE "FileVersion", "{major}.{minor}.{patch}.0\0"
+        VALUE "ProductVersion", "{major}.{minor}.{patch}.{build}\0"
+        VALUE "FileVersion", "{major}.{minor}.{patch}.{build}\0"
         VALUE "OriginalFilename", "sango.exe\0"
     END
 END

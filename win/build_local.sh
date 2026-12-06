@@ -66,4 +66,7 @@ ls "${work}/mods"
 (cd "$work" && "$makensis" -V2 installer.nsi)
 mv "${work}/installer.exe" "${out_dir}/sango-x86_64-windows.exe"
 rm -rf "$work"
-echo "built ${out_dir}/sango-x86_64-windows.exe"
+# A copy named for the version (0.9.4-1 and so on), one per build.
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' tango/Cargo.toml | head -1)
+cp -f "${out_dir}/sango-x86_64-windows.exe" "${out_dir}/sango-x86_64-windows-${version}.exe"
+echo "built ${out_dir}/sango-x86_64-windows.exe (copy: sango-x86_64-windows-${version}.exe)"

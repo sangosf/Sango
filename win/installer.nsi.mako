@@ -8,6 +8,8 @@ with open(os.path.join(os.path.dirname(__file__), "..", "tango", "Cargo.toml")) 
 
 
 version = semver.Version.parse(cargo_toml["package"]["version"])
+# The build number: the n of a 0.9.4-n test build, 0 for a release.
+build = int(version.prerelease) if version.prerelease and str(version.prerelease).isdigit() else 0
 
 %>!define NAME "Sango"
 !define REGPATH_UNINSTSUBKEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\<%text>$</%text>{NAME}"
@@ -30,9 +32,9 @@ Name "<%text>$</%text>{NAME}"
 Icon "icon.ico"
 OutFile "installer.exe"
 
-VIProductVersion "${version.major}.${version.minor}.${version.patch}.0"
+VIProductVersion "${version.major}.${version.minor}.${version.patch}.${build}"
 VIAddVersionKey "ProductName" "<%text>$</%text>{NAME}"
-VIAddVersionKey "FileVersion" "${version.major}.${version.minor}.${version.patch}.0"
+VIAddVersionKey "FileVersion" "${version.major}.${version.minor}.${version.patch}.${build}"
 VIAddVersionKey "FileDescription" "Sango Installer"
 VIAddVersionKey "LegalCopyright" "© Copyright The Tango Developers and the Sango contributors"
 
