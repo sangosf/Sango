@@ -252,6 +252,9 @@ fn run_app() -> iced::Result {
     // The `WGPU_BACKEND` env var still wins if the user set it
     // (e.g. `WGPU_BACKEND=dx12` to force the native path for
     // diagnostics).
+    // The GPU names, for the netplay log's header.
+    #[allow(unused_mut)]
+    let mut gpus: Vec<String> = Vec::new();
     #[cfg(windows)]
     if std::env::var_os("WGPU_BACKEND").is_none() {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
@@ -276,6 +279,7 @@ fn run_app() -> iced::Result {
                 })
                 .collect();
             log::info!("primary adapter(s) detected: {names:?}");
+            gpus = names;
         }
     }
 
@@ -304,6 +308,11 @@ fn run_app() -> iced::Result {
     }
     // The netplay log: one file per match in logs/netplay, always on,
     // for a player to send in after a match that felt wrong.
+    tango_session::diag::set_netplay_machine(format!(
+        "cpu {}; gpu {}",
+        cpu_name().unwrap_or_else(|| "?".into()),
+        if gpus.is_empty() { "?".to_string() } else { gpus.join(", ") }
+    ));
     tango_session::diag::set_netplay_log_dir(
         startup_config.logs_path().join("netplay"),
         env!("CARGO_PKG_VERSION").to_string(),
@@ -385,4 +394,38 @@ fn run_app() -> iced::Result {
         // fonts above.
         .default_font(ui::style::DEFAULT_FONT)
         .run()
+}
+
+/// The processor's name as Windows gives it, for the netplay log.
+#[cfg(windows)]
+fn cpu_name() -> Option<String> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let key = wide(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+    let value = wide("ProcessorNameString");
+    let mut buf = vec![0u16; 256];
+    let mut len = (buf.len() * 2) as u32;
+    // SAFETY: NUL-terminated key and value names, a buffer and its byte length.
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    if r != ERROR_SUCCESS {
+        return None;
+    }
+    let n = (len as usize / 2).saturating_sub(1);
+    Some(String::from_utf16_lossy(&buf[..n.min(buf.len())]).trim().to_string())
+}
+
+#[cfg(not(windows))]
+fn cpu_name() -> Option<String> {
+    None
 }

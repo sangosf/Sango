@@ -27,6 +27,19 @@ pub(super) struct Header {
     pub(super) match_type: (u8, u8),
 }
 
+/// An E line's words for the display renderer (it draws the shown
+/// frames), logged whenever the match applies one.
+pub(super) fn display_renderer_event(r: tango_match::DisplayRenderer) -> String {
+    format!(
+        "display renderer {:?} at {}x (output {}x, hires coordinates {}, better polygons {})",
+        r.kind,
+        r.scale,
+        if r.output_scale == 0 { r.scale } else { r.output_scale },
+        r.hires_coordinates,
+        r.better_polygons
+    )
+}
+
 /// One tick, as the drive loop saw it.
 pub(super) struct Tick {
     pub(super) tick: u32,
@@ -103,6 +116,8 @@ fn add_work(into: &mut tango_match::Work, w: &tango_match::Work) {
     into.loads += w.loads;
     into.load_us += w.load_us;
     into.load_max_us = into.load_max_us.max(w.load_max_us);
+    into.drawn_steps += w.drawn_steps;
+    into.drawn_step_us += w.drawn_step_us;
 }
 
 fn ms(us: u64) -> f64 {
@@ -163,6 +178,7 @@ impl NetLog {
             header.frame_delay
         );
         let _ = writeln!(out, "# os {} {}, {} cpus", std::env::consts::OS, std::env::consts::ARCH, std::thread::available_parallelism().map_or(0, |n| n.get()));
+        let _ = writeln!(out, "# machine {}", crate::diag::netplay_machine());
         let _ = writeln!(
             out,
             "# S columns: S secs ticks tick_avg_ms tick_max_ms advance_avg_ms advance_max_ms slow_ticks tick_gap_max_ms \
@@ -170,7 +186,7 @@ impl NetLog {
              remote_received remote_max_per_tick ticks_without_remote remote_gap_max_ms \
              lead_min lead_avg lead_max skew_min skew_max local_changes remote_changes \
              steps step_avg_ms step_max_ms saves save_avg_ms save_max_ms loads load_max_ms \
-             snapshot_redos stalled_ticks paused_ticks frame_delay fps_target"
+             snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              drawn_steps drawn_step_avg_ms rerun_step_avg_ms load_avg_ms"
         );
         let _ = writeln!(
             out,
@@ -358,6 +374,10 @@ impl NetLog {
             w.paused.to_string(),
             t.frame_delay.to_string(),
             format!("{:.2}", t.fps_target),
+            w.work.drawn_steps.to_string(),
+            format!("{:.2}", avg(w.work.drawn_step_us, w.work.drawn_steps)),
+            format!("{:.2}", avg(w.work.step_us - w.work.drawn_step_us, w.work.steps - w.work.drawn_steps)),
+            format!("{:.2}", avg(w.work.load_us, w.work.loads)),
         ]
         .join(" ");
         let _ = writeln!(self.out, "{line}");

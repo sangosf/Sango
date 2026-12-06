@@ -138,6 +138,19 @@ pub mod diag {
         let _ = NETPLAY_LOG.set((dir, app_version));
     }
 
+    static NETPLAY_MACHINE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+    /// The CPU and GPU names the netplay log's header gives. Once, at
+    /// startup.
+    pub fn set_netplay_machine(machine: String) {
+        let _ = NETPLAY_MACHINE.set(machine);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn netplay_machine() -> &'static str {
+        NETPLAY_MACHINE.get().map_or("?", |m| m.as_str())
+    }
+
     #[allow(dead_code)]
     pub(crate) fn netplay_log_dir() -> Option<(&'static std::path::Path, &'static str)> {
         NETPLAY_LOG.get().map(|(dir, version)| (dir.as_path(), version.as_str()))

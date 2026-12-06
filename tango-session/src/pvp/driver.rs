@@ -633,9 +633,12 @@ impl PvpDriver {
         // The host's display renderer, applied when it changes.
         let renderer = self.ctx.display_renderer.load(Ordering::Relaxed);
         if self.display_applied != Some(renderer) {
-            self.match_
-                .set_display_renderer(tango_match::DisplayRenderer::from_bits(renderer));
+            let renderer_now = tango_match::DisplayRenderer::from_bits(renderer);
+            self.match_.set_display_renderer(renderer_now);
             self.display_applied = Some(renderer);
+            if let Some(n) = self.netlog.as_mut() {
+                n.event(&super::netlog::display_renderer_event(renderer_now));
+            }
         }
         if let Some((scale, frame)) = self.match_.frame_scaled_shared(&mut self.spare) {
             self.ctx.screen.put_shared(scale, frame, &mut self.spare);
