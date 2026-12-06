@@ -116,11 +116,16 @@ impl getgud::World for World {
         let started = web_time::Instant::now();
         let inputs = player_inputs(self.local_player, *local, remotes);
         let mut link = self.link.lock().unwrap();
-        let render = self.live_tick + 1 >= self.render_from.load(Ordering::Relaxed);
+        // The tick at `render_from` is the one before the presented one:
+        // it draws only what the presented tick shows from it (a DS's 3D).
+        let render_from = self.render_from.load(Ordering::Relaxed);
+        let render = self.live_tick + 1 >= render_from;
+        let prep = self.live_tick + 1 == render_from;
         let screens = self.displayed_screens.load(Ordering::Relaxed);
         for player in 0..2 {
             let mut side = link.side(player);
             side.set_render(render && self.visible[player].load(Ordering::Relaxed));
+            side.set_render_prep(prep);
             side.set_displayed_screens(screens);
         }
         link.tick(inputs);
@@ -181,8 +186,12 @@ impl getgud::World for World {
     }
 
     fn recycle(&mut self, state: SnapshotAt) {
-        // Two deep covers the settled state plus the one replacing it.
-        if self.pool.len() < 2 {
+        // A rollback hands back every state past the one it restores and
+        // re-saves as many: with only two kept, the rest were dropped and
+        // the re-saves allocated (and fully copied) fresh 12 MB buffers.
+        // Ten covers the deepest rollbacks a match sees in practice; each
+        // kept buffer is one more state's memory held for the session.
+        if self.pool.len() < 10 {
             self.pool.push(state.snapshot);
         }
     }

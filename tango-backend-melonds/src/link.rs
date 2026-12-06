@@ -505,6 +505,10 @@ impl tango_match::Side for DsSide<'_> {
         self.0.console().set_render(on);
     }
 
+    fn set_render_prep(&mut self, prep: bool) {
+        self.0.console().set_render_prep(prep);
+    }
+
     fn set_display_paced(&mut self, paced: bool) {
         self.0.console().set_display_paced(paced);
     }

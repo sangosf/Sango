@@ -208,17 +208,37 @@ impl DsBackend {
 /// pixels reach the display capture unit, and what it captures is
 /// written into VRAM, so this is a match's state and not just its
 /// picture.
-const BACKEND_SIM_VERSION: u16 = 5;
+///
+/// 6: the CPUs run on melonDS's JIT ([`melonds::jit_built`]), which
+/// times them differently from the interpreter every version before ran
+/// on, so the same inputs make a different match. A build without the
+/// JIT still makes 5. A recording of 5 replays here on the interpreter
+/// ([`Boot::jit`]); one of 6 needs a build with the JIT.
+const BACKEND_SIM_VERSION_INTERPRETER: u16 = 5;
+const BACKEND_SIM_VERSION_JIT: u16 = 6;
+
+/// The engine half this build makes: which of the two above its
+/// consoles run.
+fn backend_sim_version() -> u16 {
+    if melonds::jit_built() {
+        BACKEND_SIM_VERSION_JIT
+    } else {
+        BACKEND_SIM_VERSION_INTERPRETER
+    }
+}
 
 impl tango_match::Backend for DsBackend {
     fn sim_version(&self) -> u32 {
-        ((BACKEND_SIM_VERSION as u32) << 16) | self.support.sim_version() as u32
+        ((backend_sim_version() as u32) << 16) | self.support.sim_version() as u32
     }
 
-    /// The engine half must be this one; the game half may be an older
-    /// one the game's support still runs.
+    /// The engine half must be this one or the interpreter's (which
+    /// every build still runs); the game half may be an older one the
+    /// game's support still runs.
     fn replays_sim_version(&self, recorded: u32) -> bool {
-        recorded >> 16 == BACKEND_SIM_VERSION as u32 && self.support.replays(recorded as u16)
+        let engine = (recorded >> 16) as u16;
+        (engine == backend_sim_version() || engine == BACKEND_SIM_VERSION_INTERPRETER)
+            && self.support.replays(recorded as u16)
     }
 
     fn screen_layout(&self, mode: tango_match::SessionMode) -> tango_match::ScreenLayout {
@@ -313,6 +333,7 @@ impl tango_match::Backend for DsBackend {
             rng_seed: config.rng_seed,
             hiding: config.hiding.clone(),
             sim: config.sim_version as u16,
+            jit: (config.sim_version >> 16) as u16 == BACKEND_SIM_VERSION_JIT,
         };
         Ok(tango_match::ReplaySet::new(&config, boot))
     }
@@ -343,6 +364,9 @@ struct Boot {
     hiding: Option<std::sync::Arc<tango_match::spectator::Hiding>>,
     /// The game half the recording was made at, which its pairs run.
     sim: u16,
+    /// Whether the recording's consoles ran on the JIT (engine half 6)
+    /// or the interpreter (5): its pairs run the same.
+    jit: bool,
 }
 
 impl tango_match::ReplayBoot for Boot {
@@ -426,6 +450,10 @@ impl Boot {
             self.firmware_colors,
         )
         .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
+        // Before the first frame: a console keeps one regime for life.
+        for player in 0..2 {
+            link.console(player).set_jit(self.jit);
+        }
         link.set_screens(self.support.pvp_screens(self.match_type));
         link.set_spectator(self.hiding.clone());
         self.support.arm(&mut link, self.sim);

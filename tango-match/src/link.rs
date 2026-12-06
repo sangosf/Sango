@@ -245,6 +245,15 @@ pub trait Side {
         let _ = on;
     }
 
+    /// With rendering on: whether this tick is only the one before a
+    /// shown tick. A console whose picture for a tick is prepared during
+    /// the tick before (the DS draws a frame's 3D in the frame ahead of
+    /// it) does that part and skips the rest. Presentation only, like
+    /// [`set_render`](Self::set_render).
+    fn set_render_prep(&mut self, prep: bool) {
+        let _ = prep;
+    }
+
     /// Whether the console's frames run at the pace they are watched
     /// (the default) or as fast as they go (a catch-up, a seek): a
     /// display renderer keeps its GPU work shallow for the first, so the

@@ -11,15 +11,14 @@
 //! zeroed). Also compares each export with the replay state at the same
 //! tick directly, and times exporting and compressing.
 //!
-//!     rollback_snapshot_check <rom.nds> <save0> <save1> [--lag N] [--ticks N]
+//!     rollback_snapshot_check <rom.nds> <save0> <save1> [--lag N] [--ticks N] [--viewer-hiding] [--replay-engine N]
 
 use tango_match::{keys, HostInput};
 
 /// A state with what differs between identical runs zeroed: each
 /// console's melonDS instance cookie (written, never loaded) and its 3D
 /// engine's command queue slots (GP3D section, CmdFIFO + CmdPIPE: an
-/// unused slot can differ between two plain from-start replays; these
-/// games draw no 3D in battle).
+/// unused slot can differ between two plain from-start replays).
 fn without_cookies(bytes: &[u8]) -> Vec<u8> {
     let mut out = bytes.to_vec();
     let mut from = 0;
@@ -268,7 +267,21 @@ fn main() {
         exports.retain(|e| only.contains(&(e.peer, e.tick)));
     }
 
-    let open = || {
+    // With --viewer-hiding, the control replay and every pair landing an
+    // export run as a live viewer's do, with the spectator traps
+    // installed, here hiding nothing: traps that change nothing must not
+    // change the match (on the JIT they used to decide where its blocks
+    // ended).
+    let viewer_hiding = args.iter().any(|arg| arg == "--viewer-hiding");
+    // With --replay-engine N, the replay pairs run as a recording made on
+    // engine half N would (5: the interpreter), to compare their result
+    // with another build's. Exports then can't land (the peers ran this
+    // build's engine), so only the from-start line means anything.
+    let replay_sim = match flag("--replay-engine") {
+        Some(engine) => (engine << 16) | (game.pvp.sim_version() & 0xffff),
+        None => game.pvp.sim_version(),
+    };
+    let open = |viewer: bool| {
         let set = game
             .pvp
             .open_replay(tango_match::ReplayConfig {
@@ -282,8 +295,9 @@ fn main() {
                 local_player: 0,
                 peer_rom,
                 want_stats: false,
-                hiding: None,
-                sim_version: game.pvp.sim_version(),
+                hiding: (viewer && viewer_hiding)
+                    .then(|| std::sync::Arc::new(tango_match::spectator::Hiding::new([u32::MAX; 2]))),
+                sim_version: replay_sim,
             })
             .expect("open replay");
         set.playback().expect("boot replay")
@@ -296,7 +310,7 @@ fn main() {
         wanted.insert(e.tick + 600);
     }
     let mut reference: std::collections::BTreeMap<u32, Vec<u8>> = Default::default();
-    let mut pb = open();
+    let mut pb = open(false);
     loop {
         if wanted.contains(&pb.cursor()) {
             reference.insert(pb.cursor(), without_cookies(&pb.export_state().unwrap().unwrap()));
@@ -314,7 +328,7 @@ fn main() {
     }
     // Control: the from-start replay a second time, which should match
     // itself; if it doesn't, an end that differs says nothing.
-    let mut again = open();
+    let mut again = open(true);
     while again.step_bare() {}
     let again_state = without_cookies(&again.export_state().unwrap().unwrap());
     drop(again);
@@ -330,7 +344,7 @@ fn main() {
         let raw = without_cookies(&e.bytes);
         let at = &reference[&e.tick];
         let differing = raw.iter().zip(at.iter()).filter(|(a, b)| a != b).count() + raw.len().abs_diff(at.len());
-        let mut v = open();
+        let mut v = open(true);
         while v.cursor() < 1 {
             v.step_bare();
         }
