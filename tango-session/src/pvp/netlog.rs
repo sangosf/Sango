@@ -162,7 +162,7 @@ impl NetLog {
         let _ = writeln!(
             out,
             "# rollback re-simulation: {}",
-            if std::env::var_os("SANGO_PIPELINE").is_some_and(|v| v == "0") { "on the shown pair (SANGO_PIPELINE=0)" } else { "background pair, shown pair hands over (DS games)" }
+            if std::env::var_os("SANGO_PIPELINE").is_some_and(|v| v == "1") { "background pair, shown pair hands over (DS games, SANGO_PIPELINE=1)" } else { "on the shown pair" }
         );
         let _ = writeln!(out, "# started {}", now.format("%Y-%m-%d %H:%M:%S %:z"));
         let _ = writeln!(

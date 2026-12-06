@@ -288,8 +288,9 @@ impl tango_match::Backend for DsBackend {
         // shows the match while this one re-simulates rollbacks on a
         // thread of its own (`Match::new_pipelined`): armed as this one
         // was, so it runs the same machine, but with nothing reporting
-        // from it. SANGO_PIPELINE=0 goes back to the one pair.
-        let pipelined = !cfg!(target_arch = "wasm32") && std::env::var_os("SANGO_PIPELINE").map_or(true, |v| v != "0");
+        // from it. Off unless SANGO_PIPELINE=1: on a slower PC the background
+        // pair falls behind and the shown pair stalls for seconds.
+        let pipelined = !cfg!(target_arch = "wasm32") && std::env::var_os("SANGO_PIPELINE").is_some_and(|v| v == "1");
         let mut match_ = if pipelined {
             let mut shown = Link::new_pair_with_firmware_colors(config.roms, config.saves, config.rtc, config.firmware_colors)
                 .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
