@@ -103,13 +103,6 @@ fn add_work(into: &mut tango_match::Work, w: &tango_match::Work) {
     into.loads += w.loads;
     into.load_us += w.load_us;
     into.load_max_us = into.load_max_us.max(w.load_max_us);
-    into.drawn_steps += w.drawn_steps;
-    into.drawn_step_us += w.drawn_step_us;
-    into.syncs += w.syncs;
-    into.sync_us += w.sync_us;
-    into.ahead_ticks += w.ahead_ticks;
-    into.waits += w.waits;
-    into.wait_us += w.wait_us;
 }
 
 fn ms(us: u64) -> f64 {
@@ -159,11 +152,6 @@ impl NetLog {
         let mut out = std::io::BufWriter::new(file);
         let redos = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed);
         let _ = writeln!(out, "# Sango netplay log, version {app_version}");
-        let _ = writeln!(
-            out,
-            "# rollback re-simulation: {}",
-            if std::env::var_os("SANGO_PIPELINE").is_some_and(|v| v == "1") { "background pair, shown pair hands over (DS games, SANGO_PIPELINE=1)" } else { "on the shown pair" }
-        );
         let _ = writeln!(out, "# started {}", now.format("%Y-%m-%d %H:%M:%S %:z"));
         let _ = writeln!(
             out,
@@ -182,11 +170,11 @@ impl NetLog {
              remote_received remote_max_per_tick ticks_without_remote remote_gap_max_ms \
              lead_min lead_avg lead_max skew_min skew_max local_changes remote_changes \
              steps step_avg_ms step_max_ms saves save_avg_ms save_max_ms loads load_max_ms \
-             snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              shown_steps shown_step_avg_ms handovers handover_avg_ms ahead_ticks waits wait_ms"
+             snapshot_redos stalled_ticks paused_ticks frame_delay fps_target"
         );
         let _ = writeln!(
             out,
-            "# SLOW columns: SLOW secs tick total_ms advance_ms depth steps step_ms saves save_ms loads load_ms received lead skew snapshot_redos              shown_steps shown_step_ms handover_ms ahead waited_ms"
+            "# SLOW columns: SLOW secs tick total_ms advance_ms depth steps step_ms saves save_ms loads load_ms received lead skew snapshot_redos"
         );
         let _ = out.flush();
         let opened = Instant::now();
@@ -281,7 +269,7 @@ impl NetLog {
             let secs = self.opened.elapsed().as_secs_f64();
             let _ = writeln!(
                 self.out,
-                "SLOW {secs:.3} {} {:.2} {:.2} {} {} {:.2} {} {:.2} {} {:.2} {} {} {} {} {} {:.2} {:.2} {} {:.2}",
+                "SLOW {secs:.3} {} {:.2} {:.2} {} {} {:.2} {} {:.2} {} {:.2} {} {} {} {}",
                 t.tick,
                 ms(t.total_us),
                 ms(t.advance_us),
@@ -296,11 +284,6 @@ impl NetLog {
                 t.queue_len,
                 t.skew,
                 redos - self.redos_seen,
-                t.work.drawn_steps,
-                ms(t.work.drawn_step_us),
-                ms(t.work.sync_us),
-                t.work.ahead_ticks,
-                ms(t.work.wait_us),
             );
         }
         self.redos_seen = redos;
@@ -375,13 +358,6 @@ impl NetLog {
             w.paused.to_string(),
             t.frame_delay.to_string(),
             format!("{:.2}", t.fps_target),
-            w.work.drawn_steps.to_string(),
-            format!("{:.2}", avg(w.work.drawn_step_us, w.work.drawn_steps)),
-            w.work.syncs.to_string(),
-            format!("{:.2}", avg(w.work.sync_us, w.work.syncs)),
-            w.work.ahead_ticks.to_string(),
-            w.work.waits.to_string(),
-            format!("{:.2}", ms(w.work.wait_us)),
         ]
         .join(" ");
         let _ = writeln!(self.out, "{line}");

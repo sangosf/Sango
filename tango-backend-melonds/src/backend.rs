@@ -284,26 +284,8 @@ impl tango_match::Backend for DsBackend {
         let handle = observe(&mut link, self.support, events);
 
         // The rollback loop is the seam's — this engine contributes the
-        // boot, not another copy of it. Off the browser, a second pair
-        // shows the match while this one re-simulates rollbacks on a
-        // thread of its own (`Match::new_pipelined`): armed as this one
-        // was, so it runs the same machine, but with nothing reporting
-        // from it. Off unless SANGO_PIPELINE=1: on a slower PC the background
-        // pair falls behind and the shown pair stalls for seconds.
-        let pipelined = !cfg!(target_arch = "wasm32") && std::env::var_os("SANGO_PIPELINE").is_some_and(|v| v == "1");
-        let mut match_ = if pipelined {
-            let mut shown = Link::new_pair_with_firmware_colors(config.roms, config.saves, config.rtc, config.firmware_colors)
-                .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
-            shown.set_screens(self.support.pvp_screens(config.match_type));
-            self.support.arm(&mut shown, sim);
-            shown.zero_clock();
-            for player in 0..2 {
-                shown.console(player).set_trust_foreign_states(true);
-            }
-            tango_match::Match::new_pipelined(link, shown, config.local_player, config.present_delay, config.audio)?
-        } else {
-            tango_match::Match::new(link, config.local_player, config.present_delay, config.audio)?
-        };
+        // boot, not another copy of it.
+        let mut match_ = tango_match::Match::new(link, config.local_player, config.present_delay, config.audio)?;
         match_.set_telemetry(handle);
         Ok(match_)
     }
