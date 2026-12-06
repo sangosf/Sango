@@ -23,13 +23,188 @@ use crate::HostInput;
 /// A snapshot tagged with the tick it was taken at, so a load that
 /// targets where the pair already sits can skip the restore.
 struct SnapshotAt {
-    snapshot: Snapshot,
+    /// Filled when the save has run: at once on a pair the session
+    /// drives itself, and whenever the simulation thread gets to it on a
+    /// pipelined match ([`Match::new_pipelined`]).
+    slot: Arc<Slot>,
     tick: u32,
     /// What the session's audio ring had published at save time, so a
     /// load knows how much its speculation voiced past this point. Not
     /// part of the snapshot itself: audio is playback state, and no
     /// savestate carries it.
     audio_mark: u64,
+}
+
+/// Where a save lands. A pipelined match's session asks for a save
+/// long before its simulation thread has caught up to take it, so the
+/// state it keeps is this promise; everything that reads the bytes
+/// (a restore, a spectator export, the presenter catching up) waits
+/// for it, and in practice it is long since filled when they do.
+struct Slot {
+    snap: Mutex<Option<Snapshot>>,
+    filled: std::sync::Condvar,
+    /// Set once the snapshot is in (or the save failed, `snap` staying
+    /// `None`): the presenter's cheap "is it there yet".
+    done: AtomicBool,
+}
+
+impl Slot {
+    fn empty() -> Arc<Slot> {
+        Arc::new(Slot {
+            snap: Mutex::new(None),
+            filled: std::sync::Condvar::new(),
+            done: AtomicBool::new(false),
+        })
+    }
+
+    fn with(snapshot: Snapshot) -> Arc<Slot> {
+        let slot = Slot::empty();
+        slot.fill(Some(snapshot));
+        slot
+    }
+
+    fn fill(&self, snapshot: Option<Snapshot>) {
+        *self.snap.lock().unwrap() = snapshot;
+        self.done.store(true, Ordering::Release);
+        self.filled.notify_all();
+    }
+
+    fn ready(&self) -> bool {
+        self.done.load(Ordering::Acquire)
+    }
+
+    /// The snapshot, once the save has run. `None` inside the guard if
+    /// it failed.
+    fn wait(&self) -> std::sync::MutexGuard<'_, Option<Snapshot>> {
+        let mut guard = self.snap.lock().unwrap();
+        while !self.done.load(Ordering::Acquire) {
+            guard = self.filled.wait(guard).unwrap();
+        }
+        guard
+    }
+}
+
+fn lost_save() -> crate::Error {
+    crate::Error::Backend("a snapshot the simulation thread was to take failed".into())
+}
+
+/// What a pipelined match's simulation thread is asked to do, in the
+/// order the session asked for it.
+enum Cmd {
+    /// A tick, and which seats draw it: the ones on screen, as on the
+    /// presenter. A console that stepped dark leaves something in its
+    /// state that a console drawing on from it shows wrongly for a few
+    /// frames (found by comparing against the one-pair loop; not
+    /// pinned down further), so the session's pair draws what the
+    /// presenter will, off the frame's critical path.
+    Step([HostInput; 2], [bool; 2], u8),
+    Save(Arc<Slot>, Option<Snapshot>),
+    Load(Arc<Slot>),
+}
+
+/// One thing the session did during an advance, as the presenter reads
+/// it afterwards: which ticks were stepped with what, where it rewound.
+#[derive(Clone, Copy)]
+enum Done {
+    /// Stepped to `tick` (the state after it) with these inputs.
+    Step { tick: u32, inputs: [HostInput; 2] },
+    /// Rewound to the state at `tick`.
+    Load { tick: u32 },
+}
+
+/// The pipelined session's bookkeeping, shared between the world (on
+/// the session's side) and the [`Match`] that presents.
+#[derive(Default)]
+struct Pipe {
+    /// This advance's steps and rewinds, in order.
+    log: Vec<Done>,
+    /// The tick the session's timeline stands at.
+    tick: u32,
+    /// The inputs of each tick of the current timeline, by the tick they
+    /// lead to, as far back as the presenter could want them.
+    rows: std::collections::VecDeque<(u32, [HostInput; 2])>,
+    /// The current timeline's recent saves, by tick. Weak: a save the
+    /// session has retired is no use to anyone, and holding it would
+    /// keep its buffers from going back to the pool.
+    saves: std::collections::VecDeque<(u32, std::sync::Weak<Slot>)>,
+}
+
+impl Pipe {
+    fn row(&self, tick: u32) -> Option<[HostInput; 2]> {
+        self.rows.iter().rev().find(|(t, _)| *t == tick).map(|(_, i)| *i)
+    }
+}
+
+/// The simulation thread's side of a pipelined match: the session's
+/// pair, run in the order the session asked, never drawn and never
+/// heard.
+struct Sim {
+    tx: std::sync::mpsc::Sender<Cmd>,
+    pipe: Arc<Mutex<Pipe>>,
+    /// The first thing the thread failed at, which the next advance
+    /// reports.
+    failed: Arc<Mutex<Option<String>>>,
+}
+
+fn run_sim(link: Arc<Mutex<dyn Link>>, rx: std::sync::mpsc::Receiver<Cmd>, work: Arc<Mutex<Work>>, failed: Arc<Mutex<Option<String>>>) {
+    while let Ok(cmd) = rx.recv() {
+        let broken = failed.lock().unwrap().is_some();
+        let started = web_time::Instant::now();
+        match cmd {
+            Cmd::Step(inputs, render, screens) => {
+                if broken {
+                    continue;
+                }
+                let mut link = link.lock().unwrap();
+                for seat in 0..2 {
+                    let mut side = link.side(seat);
+                    side.set_render(render[seat]);
+                    side.set_displayed_screens(screens);
+                }
+                link.tick(inputs);
+                // Nobody listens to this pair: what it voiced goes.
+                crate::audio::drop_link_audio(&mut *link);
+                drop(link);
+                let mut w = work.lock().unwrap();
+                let w = &mut *w;
+                Work::note(&mut w.steps, &mut w.step_us, &mut w.step_max_us, started);
+            }
+            Cmd::Save(slot, recycled) => {
+                if broken {
+                    slot.fill(None);
+                    continue;
+                }
+                let snap = link.lock().unwrap().snapshot(recycled);
+                match snap {
+                    Ok(snap) => slot.fill(Some(snap)),
+                    Err(e) => {
+                        *failed.lock().unwrap() = Some(e.to_string());
+                        slot.fill(None);
+                    }
+                }
+                let mut w = work.lock().unwrap();
+                let w = &mut *w;
+                Work::note(&mut w.saves, &mut w.save_us, &mut w.save_max_us, started);
+            }
+            Cmd::Load(slot) => {
+                if broken {
+                    continue;
+                }
+                let guard = slot.wait();
+                let result = match guard.as_ref() {
+                    Some(snap) => link.lock().unwrap().restore(snap).map_err(|e| e.to_string()),
+                    None => Err(lost_save().to_string()),
+                };
+                drop(guard);
+                if let Err(e) = result {
+                    *failed.lock().unwrap() = Some(e);
+                }
+                let mut w = work.lock().unwrap();
+                let w = &mut *w;
+                Work::note(&mut w.loads, &mut w.load_us, &mut w.load_max_us, started);
+            }
+        }
+    }
 }
 
 /// What the simulation spent, by kind, since a host last asked
@@ -52,6 +227,18 @@ pub struct Work {
     pub loads: u32,
     pub load_us: u64,
     pub load_max_us: u64,
+    /// Pipelined matches ([`Match::new_pipelined`]): the times the
+    /// presenter took the session's state over after running on a
+    /// prediction, and what that cost (the restore and the steps after).
+    pub syncs: u32,
+    pub sync_us: u64,
+    /// Ticks the presenter showed its own prediction while the session
+    /// was still re-simulating.
+    pub ahead_ticks: u32,
+    /// Times it had to wait for the session instead (too long ahead),
+    /// and how long.
+    pub waits: u32,
+    pub wait_us: u64,
 }
 
 impl Work {
@@ -95,6 +282,8 @@ struct World {
     /// the link is still in hand — the one moment its lock is certainly
     /// free, which is what a sound callback could never count on.
     audio: Option<crate::audio::Pump>,
+    /// Pipelined: the thread this world's work goes to.
+    sim: Option<Sim>,
 }
 
 /// Put getgud's local/remote-slot input view into Tango's absolute player
@@ -115,6 +304,25 @@ impl getgud::World for World {
     fn step(&mut self, local: &HostInput, remotes: &[HostInput]) -> Result<(), crate::Error> {
         let started = web_time::Instant::now();
         let inputs = player_inputs(self.local_player, *local, remotes);
+        if let Some(sim) = &self.sim {
+            let render = [0, 1].map(|seat| self.visible[seat].load(Ordering::Relaxed));
+            let screens = self.displayed_screens.load(Ordering::Relaxed);
+            let _ = sim.tx.send(Cmd::Step(inputs, render, screens));
+            self.live_tick += 1;
+            let mut pipe = sim.pipe.lock().unwrap();
+            pipe.log.push(Done::Step {
+                tick: self.live_tick,
+                inputs,
+            });
+            pipe.tick = self.live_tick;
+            let tick = self.live_tick;
+            pipe.rows.retain(|(t, _)| *t < tick);
+            pipe.rows.push_back((tick, inputs));
+            while pipe.rows.len() > 64 {
+                pipe.rows.pop_front();
+            }
+            return Ok(());
+        }
         let mut link = self.link.lock().unwrap();
         let render = self.live_tick + 1 >= self.render_from.load(Ordering::Relaxed);
         let screens = self.displayed_screens.load(Ordering::Relaxed);
@@ -144,11 +352,27 @@ impl getgud::World for World {
     }
 
     fn save(&mut self) -> Result<SnapshotAt, crate::Error> {
+        if let Some(sim) = &self.sim {
+            let slot = Slot::empty();
+            let _ = sim.tx.send(Cmd::Save(slot.clone(), self.pool.pop()));
+            let mut pipe = sim.pipe.lock().unwrap();
+            let tick = self.live_tick;
+            pipe.saves.retain(|(t, _)| *t < tick);
+            pipe.saves.push_back((tick, Arc::downgrade(&slot)));
+            while pipe.saves.len() > 16 {
+                pipe.saves.pop_front();
+            }
+            return Ok(SnapshotAt {
+                slot,
+                tick,
+                audio_mark: 0,
+            });
+        }
         let started = web_time::Instant::now();
         let mut link = self.link.lock().unwrap();
         let state = SnapshotAt {
             audio_mark: self.audio.as_ref().map_or(0, |a| a.produced()),
-            snapshot: link.snapshot(self.pool.pop())?,
+            slot: Slot::with(link.snapshot(self.pool.pop())?),
             tick: self.live_tick,
         };
         drop(link);
@@ -162,9 +386,20 @@ impl getgud::World for World {
         // getgud loads only to move the pair: never the snapshot of the
         // tick it is parked at, except after an error, when the pair may be
         // part-way through a tick and has to be restored wherever it is.
+        if let Some(sim) = &self.sim {
+            let _ = sim.tx.send(Cmd::Load(state.slot.clone()));
+            self.live_tick = state.tick;
+            let mut pipe = sim.pipe.lock().unwrap();
+            pipe.log.push(Done::Load { tick: state.tick });
+            pipe.tick = state.tick;
+            // Everything past the rewind belongs to the timeline it
+            // leaves.
+            pipe.saves.retain(|(t, _)| *t <= state.tick);
+            return Ok(());
+        }
         let started = web_time::Instant::now();
         let mut link = self.link.lock().unwrap();
-        link.restore(&state.snapshot)?;
+        link.restore(state.slot.wait().as_ref().ok_or_else(lost_save)?)?;
         // The restore does not reach the audio the speculation voiced —
         // no savestate carries a frontend's buffer — so that comes back
         // by hand, or the re-simulation queues the same span a second
@@ -182,8 +417,14 @@ impl getgud::World for World {
 
     fn recycle(&mut self, state: SnapshotAt) {
         // Two deep covers the settled state plus the one replacing it.
+        // A save still on its way (or one the presenter is reading) is
+        // let go instead.
         if self.pool.len() < 2 {
-            self.pool.push(state.snapshot);
+            if let Ok(slot) = Arc::try_unwrap(state.slot) {
+                if let Some(snapshot) = slot.snap.into_inner().unwrap() {
+                    self.pool.push(snapshot);
+                }
+            }
         }
     }
 
@@ -255,7 +496,40 @@ pub struct Match {
     /// The telemetry this match publishes, when its engine reads any —
     /// installed by the backend that wired the link's pollers up.
     telemetry: Option<crate::telemetry::TelemetryHandle>,
+    /// Pipelined ([`new_pipelined`](Match::new_pipelined)): the pair on
+    /// screen, which `link` then is, following the session's.
+    presenter: Option<Presenter>,
 }
+
+/// A pipelined match's second pair: the one on screen and in the
+/// speakers. While the session's pair only steps forward it takes the
+/// same steps, so the two are the same machine; when the session
+/// rewinds, this one carries on from its own prediction instead of
+/// waiting for the re-simulation, then takes the session's state over
+/// once that has caught up.
+struct Presenter {
+    pipe: Arc<Mutex<Pipe>>,
+    /// The tick this pair's state is the end of.
+    tick: u32,
+    /// Whether it is the session's own timeline (otherwise it runs on a
+    /// prediction the session has since thrown away).
+    with_session: bool,
+    /// Ticks shown since it left the session's timeline.
+    ahead_for: u32,
+    audio: Option<crate::audio::Pump>,
+}
+
+/// How long the presenter may show its own prediction before it waits
+/// for the session instead: what a stall used to be, as a fallback for
+/// input changes too frequent for the session to ever catch up.
+const MAX_AHEAD: u32 = 12;
+
+/// How far short of the target the presenter takes the session's state
+/// over: two ticks, because the picture a step shows was drawn by the
+/// step before it (and its 3D the one before that), and nothing the
+/// session's dark pair saves carries a picture. Restoring there and
+/// drawing both steps puts exactly the old loop's frame on screen.
+const SYNC_STEPS: u32 = 2;
 
 impl Match {
     /// Start a match over an already-booted, already-primed pair.
@@ -271,14 +545,76 @@ impl Match {
         present_delay: u32,
         audio: Option<crate::AudioIn>,
     ) -> Result<Self, crate::Error> {
+        Self::assemble(Arc::new(Mutex::new(link)), None, local_player, present_delay, audio)
+    }
+
+    /// Start a match whose rollback re-simulation runs on a thread of
+    /// its own, off the frame being shown.
+    ///
+    /// `session` is the pair the rollback session drives, as in
+    /// [`new`](Match::new), and `presenter` a second pair of the same
+    /// games, armed the same way (the game's simulation hooks) but with
+    /// nothing reporting from it. The session's pair moves to the
+    /// simulation thread and is never drawn; the presenter is what a
+    /// host sees and hears. It steps along with the session, and when a
+    /// late input makes the session rewind it keeps going on its own
+    /// prediction for the tick or two the re-simulation takes, then
+    /// takes the corrected state over. So a rollback no longer holds up
+    /// the frame: it shows up, a little later, as the picture moving to
+    /// where the corrected inputs put it, exactly as it would have.
+    pub fn new_pipelined<L: Link>(
+        session: L,
+        presenter: L,
+        local_player: usize,
+        present_delay: u32,
+        audio: Option<crate::AudioIn>,
+    ) -> Result<Self, crate::Error> {
+        Self::assemble(
+            Arc::new(Mutex::new(session)),
+            Some(Arc::new(Mutex::new(presenter))),
+            local_player,
+            present_delay,
+            audio,
+        )
+    }
+
+    fn assemble(
+        link: Arc<Mutex<dyn Link>>,
+        presenter: Option<Arc<Mutex<dyn Link>>>,
+        local_player: usize,
+        present_delay: u32,
+        audio: Option<crate::AudioIn>,
+    ) -> Result<Self, crate::Error> {
         assert!(local_player < 2);
-        let link: Arc<Mutex<dyn Link>> = Arc::new(Mutex::new(link));
         let visible = Arc::new([AtomicBool::new(local_player == 0), AtomicBool::new(local_player == 1)]);
         let render_from = Arc::new(AtomicU32::new(0));
         let displayed_screens = Arc::new(AtomicU8::new(u8::MAX));
         let audio_seat = Arc::new(std::sync::atomic::AtomicUsize::new(local_player));
         let audio = audio.map(|into| crate::audio::Pump::new(into, audio_seat.clone()));
         let work = Arc::new(Mutex::new(Work::default()));
+        // Pipelined: the session's pair goes to a thread of its own, dark
+        // and silent, and the sound comes from the presenter.
+        let (sim, presenter_audio, audio) = match &presenter {
+            Some(_) => {
+                {
+                    let mut truth = link.lock().unwrap();
+                    crate::audio::drop_link_audio(&mut *truth);
+                }
+                let pipe = Arc::new(Mutex::new(Pipe::default()));
+                let (tx, rx) = std::sync::mpsc::channel();
+                let failed = Arc::new(Mutex::new(None));
+                {
+                    let (truth, work, failed) = (link.clone(), work.clone(), failed.clone());
+                    std::thread::Builder::new()
+                        .name("match-sim".into())
+                        .spawn(move || run_sim(truth, rx, work, failed))
+                        .map_err(|e| crate::Error::Backend(Box::new(e)))?;
+                }
+                (Some(Sim { tx, pipe, failed }), audio, None)
+            }
+            None => (None, None, audio),
+        };
+        let pipe = sim.as_ref().map(|sim| sim.pipe.clone());
         let mut world = World {
             work: work.clone(),
             link: link.clone(),
@@ -289,6 +625,7 @@ impl Match {
             displayed_screens: displayed_screens.clone(),
             render_from: render_from.clone(),
             audio,
+            sim,
         };
         // The priming walk ran on these consoles and left whatever it
         // voiced sitting in their buffers. Nobody wants to hear a menu
@@ -300,6 +637,34 @@ impl Match {
         let initial_state = {
             use getgud::World as _;
             world.save()?
+        };
+        let (link, presenter) = match (presenter, pipe) {
+            (Some(shown), Some(pipe)) => {
+                {
+                    // The same machine as the session's: its opening
+                    // state, and none of the walk's sound.
+                    let start = initial_state.slot.wait();
+                    let mut shown = shown.lock().unwrap();
+                    shown.restore(start.as_ref().ok_or_else(lost_save)?)?;
+                    crate::audio::drop_link_audio(&mut *shown);
+                    // One save of its own, thrown away: an engine that
+                    // learns what to watch from its first save (melonDS
+                    // does) then restores the session's states at the
+                    // price of a copy, not a walk of its whole memory.
+                    drop(shown.snapshot(None)?);
+                }
+                (
+                    shown,
+                    Some(Presenter {
+                        pipe,
+                        tick: initial_state.tick,
+                        with_session: true,
+                        ahead_for: 0,
+                        audio: presenter_audio,
+                    }),
+                )
+            }
+            _ => (link, None),
         };
         Ok(Match {
             inner: getgud::Session::new(getgud::SessionParams {
@@ -317,6 +682,7 @@ impl Match {
             last_rollback_depth: 0,
             audio_seat,
             telemetry: None,
+            presenter,
         })
     }
 
@@ -376,7 +742,156 @@ impl Match {
             .map(|row| player_inputs(local_player, row.local, &row.remotes))
             .collect();
         self.last_rollback_depth = self.inner.last_misprediction_depth();
+        if self.presenter.is_some() {
+            if let Some(e) = self.inner.world().sim.as_ref().and_then(|sim| sim.failed.lock().unwrap().clone()) {
+                return Err(crate::Error::Backend(e.into()));
+            }
+            self.present()?;
+        }
         Ok(Advance { confirmed_inputs })
+    }
+
+    /// Bring the presenter to the tick this advance presents.
+    ///
+    /// Three ways. While it is on the session's timeline and the session
+    /// only stepped forward, it takes the same steps. When the session
+    /// rewound, or the presenter already left its timeline, it looks for
+    /// a save of the session's current timeline one or two ticks short
+    /// of the target that the simulation thread has already taken: if
+    /// there is one it restores that and steps the rest of the way,
+    /// back on the session's timeline. Otherwise it steps on from its
+    /// own state with the session's newest inputs for those ticks, and
+    /// tries again next tick, unless it has been doing that too long, in
+    /// which case it waits for the session as the old loop always did.
+    fn present(&mut self) -> Result<(), crate::Error> {
+        let Some(p) = self.presenter.as_mut() else {
+            return Ok(());
+        };
+        let (log, end) = {
+            let mut pipe = p.pipe.lock().unwrap();
+            (std::mem::take(&mut pipe.log), pipe.tick)
+        };
+        let rewound = log.iter().any(|d| matches!(d, Done::Load { .. }));
+        let render_from = self.render_from.load(Ordering::Relaxed);
+        let screens = self.displayed_screens.load(Ordering::Relaxed);
+        let visible = [0, 1].map(|seat| self.visible[seat].load(Ordering::Relaxed));
+        let mut link = self.link.lock().unwrap();
+        let mut drawn = 0u32;
+        let mut drawn_us = 0u64;
+        let mut step = |link: &mut dyn Link, audio: &mut Option<crate::audio::Pump>, tick: u32, inputs: [HostInput; 2]| {
+            let started = web_time::Instant::now();
+            let render = tick >= render_from;
+            for seat in 0..2 {
+                let mut side = link.side(seat);
+                side.set_render(render && visible[seat]);
+                side.set_displayed_screens(screens);
+            }
+            link.tick(inputs);
+            if let Some(audio) = audio.as_mut() {
+                audio.pump(link);
+            }
+            drawn += 1;
+            drawn_us += started.elapsed().as_micros() as u64;
+        };
+
+        if p.with_session && !rewound {
+            for done in &log {
+                if let Done::Step { tick, inputs } = *done {
+                    step(&mut *link, &mut p.audio, tick, inputs);
+                    p.tick = tick;
+                }
+            }
+            drop(link);
+            let mut w = self.work.lock().unwrap();
+            w.drawn_steps += drawn;
+            w.drawn_step_us += drawn_us;
+            return Ok(());
+        }
+        p.with_session = false;
+
+        // A save of the current timeline, `SYNC_STEPS` short of the
+        // target and already taken, with the inputs from there on.
+        let pick = |pipe: &Pipe, wait: bool| -> Option<(u32, Arc<Slot>, Vec<(u32, [HostInput; 2])>)> {
+            let reach = if wait { end } else { SYNC_STEPS };
+            for (tick, slot) in pipe.saves.iter().rev() {
+                if *tick + SYNC_STEPS > end || *tick + reach < end {
+                    continue;
+                }
+                let Some(slot) = slot.upgrade() else {
+                    continue;
+                };
+                if !wait && !slot.ready() {
+                    continue;
+                }
+                let rows: Option<Vec<_>> = (*tick + 1..=end).map(|t| pipe.row(t).map(|i| (t, i))).collect();
+                if let Some(rows) = rows {
+                    return Some((*tick, slot, rows));
+                }
+            }
+            None
+        };
+        let mut waited = None;
+        let mut found = pick(&p.pipe.lock().unwrap(), false);
+        if found.is_none() && p.ahead_for >= MAX_AHEAD {
+            let t = web_time::Instant::now();
+            found = pick(&p.pipe.lock().unwrap(), true);
+            if let Some((_, slot, _)) = &found {
+                drop(slot.wait());
+            }
+            waited = Some(t.elapsed().as_micros() as u64);
+        }
+        let mut synced = None;
+        match found {
+            Some((_, slot, rows)) => {
+                let t = web_time::Instant::now();
+                {
+                    let snap = slot.wait();
+                    link.restore(snap.as_ref().ok_or_else(lost_save)?)?;
+                }
+                for (tick, inputs) in rows {
+                    step(&mut *link, &mut p.audio, tick, inputs);
+                }
+                p.tick = end;
+                p.with_session = true;
+                p.ahead_for = 0;
+                synced = Some(t.elapsed().as_micros() as u64);
+            }
+            None => {
+                // On from its own state with the session's newest word on
+                // those ticks' inputs.
+                let rows: Vec<_> = {
+                    let pipe = p.pipe.lock().unwrap();
+                    (p.tick + 1..=end).filter_map(|t| pipe.row(t).map(|i| (t, i))).collect()
+                };
+                for (tick, inputs) in rows {
+                    step(&mut *link, &mut p.audio, tick, inputs);
+                    p.tick = tick;
+                }
+                p.ahead_for += 1;
+            }
+        }
+        drop(link);
+        let mut w = self.work.lock().unwrap();
+        w.drawn_steps += drawn;
+        w.drawn_step_us += drawn_us;
+        if let Some(us) = synced {
+            w.syncs += 1;
+            w.sync_us += us;
+        } else {
+            w.ahead_ticks += 1;
+        }
+        if let Some(us) = waited {
+            w.waits += 1;
+            w.wait_us += us;
+        }
+        Ok(())
+    }
+
+    /// Whether the picture is the session's own state (pipelined
+    /// matches; always for the others): what a check comparing the two
+    /// loops frame by frame needs to know.
+    pub fn presenting_session(&self) -> bool {
+        self.presenter.as_ref().map_or(true, |p| p.with_session)
     }
 
     /// What the simulation spent since the last call ([`Work`]), and
@@ -393,8 +908,9 @@ impl Match {
     /// 15 MB, a few ms); `None` if this engine can't encode its states.
     pub fn export_settled(&self) -> Option<(u32, Vec<u8>)> {
         let state = self.inner.settled_state();
+        let snapshot = state.slot.wait();
         let link = self.link.lock().unwrap();
-        link.encode_snapshot(&state.snapshot).map(|b| (self.inner.settled_tick(), b))
+        link.encode_snapshot(snapshot.as_ref()?).map(|b| (self.inner.settled_tick(), b))
     }
 
     /// Feed one remote input packet, in tick order. Sanitized on the
