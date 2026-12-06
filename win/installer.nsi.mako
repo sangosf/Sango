@@ -76,6 +76,16 @@ Function .onInit
     ; _?=$INSTDIR makes it run in place so ExecWait actually blocks
     ; until it finishes instead of returning while a self-copy in $TEMP
     ; races our file writes. Skipped on a fresh install.
+    ;
+    ; First every Sango window closes, forcibly (with what it started,
+    ; such as ffmpeg): a running Sango holds sango.exe and its DLLs
+    ; open, and a silent install skips a file it can't write without a
+    ; word, which left the old build in place.
+    nsExec::Exec 'taskkill /F /T /IM sango.exe'
+    Pop $0
+    Sleep 1000
+    ; Copies a locked file was moved aside to on an earlier install.
+    Delete "$INSTDIR\\*.old"
     IfFileExists "$INSTDIR\\uninstall.exe" 0 +2
         ExecWait '"$INSTDIR\\uninstall.exe" /S _?=$INSTDIR'
 FunctionEnd
@@ -108,17 +118,35 @@ Function .onInstSuccess
     Exec "$INSTDIR\\sango.exe"
 FunctionEnd
 
+; Lays down a file, replacing what is there even if something still
+; holds it open: a locked file can't be deleted, but it can be renamed,
+; so it moves aside (deleted at the next install or reboot) and the new
+; one takes its name.
+!macro ForceFile name
+    Delete "$INSTDIR\\<%text>$</%text>{name}"
+    IfFileExists "$INSTDIR\\<%text>$</%text>{name}" 0 +4
+        Delete "$INSTDIR\\<%text>$</%text>{name}.old"
+        Rename "$INSTDIR\\<%text>$</%text>{name}" "$INSTDIR\\<%text>$</%text>{name}.old"
+        Delete /REBOOTOK "$INSTDIR\\<%text>$</%text>{name}.old"
+    File "<%text>$</%text>{name}"
+!macroend
+
 Section
     SetDetailsPrint none
     SetOutPath $INSTDIR
-    File "libEGL.dll"
-    File "libGLESv2.dll"
-    File "ffmpeg.exe"
-    File "sango.exe"
+    SetOverwrite on
+    !insertmacro ForceFile "libEGL.dll"
+    !insertmacro ForceFile "libGLESv2.dll"
+    !insertmacro ForceFile "ffmpeg.exe"
+    !insertmacro ForceFile "sango.exe"
     ; The LLVM-MinGW runtime a gnullvm build (the local build) needs
     ; beside sango.exe; an MSVC build has none, so they're optional.
-    File /nonfatal "libc++.dll"
-    File /nonfatal "libunwind.dll"
+    !if /FileExists "libc++.dll"
+        !insertmacro ForceFile "libc++.dll"
+    !endif
+    !if /FileExists "libunwind.dll"
+        !insertmacro ForceFile "libunwind.dll"
+    !endif
     ; The Mods and Patches that ship with this build. The folder is
     ; replaced whole, so an update drops packages it no longer ships.
     RMDir /r "$INSTDIR\\mods"
