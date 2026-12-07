@@ -216,12 +216,6 @@ impl App {
                             follow.hiding.set_hidden_noise(v);
                         }
                     }
-                    Some(E::SetCamera(v)) => {
-                        self.config.spectate_camera = v;
-                        if let Some(follow) = self.live_follow.as_ref() {
-                            follow.hiding.set_camera(v);
-                        }
-                    }
                     Some(E::SetShown { with_password, item, on }) => {
                         let shown = if with_password { self.config.spectate_password_shown() } else { self.config.spectate_shown() };
                         let shown = tango_match::spectator::normalize(if on { shown | item } else { shown & !item });

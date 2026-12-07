@@ -100,11 +100,6 @@ struct Addrs {
     /// there, [`find_shadow`]).
     bg3_shadow: u32,
     bg3_shadow_seen: bool,
-    /// The battle camera setting (`gSaveData` +0x7118: 0 Normal, 1 Side,
-    /// 2 Off), read when Mega Man steps forward to use a card (RE notes
-    /// docs/save.md): no battle state, but not the same work
-    /// ([`set_camera`]).
-    camera: u32,
 }
 
 const US_RJ: Addrs = Addrs {
@@ -122,7 +117,6 @@ const US_RJ: Addrs = Addrs {
     font: 0x020e27f4,
     bg3_shadow: 0x020f136c,
     bg3_shadow_seen: true,
-    camera: 0x020ffe18,
 };
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
@@ -139,7 +133,6 @@ const US_BA: Addrs = Addrs {
     font: 0x020e27d4,
     bg3_shadow: 0x020f134c,
     bg3_shadow_seen: false,
-    camera: 0x020ffdf8,
 };
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
@@ -156,7 +149,6 @@ const JP_RJ: Addrs = Addrs {
     font: 0x020db870,
     bg3_shadow: 0x020eb3ac,
     bg3_shadow_seen: false,
-    camera: 0x020f9dd8,
 };
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
@@ -173,7 +165,6 @@ const JP_BA: Addrs = Addrs {
     font: 0x020db850,
     bg3_shadow: 0x020eb38c,
     bg3_shadow_seen: true,
-    camera: 0x020f9db8,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -1209,34 +1200,6 @@ pub fn list_hidden_noise(
     out
 }
 
-/// The viewer's camera override (`value`) in a console, or the game's own
-/// back once it ends; `state`: the game's value and ours while it lasts.
-/// Not display alone: another camera is other 3D work, and it moved pad
-/// reads by up to 65k cycles over a recorded match (Side).
-fn set_camera(nds: &mut Nds, a: &Addrs, value: Option<u8>, state: &mut Option<(u8, u8)>) {
-    let now = nds.read8(a.camera);
-    match value {
-        Some(v) => {
-            // Not ours: the game's (first time, or a snapshot's).
-            let game = match *state {
-                Some((game, ours)) if now == ours => game,
-                _ => now,
-            };
-            if now != v {
-                nds.write8(a.camera, v);
-            }
-            *state = Some((game, v));
-        }
-        None => {
-            if let Some((game, ours)) = state.take() {
-                if now == ours {
-                    nds.write8(a.camera, game);
-                }
-            }
-        }
-    }
-}
-
 /// The Noise box's band from its colour: 0 green, 1 orange, 2 red.
 fn noise_band(c: [u8; 4]) -> usize {
     if c[1] > c[0] {
@@ -1279,9 +1242,6 @@ struct Console {
     /// own random numbers, never the game's.
     noise_question: usize,
     noise_random: u32,
-    /// The viewer's camera override in this console: the game's own
-    /// value and ours, while it lasts (the game's put back after).
-    camera: Option<(u8, u8)>,
     /// "Hidden" in the game's font, once read.
     hidden_text: Option<Vec<u8>>,
     /// The counter's last step before OK, seen (its value and tick): the
@@ -1783,7 +1743,6 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
             let c = &mut consoles[seat];
-            set_camera(nds, a, self.hiding.camera(), &mut c.camera);
             let state = nds.read8(a.battle);
             c.fighting = state == FIGHTING || state == BATTLE_OVER;
             c.faded = [c.faded[1], top_faded(nds)];
@@ -1965,7 +1924,6 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             // Of another moment too: the memory it would put back is the
             // snapshot's now.
             c.banner_cover = None;
-            c.camera = None;
             c.build = nds.read32(HEADER_GAME_CODE);
             if c.in_custom && c.shadow.is_none() {
                 c.shadow = find_shadow(nds, a);

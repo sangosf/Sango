@@ -756,9 +756,6 @@ pub struct Config {
     /// Watching: what stands where a hidden Noise number would.
     #[serde(default)]
     pub spectate_hidden_noise: Option<tango_match::spectator::HiddenNoise>,
-    /// Watching: the battle camera for both players.
-    #[serde(default)]
-    pub spectate_camera: tango_match::spectator::CameraOverride,
     /// Slide the opponent's setup drawer open automatically at PvP
     /// match start (when they haven't blinded their setup). Off, the
     /// drawer starts closed and the edge handle is the invitation.
@@ -859,7 +856,6 @@ impl Default for Config {
             spectate_password_shown: None,
             spectate_noise_ranges: false,
             spectate_hidden_noise: None,
-            spectate_camera: Default::default(),
             show_opponent_setup: true,
             sf3_direct_input: true,
             sf3_solo_input: true,
@@ -1185,7 +1181,6 @@ mod tests {
             "spectate_password_preset": "ShowEverything",
             "spectate_password_shown": null,
             "spectate_hidden_noise": null,
-            "spectate_camera": "DontOverride",
             "show_opponent_setup": true,
             "sf3_direct_input": false,
             "sf3_solo_input": false,

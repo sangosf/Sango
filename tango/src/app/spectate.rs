@@ -276,7 +276,6 @@ impl App {
                 let PendingWatch { watch, code, status, feed } = self.pending_watch.take().unwrap();
                 let hiding = std::sync::Arc::new(tango_match::spectator::Hiding::new(shown_of(status.joined().as_ref())));
                 hiding.set_hidden_noise(self.config.spectate_hidden_noise());
-                hiding.set_camera(self.config.spectate_camera);
                 let live = session::LiveWatch::new(watch, status, code);
                 match session::build_live_playback(
                     &self.scanners,

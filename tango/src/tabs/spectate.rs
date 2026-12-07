@@ -485,8 +485,6 @@ pub enum Message {
     SetShown { with_password: bool, item: u32, on: bool },
     /// Watching: what stands where a hidden Noise number would.
     SetHiddenNoise(tango_match::spectator::HiddenNoise),
-    /// Watching: the battle camera for both players.
-    SetCamera(tango_match::spectator::CameraOverride),
     CodeChanged(String),
     /// Watch the match the link/code field names.
     WatchField,
@@ -514,7 +512,6 @@ pub enum Effect {
     SetPreset { with_password: bool, preset: SpectatorPreset },
     SetShown { with_password: bool, item: u32, on: bool },
     SetHiddenNoise(tango_match::spectator::HiddenNoise),
-    SetCamera(tango_match::spectator::CameraOverride),
     Watch(String),
     Refresh,
     /// Put this on the clipboard.
@@ -528,7 +525,6 @@ impl State {
             Message::SetPreset { with_password, preset } => Some(Effect::SetPreset { with_password, preset }),
             Message::SetShown { with_password, item, on } => Some(Effect::SetShown { with_password, item, on }),
             Message::SetHiddenNoise(v) => Some(Effect::SetHiddenNoise(v)),
-            Message::SetCamera(v) => Some(Effect::SetCamera(v)),
             Message::CodeChanged(s) => {
                 self.code_input = s;
                 None
@@ -729,7 +725,7 @@ impl State {
           page = page.push(crate::tabs::settings::settings_group(crate::i18n::t(lang, group_key), rows));
         }
         // The viewer's own choices, for matches they watch.
-        use tango_match::spectator::{CameraOverride, HiddenNoise};
+        use tango_match::spectator::HiddenNoise;
         let hidden_noise_options: Vec<Choice<HiddenNoise>> = [
             (HiddenNoise::QuestionMarks, t!(lang, "spectate-hidden-noise-questions")),
             (HiddenNoise::Ranges, t!(lang, "spectate-hidden-noise-ranges")),
@@ -740,16 +736,6 @@ impl State {
         .collect();
         let hidden_noise = config.spectate_hidden_noise();
         let hidden_noise_selected = hidden_noise_options.iter().find(|c| c.value == hidden_noise).cloned();
-        let camera_options: Vec<Choice<CameraOverride>> = [
-            (CameraOverride::DontOverride, t!(lang, "spectate-camera-dont-override")),
-            (CameraOverride::Normal, t!(lang, "spectate-camera-normal")),
-            (CameraOverride::Side, t!(lang, "spectate-camera-side")),
-            (CameraOverride::Off, t!(lang, "spectate-camera-off")),
-        ]
-        .into_iter()
-        .map(|(v, l)| Choice::new(v, l))
-        .collect();
-        let camera_selected = camera_options.iter().find(|c| c.value == config.spectate_camera).cloned();
         page = page.push(crate::tabs::settings::settings_group(
             t!(lang, "spectate-group-when-spectating"),
             vec![
@@ -761,12 +747,6 @@ impl State {
                     .width(Length::Fixed(240.0)),
                 ),
                 note(t!(lang, "spectate-hidden-noise-tip")).into(),
-                option_row(
-                    t!(lang, "spectate-camera"),
-                    widgets::picker(camera_options, camera_selected, |c: Choice<CameraOverride>| Message::SetCamera(c.value))
-                        .width(Length::Fixed(240.0)),
-                ),
-                note(t!(lang, "spectate-camera-tip")).into(),
             ],
         ));
         page.spacing(24).into()
