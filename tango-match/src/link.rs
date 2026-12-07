@@ -248,10 +248,18 @@ pub trait Side {
     /// With rendering on: whether this tick is only the one before a
     /// shown tick. A console whose picture for a tick is prepared during
     /// the tick before (the DS draws a frame's 3D in the frame ahead of
-    /// it) does that part and skips the rest. Presentation only, like
-    /// [`set_render`](Self::set_render).
+    /// it, and a tick need not start at a frame boundary) draws only
+    /// what the shown tick's picture takes from it. Presentation only,
+    /// like [`set_render`](Self::set_render).
     fn set_render_prep(&mut self, prep: bool) {
         let _ = prep;
+    }
+
+    /// Whether the console's CPUs run on a recompiler (a JIT) right now,
+    /// for a host's diagnostics; `None` where the backend has no such
+    /// choice.
+    fn jit_active(&mut self) -> Option<bool> {
+        None
     }
 
     /// Whether the console's frames run at the pace they are watched

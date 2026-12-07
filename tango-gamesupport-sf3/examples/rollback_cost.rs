@@ -7,7 +7,8 @@
 //!
 //! Prints, per lag, the advance time by rollback depth and what the
 //! simulation spent (pair steps, snapshots, restores), and the ticks
-//! that went over one 60 Hz frame.
+//! that went over one 60 Hz frame; and, against the first lag's run
+//! (give lag 0 first), the ticks whose presented picture differs.
 
 use tango_match::{keys, HostInput};
 
@@ -109,7 +110,15 @@ fn main() {
         }
     }
 
+    // The picture presented after every tick, as a hash, from the first
+    // lag given: give 0 first and every other lag's pictures are checked
+    // against a run with no rollbacks, tick by tick. A rollback must not
+    // change what is shown; a speculation shown before its input arrived
+    // (a tick with no rollback, past lag 3 here) may.
+    let mut reference: Option<Vec<u64>> = None;
     for lag in lags {
+        let mut pictures: Vec<u64> = Vec::new();
+        let mut rolled: Vec<bool> = Vec::new();
         let t = std::time::Instant::now();
         let mut m = game
             .pvp
@@ -157,9 +166,16 @@ fn main() {
                 touch: None,
             });
             m.advance(input).unwrap();
-            let _ = m.frame();
+            let picture = m.frame();
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             let depth = m.last_rollback_depth();
+            pictures.push({
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                picture.hash(&mut h);
+                h.finish()
+            });
+            rolled.push(depth > 0);
             let w = m.take_work();
             if w.steps == 1 {
                 rendered_step.push(w.step_us as f64 / 1000.0);
@@ -181,6 +197,20 @@ fn main() {
             }
             last_redos = redos;
             by_depth.entry(depth).or_default().push(ms);
+        }
+        match &reference {
+            None => reference = Some(pictures),
+            Some(want) => {
+                let differ: Vec<usize> = (0..want.len().min(pictures.len())).filter(|&i| want[i] != pictures[i]).collect();
+                let on_rollback = differ.iter().filter(|&&i| rolled[i]).count();
+                println!(
+                    "lag {lag}: picture differs from the first run's on {} of {} ticks, {on_rollback} of them rollback ticks ({} in all); first {:?}",
+                    differ.len(),
+                    pictures.len(),
+                    rolled.iter().filter(|&&r| r).count(),
+                    &differ[..differ.len().min(8)]
+                );
+            }
         }
         let redos = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed) - redos0;
         println!(

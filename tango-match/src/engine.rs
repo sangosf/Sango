@@ -429,6 +429,13 @@ impl Match {
         self.with_link(|link| link.side(player).set_display_renderer(renderer))
     }
 
+    /// See [`Side::jit_active`](crate::Side::jit_active), for the local
+    /// console.
+    pub fn jit_active(&mut self) -> Option<bool> {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).jit_active())
+    }
+
     /// [`frame`](Self::frame) at the display renderer's resolution.
     pub fn frame_scaled(&mut self) -> Option<(u32, Vec<u8>)> {
         let player = self.local_player;

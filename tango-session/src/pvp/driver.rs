@@ -638,6 +638,9 @@ impl PvpDriver {
             self.display_applied = Some(renderer);
             if let Some(n) = self.netlog.as_mut() {
                 n.event(&super::netlog::display_renderer_event(renderer_now));
+                if let Some(jit) = self.match_.jit_active() {
+                    n.event(if jit { "cpu jit" } else { "cpu interpreter" });
+                }
             }
         }
         if let Some((scale, frame)) = self.match_.frame_scaled_shared(&mut self.spare) {
