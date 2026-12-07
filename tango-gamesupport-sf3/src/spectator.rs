@@ -1,25 +1,43 @@
 //! Hiding a player's secrets from live spectators, on the viewer's pair
 //! only: what [`tango_match::spectator::Hiding`] keeps from viewers.
 //!
-//! From RE notes `docs/spectator_hiding.md` (all four builds). Every
-//! piece is display or sound alone, because the viewer's emulation must
-//! stay the match's:
-//! - traps that pick a fixed sprite frame, skip a 3D model's draw, or
-//!   skip a sound request (which only queues; no caller reads its
-//!   result). Never a whole HUD function: some call the battle's second
-//!   RNG, whose output goes into the link record. Not a sprite's "show"
-//!   either: hiding the Noise number's digits that way changed the
-//!   second RNG's draws (a whole-match drift check caught it), so the
-//!   number is covered on screen instead.
+//! From RE notes `docs/spectator_hiding.md` and `docs/sound.md` (all four
+//! builds). Every piece is display or sound alone, because the viewer's
+//! emulation must stay the match's, and that takes the same work as well
+//! as the same data: the consoles must spend the same cycles as the
+//! players' do. A frame that ends sooner can end a tick sooner, and the
+//! console then reads its buttons a tick early. Skipping the Lock-On
+//! sound did that once on a card's use (a 2026-12-06 match: one battle
+//! frame a tick early, a different press read, a different battle for the
+//! rest of the match), and a Custom Screen timer kept counting did it on
+//! another. So every piece leaves the console's work exactly as it was,
+//! checked with each console's cycle count at every battle frame's pad
+//! read and at its end, the viewer's pair against a plain one over whole
+//! recorded matches with everything hidden:
 //! - edits of the frames the viewer is shown ([`Filter`]): the Custom
-//!   Screen blanked, the top screen's banner frozen once its player is
-//!   done with the Custom Screen, the card bar and the Noise number
-//!   covered.
+//!   Screen blanked, the top screen's banner kept blinking and the
+//!   timer's digits shown once its player is done with the Custom Screen
+//!   (the banner in video memory and the game's map copy, which only
+//!   drawing reads; the digits painted from the other console's), the
+//!   card bar, the class squares and the Noise number covered.
+//! - what the emulator leaves out of what the viewer gets, and of nothing
+//!   else: a hidden sound's channels, muted in the audio alone
+//!   ([`Nds::set_audio_host_mute`], from traps that follow each request
+//!   to its channels), and a Lock-On marker's polygons, left out of the
+//!   picture alone ([`Nds::set_hidden_gx_host_tags`]).
+//!
+//! Not exact, and so not used: a sound played at volume 0 or 1 (the sound
+//! driver's work follows the volume), a marker's draw sent no geometry, a
+//! frame of a class square's animation, any skipped call, a whole HUD
+//! function (some call the battle's second RNG, whose output goes into
+//! the link record), a sprite's "show" (hiding the Noise number's digits
+//! that way changed the second RNG's draws).
 //!
 //! Each console draws only its own player's Custom Screen, hand, Noise
 //! number and Lock-On, so console `n` is player `n`'s and follows
 //! player `n`'s setting.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use tango_backend_melonds::{Link, Nds};
 use tango_match::spectator::{self as item, Hiding};
@@ -27,7 +45,8 @@ use tango_match::spectator::{self as item, Hiding};
 pub type Trap = (u32, Box<dyn FnMut(&mut Nds)>);
 
 /// How often each trap has hidden something, for checks and diagnostics:
-/// Lock-On reticule draws, Lock-On arrow draws, sounds, class frames.
+/// Lock-On reticule draws, Lock-On arrow draws, sounds, and the frames
+/// whose class squares were covered.
 static HIDDEN: [std::sync::atomic::AtomicU32; 4] = [const { std::sync::atomic::AtomicU32::new(0) }; 4];
 
 /// See [`HIDDEN`]: (reticule draws, arrow draws, sounds, class frames).
@@ -46,9 +65,16 @@ struct Addrs {
     battle: u32,
     /// Custom Screen object: +0x04 == 2 && +0x05 == 2 once OK is pressed.
     custom: u32,
-    /// `blx` picking a class square's sprite frame (r1 = frame).
-    class_frame_pick: u32,
     sound_play_se: u32,
+    /// The ARM7 sound driver's work area (`SNDi_Work`, in ARM7 memory):
+    /// 16 channels of 0x54 bytes, then 16 players of 0x24 from +0x540,
+    /// then 32 tracks of 0x40 from +0x780. The same for both carts of a
+    /// region; US's 0x1c8 further on.
+    sound_work: u32,
+    /// The ARM9 sound engine's globals: +8 its work area, which holds the
+    /// 16 sound slots ([`snd::SLOTS`]); the request queue's header just
+    /// before ([`snd::QUEUE_HEADER`]).
+    sound_engine: u32,
     /// The Lock-On markers' class vtable.
     marker_vtable: u32,
     /// Object handle table: handle * 8 -> object.
@@ -75,24 +101,18 @@ struct Addrs {
     bg3_shadow: u32,
     bg3_shadow_seen: bool,
     /// The battle camera setting (`gSaveData` +0x7118: 0 Normal, 1 Side,
-    /// 2 Off), read when Mega Man steps forward to use a card; display
-    /// only (RE notes docs/save.md).
+    /// 2 Off), read when Mega Man steps forward to use a card (RE notes
+    /// docs/save.md): no battle state, but not the same work
+    /// ([`set_camera`]).
     camera: u32,
-    /// The Wi-Fi Custom Screen timer (Sango runs it in every match): its
-    /// count on the Custom Screen object (30 a second), and where OK
-    /// clears it (`ldr r0, =count; movs r1, #0; str r1, [r5, r0]` in state
-    /// 7's first step), with that code as its guard (RE notes
-    /// docs/wifi_timer.md).
-    timer: u32,
-    timer_clear: u32,
-    timer_clear_guard: u32,
 }
 
 const US_RJ: Addrs = Addrs {
     battle: 0x021897ac,
     custom: 0x02192a44,
-    class_frame_pick: 0x0213a826,
     sound_play_se: 0x0201add0,
+    sound_work: 0x0380_7ee0,
+    sound_engine: 0x020e_8f34,
     marker_vtable: 0x02183900,
     handles: 0x0219604c,
     model_draw: 0x01ffa81c,
@@ -103,15 +123,13 @@ const US_RJ: Addrs = Addrs {
     bg3_shadow: 0x020f136c,
     bg3_shadow_seen: true,
     camera: 0x020ffe18,
-    timer: 0x2d5c,
-    timer_clear: 0x02131a92,
-    timer_clear_guard: 0x2100481a,
 };
 const US_BA: Addrs = Addrs {
     battle: 0x0218978c,
     custom: 0x02192a24,
-    class_frame_pick: 0x0213a802,
     sound_play_se: 0x0201add0,
+    sound_work: 0x0380_7ee0,
+    sound_engine: 0x020e_8f14,
     marker_vtable: 0x021838e0,
     handles: 0x0219602c,
     model_draw: 0x01ffa81c,
@@ -122,15 +140,13 @@ const US_BA: Addrs = Addrs {
     bg3_shadow: 0x020f134c,
     bg3_shadow_seen: false,
     camera: 0x020ffdf8,
-    timer: 0x2d5c,
-    timer_clear: 0x02131a72,
-    timer_clear_guard: 0x2100481a,
 };
 const JP_RJ: Addrs = Addrs {
     battle: 0x021832cc,
     custom: 0x0218c35c,
-    class_frame_pick: 0x0213464e,
     sound_play_se: 0x0201ad94,
+    sound_work: 0x0380_7d18,
+    sound_engine: 0x020e_2f74,
     marker_vtable: 0x0217d41c,
     handles: 0x0218f93c,
     model_draw: 0x01ffa7dc,
@@ -141,15 +157,13 @@ const JP_RJ: Addrs = Addrs {
     bg3_shadow: 0x020eb3ac,
     bg3_shadow_seen: false,
     camera: 0x020f9dd8,
-    timer: 0x2d34,
-    timer_clear: 0x0212b952,
-    timer_clear_guard: 0x21004817,
 };
 const JP_BA: Addrs = Addrs {
     battle: 0x0218328c,
     custom: 0x0218c31c,
-    class_frame_pick: 0x0213462a,
     sound_play_se: 0x0201ad94,
+    sound_work: 0x0380_7d18,
+    sound_engine: 0x020e_2f54,
     marker_vtable: 0x0217d3dc,
     handles: 0x0218f8fc,
     model_draw: 0x01ffa7dc,
@@ -160,9 +174,6 @@ const JP_BA: Addrs = Addrs {
     bg3_shadow: 0x020eb38c,
     bg3_shadow_seen: true,
     camera: 0x020f9db8,
-    timer: 0x2d34,
-    timer_clear: 0x0212b932,
-    timer_clear_guard: 0x21004817,
 };
 
 const HEADER_GAME_CODE: u32 = 0x027f_fe0c;
@@ -178,6 +189,12 @@ fn addrs_of(nds: &mut Nds) -> Option<&'static Addrs> {
 }
 
 const FIGHTING: u8 = 1;
+/// The battle over (a player deleted): both consoles keep the battle's
+/// screens up for about 220 ticks, until the results, the touch screen's
+/// Custom Screen with the next cards and the top screen's Noise number
+/// (and the bar, its first few frames) included (battle +0x00, seen on
+/// a recorded match).
+const BATTLE_OVER: u8 = 2;
 const IN_CUSTOM: u8 = 2;
 /// The Custom Screen opening: both consoles play it as the turn ends,
 /// the same for both players, so it tells nothing (seen on a recorded RJ
@@ -189,6 +206,249 @@ const SE_CUSTOM_OPEN: u32 = 0x185;
 /// the type's arrows show.
 const SE_LOCK_ON: u32 = 0x178;
 const SE_LOCK_ON_TYPE: u32 = 0x177;
+/// `Sound_PlaySe`'s return (`pop {r4, pc}`), from its entry.
+const PLAY_SE_END: u32 = 0x0c;
+
+/// The sound engine, from a sound's request to its channels (RE notes
+/// `docs/sound.md`). The ARM9's addresses are Thumb and the same in all
+/// four builds, the ARM7's ARM and the same in all four too (its data is
+/// [`Addrs::sound_work`]).
+///
+/// `Sound_PlaySe` only queues the request. The ARM9's sound thread takes
+/// the queue in order, at the next frame's sound update, gives each sound
+/// it starts one of 16 sequence players, and has the ARM7 prepare it
+/// there; the ARM7 driver plays each note on a channel it takes then, and
+/// sets the channel going in hardware at its next pass (about every 5 ms).
+mod snd {
+    /// After the queue took a request: r0 the queue's count, or -1 when
+    /// it was full (the request is dropped); r4 the request (+8 the
+    /// sound's ID, u16).
+    pub const QUEUED: u32 = 0x0200_1332;
+    /// The sound thread starting the oldest request: r2 the sound's ID.
+    pub const STARTING: u32 = 0x0200_186a;
+    /// The engine's call of `SND_PrepareSeq`: r0 the player. A sound's
+    /// start returns to [`PREPARE_FOR_SOUND`] (a Thumb return address);
+    /// the music's and an unused path elsewhere.
+    pub const PREPARE: u32 = 0x0200_1ad0;
+    pub const PREPARE_FOR_SOUND: u32 = 0x0200_5a11;
+    /// The ARM7 driver's command loop preparing a player for the ARM9
+    /// (command 2): r0 the player. Commands run in the order sent.
+    pub const ARM7_PREPARE: u32 = 0x0380_2018;
+    /// `SND_UpdateExChannel`, the driver's pass's first step: where the
+    /// channels the sequencer started at the last pass are set going in
+    /// hardware, the ones with flag 0x08 in byte +3.
+    pub const ARM7_UPDATE: u32 = 0x037f_f1c0;
+    /// The ARM9 setting its own channels going (command 0x0c, streams):
+    /// r5 the channels.
+    pub const ARM7_START_TIMER: u32 = 0x0380_20f4;
+    /// A sequencer's note channel: +0x48 this callback, +0x4c its track.
+    pub const ARM7_SEQ_CALLBACK: u32 = 0x0380_0b38;
+    pub const CHANNEL_SIZE: u32 = 0x54;
+    pub const CHANNEL_FLAGS: u32 = 0x03;
+    pub const CHANNEL_STARTING: u8 = 0x08;
+    pub const CHANNEL_CALLBACK: u32 = 0x48;
+    pub const CHANNEL_TRACK: u32 = 0x4c;
+    /// Players: byte +0 bit 0 in use, +0x08 its 16 tracks' numbers (0xff
+    /// none).
+    pub const PLAYERS: u32 = 0x540;
+    pub const PLAYER_SIZE: u32 = 0x24;
+    pub const PLAYER_TRACKS: u32 = 0x08;
+    pub const TRACKS: u32 = 0x780;
+    pub const TRACK_SIZE: u32 = 0x40;
+    pub const TRACK_COUNT: u32 = 32;
+
+    /// The ARM9 engine's own records, read to take up from wherever a
+    /// load put the console ([`super::Sounds::sync`]).
+    ///
+    /// The request queue: [`Addrs::sound_engine`](super::Addrs) − this
+    /// points to it, +0 the requests waiting, newest first, each linked
+    /// at +0x20 to the one before it; a request's +0 its command, +4
+    /// group << 16 | sound ID. At most 32.
+    pub const QUEUE_HEADER: u32 = 0x0c;
+    pub const QUEUE_NODES: usize = 32;
+    pub const REQUEST_NEXT: u32 = 0x20;
+    pub const REQUEST_COMMAND: u32 = 0x00;
+    pub const REQUEST_SOUND: u32 = 0x04;
+    /// The command of a sound's start, the requests [`QUEUED`] and
+    /// [`STARTING`] see.
+    pub const START_SOUND: u32 = 0x18;
+    /// The work area at [`Addrs::sound_engine`](super::Addrs) +8: its 16
+    /// slots of 0x4c from +0x14f4, +2 the sound's ID (u16), +4 the kind
+    /// (u32, 1 a sound, 0 music, 3 free), +0x30 the slot's player (u8).
+    pub const ENGINE_WORK: u32 = 0x08;
+    pub const SLOTS: u32 = 0x14f4;
+    pub const SLOT_SIZE: u32 = 0x4c;
+    pub const SLOT_SOUND: u32 = 0x02;
+    pub const SLOT_KIND: u32 = 0x04;
+    pub const SLOT_KIND_SOUND: u32 = 1;
+    pub const SLOT_PLAYER: u32 = 0x30;
+}
+
+/// Which sounds console `seat` keeps from the viewer: the Custom
+/// Screen's while it is open (but its opening), and the Lock-On's.
+struct SoundRule {
+    seat: usize,
+    a: &'static Addrs,
+    hiding: Arc<Hiding>,
+}
+
+impl SoundRule {
+    fn hides(&self, nds: &mut Nds, se: u32) -> bool {
+        let h = &self.hiding;
+        (h.hides(self.seat, item::CUSTOM_SCREEN) && nds.read8(self.a.battle + 0x07) == IN_CUSTOM && se != SE_CUSTOM_OPEN)
+            || (h.hides(self.seat, item::LOCK_ON) && se == SE_LOCK_ON)
+            || (h.hides(self.seat, item::LOCK_ON_TYPE) && se == SE_LOCK_ON_TYPE)
+    }
+}
+
+/// What a console's sound traps know, host-side (see [`snd`]): which
+/// requests, players and channels are a hidden sound's.
+struct Sounds {
+    rule: SoundRule,
+    /// The console's loads when this was last right ([`Nds::loads`]).
+    loads: Option<u64>,
+    /// The `Sound_PlaySe` under way: its sound's ID, hidden or not.
+    asking: Option<(u16, bool)>,
+    /// The requests queued, oldest first: sound ID, hidden or not.
+    queued: VecDeque<(u16, bool)>,
+    /// Whether the request the sound thread is starting is hidden.
+    starting: Option<bool>,
+    /// Players the ARM9 prepared and the ARM7 has not yet, in order:
+    /// player, hidden or not.
+    prepared: VecDeque<(u8, bool)>,
+    /// The players playing a hidden sound (bit n = player n).
+    players: u16,
+    /// The channels muted (bit n = channel n).
+    channels: u16,
+    /// ARM7 passes left in which what a load left half done (a request
+    /// on its way into the queue, one the sound thread had taken, a
+    /// player the ARM7 had still to prepare) is judged from the engine's
+    /// records.
+    unsure: u8,
+    /// The newest request waiting when the queue was last read
+    /// ([`Sounds::sync`]).
+    head_at_sync: Option<u32>,
+}
+
+/// More than any frame queues; past it the oldest go (they were dropped).
+const SOUNDS_QUEUE_CAP: usize = 64;
+/// More than a frame's (a pass about every 5.2 ms): the commands a load
+/// leaves on their way to the ARM7 are taken by then.
+const UNSURE_PASSES: u8 = 8;
+
+impl Sounds {
+    fn new(rule: SoundRule) -> Self {
+        Self {
+            rule,
+            loads: None,
+            asking: None,
+            queued: VecDeque::new(),
+            starting: None,
+            prepared: VecDeque::new(),
+            players: 0,
+            channels: 0,
+            unsure: 0,
+            head_at_sync: None,
+        }
+    }
+
+    /// A load put the console somewhere else (or the traps are new):
+    /// take up from what the engine's records say, judged as of now.
+    fn sync(&mut self, nds: &mut Nds) {
+        let loads = nds.loads();
+        if self.loads == Some(loads) {
+            return;
+        }
+        self.loads = Some(loads);
+        self.asking = None;
+        self.starting = None;
+        self.prepared.clear();
+        self.unsure = UNSURE_PASSES;
+        self.queued = self.waiting(nds);
+        self.head_at_sync = self.queue_head(nds);
+        self.players = 0;
+        for player in 0..16 {
+            if self.slot_hidden(nds, player) {
+                self.players |= 1 << player;
+            }
+        }
+        let work = self.rule.a.sound_work;
+        let mut channels = 0;
+        for chan in 0..16 {
+            if self.hidden_note(nds, work, work + chan * snd::CHANNEL_SIZE) {
+                channels |= 1 << chan;
+            }
+        }
+        self.channels = channels;
+        nds.set_audio_host_mute(channels);
+    }
+
+    /// The newest request waiting in the engine's queue, if any.
+    fn queue_head(&self, nds: &mut Nds) -> Option<u32> {
+        let queue = nds.read32(self.rule.a.sound_engine - snd::QUEUE_HEADER);
+        Some(nds.read32(queue)).filter(|&node| in_ram(queue) && in_ram(node))
+    }
+
+    /// The sounds' starts waiting in the engine's queue, oldest first.
+    fn waiting(&self, nds: &mut Nds) -> VecDeque<(u16, bool)> {
+        let mut waiting = VecDeque::new();
+        let Some(mut node) = self.queue_head(nds) else { return waiting };
+        for _ in 0..snd::QUEUE_NODES {
+            if !in_ram(node) {
+                break;
+            }
+            if nds.read32(node + snd::REQUEST_COMMAND) == snd::START_SOUND {
+                let se = nds.read16(node + snd::REQUEST_SOUND);
+                waiting.push_front((se, self.rule.hides(nds, se as u32)));
+            }
+            node = nds.read32(node + snd::REQUEST_NEXT);
+        }
+        waiting
+    }
+
+    /// Whether the engine's slot for `player` holds a hidden sound.
+    fn slot_hidden(&self, nds: &mut Nds, player: u8) -> bool {
+        let work = nds.read32(self.rule.a.sound_engine + snd::ENGINE_WORK);
+        if !in_ram(work) {
+            return false;
+        }
+        (0..16).map(|i| work + snd::SLOTS + i * snd::SLOT_SIZE).any(|slot| {
+            nds.read8(slot + snd::SLOT_PLAYER) == player
+                && nds.read32(slot + snd::SLOT_KIND) == snd::SLOT_KIND_SOUND
+                && {
+                    let se = nds.read16(slot + snd::SLOT_SOUND) as u32;
+                    self.rule.hides(nds, se)
+                }
+        })
+    }
+
+    fn mute(&mut self, nds: &mut Nds, channels: u16) {
+        if channels != self.channels {
+            self.channels = channels;
+            nds.set_audio_host_mute(channels);
+        }
+    }
+
+    /// Whether the channel at `ch` plays a note of a hidden player's
+    /// sequence (its track one of the player's).
+    fn hidden_note(&self, nds: &mut Nds, work: u32, ch: u32) -> bool {
+        if self.players == 0 || nds.arm7_read32(ch + snd::CHANNEL_CALLBACK) != snd::ARM7_SEQ_CALLBACK {
+            return false;
+        }
+        let tracks = work + snd::TRACKS;
+        let track = nds.arm7_read32(ch + snd::CHANNEL_TRACK).wrapping_sub(tracks);
+        if track % snd::TRACK_SIZE != 0 || track / snd::TRACK_SIZE >= snd::TRACK_COUNT {
+            return false;
+        }
+        let track = (track / snd::TRACK_SIZE) as u8;
+        (0..16).filter(|p| self.players & 1 << p != 0).any(|p| {
+            let player = work + snd::PLAYERS + p * snd::PLAYER_SIZE;
+            nds.arm7_read8(player) & 1 != 0
+                && (0..16).any(|t| nds.arm7_read8(player + snd::PLAYER_TRACKS + t) == track)
+        })
+    }
+}
+
 /// Player object -> its hand object; hand +0x0a the reticule's handle,
 /// +0x0b the arrows'; object +0xa0 its model instance.
 const PLAYER_HAND: u32 = 0x15c;
@@ -196,12 +456,28 @@ const HAND_RETICULE: u32 = 0x0a;
 const HAND_ARROWS: u32 = 0x0b;
 const OBJ_MODEL: u32 = 0xa0;
 const RENDER_OBJ: u32 = 0x7c;
-/// NNS_G3dRenderObj's flag NOGECMD (flags at +0): the draw does all its
-/// work but sends no geometry commands.
-const RENDER_NO_OUTPUT: u32 = 0x2;
-/// The class squares' frame a hidden class shows: Standard's (Mega's
-/// is 1; 0 is blue).
-const NEUTRAL_CLASS_FRAME: u32 = 2;
+/// The model draw's one return (`pop {r4, r5, r6, pc}`), from its entry,
+/// in all four builds: every geometry command a model sends goes
+/// straight into the geometry FIFO between the two (no command buffer in
+/// battle, seen on recorded JP matches).
+const MODEL_DRAW_END: u32 = 0x1bc;
+/// The emulator's host tags on a Lock-On marker's geometry commands and
+/// so its polygons ([`Nds::set_gx_host_tag`]), one per marker.
+const TAG_RETICULE: u8 = 1;
+const TAG_ARROWS: u8 = 2;
+/// The geometry a viewer's jump brought, which never had the host's tags
+/// (the players' consoles draw the markers): [`Filter::restored`].
+const TAG_LOADED: u8 = 4;
+
+/// The tags console `seat` leaves out of the picture: a hidden marker's,
+/// and while either is hidden what a jump brought ([`TAG_LOADED`]).
+fn hidden_tags(hiding: &Hiding, seat: usize) -> u8 {
+    let reticule = hiding.hides(seat, item::LOCK_ON);
+    let arrows = hiding.hides(seat, item::LOCK_ON_TYPE);
+    (if reticule { TAG_RETICULE } else { 0 })
+        | (if arrows { TAG_ARROWS } else { 0 })
+        | (if reticule || arrows { TAG_LOADED } else { 0 })
+}
 
 fn in_ram(p: u32) -> bool {
     (0x0200_0000..0x0240_0000).contains(&p)
@@ -246,116 +522,206 @@ fn marker_obj(nds: &mut Nds, a: &Addrs, field: u32) -> Option<u32> {
     Some(obj)
 }
 
-/// Return from the function the CPU is about to enter.
-fn skip_call(nds: &mut Nds) {
-    let lr = nds.reg(14);
-    nds.jump(lr);
-}
-
-/// The viewer pair's traps on console `seat` (player `seat`), to join
-/// the standing set the walk leaves. Each checks `hiding` as it fires,
-/// so a changed setting takes effect at once.
-pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
-    let Some(a) = addrs_of(nds) else { return Vec::new() };
+/// The viewer pair's traps on console `seat` (player `seat`), the ARM9's
+/// and the ARM7's, to join the standing sets the walk leaves. Each checks
+/// `hiding` as it fires, so a changed setting takes effect at once (on
+/// sounds from their next start).
+pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec<Trap>) {
+    let Some(a) = addrs_of(nds) else { return (Vec::new(), Vec::new()) };
     let mut traps: Vec<Trap> = Vec::new();
 
-    // The card class: every class square takes the same frame.
-    let h = hiding.clone();
-    traps.push((
-        a.class_frame_pick,
-        Box::new(move |nds: &mut Nds| {
-            if h.hides(seat, item::CARD_CLASS) {
-                nds.set_reg(1, NEUTRAL_CLASS_FRAME);
-                count(3);
-            }
-        }),
-    ));
+    // The card class is covered on screen alone ([`Filter`]): giving
+    // every class square Standard's frame changed their animation's work.
 
     // Sounds: the Custom Screen's while it is open (but its opening),
-    // and the Lock-On's.
-    let h = hiding.clone();
+    // and the Lock-On's. Played as they are, every one: the console only
+    // leaves a hidden sound's channels out of what it lets the viewer
+    // hear ([`Nds::set_audio_host_mute`]), so it does the same work for
+    // it. The traps follow each request through the engine to the
+    // channels that play it ([`snd`]).
+    let sounds = Arc::new(Mutex::new(Sounds::new(SoundRule { seat, a, hiding: hiding.clone() })));
+    let s = sounds.clone();
     traps.push((
         a.sound_play_se,
         Box::new(move |nds: &mut Nds| {
-            // r0 is the sound object, r1 the sound's ID.
+            // r0 is the sound object, r1 the sound's ID, r3 its volume
+            // (0x7f from nearly every caller).
             let se = nds.reg(1);
-            let skip = (h.hides(seat, item::CUSTOM_SCREEN) && nds.read8(a.battle + 0x07) == IN_CUSTOM && se != SE_CUSTOM_OPEN)
-                || (h.hides(seat, item::LOCK_ON) && se == SE_LOCK_ON)
-                || (h.hides(seat, item::LOCK_ON_TYPE) && se == SE_LOCK_ON_TYPE);
-            if skip {
+            let mut s = s.lock().unwrap();
+            s.sync(nds);
+            let hidden = s.rule.hides(nds, se);
+            if hidden {
                 count(2);
-                skip_call(nds);
             }
+            s.asking = Some((se as u16, hidden));
         }),
     ));
-
-    // The Custom Screen timer: OK clears it, and its digits go with it.
-    // While a player hides being done, their console's count goes on
-    // instead, so the game draws it (and blinks it) as if they were
-    // still choosing. Nothing but its drawing reads it until the screen
-    // opens again and sets it afresh (the time-up test runs only while
-    // choosing).
-    let h = hiding.clone();
+    // A request the queue never takes (the same sound twice in a frame,
+    // a full queue) leaves nothing behind.
+    let s = sounds.clone();
     traps.push((
-        a.timer_clear,
+        a.sound_play_se + PLAY_SE_END,
+        Box::new(move |_: &mut Nds| s.lock().unwrap().asking = None),
+    ));
+    let s = sounds.clone();
+    traps.push((
+        snd::QUEUED,
         Box::new(move |nds: &mut Nds| {
-            let here = (0..4).fold(0u32, |v, i| v | (nds.read8(a.timer_clear + i) as u32) << (8 * i));
-            if here == a.timer_clear_guard && h.hides(seat, item::CUSTOM_DONE) {
-                // Past the store, as after it: r1 0.
-                nds.set_reg(1, 0);
-                nds.jump_here(a.timer_clear + 6);
+            let mut s = s.lock().unwrap();
+            s.sync(nds);
+            let asking = s.asking.take();
+            if nds.reg(0) != u32::MAX {
+                let request = nds.reg(4);
+                let se = nds.read16(request + 8);
+                let hidden = match asking {
+                    Some(asking) => asking == (se, true),
+                    // A load inside `Sound_PlaySe` (or the traps new
+                    // there): judged now, unless the queue as read then
+                    // held this request already.
+                    None if s.unsure > 0 => {
+                        if s.head_at_sync.is_some() && s.head_at_sync == s.queue_head(nds) {
+                            return;
+                        }
+                        s.rule.hides(nds, se as u32)
+                    }
+                    None => false,
+                };
+                s.queued.push_back((se, hidden));
+                if s.queued.len() > SOUNDS_QUEUE_CAP {
+                    s.queued.pop_front();
+                }
+            }
+        }),
+    ));
+    let s = sounds.clone();
+    traps.push((
+        snd::STARTING,
+        Box::new(move |nds: &mut Nds| {
+            let mut s = s.lock().unwrap();
+            let s = &mut *s;
+            s.sync(nds);
+            // The queue goes in order; requests it dropped since (a
+            // stop clears some) are passed over.
+            let se = nds.reg(2) as u16;
+            s.starting = Some(match s.queued.iter().position(|&(x, _)| x == se) {
+                Some(i) => s.queued.drain(..=i).last().is_some_and(|(_, hidden)| hidden),
+                None => s.unsure > 0 && s.rule.hides(nds, se as u32),
+            });
+        }),
+    ));
+    let s = sounds.clone();
+    traps.push((
+        snd::PREPARE,
+        Box::new(move |nds: &mut Nds| {
+            let mut s = s.lock().unwrap();
+            s.sync(nds);
+            let player = (nds.reg(0) & 0x0f) as u8;
+            let hidden = nds.reg(14) == snd::PREPARE_FOR_SOUND
+                && match s.starting.take() {
+                    Some(hidden) => hidden,
+                    None => s.unsure > 0 && s.slot_hidden(nds, player),
+                };
+            s.prepared.push_back((player, hidden));
+            if s.prepared.len() > SOUNDS_QUEUE_CAP {
+                s.prepared.pop_front();
             }
         }),
     ));
 
-    // The Lock-On markers (3D models): their model draw is skipped. They
-    // only stand on the console of the player locking on, so they are
-    // that player's. The BREAK effect is another object and still draws.
+    let mut traps7: Vec<Trap> = Vec::new();
+    let s = sounds.clone();
+    traps7.push((
+        snd::ARM7_PREPARE,
+        Box::new(move |nds: &mut Nds| {
+            let mut s = s.lock().unwrap();
+            let s = &mut *s;
+            s.sync(nds);
+            let player = (nds.arm7_reg(0) & 0x0f) as u8;
+            // A player prepared before a load is judged from its slot.
+            let hidden = match s.prepared.iter().position(|&(p, _)| p == player) {
+                Some(i) => s.prepared.drain(..=i).last().is_some_and(|(_, hidden)| hidden),
+                None => s.unsure > 0 && s.slot_hidden(nds, player),
+            };
+            if hidden {
+                s.players |= 1 << player;
+            } else {
+                s.players &= !(1 << player);
+            }
+        }),
+    ));
+    // A channel is its sound's from its start to its next one, release
+    // included (a stopped sequence's notes fade on with no owner).
+    let work = a.sound_work;
+    let s = sounds.clone();
+    traps7.push((
+        snd::ARM7_UPDATE,
+        Box::new(move |nds: &mut Nds| {
+            let mut s = s.lock().unwrap();
+            s.sync(nds);
+            s.unsure = s.unsure.saturating_sub(1);
+            let mut channels = s.channels;
+            for chan in 0..16 {
+                let ch = work + chan * snd::CHANNEL_SIZE;
+                if nds.arm7_read8(ch + snd::CHANNEL_FLAGS) & snd::CHANNEL_STARTING != 0 {
+                    if s.hidden_note(nds, work, ch) {
+                        channels |= 1 << chan;
+                    } else {
+                        channels &= !(1 << chan);
+                    }
+                }
+            }
+            s.mute(nds, channels);
+        }),
+    ));
+    let s = sounds;
+    traps7.push((
+        snd::ARM7_START_TIMER,
+        Box::new(move |nds: &mut Nds| {
+            let mut s = s.lock().unwrap();
+            s.sync(nds);
+            let channels = s.channels & !(nds.arm7_reg(5) as u16);
+            s.mute(nds, channels);
+        }),
+    ));
+
+    // The Lock-On markers (3D models), drawn as the game draws them, all
+    // their work done and every command sent: the emulator tags what each
+    // marker's draw sends and leaves those polygons out of the picture
+    // alone ([`Nds::set_hidden_gx_host_tags`]). They only stand on the
+    // console of the player locking on, so they are that player's. The
+    // BREAK effect is another object and still draws.
     let h = hiding;
     traps.push((
         a.model_draw,
-        Box::new({
-            // The marker last drawn without output, and its flags before:
-            // put back on the next draw (any model's).
-            let mut restore: Option<(u32, u32)> = None;
-            move |nds: &mut Nds| {
-                if let Some((render_obj, flags)) = restore.take() {
-                    let now = nds.read32(render_obj);
-                    nds.write32(render_obj, (now & !RENDER_NO_OUTPUT) | (flags & RENDER_NO_OUTPUT));
-                }
-                let hide_reticule = h.hides(seat, item::LOCK_ON);
-                let hide_arrows = h.hides(seat, item::LOCK_ON_TYPE);
-                if !hide_reticule && !hide_arrows {
-                    return;
-                }
-                let render_obj = nds.reg(1);
-                let drawing = render_obj.wrapping_sub(RENDER_OBJ);
-                if !in_ram(drawing) {
-                    return;
-                }
-                let is = |nds: &mut Nds, field: u32| is_marker(nds, a, field, drawing);
-                let hide = if hide_reticule && is(nds, HAND_RETICULE) {
+        Box::new(move |nds: &mut Nds| {
+            let hidden = hidden_tags(&h, seat);
+            nds.set_hidden_gx_host_tags(hidden);
+            let hide_reticule = hidden & TAG_RETICULE != 0;
+            let hide_arrows = hidden & TAG_ARROWS != 0;
+            let drawing = nds.reg(1).wrapping_sub(RENDER_OBJ);
+            let tag = if !in_ram(drawing) {
+                0
+            } else if is_marker(nds, a, HAND_RETICULE, drawing) {
+                if hide_reticule {
                     count(0);
-                    true
-                } else if hide_arrows && is(nds, HAND_ARROWS) {
-                    count(1);
-                    true
-                } else {
-                    false
-                };
-                // Drawn all the same, with nothing sent to the screen:
-                // skipping the whole draw changed the battle later (the
-                // second RNG drifted, 2026-11-24; the draw's own work is
-                // read back).
-                if hide {
-                    let flags = nds.read32(render_obj);
-                    nds.write32(render_obj, flags | RENDER_NO_OUTPUT);
-                    restore = Some((render_obj, flags));
                 }
-            }
+                TAG_RETICULE
+            } else if is_marker(nds, a, HAND_ARROWS, drawing) {
+                if hide_arrows {
+                    count(1);
+                }
+                TAG_ARROWS
+            } else {
+                0
+            };
+            nds.set_gx_host_tag(tag);
         }),
     ));
-    traps
+    traps.push((
+        a.model_draw + MODEL_DRAW_END,
+        Box::new(|nds: &mut Nds| nds.set_gx_host_tag(0)),
+    ));
+    (traps, traps7)
 }
 
 /// Native screen size.
@@ -845,6 +1211,8 @@ pub fn list_hidden_noise(
 
 /// The viewer's camera override (`value`) in a console, or the game's own
 /// back once it ends; `state`: the game's value and ours while it lasts.
+/// Not display alone: another camera is other 3D work, and it moved pad
+/// reads by up to 65k cycles over a recorded match (Side).
 fn set_camera(nds: &mut Nds, a: &Addrs, value: Option<u8>, state: &mut Option<(u8, u8)>) {
     let now = nds.read8(a.camera);
     match value {
@@ -891,7 +1259,9 @@ struct Rect {
 /// One console's state for the frame edits.
 #[derive(Default)]
 struct Console {
-    /// Fighting (the Custom Screen is the bottom screen all battle).
+    /// On the battle's screens: fighting (the Custom Screen is the
+    /// bottom screen all battle), or the battle over until the results
+    /// ([`BATTLE_OVER`]).
     fighting: bool,
     /// The Custom Screen open on this console.
     in_custom: bool,
@@ -949,13 +1319,11 @@ struct Console {
     /// Lit or not, as the banner should show the last few ticks (the
     /// screen trails the counter, see [`COUNTER_TO_SCREEN_TICKS`]).
     lit_trail: std::collections::VecDeque<bool>,
-    /// The Custom Screen timer's count, this tick.
-    timer: u32,
-    /// This Custom Screen's timer counts on from what this console
-    /// counted: seen choosing, or filled in. Not after a jump past OK
-    /// (the snapshot holds the cleared count), nor while being done is
-    /// shown (the game's clear stands then).
-    timer_own: bool,
+    /// The timer's digits to paint over this console's top screen, while
+    /// its player hides being done: the other console's
+    /// ([`timer_digits`]), as read the last few ticks (oldest first; the
+    /// screen trails them, [`DIGITS_TO_SCREEN_TICKS`]). Empty: none.
+    timer_trail: std::collections::VecDeque<Vec<Sprite>>,
 }
 
 /// Whether the top screen is faded: its engine's master brightness (the
@@ -966,6 +1334,134 @@ fn top_faded(nds: &mut Nds) -> bool {
     let engine = if nds.read16(0x0400_0304) & 0x8000 != 0 { 0x0400_006c } else { 0x0400_106c };
     let bright = nds.read16(engine);
     bright & 0xc000 != 0 && bright & 0x1f != 0
+}
+
+/// A sprite as the screen shows it: its top-left (native pixels), size,
+/// and RGBA8 pixels (alpha 0 where it lets the screen through).
+#[derive(Clone)]
+struct Sprite {
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    rgba: Vec<u8>,
+}
+
+/// The Custom Screen timer's three digits: 8x16 sprites at x 116, 124
+/// and 132, y 16, on the top screen (RE notes docs/wifi_timer.md; their
+/// OAM entries seen on a recorded match: 16 colours, palette 2).
+const TIMER_XS: [u32; 3] = [116, 124, 132];
+const TIMER_Y: u32 = 16;
+/// The sprites read after a tick are on screen two ticks later (the
+/// painted digits matched the other console's own, pixel for pixel, on
+/// every tick of a recorded Custom Screen).
+const DIGITS_TO_SCREEN_TICKS: usize = 2;
+
+/// A sprite's size (width, height) by its shape (OAM attribute 0's top
+/// bits) and size (attribute 1's).
+const SPRITE_SIZES: [[(u32, u32); 4]; 3] = [
+    [(8, 8), (16, 16), (32, 32), (64, 64)],
+    [(16, 8), (32, 8), (32, 16), (64, 32)],
+    [(8, 16), (8, 32), (16, 32), (32, 64)],
+];
+
+/// One of a 15-bit colour's channels as the emulator's frames have it.
+fn channel(c: u16) -> u8 {
+    let v = (c & 0x1f) as u8;
+    (v << 3) | (v >> 3)
+}
+
+/// The timer's digits as `nds` shows them on its top screen now: its
+/// sprites at the timer's places, from its OAM, video memory and
+/// palette (reads only). None while they blink off or aren't drawn, and
+/// none while the top screen is brightened or darkened or the sprites
+/// are of a kind not read here (only unrotated 16-colour ones, mapped
+/// in one dimension, as the game's are).
+fn timer_digits(nds: &mut Nds) -> Vec<Sprite> {
+    // POWCNT1 bit 15: engine A on the top screen.
+    let (io, oam, palette, vram) = if nds.read16(0x0400_0304) & 0x8000 != 0 {
+        (0x0400_0000, 0x0700_0000, 0x0500_0200, 0x0640_0000)
+    } else {
+        (0x0400_1000, 0x0700_0400, 0x0500_0600, 0x0660_0000)
+    };
+    let dispcnt = nds.read32(io);
+    if dispcnt & 0x10 == 0 {
+        return Vec::new();
+    }
+    let bright = nds.read16(io + 0x6c);
+    if bright & 0xc000 != 0 && bright & 0x1f != 0 {
+        return Vec::new();
+    }
+    // The blend unit brightening or darkening sprites.
+    let blend = nds.read16(io + 0x50);
+    if blend & 0x10 != 0 && (blend >> 6) & 3 >= 2 && nds.read16(io + 0x54) & 0x1f != 0 {
+        return Vec::new();
+    }
+    let boundary = 32u32 << ((dispcnt >> 20) & 3);
+    let mut out = Vec::new();
+    for i in 0..128u32 {
+        let attr0 = nds.read16(oam + i * 8);
+        let attr1 = nds.read16(oam + i * 8 + 2);
+        let attr2 = nds.read16(oam + i * 8 + 4);
+        // Rotated or hidden, 256 colours, or not a plain one (see-through,
+        // a window, a bitmap).
+        if attr0 & 0x0300 != 0 || attr0 & 0x2000 != 0 || (attr0 >> 10) & 3 != 0 {
+            continue;
+        }
+        let (x, y) = ((attr1 & 0x1ff) as u32, (attr0 & 0xff) as u32);
+        if y != TIMER_Y || !TIMER_XS.contains(&x) {
+            continue;
+        }
+        let Some(&(w, h)) = SPRITE_SIZES.get((attr0 >> 14) as usize).map(|s| &s[(attr1 >> 14) as usize]) else {
+            continue;
+        };
+        let bank = (attr2 >> 12) as u32;
+        let colours: Vec<[u8; 4]> = (0..16)
+            .map(|k| {
+                let c = nds.read16(palette + bank * 32 + k * 2);
+                [channel(c), channel(c >> 5), channel(c >> 10), 0xff]
+            })
+            .collect();
+        let base = vram + (attr2 & 0x3ff) as u32 * boundary;
+        let (hflip, vflip) = (attr1 & 0x1000 != 0, attr1 & 0x2000 != 0);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for py in 0..h {
+            for px in 0..w {
+                let sx = if hflip { w - 1 - px } else { px };
+                let sy = if vflip { h - 1 - py } else { py };
+                let byte = nds.read8(base + ((sy / 8) * (w / 8) + sx / 8) * 32 + (sy % 8) * 4 + (sx % 8) / 2);
+                let index = if sx % 2 == 0 { byte & 0xf } else { byte >> 4 };
+                if index != 0 {
+                    let at = ((py * w + px) * 4) as usize;
+                    rgba[at..at + 4].copy_from_slice(&colours[index as usize]);
+                }
+            }
+        }
+        out.push(Sprite { x: x as usize, y: y as usize, w: w as usize, h: h as usize, rgba });
+    }
+    out
+}
+
+/// `sprite` over the top screen, where it isn't see-through.
+fn paint_sprite(frame: &mut [u8], scale: usize, sprite: &Sprite) {
+    let stride = 512 * scale * 4;
+    for py in 0..sprite.h {
+        for px in 0..sprite.w {
+            let at = (py * sprite.w + px) * 4;
+            let colour = &sprite.rgba[at..at + 4];
+            if colour[3] == 0 || sprite.x + px >= W || sprite.y + py >= H {
+                continue;
+            }
+            for sy in (sprite.y + py) * scale..(sprite.y + py + 1) * scale {
+                for sx in (sprite.x + px) * scale..(sprite.x + px + 1) * scale {
+                    let to = sy * stride + sx * 4;
+                    if to + 4 <= frame.len() {
+                        frame[to..to + 4].copy_from_slice(colour);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Background 3's map entry address and its tiles' base (engine A, the
@@ -1288,9 +1784,10 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let Some(a) = addrs_of(nds) else { continue };
             let c = &mut consoles[seat];
             set_camera(nds, a, self.hiding.camera(), &mut c.camera);
-            c.fighting = nds.read8(a.battle) == FIGHTING;
+            let state = nds.read8(a.battle);
+            c.fighting = state == FIGHTING || state == BATTLE_OVER;
             c.faded = [c.faded[1], top_faded(nds)];
-            let in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
+            let in_custom = state == FIGHTING && nds.read8(a.battle + 0x07) == IN_CUSTOM;
             // OK: the Custom Screen object's step +0x04 2 with +0x05 2 for
             // a moment, then +0x04 7 until the screen closes (a viewer who
             // came in since only ever sees the 7).
@@ -1323,13 +1820,6 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                 c.lit_trail.clear();
             }
             c.in_custom = in_custom;
-            c.timer = nds.read32(a.custom + a.timer);
-            if in_custom && !done {
-                c.timer_own = true;
-            }
-            if !in_custom {
-                c.timer_own = false;
-            }
             c.card_class = if c.fighting { current_card_class(nds, a) } else { 0 };
             if c.tick % NOISE_STEP_TICKS == 0 {
                 // xorshift32, seeded per console.
@@ -1427,37 +1917,24 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.banner_lit = lit_parts.is_some();
             set_banner(link.console(seat), lit_parts, shadow, cover);
         }
-        // A done player's timer, while they hide being done: the trap
-        // keeps its count going from OK. Where the count was cleared
-        // anyway (a viewer who came in after OK, or hiding turned on since),
-        // it starts again from the other console's, still choosing: its
-        // own was not seen, so no viewer can tell. Shown done: the game's
-        // clear, as the game draws it. Both done: both cleared together,
-        // on their next step, so neither tells which went last (the screen
-        // closes a fixed time after the last OK anyway), and no count is
-        // left standing for the game to draw over the turn.
-        let both_done = consoles.iter().all(|c| c.in_custom && c.done);
+        // A done player's timer, while they hide being done: the game
+        // clears it at OK and its digits go. The other console, still
+        // choosing, counts the same (both screens open on the same battle
+        // step and count every step), so its digits, as its video memory
+        // holds them, go over this console's top screen (`apply`): on the
+        // picture alone, the console left to do the player's work (keeping
+        // its count going moved its frames). Both done: no digits on
+        // either, as in the game.
         for seat in 0..2 {
-            let [c0, c1] = &mut *consoles;
-            let (c, o) = if seat == 0 { (c0, &*c1) } else { (c1, &*c0) };
-            let Some(a) = addrs_of(link.console(seat)) else { continue };
-            if !(c.in_custom && c.done) || both_done {
-                if both_done && c.timer != 0 {
-                    link.console(seat).write32(a.custom + a.timer, 0);
-                    c.timer = 0;
-                }
-                continue;
-            }
-            if !self.hiding.hides(seat, item::CUSTOM_DONE) {
-                if c.timer != 0 {
-                    link.console(seat).write32(a.custom + a.timer, 0);
-                    c.timer = 0;
-                }
-                c.timer_own = false;
-            } else if !c.timer_own && o.in_custom && !o.done && o.timer != 0 {
-                link.console(seat).write32(a.custom + a.timer, o.timer);
-                c.timer = o.timer;
-                c.timer_own = true;
+            let paint = {
+                let (c, o) = (&consoles[seat], &consoles[1 - seat]);
+                c.in_custom && c.done && self.hiding.hides(seat, item::CUSTOM_DONE) && o.in_custom && !o.done
+            };
+            let digits = if paint { timer_digits(link.console(1 - seat)) } else { Vec::new() };
+            let trail = &mut consoles[seat].timer_trail;
+            trail.push_back(digits);
+            while trail.len() > DIGITS_TO_SCREEN_TICKS + 1 {
+                trail.pop_front();
             }
         }
     }
@@ -1472,8 +1949,9 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             let nds = link.console(seat);
             let Some(a) = addrs_of(nds) else { continue };
             let c = &mut consoles[seat];
-            c.fighting = nds.read8(a.battle) == FIGHTING;
-            c.in_custom = c.fighting && nds.read8(a.battle + 0x07) == IN_CUSTOM;
+            let state = nds.read8(a.battle);
+            c.fighting = state == FIGHTING || state == BATTLE_OVER;
+            c.in_custom = state == FIGHTING && nds.read8(a.battle + 0x07) == IN_CUSTOM;
             let step = nds.read8(a.custom + 0x04);
             c.done = c.in_custom && (step == 7 || (step == 2 && nds.read8(a.custom + 0x05) == 2));
             c.last_step = None;
@@ -1483,9 +1961,7 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.lit_trail.clear();
             c.banner_lit = false;
             c.paste_banner = false;
-            // Its timer counts on its own only while still choosing.
-            c.timer = nds.read32(a.custom + a.timer);
-            c.timer_own = c.in_custom && !c.done;
+            c.timer_trail.clear();
             // Of another moment too: the memory it would put back is the
             // snapshot's now.
             c.banner_cover = None;
@@ -1493,6 +1969,32 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             c.build = nds.read32(HEADER_GAME_CODE);
             if c.in_custom && c.shadow.is_none() {
                 c.shadow = find_shadow(nds, a);
+            }
+        }
+        for seat in 0..2 {
+            let nds = link.console(seat);
+            if addrs_of(nds).is_none() {
+                continue;
+            }
+            // The players' consoles draw the Lock-On markers, so what a
+            // jump brings came untagged: a marker would show from it
+            // until the game's next flushes, one that stood when the
+            // state was taken too (gone since, its polygons still
+            // latched). In a battle, with either hidden, all of it is
+            // left out of the picture, the draw the state cut in two
+            // included (host state, like the tags): the first few
+            // pictures' 3D, which the viewer is never shown, is missing
+            // all or part of it.
+            let hidden = hidden_tags(&self.hiding, seat);
+            if hidden != 0 && consoles[seat].fighting {
+                nds.set_hidden_gx_host_tags(hidden);
+                nds.tag_held_gx(TAG_LOADED);
+            }
+            // Sounds: what the traps knew is of another moment. Until
+            // they read the engine's records again, at the sound
+            // driver's next pass (about 5 ms), nothing is heard.
+            if [item::CUSTOM_SCREEN, item::LOCK_ON, item::LOCK_ON_TYPE].into_iter().any(|i| self.hiding.hides(seat, i)) {
+                nds.set_audio_host_mute(u16::MAX);
             }
         }
         for seat in 0..2 {
@@ -1562,6 +2064,13 @@ impl tango_backend_melonds::DisplayFilter for Filter {
                     rows.extend_from_slice(&frame[banner_rows(y)]);
                 }
                 c.shown_banner = Some((scale, rows));
+            }
+        }
+        // A done player's timer, while they hide being done: the other
+        // console's digits (see `observe`).
+        if c.timer_trail.len() > DIGITS_TO_SCREEN_TICKS {
+            for sprite in &c.timer_trail[0] {
+                paint_sprite(frame, scale, sprite);
             }
         }
         // The Noise number: the box's colour over the digits, then what
@@ -1656,14 +2165,22 @@ impl tango_backend_melonds::DisplayFilter for Filter {
             (false, false) => {}
         }
         // The class hidden, the count shown: white squares over the ones
-        // shown (under them, Standard's frame, from the trap).
+        // shown. Under them are the game's own squares in their classes'
+        // colours; every class's square has the same outline, and what
+        // the art leaves uncovered at its corners is the same for all of
+        // them (checked on a recorded match's 64 squares).
         if h.hides(seat, item::CARD_CLASS) && !h.hides(seat, item::HAND_COUNT) && bar_on_screen(frame, scale) {
             if let Some(bar) = pixel(frame, scale, BAR_SAMPLE) {
+                let mut covered = false;
                 for k in 0..MAX_SQUARES {
                     let r = Rect { x: SQUARES_RIGHT_X - SQUARE_W * k, y: SQUARES_Y, w: SQUARE_W, h: SQUARE_H };
                     if pixel(frame, scale, (r.x + SQUARE_W / 2, r.y + SQUARE_H / 2)) != Some(bar) {
                         draw_art(frame, scale, r, white_square(), bar);
+                        covered = true;
                     }
+                }
+                if covered {
+                    count(3);
                 }
             }
         }

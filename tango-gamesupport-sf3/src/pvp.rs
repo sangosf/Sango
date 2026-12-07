@@ -1298,11 +1298,14 @@ pub mod priming {
             let hiding = link.spectator();
             for seat in 0..2 {
                 let mut traps = lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone());
+                let mut traps7 = Vec::new();
                 if let Some(hiding) = &hiding {
-                    traps.extend(crate::spectator::traps(link.console(seat), seat, hiding.clone()));
+                    let (hide, hide7) = crate::spectator::traps(link.console(seat), seat, hiding.clone());
+                    traps.extend(hide);
+                    traps7 = hide7;
                 }
                 link.console(seat).set_traps(feed(seat, traps));
-                link.console(seat).set_traps7(Vec::new());
+                link.console(seat).set_traps7(traps7);
             }
             log::info!(
                 "{:?} priming: match type {match_type:?} (row {row}), round 1 after {frames} frames, link {connected:?}",

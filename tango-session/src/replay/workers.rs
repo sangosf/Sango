@@ -42,6 +42,15 @@ pub(super) struct Playhead {
     /// fast as they go, and the match is shown from just behind its edge
     /// (shown at once, the sound ran fast for half a second).
     pub(super) joining: Arc<Mutex<Option<web_time::Instant>>>,
+    /// The first tick shown after the last load (a live viewer's join or
+    /// jump): the pictures of the two ticks after a load are still partly
+    /// or wholly drawn by the console the state came from, a player's
+    /// (the emulator shows a frame a tick late, and a state taken
+    /// mid-frame carries the lines drawn so far). What the viewer's own
+    /// consoles leave out of their pictures, a hidden Lock-On marker's
+    /// polygons, is in them, so they are never shown
+    /// ([`LOAD_UNSHOWN_TICKS`]).
+    pub(super) shown_from: Arc<AtomicU32>,
     /// Set when the match is shown after a jump or the unseen catch-up:
     /// that work ran long (several ticks a step, a state's load), and
     /// the host's pacer, still on its old schedule, would make the time
@@ -111,6 +120,7 @@ impl Playhead {
             match pb.import_state(&raw, frame) {
                 Ok(true) => {
                     self.cursor.store(frame, Ordering::Relaxed);
+                    self.shown_from.store(frame.saturating_add(LOAD_UNSHOWN_TICKS), Ordering::Relaxed);
                     *self.joining.lock().unwrap() = Some(web_time::Instant::now());
                     self.held.store(false, Ordering::Relaxed);
                     log::info!("replay: joined at the snapshot of {frame}; catching up unseen");
@@ -120,7 +130,7 @@ impl Playhead {
             }
             return true;
         }
-        if apply_jump(&self.jump, &self.cursor, &self.perspective, pb, &self.held) {
+        if apply_jump(&self.jump, &self.cursor, &self.shown_from, &self.perspective, pb, &self.held) {
             self.resync.store(true, Ordering::Relaxed);
             return true;
         }
@@ -135,7 +145,10 @@ impl Playhead {
             // arrival then leaves it at the target, not behind it.
             let target = self.speed.live_target().saturating_sub(JOIN_UNDER_TARGET).max(1);
             for _ in 0..JOIN_TICKS_PER_STEP {
-                if pb.len().saturating_sub(pb.cursor()) <= target {
+                // The ticks just after the load are run unseen whatever
+                // the target ([`Playhead::shown_from`]).
+                let unshown = load_unshown(&self.shown_from, pb);
+                if pb.at_end() || (!unshown && pb.len().saturating_sub(pb.cursor()) <= target) {
                     break;
                 }
                 pb.step_muted();
@@ -147,7 +160,8 @@ impl Playhead {
             // heard), and drawing before the match is shown.
             let seat = self.perspective.settle_shown(pb);
             let drawn = pb.display_ready(seat) && (!self.perspective.surfaces.pip_visible() || pb.display_ready(1 - seat));
-            if drawn && pb.len().saturating_sub(pb.cursor()) <= target {
+            let shown = !load_unshown(&self.shown_from, pb);
+            if drawn && shown && pb.len().saturating_sub(pb.cursor()) <= target {
                 *self.joining.lock().unwrap() = None;
                 self.speed.forget_behind();
                 self.resync.store(true, Ordering::Relaxed);
@@ -163,6 +177,11 @@ impl Playhead {
             return true;
         }
         if pb.at_end() {
+            // A recording that ended in the ticks after a load: its last
+            // picture, unshown so far, is shown as it is.
+            if after_load(&self.shown_from, pb.cursor()) {
+                self.perspective.publish_live(pb);
+            }
             self.paused.set(true);
             return true;
         }
@@ -179,7 +198,9 @@ impl Playhead {
         self.cursor.store(pb.cursor(), Ordering::Relaxed);
         self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.custom_gauge_full(), pb.cursor());
         let publishing = web_time::Instant::now();
-        self.perspective.publish_live(pb);
+        if !load_unshown(&self.shown_from, pb) {
+            self.perspective.publish_live(pb);
+        }
         let done = web_time::Instant::now();
         drop(guard);
         let waited = locked - started;
@@ -209,6 +230,7 @@ impl Playhead {
 pub(super) fn apply_jump(
     jump: &Mutex<Option<(u32, Arc<Vec<u8>>)>>,
     cursor: &AtomicU32,
+    shown_from: &AtomicU32,
     perspective: &Perspective,
     pb: &mut tango_match::Replay,
     held: &AtomicBool,
@@ -221,15 +243,19 @@ pub(super) fn apply_jump(
         Ok(true) => {
             // The screens shown a tick after a jump are still the ones
             // drawn before it (the emulator shows a frame a tick late):
-            // two ticks on, as moves allow, before anything is shown.
-            for _ in 0..2 {
-                if pb.cursor() < pb.len() {
-                    pb.step_bare();
-                }
+            // a few ticks on, as moves allow, before anything is shown
+            // ([`Playhead::shown_from`]; if the moves aren't in yet, the
+            // ticks that bring them).
+            let from = frame.saturating_add(LOAD_UNSHOWN_TICKS);
+            shown_from.store(from, Ordering::Relaxed);
+            while pb.cursor() < from && pb.cursor() < pb.len() {
+                pb.step_bare();
             }
             cursor.store(pb.cursor(), Ordering::Relaxed);
             held.store(false, Ordering::Relaxed);
-            perspective.publish_live(pb);
+            if !load_unshown(shown_from, pb) {
+                perspective.publish_live(pb);
+            }
             log::info!("replay: jumped to the snapshot at {frame} in {:.1?}", t.elapsed());
         }
         Ok(false) => log::warn!("replay: the snapshot at {frame} didn't load"),
@@ -287,6 +313,31 @@ impl Hitches {
             ..Default::default()
         };
     }
+}
+
+/// Ticks after a load whose pictures aren't the loading console's own
+/// ([`Playhead::shown_from`]): two, and two more for a game that leaves
+/// the geometry a load brought out of the picture (an SF3 battle's,
+/// with the Lock-On hidden), drawn again in full from its second flush,
+/// a battle frame (two ticks) later.
+const LOAD_UNSHOWN_TICKS: u32 = 4;
+
+/// Whether `cursor` is one of the ticks just after a load
+/// ([`Playhead::shown_from`]). A seek since, back or on, leaves them
+/// behind.
+fn after_load(shown_from: &AtomicU32, cursor: u32) -> bool {
+    let from = shown_from.load(Ordering::Relaxed);
+    cursor < from && from - cursor <= LOAD_UNSHOWN_TICKS
+}
+
+/// Whether the pictures now are still a load's and so not shown: one of
+/// the ticks just after it, in a recording that goes on (one that ended
+/// there is shown as it is).
+fn load_unshown(shown_from: &AtomicU32, pb: &tango_match::Replay) -> bool {
+    // This order can't race the moves arriving: once more may not come,
+    // the end is where it stays.
+    let ended = !pb.waiting_for_more() && pb.at_end();
+    after_load(shown_from, pb.cursor()) && !ended
 }
 
 /// Ticks a joining live viewer runs per drive step while catching up

@@ -126,6 +126,8 @@ struct Engine {
     /// That viewer, from its first snapshot until it's caught up with the
     /// live match: since when (see [`Playhead::joining`]).
     joining: Arc<Mutex<Option<web_time::Instant>>>,
+    /// The first tick shown after a jump (see [`Playhead::shown_from`]).
+    shown_from: Arc<AtomicU32>,
     /// The display pair's captures, readable while a seek holds the pair
     /// for its whole walk (seconds, in a live match): the window's scrub
     /// previews read these and never wait on the pair.
@@ -256,6 +258,7 @@ impl ReplaySession {
         let jump = Arc::new(Mutex::new(None));
         let held = Arc::new(AtomicBool::new(is_live));
         let joining = Arc::new(Mutex::new(None));
+        let shown_from = Arc::new(AtomicU32::new(0));
         let captures = Arc::new(Mutex::new(None));
         let swap_perspective = Arc::new(AtomicBool::new(false));
         // Which seat is on screen and in the speakers. Kept as a number
@@ -326,6 +329,7 @@ impl ReplaySession {
                     jump: jump.clone(),
                     held: held.clone(),
                     joining: joining.clone(),
+                    shown_from: shown_from.clone(),
                     resync: AtomicBool::new(false),
                     live: is_live,
                     captures: captures.clone(),
@@ -383,6 +387,7 @@ impl ReplaySession {
                 jump,
                 held,
                 joining,
+                shown_from,
                 captures,
             },
         };
@@ -536,7 +541,7 @@ impl ReplaySession {
         if self.is_paused() {
             if let Ok(mut guard) = self.engine.playback.try_lock() {
                 if let Some(pb) = guard.as_mut() {
-                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.perspective, pb, &self.engine.held);
+                    workers::apply_jump(&self.engine.jump, &self.engine.cursor, &self.engine.shown_from, &self.perspective, pb, &self.engine.held);
                 }
             }
         }
