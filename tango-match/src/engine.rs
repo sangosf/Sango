@@ -352,6 +352,22 @@ pub struct Match {
     /// See [`StateChecks`]: the interval, and the settled hashes.
     check_every: Arc<AtomicU32>,
     state_hashes: Arc<Mutex<Vec<(u32, u64)>>>,
+    /// The stylus position the last prepared input carried: see
+    /// [`pin_touch`].
+    pinned_touch: Mutex<Option<(u16, u16)>>,
+}
+
+/// A held stylus stays where it touched down until it lifts. The peer
+/// guesses this side's input by repeating the last one, so a drag (a new
+/// position nearly every tick) made it roll back nearly every tick; Star
+/// Force 3 only acts on taps, so nothing is lost by not moving. Applied
+/// to the input before it is sent or simulated, so both sides (and the
+/// replay) feed the consoles the same pinned position.
+pub fn pin_touch(pinned: Option<(u16, u16)>, input: HostInput) -> HostInput {
+    HostInput {
+        touch: input.touch.map(|now| pinned.unwrap_or(now)),
+        ..input
+    }
 }
 
 impl Match {
@@ -423,6 +439,7 @@ impl Match {
             telemetry: None,
             check_every,
             state_hashes,
+            pinned_touch: Mutex::new(None),
         })
     }
 
@@ -445,9 +462,16 @@ impl Match {
     /// match the skew the peer will read against it (afterward the
     /// just-enqueued input biases it up by one).
     pub fn prepare(&self, local: HostInput) -> TickInput {
+        let input = self.link.lock().unwrap().sanitize(local);
+        let input = {
+            let mut pinned = self.pinned_touch.lock().unwrap();
+            let input = pin_touch(*pinned, input);
+            *pinned = input.touch;
+            input
+        };
         TickInput {
             tick: self.inner.local_frontier(),
-            input: self.link.lock().unwrap().sanitize(local),
+            input,
             tick_advantage: self.inner.local_tick_advantage(),
         }
     }
@@ -894,5 +918,27 @@ mod tests {
         }
         assert!(m.take_state_hashes().is_empty());
         assert_eq!(taken.load(Ordering::Relaxed), 0);
+    }
+}
+
+#[cfg(test)]
+mod pin_touch_tests {
+    use super::*;
+
+    /// Press, drag, lift, press elsewhere: the drag stays at the press.
+    #[test]
+    fn a_drag_stays_where_it_touched_down() {
+        let t = |p: Option<(u16, u16)>| HostInput { keys: 1, touch: p };
+        let mut pinned = None;
+        let mut fed = vec![];
+        for p in [None, Some((10, 20)), Some((11, 22)), Some((40, 90)), None, Some((200, 5)), Some((199, 6))] {
+            let input = pin_touch(pinned, t(p));
+            pinned = input.touch;
+            fed.push(input.touch);
+        }
+        assert_eq!(
+            fed,
+            [None, Some((10, 20)), Some((10, 20)), Some((10, 20)), None, Some((200, 5)), Some((200, 5))]
+        );
     }
 }
