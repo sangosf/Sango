@@ -129,4 +129,7 @@ pub mod derive;
 // and trim their pacers to stay lined up. A 0x5c peer's data frames
 // don't decode against ours. Simulation is unchanged (no `sim_version`
 // change).
-pub const PROTOCOL_VERSION: u32 = 0x5d;
+// 0x5e (Sango): the in-match desync check. `Meta` may carry the sender's
+// newest settled-state hash (flag 0x08), which a 0x5d peer's decoder
+// rejects as an unknown flag. Simulation is unchanged.
+pub const PROTOCOL_VERSION: u32 = 0x5e;

@@ -46,6 +46,12 @@ pub struct Work {
     /// re-simulation nobody sees), and their summed time.
     pub drawn_steps: u32,
     pub drawn_step_us: u64,
+    /// The drawn steps above that were only a rollback's render prep
+    /// (the re-run of the tick before the presented one, see
+    /// [`Side::set_render_prep`](crate::Side::set_render_prep)), and
+    /// their summed time: a subset of `drawn_steps`.
+    pub prep_steps: u32,
+    pub prep_step_us: u64,
     pub saves: u32,
     pub save_us: u64,
     pub save_max_us: u64,
@@ -95,6 +101,58 @@ struct World {
     /// the link is still in hand — the one moment its lock is certainly
     /// free, which is what a sound callback could never count on.
     audio: Option<crate::audio::Pump>,
+    /// The desync check (see [`StateChecks`]).
+    checks: StateChecks,
+}
+
+/// The in-match desync check's half in the world: every `every` ticks
+/// (0: off), the hash of the pair's state at that tick, as it settles.
+///
+/// A settled row doesn't always come with its state — a rollback
+/// re-steps a run of rows and saves only the last — so the hash is taken
+/// where the world steps instead: right after a step reaches a checkpoint
+/// tick, kept by tick (a later step of the same tick, a re-simulation,
+/// replaces it), and handed on when the row reaching it settles. getgud
+/// tells the world of a row only after its last step, so what is handed
+/// on is always the hash of the settled state. Speculative steps that
+/// never settle are hashed too, which is the price of that: a checkpoint
+/// tick costs one hash per simulation of it.
+struct StateChecks {
+    every: Arc<AtomicU32>,
+    /// Checkpoint ticks stepped and not yet settled: (tick, hash).
+    stepped: std::collections::VecDeque<(u32, u64)>,
+    /// Settled checkpoints the host hasn't taken ([`Match::take_state_hashes`]).
+    settled: Arc<Mutex<Vec<(u32, u64)>>>,
+}
+
+impl StateChecks {
+    /// A step just left the pair at `tick`.
+    fn stepped(&mut self, tick: u32, link: &mut dyn Link) {
+        let every = self.every.load(Ordering::Relaxed);
+        if every == 0 || tick % every != 0 {
+            return;
+        }
+        let started = web_time::Instant::now();
+        let Some(hash) = link.state_hash() else { return };
+        crate::diag::STATE_HASHES.fetch_add(1, Ordering::Relaxed);
+        crate::diag::STATE_HASH_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+        match self.stepped.iter_mut().find(|(t, _)| *t == tick) {
+            Some(entry) => entry.1 = hash,
+            None => self.stepped.push_back((tick, hash)),
+        }
+    }
+
+    /// The row taking the pair to `tick` settled (after its last step).
+    fn settled(&mut self, tick: u32) {
+        let every = self.every.load(Ordering::Relaxed);
+        if every != 0 && tick % every == 0 {
+            if let Some(&(_, hash)) = self.stepped.iter().find(|(t, _)| *t == tick) {
+                self.settled.lock().unwrap().push((tick, hash));
+            }
+        }
+        // What is settled can't be stepped again.
+        self.stepped.retain(|(t, _)| *t > tick);
+    }
 }
 
 /// Put getgud's local/remote-slot input view into Tango's absolute player
@@ -137,12 +195,18 @@ impl getgud::World for World {
             audio.pump(&mut *link);
         }
         self.live_tick += 1;
+        self.checks.stepped(self.live_tick, &mut *link);
         drop(link);
         let mut w = self.work.lock().unwrap();
         let w = &mut *w;
         if render {
+            let us = started.elapsed().as_micros() as u64;
             w.drawn_steps += 1;
-            w.drawn_step_us += started.elapsed().as_micros() as u64;
+            w.drawn_step_us += us;
+            if prep {
+                w.prep_steps += 1;
+                w.prep_step_us += us;
+            }
         }
         Work::note(&mut w.steps, &mut w.step_us, &mut w.step_max_us, started);
         Ok(())
@@ -200,6 +264,11 @@ impl getgud::World for World {
     /// change on any given frame.
     fn predict(&self, last_remote: &HostInput) -> HostInput {
         *last_remote
+    }
+
+    fn settled(&mut self, row: &getgud::Confirmed<'_, Self>) {
+        // The row's inputs take the pair from `row.tick` to the tick after.
+        self.checks.settled(row.tick + 1);
     }
 }
 
@@ -280,6 +349,9 @@ pub struct Match {
     /// The telemetry this match publishes, when its engine reads any —
     /// installed by the backend that wired the link's pollers up.
     telemetry: Option<crate::telemetry::TelemetryHandle>,
+    /// See [`StateChecks`]: the interval, and the settled hashes.
+    check_every: Arc<AtomicU32>,
+    state_hashes: Arc<Mutex<Vec<(u32, u64)>>>,
 }
 
 impl Match {
@@ -304,6 +376,8 @@ impl Match {
         let audio_seat = Arc::new(std::sync::atomic::AtomicUsize::new(local_player));
         let audio = audio.map(|into| crate::audio::Pump::new(into, audio_seat.clone()));
         let work = Arc::new(Mutex::new(Work::default()));
+        let check_every = Arc::new(AtomicU32::new(0));
+        let state_hashes = Arc::new(Mutex::new(Vec::new()));
         let mut world = World {
             work: work.clone(),
             link: link.clone(),
@@ -314,6 +388,11 @@ impl Match {
             displayed_screens: displayed_screens.clone(),
             render_from: render_from.clone(),
             audio,
+            checks: StateChecks {
+                every: check_every.clone(),
+                stepped: std::collections::VecDeque::new(),
+                settled: state_hashes.clone(),
+            },
         };
         // The priming walk ran on these consoles and left whatever it
         // voiced sitting in their buffers. Nobody wants to hear a menu
@@ -342,6 +421,8 @@ impl Match {
             last_rollback_depth: 0,
             audio_seat,
             telemetry: None,
+            check_every,
+            state_hashes,
         })
     }
 
@@ -578,6 +659,31 @@ impl Match {
         self.inner.matchable()
     }
 
+    /// How many ticks past the last confirmed input the next
+    /// [`advance`](Self::advance) would present: the prediction window a
+    /// host caps by holding its input back (see
+    /// [`getgud::Session::next_speculation_depth`]).
+    pub fn next_speculation_depth(&self) -> u32 {
+        self.inner.next_speculation_depth()
+    }
+
+    /// Turn the in-match desync check on: from now on, every `every`
+    /// ticks (0 turns it off) the pair's state at that tick is hashed
+    /// ([`Link::state_hash`]) as it settles, for the host to compare with
+    /// the peer's ([`take_state_hashes`](Self::take_state_hashes)). Both
+    /// peers must use the same interval. Nothing changes for an engine
+    /// without a state hash.
+    pub fn set_state_checks(&self, every: u32) {
+        self.check_every.store(every, Ordering::Relaxed);
+    }
+
+    /// The settled checkpoints since the last call: (tick, hash), in tick
+    /// order, where the tick is the one the state is poised at (the
+    /// number of input rows folded into it).
+    pub fn take_state_hashes(&self) -> Vec<(u32, u64)> {
+        std::mem::take(&mut *self.state_hashes.lock().unwrap())
+    }
+
     /// Ticks the host presents behind the simulation frontier.
     pub fn present_delay(&self) -> u32 {
         self.inner.present_delay()
@@ -590,5 +696,196 @@ impl Match {
     /// How deep the last advance's rollback went, 0 if none.
     pub fn last_rollback_depth(&self) -> u32 {
         self.last_rollback_depth
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pair whose state is a running hash of its inputs, with a state
+    /// hash of that — and, from `diverge_at` on, a state that has drifted.
+    struct Fake {
+        tick: u32,
+        state: u64,
+        diverge_at: Option<u32>,
+        hashes_taken: Arc<AtomicU32>,
+    }
+
+    struct FakeSide;
+
+    impl crate::Side for FakeSide {
+        fn frame(&mut self) -> Option<Vec<u8>> {
+            None
+        }
+        fn audio_sample_rate(&mut self) -> num_rational::Ratio<u32> {
+            num_rational::Ratio::new(32768, 1)
+        }
+        fn drain_audio(&mut self, _out: &mut [i16]) -> usize {
+            0
+        }
+    }
+
+    impl Link for Fake {
+        fn sanitize(&self, input: HostInput) -> HostInput {
+            input
+        }
+        fn tick(&mut self, inputs: [HostInput; 2]) {
+            self.tick += 1;
+            self.state = self.state.wrapping_mul(1_000_003) ^ ((inputs[0].keys as u64) << 16) ^ inputs[1].keys as u64;
+            if self.diverge_at == Some(self.tick) {
+                self.state ^= 1;
+            }
+        }
+        fn snapshot(&mut self, _recycled: Option<Snapshot>) -> Result<Snapshot, crate::Error> {
+            Ok(Box::new((self.tick, self.state)))
+        }
+        fn restore(&mut self, snapshot: &Snapshot) -> Result<(), crate::Error> {
+            let &(tick, state) = snapshot.downcast_ref::<(u32, u64)>().unwrap();
+            self.tick = tick;
+            self.state = state;
+            Ok(())
+        }
+        fn state_hash(&mut self) -> Option<u64> {
+            self.hashes_taken.fetch_add(1, Ordering::Relaxed);
+            Some(crate::statehash::xxh64(&self.state.to_le_bytes(), self.tick as u64))
+        }
+        fn side(&mut self, _player: usize) -> Box<dyn crate::Side + '_> {
+            Box::new(FakeSide)
+        }
+    }
+
+    fn keys(p: usize, t: u32) -> u32 {
+        // Changes every few ticks, so predictions miss and rollbacks run.
+        ((t / (3 + p as u32 * 2)).wrapping_mul(2_654_435_761) >> 7) & 0xff
+    }
+
+    /// Two peers, inputs `lag` ticks late each way, checking every
+    /// `every` ticks; seat 1's pair drifts at `diverge_at`. Each peer's
+    /// settled hashes, and the hashes a single straight run produces.
+    fn run(lag: usize, every: u32, ticks: u32, diverge_at: Option<u32>) -> ([Vec<(u32, u64)>; 2], Vec<(u32, u64)>, u32) {
+        let taken = Arc::new(AtomicU32::new(0));
+        let mut peers: Vec<Match> = (0..2)
+            .map(|p| {
+                let m = Match::new(
+                    Fake {
+                        tick: 0,
+                        state: 1,
+                        diverge_at: if p == 1 { diverge_at } else { None },
+                        hashes_taken: taken.clone(),
+                    },
+                    p,
+                    1,
+                    None,
+                )
+                .unwrap();
+                m.set_state_checks(every);
+                m
+            })
+            .collect();
+        let mut wire: [std::collections::VecDeque<(HostInput, i16)>; 2] = Default::default();
+        let mut hashes: [Vec<(u32, u64)>; 2] = Default::default();
+        let mut rollbacks = 0;
+        for t in 0..ticks {
+            let prepared: Vec<TickInput> = (0..2)
+                .map(|p| peers[p].prepare(HostInput { keys: keys(p, t), touch: None }))
+                .collect();
+            for (p, input) in prepared.iter().enumerate() {
+                wire[1 - p].push_back((input.input(), input.tick_advantage()));
+            }
+            for (p, input) in prepared.into_iter().enumerate() {
+                while wire[p].len() > lag {
+                    let (i, adv) = wire[p].pop_front().unwrap();
+                    peers[p].add_remote_input(i, adv);
+                }
+                peers[p].advance(input).unwrap();
+                if peers[p].last_rollback_depth() > 0 {
+                    rollbacks += 1;
+                }
+                hashes[p].extend(peers[p].take_state_hashes());
+            }
+        }
+        // The straight run: no rollback, every row confirmed as it goes.
+        let mut fake = Fake {
+            tick: 0,
+            state: 1,
+            diverge_at: None,
+            hashes_taken: Arc::new(AtomicU32::new(0)),
+        };
+        let mut truth = Vec::new();
+        for t in 0..ticks {
+            fake.tick([0, 1].map(|p| HostInput { keys: keys(p, t), touch: None }));
+            if fake.tick % every == 0 {
+                truth.push((fake.tick, fake.state_hash().unwrap()));
+            }
+        }
+        // Past the present delay, the lag has the peers guessing.
+        assert_eq!(rollbacks > 0, lag > 1, "lag {lag}: {rollbacks} rollbacks");
+        (hashes, truth, taken.load(Ordering::Relaxed))
+    }
+
+    /// Through rollbacks of every depth the lag allows, each peer hands
+    /// over every checkpoint once, in order, with the hash of the settled
+    /// state: both peers' agree, and match a straight run's.
+    #[test]
+    fn settled_hashes_survive_rollback() {
+        for lag in [0, 1, 3, 7] {
+            for every in [1, 2, 5, 60] {
+                let ticks = 600;
+                let (hashes, truth, taken) = run(lag, every, ticks, None);
+                for (p, h) in hashes.iter().enumerate() {
+                    // Settled lags the frontier by the input lag.
+                    assert_eq!(
+                        h.as_slice(),
+                        &truth[..h.len()],
+                        "lag {lag}, every {every}: peer {p}"
+                    );
+                    assert!(h.len() + (lag + 2) / every as usize + 1 >= truth.len(), "lag {lag}, every {every}: peer {p} got {} of {}", h.len(), truth.len());
+                }
+                // Speculative steps of a checkpoint are hashed too, but
+                // not a lot more than once each.
+                assert!(taken as usize <= 2 * truth.len() * (lag + 2), "lag {lag}, every {every}: {taken} hashes");
+            }
+        }
+    }
+
+    /// A pair that drifts shows up at the first checkpoint after it, and
+    /// every one after.
+    #[test]
+    fn a_drift_changes_the_hashes_from_there() {
+        let (hashes, _, _) = run(3, 10, 400, Some(123));
+        let n = hashes[0].len().min(hashes[1].len());
+        assert!(n > 30);
+        for i in 0..n {
+            let (t0, h0) = hashes[0][i];
+            let (t1, h1) = hashes[1][i];
+            assert_eq!(t0, t1);
+            assert_eq!(h0 == h1, t0 < 123, "tick {t0}");
+        }
+    }
+
+    /// Off unless asked, and nothing is hashed.
+    #[test]
+    fn checks_are_off_by_default() {
+        let taken = Arc::new(AtomicU32::new(0));
+        let mut m = Match::new(
+            Fake {
+                tick: 0,
+                state: 1,
+                diverge_at: None,
+                hashes_taken: taken.clone(),
+            },
+            0,
+            0,
+            None,
+        )
+        .unwrap();
+        for t in 0..120 {
+            m.add_remote_input(HostInput::default(), 0);
+            let input = m.prepare(HostInput { keys: t, touch: None });
+            m.advance(input).unwrap();
+        }
+        assert!(m.take_state_hashes().is_empty());
+        assert_eq!(taken.load(Ordering::Relaxed), 0);
     }
 }

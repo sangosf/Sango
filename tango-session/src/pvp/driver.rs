@@ -1,6 +1,9 @@
 //! Boot and advance a match, publish frames, and finalize confirmed inputs.
 
-use super::{EndState, MatchDisconnect, Metrics, TpsCounter, MAX_FRAME_DELAY, MIN_FRAME_DELAY, PEER_END_GRACE};
+use super::{
+    EndState, MatchDisconnect, Metrics, TpsCounter, GUESS_AHEAD_CAP, MAX_FRAME_DELAY, MIN_FRAME_DELAY, PEER_END_GRACE,
+    STATE_CHECK_EVERY,
+};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use tango_match::telemetry;
@@ -112,6 +115,9 @@ impl DriveContext {
         self.local_primed.store(true, Ordering::Release);
         self.announce_primed.notify_one();
 
+        // The desync check: both peers hash the same settled ticks.
+        match_.set_state_checks(STATE_CHECK_EVERY);
+
         let timing = TimingLog::open(self.local_player);
         let netlog = super::netlog::NetLog::open(&self.netlog_header);
         let snapshot_wanted = self.spectate.as_ref().and_then(|s| s.snapshot_wanted());
@@ -135,6 +141,9 @@ impl DriveContext {
             netlog,
             last_remote_keys: 0,
             spare: Vec::new(),
+            last_heard: web_time::Instant::now(),
+            held: None,
+            desync: DesyncCheck::default(),
         })
     }
 
@@ -349,6 +358,73 @@ pub struct PvpDriver {
     /// as it's presented: a display renderer's frame is megabytes, too
     /// big to allocate every tick.
     spare: Vec<u8>,
+    /// When the peer's last input arrived — or the drive loop last stood
+    /// still for another reason (the ready gate, a reconnect's pause),
+    /// which is not the peer's silence. The stall trip counts from it.
+    last_heard: web_time::Instant,
+    /// The hold at the guess-ahead cap in progress: since when, and the
+    /// ticks it has held.
+    held: Option<(web_time::Instant, u32)>,
+    /// The in-match desync check's bookkeeping.
+    desync: DesyncCheck,
+}
+
+/// Holds below this long make no netplay-log line of their own (they
+/// still count in the S lines' stalled ticks): a link riding the cap holds
+/// a tick here and there.
+const HOLD_LOG_MIN: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// The two halves of the in-match desync check, matched up by tick: our
+/// settled-state hashes and the peer's, each kept until the other side's
+/// hash of the same tick turns up.
+#[derive(Default)]
+struct DesyncCheck {
+    ours: std::collections::BTreeMap<u32, u64>,
+    theirs: std::collections::BTreeMap<u32, u64>,
+    compared: u32,
+    differed: u32,
+    first: Option<u32>,
+    last_compared: Option<u32>,
+}
+
+/// Hashes kept waiting for their match, per side: a peer this far behind
+/// (or ahead) has bigger problems, and the stale ones go.
+const DESYNC_PENDING: usize = 32;
+
+impl DesyncCheck {
+    /// Take in new hashes from either side; every tick both now have is
+    /// compared. Returns the mismatches found, (tick, ours, theirs).
+    fn take(&mut self, ours: Vec<(u32, u64)>, theirs: Vec<(u32, u64)>) -> Vec<(u32, u64, u64)> {
+        self.ours.extend(ours);
+        self.theirs.extend(theirs);
+        let both: Vec<u32> = self.ours.keys().filter(|t| self.theirs.contains_key(t)).copied().collect();
+        let mut bad = Vec::new();
+        for tick in both {
+            let ours = self.ours.remove(&tick).unwrap();
+            let theirs = self.theirs.remove(&tick).unwrap();
+            self.compared += 1;
+            self.last_compared = Some(tick);
+            if ours != theirs {
+                self.differed += 1;
+                self.first.get_or_insert(tick);
+                bad.push((tick, ours, theirs));
+            }
+        }
+        // A side's hash of a tick older than the other side's newest
+        // will never be matched (each side's hashes come in tick order).
+        // Nor anything older than the last tick compared.
+        let newest_theirs = self.theirs.keys().next_back().copied().max(self.last_compared);
+        let newest_ours = self.ours.keys().next_back().copied().max(self.last_compared);
+        for (mine, newest) in [(&mut self.ours, newest_theirs), (&mut self.theirs, newest_ours)] {
+            if let Some(newest) = newest {
+                mine.retain(|&t, _| t > newest);
+            }
+            while mine.len() > DESYNC_PENDING {
+                mine.pop_first();
+            }
+        }
+        bad
+    }
 }
 
 /// A per-tick timing log for latency work, written only when the
@@ -432,6 +508,26 @@ impl PvpDriver {
         Some(start)
     }
 
+    /// A desync check failed: the two simulations differ at `tick`. Said
+    /// once in sango.log and the netplay log (every later check differs
+    /// too: they never meet again), counted for the session's readout.
+    /// The match plays on.
+    fn report_desync(&mut self, tick: u32, ours: u64, theirs: u64) {
+        let m = &self.ctx.metrics;
+        m.desyncs.fetch_add(1, Ordering::Relaxed);
+        if m.first_desync_tick
+            .compare_exchange(u32::MAX, tick, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            log::warn!(
+                "pvp: desync at tick {tick}: the two simulations differ (our state hash {ours:016x}, the peer's {theirs:016x})"
+            );
+            if let Some(n) = self.netlog.as_mut() {
+                n.event(&format!("desync at tick {tick} (our hash {ours:016x}, peer {theirs:016x})"));
+            }
+        }
+    }
+
     /// Advance the match one tick. `false` once it's over — cancelled,
     /// a dead link, or a failed advance — after which the host calls
     /// [`PvpDriver::finish`].
@@ -444,6 +540,10 @@ impl PvpDriver {
                 n.paused();
             }
             self.hold_governor();
+            // Nor toward the stall trip: the peer's silence is counted
+            // afresh once the reconnect lets the match go.
+            self.last_heard = web_time::Instant::now();
+            self.ctx.metrics.stall_quiet_ms.store(0, Ordering::Relaxed);
             // Paused time doesn't count toward the gate's sample wait.
             if self.start_at.is_none() {
                 self.both_primed_at = None;
@@ -460,13 +560,14 @@ impl PvpDriver {
         // within a round trip of each other.
         //
         // Advancing alone is not merely early — `advance` buffers a
-        // local input per tick that the absent peer cannot match, and at
-        // `RECONNECT_QUEUE_LENGTH` (~3 s) the supervisor's stall watch
-        // reads that as a dead link and tears the transport down for a
-        // reconnect the peer never needed. Idling here keeps the
-        // published `queue_len` at zero, so the watch stays quiet however
-        // long the slower machine takes; the in-match heartbeat runs off
-        // its own task and keeps the link alive meanwhile.
+        // local input per tick that the absent peer cannot match, the
+        // guess-ahead cap would soon hold it, and a hold without the
+        // peer's inputs for `STALL_TRIP` is what the supervisor's stall
+        // watch reads as a dead link, tearing the transport down for a
+        // reconnect the peer never needed. Idling here holds nothing, so
+        // the watch stays quiet however long the slower machine takes;
+        // the in-match heartbeat runs off its own task and keeps the link
+        // alive meanwhile.
         //
         // The wait is bounded without a timer: a peer that never primes
         // fails its own boot (`MAX_PRIME_TICKS`) and tears down, which
@@ -482,10 +583,12 @@ impl PvpDriver {
         // is now: the pacer applies it first, so tick 0 runs at it and
         // tick 1 a period later.
         let Some(start_at) = self.start_at else {
+            self.last_heard = web_time::Instant::now();
             self.agree_start();
             return true;
         };
         if web_time::Instant::now() < start_at {
+            self.last_heard = web_time::Instant::now();
             return true;
         }
 
@@ -510,28 +613,36 @@ impl PvpDriver {
             self.match_
                 .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
         }
+        if received > 0 {
+            self.last_heard = t_start;
+        }
 
-        // Stall guard: the peer is too far behind (or gone) — advancing
-        // further would run the input stream past the rennet horizon.
-        // The in-match heartbeat keeps the redundancy window + acks
-        // flowing while we wait; the supervisor watches queue_len and
-        // decides whether this is a reconnect.
+        // The guess-ahead cap: the next tick would present a frame
+        // guessed further past the peer's last input than
+        // `GUESS_AHEAD_CAP` — the peer is behind, or its inputs have
+        // stopped coming. Hold here instead: the in-match heartbeat keeps
+        // the redundancy window + acks flowing while we wait, the host
+        // keeps pacing, and the supervisor decides from how long the
+        // peer stays quiet whether this is a reconnect. The screen stands
+        // still meanwhile rather than running on guesses that a rollback
+        // would have to undo all at once.
         //
-        // But hold ONLY when advancing can't make progress. `advance` is
+        // But hold ONLY when advancing can't settle anything. `advance` is
         // the sole thing that drains the local queue (it matches buffered
         // remote inputs against local ones and confirms the pairs); merely
         // ingesting remote inputs above just buffers them. So if the peer
-        // is still feeding us matchable inputs — exactly the case during a
-        // post-reconnect resend burst — we must keep advancing to settle
-        // them, even at a full queue: each such advance nets the queue
-        // *down* (drains ≥1, adds 1 local). Skipping advance whenever the
-        // queue is full instead would leave those resends forever
-        // unconsumed — the queue never drains, the stall never clears, and
-        // the link "reconnects but never resumes". Only a genuinely dead
-        // link (nothing matchable) parks here.
+        // is feeding us matchable inputs — exactly the case as an outage
+        // ends, or during a post-reconnect resend burst — we must keep
+        // advancing to settle them: each such advance nets the queue
+        // *down* or level (drains ≥1, adds 1 local), so the guess never
+        // goes deeper. Holding whenever over the cap instead could leave
+        // those inputs unconsumed — the queue never drains and the link
+        // "reconnects but never resumes". (With a fixed frame delay an
+        // advance never lands over the cap anyway; lowering the delay
+        // mid-match can leave one there, until the peer catches up.)
         let queue_len = self.match_.local_queue_length() as u32;
         self.ctx.metrics.queue_len.store(queue_len, Ordering::Relaxed);
-        if queue_len as usize >= tango_net::data::RECONNECT_QUEUE_LENGTH && self.match_.matchable() == 0 {
+        if self.match_.next_speculation_depth() > GUESS_AHEAD_CAP && self.match_.matchable() == 0 {
             // Block on the event queue rather than poll it: the only
             // thing that clears a stall is the peer's next input, and
             // it arrives exactly here. Ingest it and loop — the drain
@@ -546,12 +657,31 @@ impl PvpDriver {
                 self.last_remote_keys = input.joyflags as u32;
                 self.match_
                     .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
+                self.last_heard = web_time::Instant::now();
             }
+            let held = self.held.get_or_insert((t_start, 0));
+            held.1 += 1;
+            let quiet_ms = self.last_heard.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32;
+            self.ctx.metrics.stall_quiet_ms.store(quiet_ms, Ordering::Relaxed);
             if let Some(n) = self.netlog.as_mut() {
                 n.stalled();
             }
             self.hold_governor();
             return true;
+        }
+        self.ctx.metrics.stall_quiet_ms.store(0, Ordering::Relaxed);
+        if let Some((since, ticks)) = self.held.take() {
+            let held_for = since.elapsed();
+            if held_for >= HOLD_LOG_MIN {
+                let what = format!(
+                    "held at the guess-ahead cap for {:.0} ms ({ticks} ticks)",
+                    held_for.as_secs_f64() * 1000.0
+                );
+                log::info!("pvp: {what}");
+                if let Some(n) = self.netlog.as_mut() {
+                    n.event(&what);
+                }
+            }
         }
 
         // Sample the skew before `advance` enqueues this tick's local
@@ -597,6 +727,7 @@ impl PvpDriver {
         // back to again next tick. It settles exactly as if it had been
         // drained above (see `tango_match::Match::advance_with`); it
         // counts toward this tick's `received`, as the drain above does.
+        let received_before = received;
         let event_rx = &self.ctx.event_rx;
         let last_remote_keys = &mut self.last_remote_keys;
         let poll = |arrivals: &mut tango_match::Arrivals<'_, '_>| {
@@ -618,6 +749,9 @@ impl PvpDriver {
                 return false;
             }
         };
+        if received > received_before {
+            self.last_heard = web_time::Instant::now();
+        }
         self.ctx
             .metrics
             .depth
@@ -699,6 +833,20 @@ impl PvpDriver {
         }
         if !samples.is_empty() || !events.is_empty() {
             self.ctx.fold_confirmed_telemetry(samples, events);
+        }
+
+        // The in-match desync check: our settled-state hashes go to the
+        // peer (the newest rides every datagram until the next), the
+        // peer's come back, and each tick both sides hashed is compared.
+        let ours = self.match_.take_state_hashes();
+        if let Some(&(tick, hash)) = ours.last() {
+            self.ctx.in_match.set_state_hash(tick, hash);
+        }
+        let theirs = self.ctx.in_match.take_peer_state_hashes();
+        if !ours.is_empty() || !theirs.is_empty() {
+            for (tick, ours, theirs) in self.desync.take(ours, theirs) {
+                self.report_desync(tick, ours, theirs);
+            }
         }
 
         // The players abandoned the match in-game before any battle
@@ -869,6 +1017,14 @@ impl PvpDriver {
     /// down rather than drop it.
     pub fn finish(mut self) {
         if let Some(mut n) = self.netlog.take() {
+            let d = &self.desync;
+            n.event(&match d.first {
+                Some(first) => format!(
+                    "desync checks: {} compared, {} differed, the first at tick {first}",
+                    d.compared, d.differed
+                ),
+                None => format!("desync checks: {} compared, all agreed", d.compared),
+            });
             let how = if self.ctx.completed.load(Ordering::Acquire) {
                 "end completed".to_string()
             } else if self.ctx.end.aborted.load(Ordering::Acquire) {
@@ -944,5 +1100,42 @@ impl crate::Drive for PvpDriver {
 
     fn set_tick_deadline(&mut self, at: web_time::Instant) {
         self.tick_deadline = Some(at);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DesyncCheck;
+
+    #[test]
+    fn desync_check_matches_ticks_whichever_side_is_first() {
+        let mut d = DesyncCheck::default();
+        // Ours first, theirs later; theirs first, ours later.
+        assert!(d.take(vec![(60, 1), (120, 2)], vec![]).is_empty());
+        assert!(d.take(vec![], vec![(60, 1)]).is_empty());
+        assert!(d.take(vec![], vec![(180, 3)]).is_empty());
+        assert!(d.take(vec![(180, 3)], vec![]).is_empty());
+        assert_eq!((d.compared, d.differed, d.first), (2, 0, None));
+        // 120 was never sent by the peer (it only sends its newest), and
+        // goes once a later tick has been compared.
+        assert!(d.ours.is_empty() && d.theirs.is_empty());
+        // A difference is reported once per tick, with both hashes.
+        assert_eq!(d.take(vec![(240, 4)], vec![(240, 5)]), vec![(240, 4, 5)]);
+        assert_eq!(d.take(vec![(300, 6)], vec![(300, 7)]), vec![(300, 6, 7)]);
+        assert_eq!((d.compared, d.differed, d.first), (4, 2, Some(240)));
+    }
+
+    #[test]
+    fn desync_check_forgets_what_can_never_match() {
+        let mut d = DesyncCheck::default();
+        // The peer is far behind: our hashes wait, but only so many.
+        let ours: Vec<(u32, u64)> = (1..=100).map(|i| (i * 60, i as u64)).collect();
+        assert!(d.take(ours, vec![]).is_empty());
+        assert_eq!(d.ours.len(), super::DESYNC_PENDING);
+        // A peer hash older than everything we still hold is dropped, not
+        // kept forever.
+        assert!(d.take(vec![], vec![(60, 9)]).is_empty());
+        assert!(d.theirs.is_empty());
+        assert_eq!(d.compared, 0);
     }
 }

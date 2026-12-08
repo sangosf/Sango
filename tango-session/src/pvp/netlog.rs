@@ -123,6 +123,8 @@ fn add_work(into: &mut tango_match::Work, w: &tango_match::Work) {
     into.load_max_us = into.load_max_us.max(w.load_max_us);
     into.drawn_steps += w.drawn_steps;
     into.drawn_step_us += w.drawn_step_us;
+    into.prep_steps += w.prep_steps;
+    into.prep_step_us += w.prep_step_us;
 }
 
 fn ms(us: u64) -> f64 {
@@ -192,7 +194,7 @@ impl NetLog {
              lead_min lead_avg lead_max skew_min skew_max local_changes remote_changes \
              steps step_avg_ms step_max_ms saves save_avg_ms save_max_ms loads load_max_ms \
              snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              drawn_steps drawn_step_avg_ms rerun_step_avg_ms load_avg_ms \
-             phase_ms rtt_true_ms period_trim_ppm"
+             phase_ms rtt_true_ms period_trim_ppm prep_steps prep_step_avg_ms"
         );
         let _ = writeln!(
             out,
@@ -201,6 +203,11 @@ impl NetLog {
         let _ = writeln!(
             out,
             "# SLOW columns: SLOW secs tick total_ms advance_ms depth steps step_ms saves save_ms loads load_ms received lead skew snapshot_redos"
+        );
+        let _ = writeln!(
+            out,
+            "# stalled_ticks: ticks the match held at the guess-ahead cap ({} ticks past the peer's last input, plus the frame delay);              E lines say holds of 200 ms or more, and a desync check that failed",
+            super::GUESS_AHEAD_CAP
         );
         let _ = out.flush();
         let opened = Instant::now();
@@ -394,6 +401,10 @@ impl NetLog {
             t.phase_us.map_or("nan".to_string(), |p| format!("{:.3}", p / 1000.0)),
             t.rtt_true_us.map_or("nan".to_string(), |r| format!("{:.2}", r / 1000.0)),
             format!("{:.0}", (t.period_scale - 1.0) * 1e6),
+            // Of the drawn steps: a rollback's render prep (the re-run of
+            // the tick before the presented one).
+            w.work.prep_steps.to_string(),
+            format!("{:.2}", avg(w.work.prep_step_us, w.work.prep_steps)),
         ]
         .join(" ");
         let _ = writeln!(self.out, "{line}");

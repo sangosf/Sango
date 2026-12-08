@@ -83,6 +83,19 @@ pub trait Link: Send + 'static {
         None
     }
 
+    /// A hash of the pair's live state, for the in-match desync check:
+    /// both peers hash the same settled tick and compare. It must depend
+    /// only on what the simulation is — the same on both peers at the
+    /// same tick — and nothing a peer keeps for itself (which seat it
+    /// draws, its display renderer, an instance's own bookkeeping), or
+    /// the check cries wolf. A few hundred microseconds is fine: it runs
+    /// on one tick in many ([`StateHasher`](crate::statehash::StateHasher)
+    /// is there to build it with). `None`: this engine has none, and the
+    /// check stays off.
+    fn state_hash(&mut self) -> Option<u64> {
+        None
+    }
+
     /// One console's per-side surface: display, audio out, savedata.
     ///
     /// Boxed because the trait must stay object-safe; the box lives

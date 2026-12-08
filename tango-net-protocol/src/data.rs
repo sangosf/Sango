@@ -37,10 +37,12 @@ use std::io;
 /// `tango_match::keys::MASK` (it sees both crates).
 pub const KEYS_MASK: u16 = 0x1fff;
 
-/// The reconnect watchdog's trip depth: local inputs buffered with
-/// nothing from the peer to match them before the session pauses for a
-/// transparent reconnect. 180 frames ≈ 3 s of play (at 60 fps, just
-/// above the GBA frame rate).
+/// The input-buffer depth the rollback horizon is sized from: local
+/// inputs buffered with nothing from the peer to match them. Once the
+/// reconnect watchdog's trip depth; a session now holds far short of it
+/// (its guess-ahead cap) and trips on the peer's silence instead, so this
+/// is the bound no queue outgrows. 180 frames ≈ 3 s of play (at 60 fps,
+/// just above the GBA frame rate).
 pub const RECONNECT_QUEUE_LENGTH: usize = 180;
 
 /// Slack between the reconnect trip depth and the hard overflow bail —
@@ -109,8 +111,10 @@ impl rennet::Protocol for InMatch {
 /// Wire form: `tick_advantage` (svarint), a flags byte, then the optional
 /// parts in flag order — [`META_TX`]: `tx_us` (u32 LE); [`META_ECHO`]:
 /// `echo.tx_us` (u32 LE) and `echo.hold_us` (uvarint); [`META_LEAD`]:
-/// `lead.lead_us` (svarint) and `lead.seq_back` (uvarint). Unknown flag
-/// bits are an error: the parts they would announce have no length.
+/// `lead.lead_us` (svarint) and `lead.seq_back` (uvarint);
+/// [`META_STATE_HASH`]: `state_hash.tick` (uvarint) and `state_hash.hash`
+/// (u64 LE). Unknown flag bits are an error: the parts they would
+/// announce have no length.
 ///
 /// rennet keeps the latest pushed meta and repeats it on every resend, so
 /// the clock fields are built fresh for each datagram by the sender and
@@ -128,6 +132,18 @@ pub struct Meta {
     pub echo: Option<Echo>,
     /// The sender's newest tick-lead sample.
     pub lead: Option<Lead>,
+    /// The sender's newest settled-state hash, for the desync check.
+    pub state_hash: Option<StateHash>,
+}
+
+/// The in-match desync check's sample: a hash of the sender's settled
+/// state at `tick` (the number of input rows folded into it). Repeated on
+/// every datagram until a newer one replaces it, so a lost datagram loses
+/// nothing; the receiver compares it with its own hash of the same tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateHash {
+    pub tick: u32,
+    pub hash: u64,
 }
 
 /// An NTP-style echo: the peer's `tx_us`, returned with the time it was held.
@@ -155,6 +171,8 @@ pub const META_TX: u8 = 0x01;
 pub const META_LEAD: u8 = 0x02;
 /// [`Meta`] flag: an [`Echo`] follows.
 pub const META_ECHO: u8 = 0x04;
+/// [`Meta`] flag: a [`StateHash`] follows.
+pub const META_STATE_HASH: u8 = 0x08;
 
 fn write_u32<W: io::Write>(w: &mut W, v: u32) -> io::Result<()> {
     w.write_all(&v.to_le_bytes())
@@ -183,6 +201,9 @@ impl rennet::Codec for Meta {
         if self.echo.is_some() {
             flags |= META_ECHO;
         }
+        if self.state_hash.is_some() {
+            flags |= META_STATE_HASH;
+        }
         w.write_all(&[flags])?;
         if let Some(tx) = self.tx_us {
             write_u32(w, tx)?;
@@ -195,6 +216,10 @@ impl rennet::Codec for Meta {
             rennet::write_svarint(w, lead.lead_us as i64)?;
             rennet::write_uvarint(w, lead.seq_back as u64)?;
         }
+        if let Some(sh) = self.state_hash {
+            rennet::write_uvarint(w, sh.tick as u64)?;
+            w.write_all(&sh.hash.to_le_bytes())?;
+        }
         Ok(())
     }
 
@@ -205,7 +230,7 @@ impl rennet::Codec for Meta {
         let mut flags = [0u8; 1];
         r.read_exact(&mut flags)?;
         let flags = flags[0];
-        if flags & !(META_TX | META_LEAD | META_ECHO) != 0 {
+        if flags & !(META_TX | META_LEAD | META_ECHO | META_STATE_HASH) != 0 {
             return Err(invalid(format!("unknown meta flags: {flags:#04x}")));
         }
         let tx_us = if flags & META_TX != 0 { Some(read_u32(r)?) } else { None };
@@ -224,11 +249,23 @@ impl rennet::Codec for Meta {
         } else {
             None
         };
+        let state_hash = if flags & META_STATE_HASH != 0 {
+            let tick = read_u32_varint(r, "state hash tick")?;
+            let mut b = [0u8; 8];
+            r.read_exact(&mut b)?;
+            Some(StateHash {
+                tick,
+                hash: u64::from_le_bytes(b),
+            })
+        } else {
+            None
+        };
         Ok(Some(Meta {
             tick_advantage,
             tx_us,
             echo,
             lead,
+            state_hash,
         }))
     }
 }
@@ -435,6 +472,7 @@ mod tests {
                 lead_us: -70,
                 seq_back: 2,
             }),
+            state_hash: None,
         }
     }
 
@@ -474,7 +512,21 @@ mod tests {
             }),
             ..Meta::default()
         };
-        for meta in [full, only_tx, only_lead, only_echo] {
+        let only_hash = Meta {
+            state_hash: Some(StateHash {
+                tick: u32::MAX,
+                hash: u64::MAX,
+            }),
+            ..Meta::default()
+        };
+        let everything = Meta {
+            state_hash: Some(StateHash {
+                tick: 600,
+                hash: 0x0123_4567_89ab_cdef,
+            }),
+            ..full
+        };
+        for meta in [full, only_tx, only_lead, only_echo, only_hash, everything] {
             let f = data_frame(70_000, 69_990, meta, vec![keys(0x3), Element::EndOfMatch]);
             assert_eq!(Frame::decode(&mut &f.to_vec()[..]).unwrap(), f);
             let ack_only = data_frame(3, 3, meta, vec![]);
@@ -484,8 +536,33 @@ mod tests {
 
     #[test]
     fn unknown_meta_flag_errors() {
-        // base=1, ack=1, meta=0, flags with an undefined bit (0x08).
-        let bytes = vec![0x01, 0x00, 0x00, 0x08];
+        // base=1, ack=1, meta=0, flags with an undefined bit (0x10).
+        let bytes = vec![0x01, 0x00, 0x00, 0x10];
+        assert!(Frame::decode(&mut &bytes[..]).is_err());
+    }
+
+    #[test]
+    fn state_hash_meta_exact_bytes() {
+        // base=5, ack=5, tick_advantage=0, flags STATE_HASH (0x08), tick
+        // 600 (0xd8 0x04), hash LE, then one input.
+        let meta = Meta {
+            state_hash: Some(StateHash {
+                tick: 600,
+                hash: 0x0807_0605_0403_0201,
+            }),
+            ..Meta::default()
+        };
+        let f = data_frame(5, 5, meta, vec![keys(0x001)]);
+        assert_eq!(
+            f.to_vec(),
+            vec![0x05, 0x00, 0x00, 0x08, 0xd8, 0x04, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x01]
+        );
+    }
+
+    #[test]
+    fn truncated_state_hash_errors() {
+        // STATE_HASH flagged, tick 1, then only three of the hash's bytes.
+        let bytes = vec![0x01, 0x00, 0x00, 0x08, 0x01, 0x01, 0x02, 0x03];
         assert!(Frame::decode(&mut &bytes[..]).is_err());
     }
 

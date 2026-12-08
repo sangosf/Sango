@@ -69,6 +69,36 @@ pub fn initial_frame_delay(median_rtt: std::time::Duration, fallback: u32) -> u3
     }
 }
 
+/// The guess-ahead cap: how many ticks past the peer's last input the
+/// presented frame may be guessed. When the next tick would go further,
+/// the drive loop holds instead (sending, receiving and pacing as ever)
+/// until the peer's inputs bring it back under; a peer input it can settle
+/// is always taken.
+///
+/// Without it the only bound was the dead-link watch, ~3 s of guessing: a
+/// one-second hiccup then ended in one tick re-simulating some 60 ticks
+/// (about 200 ms on a DS pair) on a pile of 60 snapshots of 12 MB. Ten is
+/// where that stops hurting and normal play never notices: the deepest
+/// rollback costs about 12.5 + 3.1 x 9 = 40 ms on the reference machine
+/// (two to three frames, once, as an outage ends), the snapshots ten
+/// (~120 MB); and ten ticks past the frame delay is ~167 ms of one-way
+/// latency or jitter on top of what the frame delay covers, which only a
+/// link that has stopped delivering exceeds. (GGPO's default prediction
+/// window is 8.) Holding is what pauses the screen during a long outage
+/// instead of running on guesses.
+pub const GUESS_AHEAD_CAP: u32 = 10;
+
+/// How long the peer's inputs may stay away while the drive loop holds at
+/// the [`GUESS_AHEAD_CAP`] before the link counts as dead and the
+/// supervisor reconnects: about what 180 unmatched ticks
+/// ([`tango_net::data::RECONNECT_QUEUE_LENGTH`]) took to build up before
+/// the cap, when the queue depth was the trip.
+const STALL_TRIP: Duration = Duration::from_secs(3);
+
+/// The in-match desync check runs every this many settled ticks (about a
+/// second). Both peers must agree on it, so it is fixed here.
+const STATE_CHECK_EVERY: u32 = 60;
+
 /// Upper bound on how long `is_ended` waits for the peer's
 /// `EndOfMatch` packet after local completion. Wide enough to
 /// cover slow networks + the typical match-end animation, tight
@@ -160,6 +190,14 @@ struct Metrics {
     rtt_true_us: AtomicU32,
     /// The phase governor's pacer period factor, f64 bits.
     period_scale: std::sync::atomic::AtomicU64,
+    /// While the drive loop holds at the guess-ahead cap: ms since the
+    /// peer's last input arrived (at least 1). 0 while it advances. The
+    /// supervisor's stall trip reads it.
+    stall_quiet_ms: AtomicU32,
+    /// Desync checks whose hashes differed, and the settled tick of the
+    /// first (`u32::MAX` until one does).
+    desyncs: AtomicU32,
+    first_desync_tick: AtomicU32,
 }
 
 impl Metrics {
@@ -169,8 +207,18 @@ impl Metrics {
         m.phase_us.store(f32::NAN.to_bits(), Ordering::Relaxed);
         m.rtt_true_us.store(f32::NAN.to_bits(), Ordering::Relaxed);
         m.period_scale.store(1.0f64.to_bits(), Ordering::Relaxed);
+        m.first_desync_tick.store(u32::MAX, Ordering::Relaxed);
         m
     }
+}
+
+/// What the in-match desync check found (see [`PvpSession::desync`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Desync {
+    /// The settled tick of the first check whose hashes differed.
+    pub first_tick: u32,
+    /// How many checks have differed.
+    pub checks: u32,
 }
 
 /// The clock sync as the drive loop last published it (see
@@ -536,6 +584,17 @@ impl PvpSession {
             rtt_us: f(&self.metrics.rtt_true_us),
             period_scale: f64::from_bits(self.metrics.period_scale.load(Ordering::Relaxed)),
         }
+    }
+
+    /// What the in-match desync check has found: `None` while every
+    /// check has agreed. Once the two simulations differ they never meet
+    /// again, so the match plays on but its result is not to be trusted.
+    pub fn desync(&self) -> Option<Desync> {
+        let first_tick = self.metrics.first_desync_tick.load(Ordering::Relaxed);
+        (first_tick != u32::MAX).then(|| Desync {
+            first_tick,
+            checks: self.metrics.desyncs.load(Ordering::Relaxed),
+        })
     }
 
     /// Snapshot of the live netcode metrics for the status bar

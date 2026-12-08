@@ -40,6 +40,11 @@ pub mod diag {
     /// since the process started. Each is a whole extra snapshot on the
     /// tick that took it.
     pub static SNAPSHOT_REDOS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    /// State hashes the desync check took (speculative and re-simulated
+    /// checkpoint steps included), and the µs they cost in all, since the
+    /// process started.
+    pub static STATE_HASHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    pub static STATE_HASH_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 }
 #[cfg(target_arch = "wasm32")]
 pub mod hosting;
@@ -50,6 +55,7 @@ pub mod screens;
 pub mod seek;
 pub mod solo;
 pub mod spectator;
+pub mod statehash;
 pub mod stretch;
 pub mod telemetry;
 pub mod throttler;

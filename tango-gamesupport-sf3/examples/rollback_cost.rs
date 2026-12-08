@@ -140,6 +140,23 @@ fn main() {
             })
             .expect("match");
         println!("lag {lag}: primed in {:.1?}", t.elapsed());
+        // RC_GL=classic|compute[:scale]: the local console drawn by an
+        // OpenGL display renderer (presentation only), as the app does.
+        if let Ok(gl) = std::env::var("RC_GL") {
+            let (kind, scale) = gl.split_once(':').unwrap_or((gl.as_str(), "1"));
+            let ok = m.set_display_renderer(tango_match::DisplayRenderer {
+                kind: if kind == "compute" {
+                    tango_match::DisplayRendererKind::OpenGlCompute
+                } else {
+                    tango_match::DisplayRendererKind::OpenGl
+                },
+                scale: scale.parse().unwrap_or(1),
+                hires_coordinates: true,
+                better_polygons: false,
+                output_scale: 0,
+            });
+            println!("lag {lag}: display renderer {gl}: {ok}");
+        }
         let _ = m.take_work();
         let redos0 = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed);
 
@@ -183,6 +200,8 @@ fn main() {
             total.steps += w.steps;
             total.drawn_steps += w.drawn_steps;
             total.drawn_step_us += w.drawn_step_us;
+            total.prep_steps += w.prep_steps;
+            total.prep_step_us += w.prep_step_us;
             total.step_us += w.step_us;
             total.saves += w.saves;
             total.save_us += w.save_us;
@@ -231,6 +250,14 @@ fn main() {
             total.drawn_step_us as f64 / 1000.0 / total.drawn_steps.max(1) as f64,
             undrawn,
             (total.step_us - total.drawn_step_us) as f64 / 1000.0 / undrawn.max(1) as f64
+        );
+        let shown = total.drawn_steps - total.prep_steps;
+        println!(
+            "  of the drawn: render prep steps {} avg {:.2} ms; presented-tick steps {} avg {:.2} ms",
+            total.prep_steps,
+            total.prep_step_us as f64 / 1000.0 / total.prep_steps.max(1) as f64,
+            shown,
+            (total.drawn_step_us - total.prep_step_us) as f64 / 1000.0 / shown.max(1) as f64
         );
         for (depth, mut v) in by_depth {
             let n = v.len();

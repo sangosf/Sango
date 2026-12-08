@@ -1,6 +1,6 @@
 //! Network readiness, receive pumping, reconnection, and orderly shutdown.
 
-use super::{EndState, MatchDisconnect, Metrics};
+use super::{EndState, MatchDisconnect, Metrics, STALL_TRIP};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -10,15 +10,15 @@ use std::sync::Arc;
 const RECONNECT_UI_TICK: std::time::Duration = std::time::Duration::from_millis(33);
 
 /// Grace window after a successful reconnect during which the stall watchdog
-/// is suppressed. On reconnect the local input queue is still pegged at
-/// [`tango_net::data::RECONNECT_QUEUE_LENGTH`] — that's *why* we reconnected
-/// — and the resumed drive loop only drains it back down as the peer's resent
-/// window arrives. Without this grace the still-high `queue_len` would re-trip
-/// the stall the instant the supervisor loops back, re-pausing the drive loop
-/// before it could ingest a single resend: the transport renegotiates forever
-/// while the sim never resumes. The grace ends early the moment the queue
-/// recovers (drops below the threshold); the deadline only bounds the wait so
-/// a reconnect that genuinely fails to recover still re-trips.
+/// is suppressed. On reconnect the drive loop is still held at the
+/// guess-ahead cap — that's *why* we reconnected — and only resumes as the
+/// peer's resent window arrives. The drive loop counts the peer's silence
+/// afresh once the pause ends, so this is belt and braces: whatever the
+/// reading, the stall can't re-trip the instant the supervisor loops back,
+/// before a single resend could land, and renegotiate the transport forever
+/// while the sim never resumes. The grace ends early the moment the drive
+/// loop advances again; the deadline only bounds the wait so a reconnect
+/// that genuinely fails to recover still re-trips.
 const RECONNECT_DRAIN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 // ---------------------------------------------------------------------------
@@ -163,30 +163,38 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             /// close is treated as recoverable link loss and gets the normal
             /// per-transport reconnect window.
             Closed,
-            /// The local input queue climbed to `RECONNECT_QUEUE_LENGTH`:
-            /// the peer stopped matching our inputs, i.e. a quiet/dead link.
-            /// Reconnects on the full per-transport window.
+            /// The drive loop has held at the guess-ahead cap with nothing
+            /// from the peer for `STALL_TRIP`: the peer stopped sending
+            /// inputs, i.e. a quiet/dead link. Reconnects on the full
+            /// per-transport window.
             Stalled,
         }
 
         let mut receiver = make_receiver().expect("bring_up parks the in-match receiver");
         // Set after each successful reconnect to `now + RECONNECT_DRAIN_GRACE`:
-        // the stall watch stays quiet until the queue recovers or this passes,
-        // so the just-reconnected (still-full) queue can't instantly re-trip.
+        // the stall watch stays quiet until the drive loop advances again or
+        // this passes, so the just-reconnected (still-held) loop can't
+        // instantly re-trip.
         let mut drain_until: Option<web_time::Instant> = None;
+        let trip_ms = STALL_TRIP.as_millis() as u32;
         loop {
-            // The stall watch: poll the drive thread's published queue
-            // length. Coarse (10 Hz) is fine — the queue takes seconds to
-            // climb to the trip point. A queue below the threshold clears any
-            // post-reconnect drain grace (the link recovered); a queue at or
-            // above it trips a stall — unless we're still inside the grace,
-            // where a high queue is the expected pre-drain state.
+            // The stall watch: poll how long the drive loop, held at the
+            // guess-ahead cap, has gone without a peer input. Coarse (10 Hz)
+            // is fine — the trip is seconds out. A loop that advances (0)
+            // clears any post-reconnect drain grace (the link recovered); a
+            // hold quiet for `STALL_TRIP` trips a stall — unless we're still
+            // inside the grace, where a held loop is the expected pre-drain
+            // state.
+            //
+            // Not the queue depth, which this watched before the cap: held at
+            // the cap, the queue stays at a dozen ticks however dead the link.
             let stall_watch = async {
                 loop {
-                    let queue_len = metrics.queue_len.load(Ordering::Relaxed) as usize;
-                    if queue_len < tango_net::data::RECONNECT_QUEUE_LENGTH {
+                    let quiet_ms = metrics.stall_quiet_ms.load(Ordering::Relaxed);
+                    if quiet_ms == 0 {
                         drain_until = None;
-                    } else if drain_until.is_none_or(|t| web_time::Instant::now() >= t) {
+                    } else if quiet_ms >= trip_ms && drain_until.is_none_or(|t| web_time::Instant::now() >= t) {
+                        log::info!("pvp: no input from the peer for {quiet_ms} ms while holding");
                         return;
                     }
                     tango_platform::sleep(std::time::Duration::from_millis(100)).await;
@@ -252,11 +260,9 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
                 break;
             }
 
-            // Freeze the drive loop so its speculative lead can't run past
-            // the rollback horizon while the link is down. Both peers
+            // Freeze the drive loop while the link is down. Both peers
             // converge on the rebuild: whoever trips first goes silent,
-            // which stall-trips the other within RECONNECT_QUEUE_LENGTH
-            // frames.
+            // which stall-trips the other within `STALL_TRIP`.
             drive_paused.set(true);
             wake.notify_one();
             log::info!("pvp link dropped — pausing to reconnect");
@@ -320,8 +326,8 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
             // Fresh receiver over the swapped channel, same `in_match` —
             // the rennet in-stream (seq/ack) carries across the swap, so
             // the peer's resent window fills our gap contiguously. The
-            // drive loop resumes; its stall guard holds it below the
-            // horizon until the resends drain the queue.
+            // drive loop resumes; the guess-ahead cap holds it until the
+            // resends let it settle on.
             receiver = make_receiver().expect("reconnect parks a fresh receiver");
             // The swap rebuilds the control channel too, so an earlier
             // `Primed` may have died with the old transport. Say it again:
@@ -340,10 +346,10 @@ pub(super) fn spawn_supervisor(ctx: SupervisorContext) {
                     break;
                 }
             }
-            // Hold the stall watch off until the resumed drive loop drains the
-            // still-full queue back below the threshold (or the grace lapses),
-            // so the stale-high `queue_len` can't instantly re-trip the stall
-            // and bounce us straight back into another reconnect.
+            // Hold the stall watch off until the resumed drive loop advances
+            // again (or the grace lapses), so a still-held loop can't
+            // instantly re-trip the stall and bounce us straight back into
+            // another reconnect.
             drain_until = Some(web_time::Instant::now() + RECONNECT_DRAIN_GRACE);
             drive_paused.set(false);
             wake.notify_one();

@@ -468,6 +468,26 @@ impl tango_match::Link for Link {
         Some(Box::new(DsSnapshot { snap, tick }))
     }
 
+    /// Both consoles' main RAM (4 MB each: everything a game keeps) and
+    /// the two CPUs' registers r0-r14. Not the savestate: that carries
+    /// what differs between two runs of the same match (each instance's
+    /// cookie, the drawn frames of whichever seat this PC shows), and r15
+    /// is the prefetch pointer, which the JIT keeps its own way.
+    fn state_hash(&mut self) -> Option<u64> {
+        let mut h = tango_match::statehash::StateHasher::new(0x5a6e_676f);
+        for c in 0..2 {
+            let nds = self.inner.console(c);
+            h.update(nds.main_ram());
+            for r in 0..15 {
+                h.update_u32(nds.reg(r));
+            }
+            for r in 0..15 {
+                h.update_u32(nds.arm7_reg(r));
+            }
+        }
+        Some(h.finish())
+    }
+
     fn side(&mut self, player: usize) -> Box<dyn tango_match::Side + '_> {
         Box::new(DsSide(self.inner.side(player), self.screens, self.display_filter.clone().map(|f| (f, player))))
     }

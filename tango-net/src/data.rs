@@ -57,30 +57,18 @@ type InStream = rennet::InStream<protocol::InMatch>;
 
 /// In-match input-buffer budget — two coupled depths expressed as one.
 ///
-/// The depth the session waits for before declaring a dead link and the
-/// rollback horizon the match bails at used to be tuned by hand (the former as
-/// a silence *duration*) and could drift apart. [`RECONNECT_QUEUE_LENGTH`] is
-/// now the single knob; [`MAX_QUEUE_LENGTH`] (the horizon) is *derived* from it,
-/// so the horizon can't end up smaller than the depth it has to out-cover.
+/// [`RECONNECT_QUEUE_LENGTH`] was the depth the session waited for before
+/// declaring a dead link; [`MAX_QUEUE_LENGTH`] (the rollback horizon, which
+/// rennet's redundancy window and reorder buffer are sized against) is
+/// *derived* from it, so the horizon can't end up smaller than the depth it
+/// has to out-cover.
 ///
-/// Why watch the queue and not elapsed silence: a dead link keeps the sim
-/// committing ~one local input per displayed frame (the throttler caps its
-/// slowdown, so it never fully stalls) with nothing from the peer to match them
-/// against, so the local input queue climbs steadily. The session polls that
-/// depth directly and pauses to reconnect once it reaches
-/// [`RECONNECT_QUEUE_LENGTH`]. Measuring the very resource that overflows — not
-/// a time proxy for it — means the trip can't drift from the bail no matter how
-/// fast the throttled sim actually grows the queue: the watchdog always fires a
-/// fixed margin below the horizon.
-///
-/// That margin is [`STALL_HEADROOM`]: it covers the watchdog's poll interval and
-/// the frame or two the pause takes to land, plus a safety factor — sized so the
-/// overflow bail can never beat the watchdog + pause to the punch.
-///
-/// The session ([`crate::pvp`]) reads [`RECONNECT_QUEUE_LENGTH`] back
-/// to drive its watchdog. Lower it to trip reconnect sooner (the horizon shrinks
-/// with it); raise it to ride out longer blips (the horizon grows). Nothing else
-/// to retune.
+/// The session no longer lets the queue get there: its guess-ahead cap
+/// (`tango_session::pvp::GUESS_AHEAD_CAP`) holds the drive loop a dozen
+/// ticks past the peer's last input, and its dead-link trip is how long the
+/// peer stays silent while held (about the 3 s the queue took to reach this
+/// depth before). The depth stays as the bound a peer's queue can never
+/// outgrow, with [`STALL_HEADROOM`](tango_net_protocol::data) as margin.
 ///
 /// 180 frames ≈ 3 s of play (at 60 fps, just above the GBA frame rate).
 /// The value lives with the wire codec in tango-net-protocol (the
@@ -138,7 +126,18 @@ struct InMatchState {
     /// Clock offset, tick phase and true round trip (see
     /// [`crate::timesync`]).
     sync: crate::timesync::TimeSync,
+    /// Our newest settled-state hash, ridden on every datagram's meta
+    /// until a newer one replaces it (the desync check).
+    state_hash: Option<protocol::StateHash>,
+    /// The peer's state hashes not yet taken, oldest first, each tick
+    /// once (every datagram repeats the newest), and the newest tick seen.
+    peer_state_hashes: std::collections::VecDeque<protocol::StateHash>,
+    peer_state_hash_tick: Option<u32>,
 }
+
+/// Peer state hashes kept untaken before the oldest are dropped: a
+/// minute of checks at one a second, far more than a host lets pile up.
+const MAX_PEER_STATE_HASHES: usize = 64;
 
 impl InMatchState {
     /// The frame for the current window, with the clock fields built fresh
@@ -147,6 +146,7 @@ impl InMatchState {
         let w = self.out.window();
         let mut meta = protocol::Meta {
             tick_advantage: w.meta.tick_advantage,
+            state_hash: self.state_hash,
             ..protocol::Meta::default()
         };
         self.sync
@@ -199,6 +199,9 @@ impl InMatchTx {
                 inn: InStream::new(protocol::HORIZON),
                 sent_times: std::collections::VecDeque::new(),
                 sync: crate::timesync::TimeSync::new(web_time::Instant::now()),
+                state_hash: None,
+                peer_state_hashes: std::collections::VecDeque::new(),
+                peer_state_hash_tick: None,
             })),
             sink: std::sync::Arc::new(tokio::sync::Mutex::new(sink)),
             data_sends: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -292,6 +295,24 @@ impl InMatchTx {
         st.sync.on_resume(own_next);
     }
 
+    /// Our newest settled-state hash, for the peer's desync check: every
+    /// datagram from now on carries it, until the next call.
+    pub fn set_state_hash(&self, tick: u32, hash: u64) {
+        self.state.lock().unwrap().state_hash = Some(protocol::StateHash { tick, hash });
+    }
+
+    /// The peer's settled-state hashes received since the last call,
+    /// as (tick, hash), oldest first, each once.
+    pub fn take_peer_state_hashes(&self) -> Vec<(u32, u64)> {
+        self.state
+            .lock()
+            .unwrap()
+            .peer_state_hashes
+            .drain(..)
+            .map(|sh| (sh.tick, sh.hash))
+            .collect()
+    }
+
     /// The clock sync's current estimates.
     pub fn sync(&self) -> crate::timesync::SyncReadout {
         self.state.lock().unwrap().sync.readout()
@@ -374,6 +395,17 @@ impl InMatchTx {
     /// datagram came off the channel.
     fn recv(&self, frame: &protocol::Frame, arrived: web_time::Instant) -> Result<Delivery, rennet::HorizonExceeded> {
         let mut st = self.state.lock().unwrap();
+        // The peer's state hash, off every datagram (any order, repeats):
+        // each tick once, and only ever forward.
+        if let Some(sh) = frame.meta.state_hash {
+            if st.peer_state_hash_tick.is_none_or(|t| sh.tick > t) {
+                st.peer_state_hash_tick = Some(sh.tick);
+                st.peer_state_hashes.push_back(sh);
+                while st.peer_state_hashes.len() > MAX_PEER_STATE_HASHES {
+                    st.peer_state_hashes.pop_front();
+                }
+            }
+        }
         // Per datagram, before `accept` keeps only the newest-by-seq meta.
         let has_marker = frame.entries.contains(&protocol::Element::EndOfMatch);
         st.sync
@@ -536,5 +568,80 @@ impl PvpReceiver {
                 }
             }
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// A sink that keeps every datagram.
+    struct Capture(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
+
+    #[async_trait::async_trait]
+    impl PacketSink for Capture {
+        async fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+            self.0.lock().unwrap().push(bytes.to_vec());
+            Ok(())
+        }
+    }
+
+    fn channel() -> (InMatchTx, std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>) {
+        let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let tx = InMatchTx::new(
+            Sender::new(Box::new(Capture(sent.clone()))),
+            std::time::Duration::from_secs(3600),
+            tokio_util::sync::CancellationToken::new(),
+        );
+        (tx, sent)
+    }
+
+    fn input() -> Input {
+        Input {
+            joyflags: 1,
+            touch: None,
+            tick_advantage: 0,
+            tick_deadline: None,
+            tick_started: None,
+        }
+    }
+
+    /// The desync check's hash rides every datagram until replaced, and
+    /// the receiver hands each tick over once, newest-forward, whatever
+    /// the datagrams' order and repeats.
+    #[tokio::test]
+    async fn state_hashes_cross_once_each() {
+        let (a, sent) = channel();
+        let (b, _) = channel();
+        let last = || {
+            let bytes = sent.lock().unwrap().last().cloned().unwrap();
+            protocol::Frame::decode(&mut &bytes[..]).unwrap()
+        };
+        let now = web_time::Instant::now();
+
+        a.send_input(input()).await.unwrap();
+        let before = last();
+        assert_eq!(before.meta.state_hash, None);
+        b.recv(&before, now).unwrap();
+        assert!(b.take_peer_state_hashes().is_empty());
+
+        a.set_state_hash(60, 0xabc);
+        a.send_input(input()).await.unwrap();
+        let first = last();
+        a.resend_window().await.unwrap();
+        let repeat = last();
+        assert_eq!(repeat.meta.state_hash, first.meta.state_hash, "repeated until replaced");
+        b.recv(&first, now).unwrap();
+        b.recv(&repeat, now).unwrap();
+        assert_eq!(b.take_peer_state_hashes(), vec![(60, 0xabc)]);
+
+        a.set_state_hash(120, 0xdef);
+        a.send_input(input()).await.unwrap();
+        let second = last();
+        b.recv(&second, now).unwrap();
+        // A datagram from before, arriving late, takes nothing back.
+        let _ = b.recv(&first, now);
+        assert_eq!(b.take_peer_state_hashes(), vec![(120, 0xdef)]);
+        assert!(b.take_peer_state_hashes().is_empty());
     }
 }
