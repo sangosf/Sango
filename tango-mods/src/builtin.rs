@@ -93,6 +93,71 @@ pub fn solo_battle_input() -> Package {
     Package::new(Manifest::parse(SOLO_BATTLE_INPUT).expect("built-in manifests are valid"))
 }
 
+/// Star Force 3's touch screen read in the same game frame, for single
+/// player: the touch manager update (ARM9, the same function in every
+/// version) used to take the sample it had asked the ARM7 for at the end
+/// of the previous game frame, so a tap reached the game one game frame
+/// late (two vblanks in a battle). Rewritten in place, same size, it asks
+/// for a sample and waits for it at the start of the update instead (the
+/// ARM7 answers in about 0.1 ms) and asks for nothing at the end. Taps on
+/// the Custom Screen then land as soon as the D-pad does with
+/// [`SOLO_BATTLE_INPUT`].
+///
+/// Not listed among the packages a player picks: the single-player launch
+/// applies it with [`SOLO_BATTLE_INPUT`] ([`solo_touch_input`]).
+pub const SOLO_TOUCH_INPUT: &str = r#"
+format = 1
+kind = "patch"
+name = "sf3_solo_touch_input"
+version = "1.0.0"
+title = "Faster touch input (single player)"
+description = "The game reads the touch screen in the same frame instead of using the sample it asked for a frame earlier."
+authors = ["Sango"]
+netplay = "isolated"
+games = ["CRRE_00", "CRBE_00", "CRRJ_01", "CRBJ_01"]
+
+# CRRE_00: touch manager update (ARM9 0x0201b508), 0x184 bytes
+[[changes]]
+type = "edit"
+file = "arm9"
+offset = 0x1b508
+original_sha256 = "42c0682b92de484431da58a244d1c54197fc9fdd64eecada436efcdfd0674c64"
+bytes = "f8 b5 82 b0 05 1c 28 79 00 28 00 d1 b1 e0 01 20 7a f0 76 eb 7a f0 9a e8 00 a8 7a f0 08 e9 00 28 22 d1 28 1c 25 30 00 78 00 28 11 d0 00 a8 c0 88 00 28 0d d1 50 48 01 88 02 20 80 03 08 40 c0 13 06 d1 7b f0 48 ea 01 28 02 d1 00 a8 84 88 00 e0 00 24 28 1c 24 30 00 78 00 28 06 d0 00 2c 02 d1 00 20 24 35 28 70 84 e0 ac 8a 01 2c 62 d1 00 a9 ca 88 01 20 ef 88 2e 89 10 42 01 d1 08 88 e8 80 00 a9 ca 88 02 20 10 42 01 d1 48 88 28 81 01 21 69 81 28 6a 00 28 09 d1 28 1c 0a 30 01 21 00 f0 71 f8 ef 88 2e 89 af 81 28 89 e8 81 e9 88 28 89 79 1a 0a 1c 30 1a 4a 43 01 1c 41 43 51 18 08 29 02 db 2e 48 81 42 01 db ef 80 2e 81 28 1c 26 30 00 78 00 28 05 d0 28 1c 0a 30 04 21 00 f0 52 f8 15 e0 e9 89 28 89 aa 89 08 1a e9 88 51 1a 0a 1c 4a 43 01 1c 41 43 50 18 80 28 08 db 28 1c 0a 30 04 21 00 f0 3f f8 28 1c 01 21 26 30 01 70 28 6a 40 1c 28 62 ea 69 a9 69 90 42 29 d3 00 29 03 d0 8e f0 ba ea 00 29 23 d1 28 1c 0a 30 03 21 00 f0 29 f8 1d e0 00 20 68 81 a8 8a 01 28 18 d1 28 1c 0a 30 02 21 00 f0 1e f8 00 20 28 62 e8 88 28 82 28 89 68 82 28 1c 26 30 00 78 00 28 08 d0 28 1c 0a 30 05 21 00 f0 0e f8 28 1c 00 21 26 30 01 70 ac 82 02 b0 f8 bd 00 00 a8 ff 7f 02 20 4e 00 00 00 00 00 00"
+games = ["CRRE_00"]
+
+# CRBE_00: touch manager update (ARM9 0x0201b508), 0x184 bytes
+[[changes]]
+type = "edit"
+file = "arm9"
+offset = 0x1b508
+original_sha256 = "5f9641285114f822fd878c2782548136dc8c8fa26f411de6127c433d06390642"
+bytes = "f8 b5 82 b0 05 1c 28 79 00 28 00 d1 b1 e0 01 20 7a f0 6a eb 7a f0 8e e8 00 a8 7a f0 fc e8 00 28 22 d1 28 1c 25 30 00 78 00 28 11 d0 00 a8 c0 88 00 28 0d d1 50 48 01 88 02 20 80 03 08 40 c0 13 06 d1 7b f0 3c ea 01 28 02 d1 00 a8 84 88 00 e0 00 24 28 1c 24 30 00 78 00 28 06 d0 00 2c 02 d1 00 20 24 35 28 70 84 e0 ac 8a 01 2c 62 d1 00 a9 ca 88 01 20 ef 88 2e 89 10 42 01 d1 08 88 e8 80 00 a9 ca 88 02 20 10 42 01 d1 48 88 28 81 01 21 69 81 28 6a 00 28 09 d1 28 1c 0a 30 01 21 00 f0 71 f8 ef 88 2e 89 af 81 28 89 e8 81 e9 88 28 89 79 1a 0a 1c 30 1a 4a 43 01 1c 41 43 51 18 08 29 02 db 2e 48 81 42 01 db ef 80 2e 81 28 1c 26 30 00 78 00 28 05 d0 28 1c 0a 30 04 21 00 f0 52 f8 15 e0 e9 89 28 89 aa 89 08 1a e9 88 51 1a 0a 1c 4a 43 01 1c 41 43 50 18 80 28 08 db 28 1c 0a 30 04 21 00 f0 3f f8 28 1c 01 21 26 30 01 70 28 6a 40 1c 28 62 ea 69 a9 69 90 42 29 d3 00 29 03 d0 8e f0 ae ea 00 29 23 d1 28 1c 0a 30 03 21 00 f0 29 f8 1d e0 00 20 68 81 a8 8a 01 28 18 d1 28 1c 0a 30 02 21 00 f0 1e f8 00 20 28 62 e8 88 28 82 28 89 68 82 28 1c 26 30 00 78 00 28 08 d0 28 1c 0a 30 05 21 00 f0 0e f8 28 1c 00 21 26 30 01 70 ac 82 02 b0 f8 bd 00 00 a8 ff 7f 02 20 4e 00 00 00 00 00 00"
+games = ["CRBE_00"]
+
+# CRRJ_01: touch manager update (ARM9 0x0201b4bc), 0x184 bytes
+[[changes]]
+type = "edit"
+file = "arm9"
+offset = 0x1b4bc
+original_sha256 = "6d102811d2ff31f5a8ebdf785e11d36f1de7f6c9663bcafc632ab7ed7cc8c984"
+bytes = "f8 b5 82 b0 05 1c 28 79 00 28 00 d1 b1 e0 01 20 7b f0 36 ea 7a f0 5a ef 00 a8 7a f0 c8 ef 00 28 22 d1 28 1c 25 30 00 78 00 28 11 d0 00 a8 c0 88 00 28 0d d1 50 48 01 88 02 20 80 03 08 40 c0 13 06 d1 7b f0 e2 ef 01 28 02 d1 00 a8 84 88 00 e0 00 24 28 1c 24 30 00 78 00 28 06 d0 00 2c 02 d1 00 20 24 35 28 70 84 e0 ac 8a 01 2c 62 d1 00 a9 ca 88 01 20 ef 88 2e 89 10 42 01 d1 08 88 e8 80 00 a9 ca 88 02 20 10 42 01 d1 48 88 28 81 01 21 69 81 28 6a 00 28 09 d1 28 1c 0a 30 01 21 00 f0 71 f8 ef 88 2e 89 af 81 28 89 e8 81 e9 88 28 89 79 1a 0a 1c 30 1a 4a 43 01 1c 41 43 51 18 08 29 02 db 2e 48 81 42 01 db ef 80 2e 81 28 1c 26 30 00 78 00 28 05 d0 28 1c 0a 30 04 21 00 f0 52 f8 15 e0 e9 89 28 89 aa 89 08 1a e9 88 51 1a 0a 1c 4a 43 01 1c 41 43 50 18 80 28 08 db 28 1c 0a 30 04 21 00 f0 3f f8 28 1c 01 21 26 30 01 70 28 6a 40 1c 28 62 ea 69 a9 69 90 42 29 d3 00 29 03 d0 91 f0 a0 ee 00 29 23 d1 28 1c 0a 30 03 21 00 f0 29 f8 1d e0 00 20 68 81 a8 8a 01 28 18 d1 28 1c 0a 30 02 21 00 f0 1e f8 00 20 28 62 e8 88 28 82 28 89 68 82 28 1c 26 30 00 78 00 28 08 d0 28 1c 0a 30 05 21 00 f0 0e f8 28 1c 00 21 26 30 01 70 ac 82 02 b0 f8 bd 00 00 a8 ff 7f 02 20 4e 00 00 00 00 00 00"
+games = ["CRRJ_01"]
+
+# CRBJ_01: touch manager update (ARM9 0x0201b4bc), 0x184 bytes
+[[changes]]
+type = "edit"
+file = "arm9"
+offset = 0x1b4bc
+original_sha256 = "18d845eec0d443422f058efbeeb445624de146c97015ebede82d7b375de58898"
+bytes = "f8 b5 82 b0 05 1c 28 79 00 28 00 d1 b1 e0 01 20 7b f0 2a ea 7a f0 4e ef 00 a8 7a f0 bc ef 00 28 22 d1 28 1c 25 30 00 78 00 28 11 d0 00 a8 c0 88 00 28 0d d1 50 48 01 88 02 20 80 03 08 40 c0 13 06 d1 7b f0 d6 ef 01 28 02 d1 00 a8 84 88 00 e0 00 24 28 1c 24 30 00 78 00 28 06 d0 00 2c 02 d1 00 20 24 35 28 70 84 e0 ac 8a 01 2c 62 d1 00 a9 ca 88 01 20 ef 88 2e 89 10 42 01 d1 08 88 e8 80 00 a9 ca 88 02 20 10 42 01 d1 48 88 28 81 01 21 69 81 28 6a 00 28 09 d1 28 1c 0a 30 01 21 00 f0 71 f8 ef 88 2e 89 af 81 28 89 e8 81 e9 88 28 89 79 1a 0a 1c 30 1a 4a 43 01 1c 41 43 51 18 08 29 02 db 2e 48 81 42 01 db ef 80 2e 81 28 1c 26 30 00 78 00 28 05 d0 28 1c 0a 30 04 21 00 f0 52 f8 15 e0 e9 89 28 89 aa 89 08 1a e9 88 51 1a 0a 1c 4a 43 01 1c 41 43 50 18 80 28 08 db 28 1c 0a 30 04 21 00 f0 3f f8 28 1c 01 21 26 30 01 70 28 6a 40 1c 28 62 ea 69 a9 69 90 42 29 d3 00 29 03 d0 91 f0 94 ee 00 29 23 d1 28 1c 0a 30 03 21 00 f0 29 f8 1d e0 00 20 68 81 a8 8a 01 28 18 d1 28 1c 0a 30 02 21 00 f0 1e f8 00 20 28 62 e8 88 28 82 28 89 68 82 28 1c 26 30 00 78 00 28 08 d0 28 1c 0a 30 05 21 00 f0 0e f8 28 1c 00 21 26 30 01 70 ac 82 02 b0 f8 bd 00 00 a8 ff 7f 02 20 4e 00 00 00 00 00 00"
+games = ["CRBJ_01"]
+"#;
+
+/// [`SOLO_TOUCH_INPUT`], ready to apply.
+pub fn solo_touch_input() -> Package {
+    Package::new(Manifest::parse(SOLO_TOUCH_INPUT).expect("built-in manifests are valid"))
+}
+
 /// Every built-in package.
 /// The three GX cards every version carries but never gives out
 /// (PegasusMagic GX, LeoKingdom GX, DragonSky GX), offered by the save

@@ -496,26 +496,33 @@ pub fn tags(mods: &[ModKey]) -> Vec<String> {
         .collect()
 }
 
-/// Star Force 3's single-player "Faster battle input"
-/// ([`tango_mods::builtin::SOLO_BATTLE_INPUT`]) on `rom`, the image a
+/// Star Force 3's single-player same-step input on `rom`, the image a
 /// single-player session is about to boot (Mod and Patches already
-/// applied). Any other game, or an image whose feed isn't the original
-/// one any more (the standalone package already did it, or another
-/// package changed it), boots as it is.
-pub fn solo_battle_input(game: GameRef, rom: Vec<u8>) -> Vec<u8> {
-    static PACKAGE: std::sync::OnceLock<Package> = std::sync::OnceLock::new();
-    let package = PACKAGE.get_or_init(tango_mods::builtin::solo_battle_input);
+/// applied): the battle pad ([`tango_mods::builtin::SOLO_BATTLE_INPUT`])
+/// and the touch screen ([`tango_mods::builtin::SOLO_TOUCH_INPUT`]), each
+/// on its own. Any other game, or an image whose code there isn't the
+/// original any more (a standalone package already did it, or another
+/// package changed it), keeps that part as it is.
+pub fn solo_input(game: GameRef, rom: Vec<u8>) -> Vec<u8> {
+    static PACKAGES: std::sync::OnceLock<[Package; 2]> = std::sync::OnceLock::new();
+    let packages = PACKAGES.get_or_init(|| {
+        [
+            tango_mods::builtin::solo_battle_input(),
+            tango_mods::builtin::solo_touch_input(),
+        ]
+    });
     let target = target(game);
-    if !package.manifest.games.contains(&target) {
-        return rom;
-    }
-    match tango_mods::build(rom.clone(), target, &[package], &|_| None) {
-        Ok(built) => built.rom,
-        Err(e) => {
-            log::info!("single-player faster battle input not applied: {e}");
-            rom
+    let mut rom = rom;
+    for package in packages {
+        if !package.manifest.games.contains(&target) {
+            continue;
+        }
+        match tango_mods::build(rom.clone(), target.clone(), &[package], &|_| None) {
+            Ok(built) => rom = built.rom,
+            Err(e) => log::info!("single-player {} not applied: {e}", package.manifest.title),
         }
     }
+    rom
 }
 
 /// Apply `mods` to `clean`, the clean image of `game`. Other games'

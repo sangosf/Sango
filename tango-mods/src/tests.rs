@@ -691,3 +691,50 @@ when = { byte = 0, mask = 3, in = [2] }")).unwrap();
     let names: Vec<_> = merged.card_types.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["Example Type", "Plain"]);
 }
+
+/// Single player's touch read on the four real carts, when
+/// `SANGO_TEST_ROMS` names a folder holding them: the edit lands on each,
+/// only the ARM9 binary changes, and applying it a second time is refused.
+#[test]
+fn solo_touch_input_on_the_real_carts() {
+    let Ok(dir) = std::env::var("SANGO_TEST_ROMS") else {
+        eprintln!("SANGO_TEST_ROMS not set, skipping");
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir);
+    let package = builtin::solo_touch_input();
+    let arm9: Region = "arm9".parse().unwrap();
+    for (name, game, offset) in [
+        ("rj_us.nds", "CRRE_00", 0x1b508usize),
+        ("ba_us.nds", "CRBE_00", 0x1b508),
+        ("rj_jp.nds", "CRRJ_01", 0x1b4bc),
+        ("ba_jp.nds", "CRBJ_01", 0x1b4bc),
+    ] {
+        let clean = std::fs::read(dir.join(name)).unwrap();
+        let before = Cart::parse(clean.clone()).unwrap();
+        let built = build(clean, target(game), &[&package], &no_roms).unwrap();
+        let after = Cart::parse(built.rom.clone()).unwrap();
+        let Change::Edit { bytes, .. } = package
+            .manifest
+            .changes
+            .iter()
+            .find(|c| c.applies_to(target(game)))
+            .unwrap()
+        else {
+            panic!("an edit")
+        };
+        let want = crate::manifest::parse_hex(bytes).unwrap();
+        assert_eq!(want.len(), 0x184, "{name}");
+        assert_eq!(&after.get(&arm9).unwrap()[offset..offset + want.len()], &want[..], "{name}");
+        for region in before.regions().filter(|r| *r != arm9) {
+            assert_eq!(before.get(&region), after.get(&region), "{name}: {region} changed");
+        }
+        assert!(
+            matches!(
+                build(built.rom, target(game), &[&package], &no_roms),
+                Err(Error::OriginalMismatch { .. })
+            ),
+            "{name}: applied twice"
+        );
+    }
+}
