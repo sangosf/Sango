@@ -566,6 +566,13 @@ impl Match {
         self.with_link(|link| link.side(player).frame_scaled_into(out))
     }
 
+    /// See [`Side::set_display_share`](crate::Side::set_display_share),
+    /// for the local console.
+    pub fn set_display_share(&mut self, share: Option<std::sync::Arc<crate::DisplayShare>>) {
+        let player = self.local_player;
+        self.with_link(|link| link.side(player).set_display_share(share))
+    }
+
     /// See [`Side::frame_scaled_shared`](crate::Side::frame_scaled_shared).
     pub fn frame_scaled_shared(&mut self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
         let player = self.local_player;

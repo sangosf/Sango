@@ -339,6 +339,11 @@ impl Playback {
         ok
     }
 
+    /// `seat`'s [`Side::set_display_share`](crate::Side::set_display_share).
+    pub fn set_display_share(&mut self, seat: usize, share: Option<std::sync::Arc<crate::DisplayShare>>) {
+        self.link.side(seat).set_display_share(share);
+    }
+
     /// Draw `seat`'s picture or not ([`Side::set_render`](crate::Side::set_render)):
     /// presentation only, the console runs the same either way; a display
     /// renderer is kept, idle, while off.
@@ -800,6 +805,11 @@ impl Replay {
             }
         }
         true
+    }
+
+    /// See [`Playback::set_display_share`].
+    pub fn set_display_share(&self, seat: usize, share: Option<std::sync::Arc<crate::DisplayShare>>) {
+        self.playback.lock().unwrap().set_display_share(seat, share)
     }
 
     /// See [`Playback::set_display_renderer`].

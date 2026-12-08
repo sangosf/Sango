@@ -8,3 +8,5 @@
 pub mod ds_layout;
 pub mod effects;
 pub mod framebuffer;
+#[cfg(windows)]
+pub mod gpu_share;

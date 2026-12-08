@@ -35,6 +35,7 @@ pub mod engine;
 pub mod governor;
 
 /// Counters an engine's backend keeps for a host's diagnostics log.
+pub mod display_share;
 pub mod diag {
     /// Snapshots a backend had to take again (a buffer too small, say),
     /// since the process started. Each is a whole extra snapshot on the
@@ -61,6 +62,7 @@ pub mod telemetry;
 pub mod throttler;
 
 pub use audio::{AudioIn, AudioOut};
+pub use display_share::DisplayShare;
 pub use engine::{Advance, Arrivals, Match, TickInput, Work};
 pub use input::HostInput;
 pub use link::{

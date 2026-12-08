@@ -136,6 +136,8 @@ pub struct Link {
     /// The game's edits to the frames a viewer is shown
     /// ([`set_display_filter`](Link::set_display_filter)).
     display_filter: Option<std::sync::Arc<dyn DisplayFilter>>,
+    /// Each console's shared display images, while the host gives some.
+    shares: [Option<std::sync::Arc<tango_match::DisplayShare>>; 2],
 }
 
 /// A game's edits to a live match viewer's frames, hiding what a player
@@ -254,6 +256,7 @@ impl Link {
             pre_tick: None,
             spectator: None,
             display_filter: None,
+            shares: [None, None],
             ram_log: RamLog::open(),
         })
     }
@@ -489,7 +492,12 @@ impl tango_match::Link for Link {
     }
 
     fn side(&mut self, player: usize) -> Box<dyn tango_match::Side + '_> {
-        Box::new(DsSide(self.inner.side(player), self.screens, self.display_filter.clone().map(|f| (f, player))))
+        Box::new(DsSide(
+            self.inner.side(player),
+            self.screens,
+            self.display_filter.clone().map(|f| (f, player)),
+            &mut self.shares[player],
+        ))
     }
 }
 
@@ -502,9 +510,43 @@ pub(crate) struct DsSide<'a>(
     pub(crate) Screens,
     /// A viewer's frame edits, and which console this is.
     pub(crate) Option<(std::sync::Arc<dyn DisplayFilter>, usize)>,
+    /// The console's shared display images (see
+    /// [`Side::set_display_share`](tango_match::Side::set_display_share)).
+    pub(crate) &'a mut Option<std::sync::Arc<tango_match::DisplayShare>>,
 );
 
 impl DsSide<'_> {
+    /// Tell the shared images' window what the last frames did, and name
+    /// the image the next one goes into. A frame is drawn once per tick
+    /// at most, after which this runs (the host takes its frame).
+    fn settle_share(&mut self) {
+        let Some(share) = self.3.clone() else {
+            return;
+        };
+        let console = self.0.console();
+        match console.display_share_state() {
+            // Not given yet, or the display renderer that had them went
+            // (it was off a while): give them again. No display renderer
+            // takes none, and frames are just read back meanwhile.
+            None => {
+                if !console.set_display_share(Some((&share.handles, share.mem_size, share.width, share.height, share.srgb))) {
+                    return;
+                }
+            }
+            Some(false) => {
+                share.fail();
+                return;
+            }
+            Some(true) => {}
+        }
+        match console.take_display_share_written() {
+            (Some(image), _) => share.publish(image),
+            (None, true) => share.clear_latest(),
+            _ => {}
+        }
+        console.set_display_share_target(share.pick());
+    }
+
     /// A viewer's edits on a frame of both screens (`scale` per pixel).
     fn filtered(&self, mut frame: Vec<u8>, scale: usize) -> Vec<u8> {
         if let (Some((filter, seat)), true) = (&self.2, self.1 == Screens::BOTH) {
@@ -535,6 +577,34 @@ impl tango_match::Side for DsSide<'_> {
 
     fn set_display_paced(&mut self, paced: bool) {
         self.0.console().set_display_paced(paced);
+    }
+
+    /// Shared images only for a picture shown as drawn: both screens, no
+    /// viewer's edits (those are made on the CPU, on a read-back frame).
+    fn set_display_share(&mut self, share: Option<std::sync::Arc<tango_match::DisplayShare>>) {
+        let share = share.filter(|_| self.1 == Screens::BOTH && self.2.is_none());
+        let same = match (&*self.3, &share) {
+            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let console = self.0.console();
+        match &share {
+            // Without a display renderer to take them yet, they are given
+            // again at a frame (settle_share).
+            Some(s) => {
+                if console.set_display_share(Some((&s.handles, s.mem_size, s.width, s.height, s.srgb))) {
+                    console.set_display_share_target(s.pick());
+                }
+            }
+            None => {
+                console.set_display_share(None);
+            }
+        }
+        *self.3 = share;
     }
 
     /// melonDS's OpenGL renderer as the console's display-only second
@@ -590,6 +660,7 @@ impl tango_match::Side for DsSide<'_> {
     }
 
     fn frame_scaled_shared(&mut self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
+        self.settle_share();
         if self.1 == Screens::BOTH {
             if let Some((w, _, pixels)) = self.0.console().display_frame_shared() {
                 let scale = w / 512;

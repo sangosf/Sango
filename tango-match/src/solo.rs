@@ -105,6 +105,11 @@ impl Solo {
         self.inner.lock().unwrap().console.side().frame_scaled_into(out)
     }
 
+    /// See [`Side::set_display_share`](crate::Side::set_display_share).
+    pub fn set_display_share(&self, share: Option<std::sync::Arc<crate::DisplayShare>>) {
+        self.inner.lock().unwrap().console.side().set_display_share(share)
+    }
+
     /// See [`Side::frame_scaled_shared`](crate::Side::frame_scaled_shared).
     pub fn frame_scaled_shared(&self, spare: &mut Vec<u8>) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {
         self.inner.lock().unwrap().console.side().frame_scaled_shared(spare)

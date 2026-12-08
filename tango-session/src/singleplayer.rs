@@ -200,6 +200,10 @@ impl crate::Session for SinglePlayerSession {
         self.screen.read_scaled()
     }
 
+    fn shareable_screen(&self) -> Option<std::sync::Arc<crate::Framebuffer>> {
+        Some(self.screen.clone())
+    }
+
     fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
         let mut applied = self.display_applied.lock().unwrap();
         if *applied != Some(renderer.to_bits()) {
@@ -367,6 +371,7 @@ impl Driver {
         let emulated = std::time::Instant::now();
         let mut spare = self.spare.lock().unwrap();
         let mut shown = 0;
+        self.console.set_display_share(self.screen.share());
         if let Some((scale, frame)) = self.console.frame_scaled_shared(&mut spare) {
             shown = scale;
             self.screen.put_shared(scale, frame, &mut spare);

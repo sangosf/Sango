@@ -166,6 +166,9 @@ objc2 = "0.5"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-core = "0.61"
+# Vulkan images shared with the OpenGL display renderer (gpu_share.rs):
+# the version wgpu-hal uses, so its raw handles fit.
+ash = "0.38"
 # WM_SETICON with the exe's embedded multi-size icon (platform/win_icon.rs).
 # Win32_System_Registry: the sango:// link handler (spectate_link.rs).
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging"] }

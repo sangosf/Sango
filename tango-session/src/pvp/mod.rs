@@ -631,6 +631,10 @@ impl crate::Session for PvpSession {
         self.screen.read_scaled()
     }
 
+    fn shareable_screen(&self) -> Option<std::sync::Arc<crate::Framebuffer>> {
+        Some(self.screen.clone())
+    }
+
     fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
         self.display_renderer.store(renderer.to_bits(), Ordering::Relaxed);
     }

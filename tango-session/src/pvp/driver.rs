@@ -919,6 +919,7 @@ impl PvpDriver {
                 }
             }
         }
+        self.match_.set_display_share(self.ctx.screen.share());
         if let Some((scale, frame)) = self.match_.frame_scaled_shared(&mut self.spare) {
             self.ctx.screen.put_shared(scale, frame, &mut self.spare);
             self.ctx.screen.push_main_engine(self.match_.main_engine_upper());

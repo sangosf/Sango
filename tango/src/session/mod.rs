@@ -204,6 +204,8 @@ pub struct State {
     /// framebuffer pipeline can skip re-uploading when the same frame
     /// is presented twice (a UI redraw with no new emu frame).
     pub frame_revision: u64,
+    /// The newest frame number of the main screen's shared images seen.
+    pub shared_frame_seen: Option<u64>,
     /// When the game screen's last new frames arrived, for the Show FPS
     /// chip.
     pub fps: FpsMeter,
@@ -295,6 +297,7 @@ impl Default for State {
             frame_delay_control: anim::Overlay::new(false),
             current_frame: None,
             frame_revision: 0,
+            shared_frame_seen: None,
             fps: FpsMeter::default(),
             pip_frame: None,
             pip_revision: 0,
@@ -747,10 +750,14 @@ impl State {
                         // The same buffer as the frame up is the same frame
                         // (a wake with no new frame): it keeps its revision,
                         // so the GPU isn't sent it again.
+                        // A frame drawn into a shared image is new too.
+                        let shared_frame = session.shareable_screen().and_then(|s| s.share()).and_then(|s| s.peek());
                         let same = self
                             .current_frame
                             .as_ref()
-                            .is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels));
+                            .is_some_and(|f| std::sync::Arc::ptr_eq(&f.pixels, &pixels))
+                            && shared_frame == self.shared_frame_seen;
+                        self.shared_frame_seen = shared_frame;
                         if !same {
                             self.frame_revision = self.frame_revision.wrapping_add(1);
                             self.fps.mark();
@@ -760,6 +767,8 @@ impl State {
                             width: width * scale,
                             height: height * scale,
                             revision: self.frame_revision,
+                            // Set by the view when the renderer may share.
+                            share_screen: None,
                             // Neutral placeholder — the view picks the live
                             // effect from config at draw time (see
                             // `framebuffer_view`), so the producer doesn't need
@@ -785,6 +794,7 @@ impl State {
                                 // The PiP draws at a small fixed size; no
                                 // upscale filter, just the plain surface.
                                 effect: &crate::platform::video::effects::PASSTHROUGH,
+                                share_screen: None,
                             }
                         });
                         tango_session::diag::note_host(0, reading.elapsed().as_micros() as u64);

@@ -312,6 +312,11 @@ pub(super) fn framebuffer_view<'a>(
             // into a smaller window.
             renderer.output_scale = shown_scale(state).unwrap_or(0);
             active.set_display_renderer(renderer);
+            // An OpenGL display renderer's frames can come straight from
+            // the GPU, in images shared with the window.
+            if renderer.kind != tango_match::DisplayRendererKind::Native {
+                base_frame.share_screen = active.shareable_screen();
+            }
         }
     }
     // A display renderer's frame is already high resolution: the pixel

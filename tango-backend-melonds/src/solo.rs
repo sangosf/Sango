@@ -11,6 +11,8 @@ pub struct SoloConsole {
     /// than assumed so the composition reads off the same selection a
     /// linked pair's does.
     screens: Screens,
+    /// The console's shared display images, while the host gives some.
+    share: Option<std::sync::Arc<tango_match::DisplayShare>>,
 }
 
 impl SoloConsole {
@@ -25,6 +27,7 @@ impl SoloConsole {
         Ok(SoloConsole {
             inner: melonds_rollback::Solo::new_with_firmware_color(rom, save, rtc_parts(rtc), firmware_color)?,
             screens: Screens::BOTH,
+            share: None,
         })
     }
 }
@@ -36,6 +39,6 @@ impl tango_match::Console for SoloConsole {
     }
 
     fn side(&mut self) -> Box<dyn tango_match::Side + '_> {
-        Box::new(DsSide(self.inner.side(), self.screens, None))
+        Box::new(DsSide(self.inner.side(), self.screens, None, &mut self.share))
     }
 }

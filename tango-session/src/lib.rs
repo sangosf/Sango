@@ -324,7 +324,17 @@ pub struct Framebuffer(
     std::sync::atomic::AtomicU8,
     /// The frame's size at native resolution.
     usize,
+    /// Images the host's window made for the console to draw its frames
+    /// into on the GPU ([`tango_match::DisplayShare`]), while it offers
+    /// some.
+    std::sync::Mutex<Option<std::sync::Arc<tango_match::DisplayShare>>>,
 );
+
+impl std::fmt::Debug for Framebuffer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Framebuffer").field("native_len", &self.2).finish_non_exhaustive()
+    }
+}
 
 /// What a [`Framebuffer`] holds: the frame up, shared with the host by
 /// reference (a display renderer's frame is megabytes), and the frames
@@ -351,6 +361,7 @@ impl Framebuffer {
             }),
             std::sync::atomic::AtomicU8::new(0),
             layout.buffer_len(),
+            std::sync::Mutex::new(None),
         ))
     }
 
@@ -423,6 +434,18 @@ impl Framebuffer {
             vbuf.retired.remove(0);
         }
         diag::FRAME_WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Host side: offer images for the console to draw its frames into
+    /// on the GPU, or stop (`None`). The console takes them up at its
+    /// next frame; until a frame lands in one, frames come as before.
+    pub fn set_share(&self, share: Option<std::sync::Arc<tango_match::DisplayShare>>) {
+        *self.3.lock().unwrap() = share;
+    }
+
+    /// The images on offer (see [`set_share`](Self::set_share)).
+    pub fn share(&self) -> Option<std::sync::Arc<tango_match::DisplayShare>> {
+        self.3.lock().unwrap().clone()
     }
 
     /// Host side: a copy of the frame currently up — what
@@ -620,6 +643,13 @@ pub trait Session: std::any::Any {
     /// its scale (`1` at native).
     fn frame_scaled(&self) -> (u32, std::sync::Arc<Vec<u8>>) {
         (1, std::sync::Arc::new(self.frame()))
+    }
+
+    /// The main screen's surface, where the session's console can take
+    /// shared images ([`Framebuffer::set_share`]) to draw its frames
+    /// into on the GPU. `None` where frames only come the usual way.
+    fn shareable_screen(&self) -> Option<std::sync::Arc<Framebuffer>> {
+        None
     }
 
     /// Draw the presented console with this display renderer: the host's

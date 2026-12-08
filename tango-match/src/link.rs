@@ -208,6 +208,14 @@ pub trait Side {
         renderer.kind == DisplayRendererKind::Native
     }
 
+    /// Draw the display renderer's frames into `share`'s images on the
+    /// GPU ([`DisplayShare`](crate::DisplayShare)), or read them back
+    /// again (`None`). Frames the images can't take still come back the
+    /// usual way. The default has no display renderer to share.
+    fn set_display_share(&mut self, share: Option<std::sync::Arc<crate::DisplayShare>>) {
+        let _ = share;
+    }
+
     /// [`frame`](Self::frame) at the display renderer's resolution:
     /// `(scale, pixels)`, the same layout `scale` times larger each way.
     fn frame_scaled(&mut self) -> Option<(u32, Vec<u8>)> {

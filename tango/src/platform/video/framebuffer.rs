@@ -285,6 +285,10 @@ pub struct Frame {
     pub height: u32,
     pub revision: u64,
     pub effect: &'static Effect,
+    /// The session's main screen, when its frames may come in images
+    /// shared with an OpenGL display renderer (see `gpu_share`): the
+    /// newest such frame is shown instead of `pixels`.
+    pub share_screen: Option<Arc<tango_session::Framebuffer>>,
 }
 
 impl Frame {
@@ -300,6 +304,7 @@ impl Frame {
             height: 1,
             revision: u64::MAX,
             effect: &crate::platform::video::effects::PASSTHROUGH,
+            share_screen: None,
         }
     }
 }
@@ -532,6 +537,19 @@ pub struct Pipeline {
     ds: Option<DsGpu>,
     /// The last `prepare` laid out a DS frame (so `draw` places it).
     ds_active: bool,
+    /// Shared images an OpenGL display renderer draws into, with the
+    /// session screen they were offered on and the generation of the first.
+    #[cfg(windows)]
+    shared: Option<(crate::platform::video::gpu_share::SharedImages, Arc<tango_session::Framebuffer>, u64)>,
+    /// Shared images can't be had (not Vulkan, or the driver said no),
+    /// for this session screen.
+    #[cfg(windows)]
+    share_off: Option<Arc<tango_session::Framebuffer>>,
+    /// The uploaded frame's texture, put aside while a shared image is
+    /// shown in its place.
+    cpu_stash: Option<FrameTexture>,
+    /// The shared frame shown last.
+    shown_share: Option<u64>,
 }
 
 /// GPU state for a DS frame laid out per screen: the filtered composite,
@@ -590,6 +608,12 @@ impl shader::Pipeline for Pipeline {
             texture: None,
             ds: None,
             ds_active: false,
+            #[cfg(windows)]
+            shared: None,
+            #[cfg(windows)]
+            share_off: None,
+            cpu_stash: None,
+            shown_share: None,
         }
     }
 }
@@ -600,6 +624,15 @@ impl Pipeline {
     /// session or screen arrangement resizes it — and uploads only when
     /// the resident revision differs from the frame's.
     fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
+        #[cfg(windows)]
+        if self.show_shared(device, queue, frame) {
+            return;
+        }
+        // Back to uploaded frames: the uploaded texture comes back (a
+        // shared image is never written here).
+        if self.shown_share.take().is_some() {
+            self.texture = self.cpu_stash.take();
+        }
         let needs_new = match &self.texture {
             Some(t) => t.width != frame.width || t.height != frame.height,
             None => true,
@@ -673,6 +706,83 @@ impl Pipeline {
             },
         );
         tex.revision = Some(frame.revision);
+    }
+
+    /// Show the newest frame an OpenGL display renderer drew into a shared
+    /// image, offering the images first if need be. `false`: show the
+    /// uploaded frame (none offered, none drawn yet, or not to be had).
+    #[cfg(windows)]
+    fn show_shared(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> bool {
+        use crate::platform::video::gpu_share::SharedImages;
+        let Some(screen) = &frame.share_screen else {
+            if let Some((_, old, _)) = self.shared.take() {
+                old.set_share(None);
+            }
+            return false;
+        };
+        if self.share_off.as_ref().is_some_and(|s| Arc::ptr_eq(s, screen)) {
+            return false;
+        }
+        // Images of the frame's size, offered on this screen. A frame
+        // that doesn't fit them comes uploaded (the console reads back
+        // what doesn't fit), and new images are made at its size.
+        let fits = self.shared.as_ref().is_some_and(|(images, on, _)| {
+            Arc::ptr_eq(on, screen) && images.share.width == frame.width && images.share.height == frame.height
+        });
+        if !fits {
+            if let Some((_, old, _)) = self.shared.take() {
+                old.set_share(None);
+            }
+            let format = if self.target_format.is_srgb() {
+                wgpu::TextureFormat::Rgba8UnormSrgb
+            } else {
+                wgpu::TextureFormat::Rgba8Unorm
+            };
+            match SharedImages::new(device, queue, frame.width, frame.height, format) {
+                Some(images) => {
+                    screen.set_share(Some(images.share.clone()));
+                    let base = self.texture_generation.wrapping_add(1);
+                    self.texture_generation = self.texture_generation.wrapping_add(images.textures.len() as u64);
+                    log::info!("display share: {} images of {}x{}", images.textures.len(), frame.width, frame.height);
+                    self.shared = Some((images, screen.clone(), base));
+                }
+                None => {
+                    log::info!("display share: not available; frames are copied");
+                    self.share_off = Some(screen.clone());
+                    return false;
+                }
+            }
+        }
+        let (images, on, base) = self.shared.as_ref().expect("made above");
+        if images.share.failed() {
+            log::warn!("display share: the OpenGL driver could not use the images; frames are copied");
+            on.set_share(None);
+            self.share_off = Some(on.clone());
+            self.shared = None;
+            return false;
+        }
+        let Some((slot, number)) = images.share.show() else {
+            return false;
+        };
+        if self.shown_share != Some(number) {
+            tango_session::diag::note_drawn();
+        }
+        let shown = FrameTexture {
+            texture: images.textures[slot].clone(),
+            view: images.views[slot].clone(),
+            generation: base.wrapping_add(slot as u64),
+            width: images.share.width,
+            height: images.share.height,
+            revision: Some(frame.revision),
+        };
+        // The uploaded texture waits aside, in case frames come uploaded
+        // again.
+        let old = self.texture.replace(shown);
+        if self.shown_share.is_none() {
+            self.cpu_stash = old;
+        }
+        self.shown_share = Some(number);
+        true
     }
 
     /// Compile `effect`'s pipeline if it hasn't been built yet. Called from
@@ -1023,6 +1133,7 @@ mod tests {
             height: 192,
             revision: 1,
             effect,
+            share_screen: None,
         };
         let published = Arc::new(Mutex::new(None));
         let primitive = Primitive {
