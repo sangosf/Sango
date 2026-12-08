@@ -271,8 +271,16 @@ pub struct StartMatch {}
 /// with nothing to match them against, and trips the input-queue stall
 /// watchdog into a spurious mid-match reconnect while the other side is
 /// still walking menus.
+///
+/// `at_us` is the sender's link clock (µs since its in-match channel came
+/// up, the clock its datagrams' `tx_us` stamps count) when its pair
+/// primed. With the clock offset the stamps measure, each side turns the
+/// two prime times into one agreed start instant. A re-announce after a
+/// reconnect carries the same value.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
-pub struct Primed {}
+pub struct Primed {
+    pub at_us: u64,
+}
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub struct Goodbye {}

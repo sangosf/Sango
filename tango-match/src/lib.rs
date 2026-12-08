@@ -32,6 +32,7 @@
 pub mod analysis;
 pub mod audio;
 pub mod engine;
+pub mod governor;
 
 /// Counters an engine's backend keeps for a host's diagnostics log.
 pub mod diag {
@@ -67,6 +68,7 @@ pub use solo::{Console, Solo, SoloConfig};
 /// The clock-sync governor: feed it `skew()` + `speculation_balance()`
 /// each frame and shave the returned fps off the tick rate. Shared by
 /// every engine, so it lives here rather than in a backend.
+pub use governor::PhaseGovernor;
 pub use throttler::Throttler;
 
 /// Why a match failed to start or advance.

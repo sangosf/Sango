@@ -10,7 +10,8 @@
 //! packing-agnostic [`rennet`] crate. rennet owns the run framing too — it
 //! concatenates the elements and decodes them back until the datagram runs out,
 //! so each [`Element`] only has to self-delimit and the [`Meta`] likewise. This
-//! module supplies both (tango's meta is the time-sync `tick_advantage`).
+//! module supplies both (tango's meta is the time-sync `tick_advantage` plus the
+//! clock-sync stamps, see [`Meta`]).
 //!
 //! The element run is the last thing in the datagram, so it needs no length
 //! prefix — rennet reads elements until the bytes run out. Elements are
@@ -102,26 +103,133 @@ impl rennet::Protocol for InMatch {
 
 /// The per-frame meta tango rides on every in-match datagram. It's a struct
 /// rather than a bare `i16` so more synced-once-per-frame fields can join
-/// `tick_advantage` later without touching the wire plumbing — add a field here
+/// `tick_advantage` without touching the wire plumbing — add a field here
 /// and extend its [`Codec`](rennet::Codec) impl.
+///
+/// Wire form: `tick_advantage` (svarint), a flags byte, then the optional
+/// parts in flag order — [`META_TX`]: `tx_us` (u32 LE); [`META_ECHO`]:
+/// `echo.tx_us` (u32 LE) and `echo.hold_us` (uvarint); [`META_LEAD`]:
+/// `lead.lead_us` (svarint) and `lead.seq_back` (uvarint). Unknown flag
+/// bits are an error: the parts they would announce have no length.
+///
+/// rennet keeps the latest pushed meta and repeats it on every resend, so
+/// the clock fields are built fresh for each datagram by the sender and
+/// read off each datagram by the receiver (rennet's `accept` only keeps the
+/// newest-by-seq meta).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Meta {
     /// The newest local input's time-sync lead, fed to the throttler on the far
     /// side.
     pub tick_advantage: i16,
+    /// The sender's link clock when it sent this datagram: µs since its
+    /// in-match channel came up, wrapping.
+    pub tx_us: Option<u32>,
+    /// The newest `tx_us` the sender has received, and how long it held it.
+    pub echo: Option<Echo>,
+    /// The sender's newest tick-lead sample.
+    pub lead: Option<Lead>,
+}
+
+/// An NTP-style echo: the peer's `tx_us`, returned with the time it was held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Echo {
+    /// The `tx_us` of the newest datagram the sender received.
+    pub tx_us: u32,
+    /// µs between that datagram's arrival and this one's send.
+    pub hold_us: u32,
+}
+
+/// One tick-lead sample: for seq `j`, when the peer's seq `j` arrived at the
+/// sender minus the sender's own reference instant for tick `j` (its pacer
+/// deadline plus its typical lateness), both on the sender's clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lead {
+    pub lead_us: i32,
+    /// `j` counted back from this frame's newest seq (`base + len - 1`).
+    pub seq_back: u32,
+}
+
+/// [`Meta`] flag: `tx_us` follows.
+pub const META_TX: u8 = 0x01;
+/// [`Meta`] flag: a [`Lead`] follows.
+pub const META_LEAD: u8 = 0x02;
+/// [`Meta`] flag: an [`Echo`] follows.
+pub const META_ECHO: u8 = 0x04;
+
+fn write_u32<W: io::Write>(w: &mut W, v: u32) -> io::Result<()> {
+    w.write_all(&v.to_le_bytes())
+}
+
+fn read_u32<R: io::Read>(r: &mut R) -> io::Result<u32> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b)?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn read_u32_varint<R: io::Read>(r: &mut R, what: &str) -> io::Result<u32> {
+    u32::try_from(rennet::read_uvarint(r)?).map_err(|_| invalid(format!("{what} out of range")))
 }
 
 impl rennet::Codec for Meta {
-    /// The meta is a single svarint of `tick_advantage`.
     fn encode<W: io::Write>(&self, w: &mut W) -> io::Result<()> {
-        rennet::write_svarint(w, self.tick_advantage as i64)
+        rennet::write_svarint(w, self.tick_advantage as i64)?;
+        let mut flags = 0u8;
+        if self.tx_us.is_some() {
+            flags |= META_TX;
+        }
+        if self.lead.is_some() {
+            flags |= META_LEAD;
+        }
+        if self.echo.is_some() {
+            flags |= META_ECHO;
+        }
+        w.write_all(&[flags])?;
+        if let Some(tx) = self.tx_us {
+            write_u32(w, tx)?;
+        }
+        if let Some(echo) = self.echo {
+            write_u32(w, echo.tx_us)?;
+            rennet::write_uvarint(w, echo.hold_us as u64)?;
+        }
+        if let Some(lead) = self.lead {
+            rennet::write_svarint(w, lead.lead_us as i64)?;
+            rennet::write_uvarint(w, lead.seq_back as u64)?;
+        }
+        Ok(())
     }
 
     fn decode<R: io::Read>(r: &mut R) -> io::Result<Option<Self>> {
         // The meta is required: a short read errors (never a clean `None`).
         let tick_advantage =
             i16::try_from(rennet::read_svarint(r)?).map_err(|_| invalid("tick_advantage out of range".to_string()))?;
-        Ok(Some(Meta { tick_advantage }))
+        let mut flags = [0u8; 1];
+        r.read_exact(&mut flags)?;
+        let flags = flags[0];
+        if flags & !(META_TX | META_LEAD | META_ECHO) != 0 {
+            return Err(invalid(format!("unknown meta flags: {flags:#04x}")));
+        }
+        let tx_us = if flags & META_TX != 0 { Some(read_u32(r)?) } else { None };
+        let echo = if flags & META_ECHO != 0 {
+            let tx_us = read_u32(r)?;
+            let hold_us = read_u32_varint(r, "echo hold")?;
+            Some(Echo { tx_us, hold_us })
+        } else {
+            None
+        };
+        let lead = if flags & META_LEAD != 0 {
+            let lead_us =
+                i32::try_from(rennet::read_svarint(r)?).map_err(|_| invalid("lead out of range".to_string()))?;
+            let seq_back = read_u32_varint(r, "lead seq")?;
+            Some(Lead { lead_us, seq_back })
+        } else {
+            None
+        };
+        Ok(Some(Meta {
+            tick_advantage,
+            tx_us,
+            echo,
+            lead,
+        }))
     }
 }
 
@@ -225,12 +333,15 @@ mod tests {
 
     #[test]
     fn tango_entries_exact_bytes() {
-        // base=12345, ack=12345 (delta 0), meta tick_advantage=+2, [Right(0x010),
-        // A(0x001)]. Untouched inputs are two bytes (tag-and-high, low) — the
-        // exact bytes the 10-bit era produced, so a touchless stream's wire form
-        // is byte-for-byte unchanged.
-        let f = data_frame(12345, 12345, Meta { tick_advantage: 2 }, vec![keys(0x010), keys(0x001)]);
-        assert_eq!(f.to_vec(), vec![0xB9, 0x60, 0x00, 0x04, 0x00, 0x10, 0x00, 0x01]);
+        // base=12345, ack=12345 (delta 0), meta tick_advantage=+2 and no
+        // flags, [Right(0x010), A(0x001)]. Untouched inputs are two bytes
+        // (tag-and-high, low).
+        let meta = Meta {
+            tick_advantage: 2,
+            ..Meta::default()
+        };
+        let f = data_frame(12345, 12345, meta, vec![keys(0x010), keys(0x001)]);
+        assert_eq!(f.to_vec(), vec![0xB9, 0x60, 0x00, 0x04, 0x00, 0x00, 0x10, 0x00, 0x01]);
     }
 
     #[test]
@@ -246,7 +357,7 @@ mod tests {
                 touch: Some((128, 96)),
             }],
         );
-        assert_eq!(f.to_vec(), vec![0x09, 0x00, 0x00, 0x4f, 0x01, 128, 96]);
+        assert_eq!(f.to_vec(), vec![0x09, 0x00, 0x00, 0x00, 0x4f, 0x01, 128, 96]);
     }
 
     #[test]
@@ -254,7 +365,10 @@ mod tests {
         let f = data_frame(
             7,
             6,
-            Meta { tick_advantage: -3 },
+            Meta {
+                tick_advantage: -3,
+                ..Meta::default()
+            },
             vec![
                 // Every input bit set, mic included: the tag byte carries
                 // the top of the word, so a full one has to survive it.
@@ -276,17 +390,18 @@ mod tests {
 
     #[test]
     fn truncated_touch_errors() {
-        // base=1, ack=1, meta=0, then a touch-flagged input whose coordinate
-        // bytes are missing.
-        let bytes = vec![0x01, 0x00, 0x00, 0x43, 0x01];
+        // base=1, ack=1, meta=0 (no flags), then a touch-flagged input whose
+        // coordinate bytes are missing.
+        let bytes = vec![0x01, 0x00, 0x00, 0x00, 0x43, 0x01];
         assert!(Frame::decode(&mut &bytes[..]).is_err());
     }
 
     #[test]
     fn empty_run_is_an_ack_only_frame() {
-        // No entries: base=9, ack=9 (delta 0), meta tick_advantage=0, no run.
+        // No entries: base=9, ack=9 (delta 0), meta tick_advantage=0 and no
+        // flags, no run.
         let f = data_frame(9, 9, Meta::default(), vec![]);
-        assert_eq!(f.to_vec(), vec![0x09, 0x00, 0x00]);
+        assert_eq!(f.to_vec(), vec![0x09, 0x00, 0x00, 0x00]);
         let back = Frame::decode(&mut &f.to_vec()[..]).unwrap();
         assert_eq!(back, f);
         assert!(back.entries.is_empty());
@@ -294,16 +409,90 @@ mod tests {
 
     #[test]
     fn unknown_marker_kind_errors() {
-        // base=1, ack=1, meta=0, then a marker byte (top bit set) with an
-        // undefined kind (2).
-        let bytes = vec![0x01, 0x00, 0x00, 0x82];
+        // base=1, ack=1, meta=0 (no flags), then a marker byte (top bit set)
+        // with an undefined kind (2).
+        let bytes = vec![0x01, 0x00, 0x00, 0x00, 0x82];
         assert!(Frame::decode(&mut &bytes[..]).is_err());
     }
 
     #[test]
     fn truncated_input_errors() {
-        // base=1, ack=1, meta=0, then a lone input high byte with no low byte.
-        let bytes = vec![0x01, 0x00, 0x00, 0x03];
+        // base=1, ack=1, meta=0 (no flags), then a lone input high byte with
+        // no low byte.
+        let bytes = vec![0x01, 0x00, 0x00, 0x00, 0x03];
+        assert!(Frame::decode(&mut &bytes[..]).is_err());
+    }
+
+    fn clock_meta() -> Meta {
+        Meta {
+            tick_advantage: -1,
+            tx_us: Some(0x0403_0201),
+            echo: Some(Echo {
+                tx_us: 0x0807_0605,
+                hold_us: 300,
+            }),
+            lead: Some(Lead {
+                lead_us: -70,
+                seq_back: 2,
+            }),
+        }
+    }
+
+    #[test]
+    fn clock_meta_exact_bytes() {
+        // base=5, ack=5, tick_advantage=-1 (0x01), flags TX|LEAD|ECHO (0x07),
+        // tx_us LE, echo tx_us LE, hold 300 (0xac 0x02), lead -70 (0x8b 0x01),
+        // seq_back 2, then one input.
+        let f = data_frame(5, 5, clock_meta(), vec![keys(0x001)]);
+        assert_eq!(
+            f.to_vec(),
+            vec![
+                0x05, 0x00, 0x01, 0x07, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xac, 0x02, 0x8b, 0x01, 0x02,
+                0x00, 0x01
+            ]
+        );
+    }
+
+    #[test]
+    fn clock_meta_roundtrips() {
+        let full = clock_meta();
+        let only_tx = Meta {
+            tx_us: Some(u32::MAX),
+            ..Meta::default()
+        };
+        let only_lead = Meta {
+            lead: Some(Lead {
+                lead_us: i32::MIN,
+                seq_back: u32::MAX,
+            }),
+            ..Meta::default()
+        };
+        let only_echo = Meta {
+            echo: Some(Echo {
+                tx_us: 0,
+                hold_us: u32::MAX,
+            }),
+            ..Meta::default()
+        };
+        for meta in [full, only_tx, only_lead, only_echo] {
+            let f = data_frame(70_000, 69_990, meta, vec![keys(0x3), Element::EndOfMatch]);
+            assert_eq!(Frame::decode(&mut &f.to_vec()[..]).unwrap(), f);
+            let ack_only = data_frame(3, 3, meta, vec![]);
+            assert_eq!(Frame::decode(&mut &ack_only.to_vec()[..]).unwrap(), ack_only);
+        }
+    }
+
+    #[test]
+    fn unknown_meta_flag_errors() {
+        // base=1, ack=1, meta=0, flags with an undefined bit (0x08).
+        let bytes = vec![0x01, 0x00, 0x00, 0x08];
+        assert!(Frame::decode(&mut &bytes[..]).is_err());
+    }
+
+    #[test]
+    fn truncated_clock_meta_errors() {
+        // TX flagged but only two of its four bytes present.
+        let bytes = vec![0x01, 0x00, 0x00, 0x01, 0x01, 0x02];
         assert!(Frame::decode(&mut &bytes[..]).is_err());
     }
 }

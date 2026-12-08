@@ -6417,9 +6417,12 @@ dependencies = [
 name = "tango-session"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bytemuck",
  "chrono",
+ "datachannel-wrapper",
  "log",
+ "num-rational",
  "num-traits",
  "rand 0.8.5",
  "rand_pcg",

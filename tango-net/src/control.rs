@@ -117,10 +117,11 @@ impl Sender {
             .await
     }
 
-    /// Announce that our pair has finished priming (see
-    /// [`protocol::Packet::Primed`]).
-    pub async fn send_primed(&mut self) -> std::io::Result<()> {
-        self.send_packet(&protocol::Packet::Primed(protocol::Primed {})).await
+    /// Announce that our pair has finished priming at `at_us` on our link
+    /// clock (see [`protocol::Packet::Primed`]).
+    pub async fn send_primed(&mut self, at_us: u64) -> std::io::Result<()> {
+        self.send_packet(&protocol::Packet::Primed(protocol::Primed { at_us }))
+            .await
     }
 
     /// Announce a deliberate mid-match quit, just before teardown (see

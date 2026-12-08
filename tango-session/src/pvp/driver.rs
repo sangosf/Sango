@@ -106,7 +106,9 @@ impl DriveContext {
         // Our half of the ready gate: the pair is at its link battle.
         // Release the announcer so the peer learns it — priming ran at
         // whatever speed this machine manages, and until both sides are
-        // here neither may advance a tick.
+        // here neither may advance a tick. The prime time goes with it,
+        // for the agreed start.
+        self.in_match.mark_primed();
         self.local_primed.store(true, Ordering::Release);
         self.announce_primed.notify_one();
 
@@ -118,6 +120,11 @@ impl DriveContext {
             expected_fps,
             match_,
             throttler: tango_match::Throttler::new(),
+            governor: tango_match::PhaseGovernor::new(expected_fps),
+            period_scale: 1.0,
+            start_at: None,
+            both_primed_at: None,
+            tick_deadline: None,
             fired_end_of_match: false,
             confirmed_through: 0,
             display_applied: None,
@@ -235,6 +242,16 @@ impl crate::Drive for PvpBoot {
             (None, None) => {}
         }
     }
+
+    fn pace(&self) -> crate::Pace {
+        self.driver.as_ref().map(crate::Drive::pace).unwrap_or_default()
+    }
+
+    fn set_tick_deadline(&mut self, at: web_time::Instant) {
+        if let Some(driver) = self.driver.as_mut() {
+            crate::Drive::set_tick_deadline(driver, at);
+        }
+    }
 }
 
 /// A received wire input in the seam's vocabulary. The wire's touch is
@@ -249,12 +266,20 @@ fn host_input_of_wire(input: &tango_net::data::Input) -> tango_match::HostInput 
 
 /// A committed input as the wire ships it. The engine sanitized it
 /// through the backend's conversions, so the narrowing casts cannot
-/// truncate.
-fn wire_input_of(input: tango_match::HostInput, tick_advantage: i16) -> tango_net::data::Input {
+/// truncate. `tick_deadline` is the pacer deadline of its tick and
+/// `tick_started` when the tick really started, for the clock sync.
+fn wire_input_of(
+    input: tango_match::HostInput,
+    tick_advantage: i16,
+    tick_deadline: web_time::Instant,
+    tick_started: web_time::Instant,
+) -> tango_net::data::Input {
     tango_net::data::Input {
         joyflags: input.keys as u16,
         touch: input.touch.map(|(x, y)| (x.min(0xff) as u8, y.min(0xff) as u8)),
         tick_advantage,
+        tick_deadline: Some(tick_deadline),
+        tick_started: Some(tick_started),
     }
 }
 
@@ -270,6 +295,12 @@ fn replay_input_of(input: tango_match::HostInput) -> tango_replay::stream::Input
 /// How often (settled ticks) HP and the gauge go to the spectating list.
 const LIVE_EVERY_TICKS: u32 = 60;
 
+/// How long after both sides primed the gate waits for enough clock
+/// samples to agree a start. The heartbeat brings 60 a second, so running
+/// out means a link in trouble: start now and let the phase governor line
+/// the ticks up.
+const AGREED_START_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// A live match, one tick at a time.
 ///
 /// The state below used to be locals of a `loop` on a thread of its
@@ -281,6 +312,17 @@ pub struct PvpDriver {
     expected_fps: f32,
     match_: tango_match::Match,
     throttler: tango_match::Throttler,
+    /// Lines the two pacers' ticks up (see [`tango_match::PhaseGovernor`]).
+    governor: tango_match::PhaseGovernor,
+    /// The governor's latest period factor, for the host's pacer.
+    period_scale: f64,
+    /// When tick 0 runs, once both sides are primed (see
+    /// [`PvpDriver::agree_start`]).
+    start_at: Option<web_time::Instant>,
+    /// When the gate first saw both sides primed.
+    both_primed_at: Option<web_time::Instant>,
+    /// The host pacer's deadline for the coming tick.
+    tick_deadline: Option<web_time::Instant>,
     fired_end_of_match: bool,
     /// Number of authoritative input rows consumed so far: the tick boundary
     /// shared by the replay stream and confirmed telemetry.
@@ -316,7 +358,9 @@ pub struct PvpDriver {
 /// tick, the local keys, when the advance returned, when the frame was
 /// handed over, the rollback depth, local lead, skew, the pacer's target
 /// fps, when the local keys last changed on the host side, and when the
-/// host last read a frame.
+/// host last read a frame; then the display times, and last the clock
+/// sync: tick phase (µs), true round trip (µs) and the pacer's period
+/// factor.
 struct TimingLog {
     out: std::io::BufWriter<std::fs::File>,
     lines: u32,
@@ -350,6 +394,44 @@ impl TimingLog {
 }
 
 impl PvpDriver {
+    /// The pacer runs untrimmed while the match holds (paused, stalled,
+    /// at the gate).
+    fn hold_governor(&mut self) {
+        self.period_scale = 1.0;
+        self.ctx.metrics.period_scale.store(1.0f64.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Once both sides are primed, fix when tick 0 runs: the instant the
+    /// clock sync agrees with the peer (the later prime time plus a margin,
+    /// the same moment on both PCs), or now if the clock samples don't come.
+    /// `None` while the gate stays shut.
+    fn agree_start(&mut self) -> Option<web_time::Instant> {
+        if !self.ctx.peer_primed.load(Ordering::Acquire) {
+            return None;
+        }
+        let now = web_time::Instant::now();
+        let both_since = *self.both_primed_at.get_or_insert(now);
+        let (start, how) = match self.ctx.in_match.agreed_start() {
+            Some(at) => (at, "agreed"),
+            None if now.saturating_duration_since(both_since) >= AGREED_START_WAIT => (now, "unagreed"),
+            None => return None,
+        };
+        self.start_at = Some(start);
+        let sync = self.ctx.in_match.sync();
+        let what = format!(
+            "start {how}, in {:.1} ms; clock offset {:.2} ms from {} samples, ntp rtt {:.2} ms",
+            start.saturating_duration_since(now).as_secs_f64() * 1000.0,
+            sync.theta_us.map_or(f64::NAN, |t| t as f64 / 1000.0),
+            sync.ntp_samples,
+            sync.ntp_rtt_us.map_or(f32::NAN, |r| r / 1000.0),
+        );
+        log::info!("pvp: {what}");
+        if let Some(n) = self.netlog.as_mut() {
+            n.event(&what);
+        }
+        Some(start)
+    }
+
     /// Advance the match one tick. `false` once it's over — cancelled,
     /// a dead link, or a failed advance — after which the host calls
     /// [`PvpDriver::finish`].
@@ -360,6 +442,11 @@ impl PvpDriver {
         if self.ctx.drive_paused.paused() {
             if let Some(n) = self.netlog.as_mut() {
                 n.paused();
+            }
+            self.hold_governor();
+            // Paused time doesn't count toward the gate's sample wait.
+            if self.start_at.is_none() {
+                self.both_primed_at = None;
             }
             // The reconnect supervisor releases the gate on every
             // exit path. Nothing to advance meanwhile, so the tick
@@ -384,7 +471,21 @@ impl PvpDriver {
         // The wait is bounded without a timer: a peer that never primes
         // fails its own boot (`MAX_PRIME_TICKS`) and tears down, which
         // reaches us as the control channel's `Goodbye` or EOF.
-        if !self.ctx.peer_primed.load(Ordering::Acquire) {
+        //
+        // Once both are primed, the gate stays shut until the agreed
+        // start, so both PCs run tick 0 at the same moment rather than a
+        // one-way trip plus a pacer slot apart. The host's pacer sleeps
+        // to it ([`crate::Drive::pace`]); this check is what holds a host
+        // that doesn't.
+        //
+        // The tick that fixes the start still returns, even when the start
+        // is now: the pacer applies it first, so tick 0 runs at it and
+        // tick 1 a period later.
+        let Some(start_at) = self.start_at else {
+            self.agree_start();
+            return true;
+        };
+        if web_time::Instant::now() < start_at {
             return true;
         }
 
@@ -449,6 +550,7 @@ impl PvpDriver {
             if let Some(n) = self.netlog.as_mut() {
                 n.stalled();
             }
+            self.hold_governor();
             return true;
         }
 
@@ -462,6 +564,7 @@ impl PvpDriver {
         local.keys &= tango_match::keys::MASK;
         let input = self.match_.prepare(local);
         let input_tick = input.tick();
+        let tick_deadline = self.tick_deadline.take().unwrap_or(t_start);
 
         // Ship this tick's local input before simulating it: the packet
         // needs nothing the advance produces, and every millisecond it
@@ -473,7 +576,12 @@ impl PvpDriver {
         if self
             .ctx
             .sender
-            .send(&wire_input_of(input.input(), input.tick_advantage()))
+            .send(&wire_input_of(
+                input.input(),
+                input.tick_advantage(),
+                tick_deadline,
+                t_start,
+            ))
             .is_err()
         {
             log::warn!("pvp: send pump terminated; ending match");
@@ -649,12 +757,13 @@ impl PvpDriver {
         }
         self.ctx.tps_counter.lock().unwrap().mark();
         self.ctx.wake.notify_one();
+        let sync = self.ctx.in_match.sync();
         if let (Some(log), Some(t_enter), Some(t_advanced)) = (self.timing.as_mut(), t_enter, t_advanced) {
             use std::io::Write as _;
             let t_published = log.us();
             let _ = writeln!(
                 log.out,
-                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2} {} {} {} {} {} {} {} {} {} {}",
+                "{t_enter} {input_tick} {:x} {t_advanced} {t_published} {} {queue_len} {skew} {:.2} {} {} {} {} {} {} {} {} {} {} {:.0} {:.0} {:.6}",
                 local.keys,
                 self.match_.last_rollback_depth(),
                 f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed)),
@@ -670,6 +779,9 @@ impl PvpDriver {
                 crate::diag::PRESENT_SUBMITTED_US.load(Ordering::Relaxed),
                 crate::diag::PRESENT_DONE_US.load(Ordering::Relaxed),
                 crate::diag::PRESENT_FRAME.load(Ordering::Acquire),
+                sync.phase_us.unwrap_or(f32::NAN),
+                sync.rtt_us.unwrap_or(f32::NAN),
+                self.period_scale,
             );
             log.lines += 1;
             if log.lines % 120 == 0 {
@@ -693,6 +805,9 @@ impl PvpDriver {
                     fps_target: f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed)),
                     work: self.match_.take_work(),
                     remote_changes,
+                    phase_us: sync.phase_us,
+                    rtt_true_us: sync.rtt_us,
+                    period_scale: self.period_scale,
                 },
                 &self.ctx.link,
             );
@@ -710,6 +825,20 @@ impl PvpDriver {
         let slowdown = self.throttler.step(skew, self.match_.speculation_balance());
         let target = self.expected_fps - slowdown;
         self.ctx.metrics.fps_target.store(target.to_bits(), Ordering::Relaxed);
+
+        // Phase sync: line the two pacers' ticks up to well under a tick,
+        // which the throttler leaves alone (it only acts on whole ticks
+        // past the present delay). The trim reaches the pacer alone, never
+        // the fps target, so the audio pitch doesn't move. An EndOfMatch
+        // either way shifts the seq/tick pairing the phase comes from.
+        let ended = self.fired_end_of_match || self.ctx.end.remote_ended.load(Ordering::Acquire);
+        self.period_scale = self.governor.step(if ended { None } else { sync.phase_us });
+        let m = &self.ctx.metrics;
+        m.period_scale.store(self.period_scale.to_bits(), Ordering::Relaxed);
+        m.phase_us
+            .store(sync.phase_us.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
+        m.rtt_true_us
+            .store(sync.rtt_us.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
 
         true
     }
@@ -783,5 +912,17 @@ impl crate::Drive for PvpDriver {
     /// to bring the peers' clocks together.
     fn fps_target(&self) -> f32 {
         f32::from_bits(self.ctx.metrics.fps_target.load(Ordering::Relaxed))
+    }
+
+    /// The agreed start and the phase governor's trim.
+    fn pace(&self) -> crate::Pace {
+        crate::Pace {
+            start_at: self.start_at,
+            period_scale: self.period_scale,
+        }
+    }
+
+    fn set_tick_deadline(&mut self, at: web_time::Instant) {
+        self.tick_deadline = Some(at);
     }
 }

@@ -123,4 +123,10 @@ pub mod derive;
 // 0x5b (Sango): `Spectators::password_shown`, the same for viewers with
 // the password (everything before).
 // 0x5c: lobby Settings shows each player's DS color; the ready reveal binds it for simulation.
-pub const PROTOCOL_VERSION: u32 = 0x5c;
+// 0x5d (Sango): clock sync. The in-match `Meta` grows a flags byte with
+// NTP-style stamps and tick-lead samples, and `Primed` carries the
+// sender's prime time, so both sides start tick 0 at one agreed instant
+// and trim their pacers to stay lined up. A 0x5c peer's data frames
+// don't decode against ours. Simulation is unchanged (no `sim_version`
+// change).
+pub const PROTOCOL_VERSION: u32 = 0x5d;

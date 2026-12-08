@@ -61,6 +61,11 @@ pub(super) struct Tick {
     pub(super) work: tango_match::Work,
     /// Remote inputs whose keys differed from the one before, this tick.
     pub(super) remote_changes: u32,
+    /// The clock sync after this tick: tick phase and true round trip, µs,
+    /// and the pacer's period factor.
+    pub(super) phase_us: Option<f32>,
+    pub(super) rtt_true_us: Option<f32>,
+    pub(super) period_scale: f64,
 }
 
 #[derive(Default)]
@@ -186,7 +191,12 @@ impl NetLog {
              remote_received remote_max_per_tick ticks_without_remote remote_gap_max_ms \
              lead_min lead_avg lead_max skew_min skew_max local_changes remote_changes \
              steps step_avg_ms step_max_ms saves save_avg_ms save_max_ms loads load_max_ms \
-             snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              drawn_steps drawn_step_avg_ms rerun_step_avg_ms load_avg_ms"
+             snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              drawn_steps drawn_step_avg_ms rerun_step_avg_ms load_avg_ms \
+             phase_ms rtt_true_ms period_trim_ppm"
+        );
+        let _ = writeln!(
+            out,
+            "# ping columns: the clock sync's round trip of single input seqs (no tick wait on either side),              the NTP one before it has them; logs without the phase_ms column hold the ack round trip"
         );
         let _ = writeln!(
             out,
@@ -378,6 +388,12 @@ impl NetLog {
             format!("{:.2}", avg(w.work.drawn_step_us, w.work.drawn_steps)),
             format!("{:.2}", avg(w.work.step_us - w.work.drawn_step_us, w.work.steps - w.work.drawn_steps)),
             format!("{:.2}", avg(w.work.load_us, w.work.loads)),
+            // The clock sync at the window's last tick: negative trim
+            // ticks faster. `nan` while unknown, so every column parses
+            // as a number.
+            t.phase_us.map_or("nan".to_string(), |p| format!("{:.3}", p / 1000.0)),
+            t.rtt_true_us.map_or("nan".to_string(), |r| format!("{:.2}", r / 1000.0)),
+            format!("{:.0}", (t.period_scale - 1.0) * 1e6),
         ]
         .join(" ");
         let _ = writeln!(self.out, "{line}");

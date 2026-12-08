@@ -294,8 +294,8 @@ impl Link {
             peer_primed: Arc::new(AtomicBool::new(false)),
             recipe: std::sync::Mutex::new(parts.recipe),
             rng_seed: parts.rng_seed,
-            // 5 marks at roughly one ack-confirmed seq per frame ≈ a 5 s
-            // median window, matching the lobby's ping counter.
+            // 5 marks at about one per tick (60 Hz) ≈ an 83 ms median
+            // window: each the clock sync's round trip for one seq, raw.
             latency: Arc::new(std::sync::Mutex::new(Some(super::LatencyCounter::new(5)))),
             health,
             cancel,
@@ -399,7 +399,10 @@ impl Link {
                 // ending the watch. It can arrive before we've even started
                 // priming (the watch is up from match start), which is why
                 // it's a latch and not an event the gate has to be waiting on.
-                Ok(tango_net_protocol::control::Packet::Primed(_)) => {
+                Ok(tango_net_protocol::control::Packet::Primed(primed)) => {
+                    // The prime time first: the gate reads it once it sees
+                    // the latch.
+                    self.in_match.set_peer_primed_at(primed.at_us);
                     self.peer_primed.store(true, Ordering::Release);
                 }
                 // Any other packet — nothing else legitimately flows here
@@ -426,10 +429,12 @@ impl Link {
     /// Unlike the goodbye this is not best-effort — the peer's gate will
     /// not open without it — so a failure is surfaced to the caller,
     /// which retries. It rides the reliable control channel, so a send
-    /// that reports success is delivered.
+    /// that reports success is delivered. It carries our prime time on the
+    /// link clock ([`InMatchTx::mark_primed`]), the same on a re-announce.
     pub async fn send_primed(&self) -> std::io::Result<()> {
+        let at_us = self.in_match.primed_at_us();
         let mut sender = self.control_sender.lock().await;
-        sender.send_primed().await
+        sender.send_primed(at_us).await
     }
 
     /// Announce a deliberate local quit to the peer on the (otherwise idle)
@@ -521,6 +526,9 @@ impl Link {
         // shared handle); keep the new control sender alive so its channel
         // doesn't half-close under the peer.
         self.in_match.swap_sink(new_in_match_sender).await;
+        // Before the rebuilt channel's first frame is read: the backlog
+        // either side ticked meanwhile is no clock sample.
+        self.in_match.on_resume();
         *self.control_sender.lock().await = new_control_sender;
         *self.control_receiver.lock().await = new_control_receiver;
         // Park the fresh receive half for the supervisor; the rennet in-stream

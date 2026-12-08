@@ -153,6 +153,36 @@ struct Metrics {
     /// What the pacing loop currently targets, f32 bits (base rate minus
     /// the throttler's shave).
     fps_target: AtomicU32,
+    /// Clock sync tick phase, µs this side runs later than the peer, f32
+    /// bits (NaN while unknown).
+    phase_us: AtomicU32,
+    /// Clock sync true round trip, µs, f32 bits (NaN while unknown).
+    rtt_true_us: AtomicU32,
+    /// The phase governor's pacer period factor, f64 bits.
+    period_scale: std::sync::atomic::AtomicU64,
+}
+
+impl Metrics {
+    fn new(expected_fps: f32) -> Self {
+        let m = Self::default();
+        m.fps_target.store(expected_fps.to_bits(), Ordering::Relaxed);
+        m.phase_us.store(f32::NAN.to_bits(), Ordering::Relaxed);
+        m.rtt_true_us.store(f32::NAN.to_bits(), Ordering::Relaxed);
+        m.period_scale.store(1.0f64.to_bits(), Ordering::Relaxed);
+        m
+    }
+}
+
+/// The clock sync as the drive loop last published it (see
+/// [`PvpSession::clock_sync`]).
+#[derive(Clone, Copy, Debug)]
+pub struct ClockSync {
+    /// µs this side runs a tick later than the peer.
+    pub phase_us: Option<f32>,
+    /// The true round trip, µs.
+    pub rtt_us: Option<f32>,
+    /// The pacer's period factor.
+    pub period_scale: f64,
 }
 
 pub struct PvpSession {
@@ -495,6 +525,16 @@ impl PvpSession {
         match *self.end.local_ended_at.lock().unwrap() {
             Some(ended_at) => ended_at.duration_since(self.started_at),
             None => self.started_at.elapsed(),
+        }
+    }
+
+    /// The clock sync's tick phase, true round trip and pacer trim.
+    pub fn clock_sync(&self) -> ClockSync {
+        let f = |a: &AtomicU32| Some(f32::from_bits(a.load(Ordering::Relaxed))).filter(|v| v.is_finite());
+        ClockSync {
+            phase_us: f(&self.metrics.phase_us),
+            rtt_us: f(&self.metrics.rtt_true_us),
+            period_scale: f64::from_bits(self.metrics.period_scale.load(Ordering::Relaxed)),
         }
     }
 

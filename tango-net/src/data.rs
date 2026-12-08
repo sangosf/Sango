@@ -113,6 +113,13 @@ pub struct Input {
     pub joyflags: u16,
     pub touch: Option<(u8, u8)>,
     pub tick_advantage: i16,
+    /// The pacer deadline of the tick this input belongs to, for the
+    /// clock sync's lead samples. Local only: never sent, `None` on a
+    /// received input.
+    pub tick_deadline: Option<web_time::Instant>,
+    /// When that tick really started (with `tick_deadline`, its lateness).
+    /// Local only, like `tick_deadline`.
+    pub tick_started: Option<web_time::Instant>,
 }
 
 /// Shared per-match stream state: the outbound seq/redundancy window
@@ -128,12 +135,29 @@ struct InMatchState {
     /// how RTT is measured now that there's no separate ping/pong probe — the
     /// ack the peer already piggybacks on every frame is the echo.
     sent_times: std::collections::VecDeque<(u32, web_time::Instant)>,
+    /// Clock offset, tick phase and true round trip (see
+    /// [`crate::timesync`]).
+    sync: crate::timesync::TimeSync,
+}
+
+impl InMatchState {
+    /// The frame for the current window, with the clock fields built fresh
+    /// for this datagram (rennet repeats the stored meta on every resend).
+    fn frame(&mut self) -> protocol::Frame {
+        let w = self.out.window();
+        let mut meta = protocol::Meta {
+            tick_advantage: w.meta.tick_advantage,
+            ..protocol::Meta::default()
+        };
+        self.sync
+            .stamp(&mut meta, self.out.newest_seq(), web_time::Instant::now());
+        protocol::data_frame(w.base, self.inn.ack(), meta, w.entries)
+    }
 }
 
 /// What [`InMatchTx::recv`] extracts from one incoming frame: the elements it
 /// made contiguous (seq order), the freshest per-frame [`protocol::Meta`] (whose
-/// `tick_advantage` feeds the throttler), and an RTT sample if the frame's ack
-/// confirmed a timestamped seq of ours.
+/// `tick_advantage` feeds the throttler), and a ping sample, if any.
 struct Delivery {
     elements: Vec<protocol::Element>,
     meta: protocol::Meta,
@@ -174,6 +198,7 @@ impl InMatchTx {
                 out: OutStream::new(protocol::HORIZON),
                 inn: InStream::new(protocol::HORIZON),
                 sent_times: std::collections::VecDeque::new(),
+                sync: crate::timesync::TimeSync::new(web_time::Instant::now()),
             })),
             sink: std::sync::Arc::new(tokio::sync::Mutex::new(sink)),
             data_sends: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -192,11 +217,20 @@ impl InMatchTx {
 
     /// Push an element, snapshot the current redundancy window + cumulative ack into
     /// one frame, and ship it. The state lock is dropped before the await.
-    async fn send_frame_with(&self, push: impl FnOnce(&mut OutStream)) -> std::io::Result<()> {
+    /// `tick` is an input's tick (pacer deadline, real start), for the
+    /// clock sync.
+    async fn send_frame_with(
+        &self,
+        push: impl FnOnce(&mut OutStream),
+        tick: Option<(web_time::Instant, web_time::Instant)>,
+    ) -> std::io::Result<()> {
         self.data_sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let frame = {
             let mut st = self.state.lock().unwrap();
             push(&mut st.out);
+            if let (Some(seq), Some((deadline, started))) = (st.out.newest_seq(), tick) {
+                st.sync.record_tick(seq, deadline, started);
+            }
             // Stamp the newest seq's first-send time for ack-derived RTT. Only a
             // brand-new (higher) seq lands here; resends and the heartbeat don't
             // touch this, so the time stays anchored to first transmission.
@@ -208,35 +242,81 @@ impl InMatchTx {
                     }
                 }
             }
-            let w = st.out.window();
-            let ack = st.inn.ack();
-            protocol::data_frame(w.base, ack, w.meta, w.entries)
+            st.frame()
         };
         self.sink.lock().await.send(&frame.to_vec()).await
     }
 
     pub async fn send_input(&self, input: Input) -> std::io::Result<()> {
-        self.send_frame_with(move |out| {
-            out.push_with_meta(
-                protocol::Element::Input {
-                    joyflags: input.joyflags & tango_net_protocol::data::KEYS_MASK,
-                    touch: input.touch,
-                },
-                protocol::Meta {
-                    tick_advantage: input.tick_advantage,
-                },
-            );
-        })
+        let tick = input
+            .tick_deadline
+            .map(|deadline| (deadline, input.tick_started.unwrap_or(deadline)));
+        self.send_frame_with(
+            move |out| {
+                out.push_with_meta(
+                    protocol::Element::Input {
+                        joyflags: input.joyflags & tango_net_protocol::data::KEYS_MASK,
+                        touch: input.touch,
+                    },
+                    protocol::Meta {
+                        tick_advantage: input.tick_advantage,
+                        ..protocol::Meta::default()
+                    },
+                );
+            },
+            tick,
+        )
         .await
     }
 
     /// In-band match-end: rides the same ordered seq stream as inputs, so the
     /// peer sees it exactly once and only after every preceding input.
     pub async fn send_end_of_match(&self) -> std::io::Result<()> {
-        self.send_frame_with(move |out| {
-            out.push(protocol::Element::EndOfMatch);
-        })
+        // The marker takes a seq, so seqs stop pairing with ticks.
+        self.state.lock().unwrap().sync.freeze();
+        self.send_frame_with(
+            move |out| {
+                out.push(protocol::Element::EndOfMatch);
+            },
+            None,
+        )
         .await
+    }
+
+    /// The link came back after a reconnect: the clock sync drops what the
+    /// outage's backlog would pollute (see [`crate::timesync`]). Call before
+    /// the rebuilt channel's frames are read.
+    pub fn on_resume(&self) {
+        let mut st = self.state.lock().unwrap();
+        let own_next = st.out.newest_seq().map_or(0, |s| s.saturating_add(1));
+        st.sync.on_resume(own_next);
+    }
+
+    /// The clock sync's current estimates.
+    pub fn sync(&self) -> crate::timesync::SyncReadout {
+        self.state.lock().unwrap().sync.readout()
+    }
+
+    /// Our pair primed now (the first call wins).
+    pub fn mark_primed(&self) {
+        self.state.lock().unwrap().sync.mark_primed(web_time::Instant::now());
+    }
+
+    /// Our prime time on the link clock, for the `Primed` announcement.
+    pub fn primed_at_us(&self) -> u64 {
+        self.state.lock().unwrap().sync.primed_at_us(web_time::Instant::now())
+    }
+
+    /// The peer's prime time on its link clock, from its `Primed`.
+    pub fn set_peer_primed_at(&self, at_us: u64) {
+        self.state.lock().unwrap().sync.set_peer_primed_at(at_us);
+    }
+
+    /// The agreed start of tick 0 on our clock, once both prime times and
+    /// enough clock samples are in (see [`crate::timesync`]). Never earlier
+    /// than now, and at most about 1.2 s after it.
+    pub fn agreed_start(&self) -> Option<web_time::Instant> {
+        self.state.lock().unwrap().sync.agreed_start(web_time::Instant::now())
     }
 
     /// Re-send the current redundancy window without advancing the stream — the
@@ -246,12 +326,7 @@ impl InMatchTx {
     /// peer keeps acking our resent window, and each returning ack dates a
     /// round-trip.)
     async fn resend_window(&self) -> std::io::Result<()> {
-        let frame = {
-            let st = self.state.lock().unwrap();
-            let ack = st.inn.ack();
-            let w = st.out.window();
-            protocol::data_frame(w.base, ack, w.meta, w.entries)
-        };
+        let frame = self.state.lock().unwrap().frame();
         self.sink.lock().await.send(&frame.to_vec()).await
     }
 
@@ -295,9 +370,14 @@ impl InMatchTx {
     /// entries to the in-stream. Returns the newly-contiguous elements (seq
     /// order), the freshest frame-advantage, and an RTT sample when the ack
     /// confirmed one of our timestamped seqs. `Err` => a gap blew past the
-    /// rollback horizon and the match must tear down.
-    fn recv(&self, frame: &protocol::Frame) -> Result<Delivery, rennet::HorizonExceeded> {
+    /// rollback horizon and the match must tear down. `arrived` is when the
+    /// datagram came off the channel.
+    fn recv(&self, frame: &protocol::Frame, arrived: web_time::Instant) -> Result<Delivery, rennet::HorizonExceeded> {
         let mut st = self.state.lock().unwrap();
+        // Per datagram, before `accept` keeps only the newest-by-seq meta.
+        let has_marker = frame.entries.contains(&protocol::Element::EndOfMatch);
+        st.sync
+            .on_receive(&frame.meta, frame.base, frame.entries.len(), has_marker, arrived);
         // The ack is the out-stream's concern (it acks what we sent); the
         // in-stream reassembly below only consumes the data entries. Every frame
         // carries one in its header, so applying it is unconditional.
@@ -310,8 +390,20 @@ impl InMatchTx {
         while st.sent_times.front().is_some_and(|&(seq, _)| seq < frontier) {
             confirmed_at = st.sent_times.pop_front().map(|(_, t)| t);
         }
-        let rtt = confirmed_at.map(|t| web_time::Instant::now().saturating_duration_since(t));
         let delivered = st.inn.accept(frame)?;
+        // The ping: once the clock sync has the true round trip, each new
+        // per-seq sum (one per tick), raw; before that the NTP median, else
+        // (before either exists) a returning ack that confirmed one of our
+        // seqs, which includes the peer's wait for its next tick.
+        let fresh = st.sync.take_fresh_rtt();
+        let rtt = if st.sync.has_true_rtt() {
+            fresh.map(|us| std::time::Duration::from_micros(us.max(0) as u64))
+        } else {
+            st.sync
+                .ntp_rtt_us()
+                .map(|us| std::time::Duration::from_micros(us.max(0.0) as u64))
+                .or_else(|| confirmed_at.map(|t| web_time::Instant::now().saturating_duration_since(t)))
+        };
         Ok(Delivery {
             elements: delivered.entries,
             meta: delivered.meta,
@@ -415,12 +507,12 @@ impl PvpReceiver {
                 return Ok(input);
             }
             let msg = self.receiver.recv().await?;
+            let arrived = web_time::Instant::now();
             let frame = protocol::Frame::decode(&mut &msg[..])?;
             let delivery = self
                 .im
-                .recv(&frame)
+                .recv(&frame, arrived)
                 .map_err(|_| std::io::Error::other("remote overflowed our input buffer"))?;
-            // A returning ack that confirmed one of our seqs dates a round-trip.
             if let Some(rtt) = delivery.rtt {
                 if let Some(c) = self.latency_counter.lock().unwrap().as_mut() {
                     c.mark(rtt);
@@ -433,6 +525,8 @@ impl PvpReceiver {
                             joyflags,
                             touch,
                             tick_advantage: delivery.meta.tick_advantage,
+                            tick_deadline: None,
+                            tick_started: None,
                         });
                     }
                     protocol::Element::EndOfMatch => {

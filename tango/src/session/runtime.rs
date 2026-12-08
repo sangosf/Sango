@@ -155,16 +155,23 @@ impl SaveBackup {
 /// same drivers off its event loop, with nothing to sleep at all.
 pub(super) struct Pacer {
     next_tick: std::time::Instant,
+    /// The last [`Pace::start_at`](tango_session::Pace::start_at) slept to.
+    start_applied: Option<std::time::Instant>,
 }
 
 impl Pacer {
     /// How far behind the deadline a loop must fall before the pacer
     /// gives up catching up and resynchronizes from now.
     const RESYNC_AFTER: std::time::Duration = std::time::Duration::from_millis(250);
+    /// The longest one wait sleeps toward an agreed start (up to about
+    /// 1.2 s off): the loop comes back through `tick`, which holds at the
+    /// gate, so a quit meanwhile is seen within this.
+    const START_SLICE: std::time::Duration = std::time::Duration::from_millis(50);
 
     pub(super) fn new() -> Self {
         Self {
             next_tick: std::time::Instant::now(),
+            start_applied: None,
         }
     }
 
@@ -173,8 +180,28 @@ impl Pacer {
     /// should-never-happen guard; the drivers only ever ask for a
     /// positive rate).
     pub(super) fn wait(&mut self, fps: f32) {
-        let fps = if fps > 0.0 { fps } else { 60.0 };
-        self.next_tick += std::time::Duration::from_secs_f64(1.0 / fps as f64);
+        self.wait_paced(fps, tango_session::Pace::default());
+    }
+
+    /// [`wait`](Self::wait) with the driver's [`Pace`](tango_session::Pace):
+    /// a new `start_at` is slept to exactly (the cadence restarts there),
+    /// in slices of at most [`START_SLICE`](Self::START_SLICE), and the
+    /// period is trimmed by `period_scale`.
+    pub(super) fn wait_paced(&mut self, fps: f32, pace: tango_session::Pace) {
+        if let Some(at) = pace.start_at.filter(|&at| self.start_applied != Some(at)) {
+            let now = std::time::Instant::now();
+            if at > now + Self::START_SLICE {
+                std::thread::sleep(Self::START_SLICE);
+                return;
+            }
+            self.start_applied = Some(at);
+            self.next_tick = at;
+            if at > now {
+                std::thread::sleep(at - now);
+            }
+            return;
+        }
+        self.next_tick += pace.period(fps);
         let now = std::time::Instant::now();
         if self.next_tick > now {
             std::thread::sleep(self.next_tick - now);
@@ -189,6 +216,11 @@ impl Pacer {
     /// idle time doesn't accrue pacing debt the next `wait` burns off.
     pub(super) fn resync(&mut self) {
         self.next_tick = std::time::Instant::now();
+    }
+
+    /// The deadline the last wait slept to: when the coming tick is due.
+    pub(super) fn deadline(&self) -> std::time::Instant {
+        self.next_tick
     }
 }
 
@@ -260,10 +292,12 @@ fn spawn_drive_thread(
             if let Some(input) = crate::platform::pad_poll::poll() {
                 driver.set_input(input);
             }
+            driver.set_tick_deadline(pacer.deadline());
             if !driver.tick() {
                 break;
             }
-            pacer.wait(driver.fps_target());
+            // The fps target, plus any agreed start and phase trim (PvP).
+            pacer.wait_paced(driver.fps_target(), driver.pace());
         }
         // The session is over: wind it down rather than dropping it, or
         // a PvP match's replay never gets its end-of-stream sentinel and
@@ -342,6 +376,67 @@ mod tests {
             events.lock().unwrap().push("worker");
         }));
         runtime
+    }
+
+    #[test]
+    fn pacer_sleeps_to_the_agreed_start() {
+        use std::time::{Duration, Instant};
+        let mut pacer = Pacer::new();
+        let at = Instant::now() + Duration::from_millis(30);
+        let pace = tango_session::Pace {
+            start_at: Some(at),
+            period_scale: 1.0,
+        };
+        pacer.wait_paced(60.0, pace);
+        assert!(Instant::now() >= at);
+        assert_eq!(pacer.deadline(), at);
+        // The same start is applied once; the cadence runs on from it.
+        pacer.wait_paced(1000.0, pace);
+        assert_eq!(pacer.deadline(), at + Duration::from_millis(1));
+    }
+
+    #[test]
+    fn pacer_sleeps_to_a_far_start_in_slices() {
+        use std::time::{Duration, Instant};
+        let mut pacer = Pacer::new();
+        let d0 = pacer.deadline();
+        let at = Instant::now() + Duration::from_millis(150);
+        let pace = tango_session::Pace {
+            start_at: Some(at),
+            period_scale: 1.0,
+        };
+        // A slice, then back to the loop with the start not yet applied.
+        let before = Instant::now();
+        pacer.wait_paced(60.0, pace);
+        assert!(Instant::now() - before < Duration::from_millis(120));
+        assert_eq!(pacer.deadline(), d0);
+        let mut waits = 1;
+        while pacer.deadline() != at {
+            pacer.wait_paced(60.0, pace);
+            waits += 1;
+            assert!(waits < 10);
+        }
+        assert!(Instant::now() >= at);
+        assert!(waits >= 2);
+    }
+
+    #[test]
+    fn pacer_trims_the_period() {
+        use std::time::Duration;
+        let mut pacer = Pacer::new();
+        let d0 = pacer.deadline();
+        let pace = tango_session::Pace {
+            start_at: None,
+            period_scale: 0.9975,
+        };
+        pacer.wait_paced(1000.0, pace);
+        assert_eq!(pacer.deadline() - d0, Duration::from_secs_f64(0.9975 / 1000.0));
+        // Untrimmed `wait` is the plain period.
+        pacer.wait(1000.0);
+        assert_eq!(
+            pacer.deadline() - d0,
+            Duration::from_secs_f64(0.9975 / 1000.0) + Duration::from_millis(1)
+        );
     }
 
     #[test]

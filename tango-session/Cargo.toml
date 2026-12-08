@@ -30,6 +30,13 @@ tokio-util = { workspace = true, features = ["rt"] }
 web-time.workspace = true
 
 
+# tests/clock_sync_e2e.rs: two whole sessions over an in-process network.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+async-trait.workspace = true
+datachannel-wrapper.workspace = true
+num-rational.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+
 [lints]
 workspace = true
 

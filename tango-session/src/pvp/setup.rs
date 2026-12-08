@@ -129,12 +129,12 @@ impl PvpSession {
         let displayed_screens = Arc::new(std::sync::atomic::AtomicU8::new(u8::MAX));
         let display_renderer = Arc::new(AtomicU32::new(tango_match::DisplayRenderer::default().to_bits()));
         let frame_delay = Arc::new(AtomicU32::new(frame_delay));
-        let metrics = Arc::new(Metrics::default());
-        // Seeded rather than left at zero: the host paces the boot
-        // itself off this, and the audio stream's rate control reads it
-        // from the moment the host binds the stream — both of which
-        // start before the drive loop first publishes a target.
-        metrics.fps_target.store(expected_fps.to_bits(), Ordering::Relaxed);
+        // The fps target is seeded rather than left at zero: the host
+        // paces the boot itself off this, and the audio stream's rate
+        // control reads it from the moment the host binds the stream —
+        // both of which start before the drive loop first publishes a
+        // target.
+        let metrics = Arc::new(Metrics::new(expected_fps));
         let drive_paused = Arc::new(crate::PauseGate::new(false));
         // ~1 s window at 60 Hz.
         let tps_counter = Arc::new(Mutex::new(TpsCounter::new(60)));

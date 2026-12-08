@@ -1,0 +1,1181 @@
+//! End-to-end check of the netplay clock sync: two whole PvP sessions in
+//! one process, over an in-process network with per-direction latency,
+//! jitter and loss.
+//!
+//! Everything from `PvpSession::new` down is the real code: the link
+//! (`Link::bring_up`, the Primed latch and announcer, the heartbeat), the
+//! in-match channel with its clock sync, the receive pump and supervisor,
+//! `PvpBoot`/`PvpDriver` with the ready gate, the agreed start, the
+//! Throttler and the PhaseGovernor, and a real rollback `Match`. Fake are
+//! the game (a backend whose "console" is a hash of the inputs, priming
+//! at a chosen instant), the transport (no WebRTC: datagrams go through
+//! [`Wire`]), and the host's drive loop, a copy of
+//! `tango/src/session/runtime.rs` `spawn_drive_thread` + `Pacer` (that
+//! crate is the GUI app) with one addition: a clock rate factor on the
+//! pacer's period, which stands in for one PC's clock running fast.
+//!
+//! Both peers share the process clock, so the wall-clock offset between
+//! their ticks is measured directly. Each peer's link clock still counts
+//! from its own epoch (the sessions are made apart), so the clock offset
+//! the stamps measure is not zero.
+//!
+//! Real time, about three minutes in all (judged: the first seven
+//! scenarios; the last two are reported only):
+//!
+//!     cargo test --release -p tango-session --test clock_sync_e2e -- --ignored --nocapture
+//!
+//! `CLOCK_SYNC_E2E=name,name` runs only those scenarios.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tango_match::HostInput;
+use tango_session::Drive as _;
+
+// ---------------------------------------------------------------------------
+// The fake game: a "console" that hashes its inputs, primed at a set time.
+
+/// The touch the drive loop puts on every local input, so the fake
+/// console can tell `Match::prepare` (one per tick the driver runs) from a
+/// remote input (the wire narrows touches to a byte). Stripped on the way
+/// in, like any touch.
+const LOCAL_MARK: Option<(u16, u16)> = Some((1000, 1000));
+
+#[derive(Default)]
+struct PeerStats {
+    /// Local inputs prepared: the ticks the driver has run.
+    prepared: AtomicU32,
+    /// Ticks simulated at least once (the newest tick number).
+    forward: AtomicU32,
+    /// Every simulated tick, re-simulations included.
+    sims: AtomicU64,
+    /// Rollbacks (restores).
+    restores: AtomicU64,
+}
+
+struct FakeLink {
+    tick: u32,
+    hash: u64,
+    stats: Arc<PeerStats>,
+}
+
+struct FakeSide;
+
+impl tango_match::link::Side for FakeSide {
+    fn frame(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+    fn audio_sample_rate(&mut self) -> num_rational::Ratio<u32> {
+        num_rational::Ratio::new(32768, 1)
+    }
+    fn drain_audio(&mut self, _out: &mut [i16]) -> usize {
+        0
+    }
+}
+
+impl tango_match::Link for FakeLink {
+    fn sanitize(&self, input: HostInput) -> HostInput {
+        if input.touch == LOCAL_MARK {
+            self.stats.prepared.fetch_add(1, Ordering::Release);
+        }
+        HostInput {
+            keys: input.keys & tango_match::keys::MASK,
+            touch: None,
+        }
+    }
+    fn tick(&mut self, inputs: [HostInput; 2]) {
+        self.tick += 1;
+        self.hash = self.hash.wrapping_mul(1_000_003) ^ ((inputs[0].keys as u64) << 16) ^ inputs[1].keys as u64;
+        self.stats.sims.fetch_add(1, Ordering::Relaxed);
+        self.stats.forward.fetch_max(self.tick, Ordering::Release);
+    }
+    fn snapshot(
+        &mut self,
+        _recycled: Option<tango_match::link::Snapshot>,
+    ) -> Result<tango_match::link::Snapshot, tango_match::Error> {
+        Ok(Box::new((self.tick, self.hash)))
+    }
+    fn restore(&mut self, snapshot: &tango_match::link::Snapshot) -> Result<(), tango_match::Error> {
+        let &(tick, hash) = snapshot.downcast_ref::<(u32, u64)>().unwrap();
+        self.tick = tick;
+        self.hash = hash;
+        self.stats.restores.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+    fn side(&mut self, _player: usize) -> Box<dyn tango_match::link::Side + '_> {
+        Box::new(FakeSide)
+    }
+}
+
+/// Per player index: when its boot finishes priming, and its stats.
+struct Seats {
+    prime_at: [Option<Instant>; 2],
+    stats: [Option<Arc<PeerStats>>; 2],
+}
+
+static SEATS: Mutex<Seats> = Mutex::new(Seats {
+    prime_at: [None, None],
+    stats: [None, None],
+});
+
+struct FakeBackend;
+
+impl tango_match::Backend for FakeBackend {
+    fn sim_version(&self) -> u32 {
+        1
+    }
+    fn screen_layout(&self, _mode: tango_match::SessionMode) -> tango_match::ScreenLayout {
+        tango_match::ScreenLayout::single(1, 1)
+    }
+    fn keys_mask(&self) -> u32 {
+        tango_match::keys::MASK
+    }
+    fn tps(&self) -> num_rational::Ratio<u32> {
+        // The DS rate Sango ticks at.
+        num_rational::Ratio::new(16_756_991, 280_095)
+    }
+    fn start(&self, config: tango_match::StartConfig) -> Result<tango_match::Match, tango_match::Error> {
+        let p = config.local_player;
+        // "Priming": until this seat's set instant.
+        let at = SEATS.lock().unwrap().prime_at[p].expect("prime time set");
+        let now = Instant::now();
+        if at > now {
+            std::thread::sleep(at - now);
+        }
+        let stats = Arc::new(PeerStats::default());
+        SEATS.lock().unwrap().stats[p] = Some(stats.clone());
+        tango_match::Match::new(
+            FakeLink {
+                tick: 0,
+                hash: 1,
+                stats,
+            },
+            p,
+            config.present_delay,
+            config.audio,
+        )
+    }
+}
+
+fn no_save(_: &[u8]) -> Result<tango_gamesupport::BoxedSave, tango_gamesupport::Error> {
+    Err(tango_gamesupport::Error::Save("no saves in this test".into()))
+}
+
+static FAMILY: tango_gamesupport::Family = tango_gamesupport::Family {
+    id: "e2e",
+    games: &[],
+    match_types: &[1],
+    players_colored_by_seat: false,
+    translations: &[],
+};
+static BACKEND: FakeBackend = FakeBackend;
+static GAME: tango_gamesupport::Game = tango_gamesupport::Game {
+    family: &FAMILY,
+    variant: 0,
+    rom_code: b"E2EX",
+    revision: 0,
+    crc32: 0,
+    rom_size: 0,
+    region: tango_gamesupport::Region::US,
+    parse_save_fn: no_save,
+    load_rom_assets_fn: None,
+    pvp: &BACKEND,
+    save_templates: None,
+    logo_image: None,
+};
+
+// ---------------------------------------------------------------------------
+// The network: datagrams held until their delivery instant.
+
+/// xorshift, deterministic per pipe.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+    /// One-sided exponential, mean `mean`.
+    fn exp(&mut self, mean: f64) -> f64 {
+        if mean <= 0.0 {
+            0.0
+        } else {
+            -mean * (1.0 - self.next()).ln()
+        }
+    }
+}
+
+struct Item {
+    at: Instant,
+    seq: u64,
+    bytes: Vec<u8>,
+    to: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+}
+
+impl PartialEq for Item {
+    fn eq(&self, o: &Self) -> bool {
+        (self.at, self.seq) == (o.at, o.seq)
+    }
+}
+impl Eq for Item {}
+impl PartialOrd for Item {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Item {
+    // Earliest first out of the max-heap.
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        (o.at, o.seq).cmp(&(self.at, self.seq))
+    }
+}
+
+#[derive(Default)]
+struct WireState {
+    heap: BinaryHeap<Item>,
+    seq: u64,
+}
+
+/// One thread delivering every pipe's datagrams at their instants. It
+/// spins the last 1.5 ms before a delivery, so deliveries land within a
+/// few µs of it (a timer wait on Windows can be a whole ms late).
+struct Wire {
+    state: Arc<Mutex<WireState>>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Wire {
+    fn new() -> Self {
+        let state = Arc::new(Mutex::new(WireState::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = {
+            let state = state.clone();
+            let stop = stop.clone();
+            std::thread::Builder::new()
+                .name("e2e-wire".into())
+                .spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        let now = Instant::now();
+                        let mut due = Vec::new();
+                        let next = {
+                            let mut st = state.lock().unwrap();
+                            while st.heap.peek().is_some_and(|i| i.at <= now) {
+                                due.push(st.heap.pop().unwrap());
+                            }
+                            st.heap.peek().map(|i| i.at)
+                        };
+                        for item in due {
+                            let _ = item.to.send(item.bytes);
+                        }
+                        match next.map(|at| at.saturating_duration_since(Instant::now())) {
+                            Some(wait) if wait < Duration::from_micros(1500) => std::thread::yield_now(),
+                            // New datagrams come at most one way latency
+                            // out, so a short nap never oversleeps one.
+                            _ => std::thread::sleep(Duration::from_micros(300)),
+                        }
+                    }
+                })
+                .unwrap()
+        };
+        Self {
+            state,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn pipe(&self, cfg: PipeCfg, seed: u64) -> (PipeSink, PipeStream) {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        (
+            PipeSink {
+                cfg,
+                rng: Mutex::new((Rng(seed | 1), None)),
+                state: self.state.clone(),
+                to: tx,
+            },
+            PipeStream { rx },
+        )
+    }
+}
+
+impl Drop for Wire {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PipeCfg {
+    owd: Duration,
+    jitter_mean: Duration,
+    loss: f64,
+    /// FIFO (the reliable control channel): never overtakes.
+    ordered: bool,
+    /// Every datagram sent before this is lost.
+    blackout_until: Option<Instant>,
+}
+
+struct PipeSink {
+    cfg: PipeCfg,
+    /// The pipe's random stream, and its last delivery instant (ordered).
+    rng: Mutex<(Rng, Option<Instant>)>,
+    state: Arc<Mutex<WireState>>,
+    to: tokio::sync::mpsc::UnboundedSender<Vec<u8>>,
+}
+
+#[async_trait::async_trait]
+impl tango_net::PacketSink for PipeSink {
+    async fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        let now = Instant::now();
+        let at = {
+            let mut g = self.rng.lock().unwrap();
+            let (rng, last) = &mut *g;
+            if self.cfg.loss > 0.0 && rng.next() < self.cfg.loss {
+                return Ok(());
+            }
+            if self.cfg.blackout_until.is_some_and(|until| now < until) {
+                return Ok(());
+            }
+            let jitter = rng.exp(self.cfg.jitter_mean.as_secs_f64());
+            let mut at = now + self.cfg.owd + Duration::from_secs_f64(jitter);
+            if self.cfg.ordered {
+                if let Some(l) = *last {
+                    at = at.max(l);
+                }
+                *last = Some(at);
+            }
+            at
+        };
+        let mut st = self.state.lock().unwrap();
+        st.seq += 1;
+        let seq = st.seq;
+        st.heap.push(Item {
+            at,
+            seq,
+            bytes: bytes.to_vec(),
+            to: self.to.clone(),
+        });
+        Ok(())
+    }
+}
+
+struct PipeStream {
+    rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+}
+
+#[async_trait::async_trait]
+impl tango_net::PacketStream for PipeStream {
+    async fn recv(&mut self) -> std::io::Result<Vec<u8>> {
+        self.rx
+            .recv()
+            .await
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The host's drive loop: tango/src/session/runtime.rs, copied.
+
+/// `Pacer` from tango/src/session/runtime.rs, verbatim but for
+/// `clock_scale`: this PC's clock runs `1 / clock_scale` times true time,
+/// so its periods last `clock_scale` true periods.
+struct Pacer {
+    next_tick: Instant,
+    start_applied: Option<Instant>,
+    clock_scale: f64,
+}
+
+impl Pacer {
+    const RESYNC_AFTER: Duration = Duration::from_millis(250);
+    const START_SLICE: Duration = Duration::from_millis(50);
+
+    fn new(clock_scale: f64) -> Self {
+        Self {
+            next_tick: Instant::now(),
+            start_applied: None,
+            clock_scale,
+        }
+    }
+
+    fn wait_paced(&mut self, fps: f32, pace: tango_session::Pace) {
+        if let Some(at) = pace.start_at.filter(|&at| self.start_applied != Some(at)) {
+            let now = Instant::now();
+            if at > now + Self::START_SLICE {
+                std::thread::sleep(Self::START_SLICE);
+                return;
+            }
+            self.start_applied = Some(at);
+            self.next_tick = at;
+            if at > now {
+                std::thread::sleep(at - now);
+            }
+            return;
+        }
+        self.next_tick += pace.period(fps).mul_f64(self.clock_scale);
+        let now = Instant::now();
+        if self.next_tick > now {
+            std::thread::sleep(self.next_tick - now);
+        } else if now - self.next_tick > Self::RESYNC_AFTER {
+            self.next_tick = now;
+        }
+    }
+
+    fn deadline(&self) -> Instant {
+        self.next_tick
+    }
+}
+
+/// Piecewise-constant keys: player `p` changes keys every 7-29 ticks.
+fn script_keys(p: usize, tick: u32) -> u32 {
+    let mut seg = 0u64;
+    let mut at = 0u64;
+    let mut h = 0x9e37_79b9_7f4a_7c15u64 ^ (p as u64 * 0x123_4567);
+    while at <= tick as u64 {
+        h ^= h << 13;
+        h ^= h >> 7;
+        h ^= h << 17;
+        at += 7 + h % 23;
+        seg += 1;
+    }
+    ((seg as u32).wrapping_mul(2_654_435_761) ^ p as u32) & 0x3ff
+}
+
+/// What one drive thread saw.
+#[derive(Default)]
+struct DriveRecord {
+    /// Per tick, in order: (pacer deadline, when `tick` was entered).
+    ticks: Vec<(Instant, Instant)>,
+    /// (when, period factor) after every tick that ran the match.
+    trims: Vec<(Instant, f64)>,
+    /// Ticks where the throttler's fps target was off nominal, and the
+    /// sum and largest of its shave (fps).
+    throttled: u32,
+    shave_sum: f64,
+    shave_max: f64,
+    /// Driver iterations that advanced more than one new tick.
+    multi_advance: u32,
+    /// `tick` returned false before we stopped it.
+    ended_early: bool,
+}
+
+fn spawn_drive(
+    name: &str,
+    mut driver: tango_session::pvp::PvpBoot,
+    player: usize,
+    clock_scale: f64,
+    stop: Arc<AtomicBool>,
+    rt: tokio::runtime::Handle,
+) -> std::thread::JoinHandle<DriveRecord> {
+    std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(move || {
+            let _guard = rt.enter();
+            let mut rec = DriveRecord::default();
+            let mut pacer = Pacer::new(clock_scale);
+            let mut stats: Option<Arc<PeerStats>> = None;
+            let mut seen = 0u32;
+            let nominal = driver.fps_target();
+            while !stop.load(Ordering::Relaxed) {
+                driver.set_input(HostInput {
+                    keys: script_keys(player, seen),
+                    touch: LOCAL_MARK,
+                });
+                let deadline = pacer.deadline();
+                driver.set_tick_deadline(deadline);
+                let entered = Instant::now();
+                if !driver.tick() {
+                    rec.ended_early = true;
+                    break;
+                }
+                if stats.is_none() {
+                    stats = SEATS.lock().unwrap().stats[player].clone();
+                }
+                let prepared = stats.as_ref().map_or(0, |s| s.prepared.load(Ordering::Acquire));
+                if prepared > seen {
+                    if prepared > seen + 1 {
+                        rec.multi_advance += 1;
+                    }
+                    for _ in seen..prepared {
+                        rec.ticks.push((deadline, entered));
+                    }
+                    seen = prepared;
+                    let pace = driver.pace();
+                    rec.trims.push((entered, pace.period_scale));
+                    let shave = (nominal - driver.fps_target()) as f64;
+                    if shave.abs() > 1e-6 {
+                        rec.throttled += 1;
+                        rec.shave_sum += shave;
+                        rec.shave_max = rec.shave_max.max(shave);
+                    }
+                }
+                pacer.wait_paced(driver.fps_target(), driver.pace());
+            }
+            driver.finish();
+            rec
+        })
+        .unwrap()
+}
+
+// ---------------------------------------------------------------------------
+// Log capture: the driver's start decision, and anything that warns.
+
+struct Capture(Mutex<Vec<(String, log::Level, String)>>);
+
+impl log::Log for Capture {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Info
+            && (m.target().starts_with("tango_session") || m.target().starts_with("tango_net"))
+    }
+    fn log(&self, r: &log::Record) {
+        if self.enabled(r.metadata()) {
+            let thread = std::thread::current().name().unwrap_or("?").to_owned();
+            self.0.lock().unwrap().push((thread, r.level(), r.args().to_string()));
+        }
+    }
+    fn flush(&self) {}
+}
+
+static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
+
+// ---------------------------------------------------------------------------
+// Scenarios.
+
+#[derive(Clone, Copy)]
+struct Scenario {
+    name: &'static str,
+    /// One-way latency A->B and B->A, ms.
+    owd_ms: [f64; 2],
+    /// Mean of one-sided exponential jitter, each direction, ms.
+    jitter_ms: f64,
+    /// Data datagram loss, each direction.
+    loss: f64,
+    frame_delay: u32,
+    /// When each peer finishes priming, ms after the drive threads start.
+    prime_ms: [f64; 2],
+    /// B's PC clock runs this much fast (its pacer periods are short).
+    b_fast_ppm: f64,
+    /// How long the match runs, s.
+    secs: f64,
+    /// Data datagrams are all lost for this long after the link comes up,
+    /// ms: no clock samples, so the gate falls back to starting unagreed.
+    data_blackout_ms: f64,
+    /// Judged against the pass criteria; else reported only.
+    judged: bool,
+}
+
+const SCENARIOS: &[Scenario] = &[
+    Scenario {
+        name: "lan",
+        owd_ms: [0.5, 0.5],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 1,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    Scenario {
+        name: "inet16_j2_l2",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 2.0,
+        loss: 0.02,
+        frame_delay: 2,
+        prime_ms: [1507.0, 1500.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    Scenario {
+        name: "far50",
+        owd_ms: [50.0, 50.0],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 4,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    Scenario {
+        name: "asym10_22",
+        owd_ms: [10.0, 22.0],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    Scenario {
+        name: "prime300",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1800.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    Scenario {
+        name: "ppm100",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 0.5,
+        loss: 0.0,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 100.0,
+        secs: 40.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    // Rollbacks: Frame Delay well under the one-way latency.
+    Scenario {
+        name: "far50_pd1",
+        owd_ms: [50.0, 50.0],
+        jitter_ms: 1.0,
+        loss: 0.01,
+        frame_delay: 1,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+    },
+    // The governor alone (the path a start without clock samples, or a
+    // reconnect, takes): no data until well after both primed.
+    Scenario {
+        name: "unagreed",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 4000.0,
+        judged: false,
+    },
+    // One-way latency past the start margin: the later primer's peer
+    // learns of it after the agreed start, and starts at once.
+    Scenario {
+        name: "far250",
+        owd_ms: [250.0, 250.0],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 10,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 20.0,
+        data_blackout_ms: 0.0,
+        judged: false,
+    },
+];
+
+/// Make the session B this long after A, so their link clocks differ.
+const EPOCH_GAP: Duration = Duration::from_millis(123);
+/// Statistics start this long after tick 0.
+const SETTLE: Duration = Duration::from_secs(5);
+
+fn ms(d: f64) -> Duration {
+    Duration::from_secs_f64(d / 1000.0)
+}
+
+fn signed_ms(a: Instant, b: Instant) -> f64 {
+    if a >= b {
+        (a - b).as_secs_f64() * 1000.0
+    } else {
+        -((b - a).as_secs_f64() * 1000.0)
+    }
+}
+
+fn pre_match(
+    is_offerer: bool,
+    ctrl_out: PipeSink,
+    ctrl_in: PipeStream,
+    data_out: PipeSink,
+    data_in: PipeStream,
+) -> tango_session::pvp::PreMatchData {
+    let rng_seed = [7u8; 16];
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _ = tx.send(tango_net::Receiver::new(Box::new(ctrl_in)));
+    let (peer_conn, _events) = datachannel_wrapper::PeerConnection::new(datachannel_wrapper::RtcConfig {
+        disable_auto_negotiation: true,
+        ..Default::default()
+    })
+    .expect("peer connection");
+    let settings = |nickname: &str| tango_net_protocol::control::Settings {
+        nickname: nickname.into(),
+        ..Default::default()
+    };
+    tango_session::pvp::PreMatchData {
+        terms: tango_net::handoff::MatchTerms {
+            is_offerer,
+            rng_seed,
+            match_ts: 1_700_000_000_000,
+            local_save_data: Vec::new(),
+            remote_save_data: Vec::new(),
+            local_settings: settings(if is_offerer { "A" } else { "B" }),
+            remote_settings: settings(if is_offerer { "B" } else { "A" }),
+            link_code: "e2e".into(),
+            match_type: (0, 0),
+        },
+        link_parts: tango_net::link::LinkParts {
+            control_sender: Arc::new(tokio::sync::Mutex::new(tango_net::Sender::new(Box::new(ctrl_out)))),
+            control_receiver_rx: rx,
+            in_match_sender: tango_net::data::Sender::new(Box::new(data_out)),
+            in_match_receiver: tango_net::data::Receiver::new(Box::new(data_in)),
+            peer_conn,
+            recipe: None,
+            rng_seed,
+        },
+    }
+}
+
+fn args(pre_match: tango_session::pvp::PreMatchData, frame_delay: u32) -> tango_session::pvp::PvpSessionArgs<'static> {
+    let seat = || tango_session::pvp::Seat {
+        game: &GAME,
+        rom: Arc::new(vec![0; 16]),
+        sram: Vec::new(),
+    };
+    tango_session::pvp::PvpSessionArgs {
+        local: seat(),
+        remote: seat(),
+        pre_match,
+        frame_delay,
+        replays: None,
+        stats_sink: None,
+        sample_rate: 48_000,
+        spectate: None,
+    }
+}
+
+struct Stats {
+    mean: f64,
+    max_abs: f64,
+    /// 99th percentile of the magnitude.
+    p99_abs: f64,
+    /// Samples 1 ms or more from zero.
+    over_1ms: usize,
+    n: usize,
+}
+
+fn stats(v: impl Iterator<Item = f64>) -> Stats {
+    let v: Vec<f64> = v.collect();
+    let n = v.len();
+    let mean = if n == 0 {
+        f64::NAN
+    } else {
+        v.iter().sum::<f64>() / n as f64
+    };
+    let max_abs = v.iter().fold(0.0f64, |m, x| m.max(x.abs()));
+    let mut mags: Vec<f64> = v.iter().map(|x| x.abs()).collect();
+    mags.sort_by(|a, b| a.total_cmp(b));
+    let p99_abs = mags
+        .get((n * 99 / 100).min(n.saturating_sub(1)))
+        .copied()
+        .unwrap_or(f64::NAN);
+    let over_1ms = mags.iter().filter(|&&m| m >= 1.0).count();
+    Stats {
+        mean,
+        max_abs,
+        p99_abs,
+        over_1ms,
+        n,
+    }
+}
+
+struct Outcome {
+    pass: bool,
+    line: String,
+}
+
+fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
+    CAPTURE.0.lock().unwrap().clear();
+    *SEATS.lock().unwrap() = Seats {
+        prime_at: [None, None],
+        stats: [None, None],
+    };
+    let wire = Wire::new();
+    let link_up = Instant::now();
+    let seed = sc.name.bytes().fold(0x5eedu64, |h, b| h.wrapping_mul(31) ^ b as u64);
+    let dir = |i: usize, ordered: bool| PipeCfg {
+        owd: ms(sc.owd_ms[i]),
+        jitter_mean: ms(sc.jitter_ms),
+        loss: if ordered { 0.0 } else { sc.loss },
+        ordered,
+        blackout_until: (!ordered && sc.data_blackout_ms > 0.0).then(|| link_up + ms(sc.data_blackout_ms)),
+    };
+    let (ctrl_ab, ctrl_ab_rx) = wire.pipe(dir(0, true), seed ^ 1);
+    let (ctrl_ba, ctrl_ba_rx) = wire.pipe(dir(1, true), seed ^ 2);
+    let (data_ab, data_ab_rx) = wire.pipe(dir(0, false), seed ^ 3);
+    let (data_ba, data_ba_rx) = wire.pipe(dir(1, false), seed ^ 4);
+
+    let (session_a, boot_a, audio_a) = rt
+        .block_on(tango_session::pvp::PvpSession::new(args(
+            pre_match(true, ctrl_ab, ctrl_ba_rx, data_ab, data_ba_rx),
+            sc.frame_delay,
+        )))
+        .expect("session A");
+    std::thread::sleep(EPOCH_GAP);
+    let (session_b, boot_b, audio_b) = rt
+        .block_on(tango_session::pvp::PvpSession::new(args(
+            pre_match(false, ctrl_ba, ctrl_ab_rx, data_ba, data_ab_rx),
+            sc.frame_delay,
+        )))
+        .expect("session B");
+    let pa = session_a.local_player_index() as usize;
+    let pb = session_b.local_player_index() as usize;
+    assert_ne!(pa, pb);
+
+    let t0 = Instant::now();
+    {
+        let mut seats = SEATS.lock().unwrap();
+        seats.prime_at[pa] = Some(t0 + ms(sc.prime_ms[0]));
+        seats.prime_at[pb] = Some(t0 + ms(sc.prime_ms[1]));
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let drive_a = spawn_drive("drive-A", boot_a, pa, 1.0, stop.clone(), rt.handle().clone());
+    let drive_b = spawn_drive(
+        "drive-B",
+        boot_b,
+        pb,
+        1.0 - sc.b_fast_ppm * 1e-6,
+        stop.clone(),
+        rt.handle().clone(),
+    );
+
+    // Ping and sync readouts, twice a second once the match settles.
+    let mut pings: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    let mut sync_rtts: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    let total = ms(sc.prime_ms[0].max(sc.prime_ms[1])) + Duration::from_millis(200) + Duration::from_secs_f64(sc.secs);
+    let mut hung = false;
+    while t0.elapsed() < total {
+        std::thread::sleep(Duration::from_millis(500));
+        if drive_a.is_finished() || drive_b.is_finished() {
+            break;
+        }
+        if t0.elapsed() > total.saturating_sub(Duration::from_secs_f64(sc.secs)) + SETTLE {
+            for (i, s) in [&session_a, &session_b].into_iter().enumerate() {
+                if let Some(p) = s.latency() {
+                    pings[i].push(p.as_secs_f64() * 1000.0);
+                }
+                if let Some(r) = s.clock_sync().rtt_us {
+                    sync_rtts[i].push(r as f64 / 1000.0);
+                }
+            }
+        }
+    }
+    let end_sync = [session_a.clock_sync(), session_b.clock_sync()];
+    stop.store(true, Ordering::Relaxed);
+    let join = |h: std::thread::JoinHandle<DriveRecord>| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !h.is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if h.is_finished() {
+            Some(h.join().unwrap())
+        } else {
+            None
+        }
+    };
+    let rec_a = join(drive_a);
+    let rec_b = join(drive_b);
+    if rec_a.is_none() || rec_b.is_none() {
+        hung = true;
+    }
+    {
+        let _g = rt.enter();
+        drop(session_a);
+        drop(session_b);
+        drop(audio_a);
+        drop(audio_b);
+    }
+    drop(wire);
+    let (Some(rec_a), Some(rec_b)) = (rec_a, rec_b) else {
+        return Outcome {
+            pass: false,
+            line: format!("{}: HANG (a drive thread did not stop)", sc.name),
+        };
+    };
+
+    let seats = SEATS.lock().unwrap();
+    let st = |p: usize| {
+        seats.stats[p].as_ref().map_or((0, 0), |s| {
+            (
+                s.restores.load(Ordering::Relaxed),
+                s.sims.load(Ordering::Relaxed) - s.forward.load(Ordering::Relaxed) as u64,
+            )
+        })
+    };
+    let (restores_a, resims_a) = st(pa);
+    let (restores_b, resims_b) = st(pb);
+    drop(seats);
+
+    let log = CAPTURE.0.lock().unwrap().clone();
+    let start_line = |thread: &str| {
+        log.iter()
+            .find(|(t, _, m)| t == thread && m.starts_with("pvp: start"))
+            .map(|(_, _, m)| m.clone())
+            .unwrap_or_else(|| "no start line".into())
+    };
+    let warnings: Vec<String> = log
+        .iter()
+        .filter(|(_, l, _)| *l <= log::Level::Warn)
+        .map(|(t, _, m)| format!("[{t}] {m}"))
+        .collect();
+
+    let n = rec_a.ticks.len().min(rec_b.ticks.len());
+    if n == 0 {
+        return Outcome {
+            pass: false,
+            line: format!(
+                "{}: NO TICKS (a: {}, b: {}, ended early {}/{}); {}; {}",
+                sc.name,
+                rec_a.ticks.len(),
+                rec_b.ticks.len(),
+                rec_a.ended_early,
+                rec_b.ended_early,
+                start_line("drive-A"),
+                start_line("drive-B")
+            ),
+        };
+    }
+    let (dl_a0, en_a0) = rec_a.ticks[0];
+    let (dl_b0, en_b0) = rec_b.ticks[0];
+    let start_entered = signed_ms(en_a0, en_b0);
+    let start_deadline = signed_ms(dl_a0, dl_b0);
+    let settled = |k: usize| rec_a.ticks[k].1 >= en_a0 + SETTLE;
+    let entered = stats(
+        (0..n)
+            .filter(|&k| settled(k))
+            .map(|k| signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1)),
+    );
+    let deadlines = stats(
+        (0..n)
+            .filter(|&k| settled(k))
+            .map(|k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)),
+    );
+    // The first second, for convergence.
+    let first_s = stats(
+        (0..n)
+            .filter(|&k| rec_a.ticks[k].1 < en_a0 + Duration::from_secs(1))
+            .map(|k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)),
+    );
+    let trims = |r: &DriveRecord| {
+        let v: Vec<f64> = r
+            .trims
+            .iter()
+            .filter(|(t, _)| *t >= r.ticks[0].1 + SETTLE)
+            .map(|(_, s)| (s - 1.0) * 1e6)
+            .collect();
+        let mean = v.iter().sum::<f64>() / v.len().max(1) as f64;
+        let lo = v.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        (mean, lo, hi)
+    };
+    let (trim_a, ta_lo, ta_hi) = trims(&rec_a);
+    let (trim_b, tb_lo, tb_hi) = trims(&rec_b);
+    // How late each pacer's wake ran past its deadline (sleep overshoot):
+    // part of what the lead sums, and so the ping, count.
+    let late = |r: &DriveRecord| stats(r.ticks.iter().skip(1).map(|&(d, e)| signed_ms(e, d)));
+    let (late_a, late_b) = (late(&rec_a), late(&rec_b));
+    let median = |v: &[f64]| {
+        let mut v = v.to_vec();
+        v.sort_by(|a, b| a.total_cmp(b));
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let base_rtt = sc.owd_ms[0] + sc.owd_ms[1];
+    // With exponential jitter of mean m each way, the round trip's jitter
+    // is a sum of two: Gamma(2, m), median 1.678 m.
+    let median_rtt = base_rtt + 1.678_35 * sc.jitter_ms;
+    let ping = [median(&pings[0]), median(&pings[1])];
+    let ping_range = |v: &[f64]| {
+        (
+            v.iter().copied().fold(f64::INFINITY, f64::min),
+            v.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        )
+    };
+    let (pa_lo, pa_hi) = ping_range(&pings[0]);
+    let (pb_lo, pb_hi) = ping_range(&pings[1]);
+
+    // Pass criteria. The asymmetric route's offset is (B->A - A->B) / 2
+    // by construction (no two-party estimator can see it), so it is
+    // judged against that instead of zero.
+    let symmetric = (sc.owd_ms[0] - sc.owd_ms[1]).abs() < 1e-9;
+    let expected_offset = (sc.owd_ms[1] - sc.owd_ms[0]) / 2.0;
+    let mut fails = Vec::new();
+    // Ping: the lead sums count each side's wake past its deadline (sleep
+    // overshoot) too, so that is reported apart.
+    if (start_deadline - if symmetric { 0.0 } else { expected_offset }).abs() >= 1.0 {
+        fails.push("start offset");
+    }
+    // The wake times add each OS's sleep overshoot, which no protocol
+    // controls (a busy machine wakes a thread ms late now and then): the
+    // mean is judged on them, the largest offset on the pacer deadlines.
+    if (entered.mean - expected_offset).abs() >= 1.0 || (deadlines.max_abs - expected_offset.abs()) >= 1.0 {
+        fails.push("offset after 5 s");
+    }
+    if (ping[0] - median_rtt).abs() > 1.0 || (ping[1] - median_rtt).abs() > 1.0 {
+        fails.push("ping");
+    }
+    if hung || rec_a.ended_early || rec_b.ended_early {
+        fails.push("ended early");
+    }
+
+    let mut line = format!(
+        "{name}: owd {ab}/{ba} ms, jitter {j} ms, loss {loss:.0}%, pd {pd}, primes {p0}/{p1} ms, B +{ppm} ppm, {secs} s\n\
+         \x20 start: A `{sa}`\n\
+         \x20        B `{sb}`\n\
+         \x20 tick 0 offset A-B: deadline {sd:+.3} ms, entered {se:+.3} ms; first 1 s deadlines mean {f1m:+.3} max {f1x:.3} ms\n\
+         \x20 after 5 s ({nn} ticks): entered mean {em:+.3} p99 |{ep:.3}| max |{ex:.3}| ms ({eo} >= 1 ms); deadlines mean {dm:+.3} max |{dx:.3}| ms\n\
+         \x20 ping (median of Link::latency, 2 Hz): A {pa:.2} [{pa_lo:.2}..{pa_hi:.2}] B {pb:.2} [{pb_lo:.2}..{pb_hi:.2}] ms; configured RTT {rtt:.2} ms, median {mrtt:.2} ms; sync rtt A {sra:.2} B {srb:.2} ms\n\
+         \x20 phase at end: A {pha:?} B {phb:?} us; trim after 5 s ppm: A {ta:+.1} [{ta_lo:+.1}..{ta_hi:+.1}] B {tb:+.1} [{tb_lo:+.1}..{tb_hi:+.1}]\n\
+         \x20 rollbacks: A {ra} ({rsa} re-simulated ticks) B {rb} ({rsb}); throttled ticks A {tha} (mean {sha:.0} ppm, max {shxa:.0}) B {thb} (mean {shb:.0}, max {shxb:.0}); multi-advance A {ma} B {mb}; ticks A {na} B {nb}\n\
+         \x20 wake past deadline: A mean {lam:.3} max {lax:.3} ms, B mean {lbm:.3} max {lbx:.3} ms\n",
+        name = sc.name,
+        ab = sc.owd_ms[0],
+        ba = sc.owd_ms[1],
+        j = sc.jitter_ms,
+        loss = sc.loss * 100.0,
+        pd = sc.frame_delay,
+        p0 = sc.prime_ms[0],
+        p1 = sc.prime_ms[1],
+        ppm = sc.b_fast_ppm,
+        secs = sc.secs,
+        sa = start_line("drive-A"),
+        sb = start_line("drive-B"),
+        sd = start_deadline,
+        se = start_entered,
+        f1m = first_s.mean,
+        f1x = first_s.max_abs,
+        nn = entered.n,
+        em = entered.mean,
+        ex = entered.max_abs,
+        ep = entered.p99_abs,
+        eo = entered.over_1ms,
+        dm = deadlines.mean,
+        dx = deadlines.max_abs,
+        pa = ping[0],
+        pb = ping[1],
+        rtt = base_rtt,
+        mrtt = median_rtt,
+        sra = median(&sync_rtts[0]),
+        srb = median(&sync_rtts[1]),
+        pha = end_sync[0].phase_us,
+        phb = end_sync[1].phase_us,
+        ta = trim_a,
+        tb = trim_b,
+        ra = restores_a,
+        rsa = resims_a,
+        rb = restores_b,
+        rsb = resims_b,
+        tha = rec_a.throttled,
+        thb = rec_b.throttled,
+        sha = rec_a.shave_sum / rec_a.ticks.len().max(1) as f64 / 59.8261 * 1e6,
+        shxa = rec_a.shave_max / 59.8261 * 1e6,
+        shb = rec_b.shave_sum / rec_b.ticks.len().max(1) as f64 / 59.8261 * 1e6,
+        shxb = rec_b.shave_max / 59.8261 * 1e6,
+        ma = rec_a.multi_advance,
+        mb = rec_b.multi_advance,
+        na = rec_a.ticks.len(),
+        nb = rec_b.ticks.len(),
+        lam = late_a.mean,
+        lax = late_a.max_abs,
+        lbm = late_b.mean,
+        lbx = late_b.max_abs,
+    );
+    for w in warnings.iter().take(8) {
+        line.push_str(&format!("  log: {w}\n"));
+    }
+    line.push_str(&format!(
+        "  => {}\n",
+        if fails.is_empty() {
+            "PASS".to_string()
+        } else {
+            format!("FAIL: {}", fails.join(", "))
+        }
+    ));
+    // Convergence for the reported-only runs: when the deadline offset
+    // last left 1 ms.
+    let last_out = (0..n)
+        .rev()
+        .find(|&k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0).abs() >= 1.0)
+        .map(|k| signed_ms(rec_a.ticks[k].1, en_a0) / 1000.0);
+    line.push_str(&format!(
+        "  deadline offset last >= 1 ms at {}
+",
+        last_out.map_or("never".into(), |s| format!("{s:.2} s after tick 0"))
+    ));
+    if !sc.judged {
+        line.push_str(
+            "  (reported only)
+",
+        );
+    }
+    Outcome {
+        pass: !sc.judged || fails.is_empty(),
+        line,
+    }
+}
+
+#[test]
+#[ignore = "real time, about three minutes; run with --ignored --nocapture"]
+fn clock_sync_end_to_end() {
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Info);
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .unwrap();
+    let only = std::env::var("CLOCK_SYNC_E2E").ok();
+    let mut failed = Vec::new();
+    for sc in SCENARIOS {
+        if only.as_deref().is_some_and(|o| !o.split(',').any(|n| n == sc.name)) {
+            continue;
+        }
+        // A scenario that hangs fails the run rather than stalling it.
+        let watchdog = {
+            let name = sc.name;
+            let limit = Duration::from_secs_f64(sc.secs + 40.0);
+            let done = Arc::new(AtomicBool::new(false));
+            let d = done.clone();
+            std::thread::spawn(move || {
+                let t = Instant::now();
+                while !d.load(Ordering::Relaxed) {
+                    if t.elapsed() > limit {
+                        eprintln!("{name}: HANG, aborting");
+                        std::process::abort();
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            });
+            done
+        };
+        let out = run(*sc, &rt);
+        watchdog.store(true, Ordering::Relaxed);
+        println!("{}", out.line);
+        if !out.pass {
+            failed.push(sc.name);
+        }
+    }
+    assert!(failed.is_empty(), "failed: {failed:?}");
+}

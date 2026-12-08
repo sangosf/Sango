@@ -494,6 +494,19 @@ pub trait Drive {
     /// player ignores it.
     fn set_input(&mut self, _input: HostInput) {}
 
+    /// Pacing beyond the fps target, for a host that sleeps between
+    /// ticks: an absolute start for the first tick and a period trim.
+    /// Never fed to the audio stream (its pitch follows
+    /// [`fps_target`](Self::fps_target) alone).
+    fn pace(&self) -> Pace {
+        Pace::default()
+    }
+
+    /// The deadline the host's pacer set for the coming
+    /// [`tick`](Self::tick), told just before it. A driver that doesn't
+    /// care ignores it.
+    fn set_tick_deadline(&mut self, _at: web_time::Instant) {}
+
     /// Wind the session down once [`tick`](Self::tick) has reported it
     /// over. A host that drives a session to its end must call this
     /// instead of just dropping it — a PvP match's replay is only
@@ -503,6 +516,45 @@ pub trait Drive {
     where
         Self: Sized,
     {
+    }
+}
+
+/// What [`Drive::pace`] asks of a host's pacer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace {
+    /// Sleep to exactly this instant before the first tick it is given
+    /// for, instead of to the next slot. A new value restarts the cadence
+    /// from it.
+    pub start_at: Option<web_time::Instant>,
+    /// Factor on the `1 / fps` period (below 1 ticks sooner).
+    pub period_scale: f64,
+}
+
+impl Pace {
+    /// Largest period factor either way a pacer accepts.
+    pub const MAX_SCALE_DEVIATION: f64 = 0.01;
+
+    /// The period to the next deadline at `fps`, trimmed. A non-positive
+    /// `fps` degrades to 60, a non-finite scale to 1, and the scale is
+    /// clamped to [`MAX_SCALE_DEVIATION`](Self::MAX_SCALE_DEVIATION).
+    pub fn period(&self, fps: f32) -> std::time::Duration {
+        let fps = if fps > 0.0 { fps as f64 } else { 60.0 };
+        let scale = if self.period_scale.is_finite() {
+            self.period_scale
+                .clamp(1.0 - Self::MAX_SCALE_DEVIATION, 1.0 + Self::MAX_SCALE_DEVIATION)
+        } else {
+            1.0
+        };
+        std::time::Duration::from_secs_f64(scale / fps)
+    }
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self {
+            start_at: None,
+            period_scale: 1.0,
+        }
     }
 }
 
@@ -710,5 +762,37 @@ impl Priming {
     /// failure is over; it just hasn't been read yet.
     pub fn in_progress(&self) -> bool {
         !matches!(self, Priming::Failed(_))
+    }
+}
+
+#[cfg(test)]
+mod pace_tests {
+    use super::Pace;
+    use std::time::Duration;
+
+    #[test]
+    fn period_follows_fps_and_scale() {
+        let pace = Pace::default();
+        assert_eq!(pace.period(50.0), Duration::from_millis(20));
+        let faster = Pace {
+            period_scale: 0.9975,
+            ..Pace::default()
+        };
+        assert_eq!(faster.period(50.0), Duration::from_secs_f64(0.9975 / 50.0));
+    }
+
+    #[test]
+    fn period_scale_is_clamped() {
+        let wild = Pace {
+            period_scale: 2.0,
+            ..Pace::default()
+        };
+        assert_eq!(wild.period(100.0), Duration::from_secs_f64(1.01 / 100.0));
+        let nan = Pace {
+            period_scale: f64::NAN,
+            ..Pace::default()
+        };
+        assert_eq!(nan.period(100.0), Duration::from_millis(10));
+        assert_eq!(Pace::default().period(0.0), Duration::from_secs_f64(1.0 / 60.0));
     }
 }
