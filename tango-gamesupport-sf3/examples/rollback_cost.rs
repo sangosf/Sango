@@ -157,6 +157,7 @@ fn main() {
             });
             println!("lag {lag}: display renderer {gl}: {ok}");
         }
+        let gl_on = std::env::var_os("RC_GL").is_some();
         let _ = m.take_work();
         let redos0 = tango_match::diag::SNAPSHOT_REDOS.load(std::sync::atomic::Ordering::Relaxed);
 
@@ -183,7 +184,8 @@ fn main() {
                 touch: None,
             });
             m.advance(input).unwrap();
-            let picture = m.frame();
+            // With a display renderer the picture is its output.
+            let picture = if gl_on { m.frame_scaled().map(|(_, f)| f) } else { m.frame() };
             let ms = start.elapsed().as_secs_f64() * 1000.0;
             let depth = m.last_rollback_depth();
             pictures.push({
@@ -216,6 +218,13 @@ fn main() {
             }
             last_redos = redos;
             by_depth.entry(depth).or_default().push(ms);
+        }
+        // RC_PICTURES=prefix: each lag's per-tick picture hashes, one per
+        // line, in <prefix><lag>.txt, to line runs up against each other.
+        if let Ok(prefix) = std::env::var("RC_PICTURES") {
+            let text: String = pictures.iter().map(|h| format!("{h:016x}
+")).collect();
+            std::fs::write(format!("{prefix}{lag}.txt"), text).expect("RC_PICTURES");
         }
         match &reference {
             None => reference = Some(pictures),
