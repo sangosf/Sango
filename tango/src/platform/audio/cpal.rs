@@ -79,6 +79,11 @@ struct OutputState<S> {
     next: [f32; audio::NUM_CHANNELS],
     phase: f64,
     source_step: f64,
+    /// Source frames to pull per refill: what the current device
+    /// callback still needs. A fixed 512-frame pull against a 480-frame
+    /// callback left up to 511 frames (~10 ms) staged here, out of the
+    /// stream servo's sight and on top of its target: latency.
+    chunk: usize,
     initialized: bool,
     output_channels: usize,
 }
@@ -93,6 +98,7 @@ impl<S: audio::Source> OutputState<S> {
             next: [0.0; audio::NUM_CHANNELS],
             phase: 0.0,
             source_step: audio::MIX_SAMPLE_RATE as f64 / output_sample_rate as f64,
+            chunk: audio::SAMPLES,
             initialized: false,
             output_channels,
         }
@@ -100,7 +106,7 @@ impl<S: audio::Source> OutputState<S> {
 
     fn pull_source_frame(&mut self) -> [f32; audio::NUM_CHANNELS] {
         if self.source_index >= self.source_buf.len() {
-            self.source_buf.resize(audio::SAMPLES, [0; audio::NUM_CHANNELS]);
+            self.source_buf.resize(self.chunk.max(1), [0; audio::NUM_CHANNELS]);
             let filled = self.source.fill(&mut self.source_buf).min(self.source_buf.len());
             self.source_buf[filled..].fill([0; audio::NUM_CHANNELS]);
             self.source_index = 0;
@@ -144,6 +150,12 @@ impl<S: audio::Source> OutputState<S> {
             output.fill(T::EQUILIBRIUM);
             return;
         }
+
+        // Pull only what this callback consumes (plus the interpolator's
+        // look-ahead), counting what is already staged.
+        let staged = self.source_buf.len().saturating_sub(self.source_index);
+        let need = ((output.len() / self.output_channels) as f64 * self.source_step).ceil() as usize + 2;
+        self.chunk = need.saturating_sub(staged).max(1);
 
         let mut frames = output.chunks_exact_mut(self.output_channels);
         for frame in &mut frames {
@@ -435,6 +447,20 @@ mod tests {
         let expected = [0.0, 500.0, 1_000.0, 1_500.0, 2_000.0].map(|sample| sample * scale);
         for (actual, expected) in left.iter().zip(expected) {
             assert!((actual - expected).abs() < 1.0e-6);
+        }
+    }
+
+    /// A callback pulls what it plays and no more: fixed 512-frame
+    /// pulls against 480-frame callbacks kept up to 511 frames staged
+    /// here, ~10 ms of latency the stream's servo could not see.
+    #[test]
+    fn a_callback_leaves_almost_nothing_staged() {
+        let mut state = OutputState::new(Ramp { next: 0 }, audio::MIX_SAMPLE_RATE, 2);
+        let mut output = vec![0.0_f32; 480 * 2];
+        for _ in 0..50 {
+            state.render(&mut output);
+            let staged = state.source_buf.len() - state.source_index;
+            assert!(staged <= 3, "{staged} source frames left staged");
         }
     }
 

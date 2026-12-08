@@ -510,6 +510,7 @@ playback-priming-live-loading-detail = 戦闘の状態を読み込み中
 playback-priming-live-catchup-detail = 初期キャッチアップを実行中
 playback-priming-live-catchup-hint = 時間がかかりすぎていますか？3Dレンダラーの設定を下げるのを試してください（右下のボタン）
 settings-keep-audio-pitch = 音楽のピッチを他の速度で維持
+settings-low-latency-audio = シングルプレイの音を速くする(遅いPCでは音が途切れることがあります)
 settings-ds-firmware-color = DS ファームウェアの色
 settings-ds-color-greyish-blue = 青みがかった灰色
 settings-ds-color-brown = ブラウン

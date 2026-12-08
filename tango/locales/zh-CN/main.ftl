@@ -509,6 +509,7 @@ playback-priming-live-loading-detail = 正在加载战斗状态。
 playback-priming-live-catchup-detail = 正在运行初始回放。
 playback-priming-live-catchup-hint = 加载太慢？尝试降低3D渲染设置（右下角按钮）。
 settings-keep-audio-pitch = 保持音乐音调在其他速度下不变
+settings-low-latency-audio = 单人游戏中更快的声音(较慢的电脑上可能出现爆音)
 settings-ds-firmware-color = DS 固件颜色
 settings-ds-color-greyish-blue = 灰蓝色
 settings-ds-color-brown = 棕色

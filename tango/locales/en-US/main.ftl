@@ -358,6 +358,7 @@ settings-section-netplay = Netplay
 settings-section-audio = Audio
 settings-volume = Volume
 settings-keep-audio-pitch = Keep music pitch at other speeds
+settings-low-latency-audio = Faster sound in single player (may crackle on slower PCs)
 settings-nickname = Nickname
 settings-language = Language
 settings-data-path = Data path

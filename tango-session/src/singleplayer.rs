@@ -84,7 +84,7 @@ impl SinglePlayerSession {
         let screen = crate::Framebuffer::new(&layout);
         let wake = Arc::new(tokio::sync::Notify::new());
 
-        let audio = pacing.audio_stream(audio_out, sample_rate);
+        let audio = pacing.audio_stream(audio_out, sample_rate).low_latency();
         let driver = Driver {
             console: console.clone(),
             input: input.clone(),
@@ -94,6 +94,7 @@ impl SinglePlayerSession {
             wake: wake.clone(),
             spare: Default::default(),
             timing: std::sync::Mutex::new(SoloTiming::open()),
+            audio_log: Default::default(),
         };
 
         Ok((
@@ -253,7 +254,13 @@ pub struct Driver {
     spare: std::sync::Mutex<Vec<u8>>,
     /// The timing log, while the diagnostics logs are on.
     timing: std::sync::Mutex<Option<SoloTiming>>,
+    /// When the sound's glitch counts were last read: logged every
+    /// [`AUDIO_LOG_EVERY`] when there were any (gaps, skips), to tell
+    /// whether the faster-sound setting holds on a PC.
+    audio_log: std::sync::Mutex<Option<std::time::Instant>>,
 }
+
+const AUDIO_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Single-player's timing log: one line a second of where the time went,
 /// written only while the diagnostics logs are on
@@ -379,6 +386,20 @@ impl Driver {
         }
         if let Some(timing) = self.timing.lock().unwrap().as_mut() {
             timing.tick(start, emulated - start, emulated.elapsed(), shown);
+        }
+        {
+            let mut last = self.audio_log.lock().unwrap();
+            let since = *last.get_or_insert(start);
+            if start - since >= AUDIO_LOG_EVERY {
+                *last = Some(start);
+                let [short, missing, silent, reprimes, skips, switches] = crate::audio::glitches::take();
+                if short + silent + reprimes + skips + switches > 0 {
+                    log::info!(
+                        "single player audio, last {AUDIO_LOG_EVERY:?} (faster sound {}): {short} short fills ({missing} frames missing), {silent} silent fills, {reprimes} re-primes, {skips} skips, {switches} pitch-keeping switches",
+                        crate::audio::LOW_LATENCY_SOLO.load(Ordering::Relaxed),
+                    );
+                }
+            }
         }
         // Wake the host's frame subscription so the UI rebuilds the
         // texture for this frame. Notify coalesces — a slow UI doesn't

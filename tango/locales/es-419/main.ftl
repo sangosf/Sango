@@ -514,6 +514,7 @@ playback-priming-live-loading-detail = Cargando el estado de la batalla.
 playback-priming-live-catchup-detail = Ejecutando el catch up inicial.
 playback-priming-live-catchup-hint = Está tardando demasiado? Intenta bajar la configuración del renderizador 3D (botón en la esquina inferior derecha).
 settings-keep-audio-pitch = Mantén el tono de la música a otras velocidades
+settings-low-latency-audio = Sonido más rápido en un jugador (puede crepitar en PC más lentas)
 settings-ds-firmware-color = Color del firmware DS
 settings-ds-color-greyish-blue = Azul grisáceo
 settings-ds-color-brown = Marrón

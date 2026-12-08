@@ -72,6 +72,12 @@ use std::sync::Arc;
 /// trough a short fill, fast-forward audibly dropping audio.
 const AUDIO_TARGET_QUEUED_SECS: f64 = 0.05;
 
+/// The target with low-latency sound on ([`super::LOW_LATENCY_SOLO`],
+/// single player and training only): sound feedback (the Custom Screen
+/// cursor) lands ~25 ms sooner after its picture, and a tick more than
+/// ~15 ms late now runs the queue dry instead of riding it out.
+const AUDIO_LOW_TARGET_QUEUED_SECS: f64 = 0.025;
+
 /// The occupancy servo's authority: the largest fractional trim it may
 /// put on the resample ratio. ±0.5% is ~9 cents of pitch — inaudible —
 /// yet 10-100x the clock drift it has to cancel, recentering the queue
@@ -99,6 +105,20 @@ const STARVED_FILLS_TO_REPRIME: u32 = 3;
 /// The least queue (in source seconds) the stream keeps while time
 /// stretching: what the stretcher reads ahead of its output.
 const STRETCH_QUEUED_SECS: f64 = 0.08;
+
+/// How long the speed has to stay off native before the stretcher
+/// engages. One slow tick dips the measured pace for a fraction of a
+/// second (the pacer makes it up at once with the next ticks), and
+/// engaging on that cost a silent re-prime up to the stretch depth and
+/// left ~30 ms of extra queue behind, which the servo takes ~10 s to
+/// drain: late sound after every stutter. A real speed change (a
+/// fast-forward, a slow PC, a viewer's catch-up) lasts far longer.
+const STRETCH_AFTER_SECS: f64 = 0.4;
+
+/// Queue level, as a multiple of the target, above which the fill that
+/// leaves stretching sheds the surplus in one skip, instead of letting
+/// the servo carry the stretch depth's extra latency for seconds.
+const LEAVE_STRETCH_DISCARD_FACTOR: f64 = 1.25;
 
 pub struct Stream {
     /// The console's audio on its way to the device rate. Owned
@@ -139,6 +159,11 @@ pub struct Stream {
     /// way into it.
     stretch: tango_match::stretch::Stretcher,
     stretching: bool,
+    /// Seconds of playback the speed has been off native while not
+    /// stretching ([`STRETCH_AFTER_SECS`]).
+    off_secs: f64,
+    /// Follows [`super::LOW_LATENCY_SOLO`] (set by [`Stream::low_latency`]).
+    low_latency: bool,
     scratch: Vec<i16>,
 }
 
@@ -159,8 +184,17 @@ impl Stream {
             starved_fills: 0,
             stretch: tango_match::stretch::Stretcher::new(if out_rate == 0 { 48000 } else { out_rate }),
             stretching: false,
+            off_secs: 0.0,
+            low_latency: false,
             scratch: Vec::new(),
         }
+    }
+
+    /// Let the host's low-latency sound setting halve this stream's
+    /// queue: single player and training, where nothing is rolled back.
+    pub fn low_latency(mut self) -> Self {
+        self.low_latency = true;
+        self
     }
 
     /// A `fps_target` closure over an `f32`-bits atomic — the shape most
@@ -223,14 +257,27 @@ impl super::Source for Stream {
         // than bending the pitch the whole way.
         let speed = 1.0 / faux_clock;
         let off = (speed - 1.0).abs();
-        let stretch = super::KEEP_PITCH.load(Ordering::Relaxed)
+        let want = super::KEEP_PITCH.load(Ordering::Relaxed)
             && if self.stretching { off > 0.01 } else { off > 0.05 };
+        let stretch = if want && !self.stretching {
+            self.off_secs += frame_count as f64 / self.out_rate as f64;
+            self.off_secs >= STRETCH_AFTER_SECS
+        } else {
+            self.off_secs = 0.0;
+            want
+        };
+        let leaving_stretch = self.stretching && !stretch;
         if stretch != self.stretching {
             self.stretch.reset();
             self.stretching = stretch;
             super::glitches::count(&super::glitches::STRETCH_SWITCHES, 1);
         }
-        let target = source_rate * AUDIO_TARGET_QUEUED_SECS / faux_clock;
+        let base = if self.low_latency && super::LOW_LATENCY_SOLO.load(Ordering::Relaxed) {
+            AUDIO_LOW_TARGET_QUEUED_SECS
+        } else {
+            AUDIO_TARGET_QUEUED_SECS
+        };
+        let target = source_rate * base / faux_clock;
         // The stretcher reads ahead of what it plays (two crossfades and
         // its search window before the first one), more than a slowed
         // target holds: at 0.5x the queue never reached it and the
@@ -253,7 +300,12 @@ impl super::Source for Stream {
 
         let mut queued = pull.source_available() as f64;
 
-        if queued > target * AUDIO_DISCARD_FACTOR {
+        let discard_factor = if leaving_stretch {
+            LEAVE_STRETCH_DISCARD_FACTOR
+        } else {
+            AUDIO_DISCARD_FACTOR
+        };
+        if queued > target * discard_factor {
             // Producer-burst backlog (seek chase, perspective swap,
             // device-stall catch-up): skip the oldest samples in one go
             // rather than carrying seconds of extra latency.
@@ -570,6 +622,25 @@ mod tests {
         );
         let short = run.short.iter().filter(|&&i| i >= 200).count();
         assert!(short < 10, "{short} of 400 settled fills came up short");
+    }
+
+    /// One slow tick dips the measured pace for a fraction of a second
+    /// and the pacer makes it up at once. Engaging the stretcher on that
+    /// went silent to re-prime and left the queue at the stretch depth,
+    /// ~30 ms of extra latency for ~10 s, after every stutter.
+    #[test]
+    fn a_stutter_does_not_engage_the_stretcher() {
+        let dip = |i: usize| if (1000..1020).contains(&i) { NATIVE_FPS * 0.9 } else { NATIVE_FPS };
+        let run = run(3000, dip, promptly);
+        assert!(
+            run.short.is_empty(),
+            "the stutter cost silent fills: {:?}",
+            run.short
+        );
+        assert_settled(&run, 0.8, 1.25);
+        let target = RATE * AUDIO_TARGET_QUEUED_SECS;
+        let after = run.queued[1020..1100].iter().copied().fold(f64::MIN, f64::max);
+        assert!(after < target * 1.25, "queue rose to {after:.0} after the stutter, target {target:.0}");
     }
 
     #[test]

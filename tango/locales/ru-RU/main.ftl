@@ -517,6 +517,7 @@ playback-priming-live-loading-detail = Загрузка состояния бо�
 playback-priming-live-catchup-detail = Запуск начального обновления.
 playback-priming-live-catchup-hint = Заняло слишком много времени? Попробуйте уменьшить настройки 3D-рендерера (кнопка в правом нижнем углу).
 settings-keep-audio-pitch = Поддерживать высоту тона музыки при других скоростях
+settings-low-latency-audio = Более быстрый звук в одиночной игре (на медленных ПК возможны треск и щелчки)
 settings-ds-firmware-color = Цвет прошивки DS
 settings-ds-color-greyish-blue = Серо-синий
 settings-ds-color-brown = Коричневый

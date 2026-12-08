@@ -282,6 +282,7 @@ impl App {
         }
 
         tango_session::audio::KEEP_PITCH.store(config.keep_audio_pitch, std::sync::atomic::Ordering::Relaxed);
+        tango_session::audio::LOW_LATENCY_SOLO.store(config.low_latency_audio, std::sync::atomic::Ordering::Relaxed);
         let replays = ReplaysState::with_export_settings(
             config.replay_export_rendering,
             config.replay_export_layout,

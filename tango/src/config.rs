@@ -715,6 +715,10 @@ pub struct Config {
     /// stretched instead of pitched up or down.
     #[serde(default = "default_true")]
     pub keep_audio_pitch: bool,
+    /// Hold a smaller sound queue in single player and training: sound
+    /// ~25 ms sooner, but a gap on any tick that runs ~15 ms late.
+    #[serde(default)]
+    pub low_latency_audio: bool,
     /// Local frame delay in frames for PvP — how far behind the live
     /// netcode frontier the display core renders. Purely local (not negotiated
     /// with the peer); snapshotted into the match at start.
@@ -851,6 +855,7 @@ impl Default for Config {
             ui_scale: default_ui_scale(),
             volume: default_volume(),
             keep_audio_pitch: true,
+            low_latency_audio: false,
             frame_delay: default_frame_delay(),
             relay_mode: RelayMode::default(),
             last_blind_setup: true,
@@ -1179,6 +1184,7 @@ mod tests {
             "ui_scale": 1.25,
             "volume": 0.5,
             "keep_audio_pitch": false,
+            "low_latency_audio": true,
             "frame_delay": 7,
             "relay_mode": "Never",
             "last_blind_setup": true,

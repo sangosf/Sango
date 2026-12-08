@@ -514,6 +514,7 @@ playback-priming-live-loading-detail = Chargement de l'état de la bataille.
 playback-priming-live-catchup-detail = Exécution de la mise à jour initiale.
 playback-priming-live-catchup-hint = Cela prend trop de temps ? Essayez de baisser les paramètres du moteur 3D (bouton en bas à droite).
 settings-keep-audio-pitch = Maintenir la hauteur du son à d'autres vitesses
+settings-low-latency-audio = Son plus rapide en solo (peut grésiller sur les PC lents)
 settings-ds-firmware-color = Couleur du firmware DS
 settings-ds-color-greyish-blue = Bleu gris
 settings-ds-color-brown = Marron

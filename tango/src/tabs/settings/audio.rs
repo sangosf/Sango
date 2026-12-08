@@ -26,6 +26,10 @@ pub(super) fn settings_audio<'a>(lang: &'a LanguageIdentifier, config: &'a confi
     option_row::<Message>(
         t!(lang, "settings-keep-audio-pitch"),
         toggle(config.keep_audio_pitch, Message::ToggleKeepAudioPitch),
+    ),
+    option_row::<Message>(
+        t!(lang, "settings-low-latency-audio"),
+        toggle(config.low_latency_audio, Message::ToggleLowLatencyAudio),
     ),]
     .spacing(2)
     .padding(style::PANE_PADDING)

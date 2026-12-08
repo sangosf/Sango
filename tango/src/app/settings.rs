@@ -177,6 +177,11 @@ impl App {
                 self.config.keep_audio_pitch = b;
                 tango_session::audio::KEEP_PITCH.store(b, std::sync::atomic::Ordering::Relaxed);
             }
+            // Live: the stream reads it every fill.
+            C::LowLatencyAudio(b) => {
+                self.config.low_latency_audio = b;
+                tango_session::audio::LOW_LATENCY_SOLO.store(b, std::sync::atomic::Ordering::Relaxed);
+            }
             // Sampled by spawn_pvp at match start; nothing live to poke.
             // Sampled when the next PvP session is installed
             // (Message::PvpSessionBuilt); nothing live to poke.

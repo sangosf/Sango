@@ -26,6 +26,12 @@ pub const NUM_CHANNELS: usize = tango_match::audio::CHANNELS;
 /// stretching) instead of letting it rise and fall with the speed. The
 /// host's setting, read every fill.
 pub static KEEP_PITCH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Hold half the usual sound queue in single player and training (see
+/// [`Stream::low_latency`]): the sound comes ~25 ms sooner, at the cost
+/// of a gap whenever a tick runs that much late. The host's setting,
+/// read every fill.
+pub static LOW_LATENCY_SOLO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub const SAMPLES: usize = 512;
 
 /// What the audio stream had to do to its sound, counted since the last

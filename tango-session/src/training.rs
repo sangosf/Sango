@@ -123,7 +123,7 @@ impl TrainingSession {
         // path as PvP), rate control following the pacing target. A swap
         // tells the match to listen to the other seat, so the sound
         // follows the player without anything here being rebuilt.
-        let audio = pacing.audio_stream(audio_out, sample_rate);
+        let audio = pacing.audio_stream(audio_out, sample_rate).low_latency();
 
         let driver = Driver {
             match_,

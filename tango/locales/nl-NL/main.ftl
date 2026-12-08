@@ -514,6 +514,7 @@ playback-priming-live-loading-detail = Toon de toestand van de gevechtssessie.
 playback-priming-live-catchup-detail = Start van het inhaalspel.
 playback-priming-live-catchup-hint = Takes too long? Probeer de 3D renderer instellingen te verlagen (knop in de onderste rechterhoek).
 settings-keep-audio-pitch = Muziektoon behouden bij andere snelheden
+settings-low-latency-audio = Sneller geluid in singleplayer (kan kraken op tragere pc’s)
 settings-ds-firmware-color = DS Firmware kleur
 settings-ds-color-greyish-blue = Grijsblauw
 settings-ds-color-brown = Bruin
