@@ -364,20 +364,6 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                         .size(crate::ui::style::TEXT_HEADING)
                         .style(widgets::chunky_checkbox),
                 ),
-                widgets::option_row_noted(
-                    t!(lang, "settings-run-ahead"),
-                    t!(lang, "settings-run-ahead-note"),
-                    true,
-                    {
-                        let options = vec![
-                            Choice::new(0u8, t!(lang, "settings-run-ahead-off")),
-                            Choice::new(1u8, t!(lang, "settings-run-ahead-1")),
-                            Choice::new(2u8, t!(lang, "settings-run-ahead-2")),
-                        ];
-                        let selected = options.iter().find(|c| c.value == config.run_ahead).cloned();
-                        widgets::picker(options, selected, |c: Choice<u8>| Message::RunAheadChanged(c.value))
-                    },
-                ),
             ],
         ),
         settings_group(

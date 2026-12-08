@@ -594,7 +594,31 @@ fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool) ->
     .width(Fill)
     .style(widgets::panel);
 
-    let mut page = column![editor, netplay, controls].spacing(14).padding(16);
+    // Kept for testing, off at every launch: it only reaches single
+    // player, where it can't stand in for a match's frame delay.
+    let run_ahead = tango_session::singleplayer::RUN_AHEAD.load(std::sync::atomic::Ordering::Relaxed) as u8;
+    let run_ahead = container(
+        column![
+            text(t!(lang, "settings-run-ahead")).size(18),
+            {
+                use widgets::Choice;
+                let options = vec![
+                    Choice::new(0u8, t!(lang, "settings-run-ahead-off")),
+                    Choice::new(1u8, t!(lang, "settings-run-ahead-1")),
+                    Choice::new(2u8, t!(lang, "settings-run-ahead-2")),
+                ];
+                let selected = options.iter().find(|c| c.value == run_ahead).cloned();
+                widgets::picker(options, selected, |c: Choice<u8>| Message::DebugRunAhead(c.value))
+            },
+            text(t!(lang, "settings-run-ahead-note")).size(13),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![editor, netplay, run_ahead, controls].spacing(14).padding(16);
     if gallery {
         let mut grid = column![].spacing(12);
         for chunk in (0..ALL.len()).collect::<Vec<_>>().chunks(5) {
