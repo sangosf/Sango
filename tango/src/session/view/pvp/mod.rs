@@ -146,7 +146,9 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     // The enabled netgraph has its own status region below the game stack.
     let game = container(game_stack).width(Fill).height(Fill);
     let layout = column![game]
-        .push_maybe(show_netgraph.then(|| telemetry_panel(lang, p, state).map(SessionMessage::Pvp)))
+        .push_maybe(
+            show_netgraph.then(|| telemetry_panel(lang, p, state, ctx.net_sim_tester).map(SessionMessage::Pvp)),
+        )
         .width(Fill)
         .height(Fill);
     let mut stacked = stack![layout];
@@ -154,6 +156,11 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     if show_netgraph {
         if let Some(o) = frame_delay_overlay(lang, p, state) {
             stacked = stacked.push(o.map(SessionMessage::Pvp));
+        }
+        if ctx.net_sim_tester {
+            if let Some(o) = telemetry::net_sim_overlay(lang, state) {
+                stacked = stacked.push(o.map(SessionMessage::Pvp));
+            }
         }
     }
 

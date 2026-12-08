@@ -66,6 +66,8 @@ pub struct Ctx<'a> {
     pub netgraph_moves_screen: bool,
     /// Omit the netgraph and its frame-delay popover during a match.
     pub hide_netgraph: bool,
+    /// The netgraph's network conditions flyout (Debug tab).
+    pub net_sim_tester: bool,
     /// The frames-per-second chip in the session's corner.
     pub show_fps: bool,
     pub show_replay_inputs: bool,

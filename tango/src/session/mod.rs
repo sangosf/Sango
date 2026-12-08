@@ -194,6 +194,12 @@ pub struct State {
     /// PvP-only: compact frame-delay slider popover above the persistent
     /// telemetry bar. The telemetry itself has no collapsed state.
     pub frame_delay_control: anim::Overlay,
+    /// PvP-only: the network conditions flyout, beside the frame-delay
+    /// one (shown when the Debug tab's tester tick is on). The conditions
+    /// themselves are `tango_net::netsim`'s, not the session's.
+    pub net_sim_control: anim::Overlay,
+    /// The flyout edits both directions at once.
+    pub net_sim_linked: bool,
     /// Latest GBA framebuffer (post upscale filter), presented by the
     /// [`crate::platform::video::framebuffer`] shader widget. Refreshed in
     /// [`Message::UpdateFramebuffer`] (which the session subscription
@@ -295,6 +301,8 @@ impl Default for State {
             spectator_settings: anim::Overlay::new(false),
             disconnect: anim::Overlay::new(false),
             frame_delay_control: anim::Overlay::new(false),
+            net_sim_control: anim::Overlay::new(false),
+            net_sim_linked: true,
             current_frame: None,
             frame_revision: 0,
             shared_frame_seen: None,
@@ -503,6 +511,7 @@ impl State {
         self.spectator_settings.sync(now);
         self.disconnect.sync(now);
         self.frame_delay_control.sync(now);
+        self.net_sim_control.sync(now);
         self.self_panel.sync(now);
         self.opponent_panel.sync(now);
         // Floating controls auto-hide. The per-frame
@@ -682,6 +691,8 @@ impl State {
                     self.disconnect.close();
                 } else if self.frame_delay_control.shown() {
                     self.frame_delay_control.close();
+                } else if self.net_sim_control.shown() {
+                    self.net_sim_control.close();
                 }
             }
             Message::EscReleased => {

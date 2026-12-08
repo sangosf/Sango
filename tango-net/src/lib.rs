@@ -35,6 +35,7 @@ pub mod data;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod direct_rtc;
 pub mod link;
+pub mod netsim;
 pub mod timesync;
 
 pub use connect::{open_channels, ConnectError};

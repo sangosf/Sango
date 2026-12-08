@@ -59,6 +59,8 @@ pub enum Message {
     DebugGallery(bool),
     /// Debug tab: the save editor's "Ignore editor limits" tick.
     DebugIgnoreLimits(bool),
+    /// Debug tab: the netgraph's network conditions flyout.
+    DebugNetSim(bool),
     Play(tabs::play::Message),
     Spectate(tabs::spectate::Message),
     /// A sango:// link clicked while this Sango is open: watch that match.

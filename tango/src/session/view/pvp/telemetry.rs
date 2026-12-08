@@ -648,6 +648,7 @@ pub(super) fn telemetry_panel<'a>(
     lang: &'a LanguageIdentifier,
     pvp: &'a PvpSession,
     state: &'a State,
+    net_sim: bool,
 ) -> Element<'a, Message> {
     let spectate = state
         .pvp_panes
@@ -663,11 +664,10 @@ pub(super) fn telemetry_panel<'a>(
         .push(telemetry_content(lang, &state.metric_history, spectate))
         .spacing(8)
         .align_y(Alignment::Center);
-    let bar = row![
-        bar,
-        status_divider(),
-        frame_delay_chip(lang, pvp, state.frame_delay_control.shown()),
-    ]
+    let bar = row![bar, status_divider()]
+        .push_maybe(net_sim.then(|| net_sim_chip(lang, state.net_sim_control.shown())))
+        .push(frame_delay_chip(lang, pvp, state.frame_delay_control.shown()));
+    let bar = row![bar]
     .spacing(8)
     .align_y(Alignment::Center)
     .width(Fill);
@@ -703,6 +703,336 @@ pub(super) fn frame_delay_overlay<'a>(
         .style(widgets::panel);
     Some(
         container(anim::pop(popup, state.frame_delay_control.progress(now), 8.0))
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .padding(iced::Padding {
+                top: 0.0,
+                right: 12.0,
+                bottom: FRAME_DELAY_CLEARANCE,
+                left: 0.0,
+            })
+            .into(),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Network conditions tester (Debug tab): a chip beside the frame-delay one
+// and its flyout, which edit `tango_net::netsim`'s simulated conditions.
+
+const NET_SIM_W: f32 = 460.0;
+const NET_SIM_LABEL_W: f32 = 104.0;
+const NET_SIM_VALUE_W: f32 = 52.0;
+
+/// One row of per-direction sliders: its label key, unit, range, and how it
+/// reads and writes a [`tango_net::netsim::Direction`].
+struct NetSimRow {
+    key: &'static str,
+    unit: &'static str,
+    range: std::ops::RangeInclusive<u32>,
+    get: fn(&tango_net::netsim::Direction) -> u32,
+    set: fn(&mut tango_net::netsim::Direction, u32),
+}
+
+fn net_sim_rows() -> [NetSimRow; 5] {
+    [
+        NetSimRow {
+            key: "net-sim-delay",
+            unit: "ms",
+            range: 0..=500,
+            get: |d| d.delay_ms,
+            set: |d, v| d.delay_ms = v,
+        },
+        NetSimRow {
+            key: "net-sim-jitter",
+            unit: "ms",
+            range: 0..=200,
+            get: |d| d.jitter_ms,
+            set: |d, v| d.jitter_ms = v,
+        },
+        NetSimRow {
+            key: "net-sim-loss",
+            unit: "%",
+            range: 0..=50,
+            get: |d| d.loss_pct as u32,
+            set: |d, v| d.loss_pct = v as u8,
+        },
+        NetSimRow {
+            key: "net-sim-burst",
+            unit: "",
+            range: 1..=10,
+            get: |d| d.burst.max(1) as u32,
+            set: |d, v| d.burst = v as u8,
+        },
+        NetSimRow {
+            key: "net-sim-dup",
+            unit: "%",
+            range: 0..=20,
+            get: |d| d.dup_pct as u32,
+            set: |d, v| d.dup_pct = v as u8,
+        },
+    ]
+}
+
+/// A slider with its value and unit after it.
+fn net_sim_slider<'a>(
+    range: std::ops::RangeInclusive<u32>,
+    v: u32,
+    value: String,
+    on_change: impl Fn(u32) -> Message + 'a,
+) -> Element<'a, Message> {
+    row![
+        iced::widget::slider(range, v, on_change)
+            .style(widgets::chunky_slider)
+            .width(Fill),
+        text(value)
+            .size(TEXT_CAPTION)
+            .font(iced::Font::MONOSPACE)
+            .width(Length::Fixed(NET_SIM_VALUE_W)),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .width(Fill)
+    .into()
+}
+
+fn net_sim_label<'a>(s: String) -> Element<'a, Message> {
+    text(s)
+        .size(TEXT_CAPTION)
+        .style(widgets::muted_text_style)
+        .width(Length::Fixed(NET_SIM_LABEL_W))
+        .into()
+}
+
+/// A row of small buttons, one per duration, each sending `msg(ms)`.
+fn net_sim_shots<'a>(label: String, shots: &[u32], msg: fn(u32) -> Message) -> Element<'a, Message> {
+    let mut r = row![net_sim_label(label)].spacing(6).align_y(Alignment::Center);
+    for &ms in shots {
+        let s = if ms % 1000 == 0 {
+            format!("{} s", ms / 1000)
+        } else {
+            format!("{} s", ms as f32 / 1000.0)
+        };
+        r = r.push(
+            button(text(s).size(TEXT_CAPTION))
+                .padding([3.0, 8.0])
+                .style(widgets::neutral)
+                .on_press(msg(ms)),
+        );
+    }
+    r.into()
+}
+
+/// The flyout's body: the per-direction sliders, lag spikes, one-off cut
+/// off / freeze buttons, and what was done to the datagrams so far.
+fn net_sim_control<'a>(lang: &'a LanguageIdentifier, linked: bool) -> Element<'a, Message> {
+    use tango_net::netsim::{self, Conditions};
+    let c = netsim::conditions();
+
+    let heading = row![
+        Icon::FlaskConical.widget().size(TEXT_BODY).style(widgets::muted_text_style),
+        text(t!(lang, "net-sim-title"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style)
+            .width(Fill),
+        iced::widget::checkbox(linked)
+            .label(t!(lang, "net-sim-linked"))
+            .text_size(TEXT_CAPTION)
+            .size(14)
+            .on_toggle(Message::NetSimLinked),
+        button(text(t!(lang, "net-sim-reset")).size(TEXT_CAPTION))
+            .padding([3.0, 8.0])
+            .style(widgets::neutral)
+            .on_press(Message::NetSimReset),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .width(Fill);
+
+    // Column headers: one column when both ways move together.
+    let mut header = row![net_sim_label(String::new())].spacing(12);
+    if linked {
+        header = header.push(net_sim_label(t!(lang, "net-sim-both")).into_width_fill());
+    } else {
+        header = header
+            .push(net_sim_label(t!(lang, "net-sim-outgoing")).into_width_fill())
+            .push(net_sim_label(t!(lang, "net-sim-incoming")).into_width_fill());
+    }
+
+    let mut grid = column![header].spacing(6);
+    for r in net_sim_rows() {
+        let mut line = row![net_sim_label(crate::i18n::t(lang, r.key))]
+            .spacing(12)
+            .align_y(Alignment::Center);
+        let ways: &[bool] = if linked { &[true] } else { &[true, false] };
+        for &outgoing in ways {
+            let d = if outgoing { c.outgoing } else { c.incoming };
+            let v = (r.get)(&d);
+            let set = r.set;
+            let value = if r.unit.is_empty() {
+                format!("{v}")
+            } else {
+                format!("{v} {}", r.unit)
+            };
+            line = line.push(net_sim_slider(r.range.clone(), v, value, move |v| {
+                let mut c: Conditions = netsim::conditions();
+                if outgoing {
+                    set(&mut c.outgoing, v);
+                } else {
+                    set(&mut c.incoming, v);
+                }
+                if linked {
+                    c.incoming = c.outgoing;
+                }
+                Message::SetNetSim(c)
+            }));
+        }
+        grid = grid.push(line);
+    }
+
+    let spikes = row![
+        net_sim_label(t!(lang, "net-sim-spikes")),
+        net_sim_slider(
+            0..=30,
+            c.spike_every_s,
+            if c.spike_every_s == 0 {
+                t!(lang, "net-sim-off")
+            } else {
+                format!("{} s", c.spike_every_s)
+            },
+            |v| {
+                let mut c = tango_net::netsim::conditions();
+                c.spike_every_s = v;
+                if v > 0 && c.spike_ms == 0 {
+                    c.spike_ms = 300;
+                }
+                Message::SetNetSim(c)
+            },
+        ),
+        net_sim_slider(0..=2000, c.spike_ms, format!("{} ms", c.spike_ms), |v| {
+            let mut c = tango_net::netsim::conditions();
+            c.spike_ms = v / 50 * 50;
+            Message::SetNetSim(c)
+        }),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    let spike_note = row![
+        net_sim_label(String::new()),
+        text(t!(lang, "net-sim-spikes-tip"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+    ]
+    .spacing(12);
+
+    let cut = net_sim_shots(t!(lang, "net-sim-cut"), &[500, 1500, 5000, 15000], Message::NetSimDropFor);
+    let freeze = net_sim_shots(t!(lang, "net-sim-freeze"), &[250, 500, 1000, 3000], Message::NetSimHoldFor);
+
+    // What has been done so far, and a one-off still running.
+    let (out, inc) = netsim::counts();
+    let counts = |c: netsim::Counts| {
+        t!(
+            lang,
+            "net-sim-counts",
+            lost = c.dropped as i64,
+            late = c.delayed as i64,
+            twice = c.duplicated as i64,
+            seen = c.seen as i64
+        )
+    };
+    let mut status = column![
+        text(format!("{}: {}", t!(lang, "net-sim-outgoing"), counts(out)))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        text(format!("{}: {}", t!(lang, "net-sim-incoming"), counts(inc)))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+    ]
+    .spacing(2);
+    let (dropping, holding) = netsim::pending();
+    let secs = |d: std::time::Duration| format!("{:.1}", d.as_secs_f32());
+    if let Some(d) = dropping {
+        status = status.push(value_text(t!(lang, "net-sim-cutting", s = secs(d)), Some(StatTone::Bad)));
+    }
+    if let Some(d) = holding {
+        status = status.push(value_text(t!(lang, "net-sim-freezing", s = secs(d)), Some(StatTone::Warn)));
+    }
+
+    column![
+        heading,
+        grid,
+        spikes,
+        spike_note,
+        cut,
+        freeze,
+        text(t!(lang, "net-sim-tip"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+        status,
+    ]
+    .spacing(10)
+    .width(Length::Fixed(NET_SIM_W))
+    .into()
+}
+
+trait IntoWidthFill<'a> {
+    fn into_width_fill(self) -> Element<'a, Message>;
+}
+
+impl<'a> IntoWidthFill<'a> for Element<'a, Message> {
+    fn into_width_fill(self) -> Element<'a, Message> {
+        container(self).width(Fill).into()
+    }
+}
+
+/// Resting tester chip: a flask, amber while anything is simulated.
+fn net_sim_chip<'a>(lang: &'a LanguageIdentifier, open: bool) -> Element<'a, Message> {
+    let active = tango_net::netsim::active();
+    let flask = Icon::FlaskConical.widget().size(14.0).style(move |theme: &iced::Theme| {
+        iced::widget::text::Style {
+            color: active.then(|| stat_tone_color(theme, StatTone::Warn)),
+        }
+    });
+    let chip = button(
+        row![
+            flask,
+            if open { Icon::ChevronDown } else { Icon::ChevronUp }
+                .widget()
+                .size(11.0)
+                .style(widgets::muted_text_style),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center),
+    )
+    .padding([3.0, 6.0])
+    .style(widgets::neutral)
+    .on_press(Message::ToggleNetSimControl);
+    let tip = if active {
+        t!(lang, "net-sim-active-tip")
+    } else {
+        t!(lang, "net-sim-title")
+    };
+    iced::widget::tooltip(chip, widgets::tooltip_bubble(tip), iced::widget::tooltip::Position::Top)
+        .gap(5)
+        .into()
+}
+
+/// The tester's flyout, anchored above the bar like the frame-delay one.
+pub(super) fn net_sim_overlay<'a>(lang: &'a LanguageIdentifier, state: &'a State) -> Option<Element<'a, Message>> {
+    let now = iced::time::Instant::now();
+    if !state.net_sim_control.visible(now) {
+        return None;
+    }
+    // Presses on the plate stay on it.
+    let popup = iced::widget::mouse_area(
+        container(net_sim_control(lang, state.net_sim_linked))
+            .padding(12)
+            .style(widgets::panel),
+    )
+    .on_press(Message::Nothing);
+    Some(
+        container(anim::pop(popup, state.net_sim_control.progress(now), 8.0))
             .width(Fill)
             .height(Fill)
             .align_x(iced::alignment::Horizontal::Right)

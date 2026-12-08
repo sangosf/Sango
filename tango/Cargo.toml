@@ -42,6 +42,7 @@ serde_json.workspace = true
 semver.workspace = true
 open = "5"
 discord-ipc = { git = "https://github.com/tangobattle/discord-ipc" }
+tango-net = { path = "../tango-net" }
 tango-net-protocol = { path = "../tango-net-protocol" }
 tango-lobby = { path = "../tango-lobby" }
 # Reads packages and the index; the app never writes a package.

@@ -17,18 +17,69 @@ use super::{LatencyCounter, PacketSink, PacketStream};
 /// bytes it's handed — a `protocol::Frame` already owns its wire format — so its
 /// whole surface is [`send`](Self::send). Pairs with [`Receiver`].
 pub struct Sender {
-    sink: Box<dyn PacketSink>,
+    /// Shared with the sends [`crate::netsim`] delays, which go out later
+    /// from their own tasks.
+    sink: std::sync::Arc<tokio::sync::Mutex<Box<dyn PacketSink>>>,
 }
 
 impl Sender {
     pub fn new(sink: Box<dyn PacketSink>) -> Self {
-        Self { sink }
+        Self {
+            sink: std::sync::Arc::new(tokio::sync::Mutex::new(sink)),
+        }
     }
 
     /// Ship one pre-serialized `protocol::Frame` (or any opaque datagram) to the
-    /// peer — one `send` is one datagram on the wire.
+    /// peer — one `send` is one datagram on the wire. Simulated network
+    /// conditions ([`crate::netsim`]) may lose it, or send it late from a
+    /// task of its own (whose error, like a lost datagram's, goes unseen).
     pub async fn send(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        self.sink.send(bytes).await
+        use crate::netsim::{fate, Fate, Way};
+        match fate(Way::Outgoing) {
+            Fate::Pass => self.sink.lock().await.send(bytes).await,
+            Fate::Drop => Ok(()),
+            Fate::Deliver(delays) => {
+                for d in delays {
+                    if d.is_zero() {
+                        self.sink.lock().await.send(bytes).await?;
+                        continue;
+                    }
+                    let sink = self.sink.clone();
+                    let bytes = bytes.to_vec();
+                    crate::platform::spawn(async move {
+                        crate::platform::sleep(d).await;
+                        let _ = sink.lock().await.send(&bytes).await;
+                    });
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// A received datagram [`crate::netsim`] holds back, ordered by when it is
+/// due (earliest first, then by arrival).
+struct Held {
+    due: web_time::Instant,
+    seq: u64,
+    bytes: Vec<u8>,
+}
+
+impl PartialEq for Held {
+    fn eq(&self, other: &Self) -> bool {
+        (self.due, self.seq) == (other.due, other.seq)
+    }
+}
+impl Eq for Held {}
+impl PartialOrd for Held {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Held {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Reversed: `BinaryHeap` pops its greatest.
+        (other.due, other.seq).cmp(&(self.due, self.seq))
     }
 }
 
@@ -38,16 +89,58 @@ impl Sender {
 /// `io::ErrorKind::UnexpectedEof`.
 pub struct Receiver {
     stream: Box<dyn PacketStream>,
+    /// Datagrams simulated network conditions delay, until they are due.
+    held: std::collections::BinaryHeap<Held>,
+    seq: u64,
 }
 
 impl Receiver {
     pub fn new(stream: Box<dyn PacketStream>) -> Self {
-        Self { stream }
+        Self {
+            stream,
+            held: Default::default(),
+            seq: 0,
+        }
     }
 
-    /// Read one datagram off the unreliable channel.
+    /// Read one datagram off the unreliable channel. Cancel-safe: a
+    /// datagram held back stays held when the call is dropped.
     pub async fn recv(&mut self) -> std::io::Result<Vec<u8>> {
-        self.stream.recv().await
+        use crate::netsim::{fate, Fate, Way};
+        loop {
+            let now = web_time::Instant::now();
+            let wait = match self.held.peek() {
+                Some(h) if h.due <= now => return Ok(self.held.pop().unwrap().bytes),
+                Some(h) => Some(h.due - now),
+                None => None,
+            };
+            let bytes = match wait {
+                None => self.stream.recv().await?,
+                Some(wait) => {
+                    let recv = std::pin::pin!(self.stream.recv());
+                    let sleep = std::pin::pin!(crate::platform::sleep(wait));
+                    match futures::future::select(recv, sleep).await {
+                        futures::future::Either::Left((r, _)) => r?,
+                        futures::future::Either::Right(_) => continue,
+                    }
+                }
+            };
+            match fate(Way::Incoming) {
+                Fate::Pass => return Ok(bytes),
+                Fate::Drop => {}
+                Fate::Deliver(delays) => {
+                    let now = web_time::Instant::now();
+                    for d in delays {
+                        self.seq += 1;
+                        self.held.push(Held {
+                            due: now + d,
+                            seq: self.seq,
+                            bytes: bytes.clone(),
+                        });
+                    }
+                }
+            }
+        }
     }
 }
 

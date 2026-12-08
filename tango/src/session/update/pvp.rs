@@ -247,6 +247,18 @@ pub enum Message {
     /// Open/close the compact frame-delay popover above the persistent
     /// telemetry bar. The charts themselves never collapse.
     ToggleFrameDelayControl,
+    /// Open/close the network conditions flyout (the Debug tab's tester).
+    ToggleNetSimControl,
+    /// The flyout changed a simulated network condition.
+    SetNetSim(tango_net::netsim::Conditions),
+    /// The flyout's "same both ways" tick.
+    NetSimLinked(bool),
+    /// Lose every match datagram, both ways, for this many ms.
+    NetSimDropFor(u32),
+    /// Hold every match datagram, both ways, for this many ms.
+    NetSimHoldFor(u32),
+    /// Every simulated condition off, counters cleared.
+    NetSimReset,
     /// The telemetry bar was laid out at this height.
     TelemetryResized(f32),
     /// Show the "really disconnect?" modal — the corner tear-down
@@ -337,7 +349,47 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         Message::ToggleFrameDelayControl => {
             if state.active_as::<PvpSession>().is_some() {
                 state.frame_delay_control.toggle();
+                if state.frame_delay_control.shown() {
+                    state.net_sim_control.close();
+                }
             }
+        }
+        Message::ToggleNetSimControl => {
+            if state.active_as::<PvpSession>().is_some() {
+                state.net_sim_control.toggle();
+                if state.net_sim_control.shown() {
+                    state.frame_delay_control.close();
+                }
+            }
+        }
+        Message::SetNetSim(c) => {
+            let was = tango_net::netsim::conditions();
+            if c != was {
+                log::info!("netsim: {c:?}");
+            }
+            tango_net::netsim::set_conditions(c);
+        }
+        Message::NetSimLinked(on) => {
+            state.net_sim_linked = on;
+            if on {
+                // Linking copies what is sent to what is received.
+                let mut c = tango_net::netsim::conditions();
+                c.incoming = c.outgoing;
+                tango_net::netsim::set_conditions(c);
+            }
+        }
+        Message::NetSimDropFor(ms) => {
+            log::info!("netsim: every match datagram lost for {ms} ms");
+            tango_net::netsim::drop_for(std::time::Duration::from_millis(ms as u64));
+        }
+        Message::NetSimHoldFor(ms) => {
+            log::info!("netsim: every match datagram held for {ms} ms");
+            tango_net::netsim::hold_for(std::time::Duration::from_millis(ms as u64));
+        }
+        Message::NetSimReset => {
+            log::info!("netsim: reset");
+            tango_net::netsim::reset();
+            tango_net::netsim::reset_counts();
         }
         Message::OpenDisconnectConfirm => {
             state.disconnect.open();

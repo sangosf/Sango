@@ -613,6 +613,10 @@ pub struct Config {
     /// every session.
     #[serde(default)]
     pub show_fps: bool,
+    /// Debug tab: the netgraph's network conditions flyout, for testing
+    /// bad connections on purpose.
+    #[serde(default)]
+    pub net_sim_tester: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -828,6 +832,7 @@ impl Default for Config {
             ds_primary_screen: None,
             netgraph_moves_screen: false,
             hide_netgraph: false,
+            net_sim_tester: false,
             show_fps: false,
             fast_vsync: false,
             show_replay_inputs: false,
@@ -1148,6 +1153,7 @@ mod tests {
             "netgraph_moves_screen": true,
             "hide_netgraph": true,
             "show_fps": true,
+            "net_sim_tester": true,
             "fast_vsync": true,
             "show_replay_inputs": true,
             "show_replay_pov": false,

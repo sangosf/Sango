@@ -144,6 +144,18 @@ impl App {
                 tango_ui::widgets::set_ignore_editor_limits(on);
                 iced::Task::none()
             }
+            Message::DebugNetSim(on) => {
+                self.config.net_sim_tester = on;
+                self.persist_config();
+                if !on {
+                    // Hiding the tester takes its conditions with it, so
+                    // nothing simulated is left running unseen.
+                    tango_net::netsim::reset();
+                    tango_net::netsim::reset_counts();
+                    self.session.net_sim_control = crate::ui::anim::Overlay::new(false);
+                }
+                iced::Task::none()
+            }
             Message::TabSelected(t) => {
                 let from = self.tab;
                 self.tab = t;

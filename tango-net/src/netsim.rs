@@ -1,0 +1,356 @@
+//! Simulated network conditions, for testing netplay on a good connection.
+//!
+//! Every datagram of the in-match channel ([`crate::data::Sender`] /
+//! [`crate::data::Receiver`]) asks [`fate`] what happens to it: pass as
+//! is, get lost, or arrive late (once, or twice when duplicated). The
+//! conditions are this process's, set live from the netgraph's network
+//! conditions flyout, kept until changed or the app quits, and never
+//! saved. Off (every value zero, nothing pending) costs one lock per
+//! datagram and changes nothing.
+//!
+//! Only the in-match channel is touched: it is the one the match and its
+//! clock sync run over, and being unreliable it may lose, repeat and
+//! reorder datagrams anyway. The reliable control channel, spectating and
+//! matchmaking keep the real network.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use web_time::Instant;
+
+/// Conditions on one direction of the in-match channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Direction {
+    /// Added to every datagram, in milliseconds.
+    pub delay_ms: u32,
+    /// Up to this many more milliseconds, picked per datagram (so
+    /// datagrams also arrive out of order once it exceeds their spacing).
+    pub jitter_ms: u32,
+    /// Datagrams lost, in percent (on average, bursts included).
+    pub loss_pct: u8,
+    /// How many datagrams in a row a loss takes, on average (1 = single
+    /// losses).
+    pub burst: u8,
+    /// Datagrams that arrive twice, in percent.
+    pub dup_pct: u8,
+}
+
+impl Direction {
+    pub fn is_off(&self) -> bool {
+        self.delay_ms == 0 && self.jitter_ms == 0 && self.loss_pct == 0 && self.dup_pct == 0
+    }
+}
+
+/// Every condition, as the flyout edits them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Conditions {
+    /// Datagrams this side sends.
+    pub outgoing: Direction,
+    /// Datagrams this side receives.
+    pub incoming: Direction,
+    /// Lag spikes: every this many seconds (0 = none) ...
+    pub spike_every_s: u32,
+    /// ... both directions hold their datagrams for this many
+    /// milliseconds, then deliver them all at once.
+    pub spike_ms: u32,
+}
+
+impl Conditions {
+    pub fn is_off(&self) -> bool {
+        self.outgoing.is_off() && self.incoming.is_off() && (self.spike_every_s == 0 || self.spike_ms == 0)
+    }
+}
+
+/// Which way a datagram goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Outgoing,
+    Incoming,
+}
+
+/// What happens to one datagram.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fate {
+    /// Untouched (the simulation is off).
+    Pass,
+    /// Lost.
+    Drop,
+    /// Delivered once per entry, each after its delay.
+    Deliver(Vec<Duration>),
+}
+
+/// Datagrams counted since the counters were last reset.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub seen: u64,
+    pub dropped: u64,
+    pub delayed: u64,
+    pub duplicated: u64,
+}
+
+struct Sim {
+    conditions: Conditions,
+    /// Everything is lost until then (a one-off outage).
+    drop_until: Option<Instant>,
+    /// Everything waits until then (a one-off or periodic spike).
+    hold_until: Option<Instant>,
+    next_spike: Option<Instant>,
+    /// Datagrams still to lose in the current burst, per way.
+    burst_left: [u32; 2],
+    counts: [Counts; 2],
+    rng: u64,
+}
+
+static SIM: Mutex<Sim> = Mutex::new(Sim {
+    conditions: Conditions {
+        outgoing: Direction {
+            delay_ms: 0,
+            jitter_ms: 0,
+            loss_pct: 0,
+            burst: 1,
+            dup_pct: 0,
+        },
+        incoming: Direction {
+            delay_ms: 0,
+            jitter_ms: 0,
+            loss_pct: 0,
+            burst: 1,
+            dup_pct: 0,
+        },
+        spike_every_s: 0,
+        spike_ms: 0,
+    },
+    drop_until: None,
+    hold_until: None,
+    next_spike: None,
+    burst_left: [0; 2],
+    counts: [Counts {
+        seen: 0,
+        dropped: 0,
+        delayed: 0,
+        duplicated: 0,
+    }; 2],
+    rng: 0x9e37_79b9_7f4a_7c15,
+});
+
+fn sim() -> std::sync::MutexGuard<'static, Sim> {
+    SIM.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Sim {
+    /// xorshift64*: plenty for coin flips.
+    fn next(&mut self) -> u64 {
+        let mut x = self.rng;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.rng = x;
+        x.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    /// True with probability `pct` / 100 (fractional percent allowed).
+    fn chance(&mut self, pct: f64) -> bool {
+        pct > 0.0 && (self.next() >> 11) as f64 / (1u64 << 53) as f64 * 100.0 < pct
+    }
+
+    fn up_to(&mut self, max: u32) -> u32 {
+        if max == 0 {
+            0
+        } else {
+            (self.next() % (max as u64 + 1)) as u32
+        }
+    }
+
+    fn pending(&self, now: Instant) -> bool {
+        self.drop_until.is_some_and(|t| t > now) || self.hold_until.is_some_and(|t| t > now)
+    }
+}
+
+/// The conditions in force.
+pub fn conditions() -> Conditions {
+    sim().conditions
+}
+
+/// Replace the conditions. Takes effect on the next datagram; datagrams
+/// already waiting keep their delays.
+pub fn set_conditions(conditions: Conditions) {
+    let mut s = sim();
+    if (conditions.spike_every_s, conditions.spike_ms) != (s.conditions.spike_every_s, s.conditions.spike_ms) {
+        s.next_spike = None;
+    }
+    s.conditions = conditions;
+}
+
+/// Lose every datagram, both ways, for `d` from now.
+pub fn drop_for(d: Duration) {
+    sim().drop_until = Some(Instant::now() + d);
+}
+
+/// Hold every datagram, both ways, for `d` from now; they all arrive when
+/// it ends.
+pub fn hold_for(d: Duration) {
+    let mut s = sim();
+    let until = Instant::now() + d;
+    s.hold_until = Some(s.hold_until.map_or(until, |t| t.max(until)));
+}
+
+/// Everything back to normal: conditions off, no outage or hold pending.
+/// Datagrams already waiting still arrive.
+pub fn reset() {
+    let mut s = sim();
+    s.conditions = Conditions::default();
+    s.conditions.outgoing.burst = 1;
+    s.conditions.incoming.burst = 1;
+    s.drop_until = None;
+    s.hold_until = None;
+    s.next_spike = None;
+    s.burst_left = [0; 2];
+}
+
+/// Whether anything is simulated right now (a condition, or a one-off
+/// outage or hold still running).
+pub fn active() -> bool {
+    let s = sim();
+    !s.conditions.is_off() || s.pending(Instant::now())
+}
+
+/// Time left on a one-off outage (`.0`) and hold (`.1`).
+pub fn pending() -> (Option<Duration>, Option<Duration>) {
+    let s = sim();
+    let now = Instant::now();
+    let left = |t: Option<Instant>| t.filter(|t| *t > now).map(|t| t - now);
+    (left(s.drop_until), left(s.hold_until))
+}
+
+/// Datagrams counted per way since [`reset_counts`].
+pub fn counts() -> (Counts, Counts) {
+    let s = sim();
+    (s.counts[0], s.counts[1])
+}
+
+pub fn reset_counts() {
+    sim().counts = [Counts::default(); 2];
+}
+
+/// Decide one datagram's fate.
+pub fn fate(way: Way) -> Fate {
+    let mut s = sim();
+    let now = Instant::now();
+    let i = way as usize;
+    let c = s.conditions;
+    let dir = match way {
+        Way::Outgoing => c.outgoing,
+        Way::Incoming => c.incoming,
+    };
+
+    // Periodic spikes start a hold when they are due.
+    if c.spike_every_s > 0 && c.spike_ms > 0 {
+        let every = Duration::from_secs(c.spike_every_s as u64);
+        match s.next_spike {
+            None => s.next_spike = Some(now + every),
+            Some(t) if t <= now => {
+                let until = now + Duration::from_millis(c.spike_ms as u64);
+                s.hold_until = Some(s.hold_until.map_or(until, |h| h.max(until)));
+                s.next_spike = Some(now + every);
+            }
+            Some(_) => {}
+        }
+    }
+
+    if dir.is_off() && !s.pending(now) {
+        return Fate::Pass;
+    }
+    s.counts[i].seen += 1;
+
+    if s.drop_until.is_some_and(|t| t > now) {
+        s.counts[i].dropped += 1;
+        return Fate::Drop;
+    }
+    // Losses come in bursts of `burst` on average; starting one with
+    // loss / burst keeps the share lost at `loss_pct`.
+    if s.burst_left[i] > 0 {
+        s.burst_left[i] -= 1;
+        s.counts[i].dropped += 1;
+        return Fate::Drop;
+    }
+    let burst = dir.burst.max(1) as u32;
+    if s.chance(dir.loss_pct as f64 / burst as f64) {
+        // The burst's length: 1 + geometric with mean burst - 1.
+        let mut extra = 0;
+        if burst > 1 {
+            let keep = (burst - 1) as f64 / burst as f64 * 100.0;
+            while extra < 1000 && s.chance(keep) {
+                extra += 1;
+            }
+        }
+        s.burst_left[i] = extra;
+        s.counts[i].dropped += 1;
+        return Fate::Drop;
+    }
+
+    let hold = s.hold_until.filter(|t| *t > now).map(|t| t - now).unwrap_or_default();
+    let one = |s: &mut Sim| {
+        let d = Duration::from_millis((dir.delay_ms + s.up_to(dir.jitter_ms)) as u64);
+        d.max(hold)
+    };
+    let mut delays = vec![one(&mut *s)];
+    if s.chance(dir.dup_pct as f64) {
+        let d = one(&mut *s);
+        delays.push(d);
+        s.counts[i].duplicated += 1;
+    }
+    if delays.iter().any(|d| !d.is_zero()) {
+        s.counts[i].delayed += 1;
+    }
+    Fate::Deliver(delays)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // One test touches the shared state, so the cases can't race.
+    #[test]
+    fn fates() {
+        reset();
+        assert_eq!(fate(Way::Outgoing), Fate::Pass);
+        assert!(!active());
+
+        let mut c = conditions();
+        c.outgoing.loss_pct = 20;
+        c.outgoing.burst = 4;
+        set_conditions(c);
+        assert!(active());
+        let n = 200_000;
+        let dropped = (0..n).filter(|_| fate(Way::Outgoing) == Fate::Drop).count();
+        let share = dropped as f64 / n as f64 * 100.0;
+        assert!((17.0..23.0).contains(&share), "lost {share}%");
+        assert_eq!(fate(Way::Incoming), Fate::Pass);
+
+        let mut c = Conditions::default();
+        c.incoming.delay_ms = 50;
+        c.incoming.jitter_ms = 10;
+        c.incoming.dup_pct = 100;
+        set_conditions(c);
+        match fate(Way::Incoming) {
+            Fate::Deliver(d) => {
+                assert_eq!(d.len(), 2);
+                assert!(d.iter().all(|d| (50..=60).contains(&(d.as_millis() as u32))));
+            }
+            f => panic!("{f:?}"),
+        }
+
+        reset();
+        drop_for(Duration::from_secs(5));
+        assert!(active());
+        assert_eq!(fate(Way::Incoming), Fate::Drop);
+        reset();
+        hold_for(Duration::from_secs(5));
+        match fate(Way::Outgoing) {
+            Fate::Deliver(d) => assert!(d[0] > Duration::from_secs(4)),
+            f => panic!("{f:?}"),
+        }
+        reset();
+        assert_eq!(fate(Way::Outgoing), Fate::Pass);
+    }
+}

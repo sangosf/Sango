@@ -101,6 +101,7 @@ impl App {
                 fractional_scaling: self.config.fractional_scaling,
                 netgraph_moves_screen: self.config.netgraph_moves_screen,
                 hide_netgraph: self.config.hide_netgraph,
+                net_sim_tester: self.config.net_sim_tester,
                 show_fps: self.config.show_fps,
                 show_replay_inputs: self.config.show_replay_inputs,
                 show_replay_pov: self.config.show_replay_pov,
@@ -389,7 +390,7 @@ impl App {
                 .patches
                 .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
-            Tab::Debug => debug_view(lang, self.debug_gallery),
+            Tab::Debug => debug_view(lang, self.debug_gallery, self.config.net_sim_tester),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
             Tab::Settings => {
                 tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
@@ -533,7 +534,7 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
 /// for drawn art: a strip of controls, then every SF1 boss constellation
 /// in a grid, drawn exactly as the backdrop draws them; hide the grid to
 /// see the backdrop alone.
-fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool) -> Element<'a, Message> {
+fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
     use widgets::constellations::{picks, ALL};
@@ -579,7 +580,21 @@ fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool) -> Element<'a, Me
     .width(Fill)
     .style(widgets::panel);
 
-    let mut page = column![editor, controls].spacing(14).padding(16);
+    let netplay = container(
+        column![
+            text(t!(lang, "debug-netplay")).size(18),
+            checkbox(net_sim)
+                .label(t!(lang, "debug-net-sim"))
+                .on_toggle(Message::DebugNetSim),
+            text(t!(lang, "debug-net-sim-tip")).size(13),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![editor, netplay, controls].spacing(14).padding(16);
     if gallery {
         let mut grid = column![].spacing(12);
         for chunk in (0..ALL.len()).collect::<Vec<_>>().chunks(5) {

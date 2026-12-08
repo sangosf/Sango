@@ -1083,6 +1083,27 @@ const SCENARIOS: &[Scenario] = &[
         double_changes: false,
         outage: None,
     },
+    // The netgraph's network conditions tester (`tango_net::netsim`) on a
+    // LAN wire: delay, jitter, burst loss, duplicates and lag spikes the
+    // whole match, a 1.5 s cut off and a 1 s freeze mid-match. Reported
+    // only (both seats run in this process, so every datagram goes
+    // through the simulation twice); it must play on to the end with the
+    // recordings equal and no desync ([`net_sim_of`]).
+    Scenario {
+        name: "netsim",
+        owd_ms: [0.5, 0.5],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 4,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 18.0,
+        data_blackout_ms: 0.0,
+        judged: false,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: None,
+    },
     // One console strays at tick 290: the desync check must say so
     // ([`desync_of`]).
     Scenario {
@@ -1106,6 +1127,29 @@ const SCENARIOS: &[Scenario] = &[
 /// starts (s after the later prime) and how long it lasts (ms).
 fn drop_window_of(name: &str) -> Option<(f64, f64)> {
     (name == "outage1500").then_some((6.0, 1500.0))
+}
+
+/// The scenario run under simulated network conditions: the conditions,
+/// and when (s after the later prime) the one-off cut off and freeze start.
+fn net_sim_of(name: &str) -> Option<(tango_net::netsim::Conditions, f64, f64)> {
+    use tango_net::netsim::{Conditions, Direction};
+    let dir = Direction {
+        delay_ms: 20,
+        jitter_ms: 10,
+        loss_pct: 4,
+        burst: 3,
+        dup_pct: 5,
+    };
+    (name == "netsim").then_some((
+        Conditions {
+            outgoing: dir,
+            incoming: dir,
+            spike_every_s: 4,
+            spike_ms: 250,
+        },
+        6.0,
+        11.0,
+    ))
 }
 
 /// The scenarios with a stray console: which side's (0 A, 1 B) and the
@@ -1345,6 +1389,20 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         (from, from + ms(len_ms))
     });
     *DROP_WINDOW.lock().unwrap() = drop_window;
+    tango_net::netsim::reset();
+    tango_net::netsim::reset_counts();
+    if let Some((c, cut_s, freeze_s)) = net_sim_of(sc.name) {
+        tango_net::netsim::set_conditions(c);
+        let start = t0 + ms(sc.prime_ms[0].max(sc.prime_ms[1]));
+        std::thread::spawn(move || {
+            let at = start + Duration::from_secs_f64(cut_s);
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            tango_net::netsim::drop_for(Duration::from_millis(1500));
+            let at = start + Duration::from_secs_f64(freeze_s);
+            std::thread::sleep(at.saturating_duration_since(Instant::now()));
+            tango_net::netsim::hold_for(Duration::from_millis(1000));
+        });
+    }
     let stray = desync_of(sc.name);
     if let Some((side, at, _)) = stray {
         DESYNC_SEAT.store([pa, pb][side] as u32, Ordering::Relaxed);

@@ -6118,6 +6118,7 @@ dependencies = [
  "tango-lobby",
  "tango-match",
  "tango-mods",
+ "tango-net",
  "tango-net-protocol",
  "tango-patch",
  "tango-replay",
