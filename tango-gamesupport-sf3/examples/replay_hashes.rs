@@ -1,0 +1,672 @@
+//! A frame-by-frame reference of a recording: per tick, a hash of each
+//! console's whole emulated state, so an emulator change can be proven
+//! to leave every match exactly as it was.
+//!
+//!     replay_hashes play <replay.sangoreplay> <rom dir> <out.txt> [--mods DIR]
+//!                        [--every N] [--to TICK] [--rollback D/K] [--no-render] [--observe]
+//!     replay_hashes diff <a.txt> <b.txt> [--ignore SEC,SEC,...] [--partial]
+//!     replay_hashes info <replay.sangoreplay>...
+//!
+//! `play` opens the recording the way the app's viewer does
+//! (`tango_session::replay::EngineReplay` -> the game's backend ->
+//! `ReplaySet`), so it runs at the sim version the recording was made
+//! with (engine half 6 = JIT, 5 = interpreter; the game half picks the
+//! SF3 rules), and plays it front to back as a bare linear pass. Each
+//! seat's cart is the clean one in `<rom dir>` with the header's game
+//! code and revision, with the recorded Mod and Patches applied
+//! (built-ins, else `<name>-<version>` packages found in `--mods DIR`).
+//!
+//! What is hashed, per tick (the state after `tick` input rows; tick 0
+//! is the primed state before the first row): the pair's exported state
+//! (`Playback::export_state`, the bytes a spectator's snapshot carries),
+//! split into
+//!   - each console's melonDS savestate, hashed per section (by the
+//!     sections' own magic: NDSG, CP15, NDCS, GBAC, GPUG, GP3D, SPU., ...;
+//!     NDSG further split into main RAM, shared WRAM, ARM7 WRAM and the
+//!     rest: system registers, timers, scheduler, DMA, ARM9 registers);
+//!     the console's column is XXH64 over those section hashes;
+//!   - the link: everything else in the export (frames in flight between
+//!     the consoles, each seat's wireless clock and attach state).
+//! Left out, because they differ between identical runs and are not
+//! emulated state: each console's melonDS instance cookie (NDSG, written,
+//! never loaded) and the 3D command queues' (GP3D CmdFIFO / CmdPIPE)
+//! unoccupied slots and the two padding bytes of every slot (the union
+//! entry is 8 bytes, its fields 6: those two bytes are whatever the
+//! stack held).
+//!
+//! `--every N` hashes every Nth tick only (and the last), which also
+//! proves taking the state doesn't perturb the run. `--rollback D/K`
+//! plays like a rollback session: a capture every tick, and every K
+//! ticks the pair is loaded back D ticks and re-run, each re-run tick
+//! checked against its first pass; the file it writes must equal the
+//! plain run's. `--no-render` turns both consoles' 2D/3D drawing off.
+//! `--observe` attaches the game's telemetry pollers (what the viewer's
+//! pair runs).
+//!
+//! `diff` prints the first tick where two files disagree and which
+//! columns / sections differ there, and how many ticks differ.
+//! A second file missing ticks the first has fails unless `--partial`.
+//! `--ignore` leaves sections out (e.g. `hdr` when only the savestate
+//! version changed); the 64-bit console columns then can't be used and
+//! the remaining sections are compared one by one (their 32-bit hashes).
+
+use std::io::{BufRead, Write as _};
+use std::sync::Arc;
+
+// ---------------------------------------------------------------- XXH64
+
+const P1: u64 = 0x9E37_79B1_85EB_CA87;
+const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
+const P3: u64 = 0x1656_67B1_9E37_79F9;
+const P4: u64 = 0x85EB_CA77_C2B2_AE63;
+const P5: u64 = 0x27D4_EB2F_1656_67C5;
+
+fn rd64(b: &[u8], i: usize) -> u64 {
+    u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
+}
+
+fn rd32(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
+}
+
+fn round(acc: u64, input: u64) -> u64 {
+    acc.wrapping_add(input.wrapping_mul(P2)).rotate_left(31).wrapping_mul(P1)
+}
+
+fn merge(acc: u64, val: u64) -> u64 {
+    (acc ^ round(0, val)).wrapping_mul(P1).wrapping_add(P4)
+}
+
+/// XXH64 (the reference algorithm, seed 0).
+fn xxh64(b: &[u8]) -> u64 {
+    let len = b.len();
+    let mut i = 0;
+    let mut h = if len >= 32 {
+        let mut v = [P1.wrapping_add(P2), P2, 0, 0u64.wrapping_sub(P1)];
+        while i + 32 <= len {
+            for (k, lane) in v.iter_mut().enumerate() {
+                *lane = round(*lane, rd64(b, i + 8 * k));
+            }
+            i += 32;
+        }
+        let mut h = v[0]
+            .rotate_left(1)
+            .wrapping_add(v[1].rotate_left(7))
+            .wrapping_add(v[2].rotate_left(12))
+            .wrapping_add(v[3].rotate_left(18));
+        for lane in v {
+            h = merge(h, lane);
+        }
+        h
+    } else {
+        P5
+    };
+    h = h.wrapping_add(len as u64);
+    while i + 8 <= len {
+        h ^= round(0, rd64(b, i));
+        h = h.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
+        i += 8;
+    }
+    if i + 4 <= len {
+        h ^= (rd32(b, i) as u64).wrapping_mul(P1);
+        h = h.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
+        i += 4;
+    }
+    while i < len {
+        h ^= (b[i] as u64).wrapping_mul(P5);
+        h = h.rotate_left(11).wrapping_mul(P1);
+        i += 1;
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(P2);
+    h ^= h >> 29;
+    h = h.wrapping_mul(P3);
+    h ^= h >> 32;
+    h
+}
+
+// ------------------------------------------------------- state layout
+
+/// melonDS savestate: a 16-byte header ("MELN", version, length), then
+/// sections of [magic 4][length 4, header included][reserved 8][data].
+const STATE_HEADER: usize = 16;
+const SECTION_HEADER: usize = 16;
+/// NDSG data: config word, then main RAM (DS: 4 MB), shared WRAM (32 KB),
+/// ARM7 WRAM (64 KB) — the first things NDS::DoSavestate writes.
+const MAIN_RAM: usize = 4 << 20;
+const SHARED_WRAM: usize = 32 << 10;
+const ARM7_WRAM: usize = 64 << 10;
+/// The instance cookie's offset from the NDSG magic (savestate 14.3;
+/// rollback_snapshot_check zeroes the same one). Checked on every state.
+const NDSG_COOKIE: usize = 4_293_508;
+
+/// Zero what isn't emulated state, in place; see the module docs.
+fn mask_console(state: &mut [u8]) -> Result<(), String> {
+    for (magic, start, end) in sections(state)? {
+        match &magic {
+            b"NDSG" => {
+                let at = start + NDSG_COOKIE;
+                if at + 8 > end {
+                    return Err("NDSG shorter than the cookie offset".into());
+                }
+                let cookie = rd64(state, at);
+                if cookie == 0 || cookie > 1 << 20 {
+                    return Err(format!(
+                        "NDSG cookie offset looks wrong (value {cookie:#x}); the savestate layout changed, update NDSG_COOKIE"
+                    ));
+                }
+                state[at..at + 8].fill(0);
+            }
+            b"GP3D" => {
+                // CmdFIFO (256 slots) then CmdPIPE (4): NumOccupied,
+                // ReadPos, WritePos, then the slots, 8 bytes each.
+                let mut at = start + SECTION_HEADER;
+                for slots in [256usize, 4] {
+                    if at + 12 + 8 * slots > end {
+                        return Err("GP3D shorter than its command queues".into());
+                    }
+                    let occupied = rd32(state, at) as usize;
+                    let read = rd32(state, at + 4) as usize;
+                    if occupied > slots || read >= slots {
+                        return Err(format!("GP3D queue counters look wrong ({occupied}, {read})"));
+                    }
+                    let base = at + 12;
+                    for slot in 0..slots {
+                        let used = (slot + slots - read) % slots < occupied;
+                        let e = base + 8 * slot;
+                        if used {
+                            state[e + 6..e + 8].fill(0);
+                        } else {
+                            state[e..e + 8].fill(0);
+                        }
+                    }
+                    at = base + 8 * slots;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The sections of a savestate: (magic, start of its header, end).
+fn sections(state: &[u8]) -> Result<Vec<([u8; 4], usize, usize)>, String> {
+    if state.len() < STATE_HEADER || &state[..4] != b"MELN" {
+        return Err("not a melonDS savestate".into());
+    }
+    let total = (rd32(state, 8) as usize).min(state.len());
+    let mut out = Vec::new();
+    let mut at = STATE_HEADER;
+    while at + SECTION_HEADER <= total {
+        let magic: [u8; 4] = state[at..at + 4].try_into().unwrap();
+        let len = rd32(state, at + 4) as usize;
+        if len < SECTION_HEADER || at + len > total {
+            return Err(format!("bad section {:?} at {at}", String::from_utf8_lossy(&magic)));
+        }
+        out.push((magic, at, at + len));
+        at += len;
+    }
+    Ok(out)
+}
+
+/// Named hashes of one (masked) console state, in state order.
+fn console_hashes(state: &[u8]) -> Result<Vec<(String, u64)>, String> {
+    let mut out = vec![("hdr".to_string(), xxh64(&state[..STATE_HEADER]))];
+    let mut seen = std::collections::HashMap::<[u8; 4], u32>::new();
+    for (magic, start, end) in sections(state)? {
+        let n = seen.entry(magic).or_default();
+        let mut name = String::from_utf8_lossy(&magic).into_owned();
+        if *n > 0 {
+            name += &format!("#{n}");
+        }
+        *n += 1;
+        if &magic == b"NDSG" {
+            let ram = start + SECTION_HEADER + 4;
+            let swram = ram + MAIN_RAM;
+            let wram7 = swram + SHARED_WRAM;
+            let rest = wram7 + ARM7_WRAM;
+            if rest > end {
+                return Err("NDSG shorter than its RAM".into());
+            }
+            out.push(("NDSG.ram".into(), xxh64(&state[ram..swram])));
+            out.push(("NDSG.swram".into(), xxh64(&state[swram..wram7])));
+            out.push(("NDSG.wram7".into(), xxh64(&state[wram7..rest])));
+            let mut regs = state[start..ram].to_vec();
+            regs.extend_from_slice(&state[rest..end]);
+            out.push(("NDSG.regs".into(), xxh64(&regs)));
+        } else {
+            out.push((name, xxh64(&state[start..end])));
+        }
+    }
+    Ok(out)
+}
+
+/// The console column: XXH64 over the section hashes (and names).
+fn combine(parts: &[(String, u64)]) -> u64 {
+    let mut b = Vec::with_capacity(parts.len() * 16);
+    for (name, h) in parts {
+        b.extend_from_slice(name.as_bytes());
+        b.extend_from_slice(&h.to_le_bytes());
+    }
+    xxh64(&b)
+}
+
+/// One tick's hashes.
+struct TickHashes {
+    consoles: [Vec<(String, u64)>; 2],
+    link: u64,
+}
+
+impl TickHashes {
+    fn line(&self, tick: u32) -> String {
+        let mut s = format!(
+            "{tick} {:016x} {:016x} {:016x}",
+            combine(&self.consoles[0]),
+            combine(&self.consoles[1]),
+            self.link
+        );
+        for c in &self.consoles {
+            for (_, h) in c {
+                s += &format!(" {:08x}", *h as u32);
+            }
+        }
+        s
+    }
+
+    fn names(&self) -> String {
+        let mut s = "tick c0 c1 link".to_string();
+        for (i, c) in self.consoles.iter().enumerate() {
+            for (name, _) in c {
+                s += &format!(" c{i}.{name}");
+            }
+        }
+        s
+    }
+}
+
+/// Split `Link::encode_snapshot`'s bytes: [tick u32] then
+/// `melonds_rollback::Snapshot::to_bytes` — per console [len u64][state]
+/// [incoming frames][reply frames][progress u64][attached u8]
+/// [attached_at u64][last_cmd_ts u64][last_cmd_window u64], then one
+/// legacy byte.
+fn hash_export(mut bytes: Vec<u8>) -> Result<TickHashes, String> {
+    let u64_at = |b: &[u8], at: usize| -> Result<u64, String> {
+        b.get(at..at + 8).map(|s| u64::from_le_bytes(s.try_into().unwrap())).ok_or("short export".to_string())
+    };
+    let mut at = 4;
+    let mut console_spans = Vec::new();
+    let mut link = Vec::new();
+    for _ in 0..2 {
+        let len = u64_at(&bytes, at)? as usize;
+        at += 8;
+        console_spans.push(at..at + len);
+        at += len;
+        let from = at;
+        for _queue in 0..2 {
+            let count = u64_at(&bytes, at)?;
+            at += 8;
+            for _ in 0..count {
+                // kind u8, ts u64, aid u16, len u64, data
+                let len = u64_at(&bytes, at + 11)? as usize;
+                at += 19 + len;
+            }
+        }
+        at += 8 + 1 + 8 + 8 + 8;
+        link.extend_from_slice(bytes.get(from..at).ok_or("short export")?);
+    }
+    link.extend_from_slice(bytes.get(at..).ok_or("short export")?);
+    let mut consoles: [Vec<(String, u64)>; 2] = Default::default();
+    for (c, span) in console_spans.into_iter().enumerate() {
+        let state = bytes.get_mut(span).ok_or("short export")?;
+        mask_console(state)?;
+        consoles[c] = console_hashes(state)?;
+    }
+    Ok(TickHashes {
+        consoles,
+        link: xxh64(&link),
+    })
+}
+
+// ------------------------------------------------------------ play
+
+fn game_of(family: &str, variant: u32) -> tango_gamesupport::GameRef {
+    tango_gamesupport_sf3::FAMILIES
+        .iter()
+        .find(|f| f.id == family)
+        .unwrap_or_else(|| panic!("family {family:?} is not a Star Force 3 family"))
+        .games
+        .iter()
+        .find(|g| g.variant == variant as u8)
+        .copied()
+        .expect("variant")
+}
+
+fn describe(path: &str, replay: &tango_replay::Replay) -> String {
+    let mut s = format!(
+        "{} local p{} ticks {} complete {} match ({}, {})",
+        std::path::Path::new(path).file_name().unwrap().to_string_lossy(),
+        replay.local_player_index + 1,
+        replay.inputs.len(),
+        replay.is_complete,
+        replay.metadata.match_type,
+        replay.metadata.match_subtype
+    );
+    for p in 0..2u8 {
+        if let Some(gi) = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()) {
+            s += &format!(
+                "; p{} {} v{} sim {:#x} (engine {}, game {}) mods [{}]",
+                p + 1,
+                gi.rom_family,
+                gi.rom_variant,
+                gi.sim_version,
+                gi.sim_version >> 16,
+                gi.sim_version & 0xffff,
+                gi.mods.iter().map(|m| format!("{} {}", m.name, m.version)).collect::<Vec<_>>().join(", ")
+            );
+        }
+    }
+    s
+}
+
+/// The clean carts in `dir` (*.nds), by header game code and revision.
+fn clean_roms(dir: &str) -> std::collections::HashMap<([u8; 4], u8), Vec<u8>> {
+    let mut out = std::collections::HashMap::new();
+    for entry in std::fs::read_dir(dir).expect("rom dir") {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "nds") {
+            let rom = std::fs::read(&path).unwrap();
+            out.insert((rom[0xc..0x10].try_into().unwrap(), rom[0x1e]), rom);
+        }
+    }
+    out
+}
+
+/// The cart a recorded side ran: its clean image with the recorded Mod
+/// and Patches applied, as the app's replay resolve does
+/// (`tango_library::mods::apply`): packages by exact name and version,
+/// built-ins first, then `*.sangomod` files in `mods_dir`.
+fn with_mods(
+    clean: Vec<u8>,
+    game: tango_gamesupport::GameRef,
+    mods: &[tango_replay::metadata::game_info::Patch],
+    mods_dir: Option<&str>,
+    carts: &std::collections::HashMap<([u8; 4], u8), Vec<u8>>,
+) -> Vec<u8> {
+    if mods.is_empty() {
+        return clean;
+    }
+    let mut available = tango_mods::builtin::all();
+    if let Some(dir) = mods_dir {
+        for entry in std::fs::read_dir(dir).expect("mods dir") {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "sangomod") {
+                available.push(tango_mods::package::read(std::fs::File::open(&path).unwrap()).expect("package").0);
+            }
+        }
+    }
+    let stack: Vec<&tango_mods::Package> = mods
+        .iter()
+        .map(|m| {
+            available
+                .iter()
+                .find(|p| p.manifest.name == m.name && p.manifest.version.to_string() == m.version)
+                .unwrap_or_else(|| panic!("package {} {} not found (built-ins, --mods)", m.name, m.version))
+        })
+        .collect();
+    let target = tango_mods::RomTarget::new(*game.rom_code, game.revision);
+    let other = |t: tango_mods::RomTarget| carts.get(&(t.code, t.revision)).cloned();
+    tango_mods::build(clean, target, &stack, &other).expect("build the cart").rom
+}
+
+fn play(args: &[String]) {
+    let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
+    let every: u32 = flag("--every").map(|v| v.parse().unwrap()).unwrap_or(1).max(1);
+    let to: u32 = flag("--to").map(|v| v.parse().unwrap()).unwrap_or(u32::MAX);
+    let rollback: Option<(u32, u32)> = flag("--rollback").map(|v| {
+        let (d, k) = v.split_once('/').expect("--rollback D/K");
+        (d.parse().unwrap(), k.parse().unwrap())
+    });
+    let no_render = args.iter().any(|a| a == "--no-render");
+    let observe = args.iter().any(|a| a == "--observe");
+    let (replay_path, rom_dir, out_path) = (&args[0], &args[1], &args[2]);
+    let mods_dir = flag("--mods");
+
+    let replay = tango_replay::Replay::decode(std::fs::File::open(replay_path).expect("replay")).expect("decode");
+    println!("{}", describe(replay_path, &replay));
+    let games = [0u8, 1].map(|p| {
+        let gi = replay.metadata.side(p).and_then(|s| s.game_info.as_ref()).expect("game info");
+        game_of(&gi.rom_family, gi.rom_variant)
+    });
+    let clean = clean_roms(rom_dir);
+    let roms = [0u8, 1].map(|p| {
+        let g = games[p as usize];
+        let rom = clean
+            .get(&(*g.rom_code, g.revision))
+            .unwrap_or_else(|| panic!("no clean {} cart in {rom_dir}", String::from_utf8_lossy(g.rom_code)))
+            .clone();
+        let mods = &replay.metadata.side(p).unwrap().game_info.as_ref().unwrap().mods;
+        with_mods(rom, g, mods, mods_dir.as_deref(), &clean)
+    });
+    let engine = tango_session::replay::EngineReplay::new(games, roms, &replay).expect("engine");
+    let sim = engine.config.sim_version;
+    println!("sim {sim:#x} (engine {}, game {})", sim >> 16, sim & 0xffff);
+    let set = engine.backend.open_replay(engine.config).expect("open");
+    let t = std::time::Instant::now();
+    let mut pb = set.linear_observed(None, observe).expect("boot");
+    println!("primed in {:.1?}", t.elapsed());
+    if no_render {
+        for seat in 0..2 {
+            pb.set_seat_render(seat, false);
+        }
+    }
+    let jit = [0, 1].map(|s| pb.side(s).jit_active());
+    println!("jit active {jit:?}");
+
+    let mut out = std::io::BufWriter::new(std::fs::File::create(out_path).expect("out"));
+    writeln!(out, "# replay_hashes 1").unwrap();
+    writeln!(out, "# {}", describe(replay_path, &replay)).unwrap();
+    writeln!(out, "# sim {sim:#x} jit {jit:?}").unwrap();
+
+    let hash_now = |pb: &mut tango_match::Playback| -> TickHashes {
+        hash_export(pb.export_state().expect("export").expect("an exportable state")).expect("hash")
+    };
+
+    let total = pb.total().min(to);
+    let start = std::time::Instant::now();
+    let mut hash_time = std::time::Duration::ZERO;
+    let mut first: std::collections::HashMap<u32, String> = Default::default();
+    let mut ring: std::collections::VecDeque<Arc<tango_match::Capture>> = Default::default();
+    let (mut rollbacks, mut rerun_ticks, mut rerun_mismatch) = (0u32, 0u32, 0u32);
+    let mut wrote_names = false;
+    loop {
+        let tick = pb.cursor();
+        if tick % every == 0 || tick == total {
+            let h0 = std::time::Instant::now();
+            let h = hash_now(&mut pb);
+            hash_time += h0.elapsed();
+            if !wrote_names {
+                writeln!(out, "# {}", h.names()).unwrap();
+                wrote_names = true;
+            }
+            let line = h.line(tick);
+            writeln!(out, "{line}").unwrap();
+            if rollback.is_some() {
+                first.insert(tick, line);
+            }
+        }
+        if let Some((depth, period)) = rollback {
+            ring.push_back(pb.capture().expect("capture"));
+            while ring.len() > depth as usize + 1 {
+                ring.pop_front();
+            }
+            if tick > 0 && tick % period == 0 && ring.len() == depth as usize + 1 {
+                let back = ring.front().unwrap().clone();
+                pb.load(&back).expect("load");
+                rollbacks += 1;
+                while pb.cursor() < tick {
+                    pb.step_muted();
+                    rerun_ticks += 1;
+                    let at = pb.cursor();
+                    if let Some(want) = first.get(&at) {
+                        let got = hash_now(&mut pb).line(at);
+                        if &got != want {
+                            rerun_mismatch += 1;
+                            if rerun_mismatch <= 5 {
+                                println!("rollback re-run differs at tick {at}");
+                            }
+                        }
+                    }
+                }
+                // Re-capture the re-run ticks, as a session's re-run does.
+                ring.clear();
+                ring.push_back(pb.capture().expect("capture"));
+            }
+            first.retain(|&t, _| t + depth + 1 >= tick);
+        }
+        if tick >= total || !pb.step_muted() {
+            break;
+        }
+    }
+    out.flush().unwrap();
+    let ticks = pb.cursor();
+    let secs = start.elapsed().as_secs_f64();
+    println!(
+        "{ticks} ticks in {secs:.1} s ({:.2} ms/tick, hashing {:.2} ms/tick)",
+        secs * 1000.0 / ticks.max(1) as f64,
+        hash_time.as_secs_f64() * 1000.0 / ticks.max(1) as f64
+    );
+    if let Some((d, k)) = rollback {
+        println!("rollback {d}/{k}: {rollbacks} rollbacks, {rerun_ticks} re-run ticks, {rerun_mismatch} re-run ticks differ");
+        if rerun_mismatch > 0 {
+            std::process::exit(2);
+        }
+    }
+}
+
+// ------------------------------------------------------------ diff
+
+struct HashFile {
+    names: Vec<String>,
+    rows: std::collections::BTreeMap<u32, Vec<String>>,
+}
+
+fn read_hash_file(path: &str) -> HashFile {
+    let f = std::fs::File::open(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let mut names = Vec::new();
+    let mut rows = std::collections::BTreeMap::new();
+    for line in std::io::BufReader::new(f).lines() {
+        let line = line.unwrap();
+        if let Some(rest) = line.strip_prefix("# tick ") {
+            names = std::iter::once("tick".to_string())
+                .chain(rest.split(' ').map(str::to_string))
+                .collect();
+        } else if !line.starts_with('#') && !line.is_empty() {
+            let fields: Vec<String> = line.split(' ').map(str::to_string).collect();
+            rows.insert(fields[0].parse().unwrap(), fields);
+        }
+    }
+    HashFile { names, rows }
+}
+
+fn diff(args: &[String]) {
+    let ignore: Vec<String> = args
+        .iter()
+        .position(|a| a == "--ignore")
+        .map(|i| args[i + 1].split(',').map(str::to_string).collect())
+        .unwrap_or_default();
+    let (a, b) = (read_hash_file(&args[0]), read_hash_file(&args[1]));
+    // Columns compared: by name, both files' sections, minus the ignored
+    // (matched with or without the console prefix).
+    let ignored = |name: &str| {
+        ignore
+            .iter()
+            .any(|i| name == i || name.split_once('.').is_some_and(|(_, rest)| rest == i))
+    };
+    let section_cols = |f: &HashFile| -> Vec<String> {
+        f.names.iter().filter(|n| n.starts_with("c0.") || n.starts_with("c1.")).cloned().collect()
+    };
+    let (sa, sb) = (section_cols(&a), section_cols(&b));
+    let compare: Vec<String> = if ignore.is_empty() {
+        ["c0", "c1", "link"].iter().map(|s| s.to_string()).chain(sa.iter().cloned()).collect()
+    } else {
+        std::iter::once("link".to_string())
+            .chain(sa.iter().filter(|n| !ignored(n)).cloned())
+            .collect()
+    };
+    let missing: Vec<&String> = compare.iter().filter(|n| n.as_str() != "link" && !sb.contains(n) && !["c0", "c1"].contains(&n.as_str())).collect();
+    if !missing.is_empty() {
+        println!("columns only in the first file: {missing:?}");
+    }
+    let extra: Vec<&String> = sb.iter().filter(|n| !sa.contains(n)).collect();
+    if !extra.is_empty() {
+        println!("columns only in the second file: {extra:?}");
+    }
+    let col = |f: &HashFile, name: &str| f.names.iter().position(|n| n == name);
+    let mut first = None;
+    let mut differing = 0usize;
+    let mut compared = 0usize;
+    for (tick, ra) in &a.rows {
+        let Some(rb) = b.rows.get(tick) else { continue };
+        compared += 1;
+        let bad: Vec<&String> = compare
+            .iter()
+            .filter(|n| match (col(&a, n), col(&b, n)) {
+                (Some(i), Some(j)) => ra[i] != rb[j],
+                _ => false,
+            })
+            .collect();
+        if !bad.is_empty() {
+            differing += 1;
+            if first.is_none() {
+                let sections: Vec<&String> = bad.iter().filter(|n| n.contains('.')).copied().collect();
+                first = Some((*tick, sections, bad.iter().filter(|n| !n.contains('.')).count()));
+            }
+        }
+    }
+    let only_a = a.rows.keys().filter(|t| !b.rows.contains_key(t)).count();
+    let only_b = b.rows.keys().filter(|t| !a.rows.contains_key(t)).count();
+    let partial = args.iter().any(|a| a == "--partial");
+    match first {
+        None if only_a > 0 && !partial => {
+            println!(
+                "INCOMPLETE: the {compared} ticks both have are the same, but {only_a} ticks of the first are missing from the second (--partial accepts that)"
+            );
+            std::process::exit(1);
+        }
+        None => println!(
+            "SAME: {compared} ticks compared{}{}",
+            if only_a > 0 { format!(", {only_a} ticks only in the first") } else { String::new() },
+            if only_b > 0 { format!(", {only_b} ticks only in the second") } else { String::new() }
+        ),
+        Some((tick, sections, _)) => {
+            println!(
+                "DIFFER: first at tick {tick}, sections {:?}; {differing} of {compared} ticks differ",
+                sections
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn main() {
+    // Self-test against the reference vectors.
+    assert_eq!(xxh64(b""), 0xEF46_DB37_51D8_E999);
+    assert_eq!(xxh64(b"abc"), 0x44BC_2CF5_AD77_0999);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("play") => play(&args[1..]),
+        Some("diff") => diff(&args[1..]),
+        Some("info") => {
+            for path in &args[1..] {
+                match tango_replay::Replay::decode(std::fs::File::open(path).expect("open")) {
+                    Ok(r) => println!("{}", describe(path, &r)),
+                    Err(e) => println!("{path}: {e}"),
+                }
+            }
+        }
+        _ => {
+            eprintln!("usage: replay_hashes play|diff|info ... (see the file's docs)");
+            std::process::exit(64);
+        }
+    }
+}

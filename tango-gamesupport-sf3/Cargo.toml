@@ -28,6 +28,12 @@ tango-gamesupport-sf3-ui = { path = "../tango-gamesupport-sf3-ui", optional = tr
 
 [dev-dependencies]
 tango-replay = { path = "../tango-replay" }
+# examples/replay_hashes.rs opens recordings the way the app does
+# (EngineReplay). Default features: the crate does not build without
+# netplay.
+tango-session = { path = "../tango-session" }
+# ... and builds their carts with the recorded Mod and Patches.
+tango-mods = { path = "../tango-mods" }
 # examples/rollback_snapshot_check.rs compresses snapshots as players do.
 zstd.workspace = true
 
