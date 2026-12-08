@@ -38,6 +38,19 @@ impl tango_match::Console for SoloConsole {
         Ok(())
     }
 
+    fn tick_ahead(&mut self, input: tango_match::HostInput, frames: u32) -> Result<bool, tango_match::Error> {
+        self.inner
+            .tick_ahead(input_of(input), frames)
+            .map_err(|e| tango_match::Error::Backend(Box::new(e)))?;
+        Ok(frames > 0)
+    }
+
+    fn settle(&mut self) -> Result<(), tango_match::Error> {
+        self.inner
+            .settle()
+            .map_err(|e| tango_match::Error::Backend(Box::new(e)))
+    }
+
     fn side(&mut self) -> Box<dyn tango_match::Side + '_> {
         Box::new(DsSide(self.inner.side(), self.screens, None, &mut self.share))
     }

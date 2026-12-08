@@ -27,6 +27,22 @@ pub trait Console: Send + 'static {
     /// than panicking the host.
     fn tick(&mut self, input: crate::HostInput) -> Result<(), crate::Error>;
 
+    /// [`tick`](Self::tick), then run `frames` more with the same input
+    /// and show the last of them (run-ahead), keeping only the real
+    /// frame's sound; [`settle`](Self::settle) puts the real frame back
+    /// once its picture has been read. `false`: this console cannot run
+    /// ahead, and only ticked.
+    fn tick_ahead(&mut self, input: crate::HostInput, frames: u32) -> Result<bool, crate::Error> {
+        let _ = frames;
+        self.tick(input)?;
+        Ok(false)
+    }
+
+    /// Put the real frame back after [`tick_ahead`](Self::tick_ahead).
+    fn settle(&mut self) -> Result<(), crate::Error> {
+        Ok(())
+    }
+
     /// The console's per-side surface: display, audio out, savedata.
     fn side(&mut self) -> Box<dyn crate::Side + '_>;
 }
@@ -81,6 +97,24 @@ impl Solo {
             audio.pump_console(&mut *ride.console);
         }
         Ok(())
+    }
+
+    /// [`tick`](Self::tick) with run-ahead (see [`Console::tick_ahead`]):
+    /// the picture is then `frames` frames in the future until
+    /// [`settle`](Self::settle). `false` if this console cannot.
+    pub fn tick_ahead(&self, input: crate::HostInput, frames: u32) -> Result<bool, crate::Error> {
+        let mut guard = self.inner.lock().unwrap();
+        let ride = &mut *guard;
+        let ahead = ride.console.tick_ahead(input, frames)?;
+        if let Some(audio) = ride.audio.as_mut() {
+            audio.pump_console(&mut *ride.console);
+        }
+        Ok(ahead)
+    }
+
+    /// Put the real frame back after [`tick_ahead`](Self::tick_ahead) ran ahead.
+    pub fn settle(&self) -> Result<(), crate::Error> {
+        self.inner.lock().unwrap().console.settle()
     }
 
     /// The console's display, RGBA8 in

@@ -262,6 +262,15 @@ pub struct Driver {
 
 const AUDIO_LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Frames single player shows ahead of the real one (run-ahead): every
+/// input's effect appears that many frames sooner than the game shows
+/// it, for that many extra frames of emulation per frame. The host's
+/// setting, read every tick; 0 is off.
+pub static RUN_AHEAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The most frames [`RUN_AHEAD`] may ask for.
+pub const RUN_AHEAD_MAX: u32 = 2;
+
 /// Single-player's timing log: one line a second of where the time went,
 /// written only while the diagnostics logs are on
 /// ([`crate::diag::log_dir`]). Times in milliseconds, average/max over
@@ -370,7 +379,8 @@ impl Driver {
         }
         self.pacing.note_tick();
         let start = std::time::Instant::now();
-        if let Err(e) = self.console.tick(self.input.load()) {
+        let ahead = RUN_AHEAD.load(Ordering::Relaxed).min(RUN_AHEAD_MAX);
+        if let Err(e) = self.console.tick_ahead(self.input.load(), ahead) {
             log::error!("single-player emulation failed: {e}");
             self.stop.store(true, Ordering::Relaxed);
             return false;
@@ -383,6 +393,12 @@ impl Driver {
             shown = scale;
             self.screen.put_shared(scale, frame, &mut spare);
             self.screen.push_main_engine(self.console.main_engine_upper());
+        }
+        // The picture is read: back to the real frame.
+        if let Err(e) = self.console.settle() {
+            log::error!("single-player run-ahead failed: {e}");
+            self.stop.store(true, Ordering::Relaxed);
+            return false;
         }
         if let Some(timing) = self.timing.lock().unwrap().as_mut() {
             timing.tick(start, emulated - start, emulated.elapsed(), shown);

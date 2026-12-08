@@ -594,6 +594,11 @@ pub struct Config {
     /// window waiting on a busy GPU. Taken with `vsync`, at the start.
     #[serde(default)]
     pub fast_vsync: bool,
+    /// Single player shows this many frames ahead of the real one
+    /// (run-ahead, 0 off, at most 2): inputs show up that many frames
+    /// sooner, for that many extra frames of emulation.
+    #[serde(default)]
+    pub run_ahead: u8,
     /// The arrangement settings before [`ds_display`](Self::ds_display):
     /// read from an old config once, carried over, never written.
     #[serde(default, skip_serializing)]
@@ -839,6 +844,7 @@ impl Default for Config {
             net_sim_tester: false,
             show_fps: false,
             fast_vsync: false,
+            run_ahead: 0,
             show_replay_inputs: false,
             show_replay_pov: true,
             replay_pov_place: None,
@@ -1160,6 +1166,7 @@ mod tests {
             "show_fps": true,
             "net_sim_tester": true,
             "fast_vsync": true,
+            "run_ahead": 2,
             "show_replay_inputs": true,
             "show_replay_pov": false,
             "replay_pov_place": { "x": 0.5, "y": 0.25, "scale": 1.0 },

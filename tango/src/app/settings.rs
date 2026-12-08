@@ -115,6 +115,12 @@ impl App {
             // Taken when the window is made: applies after a restart.
             C::Vsync(b) => self.config.vsync = b,
             C::FastVsync(b) => self.config.fast_vsync = b,
+            // Live: the single-player drive loop reads it every tick.
+            C::RunAhead(n) => {
+                let n = n.min(tango_session::singleplayer::RUN_AHEAD_MAX as u8);
+                self.config.run_ahead = n;
+                tango_session::singleplayer::RUN_AHEAD.store(n as u32, std::sync::atomic::Ordering::Relaxed);
+            }
             C::NetgraphMovesScreen(b) => self.config.netgraph_moves_screen = b,
             C::ShowFps(b) => self.config.show_fps = b,
             C::HideNetgraph(b) => {
