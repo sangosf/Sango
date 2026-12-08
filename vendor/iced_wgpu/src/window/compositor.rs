@@ -177,6 +177,14 @@ impl Compositor {
 
             match result {
                 Ok((device, queue)) => {
+                    // Sango: wgpu drops a lost device silently and every
+                    // later frame fails as SurfaceError::Other; say why.
+                    device.set_device_lost_callback(|reason, message| {
+                        log::error!(
+                            "wgpu device lost ({reason:?}): {message}"
+                        );
+                    });
+
                     let engine = Engine::new(
                         &adapter,
                         device,
