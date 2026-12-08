@@ -144,16 +144,20 @@ struct Rules {
     direct: bool,
     /// The Wi-Fi battle's Custom Screen timer (`CodeOffsets::wifi_timer`).
     wifi_timer: bool,
+    /// The whole-pair feed on every build whose sites are known, not
+    /// only on two RJ US consoles ([`priming::Layout::whole_pair`]).
+    whole_all: bool,
 }
 
 impl Rules {
     /// The versions this build still runs; `None` for the rest.
     fn of(sim: u16) -> Option<Rules> {
         match sim {
-            1 => Some(Rules { direct: false, wifi_timer: false }),
-            6 => Some(Rules { direct: true, wifi_timer: false }),
-            7 => Some(Rules { direct: true, wifi_timer: true }),
-            8 => Some(Rules { direct: false, wifi_timer: true }),
+            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false }),
+            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false }),
+            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false }),
+            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false }),
+            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true }),
             _ => None,
         }
     }
@@ -171,12 +175,14 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 7: 6 with the Wi-Fi battle's Custom Screen timer (120 s, then OK is
     ///    pressed for the player).
     /// 8: 1 (the feed off) with that timer.
+    /// 9: 7 with the whole-pair feed (5 and 6) on every build, not only
+    ///    on two RJ US consoles (BA US, RJ JP, BA JP and mixed pairs).
     ///
-    /// Recordings at 1 and 6 still replay as they were made
+    /// Recordings at 1, 6, 7 and 8 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            7
+            9
         } else {
             8
         }
@@ -192,7 +198,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
     fn arm(&self, link: &mut Link, sim: u16) {
         let rules = Rules::of(sim).unwrap_or_default();
         if rules.direct {
-            self.layout.arm_feed(link, rules.wifi_timer);
+            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all);
         } else if rules.wifi_timer {
             for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
                 link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
@@ -215,7 +221,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
         // by the same version `arm` was given, so a setting flipped in
         // between can't split the pair's own setup.
         let rules = Rules::of(sim).unwrap_or_default();
-        self.layout.walk(link, match_type, rng_seed, events, cancel, rules.direct, rules.wifi_timer)
+        self.layout.walk(link, match_type, rng_seed, events, cancel, rules.direct, rules.wifi_timer, rules.whole_all)
     }
 
     /// A live match viewer's pair: the frame edits that hide what the
@@ -496,7 +502,8 @@ pub mod priming {
         /// The battle step just after it copied both slots from the comm
         /// layer and before RNG1 is reseeded from them (r4 = battle): where
         /// the feed writes whole records. `None` on a build not ported yet,
-        /// which keeps the pads-only feed.
+        /// which keeps the pads-only feed (every build but RJ US before
+        /// sim version 9).
         slot_fill: Option<Gate>,
         /// The outer loop's test of the wireless receive step's result
         /// (`cmp r0, #0`): a game frame runs only when it is nonzero. The
@@ -650,10 +657,10 @@ pub mod priming {
             match_end:          [(0x0212_d9d8, 4), (0x0212_d730, 5)],
             card_use:           Gate { site: 0x0214_1b24, guard: 0x1c20_d00c, target: 0 },
             pad_feed:           Gate { site: 0x0212_ca2c, guard: 0x4d25_b538, target: 0 },
-            slot_fill:          None,
-            frame_gate:         None,
-            frame_pace:         None,
-            link_check:         None,
+            slot_fill:          Some(Gate { site: 0x0212_c8b4, guard: 0x0089_21ab, target: 0 }),
+            frame_gate:         Some(0x0200_0cd6),
+            frame_pace:         Some(0x0201_3a48),
+            link_check:         Some(Gate { site: 0x0203_17e0, guard: 0xd010_2800, target: 0 }),
             wifi_timer:         [Gate { site: 0x0213_7734, guard: 0xfe88_f008, target: 0x0213_7738 }, Gate { site: 0x0213_775c, guard: 0xfe74_f008, target: 0x0213_7760 }, Gate { site: 0x0213_7868, guard: 0xfdee_f008, target: 0x0213_786c }],
         },
         ram: RAMOffsets {
@@ -709,10 +716,10 @@ pub mod priming {
             printer_typing:     0x0200_e195,
             round_start:        0x0212_717a,
             round_outcome:      0x0212_748c,
-            slot_fill:          None,
-            frame_gate:         None,
-            frame_pace:         None,
-            link_check:         None,
+            slot_fill:          Some(Gate { site: 0x0212_67d4, guard: 0x0089_21ab, target: 0 }),
+            frame_gate:         Some(0x0200_0cd6),
+            frame_pace:         Some(0x0201_3a58),
+            link_check:         Some(Gate { site: 0x0203_17b4, guard: 0xd010_2800, target: 0 }),
             wifi_timer:         [Gate { site: 0x0213_157c, guard: 0xfe70_f008, target: 0x0213_1580 }, Gate { site: 0x0213_15a4, guard: 0xfe5c_f008, target: 0x0213_15a8 }, Gate { site: 0x0213_16b0, guard: 0xfdd6_f008, target: 0x0213_16b4 }],
             match_end:          [(0x0212_78f8, 4), (0x0212_7650, 5)],
             card_use:           Gate { site: 0x0213_b938, guard: 0x1c20_d00c, target: 0 },
@@ -764,10 +771,10 @@ pub mod priming {
             pad_refresh_ret:    0x0201_37ee,
             runner_after_call:  0x0201_084a,
             printer_typing:     0x0200_e195,
-            slot_fill:          None,
-            frame_gate:         None,
-            frame_pace:         None,
-            link_check:         None,
+            slot_fill:          Some(Gate { site: 0x0212_67b4, guard: 0x0089_21ab, target: 0 }),
+            frame_gate:         Some(0x0200_0cd6),
+            frame_pace:         Some(0x0201_3a58),
+            link_check:         Some(Gate { site: 0x0203_179c, guard: 0xd010_2800, target: 0 }),
             wifi_timer:         [Gate { site: 0x0213_1558, guard: 0xfe70_f008, target: 0x0213_155c }, Gate { site: 0x0213_1580, guard: 0xfe5c_f008, target: 0x0213_1584 }, Gate { site: 0x0213_168c, guard: 0xfdd6_f008, target: 0x0213_1690 }],
             round_start:        0x0212_715a,
             round_outcome:      0x0212_746c,
@@ -1232,6 +1239,7 @@ pub mod priming {
             cancel: Option<&std::sync::atomic::AtomicBool>,
             direct_input: bool,
             wifi_timer: bool,
+            whole_all: bool,
         ) -> Result<(), tango_match::Error> {
             // Each console walks its own cart's addresses: the pair may
             // be Red Joker and Black Ace.
@@ -1242,7 +1250,7 @@ pub mod priming {
             let feed = |seat: usize, traps: Vec<Trap>| {
                 let mut traps = traps;
                 if direct_input {
-                    traps.extend(lays[seat].feed_traps(Layout::whole_pair(lays)));
+                    traps.extend(lays[seat].feed_traps(Layout::whole_pair(lays, whole_all)));
                 }
                 if wifi_timer {
                     traps.extend(lays[seat].wifi_timer_traps());
@@ -1362,7 +1370,7 @@ pub mod priming {
     /// skips are OR-ed in, so a short tap is never lost. Both consoles
     /// always apply the same decision to the same frame.
     ///
-    /// A whole pair (sim version 5, RJ US) goes one frame further: frame
+    /// A whole pair (sim version 5; RJ US only before 9) goes one frame further: frame
     /// `c` takes each slot's pad from record `c + 1`, the pad its console
     /// reads on frame `c` itself. Only the live record has it, in the
     /// tick that console runs frame `c`, so a whole pair decides only
@@ -1673,10 +1681,18 @@ pub mod priming {
             nds.write32(stage + feed::APPLIED, h.rotate_left(5) ^ mix);
         }
 
-        /// Whether both consoles of a pair can take whole records and run
-        /// free of DataSharing while fighting: both builds' sites known.
-        fn whole_pair(lays: [&'static Layout; 2]) -> bool {
-            lays.iter().all(|l| l.code.slot_fill.is_some() && l.code.frame_gate.is_some() && l.code.frame_pace.is_some())
+        /// Whether both consoles of a pair take whole records and run
+        /// free of DataSharing while fighting: both builds' sites known,
+        /// and (before sim version 9, `all` false) both consoles RJ US,
+        /// the only build that had them then.
+        fn whole_pair(lays: [&'static Layout; 2], all: bool) -> bool {
+            lays.iter().all(|l| {
+                l.code.slot_fill.is_some()
+                    && l.code.frame_gate.is_some()
+                    && l.code.frame_pace.is_some()
+                    && l.code.link_check.is_some()
+                    && (all || std::ptr::eq(*l, &US_RJ))
+            })
         }
 
         /// One slot's record `stamp`, if this console has it staged, or
@@ -1722,8 +1738,7 @@ pub mod priming {
         /// `c` in the same tick the leading one runs frame `c`; the live
         /// record lets the leader take it instead of the one before, so the
         /// trailing player's press acts on the same frame it would solo.
-        fn stage_live(lays: [&'static Layout; 2], link: &mut Link, inputs: [HostInput; 2]) {
-            let whole = Self::whole_pair(lays);
+        fn stage_live(lays: [&'static Layout; 2], whole: bool, link: &mut Link, inputs: [HostInput; 2]) {
             for from in 0..2 {
                 let lay = lays[from];
                 let nds = link.console(from);
@@ -1906,7 +1921,7 @@ pub mod priming {
         /// into both, hand decisions across, and decide from fresh
         /// records the frame each console runs next. A function of RAM
         /// alone.
-        fn stage_records(lays: [&'static Layout; 2], link: &mut Link) {
+        fn stage_records(lays: [&'static Layout; 2], whole: bool, link: &mut Link) {
             let in_battle = [0, 1].map(|c| link.console(c).read32(lays[c].ram.scene) == lays[c].scenes.battle);
             let own = [0, 1].map(|c| link.console(c).read32(lays[c].ram.feed_stage + feed::OWN));
 
@@ -1976,7 +1991,6 @@ pub mod priming {
             // trailing one's record arrives. A whole pair never decides
             // here: its frames want the pads read on the frame itself
             // (`choose`'s `ahead`), known only in the tick the frame runs.
-            let whole = Self::whole_pair(lays);
             for c in 0..2 {
                 if whole {
                     break;
@@ -2077,13 +2091,13 @@ pub mod priming {
         /// Install the feed on a fresh pair: the between-ticks step and
         /// the traps (which the walk re-installs with its own sets), with
         /// the timer's when `wifi_timer`.
-        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool) {
+        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool, whole_all: bool) {
             let lays = self.pair(link);
-            link.set_post_tick(Some(Box::new(move |link: &mut Link| Self::stage_records(lays, link))));
+            let whole = Self::whole_pair(lays, whole_all);
+            link.set_post_tick(Some(Box::new(move |link: &mut Link| Self::stage_records(lays, whole, link))));
             link.set_pre_tick(Some(Box::new(move |link: &mut Link, inputs: [HostInput; 2]| {
-                Self::stage_live(lays, link, inputs)
+                Self::stage_live(lays, whole, link, inputs)
             })));
-            let whole = Self::whole_pair(lays);
             for seat in 0..2 {
                 let mut traps = lays[seat].feed_traps(whole);
                 if wifi_timer {
@@ -2143,8 +2157,8 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 8);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 7);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 7);
+        assert_eq!(super::US_RJ.sim_version(), 9);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 9);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
     }
 
@@ -2152,12 +2166,13 @@ mod tests {
     /// with the feed it was made with and no timer.
     #[test]
     fn older_recordings_keep_their_rules() {
-        let rules = |sim| super::Rules::of(sim).map(|r| (r.direct, r.wifi_timer));
-        assert_eq!(rules(1), Some((false, false)));
-        assert_eq!(rules(6), Some((true, false)));
-        assert_eq!(rules(7), Some((true, true)));
-        assert_eq!(rules(8), Some((false, true)));
-        for gone in [0, 2, 3, 4, 5, 9] {
+        let rules = |sim| super::Rules::of(sim).map(|r| (r.direct, r.wifi_timer, r.whole_all));
+        assert_eq!(rules(1), Some((false, false, false)));
+        assert_eq!(rules(6), Some((true, false, false)));
+        assert_eq!(rules(7), Some((true, true, false)));
+        assert_eq!(rules(8), Some((false, true, false)));
+        assert_eq!(rules(9), Some((true, true, true)));
+        for gone in [0, 2, 3, 4, 5, 10] {
             assert_eq!(rules(gone), None);
         }
         assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));

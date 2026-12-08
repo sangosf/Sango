@@ -2,7 +2,10 @@
 //! each player's own press moves their player, on their own console,
 //! against the step solo would move it in.
 //!
-//!     latency_oracle <rom.nds> <save0> <save1> <out prefix> [label]
+//!     latency_oracle <rom.nds | rom0.nds+rom1.nds> <save0> <save1> <out prefix> [label]
+//!
+//! Any build, and a Red Joker / Black Ace pair of one region (one cart
+//! each): the addresses are each console's own (`common/addrs.rs`).
 //!
 //! For a press entering seat P's input at tick t, S is the first battle
 //! step on console P whose main frame (and so its pad read) starts at
@@ -61,30 +64,12 @@ use std::time::{Duration, Instant};
 use tango_backend_melonds::{GameSupport, Link, Nds};
 use tango_match::{keys, HostInput, Link as _};
 
-const BATTLE: u32 = 0x0218_97ac;
-const PLAYERS: u32 = 0x0219_5ef4;
-const SCENE: u32 = 0x020f_8ca0;
-const SCENE_BATTLE: u32 = 0x0201_4799;
+#[path = "common/addrs.rs"]
+mod addrs;
+
 /// Scene object: the frame interval and the vblanks counted against it.
 const FRAME_INTERVAL: u32 = 0x11;
 const FRAME_VBLANKS: u32 = 0x12;
-/// Wireless aid (host 0): which console a trap fired on.
-const AID: u32 = 0x0210_c62c;
-/// The feed's own stamp (`feed::OWN`): the frame this console feeds next.
-const OWN: u32 = 0x0210_c6bc;
-
-/// Health words (RE thread): comm/link error flag (bit 0), battle state
-/// (+0x14, 5 = link lost) and +0x1c, RNG2, the pacing counter, the WH
-/// error (set when DataSharing's step fails) and the connected count.
-const COMM_ERROR: u32 = 0x0211_2635;
-const RNG2: u32 = 0x0210_8bd4;
-const PACING: u32 = 0x020f_8cb2;
-const WH_ERROR: u32 = 0x0210_b100;
-const CONNECTED: u32 = 0x0210_b120;
-
-const MAIN: u32 = 0x0201_3798;
-const STEP: u32 = 0x0212_c8b0;
-const PACE: u32 = 0x0201_3a48;
 
 /// The pass target for `extra_steps` (sim version 5: the step the press
 /// is read in moves the player).
@@ -128,14 +113,15 @@ struct Health {
 }
 
 fn health(nds: &mut Nds) -> Health {
+    let a = addrs::of(nds);
     Health {
-        err: nds.read8(COMM_ERROR),
-        state: nds.read8(BATTLE + 0x14),
-        b1c: nds.read32(BATTLE + 0x1c),
-        rng2: [0, 1, 2, 3].map(|i| nds.read32(RNG2 + 4 * i)),
-        pacing: nds.read8(PACING),
-        wh: nds.read32(WH_ERROR),
-        connected: nds.read8(CONNECTED),
+        err: nds.read8(a.comm_error),
+        state: nds.read8(a.battle + 0x14),
+        b1c: nds.read32(a.battle + 0x1c),
+        rng2: [0, 1, 2, 3].map(|i| nds.read32(a.rng2 + 4 * i)),
+        pacing: nds.read8(a.scene + FRAME_VBLANKS),
+        wh: nds.read32(a.wh_error),
+        connected: nds.read8(a.connected),
     }
 }
 
@@ -145,11 +131,12 @@ static EVENTS: Mutex<[Vec<Ev>; 2]> = Mutex::new([Vec::new(), Vec::new()]);
 static ALIVE: AtomicU64 = AtomicU64::new(0);
 
 fn player(nds: &mut Nds, side: u8) -> Option<(u8, u16)> {
-    if nds.read32(SCENE) != SCENE_BATTLE {
+    let a = addrs::of(nds);
+    if nds.read32(a.scene) != a.scene_battle {
         return None;
     }
     for slot in 0..2 {
-        let obj = nds.read32(PLAYERS + 4 * slot);
+        let obj = nds.read32(a.players + 4 * slot);
         if !(0x0200_0000..0x0240_0000).contains(&obj) {
             return None;
         }
@@ -161,14 +148,16 @@ fn player(nds: &mut Nds, side: u8) -> Option<(u8, u16)> {
 }
 
 fn custom_open(nds: &mut Nds) -> bool {
-    nds.read8(BATTLE + 7) == 2
+    let battle = addrs::of(nds).battle;
+    nds.read8(battle + 7) == 2
 }
 
 fn observe(nds: &mut Nds, kind: Kind) {
-    if nds.read32(SCENE) != SCENE_BATTLE {
+    let a = addrs::of(nds);
+    if nds.read32(a.scene) != a.scene_battle {
         return;
     }
-    let aid = nds.read8(AID);
+    let aid = nds.read8(a.aid);
     if aid > 1 {
         return;
     }
@@ -182,21 +171,40 @@ fn observe(nds: &mut Nds, kind: Kind) {
         kind,
         tick: TICK.load(Ordering::Relaxed),
         ts: nds.sys_timestamp(),
-        own: nds.read32(OWN),
+        own: nds.read32(a.own),
         lane,
         hp,
         health,
-        padobj: if kind == Kind::Step { [0x0218_f09c, 0x0218_f0e6].map(|a| nds.read16(a)) } else { [0; 2] },
+        padobj: if kind == Kind::Step { a.pads.map(|p| nds.read16(p)) } else { [0; 2] },
     };
     EVENTS.lock().unwrap()[aid as usize].push(ev);
 }
 
+/// Every build's sites (a mixed pair's consoles run two), each handler
+/// acting only on a console whose build has its site there.
 fn observer() -> Vec<(u32, Box<dyn FnMut(&mut Nds)>)> {
-    [(MAIN, Kind::Main), (STEP, Kind::Step), (PACE, Kind::Pace)]
+    let site = |a: &addrs::Addrs, kind: Kind| match kind {
+        Kind::Main => a.main,
+        Kind::Step => a.step,
+        Kind::Pace => a.pace,
+    };
+    let mut sites: Vec<(u32, Kind)> = Vec::new();
+    for a in &addrs::ALL {
+        for kind in [Kind::Main, Kind::Step, Kind::Pace] {
+            if !sites.contains(&(site(a, kind), kind)) {
+                sites.push((site(a, kind), kind));
+            }
+        }
+    }
+    sites
         .into_iter()
-        .map(|(site, kind)| {
-            let f: Box<dyn FnMut(&mut Nds)> = Box::new(move |nds: &mut Nds| observe(nds, kind));
-            (site, f)
+        .map(|(at, kind)| {
+            let f: Box<dyn FnMut(&mut Nds)> = Box::new(move |nds: &mut Nds| {
+                if site(addrs::of(nds), kind) == at {
+                    observe(nds, kind)
+                }
+            });
+            (at, f)
         })
         .collect()
 }
@@ -269,7 +277,8 @@ enum Mode<'a> {
 }
 
 fn fighting(nds: &mut Nds) -> bool {
-    nds.read32(SCENE) == SCENE_BATTLE && nds.read8(BATTLE) == 1 && !custom_open(nds) && player(nds, 0).is_some()
+    let a = addrs::of(nds);
+    nds.read32(a.scene) == a.scene_battle && nds.read8(a.battle) == 1 && !custom_open(nds) && player(nds, 0).is_some()
 }
 
 fn confirm_sequence() -> Vec<u32> {
@@ -315,8 +324,9 @@ fn after_tick(link: &mut Link, out: &mut Out, t: u32) {
 
 fn nudge(link: &mut Link, c: usize) {
     let nds = link.console(c);
-    let interval = nds.read8(SCENE + FRAME_INTERVAL);
-    nds.write8(SCENE + FRAME_VBLANKS, interval);
+    let scene = addrs::of(nds).scene;
+    let interval = nds.read8(scene + FRAME_INTERVAL);
+    nds.write8(scene + FRAME_VBLANKS, interval);
 }
 
 fn last_main(c: usize) -> Option<u32> {
@@ -491,7 +501,8 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
                         let st: Vec<String> = (0..2)
                             .map(|c| {
                                 let nds = link.console(c);
-                                format!("c{c} scene {:x} battle {} +0x14 {}", nds.read32(SCENE), nds.read8(BATTLE), nds.read8(BATTLE + 0x14))
+                                let a = addrs::of(nds);
+                                format!("c{c} scene {:x} battle {} +0x14 {}", nds.read32(a.scene), nds.read8(a.battle), nds.read8(a.battle + 0x14))
                             })
                             .collect();
                         println!("  long case: match over (last fighting t{last_fight}), {}", st.join(", "));
@@ -509,12 +520,13 @@ fn run(link: &mut Link, snap: &tango_match::Snapshot, sides: [u8; 2], cfg: Cfg, 
             let s: Vec<String> = (0..2)
                 .map(|c| {
                     let nds = link.console(c);
+                    let a = addrs::of(nds);
                     format!(
                         "scene {:x} b0 {} b7 {} b14 {} p0 {:?} p1 {:?}",
-                        nds.read32(SCENE),
-                        nds.read8(BATTLE),
-                        nds.read8(BATTLE + 7),
-                        nds.read8(BATTLE + 0x14),
+                        nds.read32(a.scene),
+                        nds.read8(a.battle),
+                        nds.read8(a.battle + 7),
+                        nds.read8(a.battle + 0x14),
                         player(nds, 0),
                         player(nds, 1)
                     )
@@ -780,7 +792,7 @@ fn hist(m: &BTreeMap<u32, u32>) -> String {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let rom = std::fs::read(&args[0]).expect("rom");
+    let roms = addrs::read_roms(&args[0]);
     let saves = [std::fs::read(&args[1]).expect("save0"), std::fs::read(&args[2]).expect("save1")];
     let prefix = args[3].clone();
     let label = args.get(4).cloned().unwrap_or_else(|| "pair".into());
@@ -807,20 +819,27 @@ fn main() {
         }
     });
 
-    let pvp = &tango_gamesupport_sf3::pvp::US_RJ_DIRECT;
+    tango_gamesupport_sf3::pvp::set_direct_input(true);
     if observed {
         tango_gamesupport_sf3::pvp::priming::set_observer(Some(observer));
     }
     let t0 = Instant::now();
     let rtc = std::time::UNIX_EPOCH + Duration::from_secs(1_790_000_000);
-    let mut link = Link::new(&rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("boot");
+    let mut link = addrs::boot(&roms, &saves, rtc);
+    let pvp = addrs::pvp(link.console(0));
     pvp.arm(&mut link, pvp.sim_version());
     let events = tango_match::telemetry::EventSink::new();
     pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version()).expect("walk");
-    let sides = [0, 1].map(|c| link.console(c).read8(BATTLE + 0xa) & 1);
+    let sides = [0, 1].map(|c| {
+        let nds = link.console(c);
+        let battle = addrs::of(nds).battle;
+        nds.read8(battle + 0xa) & 1
+    });
     let snap = link.snapshot(None).expect("snapshot");
     println!(
-        "{label}: primed in {:.1?}, sim_version {}, sides {sides:?}, prime hash {:016x}, observer {observed}",
+        "{label} ({} / {}): primed in {:.1?}, sim_version {}, sides {sides:?}, prime hash {:016x}, observer {observed}",
+        addrs::of(link.console(0)).name,
+        addrs::of(link.console(1)).name,
         t0.elapsed(),
         pvp.sim_version(),
         state_hash(&mut link)

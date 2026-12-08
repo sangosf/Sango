@@ -3,28 +3,30 @@
 //! scripted presses, once with the game's own DataSharing feed and once
 //! with the direct one.
 //!
-//!     input_feed <rom.nds> <save0> <save1> [seconds 30]
+//!     input_feed <rom.nds | rom0.nds+rom1.nds> <save0> <save1> [seconds 30]
+//!
+//! Any build, and a Red Joker / Black Ace pair of one region (one cart
+//! each): the addresses are each console's own (`common/addrs.rs`).
 //!
 //! For each press it prints how many ticks it took to move the player
 //! on each console, then checks that both consoles saw the same moves
 //! and HP changes, the feed's own counters, and (direct feed) that a
 //! capture restored and re-run lands on the same RAM.
 
-use tango_backend_melonds::{GameSupport, Link, Nds};
+use tango_backend_melonds::{GameSupport, Nds};
 use tango_match::{keys, HostInput, Link as _};
 
-const BATTLE: u32 = 0x0218_97ac;
-const PLAYERS: u32 = 0x0219_5ef4;
-const SCENE: u32 = 0x020f_8ca0;
-const SCENE_BATTLE: u32 = 0x0201_4799;
+#[path = "common/addrs.rs"]
+mod addrs;
 
 /// One console's view of one side's player: (lane, HP).
 fn player(nds: &mut Nds, side: u8) -> Option<(u8, u16)> {
-    if nds.read32(SCENE) != SCENE_BATTLE {
+    let a = addrs::of(nds);
+    if nds.read32(a.scene) != a.scene_battle {
         return None;
     }
     for slot in 0..2 {
-        let obj = nds.read32(PLAYERS + 4 * slot);
+        let obj = nds.read32(a.players + 4 * slot);
         if !(0x0200_0000..0x0240_0000).contains(&obj) {
             return None;
         }
@@ -36,7 +38,8 @@ fn player(nds: &mut Nds, side: u8) -> Option<(u8, u16)> {
 }
 
 fn custom_open(nds: &mut Nds) -> bool {
-    nds.read8(BATTLE + 7) == 2
+    let battle = addrs::of(nds).battle;
+    nds.read8(battle + 7) == 2
 }
 
 fn ram_hash(nds: &mut Nds) -> u64 {
@@ -85,17 +88,15 @@ struct Run {
     wrong_player: u32,
     /// Each console's (aid, battle side).
     roles: [(u8, u8); 2],
+    sim_version: String,
+    builds: String,
 }
 
-fn run(
-    pvp: &'static tango_gamesupport_sf3::pvp::Pvp,
-    direct: bool,
-    rom: &[u8],
-    saves: &[Vec<u8>; 2],
-    ticks: u32,
-) -> Run {
+fn run(direct: bool, roms: &[Vec<u8>; 2], saves: &[Vec<u8>; 2], ticks: u32) -> Run {
+    tango_gamesupport_sf3::pvp::set_direct_input(direct);
     let rtc = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_790_000_000);
-    let mut link = Link::new(rom, [Some(&saves[0]), Some(&saves[1])], rtc).expect("boot");
+    let mut link = addrs::boot(roms, saves, rtc);
+    let pvp = addrs::pvp(link.console(0));
     pvp.arm(&mut link, pvp.sim_version());
     let events = tango_match::telemetry::EventSink::new();
     pvp.prime(&mut link, (0, 0), *b"sango-sf3-test01", &events, None, pvp.sim_version())
@@ -117,7 +118,11 @@ fn run(
     let mut script = Script {
         confirm: [Vec::new(), Vec::new()],
     };
-    let sides = [0, 1].map(|c| link.console(c).read8(BATTLE + 0xa) & 1);
+    let sides = [0, 1].map(|c| {
+        let nds = link.console(c);
+        let battle = addrs::of(nds).battle;
+        nds.read8(battle + 0xa) & 1
+    });
     let mut last: [[Option<(u8, u16)>; 2]; 2] = [[None; 2]; 2];
     let mut out = Run {
         presses: Vec::new(),
@@ -126,7 +131,13 @@ fn run(
         counts: [[0; 6]; 2],
         rollback_ok: None,
         wrong_player: 0,
-        roles: [0, 1].map(|c| (link.console(c).read8(0x0210_c62c), sides[c])),
+        sim_version: pvp.sim_version().to_string(),
+        builds: format!("{} / {}", addrs::of(link.console(0)).name, addrs::of(link.console(1)).name),
+        roles: [0, 1].map(|c| {
+            let nds = link.console(c);
+            let aid = addrs::of(nds).aid;
+            (nds.read8(aid), sides[c])
+        }),
     };
     // A press under measurement: (seat, tick, lane before on each console).
     let mut pending: Vec<(usize, u32, [Option<u8>; 2], [Option<u32>; 2])> = Vec::new();
@@ -185,8 +196,8 @@ fn run(
         link.tick(inputs);
 
         if direct && std::env::var_os("FEED_SKEW").is_some() {
-            let o0 = link.console(0).read32(0x0210_c6bc) as i64;
-            let o1 = link.console(1).read32(0x0210_c6bc) as i64;
+            let o0 = { let n = link.console(0); let a = addrs::of(n).own; n.read32(a) as i64 };
+            let o1 = { let n = link.console(1); let a = addrs::of(n).own; n.read32(a) as i64 };
             let custom = [custom_open(link.console(0)), custom_open(link.console(1))];
             println!("  skew t={t} c1-c0 {} (own {o0:x}/{o1:x}) custom {custom:?}", o1 - o0);
         }
@@ -233,10 +244,11 @@ fn run(
                 }
                 let c = *seat;
                 let nds = link.console(c);
-                let own = nds.read32(0x0210_c6bc) & 0xffff;
-                let slots = [nds.read16(BATTLE + 0x2a4), nds.read16(BATTLE + 0x2b0)];
-                let pads = [0x0218_f09c, 0x0218_f0e6].map(|o| (nds.read16(o), nds.read16(o + 2)));
-                let scene = nds.read32(0x020f_8ca8);
+                let a = addrs::of(nds);
+                let own = nds.read32(a.own) & 0xffff;
+                let slots = [nds.read16(a.battle + 0x2a4), nds.read16(a.battle + 0x2b0)];
+                let pads = a.pads.map(|o| (nds.read16(o), nds.read16(o + 2)));
+                let scene = nds.read32(a.scene + 8);
                 let lane = player(nds, sides[c]).map(|p| p.0);
                 println!(
                     "  trace seat {c} press@{at} +{}: own {own:x} slots {:x}/{:x} padobjs {:x?} scene {scene:x} lane {lane:?}",
@@ -304,7 +316,7 @@ fn run(
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let rom = std::fs::read(&args[0]).expect("rom");
+    let roms = addrs::read_roms(&args[0]);
     let saves = [
         std::fs::read(&args[1]).expect("save0"),
         std::fs::read(&args[2]).expect("save1"),
@@ -312,13 +324,11 @@ fn main() {
     let seconds: u32 = args.get(3).map(|s| s.parse().unwrap()).unwrap_or(30);
     let ticks = seconds * 60;
 
-    use tango_gamesupport_sf3::pvp;
-    let (on, off) = (&pvp::US_RJ_DIRECT, &pvp::US_RJ_DATASHARING);
     let mut ok = true;
-    for (name, p, direct) in [("DataSharing feed", off, false), ("direct feed", on, true)] {
+    for (name, direct) in [("DataSharing feed", false), ("direct feed", true)] {
         let t0 = std::time::Instant::now();
-        let r = run(p, direct, &rom, &saves, ticks);
-        println!("== {name} ({:.1?}, sim_version {})", t0.elapsed(), p.sim_version());
+        let r = run(direct, &roms, &saves, ticks);
+        println!("== {name} ({:.1?}, sim_version {}, {})", t0.elapsed(), r.sim_version, r.builds);
         let mut lat = [Vec::new(), Vec::new()];
         for &(seat, at, m0, m1) in &r.presses {
             println!("  seat {seat} press @{at:5}: moved after {m0:?} ticks on console 0, {m1:?} on console 1");
