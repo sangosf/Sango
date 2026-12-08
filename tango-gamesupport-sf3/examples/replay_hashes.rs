@@ -3,7 +3,7 @@
 //! to leave every match exactly as it was.
 //!
 //!     replay_hashes play <replay.sangoreplay> <rom dir> <out.txt> [--mods DIR]
-//!                        [--every N] [--to TICK] [--rollback D/K] [--no-render] [--observe]
+//!                        [--every N] [--to TICK] [--rollback D/K] [--no-render] [--observe] [--music]
 //!     replay_hashes diff <a.txt> <b.txt> [--ignore SEC,SEC,...] [--partial]
 //!     replay_hashes info <replay.sangoreplay>...
 //!
@@ -41,7 +41,10 @@
 //! checked against its first pass; the file it writes must equal the
 //! plain run's. `--no-render` turns both consoles' 2D/3D drawing off.
 //! `--observe` attaches the game's telemetry pollers (what the viewer's
-//! pair runs).
+//! pair runs). `--music` also prints, per console, the tick of every
+//! round start, round outcome and music start (read-only traps), so the two
+//! consoles' music can be checked round by round; with `--every` large it
+//! is quick.
 //!
 //! `diff` prints the first tick where two files disagree and which
 //! columns / sections differ there, and how many ticks differ.
@@ -52,6 +55,60 @@
 
 use std::io::{BufRead, Write as _};
 use std::sync::Arc;
+
+#[path = "common/addrs.rs"]
+mod addrs;
+
+// ------------------------------------------------------- --music events
+
+/// The pair's tick while a step runs (set before each step).
+static MUSIC_TICK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// (tick, console's wireless aid, what, value).
+static MUSIC_EVENTS: std::sync::Mutex<Vec<(u32, u8, &'static str, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn music_event(nds: &mut tango_backend_melonds::Nds, what: &'static str, value: u32) {
+    let a = addrs::of(nds);
+    let aid = nds.read8(a.aid) & 1;
+    let tick = MUSIC_TICK.load(std::sync::atomic::Ordering::Relaxed);
+    MUSIC_EVENTS.lock().unwrap().push((tick, aid, what, value));
+}
+
+/// Round init just after `state = 1`, per build (`Layout::round_start`);
+/// the music start handler (r0 = the music's ID) is at the same address
+/// in all four builds (RE notes `docs/sound.md`).
+fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> {
+    let mut t: Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> = vec![(
+        0x0200_511c,
+        Box::new(|n: &mut tango_backend_melonds::Nds| {
+            let id = n.reg(0);
+            music_event(n, "music", id)
+        }),
+    )];
+    // Round start (just after `state = 1`) and round decided (where every
+    // outcome path joins), per build (`Layout`'s `round_start` and
+    // `round_outcome`).
+    for (name, what, site) in [
+        ("rj us", "round", 0x0212_d27a),
+        ("ba us", "round", 0x0212_d25a),
+        ("rj jp", "round", 0x0212_717a),
+        ("ba jp", "round", 0x0212_715a),
+        ("rj us", "outcome", 0x0212_d58c),
+        ("ba us", "outcome", 0x0212_d56c),
+        ("rj jp", "outcome", 0x0212_748c),
+        ("ba jp", "outcome", 0x0212_746c),
+    ] {
+        t.push((
+            site,
+            Box::new(move |n: &mut tango_backend_melonds::Nds| {
+                let a = addrs::of(n);
+                if a.name == name && n.read32(a.scene) == a.scene_battle {
+                    music_event(n, what, 0)
+                }
+            }),
+        ));
+    }
+    t
+}
 
 // ---------------------------------------------------------------- XXH64
 
@@ -428,6 +485,10 @@ fn play(args: &[String]) {
     });
     let no_render = args.iter().any(|a| a == "--no-render");
     let observe = args.iter().any(|a| a == "--observe");
+    let music = args.iter().any(|a| a == "--music");
+    if music {
+        tango_gamesupport_sf3::pvp::priming::set_observer(Some(music_traps));
+    }
     let (replay_path, rom_dir, out_path) = (&args[0], &args[1], &args[2]);
     let mods_dir = flag("--mods");
 
@@ -523,11 +584,30 @@ fn play(args: &[String]) {
             }
             first.retain(|&t, _| t + depth + 1 >= tick);
         }
+        MUSIC_TICK.store(tick + 1, std::sync::atomic::Ordering::Relaxed);
         if tick >= total || !pb.step_muted() {
             break;
         }
     }
     out.flush().unwrap();
+    if music {
+        // Pair each console's events in order: round starts and music
+        // starts, aid 0 against aid 1.
+        let ev = MUSIC_EVENTS.lock().unwrap();
+        for what in ["round", "outcome", "music"] {
+            let of = |aid: u8| ev.iter().filter(|e| e.1 == aid && e.2 == what).map(|e| (e.0, e.3)).collect::<Vec<_>>();
+            let (a, b) = (of(0), of(1));
+            println!("{what}: aid 0 {} events, aid 1 {}", a.len(), b.len());
+            for i in 0..a.len().max(b.len()) {
+                let (x, y) = (a.get(i), b.get(i));
+                let d = match (x, y) {
+                    (Some(x), Some(y)) => format!("{:+}", y.0 as i64 - x.0 as i64),
+                    _ => "-".into(),
+                };
+                println!("  {what} {i}: aid 0 {x:?} aid 1 {y:?} diff {d}");
+            }
+        }
+    }
     let ticks = pb.cursor();
     let secs = start.elapsed().as_secs_f64();
     println!(
