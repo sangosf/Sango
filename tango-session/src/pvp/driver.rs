@@ -590,7 +590,27 @@ impl PvpDriver {
             return false;
         }
 
-        let advanced = match self.match_.advance(input) {
+        // Keep taking the peer's inputs while the advance simulates: one
+        // that lands during a rollback's re-simulation confirms its row
+        // there, under the save the rollback takes anyway, instead of
+        // being speculated and, when its change was guessed wrong, rolled
+        // back to again next tick. It settles exactly as if it had been
+        // drained above (see `tango_match::Match::advance_with`); it
+        // counts toward this tick's `received`, as the drain above does.
+        let event_rx = &self.ctx.event_rx;
+        let last_remote_keys = &mut self.last_remote_keys;
+        let poll = |arrivals: &mut tango_match::Arrivals<'_, '_>| {
+            for input in event_rx.try_iter() {
+                received += 1;
+                let keys = input.joyflags as u32;
+                if keys != *last_remote_keys {
+                    remote_changes += 1;
+                    *last_remote_keys = keys;
+                }
+                arrivals.add_remote_input(host_input_of_wire(&input), input.tick_advantage);
+            }
+        };
+        let advanced = match self.match_.advance_with(input, poll) {
             Ok(r) => r,
             Err(e) => {
                 log::error!("pvp: sio advance failed: {e}");

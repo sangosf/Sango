@@ -55,7 +55,7 @@ pub mod telemetry;
 pub mod throttler;
 
 pub use audio::{AudioIn, AudioOut};
-pub use engine::{Advance, Match, TickInput, Work};
+pub use engine::{Advance, Arrivals, Match, TickInput, Work};
 pub use input::HostInput;
 pub use link::{
     Backend, DisplayRenderer, DisplayRendererKind, Link, PeerRom, Screen, ScreenLayout, SessionMode, Side, Snapshot,

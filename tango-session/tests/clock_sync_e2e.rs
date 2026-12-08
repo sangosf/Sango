@@ -25,6 +25,11 @@
 //!     cargo test --release -p tango-session --test clock_sync_e2e -- --ignored --nocapture
 //!
 //! `CLOCK_SYNC_E2E=name,name` runs only those scenarios.
+//!
+//! The fake console costs nothing, except in the scenarios that give it
+//! a cost per tick, snapshot and restore (busy waits about what a DS pair
+//! costs), where a rollback takes long enough for the peer's next input
+//! to land while it runs.
 
 #![cfg(not(target_arch = "wasm32"))]
 
@@ -55,6 +60,21 @@ struct PeerStats {
     sims: AtomicU64,
     /// Rollbacks (restores).
     restores: AtomicU64,
+}
+
+/// The fake console's cost, µs: per tick, per snapshot, per restore.
+/// Set per scenario ([`Scenario::sim_cost_us`]).
+static SIM_COST_US: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+
+/// Busy-wait `SIM_COST_US[kind]`, as a console would compute.
+fn sim_cost(kind: usize) {
+    let us = SIM_COST_US[kind].load(Ordering::Relaxed);
+    if us > 0 {
+        let until = Instant::now() + Duration::from_micros(us);
+        while Instant::now() < until {
+            std::hint::spin_loop();
+        }
+    }
 }
 
 struct FakeLink {
@@ -88,6 +108,7 @@ impl tango_match::Link for FakeLink {
         }
     }
     fn tick(&mut self, inputs: [HostInput; 2]) {
+        sim_cost(0);
         self.tick += 1;
         self.hash = self.hash.wrapping_mul(1_000_003) ^ ((inputs[0].keys as u64) << 16) ^ inputs[1].keys as u64;
         self.stats.sims.fetch_add(1, Ordering::Relaxed);
@@ -97,9 +118,11 @@ impl tango_match::Link for FakeLink {
         &mut self,
         _recycled: Option<tango_match::link::Snapshot>,
     ) -> Result<tango_match::link::Snapshot, tango_match::Error> {
+        sim_cost(1);
         Ok(Box::new((self.tick, self.hash)))
     }
     fn restore(&mut self, snapshot: &tango_match::link::Snapshot) -> Result<(), tango_match::Error> {
+        sim_cost(2);
         let &(tick, hash) = snapshot.downcast_ref::<(u32, u64)>().unwrap();
         self.tick = tick;
         self.hash = hash;
@@ -435,17 +458,27 @@ impl Pacer {
     }
 }
 
-/// Piecewise-constant keys: player `p` changes keys every 7-29 ticks.
+/// Set per scenario ([`Scenario::double_changes`]).
+static DOUBLE_CHANGES: AtomicBool = AtomicBool::new(false);
+
+/// Piecewise-constant keys: player `p` changes keys every 7-29 ticks
+/// (with [`DOUBLE_CHANGES`], twice in a row: the first tick of each new
+/// segment holds keys of its own).
 fn script_keys(p: usize, tick: u32) -> u32 {
     let mut seg = 0u64;
     let mut at = 0u64;
+    let mut start = 0u64;
     let mut h = 0x9e37_79b9_7f4a_7c15u64 ^ (p as u64 * 0x123_4567);
     while at <= tick as u64 {
         h ^= h << 13;
         h ^= h >> 7;
         h ^= h << 17;
+        start = at;
         at += 7 + h % 23;
         seg += 1;
+    }
+    if DOUBLE_CHANGES.load(Ordering::Relaxed) && seg > 1 && tick as u64 == start {
+        return ((seg as u32).wrapping_mul(2_654_435_761) ^ 0x2aa ^ p as u32) & 0x3ff;
     }
     ((seg as u32).wrapping_mul(2_654_435_761) ^ p as u32) & 0x3ff
 }
@@ -571,6 +604,11 @@ struct Scenario {
     data_blackout_ms: f64,
     /// Judged against the pass criteria; else reported only.
     judged: bool,
+    /// The fake console's cost, µs: per tick, per snapshot, per restore
+    /// (zero: free).
+    sim_cost_us: [u64; 3],
+    /// Keys change on two ticks in a row at every change.
+    double_changes: bool,
 }
 
 const SCENARIOS: &[Scenario] = &[
@@ -585,6 +623,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     Scenario {
         name: "inet16_j2_l2",
@@ -597,6 +637,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     Scenario {
         name: "far50",
@@ -609,6 +651,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     Scenario {
         name: "asym10_22",
@@ -621,6 +665,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     Scenario {
         name: "prime300",
@@ -633,6 +679,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     Scenario {
         name: "ppm100",
@@ -645,6 +693,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 40.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     // Rollbacks: Frame Delay well under the one-way latency.
     Scenario {
@@ -658,6 +708,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 0.0,
         judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     // The governor alone (the path a start without clock samples, or a
     // reconnect, takes): no data until well after both primed.
@@ -672,6 +724,8 @@ const SCENARIOS: &[Scenario] = &[
         secs: 15.0,
         data_blackout_ms: 4000.0,
         judged: false,
+        sim_cost_us: [0; 3],
+        double_changes: false,
     },
     // One-way latency past the start margin: the later primer's peer
     // learns of it after the agreed start, and starts at once.
@@ -686,6 +740,26 @@ const SCENARIOS: &[Scenario] = &[
         secs: 20.0,
         data_blackout_ms: 0.0,
         judged: false,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+    },
+    // A rollback long enough for the peer's next input to land during
+    // it: a DS pair's costs (undrawn tick 2.8 ms, snapshot 0.4, restore
+    // 0.7), keys that change twice in a row, and a one-way latency that
+    // puts each input about 1.9 ms into the tick (52 ms = 3 ticks + 1.9).
+    Scenario {
+        name: "mid_rollback",
+        owd_ms: [52.0, 52.0],
+        jitter_ms: 0.0,
+        loss: 0.0,
+        frame_delay: 1,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 15.0,
+        data_blackout_ms: 0.0,
+        judged: false,
+        sim_cost_us: [2800, 400, 700],
+        double_changes: true,
     },
 ];
 
@@ -808,6 +882,10 @@ struct Outcome {
 }
 
 fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
+    for (cost, us) in SIM_COST_US.iter().zip(sc.sim_cost_us) {
+        cost.store(us, Ordering::Relaxed);
+    }
+    DOUBLE_CHANGES.store(sc.double_changes, Ordering::Relaxed);
     CAPTURE.0.lock().unwrap().clear();
     *SEATS.lock().unwrap() = Seats {
         prime_at: [None, None],

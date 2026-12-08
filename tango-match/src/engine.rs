@@ -231,6 +231,22 @@ impl TickInput {
     }
 }
 
+/// Where a [`Match::advance_with`] poll feeds the peer's inputs that
+/// landed while the advance simulates.
+pub struct Arrivals<'a, 'b> {
+    inner: &'a mut getgud::Arrivals<'b, HostInput>,
+    link: &'a Arc<Mutex<dyn Link>>,
+}
+
+impl Arrivals<'_, '_> {
+    /// Feed one remote input packet, in tick order: exactly
+    /// [`Match::add_remote_input`], sanitized the same way.
+    pub fn add_remote_input(&mut self, input: HostInput, tick_advantage: i16) {
+        let input = self.link.lock().unwrap().sanitize(input);
+        self.inner.add_remote_input(0, input, tick_advantage);
+    }
+}
+
 /// Everything produced by one [`Match::advance`] call.
 pub struct Advance {
     /// Input rows that joined the authoritative settled state during this
@@ -361,6 +377,23 @@ impl Match {
     /// every input row this advance settled for replay/telemetry
     /// consumers.
     pub fn advance(&mut self, input: TickInput) -> Result<Advance, crate::Error> {
+        self.advance_with(input, |_| {})
+    }
+
+    /// [`advance`](Self::advance), taking the peer's inputs that land
+    /// while it simulates: `poll` feeds them to the [`Arrivals`] it is
+    /// handed, the way [`add_remote_input`](Self::add_remote_input) does
+    /// between ticks. A rollback re-steps the rows they confirm (up to
+    /// the present target) with the rest under the save it takes anyway,
+    /// instead of speculating them and, on a wrong guess, rolling back
+    /// again next tick. Everything settles exactly as if they had been
+    /// fed before the call (see [`getgud::Session::advance_with`]); `poll`
+    /// is called at least once, and again while it feeds any.
+    pub fn advance_with(
+        &mut self,
+        input: TickInput,
+        mut poll: impl FnMut(&mut Arrivals<'_, '_>),
+    ) -> Result<Advance, crate::Error> {
         assert_eq!(
             input.tick,
             self.inner.local_frontier(),
@@ -379,7 +412,10 @@ impl Match {
         let local_player = self.local_player;
         // The rows borrow the session: take what the host keeps of them
         // before asking it anything else.
-        let getgud::Advance { confirmed, .. } = self.inner.advance(input.input)?;
+        let link = &self.link;
+        let getgud::Advance { confirmed, .. } = self.inner.advance_with(input.input, |inner| {
+            poll(&mut Arrivals { inner, link });
+        })?;
         let confirmed_inputs = confirmed
             .into_iter()
             .map(|row| player_inputs(local_player, row.local, &row.remotes))
