@@ -145,12 +145,38 @@ pub enum ReconnectRecipe {
         session_id: String,
         use_relay: Option<bool>,
     },
+    /// Tests only (feature `test-transport`): rebuild through the caller's
+    /// own transport, e.g. an in-process network, so the whole reconnect
+    /// (teardown, rebuild, hot-swap, clock-sync resume) runs without a
+    /// socket.
+    #[cfg(feature = "test-transport")]
+    Test(TestRebuild),
+}
+
+/// One rebuild attempt of a [`ReconnectRecipe::Test`] link: the fresh
+/// channels, both peers having arrived (the rendezvous is the caller's).
+#[cfg(feature = "test-transport")]
+pub type TestRebuildFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<super::channel::Channels, String>> + Send>>;
+
+/// See [`ReconnectRecipe::Test`].
+#[cfg(feature = "test-transport")]
+#[derive(Clone)]
+pub struct TestRebuild(pub Arc<dyn Fn() -> TestRebuildFuture + Send + Sync>);
+
+#[cfg(feature = "test-transport")]
+impl std::fmt::Debug for TestRebuild {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TestRebuild")
+    }
 }
 
 fn reconnect_timeout(recipe: &ReconnectRecipe) -> std::time::Duration {
     match recipe {
         ReconnectRecipe::Direct(_) => RECONNECT_DIRECT_TIMEOUT,
         ReconnectRecipe::Matchmaking { .. } => RECONNECT_MATCHMAKING_TIMEOUT,
+        #[cfg(feature = "test-transport")]
+        ReconnectRecipe::Test(_) => RECONNECT_DIRECT_TIMEOUT,
     }
 }
 
@@ -562,6 +588,8 @@ impl Link {
         let attempt_timeout = match recipe {
             ReconnectRecipe::Direct(_) => RECONNECT_DIRECT_ATTEMPT_TIMEOUT,
             ReconnectRecipe::Matchmaking { .. } => RECONNECT_MATCHMAKING_ATTEMPT_TIMEOUT,
+            #[cfg(feature = "test-transport")]
+            ReconnectRecipe::Test(_) => RECONNECT_DIRECT_ATTEMPT_TIMEOUT,
         };
         loop {
             let now = web_time::Instant::now();
@@ -572,7 +600,15 @@ impl Link {
             // remaining give-up budget, so the deadline fires on time instead
             // of overrunning by a whole attempt.
             let this_timeout = attempt_timeout.min(deadline.saturating_duration_since(now));
-            let attempt = super::open_channels(recipe.route(), |_| {});
+            let attempt = async {
+                #[cfg(feature = "test-transport")]
+                if let ReconnectRecipe::Test(rebuild) = recipe {
+                    return (rebuild.0)().await;
+                }
+                super::open_channels(recipe.route(), |_| {})
+                    .await
+                    .map_err(|e| e.to_string())
+            };
             let outcome = tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => return None,

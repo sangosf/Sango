@@ -23,5 +23,10 @@ web-time.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
 
+[features]
+# Tests only: `link::ReconnectRecipe::Test`, a mid-match rebuild through
+# the caller's own transport (tango-session's clock_sync_e2e).
+test-transport = []
+
 [lints]
 workspace = true

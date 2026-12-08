@@ -36,6 +36,8 @@ async-trait.workspace = true
 datachannel-wrapper.workspace = true
 num-rational.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+# The reconnect scenarios rebuild the link through the test's own wire.
+tango-net = { path = "../tango-net", features = ["test-transport"] }
 
 [lints]
 workspace = true

@@ -26,6 +26,26 @@
 //!
 //! `CLOCK_SYNC_E2E=name,name` runs only those scenarios.
 //!
+//! The `reconnect` scenarios drop the network mid-match and run the real
+//! reconnect: the supervisor's trip (the channel's close, or the stalled
+//! input queue), `Link::reconnect` with its teardown, rebuild and hot-swap
+//! (`swap_sink`, `TimeSync::on_resume`), the primed re-announce and the
+//! drain grace. Only the rebuild's transport is the test's: tango-net's
+//! `test-transport` feature lets the link rebuild through fresh [`Wire`]
+//! pipes (`ReconnectRecipe::Test`), both peers meeting once the outage
+//! ends. Each side records its replay (the rows the engine confirmed) in
+//! memory, and the two recordings are compared row by row.
+//!
+//! `outage1500` drops every data datagram for 1.5 s mid-match (the
+//! control channel only delays, as a reliable channel does), shorter than
+//! the stall trip: each driver must hold at the guess-ahead cap
+//! ([`tango_session::pvp::GUESS_AHEAD_CAP`]) instead of guessing on, and
+//! the match must go on from where it was with no reconnect. `desync`
+//! makes one seat's fake console stray at tick 290 (its state hash, not
+//! its inputs): both sides must report the in-match desync check's
+//! mismatch at the 300th tick, once, and play on. Every other scenario
+//! must report no desync.
+//!
 //! The fake console costs nothing, except in the scenarios that give it
 //! a cost per tick, snapshot and restore (busy waits about what a DS pair
 //! costs), where a rollback takes long enough for the peer's next input
@@ -60,6 +80,8 @@ struct PeerStats {
     sims: AtomicU64,
     /// Rollbacks (restores).
     restores: AtomicU64,
+    /// The most ticks one restore went back.
+    deepest_rollback: AtomicU32,
 }
 
 /// The fake console's cost, µs: per tick, per snapshot, per restore.
@@ -81,7 +103,18 @@ struct FakeLink {
     tick: u32,
     hash: u64,
     stats: Arc<PeerStats>,
+    /// The player index this console belongs to.
+    seat: usize,
 }
+
+/// The `desync` scenario: the seat whose console strays, and the tick at
+/// which it does (`u32::MAX`: none).
+static DESYNC_SEAT: AtomicU32 = AtomicU32::new(0);
+static DESYNC_AT: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// `outage1500`: data datagrams sent in this window are lost, control
+/// ones are held to its end (a reliable channel resends).
+static DROP_WINDOW: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
 
 struct FakeSide;
 
@@ -111,6 +144,10 @@ impl tango_match::Link for FakeLink {
         sim_cost(0);
         self.tick += 1;
         self.hash = self.hash.wrapping_mul(1_000_003) ^ ((inputs[0].keys as u64) << 16) ^ inputs[1].keys as u64;
+        if self.tick == DESYNC_AT.load(Ordering::Relaxed) && self.seat as u32 == DESYNC_SEAT.load(Ordering::Relaxed) {
+            // A simulation that strays without any input saying so.
+            self.hash ^= 0x0bad_5eed;
+        }
         self.stats.sims.fetch_add(1, Ordering::Relaxed);
         self.stats.forward.fetch_max(self.tick, Ordering::Release);
     }
@@ -124,6 +161,9 @@ impl tango_match::Link for FakeLink {
     fn restore(&mut self, snapshot: &tango_match::link::Snapshot) -> Result<(), tango_match::Error> {
         sim_cost(2);
         let &(tick, hash) = snapshot.downcast_ref::<(u32, u64)>().unwrap();
+        self.stats
+            .deepest_rollback
+            .fetch_max(self.tick.saturating_sub(tick), Ordering::Relaxed);
         self.tick = tick;
         self.hash = hash;
         self.stats.restores.fetch_add(1, Ordering::Relaxed);
@@ -131,6 +171,9 @@ impl tango_match::Link for FakeLink {
     }
     fn side(&mut self, _player: usize) -> Box<dyn tango_match::link::Side + '_> {
         Box::new(FakeSide)
+    }
+    fn state_hash(&mut self) -> Option<u64> {
+        Some(self.hash ^ self.tick as u64)
     }
 }
 
@@ -176,6 +219,7 @@ impl tango_match::Backend for FakeBackend {
                 tick: 0,
                 hash: 1,
                 stats,
+                seat: p,
             },
             p,
             config.present_delay,
@@ -315,17 +359,22 @@ impl Wire {
     }
 
     fn pipe(&self, cfg: PipeCfg, seed: u64) -> (PipeSink, PipeStream) {
-        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        (
-            PipeSink {
-                cfg,
-                rng: Mutex::new((Rng(seed | 1), None)),
-                state: self.state.clone(),
-                to: tx,
-            },
-            PipeStream { rx },
-        )
+        make_pipe(&self.state, cfg, seed)
     }
+}
+
+fn make_pipe(state: &Arc<Mutex<WireState>>, cfg: PipeCfg, seed: u64) -> (PipeSink, PipeStream) {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let closed = cfg.kill.as_ref().map(|k| k.closed.clone());
+    (
+        PipeSink {
+            cfg,
+            rng: Mutex::new((Rng(seed | 1), None)),
+            state: state.clone(),
+            to: tx,
+        },
+        PipeStream { rx, closed },
+    )
 }
 
 impl Drop for Wire {
@@ -337,7 +386,16 @@ impl Drop for Wire {
     }
 }
 
-#[derive(Clone, Copy)]
+/// One generation of pipes' outage switch: `dead` drops everything sent,
+/// `closed` ends the receive halves (the transport reports the channel
+/// closed).
+#[derive(Default)]
+struct Kill {
+    dead: AtomicBool,
+    closed: tokio_util::sync::CancellationToken,
+}
+
+#[derive(Clone)]
 struct PipeCfg {
     owd: Duration,
     jitter_mean: Duration,
@@ -346,6 +404,8 @@ struct PipeCfg {
     ordered: bool,
     /// Every datagram sent before this is lost.
     blackout_until: Option<Instant>,
+    /// The mid-match outage's switch (the first generation of pipes only).
+    kill: Option<Arc<Kill>>,
 }
 
 struct PipeSink {
@@ -369,8 +429,18 @@ impl tango_net::PacketSink for PipeSink {
             if self.cfg.blackout_until.is_some_and(|until| now < until) {
                 return Ok(());
             }
+            if self.cfg.kill.as_ref().is_some_and(|k| k.dead.load(Ordering::Relaxed)) {
+                return Ok(());
+            }
+            let window = (*DROP_WINDOW.lock().unwrap()).filter(|&(from, to)| now >= from && now < to);
+            if window.is_some() && !self.cfg.ordered {
+                return Ok(());
+            }
             let jitter = rng.exp(self.cfg.jitter_mean.as_secs_f64());
             let mut at = now + self.cfg.owd + Duration::from_secs_f64(jitter);
+            if let Some((_, to)) = window {
+                at = at.max(to + self.cfg.owd);
+            }
             if self.cfg.ordered {
                 if let Some(l) = *last {
                     at = at.max(l);
@@ -394,17 +464,153 @@ impl tango_net::PacketSink for PipeSink {
 
 struct PipeStream {
     rx: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+    /// Cancelled: the channel reports closed (EOF).
+    closed: Option<tokio_util::sync::CancellationToken>,
 }
 
 #[async_trait::async_trait]
 impl tango_net::PacketStream for PipeStream {
     async fn recv(&mut self) -> std::io::Result<Vec<u8>> {
-        self.rx
-            .recv()
-            .await
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof))
+        let eof = || std::io::Error::from(std::io::ErrorKind::UnexpectedEof);
+        match &self.closed {
+            Some(closed) => tokio::select! {
+                _ = closed.cancelled() => Err(eof()),
+                m = self.rx.recv() => m.ok_or_else(eof),
+            },
+            None => self.rx.recv().await.ok_or_else(eof),
+        }
     }
 }
+
+// ---------------------------------------------------------------------------
+// The reconnect's transport: fresh pipes on the same wire, once both peers
+// have come to rebuild and the outage is over.
+
+struct Rebuilder {
+    state: Arc<Mutex<WireState>>,
+    /// The scenario's two directions (A->B, B->A), each as (control, data).
+    dirs: [(PipeCfg, PipeCfg); 2],
+    seed: u64,
+    /// The network is back from here on.
+    back_at: Mutex<Option<Instant>>,
+    /// A peer waiting for the other: where its channels go.
+    waiting: Mutex<[Option<tokio::sync::oneshot::Sender<tango_net::channel::Channels>>; 2]>,
+    /// Rebuilds handed out, per side.
+    rebuilt: [AtomicU32; 2],
+    /// The first peer back learns of the rebuild this much after the
+    /// second (on top of the one-way latency), ms: the two resume apart.
+    skew_ms: f64,
+}
+
+impl Rebuilder {
+    fn channels(
+        is_offerer: bool,
+        ctrl: (PipeSink, PipeStream),
+        data: (PipeSink, PipeStream),
+    ) -> tango_net::channel::Channels {
+        let (peer_conn, _events) = datachannel_wrapper::PeerConnection::new(datachannel_wrapper::RtcConfig {
+            disable_auto_negotiation: true,
+            ..Default::default()
+        })
+        .expect("peer connection");
+        tango_net::channel::Channels {
+            control: (
+                tango_net::Sender::new(Box::new(ctrl.0)),
+                tango_net::Receiver::new(Box::new(ctrl.1)),
+            ),
+            in_match: (
+                tango_net::data::Sender::new(Box::new(data.0)),
+                tango_net::data::Receiver::new(Box::new(data.1)),
+            ),
+            peer_conn,
+            is_offerer,
+            local_dtls_fingerprint: Vec::new(),
+            peer_dtls_fingerprint: Vec::new(),
+        }
+    }
+
+    /// Fresh pipes both ways: side 0's channels and side 1's.
+    fn fresh(&self) -> [tango_net::channel::Channels; 2] {
+        let n = self.rebuilt.iter().map(|r| r.load(Ordering::Relaxed) as u64).sum::<u64>() + 1;
+        let seed = self.seed ^ (n << 32);
+        let (c01, c01_rx) = make_pipe(&self.state, self.dirs[0].0.clone(), seed ^ 11);
+        let (c10, c10_rx) = make_pipe(&self.state, self.dirs[1].0.clone(), seed ^ 12);
+        let (d01, d01_rx) = make_pipe(&self.state, self.dirs[0].1.clone(), seed ^ 13);
+        let (d10, d10_rx) = make_pipe(&self.state, self.dirs[1].1.clone(), seed ^ 14);
+        [
+            Self::channels(true, (c01, c10_rx), (d01, d10_rx)),
+            Self::channels(false, (c10, c01_rx), (d10, d01_rx)),
+        ]
+    }
+
+    async fn rebuild(self: Arc<Self>, side: usize) -> Result<tango_net::channel::Channels, String> {
+        let back_at = *self.back_at.lock().unwrap();
+        if let Some(at) = back_at {
+            let now = Instant::now();
+            if at > now {
+                tokio::time::sleep(at - now).await;
+            }
+        }
+        let rx = {
+            let mut waiting = self.waiting.lock().unwrap();
+            if let Some(tx) = waiting[1 - side].take().filter(|tx| !tx.is_closed()) {
+                let [a, b] = self.fresh();
+                let (mine, theirs) = if side == 0 { (a, b) } else { (b, a) };
+                self.rebuilt[side].fetch_add(1, Ordering::Relaxed);
+                self.rebuilt[1 - side].fetch_add(1, Ordering::Relaxed);
+                // The waiting peer hears of it a one-way trip (and the
+                // skew) later.
+                let delay = self.dirs[side].0.owd + ms(self.skew_ms);
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    let _ = tx.send(theirs);
+                });
+                return Ok(mine);
+            }
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            waiting[side] = Some(tx);
+            rx
+        };
+        rx.await.map_err(|_| "the peer's attempt went away".to_string())
+    }
+
+    fn recipe(self: &Arc<Self>, side: usize) -> tango_net::link::ReconnectRecipe {
+        let me = self.clone();
+        tango_net::link::ReconnectRecipe::Test(tango_net::link::TestRebuild(Arc::new(move || {
+            Box::pin(me.clone().rebuild(side))
+        })))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Each side's recording, in memory: the rows its engine confirmed.
+
+#[derive(Clone, Default)]
+struct MemFile(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for MemFile {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+struct MemStore(MemFile);
+
+impl tango_session::pvp::ReplayStore for MemStore {
+    fn create(&self, name: &str) -> std::io::Result<tango_session::pvp::Recording> {
+        Ok(tango_session::pvp::Recording {
+            sink: Box::new(self.0.clone()),
+            key: name.into(),
+        })
+    }
+}
+
+/// Panics anywhere in the process (drive threads, the runtime's tasks).
+static PANICS: AtomicU32 = AtomicU32::new(0);
 
 // ---------------------------------------------------------------------------
 // The host's drive loop: tango/src/session/runtime.rs, copied.
@@ -571,6 +777,10 @@ impl log::Log for Capture {
     }
     fn log(&self, r: &log::Record) {
         if self.enabled(r.metadata()) {
+            let msg = r.args().to_string();
+            if msg.starts_with("pvp link dropped") || msg.starts_with("pvp transparently reconnected") {
+                LINK_EVENTS.lock().unwrap().push((Instant::now(), msg));
+            }
             let thread = std::thread::current().name().unwrap_or("?").to_owned();
             self.0.lock().unwrap().push((thread, r.level(), r.args().to_string()));
         }
@@ -579,6 +789,9 @@ impl log::Log for Capture {
 }
 
 static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
+
+/// The supervisor's pause and resume lines, with their instants.
+static LINK_EVENTS: Mutex<Vec<(Instant, String)>> = Mutex::new(Vec::new());
 
 // ---------------------------------------------------------------------------
 // Scenarios.
@@ -609,6 +822,23 @@ struct Scenario {
     sim_cost_us: [u64; 3],
     /// Keys change on two ticks in a row at every change.
     double_changes: bool,
+    /// A mid-match network outage, and the reconnect it causes.
+    outage: Option<Outage>,
+}
+
+#[derive(Clone, Copy)]
+struct Outage {
+    /// When it starts, s after tick 0 (A's).
+    at_s: f64,
+    /// How long nothing gets through, ms. The rebuilt link comes up at its
+    /// end.
+    len_ms: f64,
+    /// The transport also reports its channels closed at the start (the
+    /// supervisor trips at once); else they go quiet, and the stalled
+    /// input queue trips it (about 3 s).
+    close: bool,
+    /// [`Rebuilder::skew_ms`].
+    skew_ms: f64,
 }
 
 const SCENARIOS: &[Scenario] = &[
@@ -625,6 +855,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     Scenario {
         name: "inet16_j2_l2",
@@ -639,6 +870,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     Scenario {
         name: "far50",
@@ -653,6 +885,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     Scenario {
         name: "asym10_22",
@@ -667,6 +900,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     Scenario {
         name: "prime300",
@@ -681,6 +915,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     Scenario {
         name: "ppm100",
@@ -695,6 +930,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     // Rollbacks: Frame Delay well under the one-way latency.
     Scenario {
@@ -710,6 +946,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: true,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     // The governor alone (the path a start without clock samples, or a
     // reconnect, takes): no data until well after both primed.
@@ -726,6 +963,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: false,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     // One-way latency past the start margin: the later primer's peer
     // learns of it after the agreed start, and starts at once.
@@ -742,6 +980,7 @@ const SCENARIOS: &[Scenario] = &[
         judged: false,
         sim_cost_us: [0; 3],
         double_changes: false,
+        outage: None,
     },
     // A rollback long enough for the peer's next input to land during
     // it: a DS pair's costs (undrawn tick 2.8 ms, snapshot 0.4, restore
@@ -760,8 +999,120 @@ const SCENARIOS: &[Scenario] = &[
         judged: false,
         sim_cost_us: [2800, 400, 700],
         double_changes: true,
+        outage: None,
+    },
+    // A 2.5 s outage mid-match, the channels closing: the real reconnect
+    // (Link::reconnect, swap_sink, TimeSync::on_resume) over fresh pipes.
+    Scenario {
+        name: "reconnect",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 1.0,
+        loss: 0.01,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 20.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: Some(Outage {
+            at_s: 6.0,
+            len_ms: 2500.0,
+            close: true,
+            skew_ms: 0.0,
+        }),
+    },
+    // The same with a DS pair's costs and an asymmetric route.
+    Scenario {
+        name: "reconnect_cost",
+        owd_ms: [10.0, 22.0],
+        jitter_ms: 1.0,
+        loss: 0.01,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 20.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [2800, 400, 700],
+        double_changes: true,
+        outage: Some(Outage {
+            at_s: 6.0,
+            len_ms: 2000.0,
+            close: true,
+            skew_ms: 40.0,
+        }),
+    },
+    // A quiet outage: nothing closes, the input queue climbs until the
+    // stall watch trips (about 3 s), the rebuild waits out the rest.
+    Scenario {
+        name: "reconnect_stall",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 1.0,
+        loss: 0.01,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 22.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: Some(Outage {
+            at_s: 6.0,
+            len_ms: 4500.0,
+            close: false,
+            skew_ms: 10.0,
+        }),
+    },
+    // A 1.5 s data outage, under the stall trip: both hold at the
+    // guess-ahead cap and play on, no reconnect ([`drop_window_of`]).
+    Scenario {
+        name: "outage1500",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 1.0,
+        loss: 0.01,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 16.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: None,
+    },
+    // One console strays at tick 290: the desync check must say so
+    // ([`desync_of`]).
+    Scenario {
+        name: "desync",
+        owd_ms: [16.0, 16.0],
+        jitter_ms: 1.0,
+        loss: 0.01,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 10.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: None,
     },
 ];
+
+/// The scenarios with a data outage too short to reconnect: when it
+/// starts (s after the later prime) and how long it lasts (ms).
+fn drop_window_of(name: &str) -> Option<(f64, f64)> {
+    (name == "outage1500").then_some((6.0, 1500.0))
+}
+
+/// The scenarios with a stray console: which side's (0 A, 1 B) and the
+/// tick it strays at, and the settled tick the check must name.
+fn desync_of(name: &str) -> Option<(usize, u32, u32)> {
+    (name == "desync").then_some((1, 290, 300))
+}
 
 /// Make the session B this long after A, so their link clocks differ.
 const EPOCH_GAP: Duration = Duration::from_millis(123);
@@ -786,7 +1137,14 @@ fn pre_match(
     ctrl_in: PipeStream,
     data_out: PipeSink,
     data_in: PipeStream,
+    recipe: Option<tango_net::link::ReconnectRecipe>,
 ) -> tango_session::pvp::PreMatchData {
+    // A recording needs both sides' game info.
+    let game_info = recipe.is_some().then(|| tango_net_protocol::control::GameInfo {
+        family_and_variant: ("e2e".into(), 0),
+        sim_version: 1,
+        ..Default::default()
+    });
     let rng_seed = [7u8; 16];
     let (tx, rx) = tokio::sync::oneshot::channel();
     let _ = tx.send(tango_net::Receiver::new(Box::new(ctrl_in)));
@@ -797,6 +1155,7 @@ fn pre_match(
     .expect("peer connection");
     let settings = |nickname: &str| tango_net_protocol::control::Settings {
         nickname: nickname.into(),
+        game_info: game_info.clone(),
         ..Default::default()
     };
     tango_session::pvp::PreMatchData {
@@ -817,13 +1176,17 @@ fn pre_match(
             in_match_sender: tango_net::data::Sender::new(Box::new(data_out)),
             in_match_receiver: tango_net::data::Receiver::new(Box::new(data_in)),
             peer_conn,
-            recipe: None,
+            recipe,
             rng_seed,
         },
     }
 }
 
-fn args(pre_match: tango_session::pvp::PreMatchData, frame_delay: u32) -> tango_session::pvp::PvpSessionArgs<'static> {
+fn args(
+    pre_match: tango_session::pvp::PreMatchData,
+    frame_delay: u32,
+    replays: Option<&'static dyn tango_session::pvp::ReplayStore>,
+) -> tango_session::pvp::PvpSessionArgs<'static> {
     let seat = || tango_session::pvp::Seat {
         game: &GAME,
         rom: Arc::new(vec![0; 16]),
@@ -834,7 +1197,7 @@ fn args(pre_match: tango_session::pvp::PreMatchData, frame_delay: u32) -> tango_
         remote: seat(),
         pre_match,
         frame_delay,
-        replays: None,
+        replays,
         stats_sink: None,
         sample_rate: 48_000,
         spectate: None,
@@ -886,6 +1249,8 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         cost.store(us, Ordering::Relaxed);
     }
     DOUBLE_CHANGES.store(sc.double_changes, Ordering::Relaxed);
+    DESYNC_AT.store(u32::MAX, Ordering::Relaxed);
+    *DROP_WINDOW.lock().unwrap() = None;
     CAPTURE.0.lock().unwrap().clear();
     *SEATS.lock().unwrap() = Seats {
         prime_at: [None, None],
@@ -894,31 +1259,77 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
     let wire = Wire::new();
     let link_up = Instant::now();
     let seed = sc.name.bytes().fold(0x5eedu64, |h, b| h.wrapping_mul(31) ^ b as u64);
+    // The outage's switch, on the first generation of pipes.
+    let kill = sc.outage.map(|_| Arc::new(Kill::default()));
     let dir = |i: usize, ordered: bool| PipeCfg {
         owd: ms(sc.owd_ms[i]),
         jitter_mean: ms(sc.jitter_ms),
         loss: if ordered { 0.0 } else { sc.loss },
         ordered,
         blackout_until: (!ordered && sc.data_blackout_ms > 0.0).then(|| link_up + ms(sc.data_blackout_ms)),
+        kill: kill.clone(),
     };
     let (ctrl_ab, ctrl_ab_rx) = wire.pipe(dir(0, true), seed ^ 1);
     let (ctrl_ba, ctrl_ba_rx) = wire.pipe(dir(1, true), seed ^ 2);
     let (data_ab, data_ab_rx) = wire.pipe(dir(0, false), seed ^ 3);
     let (data_ba, data_ba_rx) = wire.pipe(dir(1, false), seed ^ 4);
+    let rebuilder = sc.outage.map(|o| {
+        let fresh = |i: usize, ordered: bool| PipeCfg {
+            blackout_until: None,
+            kill: None,
+            ..dir(i, ordered)
+        };
+        Arc::new(Rebuilder {
+            state: wire.state.clone(),
+            dirs: [(fresh(0, true), fresh(0, false)), (fresh(1, true), fresh(1, false))],
+            seed: seed ^ 0xabcd,
+            back_at: Mutex::new(None),
+            waiting: Mutex::new([None, None]),
+            rebuilt: [AtomicU32::new(0), AtomicU32::new(0)],
+            skew_ms: std::env::var("CLOCK_SYNC_E2E_SKEW_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(o.skew_ms),
+        })
+    });
+    // Each side's recording (the rows its engine confirmed), with an outage.
+    let files = [MemFile::default(), MemFile::default()];
+    let store = |i: usize| -> Option<&'static dyn tango_session::pvp::ReplayStore> {
+        sc.outage
+            .map(|_| &*Box::leak(Box::new(MemStore(files[i].clone()))) as &'static dyn tango_session::pvp::ReplayStore)
+    };
 
     let (session_a, boot_a, audio_a) = rt
         .block_on(tango_session::pvp::PvpSession::new(args(
-            pre_match(true, ctrl_ab, ctrl_ba_rx, data_ab, data_ba_rx),
+            pre_match(
+                true,
+                ctrl_ab,
+                ctrl_ba_rx,
+                data_ab,
+                data_ba_rx,
+                rebuilder.as_ref().map(|r| r.recipe(0)),
+            ),
             sc.frame_delay,
+            store(0),
         )))
         .expect("session A");
     std::thread::sleep(EPOCH_GAP);
     let (session_b, boot_b, audio_b) = rt
         .block_on(tango_session::pvp::PvpSession::new(args(
-            pre_match(false, ctrl_ba, ctrl_ab_rx, data_ba, data_ab_rx),
+            pre_match(
+                false,
+                ctrl_ba,
+                ctrl_ab_rx,
+                data_ba,
+                data_ab_rx,
+                rebuilder.as_ref().map(|r| r.recipe(1)),
+            ),
             sc.frame_delay,
+            store(1),
         )))
         .expect("session B");
+    LINK_EVENTS.lock().unwrap().clear();
+    let panics_before = PANICS.load(Ordering::Relaxed);
     let pa = session_a.local_player_index() as usize;
     let pb = session_b.local_player_index() as usize;
     assert_ne!(pa, pb);
@@ -928,6 +1339,16 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         let mut seats = SEATS.lock().unwrap();
         seats.prime_at[pa] = Some(t0 + ms(sc.prime_ms[0]));
         seats.prime_at[pb] = Some(t0 + ms(sc.prime_ms[1]));
+    }
+    let drop_window = drop_window_of(sc.name).map(|(at_s, len_ms)| {
+        let from = t0 + ms(sc.prime_ms[0].max(sc.prime_ms[1])) + Duration::from_secs_f64(at_s);
+        (from, from + ms(len_ms))
+    });
+    *DROP_WINDOW.lock().unwrap() = drop_window;
+    let stray = desync_of(sc.name);
+    if let Some((side, at, _)) = stray {
+        DESYNC_SEAT.store([pa, pb][side] as u32, Ordering::Relaxed);
+        DESYNC_AT.store(at, Ordering::Relaxed);
     }
     let stop = Arc::new(AtomicBool::new(false));
     let drive_a = spawn_drive("drive-A", boot_a, pa, 1.0, stop.clone(), rt.handle().clone());
@@ -940,13 +1361,55 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         rt.handle().clone(),
     );
 
-    // Ping and sync readouts, twice a second once the match settles.
+    // The outage: from `at_s` after the later prime, for `len_ms`.
+    let outage_at = sc
+        .outage
+        .map(|o| t0 + ms(sc.prime_ms[0].max(sc.prime_ms[1])) + Duration::from_secs_f64(o.at_s));
+    let outage_thread = sc.outage.map(|o| {
+        let kill = kill.clone().unwrap();
+        let rebuilder = rebuilder.clone().unwrap();
+        let at = outage_at.unwrap();
+        std::thread::spawn(move || {
+            *rebuilder.back_at.lock().unwrap() = Some(at + ms(o.len_ms));
+            let now = Instant::now();
+            if at > now {
+                std::thread::sleep(at - now);
+            }
+            kill.dead.store(true, Ordering::Relaxed);
+            if o.close {
+                kill.closed.cancel();
+            }
+        })
+    });
+
+    // Ping and sync readouts, twice a second once the match settles; with
+    // an outage, also every 100 ms throughout: (when, ping, sync rtt,
+    // reconnecting) per side.
     let mut pings: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
     let mut sync_rtts: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    type Reading = (Instant, [Option<f64>; 2], [Option<f64>; 2], [bool; 2], [Option<f64>; 2]);
+    let mut readings: Vec<Reading> = Vec::new();
     let total = ms(sc.prime_ms[0].max(sc.prime_ms[1])) + Duration::from_millis(200) + Duration::from_secs_f64(sc.secs);
     let mut hung = false;
+    let mut last_half = t0;
     while t0.elapsed() < total {
-        std::thread::sleep(Duration::from_millis(500));
+        if sc.outage.is_some() {
+            std::thread::sleep(Duration::from_millis(100));
+            let both = [&session_a, &session_b];
+            readings.push((
+                Instant::now(),
+                both.map(|s| s.latency_raw().map(|p| p.as_secs_f64() * 1000.0)),
+                both.map(|s| s.clock_sync().rtt_us.map(|r| r as f64 / 1000.0)),
+                both.map(|s| s.is_reconnecting()),
+                both.map(|s| s.latency().map(|p| p.as_secs_f64() * 1000.0)),
+            ));
+            if last_half.elapsed() < Duration::from_millis(500) {
+                continue;
+            }
+            last_half = Instant::now();
+        } else {
+            std::thread::sleep(Duration::from_millis(500));
+        }
         if drive_a.is_finished() || drive_b.is_finished() {
             break;
         }
@@ -962,6 +1425,16 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         }
     }
     let end_sync = [session_a.clock_sync(), session_b.clock_sync()];
+    let desyncs = [session_a.desync(), session_b.desync()];
+    let disconnected = [session_a.remote_disconnected(), session_b.remote_disconnected()];
+    if let Some(t) = outage_thread {
+        let _ = t.join();
+    }
+    // The supervisor's lines from here on are the teardown's.
+    let stopped_at = Instant::now();
+    let rebuilt = rebuilder
+        .as_ref()
+        .map_or([0, 0], |r| [0, 1].map(|i| r.rebuilt[i].load(Ordering::Relaxed)));
     stop.store(true, Ordering::Relaxed);
     let join = |h: std::thread::JoinHandle<DriveRecord>| {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1005,6 +1478,11 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
     };
     let (restores_a, resims_a) = st(pa);
     let (restores_b, resims_b) = st(pb);
+    let deepest = [pa, pb].map(|p| {
+        seats.stats[p]
+            .as_ref()
+            .map_or(0, |s| s.deepest_rollback.load(Ordering::Relaxed))
+    });
     drop(seats);
 
     let log = CAPTURE.0.lock().unwrap().clone();
@@ -1118,6 +1596,307 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         fails.push("ended early");
     }
 
+    // The outage: the reconnect, the pair's re-alignment after it, the
+    // ping's recovery, and the two recordings. These replace the checks
+    // above, which the outage's own seconds would fail by design.
+    let mut outage_line = String::new();
+    if let (Some(o), Some(at)) = (sc.outage, outage_at) {
+        fails.retain(|f| *f == "ended early");
+        let events: Vec<(Instant, String)> = LINK_EVENTS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(t, _)| *t < stopped_at)
+            .cloned()
+            .collect();
+        let since = |t: Instant| signed_ms(t, at) / 1000.0;
+        let drops: Vec<f64> = events
+            .iter()
+            .filter(|(_, m)| m.starts_with("pvp link dropped"))
+            .map(|(t, _)| since(*t))
+            .collect();
+        let resumes: Vec<Instant> = events
+            .iter()
+            .filter(|(_, m)| m.starts_with("pvp transparently"))
+            .map(|(t, _)| *t)
+            .collect();
+        if rebuilt[0] == 0 || rebuilt[1] == 0 || resumes.len() < 2 {
+            fails.push("no reconnect");
+        }
+        if disconnected[0] || disconnected[1] {
+            fails.push("match ended as a disconnect");
+        }
+        let panics = PANICS.load(Ordering::Relaxed) - panics_before;
+        if panics > 0 {
+            fails.push("panic");
+        }
+        // Both drive loops run again from the later resume.
+        let resume = resumes.iter().copied().max().unwrap_or(at);
+        let before = (0..n).filter(|&k| rec_a.ticks[k].1 < at).count();
+        let after: Vec<usize> = (0..n)
+            .filter(|&k| rec_a.ticks[k].1 >= resume && rec_b.ticks[k].1 >= resume)
+            .collect();
+        let after_s = (total + Duration::from_millis(0))
+            .saturating_sub(resume.saturating_duration_since(t0))
+            .as_secs_f64();
+        if (after.len() as f64) < after_s * 59.8 * 0.8 {
+            fails.push("match did not go on");
+        }
+        // Where the pair sat in the 3 s before the outage: what the sync
+        // had settled on (the route's (B->A - A->B) / 2 by construction,
+        // give or take what a busy machine adds), and what it must find
+        // again.
+        let baseline = stats(
+            (0..n)
+                .filter(|&k| rec_a.ticks[k].1 < at && rec_a.ticks[k].1 + Duration::from_secs(3) >= at)
+                .map(|k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)),
+        )
+        .mean;
+        // When the deadline offset last left 1 ms of that, after the
+        // resume.
+        let off = |k: usize| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0) - baseline;
+        let last_out = after
+            .iter()
+            .rev()
+            .find(|&&k| off(k).abs() >= 1.0)
+            .map(|&k| signed_ms(rec_a.ticks[k].1, resume) / 1000.0);
+        let aligned_in = last_out.unwrap_or(0.0);
+        // `CLOCK_SYNC_E2E_TRACE`: the offsets every half second from the
+        // resume, and the ping readings.
+        if std::env::var_os("CLOCK_SYNC_E2E_TRACE").is_some() {
+            for k in after.iter().copied().step_by(30) {
+                let t = signed_ms(rec_a.ticks[k].1, resume) / 1000.0;
+                let near = readings
+                    .iter()
+                    .min_by_key(|r| (r.0.max(rec_a.ticks[k].1) - r.0.min(rec_a.ticks[k].1)).as_micros());
+                println!(
+                    "    trace {t:6.2} s: tick {k} deadline A-B {:+8.3} ms, entered A-B {:+8.3} ms; ping raw {:?} median {:?} sync rtt {:?}",
+                    signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0),
+                    signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1),
+                    near.map(|r| r.1.map(|p| p.map(|p| p.round()))),
+                    near.map(|r| r.4.map(|p| p.map(|p| p.round()))),
+                    near.map(|r| r.2.map(|p| p.map(|p| p.round()))),
+                );
+            }
+        }
+        if aligned_in > 5.0 {
+            fails.push("not re-aligned within 5 s");
+        }
+        let late: Vec<usize> = after
+            .iter()
+            .copied()
+            .filter(|&k| rec_a.ticks[k].1 >= resume + Duration::from_secs(5))
+            .collect();
+        let entered_late = stats(late.iter().map(|&k| signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1)));
+        let deadlines_late = stats(late.iter().map(|&k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)));
+        if late.is_empty()
+            || (entered_late.mean - baseline).abs() >= 1.0
+            || late.iter().any(|&k| off(k).abs() >= 1.0)
+        {
+            fails.push("offset 5 s after the resume");
+        }
+        // The ping and the sync's rtt: their largest 3 s after the resume,
+        // and while the link was down.
+        let max_of = |from: Instant, to: Instant, pick: &dyn Fn(&Reading) -> [Option<f64>; 2]| {
+            readings
+                .iter()
+                .filter(|r| r.0 >= from && r.0 < to)
+                .flat_map(|r| pick(r).into_iter().flatten())
+                .fold(f64::NAN, f64::max)
+        };
+        let far = Instant::now() + Duration::from_secs(3600);
+        let ping_after = max_of(resume + Duration::from_secs(3), far, &|r| r.1);
+        let rtt_after = max_of(resume + Duration::from_secs(3), far, &|r| r.2);
+        let ping_first3 = max_of(resume, resume + Duration::from_secs(3), &|r| r.1);
+        let rtt_first3 = max_of(resume, resume + Duration::from_secs(3), &|r| r.2);
+        let ping_before = max_of(at - Duration::from_secs(3), at, &|r| r.1);
+        let median_before = max_of(at - Duration::from_secs(3), at, &|r| r.4);
+        let median_after = max_of(resume + Duration::from_secs(3), far, &|r| r.4);
+        // The first reading from which both medians (`Link::latency`) stay
+        // within 10 ms of the route's round trip.
+        let settled_ping = readings
+            .iter()
+            .rposition(|r| r.0 >= resume && r.4.iter().any(|p| p.is_none_or(|p| p > base_rtt + 10.0 || p == 0.0)))
+            .and_then(|i| readings.get(i + 1))
+            .map(|r| signed_ms(r.0, resume) / 1000.0)
+            .unwrap_or(0.0);
+        // No multi-second readings: a raw ping may still catch a pacing
+        // wait or a lost datagram's resend.
+        let limit = base_rtt + 200.0;
+        if !(ping_after < limit) || !(rtt_after < limit) {
+            fails.push("ping/rtt not recovered 3 s after the resume");
+        }
+        let down_reads = readings.iter().filter(|r| r.3.iter().any(|&b| b)).count();
+        // The confirmed rows, as each side recorded them.
+        let decode = |f: &MemFile| tango_replay::Replay::decode(&f.0.lock().unwrap()[..]);
+        let (rows, rows_note) = match (decode(&files[0]), decode(&files[1])) {
+            (Ok(a), Ok(b)) => {
+                let common = a.inputs.len().min(b.inputs.len());
+                let differ = (0..common).filter(|&i| a.inputs[i] != b.inputs[i]).count();
+                if differ > 0 {
+                    fails.push("confirmed rows differ");
+                }
+                if common < before + after.len() / 2 {
+                    fails.push("too few confirmed rows");
+                }
+                (
+                    Some((a.inputs.len(), b.inputs.len(), differ)),
+                    format!(
+                        "A {} rows (complete {}), B {} rows (complete {}), {} of {} in common differ",
+                        a.inputs.len(),
+                        a.is_complete,
+                        b.inputs.len(),
+                        b.is_complete,
+                        differ,
+                        common
+                    ),
+                )
+            }
+            (a, b) => {
+                fails.push("recording unreadable");
+                (None, format!("decode A {:?} B {:?}", a.err(), b.err()))
+            }
+        };
+        let _ = rows;
+        outage_line = format!(
+            "  outage: {len:.0} ms from {at_t:.2} s after tick 0 ({kind}, resume skew {skew} ms + one way); ticks before it {before}\n\
+             \x20   supervisor paused at {drops:?} s into it; rebuilds A {ra} B {rb}; resumed {res:?} s into it; reconnecting readings {down}\n\
+             \x20   after the resume: {na} ticks, deadline offset A-B at the first {first:+.2} ms; last >= 1 ms from the pre-outage {base:+.2} ms (route's {exp:+.2}) {aligned:.2} s after it\n\
+             \x20   from 5 s after it ({nl} ticks): entered mean {em:+.3} p99 |{ep:.3}| max |{ex:.3}| ms; deadlines mean {dm:+.3} max |{dx:.3}| ms\n\
+             \x20   ping (raw) max: 3 s before the outage {pb:.1} ms, first 3 s after the resume {p3:.1} ms, later {pa:.1} ms (limit {lim:.1}); median within 10 ms of the route's {rtt:.1} ms from {sp:.2} s after the resume\n\
+             \x20   ping median (Link::latency) max: 3 s before the outage {mb:.1} ms, from 3 s after the resume {ma:.1} ms\n\
+             \x20   sync rtt max: first 3 s {r3:.1} ms, later {ra2:.1} ms\n\
+             \x20   recordings: {rows_note}; panics {panics}; remote disconnected {disconnected:?}\n",
+            len = o.len_ms,
+            skew = rebuilder.as_ref().map_or(o.skew_ms, |r| r.skew_ms),
+            at_t = signed_ms(at, en_a0) / 1000.0,
+            kind = if o.close { "channels closed" } else { "quiet" },
+            drops = drops.iter().map(|d| (d * 100.0).round() / 100.0).collect::<Vec<_>>(),
+            ra = rebuilt[0],
+            rb = rebuilt[1],
+            res = resumes.iter().map(|t| (since(*t) * 100.0).round() / 100.0).collect::<Vec<_>>(),
+            down = down_reads,
+            na = after.len(),
+            exp = expected_offset,
+            base = baseline,
+            first = after
+                .first()
+                .map_or(f64::NAN, |&k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)),
+            aligned = aligned_in,
+            nl = entered_late.n,
+            em = entered_late.mean,
+            ep = entered_late.p99_abs,
+            ex = entered_late.max_abs,
+            dm = deadlines_late.mean,
+            dx = deadlines_late.max_abs,
+            pb = ping_before,
+            p3 = ping_first3,
+            pa = ping_after,
+            lim = limit,
+            rtt = base_rtt,
+            sp = settled_ping,
+            mb = median_before,
+            ma = median_after,
+            r3 = rtt_first3,
+            ra2 = rtt_after,
+        );
+    }
+
+    // The in-match desync check: a mismatch where (and only where) a
+    // console was made to stray, said once per side.
+    let desync_warnings = |thread: &str| {
+        log.iter()
+            .filter(|(t, l, m)| t == thread && *l == log::Level::Warn && m.starts_with("pvp: desync at tick"))
+            .map(|(_, _, m)| m.clone())
+            .collect::<Vec<_>>()
+    };
+    let desync_warned = [desync_warnings("drive-A"), desync_warnings("drive-B")];
+    match stray {
+        Some((_, _, expect)) => {
+            let named = format!("pvp: desync at tick {expect}:");
+            if desyncs.iter().any(|d| d.as_ref().map(|d| d.first_tick) != Some(expect))
+                || desync_warned.iter().any(|w| w.len() != 1 || !w[0].starts_with(&named))
+            {
+                fails.push("desync not reported as expected");
+            }
+        }
+        None => {
+            if desyncs.iter().any(|d| d.is_some()) || desync_warned.iter().any(|w| !w.is_empty()) {
+                fails.push("false desync");
+            }
+        }
+    }
+    let mut desync_line = format!(
+        "  desync check: A {:?} B {:?}; warnings A {} B {}\n",
+        desyncs[0], desyncs[1], desync_warned[0].len(), desync_warned[1].len()
+    );
+    // The short outage: each side holds at the guess-ahead cap (a few
+    // ticks run in the window, not 90), no reconnect, and the match goes
+    // on in step. These replace the offset and ping checks, which the
+    // held seconds would fail by design.
+    if let Some((from, to)) = drop_window {
+        fails.retain(|f| *f == "ended early" || *f == "start offset" || f.contains("desync"));
+        let cap = tango_session::pvp::GUESS_AHEAD_CAP;
+        // A tick runs past the last input heard when the window opened:
+        // those in flight (one way, about a tick), then up to the cap past
+        // the frame delay.
+        let allowed = (cap + sc.frame_delay + 4) as usize;
+        let in_window = [&rec_a, &rec_b].map(|r| r.ticks.iter().filter(|t| t.1 >= from && t.1 < to).count());
+        if in_window.iter().any(|&n| n > allowed) {
+            fails.push("ran past the guess-ahead cap");
+        }
+        if deepest.iter().any(|&d| d > cap + sc.frame_delay + 2) {
+            fails.push("rollback deeper than the cap");
+        }
+        let dropped = LINK_EVENTS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(t, m)| *t < stopped_at && m.starts_with("pvp link dropped"))
+            .count();
+        if dropped > 0 || disconnected[0] || disconnected[1] {
+            fails.push("reconnected or disconnected");
+        }
+        let held = ["drive-A", "drive-B"].map(|th| {
+            log.iter()
+                .filter(|(t, _, m)| t == th && m.starts_with("pvp: held at the guess-ahead cap"))
+                .count()
+        });
+        if held.iter().any(|&h| h == 0) {
+            fails.push("no hold logged");
+        }
+        // Back in step: from 3 s after the window, ticks keep coming at
+        // the rate, and the two peers' ticks sit within 1 ms of each other.
+        let after: Vec<usize> = (0..n)
+            .filter(|&k| rec_a.ticks[k].1 >= to + Duration::from_secs(3))
+            .collect();
+        let after_s = (t0 + total).saturating_duration_since(to + Duration::from_secs(3)).as_secs_f64();
+        if (after.len() as f64) < after_s * 59.8 * 0.8 {
+            fails.push("match did not go on");
+        }
+        let entered_after = stats(after.iter().map(|&k| signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1)));
+        let deadlines_after = stats(after.iter().map(|&k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)));
+        if entered_after.n == 0 || entered_after.mean.abs() >= 1.0 || deadlines_after.max_abs >= 1.0 {
+            fails.push("offset 3 s after the outage");
+        }
+        desync_line.push_str(&format!(
+            "  short outage: {:.0} ms; ticks run in it A {} B {} (allowed {allowed}); deepest rollback A {} B {} (cap {cap}); holds logged A {} B {}; link drops {dropped}\n\
+             \x20   from 3 s after it ({} ticks): entered mean {:+.3} max |{:.3}| ms; deadlines mean {:+.3} max |{:.3}| ms\n",
+            (to - from).as_secs_f64() * 1000.0,
+            in_window[0],
+            in_window[1],
+            deepest[0],
+            deepest[1],
+            held[0],
+            held[1],
+            entered_after.n,
+            entered_after.mean,
+            entered_after.max_abs,
+            deadlines_after.mean,
+            deadlines_after.max_abs,
+        ));
+    }
+
     let mut line = format!(
         "{name}: owd {ab}/{ba} ms, jitter {j} ms, loss {loss:.0}%, pd {pd}, primes {p0}/{p1} ms, B +{ppm} ppm, {secs} s\n\
          \x20 start: A `{sa}`\n\
@@ -1180,6 +1959,8 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         lbm = late_b.mean,
         lbx = late_b.max_abs,
     );
+    line.push_str(&outage_line);
+    line.push_str(&desync_line);
     for w in warnings.iter().take(8) {
         line.push_str(&format!("  log: {w}\n"));
     }
@@ -1218,6 +1999,11 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
 #[ignore = "real time, about three minutes; run with --ignored --nocapture"]
 fn clock_sync_end_to_end() {
     let _ = log::set_logger(&CAPTURE);
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        PANICS.fetch_add(1, Ordering::Relaxed);
+        default_hook(info);
+    }));
     log::set_max_level(log::LevelFilter::Info);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)

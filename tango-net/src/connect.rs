@@ -42,6 +42,9 @@ impl ReconnectRecipe {
                 session_id,
                 use_relay: *use_relay,
             },
+            // Rebuilt by the test's own transport, never routed.
+            #[cfg(feature = "test-transport")]
+            ReconnectRecipe::Test(_) => unreachable!("a test link rebuilds through its own transport"),
         }
     }
 }
