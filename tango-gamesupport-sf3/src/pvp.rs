@@ -147,17 +147,26 @@ struct Rules {
     /// The whole-pair feed on every build whose sites are known, not
     /// only on two RJ US consoles ([`priming::Layout::whole_pair`]).
     whole_all: bool,
+    /// Both consoles on the same DS frame in every battle phase: the
+    /// wireless library's periodic one-line frame stretch dropped
+    /// ([`priming::Layout::steady_frame_traps7`]), each round's first
+    /// Custom Screen opened on both together
+    /// ([`priming::Layout::round_open_hold`]), and the pair's battle
+    /// steps put on the same vblank outside fighting too
+    /// ([`priming::Layout::align`]).
+    aligned: bool,
 }
 
 impl Rules {
     /// The versions this build still runs; `None` for the rest.
     fn of(sim: u16) -> Option<Rules> {
         match sim {
-            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false }),
-            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false }),
-            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false }),
-            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false }),
-            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true }),
+            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false }),
+            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false }),
+            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false }),
+            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false }),
+            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false }),
+            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true }),
             _ => None,
         }
     }
@@ -177,12 +186,15 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 8: 1 (the feed off) with that timer.
     /// 9: 7 with the whole-pair feed (5 and 6) on every build, not only
     ///    on two RJ US consoles (BA US, RJ JP, BA JP and mixed pairs).
+    /// 10: 9 with both consoles on the same DS frame in every battle
+    ///    phase: no wireless frame stretch or catch-up, each round's first Custom
+    ///    Screen opened together, the steps aligned outside fighting.
     ///
-    /// Recordings at 1, 6, 7 and 8 still replay as they were made
+    /// Recordings at 1, 6, 7, 8 and 9 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            9
+            10
         } else {
             8
         }
@@ -198,7 +210,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
     fn arm(&self, link: &mut Link, sim: u16) {
         let rules = Rules::of(sim).unwrap_or_default();
         if rules.direct {
-            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all);
+            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned);
         } else if rules.wifi_timer {
             for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
                 link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
@@ -221,7 +233,17 @@ impl tango_backend_melonds::GameSupport for Pvp {
         // by the same version `arm` was given, so a setting flipped in
         // between can't split the pair's own setup.
         let rules = Rules::of(sim).unwrap_or_default();
-        self.layout.walk(link, match_type, rng_seed, events, cancel, rules.direct, rules.wifi_timer, rules.whole_all)
+        self.layout.walk(
+            link,
+            match_type,
+            rng_seed,
+            events,
+            cancel,
+            rules.direct,
+            rules.wifi_timer,
+            rules.whole_all,
+            rules.aligned,
+        )
     }
 
     /// A live match viewer's pair: the frame edits that hide what the
@@ -520,6 +542,11 @@ pub mod priming {
         /// state 5 (link lost). The feed passes it while fighting. `None`
         /// as above.
         link_check: Option<Gate>,
+        /// Battle state 0's handler in the battle's state machine
+        /// (`RAMOffsets::machine`), as the machine stores it (Thumb). Its
+        /// step 2 (machine + 0x148) opens a round's first Custom Screen.
+        /// `None` as above.
+        round_open: Option<u32>,
         /// The Wi-Fi battle's Custom Screen timer: the three
         /// `bl <is Wi-Fi>` calls in its start (sets 120 s), its count and
         /// draw (every Custom Screen update) and its time-up test (which
@@ -557,6 +584,10 @@ pub mod priming {
         pub(super) battle: u32,
         /// Player object table: two pointers.
         pub(super) players: u32,
+        /// The battle's state machine (`players - 0xc`): + 0 the state
+        /// handler, + 0xa a frame delay it waits out before running it,
+        /// + 0x148 the handler's step.
+        machine: u32,
         /// The battle's turn (u8, Custom Screen object +0x1e): up by one
         /// each time the Custom Screen opens (RE notes
         /// docs/turn_banner.md).
@@ -601,6 +632,7 @@ pub mod priming {
             frame_gate:         Some(0x0200_0cd6),
             frame_pace:         Some(0x0201_3a48),
             link_check:         Some(Gate { site: 0x0203_17f8, guard: 0xd010_2800, target: 0 }),
+            round_open:         Some(0x0214_0561),
             wifi_timer:         [Gate { site: 0x0213_7758, guard: 0xfe88_f008, target: 0x0213_775c }, Gate { site: 0x0213_7780, guard: 0xfe74_f008, target: 0x0213_7784 }, Gate { site: 0x0213_788c, guard: 0xfdee_f008, target: 0x0213_7890 }],
         },
         ram: RAMOffsets {
@@ -617,6 +649,7 @@ pub mod priming {
             link_step:          0x0211_7b21,
             battle:             0x0218_97ac,
             players:            0x0219_5ef4,
+            machine:            0x0219_5ee8,
             turn:               0x0219_2a62,
             feed_stage:         0x0210_c6bc,
             comm_aid:           0x0210_c62c,
@@ -661,6 +694,7 @@ pub mod priming {
             frame_gate:         Some(0x0200_0cd6),
             frame_pace:         Some(0x0201_3a48),
             link_check:         Some(Gate { site: 0x0203_17e0, guard: 0xd010_2800, target: 0 }),
+            round_open:         Some(0x0214_053d),
             wifi_timer:         [Gate { site: 0x0213_7734, guard: 0xfe88_f008, target: 0x0213_7738 }, Gate { site: 0x0213_775c, guard: 0xfe74_f008, target: 0x0213_7760 }, Gate { site: 0x0213_7868, guard: 0xfdee_f008, target: 0x0213_786c }],
         },
         ram: RAMOffsets {
@@ -677,6 +711,7 @@ pub mod priming {
             link_step:          0x0211_7b01,
             battle:             0x0218_978c,
             players:            0x0219_5ed4,
+            machine:            0x0219_5ec8,
             turn:               0x0219_2a42,
             feed_stage:         0x0210_c69c,
             comm_aid:           0x0210_c60c,
@@ -720,6 +755,7 @@ pub mod priming {
             frame_gate:         Some(0x0200_0cd6),
             frame_pace:         Some(0x0201_3a58),
             link_check:         Some(Gate { site: 0x0203_17b4, guard: 0xd010_2800, target: 0 }),
+            round_open:         Some(0x0213_a351),
             wifi_timer:         [Gate { site: 0x0213_157c, guard: 0xfe70_f008, target: 0x0213_1580 }, Gate { site: 0x0213_15a4, guard: 0xfe5c_f008, target: 0x0213_15a8 }, Gate { site: 0x0213_16b0, guard: 0xfdd6_f008, target: 0x0213_16b4 }],
             match_end:          [(0x0212_78f8, 4), (0x0212_7650, 5)],
             card_use:           Gate { site: 0x0213_b938, guard: 0x1c20_d00c, target: 0 },
@@ -739,6 +775,7 @@ pub mod priming {
             link_step:          0x0211_19d9,
             battle:             0x0218_32cc,
             players:            0x0218_f7e4,
+            machine:            0x0218_f7d8,
             turn:               0x0218_c37a,
             feed_stage:         0x0210_667c,
             comm_aid:           0x0210_65ec,
@@ -775,6 +812,7 @@ pub mod priming {
             frame_gate:         Some(0x0200_0cd6),
             frame_pace:         Some(0x0201_3a58),
             link_check:         Some(Gate { site: 0x0203_179c, guard: 0xd010_2800, target: 0 }),
+            round_open:         Some(0x0213_a32d),
             wifi_timer:         [Gate { site: 0x0213_1558, guard: 0xfe70_f008, target: 0x0213_155c }, Gate { site: 0x0213_1580, guard: 0xfe5c_f008, target: 0x0213_1584 }, Gate { site: 0x0213_168c, guard: 0xfdd6_f008, target: 0x0213_1690 }],
             round_start:        0x0212_715a,
             round_outcome:      0x0212_746c,
@@ -796,6 +834,7 @@ pub mod priming {
             link_step:          0x0211_19b9,
             battle:             0x0218_328c,
             players:            0x0218_f7a4,
+            machine:            0x0218_f798,
             turn:               0x0218_c33a,
             feed_stage:         0x0210_665c,
             comm_aid:           0x0210_65cc,
@@ -859,6 +898,10 @@ pub mod priming {
     /// The ARM7 backup server's wait-for-ready, and the cap on its
     /// pre-poll delay (one tick, not zero, as for EXE OSS).
     const ARM7_FLASH_WAIT: u32 = 0x0380_272c;
+    /// The wireless V-sync's VCOUNT stores (ARM): the host's (`strhlt r1,
+    /// [r2]`) and the client's catch-up (`strh r2, [r1]`), see
+    /// `Layout::steady_frame_traps7`.
+    const VSYNC_STORES7: [(u32, u32); 2] = [(0x027e_5fb8, 0xb1c2_10b0), (0x027e_5e18, 0xe1c1_20b0)];
     const FLASH_DELAY_CAP: u32 = 1;
     /// The game's pad word as the main loop builds it from the keys
     /// (`0x02008678`): the ten buttons and X/Y, in Tango's bit order.
@@ -1223,6 +1266,43 @@ pub mod priming {
             )]
         }
 
+        /// The ARM7's traps that keep a connected pair's DS frame at 263
+        /// lines (sim version 10).
+        ///
+        /// The wireless library's V-sync on the host console (a VAlarm at
+        /// line 0xcb, `0x027e5f8c`) writes VCOUNT with its current value
+        /// every 61 frames, repeating a line, and the client's catch-up
+        /// alarm (`0x027e5db4`) follows it, up to 7 lines a frame. So once
+        /// connected, a DS frame is 263 + 1/61 lines while a tick is 263,
+        /// and where each console's battle step falls in the tick slides
+        /// all match long, crossing the tick boundary every 268 s, where
+        /// the alignment would see the pair a vblank apart; and a client
+        /// whose catch-up kicks in slips a whole frame. Both consoles run
+        /// the same cycles per tick here, so there is nothing to follow:
+        /// skipping both stores keeps each console on a fixed line at every
+        /// tick's end, and nothing in the battle depends on them (RE notes
+        /// `docs/wireless_netcode.md`). The code is at the same address on
+        /// all four builds; each store is checked before it is skipped, at
+        /// its address and the main RAM mirror.
+        fn steady_frame_traps7() -> Vec<Trap> {
+            VSYNC_STORES7
+                .into_iter()
+                .flat_map(|(at, code)| [(at, code), (at & !0x0040_0000, code)])
+                .map(|(at, code)| {
+                    let trap: Trap = (
+                        at,
+                        Box::new(move |nds: &mut Nds| {
+                            let pc = nds.arm7_pc();
+                            if !nds.arm7_thumb() && nds.arm7_read32(pc) == code {
+                                nds.arm7_jump(pc + 4);
+                            }
+                        }),
+                    );
+                    trap
+                })
+                .collect()
+        }
+
         /// Each console's layout, by the cart it runs; this one for a
         /// cart none is known for.
         pub(super) fn pair(&'static self, link: &mut Link) -> [&'static Layout; 2] {
@@ -1240,6 +1320,7 @@ pub mod priming {
             direct_input: bool,
             wifi_timer: bool,
             whole_all: bool,
+            aligned: bool,
         ) -> Result<(), tango_match::Error> {
             // Each console walks its own cart's addresses: the pair may
             // be Red Joker and Black Ace.
@@ -1311,6 +1392,9 @@ pub mod priming {
                     let (hide, hide7) = crate::spectator::traps(link.console(seat), seat, hiding.clone());
                     traps.extend(hide);
                     traps7 = hide7;
+                }
+                if aligned {
+                    traps7.extend(Self::steady_frame_traps7());
                 }
                 link.console(seat).set_traps(feed(seat, traps));
                 link.console(seat).set_traps7(traps7);
@@ -1423,6 +1507,10 @@ pub mod priming {
         pub const HOLD: u32 = 0xe0;
         pub const HOLD_FRAMES: u32 = 0xff;
         pub const ADVANCE: u32 = 0x100;
+        /// Vblanks its next due frame is still to come late (bits 16-23;
+        /// outside fighting, where the frame gate stays the game's).
+        pub const DELAY_SHIFT: u32 = 16;
+        pub const DELAYS: u32 = 0xff << DELAY_SHIFT;
         /// The lag the alignment last saw (low half, signed) and for how
         /// many ticks in a row (high half).
         pub const LAG_SEEN: u32 = 0xe4;
@@ -1438,6 +1526,9 @@ pub mod priming {
         /// stamp` (the step's live stamp, `OWN + 1`), `u16 pad`. Written at
         /// the pad refresh, whole pairs only.
         pub const READ: u32 = 0xf4;
+        /// Ticks this console's round-opening step has been held for the
+        /// other's (`Layout::round_open_hold`).
+        pub const OPEN_HELD: u32 = 0xfc;
 
         pub fn record(aid: u32, i: u32) -> u32 {
             RECORDS + (aid * RECORD_DEPTH + i) * RECORD_SIZE
@@ -1515,12 +1606,20 @@ pub mod priming {
                     pace,
                     Box::new(move |nds: &mut Nds| {
                         // The alignment asked this console for its next
-                        // frame a vblank early: make it due now.
+                        // frame a vblank early: make it due now. Or some
+                        // vblanks late: each time it is due, make it due
+                        // on the next vblank instead.
                         let hold = nds.read32(stage + feed::HOLD);
-                        if nds.reg(0) == scene && hold & feed::ADVANCE != 0 {
+                        if nds.reg(0) != scene {
+                            return;
+                        }
+                        let interval = nds.read8(scene + FRAME_INTERVAL);
+                        if hold & feed::ADVANCE != 0 {
                             nds.write32(stage + feed::HOLD, hold & !feed::ADVANCE);
-                            let interval = nds.read8(scene + FRAME_INTERVAL);
                             nds.write8(scene + FRAME_VBLANKS, interval);
+                        } else if hold & feed::DELAYS != 0 && interval > 0 && nds.read8(scene + FRAME_VBLANKS) >= interval {
+                            nds.write32(stage + feed::HOLD, hold - (1 << feed::DELAY_SHIFT));
+                            nds.write8(scene + FRAME_VBLANKS, interval - 1);
                         }
                     }),
                 ));
@@ -1769,6 +1868,9 @@ pub mod priming {
                     }
                     let stepped_last = nds.read32(stage + feed::STEP) & 0xffff == nds.read32(stage + feed::TICKS) & 0xffff;
                     let due = vblanks + 1 >= nds.read8(lay.ram.scene + FRAME_INTERVAL) || (vblanks == 0 && !stepped_last);
+                    // A frame held late (`feed::DELAYS`) comes in a later
+                    // tick, not this one.
+                    let due = due && hold & feed::DELAYS == 0;
                     read || ((due || hold & feed::ADVANCE != 0) && hold & feed::HOLD_FRAMES == 0)
                 } else {
                     (vblanks == 1 || hold & feed::ADVANCE != 0) && hold & feed::HOLD_FRAMES == 0
@@ -1921,7 +2023,7 @@ pub mod priming {
         /// into both, hand decisions across, and decide from fresh
         /// records the frame each console runs next. A function of RAM
         /// alone.
-        fn stage_records(lays: [&'static Layout; 2], whole: bool, link: &mut Link) {
+        fn stage_records(lays: [&'static Layout; 2], whole: bool, aligned: bool, link: &mut Link) {
             let in_battle = [0, 1].map(|c| link.console(c).read32(lays[c].ram.scene) == lays[c].scenes.battle);
             let own = [0, 1].map(|c| link.console(c).read32(lays[c].ram.feed_stage + feed::OWN));
 
@@ -2007,8 +2109,66 @@ pub mod priming {
                 }
             }
 
+            if aligned {
+                Self::round_open_hold(lays, link);
+            }
             if whole {
-                Self::align(lays, link);
+                Self::align(lays, aligned, link);
+            }
+        }
+
+        /// The most ticks a round's opening is held for the other console
+        /// (the gap measured is 15 to 50); past it, it goes on alone.
+        const OPEN_HOLD_MAX: u32 = 240;
+
+        /// Open each round's first Custom Screen on both consoles together.
+        ///
+        /// Before a round's first turn only the host side sends the battle
+        /// settings, and the other side waits for them, so it reaches the
+        /// first Custom Screen 15 to 50 ticks after the host side, every
+        /// round: that player sees it later, and its cursor answers a step
+        /// late on it. The battle's state machine opens it in battle state
+        /// 0's step 2 (`CodeOffsets::round_open`), which neither console
+        /// waits for the other in. So a console at that step whose partner
+        /// isn't yet is held there (the machine's own frame delay, + 0xa,
+        /// set each tick: its frames keep running, the step doesn't), and
+        /// once both are there both go on with their next frames. A
+        /// function of RAM alone.
+        fn round_open_hold(lays: [&'static Layout; 2], link: &mut Link) {
+            let at = [0, 1].map(|c| {
+                let (lay, nds) = (lays[c], link.console(c));
+                let Some(handler) = lay.code.round_open else {
+                    return None;
+                };
+                let m = lay.ram.machine;
+                Some(
+                    nds.read32(lay.ram.scene) == lay.scenes.battle
+                        && nds.read32(m) == handler
+                        && nds.read8(m + 0x148) == 2,
+                )
+            });
+            let [Some(a0), Some(a1)] = at else {
+                return;
+            };
+            let at = [a0, a1];
+            for c in 0..2 {
+                let (lay, nds) = (lays[c], link.console(c));
+                let held_at = lay.ram.feed_stage + feed::OPEN_HELD;
+                let held = nds.read32(held_at);
+                if at[c] && !at[1 - c] && held < Self::OPEN_HOLD_MAX {
+                    // Not yet: its next frame waits again.
+                    nds.write16(lay.ram.machine + 0xa, 1);
+                    nds.write32(held_at, held + 1);
+                } else if held != 0 {
+                    // Both there (or held long enough): its next frame
+                    // runs the step, as the other's does.
+                    if at[c] && held < Self::OPEN_HOLD_MAX {
+                        nds.write16(lay.ram.machine + 0xa, 0);
+                    }
+                    if !at[c] || at[1 - c] {
+                        nds.write32(held_at, 0);
+                    }
+                }
             }
         }
 
@@ -2023,8 +2183,16 @@ pub mod priming {
         /// two by holding its next due frame at the gate. From then on both
         /// read their pads and step together, so every frame takes both
         /// consoles' fresh records and each player's press acts as soon as
-        /// it would solo. A function of RAM alone.
-        fn align(lays: [&'static Layout; 2], link: &mut Link) {
+        /// it would solo.
+        ///
+        /// With `aligned` (sim version 10) the pair is also kept on the
+        /// same ticks outside fighting (a round's intro, the Custom
+        /// Screen), where DataSharing runs the frames: the leading one's
+        /// next frame is held at the pacing check for as many vblanks as
+        /// it leads (`feed::DELAYS`), so the frame isn't due, its receive
+        /// step isn't run and no packet waits. The frame gate is never
+        /// touched there. A function of RAM alone.
+        fn align(lays: [&'static Layout; 2], aligned: bool, link: &mut Link) {
             // Count the tick, and note each console's latest battle step
             // (its stamp moved): when it actually stepped, whatever its
             // counters say mid-frame.
@@ -2044,7 +2212,11 @@ pub mod priming {
                 }
                 step[c] = ((last & 0xffff) as i64, (last >> 16) as i64);
             }
-            if !(lays[0].fighting(link.console(0)) && lays[1].fighting(link.console(1))) {
+            let fighting = [0, 1].map(|c| lays[c].fighting(link.console(c)));
+            let gated = aligned
+                && fighting == [false, false]
+                && (0..2).all(|c| link.console(c).read32(lays[c].ram.scene) == lays[c].scenes.battle);
+            if fighting != [true, true] && !gated {
                 return;
             }
             let hold = [0, 1].map(|c| link.console(c).read32(lays[c].ram.feed_stage + feed::HOLD));
@@ -2069,6 +2241,20 @@ pub mod priming {
             let seen = link.console(0).read32(seen_at);
             let streak = if (seen & 0xffff) as u16 as i16 as i64 == lag { (seen >> 16) + 1 } else { 1 };
             link.console(0).write32(seen_at, streak.min(0xffff) << 16 | (lag as i16 as u16 as u32));
+            if gated {
+                // The leader's next frame as many vblanks late as it leads.
+                // A whole frame happens too: the two consoles' rounds can
+                // start (battle state 1) a frame apart.
+                if lag != 0 && lag.abs() <= ALIGN_MAX && streak >= ALIGN_STABLE {
+                    link.console(0).write32(seen_at, 0);
+                    let lead = if lag > 0 { 0 } else { 1 };
+                    link.console(lead).write32(
+                        lays[lead].ram.feed_stage + feed::HOLD,
+                        (lag.unsigned_abs() as u32) << feed::DELAY_SHIFT,
+                    );
+                }
+                return;
+            }
             if lag == 0 || lag.abs() > ALIGN_MAX || streak < ALIGN_STABLE {
                 return;
             }
@@ -2091,10 +2277,12 @@ pub mod priming {
         /// Install the feed on a fresh pair: the between-ticks step and
         /// the traps (which the walk re-installs with its own sets), with
         /// the timer's when `wifi_timer`.
-        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool, whole_all: bool) {
+        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool, whole_all: bool, aligned: bool) {
             let lays = self.pair(link);
             let whole = Self::whole_pair(lays, whole_all);
-            link.set_post_tick(Some(Box::new(move |link: &mut Link| Self::stage_records(lays, whole, link))));
+            link.set_post_tick(Some(Box::new(move |link: &mut Link| {
+                Self::stage_records(lays, whole, aligned, link)
+            })));
             link.set_pre_tick(Some(Box::new(move |link: &mut Link, inputs: [HostInput; 2]| {
                 Self::stage_live(lays, whole, link, inputs)
             })));
@@ -2157,8 +2345,8 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 8);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 9);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 9);
+        assert_eq!(super::US_RJ.sim_version(), 10);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 10);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
     }
 
@@ -2166,13 +2354,14 @@ mod tests {
     /// with the feed it was made with and no timer.
     #[test]
     fn older_recordings_keep_their_rules() {
-        let rules = |sim| super::Rules::of(sim).map(|r| (r.direct, r.wifi_timer, r.whole_all));
-        assert_eq!(rules(1), Some((false, false, false)));
-        assert_eq!(rules(6), Some((true, false, false)));
-        assert_eq!(rules(7), Some((true, true, false)));
-        assert_eq!(rules(8), Some((false, true, false)));
-        assert_eq!(rules(9), Some((true, true, true)));
-        for gone in [0, 2, 3, 4, 5, 10] {
+        let rules = |sim| super::Rules::of(sim).map(|r| (r.direct, r.wifi_timer, r.whole_all, r.aligned));
+        assert_eq!(rules(1), Some((false, false, false, false)));
+        assert_eq!(rules(6), Some((true, false, false, false)));
+        assert_eq!(rules(7), Some((true, true, false, false)));
+        assert_eq!(rules(8), Some((false, true, false, false)));
+        assert_eq!(rules(9), Some((true, true, true, false)));
+        assert_eq!(rules(10), Some((true, true, true, true)));
+        for gone in [0, 2, 3, 4, 5, 11] {
             assert_eq!(rules(gone), None);
         }
         assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));
