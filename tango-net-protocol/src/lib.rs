@@ -137,4 +137,9 @@ pub mod derive;
 // held, and every in-match datagram is sent twice, the copy half a tick
 // later. The wire format is unchanged; bumped so both sides of a match run
 // the same rules (a mixed pair would recover from loss unevenly).
-pub const PROTOCOL_VERSION: u32 = 0x5f;
+// 0x60 (Sango): a Patch that replaces a whole file keeps the edits the
+// packages below it made where the replacement left the game's bytes
+// alone (`tango_mods::apply::carry_over`), so the same Mod and Patches
+// now build a different cart than a 0x5f peer builds for them. The wire
+// format is unchanged; bumped so both PCs run the same carts.
+pub const PROTOCOL_VERSION: u32 = 0x60;

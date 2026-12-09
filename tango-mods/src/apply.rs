@@ -81,6 +81,11 @@ pub fn order<'a>(stack: &[&'a Package]) -> Result<Vec<&'a Package>, Error> {
 /// would break the other rather than replace it: a code resize next to
 /// another code change, and two packages adding or removing files.
 ///
+/// A package that replaces a whole file keeps what the packages below
+/// it changed in that file wherever the replacement left the game's own
+/// bytes alone (see [`carry_over`]): a Patch that redraws one picture of
+/// an archive doesn't undo the Mod's edits to the other pictures.
+///
 /// `roms` hands over the clean image of any other game the player has
 /// imported, for changes that take their contents from one.
 pub fn build(
@@ -91,6 +96,8 @@ pub fn build(
 ) -> Result<Built, Error> {
     let stack = order(stack)?;
     let mut sources: HashMap<RomTarget, Option<Cart>> = HashMap::new();
+    // The game's own cart, what a replacement is compared with.
+    let pristine = if stack.len() > 1 { Some(Cart::parse(clean.clone())?) } else { None };
     let mut rom = clean;
     let mut touched: Vec<(String, Vec<Touch>)> = Vec::new();
     // The cart before the first Patch: what Patch edits check against.
@@ -104,7 +111,7 @@ pub fn build(
         if package.manifest.kind == Kind::Patch && base.is_none() {
             base = Some(Cart::parse(rom.clone())?);
         }
-        let (next, touches) = apply_one(rom, target, package, &mut sources, roms, base.as_ref())?;
+        let (next, touches) = apply_one(rom, target, package, &mut sources, roms, base.as_ref(), pristine.as_ref())?;
         for (earlier, theirs) in &touched {
             for a in theirs {
                 for b in &touches {
@@ -137,6 +144,7 @@ fn apply_one(
     sources: &mut HashMap<RomTarget, Option<Cart>>,
     roms: &dyn Fn(RomTarget) -> Option<Vec<u8>>,
     base: Option<&Cart>,
+    pristine: Option<&Cart>,
 ) -> Result<(Vec<u8>, Vec<Touch>), Error> {
     let label = package.manifest.label();
     let mut cart = Cart::parse(rom)?;
@@ -279,6 +287,14 @@ fn apply_one(
                         .clone(),
                     (None, None) => unreachable!("validated"),
                 };
+                let mut data = data;
+                // What the packages below changed in it, where the
+                // replacement didn't touch those bytes.
+                if !pending.contains_key(&region) {
+                    if let (Some(clean), Some(below)) = (pristine.and_then(|p| p.get(&region)), cart.get(&region)) {
+                        carry_over(clean, below, &mut data);
+                    }
+                }
                 touches.push(Touch::Region {
                     region: region.clone(),
                     extent: Extent::Whole,
@@ -349,4 +365,56 @@ fn apply_one(
     }
     let cart = flush(cart, &mut pending)?;
     Ok((cart.into_rom(), touches))
+}
+
+/// Bytes of the game's own on each side of a change that must still be
+/// there, at the same place, for the change to be carried.
+const CARRY_CONTEXT: usize = 16;
+
+/// Carry onto `replacement` (a file a package replaces whole) the
+/// changes the packages below made to it: `below` is the file as they
+/// left it, `clean` the game's own. A change (a run of bytes where
+/// `below` differs from `clean`) is carried when the replacement holds
+/// the game's own bytes there and for [`CARRY_CONTEXT`] bytes on each
+/// side, at the same offsets: the replacement left that spot alone, so
+/// both packages' changes can stand, as in a three-way merge. Where the
+/// replacement changed the spot itself, or moved it (its content shifted
+/// by an insertion before it, so the bytes around the change no longer
+/// line up), the replacement wins, as priority says. The bytes around a
+/// change must say something (four different values at least) for the
+/// match to count: a run of padding would line up after any shift.
+/// Nothing is carried when a package below resized the file: its
+/// offsets no longer name the game's bytes.
+pub(crate) fn carry_over(clean: &[u8], below: &[u8], replacement: &mut [u8]) {
+    if clean.len() != below.len() || clean == below {
+        return;
+    }
+    // What the replacement held before any change was carried onto it
+    // (a carried change is no longer the game's own byte, and may sit in
+    // the next one's context).
+    let given = replacement.to_vec();
+    let mut at = 0;
+    while at < clean.len() {
+        if clean[at] == below[at] {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < clean.len() && clean[at] != below[at] {
+            at += 1;
+        }
+        let lo = start.saturating_sub(CARRY_CONTEXT);
+        let hi = (at + CARRY_CONTEXT).min(clean.len());
+        if hi > given.len() || given[lo..hi] != clean[lo..hi] {
+            continue;
+        }
+        let mut seen = [false; 256];
+        for &b in clean[lo..start].iter().chain(&clean[at..hi]) {
+            seen[b as usize] = true;
+        }
+        if seen.iter().filter(|&&s| s).count() < 4 {
+            continue;
+        }
+        replacement[start..at].copy_from_slice(&below[start..at]);
+    }
 }

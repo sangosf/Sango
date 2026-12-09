@@ -209,6 +209,80 @@ fn a_replaced_file_and_an_edit_to_it_go_by_priority() {
 }
 
 #[test]
+fn a_replacement_keeps_the_changes_below_it_where_it_left_the_bytes_alone() {
+    // The clean file, with enough variety for the bytes around a change
+    // to count as context.
+    let clean: Vec<u8> = (0..0x300u32).map(|i| (i * 7 + i / 3) as u8).collect();
+    // The Mod edits two spots; the Patch replaces the file, grown by
+    // eight bytes, its own change at 0x200 (past the first spot, on top
+    // of the second).
+    let mut below = clean.clone();
+    below[0x40..0x48].fill(0xee);
+    below[0x4c] = 0xee;
+    below[0x204..0x206].fill(0xdd);
+    let mut replacement = clean.clone();
+    replacement[0x200..0x210].fill(0x55);
+    replacement.extend_from_slice(&[0x55; 8]);
+    let mut got = replacement.clone();
+    crate::apply::carry_over(&clean, &below, &mut got);
+    // The first spot (two runs, each in the other's context) comes
+    // through; the second one is the Patch's.
+    let mut expect = replacement.clone();
+    expect[0x40..0x48].fill(0xee);
+    expect[0x4c] = 0xee;
+    assert_eq!(got, expect);
+
+    // A replacement that shifted everything by an insertion at the
+    // start keeps nothing from below.
+    let mut shifted = vec![0x99u8; 4];
+    shifted.extend_from_slice(&clean);
+    let mut got = shifted.clone();
+    crate::apply::carry_over(&clean, &below, &mut got);
+    assert_eq!(got, shifted);
+
+    // A change inside a run of padding isn't carried: padding lines up
+    // however the file moved.
+    let mut padded = clean.clone();
+    padded[0x100..0x180].fill(0);
+    let mut below = padded.clone();
+    below[0x140] = 1;
+    let mut got = padded.clone();
+    crate::apply::carry_over(&padded, &below, &mut got);
+    assert_eq!(got, padded);
+}
+
+#[test]
+fn a_patch_replacing_a_file_keeps_the_mods_edits_elsewhere_in_it() {
+    // A cart whose `dir/b.bin` has varied bytes (the test cart's is one
+    // fill value, which carries nothing).
+    let clean: Vec<u8> = (0..0x300u32).map(|i| (i * 13 + i / 5) as u8).collect();
+    let setup = with_file(patch("setup", &replace("dir/b.bin", "f")), "f", clean.clone());
+    let cart = run(&[&setup]).unwrap().rom;
+    let m = package(&format!(
+        "format = 1
+kind = \"mod\"
+name = \"m\"
+version = \"1.0.0\"
+title = \"m\"
+games = [\"{GAME}\"]
+{}",
+        edit("dir/b.bin", 0x100, "01 02")
+    ));
+    let mut redrawn = clean.clone();
+    redrawn[0x10..0x14].fill(0x77);
+    let p = with_file(patch("p", &replace("dir/b.bin", "f")), "f", redrawn.clone());
+    let get = |stack: &[&Package]| {
+        let rom = build(cart.clone(), target(GAME), stack, &no_roms).unwrap().rom;
+        Cart::parse(rom).unwrap().get(&file("dir/b.bin")).unwrap().to_vec()
+    };
+    let mut expect = redrawn.clone();
+    expect[0x100..0x102].copy_from_slice(&[1, 2]);
+    assert_eq!(get(&[&m, &p]), expect);
+    // Alone, the Patch is just its file.
+    assert_eq!(get(&[&p]), redrawn);
+}
+
+#[test]
 fn resizing_code_collides_with_other_code_changes_but_not_data() {
     let grow = with_file(patch("grow", &replace("overlay/0", "x")), "x", vec![0; 0x400]);
     let code = patch("code", &edit("overlay/1", 0, "01"));
@@ -317,6 +391,62 @@ games = [\"{GAME}\"]
     );
     assert!(Manifest::parse(&both_sources).is_err());
     assert_eq!(Manifest::parse(&patch("p", &edit("a.bin", 0, "01")).manifest.to_toml().unwrap()).unwrap().name, "p");
+}
+
+/// A Mod under "Full Custom Screen without touch" on the
+/// Japanese carts, when `SANGO_TEST_ROMS` names the folder with
+/// `rj_jp.nds` / `ba_jp.nds` and `SANGO_TEST_MODS` the one with both
+/// `.sangomod` files: the Patch's Custom Screen file (whole, two boxes
+/// redrawn) keeps the Mod's four edits to the rest of it, and nothing
+/// else differs from the two applied one at a time.
+#[test]
+fn the_example_mod_keeps_its_custom_screen_under_the_no_touch_patch() {
+    let (Ok(roms), Ok(mods)) = (std::env::var("SANGO_TEST_ROMS"), std::env::var("SANGO_TEST_MODS")) else {
+        eprintln!("SANGO_TEST_ROMS / SANGO_TEST_MODS not set, skipping");
+        return;
+    };
+    let load = |name: &str| {
+        let raw = std::fs::read(std::path::Path::new(&mods).join(name)).unwrap();
+        crate::package::read(std::io::Cursor::new(raw)).unwrap().0
+    };
+    let dark = load("example_mod-1.0.0.sangomod");
+    let touch = load("sf3_custom_no_touch-1.0.0.sangomod");
+    let bcl: Region = "datbin/com/btl_custom_local.bin".parse().unwrap();
+    for (name, game) in [("rj_jp.nds", "CRRJ_01"), ("ba_jp.nds", "CRBJ_01")] {
+        let clean = std::fs::read(std::path::Path::new(&roms).join(name)).unwrap();
+        let pristine = Cart::parse(clean.clone()).unwrap();
+        let both = Cart::parse(build(clean.clone(), target(game), &[&dark, &touch], &no_roms).unwrap().rom).unwrap();
+        let mod_only = Cart::parse(build(clean.clone(), target(game), &[&dark], &no_roms).unwrap().rom).unwrap();
+        let patch_only = Cart::parse(build(clean, target(game), &[&touch], &no_roms).unwrap().rom).unwrap();
+        let (c, m, p, b) = (
+            pristine.get(&bcl).unwrap(),
+            mod_only.get(&bcl).unwrap(),
+            patch_only.get(&bcl).unwrap(),
+            both.get(&bcl).unwrap(),
+        );
+        assert_ne!(c, m, "{name}: the Mod edits the file");
+        assert_eq!(b.len(), p.len(), "{name}");
+        // Every byte is the Patch's, except where the Mod changed the
+        // game's own and the Patch didn't: those are the Mod's.
+        let mut from_mod = 0;
+        for i in 0..b.len() {
+            let want = if i < c.len() && m[i] != c[i] && p[i] == c[i] { m[i] } else { p[i] };
+            if want != p[i] {
+                from_mod += 1;
+            }
+            assert_eq!(b[i], want, "{name}: byte {i:#x}");
+        }
+        assert!(from_mod > 0, "{name}: the Mod's edits came through");
+        // Every other region is the two packages' own.
+        for region in both.regions().filter(|r| *r != bcl) {
+            let want = if patch_only.get(&region) != pristine.get(&region) { patch_only.get(&region) } else { mod_only.get(&region) };
+            if region.to_string().starts_with("overlay/8") {
+                continue; // both edit it, at different bytes
+            }
+            assert_eq!(both.get(&region), want, "{name}: {region}");
+        }
+        eprintln!("{name}: {from_mod} bytes of the Mod's carried into the Patch's Custom Screen file");
+    }
 }
 
 /// Single player's "Faster battle input" on the four real carts, when
