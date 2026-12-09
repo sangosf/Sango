@@ -179,6 +179,9 @@ pub struct State {
     mods_error: Option<crate::library::mods::Error>,
     /// The Patches Selection screen is showing in the save view's place.
     patches_open: bool,
+    /// The logo was clicked 7 times: the next Search of "debug" shows or
+    /// hides the Debug tab instead of searching.
+    debug_armed: bool,
 }
 
 impl Default for State {
@@ -191,6 +194,7 @@ impl Default for State {
             save_action_exit: SaveAction::None,
             mods_error: None,
             patches_open: false,
+            debug_armed: false,
         }
     }
 }
@@ -208,6 +212,8 @@ pub enum Effect {
     Connect(crate::netplay::LinkIdent),
     /// Leave the lobby / cancel a connection attempt.
     Disconnect,
+    /// Show or hide the Debug tab (armed logo clicks, then "debug").
+    ToggleDebugTab,
     /// Lobby match-type picker moved. App records it and resends Settings.
     SetMatchType((u8, u8)),
     /// Lobby "blind my setup" toggled. App records it, persists the
@@ -326,6 +332,16 @@ impl State {
         crate::netplay::LinkIdent::parse(code)
     }
 
+    /// Arm the Debug tab switch (the logo was clicked 7 times).
+    pub fn arm_debug(&mut self) {
+        self.debug_armed = true;
+    }
+
+    /// Search would show or hide the Debug tab instead of searching.
+    fn debug_search(&self) -> bool {
+        self.debug_armed && self.link_code.trim() == "debug"
+    }
+
     /// Prefill the link-code input from an external source — the CLI
     /// `Join <code>` argument or a Discord join secret.
     pub fn adopt_link_code(&mut self, code: String) {
@@ -380,6 +396,11 @@ impl State {
                 // heads for the clipboard.
                 crate::ui::copy_feedback::flash(lobby::LINK_CODE_FLASH_KEY);
                 Some(Effect::CopyText(s))
+            }
+            Message::SearchPressed if self.debug_search() => {
+                self.debug_armed = false;
+                self.link_code.clear();
+                Some(Effect::ToggleDebugTab)
             }
             Message::SearchPressed => self.search_link_ident().map(Effect::Connect),
             Message::Noop => None,
@@ -779,7 +800,8 @@ impl State {
         const BOTTOM_SIZE: f32 = 15.0;
         const BOTTOM_PAD: [f32; 2] = [10.0, 16.0];
         const BOTTOM_CTA_PAD: [f32; 2] = [10.0, 22.0];
-        let can_submit = blocking.is_empty() && pair_missing.is_none() && self.search_link_ident().is_some();
+        let can_submit = self.debug_search()
+            || (blocking.is_empty() && pair_missing.is_none() && self.search_link_ident().is_some());
         let search_button: Element<'a, Message> = {
             let label = row![
                 Icon::UserSearch.widget().size(BOTTOM_SIZE),
@@ -794,7 +816,7 @@ impl State {
             if can_submit {
                 btn = btn.on_press(Message::SearchPressed);
             }
-            if blocking.is_empty() && pair_missing.is_none() {
+            if self.debug_search() || (blocking.is_empty() && pair_missing.is_none()) {
                 btn.into()
             } else {
                 let mut reasons = Vec::new();

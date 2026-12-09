@@ -171,6 +171,21 @@ impl App {
                 }
                 iced::Task::none()
             }
+            Message::LogoClicked => {
+                let now = std::time::Instant::now();
+                let (count, last) = self.logo_clicks;
+                let count = match last {
+                    Some(last) if now.duration_since(last) <= super::LOGO_CLICK_GAP => count + 1,
+                    _ => 1,
+                };
+                self.logo_clicks = if count >= 7 {
+                    self.play.arm_debug();
+                    (0, None)
+                } else {
+                    (count, Some(now))
+                };
+                iced::Task::none()
+            }
             Message::TabSelected(t) => {
                 let from = self.tab;
                 self.tab = t;

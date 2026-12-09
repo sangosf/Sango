@@ -52,6 +52,9 @@ pub enum Message {
     /// animation can sample a fresh `Instant`.
     AnimTick,
     TabSelected(Tab),
+    /// The top bar's logo was clicked (7 in a row arm the Debug tab
+    /// switch).
+    LogoClicked,
     /// Debug tab: new random pick of backdrop constellations.
     DebugReroll,
     /// Debug tab: show / hide the constellation gallery (hidden

@@ -348,7 +348,7 @@ impl App {
         // open lobby isn't forgotten behind a tab switch.
         let lobby_badge = self.lobby_on_screen() && self.tab != Tab::Play;
         let root: Element<'_, Message> = column![
-            top_bar(lang, self.tab, lobby_badge, self.config.fullscreen),
+            top_bar(lang, self.tab, lobby_badge, self.config.fullscreen, self.config.show_debug_tab),
             widgets::hud_scanline_top(),
             body_surface,
         ]
@@ -444,7 +444,13 @@ impl App {
     }
 }
 
-fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen: bool) -> Element<'_, Message> {
+fn top_bar(
+    lang: &LanguageIdentifier,
+    active: Tab,
+    lobby_badge: bool,
+    fullscreen: bool,
+    show_debug: bool,
+) -> Element<'_, Message> {
     use iced::widget::image::{Handle, Image};
     use lucide_icons::Icon;
     use std::sync::LazyLock;
@@ -463,13 +469,17 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
     let tab =
         |icon, label, target: Tab| widgets::nav_tab_button(icon, label, Message::TabSelected(target), target == active);
     let mut bar = row![
-        iced::widget::container(
-            Image::new(LOGO.clone())
-                .width(iced::Length::Fixed(28.0))
-                .height(iced::Length::Fixed(28.0))
-                .content_fit(iced::ContentFit::Contain),
+        // Clicked 7 times in a row, it arms the Debug tab switch.
+        iced::widget::mouse_area(
+            iced::widget::container(
+                Image::new(LOGO.clone())
+                    .width(iced::Length::Fixed(28.0))
+                    .height(iced::Length::Fixed(28.0))
+                    .content_fit(iced::ContentFit::Contain),
+            )
+            .padding([2, 8]),
         )
-        .padding([2, 8]),
+        .on_press(Message::LogoClicked),
         widgets::nav_tab_button_badged(
             Icon::Gamepad,
             t!(lang, "tab-play"),
@@ -479,12 +489,20 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
         ),
         tab(Icon::MonitorPlay, t!(lang, "tab-spectate"), Tab::Spectate),
         tab(Icon::Film, t!(lang, "tab-replays"), Tab::Replays),
-        tab(Icon::Bug, t!(lang, "debug-tab"), Tab::Debug),
-        horizontal_space(),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center);
+    // Hidden unless turned on (logo clicked 7 times, then "debug"
+    // searched in the Play tab).
+    if show_debug {
+        bar = bar.push(tab(Icon::Bug, t!(lang, "debug-tab"), Tab::Debug));
+    }
+    bar = bar.extend([
+        horizontal_space().into(),
         // Decorative Brother Band chain, trailing off ahead of
         // the utility tabs. Sized just shy of the chips so it
         // fills the band.
-        widgets::brother_band(32.0),
+        widgets::brother_band(32.0).into(),
         // Patches + Settings = low-emphasis utility tabs.
         // Patch management is an occasional maintenance chore,
         // not a destination, so it doesn't get equal billing
@@ -495,16 +513,16 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
             t!(lang, "tab-patches"),
             Message::TabSelected(Tab::Patches),
             Tab::Patches == active,
-        ),
+        )
+        .into(),
         widgets::nav_icon_tab_button(
             Icon::Settings,
             t!(lang, "tab-settings"),
             Message::TabSelected(Tab::Settings),
             Tab::Settings == active,
-        ),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
+        )
+        .into(),
+    ]);
     if fullscreen {
         // Fullscreen is borderless — no OS title bar, so no native
         // X. Stand in for it at the same screen corner, in the

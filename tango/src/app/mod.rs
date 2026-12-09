@@ -67,6 +67,9 @@ pub struct App {
     settings: tabs::settings::State,
     /// Debug tab: constellation gallery shown over the backdrop.
     debug_gallery: bool,
+    /// Top-bar logo clicks in a row (each within [`LOGO_CLICK_GAP`] of
+    /// the last); 7 arm the Debug tab switch.
+    logo_clicks: (u8, Option<std::time::Instant>),
     spectate: tabs::spectate::State,
     /// A match being joined from the Spectate tab, until its session opens.
     pending_watch: Option<spectate::PendingWatch>,
@@ -173,6 +176,10 @@ enum EnterScope {
     /// stepping back down rather than climbing further).
     Root { dy: f32 },
 }
+
+/// Longest pause between two top-bar logo clicks that still counts them
+/// in a row (the Debug tab switch takes 7).
+const LOGO_CLICK_GAP: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// How far a pane starts off-position when sliding in.
 const PANE_SLIDE: f32 = 28.0;
@@ -305,6 +312,7 @@ impl App {
             welcome,
             settings: tabs::settings::State::default(),
             debug_gallery: true,
+            logo_clicks: (0, None),
             spectate,
             pending_watch: None,
             live_follow: None,

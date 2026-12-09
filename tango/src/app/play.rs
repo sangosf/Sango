@@ -209,6 +209,14 @@ impl App {
             E::OpenPath(p) => open_path(p),
             E::RevealPath(p) => reveal_path(p),
             E::CopyText(s) => iced::clipboard::write(s),
+            E::ToggleDebugTab => {
+                self.config.show_debug_tab = !self.config.show_debug_tab;
+                self.persist_config();
+                if !self.config.show_debug_tab && self.tab == super::Tab::Debug {
+                    self.tab = super::Tab::Play;
+                }
+                iced::Task::none()
+            }
             E::CopyHtml { text, html } => {
                 copy_html_to_clipboard(text, html);
                 iced::Task::none()

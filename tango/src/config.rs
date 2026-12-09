@@ -643,6 +643,10 @@ pub struct Config {
     /// window use the first, the bottom screen's window the second.
     #[serde(default)]
     pub game_window_places: [GameWindowPlace; 2],
+    /// The Debug tab shows in the top bar. Turned on and off by clicking
+    /// the logo 7 times, then searching "debug" in the Play tab.
+    #[serde(default)]
+    pub show_debug_tab: bool,
     /// Debug tab: the netgraph's network conditions flyout, for testing
     /// bad connections on purpose.
     #[serde(default)]
@@ -875,6 +879,7 @@ impl Default for Config {
             ds_primary_screen: None,
             netgraph_moves_screen: false,
             hide_netgraph: false,
+            show_debug_tab: false,
             net_sim_tester: false,
             sf3_sim11: false,
             show_fps: false,
