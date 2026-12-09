@@ -187,7 +187,7 @@ export function makeLiveCard({ portraitsDir, noiseForms, gameName, esc }) {
         : result;
     }
     const name = esc(pl.name);
-    return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name" title="${name}">${name}</span></div>`;
+    return `<div class="match-player ${seat}"><div class="vitals">${vitals}</div><div class="face">${portrait}</div><span class="player-name" title="${name}"><span class="player-name-box"><span class="player-name-text">${name}</span></span></span></div>`;
   }
 
   function render(v, liveState, seconds, animated = false, idPrefix = "") {

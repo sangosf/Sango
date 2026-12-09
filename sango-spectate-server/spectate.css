@@ -28,6 +28,8 @@
   --face-width: calc(40 * var(--game-pixel));
   --face-height: calc(48 * var(--game-pixel));
   --gauge-width: calc(48 * var(--game-pixel));
+  /* How far a name may reach past its portrait toward VS: the gap. */
+  --name-reach: 10px;
   --turn-height: calc(16 * var(--game-pixel));
   --match-card-width: min(100%, max(350px, calc(264 * var(--game-pixel) + 80px)));
 }
@@ -325,19 +327,44 @@ a.spectate-tab {
   width: var(--face-width);
 }
 
+/* The name is centered under the portrait. It may reach into the gap
+   toward VS; a longer name keeps that inner edge and grows outward (the
+   "end" of the rtl box on the left), cut with an ellipsis at the card's
+   edge. */
 .player-name {
   grid-column: 1 / -1;
   grid-row: 2;
-  justify-self: end;
-  min-width: var(--face-width);
-  max-width: 100%;
+  display: grid;
+  justify-items: end;
+  margin-inline-end: calc(-1 * var(--name-reach));
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  container-type: inline-size;
 }
 
 .match-player.right .player-name {
-  justify-self: start;
+  justify-items: start;
+  margin-inline: calc(-1 * var(--name-reach)) 0;
+}
+
+.player-name-box {
+  display: flex;
+  justify-content: safe center;
+  width: calc(var(--face-width) + 2 * var(--name-reach));
+  direction: rtl;
+}
+
+.match-player.right .player-name-box {
+  direction: ltr;
+}
+
+.player-name-text {
+  direction: ltr;
+  unicode-bidi: isolate;
+  flex: none;
+  max-width: 100cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .matchup img {
@@ -723,8 +750,13 @@ a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
   margin-top: 0;
 }
 
-.players.stack-gauges .face, .players.stack-gauges .player-name {
+.players.stack-gauges .face {
   justify-self: center;
+}
+
+.players.stack-gauges .player-name, .players.stack-gauges .match-player.right .player-name {
+  justify-items: center;
+  margin-inline: 0;
 }
 
 @media (max-width: 480px) {
@@ -759,5 +791,6 @@ a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
 
   .players {
     column-gap: 2px;
+    --name-reach: 2px;
   }
 }
