@@ -1,7 +1,20 @@
-# Tango
+# Sango
 
-Sango provides rollback netplay for Mega Man Star Force 3, with desktop
-frontend, save editors, and replay playback and video export.
+Sango provides rollback netplay for Mega Man Star Force 3 (Ryuusei no
+Rockman 3), with a desktop frontend, a save editor, live spectating, and
+replay playback and video export. Bring your own legally dumped ROMs:
+Sango ships none of the game's data and reads what it needs (sounds,
+pictures, text) from the ROMs you import.
+
+Sango is a fork of [Tango](https://github.com/tangobattle/tango), the
+rollback netplay frontend for the Mega Man Battle Network games, and
+builds on its emulation and netplay work. Its DS netplay core comes from
+Sango's forks of Tango's [melonds-rs](https://github.com/sangosf/melonds-rs),
+[melonDS](https://github.com/sangosf/melonDS),
+[melonds-rollback](https://github.com/sangosf/melonds-rollback) and
+[getgud](https://github.com/sangosf/getgud). Everyone who made this
+possible is listed in [SANGO_CREDITS.md](SANGO_CREDITS.md) and
+[TANGO_CREDITS.md](TANGO_CREDITS.md).
 
 ## Build and run
 
@@ -53,6 +66,10 @@ how to add a game or dependency.
 
 ## License
 
-GPL-3.0-or-later — see [LICENSE](LICENSE) and [TANGO_CREDITS.md](TANGO_CREDITS.md).
-Tango links GPL-licensed [melonDS](https://melonds.kuribo64.net/).
-The game-support crates in this repository use the same license.
+GPL-3.0-or-later, like Tango; see [LICENSE](LICENSE). Sango links
+GPL-licensed [melonDS](https://melonds.kuribo64.net/), and the game-support
+crates in this repository use the same license. The vendored crates in
+`vendor/` keep their own licenses.
+
+Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango
+is a fan project, not affiliated with or endorsed by Capcom.

@@ -893,7 +893,7 @@ make-patch-hidden-default = Die van de versie
 make-patch-readme = README
 make-patch-readme-hint = Getoond op de pagina van het pakket in het tabblad Mods en patches. Markdown.
 about-sango-credits =
-    { "[Sango](https://TBA) zou geen realiteit zijn zonder het werk van de vele mensen die (direct of indirect) hebben bijgedragen aan de mogelijkheid van dit project." }
+    { "[Sango](https://github.com/sangosf/sango) zou geen realiteit zijn zonder het werk van de vele mensen die (direct of indirect) hebben bijgedragen aan de mogelijkheid van dit project." }
 
     { "## Ontwikkeling" }
 
@@ -924,7 +924,7 @@ about-sango-credits =
 
     { "Bedankt aan iedereen die deze serie levend heeft gehouden door de jaren en voor het mogelijk maken van dit project." }
 
-    { "En ten slotte, iedereen die heeft bijgedragen aan het maken van wat dit project is gebaseerd op, meerdere entries hier zijn van toepassing voor [Sango](https://TBA) in verschillende mate:" }
+    { "En ten slotte, iedereen die heeft bijgedragen aan het maken van wat dit project is gebaseerd op, meerdere entries hier zijn van toepassing voor [Sango](https://github.com/sangosf/sango) in verschillende mate:" }
 about-tango-credits =
     { "[Tango](https://tango.n1gp.net) zou geen realiteit zijn zonder het werk van de vele mensen die hebben bijgedragen aan de mogelijkheid van dit project." }
 

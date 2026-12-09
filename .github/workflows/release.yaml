@@ -31,6 +31,10 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          draft: true
+          # Every release starts as a draft: nothing is public (or offered
+          # by the updater) until it is published by hand on GitHub.
+          draft: true
           name: ${{ github.ref_name }}
           body: ${{ steps.tag-msg.outputs.msg }}
           # Semver prereleases carry a `-` after the version number
@@ -114,6 +118,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          draft: true
           files: |
             ./dist/sango-x86_64-windows.exe
             ./dist/sango-x86_64-windows.pdb
@@ -158,6 +163,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          draft: true
           files: |
             ./dist/sango-macos.dmg
 
@@ -205,6 +211,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          draft: true
           # The .debug sidecar is the split-out DWARF, published for
           # offline crash symbolication like the Windows .pdb.
           files: |

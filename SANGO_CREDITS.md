@@ -1,4 +1,4 @@
-[Sango](https://TBA) would not be a reality without the work of the many people who have (directly or indirectly) helped make this possible.
+[Sango](https://github.com/sangosf/sango) would not be a reality without the work of the many people who have (directly or indirectly) helped make this possible.
 
 ## Development
 
@@ -29,4 +29,4 @@
 
 Thank you all for keeping this series alive throughout the years and for making this project possible.
 
-And last but not least, everyone that helped make what this project is based on possible, multiple entries here are applicable for [Sango](https://TBA) to varying extents:
+And last but not least, everyone that helped make what this project is based on possible, multiple entries here are applicable for [Sango](https://github.com/sangosf/sango) to varying extents:
