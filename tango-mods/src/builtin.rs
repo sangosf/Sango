@@ -1,5 +1,9 @@
-//! Packages Sango ships itself. Recipes only: whatever game data they
-//! use is read from the player's own imported ROMs when they load.
+//! Packages Sango ships itself. They carry none of the game's own data:
+//! files they take from the game (the Japanese sounds) are read from the
+//! player's imported ROMs when they load, and an edit checks the bytes it
+//! replaces by hash instead of carrying them. The two single-player input
+//! edits do carry code: Sango's own rewrites of a game routine, in place
+//! and the same size, which call the game's functions at their addresses.
 
 use crate::apply::Package;
 use crate::manifest::Manifest;
