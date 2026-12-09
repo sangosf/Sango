@@ -141,6 +141,29 @@ fn de_frame_delay<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Erro
     Ok(crate::session::pvp::clamp_frame_delay(u32::deserialize(d)?))
 }
 
+/// Where the game is drawn during a session: in the main window, as
+/// always, or in windows of its own with nothing but the game in them
+/// (for frame generation and fullscreen on another monitor).
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum GameWindow {
+    #[default]
+    Main,
+    /// Both screens in one window of their own.
+    OneWindow,
+    /// The top and bottom screens each in a window of their own.
+    TwoWindows,
+}
+
+/// Where a game window was left, to open it there again.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Default, Debug)]
+pub struct GameWindowPlace {
+    /// Logical position of the window's top-left corner.
+    pub position: Option<(f32, f32)>,
+    /// Logical size, windowed.
+    pub size: Option<(f32, f32)>,
+    pub fullscreen: bool,
+}
+
 /// How the second player's screen is presented during modes that render
 /// both perspectives (replay playback and training).
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -613,6 +636,13 @@ pub struct Config {
     /// every session.
     #[serde(default)]
     pub show_fps: bool,
+    /// Where the game is drawn during a session.
+    #[serde(default)]
+    pub game_window: GameWindow,
+    /// The game windows' places: one-window mode and the top screen's
+    /// window use the first, the bottom screen's window the second.
+    #[serde(default)]
+    pub game_window_places: [GameWindowPlace; 2],
     /// Debug tab: the netgraph's network conditions flyout, for testing
     /// bad connections on purpose.
     #[serde(default)]
@@ -848,6 +878,8 @@ impl Default for Config {
             net_sim_tester: false,
             sf3_sim11: false,
             show_fps: false,
+            game_window: GameWindow::Main,
+            game_window_places: Default::default(),
             fast_vsync: false,
             show_replay_inputs: false,
             show_replay_pov: true,
@@ -1169,6 +1201,8 @@ mod tests {
             "netgraph_moves_screen": true,
             "hide_netgraph": true,
             "show_fps": true,
+            "game_window": "TwoWindows",
+            "game_window_places": [{ "position": [-1900.0, 40.0], "size": [800.0, 600.0], "fullscreen": true }, { "position": null, "size": null, "fullscreen": false }],
             "net_sim_tester": true,
             "sf3_sim11": true,
             "fast_vsync": true,

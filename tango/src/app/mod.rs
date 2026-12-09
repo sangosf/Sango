@@ -15,6 +15,7 @@ use tabs::replays::ReplaysState;
 
 mod desktop;
 mod dispatch;
+mod game_window;
 mod downloads;
 mod library;
 mod lobby;
@@ -150,6 +151,10 @@ pub struct App {
     /// Set while an application quit waits for PvP's bounded `Goodbye` send.
     /// Repeated close requests during that short window are ignored.
     exit_pending: bool,
+    /// The main window.
+    main_window: iced::window::Id,
+    /// The game's own windows (see [`game_window`]).
+    game_windows: game_window::State,
 }
 
 /// See [`App::screen_enter_scope`].
@@ -210,7 +215,8 @@ impl LibraryScan {
 }
 
 impl App {
-    pub fn new() -> (Self, iced::Task<Message>) {
+    pub fn new(main_window: iced::window::Settings) -> (Self, iced::Task<Message>) {
+        let (main_window, open_main) = iced::window::open(main_window);
         let mut config = config::Config::load_or_create();
         let picked_firmware_color = config.pick_default_firmware_color();
         tango_ui::widgets::set_ui_scale(config.ui_scale);
@@ -334,12 +340,14 @@ impl App {
             lobby_swap: anim::Transition::swap(false),
             lobby_exit_snapshot: None,
             exit_pending: false,
+            main_window,
+            game_windows: Default::default(),
         };
         if picked_firmware_color {
             app.persist_config();
         }
         let scan = app.boot_scan();
-        (app, scan)
+        (app, iced::Task::batch([open_main.discard(), scan]))
     }
 
     /// Queue `self.config` for persistence on the background writer —
@@ -364,8 +372,9 @@ impl App {
         !self.config.shows_first_launch() && self.sf3_roms_ready()
     }
 
-    pub fn title(&self) -> String {
-        t!(&self.config.language, "window-title")
+    pub fn title(&self, id: iced::window::Id) -> String {
+        self.game_window_title(id)
+            .unwrap_or_else(|| t!(&self.config.language, "window-title"))
     }
 
     /// What `view` is fundamentally showing right now. A change

@@ -226,8 +226,10 @@ pub struct State {
     /// The DS layout each framebuffer pane (main, then opponent/inset)
     /// was last drawn with, published by its GPU pass for the stylus and
     /// the touch marker (see
-    /// [`DsPresent`](crate::platform::video::framebuffer::DsPresent)).
-    pub ds_published: [std::sync::Arc<std::sync::Mutex<Option<crate::platform::video::framebuffer::Published>>>; 2],
+    /// [`DsPresent`](crate::platform::video::framebuffer::DsPresent)); the
+    /// third is the bottom screen's own game window (the top screen's, or
+    /// the one game window, uses the main pane's).
+    pub ds_published: [std::sync::Arc<std::sync::Mutex<Option<crate::platform::video::framebuffer::Published>>>; 3],
     /// Rolling window of PvP telemetry snapshots (newest at the back),
     /// sampled once per frame from the [`Message::UpdateFramebuffer`] handler
     /// and drawn as sparklines in the persistent PvP status panel. Capped at

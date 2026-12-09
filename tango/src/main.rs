@@ -118,7 +118,7 @@ static INIT_PLAY_LINK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock
 /// `None` on any failure (image-crate decode error, dimension
 /// mismatch, etc.) — the OS just falls back to its default
 /// icon, no need to escalate.
-fn load_window_icon() -> Option<iced::window::Icon> {
+pub(crate) fn load_window_icon() -> Option<iced::window::Icon> {
     let img = image::load_from_memory(include_bytes!("icon.png")).ok()?.into_rgba8();
     let (w, h) = img.dimensions();
     iced::window::icon::from_rgba(img.into_raw(), w, h).ok()
@@ -347,20 +347,7 @@ fn run_app() -> iced::Result {
         _ => iced::window::Position::default(),
     };
 
-    let boot = || {
-        // winit sets its app delegate when the event loop is built,
-        // which is before iced boots the app.
-        #[cfg(target_os = "macos")]
-        platform::mac_quit::install();
-        App::new()
-    };
-    iced::application(boot, App::update, App::view)
-        .settings(settings)
-        .title(App::title)
-        .theme(App::theme)
-        .scale_factor(App::scale_factor)
-        .subscription(App::subscription)
-        .window(iced::window::Settings {
+    let main_window = iced::window::Settings {
             // min_size keeps the user from shrinking the window so
             // small the tab strip / sidebars start visually
             // collapsing on top of one another. Initial size +
@@ -380,7 +367,23 @@ fn run_app() -> iced::Result {
             // iced destroys the async runtime. App exits explicitly after it.
             exit_on_close_request: false,
             ..iced::window::Settings::default()
-        })
+    };
+    let boot = move || {
+        // winit sets its app delegate when the event loop is built,
+        // which is before iced boots the app.
+        #[cfg(target_os = "macos")]
+        platform::mac_quit::install();
+        App::new(main_window.clone())
+    };
+    // A daemon, not an application: the game can have windows of its
+    // own (see `app::game_window`). The main window is opened by
+    // `App::new`, and closing it quits.
+    iced::daemon(boot, App::update, App::view)
+        .settings(settings)
+        .title(App::title)
+        .theme(App::theme)
+        .scale_factor(App::scale_factor)
+        .subscription(App::subscription)
         .font(FONT_NOTO_SANS)
         .font(FONT_NOTO_SANS_JP)
         .font(FONT_NOTO_SANS_SC)

@@ -479,7 +479,7 @@ impl App {
                     Some(Box::new(crate::replay_inputs::Overlay {
                         seats,
                         ds,
-                        colors: crate::replay_inputs::Colors::of(&self.theme()),
+                        colors: crate::replay_inputs::Colors::of(&self.theme(self.main_window)),
                         touch_screen: layout.touch,
                         cache: Default::default(),
                     }))

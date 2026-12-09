@@ -125,6 +125,8 @@ pub enum Message {
     Quit,
     /// PvP's bounded close handshake finished; the runtime may now exit.
     Exit,
+    /// F11 or Alt+Enter in a game window of its own.
+    GameWindowFullscreen(iced::window::Id),
     /// Fired when a backgrounded `Catalog::rescan` task completes.
     /// `followup` tells the handler which post-scan work to do —
     /// most paths just want `Refresh` (re-validate `self.loaded`),

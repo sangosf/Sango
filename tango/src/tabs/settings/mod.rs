@@ -191,6 +191,7 @@ pub enum Message {
     ToggleNetgraphMovesScreen(bool),
     ToggleHideNetgraph(bool),
     ToggleShowFps(bool),
+    GameWindowChanged(crate::config::GameWindow),
     ToggleFullscreen(bool),
     /// New windowed size picked, as `(width, height)`.
     ResolutionChanged((f32, f32)),
@@ -271,6 +272,7 @@ pub enum ConfigChange {
     NetgraphMovesScreen(bool),
     HideNetgraph(bool),
     ShowFps(bool),
+    GameWindow(crate::config::GameWindow),
     Fullscreen(bool),
     Resolution(f32, f32),
     UiScale(f32),
@@ -373,6 +375,7 @@ impl State {
             Message::ToggleNetgraphMovesScreen(b) => Some(ConfigChange::NetgraphMovesScreen(b)),
             Message::ToggleHideNetgraph(b) => Some(ConfigChange::HideNetgraph(b)),
             Message::ToggleShowFps(b) => Some(ConfigChange::ShowFps(b)),
+            Message::GameWindowChanged(g) => Some(ConfigChange::GameWindow(g)),
             Message::ToggleFullscreen(b) => Some(ConfigChange::Fullscreen(b)),
             Message::ResolutionChanged((w, h)) => Some(ConfigChange::Resolution(w, h)),
             Message::UiScaleChanged(s) => Some(ConfigChange::UiScale(s)),

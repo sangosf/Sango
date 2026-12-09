@@ -18,6 +18,7 @@ pub mod singleplayer;
 pub mod training;
 pub(crate) use frame::live_opponent_view;
 use frame::{framebuffer_view, pip_overlay, stacked_framebuffers};
+pub use frame::{game_window_view, GameScreen};
 use hud::{
     corner_commands_overlay, exit_hold_overlay, hud_chip_plate, lit_plate_button, telemetry_plate_button,
     CONTROLS_SLIDE,
@@ -104,6 +105,9 @@ pub struct Ctx<'a> {
     /// (config). The bar's autoplay chip shows it, beside the skip.
     pub autoplay_queue: bool,
     pub effect: &'static Effect,
+    /// The game is drawn in windows of its own: the main window's game
+    /// pane says so instead.
+    pub game_elsewhere: bool,
 }
 
 /// The active session's screen, or nothing while none is running.

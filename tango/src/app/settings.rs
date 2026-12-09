@@ -117,6 +117,8 @@ impl App {
             C::FastVsync(b) => self.config.fast_vsync = b,
             C::NetgraphMovesScreen(b) => self.config.netgraph_moves_screen = b,
             C::ShowFps(b) => self.config.show_fps = b,
+            // The game's windows open or close after this message.
+            C::GameWindow(g) => self.config.game_window = g,
             C::HideNetgraph(b) => {
                 self.config.hide_netgraph = b;
                 if b {
@@ -131,7 +133,7 @@ impl App {
                 } else {
                     iced::window::Mode::Windowed
                 };
-                return iced::window::latest().and_then(move |id| iced::window::set_mode(id, mode));
+                return iced::window::set_mode(self.main_window, mode);
             }
             C::UiScale(s) => {
                 self.config.ui_scale = s;
@@ -148,14 +150,13 @@ impl App {
                 self.config.last_window_size = Some((w, h));
                 self.persist_config();
                 let size = iced::Size::new(w, h);
-                return iced::window::latest().and_then(move |id| {
-                    let resize = iced::window::resize(id, size);
-                    if was_fullscreen {
-                        iced::window::set_mode(id, iced::window::Mode::Windowed).chain(resize)
-                    } else {
-                        resize
-                    }
-                });
+                let id = self.main_window;
+                let resize = iced::window::resize(id, size);
+                return if was_fullscreen {
+                    iced::window::set_mode(id, iced::window::Mode::Windowed).chain(resize)
+                } else {
+                    resize
+                };
             }
             C::EnableUpdater(b) => {
                 self.config.enable_updater = b;

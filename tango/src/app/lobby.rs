@@ -127,8 +127,7 @@ impl App {
         // notices even if Tango isn't focused. No-op if the
         // window is already focused (per iced docs).
         let attention = if became_lobby {
-            iced::window::latest()
-                .and_then(|id| iced::window::request_user_attention(id, Some(iced::window::UserAttention::Critical)))
+            iced::window::request_user_attention(self.main_window, Some(iced::window::UserAttention::Critical))
         } else {
             iced::Task::none()
         };

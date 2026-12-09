@@ -120,7 +120,8 @@ impl App {
         if family_before != self.loadout.family() {
             self.play.animate_family_switch(now);
         }
-        task
+        // The game's own windows follow the session and the setting.
+        iced::Task::batch([task, self.sync_game_windows()])
     }
 
     pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {
@@ -132,6 +133,7 @@ impl App {
             Message::AnimTick => iced::Task::none(),
             Message::Quit => self.quit(),
             Message::Exit => iced::exit(),
+            Message::GameWindowFullscreen(id) => self.toggle_game_window_fullscreen(id),
             Message::DebugReroll => {
                 crate::ui::widgets::constellations::reroll();
                 iced::Task::none()

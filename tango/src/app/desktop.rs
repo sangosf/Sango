@@ -136,6 +136,12 @@ impl App {
     }
 
     pub(super) fn update_window(&mut self, id: iced::window::Id, ev: iced::window::Event) -> iced::Task<Message> {
+        if let Some(task) = self.game_window_event(id, &ev) {
+            return task;
+        }
+        if id != self.main_window {
+            return iced::Task::none();
+        }
         match ev {
             iced::window::Event::Opened { size, .. } => {
                 tango_ui::widgets::set_window_size(size);

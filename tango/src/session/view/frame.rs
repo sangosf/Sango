@@ -258,6 +258,135 @@ fn ds_stylus<'a>(
         .into()
 }
 
+/// Tells the session how its game is shown: which screens are worth
+/// composing (`mask`, over the session's own order: upper, touch), the
+/// display renderer, and whether the frame may come in a shared GPU image.
+fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video::framebuffer::Frame) {
+    // The layout is settled here, so this is where the session learns
+    // which screens are worth composing. Cheap enough to repeat every
+    // repaint (one atomic store), which is also what makes a setting
+    // flipped mid-session take effect straight away.
+    if let Some(active) = ctx.state.active.as_ref() {
+        if Presentation::of(ctx).ds.is_some() {
+            active.set_displayed_screens(mask);
+            // The display renderer, the same way: the session applies
+            // a change and ignores the rest. For a replay or a live
+            // match's viewer showing both consoles, its resolution no
+            // higher than the screens are drawn at (see `needed_scale`).
+            let mut renderer = ctx.ds_renderer;
+            if let Some(needed) = needed_scale(ctx.state, ctx.opponent_view) {
+                renderer.scale = renderer.scale.min(needed);
+            }
+            // Read back no bigger than shown: the 3D is still drawn at
+            // the resolution picked, as melonDS draws its big picture
+            // into a smaller window.
+            renderer.output_scale = shown_scale(ctx.state).unwrap_or(0);
+            active.set_display_renderer(renderer);
+            // An OpenGL display renderer's frames can come straight from
+            // the GPU, in images shared with the window.
+            if renderer.kind != tango_match::DisplayRendererKind::Native {
+                base_frame.share_screen = active.shareable_screen();
+            }
+        }
+    }
+}
+
+/// Which of a session's screens a game window of its own shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum GameScreen {
+    /// Both, laid out as the display settings say.
+    Both,
+    Top,
+    Bottom,
+}
+
+/// A game window of its own: the main console's screens and nothing
+/// else, over black, the stylus on its touch screen. The screens are laid
+/// out as in the main window, with the one screen alone for [`GameScreen::Top`]
+/// and [`GameScreen::Bottom`].
+pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Message> {
+    let state = ctx.state;
+    let presentation = Presentation::of(ctx);
+    let mut base_frame = state
+        .current_frame
+        .clone()
+        .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
+    base_frame.effect = ctx.effect;
+    // Every screen some game window shows is composed (the top and the
+    // bottom windows each show one).
+    tell_session(ctx, u8::MAX, &mut base_frame);
+    if base_frame.width > DS_COMPOSITE.0 {
+        base_frame.effect = &crate::platform::video::effects::PASSTHROUGH;
+    }
+    fn black<'a>(e: Element<'a, Message>) -> Element<'a, Message> {
+        iced::widget::container(e)
+            .width(Fill)
+            .height(Fill)
+            .style(|_| iced::widget::container::Style {
+                background: Some(iced::Color::BLACK.into()),
+                ..Default::default()
+            })
+            .into()
+    }
+    let Some(mut params) = presentation.ds else {
+        // A one-screen console: its frame, fitted.
+        let (native_w, native_h) = presentation.native;
+        let effect = ctx.effect;
+        let img = ((native_w * effect.scale) as f32, (native_h * effect.scale) as f32);
+        let fractional_scaling = ctx.fractional_scaling;
+        return black(
+            iced::widget::responsive(move |size| {
+                let (w, h) = fit(size, img, fractional_scaling);
+                let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::new(
+                    base_frame.clone(),
+                ))
+                .width(Length::Fixed(w))
+                .height(Length::Fixed(h));
+                place(
+                    fb.into(),
+                    (w, h),
+                    fractional_scaling,
+                    iced::alignment::Horizontal::Center,
+                    iced::alignment::Vertical::Center,
+                )
+            })
+            .into(),
+        );
+    };
+    params.sizing = match screen {
+        GameScreen::Both => params.sizing,
+        GameScreen::Top => ds_layout::Sizing::TopOnly,
+        GameScreen::Bottom => ds_layout::Sizing::BottomOnly,
+    };
+    let published = match screen {
+        GameScreen::Bottom => state.ds_published[2].clone(),
+        _ => state.ds_published[0].clone(),
+    };
+    let ds = DsPresent {
+        params,
+        smooth: ctx.ds_display.filter,
+        published: published.clone(),
+        game_view: false,
+    };
+    let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(base_frame, ds))
+        .width(Fill)
+        .height(Fill);
+    black(ds_stylus(fb.into(), published))
+}
+
+/// The main window's game pane while the game is in windows of its own.
+fn game_elsewhere_notice<'a>(lang: &LanguageIdentifier) -> Element<'a, Message> {
+    iced::widget::container(
+        iced::widget::text(t!(lang, "game-window-elsewhere"))
+            .size(crate::ui::style::TEXT_HEADING)
+            .style(|theme: &iced::Theme| iced::widget::text::Style {
+                color: Some(theme.extended_palette().background.weak.text),
+            }),
+    )
+    .center(Fill)
+    .into()
+}
+
 /// The live framebuffer, rendered through a custom wgpu shader widget
 /// (one persistent GPU texture, written in place each vblank) instead
 /// of a per-frame `image` handle. A DS frame fills the pane and the GPU
@@ -292,33 +421,10 @@ pub(super) fn framebuffer_view<'a>(
     // isn't producing new frames.
     base_frame.effect = effect;
 
-    // The layout is settled here, so this is where the session learns
-    // which screens are worth composing. Cheap enough to repeat every
-    // repaint (one atomic store), which is also what makes a setting
-    // flipped mid-session take effect straight away.
-    if let Some(active) = state.active.as_ref() {
-        if presentation.ds.is_some() {
-            active.set_displayed_screens(presentation.presented_mask());
-            // The display renderer, the same way: the session applies
-            // a change and ignores the rest. For a replay or a live
-            // match's viewer showing both consoles, its resolution no
-            // higher than the screens are drawn at (see `needed_scale`).
-            let mut renderer = ctx.ds_renderer;
-            if let Some(needed) = needed_scale(state, ctx.opponent_view) {
-                renderer.scale = renderer.scale.min(needed);
-            }
-            // Read back no bigger than shown: the 3D is still drawn at
-            // the resolution picked, as melonDS draws its big picture
-            // into a smaller window.
-            renderer.output_scale = shown_scale(state).unwrap_or(0);
-            active.set_display_renderer(renderer);
-            // An OpenGL display renderer's frames can come straight from
-            // the GPU, in images shared with the window.
-            if renderer.kind != tango_match::DisplayRendererKind::Native {
-                base_frame.share_screen = active.shareable_screen();
-            }
-        }
+    if ctx.game_elsewhere {
+        return game_elsewhere_notice(ctx.lang);
     }
+    tell_session(ctx, presentation.presented_mask(), &mut base_frame);
     // A display renderer's frame is already high resolution: the pixel
     // art filters are for native frames.
     if base_frame.width > DS_COMPOSITE.0 {

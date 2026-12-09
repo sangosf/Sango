@@ -17,7 +17,20 @@ use sweeten::widget::{column, row};
 use unic_langid::LanguageIdentifier;
 
 impl App {
-    pub fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self, id: iced::window::Id) -> Element<'_, Message> {
+        if id != self.main_window {
+            // A game window, or one closing: black meanwhile.
+            return self.game_window_content(id).unwrap_or_else(|| {
+                iced::widget::container(iced::widget::Space::new())
+                    .style(|_| iced::widget::container::Style {
+                        background: Some(iced::Color::BLACK.into()),
+                        ..Default::default()
+                    })
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+            });
+        }
         // Building the window's widgets; a slow build freezes it too.
         let watch = super::dispatch::SlowWatch::named("the window");
         let element = self.view_inner();
@@ -81,61 +94,7 @@ impl App {
             // arrived in. Going through subscriptions would
             // round-trip through an `mpsc::try_send` and cost ~1
             // winit iteration of input lag per event.
-            // The watched replay's export job (whole-replay or clip
-            // alike), digested for the transport bar's clip strip —
-            // the job itself stays owned by the replays tab.
-            let clip_job = self
-                .session
-                .replay_path
-                .as_ref()
-                .and_then(|p| self.replays.job(p))
-                .map(|j| session::view::ClipJob {
-                    completed: j.completed,
-                    total: j.total,
-                    result: j.result.as_ref().map(|r| r.as_ref().map(|_| ())),
-                    cancelling: j.canceller.is_cancelled() && j.result.is_none(),
-                });
-            let session_view = session::view::view(session::view::Ctx {
-                lang,
-                state: &self.session,
-                fractional_scaling: self.config.fractional_scaling,
-                netgraph_moves_screen: self.config.netgraph_moves_screen,
-                hide_netgraph: self.config.hide_netgraph,
-                net_sim_tester: self.config.net_sim_tester,
-                show_fps: self.config.show_fps,
-                show_replay_inputs: self.config.show_replay_inputs,
-                show_replay_pov: self.config.show_replay_pov,
-                replay_pov_place: self.config.replay_pov_place,
-                // A live match being watched has a view of its own.
-                opponent_view: if let Some(live) = self.session.live.as_ref() {
-                    session::view::live_opponent_view(
-                        &self.session,
-                        self.config.live_opponent_view,
-                        live.view_picked,
-                        self.config.ds_display,
-                    )
-                } else {
-                    self.config.opponent_view
-                },
-                ds_display: self.config.ds_display,
-                // A replay (a live match being watched too) is drawn
-                // with the player's own renderer setting, apart from the
-                // one matches use.
-                ds_renderer: if self.session.replay_path.is_some() || self.session.live.is_some() {
-                    self.config.replay_view_rendering.display_renderer()
-                } else {
-                    self.config.ds_rendering.display_renderer()
-                },
-                replay_rendering: self.config.replay_view_rendering,
-                replay_input_pads: self.config.replay_input_pads,
-                replay_input_players: self.config.replay_input_players,
-                pad_colors: crate::replay_inputs::Colors::of(&self.theme()),
-                clip_export_scale: self.replays.export_settings.scale,
-                clip_job,
-                queued: self.replays.queue.len(),
-                autoplay_queue: self.config.replay_autoplay_queue,
-                effect: crate::platform::video::effects::effect_for(&self.config.video_filter),
-            })
+            let session_view = session::view::view(self.session_ctx())
             .map(Message::Session);
             // In-session settings modal: floats centered over the
             // running session with a dimmed click-to-dismiss
@@ -277,40 +236,7 @@ impl App {
                 .session
                 .active_as::<session::replay::ReplaySession>()
                 .map(|replay| replay.speed());
-            return crate::platform::input_capture::InputCapture::new(composed, move |input| {
-                // Esc is reserved as the in-session escape/menu key —
-                // it never reaches the joyflag pipeline so the user
-                // can't accidentally hide it behind a mapping. Both
-                // edges are routed: press peels overlays and arms
-                // hold-to-quit, release disarms it.
-                let is_escape = |k: &iced::keyboard::key::Physical| {
-                    matches!(
-                        k,
-                        iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Escape)
-                    )
-                };
-                if let crate::platform::input_capture::Input::Keyboard(kb) = &input {
-                    match kb {
-                        iced::keyboard::Event::KeyPressed { physical_key, .. } if is_escape(physical_key) => {
-                            return Some(Message::Session(session::Message::EscPressed));
-                        }
-                        iced::keyboard::Event::KeyReleased { physical_key, .. } if is_escape(physical_key) => {
-                            return Some(Message::Session(session::Message::EscReleased));
-                        }
-                        _ => {}
-                    }
-                }
-                // Give the replay view its raw keyboard event before
-                // `to_event` strips modifiers and repeat state. It returns the
-                // same messages as its on-screen controls; opponent view
-                // therefore also follows the App's normal persistence path.
-                if let (Some(speed), crate::platform::input_capture::Input::Keyboard(kb)) = (replay_speed, &input) {
-                    if let Some(shortcut) = session::update::replay::keyboard_shortcut(kb, speed) {
-                        return Some(Message::Session(session::Message::Replay(shortcut)));
-                    }
-                }
-                input.to_event().map(|ev| Message::Session(session::Message::Input(ev)))
-            })
+            return crate::platform::input_capture::InputCapture::new(composed, session_input(replay_speed))
             .into();
         }
 
@@ -436,7 +362,69 @@ impl App {
         }
     }
 
-    pub fn theme(&self) -> Theme {
+    /// What a session's views need from the app.
+    pub(super) fn session_ctx(&self) -> session::view::Ctx<'_> {
+        let lang = &self.config.language;
+        // The watched replay's export job (whole-replay or clip
+        // alike), digested for the transport bar's clip strip —
+        // the job itself stays owned by the replays tab.
+        let clip_job = self
+            .session
+            .replay_path
+            .as_ref()
+            .and_then(|p| self.replays.job(p))
+            .map(|j| session::view::ClipJob {
+                completed: j.completed,
+                total: j.total,
+                result: j.result.as_ref().map(|r| r.as_ref().map(|_| ())),
+                cancelling: j.canceller.is_cancelled() && j.result.is_none(),
+            });
+        session::view::Ctx {
+            lang,
+            state: &self.session,
+            fractional_scaling: self.config.fractional_scaling,
+            netgraph_moves_screen: self.config.netgraph_moves_screen,
+            hide_netgraph: self.config.hide_netgraph,
+            net_sim_tester: self.config.net_sim_tester,
+            show_fps: self.config.show_fps,
+            show_replay_inputs: self.config.show_replay_inputs,
+            show_replay_pov: self.config.show_replay_pov,
+            replay_pov_place: self.config.replay_pov_place,
+            // A live match being watched has a view of its own.
+            opponent_view: if let Some(live) = self.session.live.as_ref() {
+                session::view::live_opponent_view(
+                    &self.session,
+                    self.config.live_opponent_view,
+                    live.view_picked,
+                    self.config.ds_display,
+                )
+            } else {
+                self.config.opponent_view
+            },
+            ds_display: self.config.ds_display,
+            // A replay (a live match being watched too) is drawn
+            // with the player's own renderer setting, apart from the
+            // one matches use.
+            ds_renderer: if self.session.replay_path.is_some() || self.session.live.is_some() {
+                self.config.replay_view_rendering.display_renderer()
+            } else {
+                self.config.ds_rendering.display_renderer()
+            },
+            replay_rendering: self.config.replay_view_rendering,
+            replay_input_pads: self.config.replay_input_pads,
+            replay_input_players: self.config.replay_input_players,
+            pad_colors: crate::replay_inputs::Colors::of(&self.theme(self.main_window)),
+            clip_export_scale: self.replays.export_settings.scale,
+            clip_job,
+            queued: self.replays.queue.len(),
+            autoplay_queue: self.config.replay_autoplay_queue,
+            effect: crate::platform::video::effects::effect_for(&self.config.video_filter),
+            // Drawn in windows of its own instead (see `game_window`).
+            game_elsewhere: self.game_elsewhere(),
+        }
+    }
+
+    pub fn theme(&self, _id: iced::window::Id) -> Theme {
         // Single source of truth — anything else that needs the
         // active palette (markdown link colors etc.) calls this
         // free fn too so we never drift.
@@ -446,8 +434,13 @@ impl App {
     /// Global UI scale multiplier — fed to `iced::application().scale_factor`.
     /// Sourced from the user's pick in graphics settings; multiplies on
     /// top of the OS DPI scale.
-    pub fn scale_factor(&self) -> f32 {
-        self.config.ui_scale
+    pub fn scale_factor(&self, id: iced::window::Id) -> f32 {
+        // A game window draws the game only: the UI scale is no use there.
+        if id == self.main_window {
+            self.config.ui_scale
+        } else {
+            1.0
+        }
     }
 }
 
@@ -651,4 +644,45 @@ fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool, si
         page = page.push(grid);
     }
     scrollable(page).height(Fill).into()
+}
+
+/// A session's keyboard and gamepad input, as the window showing it
+/// passes it on (the main window, and any window the game has of its own).
+pub(super) fn session_input(
+    replay_speed: Option<f32>,
+) -> impl Fn(crate::platform::input_capture::Input<'_>) -> Option<Message> + 'static {
+    move |input| {
+        // Esc is reserved as the in-session escape/menu key —
+        // it never reaches the joyflag pipeline so the user
+        // can't accidentally hide it behind a mapping. Both
+        // edges are routed: press peels overlays and arms
+        // hold-to-quit, release disarms it.
+        let is_escape = |k: &iced::keyboard::key::Physical| {
+            matches!(
+                k,
+                iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Escape)
+            )
+        };
+        if let crate::platform::input_capture::Input::Keyboard(kb) = &input {
+            match kb {
+                iced::keyboard::Event::KeyPressed { physical_key, .. } if is_escape(physical_key) => {
+                    return Some(Message::Session(session::Message::EscPressed));
+                }
+                iced::keyboard::Event::KeyReleased { physical_key, .. } if is_escape(physical_key) => {
+                    return Some(Message::Session(session::Message::EscReleased));
+                }
+                _ => {}
+            }
+        }
+        // Give the replay view its raw keyboard event before
+        // `to_event` strips modifiers and repeat state. It returns the
+        // same messages as its on-screen controls; opponent view
+        // therefore also follows the App's normal persistence path.
+        if let (Some(speed), crate::platform::input_capture::Input::Keyboard(kb)) = (replay_speed, &input) {
+            if let Some(shortcut) = session::update::replay::keyboard_shortcut(kb, speed) {
+                return Some(Message::Session(session::Message::Replay(shortcut)));
+            }
+        }
+        input.to_event().map(|ev| Message::Session(session::Message::Input(ev)))
+    }
 }
