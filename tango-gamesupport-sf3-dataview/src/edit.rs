@@ -650,7 +650,8 @@ pub fn brother_can_hold(save: &Save, assets: &dyn Assets, brother: usize, card: 
 }
 
 /// How many Gigas of the other version than the Brother plays their
-/// folder holds.
+/// folder holds, none while a package lets folders take either version's
+/// Gigas ([`rom::Assets::card_is_legal_for`]).
 pub fn brother_opposing_gigas(save: &Save, assets: &dyn Assets, brother: usize) -> usize {
     let Some(cart) = assets.underlying_any().downcast_ref::<rom::Assets>() else {
         return 0;
@@ -660,6 +661,7 @@ pub fn brother_opposing_gigas(save: &Save, assets: &dyn Assets, brother: usize) 
         .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
         .filter(|&card| card_class(assets, card) == Some(ChipClass::Giga))
         .filter(|&card| cart.card_version(card as usize).is_some_and(|v| v != 0xff && v != version))
+        .filter(|&card| !cart.card_is_legal_for(card as usize, version))
         .count()
 }
 
