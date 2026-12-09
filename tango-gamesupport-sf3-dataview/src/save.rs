@@ -492,10 +492,11 @@ pub const NUM_LISTED_CARDS: usize = 0x18f;
 /// The most of one card the game keeps.
 pub const MAX_CARD_COUNT: usize = 99;
 
-/// Each entry's check byte is its count XORed with this key (the game's
-/// `gCardListCheckKeys`, the same 0x18f bytes in all four builds: RJ US
-/// `0x020d9284`, BA JP `0x020d22c4`).
-const CARD_LIST_KEYS: [u8; NUM_LISTED_CARDS] = *include_bytes!("card_list_keys.bin");
+/// Each entry's check byte is its count XORed with its card's key
+/// ([`rom::CheckKeys`], read from a cart).
+fn card_key(card: usize) -> Option<u8> {
+    rom::check_keys().map(|k| k.cards[card])
+}
 
 /// The folders: four entries (u16 0x3000 + folder number, u16
 /// uneditable flag), then the four folders, 0x52 bytes each: a 9-char
@@ -566,12 +567,24 @@ const ABILITY_LIST_ENTRIES: usize = 0x772;
 const ABILITY_LIST_CLEAN: usize = 0x770;
 const ABILITY_LIST_CLEAN_VALUE: u16 = 0x65;
 pub const FIRST_ABILITY: u16 = 0x3800;
-const NUM_LISTED_ABILITIES: usize = 0x15e;
+pub const NUM_LISTED_ABILITIES: usize = 0x15e;
 /// The most of one ability the game keeps.
 pub const MAX_ABILITY_COUNT: u8 = 9;
-/// Each entry's check byte is its count XORed with this key
-/// (`gAbilityListCheckKeys`, RJ US `0x020d9414`, BA JP `0x020d2454`).
-const ABILITY_LIST_KEYS: [u8; NUM_LISTED_ABILITIES] = *include_bytes!("ability_list_keys.bin");
+/// Each entry's check byte is its count XORed with its ability's key
+/// ([`rom::CheckKeys`], read from a cart).
+fn ability_key(index: usize) -> Option<u8> {
+    rom::check_keys().map(|k| k.abilities[index])
+}
+
+/// The check byte for `count` in an entry now holding `old` (count and
+/// check): signed with `key` when the keys are known, else changed by
+/// the count's change, so the entry stays as valid as it was.
+fn check_byte(key: Option<u8>, old: (u8, u8), count: u8) -> u8 {
+    match key {
+        Some(key) => key ^ count,
+        None => old.1 ^ old.0 ^ count,
+    }
+}
 /// The seven profiles, 0x640 bytes each: 0 Mega Man's own, 1-6 the
 /// Brother slots' (a copy of the other player's own profile).
 const PROFILES: usize = 0xc98;
@@ -1874,8 +1887,9 @@ impl Save {
             return;
         };
         let count = count.min(MAX_ABILITY_COUNT);
+        let old = (self.data[at], self.data[at + 1]);
         self.data[at] = count;
-        self.data[at + 1] = ABILITY_LIST_KEYS[(id - FIRST_ABILITY) as usize] ^ count;
+        self.data[at + 1] = check_byte(ability_key((id - FIRST_ABILITY) as usize), old, count);
         self.edited = true;
     }
 
@@ -2033,12 +2047,18 @@ impl Save {
         for (ba, rj) in VERSION_GIGAS {
             let (ba, rj) = (ba as usize, rj as usize);
             let (a, b) = (CARD_LIST_ENTRIES + ba * 4, CARD_LIST_ENTRIES + rj * 4);
+            // Without a cart's keys, each card's own entry gives its key
+            // (check XOR count), as right as the entry was.
+            let keys = [ba, rj].map(|card| {
+                let entry = CARD_LIST_ENTRIES + card * 4;
+                card_key(card).unwrap_or(self.data[entry + 1] ^ self.data[entry])
+            });
             for i in 0..4 {
                 self.data.swap(a + i, b + i);
             }
-            for card in [ba, rj] {
+            for (card, key) in [ba, rj].into_iter().zip(keys) {
                 let entry = CARD_LIST_ENTRIES + card * 4;
-                self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+                self.data[entry + 1] = key ^ self.data[entry];
             }
             let swap = |id: u16| match id as usize {
                 id if id == ba => rj as u16,
@@ -2901,10 +2921,13 @@ impl Save {
     }
 
     /// Whether an entry's check byte matches its count. The game clears
-    /// the list's clean flag when it finds one that doesn't.
+    /// the list's clean flag when it finds one that doesn't. True while
+    /// no cart has given the keys: there's no telling.
     pub fn card_count_valid(&self, card: usize) -> bool {
         card >= NUM_LISTED_CARDS
-            || self.data[CARD_LIST_ENTRIES + card * 4 + 1] == CARD_LIST_KEYS[card] ^ self.data[CARD_LIST_ENTRIES + card * 4]
+            || card_key(card).is_none_or(|key| {
+                self.data[CARD_LIST_ENTRIES + card * 4 + 1] == key ^ self.data[CARD_LIST_ENTRIES + card * 4]
+            })
     }
 
     /// Whether the game still counts the card list as untampered.
@@ -2921,13 +2944,14 @@ impl Save {
         }
         let count = count.min(MAX_CARD_COUNT) as u8;
         let entry = CARD_LIST_ENTRIES + card * 4;
+        let old = (self.data[entry], self.data[entry + 1]);
         if count > 0 && self.data[entry] == 0 && u16_at(&self.data, entry + 2) == 0 {
             let order = u16_at(&self.data, CARD_LIST);
             put_u16(&mut self.data, entry + 2, order);
             put_u16(&mut self.data, CARD_LIST, order.wrapping_sub(1));
         }
         self.data[entry] = count;
-        self.data[entry + 1] = CARD_LIST_KEYS[card] ^ count;
+        self.data[entry + 1] = check_byte(card_key(card), old, count);
         if count > 0 {
             self.give_owner_key(card);
         }
@@ -3000,7 +3024,7 @@ impl Save {
                 u16_at(&self.data, ABILITY_LIST_CLEAN) == ABILITY_LIST_CLEAN_VALUE
                     && (0..NUM_LISTED_ABILITIES).all(|i| {
                         let at = ABILITY_LIST_ENTRIES + 2 * i;
-                        self.data[at + 1] == ABILITY_LIST_KEYS[i] ^ self.data[at]
+                        ability_key(i).is_none_or(|key| self.data[at + 1] == key ^ self.data[at])
                     })
             }
             SaveCheck::SubCardList => {
@@ -3074,9 +3098,12 @@ impl Save {
             }
             SaveCheck::CardList => self.set_card_list_fixed(clean),
             SaveCheck::AbilityList if clean => {
+                // Without a cart's keys the entries stay as they are.
                 for i in 0..NUM_LISTED_ABILITIES {
                     let at = ABILITY_LIST_ENTRIES + 2 * i;
-                    self.data[at + 1] = ABILITY_LIST_KEYS[i] ^ self.data[at];
+                    if let Some(key) = ability_key(i) {
+                        self.data[at + 1] = key ^ self.data[at];
+                    }
                 }
                 put_u16(&mut self.data, ABILITY_LIST_CLEAN, ABILITY_LIST_CLEAN_VALUE);
             }
@@ -3142,9 +3169,12 @@ impl Save {
                 })
                 .collect();
             self.card_list_before_fix = Some(entries);
+            // Without a cart's keys the entries stay as they are.
             for card in 0..NUM_LISTED_CARDS {
                 let entry = CARD_LIST_ENTRIES + card * 4;
-                self.data[entry + 1] = CARD_LIST_KEYS[card] ^ self.data[entry];
+                if let Some(key) = card_key(card) {
+                    self.data[entry + 1] = key ^ self.data[entry];
+                }
             }
             put_u16(&mut self.data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
         } else {
@@ -3570,6 +3600,10 @@ impl<S: std::ops::DerefMut<Target = Save>> save::ChipsViewMut for ChipsView<S> {
 
 #[cfg(test)]
 mod tests {
+    fn test_keys() -> &'static rom::CheckKeys {
+        rom::test_check_keys()
+    }
+
     use super::*;
     use tango_gamesupport_common_dataview::save::Save as _;
 
@@ -3871,6 +3905,7 @@ mod tests {
     #[test]
     #[ignore = "needs SF3_SAVE_DIR"]
     fn real_dumps() {
+        rom::set_test_keys(rom::test_cart_keys());
         let dir = std::env::var("SF3_SAVE_DIR").unwrap();
         let mut paths: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
         paths.sort();
@@ -3930,7 +3965,7 @@ mod tests {
         // A cheat's work: counts of 99 with the check bytes left at the key.
         for card in 0..NUM_LISTED_CARDS {
             data[CARD_LIST_ENTRIES + card * 4] = 99;
-            data[CARD_LIST_ENTRIES + card * 4 + 1] = CARD_LIST_KEYS[card];
+            data[CARD_LIST_ENTRIES + card * 4 + 1] = test_keys().cards[card];
         }
         let mut save = Save::new(&flash_with(&data)).unwrap();
         let before = save.data().to_vec();
@@ -3944,7 +3979,7 @@ mod tests {
         assert!(save.card_list_tampered());
         let mut expected = before.clone();
         expected[CARD_LIST_ENTRIES + 5 * 4] = 3;
-        expected[CARD_LIST_ENTRIES + 5 * 4 + 1] = CARD_LIST_KEYS[5] ^ 3;
+        expected[CARD_LIST_ENTRIES + 5 * 4 + 1] = test_keys().cards[5] ^ 3;
         assert_eq!(save.data(), &expected[..], "all but the edited entry as before");
     }
 
@@ -3968,7 +4003,7 @@ mod tests {
         }
         assert_eq!(u32_at(save.data(), SUB_CARD_LIST_TOTAL), 5, "raised to the counts' sum");
         assert_eq!(u16_at(save.data(), ABILITY_LIST_CLEAN), 0x65);
-        assert_eq!(save.data()[ABILITY_LIST_ENTRIES + 1], ABILITY_LIST_KEYS[0] ^ 2);
+        assert_eq!(save.data()[ABILITY_LIST_ENTRIES + 1], test_keys().abilities[0] ^ 2);
         save.set_zenny(777);
         assert!(save.check_clean(Zenny), "an edit keeps Zenny's check right");
     }
@@ -3990,7 +4025,7 @@ mod tests {
     fn a_clean_card_list_can_be_marked_as_cheated() {
         let mut data = vec![0u8; DATA_SIZE];
         for card in 0..NUM_LISTED_CARDS {
-            data[CARD_LIST_ENTRIES + card * 4 + 1] = CARD_LIST_KEYS[card];
+            data[CARD_LIST_ENTRIES + card * 4 + 1] = test_keys().cards[card];
         }
         put_u16(&mut data, CARD_LIST_CLEAN, CARD_LIST_CLEAN_VALUE);
         let mut save = Save::new(&flash_with(&data)).unwrap();
@@ -4524,7 +4559,7 @@ mod tests {
         put_u16(&mut data, LINK_POWER, 1900);
         // Owned once already, with a valid check byte.
         data[ABILITY_LIST_ENTRIES + 2 * 0x67] = 1;
-        data[ABILITY_LIST_ENTRIES + 2 * 0x67 + 1] = ABILITY_LIST_KEYS[0x67] ^ 1;
+        data[ABILITY_LIST_ENTRIES + 2 * 0x67 + 1] = test_keys().abilities[0x67] ^ 1;
         let mut save = Save::new(&flash_with(&data)).unwrap();
         assert_eq!(save.link_power(), 1900);
 
@@ -4536,7 +4571,7 @@ mod tests {
         assert_eq!(back.ability_count(0x3867), 2, "as many as are equipped");
         for (id, count) in [(0x38c6u16, 1u8), (0x3867, 2)] {
             let i = (id - FIRST_ABILITY) as usize;
-            assert_eq!(back.data()[ABILITY_LIST_ENTRIES + 2 * i + 1], ABILITY_LIST_KEYS[i] ^ count);
+            assert_eq!(back.data()[ABILITY_LIST_ENTRIES + 2 * i + 1], test_keys().abilities[i] ^ count);
         }
 
         // Unequipping leaves them owned.
@@ -4814,6 +4849,9 @@ mod tests {
     #[test]
     #[ignore = "needs SF3_SAVE_DIR"]
     fn converted_version() {
+        // The game's keys with `SF3_ROM`, else none: then each Giga's key
+        // comes from its own entry, and only a valid entry stays valid.
+        rom::set_test_keys(rom::test_cart_keys());
         let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
         let dump = std::fs::read(dir.join("rj_us_libra.sav")).unwrap();
         let before = Save::new(&dump).unwrap();
@@ -4851,6 +4889,40 @@ mod tests {
             let as_rj = convert_version(&ophiuca, Version::RedJoker).unwrap();
             assert_eq!(Save::new(&as_rj).unwrap().version(), Version::RedJoker);
             std::fs::write(std::path::PathBuf::from(out).join("ophiuca_as_rj.sav"), &as_rj).unwrap();
+        }
+    }
+
+    /// With no cart read, a count change keeps each entry as valid as it
+    /// was, and a version change keeps the swapped Gigas valid.
+    #[test]
+    fn without_keys_entries_stay_as_valid_as_they_were() {
+        let keys = rom::test_check_keys();
+        let mut data = vec![0u8; DATA_SIZE];
+        for card in 0..NUM_LISTED_CARDS {
+            data[CARD_LIST_ENTRIES + card * 4 + 1] = keys.cards[card];
+        }
+        for i in 0..NUM_LISTED_ABILITIES {
+            data[ABILITY_LIST_ENTRIES + 2 * i + 1] = keys.abilities[i];
+        }
+        // One bad entry, which must stay bad.
+        data[CARD_LIST_ENTRIES + 7 * 4 + 1] ^= 0x40;
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        rom::set_test_keys(None);
+        save.set_card_count(5, 12);
+        save.set_card_count(7, 3);
+        save.set_ability_count(FIRST_ABILITY + 2, 4);
+        save.convert_version(match save.version() {
+            Version::RedJoker => Version::BlackAce,
+            Version::BlackAce => Version::RedJoker,
+        });
+        rom::set_test_keys(Some(keys));
+        assert_eq!(save.card_count(5), 12);
+        assert!(save.card_count_valid(5));
+        assert!(!save.card_count_valid(7), "a bad entry stays bad");
+        let at = ABILITY_LIST_ENTRIES + 2 * 2;
+        assert_eq!(save.data()[at + 1], keys.abilities[2] ^ 4);
+        for (b, r) in VERSION_GIGAS {
+            assert!(save.card_count_valid(b as usize) && save.card_count_valid(r as usize));
         }
     }
 }

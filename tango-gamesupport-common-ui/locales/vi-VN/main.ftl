@@ -194,6 +194,7 @@ sf3-link-power-battles-field-hint = +0x3D19: tăng 1 sau mỗi trận đấu kh�
 save-tab-miscellaneous = Khác
 sf3-check-clean = Hợp lệ
 sf3-check-cheated = Đã gian lận
+sf3-check-needs-rom = Cần ROM SF3
 sf3-check-zenny = Kiểm tra Zenny
 sf3-check-zenny-description = Đặt giá trị kiểm tra tại +0x6D8 là 'Làm sạch' (Zenny XOR 0x02312890) hoặc 'Đã gian lận' (bất kỳ giá trị nào khác)
 sf3-check-card-list = Trạng thái danh sách thẻ chiến đấu

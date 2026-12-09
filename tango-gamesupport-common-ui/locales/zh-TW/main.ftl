@@ -194,6 +194,7 @@ sf3-link-power-battles-field-hint = +0x3D19：每對一個兄弟進行無線或�
 save-tab-miscellaneous = 其他
 sf3-check-clean = 正常
 sf3-check-cheated = 作弊
+sf3-check-needs-rom = 需要 SF3 的 ROM
 sf3-check-zenny = Zenny 檢查
 sf3-check-zenny-description = 將檢查值設為 +0x6D8，為「清理」（Zenny XOR 0x02312890）或「作弊」（任何其他值）
 sf3-check-card-list = 戰鬥卡清單狀態

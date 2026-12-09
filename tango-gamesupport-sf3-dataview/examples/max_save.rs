@@ -32,6 +32,8 @@ fn main() {
     };
     let dump = std::fs::read(input).unwrap();
     let mut save = Save::open(&dump, 0).unwrap();
+    // The card and ability counts are signed with the cart's keys.
+    assert!(rom::load_check_keys(&std::fs::read(nds).unwrap()), "{nds}: not a supported SF3 cart");
 
     // Every form's wins (No Noise too) at the game's cap, so every Noise
     // Form reward's win has passed; the total stops at the cap as well.

@@ -205,6 +205,7 @@ sf3-link-power-battles-field-hint = +0x3D19: +1 за каждую беспров
 save-tab-miscellaneous = Разное
 sf3-check-clean = Без нарушений
 sf3-check-cheated = С нарушениями
+sf3-check-needs-rom = Нужен ROM SF3
 sf3-check-zenny = Проверка Зенни
 sf3-check-zenny-description = Устанавливает значение проверки в +0x6D8 как «Очистить» (Зенни XOR 0x02312890) или «Победа» (любое другое значение)
 sf3-check-card-list = Статус списка карт боя

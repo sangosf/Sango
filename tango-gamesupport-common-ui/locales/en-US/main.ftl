@@ -197,6 +197,7 @@ sf3-link-power-battles-field-hint = +0x3D19: +1 for each wireless or online batt
 save-tab-miscellaneous = Miscellaneous
 sf3-check-clean = Clean
 sf3-check-cheated = Cheated
+sf3-check-needs-rom = Needs an SF3 ROM
 sf3-check-zenny = Zenny check
 sf3-check-zenny-description = sets the check value at +0x6D8 as either "Clean" (Zenny XOR 0x02312890) or "Cheated" (any other value)
 sf3-check-card-list = Battle Card list status

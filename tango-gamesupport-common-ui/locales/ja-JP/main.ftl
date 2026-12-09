@@ -194,6 +194,7 @@ sf3-link-power-battles-field-hint = +0x3D19: 各ワイヤレスまたはオン�
 save-tab-miscellaneous = その他
 sf3-check-clean = 正常
 sf3-check-cheated = 不正
+sf3-check-needs-rom = SF3のROMが必要
 sf3-check-zenny = ゼニー確認
 sf3-check-zenny-description = +0x6D8に確認値を設定し、「クリーン」（ゼニー XOR 0x02312890）または「不正」（他の値）のいずれかに設定
 sf3-check-card-list = バトルカードリストステータス

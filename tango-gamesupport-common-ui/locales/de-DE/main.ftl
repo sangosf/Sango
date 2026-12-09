@@ -197,6 +197,7 @@ sf3-link-power-battles-field-hint = +0x3D19: +1 für jeden drahtlosen oder onlin
 save-tab-miscellaneous = Sonstiges
 sf3-check-clean = Unauffällig
 sf3-check-cheated = Manipuliert
+sf3-check-needs-rom = Benötigt ein SF3-ROM
 sf3-check-zenny = Zenny-Prüfung
 sf3-check-zenny-description = Setzt den Prüfungs-Wert an +0x6D8 entweder auf „Rein“ (Zenny XOR 0x02312890) oder „Betrügerisch“ (jeder andere Wert)
 sf3-check-card-list = Kampfkarten-Listenstatus

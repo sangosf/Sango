@@ -197,6 +197,7 @@ sf3-link-power-battles-field-hint = +0x3D19: +1 per draadloos of online battle t
 save-tab-miscellaneous = Overig
 sf3-check-clean = Geldig
 sf3-check-cheated = Gewijzigd
+sf3-check-needs-rom = Vereist een SF3-ROM
 sf3-check-zenny = Zenny-check
 sf3-check-zenny-description = Stelt de check-waarde op +0x6D8 als 'Ververs' (Zenny XOR 0x02312890) of 'Gemanipuleerd' (elke andere waarde)
 sf3-check-card-list = Status van Battle Card lijst

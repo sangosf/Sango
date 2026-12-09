@@ -261,6 +261,8 @@ pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> Library {
         {
             sf3_icons.offer(&buf);
             sf3_cards.offer(&buf);
+            // The save editor signs card and ability counts with these.
+            tango_gamesupport_sf3::dataview::rom::load_check_keys(&buf);
         }
         log::info!("rom scan: {path}: {:?}, verified retail dump", game.family_and_variant());
         library.sources[index] = Some(entry.path.clone());

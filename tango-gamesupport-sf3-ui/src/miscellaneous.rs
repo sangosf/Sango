@@ -115,6 +115,13 @@ fn check<'a>(
     name: String,
     description: String,
 ) -> Element<'a, Action> {
+    // The card and ability lists are signed with keys read from an SF3
+    // ROM: with none read, there's no telling whether they are clean.
+    let keyed = matches!(check, SaveCheck::CardList | SaveCheck::AbilityList);
+    if keyed && tango_gamesupport_sf3_dataview::rom::check_keys().is_none() {
+        let needs = t!(lang, "sf3-check-needs-rom");
+        return setting(name, description, [needs.clone(), needs], 0, None::<fn(usize) -> Action>);
+    }
     setting(
         name,
         description,

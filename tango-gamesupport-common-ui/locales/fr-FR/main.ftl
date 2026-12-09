@@ -197,6 +197,7 @@ sf3-link-power-battles-field-hint = +0x3D19 : +1 pour chaque combat sans fil ou 
 save-tab-miscellaneous = Divers
 sf3-check-clean = Valide
 sf3-check-cheated = Altéré
+sf3-check-needs-rom = Nécessite une ROM de SF3
 sf3-check-zenny = Vérification Zenny
 sf3-check-zenny-description = Fixe la valeur de vérification à +0x6D8 soit "Nettoyé" (Zenny XOR 0x02312890) ou "Tricheur" (n'importe quelle autre valeur)
 sf3-check-card-list = Statut de la liste des cartes de combat
