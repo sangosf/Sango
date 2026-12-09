@@ -55,6 +55,7 @@
 
 use std::io::{BufRead, Write as _};
 use std::sync::Arc;
+use tango_match::Side as _;
 
 #[path = "common/addrs.rs"]
 mod addrs;
@@ -106,6 +107,57 @@ fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> 
                 }
             }),
         ));
+    }
+    // REPLAY_MUSICRE: the music API's calls (slot, song) and the music
+    // prepares (player, the engine slot's song / kind / player, and the
+    // sound manager's slot-1 song at mgr+0x180e).
+    if std::env::var_os("REPLAY_MUSICRE").is_some() {
+        for (name, api, mgr) in [
+            ("rj jp", 0x0201_ada4u32, 0x0210_08dcu32),
+            ("ba jp", 0x0201_ada4, 0x0210_08bc),
+            ("rj us", 0x0201_ade0, 0x0210_691c),
+            ("ba us", 0x0201_ade0, 0x0210_68fc),
+        ] {
+            t.push((
+                api,
+                Box::new(move |n: &mut tango_backend_melonds::Nds| {
+                    if addrs::of(n).name == name {
+                        let v = (n.reg(1) & 0xff) << 16 | (n.reg(2) & 0xffff);
+                        let r0 = n.reg(0);
+                        music_event(n, "api", v);
+                        if r0 != mgr {
+                            music_event(n, "api-mgr-differs", r0)
+                        }
+                    }
+                }),
+            ));
+            t.push((
+                0x0200_1ad0,
+                Box::new(move |n: &mut tango_backend_melonds::Nds| {
+                    if addrs::of(n).name == name && n.reg(14) == 0x0200_5329 {
+                        let slot = n.reg(4);
+                        let v = (n.reg(0) & 0xf) << 28
+                            | (n.read8(slot + 0x30) as u32 & 0xf) << 24
+                            | (n.read32(slot + 4) & 0xf) << 20
+                            | (n.read16(slot) as u32 & 0xfff) << 8
+                            | (n.read16(mgr + 0x180e) as u32 & 0xff);
+                        music_event(n, "prep", v);
+                        // The engine's slots for this player (kind, +0, +2).
+                        let eng = match name { "rj jp" => 0x020e_2f74u32, "ba jp" => 0x020e_2f54, "rj us" => 0x020e_8f34, _ => 0x020e_8f14 };
+                        let work = n.read32(eng + 8);
+                        let player = n.reg(0) & 0xf;
+                        for i in 0..16u32 {
+                            let sl = work + 0x14f4 + i * 0x4c;
+                            if n.read8(sl + 0x30) as u32 == player {
+                                let w = (i << 28) | (n.read32(sl + 4) & 0xf) << 24 | (n.read16(sl) as u32 & 0xfff) << 12 | (n.read16(sl + 2) as u32 & 0xfff);
+                                music_event(n, "slot", w);
+                            }
+                        }
+                        music_event(n, "r4-is-slot", ((slot.wrapping_sub(work + 0x14f4)) / 0x4c) | ((slot.wrapping_sub(work + 0x14f4)) % 0x4c) << 16);
+                    }
+                }),
+            ));
+        }
     }
     // `--hp`: each battle step, both battle sides' (lane, HP), recorded
     // when it changes, so the two consoles' views of the fight compare.
@@ -532,7 +584,7 @@ fn play(args: &[String]) {
     let no_render = args.iter().any(|a| a == "--no-render");
     let observe = args.iter().any(|a| a == "--observe");
     let music = args.iter().any(|a| a == "--music");
-    if music || std::env::var_os("REPLAY_HP").is_some() {
+    if music || std::env::var_os("REPLAY_HP").is_some() || std::env::var_os("REPLAY_MUSICRE").is_some() {
         tango_gamesupport_sf3::pvp::priming::set_observer(Some(music_traps));
     }
     let (replay_path, rom_dir, out_path) = (&args[0], &args[1], &args[2]);
@@ -601,6 +653,14 @@ fn play(args: &[String]) {
     };
 
     let total = pb.total().min(to);
+    // REPLAY_AUDIO=<csv>: per 60 ticks, each console's audio mean square
+    // (with REPLAY_NO_BATTLE_MUSIC=1, "No battle music" on).
+    if std::env::var_os("REPLAY_NO_BATTLE_MUSIC").is_some() {
+        tango_gamesupport_sf3::spectator::set_no_battle_music(true);
+    }
+    let mut audio_energy = std::env::var_os("REPLAY_AUDIO")
+        .map(|p| (std::io::BufWriter::new(std::fs::File::create(p).unwrap()), [0.0f64; 2], [0u64; 2]));
+    let mut audio_buf = vec![0i16; 4096];
     let start = std::time::Instant::now();
     let mut hash_time = std::time::Duration::ZERO;
     let mut first: std::collections::HashMap<u32, String> = Default::default();
@@ -653,7 +713,37 @@ fn play(args: &[String]) {
             first.retain(|&t, _| t + depth + 1 >= tick);
         }
         MUSIC_TICK.store(tick + 1, std::sync::atomic::Ordering::Relaxed);
-        if tick >= total || !pb.step_muted() {
+        if tick >= total {
+            break;
+        }
+        if let Some(energy) = audio_energy.as_mut() {
+            // REPLAY_AUDIO: what each console hands the host to play,
+            // as its mean square per 60 ticks.
+            if !pb.step() {
+                break;
+            }
+            for seat in 0..2 {
+                let mut side = pb.side(seat);
+                loop {
+                    let total = side.drain_audio(&mut audio_buf);
+                    let got = total.min(audio_buf.len() / 2);
+                    for v in &audio_buf[..got * 2] {
+                        energy.1[seat] += (*v as f64) * (*v as f64);
+                    }
+                    energy.2[seat] += got as u64;
+                    if total <= audio_buf.len() / 2 {
+                        break;
+                    }
+                }
+            }
+            if (tick + 1) % 60 == 0 {
+                use std::io::Write as _;
+                let ms = |i: usize| energy.1[i] / (energy.2[i].max(1) as f64 * 2.0);
+                writeln!(energy.0, "{},{:.0},{:.0}", tick + 1, ms(0), ms(1)).unwrap();
+                energy.1 = [0.0; 2];
+                energy.2 = [0; 2];
+            }
+        } else if !pb.step_muted() {
             break;
         }
     }
@@ -662,7 +752,7 @@ fn play(args: &[String]) {
         // Pair each console's events in order: round starts and music
         // starts, aid 0 against aid 1.
         let ev = MUSIC_EVENTS.lock().unwrap();
-        for what in ["round", "outcome", "music"] {
+        for what in ["round", "outcome", "music", "api", "api-mgr-differs", "prep", "slot", "r4-is-slot"] {
             let of = |aid: u8| ev.iter().filter(|e| e.1 == aid && e.2 == what).map(|e| (e.0, e.3)).collect::<Vec<_>>();
             let (a, b) = (of(0), of(1));
             println!("{what}: aid 0 {} events, aid 1 {}", a.len(), b.len());
