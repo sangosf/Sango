@@ -157,7 +157,7 @@ type InStream = rennet::InStream<protocol::InMatch>;
 /// has to out-cover.
 ///
 /// The session no longer lets the queue get there: its guess-ahead cap
-/// (`tango_session::pvp::GUESS_AHEAD_CAP`) holds the drive loop a dozen
+/// holds the drive loop at most `tango_session::pvp::GUESS_AHEAD_CEILING`
 /// ticks past the peer's last input, and its dead-link trip is how long the
 /// peer stays silent while held (about the 3 s the queue took to reach this
 /// depth before). The depth stays as the bound a peer's queue can never
@@ -180,6 +180,23 @@ const SEND_PUMP_DEPTH: usize = MAX_QUEUE_LENGTH + 8;
 /// (acks stop), at which point a sample beyond the rollback horizon would be
 /// meaningless anyway. Sized to the horizon for that reason.
 const MAX_RTT_SAMPLES: usize = MAX_QUEUE_LENGTH;
+
+/// Every data send is followed by a copy of the window this long after, as
+/// a fraction of the heartbeat (one nominal tick): about half a tick, so a
+/// loss that takes one datagram rarely takes its copy too. The copy is built
+/// fresh (its own clock stamps, our newest ack), and the receiver already
+/// takes repeats: each seq once, the newest meta.
+const COPY_DIVISOR: u32 = 2;
+
+/// Copies stop while our oldest unacked input has waited this much longer
+/// than a round trip: the round trip is down, both copies die anyway, and
+/// SCTP may be backing off (a retransmit timeout drops its congestion
+/// window to one MTU, which doubled traffic could then fill at about
+/// 150 ms of ping, queueing the originals behind copies)...
+const COPY_STALL: std::time::Duration = std::time::Duration::from_millis(200);
+/// ...and for this long after the acks catch up again, while the window
+/// grows back.
+const COPY_RESUME: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// One tick's input as it crosses the wire, oriented to its sender: the
 /// committed local joyflags (and, on a console with one, the stylus) for
@@ -226,6 +243,41 @@ struct InMatchState {
     /// once (every datagram repeats the newest), and the newest tick seen.
     peer_state_hashes: std::collections::VecDeque<protocol::StateHash>,
     peer_state_hash_tick: Option<u32>,
+    /// When the acks last caught up after a stall (see
+    /// [`InMatchState::ack_stalled`]): copies pause across both (see
+    /// [`InMatchTx::schedule_copy`]).
+    ack_resumed_at: Option<web_time::Instant>,
+    /// When the peer's last datagram arrived, and the last one that brought
+    /// something new: datagrams without anything new are the peer's
+    /// heartbeat, while it isn't ticking (see [`InMatchTx::peer_idle`]).
+    last_datagram: Option<web_time::Instant>,
+    last_new: Option<web_time::Instant>,
+}
+
+impl InMatchState {
+    /// Whether our oldest unacked input has waited more than a round trip
+    /// (the NTP median, which includes the peer's send wait; half a second
+    /// before there is one) plus [`COPY_STALL`]. Nothing owed is never a
+    /// stall.
+    fn ack_stalled(&self, now: web_time::Instant) -> bool {
+        let rtt = self
+            .sync
+            .ntp_rtt_us()
+            .map_or(std::time::Duration::from_millis(500), |us| {
+                std::time::Duration::from_micros(us.max(0.0) as u64)
+            });
+        self.sent_times
+            .front()
+            .is_some_and(|&(_, t)| now.saturating_duration_since(t) > rtt + COPY_STALL)
+    }
+
+    /// Whether a copy may go out now.
+    fn copies_open(&self, now: web_time::Instant) -> bool {
+        let resuming = self
+            .ack_resumed_at
+            .is_some_and(|t| now.saturating_duration_since(t) < COPY_RESUME);
+        !resuming && !self.ack_stalled(now)
+    }
 }
 
 /// Peer state hashes kept untaken before the oldest are dropped: a
@@ -271,6 +323,8 @@ pub struct InMatchTx {
     /// Retransmit-heartbeat cadence. The heartbeat task is spawned in [`new`]
     /// and runs for the life of the channel.
     heartbeat: std::time::Duration,
+    /// Match teardown: no copy goes out after it.
+    cancel: tokio_util::sync::CancellationToken,
 }
 
 impl InMatchTx {
@@ -295,10 +349,14 @@ impl InMatchTx {
                 state_hash: None,
                 peer_state_hashes: std::collections::VecDeque::new(),
                 peer_state_hash_tick: None,
+                ack_resumed_at: None,
+                last_datagram: None,
+                last_new: None,
             })),
             sink: std::sync::Arc::new(tokio::sync::Mutex::new(sink)),
             data_sends: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             heartbeat,
+            cancel: cancel.clone(),
         };
         crate::platform::spawn(this.clone().run_heartbeat(cancel));
         this
@@ -320,7 +378,7 @@ impl InMatchTx {
         push: impl FnOnce(&mut OutStream),
         tick: Option<(web_time::Instant, web_time::Instant)>,
     ) -> std::io::Result<()> {
-        self.data_sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let sends = self.data_sends.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let frame = {
             let mut st = self.state.lock().unwrap();
             push(&mut st.out);
@@ -340,7 +398,34 @@ impl InMatchTx {
             }
             st.frame()
         };
-        self.sink.lock().await.send(&frame.to_vec()).await
+        self.sink.lock().await.send(&frame.to_vec()).await?;
+        self.schedule_copy(sends);
+        Ok(())
+    }
+
+    /// Send the window again half a tick from now ([`COPY_DIVISOR`]), so a
+    /// lost datagram rarely costs the peer a tick: unless another data send
+    /// goes out first (its own copy then covers this window), the match
+    /// ends, or the round trip is down ([`COPY_STALL`], [`COPY_RESUME`]).
+    /// Built fresh, like a heartbeat resend. Copies don't count as data
+    /// sends, so the heartbeat's "the emulator is sending" test is
+    /// unchanged.
+    fn schedule_copy(&self, sends: u64) {
+        let this = self.clone();
+        crate::platform::spawn(async move {
+            crate::platform::sleep(this.heartbeat / COPY_DIVISOR).await;
+            if this.cancel.is_cancelled()
+                || this.data_sends.load(std::sync::atomic::Ordering::Relaxed) != sends
+                || !this.state.lock().unwrap().copies_open(web_time::Instant::now())
+            {
+                return;
+            }
+            if let Err(e) = this.resend_window().await {
+                // Mid-reconnect the sink is a dropped channel; like the
+                // heartbeat's resends, not terminal.
+                log::debug!("pvp copy send failed (continuing): {e}");
+            }
+        });
     }
 
     pub async fn send_input(&self, input: Input) -> std::io::Result<()> {
@@ -404,6 +489,21 @@ impl InMatchTx {
             .drain(..)
             .map(|sh| (sh.tick, sh.hash))
             .collect()
+    }
+
+    /// Whether the peer is alive but not ticking: its datagrams kept coming
+    /// (the heartbeat's resends) for `quiet` past the last one that brought
+    /// anything new. A peer that holds, or whose emulator stalls, looks
+    /// like this; a run of lost datagrams does not (nothing comes at all,
+    /// then the next one brings everything new at once), nor does an input's
+    /// copy (half a tick after it). Latched until something new arrives, so
+    /// heartbeats lost meanwhile don't lift it.
+    pub fn peer_idle(&self, quiet: std::time::Duration) -> bool {
+        let st = self.state.lock().unwrap();
+        match (st.last_new, st.last_datagram) {
+            (Some(new), Some(last)) => last.saturating_duration_since(new) >= quiet,
+            _ => false,
+        }
     }
 
     /// The clock sync's current estimates.
@@ -506,16 +606,25 @@ impl InMatchTx {
         // The ack is the out-stream's concern (it acks what we sent); the
         // in-stream reassembly below only consumes the data entries. Every frame
         // carries one in its header, so applying it is unconditional.
+        let was_stalled = st.ack_stalled(arrived);
         st.out.apply_ack(frame.ack());
         // The ack confirms every seq below the peer's frontier. Retire the
         // confirmed first-send timestamps; the newest one just retired dates
         // the round-trip (now − when we first sent that seq).
         let frontier = st.out.peer_ack_base();
+
         let mut confirmed_at = None;
         while st.sent_times.front().is_some_and(|&(seq, _)| seq < frontier) {
             confirmed_at = st.sent_times.pop_front().map(|(_, t)| t);
         }
+        if was_stalled && !st.ack_stalled(arrived) {
+            st.ack_resumed_at = Some(arrived);
+        }
         let delivered = st.inn.accept(frame)?;
+        st.last_datagram = Some(arrived);
+        if !delivered.entries.is_empty() {
+            st.last_new = Some(arrived);
+        }
         // The ping: once the clock sync has the true round trip, each new
         // per-seq sum (one per tick), raw; before that the NTP median, else
         // (before either exists) a returning ack that confirmed one of our
@@ -704,6 +813,7 @@ mod tests {
     /// the datagrams' order and repeats.
     #[tokio::test]
     async fn state_hashes_cross_once_each() {
+        let _lock = crate::netsim::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (a, sent) = channel();
         let (b, _) = channel();
         let last = || {

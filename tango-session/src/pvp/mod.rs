@@ -69,27 +69,39 @@ pub fn initial_frame_delay(median_rtt: std::time::Duration, fallback: u32) -> u3
     }
 }
 
-/// The guess-ahead cap: how many ticks past the peer's last input the
-/// presented frame may be guessed. When the next tick would go further,
-/// the drive loop holds instead (sending, receiving and pacing as ever)
-/// until the peer's inputs bring it back under; a peer input it can settle
-/// is always taken.
+/// The guess-ahead floor: how many ticks past the peer's last input the
+/// presented frame may always be guessed. The drive loop never holds below
+/// it, and until the peer's normal arrival is known (the first half second
+/// of a match, or after a reconnect) it is the whole rule. When the next
+/// tick would go further than the rule allows, the drive loop holds instead
+/// (sending, receiving and pacing as ever) until the peer's inputs bring it
+/// back under; a peer input it can settle is always taken.
 ///
-/// Without it the only bound was the dead-link watch, ~3 s of guessing: a
-/// one-second hiccup then ended in one tick re-simulating some 60 ticks
-/// (about 200 ms on a DS pair) on a pile of 60 snapshots of 12 MB. Ten is
-/// where that stops hurting and normal play never notices: the deepest
-/// rollback costs about 12.5 + 3.1 x 9 = 40 ms on the reference machine
-/// (two to three frames, once, as an outage ends), the snapshots ten
-/// (~120 MB); and ten ticks past the frame delay is ~167 ms of one-way
-/// latency or jitter on top of what the frame delay covers, which only a
-/// link that has stopped delivering exceeds. (GGPO's default prediction
-/// window is 8.) Holding is what pauses the screen during a long outage
-/// instead of running on guesses.
+/// Without a cap the only bound was the dead-link watch, ~3 s of guessing:
+/// a one-second hiccup then ended in one tick re-simulating some 60 ticks
+/// (about 200 ms on a DS pair) on a pile of 60 snapshots of 12 MB.
 pub const GUESS_AHEAD_CAP: u32 = 10;
 
-/// How long the peer's inputs may stay away while the drive loop holds at
-/// the [`GUESS_AHEAD_CAP`] before the link counts as dead and the
+/// How many ticks later than their normal arrival the peer's inputs may be
+/// before the drive loop holds: 15 ticks, 250 ms. Normal arrival is learnt
+/// from the ticks the peer's inputs come in ([`arrival`]), so the rule is
+/// the same whatever the ping. A run of lost datagrams shorter than this
+/// costs no game time: the next datagram that gets through carries the
+/// whole unacked window, and the gap becomes one deeper rollback instead of
+/// a pause on both PCs. Only an outage holds.
+pub const LATE_HOLD_TICKS: u32 = 15;
+
+/// The hard ceiling on how far past the peer's last input a frame is
+/// guessed, whatever the normal arrival: the deepest rollback then costs
+/// about 12.5 + 3.1 x 23 = 84 ms on the reference machine (once, as a gap
+/// ends), and 24 snapshots of 12 MB are held while it lasts. Above about
+/// 300 ms of ping this, not [`LATE_HOLD_TICKS`], sets when the loop holds.
+pub const GUESS_AHEAD_CEILING: u32 = 24;
+
+mod arrival;
+
+/// How long the peer's inputs may stay away while the drive loop holds
+/// past the allowed guess depth before the link counts as dead and the
 /// supervisor reconnects: about what 180 unmatched ticks
 /// ([`tango_net::data::RECONNECT_QUEUE_LENGTH`]) took to build up before
 /// the cap, when the queue depth was the trip.

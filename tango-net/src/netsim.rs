@@ -28,8 +28,11 @@ pub struct Direction {
     pub jitter_ms: u32,
     /// Datagrams lost, in percent (on average, bursts included).
     pub loss_pct: u8,
-    /// How many datagrams in a row a loss takes, on average (1 = single
-    /// losses).
+    /// How long a loss lasts, on average, in ticks (1/60 s each): 1 is
+    /// single datagrams lost one at a time; above 1 a loss takes every
+    /// datagram for that long, however many are sent in it (the in-match
+    /// channel sends a copy of each datagram half a tick after it, and a
+    /// real outage takes both).
     pub burst: u8,
     /// Datagrams that arrive twice, in percent.
     pub dup_pct: u8,
@@ -95,8 +98,11 @@ struct Sim {
     /// Everything waits until then (a one-off or periodic spike).
     hold_until: Option<Instant>,
     next_spike: Option<Instant>,
-    /// Datagrams still to lose in the current burst, per way.
-    burst_left: [u32; 2],
+    /// The current burst loses everything until then, per way.
+    burst_until: [Option<Instant>; 2],
+    /// The last datagram seen, per way: a burst starts per unit of time,
+    /// not per datagram.
+    last_seen: [Option<Instant>; 2],
     counts: [Counts; 2],
     rng: u64,
 }
@@ -123,7 +129,8 @@ static SIM: Mutex<Sim> = Mutex::new(Sim {
     drop_until: None,
     hold_until: None,
     next_spike: None,
-    burst_left: [0; 2],
+    burst_until: [None; 2],
+    last_seen: [None; 2],
     counts: [Counts {
         seen: 0,
         dropped: 0,
@@ -178,8 +185,16 @@ pub fn set_conditions(conditions: Conditions) {
     if (conditions.spike_every_s, conditions.spike_ms) != (s.conditions.spike_every_s, s.conditions.spike_ms) {
         s.next_spike = None;
     }
+    if conditions != s.conditions {
+        s.burst_until = [None; 2];
+    }
     s.conditions = conditions;
 }
+
+/// Held by every test that sends through the simulation or changes it: the
+/// state is one per process, and cargo runs tests in parallel.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Lose every datagram, both ways, for `d` from now.
 pub fn drop_for(d: Duration) {
@@ -204,7 +219,8 @@ pub fn reset() {
     s.drop_until = None;
     s.hold_until = None;
     s.next_spike = None;
-    s.burst_left = [0; 2];
+    s.burst_until = [None; 2];
+    s.last_seen = [None; 2];
 }
 
 /// Whether anything is simulated right now (a condition, or a one-off
@@ -232,10 +248,16 @@ pub fn reset_counts() {
     sim().counts = [Counts::default(); 2];
 }
 
+/// One tick, the unit of a burst's length.
+const TICK: Duration = Duration::from_micros(16_667);
+
 /// Decide one datagram's fate.
 pub fn fate(way: Way) -> Fate {
+    fate_at(way, Instant::now())
+}
+
+fn fate_at(way: Way, now: Instant) -> Fate {
     let mut s = sim();
-    let now = Instant::now();
     let i = way as usize;
     let c = s.conditions;
     let dir = match way {
@@ -266,24 +288,34 @@ pub fn fate(way: Way) -> Fate {
         s.counts[i].dropped += 1;
         return Fate::Drop;
     }
-    // Losses come in bursts of `burst` on average; starting one with
-    // loss / burst keeps the share lost at `loss_pct`.
-    if s.burst_left[i] > 0 {
-        s.burst_left[i] -= 1;
+    // Single losses (`burst` 1) take each datagram on its own. Longer
+    // bursts last `burst` ticks on average and take every datagram in
+    // them; one starts with loss / burst a tick's worth of time (scaled by
+    // the time since the previous datagram), which keeps the share of time
+    // lost at about `loss_pct` however many datagrams a tick carries.
+    let since = s.last_seen[i].map_or(TICK, |t| now.saturating_duration_since(t));
+    s.last_seen[i] = Some(now);
+    if s.burst_until[i].is_some_and(|t| t > now) {
         s.counts[i].dropped += 1;
         return Fate::Drop;
     }
     let burst = dir.burst.max(1) as u32;
-    if s.chance(dir.loss_pct as f64 / burst as f64) {
-        // The burst's length: 1 + geometric with mean burst - 1.
-        let mut extra = 0;
+    let start = if burst == 1 {
+        dir.loss_pct as f64
+    } else {
+        let ticks = (since.as_secs_f64() / TICK.as_secs_f64()).min(1.0);
+        dir.loss_pct as f64 / burst as f64 * ticks
+    };
+    if s.chance(start) {
         if burst > 1 {
+            // The burst's length: 1 + geometric with mean burst - 1 ticks.
             let keep = (burst - 1) as f64 / burst as f64 * 100.0;
-            while extra < 1000 && s.chance(keep) {
-                extra += 1;
+            let mut ticks = 1u32;
+            while ticks < 1000 && s.chance(keep) {
+                ticks += 1;
             }
+            s.burst_until[i] = Some(now + TICK * ticks);
         }
-        s.burst_left[i] = extra;
         s.counts[i].dropped += 1;
         return Fate::Drop;
     }
@@ -312,6 +344,7 @@ mod tests {
     // One test touches the shared state, so the cases can't race.
     #[test]
     fn fates() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         reset();
         assert_eq!(fate(Way::Outgoing), Fate::Pass);
         assert!(!active());
@@ -321,11 +354,33 @@ mod tests {
         c.outgoing.burst = 4;
         set_conditions(c);
         assert!(active());
+        // Bursts are time: one datagram a tick or two (an original and its
+        // copy half a tick later) lose about the same share, and a burst
+        // takes both copies of a tick.
+        let t0 = Instant::now();
+        for per_tick in [1u32, 2] {
+            let n = 200_000u32;
+            let step = TICK / per_tick;
+            let fates: Vec<bool> = (0..n)
+                .map(|k| fate_at(Way::Outgoing, t0 + TICK * (3 * n * per_tick) + step * k) == Fate::Drop)
+                .collect();
+            let share = fates.iter().filter(|&&d| d).count() as f64 / n as f64 * 100.0;
+            assert!((15.0..23.0).contains(&share), "{per_tick} a tick: lost {share}%");
+            if per_tick == 2 {
+                let pairs = fates.chunks(2).filter(|p| p[0] != p[1]).count() as f64;
+                assert!(pairs / (n / 2) as f64 * 100.0 < 8.0, "a tick's two datagrams mostly share a fate");
+            }
+        }
+        assert_eq!(fate(Way::Incoming), Fate::Pass);
+
+        // Single losses stay per datagram.
+        let mut c = Conditions::default();
+        c.outgoing.loss_pct = 20;
+        set_conditions(c);
         let n = 200_000;
         let dropped = (0..n).filter(|_| fate(Way::Outgoing) == Fate::Drop).count();
         let share = dropped as f64 / n as f64 * 100.0;
-        assert!((17.0..23.0).contains(&share), "lost {share}%");
-        assert_eq!(fate(Way::Incoming), Fate::Pass);
+        assert!((19.0..21.0).contains(&share), "lost {share}%");
 
         let mut c = Conditions::default();
         c.incoming.delay_ms = 50;

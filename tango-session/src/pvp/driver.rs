@@ -1,7 +1,8 @@
 //! Boot and advance a match, publish frames, and finalize confirmed inputs.
 
+use super::arrival::Hold;
 use super::{
-    EndState, MatchDisconnect, Metrics, TpsCounter, GUESS_AHEAD_CAP, MAX_FRAME_DELAY, MIN_FRAME_DELAY, PEER_END_GRACE,
+    EndState, MatchDisconnect, Metrics, TpsCounter, MAX_FRAME_DELAY, MIN_FRAME_DELAY, PEER_END_GRACE,
     STATE_CHECK_EVERY,
 };
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -143,6 +144,8 @@ impl DriveContext {
             spare: Vec::new(),
             last_heard: web_time::Instant::now(),
             held: None,
+            arrival: super::arrival::Arrival::new(),
+            phase_held_at: None,
             desync: DesyncCheck::default(),
         })
     }
@@ -362,9 +365,14 @@ pub struct PvpDriver {
     /// still for another reason (the ready gate, a reconnect's pause),
     /// which is not the peer's silence. The stall trip counts from it.
     last_heard: web_time::Instant,
-    /// The hold at the guess-ahead cap in progress: since when, and the
-    /// ticks it has held.
-    held: Option<(web_time::Instant, u32)>,
+    /// The hold at the guess-ahead cap in progress: since when, the ticks
+    /// it has held, and the rule that started it.
+    held: Option<(web_time::Instant, u32, Hold)>,
+    /// When the peer's inputs normally arrive: what tells a late input
+    /// (guess on) from a link that stopped (hold).
+    arrival: super::arrival::Arrival,
+    /// When the last tick held for the phase ([`Hold::Phase`]).
+    phase_held_at: Option<web_time::Instant>,
     /// The in-match desync check's bookkeeping.
     desync: DesyncCheck,
 }
@@ -373,6 +381,20 @@ pub struct PvpDriver {
 /// still count in the S lines' stalled ticks): a link riding the cap holds
 /// a tick here and there.
 const HOLD_LOG_MIN: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// The peer counts as alive but not ticking once its datagrams have
+/// brought no new input for this long (three ticks) while still arriving:
+/// it holds, and we hold with it under the plain cap.
+const PEER_IDLE_AFTER: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// A phase further ahead than this (µs; 0.6 of a tick) is a whole tick
+/// slipped, not a phase for the governor: hold a tick ([`Hold::Phase`]).
+/// A route's asymmetry doesn't read as phase: the governor has already
+/// lined the phase up to zero through it.
+const PHASE_HOLD_US: f32 = 10_000.0;
+/// At most one phase hold this often: the phase is a low envelope over
+/// half a second of samples, and takes that long to show a hold.
+const PHASE_HOLD_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The two halves of the in-match desync check, matched up by tick: our
 /// settled-state hashes and the peer's, each kept until the other side's
@@ -472,6 +494,20 @@ impl TimingLog {
 impl PvpDriver {
     /// The pacer runs untrimmed while the match holds (paused, stalled,
     /// at the gate).
+    /// Whether the clock sync's phase says we run a tick ahead of the peer
+    /// ([`PHASE_HOLD_US`]), and the last such hold is long enough ago for
+    /// the phase to show its effect ([`PHASE_HOLD_EVERY`]).
+    fn phase_hold_due(&self) -> bool {
+        if self.phase_held_at.is_some_and(|t| t.elapsed() < PHASE_HOLD_EVERY) {
+            return false;
+        }
+        self.ctx
+            .in_match
+            .sync()
+            .phase_us
+            .is_some_and(|p| p.is_finite() && p < -PHASE_HOLD_US)
+    }
+
     fn hold_governor(&mut self) {
         self.period_scale = 1.0;
         self.ctx.metrics.period_scale.store(1.0f64.to_bits(), Ordering::Relaxed);
@@ -543,6 +579,9 @@ impl PvpDriver {
             // Nor toward the stall trip: the peer's silence is counted
             // afresh once the reconnect lets the match go.
             self.last_heard = web_time::Instant::now();
+            // The link may come back on another route (direct or TURN):
+            // its normal arrival is learnt afresh.
+            self.arrival.reset();
             self.ctx.metrics.stall_quiet_ms.store(0, Ordering::Relaxed);
             // Paused time doesn't count toward the gate's sample wait.
             if self.start_at.is_none() {
@@ -613,21 +652,36 @@ impl PvpDriver {
             self.match_
                 .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
         }
+        // Sample the skew before `advance` enqueues this tick's local
+        // input, so our half matches the advantage we ship the peer.
+        let skew = self.match_.skew();
         if received > 0 {
             self.last_heard = t_start;
+            // The lead, floored at 0 like the speculation balance it's
+            // read from.
+            self.arrival.learn(self.match_.speculation_balance() + pd as i32, skew);
         }
 
         // The guess-ahead cap: the next tick would present a frame
-        // guessed further past the peer's last input than
-        // `GUESS_AHEAD_CAP` — the peer is behind, or its inputs have
-        // stopped coming. Hold here instead: the in-match heartbeat keeps
+        // guessed further past the peer's last input than the peer's
+        // inputs are normally late by plus `LATE_HOLD_TICKS` (within
+        // `GUESS_AHEAD_CAP`..=`GUESS_AHEAD_CEILING`), or the peer runs
+        // behind in wall time, or is alive but not ticking (it holds), by
+        // more than the plain cap allowed (see `arrival`). Its inputs have
+        // stopped coming, or it has fallen behind. A shorter run of lost datagrams is guessed through: the
+        // next datagram carries the whole unacked window, and the gap costs
+        // one deeper rollback instead of a pause on both PCs.
+        //
+        // Hold here instead: the in-match heartbeat keeps
         // the redundancy window + acks flowing while we wait, the host
         // keeps pacing, and the supervisor decides from how long the
         // peer stays quiet whether this is a reconnect. The screen stands
         // still meanwhile rather than running on guesses that a rollback
         // would have to undo all at once.
         //
-        // But hold ONLY when advancing can't settle anything. `advance` is
+        // But hold for late inputs ONLY when advancing can't settle
+        // anything (the offset rule is the exception: it holds while the
+        // peer's inputs arrive, and each one closes the offset). `advance` is
         // the sole thing that drains the local queue (it matches buffered
         // remote inputs against local ones and confirms the pairs); merely
         // ingesting remote inputs above just buffers them. So if the peer
@@ -642,7 +696,14 @@ impl PvpDriver {
         // mid-match can leave one there, until the peer catches up.)
         let queue_len = self.match_.local_queue_length() as u32;
         self.ctx.metrics.queue_len.store(queue_len, Ordering::Relaxed);
-        if self.match_.next_speculation_depth() > GUESS_AHEAD_CAP && self.match_.matchable() == 0 {
+        let guess_cap = self.arrival.allowed_depth(pd);
+        let peer_idle = self.ctx.in_match.peer_idle(PEER_IDLE_AFTER);
+        let mut rule = self.arrival.hold(self.match_.next_speculation_depth(), pd, peer_idle);
+        if rule == Hold::No && self.phase_hold_due() {
+            rule = Hold::Phase;
+            self.phase_held_at = Some(t_start);
+        }
+        if matches!(rule, Hold::Offset | Hold::Phase) || (rule != Hold::No && self.match_.matchable() == 0) {
             // Block on the event queue rather than poll it: the only
             // thing that clears a stall is the peer's next input, and
             // it arrives exactly here. Ingest it and loop — the drain
@@ -659,7 +720,7 @@ impl PvpDriver {
                     .add_remote_input(host_input_of_wire(&input), input.tick_advantage);
                 self.last_heard = web_time::Instant::now();
             }
-            let held = self.held.get_or_insert((t_start, 0));
+            let held = self.held.get_or_insert((t_start, 0, rule));
             held.1 += 1;
             let quiet_ms = self.last_heard.elapsed().as_millis().clamp(1, u32::MAX as u128) as u32;
             self.ctx.metrics.stall_quiet_ms.store(quiet_ms, Ordering::Relaxed);
@@ -670,23 +731,29 @@ impl PvpDriver {
             return true;
         }
         self.ctx.metrics.stall_quiet_ms.store(0, Ordering::Relaxed);
-        if let Some((since, ticks)) = self.held.take() {
+        if let Some((since, ticks, rule)) = self.held.take() {
             let held_for = since.elapsed();
+            let rule = match rule {
+                Hold::Late => format!("inputs late, cap {guess_cap}"),
+                Hold::Idle => "peer not ticking".to_string(),
+                Hold::Offset => "peer behind".to_string(),
+                Hold::Phase => "a tick ahead".to_string(),
+                Hold::No => "?".to_string(),
+            };
             if held_for >= HOLD_LOG_MIN {
                 let what = format!(
-                    "held at the guess-ahead cap for {:.0} ms ({ticks} ticks)",
+                    "held at the guess-ahead cap for {:.0} ms ({ticks} ticks, {rule})",
                     held_for.as_secs_f64() * 1000.0
                 );
                 log::info!("pvp: {what}");
                 if let Some(n) = self.netlog.as_mut() {
                     n.event(&what);
                 }
+            } else {
+                log::debug!("pvp: held briefly at the guess-ahead cap ({ticks} ticks, {rule})");
             }
         }
 
-        // Sample the skew before `advance` enqueues this tick's local
-        // input, so our half matches the advantage we ship the peer.
-        let skew = self.match_.skew();
         self.ctx.metrics.skew.store(skew, Ordering::Relaxed);
 
         let t_enter = self.timing.as_ref().map(|t| t.us());
@@ -977,6 +1044,8 @@ impl PvpDriver {
                     phase_us: sync.phase_us,
                     rtt_true_us: sync.rtt_us,
                     period_scale: self.period_scale,
+                    guess_cap,
+                    arrival_lead: self.arrival.baseline(),
                 },
                 &self.ctx.link,
             );
@@ -990,8 +1059,13 @@ impl PvpDriver {
 
         // Clock sync: only the leading peer shaves tick rate, and only
         // once the presented frame actually speculates past the present
-        // delay.
-        let slowdown = self.throttler.step(skew, self.match_.speculation_balance());
+        // delay. Between the peer's arrivals it sees the skew and balance
+        // of the last one: a gap in delivery grows both a tick at a time,
+        // which is lateness in flight, not a lead to shave, and shaving it
+        // would make lost datagrams slow the game.
+        let (throttle_skew, throttle_balance) =
+            self.arrival.throttler_inputs(received > 0, skew, self.match_.speculation_balance());
+        let slowdown = self.throttler.step(throttle_skew, throttle_balance);
         let target = self.expected_fps - slowdown;
         self.ctx.metrics.fps_target.store(target.to_bits(), Ordering::Relaxed);
 

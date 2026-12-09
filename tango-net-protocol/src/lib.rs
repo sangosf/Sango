@@ -132,4 +132,9 @@ pub mod derive;
 // 0x5e (Sango): the in-match desync check. `Meta` may carry the sender's
 // newest settled-state hash (flag 0x08), which a 0x5d peer's decoder
 // rejects as an unknown flag. Simulation is unchanged.
-pub const PROTOCOL_VERSION: u32 = 0x5e;
+// 0x5f (Sango): loss handling. The guess-ahead cap counts from the peer's
+// normal arrival, so a run of lost datagrams is guessed through instead of
+// held, and every in-match datagram is sent twice, the copy half a tick
+// later. The wire format is unchanged; bumped so both sides of a match run
+// the same rules (a mixed pair would recover from loss unevenly).
+pub const PROTOCOL_VERSION: u32 = 0x5f;

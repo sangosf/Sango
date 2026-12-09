@@ -38,9 +38,13 @@
 //!
 //! `outage1500` drops every data datagram for 1.5 s mid-match (the
 //! control channel only delays, as a reliable channel does), shorter than
-//! the stall trip: each driver must hold at the guess-ahead cap
-//! ([`tango_session::pvp::GUESS_AHEAD_CAP`]) instead of guessing on, and
-//! the match must go on from where it was with no reconnect. `desync`
+//! the stall trip: each driver must hold at the guess-ahead cap (the
+//! peer's inputs [`tango_session::pvp::LATE_HOLD_TICKS`] later than
+//! normal) instead of guessing on, and the match must go on from where it
+//! was with no reconnect. `bursts200` drops B's data datagrams (and their
+//! copies) for 200 ms every 1.5 s, shorter than that: neither side may
+//! hold a single tick, and the match must run at full rate. `bursts400`
+//! drops them for 400 ms: A must hold, without a reconnect. `desync`
 //! makes one seat's fake console stray at tick 290 (its state hash, not
 //! its inputs): both sides must report the in-match desync check's
 //! mismatch at the 300th tick, once, and play on. Every other scenario
@@ -115,6 +119,10 @@ static DESYNC_AT: AtomicU32 = AtomicU32::new(u32::MAX);
 /// `outage1500`: data datagrams sent in this window are lost, control
 /// ones are held to its end (a reliable channel resends).
 static DROP_WINDOW: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
+
+/// `bursts200`/`bursts400`: B's data datagrams are lost for a while at a
+/// steady interval, between two instants (from, to, every, for).
+static BURSTS: Mutex<Option<(Instant, Instant, Duration, Duration)>> = Mutex::new(None);
 
 struct FakeSide;
 
@@ -406,6 +414,8 @@ struct PipeCfg {
     blackout_until: Option<Instant>,
     /// The mid-match outage's switch (the first generation of pipes only).
     kill: Option<Arc<Kill>>,
+    /// B is the sender ([`BURSTS`]).
+    from_b: bool,
 }
 
 struct PipeSink {
@@ -431,6 +441,14 @@ impl tango_net::PacketSink for PipeSink {
             }
             if self.cfg.kill.as_ref().is_some_and(|k| k.dead.load(Ordering::Relaxed)) {
                 return Ok(());
+            }
+            if !self.cfg.ordered && self.cfg.from_b {
+                let burst = (*BURSTS.lock().unwrap()).is_some_and(|(from, to, every, len)| {
+                    now >= from && now < to && (now - from).as_nanos() % every.as_nanos() < len.as_nanos()
+                });
+                if burst {
+                    return Ok(());
+                }
             }
             let window = (*DROP_WINDOW.lock().unwrap()).filter(|&(from, to)| now >= from && now < to);
             if window.is_some() && !self.cfg.ordered {
@@ -772,8 +790,10 @@ struct Capture(Mutex<Vec<(String, log::Level, String)>>);
 
 impl log::Log for Capture {
     fn enabled(&self, m: &log::Metadata) -> bool {
-        m.level() <= log::Level::Info
-            && (m.target().starts_with("tango_session") || m.target().starts_with("tango_net"))
+        // The driver's debug lines too: every hold, however short.
+        (m.level() <= log::Level::Info
+            && (m.target().starts_with("tango_session") || m.target().starts_with("tango_net")))
+            || (m.level() <= log::Level::Debug && m.target() == "tango_session::pvp::driver")
     }
     fn log(&self, r: &log::Record) {
         if self.enabled(r.metadata()) {
@@ -1104,6 +1124,41 @@ const SCENARIOS: &[Scenario] = &[
         double_changes: false,
         outage: None,
     },
+    // B's data datagrams lost for 200 ms every 1.5 s on an 80 ms link: a
+    // loss burst, not an outage. Neither side may hold, and no game time
+    // may be lost ([`bursts_of`]).
+    Scenario {
+        name: "bursts200",
+        owd_ms: [80.0, 80.0],
+        jitter_ms: 2.0,
+        loss: 0.0,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 24.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: None,
+    },
+    // The same for 400 ms every 3 s: longer than the cap lets a peer's
+    // inputs be late, so A holds, and plays on with no reconnect.
+    Scenario {
+        name: "bursts400",
+        owd_ms: [80.0, 80.0],
+        jitter_ms: 2.0,
+        loss: 0.0,
+        frame_delay: 2,
+        prime_ms: [1500.0, 1507.0],
+        b_fast_ppm: 0.0,
+        secs: 24.0,
+        data_blackout_ms: 0.0,
+        judged: true,
+        sim_cost_us: [0; 3],
+        double_changes: false,
+        outage: None,
+    },
     // One console strays at tick 290: the desync check must say so
     // ([`desync_of`]).
     Scenario {
@@ -1122,6 +1177,17 @@ const SCENARIOS: &[Scenario] = &[
         outage: None,
     },
 ];
+
+/// The scenarios whose B loses its data datagrams in bursts: from when
+/// (s after the later prime), for how long (s), every how often and for
+/// how long each time (ms).
+fn bursts_of(name: &str) -> Option<(f64, f64, f64, f64)> {
+    match name {
+        "bursts200" => Some((4.0, 12.0, 1500.0, 200.0)),
+        "bursts400" => Some((4.0, 12.0, 3000.0, 400.0)),
+        _ => None,
+    }
+}
 
 /// The scenarios with a data outage too short to reconnect: when it
 /// starts (s after the later prime) and how long it lasts (ms).
@@ -1295,6 +1361,7 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
     DOUBLE_CHANGES.store(sc.double_changes, Ordering::Relaxed);
     DESYNC_AT.store(u32::MAX, Ordering::Relaxed);
     *DROP_WINDOW.lock().unwrap() = None;
+    *BURSTS.lock().unwrap() = None;
     CAPTURE.0.lock().unwrap().clear();
     *SEATS.lock().unwrap() = Seats {
         prime_at: [None, None],
@@ -1312,6 +1379,7 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         ordered,
         blackout_until: (!ordered && sc.data_blackout_ms > 0.0).then(|| link_up + ms(sc.data_blackout_ms)),
         kill: kill.clone(),
+        from_b: i == 1,
     };
     let (ctrl_ab, ctrl_ab_rx) = wire.pipe(dir(0, true), seed ^ 1);
     let (ctrl_ba, ctrl_ba_rx) = wire.pipe(dir(1, true), seed ^ 2);
@@ -1389,6 +1457,11 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         (from, from + ms(len_ms))
     });
     *DROP_WINDOW.lock().unwrap() = drop_window;
+    let bursts = bursts_of(sc.name).map(|(at_s, for_s, every_ms, len_ms)| {
+        let from = t0 + ms(sc.prime_ms[0].max(sc.prime_ms[1])) + Duration::from_secs_f64(at_s);
+        (from, from + Duration::from_secs_f64(for_s), ms(every_ms), ms(len_ms))
+    });
+    *BURSTS.lock().unwrap() = bursts;
     tango_net::netsim::reset();
     tango_net::netsim::reset_counts();
     if let Some((c, cut_s, freeze_s)) = net_sim_of(sc.name) {
@@ -1556,6 +1629,12 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
         .map(|(t, _, m)| format!("[{t}] {m}"))
         .collect();
 
+    // `CLOCK_SYNC_E2E_HOLDS`: every hold, with the rule that held.
+    if std::env::var_os("CLOCK_SYNC_E2E_HOLDS").is_some() {
+        for (t, _, m) in log.iter().filter(|(_, _, m)| m.starts_with("pvp: held")) {
+            eprintln!("  [{t}] {m}");
+        }
+    }
     let n = rec_a.ticks.len().min(rec_b.ticks.len());
     if n == 0 {
         return Outcome {
@@ -1894,16 +1973,16 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
     // held seconds would fail by design.
     if let Some((from, to)) = drop_window {
         fails.retain(|f| *f == "ended early" || *f == "start offset" || f.contains("desync"));
-        let cap = tango_session::pvp::GUESS_AHEAD_CAP;
+        let cap = tango_session::pvp::LATE_HOLD_TICKS;
         // A tick runs past the last input heard when the window opened:
-        // those in flight (one way, about a tick), then up to the cap past
-        // the frame delay.
-        let allowed = (cap + sc.frame_delay + 4) as usize;
+        // those in flight (one way, about a tick), then up to the peer's
+        // inputs `LATE_HOLD_TICKS` later than normal.
+        let allowed = (cap + 4) as usize;
         let in_window = [&rec_a, &rec_b].map(|r| r.ticks.iter().filter(|t| t.1 >= from && t.1 < to).count());
         if in_window.iter().any(|&n| n > allowed) {
             fails.push("ran past the guess-ahead cap");
         }
-        if deepest.iter().any(|&d| d > cap + sc.frame_delay + 2) {
+        if deepest.iter().any(|&d| d > cap + 4) {
             fails.push("rollback deeper than the cap");
         }
         let dropped = LINK_EVENTS
@@ -1951,6 +2030,120 @@ fn run(sc: Scenario, rt: &tokio::runtime::Runtime) -> Outcome {
             entered_after.mean,
             entered_after.max_abs,
             deadlines_after.mean,
+            deadlines_after.max_abs,
+        ));
+    }
+    // Loss bursts on B's sends: under the cap's allowance no tick holds
+    // and the ticks keep their rate through the bursts; over it, A holds
+    // and plays on. Either way no reconnect. These replace the offset and
+    // ping checks, which a burst moves by design (the clock sync loses
+    // its samples meanwhile).
+    if let Some((from, to, _, len)) = bursts {
+        fails.retain(|f| *f == "ended early" || *f == "start offset" || f.contains("desync"));
+        let holds = ["drive-A", "drive-B"].map(|th| {
+            log.iter()
+                .filter(|(t, _, m)| t == th && m.starts_with("pvp: held"))
+                // "... (N ticks, cap C)"
+                .map(|(_, _, m)| {
+                    m.split_once('(')
+                        .and_then(|(_, r)| r.split(' ').next())
+                        .and_then(|w| w.parse::<u32>().ok())
+                        .unwrap_or(1)
+                })
+                .collect::<Vec<u32>>()
+        });
+        let held_ticks = holds.clone().map(|h| h.iter().sum::<u32>());
+        let span_s = (to - from).as_secs_f64();
+        let in_span = [&rec_a, &rec_b].map(|r| r.ticks.iter().filter(|t| t.1 >= from && t.1 < to).count());
+        let rate = in_span.map(|n| n as f64 / span_s);
+        let dropped = LINK_EVENTS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(t, m)| *t < stopped_at && m.starts_with("pvp link dropped"))
+            .count();
+        if dropped > 0 || disconnected[0] || disconnected[1] {
+            fails.push("reconnected or disconnected");
+        }
+        // In step: the two sides' ticks during the bursts, and from 3 s
+        // after them, as after the short outage.
+        let during = stats(
+            (0..n)
+                .filter(|&k| rec_a.ticks[k].1 >= from && rec_a.ticks[k].1 < to)
+                .map(|k| signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1)),
+        );
+        let after: Vec<usize> = (0..n)
+            .filter(|&k| rec_a.ticks[k].1 >= to + Duration::from_secs(3))
+            .collect();
+        let entered_after = stats(after.iter().map(|&k| signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1)));
+        let deadlines_after = stats(after.iter().map(|&k| signed_ms(rec_a.ticks[k].0, rec_b.ticks[k].0)));
+        if entered_after.n == 0 || entered_after.mean.abs() >= 1.0 || deadlines_after.max_abs >= 1.0 {
+            fails.push("offset 3 s after the bursts");
+        }
+        if std::env::var_os("CLOCK_SYNC_E2E_TRACE").is_some() {
+            for k in (0..n).filter(|&k| rec_a.ticks[k].1 >= from && rec_a.ticks[k].1 < to + Duration::from_secs(1)).step_by(6) {
+                println!(
+                    "    trace {:6.2} s: tick {k} entered A-B {:+8.2} ms",
+                    signed_ms(rec_a.ticks[k].1, from) / 1000.0,
+                    signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1)
+                );
+            }
+        }
+        // Apart by at most what one side runs while the other holds: until
+        // the holding side's heartbeats show it is not ticking (a one-way
+        // trip, plus the peer-idle wait) and the plain cap is reached. The
+        // gap left after each hold must close within a few hundred ms:
+        // the side ahead holds it back down (the offset and phase rules), so
+        // at most a fifth of the span's ticks may be over a tick apart (the
+        // old cap left them apart for seconds).
+        let apart_ms = if len < Duration::from_millis(250) { 2.0 } else { 12.0 } * 16.7;
+        let in_span: Vec<usize> = (0..n)
+            .filter(|&k| rec_a.ticks[k].1 >= from && rec_a.ticks[k].1 < to)
+            .collect();
+        let far = in_span
+            .iter()
+            .filter(|&&k| signed_ms(rec_a.ticks[k].1, rec_b.ticks[k].1).abs() > 16.7)
+            .count() as f64
+            / in_span.len().max(1) as f64;
+        if far > 0.2 {
+            fails.push("apart between the bursts");
+        }
+        if during.max_abs > apart_ms {
+            fails.push("apart during the bursts");
+        }
+        let late = tango_session::pvp::LATE_HOLD_TICKS;
+        if len < Duration::from_millis(250) {
+            if held_ticks.iter().any(|&h| h > 0) {
+                fails.push("held during a loss burst");
+            }
+            if rate.iter().any(|&r| r < 59.83 * 0.995) {
+                fails.push("game time lost to loss bursts");
+            }
+            if deepest[0] > late + 8 {
+                fails.push("rollback deeper than the late allowance");
+            }
+        } else if held_ticks[0] == 0 {
+            fails.push("no hold in a burst over the allowance");
+        }
+        desync_line.push_str(&format!(
+            "  bursts: B's data lost {:.0} ms at a time for {span_s:.0} s; ticks a second in them A {:.2} B {:.2};              held ticks A {} B {} (holds {:?} / {:?}); deepest rollback A {} B {}; link drops {dropped}
+                 apart in them: mean {:+.2} max |{:.2}| ms (allowed {apart_ms:.0}), over a tick apart {:.0}% of ticks; from 3 s after ({} ticks): entered mean {:+.3} max |{:.3}| ms; deadlines max |{:.3}| ms
+",
+            len.as_secs_f64() * 1000.0,
+            rate[0],
+            rate[1],
+            held_ticks[0],
+            held_ticks[1],
+            holds[0],
+            holds[1],
+            deepest[0],
+            deepest[1],
+            during.mean,
+            during.max_abs,
+            far * 100.0,
+            entered_after.n,
+            entered_after.mean,
+            entered_after.max_abs,
             deadlines_after.max_abs,
         ));
     }
@@ -2062,7 +2255,7 @@ fn clock_sync_end_to_end() {
         PANICS.fetch_add(1, Ordering::Relaxed);
         default_hook(info);
     }));
-    log::set_max_level(log::LevelFilter::Info);
+    log::set_max_level(log::LevelFilter::Debug);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
         .enable_all()

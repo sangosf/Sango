@@ -66,6 +66,11 @@ pub(super) struct Tick {
     pub(super) phase_us: Option<f32>,
     pub(super) rtt_true_us: Option<f32>,
     pub(super) period_scale: f64,
+    /// The deepest guess the drive loop allowed this tick, and the peer's
+    /// normal arrival it came from (the median lead on arrival ticks), while
+    /// known.
+    pub(super) guess_cap: u32,
+    pub(super) arrival_lead: Option<f32>,
 }
 
 #[derive(Default)]
@@ -194,7 +199,7 @@ impl NetLog {
              lead_min lead_avg lead_max skew_min skew_max local_changes remote_changes \
              steps step_avg_ms step_max_ms saves save_avg_ms save_max_ms loads load_max_ms \
              snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              drawn_steps drawn_step_avg_ms rerun_step_avg_ms load_avg_ms \
-             phase_ms rtt_true_ms period_trim_ppm prep_steps prep_step_avg_ms"
+             phase_ms rtt_true_ms period_trim_ppm prep_steps prep_step_avg_ms guess_cap arrival_lead"
         );
         let _ = writeln!(
             out,
@@ -206,8 +211,15 @@ impl NetLog {
         );
         let _ = writeln!(
             out,
-            "# stalled_ticks: ticks the match held at the guess-ahead cap ({} ticks past the peer's last input, plus the frame delay);              E lines say holds of 200 ms or more, and a desync check that failed",
-            super::GUESS_AHEAD_CAP
+            "# stalled_ticks: ticks the match held at the guess-ahead cap: the peer's inputs more than {} ticks later than their normal arrival (or 10 ticks while the peer is alive but not ticking), or the peer over 3 ticks behind in wall time; guess_cap: the deepest guess then allowed past the peer's last input ({}..={}, the frame delay taken off), arrival_lead: the normal arrival it came from, the mean of both sides' leads in ticks (nan while learning); E lines say holds of 200 ms or more (and which rule held), and a desync check that failed",
+            super::LATE_HOLD_TICKS,
+            super::GUESS_AHEAD_CAP,
+            super::GUESS_AHEAD_CEILING
+        );
+        let _ = writeln!(
+            out,
+            "# in-match datagrams: each sent twice, the copy half a tick later; protocol {:#x}",
+            tango_net_protocol::PROTOCOL_VERSION
         );
         let _ = out.flush();
         let opened = Instant::now();
@@ -405,6 +417,9 @@ impl NetLog {
             // the tick before the presented one).
             w.work.prep_steps.to_string(),
             format!("{:.2}", avg(w.work.prep_step_us, w.work.prep_steps)),
+            // The guess-ahead rule at the window's last tick.
+            t.guess_cap.to_string(),
+            t.arrival_lead.map_or("nan".to_string(), |l| format!("{l:.1}")),
         ]
         .join(" ");
         let _ = writeln!(self.out, "{line}");
