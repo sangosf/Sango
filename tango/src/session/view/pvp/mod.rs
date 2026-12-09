@@ -142,6 +142,11 @@ pub(crate) fn view<'a>(p: &'a PvpSession, ctx: Ctx<'a>) -> Element<'a, SessionMe
     if let Some(o) = spectate_details_overlay(lang, state) {
         game_stack = game_stack.push(keep_above_drawers(o.map(SessionMessage::Pvp), drawer_moving));
     }
+    // The match's result can't be trusted: shown whether or not the
+    // netgraph is, until dismissed.
+    if let Some(o) = match_warning_overlay(lang, p.console_split(), p.desync(), state) {
+        game_stack = game_stack.push(keep_above_drawers(o.map(SessionMessage::Pvp), drawer_moving));
+    }
 
     // The enabled netgraph has its own status region below the game stack.
     let game = container(game_stack).width(Fill).height(Fill);
@@ -347,6 +352,84 @@ fn build_warning_overlay(lang: &LanguageIdentifier, state: &State) -> Option<Ele
             .height(Fill)
             .align_x(iced::alignment::Horizontal::Center)
             .align_y(iced::alignment::Vertical::Top)
+            .padding(16)
+            .into(),
+    )
+}
+
+/// A non-modal warning that the match's result can't be trusted: the
+/// pair's two consoles split (player 1's console and player 2's are
+/// showing two different fights, on both PCs alike), or the two PCs'
+/// simulations desynced. The match plays on either way. At the bottom of
+/// the game region, out of the build warning's way, until dismissed; a
+/// finding that turns up after a dismiss brings it back.
+fn match_warning_overlay(
+    lang: &LanguageIdentifier,
+    split: Option<tango_session::pvp::ConsoleSplit>,
+    desync: Option<tango_session::pvp::Desync>,
+    state: &State,
+) -> Option<Element<'static, Message>> {
+    const WARNING_WIDTH: f32 = 600.0;
+
+    let panes = state.pvp_panes.as_ref()?;
+    let [split_dismissed, desync_dismissed] = panes.match_warning_dismissed;
+    let split = split.filter(|_| !split_dismissed);
+    let desync = desync.filter(|_| !desync_dismissed);
+    if split.is_none() && desync.is_none() {
+        return None;
+    }
+
+    let warning_text_style = |theme: &iced::Theme| iced::widget::text::Style {
+        color: Some(theme.palette().warning),
+    };
+    let mut findings: Vec<(String, String)> = Vec::new();
+    if let Some(s) = split {
+        findings.push((
+            t!(lang, "session-console-split-title"),
+            t!(lang, "session-console-split-body", tick = s.first_tick as i64, frames = s.frames as i64),
+        ));
+    }
+    if let Some(d) = desync {
+        findings.push((
+            t!(lang, "session-desync-title"),
+            t!(lang, "session-desync-body", tick = d.first_tick as i64),
+        ));
+    }
+    let mut body = column![].spacing(10).width(Fill);
+    for (i, (title, detail)) in findings.into_iter().enumerate() {
+        let mut header = row![
+            Icon::AlertTriangle
+                .widget()
+                .size(TEXT_BODY + 2.0)
+                .style(warning_text_style),
+            text(title).size(TEXT_BODY + 2.0).style(warning_text_style),
+            horizontal_space(),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        if i == 0 {
+            header = header.push(widgets::icon_button(
+                Icon::X,
+                t!(lang, "session-match-warning-dismiss"),
+                Message::DismissMatchWarning,
+                [4.0, 4.0],
+            ));
+        }
+        body = body.push(header).push(text(detail).size(TEXT_BODY));
+    }
+    let panel = container(body)
+        .width(Length::Fixed(WARNING_WIDTH))
+        .padding(16)
+        .style(build_warning_plate);
+    // Only the card's own region takes the mouse, as with the build
+    // warning.
+    let panel = iced::widget::mouse_area(panel).interaction(iced::mouse::Interaction::Idle);
+    Some(
+        container(panel)
+            .width(Fill)
+            .height(Fill)
+            .align_x(iced::alignment::Horizontal::Center)
+            .align_y(iced::alignment::Vertical::Bottom)
             .padding(16)
             .into(),
     )
@@ -854,6 +937,60 @@ mod build_warning_tests {
     }
 
     #[test]
+    fn match_warning_is_translated_in_every_supported_language() {
+        let keys = [
+            "session-console-split-title",
+            "session-desync-title",
+            "session-match-warning-dismiss",
+        ];
+        fn split(language: &LanguageIdentifier) -> String {
+            t!(language, "session-console-split-body", tick = 24870i64, frames = 12i64)
+        }
+        fn desync(language: &LanguageIdentifier) -> String {
+            t!(language, "session-desync-body", tick = 600i64)
+        }
+        let english = (keys.map(|key| crate::i18n::t(&FALLBACK_LANG, key)), split(&FALLBACK_LANG), desync(&FALLBACK_LANG));
+        for language in crate::i18n::SUPPORTED_LANGS.iter() {
+            let (body, detail) = (split(language), desync(language));
+            assert!(body.contains("24870") && body.contains("12"), "{language}: {body}");
+            assert!(detail.contains("600"), "{language}: {detail}");
+            if *language != FALLBACK_LANG {
+                for (key, english) in keys.iter().zip(&english.0) {
+                    assert_ne!(&crate::i18n::t(language, key), english, "{language}: {key}");
+                }
+                assert_ne!(body, english.1, "{language}");
+                assert_ne!(detail, english.2, "{language}");
+            }
+        }
+    }
+
+    #[test]
+    fn match_warning_shows_until_dismissed() {
+        let mut state = State::new();
+        state.pvp_panes = Some(crate::session::update::pvp::PvpPanes {
+            local_loaded: None,
+            opponent_loaded: None,
+            opponent_build_warnings: None,
+            build_warning_dismissed: false,
+            build_warning_violations_expanded: false,
+            match_warning_dismissed: [false; 2],
+            pane_widths: [320.0, 320.0],
+            pane_drag: None,
+            spectate: None,
+            spectate_details_shown: false,
+            viewer_names: None,
+        });
+        let split = Some(tango_session::pvp::ConsoleSplit { first_tick: 24870, frames: 3 });
+        let desync = Some(tango_session::pvp::Desync { first_tick: 600, checks: 1 });
+        assert!(match_warning_overlay(&FALLBACK_LANG, None, None, &state).is_none());
+        assert!(match_warning_overlay(&FALLBACK_LANG, split, None, &state).is_some());
+        // Dismissed for the split: a desync found later brings it back.
+        state.pvp_panes.as_mut().unwrap().match_warning_dismissed = [true, false];
+        assert!(match_warning_overlay(&FALLBACK_LANG, split, None, &state).is_none());
+        assert!(match_warning_overlay(&FALLBACK_LANG, split, desync, &state).is_some());
+    }
+
+    #[test]
     fn blinded_opponent_still_gets_an_exact_warning() {
         let mut state = State::new();
         state.pvp_panes = Some(crate::session::update::pvp::PvpPanes {
@@ -863,6 +1000,7 @@ mod build_warning_tests {
             opponent_build_warnings: Some(std::sync::Arc::new(TestBuildWarnings)),
             build_warning_dismissed: false,
             build_warning_violations_expanded: false,
+            match_warning_dismissed: [false; 2],
             pane_widths: [320.0, 320.0],
             pane_drag: None,
             spectate: None,

@@ -63,6 +63,11 @@ pub struct PvpPanes {
     /// Whether the warning's exact violation list has been explicitly opened.
     /// Starts collapsed so opponent build details are never shown implicitly.
     pub build_warning_violations_expanded: bool,
+    /// The match warning's findings dismissed so far: the two consoles
+    /// split ([`PvpSession::console_split`]), the two PCs desynced
+    /// ([`PvpSession::desync`]). A finding that turns up after a dismiss
+    /// brings the card back.
+    pub match_warning_dismissed: [bool; 2],
     /// Current width of each setup drawer (`[self, opponent]`), seeded
     /// from `config.pvp_setup_pane_widths` at match start and moved by
     /// dragging a drawer's inner edge. The App mirrors it back into
@@ -167,6 +172,7 @@ impl PvpPanes {
             opponent_build_warnings,
             build_warning_dismissed: false,
             build_warning_violations_expanded: false,
+            match_warning_dismissed: [false; 2],
             pane_widths: widths.map(kept_width),
             pane_drag: None,
             spectate: Some(spectate),
@@ -189,6 +195,7 @@ impl PvpPanes {
             opponent_build_warnings: None,
             build_warning_dismissed: true,
             build_warning_violations_expanded: false,
+            match_warning_dismissed: [false; 2],
             pane_widths: widths.map(kept_width),
             pane_drag: None,
             spectate: None,
@@ -274,6 +281,10 @@ pub enum Message {
     DismissBuildWarning,
     /// Explicitly open/close the opponent build's violation list.
     ToggleBuildWarningViolations,
+    /// Dismiss the warning that the match's result can't be trusted (the
+    /// two consoles split, or the two PCs desynced), for what it shows
+    /// now. The match continues either way.
+    DismissMatchWarning,
     /// Show/hide the opponent's setup side panel.
     ToggleOpponentPanel,
     /// Show/hide the local player's save-view panel.
@@ -400,6 +411,16 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         Message::DismissBuildWarning => {
             if let Some(panes) = state.pvp_panes.as_mut() {
                 panes.build_warning_dismissed = true;
+            }
+        }
+        Message::DismissMatchWarning => {
+            let found = state
+                .active_as::<PvpSession>()
+                .map(|s| [s.console_split().is_some(), s.desync().is_some()]);
+            if let (Some(found), Some(panes)) = (found, state.pvp_panes.as_mut()) {
+                for (dismissed, found) in panes.match_warning_dismissed.iter_mut().zip(found) {
+                    *dismissed |= found;
+                }
             }
         }
         Message::ToggleBuildWarningViolations => {

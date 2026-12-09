@@ -142,7 +142,15 @@ mod tests {
     #[test]
     fn every_locale_loads() {
         for lang in super::SUPPORTED_LANGS {
-            for key in ["LANGUAGE", "play-mods-no-mod", "tab-spectate", "settings-hide-netgraph"] {
+            for key in [
+                "LANGUAGE",
+                "play-mods-no-mod",
+                "tab-spectate",
+                "settings-hide-netgraph",
+                "session-console-split-title",
+                "session-desync-title",
+                "session-match-warning-dismiss",
+            ] {
                 assert!(
                     super::LOCALES.lookup_single_language::<&str>(lang, key, None).is_ok(),
                     "{key} is missing in {lang}"

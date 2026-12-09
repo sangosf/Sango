@@ -214,6 +214,11 @@ session-build-warning-title = O oponente tem uma configuração inválida
 session-build-warning-dismiss = Fechar aviso de configuração
 session-build-warning-show-violations = Ver violações
 session-build-warning-hide-violations = Ocultar violações
+session-match-warning-dismiss = Fechar aviso da partida
+session-console-split-title = Os dois consoles se separaram
+session-console-split-body = Desde o tick { $tick }, o console do jogador 1 e o do jogador 2 mostram duas lutas diferentes ({ $frames } quadros de batalha diferiram). A partida continua, mas o resultado não é confiável. O log de netplay tem os detalhes.
+session-desync-title = Seu jogo e o do oponente perderam a sincronia
+session-desync-body = Desde o tick { $tick }, as simulações dos dois PCs diferem. A partida continua, mas o resultado não é confiável.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Tick/s (atual/máx.)
 session-stat-skew = Desvio

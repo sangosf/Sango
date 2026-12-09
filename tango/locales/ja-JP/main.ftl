@@ -133,6 +133,11 @@ session-build-warning-title = 相手の構築が無効です
 session-build-warning-dismiss = 構築の警告を閉じる
 session-build-warning-show-violations = 違反内容を表示
 session-build-warning-hide-violations = 違反内容を隠す
+session-match-warning-dismiss = 対戦の警告を閉じる
+session-console-split-title = 2台のゲーム機の対戦がずれました
+session-console-split-body = ティック { $tick } から、プレイヤー1のゲーム機とプレイヤー2のゲーム機で別々の対戦が進んでいます（{ $frames } バトルフレームが不一致）。対戦は続きますが、結果は信頼できません。詳細はネットプレイログにあります。
+session-desync-title = あなたと相手のゲームの同期がずれました
+session-desync-body = ティック { $tick } から、2台のPCのシミュレーションが一致していません。対戦は続きますが、結果は信頼できません。
 # PvP telemetry deck cell tooltips
 session-stat-tps = 毎秒ティック数（現在/上限）
 session-stat-skew = ずれ

@@ -214,6 +214,11 @@ session-build-warning-title = Đối thủ có thiết lập không hợp lệ
 session-build-warning-dismiss = Đóng cảnh báo thiết lập
 session-build-warning-show-violations = Xem các vi phạm
 session-build-warning-hide-violations = Ẩn các vi phạm
+session-match-warning-dismiss = Đóng cảnh báo trận đấu
+session-console-split-title = Hai máy đã tách nhau
+session-console-split-body = Từ tick { $tick }, máy của người chơi 1 và máy của người chơi 2 đang diễn ra hai trận đấu khác nhau ({ $frames } khung hình trận đấu khác nhau). Trận đấu vẫn tiếp tục, nhưng kết quả không đáng tin. Nhật ký netplay có chi tiết.
+session-desync-title = Trò chơi của bạn và của đối thủ đã mất đồng bộ
+session-desync-body = Từ tick { $tick }, mô phỏng trên hai PC khác nhau. Trận đấu vẫn tiếp tục, nhưng kết quả không đáng tin.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Tick/giây (hiện tại/tối đa)
 session-stat-skew = Độ lệch

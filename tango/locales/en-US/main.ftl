@@ -182,6 +182,11 @@ session-build-warning-title = Opponent has an invalid setup
 session-build-warning-dismiss = Dismiss setup warning
 session-build-warning-show-violations = View violations
 session-build-warning-hide-violations = Hide violations
+session-match-warning-dismiss = Dismiss match warning
+session-console-split-title = The two consoles split
+session-console-split-body = From tick { $tick }, player 1's console and player 2's console are playing out two different fights ({ $frames } battle frames differed). The match goes on, but its result can't be trusted. The netplay log has the details.
+session-desync-title = Your game and your opponent's went out of sync
+session-desync-body = From tick { $tick }, the two PCs' simulations differ. The match goes on, but its result can't be trusted.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Tick/s (current/max)
 session-stat-skew = Skew

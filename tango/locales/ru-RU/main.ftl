@@ -214,6 +214,11 @@ session-build-warning-title = У соперника недопустимая с�
 session-build-warning-dismiss = Закрыть предупреждение о сборке
 session-build-warning-show-violations = Показать нарушения
 session-build-warning-hide-violations = Скрыть нарушения
+session-match-warning-dismiss = Закрыть предупреждение о матче
+session-console-split-title = Две консоли разошлись
+session-console-split-body = С тика { $tick } консоль игрока 1 и консоль игрока 2 показывают два разных боя (различались кадры боя: { $frames }). Матч продолжается, но его результату нельзя доверять. Подробности в журнале сетевой игры.
+session-desync-title = Ваша игра и игра соперника рассинхронизировались
+session-desync-body = С тика { $tick } симуляции двух ПК различаются. Матч продолжается, но его результату нельзя доверять.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Тик/с (текущее/макс.)
 session-stat-skew = Смещение

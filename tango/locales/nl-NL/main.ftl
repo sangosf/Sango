@@ -214,6 +214,11 @@ session-build-warning-title = De tegenstander heeft een ongeldige opzet
 session-build-warning-dismiss = Opzetwaarschuwing sluiten
 session-build-warning-show-violations = Overtredingen bekijken
 session-build-warning-hide-violations = Overtredingen verbergen
+session-match-warning-dismiss = Wedstrijdwaarschuwing sluiten
+session-console-split-title = De twee consoles zijn uit elkaar gelopen
+session-console-split-body = Vanaf tick { $tick } spelen de console van speler 1 en die van speler 2 twee verschillende gevechten af ({ $frames } gevechtsframes weken af). De wedstrijd gaat door, maar de uitslag is niet te vertrouwen. Het netplay-log heeft de details.
+session-desync-title = Jouw spel en dat van je tegenstander lopen niet meer gelijk
+session-desync-body = Vanaf tick { $tick } wijken de simulaties van de twee pc's af. De wedstrijd gaat door, maar de uitslag is niet te vertrouwen.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Tick/s (huidig/max.)
 session-stat-skew = Afwijking

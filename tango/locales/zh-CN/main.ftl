@@ -128,6 +128,11 @@ session-build-warning-title = 对手的配置无效
 session-build-warning-dismiss = 关闭配置警告
 session-build-warning-show-violations = 查看违规项
 session-build-warning-hide-violations = 隐藏违规项
+session-match-warning-dismiss = 关闭对战警告
+session-console-split-title = 两台主机的对战分歧了
+session-console-split-body = 从第 { $tick } 刻起，玩家1的主机和玩家2的主机在进行两场不同的战斗（{ $frames } 个战斗帧不一致）。对战会继续，但结果不可信。详情见联机日志。
+session-desync-title = 你和对手的游戏失去同步
+session-desync-body = 从第 { $tick } 刻起，两台电脑的模拟不一致。对战会继续，但结果不可信。
 # PvP telemetry deck cell tooltips
 session-stat-tps = 每秒帧数（当前/最大）
 session-stat-skew = 时钟偏移
