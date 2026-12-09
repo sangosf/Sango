@@ -680,3 +680,68 @@ impl<Core> Telemetry<Core> {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A pair of stateless pollers over no console at all: only the
+    /// sink's reports reach the store.
+    fn pair() -> (EventSink, Telemetry<()>, TelemetryHandle) {
+        let sink = EventSink::new();
+        let poller = || -> Box<dyn CorePoller<()>> { Box::new(|_: &mut ()| None::<CoreObs>) };
+        let (telemetry, store) = Telemetry::new([poller(), poller()], sink.clone());
+        (sink, telemetry, store)
+    }
+
+    fn view(seat: u8, frame: u32) -> ConsoleView {
+        ConsoleView { seat, frame, view: frame as u64 }
+    }
+
+    #[test]
+    fn console_views_are_dropped_until_the_store_wants_them() {
+        let (sink, mut telemetry, store) = pair();
+        assert!(!sink.wants_views());
+        sink.console_view(0, 1, 1);
+        telemetry.observe(None, None, 0);
+        assert!(store.lock().unwrap().take_views_through(u32::MAX).is_empty());
+        // The store's switch is the pair's sink's, clones included: the
+        // walk's traps hold clones.
+        store.lock().unwrap().want_console_views(true);
+        let trap_sink = sink.clone();
+        assert!(trap_sink.wants_views());
+        trap_sink.console_view(1, 2, 2);
+        telemetry.observe(None, None, 1);
+        assert_eq!(store.lock().unwrap().take_views_through(u32::MAX), vec![(1, view(1, 2))]);
+        store.lock().unwrap().want_console_views(false);
+        assert!(!trap_sink.wants_views());
+        trap_sink.console_view(1, 3, 3);
+        telemetry.observe(None, None, 2);
+        assert!(store.lock().unwrap().take_views_through(u32::MAX).is_empty());
+    }
+
+    #[test]
+    fn console_views_drain_through_a_tick_and_rewind_past_it() {
+        let (sink, mut telemetry, store) = pair();
+        store.lock().unwrap().want_console_views(true);
+        for tick in 0..6 {
+            sink.console_view((tick & 1) as u8, 100 + tick, (100 + tick) as u64);
+            telemetry.observe(None, None, tick);
+        }
+        // Through tick 1: ticks 0 and 1, once.
+        assert_eq!(
+            store.lock().unwrap().take_views_through(1),
+            vec![(0, view(0, 100)), (1, view(1, 101))]
+        );
+        assert!(store.lock().unwrap().take_views_through(1).is_empty());
+        // A rollback to after tick 3 revokes ticks 4 and 5; the
+        // re-simulation's views replace them.
+        telemetry.on_rewind(3);
+        sink.console_view(0, 204, 204);
+        telemetry.observe(None, None, 4);
+        assert_eq!(
+            store.lock().unwrap().take_views_through(u32::MAX),
+            vec![(2, view(0, 102)), (3, view(1, 103)), (4, view(0, 204))]
+        );
+    }
+}

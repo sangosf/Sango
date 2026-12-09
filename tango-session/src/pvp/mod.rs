@@ -210,10 +210,12 @@ struct Metrics {
     /// first (`u32::MAX` until one does).
     desyncs: AtomicU32,
     first_desync_tick: AtomicU32,
-    /// Battle frames the pair's two consoles saw differently, and the
-    /// settled tick of the first (`u32::MAX` until one does).
+    /// Battle frames the pair's two consoles saw differently; the
+    /// settled tick the consoles were first found split on (`u32::MAX`
+    /// until they are), and its round.
     splits: AtomicU32,
     first_split_tick: AtomicU32,
+    split_round: AtomicU32,
 }
 
 impl Metrics {
@@ -226,6 +228,19 @@ impl Metrics {
         m.first_desync_tick.store(u32::MAX, Ordering::Relaxed);
         m.first_split_tick.store(u32::MAX, Ordering::Relaxed);
         m
+    }
+
+    /// The consoles were found split at `tick`, in `round`: kept if it is
+    /// the first time. Whether it was.
+    fn first_split(&self, tick: u32, round: u32) -> bool {
+        if self.first_split_tick.load(Ordering::Relaxed) != u32::MAX {
+            return false;
+        }
+        // The drive loop is the only writer: the round lands before the
+        // tick that makes it readable.
+        self.split_round.store(round, Ordering::Relaxed);
+        self.first_split_tick.store(tick, Ordering::Release);
+        true
     }
 }
 
@@ -242,10 +257,14 @@ pub struct Desync {
 /// [`PvpSession::console_split`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsoleSplit {
-    /// The settled tick the first frame the two consoles saw differently
-    /// showed on.
+    /// The settled tick the split first showed on: the first frame the
+    /// two consoles saw differently, or a run of frames only one of them
+    /// reported.
     pub first_tick: u32,
-    /// How many battle frames they have seen differently.
+    /// The round it showed in (Star Force 3's round count, 1 the first).
+    pub round: u32,
+    /// How many battle frames they have seen differently (0 if they
+    /// stopped pairing up instead).
     pub frames: u32,
 }
 
@@ -627,13 +646,16 @@ impl PvpSession {
 
     /// What the in-match console check has found: `None` while the
     /// pair's two consoles have seen every battle frame alike. Once they
-    /// differ, player 1's console and player 2's are playing out two
+    /// differ (or stop stepping through the same battle frames, see
+    /// [`tango_match::split::OneSided`]), player 1's console and player
+    /// 2's are playing out two
     /// different fights (on both PCs alike, so [`Self::desync`] stays
     /// quiet); the match plays on, but its result is not to be trusted.
     pub fn console_split(&self) -> Option<ConsoleSplit> {
-        let first_tick = self.metrics.first_split_tick.load(Ordering::Relaxed);
+        let first_tick = self.metrics.first_split_tick.load(Ordering::Acquire);
         (first_tick != u32::MAX).then(|| ConsoleSplit {
             first_tick,
+            round: self.metrics.split_round.load(Ordering::Relaxed),
             frames: self.metrics.splits.load(Ordering::Relaxed),
         })
     }

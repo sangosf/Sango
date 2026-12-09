@@ -809,14 +809,25 @@ fn play(args: &[String]) {
             println!("frames only console {seat} reported: {} {:?}", only.len(), &only[..only.len().min(40)]);
         }
         println!(
-            "split check: {} frames compared, {} differed, {} unmatched, {} pending; first {}",
+            "split check: {} frames compared, {} differed, {} unmatched, {} pending, {} reported twice; first {}; one console alone {}",
             split.compared,
             split.differed,
             split.unmatched,
             split.pending(),
+            split.duplicates,
             match split.first {
                 Some(s) => format!("at tick {}, round {} frame {} ({:#x})", s.tick, s.round(), s.frame_in_round(), s.frame),
                 None => "none".to_string(),
+            },
+            match split.one_sided {
+                Some(o) => format!(
+                    "from tick {}, round {} frame {} (console {})",
+                    o.tick,
+                    o.round(),
+                    o.frame_in_round(),
+                    o.seat
+                ),
+                None => "never".to_string(),
             }
         );
     }

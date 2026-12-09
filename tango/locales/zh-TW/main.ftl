@@ -130,9 +130,9 @@ session-build-warning-show-violations = 查看違規項目
 session-build-warning-hide-violations = 隱藏違規項目
 session-match-warning-dismiss = 關閉對戰警告
 session-console-split-title = 兩台主機的對戰分歧了
-session-console-split-body = 從第 { $tick } 刻起，玩家1的主機和玩家2的主機在進行兩場不同的戰鬥（{ $frames } 個戰鬥影格不一致）。對戰會繼續，但結果不可信。詳情見連線日誌。
+session-console-split-body = 從第 { $round } 回合起，玩家1的主機和玩家2的主機在進行兩場不同的戰鬥。對戰會繼續，但結果不可信。詳情見本場對戰的連線日誌，位於設定中資料路徑下的 logs/netplay 資料夾。
 session-desync-title = 你和對手的遊戲失去同步
-session-desync-body = 從第 { $tick } 刻起，兩台電腦的模擬不一致。對戰會繼續，但結果不可信。
+session-desync-body = 對戰開始約 { $time } 時，兩台電腦的模擬不再一致。對戰會繼續，但結果不可信。詳情見本場對戰的連線日誌，位於設定中資料路徑下的 logs/netplay 資料夾。
 # PvP telemetry deck cell tooltips
 session-stat-tps = 每秒影格數（目前/最大）
 session-stat-skew = 時鐘偏移

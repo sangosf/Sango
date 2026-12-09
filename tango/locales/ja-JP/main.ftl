@@ -135,9 +135,9 @@ session-build-warning-show-violations = 違反内容を表示
 session-build-warning-hide-violations = 違反内容を隠す
 session-match-warning-dismiss = 対戦の警告を閉じる
 session-console-split-title = 2台のゲーム機の対戦がずれました
-session-console-split-body = ティック { $tick } から、プレイヤー1のゲーム機とプレイヤー2のゲーム機で別々の対戦が進んでいます（{ $frames } バトルフレームが不一致）。対戦は続きますが、結果は信頼できません。詳細はネットプレイログにあります。
+session-console-split-body = ラウンド { $round } から、プレイヤー1のゲーム機とプレイヤー2のゲーム機で別々の対戦が進んでいます。対戦は続きますが、結果は信頼できません。詳細はこの対戦のネットプレイログにあります（設定のデータパス内の logs/netplay フォルダー）。
 session-desync-title = あなたと相手のゲームの同期がずれました
-session-desync-body = ティック { $tick } から、2台のPCのシミュレーションが一致していません。対戦は続きますが、結果は信頼できません。
+session-desync-body = 対戦開始から約 { $time } の時点で、2台のPCのシミュレーションが一致しなくなりました。対戦は続きますが、結果は信頼できません。詳細はこの対戦のネットプレイログにあります（設定のデータパス内の logs/netplay フォルダー）。
 # PvP telemetry deck cell tooltips
 session-stat-tps = 毎秒ティック数（現在/上限）
 session-stat-skew = ずれ

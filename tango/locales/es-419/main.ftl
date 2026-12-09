@@ -216,9 +216,9 @@ session-build-warning-show-violations = Ver infracciones
 session-build-warning-hide-violations = Ocultar infracciones
 session-match-warning-dismiss = Cerrar advertencia de la partida
 session-console-split-title = Las dos consolas se separaron
-session-console-split-body = Desde el tick { $tick }, la consola del jugador 1 y la del jugador 2 muestran dos combates distintos ({ $frames } fotogramas de combate difirieron). La partida sigue, pero su resultado no es fiable. El registro de netplay tiene los detalles.
+session-console-split-body = Desde la ronda { $round }, la consola del jugador 1 y la del jugador 2 muestran dos combates distintos. La partida sigue, pero su resultado no es fiable. Los detalles están en el registro de netplay de esta partida, en la carpeta logs/netplay dentro de la ruta de datos de la configuración.
 session-desync-title = Tu juego y el de tu rival perdieron la sincronía
-session-desync-body = Desde el tick { $tick }, las simulaciones de las dos PC difieren. La partida sigue, pero su resultado no es fiable.
+session-desync-body = Hacia el minuto { $time } de la partida, las simulaciones de las dos PC dejaron de coincidir. La partida sigue, pero su resultado no es fiable. Los detalles están en el registro de netplay de esta partida, en la carpeta logs/netplay dentro de la ruta de datos de la configuración.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Tick/s (actual/máx.)
 session-stat-skew = Desfase

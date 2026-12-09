@@ -460,7 +460,8 @@ impl DesyncCheck {
 
 /// Both consoles' views of a frame for the logs: each console's view of
 /// each player's HP and lane (Star Force 3's `lane << 16 | HP`, player 1
-/// in the high half).
+/// in the high half). Star Force 3 only: it is the only game that
+/// reports views so far, and another would need its own reading.
 fn describe_split_views(views: [u64; 2]) -> String {
     let player = |v: u64, p: usize| {
         let w = (v >> (32 * (1 - p))) as u32;
@@ -468,6 +469,31 @@ fn describe_split_views(views: [u64; 2]) -> String {
     };
     let console = |v: u64| format!("{}, {}", player(v, 0), player(v, 1));
     format!("P1's console {}; P2's console {}", console(views[0]), console(views[1]))
+}
+
+/// The console check's totals for the netplay log's end.
+fn describe_console_checks(c: &tango_match::split::SplitCheck) -> String {
+    if c.compared == 0 && c.unmatched == 0 && c.pending() == 0 {
+        // Only Star Force 3's whole pairs (sim 10 on) report views.
+        return "console checks: not run (no console views)".to_string();
+    }
+    let differed = match c.first {
+        Some(first) => format!("{} differed (the first at tick {})", c.differed, first.tick),
+        None => "all agreed".to_string(),
+    };
+    let mut what = format!(
+        "console checks: {} frames compared, {differed}, {} unmatched, {} unanswered at the end",
+        c.compared,
+        c.unmatched,
+        c.pending()
+    );
+    if let Some(o) = c.one_sided {
+        what += &format!(", one console alone from tick {}", o.tick);
+    }
+    if c.duplicates > 0 {
+        what += &format!(", {} reported twice", c.duplicates);
+    }
+    what
 }
 
 /// A per-tick timing log for latency work, written only when the
@@ -594,10 +620,7 @@ impl PvpDriver {
     fn report_split(&mut self, split: tango_match::split::Split) {
         let m = &self.ctx.metrics;
         m.splits.fetch_add(1, Ordering::Relaxed);
-        if m.first_split_tick
-            .compare_exchange(u32::MAX, split.tick, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
-        {
+        if m.first_split(split.tick, split.round()) {
             let what = format!(
                 "consoles split at tick {} (P1's console tick {}, P2's {}), round {} frame {}: {}",
                 split.tick,
@@ -611,6 +634,27 @@ impl PvpDriver {
             if let Some(n) = self.netlog.as_mut() {
                 n.event(&what);
             }
+        }
+    }
+
+    /// The console check failed the other way: a run of battle frames
+    /// only one console reported ([`tango_match::split::OneSided`]), so
+    /// the two no longer step through the same frames and nothing pairs
+    /// up to differ. Said once in sango.log and the netplay log; the
+    /// first split, if no frame differed before it.
+    fn report_one_sided(&mut self, o: tango_match::split::OneSided) {
+        self.ctx.metrics.first_split(o.tick, o.round());
+        let what = format!(
+            "consoles split at tick {}: from round {} frame {}, only P{}'s console reported battle frames ({} in a row, none compared)",
+            o.tick,
+            o.round(),
+            o.frame_in_round(),
+            o.seat + 1,
+            tango_match::split::ONE_SIDED_RUN,
+        );
+        log::warn!("pvp: {what}");
+        if let Some(n) = self.netlog.as_mut() {
+            n.event(&what);
         }
     }
 
@@ -980,8 +1024,12 @@ impl PvpDriver {
         // The console check: each settled battle frame as the two
         // consoles saw it.
         if !views.is_empty() {
+            let one_sided = self.split.one_sided.is_some();
             for split in self.split.take(views) {
                 self.report_split(split);
+            }
+            if let (false, Some(o)) = (one_sided, self.split.one_sided) {
+                self.report_one_sided(o);
             }
         }
 
@@ -1169,17 +1217,7 @@ impl PvpDriver {
                 ),
                 None => format!("desync checks: {} compared, all agreed", d.compared),
             });
-            let c = &self.split;
-            n.event(&match c.first {
-                Some(first) => format!(
-                    "console checks: {} frames compared, {} differed (the first at tick {}), {} unmatched",
-                    c.compared, c.differed, first.tick, c.unmatched
-                ),
-                None => format!(
-                    "console checks: {} frames compared, all agreed, {} unmatched",
-                    c.compared, c.unmatched
-                ),
-            });
+            n.event(&describe_console_checks(&self.split));
             let how = if self.ctx.completed.load(Ordering::Acquire) {
                 "end completed".to_string()
             } else if self.ctx.end.aborted.load(Ordering::Acquire) {
@@ -1261,6 +1299,18 @@ impl crate::Drive for PvpDriver {
 #[cfg(test)]
 mod tests {
     use super::DesyncCheck;
+
+    #[test]
+    fn console_checks_say_when_they_never_ran() {
+        let mut c = tango_match::split::SplitCheck::default();
+        assert_eq!(super::describe_console_checks(&c), "console checks: not run (no console views)");
+        let v = |tick, seat, frame| (tick, tango_match::telemetry::ConsoleView { seat, frame, view: 1 });
+        c.take([v(1, 0, 0x1_0020), v(1, 1, 0x1_0020), v(2, 0, 0x1_0021)]);
+        assert_eq!(
+            super::describe_console_checks(&c),
+            "console checks: 1 frames compared, all agreed, 0 unmatched, 1 unanswered at the end"
+        );
+    }
 
     #[test]
     fn split_views_read_as_each_consoles_hp_and_lanes() {

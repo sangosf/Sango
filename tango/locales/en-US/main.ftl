@@ -184,9 +184,9 @@ session-build-warning-show-violations = View violations
 session-build-warning-hide-violations = Hide violations
 session-match-warning-dismiss = Dismiss match warning
 session-console-split-title = The two consoles split
-session-console-split-body = From tick { $tick }, player 1's console and player 2's console are playing out two different fights ({ $frames } battle frames differed). The match goes on, but its result can't be trusted. The netplay log has the details.
+session-console-split-body = From round { $round }, player 1's console and player 2's console are playing out two different fights. The match goes on, but its result can't be trusted. The details are in this match's netplay log, in the logs/netplay folder under the Data path in Settings.
 session-desync-title = Your game and your opponent's went out of sync
-session-desync-body = From tick { $tick }, the two PCs' simulations differ. The match goes on, but its result can't be trusted.
+session-desync-body = About { $time } into the match, the two PCs' simulations stopped matching. The match goes on, but its result can't be trusted. The details are in this match's netplay log, in the logs/netplay folder under the Data path in Settings.
 # PvP telemetry deck cell tooltips
 session-stat-tps = Tick/s (current/max)
 session-stat-skew = Skew
