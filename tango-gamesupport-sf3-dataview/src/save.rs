@@ -1495,8 +1495,8 @@ impl Save {
     /// Max HP before the abilities and Noise Cards: 100, plus 10 per HP
     /// Memory and 20 per item 0x2801, at most 1000 (`Player_ComputeMaxHp`).
     /// The item code keeps each count at 30 or less, but this reads the
-    /// count as stored (the sample saves hold 45 of item 0x2801, and their
-    /// max HP counts all of them).
+    /// count as stored (an edited save may hold more, and the game's max
+    /// HP counts all of them).
     /// How many HP Memories of `kind` (0 HPMem10, 1 HPMem20) are
     /// collected, as stored.
     pub fn hp_memories(&self, kind: usize) -> u8 {
