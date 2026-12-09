@@ -272,7 +272,7 @@ pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, ad
         .collect();
     let current = choices.iter().find(|c| Some(c.folder) == folder).cloned();
     let picker = pick_list(choices, current, |c: Choice| Action::ShowFolder(c.folder))
-        .padding(CONTROL_PADDING)
+        .padding(style::CONTROL_PADDING)
         .text_size(TEXT_BODY)
         .width(Length::Fixed(PICKER_WIDTH))
         .style(widgets::chunky_pick_list);
