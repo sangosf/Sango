@@ -23,9 +23,12 @@
 //! ```
 //!
 //! `path` is relative to the list itself, so a list works the same as a
-//! local file, a folder, or a URL. `size` and `sha256` are what a client
-//! checks a package against; a list written by hand for local use may
-//! leave them out.
+//! local file, a folder, or a URL. It may also be a full `https://` (or
+//! `http://`) address, so a package can live on any site: such an entry
+//! must give `size` and `sha256`, which is how the client knows it got
+//! the package the list means. Otherwise `size` and `sha256` are what a
+//! client checks a package against; a list written by hand for local use
+//! may leave them out.
 
 use crate::manifest::{Kind, Manifest, Netplay, RomTarget};
 use crate::Error;
@@ -69,13 +72,19 @@ pub struct Entry {
     #[serde(default)]
     pub netplay: Netplay,
     pub games: Vec<RomTarget>,
-    /// The package, relative to the list.
+    /// The package, relative to the list, or a full http(s) address.
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
     /// Hex SHA-256 of the package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+}
+
+/// A full http(s) address, as opposed to a path relative to the list.
+pub fn is_url(path: &str) -> bool {
+    let lower = path.get(..8).unwrap_or(path).to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://")
 }
 
 /// Hex SHA-256.
@@ -85,6 +94,20 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl Entry {
+    /// Is `path` a full address rather than one relative to the list?
+    pub fn is_url(&self) -> bool {
+        is_url(&self.path)
+    }
+
+    /// Where to download the package, for a list fetched from `list_url`.
+    pub fn package_url(&self, list_url: &str) -> String {
+        if self.is_url() {
+            return self.path.clone();
+        }
+        let base = list_url.rsplit_once('/').map_or(list_url, |(base, _)| base);
+        format!("{base}/{}", self.path.trim_start_matches('/'))
+    }
+
     /// What a list says about a package it carries.
     pub fn describe(manifest: &Manifest, path: String, raw: &[u8]) -> Entry {
         Entry {
@@ -146,6 +169,13 @@ impl Index {
         for name in index.packages.keys() {
             tango_patch::validate_name(name).map_err(|e| Error::Invalid(format!("mod list: {name}: {e}")))?;
         }
+        for (name, version, entry) in index.entries() {
+            if entry.is_url() && (entry.size.is_none() || entry.sha256.is_none()) {
+                return Err(Error::Invalid(format!(
+                    "mod list: {name} {version}: a package at a full address needs size and sha256"
+                )));
+            }
+        }
         Ok(index)
     }
 
@@ -162,5 +192,33 @@ impl Index {
         self.packages
             .iter()
             .flat_map(|(name, versions)| versions.iter().map(move |(v, e)| (name, v, e)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(path: &str, hashed: bool) -> String {
+        let check = if hashed { r#","size":1,"sha256":"00""# } else { "" };
+        format!(
+            r#"{{"format":1,"packages":{{"p":{{"1.0.0":{{"kind":"patch","title":"p","games":["CRBE_00"],"path":"{path}"{check}}}}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn a_package_may_live_at_a_full_address_with_its_size_and_hash() {
+        let index = Index::parse(&entry("https://files.example.invalid/p.sangomod", true)).unwrap();
+        let (_, _, e) = index.entries().next().unwrap();
+        assert!(e.is_url());
+        assert_eq!(e.package_url("https://list.example.invalid/mods/index.json"), "https://files.example.invalid/p.sangomod");
+        assert!(Index::parse(&entry("HTTP://files.example.invalid/p.sangomod", true)).unwrap().entries().next().unwrap().2.is_url());
+        // Without them there's no telling the site's file is the listed one.
+        assert!(Index::parse(&entry("https://files.example.invalid/p.sangomod", false)).is_err());
+        // A relative path is still relative to the list, hashed or not.
+        let index = Index::parse(&entry("/p/p-1.0.0.sangomod", false)).unwrap();
+        let (_, _, e) = index.entries().next().unwrap();
+        assert!(!e.is_url());
+        assert_eq!(e.package_url("https://list.example.invalid/mods/index.json"), "https://list.example.invalid/mods/p/p-1.0.0.sangomod");
     }
 }

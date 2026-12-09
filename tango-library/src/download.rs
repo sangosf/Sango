@@ -111,8 +111,7 @@ pub async fn download(
         .map(|(_, _, e)| e.clone())
         .ok_or_else(|| Error::NotListed(name.to_owned(), version.clone()))?;
 
-    let base = url.rsplit_once('/').map_or(url.as_str(), |(base, _)| base);
-    let package_url = format!("{base}/{}", entry.path.trim_start_matches('/'));
+    let package_url = entry.package_url(&url);
     let on_progress = move |downloaded, total| progress(Progress { downloaded, total });
     let fetched = http
         .get(http::Request {
@@ -231,5 +230,33 @@ mod tests {
             Err(Error::WrongPackage(..))
         ));
         assert!(!storage.is_file(&crate::mods::remote_dir(&config).join("swapped-1.0.0.sangomod")));
+    }
+
+    #[tokio::test]
+    async fn a_package_at_a_full_address_comes_from_that_site() {
+        let (hosted, hosted_raw) = pack("hosted");
+        let mut index = Index::default();
+        index.insert(
+            "hosted".into(),
+            semver::Version::new(1, 0, 0),
+            Entry::describe(&hosted.manifest, "https://files.example.invalid/dl/hosted.sangomod".into(), &hosted_raw),
+        );
+        let http = Served(
+            [
+                ("https://example.invalid/mods/index.json".to_owned(), index.to_json().into_bytes()),
+                ("https://files.example.invalid/dl/hosted.sangomod".to_owned(), hosted_raw.clone()),
+            ]
+            .into(),
+        );
+        let storage = Memory::default();
+        let mut config = Config::with_data_path("/data".into());
+        config.mod_list = "https://example.invalid/mods/index.json".into();
+        let v1 = semver::Version::new(1, 0, 0);
+        assert!(matches!(
+            download(&http, &storage, &config, "hosted", &v1, |_| true).await,
+            Ok(Outcome::Installed)
+        ));
+        let file = crate::mods::remote_dir(&config).join("hosted-1.0.0.sangomod");
+        assert_eq!(storage.read(&file).unwrap(), hosted_raw);
     }
 }

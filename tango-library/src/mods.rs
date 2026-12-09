@@ -204,7 +204,9 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
                 let mut refreshed = index.clone();
                 let mut changed = false;
                 for (name, version, entry) in index.entries() {
-                    let file = if remote {
+                    // A remote list's packages, and a local list's entries
+                    // at a full address, are kept as `<name>-<version>`.
+                    let file = if remote || entry.is_url() {
                         base.join(format!("{name}-{version}.{}", tango_mods::package::EXTENSION))
                     } else {
                         base.join(&entry.path)
@@ -212,7 +214,12 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
                     listed_files.insert(file.clone());
                     match read_package(storage, &file, Some((name, version, entry))) {
                         Ok(p) => push(&mut packages, p),
-                        Err(e) => match own.then(|| replaced_package(storage, &file, name, version, entry)).flatten() {
+                        // Only a file the list points at can be swapped by
+                        // hand; a package at a full address is the site's.
+                        Err(e) => match (own && !entry.is_url())
+                            .then(|| replaced_package(storage, &file, name, version, entry))
+                            .flatten()
+                        {
                             Some((p, fresh)) => {
                                 log::info!("mods: {name} {version} was replaced; listing it as it is now");
                                 refreshed.insert(name.clone(), version.clone(), fresh);
@@ -335,7 +342,6 @@ async fn fetch_packages(
 ) -> Result<(), String> {
     let raw = storage.read(list_path).map_err(|e| e.to_string())?;
     let index = Index::parse(&String::from_utf8_lossy(&raw)).map_err(|e| e.to_string())?;
-    let base = url.rsplit_once('/').map_or(url, |(base, _)| base);
     for (name, version, entry) in index.entries() {
         let file = dir.join(format!("{name}-{version}.{}", tango_mods::package::EXTENSION));
         let current = crate::storage::read_opt(storage, &file)
@@ -345,7 +351,7 @@ async fn fetch_packages(
         if current {
             continue;
         }
-        let package_url = format!("{base}/{}", entry.path.trim_start_matches('/'));
+        let package_url = entry.package_url(url);
         let body = match http
             .get(crate::http::Request {
                 url: &package_url,
