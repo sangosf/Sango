@@ -118,6 +118,11 @@ impl DriveContext {
 
         // The desync check: both peers hash the same settled ticks.
         match_.set_state_checks(STATE_CHECK_EVERY);
+        // The console check: the pair's two consoles against each other
+        // (a split the desync check can't see: both PCs split alike).
+        if let Some(t) = match_.telemetry() {
+            t.lock().unwrap().want_console_views(true);
+        }
 
         let timing = TimingLog::open(self.local_player);
         let netlog = super::netlog::NetLog::open(&self.netlog_header);
@@ -147,6 +152,7 @@ impl DriveContext {
             arrival: super::arrival::Arrival::new(),
             phase_held_at: None,
             desync: DesyncCheck::default(),
+            split: tango_match::split::SplitCheck::default(),
         })
     }
 
@@ -375,6 +381,9 @@ pub struct PvpDriver {
     phase_held_at: Option<web_time::Instant>,
     /// The in-match desync check's bookkeeping.
     desync: DesyncCheck,
+    /// The console check's: the pair's two consoles' views of each
+    /// battle frame, settled ones only.
+    split: tango_match::split::SplitCheck,
 }
 
 /// Holds below this long make no netplay-log line of their own (they
@@ -447,6 +456,18 @@ impl DesyncCheck {
         }
         bad
     }
+}
+
+/// Both consoles' views of a frame for the logs: each console's view of
+/// each player's HP and lane (Star Force 3's `lane << 16 | HP`, player 1
+/// in the high half).
+fn describe_split_views(views: [u64; 2]) -> String {
+    let player = |v: u64, p: usize| {
+        let w = (v >> (32 * (1 - p))) as u32;
+        format!("P{} hp {} lane {}", p + 1, w & 0xffff, w >> 16)
+    };
+    let console = |v: u64| format!("{}, {}", player(v, 0), player(v, 1));
+    format!("P1's console {}; P2's console {}", console(views[0]), console(views[1]))
 }
 
 /// A per-tick timing log for latency work, written only when the
@@ -560,6 +581,35 @@ impl PvpDriver {
             );
             if let Some(n) = self.netlog.as_mut() {
                 n.event(&format!("desync at tick {tick} (our hash {ours:016x}, peer {theirs:016x})"));
+            }
+        }
+    }
+
+    /// The console check failed: the pair's two consoles saw one battle
+    /// frame differently, so player 1's console and player 2's are
+    /// playing out two different fights (both PCs alike, which is why
+    /// the desync check can't see it). Said once in sango.log and the
+    /// netplay log, counted for the session's readout. The match plays
+    /// on.
+    fn report_split(&mut self, split: tango_match::split::Split) {
+        let m = &self.ctx.metrics;
+        m.splits.fetch_add(1, Ordering::Relaxed);
+        if m.first_split_tick
+            .compare_exchange(u32::MAX, split.tick, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            let what = format!(
+                "consoles split at tick {} (P1's console tick {}, P2's {}), round {} frame {}: {}",
+                split.tick,
+                split.ticks[0],
+                split.ticks[1],
+                split.round(),
+                split.frame_in_round(),
+                describe_split_views(split.views),
+            );
+            log::warn!("pvp: {what}");
+            if let Some(n) = self.netlog.as_mut() {
+                n.event(&what);
             }
         }
     }
@@ -831,9 +881,20 @@ impl PvpDriver {
         // and teardown has no tail path.
         let tango_match::Advance { confirmed_inputs } = advanced;
         self.confirmed_through += confirmed_inputs.len() as u32;
-        let (samples, events) = match self.match_.telemetry() {
-            Some(telemetry) => telemetry.lock().unwrap().take_through(self.confirmed_through),
-            None => (Vec::new(), Vec::new()),
+        let (samples, events, views) = match self.match_.telemetry() {
+            Some(telemetry) => {
+                let mut store = telemetry.lock().unwrap();
+                let (samples, events) = store.take_through(self.confirmed_through);
+                // Tick `t` is simulated from input row `t`, so only the
+                // ticks below the confirmed row count are final: a view
+                // compared once must never be re-simulated differently.
+                let views = match self.confirmed_through.checked_sub(1) {
+                    Some(last) => store.take_views_through(last),
+                    None => Vec::new(),
+                };
+                (samples, events, views)
+            }
+            None => (Vec::new(), Vec::new(), Vec::new()),
         };
         let match_ended = events
             .iter()
@@ -913,6 +974,14 @@ impl PvpDriver {
         if !ours.is_empty() || !theirs.is_empty() {
             for (tick, ours, theirs) in self.desync.take(ours, theirs) {
                 self.report_desync(tick, ours, theirs);
+            }
+        }
+
+        // The console check: each settled battle frame as the two
+        // consoles saw it.
+        if !views.is_empty() {
+            for split in self.split.take(views) {
+                self.report_split(split);
             }
         }
 
@@ -1100,6 +1169,17 @@ impl PvpDriver {
                 ),
                 None => format!("desync checks: {} compared, all agreed", d.compared),
             });
+            let c = &self.split;
+            n.event(&match c.first {
+                Some(first) => format!(
+                    "console checks: {} frames compared, {} differed (the first at tick {}), {} unmatched",
+                    c.compared, c.differed, first.tick, c.unmatched
+                ),
+                None => format!(
+                    "console checks: {} frames compared, all agreed, {} unmatched",
+                    c.compared, c.unmatched
+                ),
+            });
             let how = if self.ctx.completed.load(Ordering::Acquire) {
                 "end completed".to_string()
             } else if self.ctx.end.aborted.load(Ordering::Acquire) {
@@ -1181,6 +1261,14 @@ impl crate::Drive for PvpDriver {
 #[cfg(test)]
 mod tests {
     use super::DesyncCheck;
+
+    #[test]
+    fn split_views_read_as_each_consoles_hp_and_lanes() {
+        assert_eq!(
+            super::describe_split_views([0x0001_0250_0000_0348, 0x0002_0250_0000_0300]),
+            "P1's console P1 hp 592 lane 1, P2 hp 840 lane 0; P2's console P1 hp 592 lane 2, P2 hp 768 lane 0"
+        );
+    }
 
     #[test]
     fn desync_check_matches_ticks_whichever_side_is_first() {

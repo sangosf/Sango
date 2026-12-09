@@ -52,6 +52,7 @@
 //! a link cable has no detach signal), so whichever core leaves first is
 //! the match end.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// How a finished round came out, in **absolute** player terms; hosts
@@ -119,6 +120,7 @@ enum Report {
     MatchEnded,
     MatchAborted,
     ChipUsed { player: usize, chip: u16 },
+    ConsoleView(ConsoleView),
 }
 
 /// Where every edge-triggered report lands, whoever detects it: the
@@ -139,6 +141,11 @@ enum Report {
 #[derive(Clone, Default)]
 pub struct EventSink {
     queue: Arc<Mutex<Vec<Report>>>,
+    /// Whether anyone reads [`ConsoleView`]s
+    /// ([`Store::want_console_views`]): off, none is queued, so the
+    /// pairs whose stores are never drained of them (display, viewer,
+    /// stats) pay nothing.
+    views: Arc<AtomicBool>,
 }
 
 impl EventSink {
@@ -182,6 +189,24 @@ impl EventSink {
     /// keeps a use from landing twice.
     pub fn chip_used(&self, player: usize, chip: u16) {
         self.queue.lock().unwrap().push(Report::ChipUsed { player, chip });
+    }
+
+    /// Whether [`console_view`](Self::console_view) reports are wanted:
+    /// a reporter checks it first and skips its reads when not.
+    pub fn wants_views(&self) -> bool {
+        self.views.load(Ordering::Relaxed)
+    }
+
+    /// Console `seat` (0 is player 1's) started its battle frame `frame`
+    /// seeing the fight as `view`: see [`ConsoleView`]. Dropped unless
+    /// [`wants_views`](Self::wants_views).
+    pub fn console_view(&self, seat: u8, frame: u32, view: u64) {
+        if self.wants_views() {
+            self.queue
+                .lock()
+                .unwrap()
+                .push(Report::ConsoleView(ConsoleView { seat, frame, view }));
+        }
     }
 
     fn take(&self) -> Vec<Report> {
@@ -290,6 +315,27 @@ pub enum Event {
     ChipUsed { player: usize, chip: u16 },
 }
 
+/// One console's view of the fight at the start of one battle frame, for
+/// checking the pair's two consoles against each other
+/// ([`crate::split::SplitCheck`]). Each console of a pair runs the whole
+/// battle for both players, so for the same frame both must see the
+/// same thing; when they don't, the pair has split and is showing two
+/// different fights. A tick-stamped record like the samples, truncated
+/// on rewind; read through [`Store::take_views_through`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ConsoleView {
+    /// The console: 0 is player 1's (the host's), 1 is player 2's.
+    pub seat: u8,
+    /// The game's own number for the battle frame, the same on both
+    /// consoles for the same frame wherever in the tick each runs it
+    /// (Star Force 3: the input feed's stamp, `round << 16 | frame`).
+    pub frame: u32,
+    /// What the console sees, in absolute player order, opaque here
+    /// (Star Force 3: player 1's `lane << 16 | HP` in the high half,
+    /// player 2's in the low half).
+    pub view: u64,
+}
+
 /// The revocable telemetry buffers, shared between the engine-owned
 /// observer and the host via [`TelemetryHandle`]. Under a mutex because
 /// the observer writes it from inside `session.advance` (on the engine
@@ -336,6 +382,13 @@ pub struct Store {
     /// confirmed input — so a simulated exit can never be rolled back
     /// away; re-simulation re-fires the same report.
     aborted: bool,
+    /// The consoles' [`ConsoleView`]s, tick ascending, while
+    /// [`want_console_views`](Store::want_console_views) is on.
+    /// Truncated on rewind like the samples, drained by
+    /// [`take_views_through`](Store::take_views_through).
+    views: Vec<(u32, ConsoleView)>,
+    /// The pair's [`EventSink`]'s switch for them.
+    views_wanted: Arc<AtomicBool>,
 }
 
 impl Store {
@@ -378,6 +431,21 @@ impl Store {
         let p = self.poller_states.partition_point(|(t, _)| *t < tick);
         self.poller_states.drain(..p);
         (self.samples.drain(..s).collect(), events)
+    }
+
+    /// Have the pair report its consoles' [`ConsoleView`]s from here on
+    /// (or stop). Whoever turns them on drains them with
+    /// [`take_views_through`](Store::take_views_through), or they pile
+    /// up.
+    pub fn want_console_views(&self, on: bool) {
+        self.views_wanted.store(on, Ordering::Relaxed);
+    }
+
+    /// Hand out every [`ConsoleView`] reported at or below `tick` (a
+    /// confirmed boundary) not handed out before: they are final.
+    pub fn take_views_through(&mut self, tick: u32) -> Vec<(u32, ConsoleView)> {
+        let v = self.views.partition_point(|(t, _)| *t <= tick);
+        self.views.drain(..v).collect()
     }
 
     /// Close the open round, if any, stamping the last verdict the
@@ -508,6 +576,13 @@ impl<Core> Telemetry<Core> {
         if reports.iter().any(|r| matches!(r, Report::MatchAborted)) {
             store.aborted = true;
         }
+        // Console views are frame records, whatever the round state:
+        // the check pairs them up by frame, not by tick.
+        for r in &reports {
+            if let Report::ConsoleView(view) = r {
+                store.views.push((tick, *view));
+            }
+        }
         if store.round_open && !store.decided(tick) {
             if let Some(obs) = obs {
                 store.samples.push((tick, obs));
@@ -524,6 +599,8 @@ impl<Core> Telemetry<Core> {
         let mut store = self.store.lock().unwrap();
         let s = store.samples.partition_point(|(t, _)| *t <= tick);
         store.samples.truncate(s);
+        let v = store.views.partition_point(|(t, _)| *t <= tick);
+        store.views.truncate(v);
         // A rewind can never reach below the confirmed boundary, and
         // only confirmed events are handed out - the clamp just keeps
         // the drain cursor coherent if that invariant ever slips.
@@ -582,6 +659,7 @@ impl<Core> Telemetry<Core> {
     /// drain.
     pub fn new(pollers: [Box<dyn CorePoller<Core>>; 2], events: EventSink) -> (Self, TelemetryHandle) {
         let store: TelemetryHandle = Default::default();
+        store.lock().unwrap().views_wanted = events.views.clone();
         let mut rounds = 0;
         if events.take().iter().any(|r| matches!(r, Report::RoundStarted)) {
             let mut s = store.lock().unwrap();

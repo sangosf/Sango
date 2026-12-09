@@ -210,6 +210,10 @@ struct Metrics {
     /// first (`u32::MAX` until one does).
     desyncs: AtomicU32,
     first_desync_tick: AtomicU32,
+    /// Battle frames the pair's two consoles saw differently, and the
+    /// settled tick of the first (`u32::MAX` until one does).
+    splits: AtomicU32,
+    first_split_tick: AtomicU32,
 }
 
 impl Metrics {
@@ -220,6 +224,7 @@ impl Metrics {
         m.rtt_true_us.store(f32::NAN.to_bits(), Ordering::Relaxed);
         m.period_scale.store(1.0f64.to_bits(), Ordering::Relaxed);
         m.first_desync_tick.store(u32::MAX, Ordering::Relaxed);
+        m.first_split_tick.store(u32::MAX, Ordering::Relaxed);
         m
     }
 }
@@ -231,6 +236,17 @@ pub struct Desync {
     pub first_tick: u32,
     /// How many checks have differed.
     pub checks: u32,
+}
+
+/// What the in-match console check found (see
+/// [`PvpSession::console_split`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsoleSplit {
+    /// The settled tick the first frame the two consoles saw differently
+    /// showed on.
+    pub first_tick: u32,
+    /// How many battle frames they have seen differently.
+    pub frames: u32,
 }
 
 /// The clock sync as the drive loop last published it (see
@@ -606,6 +622,19 @@ impl PvpSession {
         (first_tick != u32::MAX).then(|| Desync {
             first_tick,
             checks: self.metrics.desyncs.load(Ordering::Relaxed),
+        })
+    }
+
+    /// What the in-match console check has found: `None` while the
+    /// pair's two consoles have seen every battle frame alike. Once they
+    /// differ, player 1's console and player 2's are playing out two
+    /// different fights (on both PCs alike, so [`Self::desync`] stays
+    /// quiet); the match plays on, but its result is not to be trusted.
+    pub fn console_split(&self) -> Option<ConsoleSplit> {
+        let first_tick = self.metrics.first_split_tick.load(Ordering::Relaxed);
+        (first_tick != u32::MAX).then(|| ConsoleSplit {
+            first_tick,
+            frames: self.metrics.splits.load(Ordering::Relaxed),
         })
     }
 

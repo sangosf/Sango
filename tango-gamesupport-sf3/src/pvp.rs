@@ -1232,6 +1232,56 @@ pub mod priming {
             )
         }
 
+        /// What the console in `seat` sees of the fight at the start of
+        /// each battle frame, for checking the pair's two consoles against
+        /// each other ([`tango_match::split::SplitCheck`]): both players'
+        /// lane and HP, in absolute player order (player 1's, the host's,
+        /// first), with the frame's feed stamp, which both consoles give
+        /// the same frame. Rides the whole pair's slot fill (the battle
+        /// step, before the players move), which the feed already traps:
+        /// a trapped address starts its own compiled block under the JIT,
+        /// so a new one could change the run. Reads only, and only while
+        /// the sink wants views. Not merged; callers merge.
+        fn step_view_trap(&'static self, seat: usize, sink: tango_match::telemetry::EventSink) -> Trap {
+            let ram = &self.ram;
+            let scene_battle = self.scenes.battle;
+            let stage = ram.feed_stage;
+            let fill = self.code.slot_fill.unwrap();
+            (
+                fill.site,
+                Box::new(move |nds: &mut Nds| {
+                    if !sink.wants_views()
+                        || !fill.resident(nds)
+                        || nds.reg(4) != ram.battle
+                        || nds.read32(ram.scene) != scene_battle
+                        || nds.read8(ram.battle) != super::BATTLE_ROUND
+                    {
+                        return;
+                    }
+                    let stamp = nds.read32(stage + feed::OWN);
+                    if stamp & 0xffff == 0 {
+                        return;
+                    }
+                    // The players by side, as the telemetry poller places
+                    // them: the host's side is the local side as console 0
+                    // reads it.
+                    let local_side = nds.read8(ram.battle + super::battle::LOCAL_SIDE) & 1;
+                    let host_side = if seat == 0 { local_side } else { local_side ^ 1 };
+                    let mut v = [0u32; 2];
+                    for slot in 0..2 {
+                        let obj = nds.read32(ram.players + 4 * slot);
+                        if !(0x0200_0000..0x0240_0000).contains(&obj) {
+                            return;
+                        }
+                        let player = if nds.read8(obj + super::player_obj::SIDE) & 1 == host_side { 0 } else { 1 };
+                        v[player] = (nds.read8(obj + super::player_obj::LANE) as u32) << 16
+                            | nds.read16(obj + super::player_obj::HP) as u32;
+                    }
+                    sink.console_view(seat as u8, stamp, (v[0] as u64) << 32 | v[1] as u64);
+                }),
+            )
+        }
+
         /// The Wi-Fi battle's Custom Screen timer in this local wireless
         /// battle: its three Wi-Fi tests skipped as passed (r0 = 1). Both
         /// consoles run it, so both count the same 120 s from the same
@@ -1331,7 +1381,15 @@ pub mod priming {
             let feed = |seat: usize, traps: Vec<Trap>| {
                 let mut traps = traps;
                 if direct_input {
-                    traps.extend(lays[seat].feed_traps(Layout::whole_pair(lays, whole_all)));
+                    let whole = Layout::whole_pair(lays, whole_all);
+                    traps.extend(lays[seat].feed_traps(whole));
+                    // The consoles' views of the fight, for checking the
+                    // pair's two consoles against each other: on the
+                    // whole pair's slot fill, a site already trapped, so
+                    // the check adds no trap address.
+                    if whole {
+                        traps.push(lays[seat].step_view_trap(seat, events.clone()));
+                    }
                 }
                 if wifi_timer {
                     traps.extend(lays[seat].wifi_timer_traps());

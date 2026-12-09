@@ -46,6 +46,12 @@
 //! consoles' music can be checked round by round; with `--every` large it
 //! is quick.
 //!
+//! With `REPLAY_SPLIT=1` (implies `--observe`) the pair also reports its
+//! consoles' views of each battle frame, as a live match's does, and the
+//! same check a live match runs (`tango_match::split::SplitCheck`) compares
+//! player 1's console with player 2's frame by frame: it prints the first
+//! frame they saw differently, if any, and how many frames it compared.
+//!
 //! `diff` prints the first tick where two files disagree and which
 //! columns / sections differ there, and how many ticks differ.
 //! A second file missing ticks the first has fails unless `--partial`.
@@ -202,6 +208,13 @@ fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> 
         }
     }
     t
+}
+
+/// A console's view of a frame (`tango_match::telemetry::ConsoleView`):
+/// each player's HP and lane.
+fn describe_view(v: u64) -> String {
+    let p = |w: u32| format!("hp {} lane {}", w & 0xffff, w >> 16);
+    format!("P1 {}, P2 {}", p((v >> 32) as u32), p(v as u32))
 }
 
 static STEP_EVENTS: std::sync::Mutex<Vec<(u32, u8, [u32; 2], u64)>> = std::sync::Mutex::new(Vec::new());
@@ -582,7 +595,8 @@ fn play(args: &[String]) {
         (d.parse().unwrap(), k.parse().unwrap())
     });
     let no_render = args.iter().any(|a| a == "--no-render");
-    let observe = args.iter().any(|a| a == "--observe");
+    let split_check = std::env::var_os("REPLAY_SPLIT").is_some();
+    let observe = args.iter().any(|a| a == "--observe") || split_check;
     let music = args.iter().any(|a| a == "--music");
     if music || std::env::var_os("REPLAY_HP").is_some() || std::env::var_os("REPLAY_MUSICRE").is_some() {
         tango_gamesupport_sf3::pvp::priming::set_observer(Some(music_traps));
@@ -642,6 +656,41 @@ fn play(args: &[String]) {
     }
     let jit = [0, 1].map(|s| pb.side(s).jit_active());
     println!("jit active {jit:?}");
+    // REPLAY_SPLIT: the consoles' views, drained after every step (a
+    // linear pass never rewinds, so each is final), checked as a live
+    // match checks them.
+    let split_views = split_check.then(|| {
+        let telemetry = pb.telemetry().expect("an observed pair publishes telemetry").clone();
+        telemetry.lock().unwrap().want_console_views(true);
+        telemetry
+    });
+    let mut split = tango_match::split::SplitCheck::default();
+    let mut splits_shown = 0;
+    // Every frame each console reported (frame -> tick), for listing the
+    // ones only one did.
+    let mut reported: [std::collections::BTreeMap<u32, u32>; 2] = Default::default();
+    let mut take_split_views = |split: &mut tango_match::split::SplitCheck| {
+        let Some(telemetry) = &split_views else { return };
+        let views = telemetry.lock().unwrap().take_views_through(u32::MAX);
+        for (tick, v) in &views {
+            reported[(v.seat & 1) as usize].insert(v.frame, *tick);
+        }
+        for s in split.take(views) {
+            if splits_shown < 5 {
+                println!(
+                    "split: frame {:#x} (round {} frame {}) at tick {} (console ticks {:?}): P1's console {}; P2's console {}",
+                    s.frame,
+                    s.round(),
+                    s.frame_in_round(),
+                    s.tick,
+                    s.ticks,
+                    describe_view(s.views[0]),
+                    describe_view(s.views[1])
+                );
+            }
+            splits_shown += 1;
+        }
+    };
 
     let mut out = std::io::BufWriter::new(std::fs::File::create(out_path).expect("out"));
     writeln!(out, "# replay_hashes 1").unwrap();
@@ -746,8 +795,31 @@ fn play(args: &[String]) {
         } else if !pb.step_muted() {
             break;
         }
+        take_split_views(&mut split);
     }
     out.flush().unwrap();
+    if split_check {
+        take_split_views(&mut split);
+        for seat in 0..2 {
+            let only: Vec<String> = reported[seat]
+                .iter()
+                .filter(|(f, _)| !reported[1 - seat].contains_key(f))
+                .map(|(f, t)| format!("{f:#x}@{t}"))
+                .collect();
+            println!("frames only console {seat} reported: {} {:?}", only.len(), &only[..only.len().min(40)]);
+        }
+        println!(
+            "split check: {} frames compared, {} differed, {} unmatched, {} pending; first {}",
+            split.compared,
+            split.differed,
+            split.unmatched,
+            split.pending(),
+            match split.first {
+                Some(s) => format!("at tick {}, round {} frame {} ({:#x})", s.tick, s.round(), s.frame_in_round(), s.frame),
+                None => "none".to_string(),
+            }
+        );
+    }
     if music {
         // Pair each console's events in order: round starts and music
         // starts, aid 0 against aid 1.

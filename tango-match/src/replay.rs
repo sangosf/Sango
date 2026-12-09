@@ -398,6 +398,11 @@ impl Playback {
         self
     }
 
+    /// The telemetry the pair publishes, when it was booted observed.
+    pub fn telemetry(&self) -> Option<&TelemetryHandle> {
+        self.telemetry.as_ref()
+    }
+
     /// Play `seat` into `into` from here on — the producing end of a
     /// [`channel`](crate::audio::channel) whose other end the host
     /// plays. `seat` is read every tick, so a viewer swapping
