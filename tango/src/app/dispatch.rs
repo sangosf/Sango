@@ -149,6 +149,14 @@ impl App {
                 tango_session::singleplayer::RUN_AHEAD.store(n, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
+            // Sampled when the next match starts (and by the lobby's
+            // sim-version check); replays keep the sim they were made on.
+            Message::DebugSim11(on) => {
+                self.config.sf3_sim11 = on;
+                self.persist_config();
+                tango_library::game::set_sf3_sim11(on);
+                iced::Task::none()
+            }
             Message::DebugNetSim(on) => {
                 self.config.net_sim_tester = on;
                 self.persist_config();

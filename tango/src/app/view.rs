@@ -390,7 +390,7 @@ impl App {
                 .patches
                 .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
-            Tab::Debug => debug_view(lang, self.debug_gallery, self.config.net_sim_tester),
+            Tab::Debug => debug_view(lang, self.debug_gallery, self.config.net_sim_tester, self.config.sf3_sim11),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
             Tab::Settings => {
                 tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
@@ -534,7 +534,7 @@ fn top_bar(lang: &LanguageIdentifier, active: Tab, lobby_badge: bool, fullscreen
 /// for drawn art: a strip of controls, then every SF1 boss constellation
 /// in a grid, drawn exactly as the backdrop draws them; hide the grid to
 /// see the backdrop alone.
-fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool) -> Element<'a, Message> {
+fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool, sim11: bool) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
     use widgets::constellations::{picks, ALL};
@@ -587,6 +587,10 @@ fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool) ->
                 .label(t!(lang, "debug-net-sim"))
                 .on_toggle(Message::DebugNetSim),
             text(t!(lang, "debug-net-sim-tip")).size(13),
+            checkbox(sim11)
+                .label(t!(lang, "debug-sim11"))
+                .on_toggle(Message::DebugSim11),
+            text(t!(lang, "debug-sim11-tip")).size(13),
         ]
         .spacing(8),
     )

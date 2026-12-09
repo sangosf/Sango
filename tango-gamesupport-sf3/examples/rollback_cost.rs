@@ -42,6 +42,8 @@ fn pct(v: &mut [f64], p: f64) -> f64 {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // SF3_SIM11=1: sim 11 (the Debug tab's toggle) instead of 10.
+    tango_gamesupport_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM11").is_some());
     let rom = std::fs::read(&args[0]).expect("rom");
     let saves = [
         std::fs::read(&args[1]).expect("save0"),

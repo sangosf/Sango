@@ -70,6 +70,22 @@ pub fn direct_input() -> bool {
     DIRECT_INPUT.load(Ordering::Relaxed)
 }
 
+/// Sim 11's longer CPU slices for matches started from here on (a
+/// Debug toggle while it is tried out). Like the feed, both peers must
+/// agree, so it is part of the sim version and the lobby turns away a
+/// peer on the other one. Off by default: sim 10.
+static LONG_SLICES: AtomicBool = AtomicBool::new(false);
+
+/// Flip sim 11 for every match started from here on.
+pub fn set_long_slices(on: bool) {
+    LONG_SLICES.store(on, Ordering::Relaxed);
+}
+
+/// Whether matches started now run sim 11.
+pub fn long_slices() -> bool {
+    LONG_SLICES.load(Ordering::Relaxed)
+}
+
 /// Whether the feed passes the battle's link check while fighting
 /// ([`priming`]'s `link_check`). Always on in play; a test harness turns
 /// it off to show what a trip does without it.
@@ -155,18 +171,22 @@ struct Rules {
     /// steps put on the same vblank outside fighting too
     /// ([`priming::Layout::align`]).
     aligned: bool,
+    /// The longest ARM9 slice ahead of the ARM7, in system cycles
+    /// ([`melonds::Nds::set_max_slice_cycles`]).
+    slice: u32,
 }
 
 impl Rules {
     /// The versions this build still runs; `None` for the rest.
     fn of(sim: u16) -> Option<Rules> {
         match sim {
-            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false }),
-            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false }),
-            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false }),
-            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false }),
-            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false }),
-            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true }),
+            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256 }),
+            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256 }),
+            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256 }),
+            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256 }),
+            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256 }),
+            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256 }),
+            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024 }),
             _ => None,
         }
     }
@@ -189,12 +209,18 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// 10: 9 with both consoles on the same DS frame in every battle
     ///    phase: no wireless frame stretch or catch-up, each round's first Custom
     ///    Screen opened together, the steps aligned outside fighting.
+    /// 11: 10 with the CPUs in slices of up to 1024 system cycles instead
+    ///    of 256 (~14% less to run a frame). A Debug toggle for now.
     ///
-    /// Recordings at 1, 6, 7, 8 and 9 still replay as they were made
+    /// Recordings at 1, 6, 7, 8, 9 and 10 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
-            10
+            if long_slices() {
+                11
+            } else {
+                10
+            }
         } else {
             8
         }
@@ -209,6 +235,11 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// step and both's traps.
     fn arm(&self, link: &mut Link, sim: u16) {
         let rules = Rules::of(sim).unwrap_or_default();
+        // Sim 11's slices, and 256 for every version before it: a pair
+        // is reused only within one sim, but set it either way.
+        for seat in 0..2 {
+            link.console(seat).set_max_slice_cycles(rules.slice.max(256));
+        }
         if rules.direct {
             self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned);
         } else if rules.wifi_timer {

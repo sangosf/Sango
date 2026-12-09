@@ -617,6 +617,10 @@ pub struct Config {
     /// bad connections on purpose.
     #[serde(default)]
     pub net_sim_tester: bool,
+    /// Debug tab: Star Force 3 matches on sim 11 (longer CPU slices)
+    /// instead of sim 10. Both players must agree.
+    #[serde(default)]
+    pub sf3_sim11: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -842,6 +846,7 @@ impl Default for Config {
             netgraph_moves_screen: false,
             hide_netgraph: false,
             net_sim_tester: false,
+            sf3_sim11: false,
             show_fps: false,
             fast_vsync: false,
             show_replay_inputs: false,
@@ -1165,6 +1170,7 @@ mod tests {
             "hide_netgraph": true,
             "show_fps": true,
             "net_sim_tester": true,
+            "sf3_sim11": true,
             "fast_vsync": true,
             "show_replay_inputs": true,
             "show_replay_pov": false,
