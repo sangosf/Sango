@@ -369,6 +369,18 @@ impl tango_match::Link for Link {
         sanitize(input)
     }
 
+    fn take_frame_times(&mut self) -> tango_match::FrameTimes {
+        let mut t = tango_match::FrameTimes::default();
+        for c in 0..2 {
+            let s = self.inner.console(c).take_frame_stats();
+            t.core_us += s.run_ns / 1000;
+            t.drawn += s.drawn as u32;
+            t.present_us += s.present_ns / 1000;
+            t.gpu_wait_us += s.gpu_wait_ns / 1000;
+        }
+        t
+    }
+
     fn tick(&mut self, inputs: [HostInput; 2]) {
         if let Some(mut step) = self.pre_tick.take() {
             step(self, inputs.map(sanitize));

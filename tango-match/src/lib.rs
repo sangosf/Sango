@@ -66,7 +66,7 @@ pub use display_share::DisplayShare;
 pub use engine::{Advance, Arrivals, Match, TickInput, Work};
 pub use input::HostInput;
 pub use link::{
-    Backend, DisplayRenderer, DisplayRendererKind, Link, PeerRom, Screen, ScreenLayout, SessionMode, Side, Snapshot,
+    Backend, DisplayRenderer, DisplayRendererKind, FrameTimes, Link, PeerRom, Screen, ScreenLayout, SessionMode, Side, Snapshot,
     StartConfig,
 };
 pub use replay::{BootedReplay, Capture, Captures, LiveFrames, Playback, Replay, ReplayBoot, ReplayConfig, ReplayInputs, ReplaySet, StatsPass};

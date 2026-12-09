@@ -52,6 +52,13 @@ pub struct Work {
     /// their summed time: a subset of `drawn_steps`.
     pub prep_steps: u32,
     pub prep_step_us: u64,
+    /// Of the drawn steps' time: both consoles' time in the emulator
+    /// core, presenting after it (composing the picture, handing it to
+    /// the window), and the part of presenting spent waiting for the GPU
+    /// ([`FrameTimes`](crate::FrameTimes)).
+    pub drawn_core_us: u64,
+    pub drawn_present_us: u64,
+    pub drawn_gpu_wait_us: u64,
     pub saves: u32,
     pub save_us: u64,
     pub save_max_us: u64,
@@ -187,6 +194,7 @@ impl getgud::World for World {
             side.set_displayed_screens(screens);
         }
         link.tick(inputs);
+        let times = link.take_frame_times();
         // Straight after the tick, with the link still in hand: this is
         // the one moment its lock is certainly free, and audio that does
         // not cross here waits behind it for as long as the drive loop
@@ -203,6 +211,9 @@ impl getgud::World for World {
             let us = started.elapsed().as_micros() as u64;
             w.drawn_steps += 1;
             w.drawn_step_us += us;
+            w.drawn_core_us += times.core_us;
+            w.drawn_present_us += times.present_us;
+            w.drawn_gpu_wait_us += times.gpu_wait_us;
             if prep {
                 w.prep_steps += 1;
                 w.prep_step_us += us;

@@ -130,6 +130,9 @@ fn add_work(into: &mut tango_match::Work, w: &tango_match::Work) {
     into.drawn_step_us += w.drawn_step_us;
     into.prep_steps += w.prep_steps;
     into.prep_step_us += w.prep_step_us;
+    into.drawn_core_us += w.drawn_core_us;
+    into.drawn_present_us += w.drawn_present_us;
+    into.drawn_gpu_wait_us += w.drawn_gpu_wait_us;
 }
 
 fn ms(us: u64) -> f64 {
@@ -199,7 +202,7 @@ impl NetLog {
              lead_min lead_avg lead_max skew_min skew_max local_changes remote_changes \
              steps step_avg_ms step_max_ms saves save_avg_ms save_max_ms loads load_max_ms \
              snapshot_redos stalled_ticks paused_ticks frame_delay fps_target              drawn_steps drawn_step_avg_ms rerun_step_avg_ms load_avg_ms \
-             phase_ms rtt_true_ms period_trim_ppm prep_steps prep_step_avg_ms guess_cap arrival_lead"
+             phase_ms rtt_true_ms period_trim_ppm prep_steps prep_step_avg_ms guess_cap arrival_lead              drawn_core_ms drawn_present_ms drawn_gpu_wait_ms"
         );
         let _ = writeln!(
             out,
@@ -420,6 +423,13 @@ impl NetLog {
             // The guess-ahead rule at the window's last tick.
             t.guess_cap.to_string(),
             t.arrival_lead.map_or("nan".to_string(), |l| format!("{l:.1}")),
+            // A drawn step's time by part (both consoles): in the
+            // emulator core (emulation, 2D drawing, handing the 3D to
+            // the GPU), presenting after it, and of presenting, waiting
+            // for the GPU to finish.
+            format!("{:.2}", avg(w.work.drawn_core_us, w.work.drawn_steps)),
+            format!("{:.2}", avg(w.work.drawn_present_us, w.work.drawn_steps)),
+            format!("{:.2}", avg(w.work.drawn_gpu_wait_us, w.work.drawn_steps)),
         ]
         .join(" ");
         let _ = writeln!(self.out, "{line}");

@@ -34,6 +34,20 @@
 /// machinery shares its keyframes across the host's workers.
 pub type Snapshot = Box<dyn std::any::Any + Send + Sync>;
 
+/// Where a pair's frames spent their time ([`Link::take_frame_times`]),
+/// summed over both consoles.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FrameTimes {
+    /// All frames' time in the emulator core.
+    pub core_us: u64,
+    /// Frames drawn, and their time presenting after the core (the
+    /// display renderer's composing and hand-over to the window), and the
+    /// part of that spent waiting for the GPU to finish.
+    pub drawn: u32,
+    pub present_us: u64,
+    pub gpu_wait_us: u64,
+}
+
 /// An emulator's linked pair: two consoles plus whatever connects
 /// them, snapshotted and restored as one unit. That is the rollback
 /// unit, because the wire between two consoles carries state just as
@@ -58,6 +72,13 @@ pub trait Link: Send + 'static {
 
     /// Advance the pair one video frame.
     fn tick(&mut self, inputs: [crate::HostInput; 2]);
+
+    /// Where the consoles' frames spent their time since the last call,
+    /// summed over both, which starts the counts over. Zero where the
+    /// engine doesn't measure it.
+    fn take_frame_times(&mut self) -> FrameTimes {
+        FrameTimes::default()
+    }
 
     /// Capture the link. Reuses `recycled`'s allocations when one is
     /// offered — rollback retires a snapshot nearly every tick, and
