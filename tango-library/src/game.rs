@@ -69,6 +69,16 @@ pub fn set_sf3_direct_input(on: bool) {
     let _ = on;
 }
 
+/// Star Force 3's "No battle music": this PC leaves the battle music out
+/// of what it plays (the consoles still play it). Live. A no-op without
+/// SF3 support.
+pub fn set_sf3_no_battle_music(on: bool) {
+    #[cfg(feature = "gamesupport-sf3")]
+    tango_gamesupport_sf3::spectator::set_no_battle_music(on);
+    #[cfg(not(feature = "gamesupport-sf3"))]
+    let _ = on;
+}
+
 /// The Noise form a player's save goes into battle with (0 none, then
 /// Libra ... Rogue; the same in every version): the Transformation
 /// Archive's on the equipped folder, else Mega Man's own. For the live

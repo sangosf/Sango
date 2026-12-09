@@ -515,6 +515,7 @@ playback-priming-live-catchup-detail = Executando o catch up inicial.
 playback-priming-live-catchup-hint = Demorando muito? Tente reduzir as configurações do renderizador 3D (botão no canto inferior direito).
 settings-keep-audio-pitch = Mantenha a altura do som em outras velocidades
 settings-low-latency-audio = Som mais rápido no modo solo (pode chiar em PCs mais lentos)
+settings-sf3-no-battle-music = Silenciar a música de batalha (partidas, treino, replays)
 settings-ds-firmware-color = Cor do firmware DS
 settings-ds-color-greyish-blue = Azul acinzentado
 settings-ds-color-brown = Marrom

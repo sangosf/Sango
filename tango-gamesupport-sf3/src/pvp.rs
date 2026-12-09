@@ -1387,12 +1387,13 @@ pub mod priming {
             let hiding = link.spectator();
             for seat in 0..2 {
                 let mut traps = lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone());
-                let mut traps7 = Vec::new();
-                if let Some(hiding) = &hiding {
-                    let (hide, hide7) = crate::spectator::traps(link.console(seat), seat, hiding.clone());
-                    traps.extend(hide);
-                    traps7 = hide7;
-                }
+                // Every pair's sound traps ("No battle music"), a viewer's
+                // with what it hides.
+                let (hide, mut traps7) = match &hiding {
+                    Some(hiding) => crate::spectator::traps(link.console(seat), seat, hiding.clone()),
+                    None => crate::spectator::sound_traps(link.console(seat), seat, None),
+                };
+                traps.extend(hide);
                 if aligned {
                     traps7.extend(Self::steady_frame_traps7());
                 }

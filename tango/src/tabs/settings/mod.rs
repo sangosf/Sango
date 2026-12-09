@@ -200,6 +200,7 @@ pub enum Message {
     VolumeChanged(f32),
     ToggleKeepAudioPitch(bool),
     ToggleLowLatencyAudio(bool),
+    ToggleSf3NoBattleMusic(bool),
     /// User clicked "Update Now" on the About panel. App's
     /// settings handler calls `updater.finish_update()` which
     /// hands off to the installer + exits the process.
@@ -278,6 +279,7 @@ pub enum ConfigChange {
     Volume(f32),
     KeepAudioPitch(bool),
     LowLatencyAudio(bool),
+    Sf3NoBattleMusic(bool),
     Theme(config::ThemeMode),
     Accent(config::AccentColor),
     FirmwareColor(u8),
@@ -379,6 +381,7 @@ impl State {
             Message::VolumeChanged(v) => Some(ConfigChange::Volume(v)),
             Message::ToggleKeepAudioPitch(b) => Some(ConfigChange::KeepAudioPitch(b)),
             Message::ToggleLowLatencyAudio(b) => Some(ConfigChange::LowLatencyAudio(b)),
+            Message::ToggleSf3NoBattleMusic(b) => Some(ConfigChange::Sf3NoBattleMusic(b)),
             Message::ThemeChanged(t) => Some(ConfigChange::Theme(t)),
             Message::AccentChanged(a) => Some(ConfigChange::Accent(a)),
             Message::FirmwareColorChanged(color) => Some(ConfigChange::FirmwareColor(color)),

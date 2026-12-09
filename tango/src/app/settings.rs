@@ -182,6 +182,11 @@ impl App {
                 self.config.low_latency_audio = b;
                 tango_session::audio::LOW_LATENCY_SOLO.store(b, std::sync::atomic::Ordering::Relaxed);
             }
+            // Live: the sound traps read it on every driver pass.
+            C::Sf3NoBattleMusic(b) => {
+                self.config.sf3_no_battle_music = b;
+                tango_library::game::set_sf3_no_battle_music(b);
+            }
             // Sampled by spawn_pvp at match start; nothing live to poke.
             // Sampled when the next PvP session is installed
             // (Message::PvpSessionBuilt); nothing live to poke.

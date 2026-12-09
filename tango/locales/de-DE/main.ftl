@@ -515,6 +515,7 @@ playback-priming-live-catchup-detail = Anfängliche Nachholung ausführen.
 playback-priming-live-catchup-hint = Zu langsam? Versuche, die 3D-Renderer-Einstellungen zu senken (Knopf unten rechts).
 settings-keep-audio-pitch = Musik-Tonhöhe bei anderen Geschwindigkeiten beibehalten
 settings-low-latency-audio = Schnellerer Ton im Einzelspieler (kann auf langsameren PCs knacken)
+settings-sf3-no-battle-music = Kampfmusik stummschalten (Matches, Training, Wiederholungen)
 settings-ds-firmware-color = DS Firmware Farbe
 settings-ds-color-greyish-blue = Graublau
 settings-ds-color-brown = Braun

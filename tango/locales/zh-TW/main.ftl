@@ -510,6 +510,7 @@ playback-priming-live-catchup-detail = 正在執行初始追趕。
 playback-priming-live-catchup-hint = 載入時間過長？試著降低 3D 渲染器設定（右下角按鈕）。
 settings-keep-audio-pitch = 保持音樂音調在其他速度下不變
 settings-low-latency-audio = 單人遊戲中更快的聲音(較慢的電腦上可能出現爆音)
+settings-sf3-no-battle-music = 靜音戰鬥音樂(對戰、訓練、重播)
 settings-ds-firmware-color = DS 韌體顏色
 settings-ds-color-greyish-blue = 灰藍色
 settings-ds-color-brown = 棕色

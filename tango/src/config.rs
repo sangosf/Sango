@@ -719,6 +719,11 @@ pub struct Config {
     /// ~25 ms sooner, but a gap on any tick that runs ~15 ms late.
     #[serde(default)]
     pub low_latency_audio: bool,
+    /// Star Force 3: leave the battle music out of what this PC plays, in
+    /// matches, training and replays (the consoles still play it, so it
+    /// changes nothing for the opponent). Live.
+    #[serde(default)]
+    pub sf3_no_battle_music: bool,
     /// Local frame delay in frames for PvP — how far behind the live
     /// netcode frontier the display core renders. Purely local (not negotiated
     /// with the peer); snapshotted into the match at start.
@@ -856,6 +861,7 @@ impl Default for Config {
             volume: default_volume(),
             keep_audio_pitch: true,
             low_latency_audio: false,
+            sf3_no_battle_music: false,
             frame_delay: default_frame_delay(),
             relay_mode: RelayMode::default(),
             last_blind_setup: true,
@@ -1185,6 +1191,7 @@ mod tests {
             "volume": 0.5,
             "keep_audio_pitch": false,
             "low_latency_audio": true,
+            "sf3_no_battle_music": true,
             "frame_delay": 7,
             "relay_mode": "Never",
             "last_blind_setup": true,

@@ -5,7 +5,7 @@ use super::*;
 use sweeten::widget::{column, row};
 
 pub(super) fn settings_audio<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
-    column![option_row::<Message>(
+    let col = column![option_row::<Message>(
         t!(lang, "settings-volume"),
         row![
             // Compact percent readout next to the track so the user
@@ -30,8 +30,12 @@ pub(super) fn settings_audio<'a>(lang: &'a LanguageIdentifier, config: &'a confi
     option_row::<Message>(
         t!(lang, "settings-low-latency-audio"),
         toggle(config.low_latency_audio, Message::ToggleLowLatencyAudio),
-    ),]
-    .spacing(2)
-    .padding(style::PANE_PADDING)
-    .into()
+    ),];
+    // Only in builds that carry Star Force 3.
+    #[cfg(feature = "gamesupport-sf3")]
+    let col = col.push(option_row::<Message>(
+        t!(lang, "settings-sf3-no-battle-music"),
+        toggle(config.sf3_no_battle_music, Message::ToggleSf3NoBattleMusic),
+    ));
+    col.spacing(2).padding(style::PANE_PADDING).into()
 }

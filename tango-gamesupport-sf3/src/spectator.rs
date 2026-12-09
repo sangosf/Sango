@@ -54,6 +54,22 @@ pub fn hidden_counts() -> [u32; 4] {
     HIDDEN.each_ref().map(|c| c.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// "No battle music": the consoles still play it, every note, and leave
+/// its channels out of what they hand the host to play
+/// ([`Nds::set_audio_host_mute`]), so it is this PC's alone and changes
+/// no console's work. Read by the sound traps as they fire.
+static NO_BATTLE_MUSIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Turn "No battle music" on or off, at once (from the next sound driver
+/// pass, about 5 ms).
+pub fn set_no_battle_music(on: bool) {
+    NO_BATTLE_MUSIC.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn no_battle_music() -> bool {
+    NO_BATTLE_MUSIC.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn count(i: usize) {
     HIDDEN[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
@@ -75,6 +91,11 @@ struct Addrs {
     /// 16 sound slots ([`snd::SLOTS`]); the request queue's header just
     /// before ([`snd::QUEUE_HEADER`]).
     sound_engine: u32,
+    /// `gSoundManager`, the game's music manager: +0x180c + 2 n the song
+    /// its music slot n was last given (u16, 0xffff none), written before
+    /// the song's request is queued. Battles play theirs in slot 1
+    /// ([`snd::BATTLE_SONG`]).
+    sound_manager: u32,
     /// The Lock-On markers' class vtable.
     marker_vtable: u32,
     /// Object handle table: handle * 8 -> object.
@@ -108,6 +129,7 @@ const US_RJ: Addrs = Addrs {
     sound_play_se: 0x0201add0,
     sound_work: 0x0380_7ee0,
     sound_engine: 0x020e_8f34,
+    sound_manager: 0x0210_691c,
     marker_vtable: 0x02183900,
     handles: 0x0219604c,
     model_draw: 0x01ffa81c,
@@ -124,6 +146,7 @@ const US_BA: Addrs = Addrs {
     sound_play_se: 0x0201add0,
     sound_work: 0x0380_7ee0,
     sound_engine: 0x020e_8f14,
+    sound_manager: 0x0210_68fc,
     marker_vtable: 0x021838e0,
     handles: 0x0219602c,
     model_draw: 0x01ffa81c,
@@ -140,6 +163,7 @@ const JP_RJ: Addrs = Addrs {
     sound_play_se: 0x0201ad94,
     sound_work: 0x0380_7d18,
     sound_engine: 0x020e_2f74,
+    sound_manager: 0x0210_08dc,
     marker_vtable: 0x0217d41c,
     handles: 0x0218f93c,
     model_draw: 0x01ffa7dc,
@@ -156,6 +180,7 @@ const JP_BA: Addrs = Addrs {
     sound_play_se: 0x0201ad94,
     sound_work: 0x0380_7d18,
     sound_engine: 0x020e_2f54,
+    sound_manager: 0x0210_08bc,
     marker_vtable: 0x0217d3dc,
     handles: 0x0218f8fc,
     model_draw: 0x01ffa7dc,
@@ -222,6 +247,17 @@ mod snd {
     /// the music's and an unused path elsewhere.
     pub const PREPARE: u32 = 0x0200_1ad0;
     pub const PREPARE_FOR_SOUND: u32 = 0x0200_5a11;
+    /// The music start handler's (`0x0200511c`, from `0x02005324`), r4
+    /// the slot it took (its song at [`SLOT_SONG`]).
+    pub const PREPARE_FOR_MUSIC: u32 = 0x0200_5329;
+    /// [`Addrs::sound_manager`](super::Addrs) + this: the song its music
+    /// slot 1 was last given, the battle's (u16). Every slot-1 call is
+    /// the battle's (ov008: the theme from the battle setup record, the
+    /// end cues 0x26/0x27/0x2a; ov044 one battle scene); the rest of the
+    /// game plays slot 0. Seen on a recorded match: the
+    /// themes 0x2e/0x2c/0x24 and the cues 0x26/0x2a, each prepared with
+    /// its slot's song equal to this.
+    pub const BATTLE_SONG: u32 = 0x180e;
     /// The ARM7 driver's command loop preparing a player for the ARM9
     /// (command 2): r0 the player. Commands run in the order sent.
     pub const ARM7_PREPARE: u32 = 0x0380_2018;
@@ -272,23 +308,35 @@ mod snd {
     pub const SLOT_SOUND: u32 = 0x02;
     pub const SLOT_KIND: u32 = 0x04;
     pub const SLOT_KIND_SOUND: u32 = 1;
+    pub const SLOT_KIND_MUSIC: u32 = 0;
+    /// A music slot's song (u16; a sound's slot has its ID at +2).
+    pub const SLOT_SONG: u32 = 0x00;
     pub const SLOT_PLAYER: u32 = 0x30;
 }
 
-/// Which sounds console `seat` keeps from the viewer: the Custom
-/// Screen's while it is open (but its opening), and the Lock-On's.
+/// Which sounds console `seat` leaves out of what the host hears: for a
+/// live match's viewer (`hiding`), the Custom Screen's while it is open
+/// (but its opening) and the Lock-On's; and with "No battle music" on,
+/// the battle's music.
 struct SoundRule {
     seat: usize,
     a: &'static Addrs,
-    hiding: Arc<Hiding>,
+    hiding: Option<Arc<Hiding>>,
 }
 
 impl SoundRule {
     fn hides(&self, nds: &mut Nds, se: u32) -> bool {
-        let h = &self.hiding;
+        let Some(h) = &self.hiding else { return false };
         (h.hides(self.seat, item::CUSTOM_SCREEN) && nds.read8(self.a.battle + 0x07) == IN_CUSTOM && se != SE_CUSTOM_OPEN)
             || (h.hides(self.seat, item::LOCK_ON) && se == SE_LOCK_ON)
             || (h.hides(self.seat, item::LOCK_ON_TYPE) && se == SE_LOCK_ON_TYPE)
+    }
+
+    /// Whether the song `song` is hidden: "No battle music" is on and it
+    /// is the battle's (the music manager's slot 1 song: the battle's
+    /// theme and its end cues, whatever a Mod makes them).
+    fn hides_music(&self, nds: &mut Nds, song: u16) -> bool {
+        no_battle_music() && song != 0xffff && song == nds.read16(self.a.sound_manager + snd::BATTLE_SONG)
     }
 }
 
@@ -319,6 +367,10 @@ struct Sounds {
     /// The newest request waiting when the queue was last read
     /// ([`Sounds::sync`]).
     head_at_sync: Option<u32>,
+    /// "No battle music" as last seen: a change takes everything up
+    /// again from the engine's records ([`Sounds::sync`]), so a song
+    /// already playing goes quiet (or comes back) at once.
+    music_off: bool,
 }
 
 /// More than any frame queues; past it the oldest go (they were dropped).
@@ -340,6 +392,7 @@ impl Sounds {
             channels: 0,
             unsure: 0,
             head_at_sync: None,
+            music_off: no_battle_music(),
         }
     }
 
@@ -347,9 +400,11 @@ impl Sounds {
     /// take up from what the engine's records say, judged as of now.
     fn sync(&mut self, nds: &mut Nds) {
         let loads = nds.loads();
-        if self.loads == Some(loads) {
+        let music_off = no_battle_music();
+        if self.loads == Some(loads) && self.music_off == music_off {
             return;
         }
+        self.music_off = music_off;
         self.loads = Some(loads);
         self.asking = None;
         self.starting = None;
@@ -397,7 +452,8 @@ impl Sounds {
         waiting
     }
 
-    /// Whether the engine's slot for `player` holds a hidden sound.
+    /// Whether the engine's slot for `player` holds a hidden sound (or
+    /// hidden music).
     fn slot_hidden(&self, nds: &mut Nds, player: u8) -> bool {
         let work = nds.read32(self.rule.a.sound_engine + snd::ENGINE_WORK);
         if !in_ram(work) {
@@ -405,10 +461,16 @@ impl Sounds {
         }
         (0..16).map(|i| work + snd::SLOTS + i * snd::SLOT_SIZE).any(|slot| {
             nds.read8(slot + snd::SLOT_PLAYER) == player
-                && nds.read32(slot + snd::SLOT_KIND) == snd::SLOT_KIND_SOUND
-                && {
-                    let se = nds.read16(slot + snd::SLOT_SOUND) as u32;
-                    self.rule.hides(nds, se)
+                && match nds.read32(slot + snd::SLOT_KIND) {
+                    snd::SLOT_KIND_SOUND => {
+                        let se = nds.read16(slot + snd::SLOT_SOUND) as u32;
+                        self.rule.hides(nds, se)
+                    }
+                    snd::SLOT_KIND_MUSIC => {
+                        let song = nds.read16(slot + snd::SLOT_SONG);
+                        self.rule.hides_music(nds, song)
+                    }
+                    _ => false,
                 }
         })
     }
@@ -519,6 +581,19 @@ fn marker_obj(nds: &mut Nds, a: &Addrs, field: u32) -> Option<u32> {
 /// sounds from their next start).
 pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec<Trap>) {
     let Some(a) = addrs_of(nds) else { return (Vec::new(), Vec::new()) };
+    let (mut traps, traps7) = sound_traps(nds, seat, Some(hiding.clone()));
+    traps.extend(marker_traps(a, seat, hiding));
+    (traps, traps7)
+}
+
+/// The sound traps on console `seat`, the ARM9's and the ARM7's, for
+/// every pair a walk leaves (match, training, replay, viewer): what this
+/// PC hears of its consoles, sound by sound. `hiding` is a viewer's;
+/// "No battle music" is every pair's ([`set_no_battle_music`]). Installed
+/// whatever the settings, so every pair runs the same traps, and each
+/// checks the settings as it fires.
+pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>) -> (Vec<Trap>, Vec<Trap>) {
+    let Some(a) = addrs_of(nds) else { return (Vec::new(), Vec::new()) };
     let mut traps: Vec<Trap> = Vec::new();
 
     // The card class is covered on screen alone ([`Filter`]): giving
@@ -530,7 +605,7 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec
     // hear ([`Nds::set_audio_host_mute`]), so it does the same work for
     // it. The traps follow each request through the engine to the
     // channels that play it ([`snd`]).
-    let sounds = Arc::new(Mutex::new(Sounds::new(SoundRule { seat, a, hiding: hiding.clone() })));
+    let sounds = Arc::new(Mutex::new(Sounds::new(SoundRule { seat, a, hiding })));
     let s = sounds.clone();
     traps.push((
         a.sound_play_se,
@@ -607,11 +682,20 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec
             let mut s = s.lock().unwrap();
             s.sync(nds);
             let player = (nds.reg(0) & 0x0f) as u8;
-            let hidden = nds.reg(14) == snd::PREPARE_FOR_SOUND
-                && match s.starting.take() {
+            let hidden = match nds.reg(14) {
+                snd::PREPARE_FOR_SOUND => match s.starting.take() {
                     Some(hidden) => hidden,
                     None => s.unsure > 0 && s.slot_hidden(nds, player),
-                };
+                },
+                // The music's start: r4 its slot, the song at +0, given
+                // it before this; the song judged from RAM alone.
+                snd::PREPARE_FOR_MUSIC => {
+                    let slot = nds.reg(4);
+                    let song = nds.read16(slot + snd::SLOT_SONG);
+                    s.rule.hides_music(nds, song)
+                }
+                _ => false,
+            };
             s.prepared.push_back((player, hidden));
             if s.prepared.len() > SOUNDS_QUEUE_CAP {
                 s.prepared.pop_front();
@@ -674,6 +758,12 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec
             s.mute(nds, channels);
         }),
     ));
+    (traps, traps7)
+}
+
+/// A viewer's Lock-On marker traps on console `seat`.
+fn marker_traps(a: &'static Addrs, seat: usize, hiding: Arc<Hiding>) -> Vec<Trap> {
+    let mut traps: Vec<Trap> = Vec::new();
 
     // The Lock-On markers (3D models), drawn as the game draws them, all
     // their work done and every command sent: the emulator tags what each
@@ -712,7 +802,7 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec
         a.model_draw + MODEL_DRAW_END,
         Box::new(|nds: &mut Nds| nds.set_gx_host_tag(0)),
     ));
-    (traps, traps7)
+    traps
 }
 
 /// Native screen size.
