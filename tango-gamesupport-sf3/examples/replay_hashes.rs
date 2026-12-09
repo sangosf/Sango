@@ -107,8 +107,54 @@ fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> 
             }),
         ));
     }
+    // `--hp`: each battle step, both battle sides' (lane, HP), recorded
+    // when it changes, so the two consoles' views of the fight compare.
+    if std::env::var_os("REPLAY_HP").is_some() {
+        for (name, site) in [("rj us", 0x0212_c8b0), ("ba us", 0x0212_c890), ("rj jp", 0x0212_67b0), ("ba jp", 0x0212_6790)] {
+            t.push((
+                site,
+                Box::new(move |n: &mut tango_backend_melonds::Nds| {
+                    let a = addrs::of(n);
+                    if a.name != name || n.read32(a.scene) != a.scene_battle {
+                        return;
+                    }
+                    let mut v = [0u32; 2];
+                    for slot in 0..2 {
+                        let obj = n.read32(a.players + 4 * slot);
+                        if !(0x0200_0000..0x0240_0000).contains(&obj) {
+                            return;
+                        }
+                        let side = (n.read8(obj + 0x28) & 1) as usize;
+                        v[side] = (n.read8(obj + 0x54) as u32) << 16 | n.read16(obj + 0xf4) as u32;
+                    }
+                    let aid = (n.read8(a.aid) & 1) as usize;
+                    let packed = (v[0] as u64) << 32 | v[1] as u64;
+                    {
+                        let tick = MUSIC_TICK.load(std::sync::atomic::Ordering::Relaxed);
+                        let fc = addrs::pvp(n).feed_counts(n);
+                        // (own stamp, applied-decisions hash); conflicts in the top of the stamp word's log line
+                        let pads = (n.read16(a.pads[0]) as u32) << 16 | n.read16(a.pads[1]) as u32;
+                        let _ = fc[2];
+                        let rng = [fc[3], pads];
+                        STEP_EVENTS.lock().unwrap().push((tick, aid as u8, rng, packed));
+                    }
+                    let mut last = HP_LAST.lock().unwrap();
+                    if last[aid] != Some(packed) {
+                        last[aid] = Some(packed);
+                        drop(last);
+                        let tick = MUSIC_TICK.load(std::sync::atomic::Ordering::Relaxed);
+                        HP_EVENTS.lock().unwrap().push((tick, aid as u8, packed));
+                    }
+                }),
+            ));
+        }
+    }
     t
 }
+
+static STEP_EVENTS: std::sync::Mutex<Vec<(u32, u8, [u32; 2], u64)>> = std::sync::Mutex::new(Vec::new());
+static HP_LAST: std::sync::Mutex<[Option<u64>; 2]> = std::sync::Mutex::new([None, None]);
+static HP_EVENTS: std::sync::Mutex<Vec<(u32, u8, u64)>> = std::sync::Mutex::new(Vec::new());
 
 // ---------------------------------------------------------------- XXH64
 
@@ -486,7 +532,7 @@ fn play(args: &[String]) {
     let no_render = args.iter().any(|a| a == "--no-render");
     let observe = args.iter().any(|a| a == "--observe");
     let music = args.iter().any(|a| a == "--music");
-    if music {
+    if music || std::env::var_os("REPLAY_HP").is_some() {
         tango_gamesupport_sf3::pvp::priming::set_observer(Some(music_traps));
     }
     let (replay_path, rom_dir, out_path) = (&args[0], &args[1], &args[2]);
@@ -505,8 +551,30 @@ fn play(args: &[String]) {
             .get(&(*g.rom_code, g.revision))
             .unwrap_or_else(|| panic!("no clean {} cart in {rom_dir}", String::from_utf8_lossy(g.rom_code)))
             .clone();
-        let mods = &replay.metadata.side(p).unwrap().game_info.as_ref().unwrap().mods;
-        with_mods(rom, g, mods, mods_dir.as_deref(), &clean)
+        let mut mods = replay.metadata.side(p).unwrap().game_info.as_ref().unwrap().mods.clone();
+        // REPLAY_DROP=p<n>:<name>,...: leave a package out of a seat's stack.
+        if let Ok(drop) = std::env::var("REPLAY_DROP") {
+            for d in drop.split(',') {
+                if let Some((seat, name)) = d.split_once(':') {
+                    if seat == format!("p{}", p + 1) {
+                        mods.retain(|m| m.name != name);
+                    }
+                }
+            }
+        }
+        // REPLAY_ADD=p<n>:<name>:<version>,...: add a package on top of a seat's stack.
+        if let Ok(add) = std::env::var("REPLAY_ADD") {
+            for d in add.split(',') {
+                let f: Vec<&str> = d.split(':').collect();
+                if f.len() == 3 && f[0] == format!("p{}", p + 1) {
+                    mods.push(tango_replay::metadata::game_info::Patch { name: f[1].into(), version: f[2].into() });
+                }
+            }
+        }
+        if std::env::var_os("REPLAY_DROP").is_some() || std::env::var_os("REPLAY_ADD").is_some() {
+            println!("p{} stack {:?}", p + 1, mods.iter().map(|m| &m.name).collect::<Vec<_>>());
+        }
+        with_mods(rom, g, &mods, mods_dir.as_deref(), &clean)
     });
     let engine = tango_session::replay::EngineReplay::new(games, roms, &replay).expect("engine");
     let sim = engine.config.sim_version;
@@ -606,6 +674,80 @@ fn play(args: &[String]) {
                 };
                 println!("  {what} {i}: aid 0 {x:?} aid 1 {y:?} diff {d}");
             }
+        }
+    }
+    if std::env::var_os("REPLAY_HP").is_some() {
+        let ev = HP_EVENTS.lock().unwrap();
+        let of = |aid: u8| ev.iter().filter(|e| e.1 == aid).map(|e| (e.0, e.2)).collect::<Vec<_>>();
+        let (a, b) = (of(0), of(1));
+        println!("hp: aid 0 {} changes, aid 1 {}", a.len(), b.len());
+        let fmt = |v: u64| format!("s0 lane {} hp {} | s1 lane {} hp {}", (v >> 48) & 0xff, (v >> 32) & 0xffff, (v >> 16) & 0xff, v & 0xffff);
+        let mut shown = 0;
+        for i in 0..a.len().max(b.len()) {
+            let (x, y) = (a.get(i), b.get(i));
+            if x.map(|x| x.1) != y.map(|y| y.1) {
+                println!("  first difference at change {i}:");
+                for j in i.saturating_sub(3)..(i + 6).min(a.len().max(b.len())) {
+                    println!("    {j}: aid 0 {:?} | aid 1 {:?}", a.get(j).map(|x| (x.0, fmt(x.1))), b.get(j).map(|y| (y.0, fmt(y.1))));
+                }
+                shown += 1;
+                break;
+            }
+        }
+        if shown == 0 {
+            println!("  the two consoles saw the same lanes and HP throughout");
+        }
+        // Every battle step, in order: both RNGs and the two sides.
+        {
+            let st = STEP_EVENTS.lock().unwrap();
+            let of = |aid: u8| st.iter().filter(|e| e.1 == aid).map(|e| (e.0, e.2, e.3)).collect::<Vec<_>>();
+            let (sa, sb) = (of(0), of(1));
+            println!("steps: aid 0 {}, aid 1 {}", sa.len(), sb.len());
+            if let Ok(path) = std::env::var("REPLAY_STEPS") {
+                let mut f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
+                for e in st.iter() {
+                    writeln!(f, "{},{},{:08x},{:08x},{:016x}", e.0, e.1, e.2[0], e.2[1], e.3).unwrap();
+                }
+            }
+            let mut first = [None, None];
+            for i in 0..sa.len().min(sb.len()) {
+                if first[0].is_none() && sa[i].1 != sb[i].1 {
+                    first[0] = Some(i);
+                }
+                if first[1].is_none() && sa[i].2 != sb[i].2 {
+                    first[1] = Some(i);
+                }
+            }
+            println!("  first step with different RNGs {:?}, different lanes/HP {:?}", first[0], first[1]);
+            if let Some(i) = first[0] {
+                for j in i.saturating_sub(4)..(i + 4).min(sa.len().min(sb.len())) {
+                    println!("    {j}: aid 0 t{} rng {:08x?} {} | aid 1 t{} rng {:08x?} {}", sa[j].0, sa[j].1, fmt(sa[j].2), sb[j].0, sb[j].1, fmt(sb[j].2));
+                }
+            }
+        }
+        // HP alone (lanes move between samples), changes compared in order.
+        let hp_only = |v: &Vec<(u32, u64)>| {
+            let mut out: Vec<(u32, u64)> = Vec::new();
+            for &(t, x) in v {
+                let h = x & 0x0000_ffff_0000_ffff;
+                if out.last().map(|l| l.1) != Some(h) {
+                    out.push((t, h));
+                }
+            }
+            out
+        };
+        let (ha, hb) = (hp_only(&a), hp_only(&b));
+        println!("hp only: aid 0 {} changes, aid 1 {}", ha.len(), hb.len());
+        for i in 0..ha.len().max(hb.len()) {
+            if ha.get(i).map(|x| x.1) != hb.get(i).map(|y| y.1) {
+                for j in i.saturating_sub(4)..(i + 6).min(ha.len().max(hb.len())) {
+                    println!("    {j}: aid 0 {:?} | aid 1 {:?}", ha.get(j).map(|x| (x.0, fmt(x.1))), hb.get(j).map(|y| (y.0, fmt(y.1))));
+                }
+                break;
+            }
+        }
+        if let (Some(x), Some(y)) = (a.last(), b.last()) {
+            println!("  last: aid 0 {} {} | aid 1 {} {}", x.0, fmt(x.1), y.0, fmt(y.1));
         }
     }
     let ticks = pb.cursor();
