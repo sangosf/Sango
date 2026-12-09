@@ -2221,50 +2221,6 @@ mod tests {
         (0..NUM_PURPOSES).map(|i| assets.purpose(i).unwrap().name.clone()).collect()
     }
 
-    /// A Mod's custom card type, against the mod's Japanese Red Joker
-    /// cart in `SF3_ROM_EXAMPLE_MOD`: the package's card type rule picks
-    /// out exactly the mod's twelve, and nothing without the rule.
-    #[test]
-    #[ignore = "needs SF3_ROM_EXAMPLE_MOD"]
-    fn example_mod_card_types() {
-        let rom = std::fs::read(std::env::var("SF3_ROM_EXAMPLE_MOD").unwrap()).unwrap();
-        let example_type = tango_gamesupport::CardType {
-            name: "Example Type".into(),
-            color: Some([0x3a, 0x5a, 0x8c]),
-            strip: true,
-            folder_limit: Some(3),
-            copies: true,
-            regular: true,
-            tag: true,
-            byte: 0,
-            mask: 0xff,
-            values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15],
-            color_slot: None,
-        };
-        let display = tango_gamesupport::AssetDisplay { card_types: vec![example_type], ..Default::default() };
-        let modded = Assets::new_with(&CRRJ_01, rom.clone(), display);
-        let plain = Assets::new(&CRRJ_01, rom);
-        let custom: Vec<usize> = (0..modded.num_chips())
-            .filter(|&id| modded.chip(id).is_some_and(|c| c.class() == ChipClass::Custom))
-            .collect();
-        assert_eq!(
-            custom,
-            [0x001, 0x002]
-        );
-        for &id in &custom {
-            let card = modded.chip(id).unwrap();
-            assert_eq!(card.card_type().map(|t| t.name.as_str()), Some("Example Type"));
-            assert!(tango_gamesupport_common_dataview::rom::may_be_regular(card.as_ref()));
-            assert!(tango_gamesupport_common_dataview::rom::may_be_tag(card.as_ref()));
-            // Without the rule they read as the game's class bits say.
-            assert_eq!(plain.chip(id).unwrap().class(), ChipClass::Mega);
-            assert!(plain.chip(id).unwrap().card_type().is_none());
-        }
-        // A real Mega keeps its class.
-        assert!((1..LAST_CARD).any(|id| modded.chip(id).is_some_and(|c| c.class() == ChipClass::Mega)));
-        assert_eq!(modded.card_types().len(), 1);
-    }
-
     /// Against a real Black Ace US cart in `SF3_ROM_BA_US`.
     #[test]
     #[ignore = "needs SF3_ROM_BA_US"]

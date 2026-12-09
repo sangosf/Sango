@@ -11,7 +11,7 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-target_dir="${CARGO_TARGET_DIR:-~/.sango-target}"
+target_dir="${CARGO_TARGET_DIR:-$HOME/.sango-target}"
 release="${target_dir}/release"
 out_dir="${target_dir}/installer"
 cache="${out_dir}/downloads"

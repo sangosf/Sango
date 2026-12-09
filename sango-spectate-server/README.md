@@ -266,7 +266,11 @@ timeout ends the match.
 
 ## The server
 
-Any Linux host with Node.js 24 and systemd. `deploy/deploy.sh` installs the\nrelay in `/opt/sango-spectate`, run by a system user `sango` as the systemd\nservice `sango-spectate` (restarts on failure, starts at boot). Put it behind\na TLS-terminating proxy or tunnel that forwards the public address to\n`localhost:8790`.
+Any Linux host with Node.js 24 and systemd. `deploy/deploy.sh` installs the
+relay in `/opt/sango-spectate`, run by a system user `sango` as the systemd
+service `sango-spectate` (restarts on failure, starts at boot). Put it behind
+a TLS-terminating proxy or tunnel that forwards the public address to
+`localhost:8790`.
 
 Install or update from a PC with ssh access as root:
 

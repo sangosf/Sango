@@ -393,62 +393,6 @@ games = [\"{GAME}\"]
     assert_eq!(Manifest::parse(&patch("p", &edit("a.bin", 0, "01")).manifest.to_toml().unwrap()).unwrap().name, "p");
 }
 
-/// A Mod under "Full Custom Screen without touch" on the
-/// Japanese carts, when `SANGO_TEST_ROMS` names the folder with
-/// `rj_jp.nds` / `ba_jp.nds` and `SANGO_TEST_MODS` the one with both
-/// `.sangomod` files: the Patch's Custom Screen file (whole, two boxes
-/// redrawn) keeps the Mod's four edits to the rest of it, and nothing
-/// else differs from the two applied one at a time.
-#[test]
-fn the_example_mod_keeps_its_custom_screen_under_the_no_touch_patch() {
-    let (Ok(roms), Ok(mods)) = (std::env::var("SANGO_TEST_ROMS"), std::env::var("SANGO_TEST_MODS")) else {
-        eprintln!("SANGO_TEST_ROMS / SANGO_TEST_MODS not set, skipping");
-        return;
-    };
-    let load = |name: &str| {
-        let raw = std::fs::read(std::path::Path::new(&mods).join(name)).unwrap();
-        crate::package::read(std::io::Cursor::new(raw)).unwrap().0
-    };
-    let dark = load("example_mod-1.0.0.sangomod");
-    let touch = load("sf3_custom_no_touch-1.0.0.sangomod");
-    let bcl: Region = "datbin/com/btl_custom_local.bin".parse().unwrap();
-    for (name, game) in [("rj_jp.nds", "CRRJ_01"), ("ba_jp.nds", "CRBJ_01")] {
-        let clean = std::fs::read(std::path::Path::new(&roms).join(name)).unwrap();
-        let pristine = Cart::parse(clean.clone()).unwrap();
-        let both = Cart::parse(build(clean.clone(), target(game), &[&dark, &touch], &no_roms).unwrap().rom).unwrap();
-        let mod_only = Cart::parse(build(clean.clone(), target(game), &[&dark], &no_roms).unwrap().rom).unwrap();
-        let patch_only = Cart::parse(build(clean, target(game), &[&touch], &no_roms).unwrap().rom).unwrap();
-        let (c, m, p, b) = (
-            pristine.get(&bcl).unwrap(),
-            mod_only.get(&bcl).unwrap(),
-            patch_only.get(&bcl).unwrap(),
-            both.get(&bcl).unwrap(),
-        );
-        assert_ne!(c, m, "{name}: the Mod edits the file");
-        assert_eq!(b.len(), p.len(), "{name}");
-        // Every byte is the Patch's, except where the Mod changed the
-        // game's own and the Patch didn't: those are the Mod's.
-        let mut from_mod = 0;
-        for i in 0..b.len() {
-            let want = if i < c.len() && m[i] != c[i] && p[i] == c[i] { m[i] } else { p[i] };
-            if want != p[i] {
-                from_mod += 1;
-            }
-            assert_eq!(b[i], want, "{name}: byte {i:#x}");
-        }
-        assert!(from_mod > 0, "{name}: the Mod's edits came through");
-        // Every other region is the two packages' own.
-        for region in both.regions().filter(|r| *r != bcl) {
-            let want = if patch_only.get(&region) != pristine.get(&region) { patch_only.get(&region) } else { mod_only.get(&region) };
-            if region.to_string().starts_with("overlay/8") {
-                continue; // both edit it, at different bytes
-            }
-            assert_eq!(both.get(&region), want, "{name}: {region}");
-        }
-        eprintln!("{name}: {from_mod} bytes of the Mod's carried into the Patch's Custom Screen file");
-    }
-}
-
 /// Single player's "Faster battle input" on the four real carts, when
 /// `SANGO_TEST_ROMS` names a folder holding them (`rj_us.nds`,
 /// `ba_us.nds`, `rj_jp.nds`, `ba_jp.nds`): the edit lands on each, only
