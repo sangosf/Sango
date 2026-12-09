@@ -257,6 +257,7 @@ patches-update = 更新
 patches-updating = 正在更新…
 patches-update-failed = 更新失败：{ $error }
 patches-open-folder = 打开文件夹
+patches-open-mods-folder = 打开模组文件夹
 patches-favorite = 收藏
 patches-unfavorite = 取消收藏
 patches-search-placeholder = 搜索模组和补丁…

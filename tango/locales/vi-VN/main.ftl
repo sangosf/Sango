@@ -51,6 +51,7 @@ replays-export-success = Render đã hoàn tất.
 replays-export-error = Render thất bại: { $error }
 replays-export-open = Mở
 patches-open-folder = Mở thư mục
+patches-open-mods-folder = Mở thư mục mod
 patches-favorite = Yêu thích
 patches-unfavorite = Bỏ yêu thích
 patches-search-placeholder = Tìm mod và bản vá…

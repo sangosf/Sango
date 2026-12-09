@@ -40,6 +40,8 @@ pub enum Message {
     FilterChanged(Filter),
     /// Open the Make a Patch screen in the tab's place.
     OpenMake,
+    /// The mods folder, in the file manager.
+    OpenModsFolder(std::path::PathBuf),
     Make(super::make_patch::Message),
 }
 
@@ -185,6 +187,7 @@ impl PatchesState {
                 self.filter = f;
                 None
             }
+            Message::OpenModsFolder(dir) => Some(Effect::OpenPath(dir.to_string_lossy().into_owned())),
             Message::OpenMake => {
                 self.make = Some(self.make_kept.take().unwrap_or_default());
                 None
@@ -245,7 +248,7 @@ impl PatchesState {
         if let Some(make) = &self.make {
             return make.view(lang).map(Message::Make);
         }
-        let top = self.top_strip(lang);
+        let top = self.top_strip(lang, config);
         let left = self.package_list(lang, config, scanning);
         let right: Element<'_, Message> = match self.selected.as_ref().filter(|n| !versions_of(n).is_empty()) {
             Some(name) => crate::ui::anim::slide_in_opt(
@@ -259,7 +262,7 @@ impl PatchesState {
     }
 
     /// Search, kind filter, and Reload.
-    fn top_strip<'a>(&'a self, lang: &'a LanguageIdentifier) -> Element<'a, Message> {
+    fn top_strip<'a>(&'a self, lang: &'a LanguageIdentifier, config: &crate::config::Config) -> Element<'a, Message> {
         let search_input = text_input(&t!(lang, "patches-search-placeholder"), &self.search)
             .on_input(Message::SearchChanged)
             .padding(STANDARD_PADDING)
@@ -278,6 +281,13 @@ impl PatchesState {
             .spacing(8)
             .align_y(Alignment::Center)
             .push(horizontal_space())
+            .push(widgets::labeled_icon_button(
+                Icon::FolderOpen,
+                t!(lang, "patches-open-mods-folder"),
+                Message::OpenModsFolder(config.mods_path()),
+                STANDARD_PADDING,
+                widgets::neutral,
+            ))
             .push(widgets::labeled_icon_button(
                 Icon::Package,
                 t!(lang, "make-patch-open"),

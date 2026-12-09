@@ -51,6 +51,7 @@ replays-export-success = Renderen voltooid.
 replays-export-error = Renderen mislukt: { $error }
 replays-export-open = Open
 patches-open-folder = Map openen
+patches-open-mods-folder = Modmap openen
 patches-favorite = Favoriet
 patches-unfavorite = Favoriet verwijderen
 patches-search-placeholder = Mods en patches zoeken…

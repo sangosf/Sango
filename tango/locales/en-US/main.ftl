@@ -338,6 +338,7 @@ patches-download-failed = Download failed
 patches-retry = Retry
 patches-reveal-package = Show package
 patches-open-folder = Open folder
+patches-open-mods-folder = Open mods folder
 patches-favorite = Favorite
 patches-unfavorite = Unfavorite
 patches-search-placeholder = Search Mods and Patches…

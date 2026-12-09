@@ -51,6 +51,7 @@ replays-export-success = Рендер завершён.
 replays-export-error = Сбой рендера: { $error }
 replays-export-open = Открыть видео
 patches-open-folder = Открыть папку
+patches-open-mods-folder = Открыть папку модов
 patches-favorite = В избранное
 patches-unfavorite = Убрать из избранного
 patches-search-placeholder = Поиск модов и патчей…

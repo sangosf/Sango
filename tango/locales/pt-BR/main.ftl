@@ -51,6 +51,7 @@ replays-export-success = Renderização concluída.
 replays-export-error = Falha na renderização: { $error }
 replays-export-open = Abrir
 patches-open-folder = Abrir pasta
+patches-open-mods-folder = Abrir pasta de mods
 patches-favorite = Favorito
 patches-unfavorite = Remover dos favoritos
 patches-search-placeholder = Buscar mods e patches…
