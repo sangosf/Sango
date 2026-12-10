@@ -115,17 +115,40 @@ export function describeMatch(info, startedAtMs) {
     };
   });
   const packages = matchPackages(info);
-  const summary = [];
-  if (packages.mods.length) summary.push(`Mod: ${packages.mods.join(", ")}`);
-  if (packages.patches.length) summary.push(`Patches: ${packages.patches.join("; ")}`);
   return {
     title: `Watch ${players[0].name} vs ${players[1].name} in Sango`,
     players,
-    mods: summary.length ? summary.join(" · ") : null,
+    // Embeds name only the Mod, which both players need; Patches are each
+    // player's own (the page keeps them in a tooltip).
+    mods: packages.mods.length ? `Mod: ${packages.mods.join(", ")}` : null,
     packages,
     startedAt: new Date(Number(startedAtMs) || Date.now()).toISOString(),
   };
 }
+
+/// Discord shows a page's embed from a Mastodon status when the page links
+/// one (`/users/NAME/statuses/ID`, then `/api/v1/statuses/ID` on the same
+/// host; the ID must be digits). The link's kind and code, as digits: 1
+/// (spectate) or 2 (play), then two digits per character.
+const STATUS_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-";
+const STATUS_KINDS = ["spectate", "play"];
+export function statusId(kind, code) {
+  return String(STATUS_KINDS.indexOf(kind) + 1) + [...code].map((c) => String(STATUS_CHARS.indexOf(c)).padStart(2, "0")).join("");
+}
+export function parseStatusId(id) {
+  const m = /^([12])((?:\d\d){1,100})$/.exec(id);
+  if (m == null) return null;
+  const code = m[2].match(/\d\d/g).map((d) => STATUS_CHARS[Number(d)] ?? "?").join("");
+  const kind = STATUS_KINDS[Number(m[1]) - 1];
+  const valid = kind === "spectate" ? MATCH_ID_RE.test(code) : LINK_CODE_RE.test(code);
+  return valid ? { kind, code } : null;
+}
+
+/// Text for Discord markdown: the marks that would format it escaped.
+const md = (s) => String(s).replace(/[\\*_~`|[\]()<>#]/g, "\\$&").replace(/^[-+]/, "\\$&");
+/// Discord's cap on a component embed's JSON.
+const COMPONENT_EMBED_MAX_BYTES = 3000;
+const ACCENT = parseInt(THEME.slice(1), 16);
 
 /// The request handler for the pages host. `lookup(code)` gives a match's
 /// the public list entry and its max HPs only when it is live and listed, else null
@@ -172,7 +195,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       [0, 1].map((i) => m.maxHps?.[i]),
     );
     const images = banner ? [banner] : [];
-    return { ...base, title: d.title, heading: ONGOING_SPECTATE, players: d.players, packages: d.packages, lines, images, published: d.startedAt, match: m };
+    return { ...base, title: d.title, heading: ONGOING_SPECTATE, players: d.players, packages: d.packages, mods: d.mods, lines, images, published: d.startedAt, match: m };
   }
   function playView(code) {
     return {
@@ -181,6 +204,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       pageUrl: `${baseUrl}/play/${code}`,
       appLink: `sango://play/${code}`,
       title: GENERIC_PLAY,
+      embedTitle: GENERIC_PLAY,
       heading: "Match code",
       lines: [GAME_NAME, `Link code: ${code}`],
       images: [],
@@ -218,33 +242,108 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     });
   }
 
-  function activityJson(v) {
-    const p = (s) => `<p>${s}</p>`;
-    let content = p(`<strong>${esc(v.title)}</strong>`);
-    if (v.kind === "spectate" && v.players) {
-      content += p(esc(GAME_NAME));
-      for (const pl of v.players) {
-        content += p(`<strong>${esc(pl.name)}</strong>${pl.noise ? ` <code>Noise: ${esc(pl.noise)}</code>` : ""}`);
-      }
-      const mods = v.lines.slice(3);
-      if (mods.length) content += p(esc(mods.join(" ")));
+  /// The heading an embed shows: "Ongoing match", "Match code", or the
+  /// generic line when the match isn't public.
+  const embedHeading = (v) => v.embedTitle ?? v.heading;
+  const host = new URL(baseUrl).host;
+
+  /// What Discord reads for the embed as a Mastodon status (the pattern
+  /// FixupX uses): "HEADING (@HOST)" on top, then the lines, then the
+  /// banner. Lines are joined with <br> (a <p> each leaves a blank line).
+  function mastodonStatus(v) {
+    const lines = [];
+    if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
+      for (const pl of v.players) lines.push(`<b>${esc(pl.name)}</b>${pl.noise ? ` <code>Noise: ${esc(pl.noise)}</code>` : ""}`);
+      lines.push(esc(GAME_NAME));
+      if (v.mods) lines.push(esc(v.mods));
     } else if (v.kind === "play") {
-      content += p(esc(GAME_NAME));
-      content += p(`Link code: <code>${esc(v.code)}</code>`);
+      lines.push(esc(GAME_NAME), `Link code: <code>${esc(v.code)}</code>`);
     }
-    const doc = {
-      "@context": ["https://www.w3.org/ns/activitystreams"],
-      type: "Person",
-      id: `${v.pageUrl}.json`,
-      published: v.published,
-      name: "Sango",
-      preferredUsername: "",
+    const created = "2026-11-30T00:00:00.000Z";
+    return JSON.stringify({
+      id: statusId(v.kind, v.code),
       url: v.pageUrl,
-      content,
-      attachment: v.images.map((url) => ({ type: "Document", mediaType: "image/png", url, ...BANNER_SIZE })),
-    };
-    if (iconUrl) doc.icon = { type: "Image", mediaType: "image/png", url: iconUrl };
-    return JSON.stringify(doc);
+      uri: v.pageUrl,
+      created_at: v.published,
+      edited_at: null,
+      reblog: null,
+      in_reply_to_id: null,
+      in_reply_to_account_id: null,
+      language: "en",
+      content: lines.length ? `<p>${lines.join("<br>")}</p>` : "",
+      spoiler_text: "",
+      visibility: "public",
+      application: { name: "Sango", website: null },
+      media_attachments: v.images.map((url, i) => ({
+        id: String(i + 1),
+        type: "image",
+        url,
+        preview_url: url,
+        remote_url: null,
+        preview_remote_url: null,
+        text_url: null,
+        description: null,
+        blurhash: null,
+        meta: { original: { ...BANNER_SIZE, size: `${BANNER_SIZE.width}x${BANNER_SIZE.height}`, aspect: BANNER_SIZE.width / BANNER_SIZE.height } },
+      })),
+      account: {
+        id: "1",
+        display_name: embedHeading(v),
+        username: "sango",
+        acct: host,
+        url: baseUrl,
+        uri: baseUrl,
+        created_at: created,
+        locked: false,
+        bot: false,
+        discoverable: true,
+        indexable: false,
+        group: false,
+        avatar: iconUrl ?? "",
+        avatar_static: iconUrl ?? "",
+        header: "",
+        header_static: "",
+        followers_count: 0,
+        following_count: 0,
+        statuses_count: 0,
+        hide_collections: false,
+        noindex: false,
+        emojis: [],
+        roles: [],
+        fields: [],
+      },
+      mentions: [],
+      tags: [],
+      emojis: [],
+      card: null,
+      poll: null,
+    });
+  }
+
+  /// Discord's component embed (developers/link-previews/component-embeds
+  /// in discord-api-docs): one Container of message components, shown in
+  /// place of the preview where Discord supports it. Null when it would
+  /// pass Discord's size cap (the Mastodon status and Open Graph remain).
+  function componentEmbed(v) {
+    const text = (content) => ({ type: 10, content });
+    const parts = [];
+    if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
+      const who = v.players.map((pl) => `**${md(pl.name)}**${pl.noise ? ` · ${md(pl.noise)}` : ""}`).join("   vs   ");
+      parts.push(text(`## ${md(embedHeading(v))}\n${who}\n-# ${md(GAME_NAME)}${v.mods ? ` · ${md(v.mods)}` : ""}`));
+      if (v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
+    } else if (v.kind === "play") {
+      parts.push(text(`## ${md(embedHeading(v))}\n\`${v.code}\`\n-# ${md(GAME_NAME)}`));
+    } else {
+      parts.push(text(`## ${md(embedHeading(v))}`));
+    }
+    const label = v.kind === "play" ? "Fight in Sango" : "Watch in Sango";
+    parts.push({ type: 1, components: [
+      { type: 2, style: 5, url: v.pageUrl, label },
+      { type: 2, style: 5, url: GET_SANGO_URL, label: "Get Sango" },
+    ] });
+    const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: parts } })
+      .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    return Buffer.byteLength(json) <= COMPONENT_EMBED_MAX_BYTES ? json : null;
   }
 
   function page(v) {
@@ -255,14 +354,17 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const unavailable = !isPlay && !isList && !v.match;
     const description = v.lines.join(" • ");
     const og = [
-      ["og:title", v.embedTitle ?? v.title],
+      ["og:title", isList ? v.title : embedHeading(v)],
       ["og:url", v.pageUrl],
       ["og:site_name", "Sango"],
       ["og:type", "website"],
     ];
     if (description) og.push(["og:description", description]);
     if (v.images[0]) og.push(["og:image", v.images[0]], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
-    const meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
+    let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
+    // The large picture under the text, as the Mastodon embed shows it.
+    if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
+    const component = isList ? null : componentEmbed(v);
     const tab = isPlay
       ? `<a class="spectate-tab" href="${esc(v.pageUrl)}" aria-current="page">${GAMEPAD_ICON}Play</a>`
       : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`;
@@ -291,7 +393,8 @@ ${open}
 <title>${esc(isPlay ? v.heading : v.title)}</title>
 ${meta}
 <meta name="theme-color" content="${THEME}">
-${isList ? "" : `<link rel="alternate" type="application/activity+json" href="${esc(v.pageUrl)}.json">`}
+${isList ? "" : `<link href="${esc(`${baseUrl}/users/sango/statuses/${statusId(v.kind, v.code)}`)}" rel="alternate" type="application/activity+json">`}
+${component ? `<script id="discord:component-embed" type="application/json">${component}</script>` : ""}
 ${iconUrl ? `<link rel="icon" href="${esc(iconUrl)}" type="image/png">` : ""}
 <style nonce="${nonce}">
 ${LINK_STYLE}
@@ -354,6 +457,19 @@ ${LUCIDE_NOTICE}
       "Content-Security-Policy": csp, "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
     });
     res.end(head ? undefined : html);
+  }
+
+  /// The embed's status JSON. Short cache: an embed may be fetched again
+  /// a little later, and a match can be taken out of the list while it runs.
+  function sendStatus(res, head, v) {
+    const body = mastodonStatus(v);
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "public, max-age=60",
+      "Access-Control-Allow-Origin": "*",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : body);
   }
 
   function sendLiveJson(res, head, data) {
@@ -428,6 +544,13 @@ ${LUCIDE_NOTICE}
       res.end(head ? undefined : body);
       return;
     }
+    // The embed's Mastodon status, as Discord asks for it.
+    const st = /^\/(?:users\/sango\/statuses|api\/v1\/statuses)\/(\d+)\/?$/.exec(path);
+    if (st) {
+      const link = parseStatusId(st[1]);
+      if (link == null) return notFound(res, head);
+      return sendStatus(res, head, link.kind === "spectate" ? spectateView(link.code) : playView(link.code));
+    }
     // /spectate/CODE, /spectate/CODE.json, /play/CODE, /play/CODE.json
     // (a trailing slash allowed on the page). Codes as typed, any case.
     const m = /^\/(spectate|play)\/([^/]+?)(\.json)?\/?$/.exec(path);
@@ -439,17 +562,7 @@ ${LUCIDE_NOTICE}
     // Short: an embed may be fetched again a little later, and a match
     // can be taken out of the list while it runs.
     const cache = "public, max-age=60";
-    if (m[3]) {
-      const body = activityJson(v);
-      res.writeHead(200, {
-        "Content-Type": "application/activity+json; charset=utf-8",
-        "Cache-Control": cache,
-        "Access-Control-Allow-Origin": "*",
-        "X-Content-Type-Options": "nosniff",
-      });
-      res.end(head ? undefined : body);
-      return;
-    }
+    if (m[3]) return sendStatus(res, head, v);
     sendPage(res, head, v, v.match?.endedAtMs ? "no-store" : cache);
   };
 }

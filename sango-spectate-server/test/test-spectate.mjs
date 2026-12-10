@@ -438,22 +438,42 @@ async function webPages() {
   // Which version each plays is theirs to keep: never on a page or embed.
   const versionLeak = /Red Joker|Black Ace|\(JP\)/;
   check(!versionLeak.test(page.body) && !versionLeak.test((await pagesGet(`/spectate/${pubCode}.json`)).body), "no game version on the page or in the embed");
-  check(page.body.includes(`href="https://sango.f-00.xyz/spectate/${pubCode}.json"`), "the page links its ActivityStreams JSON");
+  const statusPath = /href="https:\/\/sango\.f-00\.xyz(\/users\/sango\/statuses\/1\d+)" rel="alternate" type="application\/activity\+json"/.exec(page.body)?.[1];
+  check(statusPath != null, "the page links its Mastodon status the way Discord reads it");
+  const component = /<script id="discord:component-embed" type="application\/json">([^<]*)<\/script>/.exec(page.body)?.[1];
+  let comp = null;
+  try {
+    comp = JSON.parse(component);
+  } catch {}
+  check(comp?.component?.type === 17 && comp.component.components[0].content.startsWith("## Ongoing match\n") &&
+    Buffer.byteLength(component) <= 3000, "the page carries a Discord component embed under 3000 bytes");
+  check(comp?.component?.components?.at(-1)?.components?.[0]?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "its Watch button opens the page");
+  check(component.includes("Test Mod 1.2.0") && !component.includes("Dimmed"), "the component embed names the Mod, never Patches");
   check(/max-age=\d+/.test(page.headers["cache-control"] ?? ""), "a short Cache-Control");
   const markup = page.body.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/g, "");
   check(!/\b(LIVE|viewers?|HP)\b/.test(markup), "cacheable page markup does not include live readings");
 
   const json = await pagesGet(`/spectate/${pubCode}.json`);
-  check(/^application\/activity\+json/.test(json.headers["content-type"] ?? ""), "the embed JSON is application/activity+json");
+  check(/^application\/json/.test(json.headers["content-type"] ?? ""), "the embed JSON is application/json");
   let doc = null;
   try {
     doc = JSON.parse(json.body);
   } catch {}
-  check(doc?.type === "Person" && doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "the embed JSON is a Person with the page's url");
+  check(doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}` && doc?.account?.display_name === "Ongoing match" &&
+    doc?.account?.acct === "sango.f-00.xyz", "the embed is a Mastodon status: \"Ongoing match (@sango.f-00.xyz)\"");
   check(doc?.content?.includes("&lt;b&gt;") && !doc?.content?.includes(evil), "the embed's content escapes the name");
+  check(doc?.content?.includes("Mod: Test Mod 1.2.0") && !doc?.content?.includes("Dimmed") && !doc?.content?.includes("Watch "),
+    "the embed names the Mod, no Patches, no Watch title");
+  for (const prefix of ["/api/v1/statuses/", "/users/sango/statuses/"]) {
+    const st = await pagesGet(`${prefix}${statusPath?.split("/").at(-1)}`);
+    check(st.status === 200 && JSON.parse(st.body).id === doc?.id, `${prefix}ID answers the same status`);
+  }
+  for (const bad of ["/api/v1/statuses/3000", "/api/v1/statuses/199", "/api/v1/statuses/1abc"]) {
+    check((await pagesGet(bad)).status === 404, `${bad}: not found`);
+  }
 
   // Without the art on the server: a text-only embed.
-  check(doc?.attachment?.length === 0 && !page.body.includes("og:image"), "no banner art: text only");
+  check(doc?.media_attachments?.length === 0 && !page.body.includes("og:image"), "no banner art: text only");
   const png = await pagesGet("/portraits/libra.png");
   check(png.status === 200 && png.headers["content-type"] === "image/png", "a portrait is served as image/png");
   for (const bad of ["/portraits/nothing.png", "/portraits/..%2Fserver.mjs", "/portraits/corvus.png"]) {
@@ -482,11 +502,11 @@ async function webPages() {
   const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png`;
   const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
   check(
-    bdoc.attachment.length === 1 &&
-      bdoc.attachment[0].url === B &&
-      bdoc.attachment[0].mediaType === "image/png" &&
-      bdoc.attachment[0].width === 400 &&
-      bdoc.attachment[0].height === 108,
+    bdoc.media_attachments.length === 1 &&
+      bdoc.media_attachments[0].url === B &&
+      bdoc.media_attachments[0].type === "image" &&
+      bdoc.media_attachments[0].meta.original.width === 400 &&
+      bdoc.media_attachments[0].meta.original.height === 108,
     "the embed attaches one 400x108 banner (forms 1 and 11, max HP 1500 and 2000)",
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
@@ -583,8 +603,8 @@ async function webPages() {
     check(liveResponse.heading === UNAVAILABLE && liveResponse.card === "", `${what}: an empty live card`);
     const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
-    check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).attachment.length === 0, `${what}: no banner or portraits`);
-    const norm = (body, c) => body.replaceAll(c, "CODE").replace(/nonce="[^"]*"/g, "");
+    check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).media_attachments.length === 0, `${what}: no banner or portraits`);
+    const norm = (body, c) => body.replaceAll(c, "CODE").replace(/nonce="[^"]*"/g, "").replace(/statuses\/\d+/g, "statuses/ID");
     const other = newCode();
     check(norm(p.body, code) === norm((await pagesGet(`/spectate/${other}`)).body, other), `${what}: the same page as any unknown code`);
   }
@@ -615,7 +635,7 @@ async function webPages() {
     "the web list keeps the same recently ended entry with disabled actions");
   check([endedPage.body, endedCard.card, archivedRow.card].every(hasNeutralPlayerNames), "ended web cards keep neutral names");
   const endedEmbed = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
-  check(endedEmbed.content.includes(GENERIC) && endedEmbed.attachment.length === 0 && !endedPage.body.includes('property="og:image"'),
+  check(endedEmbed.account.display_name === GENERIC && endedEmbed.media_attachments.length === 0 && !endedPage.body.includes('property="og:image"'),
     "an ended match still has generic Discord metadata");
   const finishedReading = (await listed()).find((match) => match.matchId === pubCode)?.live[0];
   check(finishedReading?.customScreen === true && finishedReading.noise == null, "an ended match's public entry also masks private Noise");
@@ -645,7 +665,8 @@ async function webPages() {
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");
   check(play.body.includes('<meta property="og:title" content="Fight me in Sango">'), "the play link uses generic invite metadata");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
-  check(playDoc.type === "Person" && playDoc.content.includes("Fight me in Sango") && playDoc.content.includes("brave-blue-wolf"), "a play link's embed invites with the code");
+  check(playDoc.account.display_name === "Fight me in Sango" && playDoc.content.includes("brave-blue-wolf"), "a play link's embed invites with the code");
+  check(play.body.includes("## Fight me in Sango") && play.body.includes('"label":"Fight in Sango"'), "a play link's component embed invites with a Fight button");
   for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
