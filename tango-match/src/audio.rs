@@ -45,6 +45,16 @@
 //! Because the backlog stays in the ring until it is genuinely played,
 //! the revocable window is the whole queue depth — much more than a
 //! console's own small ring could ever hold.
+//!
+//! # The seam
+//!
+//! When the listener already took part of the speculation, the corrected
+//! sound starts right after the last speculated frame it heard. Where the
+//! two versions differ that is a jump in the waveform, heard as a click.
+//! So the speculation's unheard continuation is kept for a few
+//! milliseconds ([`FADE_SECS`]) and the corrected sound fades in over it
+//! ([`Ring::fade`]). Only what is played changes: the emulator never sees
+//! this ring, so nothing about the simulation does.
 
 use num_traits::ToPrimitive;
 use std::sync::atomic::Ordering;
@@ -58,6 +68,14 @@ pub const CHANNELS: usize = 2;
 /// about 1100 frames, so a chunk this size takes any single tick's
 /// production in one call and the loop below is only ever a guard.
 const DRAIN_CHUNK: usize = 4096;
+
+/// How long a rollback's corrected sound takes to fade in over the
+/// speculation's, where the listener heard part of the speculation.
+const FADE_SECS: f64 = 0.004;
+
+/// The longest fade, in frames: [`FADE_SECS`] at 128 kHz. Its buffer is
+/// allocated once, with the ring.
+const FADE_MAX: usize = 512;
 
 /// A ring of interleaved stereo frames with one producer and one
 /// consumer, holding what has been published and not yet played.
@@ -81,6 +99,16 @@ struct Ring {
     /// from 32768 to 65536 after boot — and the whole resample ratio is
     /// built on it.
     rate: f64,
+    /// The seam a rollback left where the listener had heard part of the
+    /// speculation (see the module docs): what the speculation would
+    /// have played next, from `fade_at`, for the corrected sound pushed
+    /// there to fade in over. Empty when there is no seam to smooth.
+    fade: Vec<i16>,
+    /// The coordinate `fade`'s first frame sits at.
+    fade_at: u64,
+    /// The last frame the listener took: what a seam fades from when the
+    /// speculation had nothing queued past it.
+    last: [i16; CHANNELS],
 }
 
 impl Ring {
@@ -97,8 +125,62 @@ impl Ring {
 
     /// Hand `frames` over off the old end; the head follows them.
     fn take(&mut self, frames: usize) {
+        if frames > 0 {
+            let at = (frames - 1) * CHANNELS;
+            self.last.copy_from_slice(&self.frames[at..at + CHANNELS]);
+        }
         self.frames.drain(..frames * CHANNELS);
         self.head += frames as u64;
+    }
+
+    /// Frames a seam's fade lasts at the current rate.
+    fn fade_frames(&self) -> usize {
+        ((self.rate * FADE_SECS).round() as usize).clamp(1, FADE_MAX)
+    }
+
+    /// The listener heard the speculation up to the head and a rollback
+    /// is about to take back the rest: keep what would have played next
+    /// (held at its last value where the queue runs out), for the
+    /// corrected sound to fade in over.
+    fn open_seam(&mut self) {
+        let len = self.fade_frames();
+        let queued = self.queued();
+        let mut held = self.last;
+        self.fade.clear();
+        for i in 0..len {
+            if i < queued {
+                held.copy_from_slice(&self.frames[i * CHANNELS..(i + 1) * CHANNELS]);
+            }
+            self.fade.extend_from_slice(&held);
+        }
+        self.fade_at = self.head;
+    }
+
+    /// Fade the frames just pushed at coordinate `from` in over the
+    /// seam's, where they overlap it.
+    fn blend(&mut self, from: u64) {
+        let len = (self.fade.len() / CHANNELS) as u64;
+        let end = self.fade_at + len;
+        let pushed_end = self.published();
+        if self.fade.is_empty() || pushed_end <= self.fade_at || from >= end {
+            return;
+        }
+        let start = from.max(self.fade_at);
+        let stop = pushed_end.min(end);
+        for c in start..stop {
+            let i = (c - self.fade_at) as usize;
+            let q = (c - self.head) as usize;
+            // Weight of the corrected sound: rises to 1 just past the end.
+            let w = (i + 1) as f32 / (len + 1) as f32;
+            for ch in 0..CHANNELS {
+                let old = self.fade[i * CHANNELS + ch] as f32;
+                let new = self.frames[q * CHANNELS + ch] as f32;
+                self.frames[q * CHANNELS + ch] = (old + (new - old) * w).round() as i16;
+            }
+        }
+        if pushed_end >= end {
+            self.fade.clear();
+        }
     }
 }
 
@@ -123,6 +205,9 @@ pub fn channel(capacity: usize) -> (AudioIn, AudioOut) {
         // the GBA's own rate is what every game a session runs produces
         // at, and a zero here would rebase the first fill's resampling.
         rate: 32768.0,
+        fade: Vec::with_capacity(FADE_MAX * CHANNELS),
+        fade_at: 0,
+        last: [0; CHANNELS],
     }));
     (AudioIn { ring: ring.clone() }, AudioOut { ring })
 }
@@ -147,7 +232,9 @@ impl AudioIn {
         // and it is what holds it to the capacity reserved up front — so
         // the extend below is a copy and never an allocation.
         let n = (frames.len() / CHANNELS).min(ring.capacity - ring.queued());
+        let from = ring.published();
         ring.frames.extend_from_slice(&frames[..n * CHANNELS]);
+        ring.blend(from);
         n
     }
 
@@ -171,6 +258,12 @@ impl AudioIn {
         if ring.published() <= mark {
             return 0;
         }
+        // The listener heard past the mark: the corrected sound will
+        // start mid-waveform, so a seam opens over what it would have
+        // heard next.
+        if ring.head > mark {
+            ring.open_seam();
+        }
         // The floor: audio the consumer has taken is gone, whatever the
         // mark says.
         let kept = ring.head.max(mark);
@@ -187,7 +280,9 @@ impl AudioIn {
     /// the coordinates the discarded audio held: exactly what a rewind
     /// all the way back to the consumer would have done.
     pub fn clear(&mut self) {
-        self.ring.lock().unwrap().frames.clear();
+        let mut ring = self.ring.lock().unwrap();
+        ring.frames.clear();
+        ring.fade.clear();
     }
 
     /// Publish the rate the console is producing at.
@@ -541,7 +636,68 @@ mod tests {
         pump.take(&mut console);
         assert_eq!(out.available(), 4);
         assert_eq!(out.read(&mut buf), 4);
-        assert_eq!(buf[..4 * CHANNELS], ramp(206, 4)[..]);
+        // Frames 206.. of the correction, fading in over the
+        // speculation's unheard 106..: always between the two, nearer
+        // the correction the later it is.
+        let mut previous = 0.0;
+        for f in 0..4 {
+            let (old, new, got) = (106.0 + f as f32, 206.0 + f as f32, buf[f * CHANNELS] as f32);
+            let share = (got - old) / (new - old);
+            // (Whole-number samples: a step of 100 rounds to 1%.)
+            assert!(share > 0.0 && share < 1.0 && share + 0.011 >= previous, "frame {f}: {got}");
+            previous = share;
+        }
+    }
+
+    /// Past the fade, the corrected sound plays exactly; and a rollback
+    /// the listener heard none of has no seam at all.
+    #[test]
+    fn a_seam_fades_then_plays_true() {
+        let (mut into, mut out) = channel(1 << 12);
+        into.set_sample_rate(32768.0);
+        let fade = (32768.0 * FADE_SECS).round() as usize;
+        into.push(&vec![1000; 10 * CHANNELS]);
+        let mark = into.produced();
+        into.push(&vec![1000; 300 * CHANNELS]);
+        let mut buf = vec![0i16; 4 * CHANNELS];
+        out.read(&mut buf);
+        // Heard 10 of the old frames plus none of the speculation: no seam.
+        into.revoke_to(mark);
+        into.push(&vec![-1000; 300 * CHANNELS]);
+        let mut all = vec![0i16; 306 * CHANNELS];
+        assert_eq!(out.read(&mut all), 306);
+        assert_eq!(all[6 * CHANNELS], -1000);
+
+        // Now one the listener heard: 20 speculated frames played.
+        let mark = into.produced();
+        into.push(&vec![1000; 300 * CHANNELS]);
+        let mut heard = vec![0i16; 20 * CHANNELS];
+        out.read(&mut heard);
+        assert_eq!(into.revoke_to(mark), 20);
+        into.push(&vec![-1000; 300 * CHANNELS]);
+        let mut rest = vec![0i16; 300 * CHANNELS];
+        assert_eq!(out.read(&mut rest), 300);
+        // Starts near the old level, ends on the new one exactly.
+        assert!(rest[0] > 900, "{}", rest[0]);
+        assert!(rest[(fade / 2) * CHANNELS].abs() < 100);
+        assert!(rest[fade * CHANNELS..].iter().all(|&v| v == -1000));
+    }
+
+    /// A seam with nothing of the speculation left queued fades from the
+    /// last frame the listener heard.
+    #[test]
+    fn a_seam_past_the_queue_fades_from_the_last_heard_frame() {
+        let (mut into, mut out) = channel(1 << 12);
+        let mark = into.produced();
+        into.push(&vec![800; 8 * CHANNELS]);
+        let mut buf = vec![0i16; 8 * CHANNELS];
+        out.read(&mut buf);
+        assert_eq!(into.revoke_to(mark), 8);
+        into.push(&vec![0; 200 * CHANNELS]);
+        let mut rest = vec![0i16; 200 * CHANNELS];
+        out.read(&mut rest);
+        assert!(rest[0] > 700, "{}", rest[0]);
+        assert_eq!(rest[199 * CHANNELS], 0);
     }
 
     /// A seat swap drops what the seat being left had queued: it is a
