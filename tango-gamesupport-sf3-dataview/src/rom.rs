@@ -1348,6 +1348,10 @@ pub fn archive_table() -> &'static [Archive] {
 }
 
 pub struct Assets {
+    /// This load's number, unique for the run: what the editor's
+    /// picture caches key on (an address can come back for another
+    /// cart once this one is freed).
+    load_id: usize,
     offsets: &'static Offsets,
     /// How the packages the ROM runs ask the editor to show and allow
     /// things (letters, either version's cards, unobtainable cards).
@@ -1448,6 +1452,11 @@ pub struct BossRecord {
 }
 
 impl Assets {
+    /// This load's number, unique for the run (see the field).
+    pub fn load_id(&self) -> usize {
+        self.load_id
+    }
+
     pub fn new(offsets: &'static Offsets, rom: Vec<u8>) -> Self {
         Self::new_with(offsets, rom, tango_gamesupport::AssetDisplay::default())
     }
@@ -1723,6 +1732,10 @@ impl Assets {
         let team_purposes = text((offsets.names.0, TEAM_PURPOSES_BLOCK));
 
         Self {
+            load_id: {
+                static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            },
             offsets,
             cards,
             names,

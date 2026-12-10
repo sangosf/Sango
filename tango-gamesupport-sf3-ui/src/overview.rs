@@ -95,7 +95,7 @@ fn zenny_art(
     HANDLES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry(cart as *const rom::Assets as usize)
+        .entry(cart.load_id())
         .or_insert_with(|| {
             let picture = cart.zenny_picture()?.clone();
             let icons = tango_gamesupport_common_ui::editor::loaded::art_icons(&picture);

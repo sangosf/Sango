@@ -235,7 +235,7 @@ pub(crate) fn art<'a>(cart: Option<&rom::Assets>, kind: Art, form: u8, times: f3
     let (w, h, handle) = HANDLES
         .lock()
         .unwrap()
-        .entry((cart as *const rom::Assets as usize, kind, form))
+        .entry((cart.load_id(), kind, form))
         .or_insert_with(|| {
             let (picture, (x0, y0, w, h)) = match kind {
                 Art::Portrait => (&noise.portrait, (0, 0, noise.portrait.width(), noise.portrait.height())),
@@ -317,7 +317,7 @@ pub(crate) fn team_logo<'a>(save: &Save, cart: Option<&rom::Assets>, profile: us
     let key = if logo == 0 {
         (0, 0, save.profile_emblem_bytes(profile).to_vec())
     } else {
-        (cart.map_or(0, |c| c as *const rom::Assets as usize), logo, Vec::new())
+        (cart.map_or(0, |c| c.load_id()), logo, Vec::new())
     };
     let handle = HANDLES
         .lock()
@@ -599,7 +599,7 @@ fn cart_handle(
     HANDLES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry((cart as *const rom::Assets as usize, key))
+        .entry((cart.load_id(), key))
         .or_insert_with(|| {
             let p = picture(cart)?;
             let (w, h) = p.dimensions();

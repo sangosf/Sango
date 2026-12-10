@@ -610,7 +610,7 @@ fn version_art<'a>(cart: &rom::Assets, key: u8, picture: impl FnOnce(&rom::Asset
     let (w, h, handle) = HANDLES
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .entry((cart as *const rom::Assets as usize, key))
+        .entry((cart.load_id(), key))
         .or_insert_with(|| {
             let picture = drawn(&picture(cart)?);
             let (w, h) = picture.dimensions();
