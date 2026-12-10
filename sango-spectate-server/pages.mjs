@@ -16,7 +16,7 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
-import { PICTURE_H, PICTURE_STYLE, PICTURE_W, makeBanners, paddedLogo } from "./banner.mjs";
+import { PICTURE_H, PICTURE_STYLE, PICTURE_W, croppedLogo, makeBanners, paddedLogo } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
@@ -201,6 +201,13 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     w = Math.round(num("w", 8, 512, Math.min(512, Math.max(8, w))));
     h = Math.round(num("h", 8, 512, Math.min(512, Math.max(8, h))));
     const f = Math.round(num("f", 0.05, 1, LOGO_FILL) * 100) / 100;
+    // crop=1: the logo alone, no border, x = 1-4 times the icon's pixels.
+    if (params.get("crop") === "1") {
+      const x = Math.round(num("x", 1, 4, 1));
+      const key = `crop@${x}`;
+      if (!logoCache.has(key)) logoCache.set(key, croppedLogo(iconPath, x));
+      return logoCache.get(key);
+    }
     const key = `${w}x${h}@${f}`;
     let png = logoCache.get(key);
     if (png === undefined) {
@@ -547,7 +554,7 @@ code{background:#111;padding:1px 4px;border-radius:4px}#err{color:#f77}
 </style></head><body>
 <h1>Discord embed test</h1>
 <p>Edit the component JSON (the sample's shape, or a whole message JSON from a Discord embed builder), then make a link and paste it in Discord. Each change makes a new link, so Discord never shows an old preview.</p>
-<p>Logo pictures: <code>${esc(baseUrl)}/embed-logo.png?w=64&amp;h=32&amp;f=1</code> (w, h 8 to 512; f is the logo's share of the shorter side, 0.05 to 1). Banner: the sample's gallery URL; <code>p1</code>, <code>p2</code>, <code>m</code> set the names and the Mod line.</p>
+<p>Logo pictures: <code>${esc(baseUrl)}/embed-logo.png?w=64&amp;h=32&amp;f=1</code> (w, h 8 to 512; f is the logo's share of the shorter side, 0.05 to 1), or <code>${esc(baseUrl)}/embed-logo.png?crop=1&amp;x=2</code> (the logo alone, no border, x 1 to 4 times the icon's size). Banner: the sample's gallery URL; <code>p1</code>, <code>p2</code>, <code>m</code> set the names and the Mod line.</p>
 <textarea id="json" spellcheck="false">${esc(sample)}</textarea>
 <button id="make" type="button">Make link</button><button id="reset" type="button">Reset to the current embed</button>
 <p id="err" role="alert"></p>

@@ -324,6 +324,32 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
 /// fixed box (about 85 px), so a smaller logo needs see-through room
 /// around it: the logo at `fill` of a 256 px square, centred. Null
 /// without the icon or resvg.
+/// The icon cut to the logo itself (no transparent border around it),
+/// `scale` times the icon file's own pixels.
+export function croppedLogo(iconPath, scale = 1) {
+  if (Resvg == null || !iconPath || !existsSync(iconPath)) return null;
+  const file = readFileSync(iconPath);
+  const href = `data:image/png;base64,${file.toString("base64")}`;
+  const size = file.readUInt32BE(16);
+  // The logo's box: where the icon's own pixels aren't transparent.
+  const full = new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${size}" height="${size}"><image width="${size}" height="${size}" xlink:href="${href}"/></svg>`).render();
+  const px = full.pixels;
+  let [x0, y0, x1, y1] = [size, size, -1, -1];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    if (px[(y * size + x) * 4 + 3] === 0) continue;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return null;
+  const w = x1 - x0 + 1;
+  const h = y1 - y0 + 1;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w * scale}" height="${h * scale}" viewBox="${x0} ${y0} ${w} ${h}">` +
+    `<image width="${size}" height="${size}" xlink:href="${href}"/></svg>`;
+  return Buffer.from(new Resvg(svg).render().asPng());
+}
+
 export function paddedLogo(iconPath, fill, width = 256, height = width) {
   if (Resvg == null || !iconPath || !existsSync(iconPath)) return null;
   const inner = Math.round(Math.min(width, height) * fill);
