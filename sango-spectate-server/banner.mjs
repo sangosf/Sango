@@ -327,8 +327,8 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
 /// The icon cut to the logo itself (no transparent border around it),
 /// `scale` times the icon file's own pixels; `square`: centred in a
 /// square (Discord crops thumbnails square) that the logo fills `fill`
-/// of, along its longer side.
-export function croppedLogo(iconPath, scale = 1, square = false, fill = 1) {
+/// of, along its longer side; `right`: against the square's right edge.
+export function croppedLogo(iconPath, scale = 1, square = false, fill = 1, right = false) {
   if (Resvg == null || !iconPath || !existsSync(iconPath)) return null;
   const file = readFileSync(iconPath);
   const href = `data:image/png;base64,${file.toString("base64")}`;
@@ -349,7 +349,7 @@ export function croppedLogo(iconPath, scale = 1, square = false, fill = 1) {
   let h = y1 - y0 + 1;
   if (square) {
     const side = Math.round(Math.max(w, h) / fill);
-    x0 -= (side - w) / 2;
+    x0 -= right ? side - w : (side - w) / 2;
     y0 -= (side - h) / 2;
     w = h = side;
   }
