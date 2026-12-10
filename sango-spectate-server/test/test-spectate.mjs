@@ -285,7 +285,7 @@ class Host extends Socket {
       ],
       rounds,
       mods: [
-        { kind: ModKind.KIND_MOD, name: "Test Mod", version: "1.2.0" },
+        { kind: ModKind.KIND_MOD, name: "test_mod", version: "1.2.0", title: "Test Mod" },
         { kind: ModKind.KIND_PATCH, name: "Dimmed cards", version: "1.0.0" },
       ],
       simVersion: 6,

@@ -1200,9 +1200,21 @@ fn list_row<'a>(
             .map(|p| p.manifest.kind == tango_library::mods::Kind::Mod);
         known.unwrap_or(m.kind == Kind::Mod as i32)
     };
-    let mods: Vec<String> = info.mods.iter().filter(|m| is_mod(m)).map(|m| format!("{} {}", m.name, m.version)).collect();
+    // A package by its title: this Sango's own where it has it, else the
+    // one the sender gave (newer Sangos), else its id.
+    let label = |m: &tango_spectate::proto::ModEntry| {
+        let local = m
+            .version
+            .parse()
+            .ok()
+            .and_then(|v| tango_library::mods::find(&m.name, &v))
+            .map(|p| crate::tabs::patches::package_title(lang, &p));
+        let title = local.unwrap_or_else(|| if m.title.trim().is_empty() { m.name.clone() } else { m.title.clone() });
+        format!("{title} {}", m.version)
+    };
+    let mods: Vec<String> = info.mods.iter().filter(|m| is_mod(m)).map(label).collect();
     let patch_names = |mods: &[tango_spectate::proto::ModEntry]| -> Vec<String> {
-        mods.iter().filter(|m| !is_mod(m)).map(|m| format!("{} {}", m.name, m.version)).collect()
+        mods.iter().filter(|m| !is_mod(m)).map(label).collect()
     };
     // Each player's own Patches, under their name; from an older Sango,
     // which sends the match's only, those.

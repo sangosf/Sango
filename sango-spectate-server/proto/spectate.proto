@@ -103,6 +103,9 @@ message ModEntry {
   Kind kind = 1;
   string name = 2;
   string version = 3;
+  // The package's title as its manifest gives it (Sango 0.9.4-44 and
+  // later); empty: show `name`.
+  string title = 4;
 }
 
 // Set by the host at start, shown in the live list and to every viewer.

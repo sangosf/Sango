@@ -428,19 +428,23 @@ fn mod_entries(game_info: &tango_net_protocol::control::GameInfo) -> Vec<tango_s
             kind: proto::mod_entry::Kind::Patch as i32,
             name: p.name.clone(),
             version: p.version.to_string(),
+            title: String::new(),
         })
         .collect();
-    mods.extend(game_info.mods.iter().map(|p| proto::ModEntry {
-        // A Sango package is a Mod or a Patch by its manifest.
-        kind: if tango_library::mods::find(&p.name, &p.version)
-            .is_some_and(|pkg| pkg.manifest.kind == tango_library::mods::Kind::Patch)
-        {
-            proto::mod_entry::Kind::SangoPatch as i32
-        } else {
-            proto::mod_entry::Kind::Mod as i32
-        },
-        name: p.name.clone(),
-        version: p.version.to_string(),
+    mods.extend(game_info.mods.iter().map(|p| {
+        let package = tango_library::mods::find(&p.name, &p.version);
+        proto::ModEntry {
+            // A Sango package is a Mod or a Patch by its manifest.
+            kind: if package.as_ref().is_some_and(|pkg| pkg.manifest.kind == tango_library::mods::Kind::Patch) {
+                proto::mod_entry::Kind::SangoPatch as i32
+            } else {
+                proto::mod_entry::Kind::Mod as i32
+            },
+            name: p.name.clone(),
+            version: p.version.to_string(),
+            // Its title, for the relay's pages and other Sangos' lists.
+            title: package.map(|pkg| pkg.manifest.title.clone()).unwrap_or_default(),
+        }
     }));
     mods
 }

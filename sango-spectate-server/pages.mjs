@@ -86,10 +86,13 @@ const cleanName = (s) => {
   return [...kept].slice(0, 32).join("") || "?";
 };
 
-/// Mod and Patches, as the Spectate tab's box shows them (`kind` as sent:
+/// Mod and Patches, as the Spectate tab's box shows them (`kind` and
+/// `title` as sent:
 /// the relay has no library to look packages up in).
 function matchPackages(info) {
-  const label = (m) => `${cleanName(m.name)} ${String(m.version ?? "").slice(0, 32)}`.trim();
+  // The package's title (Sango 0.9.4-44 and later send it), else its id.
+  const title = (m) => [...String(m.title ?? "")].filter((c) => isPrintable(c.codePointAt(0))).join("").trim();
+  const label = (m) => `${[...title(m)].slice(0, 64).join("") || cleanName(m.name)} ${String(m.version ?? "").slice(0, 32)}`.trim();
   const isMod = (m) => m.kind === 1 || m.kind === "KIND_MOD";
   const mods = (info.mods ?? []).filter(isMod).map(label);
   const players = info.players ?? [];
