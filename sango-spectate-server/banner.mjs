@@ -1,12 +1,13 @@
 // The link embed's banner (pages.mjs): both players' Noise portraits, each
 // one's HP box, and "VS" between them, as the Spectate tab's match boxes
-// draw them, at 2x, on Sango's pane colour (#1b1d1c) with an 8 px margin,
-// and each player's name under their portrait in Noto Sans (416x160). The
-// pieces are the game's art, made from the user's own ROM by
-// tools/portraits.sh into `banner-parts.json` (never in the repo); this
-// only puts them together, with Node's own zlib for the PNG and resvg for
-// the names. Everything drawn comes from the picture's address: a Noise
-// form (0-11), an HP number and a name per side.
+// draw them, at 1x on a Spectate-tab card (#1b1d1c, a faint accent edge,
+// rounded corners) with a 12 px margin, and each player's name under
+// their portrait in Noto Sans (224x97). The pieces are the game's art,
+// made from the user's own ROM by tools/portraits.sh into
+// `banner-parts.json` (never in the repo); this only puts them together,
+// with Node's own zlib for the PNG and resvg for the card and the names.
+// Everything drawn comes from the picture's address: a Noise form (0-11),
+// an HP number and a name per side.
 //
 // Layout of the art at 1x (200x54; the project owner's sketch, measured
 // pixel by pixel):
@@ -22,26 +23,32 @@ import { crc32, deflateSync } from "node:zlib";
 
 export const BANNER_W = 200;
 export const BANNER_H = 54;
-export const SCALE = 2;
 
-// The picture as served (2x pixels): the art above on Sango's pane colour
-// with a margin around it, and each player's name centered under their
-// portrait in Sango's font at its 125% size, doubled (16.25 px x 2).
-const MARGIN = 8;
-/// Where the 2x art goes: its portraits' tops (y = 3 at 1x) on the margin.
+// The picture as served (1x, the owner's pick of 2026-12-10): the art on
+// a Spectate-tab card (the pane colour, a 1 px accent hairline at 20%,
+// rounded corners) with a margin around it, and each player's name
+// centered under their portrait in Sango's font at its 125% size.
+/// The art's pixel size in the picture.
+const ART_SCALE = 1;
+const MARGIN = 12;
+/// Where the art goes: its portraits' tops (y = 3) on the margin.
 const ART_X = MARGIN;
-const ART_Y = MARGIN - 3 * SCALE;
-const NAME_SIZE = 32.5;
-/// The names' row: its top under the portraits (which end at y = 51 at 1x),
+const ART_Y = MARGIN - 3 * ART_SCALE;
+const NAME_SIZE = 16.25;
+/// The names' row: its top under the portraits (which end at y = 51),
 /// its height, and the baseline inside it.
-const NAME_TOP = ART_Y + 51 * SCALE + 4;
-const NAME_ROW = 44;
-const NAME_BASELINE = 34;
+const NAME_TOP = ART_Y + 51 * ART_SCALE + 3;
+const NAME_ROW = 22;
+const NAME_BASELINE = 17;
 /// Two names keep this much space between them at the middle.
-const NAME_GAP = 8;
-export const PICTURE_W = BANNER_W * SCALE + 2 * MARGIN;
+const NAME_GAP = 4;
+export const PICTURE_W = BANNER_W * ART_SCALE + 2 * MARGIN;
 export const PICTURE_H = NAME_TOP + NAME_ROW + MARGIN;
 const BACKGROUND = [0x1b, 0x1d, 0x1c, 255];
+/// The card: Iced's pane at 125% (tango-ui widgets::pane).
+const CARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${PICTURE_W}" height="${PICTURE_H}">` +
+  `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="5" fill="#1b1d1c"/>` +
+  `<rect x="0.5" y="0.5" width="${PICTURE_W - 1}" height="${PICTURE_H - 1}" rx="4.5" fill="none" stroke="#e6b422" stroke-opacity="0.2"/></svg>`;
 const TEXT = "#eceeed";
 const TEXT_RGB = [0xec, 0xee, 0xed];
 
@@ -83,6 +90,24 @@ function drawName(name) {
     }
   }
   return maxX < 0 ? null : { px, w: img.width, h: img.height, minX, width: maxX - minX + 1 };
+}
+
+/// The card's pixels (drawn once): resvg's, or a plain plate without it.
+let cardPx = null;
+function card() {
+  if (cardPx) return cardPx;
+  if (Resvg) {
+    // resvg's pixels are premultiplied; a PNG's are not.
+    cardPx = Buffer.from(new Resvg(CARD_SVG).render().pixels);
+    for (let i = 0; i < cardPx.length; i += 4) {
+      const a = cardPx[i + 3];
+      if (a && a < 255) for (let k = 0; k < 3; k++) cardPx[i + k] = Math.min(255, Math.round((cardPx[i + k] * 255) / a));
+    }
+  } else {
+    cardPx = Buffer.alloc(PICTURE_W * PICTURE_H * 4);
+    for (let i = 0; i < PICTURE_W * PICTURE_H; i++) cardPx.set(BACKGROUND, i * 4);
+  }
+  return cardPx;
 }
 
 /// A name that fits `max` pixels: shortened with "…" when it is wider.
@@ -256,15 +281,13 @@ export function makeBanners(partsPath) {
         c.put(hpBox(p, hps[i]), ...LAYOUT.hp[i]);
       }
       c.put(p.vs, ...LAYOUT.vs);
-      // The pane colour, then the art in whole pixels, twice the size
-      // (it is all opaque or clear).
+      // The card, then the art in whole pixels (it is all opaque or clear).
       const W = PICTURE_W;
       const H = PICTURE_H;
-      const big = Buffer.alloc(W * H * 4);
-      for (let i = 0; i < W * H; i++) big.set(BACKGROUND, i * 4);
-      for (let y = 0; y < BANNER_H * SCALE; y++) {
-        for (let x = 0; x < BANNER_W * SCALE; x++) {
-          const s = ((y >> 1) * BANNER_W + (x >> 1)) * 4;
+      const big = Buffer.from(card());
+      for (let y = 0; y < BANNER_H * ART_SCALE; y++) {
+        for (let x = 0; x < BANNER_W * ART_SCALE; x++) {
+          const s = (Math.floor(y / ART_SCALE) * BANNER_W + Math.floor(x / ART_SCALE)) * 4;
           if (c.px[s + 3]) c.px.copy(big, ((ART_Y + y) * W + ART_X + x) * 4, s, s + 4);
         }
       }
@@ -274,7 +297,7 @@ export function makeBanners(partsPath) {
       for (let i = 0; i < 2; i++) {
         const t = names[i] ? fitName(names[i], half - MARGIN - NAME_GAP / 2) : null;
         if (t == null) continue;
-        const center = ART_X + (LAYOUT.portraits[i][0] + 20) * SCALE;
+        const center = ART_X + (LAYOUT.portraits[i][0] + 20) * ART_SCALE;
         let x0 = Math.round(center - t.width / 2);
         x0 = i === 0 ? Math.max(MARGIN, Math.min(x0, half - NAME_GAP / 2 - t.width))
           : Math.min(W - MARGIN - t.width, Math.max(x0, half + NAME_GAP / 2));
