@@ -409,13 +409,14 @@ fn custom_gauge_full(nds: &mut Nds) -> bool {
 }
 
 /// This console's own player's Noise (tenths of a percent: 3317 is
-/// 331.7%), from the Noise object (+8), per build.
+/// 331.7%), from the Noise object (+8), per build (RE notes
+/// docs/noise_decay.md).
 fn noise_of(nds: &mut Nds) -> Option<u16> {
     let object = match &nds.read32(0x027f_fe0c).to_le_bytes() {
         b"CRRE" => 0x0219a2a8,
         b"CRBE" => 0x0219a288,
-        b"CRRJ" => 0x02193b18,
-        b"CRBJ" => 0x02193ad8,
+        b"CRRJ" => 0x02193b98,
+        b"CRBJ" => 0x02193b58,
         _ => return None,
     };
     Some(nds.read32(object + 8).min(u16::MAX as u32) as u16)

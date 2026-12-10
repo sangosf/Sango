@@ -33,8 +33,8 @@ fn words(code: &[u8]) -> Vec<u32> {
     let (battle, noise, feed) = match code {
         b"CRRE" => (0x021897ac, 0x0219a2a8, 0x0210c6bc),
         b"CRBE" => (0x0218978c, 0x0219a288, 0x0210c69c),
-        b"CRRJ" => (0x021832cc, 0x02193b18, 0x0210667c),
-        _ => (0x0218328c, 0x02193ad8, 0x0210665c),
+        b"CRRJ" => (0x021832cc, 0x02193b98, 0x0210667c),
+        _ => (0x0218328c, 0x02193b58, 0x0210665c),
     };
     vec![battle, battle + 4, battle + 0x298, battle + 0x29c, battle + 0x2a0, noise + 8, feed]
 }
