@@ -145,30 +145,36 @@ impl From<save::Error> for tango_gamesupport::Error {
 /// For pure per-item work that would otherwise hold the window's thread,
 /// like decoding and scaling every card's picture when a save opens:
 /// the result is the same, in the same order.
+///
+/// Thread `k` takes items `k`, `k + threads`, `k + 2 * threads` and so
+/// on, not a block of neighbours: the costly items sit together (SF3's
+/// cards with pictures are its low IDs, 468 of 1,347 falling in 4 of 8
+/// blocks), so blocks would leave half the threads idle.
 pub fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(1, |p| p.get()).min(8);
-    let chunk = n.div_ceil(threads).max(1);
-    if chunk >= n {
+    let threads = std::thread::available_parallelism().map_or(1, |p| p.get()).min(8).min(n);
+    if threads <= 1 {
         return (0..n).map(f).collect();
     }
     let f = &f;
-    std::thread::scope(|s| {
-        let workers: Vec<_> = (0..n)
-            .step_by(chunk)
-            .map(|start| s.spawn(move || (start..n.min(start + chunk)).map(f).collect::<Vec<T>>()))
+    let mut lanes: Vec<std::vec::IntoIter<T>> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads)
+            .map(|k| s.spawn(move || (k..n).step_by(threads).map(f).collect::<Vec<T>>()))
             .collect();
         workers
             .into_iter()
-            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)).into_iter())
             .collect()
-    })
+    });
+    (0..n)
+        .map(|i| lanes[i % threads].next().expect("lane i % threads holds item i"))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn par_map_keeps_order() {
-        for n in [0, 1, 2, 7, 8, 9, 474, 1000] {
+        for n in [0, 1, 2, 7, 8, 9, 15, 16, 17, 474, 1000, 1347] {
             assert_eq!(super::par_map(n, |i| i * 3 + 1), (0..n).map(|i| i * 3 + 1).collect::<Vec<_>>());
         }
     }
