@@ -20,6 +20,7 @@ mod downloads;
 mod library;
 mod lobby;
 mod message;
+mod package_notes;
 mod patches;
 mod play;
 mod replay;
@@ -151,6 +152,8 @@ pub struct App {
     /// banner being dismissed) holds steady through the dissolve
     /// instead of flashing to the idle handshake line.
     lobby_exit_snapshot: Option<(netplay::Phase, netplay::LobbyState, netplay::ReadyView)>,
+    /// A picked package's README or changes, over the Play tab.
+    package_note: Option<package_notes::Note>,
     /// Set while an application quit waits for PvP's bounded `Goodbye` send.
     /// Repeated close requests during that short window are ignored.
     exit_pending: bool,
@@ -347,6 +350,7 @@ impl App {
             screen_enter_scope: EnterScope::Root { dy: ROOT_SLIDE },
             lobby_swap: anim::Transition::swap(false),
             lobby_exit_snapshot: None,
+            package_note: None,
             exit_pending: false,
             main_window,
             game_windows: Default::default(),

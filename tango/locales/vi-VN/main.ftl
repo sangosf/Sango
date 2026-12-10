@@ -880,6 +880,11 @@ make-patch-hidden-label = "Ẩn" khi xem trực tiếp
 make-patch-hidden-default = Theo phiên bản
 make-patch-readme = README
 make-patch-readme-hint = Hiển thị trên trang của gói trong tab Mod và bản vá. Markdown.
+make-patch-changelog = Thay đổi trong phiên bản này
+make-patch-changelog-hint = Những gì phiên bản này đã thay đổi. Hiện một lần khi người chơi chọn nó sau một phiên bản cũ hơn. Markdown.
+package-note-changes = Có gì mới trong { $title } { $version }
+package-note-dont-show = Không hiện lại
+package-note-ok = OK
 about-sango-credits =
     { "[Sango](https://github.com/sangosf/sango) sẽ không trở thành hiện thực nếu không có sự đóng góp của nhiều người đã (trực tiếp hoặc gián tiếp) giúp cho điều này trở nên có thể." }
 

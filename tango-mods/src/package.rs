@@ -3,6 +3,7 @@
 //! ```text
 //! sango.toml             required, the manifest
 //! README.md              optional
+//! CHANGELOG.md           optional, what this version changed
 //! anything else          the files the manifest's changes name
 //!                        (`from_package`, `bps`), by their path here
 //! ```
@@ -19,6 +20,7 @@ use std::io::{Read, Seek, Write};
 
 pub const EXTENSION: &str = "sangomod";
 pub const README: &str = "README.md";
+pub const CHANGELOG: &str = "CHANGELOG.md";
 
 /// Ceilings on what one archive entry may inflate to: a package is
 /// untrusted input. A whole-image BPS is bounded by the 64 MiB cart it
@@ -78,10 +80,15 @@ pub fn read(reader: impl Read + Seek) -> Result<(Package, Option<String>), Error
         Ok(entry) => Some(String::from_utf8_lossy(&read_capped(entry, MAX_MANIFEST * 16, README)?).into_owned()),
         Err(_) => None,
     };
+    let changelog = match zip.by_name(CHANGELOG) {
+        Ok(entry) => Some(String::from_utf8_lossy(&read_capped(entry, MAX_MANIFEST * 16, CHANGELOG)?).into_owned()),
+        Err(_) => None,
+    };
     let package = Package {
         manifest,
         files,
         readme: readme.clone(),
+        changelog,
         file: None,
     };
     Ok((package, readme))
@@ -110,6 +117,9 @@ pub fn write(package: &Package, readme: Option<&str>, out: impl Write + Seek) ->
     put(FILE_NAME, package.manifest.to_toml()?.as_bytes())?;
     if let Some(readme) = readme {
         put(README, readme.as_bytes())?;
+    }
+    if let Some(changelog) = package.changelog.as_deref().filter(|c| !c.trim().is_empty()) {
+        put(CHANGELOG, changelog.as_bytes())?;
     }
     for (name, data) in &package.files {
         put(name, data)?;

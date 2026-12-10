@@ -892,6 +892,11 @@ make-patch-hidden-label = « Cachée » en spectateur en direct
 make-patch-hidden-default = Celle de la version
 make-patch-readme = README
 make-patch-readme-hint = Affiché sur la page du paquet dans l'onglet Mods et patchs. Markdown.
+make-patch-changelog = Changements de cette version
+make-patch-changelog-hint = Ce que cette version a changé. Affiché une fois à qui la choisit après une version plus ancienne. Markdown.
+package-note-changes = Nouveautés de { $title } { $version }
+package-note-dont-show = Ne plus afficher
+package-note-ok = OK
 about-sango-credits =
     { "[Sango](https://github.com/sangosf/sango) ne serait pas une réalité sans le travail de toutes les personnes qui ont (directement ou indirectement) contribué à rendre cela possible." }
 

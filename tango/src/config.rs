@@ -841,6 +841,19 @@ pub struct Config {
     /// next one automatically. Off leaves the finished replay parked on its
     /// last frame; the skip button still advances by hand.
     pub replay_autoplay_queue: bool,
+    /// Per package name: the newest version whose README or changes the
+    /// player was shown on picking it, and whether they asked not to be
+    /// shown them again ("Don't show again").
+    pub package_notes: std::collections::BTreeMap<String, PackageNotes>,
+}
+
+/// What a package's README / CHANGELOG popup remembers (see
+/// [`Config::package_notes`]).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct PackageNotes {
+    pub seen: Option<semver::Version>,
+    pub silenced: bool,
 }
 
 impl Default for Config {
@@ -920,6 +933,7 @@ impl Default for Config {
             input_mapping: crate::platform::input::Mapping::default(),
             replay_custom_screen_speedup: false,
             replay_autoplay_queue: true,
+            package_notes: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -1251,6 +1265,8 @@ mod tests {
             "input_mapping": serde_json::to_value(crate::platform::input::Mapping::default()).unwrap(),
             "replay_custom_screen_speedup": true,
             "replay_autoplay_queue": false,
+            "show_debug_tab": true,
+            "package_notes": { "sf3_pvp": { "seen": "1.1.0", "silenced": true } },
         })
     }
 

@@ -98,6 +98,7 @@ pub enum Message {
     RemoveCardType(usize),
     CardTypeEdited(usize, CardTypeEdit),
     Readme(text_editor::Action),
+    Changelog(text_editor::Action),
     Save,
     Saved(Result<Made, String>),
     ShowInList,
@@ -324,6 +325,7 @@ pub struct State {
     unobtainable_cards: bool,
     card_types: Vec<CardTypeForm>,
     readme: text_editor::Content,
+    changelog: text_editor::Content,
     status: Status,
 }
 
@@ -353,6 +355,7 @@ impl Default for State {
             unobtainable_cards: false,
             card_types: Vec::new(),
             readme: text_editor::Content::new(),
+            changelog: text_editor::Content::new(),
             status: Status::Idle,
         }
     }
@@ -441,6 +444,7 @@ impl State {
             .filter(|g| m.games.contains(&mods::target(g)))
             .collect();
         self.readme = text_editor::Content::with_text(package.readme.as_deref().unwrap_or_default());
+        self.changelog = text_editor::Content::with_text(package.changelog.as_deref().unwrap_or_default());
         // Anything past the basics shows.
         self.advanced = self.advanced
             || !self.source.is_empty()
@@ -449,6 +453,7 @@ impl State {
             || m.display != Default::default()
             || m.editor != Default::default()
             || package.readme.is_some()
+            || package.changelog.is_some()
             || self.netplay == NetplayChoice::Group;
     }
 
@@ -542,6 +547,7 @@ impl State {
                 }
             }
             Message::Readme(action) => self.readme.perform(action),
+            Message::Changelog(action) => self.changelog.perform(action),
             Message::Save => {
                 if self.working() {
                     return None;
@@ -561,6 +567,7 @@ impl State {
                 };
                 self.status = Status::Working;
                 let readme = self.readme.text();
+                let changelog = self.changelog.text();
                 return Some(Effect::Make(Request {
                     roms: self.roms.iter().map(|(p, _)| p.clone()).collect(),
                     name: self.name.trim().to_owned(),
@@ -589,6 +596,7 @@ impl State {
                         card_types,
                     },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
+                    changelog: Some(changelog).filter(|c| !c.trim().is_empty()),
                     base: match &self.start_from {
                         StartFrom::Package(name, version) => mods::find(name, version),
                         StartFrom::New => None,
@@ -788,6 +796,7 @@ impl State {
         let mut rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-editor-rules-hint"))];
         let mut card_types: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-types-hint"))];
         let mut readme: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-readme-hint"))];
+        let mut changelog: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-changelog-hint"))];
         if self.advanced {
             if self.roms.is_empty() && !self.keeps_base() {
                 let mut boxes = row![].spacing(14).align_y(Alignment::Center);
@@ -1002,6 +1011,18 @@ impl State {
                 .padding([4, 10])
                 .into(),
             );
+            changelog.push(
+                container(
+                    text_editor(&self.changelog)
+                        .on_action(Message::Changelog)
+                        .height(Length::Fixed(120.0))
+                        .padding(STANDARD_PADDING)
+                        .size(TEXT_BODY)
+                        .style(chunky_text_editor),
+                )
+                .padding([4, 10])
+                .into(),
+            );
         }
 
         // Save, and what came of it.
@@ -1124,7 +1145,8 @@ impl State {
                 .push(group(t!(lang, "make-patch-advanced"), advanced))
                 .push(group(t!(lang, "make-patch-editor-rules"), rules))
                 .push(group(t!(lang, "make-patch-card-types"), card_types))
-                .push(group(t!(lang, "make-patch-readme"), readme));
+                .push(group(t!(lang, "make-patch-readme"), readme))
+                .push(group(t!(lang, "make-patch-changelog"), changelog));
         }
         let form = container(
             scrollable(container(page).padding(style::PANE_PADDING).width(Fill))

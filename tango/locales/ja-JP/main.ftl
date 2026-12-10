@@ -888,6 +888,11 @@ make-patch-hidden-label = ライブ観戦の「かくれた」表示
 make-patch-hidden-default = バージョンの既定
 make-patch-readme = README
 make-patch-readme-hint = MODとパッチタブのパッケージページに表示されます。Markdown形式。
+make-patch-changelog = このバージョンの変更点
+make-patch-changelog-hint = このバージョンで変わったこと。古いバージョンの後にこれを選んだときに一度だけ表示されます。Markdown。
+package-note-changes = { $title } { $version } の新機能
+package-note-dont-show = 今後表示しない
+package-note-ok = OK
 about-sango-credits =
     { "[Sango](https://github.com/sangosf/sango)は、多くの人々の協力によって実現されたものです。" }
 

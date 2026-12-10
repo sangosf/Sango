@@ -88,6 +88,8 @@ pub enum Message {
         Option<std::sync::Arc<tango_library::game::SpectateHud>>,
     ),
     Patches(tabs::patches::Message),
+    /// The picked package's README / changes popup.
+    PackageNote(super::package_notes::NoteMessage),
     Replays(tabs::replays::Message),
     Settings(tabs::settings::Message),
     Welcome(tabs::welcome::Message),

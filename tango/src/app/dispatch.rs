@@ -299,6 +299,7 @@ impl App {
                 iced::Task::none()
             }
             Message::Patches(m) => self.update_patches(m),
+            Message::PackageNote(m) => self.update_package_note(m),
             Message::Download(event) => {
                 if self.downloads.apply(&event) {
                     self.update_patches(event.message)

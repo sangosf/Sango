@@ -58,6 +58,7 @@ fn pack(folder: &Path, out: Option<PathBuf>) -> Result<PathBuf, String> {
         p.files.insert(name.clone(), data);
     }
     let readme = std::fs::read_to_string(folder.join(package::README)).ok();
+    p.changelog = std::fs::read_to_string(folder.join(package::CHANGELOG)).ok();
     let out = out.unwrap_or_else(|| {
         folder
             .parent()

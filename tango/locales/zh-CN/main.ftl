@@ -887,6 +887,11 @@ make-patch-hidden-label = 实时观战中的“隐藏”
 make-patch-hidden-default = 版本自带
 make-patch-readme = README
 make-patch-readme-hint = 显示在 Mod 和补丁标签页的包页面上。Markdown 格式。
+make-patch-changelog = 此版本的更改
+make-patch-changelog-hint = 此版本更改了什么。玩家在旧版本之后选择它时显示一次。Markdown。
+package-note-changes = { $title } { $version } 的新内容
+package-note-dont-show = 不再显示
+package-note-ok = 确定
 about-sango-credits =
     { "[Sango](https://github.com/sangosf/sango) 没有众多人士（直接或间接）的贡献，这一切都不可能实现。" }
 

@@ -299,7 +299,11 @@ impl App {
                         },
                     )
                     .map(Message::Play);
-                container(main).width(Fill).height(Fill).into()
+                let main: Element<'_, Message> = container(main).width(Fill).height(Fill).into();
+                match self.package_note_layer(lang) {
+                    Some(note) => iced::widget::stack![main, note].into(),
+                    None => main,
+                }
             }
             Tab::Replays => self
                 .replays

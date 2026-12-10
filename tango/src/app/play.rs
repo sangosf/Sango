@@ -69,9 +69,17 @@ impl App {
             // Any other pick moves on from a refused one.
             self.play.set_mods_error(None);
         }
+        let picked_mods = matches!(
+            msg,
+            loadout_strip::Message::ModsChanged(_) | loadout_strip::Message::SangoPatchPicked(_)
+        );
+        let before = self.loadout.mods().to_vec();
         let Some(effect) = loadout_strip::update(&mut self.loadout, msg, &self.scanners, &self.config) else {
             return iced::Task::none();
         };
+        if picked_mods {
+            self.offer_package_notes(&before);
+        }
         match effect {
             loadout_strip::Effect::RetryDownload => {
                 let Some(key) = download_key else {

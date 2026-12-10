@@ -14,6 +14,9 @@ pub struct Package {
     pub files: BTreeMap<String, Vec<u8>>,
     /// The package's README.md, when it has one.
     pub readme: Option<String>,
+    /// The package's CHANGELOG.md: what this version changed, shown when
+    /// a player picks it after an older one.
+    pub changelog: Option<String>,
     /// The `.sangomod` it was read from; `None` for a built-in.
     pub file: Option<std::path::PathBuf>,
 }
@@ -24,6 +27,7 @@ impl Package {
             manifest,
             files: BTreeMap::new(),
             readme: None,
+            changelog: None,
             file: None,
         }
     }

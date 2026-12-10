@@ -1,0 +1,216 @@
+//! The popup a Mod or Patch shows when it's picked on the Play tab: its
+//! README the first time, and what changed (its CHANGELOG.md) when a
+//! newer version than the one last seen is picked. "Don't show again"
+//! silences both for that package, by name.
+
+use super::{App, Message};
+use crate::config::PackageNotes;
+use crate::i18n::t;
+use crate::library::mods::ModKey;
+use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_HEADING};
+use crate::ui::{anim, widgets};
+use iced::widget::{container, markdown, scrollable, text};
+use iced::{Alignment, Element, Fill, Length};
+use lucide_icons::Icon;
+use sweeten::widget::{column, row};
+use unic_langid::LanguageIdentifier;
+
+/// The popup on screen.
+pub struct Note {
+    name: String,
+    title: String,
+    version: semver::Version,
+    /// The CHANGELOG (else the README).
+    changes: bool,
+    items: Vec<markdown::Item>,
+    shown: anim::Overlay,
+}
+
+#[derive(Debug, Clone)]
+pub enum NoteMessage {
+    DontShowAgain(bool),
+    Close,
+    Link(markdown::Uri),
+}
+
+/// What picking `version` of a package shows, given what's remembered of
+/// it: the README the first time, the CHANGELOG for a newer version than
+/// the one last seen, nothing once silenced. `true` with the CHANGELOG.
+pub fn note_for(
+    notes: Option<&PackageNotes>,
+    version: &semver::Version,
+    readme: Option<&str>,
+    changelog: Option<&str>,
+) -> Option<(bool, String)> {
+    let filled = |s: Option<&str>| s.filter(|s| !s.trim().is_empty()).map(str::to_owned);
+    match notes {
+        Some(n) if n.silenced => None,
+        None | Some(PackageNotes { seen: None, .. }) => filled(readme).map(|r| (false, r)),
+        Some(PackageNotes { seen: Some(seen), .. }) if version > seen => filled(changelog).map(|c| (true, c)),
+        Some(_) => None,
+    }
+}
+
+impl App {
+    /// After a Mods & Patches pick: the first package new to the stack
+    /// shows its note, if it has one to show. Every new one is marked
+    /// seen at its version.
+    pub(super) fn offer_package_notes(&mut self, before: &[ModKey]) {
+        let added: Vec<ModKey> = self.loadout.mods().iter().filter(|k| !before.contains(k)).cloned().collect();
+        let mut changed = false;
+        for (name, version) in added {
+            let Some(package) = crate::library::mods::find(&name, &version) else {
+                continue;
+            };
+            let remembered = self.config.package_notes.get(&name);
+            if self.package_note.is_none() {
+                if let Some((changes, body)) =
+                    note_for(remembered, &version, package.readme.as_deref(), package.changelog.as_deref())
+                {
+                    let mut shown = anim::Overlay::new(false);
+                    shown.open();
+                    shown.sync(iced::time::Instant::now());
+                    self.package_note = Some(Note {
+                        name: name.clone(),
+                        title: package.manifest.title.clone(),
+                        version: version.clone(),
+                        changes,
+                        items: markdown::parse(&body).collect(),
+                        shown,
+                    });
+                }
+            }
+            let entry = self.config.package_notes.entry(name).or_default();
+            if entry.seen.as_ref().is_none_or(|seen| &version > seen) {
+                entry.seen = Some(version);
+                changed = true;
+            }
+        }
+        if changed {
+            self.persist_config();
+        }
+    }
+
+    pub(super) fn update_package_note(&mut self, msg: NoteMessage) -> iced::Task<Message> {
+        match msg {
+            NoteMessage::DontShowAgain(on) => {
+                if let Some(note) = &self.package_note {
+                    self.config.package_notes.entry(note.name.clone()).or_default().silenced = on;
+                    self.persist_config();
+                }
+                iced::Task::none()
+            }
+            NoteMessage::Close => {
+                if let Some(note) = &mut self.package_note {
+                    note.shown.close();
+                    note.shown.sync(iced::time::Instant::now());
+                }
+                iced::Task::none()
+            }
+            NoteMessage::Link(uri) => super::desktop::open_path(uri.to_string()),
+        }
+    }
+
+    /// The popup over the Play tab, while it's up (or fading out).
+    pub(super) fn package_note_layer<'a>(&'a self, lang: &'a LanguageIdentifier) -> Option<Element<'a, Message>> {
+        let note = self.package_note.as_ref()?;
+        let now = iced::time::Instant::now();
+        if !note.shown.visible(now) {
+            return None;
+        }
+        let progress = note.shown.progress(now);
+        let msg = |m: NoteMessage| Message::PackageNote(m);
+        let heading = if note.changes {
+            t!(lang, "package-note-changes", title = note.title.clone(), version = note.version.to_string())
+        } else {
+            note.title.clone()
+        };
+        let icon = if note.changes { Icon::Sparkles } else { Icon::BookOpen };
+        let header = row![
+            icon.widget().size(TEXT_HEADING),
+            text(heading).size(TEXT_HEADING).width(Fill),
+            widgets::icon_button_styled(
+                Icon::X,
+                t!(lang, "playback-close"),
+                Some(msg(NoteMessage::Close)),
+                [4.0, 8.0],
+                widgets::window_close,
+            ),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .padding(iced::Padding { top: 8.0, right: 8.0, bottom: 0.0, left: 14.0 });
+        let theme = crate::ui::theme::theme_for(&self.config);
+        let style = crate::ui::theme::markdown_style(&theme);
+        let body = markdown::view(&note.items, markdown::Settings::with_text_size(TEXT_BODY, style))
+            .map(move |uri| msg(NoteMessage::Link(uri)));
+        let pane = container(
+            scrollable(container(body).padding(style::PANE_PADDING).width(Fill))
+                .style(widgets::chunky_scrollable)
+                .width(Fill)
+                .height(Fill),
+        )
+        .width(Fill)
+        .height(Fill)
+        .clip(true)
+        .style(widgets::pane);
+        let silenced = self.config.package_notes.get(&note.name).is_some_and(|n| n.silenced);
+        let footer = row![
+            iced::widget::checkbox(silenced)
+                .label(t!(lang, "package-note-dont-show"))
+                .on_toggle(move |on| msg(NoteMessage::DontShowAgain(on)))
+                .size(TEXT_BODY)
+                .text_size(TEXT_BODY)
+                .style(widgets::chunky_checkbox),
+            iced::widget::space::horizontal(),
+            widgets::labeled_icon_button(
+                Icon::Check,
+                t!(lang, "package-note-ok"),
+                msg(NoteMessage::Close),
+                STANDARD_PADDING,
+                widgets::primary_button,
+            ),
+        ]
+        .align_y(Alignment::Center);
+        let panel = container(
+            column![
+                header,
+                container(column![pane, footer].spacing(style::PANE_GAP))
+                    .padding(style::PANE_GAP)
+                    .width(Fill)
+                    .height(Fill),
+            ]
+            .width(Fill)
+            .height(Fill),
+        )
+        .width(Length::Fixed(760.0))
+        .height(Length::Fixed(560.0))
+        .style(widgets::panel);
+        Some(widgets::modal_layer(
+            anim::pop(panel, progress, 12.0),
+            0.45 * progress,
+            Message::NoOp,
+            note.shown.shown().then_some(msg(NoteMessage::Close)),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_readme_first_then_changes_for_a_newer_version_until_silenced() {
+        let v = |s: &str| semver::Version::parse(s).unwrap();
+        let (readme, changes) = (Some("# Hi"), Some("- New"));
+        assert_eq!(note_for(None, &v("1.0.0"), readme, changes), Some((false, "# Hi".into())));
+        assert_eq!(note_for(None, &v("1.0.0"), None, changes), None, "no README, nothing");
+        let seen = PackageNotes { seen: Some(v("1.0.0")), silenced: false };
+        assert_eq!(note_for(Some(&seen), &v("1.0.0"), readme, changes), None, "seen already");
+        assert_eq!(note_for(Some(&seen), &v("1.1.0"), readme, changes), Some((true, "- New".into())));
+        assert_eq!(note_for(Some(&seen), &v("0.9.0"), readme, changes), None, "an older one");
+        assert_eq!(note_for(Some(&seen), &v("1.1.0"), readme, Some("  ")), None, "an empty CHANGELOG");
+        let silenced = PackageNotes { silenced: true, ..seen };
+        assert_eq!(note_for(Some(&silenced), &v("2.0.0"), readme, changes), None);
+    }
+}

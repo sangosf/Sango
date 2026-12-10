@@ -32,6 +32,8 @@ pub struct Request {
     pub display: tango_mods::Display,
     pub editor: tango_mods::Editor,
     pub readme: Option<String>,
+    /// What this version changed (CHANGELOG.md).
+    pub changelog: Option<String>,
     /// The package the form started from. With no edited ROM picked,
     /// its changes and files are kept as they are, so its details and
     /// rules can be changed without the edited ROMs.
@@ -226,6 +228,7 @@ pub fn make(
         return Err(Error::WouldNotRebuild(wrong.join(", ")));
     }
 
+    package.changelog = request.changelog.clone().filter(|c| !c.trim().is_empty());
     let mut raw = std::io::Cursor::new(Vec::new());
     let readme = request.readme.as_deref().filter(|r| !r.trim().is_empty());
     tango_mods::package::write(&package, readme, &mut raw)?;
@@ -332,6 +335,7 @@ mod tests {
             display: Default::default(),
             editor: Default::default(),
             readme: Some("# Test".into()),
+            changelog: Some("- First".into()),
             base: None,
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
@@ -347,6 +351,7 @@ mod tests {
         assert_eq!(found.manifest.title, "Test edit");
         assert!(make(&storage, &roms, &config, &lang, &request).unwrap().replaced);
         assert_eq!(found.readme.as_deref(), Some("# Test"));
+        assert_eq!(found.changelog.as_deref(), Some("- First"));
     }
 
     #[test]
@@ -374,6 +379,7 @@ mod tests {
             display: Default::default(),
             editor: tango_mods::Editor { version_exclusive_cards: false, ..Default::default() },
             readme: None,
+            changelog: None,
             base: None,
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
@@ -436,6 +442,7 @@ from_package = \"files/new.bin\"
             display: Default::default(),
             editor: tango_mods::Editor { card_types: card_types.clone(), ..Default::default() },
             readme: None,
+            changelog: None,
             base: Some(base.clone()),
         };
         let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
