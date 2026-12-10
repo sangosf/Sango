@@ -15,6 +15,7 @@
 //!                 <p><lag>.txt: the frame read out (soft, readback) or,
 //!                 with RC_SHARE, the shown shared image read back through
 //!                 wgpu (outside the timed region either way)
+//! RC_REMOTE_AUDIO=1  keep the remote seat's sound (a live match mutes it)
 
 #[path = "../src/platform/video/gpu_share.rs"]
 mod gpu_share;
@@ -134,6 +135,11 @@ fn main() {
             })
             .expect("match");
         println!("lag {lag}: primed in {:.1?}", t.elapsed());
+        // As a live match does: the remote seat makes no sound for the
+        // host (RC_REMOTE_AUDIO=1 keeps it, for comparisons).
+        if std::env::var_os("RC_REMOTE_AUDIO").is_none() {
+            m.with_link(|link| link.side(1).set_host_audio(false));
+        }
         if gl_on {
             let ok = m.set_display_renderer(tango_match::DisplayRenderer {
                 kind: if gl_kind == "compute" {
