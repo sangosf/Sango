@@ -176,8 +176,15 @@ fn brother_label<'a>(
             };
             let add = Action::BrotherEmptySlots(vec![(brother, class_index(class), 1)], None);
             label = label.push(
-                button(text(name).size(TEXT_CAPTION))
-                    .padding([1, 8])
+                button(
+                    row![
+                        lucide_icons::Icon::SquareText.widget().size(TEXT_CAPTION),
+                        text(name).size(TEXT_CAPTION)
+                    ]
+                    .spacing(4)
+                    .align_y(Alignment::Center),
+                )
+                .padding([1, 8])
                     .style(widgets::neutral)
                     .on_press_maybe(slots.can_add(brother, class).then_some(add)),
             );
