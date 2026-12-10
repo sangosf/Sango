@@ -99,6 +99,17 @@ impl Selection {
                 config.last_mods_per_version.get(&Config::version_key(family, variant)).cloned()
             })
             .unwrap_or_default();
+        // A package updated since it was picked (the version picked is
+        // gone, a newer one is here) stays picked, at the newest version.
+        if let Some(game) = self.game {
+            for (name, version) in &mut self.mods {
+                if mods::find(name, version).is_none() {
+                    if let Some(newer) = mods::newer_for(name, version, game) {
+                        *version = newer;
+                    }
+                }
+            }
+        }
         self.mods = mods::normalize(std::mem::take(&mut self.mods));
         self.retain_mods_for_game();
     }

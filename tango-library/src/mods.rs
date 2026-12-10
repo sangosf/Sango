@@ -408,6 +408,17 @@ pub fn supports(package: &Package, game: GameRef) -> bool {
     package.manifest.games.contains(&target(game))
 }
 
+/// The newest version of package `name` there is for `game`, if it is
+/// newer than `than`: where a remembered pick of a package that was
+/// updated since (its old version gone) goes.
+pub fn newer_for(name: &str, than: &semver::Version, game: GameRef) -> Option<semver::Version> {
+    all()
+        .iter()
+        .filter(|p| p.manifest.name == name && &p.manifest.version > than && supports(p, game))
+        .map(|p| p.manifest.version.clone())
+        .max()
+}
+
 /// The packages `game` can use, Mods first, then by title.
 pub fn available_for(game: GameRef) -> Vec<Arc<Package>> {
     let mut out: Vec<_> = all().iter().filter(|p| supports(p, game)).cloned().collect();
@@ -600,6 +611,30 @@ mod tests {
         assert!(problem(us_ba, &[key("sf3_jp_sound")]).is_none());
         assert!(matches!(problem(jp_ba, &[key("sf3_jp_sound")]), Some(Error::UnsupportedVersion(_))));
         assert!(matches!(problem(us_ba, &[key("nope")]), Some(Error::Unknown(..))));
+    }
+
+    #[test]
+    fn a_pick_whose_version_is_gone_moves_to_a_newer_one() {
+        let us_ba = crate::game::find_by_rom_info(b"CRBE", 0).unwrap();
+        let mut config = crate::config::Config::default();
+        let (family, variant) = us_ba.family_and_variant();
+        let at = |v: semver::Version| ("sf3_jp_sound".to_owned(), v);
+        let older = semver::Version::new(0, 9, 0);
+        let newest = semver::Version::new(99, 0, 0);
+        config.last_mods_per_version.insert(
+            crate::config::Config::version_key(family, variant),
+            vec![at(older.clone()), ("gone".into(), older.clone())],
+        );
+        let catalog = crate::Catalog::default();
+        let mut selection = crate::loadout::Selection::default();
+        selection.pick_game(us_ba, &catalog, &config);
+        assert_eq!(selection.mods(), &[key("sf3_jp_sound")], "updated: kept, at the version there is");
+        // Nothing newer than what was picked: dropped, as before.
+        config
+            .last_mods_per_version
+            .insert(crate::config::Config::version_key(family, variant), vec![at(newest)]);
+        selection.pick_game(us_ba, &catalog, &config);
+        assert!(selection.mods().is_empty());
     }
 
     #[test]
