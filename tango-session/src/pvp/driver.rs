@@ -1122,7 +1122,23 @@ impl PvpDriver {
             }
         }
         self.match_.set_display_share(self.ctx.screen.share());
-        if let Some((scale, frame)) = self.match_.frame_scaled_shared(&mut self.spare) {
+        // Past the game's match end the picture holds: the session runs on
+        // for the end handshake (up to a few frames, or seconds when the
+        // peer is slow), and what the game draws then is its way out of
+        // the battle, cut short when Sango leaves. The local console's
+        // own end counts before it is confirmed; a rollback that takes it
+        // back lets the picture go on.
+        let past_end = self.ctx.completed.load(Ordering::Acquire)
+            || self.match_.telemetry().is_some_and(|t| {
+                t.lock()
+                    .unwrap()
+                    .events()
+                    .iter()
+                    .any(|(_, e)| matches!(e, telemetry::Event::MatchEnded))
+            });
+        if past_end {
+            // Nothing published: the last frame stays on screen.
+        } else if let Some((scale, frame)) = self.match_.frame_scaled_shared(&mut self.spare) {
             self.ctx.screen.put_shared(scale, frame, &mut self.spare);
             self.ctx.screen.push_main_engine(self.match_.main_engine_upper());
         }
