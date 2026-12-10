@@ -747,6 +747,98 @@ impl GameEdit for SetBrotherClassCards {
     }
 }
 
+/// The Brother's cards of `class`, in folder order.
+pub fn brother_class_cards(save: &Save, assets: &dyn Assets, brother: usize, class: ChipClass) -> Vec<u16> {
+    (0..FOLDER_SIZE)
+        .map(|slot| save.folder_card(FIRST_BROTHER_FOLDER + brother, slot))
+        .filter(|&card| card_class(assets, card) == Some(class))
+        .collect()
+}
+
+/// Whether a Brother's folder with `megas` Megas and `gigas` Gigas can
+/// legitimately take one more of `class` (at best 10 Megas with 4 Gigas,
+/// or 8 with 5).
+pub fn brother_can_add_class(megas: usize, gigas: usize, class: ChipClass) -> bool {
+    let (megas, gigas) = match class {
+        ChipClass::Mega => (megas + 1, gigas),
+        ChipClass::Giga => (megas, gigas + 1),
+        _ => return false,
+    };
+    let (mega_limit, giga_limit) = crate::save::legit_class_limits(megas, gigas);
+    megas <= mega_limit && gigas <= giga_limit
+}
+
+/// `cards` with Mega or Giga `card` added: where the first of its class
+/// goes ([`with_class_card`]) when there's none yet, else in the first
+/// empty slot or over a Standard card. Unchanged if it's there already.
+fn with_added_class_card(
+    mut cards: [u16; FOLDER_SIZE],
+    card: u16,
+    class_of: &impl Fn(u16) -> Option<ChipClass>,
+) -> [u16; FOLDER_SIZE] {
+    let class = match class_of(card) {
+        Some(class @ (ChipClass::Mega | ChipClass::Giga)) => class,
+        _ => return cards,
+    };
+    if cards.contains(&card) {
+        return cards;
+    }
+    if !cards.iter().any(|&c| class_of(c) == Some(class)) {
+        let home = if class == ChipClass::Mega { 0 } else { 1 };
+        return with_class_card(cards, class, Some(card), home, class_of);
+    }
+    let empty = |c: u16| c == 0 || c == 0xffff;
+    let taken = |c: u16| matches!(class_of(c), Some(ChipClass::Mega | ChipClass::Giga));
+    let target = cards.iter().position(|&c| empty(c)).or_else(|| cards.iter().position(|&c| !taken(c)));
+    if let Some(target) = target {
+        cards[target] = card;
+    }
+    cards
+}
+
+/// Give Brothers a Mega or Giga each, (brother, card) pairs
+/// ([`with_added_class_card`]); every other card of theirs stays.
+#[derive(Debug)]
+pub struct AddBrotherClassCards(pub Vec<(usize, u16)>);
+
+impl GameEdit for AddBrotherClassCards {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        let assets = model.assets.as_ref();
+        let class_of = |card: u16| card_class(assets, card);
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            for &(brother, card) in &self.0 {
+                let folder = FIRST_BROTHER_FOLDER + brother;
+                let cards = std::array::from_fn(|slot| save.folder_card(folder, slot));
+                for (slot, card) in with_added_class_card(cards, card, &class_of).into_iter().enumerate() {
+                    save.set_folder_card(folder, slot, card);
+                }
+            }
+        }
+        Invalidation::default()
+    }
+}
+
+/// Take cards out of Brothers' folders, (brother, card) pairs: every
+/// slot holding it is emptied.
+#[derive(Debug)]
+pub struct RemoveBrotherCards(pub Vec<(usize, u16)>);
+
+impl GameEdit for RemoveBrotherCards {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            for &(brother, card) in &self.0 {
+                let folder = FIRST_BROTHER_FOLDER + brother;
+                for slot in 0..FOLDER_SIZE {
+                    if save.folder_card(folder, slot) == card {
+                        save.set_folder_card(folder, slot, 0);
+                    }
+                }
+            }
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set the Purpose Card's order ([`Save::set_purpose_order`]).
 #[derive(Debug)]
 pub struct SetPurposeOrder(pub Vec<usize>);
@@ -849,6 +941,41 @@ mod tests {
         let other = if save.profile_version(1) == Version::BlackAce { Version::RedJoker } else { Version::BlackAce };
         save.set_profile_version(1, other);
         assert_eq!(brother_opposing_gigas(&save, &cart, 0), 1);
+    }
+
+    #[test]
+    fn an_added_class_card_takes_an_empty_slot_or_a_standard() {
+        const STANDARD: u16 = 1;
+        let class_of = |card: u16| match card {
+            0 => None,
+            10..=19 => Some(ChipClass::Mega),
+            20..=29 => Some(ChipClass::Giga),
+            _ => Some(ChipClass::Standard),
+        };
+        let mut cards = [STANDARD; FOLDER_SIZE];
+        let out = with_added_class_card(cards, 11, &class_of);
+        assert_eq!(out[0], 11, "the first Mega goes home");
+        let out = with_added_class_card(out, 21, &class_of);
+        assert_eq!(out[..2], [11, 21], "the first Giga goes home");
+        let out = with_added_class_card(out, 12, &class_of);
+        assert_eq!(out[..3], [11, 21, 12], "a second Mega over a Standard");
+        assert_eq!(with_added_class_card(out, 12, &class_of), out, "no second copy");
+        cards = out;
+        cards[20] = 0;
+        let out = with_added_class_card(cards, 22, &class_of);
+        assert_eq!((out[3], out[20]), (STANDARD, 22), "an empty slot first");
+        assert_eq!(with_added_class_card(cards, STANDARD, &class_of), cards, "only Megas and Gigas");
+    }
+
+    #[test]
+    fn brother_class_limits_are_the_legit_ones() {
+        assert!(brother_can_add_class(9, 4, ChipClass::Mega));
+        assert!(!brother_can_add_class(10, 4, ChipClass::Mega));
+        assert!(!brother_can_add_class(8, 5, ChipClass::Mega));
+        assert!(brother_can_add_class(8, 4, ChipClass::Giga));
+        assert!(!brother_can_add_class(9, 4, ChipClass::Giga));
+        assert!(!brother_can_add_class(0, 5, ChipClass::Giga));
+        assert!(!brother_can_add_class(0, 0, ChipClass::Standard));
     }
 
     #[test]

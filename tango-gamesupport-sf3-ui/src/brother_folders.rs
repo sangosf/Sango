@@ -1,30 +1,31 @@
 //! The Brother Folders tab's Simple mode: the six Brothers one after the
-//! other, each with a Mega slot and a Giga slot, the only cards a Brother
-//! card takes from a folder that matter. They are the first two slots of
-//! the Brother's folder when they're set here, listed in two columns
+//! other, each with every Mega and Giga in their folder, the only cards a
+//! Brother card takes from a folder that matter, listed in two columns
 //! (Brothers 1-3 and 4-6) while the window is at least 16:10 and, in the
-//! editor, the cards fit. Shown is the first Mega and Giga wherever they
-//! sit; a change touches only those ([`SetBrotherClassCards`]), and any
-//! others stay, with a warning. Both modes show Gigas from both editions
-//! and enable each exclusive Giga only for a Brother of its edition.
+//! editor, the cards fit. A Brother with none of a class shows an empty
+//! slot for it; in the editor, "+ Mega" / "+ Giga" add more empty slots
+//! up to the legit limits ([`brother_can_add_class`]). Both modes show
+//! Gigas from both editions and enable each exclusive Giga only for a
+//! Brother of its edition.
 
 use std::ops::Range;
 use std::sync::Arc;
 
-use iced::widget::{column, container, mouse_area, responsive, row, text};
+use iced::widget::{button, column, container, mouse_area, responsive, row, text, Space};
 use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button_right,
-    Action, State,
+    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
+    remove_button_right, Action, State,
 };
+use tango_gamesupport_common_ui::model::edit::GameEdit;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
 use tango_gamesupport_sf3_dataview::edit::{
-    brother_can_hold, brother_class_card, brother_extra_class_cards, brother_opposing_gigas, BrotherClassCards,
-    SetBrotherClassCards,
+    brother_can_add_class, brother_can_hold, brother_class_cards, brother_opposing_gigas, AddBrotherClassCards,
+    RemoveBrotherCards,
 };
 use tango_gamesupport_sf3_dataview::save::{Save, Version, FIRST_BROTHER_FOLDER, NUM_BROTHER_FOLDERS};
 use unic_langid::LanguageIdentifier;
@@ -44,73 +45,143 @@ const SCROLLBAR_WIDTH: f32 = 12.0;
 /// The share of the text size an average ASCII card name letter takes.
 const LETTER_WIDTH: f32 = 0.6;
 
-pub(crate) fn class_card(loaded: &OpenSave, save: &Save, brother: usize, class: ChipClass) -> Option<u16> {
-    brother_class_card(save, loaded.assets.as_ref(), brother, class)
+/// A class's index in [`State`]'s empty slot counts.
+fn class_index(class: ChipClass) -> usize {
+    if class == ChipClass::Mega {
+        0
+    } else {
+        1
+    }
 }
 
-/// The edit that sets a class's card for `brothers`, or removes it.
-fn set_cards(brothers: impl IntoIterator<Item = usize>, class: ChipClass, card: Option<u16>) -> Action {
-    let changes = brothers.into_iter().map(|brother| BrotherClassCards {
-        brother,
-        mega: (class == ChipClass::Mega).then_some(card),
-        giga: (class == ChipClass::Giga).then_some(card),
-    });
-    Action::Game(Arc::new(SetBrotherClassCards(changes.collect())))
+/// Each Brother's Megas and Gigas, and the empty slots the editor added.
+struct Slots {
+    cards: [[Vec<u16>; 2]; NUM_BROTHER_FOLDERS],
+    added: [[u8; 2]; NUM_BROTHER_FOLDERS],
 }
 
-/// The warning about the Brother's folder, if it needs one: Megas or
-/// Gigas past the ones shown, and Gigas of the version the Brother
-/// doesn't play, in one sentence that ends with the Advanced Mode hint.
-fn extra_cards_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
-    let assets = loaded.assets.as_ref();
-    let extra = |class| brother_extra_class_cards(save, assets, brother, class) as i64;
-    let (mega, giga) = (extra(ChipClass::Mega), extra(ChipClass::Giga));
-    let opposing = brother_opposing_gigas(save, assets, brother) as i64;
-    let mut parts = vec![];
-    match (mega, giga) {
-        (0, 0) => {}
-        (1, 0) => parts.push(t!(lang, "sf3-brother-folders-one-mega")),
-        (0, 1) => parts.push(t!(lang, "sf3-brother-folders-one-giga")),
-        (mega, 0) => parts.push(t!(lang, "sf3-brother-folders-more-mega", mega = mega)),
-        (0, giga) => parts.push(t!(lang, "sf3-brother-folders-more-giga", giga = giga)),
-        (mega, giga) => parts.push(t!(lang, "sf3-brother-folders-more-both", mega = mega, giga = giga)),
+impl Slots {
+    fn new(loaded: &OpenSave, save: &Save, state: Option<&State>) -> Self {
+        let assets = loaded.assets.as_ref();
+        let mut added = [[0; 2]; NUM_BROTHER_FOLDERS];
+        if let Some(edit) = state.and_then(|s| s.editing.as_ref()) {
+            added.copy_from_slice(&edit.brother_empty_slots[..NUM_BROTHER_FOLDERS]);
+        }
+        Self {
+            cards: std::array::from_fn(|b| CLASSES.map(|class| brother_class_cards(save, assets, b, class))),
+            added,
+        }
     }
-    if opposing > 0 {
-        parts.push(t!(lang, "sf3-brother-folders-opposing-giga"));
+
+    fn cards(&self, brother: usize, class: ChipClass) -> &[u16] {
+        &self.cards[brother][class_index(class)]
     }
-    if parts.is_empty() {
+
+    fn added(&self, brother: usize, class: ChipClass) -> usize {
+        self.added[brother][class_index(class)] as usize
+    }
+
+    /// The Brother's empty slots of `class`: the one a class with no card
+    /// shows, and the added ones. Whether one of the added is first.
+    fn open(&self, brother: usize, class: ChipClass) -> Option<bool> {
+        if self.cards(brother, class).is_empty() {
+            Some(false)
+        } else {
+            (self.added(brother, class) > 0).then_some(true)
+        }
+    }
+
+    /// Whether "+ Mega" / "+ Giga" can add another slot for the Brother.
+    fn can_add(&self, brother: usize, class: ChipClass) -> bool {
+        if widgets::ignore_editor_limits() {
+            return true;
+        }
+        let count = |class| {
+            let cards = self.cards(brother, class).len();
+            cards.max(1) + self.added(brother, class)
+        };
+        brother_can_add_class(count(ChipClass::Mega), count(ChipClass::Giga), class)
+    }
+
+    /// The Brothers with an empty slot of `card`'s class who can hold it
+    /// and don't yet.
+    fn takers(&self, loaded: &OpenSave, save: &Save, card: u16) -> Vec<usize> {
+        let assets = loaded.assets.as_ref();
+        let Some(class) = assets.chip(card as usize).map(|c| c.class()) else {
+            return vec![];
+        };
+        (0..NUM_BROTHER_FOLDERS)
+            .filter(|&b| self.open(b, class).is_some())
+            .filter(|&b| !self.cards(b, class).contains(&card))
+            .filter(|&b| brother_can_hold(save, assets, b, card as usize))
+            .collect()
+    }
+
+    /// `card` put in an empty slot of each of `brothers`, the added ones
+    /// counted off.
+    fn fill(&self, loaded: &OpenSave, brothers: &[usize], card: u16) -> Action {
+        let class = loaded.assets.chip(card as usize).map(|c| c.class()).unwrap_or(ChipClass::Mega);
+        let used = brothers
+            .iter()
+            .filter(|&&b| self.open(b, class) == Some(true))
+            .map(|&b| (b, class_index(class), -1))
+            .collect();
+        let edit: Arc<dyn GameEdit> = Arc::new(AddBrotherClassCards(brothers.iter().map(|&b| (b, card)).collect()));
+        Action::BrotherEmptySlots(used, Some(edit))
+    }
+}
+
+/// The warning about the Brother's folder, if it holds a Giga of the
+/// version they don't play.
+fn opposing_giga_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
+    if brother_opposing_gigas(save, loaded.assets.as_ref(), brother) == 0 {
         return None;
     }
-    parts.push(if mega + giga + opposing == 1 {
-        t!(lang, "sf3-brother-folders-advanced-hint-one")
-    } else {
-        t!(lang, "sf3-brother-folders-advanced-hint-more")
-    });
-    let sentence = parts.join(", ");
+    let sentence = t!(lang, "sf3-brother-folders-opposing-giga");
     let mut letters = sentence.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect())
 }
 
-/// A Brother's name over their slots, and the warning if there's more in
-/// their folder than the slots show.
+/// A Brother's name over their slots, the warning if they hold a Giga of
+/// the other version and, editing (`slots`), the "+ Mega" / "+ Giga"
+/// buttons at the right end.
 fn brother_label<'a>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     save: &Save,
     brother: usize,
+    slots: Option<&Slots>,
 ) -> Element<'a, Action> {
     let mut label = row![text(owner_label(lang, brother + 1))
         .size(TEXT_CAPTION)
         .style(muted_text_style)]
     .spacing(8)
     .align_y(Alignment::Center);
-    if let Some(warning) = extra_cards_warning(lang, loaded, save, brother) {
-        let icon = lucide_icons::Icon::TriangleAlert
-            .widget()
-            .size(TEXT_CAPTION)
-            .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) });
-        label = label
-            .push(row![icon, limit_caption(warning, true)].spacing(4).align_y(Alignment::Center).width(Fill));
+    match opposing_giga_warning(lang, loaded, save, brother) {
+        Some(warning) => {
+            let icon = lucide_icons::Icon::TriangleAlert
+                .widget()
+                .size(TEXT_CAPTION)
+                .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) });
+            label = label
+                .push(row![icon, limit_caption(warning, true)].spacing(4).align_y(Alignment::Center).width(Fill));
+        }
+        None => label = label.push(Space::new().width(Fill)),
+    }
+    if let Some(slots) = slots {
+        for class in CLASSES {
+            let name = match class {
+                ChipClass::Mega => t!(lang, "sf3-brother-folders-add-mega"),
+                _ => t!(lang, "sf3-brother-folders-add-giga"),
+            };
+            let add = Action::BrotherEmptySlots(vec![(brother, class_index(class), 1)], None);
+            label = label.push(
+                button(text(name).size(TEXT_CAPTION))
+                    .padding([1, 8])
+                    .style(widgets::neutral)
+                    .on_press_maybe(slots.can_add(brother, class).then_some(add)),
+            );
+        }
     }
     container(label).padding([4, 12]).into()
 }
@@ -134,25 +205,31 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
     let Some(save) = save_of(loaded) else {
         return placeholder(t!(lang, "save-empty"));
     };
+    let slots = Slots::new(loaded, save, None);
     let list = brother_columns(widgets::window_is_wide(), |brothers| {
         let mut list = column![].spacing(widgets::row_gap()).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
-            list = list.push(brother_label(lang, loaded, save, brother));
+            list = list.push(brother_label(lang, loaded, save, brother, None));
             for class in CLASSES {
-                let card = class_card(loaded, save, brother, class).map(|c| c as usize);
-                let shown = folder::GroupedChip::default();
-                list = list.push(folder::chip_row(
-                    lang,
-                    loaded,
-                    card,
-                    &shown,
-                    false,
-                    row_idx,
-                    vec![],
-                    None,
-                ));
-                row_idx += 1;
+                let cards = slots.cards(brother, class);
+                let shown: Vec<Option<usize>> = match cards {
+                    [] => vec![None],
+                    cards => cards.iter().map(|&c| Some(c as usize)).collect(),
+                };
+                for card in shown {
+                    list = list.push(folder::chip_row(
+                        lang,
+                        loaded,
+                        card,
+                        &folder::GroupedChip::default(),
+                        false,
+                        row_idx,
+                        vec![],
+                        None,
+                    ));
+                    row_idx += 1;
+                }
             }
         }
         // Its slots' stripes make it Fill as they go in, which would leave
@@ -163,66 +240,64 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
 }
 
 /// One editor slot: the card with its remove button, or "—", under the
-/// class's stripe. Like its library row, a card gives itself to the
-/// first Brother without one of its class who can hold it when clicked,
+/// class's stripe. An empty slot `added` with "+ Mega" / "+ Giga" has a
+/// remove button too. Like its library row, a card gives itself to the
+/// first Brother with an empty slot for it who can hold it when clicked,
 /// to every such Brother when right-clicked.
 fn slot_row<'a>(
     loaded: &'a OpenSave,
     save: &Save,
+    slots: &Slots,
     brother: usize,
     class: ChipClass,
     card: Option<u16>,
+    added: bool,
     row_idx: usize,
 ) -> Element<'a, Action> {
     let accent = folder::class_accent(Some(class));
     let id = card.map(|c| c as usize);
     let mut inner = row![folder::chip_icon(loaded, id)].spacing(8).align_y(Alignment::Center);
-    match id {
-        Some(id) => {
-            let name = loaded.assets.chip(id).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string());
-            let [element, atk] = folder::chip_stat_cells(loaded, None, id);
+    match card {
+        Some(card) => {
+            let name = loaded.assets.chip(card as usize).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string());
+            let [element, atk] = folder::chip_stat_cells(loaded, None, card as usize);
+            let holders = (0..NUM_BROTHER_FOLDERS).filter(|&b| slots.cards(b, class).contains(&card));
+            let remove = |pairs: Vec<(usize, u16)>| Action::Game(Arc::new(RemoveBrotherCards(pairs)));
             inner = inner
                 .push(text(name).size(TEXT_BODY).width(Fill))
                 .push(element)
                 .push(atk)
                 // Right-clicked, the ✕ takes this card from every Brother
-                // holding it as its card of the class.
+                // holding it.
                 .push(remove_button_right(
-                    set_cards([brother], class, None),
-                    Some(set_cards(
-                        (0..NUM_BROTHER_FOLDERS).filter(|&b| class_card(loaded, save, b, class) == card),
-                        class,
-                        None,
-                    )),
+                    remove(vec![(brother, card)]),
+                    Some(remove(holders.map(|b| (b, card)).collect())),
                 ));
         }
-        None => inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill)),
+        None => {
+            inner = inner.push(text("—").size(TEXT_BODY).style(muted_text_style).width(Fill));
+            if added {
+                inner = inner.push(remove_button(Action::BrotherEmptySlots(
+                    vec![(brother, class_index(class), -1)],
+                    None,
+                )));
+            }
+        }
     }
     let tipped = folder::with_chip_tooltip(loaded, id, accent, inner.padding([3, 12]).into());
     let row = edit_row_wrap(tipped, accent, row_idx, None);
-    let Some(id) = id else {
+    let Some(card) = card else {
         return row;
     };
-    let assets = loaded.assets.as_ref();
-    let open: Vec<usize> = without_card(loaded, save, class)
-        .into_iter()
-        .filter(|&b| brother_can_hold(save, assets, b, id))
-        .collect();
-    match open.first() {
+    let takers = slots.takers(loaded, save, card);
+    match takers.first() {
         Some(&first) => mouse_area(row)
-            .on_press(set_cards([first], class, card))
-            .on_right_press(set_cards(open.iter().copied(), class, card))
+            .on_press(slots.fill(loaded, &[first], card))
+            .on_right_press(slots.fill(loaded, &takers, card))
             .interaction(iced::mouse::Interaction::Pointer)
             .into(),
         None => row,
     }
-}
-
-/// The Brothers without a card of `class`.
-fn without_card(loaded: &OpenSave, save: &Save, class: ChipClass) -> Vec<usize> {
-    (0..NUM_BROTHER_FOLDERS)
-        .filter(|&b| class_card(loaded, save, b, class).is_none())
-        .collect()
 }
 
 /// The list pane's width that fits two columns of editor slots, each
@@ -251,6 +326,7 @@ fn brothers_pane<'a>(
     lang: &'a LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &'a Save,
+    slots: &Slots,
     two_columns: bool,
 ) -> Element<'a, Action> {
     let brothers = 0..NUM_BROTHER_FOLDERS;
@@ -258,32 +334,36 @@ fn brothers_pane<'a>(
         let mut list = column![].spacing(widgets::row_gap()).width(Fill);
         let mut row_idx = 0;
         for brother in brothers {
-            list = list.push(brother_label(lang, loaded, save, brother));
+            list = list.push(brother_label(lang, loaded, save, brother, Some(slots)));
             for class in CLASSES {
-                list = list.push(slot_row(
-                    loaded,
-                    save,
-                    brother,
-                    class,
-                    class_card(loaded, save, brother, class),
-                    row_idx,
-                ));
-                row_idx += 1;
+                let cards = slots.cards(brother, class);
+                let mut rows: Vec<(Option<u16>, bool)> = cards.iter().map(|&c| (Some(c), false)).collect();
+                if cards.is_empty() {
+                    rows.push((None, false));
+                }
+                rows.extend(std::iter::repeat_n((None, true), slots.added(brother, class)));
+                for (card, added) in rows {
+                    list = list.push(slot_row(loaded, save, slots, brother, class, card, added, row_idx));
+                    row_idx += 1;
+                }
             }
         }
         // Its slots' stripes make it Fill as they go in, which would leave
         // the columns' row with no height to share in a scrolling pane.
         widgets::hover_gaps(list.height(Length::Shrink))
     });
-    let count = |class: ChipClass| brothers.len() - without_card(loaded, save, class).len();
+    let count = |class: ChipClass| brothers.clone().filter(|&b| !slots.cards(b, class).is_empty()).count();
+    // Every Mega and Giga out, and the added slots with them.
+    let everything: Vec<(usize, u16)> = brothers
+        .clone()
+        .flat_map(|b| CLASSES.into_iter().flat_map(move |class| slots.cards(b, class).iter().map(move |&c| (b, c))))
+        .collect();
     let clear_all = clear_all_button(
         lang,
-        Action::Game(Arc::new(SetBrotherClassCards(
-            brothers
-                .clone()
-                .map(|brother| BrotherClassCards { brother, mega: Some(None), giga: Some(None) })
-                .collect(),
-        ))),
+        Action::BrotherEmptySlots(
+            brothers.clone().flat_map(|b| [(b, 0, i8::MIN), (b, 1, i8::MIN)]).collect(),
+            Some(Arc::new(RemoveBrotherCards(everything))),
+        ),
     );
     let tally = |class: ChipClass| limit_caption(format!("{} / {}", count(class), brothers.len()), false);
     // The tip takes the spare width, its text wrapping there; under
@@ -324,14 +404,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     };
     let needed = two_column_width(loaded);
     let brothers = responsive(move |size| {
-        brothers_pane(lang, loaded, save, widgets::window_is_wide() && size.width >= needed)
+        let slots = Slots::new(loaded, save, Some(state));
+        brothers_pane(lang, loaded, save, &slots, widgets::window_is_wide() && size.width >= needed)
     });
 
     // ----- Right pane: the Mega and Giga cards -----
-    let (no_mega, no_giga) = (
-        without_card(loaded, save, ChipClass::Mega),
-        without_card(loaded, save, ChipClass::Giga),
-    );
+    let slots = Slots::new(loaded, save, Some(state));
     let assets = loaded.assets.as_ref();
     let cart = cart_of(loaded);
     let visible = |id| match cart {
@@ -342,24 +420,23 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
     };
     let library = folder::library_pane(lang, loaded, state, visible, |id, name, shown| {
         let class = loaded.assets.chip(id)?.class();
-        let without = match class {
-            ChipClass::Mega => &no_mega,
-            ChipClass::Giga => &no_giga,
-            _ => return None,
-        };
+        if !CLASSES.contains(&class) {
+            return None;
+        }
         let never = cart.is_some_and(|cart| cart.never_obtainable(id));
-        let can_hold = |brother| !never && brother_can_hold(save, assets, brother, id);
-        let open: Vec<usize> = without.iter().copied().filter(|&b| can_hold(b)).collect();
-        let card = Some(id as u16);
-        // Every Brother holding one already is a full list, not dimmed.
+        let card = id as u16;
+        let takers = if never { vec![] } else { slots.takers(loaded, save, card) };
+        // No empty slot left for it is a full list, not dimmed.
         let mut full = false;
-        let issue = open.is_empty().then(|| {
+        let issue = takers.is_empty().then(|| {
             if never {
                 return t!(lang, "sf3-card-never-obtainable");
             }
+            let can_hold = |brother| brother_can_hold(save, assets, brother, id);
+            let open_elsewhere = (0..NUM_BROTHER_FOLDERS).any(|b| slots.open(b, class).is_some() && !can_hold(b));
             match cart.and_then(|cart| cart.exclusive_giga_version(id)) {
                 Some(version) if !(0..NUM_BROTHER_FOLDERS).any(can_hold) => required_brother(lang, version),
-                Some(version) if !without.is_empty() => {
+                Some(version) if open_elsewhere => {
                     t!(lang, "sf3-brother-folders-cannot-add-version", version = version_label(lang, version))
                 }
                 _ => {
@@ -368,8 +445,8 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 }
             }
         });
-        let on_press = open.first().map(|&b| set_cards([b], class, card));
-        let on_right = (!open.is_empty()).then(|| set_cards(open.iter().copied(), class, card));
+        let on_press = takers.first().map(|&b| slots.fill(loaded, &[b], card));
+        let on_right = (!takers.is_empty()).then(|| slots.fill(loaded, &takers, card));
         Some(folder::library_row(loaded, None, id, name, shown, issue, on_press, on_right, !full))
     });
     editor_panes(brothers.into(), library)
@@ -392,18 +469,25 @@ pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSa
     })
 }
 
-/// The tab as text: a Brother a line, "Brother 1: Mega, Giga".
+/// The tab as text: a Brother a line, "Brother 1: Megas, Gigas", "---"
+/// for a class they have none of.
 pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
     let save = save_of(loaded)?;
-    let name = |brother: usize, class: ChipClass| {
-        class_card(loaded, save, brother, class)
-            .and_then(|c| loaded.assets.chip(c as usize))
-            .and_then(|c| c.name())
-            .unwrap_or_else(|| "---".to_string())
+    let assets = loaded.assets.as_ref();
+    let names = |brother: usize, class: ChipClass| {
+        let names: Vec<String> = brother_class_cards(save, assets, brother, class)
+            .into_iter()
+            .map(|c| assets.chip(c as usize).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string()))
+            .collect();
+        if names.is_empty() {
+            "---".to_string()
+        } else {
+            names.join(", ")
+        }
     };
     let mut out = String::new();
     for brother in 0..NUM_BROTHER_FOLDERS {
-        let [mega, giga] = CLASSES.map(|class| name(brother, class));
+        let [mega, giga] = CLASSES.map(|class| names(brother, class));
         out.push_str(&format!("{}: {mega}, {giga}\n", owner_label(lang, brother + 1)));
     }
     Some(out)

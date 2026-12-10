@@ -250,6 +250,11 @@ pub struct EditState {
     pub brother_logo_notice: Option<(usize, Vec<u8>, String)>,
     /// Star Force 3 White Card editor: set library filter text.
     pub white_card_filter: String,
+    /// Star Force 3 Brother Folders editor, Simple mode: the empty slots
+    /// a "+ Mega" / "+ Giga" button added under each Brother, [Mega,
+    /// Giga] counts. They're the editor's only: the save has no empty
+    /// Mega slot, so an unfilled one goes with the edit session.
+    pub brother_empty_slots: [[u8; 2]; 6],
     /// A game editor's number field emptied while it has focus: its key
     /// ([`super::edit_number_field`]). It shows empty instead of 0 until
     /// a digit is typed or the field loses focus.
@@ -660,6 +665,17 @@ impl State {
                 self.brother_folders_advanced = *advanced;
                 iced::Task::none()
             }
+            Action::BrotherEmptySlots(changes, _) => {
+                if let Some(e) = self.editing.as_mut() {
+                    for &(brother, class, delta) in changes {
+                        if let Some(count) = e.brother_empty_slots.get_mut(brother).and_then(|b| b.get_mut(class)) {
+                            *count = count.saturating_add_signed(delta);
+                        }
+                    }
+                    e.brother_menu = None;
+                }
+                iced::Task::none()
+            }
             Action::SetMiscSection(section) => {
                 self.misc_section = *section;
                 iced::Task::none()
@@ -1066,6 +1082,7 @@ impl State {
             }
             // ----- Game-specific editors -----
             Action::Game(e) => Some(Outcome::Edit(Edit::Game(e.clone()))),
+            Action::BrotherEmptySlots(_, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             Action::FieldBlurred(_, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             Action::TypeField(_, _, Some(e)) => Some(Outcome::Edit(Edit::Game(e.clone()))),
             _ => None,

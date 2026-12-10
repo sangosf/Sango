@@ -3410,7 +3410,7 @@ fn open_class_limits(megas: usize, gigas: usize) -> Option<[(usize, usize); 2]> 
 /// Gigas, or 8 with 5. Both take a Diamond Straight Flush with QueenVrgoN
 /// and the abilities that fit 1900 Link Power (RE notes `docs/save.md`,
 /// "Legit Mega and Giga limits").
-fn legit_class_limits(megas: usize, gigas: usize) -> (usize, usize) {
+pub(crate) fn legit_class_limits(megas: usize, gigas: usize) -> (usize, usize) {
     (if gigas >= 5 { 8 } else { 10 }, if megas > 8 { 4 } else { 5 })
 }
 

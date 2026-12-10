@@ -57,6 +57,11 @@ pub enum Action {
     ShowFolder(usize),
     /// Switch the Brother Folders tab between Simple and Advanced.
     SetBrotherFoldersAdvanced(bool),
+    /// Star Force 3's Brother Folders editor, Simple mode: change the
+    /// empty slots under Brothers, (Brother, class 0 Mega / 1 Giga, how
+    /// many more or fewer) ([`super::EditState::brother_empty_slots`]),
+    /// with the game edit that goes with it, if any (a card put in one).
+    BrotherEmptySlots(Vec<(usize, usize, i8)>, Option<std::sync::Arc<dyn crate::model::edit::GameEdit>>),
     /// Switch Star Force 3's Miscellaneous tab between its sections
     /// ([`super::State::misc_section`]).
     SetMiscSection(u8),
