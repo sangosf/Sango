@@ -2463,7 +2463,9 @@ mod tests {
         assert_eq!(rules(8), Some((false, true, false, false)));
         assert_eq!(rules(9), Some((true, true, true, false)));
         assert_eq!(rules(10), Some((true, true, true, true)));
-        for gone in [0, 2, 3, 4, 5, 11] {
+        assert_eq!(rules(11), Some((true, true, true, true)));
+        assert_eq!(super::Rules::of(11).map(|r| r.slice), Some(1024));
+        for gone in [0, 2, 3, 4, 5, 12] {
             assert_eq!(rules(gone), None);
         }
         assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));
