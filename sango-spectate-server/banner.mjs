@@ -319,3 +319,18 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
     },
   };
 }
+
+/// Sango's logo for the embed's thumbnail: Discord draws a thumbnail in a
+/// fixed box (about 85 px), so a smaller logo needs see-through room
+/// around it: the logo at `fill` of a 256 px square, centred. Null
+/// without the icon or resvg.
+export function paddedLogo(iconPath, fill) {
+  if (Resvg == null || !iconPath || !existsSync(iconPath)) return null;
+  const size = 256;
+  const inner = Math.round(size * fill);
+  const at = (size - inner) / 2;
+  const href = `data:image/png;base64,${readFileSync(iconPath).toString("base64")}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${size}" height="${size}">` +
+    `<image x="${at}" y="${at}" width="${inner}" height="${inner}" xlink:href="${href}"/></svg>`;
+  return Buffer.from(new Resvg(svg).render().asPng());
+}

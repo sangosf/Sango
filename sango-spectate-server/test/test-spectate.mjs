@@ -447,7 +447,7 @@ async function webPages() {
   } catch {}
   check(comp?.component?.type === 17 && comp.component.components[0].type === 9 &&
     comp.component.components[0].components[0].content.startsWith("# 🥊 Ongoing match 🥊\n") &&
-    comp.component.components[0].accessory?.media?.url === "https://sango.f-00.xyz/icon.png" &&
+    /^https:\/\/sango\.f-00\.xyz\/(embed-logo|icon)\.png/.test(comp.component.components[0].accessory?.media?.url ?? "") &&
     Buffer.byteLength(component) <= 3000, "the page carries a Discord component embed under 3000 bytes");
   check(comp?.component?.components?.at(-1)?.components?.[0]?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "its Open Sango button opens the page");
   check(!component.includes("Dimmed"), "the component embed never names Patches");

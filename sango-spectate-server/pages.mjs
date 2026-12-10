@@ -15,7 +15,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { PICTURE_H, PICTURE_STYLE, PICTURE_W, makeBanners } from "./banner.mjs";
+import { PICTURE_H, PICTURE_STYLE, PICTURE_W, makeBanners, paddedLogo } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
@@ -176,6 +176,12 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
+  /// The embed's thumbnail: the logo at half its box (the owner found the
+  /// full one too big, 2026-12-10). `f` in the address: a new size, a new
+  /// address (Discord keeps pictures).
+  const LOGO_FILL = 0.5;
+  const embedLogo = paddedLogo(iconPath, LOGO_FILL);
+  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}` : iconUrl;
 
   /// What one link's page and embed say.
   function spectateView(code, { includeEmbed = true, human = false } = {}) {
@@ -340,7 +346,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   function componentEmbed(v, deco = false) {
     const text = (content) => ({ type: 10, content });
     const header = (content) => (iconUrl
-      ? { type: 9, components: [text(content)], accessory: { type: 11, media: { url: iconUrl }, description: "Sango" } }
+      ? { type: 9, components: [text(content)], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } }
       : text(content));
     const parts = [];
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
@@ -506,6 +512,16 @@ ${LUCIDE_NOTICE}
     }
     if (path === "/" || path === "") {
       res.writeHead(302, { Location: GET_SANGO_URL, "Cache-Control": "public, max-age=300" }).end();
+      return;
+    }
+    if (path === "/embed-logo.png" && embedLogo) {
+      res.writeHead(200, {
+        "Content-Type": "image/png",
+        "Content-Length": embedLogo.length,
+        "Cache-Control": "public, max-age=86400",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(head ? undefined : embedLogo);
       return;
     }
     if (path === "/icon.png") {
