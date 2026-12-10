@@ -132,7 +132,7 @@ lobby-direct-connect = Connecting via UDP: { $target }
 lobby-handshake = Exchanging settings…
 lobby-match-type = Match type
 lobby-frame-delay-suggest = Suggest based on ping
-lobby-frame-delay-below-hardware = Frame Delay of less than 2 is less than original hardware, not recommended, use at your own risk.
+lobby-frame-delay-below-hardware = Frame Delay of less than 3 is less than original hardware, not recommended, use at your own peril.
 lobby-no-match-types = (no match types for this game)
 lobby-pick-game-first = Pick a game first
 

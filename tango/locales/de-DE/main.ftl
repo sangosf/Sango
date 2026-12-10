@@ -471,7 +471,7 @@ play-mods-no-mod = Kein Mod
 play-fight-blocked = Dieser Speicherstand kann nicht verwendet werden, bis diese Fehler behoben sind:
 play-search-pair-missing = Für die Suche nach Matches werden beide Versionen dieses Spiels benötigt. Füge eine saubere { $game }-ROM hinzu in:
     { $folder }
-lobby-frame-delay-below-hardware = Ein Frame-Verzögerung von weniger als 2 ist geringer als die ursprüngliche Hardware, nicht empfohlen, mit eigenem Risiko nutzen.
+lobby-frame-delay-below-hardware = Ein Frame-Verzögerung von weniger als 3 ist geringer als die ursprüngliche Hardware, nicht empfohlen, Nutzung auf eigene Gefahr.
 lobby-compat-mods-mismatch = Mods und Patches stimmen nicht überein: gemeinsame müssen identisch sein, und jeder muss alle Patches des anderen installiert haben.
 session-spectate-title = Zuschauerlink und Passwort
 session-spectate-link = Zuschauerlink

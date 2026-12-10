@@ -471,7 +471,7 @@ play-mods-no-mod = Sin mod
 play-fight-blocked = Este guardado no puede usarse hasta que se corrijan estos errores:
 play-search-pair-missing = Para buscar partidas se necesitan ambas versiones de este juego. Añade una ROM limpia de { $game } a:
     { $folder }
-lobby-frame-delay-below-hardware = Un retardo de fotogramas menor a 2 es menor que la hardware original, no recomendado, usar a tu propio riesgo.
+lobby-frame-delay-below-hardware = Un retardo de fotogramas menor a 3 es menor que la hardware original, no recomendado, úsalo bajo tu propio peligro.
 lobby-compat-mods-mismatch = Mods y parches no coinciden: los compartidos deben ser los mismos, y cada uno necesita tener todo lo que usa el otro instalado.
 session-spectate-title = Enlace y contraseña de espectador
 session-spectate-link = Enlace de espectador

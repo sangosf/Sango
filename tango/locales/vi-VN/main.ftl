@@ -459,7 +459,7 @@ play-mods-no-mod = Không có Mod
 play-fight-blocked = Save này không thể sử dụng cho đến khi các lỗi sau được khắc phục:
 play-search-pair-missing = Để tìm trận cần cả hai phiên bản của trò chơi này. Hãy thêm ROM { $game } sạch vào:
     { $folder }
-lobby-frame-delay-below-hardware = Độ trễ khung hình dưới 2 là thấp hơn so với thiết bị gốc, không được khuyến khích, sử dụng tại chính bạn.
+lobby-frame-delay-below-hardware = Độ trễ khung hình dưới 3 là thấp hơn so với thiết bị gốc, không được khuyến khích, tự chịu nguy hiểm khi sử dụng.
 lobby-compat-mods-mismatch = Mod và Patches không khớp: các mod chia sẻ phải giống nhau, và mỗi người cần cài đặt tất cả những gì người kia sử dụng.
 session-spectate-title = Liên kết và mật khẩu xem trận
 session-spectate-link = Liên kết xem trận

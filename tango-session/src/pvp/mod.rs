@@ -46,7 +46,7 @@ use web_time::Instant;
 pub const MIN_FRAME_DELAY: u32 = 0;
 pub const MAX_FRAME_DELAY: u32 = 10;
 /// Local frame delay before the user (or a ping-based suggestion) picks one.
-pub const DEFAULT_FRAME_DELAY: u32 = 2;
+pub const DEFAULT_FRAME_DELAY: u32 = 3;
 
 /// The Frame Delay suggested for a round trip of `rtt`, never under
 /// `floor`.

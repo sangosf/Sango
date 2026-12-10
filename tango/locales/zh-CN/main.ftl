@@ -466,7 +466,7 @@ play-mods-no-mod = 无模组
 play-fight-blocked = 此存档在修复这些问题前无法使用：
 play-search-pair-missing = 搜索对战需要这个游戏的两个版本。请将干净的 { $game } ROM 添加到：
     { $folder }
-lobby-frame-delay-below-hardware = 帧延迟低于 2 的值小于原始硬件性能，不推荐使用，敬请自行承担风险。
+lobby-frame-delay-below-hardware = 帧延迟低于 3 的值小于原始硬件性能，不推荐使用，使用时危险自负。
 lobby-compat-mods-mismatch = 模组和补丁不匹配：共享的模组必须相同，且双方都需要安装对方所使用的全部内容。
 session-spectate-title = 观战链接和密码
 session-spectate-link = 观战链接

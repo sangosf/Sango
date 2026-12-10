@@ -467,7 +467,7 @@ play-mods-no-mod = Mod がありません
 play-fight-blocked = このセーブは以下の問題を修正するまで使用できません:
 play-search-pair-missing = 対戦相手を探すには、このゲームの両方のバージョンが必要です。正規の { $game } のROMを次の場所に追加してください：
     { $folder }
-lobby-frame-delay-below-hardware = フレーム遅延が 2 未満は元のハードウェアより低く、推奨されません。自己責任でご使用ください。
+lobby-frame-delay-below-hardware = フレーム遅延が 3 未満は元のハードウェアより低く、推奨されません。危険を承知の上でご使用ください。
 lobby-compat-mods-mismatch = Mod とパッチが一致していません: 共有するものは同じでなければなりませんし、お互いに相手が使用しているものをすべてインストールする必要があります。
 session-spectate-title = 観戦リンクとパスワード
 session-spectate-link = 観戦リンク

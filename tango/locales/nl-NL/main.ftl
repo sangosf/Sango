@@ -471,7 +471,7 @@ play-mods-no-mod = Geen Mod
 play-fight-blocked = Deze save kan niet gebruikt worden totdat deze zijn aangepast:
 play-search-pair-missing = Voor het zoeken naar wedstrijden zijn beide versies van dit spel nodig. Voeg een schone { $game }-ROM toe aan:
     { $folder }
-lobby-frame-delay-below-hardware = Frame Vertraging van minder dan 2 is minder dan originele hardware, niet aanbevolen, gebruik op eigen risico.
+lobby-frame-delay-below-hardware = Frame Vertraging van minder dan 3 is minder dan originele hardware, niet aanbevolen, gebruik op eigen gevaar.
 lobby-compat-mods-mismatch = Mods en Patches komen niet overeen: gedeelde moeten hetzelfde zijn, en iedereen moet alles wat de ander gebruikt geïnstalleerd hebben.
 session-spectate-title = Kijklink en wachtwoord
 session-spectate-link = Kijklink

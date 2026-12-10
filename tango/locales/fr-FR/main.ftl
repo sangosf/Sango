@@ -471,7 +471,7 @@ play-mods-no-mod = Aucun mod
 play-fight-blocked = Cette sauvegarde ne peut pas être utilisée tant que ces problèmes ne sont pas résolus :
 play-search-pair-missing = La recherche de matchs nécessite les deux versions de ce jeu. Ajoute une ROM propre de { $game } dans :
     { $folder }
-lobby-frame-delay-below-hardware = Un délai d'image inférieur à 2 est inférieur à l'original, pas recommandé, à utiliser à vos risques et responsabilités.
+lobby-frame-delay-below-hardware = Un délai d'image inférieur à 3 est inférieur à l'original, pas recommandé, à utiliser à vos risques et périls.
 lobby-compat-mods-mismatch = Les mods et patches ne correspondent pas : les partagés doivent être identiques, et chacun doit avoir installé tout ce que l'autre utilise.
 session-spectate-title = Lien et mot de passe spectateur
 session-spectate-link = Lien spectateur
