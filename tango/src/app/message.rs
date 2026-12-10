@@ -65,6 +65,8 @@ pub enum Message {
     /// Debug tab: the netgraph's network conditions flyout.
     DebugNetSim(bool),
     DebugSim11(bool),
+    /// Debug tab: hold back match frames that may show a guessed input.
+    DebugHoldGuessed(bool),
     /// Debug tab: forget every package's README / changes popup state
     /// (seen versions and "Don't show again").
     DebugResetPackageNotes,

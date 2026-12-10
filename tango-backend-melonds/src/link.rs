@@ -587,6 +587,10 @@ impl tango_match::Side for DsSide<'_> {
         self.0.console().set_host_audio(on);
     }
 
+    fn set_present_finished(&mut self, on: bool) {
+        self.0.console().set_present_finished(on);
+    }
+
     fn jit_active(&mut self) -> Option<bool> {
         Some(self.0.console().jit_active())
     }

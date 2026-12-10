@@ -153,6 +153,8 @@ impl DriveContext {
             fired_end_of_match: false,
             confirmed_through: 0,
             display_applied: None,
+            hold_applied: false,
+            peer_input_delay: local.peer_input_delay(),
             snapshot_wanted,
             rounds_won: [0; 2],
             live_sent_at: 0,
@@ -360,6 +362,12 @@ pub struct PvpDriver {
     confirmed_through: u32,
     /// The display renderer last applied to the match (packed).
     display_applied: Option<u32>,
+    /// The Debug tab's "hold guessed frames" as last applied to the match
+    /// ([`super::HOLD_GUESSED`]).
+    hold_applied: bool,
+    /// The local game's [`peer_input_delay`](tango_match::Backend::peer_input_delay),
+    /// what holding goes by.
+    peer_input_delay: Option<u32>,
     /// Raised when a spectator wants a snapshot of now (see
     /// [`super::SpectateSink::snapshot_wanted`]).
     snapshot_wanted: Option<Arc<std::sync::atomic::AtomicBool>>,
@@ -901,6 +909,22 @@ impl PvpDriver {
         // back to again next tick. It settles exactly as if it had been
         // drained above (see `tango_match::Match::advance_with`); it
         // counts toward this tick's `received`, as the drain above does.
+        // Debug tab: hold back frames that may show a guessed input
+        // (`tango_match::Match::set_hold_guessed`), from the next advance
+        // on whenever it changes.
+        let hold = super::HOLD_GUESSED.load(Ordering::Relaxed);
+        if hold != self.hold_applied {
+            self.hold_applied = hold;
+            let delay = if hold { self.peer_input_delay } else { None };
+            self.match_.set_hold_guessed(delay);
+            if let Some(n) = self.netlog.as_mut() {
+                n.event(&match (hold, delay) {
+                    (true, Some(d)) => format!("hold guessed frames on (peer input delay {d})"),
+                    (true, None) => "hold guessed frames: not known for this game".to_string(),
+                    (false, _) => format!("hold guessed frames off, {} held", self.match_.held_ticks()),
+                });
+            }
+        }
         let received_before = received;
         let event_rx = &self.ctx.event_rx;
         let last_remote_keys = &mut self.last_remote_keys;
@@ -1255,6 +1279,9 @@ impl PvpDriver {
                 None => format!("desync checks: {} compared, all agreed", d.compared),
             });
             n.event(&describe_console_checks(&self.split));
+            if self.hold_applied {
+                n.event(&format!("hold guessed frames: {} held", self.match_.held_ticks()));
+            }
             let how = if self.ctx.completed.load(Ordering::Acquire) {
                 "end completed".to_string()
             } else if self.ctx.end.aborted.load(Ordering::Acquire) {

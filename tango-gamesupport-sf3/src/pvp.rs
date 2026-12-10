@@ -192,6 +192,9 @@ impl Rules {
     }
 }
 
+/// See [`peer_input_delay`](tango_backend_melonds::GameSupport::peer_input_delay).
+const PEER_INPUT_DELAY: u32 = 2;
+
 impl tango_backend_melonds::GameSupport for Pvp {
     /// 1: the first shipped walk.
     /// 2: the direct input feed (only with it on; 1 with it off).
@@ -228,6 +231,15 @@ impl tango_backend_melonds::GameSupport for Pvp {
 
     fn replays(&self, sim: u16) -> bool {
         Rules::of(sim).is_some()
+    }
+
+    /// Measured with `rollback_cost` (the picture check at each lag, frames
+    /// handed over as they finish): a console's picture first differs from
+    /// the no-rollback run's PEER_INPUT_DELAY + 1 ticks past the last
+    /// confirmed input, never sooner, the game's link taking that long to
+    /// carry a press from one console onto the other's screen.
+    fn peer_input_delay(&self) -> Option<u32> {
+        Some(PEER_INPUT_DELAY)
     }
 
     /// The direct feed and the Custom Screen timer stand for the pair's

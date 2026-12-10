@@ -164,6 +164,12 @@ impl App {
                 tango_library::game::set_sf3_sim11(on);
                 iced::Task::none()
             }
+            Message::DebugHoldGuessed(on) => {
+                self.config.hold_guessed_frames = on;
+                self.persist_config();
+                tango_session::pvp::HOLD_GUESSED.store(on, std::sync::atomic::Ordering::Relaxed);
+                iced::Task::none()
+            }
             Message::DebugNetSim(on) => {
                 self.config.net_sim_tester = on;
                 self.persist_config();

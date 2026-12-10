@@ -103,6 +103,11 @@ struct World {
     /// screen. Ticks below it are rollback re-simulation: nobody ever
     /// sees their frames, so nobody draws them.
     render_from: Arc<AtomicU32>,
+    /// Which frame this advance's drawn steps hand over, set per advance
+    /// by the [`Match`] ([`Match::set_hold_guessed`]): 0 leaves the
+    /// consoles' own choice alone, 1 the frame each tick finishes, 2 the
+    /// one before it (held back a tick).
+    present: Arc<AtomicU8>,
     /// Where this pair's sound goes, once a host has asked for any
     /// ([`Match::play_audio`]). Pumped at the end of every step, while
     /// the link is still in hand — the one moment its lock is certainly
@@ -187,9 +192,15 @@ impl getgud::World for World {
         let render = self.live_tick + 1 >= render_from;
         let prep = self.live_tick + 1 == render_from;
         let screens = self.displayed_screens.load(Ordering::Relaxed);
+        let present = self.present.load(Ordering::Relaxed);
         for player in 0..2 {
             let mut side = link.side(player);
             side.set_render(render && self.visible[player].load(Ordering::Relaxed));
+            // Before the prep flag: a prep tick draws more of its frame
+            // when that frame is the one shown next.
+            if present != 0 {
+                side.set_present_finished(present == 1);
+            }
             side.set_render_prep(prep);
             side.set_displayed_screens(screens);
         }
@@ -346,6 +357,13 @@ pub struct Match {
     /// live so an arrangement setting takes effect mid-session.
     displayed_screens: Arc<AtomicU8>,
     render_from: Arc<AtomicU32>,
+    /// See the world's copy and [`set_hold_guessed`](Match::set_hold_guessed).
+    present: Arc<AtomicU8>,
+    /// The game's peer input delay while guessed frames are held back
+    /// ([`set_hold_guessed`](Match::set_hold_guessed)), and how many
+    /// advances held theirs.
+    hold_guessed: Option<u32>,
+    held_ticks: u64,
     /// See [`Work`].
     work: Arc<Mutex<Work>>,
     /// How deep the last [`advance`](Match::advance) rolled back, kept
@@ -399,6 +417,7 @@ impl Match {
         let link: Arc<Mutex<dyn Link>> = Arc::new(Mutex::new(link));
         let visible = Arc::new([AtomicBool::new(local_player == 0), AtomicBool::new(local_player == 1)]);
         let render_from = Arc::new(AtomicU32::new(0));
+        let present = Arc::new(AtomicU8::new(0));
         let displayed_screens = Arc::new(AtomicU8::new(u8::MAX));
         let audio_seat = Arc::new(std::sync::atomic::AtomicUsize::new(local_player));
         let audio = audio.map(|into| crate::audio::Pump::new(into, audio_seat.clone()));
@@ -414,6 +433,7 @@ impl Match {
             visible: visible.clone(),
             displayed_screens: displayed_screens.clone(),
             render_from: render_from.clone(),
+            present: present.clone(),
             audio,
             checks: StateChecks {
                 every: check_every.clone(),
@@ -444,6 +464,9 @@ impl Match {
             visible,
             displayed_screens,
             render_from,
+            present,
+            hold_guessed: None,
+            held_ticks: 0,
             work,
             last_rollback_depth: 0,
             audio_seat,
@@ -525,6 +548,15 @@ impl Match {
         // too or the presented frame's 3D comes out stale or black.
         self.render_from
             .store(tick.saturating_sub(self.inner.present_delay()), Ordering::Relaxed);
+        // A frame further past the last confirmed input than the game's
+        // own link carries the peer's input may show a guess: hand over
+        // the one before it instead, which this advance settles or
+        // speculates one tick less deep.
+        if let Some(delay) = self.hold_guessed {
+            let hold = self.inner.next_speculation_depth() > delay;
+            self.present.store(if hold { 2 } else { 1 }, Ordering::Relaxed);
+            self.held_ticks += hold as u64;
+        }
         let local_player = self.local_player;
         // The rows borrow the session: take what the host keeps of them
         // before asking it anything else.
@@ -739,6 +771,31 @@ impl Match {
     pub fn last_rollback_depth(&self) -> u32 {
         self.last_rollback_depth
     }
+
+    /// Hold back frames that may show a guessed peer input: `Some(delay)`
+    /// with the game's peer input delay ([`Backend::peer_input_delay`](crate::Backend::peer_input_delay)),
+    /// the ticks its own link takes to bring the peer's input onto this
+    /// console's screen. An advance presenting further than that past
+    /// the last confirmed input hands over the frame before its own,
+    /// settled or guessed a tick less deep (frames came that tick later
+    /// for every tick before they were handed over sooner), so a guess
+    /// one tick too deep never reaches the screen; the others go on as
+    /// usual. The cost is a tick of lag on those frames, and a repeated
+    /// and a skipped frame where holding starts and stops. Presentation
+    /// only. `None` (the default) stops holding.
+    pub fn set_hold_guessed(&mut self, delay: Option<u32>) {
+        if self.hold_guessed.is_some() && delay.is_none() {
+            // Back to the frame each tick finishes.
+            self.present.store(1, Ordering::Relaxed);
+        }
+        self.hold_guessed = delay;
+    }
+
+    /// How many advances held their frame back
+    /// ([`set_hold_guessed`](Self::set_hold_guessed)).
+    pub fn held_ticks(&self) -> u64 {
+        self.held_ticks
+    }
 }
 
 #[cfg(test)]
@@ -929,6 +986,86 @@ mod tests {
         }
         assert!(m.take_state_hashes().is_empty());
         assert_eq!(taken.load(Ordering::Relaxed), 0);
+    }
+
+    /// A pair that only counts its ticks and records which frame the
+    /// local seat's steps were told to hand over.
+    struct Recording {
+        tick: u32,
+        told: Arc<Mutex<Vec<bool>>>,
+    }
+
+    struct RecordingSide<'a>(Option<&'a Mutex<Vec<bool>>>);
+
+    impl crate::Side for RecordingSide<'_> {
+        fn frame(&mut self) -> Option<Vec<u8>> {
+            None
+        }
+        fn audio_sample_rate(&mut self) -> num_rational::Ratio<u32> {
+            num_rational::Ratio::new(32768, 1)
+        }
+        fn drain_audio(&mut self, _out: &mut [i16]) -> usize {
+            0
+        }
+        fn set_present_finished(&mut self, on: bool) {
+            if let Some(told) = self.0 {
+                told.lock().unwrap().push(on);
+            }
+        }
+    }
+
+    impl Link for Recording {
+        fn sanitize(&self, input: HostInput) -> HostInput {
+            input
+        }
+        fn tick(&mut self, _inputs: [HostInput; 2]) {
+            self.tick += 1;
+        }
+        fn snapshot(&mut self, _recycled: Option<Snapshot>) -> Result<Snapshot, crate::Error> {
+            Ok(Box::new(self.tick))
+        }
+        fn restore(&mut self, snapshot: &Snapshot) -> Result<(), crate::Error> {
+            self.tick = *snapshot.downcast_ref::<u32>().unwrap();
+            Ok(())
+        }
+        fn side(&mut self, player: usize) -> Box<dyn crate::Side + '_> {
+            Box::new(RecordingSide((player == 0).then_some(&*self.told)))
+        }
+    }
+
+    /// With a peer input delay of 2, a tick presented 3 or more past the
+    /// last confirmed input hands over the frame before its own, one 2 or
+    /// fewer past it the frame it finishes; nothing is touched while
+    /// holding is off, and turning it off goes back to the finished frame.
+    #[test]
+    fn guessed_frames_are_held_past_the_peer_input_delay() {
+        for (lag, held) in [(1usize, false), (2, false), (3, true), (5, true)] {
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let mut m = Match::new(Recording { tick: 0, told: told.clone() }, 0, 0, None).unwrap();
+            let mut wire = std::collections::VecDeque::new();
+            let mut step = |m: &mut Match, t: u32| {
+                wire.push_back(HostInput { keys: t / 4, touch: None });
+                while wire.len() > lag {
+                    m.add_remote_input(wire.pop_front().unwrap(), 0);
+                }
+                told.lock().unwrap().clear();
+                let input = m.prepare(HostInput::default());
+                m.advance(input).unwrap();
+                std::mem::take(&mut *told.lock().unwrap())
+            };
+            for t in 0..10 {
+                assert!(step(&mut m, t).is_empty(), "lag {lag}: told while off");
+            }
+            m.set_hold_guessed(Some(2));
+            for t in 10..40 {
+                let told = step(&mut m, t);
+                assert!(!told.is_empty() && told.iter().all(|&on| on != held), "lag {lag} tick {t}: {told:?}");
+            }
+            assert_eq!(m.held_ticks(), if held { 30 } else { 0 }, "lag {lag}");
+            m.set_hold_guessed(None);
+            let told = step(&mut m, 40);
+            assert!(!told.is_empty() && told.iter().all(|&on| on), "lag {lag}: {told:?}");
+        }
     }
 }
 

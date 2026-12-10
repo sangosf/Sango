@@ -308,6 +308,16 @@ pub trait Side {
         let _ = prep;
     }
 
+    /// Which frame a tick hands over: on (the default) the one it just
+    /// finished, off the one before it, a tick later. Set before the
+    /// step and before [`set_render_prep`](Self::set_render_prep), which
+    /// has a prep tick draw that earlier frame in full when this is off.
+    /// Presentation only, like [`set_render`](Self::set_render). Engines
+    /// that always hand over the finished frame ignore it.
+    fn set_present_finished(&mut self, on: bool) {
+        let _ = on;
+    }
+
     /// Whether the console's CPUs run on a recompiler (a JIT) right now,
     /// for a host's diagnostics; `None` where the backend has no such
     /// choice.
@@ -543,6 +553,16 @@ pub trait Backend: Sync {
     /// The default plays only the current one.
     fn replays_sim_version(&self, recorded: u32) -> bool {
         recorded == self.sim_version()
+    }
+
+    /// How many ticks the game's own link takes to bring the other
+    /// player's input onto a console's screen in a match: a frame shown
+    /// that many ticks or fewer past the last confirmed input is exact,
+    /// whatever was guessed after it. What a host holding back guessed
+    /// frames goes by ([`Match::set_hold_guessed`](crate::Match::set_hold_guessed)).
+    /// `None` where it isn't known (the default).
+    fn peer_input_delay(&self) -> Option<u32> {
+        None
     }
 
     /// How this game's console presents its display in `mode`, known

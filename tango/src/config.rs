@@ -655,6 +655,10 @@ pub struct Config {
     /// instead of sim 10. Both players must agree.
     #[serde(default)]
     pub sf3_sim11: bool,
+    /// Debug tab: in a match, show the frame before instead of one that
+    /// may show a guessed opponent input (late input only).
+    #[serde(default)]
+    pub hold_guessed_frames: bool,
     /// When true, replay playback shows the input display overlay:
     /// one pad chip per side with the recorded buttons lit at the
     /// playhead. Toggled from the replay transport bar.
@@ -895,6 +899,7 @@ impl Default for Config {
             show_debug_tab: false,
             net_sim_tester: false,
             sf3_sim11: false,
+            hold_guessed_frames: false,
             show_fps: false,
             game_window: GameWindow::Main,
             game_window_places: Default::default(),
@@ -1224,6 +1229,7 @@ mod tests {
             "game_window_places": [{ "position": [-1900.0, 40.0], "size": [800.0, 600.0], "fullscreen": true }, { "position": null, "size": null, "fullscreen": false }],
             "net_sim_tester": true,
             "sf3_sim11": true,
+            "hold_guessed_frames": true,
             "fast_vsync": true,
             "show_replay_inputs": true,
             "show_replay_pov": false,

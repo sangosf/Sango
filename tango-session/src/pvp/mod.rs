@@ -53,6 +53,11 @@ pub fn suggest_frame_delay(rtt: std::time::Duration) -> u32 {
     (one_way_frames + 1).clamp(MIN_FRAME_DELAY as i32, MAX_FRAME_DELAY as i32) as u32
 }
 
+/// Debug tab: hold back a match's frames that may show a guessed input
+/// from the peer ([`tango_match::Match::set_hold_guessed`]). Read by a
+/// running match every tick, so it takes effect mid-match.
+pub static HOLD_GUESSED: AtomicBool = AtomicBool::new(false);
+
 /// A stored or user-entered frame delay, clamped into the supported range.
 pub fn clamp_frame_delay(frame_delay: u32) -> u32 {
     frame_delay.clamp(MIN_FRAME_DELAY, MAX_FRAME_DELAY)

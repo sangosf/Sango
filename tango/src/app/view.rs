@@ -325,6 +325,7 @@ impl App {
                 self.debug_gallery,
                 self.config.net_sim_tester,
                 self.config.sf3_sim11,
+                self.config.hold_guessed_frames,
                 self.config.game_window,
             ),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
@@ -560,6 +561,7 @@ fn debug_view<'a>(
     gallery: bool,
     net_sim: bool,
     sim11: bool,
+    hold_guessed: bool,
     game_window: crate::config::GameWindow,
 ) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
@@ -618,6 +620,10 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-sim11"))
                 .on_toggle(Message::DebugSim11),
             text(t!(lang, "debug-sim11-tip")).size(13),
+            checkbox(hold_guessed)
+                .label(t!(lang, "debug-hold-guessed"))
+                .on_toggle(Message::DebugHoldGuessed),
+            text(t!(lang, "debug-hold-guessed-tip")).size(13),
         ]
         .spacing(8),
     )

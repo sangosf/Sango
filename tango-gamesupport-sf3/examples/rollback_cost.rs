@@ -121,6 +121,7 @@ fn main() {
     for lag in lags {
         let mut pictures: Vec<u64> = Vec::new();
         let mut rolled: Vec<bool> = Vec::new();
+        let mut held: Vec<bool> = Vec::new();
         let t = std::time::Instant::now();
         let mut m = game
             .pvp
@@ -146,6 +147,12 @@ fn main() {
         // host (RC_REMOTE_AUDIO=1 keeps it, for comparisons).
         if std::env::var_os("RC_REMOTE_AUDIO").is_none() {
             m.with_link(|link| link.side(1).set_host_audio(false));
+        }
+        // RC_HOLD=<ticks>: hold back frames past that peer input delay
+        // (Match::set_hold_guessed); a held tick's picture is checked
+        // against the reference's tick before it.
+        if let Some(d) = std::env::var("RC_HOLD").ok().and_then(|d| d.parse().ok()) {
+            m.set_hold_guessed(Some(d));
         }
         // RC_GL=classic|compute[:scale]: the local console drawn by an
         // OpenGL display renderer (presentation only), as the app does.
@@ -190,7 +197,9 @@ fn main() {
                 keys: me.next(),
                 touch: None,
             });
+            let held_before = m.held_ticks();
             m.advance(input).unwrap();
+            held.push(m.held_ticks() != held_before);
             // With a display renderer the picture is its output.
             let picture = if gl_on { m.frame_scaled().map(|(_, f)| f) } else { m.frame() };
             let ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -236,7 +245,13 @@ fn main() {
         match &reference {
             None => reference = Some(pictures),
             Some(want) => {
-                let differ: Vec<usize> = (0..want.len().min(pictures.len())).filter(|&i| want[i] != pictures[i]).collect();
+                let differ: Vec<usize> = (0..want.len().min(pictures.len()))
+                    .filter(|&i| want[if held[i] { i.saturating_sub(1) } else { i }] != pictures[i])
+                    .collect();
+                let n_held = held.iter().filter(|&&h| h).count();
+                if n_held > 0 {
+                    println!("lag {lag}: {n_held} ticks held their frame back");
+                }
                 let on_rollback = differ.iter().filter(|&&i| rolled[i]).count();
                 println!(
                     "lag {lag}: picture differs from the first run's on {} of {} ticks, {on_rollback} of them rollback ticks ({} in all); first {:?}",

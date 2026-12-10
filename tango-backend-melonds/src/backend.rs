@@ -33,6 +33,12 @@ pub trait GameSupport: Sync {
         sim == self.sim_version()
     }
 
+    /// See [`tango_match::Backend::peer_input_delay`]. The default: not
+    /// known.
+    fn peer_input_delay(&self) -> Option<u32> {
+        None
+    }
+
     /// Set up a freshly booted pair for a link battle, before anything
     /// runs on it: whatever the game keeps standing for the pair's whole
     /// life ([`Link::set_post_tick`], traps). Called on every PvP pair —
@@ -239,6 +245,10 @@ impl tango_match::Backend for DsBackend {
         let engine = (recorded >> 16) as u16;
         (engine == backend_sim_version() || engine == BACKEND_SIM_VERSION_INTERPRETER)
             && self.support.replays(recorded as u16)
+    }
+
+    fn peer_input_delay(&self) -> Option<u32> {
+        self.support.peer_input_delay()
     }
 
     fn screen_layout(&self, mode: tango_match::SessionMode) -> tango_match::ScreenLayout {
