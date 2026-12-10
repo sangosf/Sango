@@ -178,7 +178,7 @@ fn brother_label<'a>(
             label = label.push(
                 button(
                     row![
-                        lucide_icons::Icon::SquareText.widget().size(TEXT_CAPTION),
+                        lucide_icons::Icon::BetweenHorizontalStart.widget().size(TEXT_CAPTION),
                         text(name).size(TEXT_CAPTION)
                     ]
                     .spacing(4)
