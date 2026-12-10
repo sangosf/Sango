@@ -197,7 +197,7 @@ impl<'a> Lobby<'a> {
     /// [`min_recommended_frame_delay`](tango_library::game::min_recommended_frame_delay)
     /// gets a warning under the status.
     fn frame_delay_warning(&self) -> Option<Element<'a, Message>> {
-        let sf3 = self.local_game.filter(|g| g.family.id == "sf3");
+        let sf3 = self.local_game.filter(|&g| tango_library::game::is_sf3(g));
         let Some(game) = sf3 else {
             return None;
         };

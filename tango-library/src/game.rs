@@ -80,12 +80,18 @@ pub fn set_sf3_sim11(on: bool) {
     let _ = on;
 }
 
+/// Whether `game` is Star Force 3 in any version: the English family
+/// (`sf3`) or the Japanese one (`rnr3`).
+pub fn is_sf3(game: GameRef) -> bool {
+    matches!(game.family.id, "sf3" | "rnr3")
+}
+
 /// How many ticks `game`'s own link takes to bring the other player's
 /// press onto the screen, for the ping-based Frame Delay suggestion
 /// (`tango_session::pvp::suggest_frame_delay`). `None`: not known.
 pub fn peer_input_delay(game: GameRef) -> Option<u32> {
     #[cfg(feature = "gamesupport-sf3")]
-    if game.family.id == "sf3" {
+    if is_sf3(game) {
         return Some(tango_gamesupport_sf3::pvp::PEER_INPUT_DELAY);
     }
     let _ = game;
@@ -98,7 +104,7 @@ pub fn peer_input_delay(game: GameRef) -> Option<u32> {
 /// anything else.
 pub fn min_recommended_frame_delay(game: GameRef) -> u32 {
     #[cfg(feature = "gamesupport-sf3")]
-    if game.family.id == "sf3" && tango_gamesupport_sf3::pvp::direct_input() {
+    if is_sf3(game) && tango_gamesupport_sf3::pvp::direct_input() {
         return tango_gamesupport_sf3::pvp::MIN_RECOMMENDED_FRAME_DELAY;
     }
     let _ = game;
@@ -621,6 +627,21 @@ mod tests {
                     assert_eq!(output, match_type_name(lang, family, mode, subtype));
                 }
             }
+        }
+    }
+
+    /// Every SF3 version, Japanese ones included, gets the lobby's
+    /// Frame Delay warning level and the game's link delay.
+    #[cfg(feature = "gamesupport-sf3")]
+    #[test]
+    fn every_sf3_version_has_the_frame_delay_rules() {
+        assert!(!GAMES.is_empty());
+        for &game in GAMES.iter() {
+            assert!(is_sf3(game), "{}", game.family.id);
+            assert_eq!(peer_input_delay(game), Some(tango_gamesupport_sf3::pvp::PEER_INPUT_DELAY));
+        }
+        for family in ["sf3", "rnr3"] {
+            assert!(games_in_family(family).next().is_some(), "{family}");
         }
     }
 
