@@ -254,11 +254,13 @@ impl App {
     }
 
     /// Whether the first-launch screen lets setup go on past the ROMs
-    /// page: the scan's answer, or the debug buttons' made-up one.
+    /// page: the scan's answer, or the debug buttons' made-up one (only
+    /// while the Debug tab is on).
     pub(super) fn welcome_roms_ready(&self) -> bool {
-        self.welcome
-            .debug
-            .ready_over(&self.rom_checklist())
+        self.config
+            .show_debug_tab
+            .then(|| self.welcome.debug.ready_over(&self.rom_checklist()))
+            .flatten()
             .unwrap_or_else(|| self.sf3_roms_ready())
     }
 
@@ -320,7 +322,7 @@ impl App {
             M::RescanRoms if !self.is_rescanning() && self.rom_actions.is_empty() => {
                 self.rescan_off_thread(RescanFollowup::Welcome)
             }
-            M::DebugRelease(..) | M::DebugArt(..) | M::DebugReset => {
+            M::DebugRelease(..) | M::DebugArt(..) | M::DebugReset if self.config.show_debug_tab => {
                 self.welcome.debug.update(&msg);
                 iced::Task::none()
             }

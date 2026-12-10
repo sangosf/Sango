@@ -76,6 +76,7 @@ impl App {
                 self.is_rescanning(),
                 !self.rom_actions.is_empty(),
                 self.config.ui_scale,
+                self.config.show_debug_tab,
             )
             .map(Message::Welcome);
             return anim::slide_in_opt(

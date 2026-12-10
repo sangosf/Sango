@@ -279,11 +279,16 @@ pub fn view<'a>(
     // just moving on).
     checking: bool,
     ui_scale: f32,
+    // The Debug tab is on: the ROMs page shows its debug buttons.
+    show_debug: bool,
 ) -> Element<'a, Message> {
     // The debug buttons' made-up ROMs, if any, decide what the page says
     // and whether Next goes on (see `App::welcome_roms_ready`).
+    // Only while the Debug tab is on, like the buttons themselves.
     let mut roms = roms;
-    state.debug.apply_if_active(&mut roms);
+    if show_debug {
+        state.debug.apply_if_active(&mut roms);
+    }
     let current_page = state.visible_page(roms.ready, repair_only);
 
     // Language selector — lets the user switch before nickname so the
@@ -669,7 +674,7 @@ pub fn view<'a>(
         .max_width(560),
     )
     .center(Fill);
-    if current_page != Page::Roms {
+    if current_page != Page::Roms || !show_debug {
         return card.into();
     }
     iced::widget::stack![card, debug_buttons(&state.debug)].into()
