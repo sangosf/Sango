@@ -507,7 +507,7 @@ async function webPages() {
   check(
     bdoc.media_attachments.length === 1 &&
       B.startsWith("https://sango.f-00.xyz/banner/1-11-1500-2000.png?") &&
-      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "4" &&
+      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "5" &&
       bdoc.media_attachments[0].type === "image" &&
       bdoc.media_attachments[0].meta.original.width === 350 &&
       bdoc.media_attachments[0].meta.original.height === 146,

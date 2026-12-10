@@ -13,7 +13,8 @@
 //
 // Layout (CSS px of the web card, which matches the desktop's at 125%):
 //
-//   card 350x146, padding 10/15, pane colour, 1.25 px accent edge at 20%
+//   card 350x146, padding 10/15, pane colour, 1.25 px accent edge at 20%,
+//   8 px corners (Discord's clip; the desktop card's are 5)
 //   P1 HP box (48x18) at (21, 25)        P2 HP box at (280, 25)
 //   P1 portrait (40x48) at (74, 10)      P2 portrait at (235, 10)
 //   names 16.25 px, centred under the portraits, their line at y 64
@@ -31,10 +32,12 @@ export const BANNER_H = 54;
 
 /// Goes up with each change to how the picture looks: it is in the
 /// picture's address, which Cloudflare and Discord keep for a day.
-export const PICTURE_STYLE = 4;
+export const PICTURE_STYLE = 5;
 export const PICTURE_W = 350;
 export const PICTURE_H = 146;
 const PANE = "#1b1d1c";
+/// Discord clips a gallery picture to 8 px corners: the card's follow them.
+const CORNER = 8;
 const TEXT = "#eceeed";
 /// Captions: the text mixed 75% into the surface (spectate.css --muted).
 const MUTED = "#b5b6b6";
@@ -293,8 +296,8 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
       const all = [...names, gameName, mods].join("");
       const logoHref = logoUri();
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${PICTURE_W}" height="${PICTURE_H}">` +
-        `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="5" fill="${PANE}"/>` +
-        `<rect x="0.625" y="0.625" width="${PICTURE_W - 1.25}" height="${PICTURE_H - 1.25}" rx="4.375" fill="none" stroke="#e6b422" stroke-opacity="0.2" stroke-width="1.25"/>` +
+        `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="${CORNER}" fill="${PANE}"/>` +
+        `<rect x="0.625" y="0.625" width="${PICTURE_W - 1.25}" height="${PICTURE_H - 1.25}" rx="${CORNER - 0.625}" fill="none" stroke="#e6b422" stroke-opacity="0.2" stroke-width="1.25"/>` +
         `<image width="${PICTURE_W}" height="${PICTURE_H}" image-rendering="optimizeSpeed" xlink:href="${artUri}"/>` +
         nameTexts.join("") +
         svgText("VS", 175, 27.5, 22.5, 27, TEXT, "middle") +
