@@ -324,13 +324,13 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
 /// fixed box (about 85 px), so a smaller logo needs see-through room
 /// around it: the logo at `fill` of a 256 px square, centred. Null
 /// without the icon or resvg.
-export function paddedLogo(iconPath, fill) {
+export function paddedLogo(iconPath, fill, width = 256, height = width) {
   if (Resvg == null || !iconPath || !existsSync(iconPath)) return null;
-  const size = 256;
-  const inner = Math.round(size * fill);
-  const at = (size - inner) / 2;
+  const inner = Math.round(Math.min(width, height) * fill);
+  const x = (width - inner) / 2;
+  const y = (height - inner) / 2;
   const href = `data:image/png;base64,${readFileSync(iconPath).toString("base64")}`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${size}" height="${size}">` +
-    `<image x="${at}" y="${at}" width="${inner}" height="${inner}" xlink:href="${href}"/></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}">` +
+    `<image x="${x}" y="${y}" width="${inner}" height="${inner}" xlink:href="${href}"/></svg>`;
   return Buffer.from(new Resvg(svg).render().asPng());
 }

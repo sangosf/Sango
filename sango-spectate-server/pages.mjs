@@ -179,9 +179,13 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// The embed's thumbnail: the logo at half its box (the owner found the
   /// full one too big, 2026-12-10). `f` in the address: a new size, a new
   /// address (Discord keeps pictures).
-  const LOGO_FILL = 0.5;
-  const embedLogo = paddedLogo(iconPath, LOGO_FILL);
-  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}` : iconUrl;
+  // The thumbnail: the logo at the full height of a 64x32 picture (a
+  // wide picture to see whether Discord's thumbnail box gets shorter).
+  const LOGO_FILL = 1;
+  const LOGO_W = 64;
+  const LOGO_H = 32;
+  const embedLogo = paddedLogo(iconPath, LOGO_FILL, LOGO_W, LOGO_H);
+  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}&s=${LOGO_W}x${LOGO_H}` : iconUrl;
 
   /// What one link's page and embed say.
   function spectateView(code, { includeEmbed = true, human = false } = {}) {
