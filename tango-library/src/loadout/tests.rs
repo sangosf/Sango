@@ -195,7 +195,7 @@ fn region_switch_keeps_sf3_save_and_edition() {
     let us_red = game::find_by_family_and_variant("sf3", 0).unwrap();
     let red = us_red.save_templates.unwrap()[0].1.to_sram_dump();
     let red = copy_file(&red, 0, &red, 1).unwrap();
-    let black = convert_version(&red, Version::BlackAce).unwrap();
+    let black = convert_version(&red, Version::BlackAce, false).unwrap();
     let bytes = [red, black];
     let releases = [
         ("sf3", 0, b"CRRE", 0),

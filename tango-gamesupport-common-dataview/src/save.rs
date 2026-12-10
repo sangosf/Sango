@@ -141,8 +141,9 @@ where
 
     /// The dump made the family's other variant's (Star Force 3: Red
     /// Joker to Black Ace and back), as a new dump. None when the game
-    /// has no such conversion.
-    fn converted(&self) -> Option<Vec<u8>> {
+    /// has no such conversion. See `tango_gamesupport::SaveData::converted`
+    /// for `keep_version_cards`.
+    fn converted(&self, _keep_version_cards: bool) -> Option<Vec<u8>> {
         None
     }
 

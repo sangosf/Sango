@@ -498,9 +498,12 @@ impl App {
         let src = self.loadout.save().ok_or_else(|| anyhow::anyhow!("no save"))?;
         let game = self.loadout.game().ok_or_else(|| anyhow::anyhow!("no game"))?;
         let target = crate::library::game::other_variant(game).ok_or_else(|| anyhow::anyhow!("no other variant"))?;
+        // A Mod or Patches that let either version's Gigas be used keep
+        // the save's own.
+        let keep_gigas = crate::library::mods::display(self.loadout.mods()).any_version_cards;
         let converted = game
             .parse_save(&storage.read(src)?)?
-            .converted()
+            .converted(keep_gigas)
             .ok_or_else(|| anyhow::anyhow!("this save can't be converted"))?;
         target.parse_save(&converted)?;
         let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();

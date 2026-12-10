@@ -312,7 +312,9 @@ const VERSION_STAR_FLAGS: (usize, usize) = (0x18c5, 0x18c6);
 /// The dump made into the other version's (`to`): every file that reads
 /// gets [`Save::convert_version`], then every region header the other
 /// build tag (its CRC32 redone). None when it is `to`'s already.
-pub fn convert_version(flash: &[u8], to: Version) -> Option<Vec<u8>> {
+/// `keep_gigas`: the version-only Gigas stay as they are (the running
+/// package lets either version's be used).
+pub fn convert_version(flash: &[u8], to: Version, keep_gigas: bool) -> Option<Vec<u8>> {
     let save = Save::new(flash).ok()?;
     if save.version == to {
         return None;
@@ -322,7 +324,7 @@ pub fn convert_version(flash: &[u8], to: Version) -> Option<Vec<u8>> {
         let Ok(mut save) = Save::open(&out, file) else {
             continue;
         };
-        save.convert_version(to);
+        save.convert_version(to, keep_gigas);
         out = save::Save::to_sram_dump(&save);
     }
     let tag = match to {
@@ -2038,13 +2040,16 @@ impl Save {
     /// list entries with their check bytes and Card Box places, the four
     /// folders, the folder sent to Brothers, the cards' flags), and the
     /// version's title screen star moved over. The Brothers' profiles and
-    /// folders are theirs and stay as they are.
-    pub fn convert_version(&mut self, to: Version) {
+    /// folders are theirs and stay as they are. With `keep_gigas` the
+    /// Gigas stay as they are: a package that lets either version's be
+    /// used means the save's own are still wanted.
+    pub fn convert_version(&mut self, to: Version, keep_gigas: bool) {
         if self.version == to {
             return;
         }
         self.set_profile_version(0, to);
-        for (ba, rj) in VERSION_GIGAS {
+        let gigas: &[(u16, u16)] = if keep_gigas { &[] } else { &VERSION_GIGAS };
+        for &(ba, rj) in gigas {
             let (ba, rj) = (ba as usize, rj as usize);
             let (a, b) = (CARD_LIST_ENTRIES + ba * 4, CARD_LIST_ENTRIES + rj * 4);
             // Without a cart's keys, each card's own entry gives its key
@@ -3269,12 +3274,12 @@ impl save::Save for Save {
     }
 
     /// The dump as loaded, made the other version's ([`convert_version`]).
-    fn converted(&self) -> Option<Vec<u8>> {
+    fn converted(&self, keep_version_cards: bool) -> Option<Vec<u8>> {
         let to = match self.version {
             Version::RedJoker => Version::BlackAce,
             Version::BlackAce => Version::RedJoker,
         };
-        convert_version(&self.flash, to)
+        convert_version(&self.flash, to, keep_version_cards)
     }
 
     fn files(&self) -> Vec<bool> {
@@ -4855,8 +4860,8 @@ mod tests {
         let dir = std::path::PathBuf::from(std::env::var("SF3_SAVE_DIR").unwrap());
         let dump = std::fs::read(dir.join("rj_us_libra.sav")).unwrap();
         let before = Save::new(&dump).unwrap();
-        assert_eq!(convert_version(&dump, Version::RedJoker), None);
-        let ba = convert_version(&dump, Version::BlackAce).unwrap();
+        assert_eq!(convert_version(&dump, Version::RedJoker, false), None);
+        let ba = convert_version(&dump, Version::BlackAce, false).unwrap();
         let after = Save::new(&ba).unwrap();
         assert_eq!(after.version(), Version::BlackAce);
         assert_eq!(after.profile_version(0), Version::BlackAce);
@@ -4880,13 +4885,13 @@ mod tests {
         assert_eq!(after.flag(0x18c5), before.flag(0x18c6));
         // Back and forth again gives the same file (the first pass also
         // redid the swapped entries' check bytes, so compare from there).
-        let rj = convert_version(&ba, Version::RedJoker).unwrap();
-        let ba_again = Save::new(&convert_version(&rj, Version::BlackAce).unwrap()).unwrap();
+        let rj = convert_version(&ba, Version::RedJoker, false).unwrap();
+        let ba_again = Save::new(&convert_version(&rj, Version::BlackAce, false).unwrap()).unwrap();
         assert_eq!(ba_again.data, after.data, "and back again");
         if let Ok(out) = std::env::var("SF3_OUT") {
             std::fs::write(std::path::PathBuf::from(&out).join("libra_as_ba.sav"), &ba).unwrap();
             let ophiuca = std::fs::read(dir.join("ba_us_ophiuca.sav")).unwrap();
-            let as_rj = convert_version(&ophiuca, Version::RedJoker).unwrap();
+            let as_rj = convert_version(&ophiuca, Version::RedJoker, false).unwrap();
             assert_eq!(Save::new(&as_rj).unwrap().version(), Version::RedJoker);
             std::fs::write(std::path::PathBuf::from(out).join("ophiuca_as_rj.sav"), &as_rj).unwrap();
         }
@@ -4914,7 +4919,7 @@ mod tests {
         save.convert_version(match save.version() {
             Version::RedJoker => Version::BlackAce,
             Version::BlackAce => Version::RedJoker,
-        });
+        }, false);
         rom::set_test_keys(Some(keys));
         assert_eq!(save.card_count(5), 12);
         assert!(save.card_count_valid(5));
@@ -4924,5 +4929,34 @@ mod tests {
         for (b, r) in VERSION_GIGAS {
             assert!(save.card_count_valid(b as usize) && save.card_count_valid(r as usize));
         }
+    }
+
+    /// Under a package that lets either version's Gigas be used, the
+    /// conversion leaves them where they are: only the version changes.
+    #[test]
+    fn kept_gigas_stay_where_they_are() {
+        let keys = rom::test_check_keys();
+        let mut data = vec![0u8; DATA_SIZE];
+        for card in 0..NUM_LISTED_CARDS {
+            data[CARD_LIST_ENTRIES + card * 4 + 1] = keys.cards[card];
+        }
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        rom::set_test_keys(Some(keys));
+        let (b, r) = (VERSION_GIGAS[0].0 as usize, VERSION_GIGAS[0].1 as usize);
+        save.set_card_count(b, 1);
+        let at = Save::folder_card_at(0, 0);
+        put_u16(&mut save.data, at, b as u16);
+        let to = match save.version() {
+            Version::RedJoker => Version::BlackAce,
+            Version::BlackAce => Version::RedJoker,
+        };
+        let mut swapped = save.clone();
+        swapped.convert_version(to, false);
+        assert_eq!(swapped.folder_card(0, 0), r as u16, "swapped without the package");
+        save.convert_version(to, true);
+        assert_eq!(save.version(), to);
+        assert_eq!(save.profile_version(0), to);
+        assert_eq!(save.folder_card(0, 0), b as u16);
+        assert_eq!((save.card_count(b), save.card_count(r)), (1, 0));
     }
 }

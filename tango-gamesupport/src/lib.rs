@@ -118,8 +118,10 @@ pub trait SaveData: std::any::Any + Send + Sync {
 
     /// The dump made the family's other variant's (Star Force 3: Red
     /// Joker to Black Ace and back), as a new dump. None when the game
-    /// has no such conversion.
-    fn converted(&self) -> Option<Vec<u8>> {
+    /// has no such conversion. `keep_version_cards`: the running Mod or
+    /// Patches let either version's cards be used, so the cards that
+    /// belong to one version stay as they are.
+    fn converted(&self, _keep_version_cards: bool) -> Option<Vec<u8>> {
         None
     }
 }
