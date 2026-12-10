@@ -147,28 +147,44 @@ impl canvas::Program<Message> for Sparkline {
         // still filling up.
         let dx = w / (METRIC_HISTORY_LEN.saturating_sub(1).max(1) as f32);
         let x_at = |i: usize| w - (n.saturating_sub(1) - i) as f32 * dx;
+        let point_at = |i: usize| self.points[i].map(|(yf, _)| Point::new(x_at(i), y_at(yf)));
 
-        // Tone wash below the trace, down to the chart floor, per segment.
+        // A segment joins two adjacent samples and takes the newer one's
+        // tone; a `None` sample breaks the line. Consecutive segments of one
+        // tone form a run (first sample, last sample, tone), drawn as one
+        // area and one line: a few paths per chart rather than two per
+        // sample pair, each of which costs a tessellation on every redraw.
+        let mut runs: Vec<(usize, usize, StatTone)> = Vec::new();
+        for i in 0..n.saturating_sub(1) {
+            if let (Some(_), Some((_, tone))) = (self.points[i], self.points[i + 1]) {
+                match runs.last_mut() {
+                    Some((_, last, run_tone)) if *last == i && *run_tone == tone => *last = i + 1,
+                    _ => runs.push((i, i + 1, tone)),
+                }
+            }
+        }
+        // Every sample inside a run has a reading.
+        let run_points = |first: usize, last: usize| (first..=last).filter_map(point_at);
+
+        // Tone wash below the trace, down to the chart floor, per run.
         if self.fill_under {
             let base = y_at(0.0);
-            for i in 0..n.saturating_sub(1) {
-                if let (Some((y0, _)), Some((y1, tone))) = (self.points[i], self.points[i + 1]) {
-                    let (x0, x1) = (x_at(i), x_at(i + 1));
-                    let area = Path::new(|p| {
-                        p.move_to(Point::new(x0, y_at(y0)));
-                        p.line_to(Point::new(x1, y_at(y1)));
-                        p.line_to(Point::new(x1, base));
-                        p.line_to(Point::new(x0, base));
-                        p.close();
-                    });
-                    frame.fill(
-                        &area,
-                        Color {
-                            a: 0.3,
-                            ..stat_tone_color(theme, tone)
-                        },
-                    );
-                }
+            for &(first, last, tone) in &runs {
+                let area = Path::new(|p| {
+                    p.move_to(Point::new(x_at(first), base));
+                    for pt in run_points(first, last) {
+                        p.line_to(pt);
+                    }
+                    p.line_to(Point::new(x_at(last), base));
+                    p.close();
+                });
+                frame.fill(
+                    &area,
+                    Color {
+                        a: 0.3,
+                        ..stat_tone_color(theme, tone)
+                    },
+                );
             }
         }
 
@@ -185,20 +201,27 @@ impl canvas::Program<Message> for Sparkline {
             );
         }
 
-        // The trace itself: one hairline segment per adjacent pair of samples,
-        // each colored by the newer endpoint's tone, breaking across `None`
-        // gaps. No vertices/dots — the connected segments are the whole chart.
-        for i in 0..n.saturating_sub(1) {
-            if let (Some((y0, _)), Some((y1, tone))) = (self.points[i], self.points[i + 1]) {
-                let seg = Path::line(Point::new(x_at(i), y_at(y0)), Point::new(x_at(i + 1), y_at(y1)));
-                frame.stroke(
-                    &seg,
-                    Stroke::default()
-                        .with_color(stat_tone_color(theme, tone))
-                        .with_width(1.0)
-                        .with_line_cap(LineCap::Round),
-                );
-            }
+        // The trace itself: a hairline per run, in the run's tone. Round
+        // joins and caps give the same outline as separate round-capped
+        // segments. No vertices/dots: the connected segments are the whole chart.
+        for &(first, last, tone) in &runs {
+            let trace = Path::new(|p| {
+                let mut pts = run_points(first, last);
+                if let Some(start) = pts.next() {
+                    p.move_to(start);
+                }
+                for pt in pts {
+                    p.line_to(pt);
+                }
+            });
+            frame.stroke(
+                &trace,
+                Stroke::default()
+                    .with_color(stat_tone_color(theme, tone))
+                    .with_width(1.0)
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(canvas::LineJoin::Round),
+            );
         }
 
         vec![frame.into_geometry()]
@@ -401,7 +424,7 @@ fn telemetry_content<'a>(
 /// muted; only the value picks up `Good`/`Warn`/`Bad` so color reads
 /// as "this number means something is healthy / borderline / wrong"
 /// rather than mere decoration.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum StatTone {
     Muted,
     Good,
