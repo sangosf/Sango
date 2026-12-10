@@ -292,6 +292,43 @@ fn is_rom_file(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("nds") || e.eq_ignore_ascii_case("srl"))
 }
 
+/// How many ROM files [`scan_roms`] reads and checks at once.
+const SCAN_AT_ONCE: usize = 4;
+
+/// A ROM file's bytes and, for an SF3 release, which one and whether the
+/// file is a clean copy of it.
+type Examined = (Vec<u8>, Option<(usize, Result<(), Rejection>)>);
+
+/// Read `entry` and, if its header names an SF3 release, check it.
+fn examine(storage: &dyn Storage, entry: &crate::storage::Entry) -> std::io::Result<Examined> {
+    let buf = storage.read(&entry.path)?;
+    let code = buf.get(0x0c..0x10);
+    let sf3 = SF3_RELEASES
+        .iter()
+        .enumerate()
+        .find(|(_, release)| code == Some(release.code.as_slice()))
+        .map(|(index, release)| (index, release.verify(&buf)));
+    Ok((buf, sf3))
+}
+
+/// [`examine`] for each of `entries`, at the same time, in their order.
+fn examine_all(storage: &dyn Storage, entries: &[&crate::storage::Entry]) -> Vec<std::io::Result<Examined>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::thread::scope(|s| {
+            let reads: Vec<_> = entries.iter().map(|entry| s.spawn(move || examine(storage, entry))).collect();
+            reads
+                .into_iter()
+                .map(|read| read.join().unwrap_or_else(|_| Err(std::io::Error::other("scan thread panicked"))))
+                .collect()
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        entries.iter().map(|entry| examine(storage, entry)).collect()
+    }
+}
+
 /// Discover verified SF3 ROMs and optional art in the configured folder.
 pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> Library {
     let mut library = Library::default();
@@ -311,51 +348,67 @@ pub fn scan_roms(storage: &dyn Storage, listing: &Listing) -> Library {
     if listing.is_empty() {
         log::warn!("rom scan: no files found: the roms folder is empty or missing");
     }
-    for entry in listing.entries() {
-        let path = entry.path.display();
-        // Only DS ROM files are read: anything else in the folder (a
-        // video, an archive) is never loaded into memory.
-        if !is_rom_file(&entry.path) {
-            log::info!("rom scan: {path} ({} bytes): skipped, not a .nds / .srl file", entry.len);
-            continue;
+    // Reading and hashing are the cost, so up to four ROMs are read and
+    // checked at once; what each turned out to be is then taken in
+    // listing order, so the decisions and log lines are the same as one
+    // by one. Four at a time keeps the memory to four ROMs.
+    let entries = listing.entries();
+    let mut next = 0;
+    while next < entries.len() {
+        let mut batch: Vec<&crate::storage::Entry> = Vec::new();
+        let mut end = next;
+        while end < entries.len() && batch.len() < SCAN_AT_ONCE {
+            if is_rom_file(&entries[end].path) {
+                batch.push(&entries[end]);
+            }
+            end += 1;
         }
-        let buf = match storage.read(&entry.path) {
-            Ok(b) => b,
-            Err(e) => {
-                log::warn!("rom scan: {path}: can't read: {e}");
+        let mut examined = examine_all(storage, &batch).into_iter();
+        for entry in &entries[next..end] {
+            let path = entry.path.display();
+            // Only DS ROM files are read: anything else in the folder (a
+            // video, an archive) is never loaded into memory.
+            if !is_rom_file(&entry.path) {
+                log::info!("rom scan: {path} ({} bytes): skipped, not a .nds / .srl file", entry.len);
                 continue;
             }
-        };
-        let code = buf.get(0x0c..0x10);
-        let Some((index, release)) = SF3_RELEASES.iter().enumerate().find(|(_, release)| {
-            code == Some(release.code.as_slice())
-        }) else {
+            let (buf, sf3) = match examined.next().expect("one result per ROM file") {
+                Ok(examined) => examined,
+                Err(e) => {
+                    log::warn!("rom scan: {path}: can't read: {e}");
+                    continue;
+                }
+            };
+            let Some((index, verdict)) = sf3 else {
+                #[cfg(feature = "gamesupport-sf3")]
+                older.offer(&buf);
+                continue;
+            };
+            let release = &SF3_RELEASES[index];
+            let Some(game) = crate::game::find_by_rom_info(release.code, release.revision) else {
+                continue;
+            };
+            if let Err(reason) = verdict {
+                log::warn!("rom scan: {path}: {:?}, rejected ({reason:?})", game.family_and_variant());
+                library.rejected[index].push(RejectedRom { path: entry.path.clone(), reason });
+                continue;
+            }
+            if library.sources[index].is_some() {
+                log::info!("rom scan: {path}: duplicate verified copy of {:?}", game.family_and_variant());
+                continue;
+            }
             #[cfg(feature = "gamesupport-sf3")]
-            older.offer(&buf);
-            continue;
-        };
-        let Some(game) = crate::game::find_by_rom_info(release.code, release.revision) else {
-            continue;
-        };
-        if let Err(reason) = release.verify(&buf) {
-            log::warn!("rom scan: {path}: {:?}, rejected ({reason:?})", game.family_and_variant());
-            library.rejected[index].push(RejectedRom { path: entry.path.clone(), reason });
-            continue;
+            {
+                sf3_icons.offer(&buf);
+                sf3_cards.offer(&buf);
+                // The save editor signs card and ability counts with these.
+                tango_gamesupport_sf3::dataview::rom::load_check_keys(&buf);
+            }
+            log::info!("rom scan: {path}: {:?}, verified retail dump", game.family_and_variant());
+            library.sources[index] = Some(entry.path.clone());
+            library.games.insert(game, buf);
         }
-        if library.sources[index].is_some() {
-            log::info!("rom scan: {path}: duplicate verified copy of {:?}", game.family_and_variant());
-            continue;
-        }
-        #[cfg(feature = "gamesupport-sf3")]
-        {
-            sf3_icons.offer(&buf);
-            sf3_cards.offer(&buf);
-            // The save editor signs card and ability counts with these.
-            tango_gamesupport_sf3::dataview::rom::load_check_keys(&buf);
-        }
-        log::info!("rom scan: {path}: {:?}, verified retail dump", game.family_and_variant());
-        library.sources[index] = Some(entry.path.clone());
-        library.games.insert(game, buf);
+        next = end;
     }
     #[cfg(feature = "gamesupport-sf3")]
     {
