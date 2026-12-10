@@ -569,7 +569,8 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
 /// the panel). `dismiss`, when armed, closes the modal on a
 /// backdrop click — pass `None` while the modal is animating out
 /// so a click mid-fade can't re-fire the close (and for modals
-/// that must not be click-dismissed at all).
+/// that must not be click-dismissed at all). The layer is opaque to
+/// the mouse, so nothing under it hovers (tooltips, hover styles).
 pub fn modal_layer<'a, M: Clone + 'a>(
     panel: Element<'a, M>,
     backdrop_alpha: f32,
@@ -590,7 +591,7 @@ pub fn modal_layer<'a, M: Clone + 'a>(
     if let Some(m) = dismiss {
         backdrop = backdrop.on_press(move |_| m.clone());
     }
-    iced::widget::stack![Element::from(backdrop), Element::from(placement)].into()
+    iced::widget::opaque(iced::widget::stack![Element::from(backdrop), Element::from(placement)])
 }
 
 /// Matchup pane with the replay detail's standard red and blue tints.
