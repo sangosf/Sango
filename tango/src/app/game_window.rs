@@ -40,7 +40,9 @@ const MIN_SIZE: (f32, f32) = (128.0, 96.0);
 impl App {
     /// The screens that want a window of their own right now.
     fn wanted_game_windows(&self) -> Vec<GameScreen> {
-        if !self.session.is_active() || self.game_windows.dismissed {
+        // The setting lives in the Debug tab and only applies while
+        // that tab is shown.
+        if !self.session.is_active() || self.game_windows.dismissed || !self.config.show_debug_tab {
             return Vec::new();
         }
         match self.config.game_window {

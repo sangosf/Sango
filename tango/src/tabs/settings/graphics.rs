@@ -338,24 +338,6 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                     t!(lang, "settings-fullscreen"),
                     toggle(config.fullscreen, Message::ToggleFullscreen),
                 ),
-                widgets::option_row_noted(
-                    t!(lang, "settings-game-window"),
-                    t!(lang, "settings-game-window-note"),
-                    true,
-                    {
-                        use crate::config::GameWindow as G;
-                        let options: Vec<Choice<G>> = [
-                            (G::Main, "settings-game-window-main"),
-                            (G::OneWindow, "settings-game-window-one"),
-                            (G::TwoWindows, "settings-game-window-two"),
-                        ]
-                        .into_iter()
-                        .map(|(v, key)| Choice::new(v, crate::i18n::t(lang, key)))
-                        .collect();
-                        let selected = options.iter().find(|c| c.value == config.game_window).cloned();
-                        widgets::picker(options, selected, |c: Choice<G>| Message::GameWindowChanged(c.value))
-                    },
-                ),
                 option_row::<Message>(
                     t!(lang, "settings-ui-scale"),
                     widgets::picker(ui_scale_options, selected_ui_scale, |c: Choice<f32>| {

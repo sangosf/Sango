@@ -320,7 +320,13 @@ impl App {
                 .patches
                 .view(lang, &self.config, self.library_scan == LibraryScan::Pending)
                 .map(Message::Patches),
-            Tab::Debug => debug_view(lang, self.debug_gallery, self.config.net_sim_tester, self.config.sf3_sim11),
+            Tab::Debug => debug_view(
+                lang,
+                self.debug_gallery,
+                self.config.net_sim_tester,
+                self.config.sf3_sim11,
+                self.config.game_window,
+            ),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
             Tab::Settings => {
                 tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
@@ -549,7 +555,13 @@ fn top_bar(
 /// for drawn art: a strip of controls, then every SF1 boss constellation
 /// in a grid, drawn exactly as the backdrop draws them; hide the grid to
 /// see the backdrop alone.
-fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool, sim11: bool) -> Element<'a, Message> {
+fn debug_view<'a>(
+    lang: &'a LanguageIdentifier,
+    gallery: bool,
+    net_sim: bool,
+    sim11: bool,
+    game_window: crate::config::GameWindow,
+) -> Element<'a, Message> {
     use iced::widget::{checkbox, scrollable, text};
     use lucide_icons::Icon;
     use widgets::constellations::{picks, ALL};
@@ -655,7 +667,39 @@ fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool, si
     .width(Fill)
     .style(widgets::panel);
 
-    let mut page = column![editor, netplay, mods, run_ahead, controls].spacing(14).padding(16);
+    // Kept for later work, and only here: it did not help frame
+    // generation, and with two windows each frame cost more. Applies
+    // only while this tab is shown.
+    let game_window = container(
+        column![
+            text(t!(lang, "settings-game-window")).size(18),
+            {
+                use crate::config::GameWindow as G;
+                use widgets::Choice;
+                let options: Vec<Choice<G>> = [
+                    (G::Main, "settings-game-window-main"),
+                    (G::OneWindow, "settings-game-window-one"),
+                    (G::TwoWindows, "settings-game-window-two"),
+                ]
+                .into_iter()
+                .map(|(v, key)| Choice::new(v, crate::i18n::t(lang, key)))
+                .collect();
+                let selected = options.iter().find(|c| c.value == game_window).cloned();
+                widgets::picker(options, selected, |c: Choice<G>| {
+                    Message::Settings(tabs::settings::Message::GameWindowChanged(c.value))
+                })
+            },
+            text(t!(lang, "settings-game-window-note")).size(13),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![editor, netplay, mods, run_ahead, game_window, controls]
+        .spacing(14)
+        .padding(16);
     if gallery {
         let mut grid = column![].spacing(12);
         for chunk in (0..ALL.len()).collect::<Vec<_>>().chunks(5) {
