@@ -97,32 +97,40 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
     // Chip icons (14x14 cropped from 16x16; an icon of any other size,
     // like Star Force's scaled-down card pictures, is used whole) + full
     // chip images for hover previews. Both lazy per id; pre-pass once at
-    // load time.
-    let mut chip_icons: Vec<Option<iced_image::Handle>> = Vec::with_capacity(assets.num_chips());
-    let mut chip_images: Vec<Option<(u32, u32, iced_image::Handle)>> = Vec::with_capacity(assets.num_chips());
-    let mut chip_art_icons: Vec<Option<ArtIcons>> = Vec::with_capacity(assets.num_chips());
-    for id in 0..assets.num_chips() {
+    // load time. Star Force 3's art icons are ~2,400 Lanczos scalings
+    // (five list sizes per card), which held the window's thread for
+    // about 0.1 s on each save pick; each card's work is its own, so it
+    // runs on all cores, with the same handles in the same order.
+    let per_chip = crate::dataview::par_map(assets.num_chips(), |id| {
         let chip = assets.chip(id);
-        // An icon wider than the 28 px sprite box is made from the art.
-        chip_art_icons.push(
+        (
+            // An icon wider than the 28 px sprite box is made from the art.
             chip.as_ref()
                 .filter(|c| c.icon().width() > 28)
                 .map(|c| art_icons(&c.image())),
-        );
-        chip_icons.push(chip.as_ref().map(|c| {
-            let icon = c.icon();
-            if icon.dimensions() == (16, 16) {
-                cropped_handle(&icon, 1, 1, 14, 14)
-            } else {
-                let (w, h) = icon.dimensions();
-                iced_image::Handle::from_rgba(w, h, icon.into_raw())
-            }
-        }));
-        chip_images.push(chip.as_ref().map(|c| {
-            let img = c.image();
-            let (w, h) = (img.width(), img.height());
-            (w, h, iced_image::Handle::from_rgba(w, h, img.into_raw()))
-        }));
+            chip.as_ref().map(|c| {
+                let icon = c.icon();
+                if icon.dimensions() == (16, 16) {
+                    cropped_handle(&icon, 1, 1, 14, 14)
+                } else {
+                    let (w, h) = icon.dimensions();
+                    iced_image::Handle::from_rgba(w, h, icon.into_raw())
+                }
+            }),
+            chip.as_ref().map(|c| {
+                let img = c.image();
+                let (w, h) = (img.width(), img.height());
+                (w, h, iced_image::Handle::from_rgba(w, h, img.into_raw()))
+            }),
+        )
+    });
+    let mut chip_icons: Vec<Option<iced_image::Handle>> = Vec::with_capacity(per_chip.len());
+    let mut chip_images: Vec<Option<(u32, u32, iced_image::Handle)>> = Vec::with_capacity(per_chip.len());
+    let mut chip_art_icons: Vec<Option<ArtIcons>> = Vec::with_capacity(per_chip.len());
+    for (art, icon, image) in per_chip {
+        chip_art_icons.push(art);
+        chip_icons.push(icon);
+        chip_images.push(image);
     }
 
     let chip_marks: Vec<Vec<iced_image::Handle>> = (0..assets.num_chips())

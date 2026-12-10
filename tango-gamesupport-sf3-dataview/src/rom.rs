@@ -1474,14 +1474,15 @@ impl Assets {
             }
             picture(&archive_entry(archive, family)?, &archive_entry(archive, palette)?)
         };
-        let pictures = cards
-            .iter()
-            .map(|card: &[u8; 16]| {
-                let picture = card_picture(card)?;
-                let icon = icon(&picture);
-                Some((picture, icon))
-            })
-            .collect();
+        let picture_and_icon = |card: &[u8; 16]| {
+            let picture = card_picture(card)?;
+            let icon = icon(&picture);
+            Some((picture, icon))
+        };
+        // Each card's tile decode and Lanczos icon is its own work, so
+        // it runs on all cores (the editor builds these on the window's
+        // thread); same pictures, same order.
+        let pictures = tango_gamesupport_common_dataview::par_map(cards.len(), |i| picture_and_icon(&cards[i]));
         // gBattleCards500 sits just before gBattleCards in every build.
         let cards_500: Vec<[u8; 16]> = arm9
             .get(offsets.cards - (16 * NUM_CARDS_500) as u32)
@@ -1489,14 +1490,7 @@ impl Assets {
             .take(NUM_CARDS_500)
             .map(|c| c.try_into().unwrap())
             .collect();
-        let pictures_500 = cards_500
-            .iter()
-            .map(|card| {
-                let picture = card_picture(card)?;
-                let icon = icon(&picture);
-                Some((picture, icon))
-            })
-            .collect();
+        let pictures_500 = tango_gamesupport_common_dataview::par_map(cards_500.len(), |i| picture_and_icon(&cards_500[i]));
         let text = |(file, index): (&str, usize)| {
             message_table(cart.file(file), index)
                 .unwrap_or_default()

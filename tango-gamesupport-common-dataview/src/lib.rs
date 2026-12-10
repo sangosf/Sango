@@ -140,3 +140,36 @@ impl From<save::Error> for tango_gamesupport::Error {
         tango_gamesupport::Error::Save(Box::new(e))
     }
 }
+
+/// `(0..n).map(f).collect()`, with the items spread over up to 8 threads.
+/// For pure per-item work that would otherwise hold the window's thread,
+/// like decoding and scaling every card's picture when a save opens:
+/// the result is the same, in the same order.
+pub fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |p| p.get()).min(8);
+    let chunk = n.div_ceil(threads).max(1);
+    if chunk >= n {
+        return (0..n).map(f).collect();
+    }
+    let f = &f;
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..n)
+            .step_by(chunk)
+            .map(|start| s.spawn(move || (start..n.min(start + chunk)).map(f).collect::<Vec<T>>()))
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn par_map_keeps_order() {
+        for n in [0, 1, 2, 7, 8, 9, 474, 1000] {
+            assert_eq!(super::par_map(n, |i| i * 3 + 1), (0..n).map(|i| i * 3 + 1).collect::<Vec<_>>());
+        }
+    }
+}
