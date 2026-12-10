@@ -40,16 +40,45 @@ pub const SF3_RELEASES: [Sf3Release; 4] = [
 
 impl Sf3Release {
     fn verify(&self, bytes: &[u8]) -> Result<(), Rejection> {
-        let revision = bytes.get(0x1e).copied();
-        if revision != Some(self.revision) {
-            return Err(Rejection::Revision(revision));
-        }
-        if bytes.get(0x0c..0x10) != Some(self.code.as_slice())
-            || format!("{:x}", Sha1::digest(bytes)) != self.sha1
-        {
+        self.verify_header(bytes)?;
+        if format!("{:x}", Sha1::digest(bytes)) != self.sha1 {
             return Err(Rejection::Checksum);
         }
         Ok(())
+    }
+
+    /// The cart code and revision, which sit in the first 0x1f bytes.
+    fn verify_header(&self, head: &[u8]) -> Result<(), Rejection> {
+        let revision = head.get(0x1e).copied();
+        if revision != Some(self.revision) {
+            return Err(Rejection::Revision(revision));
+        }
+        if head.get(0x0c..0x10) != Some(self.code.as_slice()) {
+            return Err(Rejection::Checksum);
+        }
+        Ok(())
+    }
+
+    /// Whether [`Self::verify`] passes the file, hashed a megabyte at a
+    /// time as it is read instead of held whole: for the recheck before
+    /// each ROM use, which only needs yes or no.
+    fn verify_file(&self, mut file: impl std::io::Read) -> bool {
+        use std::io::Read;
+        let mut head = Vec::with_capacity(0x1f);
+        if (&mut file).take(0x1f).read_to_end(&mut head).is_err() || self.verify_header(&head).is_err() {
+            return false;
+        }
+        let mut hasher = Sha1::new();
+        hasher.update(&head);
+        let mut buf = vec![0; 1 << 20];
+        loop {
+            match file.read(&mut buf) {
+                Ok(0) => return format!("{:x}", hasher.finalize()) == self.sha1,
+                Ok(n) => hasher.update(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return false,
+            }
+        }
     }
 }
 
@@ -129,13 +158,32 @@ impl Library {
 
 /// Recheck the selected sources even if their file metadata is unchanged:
 /// every one found must still be clean, and they must still make a pair.
+/// This runs before every save pick, Search and Ready, so the files are
+/// hashed at the same time, each on its own thread, as they are read.
 pub fn verify_sf3_sources(storage: &dyn Storage, sources: &[Option<PathBuf>; SF3_RELEASES.len()]) -> bool {
     let verified: [bool; SF3_RELEASES.len()] = std::array::from_fn(|i| sources[i].is_some());
-    sf3_pair_complete(&verified)
-        && SF3_RELEASES.iter().zip(sources).all(|(release, path)| match path {
-            Some(path) => storage.read(path).ok().is_some_and(|bytes| release.verify(&bytes).is_ok()),
-            None => true,
-        })
+    if !sf3_pair_complete(&verified) {
+        return false;
+    }
+    let files: Vec<(&Sf3Release, &Path)> = SF3_RELEASES
+        .iter()
+        .zip(sources)
+        .filter_map(|(release, path)| Some((release, path.as_deref()?)))
+        .collect();
+    let clean = |release: &Sf3Release, path: &Path| storage.open(path).is_ok_and(|file| release.verify_file(file));
+    #[cfg(not(target_arch = "wasm32"))]
+    let all_clean = std::thread::scope(|s| {
+        let checks: Vec<_> = files
+            .into_iter()
+            .map(|(release, path)| s.spawn(move || clean(release, path)))
+            .collect();
+        checks
+            .into_iter()
+            .fold(true, |all, check| check.join().unwrap_or(false) && all)
+    });
+    #[cfg(target_arch = "wasm32")]
+    let all_clean = files.into_iter().all(|(release, path)| clean(release, path));
+    all_clean
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -114,3 +114,57 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     assert!(verify_sf3_sources(&storage, &catalog.roms.read().sf3_sources()));
     assert_eq!(older_star_force_found(), [true, true]);
 }
+
+/// The recheck before each ROM use hashes the file as it reads it; it
+/// must give the whole-image check's answer, however the reads split up.
+#[test]
+fn file_check_matches_the_whole_image_check() {
+    /// Hands out at most `step` bytes a read, with an `Interrupted`
+    /// error before each one.
+    struct Trickle<'a>(&'a [u8], usize, bool);
+    impl std::io::Read for Trickle<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.2 = !self.2;
+            if self.2 {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let n = buf.len().min(self.1).min(self.0.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+    let mut image: Vec<u8> = (0..(1u32 << 20) + 77).map(|i| (i * 7 + i / 251) as u8).collect();
+    image[0x0c..0x10].copy_from_slice(b"TEST");
+    image[0x1e] = 1;
+    let sha1: &'static str = format!("{:x}", Sha1::digest(&image)).leak();
+    let release = Sf3Release {
+        code: b"TEST",
+        revision: 1,
+        sha1,
+    };
+    let mut cases = vec![
+        image.clone(),
+        image[..0x1e].to_vec(),
+        image[..0x1f].to_vec(),
+        image[..image.len() - 1].to_vec(),
+        [&image[..], &[0]].concat(),
+    ];
+    for at in [0x0c, 0x1e, 0x1f, 0x4000, 1 << 20, image.len() - 1] {
+        let mut changed = image.clone();
+        changed[at] ^= 1;
+        cases.push(changed);
+    }
+    for (i, bytes) in cases.iter().enumerate() {
+        let whole = release.verify(bytes).is_ok();
+        assert_eq!(whole, i == 0, "case {i}");
+        assert_eq!(release.verify_file(&bytes[..]), whole, "case {i}");
+        for step in [7, 0x1f, 4096, 1 << 21] {
+            assert_eq!(
+                release.verify_file(Trickle(bytes, step, false)),
+                whole,
+                "case {i}, {step} bytes a read"
+            );
+        }
+    }
+}
