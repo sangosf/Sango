@@ -37,6 +37,21 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     assert!(catalog.roms.read().sf3_complete(&root));
     assert!(verify_sf3_sources(&storage, &catalog.roms.read().sf3_sources()));
     assert_eq!(older_star_force_found(), [false, false]);
+    // The quick recheck, with dates the in-memory store doesn't keep.
+    let sources = catalog.roms.read().sf3_sources();
+    let dated = |changed: Option<&Path>| {
+        Listing::new(
+            listing
+                .entries()
+                .iter()
+                .map(|e| crate::storage::Entry {
+                    modified: Some(if Some(e.path.as_path()) == changed { 2 } else { 1 }),
+                    ..e.clone()
+                })
+                .collect(),
+        )
+    };
+    assert!(verify_sf3_sources_if_changed(&storage, &sources, &dated(None)));
 
     let red_joker = crate::game::find_by_rom_info(b"CRRE", 0).unwrap();
     let jp_red_joker = crate::game::find_by_rom_info(b"CRRJ", 1).unwrap();
@@ -52,6 +67,16 @@ async fn retail_dumps_duplicates_and_same_metadata_replacements() {
     let unchanged_listing = storage.list(&roots).await;
     assert_eq!(unchanged_listing, listing);
     assert!(!verify_sf3_sources(&storage, &catalog.roms.read().sf3_sources()));
+    // Same size and date: the quick recheck doesn't read it (its one miss).
+    assert!(verify_sf3_sources_if_changed(&storage, &sources, &dated(None)));
+    // A new date has it read again, and once a check fails nothing is
+    // taken on trust.
+    assert!(!verify_sf3_sources_if_changed(
+        &storage,
+        &sources,
+        &dated(Some(&clean_paths[0]))
+    ));
+    assert!(!verify_sf3_sources_if_changed(&storage, &sources, &dated(None)));
     catalog.rescan_roms(&storage, &unchanged_listing, true);
     // The US Red Joker is out; the Japanese pair still makes the set.
     assert!(!catalog.roms.read().sf3_checklist(&root).verified[0]);

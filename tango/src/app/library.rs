@@ -5,8 +5,9 @@ use crate::library::{rom, Catalog};
 use crate::selection;
 
 impl App {
-    /// Check all four source files once, off the UI thread, before the
-    /// queued actions open ROMs. If a source changed, rescan the folder
+    /// Check the source files once, off the UI thread, before the queued
+    /// actions open ROMs (a file isn't read again while its size and date
+    /// are the ones it last passed with). If a source changed, rescan the folder
     /// so a different clean copy can take its place and setup can show
     /// the current diagnostics.
     pub(super) fn verify_roms_then(&mut self, action: RomAction) -> iced::Task<Message> {
@@ -25,7 +26,9 @@ impl App {
         iced::Task::perform(
             async move {
                 let storage = crate::library::storage();
-                if tokio::task::spawn_blocking(move || rom::verify_sf3_sources(storage, &sources))
+                let paths: Vec<std::path::PathBuf> = sources.iter().flatten().cloned().collect();
+                let listing = storage.list(&paths).await;
+                if tokio::task::spawn_blocking(move || rom::verify_sf3_sources_if_changed(storage, &sources, &listing))
                     .await
                     .unwrap_or(false)
                 {

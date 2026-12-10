@@ -158,9 +158,49 @@ impl Library {
 
 /// Recheck the selected sources even if their file metadata is unchanged:
 /// every one found must still be clean, and they must still make a pair.
-/// This runs before every save pick, Search and Ready, so the files are
-/// hashed at the same time, each on its own thread, as they are read.
+/// The files are hashed at the same time, each on its own thread, as they
+/// are read.
 pub fn verify_sf3_sources(storage: &dyn Storage, sources: &[Option<PathBuf>; SF3_RELEASES.len()]) -> bool {
+    verify_sources(storage, sources, |_| false)
+}
+
+/// The sources' size and date as they last passed
+/// [`verify_sf3_sources_if_changed`].
+static LAST_CLEAN: std::sync::Mutex<Vec<crate::storage::Entry>> = std::sync::Mutex::new(Vec::new());
+
+/// [`verify_sf3_sources`], but a file whose size and date in `listing`
+/// (a listing of the sources themselves) are the ones it last passed this
+/// check with isn't read again. This runs before every save pick, Search
+/// and Ready; the one change it misses is a ROM rewritten in place to the
+/// same size with its date put back. A file without a date is always read.
+pub fn verify_sf3_sources_if_changed(
+    storage: &dyn Storage,
+    sources: &[Option<PathBuf>; SF3_RELEASES.len()],
+    listing: &Listing,
+) -> bool {
+    let entry = |path: &Path| {
+        listing
+            .entries()
+            .iter()
+            .find(|entry| entry.path == path && entry.modified.is_some())
+            .cloned()
+    };
+    let last = std::mem::take(&mut *LAST_CLEAN.lock().unwrap_or_else(|e| e.into_inner()));
+    let clean = verify_sources(storage, sources, |path| entry(path).is_some_and(|entry| last.contains(&entry)));
+    if clean {
+        *LAST_CLEAN.lock().unwrap_or_else(|e| e.into_inner()) =
+            sources.iter().flatten().filter_map(|path| entry(path)).collect();
+    }
+    clean
+}
+
+/// Whether the sources make a pair and every one is clean, hashing the
+/// ones `unchanged` doesn't vouch for at the same time.
+fn verify_sources(
+    storage: &dyn Storage,
+    sources: &[Option<PathBuf>; SF3_RELEASES.len()],
+    unchanged: impl Fn(&Path) -> bool,
+) -> bool {
     let verified: [bool; SF3_RELEASES.len()] = std::array::from_fn(|i| sources[i].is_some());
     if !sf3_pair_complete(&verified) {
         return false;
@@ -169,6 +209,7 @@ pub fn verify_sf3_sources(storage: &dyn Storage, sources: &[Option<PathBuf>; SF3
         .iter()
         .zip(sources)
         .filter_map(|(release, path)| Some((release, path.as_deref()?)))
+        .filter(|(_, path)| !unchanged(path))
         .collect();
     let clean = |release: &Sf3Release, path: &Path| storage.open(path).is_ok_and(|file| release.verify_file(file));
     #[cfg(not(target_arch = "wasm32"))]
