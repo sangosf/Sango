@@ -160,6 +160,18 @@ h1 {
   display: block;
 }
 
+/* The play page's "Match code": the link icon to its left, centered together. */
+.match-heading.play-heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.match-heading.play-heading .lucide {
+  display: block;
+}
+
 .get {
   color: var(--muted);
 }
