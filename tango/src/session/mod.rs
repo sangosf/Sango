@@ -35,13 +35,24 @@ use iced::widget::space::horizontal as horizontal_space;
 use iced::widget::{button, container, stack, text};
 use iced::{mouse, Alignment, Color, Element, Fill, Length, Point, Rectangle, Renderer, Theme};
 use lucide_icons::Icon;
-use pvp::{suggest_frame_delay, MAX_FRAME_DELAY, MIN_FRAME_DELAY};
+use pvp::{MAX_FRAME_DELAY, MIN_FRAME_DELAY};
 use results::capture_results;
 pub use results::MatchResults;
 use stylus::{Stylus, StylusEvent};
 use unic_langid::LanguageIdentifier;
 use update::pvp::{MetricSample, PvpPanes, METRIC_HISTORY_LEN};
 use update::replay::Scrub;
+
+/// The ping-based Frame Delay suggestion (the lobby's and the match's
+/// wand) for a match of `game` over a round trip of `rtt`
+/// ([`pvp::suggest_frame_delay`]).
+pub fn suggest_frame_delay(game: Option<tango_library::rom::GameRef>, rtt: std::time::Duration) -> u32 {
+    pvp::suggest_frame_delay(
+        rtt,
+        game.and_then(tango_library::game::peer_input_delay),
+        game.map_or(0, tango_library::game::min_recommended_frame_delay),
+    )
+}
 
 /// Session-redraw cadence while a priming walk holds the session up
 /// (~30 fps), so the notice's pulse and its clock keep moving with no

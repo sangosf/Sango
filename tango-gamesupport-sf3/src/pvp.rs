@@ -193,7 +193,13 @@ impl Rules {
 }
 
 /// See [`peer_input_delay`](tango_backend_melonds::GameSupport::peer_input_delay).
-const PEER_INPUT_DELAY: u32 = 2;
+/// Also what the ping-based Frame Delay suggestion goes by.
+pub const PEER_INPUT_DELAY: u32 = 2;
+
+/// The Frame Delay below which, with the direct input feed on, a match
+/// runs ahead of the original hardware's own link delay: the lobby warns
+/// under it and the ping-based suggestion never goes under it.
+pub const MIN_RECOMMENDED_FRAME_DELAY: u32 = 2;
 
 impl tango_backend_melonds::GameSupport for Pvp {
     /// 1: the first shipped walk.

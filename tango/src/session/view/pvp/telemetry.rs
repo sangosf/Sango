@@ -37,13 +37,13 @@ fn frame_delay_control<'a>(lang: &'a LanguageIdentifier, pvp: &'a PvpSession) ->
         .style(widgets::chunky_slider)
         .width(Length::Fill);
 
-    // "Suggest" button — same formula as the lobby: one-way frames + 1,
-    // clamped to the slider range, off the median ping. Enabled whenever the
-    // link is live (`latency()` is `Some`); before the first ping that reads
-    // `Some(ZERO)`, which just suggests the minimum frame delay.
+    // "Suggest" button — the lobby's (`crate::session::suggest_frame_delay`),
+    // off the median ping. Enabled whenever the link is live (`latency()` is
+    // `Some`); before the first ping that reads `Some(ZERO)`, which just
+    // suggests the lowest frame delay.
     let suggest_msg = pvp
         .latency()
-        .map(|rtt| Message::SetFrameDelay(suggest_frame_delay(rtt)));
+        .map(|rtt| Message::SetFrameDelay(crate::session::suggest_frame_delay(Some(pvp.local_game()), rtt)));
     let suggest = widgets::icon_button_maybe(
         Icon::Wand,
         t!(lang, "lobby-frame-delay-suggest"),

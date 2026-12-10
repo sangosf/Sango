@@ -80,6 +80,31 @@ pub fn set_sf3_sim11(on: bool) {
     let _ = on;
 }
 
+/// How many ticks `game`'s own link takes to bring the other player's
+/// press onto the screen, for the ping-based Frame Delay suggestion
+/// (`tango_session::pvp::suggest_frame_delay`). `None`: not known.
+pub fn peer_input_delay(game: GameRef) -> Option<u32> {
+    #[cfg(feature = "gamesupport-sf3")]
+    if game.family.id == "sf3" {
+        return Some(tango_gamesupport_sf3::pvp::PEER_INPUT_DELAY);
+    }
+    let _ = game;
+    None
+}
+
+/// The Frame Delay under which a `game` lobby warns, and which the
+/// ping-based suggestion never goes under: Star Force 3 with the direct
+/// input feed on (below the original hardware's own link delay); 0 for
+/// anything else.
+pub fn min_recommended_frame_delay(game: GameRef) -> u32 {
+    #[cfg(feature = "gamesupport-sf3")]
+    if game.family.id == "sf3" && tango_gamesupport_sf3::pvp::direct_input() {
+        return tango_gamesupport_sf3::pvp::MIN_RECOMMENDED_FRAME_DELAY;
+    }
+    let _ = game;
+    0
+}
+
 /// Star Force 3's "No battle music": this PC leaves the battle music out
 /// of what it plays (the consoles still play it). Live. A no-op without
 /// SF3 support.

@@ -18,7 +18,6 @@ use crate::library::game;
 use crate::library::rom;
 use crate::library::Catalog;
 use crate::netplay::{self, Phase};
-use crate::session::pvp::suggest_frame_delay;
 use crate::ui::style::{self, STANDARD_PADDING, TEXT_BODY, TEXT_CAPTION, TEXT_HEADING, TEXT_TITLE};
 use crate::ui::widgets;
 use iced::widget::{button, container, text};
@@ -43,10 +42,6 @@ const COMMAND_BAR_CONTENT: f32 = SETTING_CAPTION_LINE + SETTING_GAP + CONTROL_SL
 
 /// Copy-feedback key for the link-code copy button — the Play tab's
 /// CopyText handler fires this once the code lands on the clipboard.
-/// The Frame Delay below which an SF3 lobby warns (with the game's own
-/// input delay removed).
-const MIN_RECOMMENDED_FRAME_DELAY: u32 = 2;
-
 pub(super) const LINK_CODE_FLASH_KEY: &str = "lobby-link-code";
 
 /// Everything the lobby needs to paint one frame. Settings round-trip
@@ -198,11 +193,15 @@ impl<'a> Lobby<'a> {
     }
 
     /// With SF3's own input delay removed, the original hardware's is 2
-    /// battle frames (4 frames); below [`MIN_RECOMMENDED_FRAME_DELAY`]
+    /// battle frames (4 frames); below
+    /// [`min_recommended_frame_delay`](tango_library::game::min_recommended_frame_delay)
     /// gets a warning under the status.
     fn frame_delay_warning(&self) -> Option<Element<'a, Message>> {
-        let sf3 = self.local_game.is_some_and(|g| g.family.id == "sf3");
-        if !sf3 || !self.sf3_direct_input || self.frame_delay >= MIN_RECOMMENDED_FRAME_DELAY {
+        let sf3 = self.local_game.filter(|g| g.family.id == "sf3");
+        let Some(game) = sf3 else {
+            return None;
+        };
+        if !self.sf3_direct_input || self.frame_delay >= tango_library::game::min_recommended_frame_delay(game) {
             return None;
         }
         Some(
@@ -537,8 +536,7 @@ impl<'a> Lobby<'a> {
         )
         .style(widgets::chunky_slider)
         .width(Length::Fixed(160.0));
-        // "Suggest" button: one-way frames + 1, clamped to the slider
-        // range. Reads the median window rather than the raw `latest()`
+        // "Suggest" button (`crate::session::suggest_frame_delay`). Reads the median window rather than the raw `latest()`
         // shown on the connection line, so the recommendation doesn't
         // jump with a single spiky Pong. Live whenever the slider is
         // (local, like the slider), but waits for the first Pong
@@ -548,7 +546,7 @@ impl<'a> Lobby<'a> {
             None
         } else {
             let rtt = self.state.latency_counter.median();
-            Some(Message::SetFrameDelay(suggest_frame_delay(rtt)))
+            Some(Message::SetFrameDelay(crate::session::suggest_frame_delay(self.local_game, rtt)))
         };
         let suggest = widgets::icon_button_maybe(
             Icon::Wand,

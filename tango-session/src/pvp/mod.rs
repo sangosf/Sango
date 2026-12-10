@@ -42,16 +42,44 @@ use web_time::Instant;
 /// Each side picks its own; there's no negotiation. The lobby slider and config
 /// clamp to this range. 0 presents the frontier itself — pure rollback, every
 /// misprediction visible immediately; [`DEFAULT_FRAME_DELAY`] stays above it,
-/// and the ping-based suggestion never lands below 1.
+/// and the ping-based suggestion never lands below the game's floor.
 pub const MIN_FRAME_DELAY: u32 = 0;
 pub const MAX_FRAME_DELAY: u32 = 10;
 /// Local frame delay before the user (or a ping-based suggestion) picks one.
 pub const DEFAULT_FRAME_DELAY: u32 = 2;
 
-pub fn suggest_frame_delay(rtt: std::time::Duration) -> u32 {
-    let one_way_frames = (rtt.as_millis() * 60 / 2 / std::time::Duration::from_secs(1).as_millis()) as i32;
-    (one_way_frames + 1).clamp(MIN_FRAME_DELAY as i32, MAX_FRAME_DELAY as i32) as u32
+/// The Frame Delay suggested for a round trip of `rtt`, never under
+/// `floor`.
+///
+/// For a game whose own link takes `peer_input_delay` ticks to bring the
+/// other player's press onto the screen
+/// ([`tango_match::Backend::peer_input_delay`]), the lowest one that
+/// keeps every guessed peer input off the screen: a guess that many
+/// ticks deep or less is corrected before it can show, and with
+/// [`HOLD_GUESSED`] on, one tick deeper too. The guess runs the one-way
+/// trip in ticks plus about half a tick ahead of the peer's last input
+/// (netplay logs: 60 ms -> 2, 215 ms -> 7, 326 ms -> 10), minus the
+/// Frame Delay.
+///
+/// Without one (`None`), one-way frames + 1: no guessing at all.
+pub fn suggest_frame_delay(rtt: std::time::Duration, peer_input_delay: Option<u32>, floor: u32) -> u32 {
+    suggest_frame_delay_with(rtt, peer_input_delay, floor, HOLD_GUESSED.load(Ordering::Relaxed))
 }
+
+fn suggest_frame_delay_with(rtt: std::time::Duration, peer_input_delay: Option<u32>, floor: u32, hold: bool) -> u32 {
+    let suggested = match peer_input_delay {
+        Some(delay) => {
+            let hidden = delay + hold as u32;
+            let lead = (rtt.as_secs_f64() * DS_TICKS_PER_SECOND / 2.0 + 0.5).round() as i64;
+            lead - hidden as i64
+        }
+        None => (rtt.as_millis() * 60 / 2 / std::time::Duration::from_secs(1).as_millis()) as i64 + 1,
+    };
+    suggested.clamp(floor.max(MIN_FRAME_DELAY) as i64, MAX_FRAME_DELAY as i64) as u32
+}
+
+/// A DS's frame rate (one tick each).
+const DS_TICKS_PER_SECOND: f64 = 59.8261;
 
 /// Debug tab: hold back a match's frames that may show a guessed input
 /// from the peer ([`tango_match::Match::set_hold_guessed`]). Read by a
@@ -66,11 +94,11 @@ pub fn clamp_frame_delay(frame_delay: u32) -> u32 {
 /// The frame delay to start a match at when the user hasn't picked one:
 /// suggested from the lobby's median RTT, or `fallback` while no Pong
 /// has come back yet. A zero median is "we don't know", not a 0 ms link.
-pub fn initial_frame_delay(median_rtt: std::time::Duration, fallback: u32) -> u32 {
+pub fn initial_frame_delay(median_rtt: std::time::Duration, fallback: u32, peer_input_delay: Option<u32>, floor: u32) -> u32 {
     if median_rtt.is_zero() {
         clamp_frame_delay(fallback)
     } else {
-        suggest_frame_delay(median_rtt)
+        suggest_frame_delay(median_rtt, peer_input_delay, floor)
     }
 }
 
@@ -869,5 +897,36 @@ impl TpsCounter {
             count += 1;
         }
         total / count
+    }
+}
+
+#[cfg(test)]
+mod frame_delay_tests {
+    use super::suggest_frame_delay_with as suggest;
+    use std::time::Duration;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn the_suggestion_leaves_guesses_the_game_hides() {
+        // Leads seen in netplay logs: 60 ms -> 2, 215 ms -> 7, 326 ms -> 10.
+        assert_eq!(suggest(ms(215), Some(2), 0, false), 5);
+        assert_eq!(suggest(ms(215), Some(2), 0, true), 4);
+        assert_eq!(suggest(ms(326), Some(2), 0, false), 8);
+        assert_eq!(suggest(ms(326), Some(2), 0, true), 7);
+        assert_eq!(suggest(ms(60), Some(2), 0, false), 0);
+        // Never under the floor, nor past the range.
+        assert_eq!(suggest(ms(60), Some(2), 2, false), 2);
+        assert_eq!(suggest(ms(0), Some(2), 0, true), 0);
+        assert_eq!(suggest(ms(2000), Some(2), 0, false), super::MAX_FRAME_DELAY);
+    }
+
+    #[test]
+    fn without_a_known_delay_the_suggestion_avoids_guessing() {
+        assert_eq!(suggest(ms(215), None, 0, false), 7);
+        assert_eq!(suggest(ms(215), None, 0, true), 7);
+        assert_eq!(suggest(ms(0), None, 0, false), 1);
     }
 }
