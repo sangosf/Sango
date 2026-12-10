@@ -142,6 +142,11 @@ fn main() {
             })
             .expect("match");
         println!("lag {lag}: primed in {:.1?}", t.elapsed());
+        // As a live match does: the remote seat makes no sound for the
+        // host (RC_REMOTE_AUDIO=1 keeps it, for comparisons).
+        if std::env::var_os("RC_REMOTE_AUDIO").is_none() {
+            m.with_link(|link| link.side(1).set_host_audio(false));
+        }
         // RC_GL=classic|compute[:scale]: the local console drawn by an
         // OpenGL display renderer (presentation only), as the app does.
         if let Ok(gl) = std::env::var("RC_GL") {

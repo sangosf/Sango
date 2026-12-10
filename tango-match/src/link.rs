@@ -287,6 +287,17 @@ pub trait Side {
         let _ = on;
     }
 
+    /// Make this console's sound for the host, or not. Off for a seat
+    /// nobody can ever listen to (a live match's remote seat, whose sound
+    /// is drained and dropped every tick), which saves its synthesis.
+    /// Host-side only: the console's own work and its savestates are the
+    /// same either way, so it is rollback-safe. Turning it back on starts
+    /// from silence, so it follows what the session is, never who is
+    /// listening at the moment.
+    fn set_host_audio(&mut self, on: bool) {
+        let _ = on;
+    }
+
     /// With rendering on: whether this tick is only the one before a
     /// shown tick. A console whose picture for a tick is prepared during
     /// the tick before (the DS draws a frame's 3D in the frame ahead of

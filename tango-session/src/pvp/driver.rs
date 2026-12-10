@@ -106,6 +106,9 @@ impl DriveContext {
             // host's drive-thread join waits the walk out.
             cancel: Some(&self.boot_cancel),
         })?;
+        // Nobody hears the remote seat in a live match: its sound is
+        // drained and dropped every tick, so it isn't made at all.
+        match_.with_link(|link| link.side(1 - pieces.local_player).set_host_audio(false));
 
         // Our half of the ready gate: the pair is at its link battle.
         // Release the announcer so the peer learns it — priming ran at
