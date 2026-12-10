@@ -637,7 +637,25 @@ fn debug_view<'a>(lang: &'a LanguageIdentifier, gallery: bool, net_sim: bool, si
     .width(Fill)
     .style(widgets::panel);
 
-    let mut page = column![editor, netplay, run_ahead, controls].spacing(14).padding(16);
+    let mods = container(
+        column![
+            text(t!(lang, "debug-mods")).size(18),
+            tango_ui::widgets::labeled_icon_button(
+                Icon::RotateCcw,
+                t!(lang, "debug-reset-package-notes"),
+                Message::DebugResetPackageNotes,
+                [6.0, 12.0],
+                tango_ui::widgets::primary_button,
+            ),
+            text(t!(lang, "debug-reset-package-notes-tip")).size(13),
+        ]
+        .spacing(8),
+    )
+    .padding(14)
+    .width(Fill)
+    .style(widgets::panel);
+
+    let mut page = column![editor, netplay, mods, run_ahead, controls].spacing(14).padding(16);
     if gallery {
         let mut grid = column![].spacing(12);
         for chunk in (0..ALL.len()).collect::<Vec<_>>().chunks(5) {

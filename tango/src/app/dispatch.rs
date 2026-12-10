@@ -153,6 +153,11 @@ impl App {
             }
             // Sampled when the next match starts (and by the lobby's
             // sim-version check); replays keep the sim they were made on.
+            Message::DebugResetPackageNotes => {
+                self.config.package_notes.clear();
+                self.persist_config();
+                iced::Task::none()
+            }
             Message::DebugSim11(on) => {
                 self.config.sf3_sim11 = on;
                 self.persist_config();

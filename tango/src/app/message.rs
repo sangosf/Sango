@@ -65,6 +65,9 @@ pub enum Message {
     /// Debug tab: the netgraph's network conditions flyout.
     DebugNetSim(bool),
     DebugSim11(bool),
+    /// Debug tab: forget every package's README / changes popup state
+    /// (seen versions and "Don't show again").
+    DebugResetPackageNotes,
     /// Debug tab: single-player run-ahead, 0 to
     /// [`RUN_AHEAD_MAX`](tango_session::singleplayer::RUN_AHEAD_MAX)
     /// frames. Not saved: off at every launch.
