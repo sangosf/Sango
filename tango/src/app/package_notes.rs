@@ -1,4 +1,4 @@
-//! The popup a Mod or Patch shows when it's picked on the Play tab: its
+//! The popup a Mod (not a Patch) shows when it's picked on the Play tab: its
 //! README, or what changed (its CHANGELOG.md) when a newer version than
 //! the one last seen is picked. "Don't show again" silences both for
 //! that package, by name.
@@ -55,9 +55,9 @@ pub fn note_for(
 }
 
 impl App {
-    /// After a Mods & Patches pick: the first package new to the stack
-    /// shows its note, if it has one to show. Every new one is marked
-    /// seen at its version.
+    /// After a Mods & Patches pick: the first Mod new to the stack shows
+    /// its note, if it has one to show (Patches show none). Every new
+    /// Mod is marked seen at its version.
     pub(super) fn offer_package_notes(&mut self, before: &[ModKey]) {
         let added: Vec<ModKey> = self.loadout.mods().iter().filter(|k| !before.contains(k)).cloned().collect();
         let mut changed = false;
@@ -65,6 +65,9 @@ impl App {
             let Some(package) = crate::library::mods::find(&name, &version) else {
                 continue;
             };
+            if !matches!(package.manifest.kind, crate::library::mods::Kind::Mod) {
+                continue;
+            }
             let remembered = self.config.package_notes.get(&name);
             // A closed one may still be fading out: it gives way.
             if self.package_note.as_ref().is_none_or(|n| !n.shown.shown()) {
