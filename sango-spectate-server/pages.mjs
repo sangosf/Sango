@@ -180,13 +180,12 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// The embed's thumbnail: the logo at half its box (the owner found the
   /// full one too big, 2026-12-10). `f` in the address: a new size, a new
   /// address (Discord keeps pictures).
-  // The thumbnail: the logo at the full height of a 64x32 picture (a
-  // wide picture to see whether Discord's thumbnail box gets shorter).
-  const LOGO_FILL = 1;
-  const LOGO_W = 64;
-  const LOGO_H = 32;
+  // (A 64x32 picture didn't make the embed shorter, 2026-12-10.)
+  const LOGO_FILL = 0.5;
+  const LOGO_W = 256;
+  const LOGO_H = 256;
   const embedLogo = paddedLogo(iconPath, LOGO_FILL, LOGO_W, LOGO_H);
-  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}&s=${LOGO_W}x${LOGO_H}` : iconUrl;
+  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}` : iconUrl;
   /// Other logo pictures for the embed test page: `w`, `h` (8-512) and
   /// `f` (0.05-1, the logo's share of the shorter side), made on demand.
   const logoCache = new Map();
@@ -547,7 +546,7 @@ textarea{height:420px}button{background:#333;color:#fff;border:1px solid #555;bo
 code{background:#111;padding:1px 4px;border-radius:4px}#err{color:#f77}
 </style></head><body>
 <h1>Discord embed test</h1>
-<p>Edit the component JSON (the same shape as the sample), then make a link and paste it in Discord. Each change makes a new link, so Discord never shows an old preview.</p>
+<p>Edit the component JSON (the sample's shape, or a whole message JSON from a Discord embed builder), then make a link and paste it in Discord. Each change makes a new link, so Discord never shows an old preview.</p>
 <p>Logo pictures: <code>${esc(baseUrl)}/embed-logo.png?w=64&amp;h=32&amp;f=1</code> (w, h 8 to 512; f is the logo's share of the shorter side, 0.05 to 1). Banner: the sample's gallery URL; <code>p1</code>, <code>p2</code>, <code>m</code> set the names and the Mod line.</p>
 <textarea id="json" spellcheck="false">${esc(sample)}</textarea>
 <button id="make" type="button">Make link</button><button id="reset" type="button">Reset to the current embed</button>
@@ -584,11 +583,28 @@ document.getElementById("make").onclick = async () => {
     res.end(head ? undefined : html);
   }
 
+  /// A message as Discord's own tools copy it works too: its first
+  /// component becomes the embed, without the ids Discord adds, and
+  /// Discord's image proxy addresses go back to the pictures' own.
+  function fromDiscordMessage(j) {
+    if (j?.component == null && Array.isArray(j?.components)) j = { component: j.components[0] };
+    const proxy = /^https:\/\/images-ext-\d+\.discordapp\.net\/external\/[^/]+\/(?:(%3F[^/]*)\/)?(https?)\/([^?]+)/;
+    const clean = (x) => {
+      if (Array.isArray(x)) return x.map(clean);
+      if (x == null || typeof x !== "object") {
+        const m = typeof x === "string" && proxy.exec(x);
+        return m ? `${m[2]}://${m[3]}${m[1] ? decodeURIComponent(m[1]) : ""}` : x;
+      }
+      return Object.fromEntries(Object.entries(x).filter(([k]) => k !== "id" && k !== "action_set_id").map(([k, v]) => [k, clean(v)]));
+    };
+    return clean(j);
+  }
+
   function sendEmbedTest(res, head, data) {
     let component;
     try {
       const raw = inflateRawSync(Buffer.from(data, "base64url"), { maxOutputLength: 16384 }).toString("utf8");
-      component = JSON.stringify(JSON.parse(raw)).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+      component = JSON.stringify(fromDiscordMessage(JSON.parse(raw))).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
     } catch {
       return notFound(res, head);
     }
