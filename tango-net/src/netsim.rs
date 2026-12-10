@@ -105,7 +105,13 @@ struct Sim {
     last_seen: [Option<Instant>; 2],
     counts: [Counts; 2],
     rng: u64,
+    /// What changed since a match log last asked ([`take_changes`]),
+    /// oldest first, at most [`CHANGES_KEPT`].
+    changes: Vec<String>,
 }
+
+/// Changes kept for a match log to pick up; older ones go first.
+const CHANGES_KEPT: usize = 32;
 
 static SIM: Mutex<Sim> = Mutex::new(Sim {
     conditions: Conditions {
@@ -138,6 +144,7 @@ static SIM: Mutex<Sim> = Mutex::new(Sim {
         duplicated: 0,
     }; 2],
     rng: 0x9e37_79b9_7f4a_7c15,
+    changes: Vec::new(),
 });
 
 fn sim() -> std::sync::MutexGuard<'static, Sim> {
@@ -168,6 +175,13 @@ impl Sim {
         }
     }
 
+    fn note(&mut self, change: String) {
+        if self.changes.len() >= CHANGES_KEPT {
+            self.changes.remove(0);
+        }
+        self.changes.push(change);
+    }
+
     fn pending(&self, now: Instant) -> bool {
         self.drop_until.is_some_and(|t| t > now) || self.hold_until.is_some_and(|t| t > now)
     }
@@ -187,8 +201,44 @@ pub fn set_conditions(conditions: Conditions) {
     }
     if conditions != s.conditions {
         s.burst_until = [None; 2];
+        s.note(describe(&conditions));
     }
     s.conditions = conditions;
+}
+
+/// The conditions in words, for a match log.
+pub fn describe(c: &Conditions) -> String {
+    if c.is_off() {
+        return "network tester: off".to_string();
+    }
+    let way = |d: &Direction| {
+        format!(
+            "+{} ms (jitter {} ms), loss {}% (burst {} ticks), duplicates {}%",
+            d.delay_ms, d.jitter_ms, d.loss_pct, d.burst, d.dup_pct
+        )
+    };
+    let spikes = if c.spike_every_s == 0 || c.spike_ms == 0 {
+        "no spikes".to_string()
+    } else {
+        format!("a {} ms spike every {} s", c.spike_ms, c.spike_every_s)
+    };
+    format!(
+        "network tester: sent {}; received {}; {spikes}",
+        way(&c.outgoing),
+        way(&c.incoming)
+    )
+}
+
+/// What the tester did since the last call, oldest first: each change
+/// of conditions and each one-off outage or hold, in words. A match log
+/// takes these every tick.
+pub fn take_changes() -> Vec<String> {
+    let mut s = sim();
+    if s.changes.is_empty() {
+        Vec::new()
+    } else {
+        std::mem::take(&mut s.changes)
+    }
 }
 
 /// Held by every test that sends through the simulation or changes it: the
@@ -198,7 +248,9 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Lose every datagram, both ways, for `d` from now.
 pub fn drop_for(d: Duration) {
-    sim().drop_until = Some(Instant::now() + d);
+    let mut s = sim();
+    s.drop_until = Some(Instant::now() + d);
+    s.note(format!("network tester: every match datagram lost for {} ms", d.as_millis()));
 }
 
 /// Hold every datagram, both ways, for `d` from now; they all arrive when
@@ -207,6 +259,7 @@ pub fn hold_for(d: Duration) {
     let mut s = sim();
     let until = Instant::now() + d;
     s.hold_until = Some(s.hold_until.map_or(until, |t| t.max(until)));
+    s.note(format!("network tester: every match datagram held for {} ms", d.as_millis()));
 }
 
 /// Everything back to normal: conditions off, no outage or hold pending.
@@ -221,6 +274,7 @@ pub fn reset() {
     s.next_spike = None;
     s.burst_until = [None; 2];
     s.last_seen = [None; 2];
+    s.note("network tester: off".to_string());
 }
 
 /// Whether anything is simulated right now (a condition, or a one-off
@@ -342,6 +396,27 @@ mod tests {
     use super::*;
 
     // One test touches the shared state, so the cases can't race.
+    /// A match log hears of every change, once, in order, and an
+    /// unchanged setting adds nothing.
+    #[test]
+    fn changes_reach_the_match_log_once() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        let _ = take_changes();
+        let mut c = conditions();
+        c.outgoing.delay_ms = 120;
+        set_conditions(c);
+        set_conditions(c);
+        drop_for(Duration::from_millis(500));
+        reset();
+        let got = take_changes();
+        assert_eq!(got.len(), 3, "{got:?}");
+        assert!(got[0].contains("sent +120 ms"), "{}", got[0]);
+        assert!(got[1].contains("lost for 500 ms"), "{}", got[1]);
+        assert_eq!(got[2], "network tester: off");
+        assert!(take_changes().is_empty());
+    }
+
     #[test]
     fn fates() {
         let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());

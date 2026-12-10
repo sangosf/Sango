@@ -125,7 +125,17 @@ impl DriveContext {
         }
 
         let timing = TimingLog::open(self.local_player);
-        let netlog = super::netlog::NetLog::open(&self.netlog_header);
+        let mut netlog = super::netlog::NetLog::open(&self.netlog_header);
+        // The network conditions tester (Debug tab): what it was set to
+        // before the match, so the log never passes its delays off as
+        // the real network; changes come each tick (see `tick`).
+        let _ = tango_net::netsim::take_changes();
+        if let Some(n) = netlog.as_mut() {
+            let c = tango_net::netsim::conditions();
+            if !c.is_off() {
+                n.event(&tango_net::netsim::describe(&c));
+            }
+        }
         let snapshot_wanted = self.spectate.as_ref().and_then(|s| s.snapshot_wanted());
         Ok(PvpDriver {
             ctx: self,
@@ -1085,6 +1095,14 @@ impl PvpDriver {
                     tango_platform::sleep(PEER_END_GRACE).await;
                     wake.notify_one();
                 });
+            }
+        }
+
+        // The network conditions tester's changes, as they happen.
+        let tester = tango_net::netsim::take_changes();
+        if let Some(n) = self.netlog.as_mut() {
+            for change in &tester {
+                n.event(change);
             }
         }
 
