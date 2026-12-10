@@ -578,6 +578,14 @@ fn with_mods(
             available
                 .iter()
                 .find(|p| p.manifest.name == m.name && p.manifest.version.to_string() == m.version)
+                // REPLAY_MOD_ANY_VERSION: another version of the same
+                // package when the recorded one is gone (state hashes
+                // then may differ; good enough for timing checks).
+                .or_else(|| {
+                    std::env::var_os("REPLAY_MOD_ANY_VERSION").and(available.iter().find(|p| p.manifest.name == m.name)).inspect(|p| {
+                        eprintln!("package {} {}: using {} instead", m.name, m.version, p.manifest.version)
+                    })
+                })
                 .unwrap_or_else(|| panic!("package {} {} not found (built-ins, --mods)", m.name, m.version))
         })
         .collect();
@@ -808,6 +816,37 @@ fn play(args: &[String]) {
                 .collect();
             println!("frames only console {seat} reported: {} {:?}", only.len(), &only[..only.len().min(40)]);
         }
+        // Frames both consoles saw, on different ticks: stretches where
+        // the pair ran out of step (P2's tick minus P1's).
+        let mut stretches: Vec<(u32, u32, i64, u32)> = Vec::new();
+        for (f, &t0) in &reported[0] {
+            let Some(&t1) = reported[1].get(f) else { continue };
+            let d = t1 as i64 - t0 as i64;
+            if d == 0 {
+                continue;
+            }
+            match stretches.last_mut() {
+                Some(last) if last.2 == d && t0 <= last.1 + 120 => {
+                    last.1 = t0;
+                    last.3 += 1;
+                }
+                _ => stretches.push((t0, t0, d, 1)),
+            }
+        }
+        println!(
+            "frames seen on different ticks: {} in {} stretches (from tick, to tick, P2 minus P1, frames): {:?}",
+            stretches.iter().map(|s| s.3).sum::<u32>(),
+            stretches.len(),
+            &stretches[..stretches.len().min(40)]
+        );
+        // Per minute of ticks: frames out of step and the widest gap.
+        let mut per_minute: std::collections::BTreeMap<u32, (u32, i64)> = Default::default();
+        for s in &stretches {
+            let e = per_minute.entry(s.0 / 3600).or_default();
+            e.0 += s.3;
+            e.1 = e.1.max(s.2.abs());
+        }
+        println!("out of step per minute (minute: frames, widest): {per_minute:?}");
         println!(
             "split check: {} frames compared, {} differed, {} unmatched, {} pending, {} reported twice; first {}; one console alone {}",
             split.compared,
