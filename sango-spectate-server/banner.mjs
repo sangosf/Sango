@@ -1,20 +1,25 @@
-// The link embed's banner (pages.mjs): both players' Noise portraits, each
-// one's HP box, and "VS" between them, as the Spectate tab's match boxes
-// draw them, at 1x on a Spectate-tab card (#1b1d1c, a faint accent edge,
-// rounded corners) with a 12 px margin, and each player's name under
-// their portrait in Noto Sans (224x97). The pieces are the game's art,
-// made from the user's own ROM by tools/portraits.sh into
-// `banner-parts.json` (never in the repo); this only puts them together,
-// with Node's own zlib for the PNG and resvg for the card and the names.
-// Everything drawn comes from the picture's address: a Noise form (0-11),
-// an HP number and a name per side.
+// The link embed's banner (pages.mjs): a Spectate tab match card as a
+// picture (the owner's design of 2026-12-10), at 1x as the desktop app
+// draws it at 125%: both players' Noise portraits with their names under
+// them, each one's HP box (their max HP) beside the portrait, "ONGOING" on
+// the turn banner's bar with "VS" under it, then the game and its Mod,
+// and Sango's logo where the card's Copy link button is. Nothing live
+// (HP now, Noise). The pieces are the game's art, made from the user's
+// own ROM by tools/portraits.sh into `banner-parts.json` and
+// `live-hud.json` (never in the repo); this only puts them together, with
+// Node's own zlib and resvg (the card, the text, the logo). Everything
+// drawn comes from the picture's address: a Noise form (0-11), a max HP
+// and a name per side, and the Mod line.
 //
-// Layout of the art at 1x (200x54; the project owner's sketch, measured
-// pixel by pixel):
+// Layout (CSS px of the web card, which matches the desktop's at 125%):
 //
-//   P1 portrait (40x48) at (0, 3)        P2 portrait at (160, 3)
-//   P1 HP box (48x18) at (45, 3)         P2 HP box at (107, 3)
-//   "VS" banner (48x16) at (76, 26)
+//   card 350x146, padding 10/15, pane colour, 1.25 px accent edge at 20%
+//   P1 HP box (48x18) at (21, 25)        P2 HP box at (280, 25)
+//   P1 portrait (40x48) at (74, 10)      P2 portrait at (235, 10)
+//   names 16.25 px, centred under the portraits, their line at y 64
+//   "ONGOING" (88x16) at (131, 10), "VS" 22.5 px centred under it at y 27.5
+//   game 16.25 px at (15, 97.6), Mod 13.75 px at (15, 117.75)
+//   logo 24x24 centred in the Copy link button's place (284, 98, 51x36)
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -24,36 +29,25 @@ import { crc32, deflateSync } from "node:zlib";
 export const BANNER_W = 200;
 export const BANNER_H = 54;
 
-// The picture as served (1x, the owner's pick of 2026-12-10): the art on
-// a Spectate-tab card (the pane colour, a 1 px accent hairline at 20%,
-// rounded corners) with a margin around it, and each player's name
-// centered under their portrait in Sango's font at its 125% size.
-/// The art's pixel size in the picture.
-const ART_SCALE = 1;
-const MARGIN = 12;
-/// Where the art goes: its portraits' tops (y = 3) on the margin.
-const ART_X = MARGIN;
-const ART_Y = MARGIN - 3 * ART_SCALE;
-const NAME_SIZE = 16.25;
-/// The names' row: its top under the portraits (which end at y = 51),
-/// its height, and the baseline inside it.
-const NAME_TOP = ART_Y + 51 * ART_SCALE + 3;
-const NAME_ROW = 22;
-const NAME_BASELINE = 17;
-/// Two names keep this much space between them at the middle.
-const NAME_GAP = 4;
 /// Goes up with each change to how the picture looks: it is in the
 /// picture's address, which Cloudflare and Discord keep for a day.
-export const PICTURE_STYLE = 3;
-export const PICTURE_W = BANNER_W * ART_SCALE + 2 * MARGIN;
-export const PICTURE_H = NAME_TOP + NAME_ROW + MARGIN;
-const BACKGROUND = [0x1b, 0x1d, 0x1c, 255];
-/// The card: Iced's pane at 125% (tango-ui widgets::pane).
-const CARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="${PICTURE_W}" height="${PICTURE_H}">` +
-  `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="5" fill="#1b1d1c"/>` +
-  `<rect x="0.5" y="0.5" width="${PICTURE_W - 1}" height="${PICTURE_H - 1}" rx="4.5" fill="none" stroke="#e6b422" stroke-opacity="0.2"/></svg>`;
+export const PICTURE_STYLE = 4;
+export const PICTURE_W = 350;
+export const PICTURE_H = 146;
+const PANE = "#1b1d1c";
 const TEXT = "#eceeed";
-const TEXT_RGB = [0xec, 0xee, 0xed];
+/// Captions: the text mixed 75% into the surface (spectate.css --muted).
+const MUTED = "#b5b6b6";
+const BODY = 16.25;
+const CAPTION = 13.75;
+const PORTRAITS = [[74, 10], [235, 10]];
+const HP_BOXES = [[21, 25], [280, 25]];
+const ONGOING_AT = [131, 10];
+/// Each player's column (the name may use it all).
+const COLUMNS = [[15, 121], [229, 335]];
+const GAME_X = 15;
+const GAME_MAX = 284 - 8 - GAME_X;
+const LOGO = { x: 297, y: 104, size: 24 };
 
 /// The fonts (as the web pages serve them): deployed next to this file, or
 /// the app's own in the repo. Noto Sans, and the CJK ones for names that
@@ -73,67 +67,35 @@ try {
 
 const xmlEsc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-/// One name drawn on a transparent strip: its pixels and the columns its
-/// ink covers (null: nothing drawn).
-function drawName(name) {
-  if (Resvg == null || fontsDir == null) return null;
-  const files = [...LATIN_FONTS, ...(/[^\u0000-ɏ]/.test(name) ? CJK_FONTS : [])].map(fontPath).filter((f) => existsSync(f));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PICTURE_W * 3}" height="${NAME_ROW}">` +
-    `<text x="${NAME_SIZE}" y="${NAME_BASELINE}" font-family="Noto Sans, Noto Sans JP, Noto Sans SC, Noto Sans TC" font-size="${NAME_SIZE}" fill="${TEXT}">${xmlEsc(name)}</text></svg>`;
-  const img = new Resvg(svg, { font: { fontFiles: files, loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).render();
-  const px = img.pixels;
-  let minX = Infinity;
-  let maxX = -1;
-  for (let y = 0; y < img.height; y++) {
-    for (let x = 0; x < img.width; x++) {
-      if (px[(y * img.width + x) * 4 + 3]) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-      }
-    }
-  }
-  return maxX < 0 ? null : { px, w: img.width, h: img.height, minX, width: maxX - minX + 1 };
+/// Noto Sans' line box: where the baseline sits in a line `lh` high.
+const baseline = (top, size, lh) => top + (lh - 1.362 * size) / 2 + 1.069 * size;
+
+const fontFiles = (text) =>
+  fontsDir == null ? [] : [...LATIN_FONTS, ...(/[^\u0000-\u024f\u2026]/.test(text) ? CJK_FONTS : [])].map(fontPath).filter((f) => existsSync(f));
+
+/// How wide `text` draws at `size` (its ink), 0 without resvg.
+function textWidth(text, size) {
+  if (Resvg == null || !text) return 0;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="${Math.ceil(size * 2)}">` +
+    `<text x="0" y="${size * 1.4}" font-family="Noto Sans, Noto Sans JP, Noto Sans SC, Noto Sans TC" font-size="${size}">${xmlEsc(text)}</text></svg>`;
+  const box = new Resvg(svg, { font: { fontFiles: fontFiles(text), loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).getBBox();
+  return box ? box.x + box.width : 0;
 }
 
-/// The card's pixels (drawn once): resvg's, or a plain plate without it.
-let cardPx = null;
-function card() {
-  if (cardPx) return cardPx;
-  if (Resvg) {
-    // resvg's pixels are premultiplied; a PNG's are not.
-    cardPx = Buffer.from(new Resvg(CARD_SVG).render().pixels);
-    for (let i = 0; i < cardPx.length; i += 4) {
-      const a = cardPx[i + 3];
-      if (a && a < 255) for (let k = 0; k < 3; k++) cardPx[i + k] = Math.min(255, Math.round((cardPx[i + k] * 255) / a));
-    }
-  } else {
-    cardPx = Buffer.alloc(PICTURE_W * PICTURE_H * 4);
-    for (let i = 0; i < PICTURE_W * PICTURE_H; i++) cardPx.set(BACKGROUND, i * 4);
-  }
-  return cardPx;
-}
-
-/// A name that fits `max` pixels: shortened with "…" when it is wider.
-function fitName(name, max) {
-  let chars = [...name];
-  let drawn = drawName(name);
-  while (drawn && drawn.width > max && chars.length > 1) {
+/// `text` shortened with "…" until it fits `max` pixels.
+function fit(text, size, max) {
+  let chars = [...text];
+  let s = text;
+  while (chars.length > 1 && textWidth(s, size) > max) {
     chars = chars.slice(0, -1);
-    drawn = drawName(`${chars.join("").trimEnd()}…`);
+    s = `${chars.join("").trimEnd()}…`;
   }
-  return drawn;
+  return s;
 }
-const LAYOUT = {
-  portraits: [
-    [0, 3],
-    [160, 3],
-  ],
-  hp: [
-    [45, 3],
-    [107, 3],
-  ],
-  vs: [76, 26],
-};
+
+const svgText = (s, x, top, size, lh, fill, anchor = "start") =>
+  s ? `<text x="${x}" y="${baseline(top, size, lh).toFixed(2)}" text-anchor="${anchor}" font-family="Noto Sans, Noto Sans JP, Noto Sans SC, Noto Sans TC" font-size="${size}" fill="${fill}">${xmlEsc(s)}</text>` : "";
+
 const FORMS = 12;
 /// The HP box shows up to 4 digits (`HudArt::hp_box`).
 const MAX_HP = 9999;
@@ -214,13 +176,17 @@ export function encodePng(w, h, px) {
   ]);
 }
 
-/// Banners from the parts in `partsPath`, made on request and kept (the
-/// inputs are few: 12 x 12 forms and the HP numbers).
-export function makeBanners(partsPath) {
+/// Banners from the parts in `partsPath` and the "ONGOING" bar in
+/// `hudPath`, with Sango's logo from `iconPath` and the game's name,
+/// made on request and kept (the inputs are few).
+export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameName = "" } = {}) {
   let parts = null;
   let partsMtime = null;
   const cache = new Map();
   const CACHE_MAX = 512;
+  let ongoing;
+  let ongoingMtime;
+  let logo;
 
   /// The parts, read again when the file changes (a new deploy of the
   /// art); null when there are none.
@@ -247,7 +213,6 @@ export function makeBanners(partsPath) {
           digits: j.hp.digits.map(picture),
           shadow: j.hp.shadow.map(picture),
         },
-        vs: picture(j.vs),
       };
       if (parts.hp.digits.length !== 10 || parts.hp.shadow.length !== 3) throw new Error("bad HP cells");
     } catch (e) {
@@ -259,62 +224,92 @@ export function makeBanners(partsPath) {
     return parts;
   }
 
+  /// "ONGOING" on the banner's bar (null: none in the art yet).
+  function ongoingBar() {
+    if (hudPath == null) return null;
+    let mtime = null;
+    try {
+      mtime = statSync(hudPath).mtimeMs;
+    } catch {}
+    if (mtime === ongoingMtime) return ongoing;
+    ongoingMtime = mtime;
+    ongoing = null;
+    try {
+      const o = mtime == null ? null : JSON.parse(readFileSync(hudPath, "utf8")).ongoing;
+      if (o) ongoing = picture(o);
+    } catch (e) {
+      console.error(`banner ${hudPath}: ${e.message}`);
+    }
+    cache.clear();
+    return ongoing;
+  }
+
+  function logoUri() {
+    if (logo !== undefined) return logo;
+    logo = iconPath && existsSync(iconPath) ? `data:image/png;base64,${readFileSync(iconPath).toString("base64")}` : null;
+    return logo;
+  }
+
   return {
     /// Whether banners can be made.
-    available: () => load() != null,
-    /// The banner PNG for Noise forms `forms` (0-11; P1, P2) and HP
-    /// numbers `hps` (0-9999, or null for an empty box); null when there
-    /// are no parts or an input is out of range.
-    png(forms, hps, names = ["", ""]) {
+    available: () => load() != null && Resvg != null,
+    /// The banner PNG for Noise forms `forms` (0-11; P1, P2), max HP
+    /// numbers `hps` (0-9999, or null for an empty box), the players'
+    /// names and the Mod line; null when there are no parts or an input
+    /// is out of range.
+    png(forms, hps, names = ["", ""], mods = "") {
       const p = load();
-      if (p == null) return null;
+      if (p == null || Resvg == null) return null;
       if (!forms.every((f) => Number.isInteger(f) && f >= 0 && f < FORMS)) return null;
       if (!hps.every((h) => h == null || (Number.isInteger(h) && h >= 0 && h <= MAX_HP))) return null;
-      const key = JSON.stringify([forms, hps, names]);
+      const bar = ongoingBar();
+      const key = JSON.stringify([forms, hps, names, mods]);
       const hit = cache.get(key);
       if (hit) {
         cache.delete(key);
         cache.set(key, hit);
         return hit;
       }
-      const c = canvas(BANNER_W, BANNER_H);
+      // The game's art in whole pixels, one layer the card's size.
+      const art = canvas(PICTURE_W, PICTURE_H);
       for (let i = 0; i < 2; i++) {
         // A form whose portrait the cart lacks: No Noise's, as the list.
-        c.put(p.portraits[forms[i]] ?? p.portraits[0], ...LAYOUT.portraits[i]);
-        c.put(hpBox(p, hps[i]), ...LAYOUT.hp[i]);
+        art.put(p.portraits[forms[i]] ?? p.portraits[0], ...PORTRAITS[i]);
+        art.put(hpBox(p, hps[i]), ...HP_BOXES[i]);
       }
-      c.put(p.vs, ...LAYOUT.vs);
-      // The card, then the art in whole pixels (it is all opaque or clear).
-      const W = PICTURE_W;
-      const H = PICTURE_H;
-      const big = Buffer.from(card());
-      for (let y = 0; y < BANNER_H * ART_SCALE; y++) {
-        for (let x = 0; x < BANNER_W * ART_SCALE; x++) {
-          const s = (Math.floor(y / ART_SCALE) * BANNER_W + Math.floor(x / ART_SCALE)) * 4;
-          if (c.px[s + 3]) c.px.copy(big, ((ART_Y + y) * W + ART_X + x) * 4, s, s + 4);
-        }
+      if (bar) art.put(bar, ...ONGOING_AT);
+      const artUri = `data:image/png;base64,${encodePng(PICTURE_W, PICTURE_H, art.px).toString("base64")}`;
+      // Each name centred under its portrait, inside its column.
+      const nameTexts = [0, 1].map((i) => {
+        const [lo, hi] = COLUMNS[i];
+        const s = fit(names[i] ?? "", BODY, hi - lo);
+        const w = textWidth(s, BODY);
+        const center = PORTRAITS[i][0] + 20;
+        const x = Math.min(Math.max(center - w / 2, lo), hi - w);
+        return svgText(s, x.toFixed(2), 64, BODY, 21.125, TEXT);
+      });
+      const game = fit(gameName, BODY, GAME_MAX);
+      const mod = fit(mods, CAPTION, GAME_MAX);
+      const all = [...names, gameName, mods].join("");
+      const logoHref = logoUri();
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${PICTURE_W}" height="${PICTURE_H}">` +
+        `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="5" fill="${PANE}"/>` +
+        `<rect x="0.625" y="0.625" width="${PICTURE_W - 1.25}" height="${PICTURE_H - 1.25}" rx="4.375" fill="none" stroke="#e6b422" stroke-opacity="0.2" stroke-width="1.25"/>` +
+        `<image width="${PICTURE_W}" height="${PICTURE_H}" image-rendering="optimizeSpeed" xlink:href="${artUri}"/>` +
+        nameTexts.join("") +
+        svgText("VS", 175, 27.5, 22.5, 27, TEXT, "middle") +
+        svgText(game, GAME_X, 97.63, BODY, 21.125, TEXT) +
+        svgText(mod, GAME_X, 117.75, CAPTION, 17.875, MUTED) +
+        (logoHref ? `<image x="${LOGO.x}" y="${LOGO.y}" width="${LOGO.size}" height="${LOGO.size}" xlink:href="${logoHref}"/>` : "") +
+        "</svg>";
+      const img = new Resvg(svg, { font: { fontFiles: fontFiles(all), loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).render();
+      // resvg's pixels are premultiplied; a PNG's are not.
+      const px = Buffer.from(img.pixels);
+      for (let i = 0; i < px.length; i += 4) {
+        const a = px[i + 3];
+        if (a && a < 255) for (let k = 0; k < 3; k++) px[i + k] = Math.min(255, Math.round((px[i + k] * 255) / a));
       }
-      // Each name centered under its portrait; a wide one stays inside
-      // the margin and grows toward the middle, then gets "…".
-      const half = W / 2;
-      for (let i = 0; i < 2; i++) {
-        const t = names[i] ? fitName(names[i], half - MARGIN - NAME_GAP / 2) : null;
-        if (t == null) continue;
-        const center = ART_X + (LAYOUT.portraits[i][0] + 20) * ART_SCALE;
-        let x0 = Math.round(center - t.width / 2);
-        x0 = i === 0 ? Math.max(MARGIN, Math.min(x0, half - NAME_GAP / 2 - t.width))
-          : Math.min(W - MARGIN - t.width, Math.max(x0, half + NAME_GAP / 2));
-        for (let y = 0; y < t.h; y++) {
-          for (let x = 0; x < t.width; x++) {
-            const s = (y * t.w + t.minX + x) * 4;
-            const a = t.px[s + 3] / 255;
-            if (a === 0) continue;
-            const d = ((NAME_TOP + y) * W + x0 + x) * 4;
-            for (let k = 0; k < 3; k++) big[d + k] = Math.round(TEXT_RGB[k] * a + big[d + k] * (1 - a));
-          }
-        }
-      }
-      const png = encodePng(W, H, big);
+      const png = encodePng(PICTURE_W, PICTURE_H, px);
       cache.set(key, png);
       if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
       return png;

@@ -157,7 +157,8 @@ const ACCENT = parseInt(THEME.slice(1), 16);
 /// and the banner's parts; `iconPath` Sango's own icon.
 export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
-  const banners = makeBanners(join(portraitsDir, "banner-parts.json"));
+  const banners = makeBanners(join(portraitsDir, "banner-parts.json"),
+    { hudPath: join(portraitsDir, "live-hud.json"), iconPath, gameName: GAME_NAME });
   const { render: liveCard, hudAtlas } = makeLiveCard({ portraitsDir, noiseForms: NOISE_FORMS, gameName: GAME_NAME, esc });
   /// The banner's address: everything it shows is in it (Discord fetches
   /// images later, maybe after the match ended), so it never looks a
@@ -165,10 +166,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// same all match long); none known yet: an empty box. The names go in
   /// the query (`p1`, `p2`), as the pages show them, with the picture's
   /// style (`s`), so a new look gets a new address.
-  const bannerUrl = (forms, hps, names) => {
+  const bannerUrl = (forms, hps, names, mods) => {
     if (!banners.available()) return null;
     const hp = (h) => (Number.isInteger(h) && h > 0 ? String(Math.min(h, 9999)) : "x");
-    const q = new URLSearchParams({ p1: names[0], p2: names[1], s: PICTURE_STYLE });
+    const q = new URLSearchParams({ p1: names[0], p2: names[1], ...(mods ? { m: mods } : {}), s: PICTURE_STYLE });
     return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
@@ -197,6 +198,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       d.players.map((p) => p.form ?? 0),
       [0, 1].map((i) => m.maxHps?.[i]),
       d.players.map((p) => p.name),
+      d.packages.mods.join(", "),
     );
     const images = banner ? [banner] : [];
     return { ...base, title: d.title, heading: ONGOING_SPECTATE, players: d.players, packages: d.packages, mods: d.mods, lines, images, published: d.startedAt, match: m };
@@ -514,7 +516,9 @@ ${LUCIDE_NOTICE}
       const hp = (s) => (s === "x" ? null : Number(s));
       // The names as a page shows them (printable, at most 32 characters).
       const names = ["p1", "p2"].map((k) => (url.searchParams.has(k) ? cleanName(url.searchParams.get(k)) : ""));
-      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names);
+      // The Mod line, printable and short (as a match's own).
+      const mods = [...(url.searchParams.get("m") ?? "")].filter((c) => c >= " " && c !== "").slice(0, 200).join("");
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods);
       if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",

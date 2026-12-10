@@ -1237,6 +1237,12 @@ pub fn list_error_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage
     word_banner(art, b"ERROR")
 }
 
+/// "ONGOING" on the banner's bar (88x16, the turn banner's width), for
+/// the link embed's picture of a live match.
+pub fn list_ongoing_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {
+    word_banner(art, b"ONGOING")
+}
+
 /// "START!" on the banner's bar (80x16; STARTING would be 96, past the
 /// turn banner's 88), for a live match before its first turn.
 pub fn list_start_banner(art: &crate::dataview::rom::HudArt) -> image::RgbaImage {

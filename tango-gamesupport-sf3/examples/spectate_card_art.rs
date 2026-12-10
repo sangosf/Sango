@@ -85,9 +85,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         picture(&spectator::list_disconnect_banner(&art)), pictures(&art.banner[0..3]), pictures(&art.banner[30..40]), picture(&dash),
     );
     let json = format!(
-        "{{\"hp\":[{hp}],\"hidden\":[{hidden}],\"noiseBoxes\":{},\"noiseDigits\":{},\"noiseDecimals\":{},\"noisePercent\":{},\"turns\":{},\"ended\":{ended}}}\n",
+        "{{\"hp\":[{hp}],\"hidden\":[{hidden}],\"noiseBoxes\":{},\"noiseDigits\":{},\"noiseDecimals\":{},\"noisePercent\":{},\"turns\":{},\"ongoing\":{},\"ended\":{ended}}}\n",
         pictures(&art.noise_boxes), pictures(&art.noise_digits), pictures(&art.noise_decimals),
-        picture(&art.noise_percent), pictures(&turns),
+        picture(&art.noise_percent), pictures(&turns), picture(&spectator::list_ongoing_banner(&art)),
     );
     let dir = std::path::Path::new(dir);
     std::fs::create_dir_all(dir)?;

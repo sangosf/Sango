@@ -492,6 +492,7 @@ async function webPages() {
     noiseDigits: parts.hp.digits,
     noiseDecimals: parts.hp.digits,
     noisePercent: parts.hp.blank,
+    ongoing: parts.vs,
   }));
   pub.send({ settings: { shown: 128, hidden: false } });
   pub.send({ score: { roundsWon: [1, 0] } });
@@ -499,19 +500,21 @@ async function webPages() {
     { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 };
   pub.send({ live: customLive });
   await sleep(300);
-  const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png?${new URLSearchParams({ p1: evil, p2: "Beta 2029", s: 3 })}`;
-  const htmlB = B.replace(/&/g, "&amp;");
   const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
+  const B = bdoc.media_attachments[0]?.url ?? "";
+  const bq = new URL(B || "https://x/").searchParams;
+  const htmlB = B.replace(/&/g, "&amp;");
   check(
     bdoc.media_attachments.length === 1 &&
-      bdoc.media_attachments[0].url === B &&
+      B.startsWith("https://sango.f-00.xyz/banner/1-11-1500-2000.png?") &&
+      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "4" &&
       bdoc.media_attachments[0].type === "image" &&
-      bdoc.media_attachments[0].meta.original.width === 224 &&
-      bdoc.media_attachments[0].meta.original.height === 97,
-    "the embed attaches one 224x97 banner (forms 1 and 11, max HP 1500 and 2000, both names)",
+      bdoc.media_attachments[0].meta.original.width === 350 &&
+      bdoc.media_attachments[0].meta.original.height === 146,
+    "the embed attaches one 350x146 banner (forms 1 and 11, max HP 1500 and 2000, both names)",
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
-  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}">`) && bpage.body.includes('content="224"'), "og:image is the banner");
+  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}">`) && bpage.body.includes('content="350"'), "og:image is the banner");
   check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
   check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${htmlB}"`), "the web card does not display the embed banner");
   const cardPath = `/spectate/${pubCode}/live`;
@@ -574,28 +577,32 @@ async function webPages() {
 
   const banner = await pagesGet("/banner/1-11-1500-2000.png");
   const decoded = banner.status === 200 ? decodePng(banner.raw) : null;
-  check(banner.headers["content-type"] === "image/png" && decoded?.w === 224 && decoded?.h === 97, "the banner is a 224x97 PNG");
-  // The 1x art sits at (12, 9) on the card: the portraits' tops on the 12 px margin.
+  check(banner.headers["content-type"] === "image/png" && decoded?.w === 350 && decoded?.h === 146, "the banner is a 350x146 PNG");
+  // A Spectate card at 1x: portraits at (74, 10) and (235, 10), HP boxes
+  // centred on them at (21, 25) and (280, 25), ONGOING at (131, 10).
   const BG = "27,29,28,255";
-  const at = (d, x, y) => [...d.px.subarray(((y + 9) * 224 + x + 12) * 4, ((y + 9) * 224 + x + 12) * 4 + 4)].join(",");
-  const raw = (d, x, y) => [...d.px.subarray((y * 224 + x) * 4, (y * 224 + x) * 4 + 4)].join(",");
+  const at = (d, x, y) => [...d.px.subarray((y * 350 + x) * 4, (y * 350 + x) * 4 + 4)].join(",");
   if (decoded) {
-    check(raw(decoded, 0, 0) === "0,0,0,0" && raw(decoded, 112, 0) !== BG && raw(decoded, 112, 0).endsWith(",255") && raw(decoded, 112, 5) === BG,
+    check(at(decoded, 0, 0) === "0,0,0,0" && at(decoded, 175, 0) !== BG && at(decoded, 175, 0).endsWith(",255") && at(decoded, 175, 5) === BG,
       "a card: clear rounded corners, a hairline edge, the pane colour inside");
-    check(at(decoded, 0, 3) === fakeColour(1) && at(decoded, 39, 50) === fakeColour(1) && at(decoded, 0, 2) === BG, "P1's portrait at (0, 3) on the pane colour");
-    check(at(decoded, 160, 3) === fakeColour(11) && at(decoded, 199, 50) === fakeColour(11), "P2's portrait at (160, 3)");
-    check(at(decoded, 45, 3) === "200,0,0,255" && at(decoded, 107, 3) === "200,0,0,255" && at(decoded, 44, 3) === BG, "the HP boxes at (45, 3) and (107, 3)");
+    check(at(decoded, 74, 10) === fakeColour(1) && at(decoded, 113, 57) === fakeColour(1) && at(decoded, 73, 10) === BG, "P1's portrait at (74, 10) on the pane colour");
+    check(at(decoded, 235, 10) === fakeColour(11) && at(decoded, 274, 57) === fakeColour(11), "P2's portrait at (235, 10)");
+    check(at(decoded, 21, 25) === "200,0,0,255" && at(decoded, 280, 25) === "200,0,0,255" && at(decoded, 20, 25) === BG, "the HP boxes at (21, 25) and (280, 25)");
     // 1500: the left cap, then the digits 1, 5, 0, 0, then the right cap.
-    check(at(decoded, 53, 3) === "0,1,0,255" && at(decoded, 61, 3) === "0,5,0,255" && at(decoded, 69, 3) === "0,0,0,255" && at(decoded, 85, 3) === "201,0,0,255", "the HP number in the box's cells");
-    check(at(decoded, 76, 26) === "0,200,0,255" && at(decoded, 76, 25) === BG, "VS at (76, 26)");
-    const nameRow = (d) => { let ink = 0; for (let y = 63; y < 85; y++) for (let x = 12; x < 212; x++) if (d.px[(y * 224 + x) * 4] !== 27) ink++; return ink; };
-    check(nameRow(decoded) === 0, "no names asked: an empty name row");
-    const named = decodePng((await pagesGet("/banner/1-11-1500-2000.png?p1=Alpha&p2=Beta")).raw);
-    check(named && nameRow(named) > 50, "the names drawn under the portraits");
+    check(at(decoded, 29, 25) === "0,1,0,255" && at(decoded, 37, 25) === "0,5,0,255" && at(decoded, 45, 25) === "0,0,0,255" && at(decoded, 61, 25) === "201,0,0,255", "the HP number in the box's cells");
+    check(at(decoded, 131, 10) === "0,200,0,255" && at(decoded, 130, 10) === BG, "ONGOING at (131, 10)");
+    const ink = (d, y0, y1, x0, x1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (d.px[(y * 350 + x) * 4] !== 27) n++; return n; };
+    check(ink(decoded, 64, 86, 15, 335) === 0, "no names asked: an empty name row");
+    check(ink(decoded, 30, 54, 160, 190) > 20, "VS under ONGOING");
+    check(ink(decoded, 98, 118, 15, 270) > 50, "the game's name");
+    check(ink(decoded, 104, 128, 297, 321) > 20, "Sango's logo where Copy link is");
+    const named = decodePng((await pagesGet("/banner/1-11-1500-2000.png?p1=Alpha&p2=Beta&m=Some%20Mod%201.0.0")).raw);
+    check(named && ink(named, 64, 86, 15, 121) > 30 && ink(named, 64, 86, 229, 335) > 30, "the names drawn under the portraits");
+    check(named && ink(named, 121, 136, 15, 270) > 30 && ink(decoded, 121, 136, 15, 270) === 0, "the Mod line only when given");
   }
   const small = decodePng((await pagesGet("/banner/0-0-640-x.png")).raw);
-  check(small && at(small, 53, 3) === "0,0,90,255" && at(small, 61, 3) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
-  check(small && [53, 61, 69, 77].every((x) => at(small, x + 62, 3) === "0,0,90,255"), "no HP known: an empty box (blank cells)");
+  check(small && at(small, 29, 25) === "0,0,90,255" && at(small, 37, 25) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
+  check(small && [288, 296, 304, 312].every((x) => at(small, x, 25) === "0,0,90,255"), "no HP known: an empty box (blank cells)");
   for (const bad of ["/banner/12-0-1-1.png", "/banner/0-0-10000-1.png", "/banner/a-0-1-1.png", "/banner/0-0-1-1.PNG", "/banner/0-0-1.png", "/banner/0-0--1-1.png"]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
