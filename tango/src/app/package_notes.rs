@@ -66,7 +66,8 @@ impl App {
                 continue;
             };
             let remembered = self.config.package_notes.get(&name);
-            if self.package_note.is_none() {
+            // A closed one may still be fading out: it gives way.
+            if self.package_note.as_ref().is_none_or(|n| !n.shown.shown()) {
                 if let Some((changes, body)) =
                     note_for(remembered, &version, package.readme.as_deref(), package.changelog.as_deref())
                 {
