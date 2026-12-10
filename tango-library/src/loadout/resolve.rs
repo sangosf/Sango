@@ -32,6 +32,20 @@ pub struct PreparedMatch {
     pub remote: ResolvedLoadout,
 }
 
+/// The ROM assets [`Resolver::preview`] parsed last, with what they were
+/// built from. One entry: it is the open editor's own assets, so keeping
+/// it costs no memory beyond what the editor holds.
+struct PreviewAssets {
+    roms: rom::Scanner,
+    generation: u64,
+    packages: std::sync::Arc<Vec<std::sync::Arc<crate::mods::Package>>>,
+    game: rom::GameRef,
+    mods: Vec<crate::mods::ModKey>,
+    assets: tango_gamesupport_common_dataview::SharedAssets,
+}
+
+static PREVIEW_ASSETS: std::sync::Mutex<Option<PreviewAssets>> = std::sync::Mutex::new(None);
+
 /// The catalog resources a preparation operation is allowed to read.
 pub struct Resolver<'a> {
     pub storage: &'a dyn Storage,
@@ -75,6 +89,26 @@ impl Resolver<'_> {
         save: tango_gamesupport::BoxedSave,
         mods: &[crate::mods::ModKey],
     ) -> Result<tango_gamesupport::PreparedSave, rom::LoadError> {
+        // The ROM's assets don't depend on the save: the last pick's are
+        // reused while the game, the packages asked for, the scanned
+        // ROMs and the installed packages are all the ones they came from.
+        let generation = self.roms.generation();
+        let packages = crate::mods::all();
+        let mut cached = PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = cached.as_ref().filter(|c| {
+            c.game == game
+                && c.mods == mods
+                && c.generation == generation
+                && c.roms.same_as(self.roms)
+                && std::sync::Arc::ptr_eq(&c.packages, &packages)
+        }) {
+            return Ok(tango_gamesupport_common_dataview::model::prepare_with_assets(
+                game,
+                save_path,
+                save,
+                hit.assets.clone(),
+            ));
+        }
         // The editor reads the ROM the match would run, Sango Mod and
         // Patches included, so a changed card shows changed.
         let (rom, display) = match rom::load(self.roms, game, mods) {
@@ -85,13 +119,16 @@ impl Resolver<'_> {
             }
             Err(e) => return Err(e),
         };
-        Ok(tango_gamesupport_common_dataview::model::prepare(
+        let prepared = tango_gamesupport_common_dataview::model::prepare(game, &rom, save_path, save, display);
+        *cached = Some(PreviewAssets {
+            roms: self.roms.clone(),
+            generation,
+            packages,
             game,
-            &rom,
-            save_path,
-            save,
-            display,
-        ))
+            mods: mods.to_vec(),
+            assets: tango_gamesupport_common_dataview::shared_assets(prepared.assets.as_ref()),
+        });
+        Ok(prepared)
     }
 
     /// [`preview`](Self::preview) one absolute player seat of a

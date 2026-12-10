@@ -107,7 +107,7 @@ fn art_gap_px() -> u32 {
 }
 
 /// The four pictures and their gaps composed into one image at screen
-/// resolution, keyed by the open save's art (its address), the cards,
+/// resolution, keyed by the open save's art (its bake), the cards,
 /// the cell size and the gap.
 type GridKey = (usize, [u16; 4], u32, u32, u32);
 
@@ -165,7 +165,7 @@ pub(crate) fn art_grid_spaced<'a>(loaded: &'a OpenSave, cards: [u16; 4], gap: u3
     let handle = GRIDS.with(|grids| {
         grids
             .borrow_mut()
-            .entry((loaded.chip_art_icons.as_ptr() as usize, cards, cw, ch, gap))
+            .entry((loaded.art_id, cards, cw, ch, gap))
             .or_insert_with(|| {
                 let mut out = vec![0u8; (ow * oh * 4) as usize];
                 for (i, &card) in cards.iter().enumerate() {

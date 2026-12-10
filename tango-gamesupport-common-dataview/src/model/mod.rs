@@ -31,7 +31,7 @@ pub struct SaveModel {
     pub save: Box<dyn crate::save::Save + Send + Sync>,
     /// Which sections of this save can be edited in place. See [`Editability`].
     pub editability: Editability,
-    pub assets: Box<dyn crate::rom::Assets + Send + Sync>,
+    pub assets: crate::SharedAssets,
 }
 
 impl SaveModel {
@@ -58,22 +58,29 @@ pub fn prepare(
     save: tango_gamesupport::BoxedSave,
     display: tango_gamesupport::AssetDisplay,
 ) -> tango_gamesupport::PreparedSave {
-    let save = crate::unwrap_save(save);
-    let wram = save.as_raw_wram().into_owned();
+    let wram = crate::save_ref(save.as_ref()).as_raw_wram().into_owned();
     // A netplay-only game has no ROM assets behind its save — bake from
     // empty ones, and the editor shell renders its empty state.
-    let inner: Box<dyn crate::rom::Assets + Send + Sync> =
-        match game.load_rom_assets(rom, &wram, None, display) {
-            Some(assets) => crate::unwrap_assets(assets),
-            None => Box::new(crate::rom::EmptyAssets),
-        };
-    let assets = inner;
+    let assets: crate::SharedAssets = match game.load_rom_assets(rom, &wram, None, display) {
+        Some(assets) => crate::unwrap_assets(assets),
+        None => std::sync::Arc::new(crate::rom::EmptyAssets),
+    };
+    prepare_with_assets(game, save_path, save, assets)
+}
 
+/// [`prepare`] with ROM assets already parsed: the same game's and
+/// packages' assets from an earlier pick, which don't depend on the save.
+pub fn prepare_with_assets(
+    game: GameRef,
+    save_path: std::path::PathBuf,
+    save: tango_gamesupport::BoxedSave,
+    assets: crate::SharedAssets,
+) -> tango_gamesupport::PreparedSave {
     tango_gamesupport::PreparedSave {
         game,
         save_path,
-        save: crate::wrap_save(save),
-        assets: crate::wrap_assets(assets),
+        save,
+        assets: crate::wrap_shared_assets(assets),
     }
 }
 

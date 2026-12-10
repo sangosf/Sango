@@ -107,20 +107,38 @@ pub fn save_ref(save: &dyn tango_gamesupport::SaveData) -> &(dyn save::Save + Se
         .as_ref()
 }
 
+/// Parsed ROM assets, shared: a save editor and the cache that lets the
+/// next save pick of the same game and Mod reuse them hold one copy.
+pub type SharedAssets = std::sync::Arc<dyn rom::Assets + Send + Sync>;
+
 /// The concrete type behind every `tango_gamesupport::BoxedAssets`.
-pub struct AssetsHandle(pub Box<dyn rom::Assets + Send + Sync>);
+pub struct AssetsHandle(pub SharedAssets);
 
 impl tango_gamesupport::AssetsData for AssetsHandle {}
 
 pub fn wrap_assets(assets: Box<dyn rom::Assets + Send + Sync>) -> tango_gamesupport::BoxedAssets {
+    wrap_shared_assets(assets.into())
+}
+
+/// [`wrap_assets`] for assets that are already shared.
+pub fn wrap_shared_assets(assets: SharedAssets) -> tango_gamesupport::BoxedAssets {
     Box::new(AssetsHandle(assets))
 }
 
-pub fn unwrap_assets(assets: tango_gamesupport::BoxedAssets) -> Box<dyn rom::Assets + Send + Sync> {
+pub fn unwrap_assets(assets: tango_gamesupport::BoxedAssets) -> SharedAssets {
     (assets as Box<dyn std::any::Any>)
         .downcast::<AssetsHandle>()
         .expect("BoxedAssets must hold this crate's AssetsHandle")
         .0
+}
+
+/// Another hold on the assets inside the public envelope.
+pub fn shared_assets(assets: &dyn tango_gamesupport::AssetsData) -> SharedAssets {
+    (assets as &dyn std::any::Any)
+        .downcast_ref::<AssetsHandle>()
+        .expect("BoxedAssets must hold this crate's AssetsHandle")
+        .0
+        .clone()
 }
 
 /// Borrow the parsed assets inside the public envelope without consuming it.

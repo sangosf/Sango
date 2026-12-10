@@ -37,7 +37,30 @@ pub struct OpenSave {
     /// whichever one is loaded). Built once here so
     /// the per-frame view() just clones the handles.
     pub logos: Vec<(u32, u32, iced_image::Handle)>,
+    /// Which bake this art is, unique for the run: the same while saves
+    /// of one game and Mod share it, so caches built from the art can
+    /// key on it (an address can come back for different art).
+    pub art_id: usize,
 }
+
+/// Everything [`from_model`] bakes from the ROM assets alone.
+#[derive(Clone)]
+struct Baked {
+    chip_icons: Vec<Option<iced_image::Handle>>,
+    chip_art_icons: Vec<Option<ArtIcons>>,
+    chip_images: Vec<Option<(u32, u32, iced_image::Handle)>>,
+    element_icons: HashMap<usize, iced_image::Handle>,
+    chip_marks: Vec<Vec<iced_image::Handle>>,
+    max_chip_marks: usize,
+    logos: Vec<(u32, u32, iced_image::Handle)>,
+    art_id: usize,
+}
+
+/// The last bake, with the assets and game it came from. One entry: the
+/// next pick of a save of the same game and Mod (whose assets the ROM
+/// side shares) takes its handles instead of scaling every card again.
+static LAST_BAKE: std::sync::Mutex<Option<(crate::dataview::SharedAssets, crate::model::GameRef, Baked)>> =
+    std::sync::Mutex::new(None);
 
 /// Reopen the private model/art bundle carried by the public loaded-save
 /// envelope. Only the editor consumes it; save validation happens against the
@@ -92,6 +115,37 @@ pub fn chip_display_table(open: &OpenSave) -> Vec<tango_gamesupport::ChipDisplay
 /// Bake every image handle the save view draws from, once per
 /// game+save, so the per-frame `view()` only clones handles.
 pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crate::editor::GameSaveEditor) -> OpenSave {
+    let baked = {
+        let mut last = LAST_BAKE.lock().unwrap_or_else(|e| e.into_inner());
+        match last.as_ref() {
+            Some((assets, game, baked))
+                if std::ptr::addr_eq(std::sync::Arc::as_ptr(assets), std::sync::Arc::as_ptr(&model.assets))
+                    && *game == model.game =>
+            {
+                baked.clone()
+            }
+            _ => {
+                let baked = bake(&model);
+                *last = Some((model.assets.clone(), model.game, baked.clone()));
+                baked
+            }
+        }
+    };
+    OpenSave {
+        model,
+        save_editor,
+        chip_icons: baked.chip_icons,
+        chip_art_icons: baked.chip_art_icons,
+        chip_images: baked.chip_images,
+        element_icons: baked.element_icons,
+        chip_marks: baked.chip_marks,
+        max_chip_marks: baked.max_chip_marks,
+        logos: baked.logos,
+        art_id: baked.art_id,
+    }
+}
+
+fn bake(model: &crate::model::SaveModel) -> Baked {
     let assets = model.assets.as_ref();
 
     // Chip icons (14x14 cropped from 16x16; an icon of any other size,
@@ -169,9 +223,8 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
         })
         .collect();
 
-    OpenSave {
-        model,
-        save_editor,
+    static NEXT_ART_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+    Baked {
         chip_icons,
         chip_art_icons,
         chip_images,
@@ -179,6 +232,7 @@ pub fn from_model(model: crate::model::SaveModel, save_editor: &'static dyn crat
         chip_marks,
         max_chip_marks,
         logos,
+        art_id: NEXT_ART_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
     }
 }
 

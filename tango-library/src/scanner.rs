@@ -17,6 +17,9 @@ struct Inner<T> {
     /// The listing the current `items` were scanned from, if they came
     /// through [`Scanner::rescan_if_changed`].
     listing: Option<Listing>,
+    /// Counts the scans adopted: anything built from `items` keys on it
+    /// to know it is still current.
+    generation: u64,
 }
 
 pub struct Scanner<T> {
@@ -41,8 +44,20 @@ where
                 items: T::default(),
                 scanning: false,
                 listing: None,
+                generation: 0,
             })),
         }
+    }
+
+    /// Whether `other` is this same scanner (a clone of it).
+    pub fn same_as(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    /// How many scans have been adopted so far: a change means the items
+    /// may have changed.
+    pub fn generation(&self) -> u64 {
+        self.inner.read().unwrap().generation
     }
 
     pub fn read(&self) -> ScannerReadGuard<'_, T> {
@@ -67,6 +82,7 @@ where
         let mut inner = self.inner.write().unwrap();
         if let Some(items) = items {
             inner.items = items;
+            inner.generation += 1;
         }
         inner.scanning = false;
     }
@@ -94,6 +110,7 @@ where
         let mut inner = self.inner.write().unwrap();
         if let Some(items) = items {
             inner.items = items;
+            inner.generation += 1;
             // The listing predates the reads, so a file changing
             // mid-scan errs toward one extra rescan, never a miss.
             inner.listing = Some(listing.clone());
