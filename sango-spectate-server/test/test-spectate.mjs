@@ -499,20 +499,21 @@ async function webPages() {
     { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 };
   pub.send({ live: customLive });
   await sleep(300);
-  const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png`;
+  const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png?${new URLSearchParams({ p1: evil, p2: "Beta 2029" })}`;
+  const htmlB = B.replace(/&/g, "&amp;");
   const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
   check(
     bdoc.media_attachments.length === 1 &&
       bdoc.media_attachments[0].url === B &&
       bdoc.media_attachments[0].type === "image" &&
-      bdoc.media_attachments[0].meta.original.width === 400 &&
-      bdoc.media_attachments[0].meta.original.height === 108,
-    "the embed attaches one 400x108 banner (forms 1 and 11, max HP 1500 and 2000)",
+      bdoc.media_attachments[0].meta.original.width === 416 &&
+      bdoc.media_attachments[0].meta.original.height === 160,
+    "the embed attaches one 416x160 banner (forms 1 and 11, max HP 1500 and 2000, both names)",
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
-  check(bpage.body.includes(`<meta property="og:image" content="${B}">`) && bpage.body.includes('content="400"'), "og:image is the banner");
+  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}">`) && bpage.body.includes('content="416"'), "og:image is the banner");
   check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
-  check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${B}"`), "the web card does not display the embed banner");
+  check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${htmlB}"`), "the web card does not display the embed banner");
   const cardPath = `/spectate/${pubCode}/live`;
   const listPath = "/spectate/matches.json";
   const listPage = await pagesGet("/spectate/");
@@ -573,20 +574,25 @@ async function webPages() {
 
   const banner = await pagesGet("/banner/1-11-1500-2000.png");
   const decoded = banner.status === 200 ? decodePng(banner.raw) : null;
-  check(banner.headers["content-type"] === "image/png" && decoded?.w === 400 && decoded?.h === 108, "the banner is a 400x108 PNG");
+  check(banner.headers["content-type"] === "image/png" && decoded?.w === 416 && decoded?.h === 160, "the banner is a 416x160 PNG");
+  // The 2x art sits at (8, 2) on the pane colour: the portraits' tops on the 8 px margin.
+  const BG = "27,29,28,255";
+  const at = (d, x, y) => [...d.px.subarray(((y + 2) * 416 + x + 8) * 4, ((y + 2) * 416 + x + 8) * 4 + 4)].join(",");
   if (decoded) {
-    const at = (x, y) => [...decoded.px.subarray((y * 400 + x) * 4, (y * 400 + x) * 4 + 4)].join(",");
-    check(at(0, 6) === fakeColour(1) && at(79, 101) === fakeColour(1) && at(0, 5) === "0,0,0,0", "P1's portrait at (0, 3), 2x");
-    check(at(320, 6) === fakeColour(11) && at(399, 101) === fakeColour(11), "P2's portrait at (160, 3), 2x");
-    check(at(90, 6) === "200,0,0,255" && at(214, 6) === "200,0,0,255" && at(89, 6) === "0,0,0,0", "the HP boxes at (45, 3) and (107, 3), 2x");
+    check(at(decoded, 0, 6) === fakeColour(1) && at(decoded, 79, 101) === fakeColour(1) && at(decoded, 0, 5) === BG, "P1's portrait at (0, 3), 2x, on the pane colour");
+    check(at(decoded, 320, 6) === fakeColour(11) && at(decoded, 399, 101) === fakeColour(11), "P2's portrait at (160, 3), 2x");
+    check(at(decoded, 90, 6) === "200,0,0,255" && at(decoded, 214, 6) === "200,0,0,255" && at(decoded, 89, 6) === BG, "the HP boxes at (45, 3) and (107, 3), 2x");
     // 1500: the left cap, then the digits 1, 5, 0, 0, then the right cap.
-    check(at(106, 6) === "0,1,0,255" && at(122, 6) === "0,5,0,255" && at(138, 6) === "0,0,0,255" && at(170, 6) === "201,0,0,255", "the HP number in the box's cells");
-    check(at(152, 52) === "0,200,0,255" && at(152, 51) === "0,0,0,0", "VS at (76, 26), 2x");
+    check(at(decoded, 106, 6) === "0,1,0,255" && at(decoded, 122, 6) === "0,5,0,255" && at(decoded, 138, 6) === "0,0,0,255" && at(decoded, 170, 6) === "201,0,0,255", "the HP number in the box's cells");
+    check(at(decoded, 152, 52) === "0,200,0,255" && at(decoded, 152, 51) === BG, "VS at (76, 26), 2x");
+    const nameRow = (d) => { let ink = 0; for (let y = 108; y < 152; y++) for (let x = 0; x < 416; x++) if (d.px[(y * 416 + x) * 4] !== 27) ink++; return ink; };
+    check(nameRow(decoded) === 0, "no names asked: an empty name row");
+    const named = decodePng((await pagesGet("/banner/1-11-1500-2000.png?p1=Alpha&p2=Beta")).raw);
+    check(named && nameRow(named) > 100, "the names drawn under the portraits");
   }
   const small = decodePng((await pagesGet("/banner/0-0-640-x.png")).raw);
-  const px = (d, x, y) => [...d.px.subarray((y * 400 + x) * 4, (y * 400 + x) * 4 + 4)].join(",");
-  check(small && px(small, 106, 6) === "0,0,90,255" && px(small, 122, 6) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
-  check(small && [106, 122, 138, 154].every((x) => px(small, x + 124, 6) === "0,0,90,255"), "no HP known: an empty box (blank cells)");
+  check(small && at(small, 106, 6) === "0,0,90,255" && at(small, 122, 6) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
+  check(small && [106, 122, 138, 154].every((x) => at(small, x + 124, 6) === "0,0,90,255"), "no HP known: an empty box (blank cells)");
   for (const bad of ["/banner/12-0-1-1.png", "/banner/0-0-10000-1.png", "/banner/a-0-1-1.png", "/banner/0-0-1-1.PNG", "/banner/0-0-1.png", "/banner/0-0--1-1.png"]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }

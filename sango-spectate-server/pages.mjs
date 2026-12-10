@@ -15,7 +15,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { BANNER_H, BANNER_W, SCALE, makeBanners } from "./banner.mjs";
+import { PICTURE_H, PICTURE_W, makeBanners } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
@@ -43,7 +43,7 @@ export const NOISE_FORMS = [
 ];
 const PORTRAIT_FILES = new Set(NOISE_FORMS.map(([, f]) => `${f}.png`));
 /// The embed's banner (banner.mjs): 400x108.
-const BANNER_SIZE = { width: BANNER_W * SCALE, height: BANNER_H * SCALE };
+const BANNER_SIZE = { width: PICTURE_W, height: PICTURE_H };
 
 const GAME_NAME = "Mega Man Star Force 3";
 const GENERIC_SPECTATE = "Sango match, click to watch";
@@ -162,11 +162,13 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// The banner's address: everything it shows is in it (Discord fetches
   /// images later, maybe after the match ended), so it never looks a
   /// match up. Each HP box shows its player's max HP (the save's, the
-  /// same all match long); none known yet: an empty box.
-  const bannerUrl = (forms, hps) => {
+  /// same all match long); none known yet: an empty box. The names go in
+  /// the query (`p1`, `p2`), as the pages show them.
+  const bannerUrl = (forms, hps, names) => {
     if (!banners.available()) return null;
     const hp = (h) => (Number.isInteger(h) && h > 0 ? String(Math.min(h, 9999)) : "x");
-    return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png`;
+    const q = new URLSearchParams({ p1: names[0], p2: names[1] });
+    return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
 
@@ -193,6 +195,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const banner = includeEmbed && bannerUrl(
       d.players.map((p) => p.form ?? 0),
       [0, 1].map((i) => m.maxHps?.[i]),
+      d.players.map((p) => p.name),
     );
     const images = banner ? [banner] : [];
     return { ...base, title: d.title, heading: ONGOING_SPECTATE, players: d.players, packages: d.packages, mods: d.mods, lines, images, published: d.startedAt, match: m };
@@ -503,11 +506,14 @@ ${LUCIDE_NOTICE}
       if (!sendFile(res, head, SPECTATE_FONT, "font/ttf")) notFound(res, head);
       return;
     }
-    // /banner/F1-F2-HP1-HP2.png: forms 0-11, HP 1-9999 or x (an empty box).
+    // /banner/F1-F2-HP1-HP2.png?p1=NAME&p2=NAME: forms 0-11, HP 1-9999 or x
+    // (an empty box), the names under the portraits (none: no name).
     const b = /^\/banner\/(\d{1,2})-(\d{1,2})-(\d{1,4}|x)-(\d{1,4}|x)\.png$/.exec(path);
     if (b) {
       const hp = (s) => (s === "x" ? null : Number(s));
-      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])]);
+      // The names as a page shows them (printable, at most 32 characters).
+      const names = ["p1", "p2"].map((k) => (url.searchParams.has(k) ? cleanName(url.searchParams.get(k)) : ""));
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names);
       if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",

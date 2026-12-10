@@ -1,24 +1,100 @@
 // The link embed's banner (pages.mjs): both players' Noise portraits, each
 // one's HP box, and "VS" between them, as the Spectate tab's match boxes
-// draw them, at 2x (400x108). The pieces are the game's art, made from the
-// user's own ROM by tools/portraits.sh into `banner-parts.json` (never in
-// the repo); this only puts them together, with Node's own zlib for the
-// PNG. Nothing a player typed is ever drawn: only a Noise form (0-11) and
-// an HP number per side.
+// draw them, at 2x, on Sango's pane colour (#1b1d1c) with an 8 px margin,
+// and each player's name under their portrait in Noto Sans (416x160). The
+// pieces are the game's art, made from the user's own ROM by
+// tools/portraits.sh into `banner-parts.json` (never in the repo); this
+// only puts them together, with Node's own zlib for the PNG and resvg for
+// the names. Everything drawn comes from the picture's address: a Noise
+// form (0-11), an HP number and a name per side.
 //
-// Layout at 1x (200x54, transparent; the project owner's sketch, measured
+// Layout of the art at 1x (200x54; the project owner's sketch, measured
 // pixel by pixel):
 //
 //   P1 portrait (40x48) at (0, 3)        P2 portrait at (160, 3)
 //   P1 HP box (48x18) at (45, 3)         P2 HP box at (107, 3)
 //   "VS" banner (48x16) at (76, 26)
 
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
 export const BANNER_W = 200;
 export const BANNER_H = 54;
 export const SCALE = 2;
+
+// The picture as served (2x pixels): the art above on Sango's pane colour
+// with a margin around it, and each player's name centered under their
+// portrait in Sango's font at its 125% size, doubled (16.25 px x 2).
+const MARGIN = 8;
+/// Where the 2x art goes: its portraits' tops (y = 3 at 1x) on the margin.
+const ART_X = MARGIN;
+const ART_Y = MARGIN - 3 * SCALE;
+const NAME_SIZE = 32.5;
+/// The names' row: its top under the portraits (which end at y = 51 at 1x),
+/// its height, and the baseline inside it.
+const NAME_TOP = ART_Y + 51 * SCALE + 4;
+const NAME_ROW = 44;
+const NAME_BASELINE = 34;
+/// Two names keep this much space between them at the middle.
+const NAME_GAP = 8;
+export const PICTURE_W = BANNER_W * SCALE + 2 * MARGIN;
+export const PICTURE_H = NAME_TOP + NAME_ROW + MARGIN;
+const BACKGROUND = [0x1b, 0x1d, 0x1c, 255];
+const TEXT = "#eceeed";
+const TEXT_RGB = [0xec, 0xee, 0xed];
+
+/// The fonts (as the web pages serve them): deployed next to this file, or
+/// the app's own in the repo. Noto Sans, and the CJK ones for names that
+/// need them.
+const fontsDir = [new URL("./fonts/", import.meta.url), new URL("../tango/fonts/", import.meta.url)].find((u) =>
+  existsSync(new URL("NotoSans-Regular.ttf", u)));
+const fontPath = (f) => fileURLToPath(new URL(f, fontsDir));
+const LATIN_FONTS = ["NotoSans-Regular.ttf"];
+const CJK_FONTS = ["NotoSansJP-Regular.otf", "NotoSansSC-Regular.otf", "NotoSansTC-Regular.otf"];
+/// resvg draws the names; without it (or the fonts) a banner has none.
+let Resvg = null;
+try {
+  Resvg = createRequire(import.meta.url)("@resvg/resvg-js").Resvg;
+} catch (e) {
+  console.error(`banner names off: ${e.message}`);
+}
+
+const xmlEsc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+/// One name drawn on a transparent strip: its pixels and the columns its
+/// ink covers (null: nothing drawn).
+function drawName(name) {
+  if (Resvg == null || fontsDir == null) return null;
+  const files = [...LATIN_FONTS, ...(/[^\u0000-ɏ]/.test(name) ? CJK_FONTS : [])].map(fontPath).filter((f) => existsSync(f));
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PICTURE_W * 3}" height="${NAME_ROW}">` +
+    `<text x="${NAME_SIZE}" y="${NAME_BASELINE}" font-family="Noto Sans, Noto Sans JP, Noto Sans SC, Noto Sans TC" font-size="${NAME_SIZE}" fill="${TEXT}">${xmlEsc(name)}</text></svg>`;
+  const img = new Resvg(svg, { font: { fontFiles: files, loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).render();
+  const px = img.pixels;
+  let minX = Infinity;
+  let maxX = -1;
+  for (let y = 0; y < img.height; y++) {
+    for (let x = 0; x < img.width; x++) {
+      if (px[(y * img.width + x) * 4 + 3]) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+      }
+    }
+  }
+  return maxX < 0 ? null : { px, w: img.width, h: img.height, minX, width: maxX - minX + 1 };
+}
+
+/// A name that fits `max` pixels: shortened with "…" when it is wider.
+function fitName(name, max) {
+  let chars = [...name];
+  let drawn = drawName(name);
+  while (drawn && drawn.width > max && chars.length > 1) {
+    chars = chars.slice(0, -1);
+    drawn = drawName(`${chars.join("").trimEnd()}…`);
+  }
+  return drawn;
+}
 const LAYOUT = {
   portraits: [
     [0, 3],
@@ -161,12 +237,12 @@ export function makeBanners(partsPath) {
     /// The banner PNG for Noise forms `forms` (0-11; P1, P2) and HP
     /// numbers `hps` (0-9999, or null for an empty box); null when there
     /// are no parts or an input is out of range.
-    png(forms, hps) {
+    png(forms, hps, names = ["", ""]) {
       const p = load();
       if (p == null) return null;
       if (!forms.every((f) => Number.isInteger(f) && f >= 0 && f < FORMS)) return null;
       if (!hps.every((h) => h == null || (Number.isInteger(h) && h >= 0 && h <= MAX_HP))) return null;
-      const key = `${forms.join("-")}-${hps.map((h) => h ?? "x").join("-")}`;
+      const key = JSON.stringify([forms, hps, names]);
       const hit = cache.get(key);
       if (hit) {
         cache.delete(key);
@@ -180,14 +256,36 @@ export function makeBanners(partsPath) {
         c.put(hpBox(p, hps[i]), ...LAYOUT.hp[i]);
       }
       c.put(p.vs, ...LAYOUT.vs);
-      // Whole pixels, twice the size.
-      const W = BANNER_W * SCALE;
-      const H = BANNER_H * SCALE;
+      // The pane colour, then the art in whole pixels, twice the size
+      // (it is all opaque or clear).
+      const W = PICTURE_W;
+      const H = PICTURE_H;
       const big = Buffer.alloc(W * H * 4);
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
+      for (let i = 0; i < W * H; i++) big.set(BACKGROUND, i * 4);
+      for (let y = 0; y < BANNER_H * SCALE; y++) {
+        for (let x = 0; x < BANNER_W * SCALE; x++) {
           const s = ((y >> 1) * BANNER_W + (x >> 1)) * 4;
-          c.px.copy(big, (y * W + x) * 4, s, s + 4);
+          if (c.px[s + 3]) c.px.copy(big, ((ART_Y + y) * W + ART_X + x) * 4, s, s + 4);
+        }
+      }
+      // Each name centered under its portrait; a wide one stays inside
+      // the margin and grows toward the middle, then gets "…".
+      const half = W / 2;
+      for (let i = 0; i < 2; i++) {
+        const t = names[i] ? fitName(names[i], half - MARGIN - NAME_GAP / 2) : null;
+        if (t == null) continue;
+        const center = ART_X + (LAYOUT.portraits[i][0] + 20) * SCALE;
+        let x0 = Math.round(center - t.width / 2);
+        x0 = i === 0 ? Math.max(MARGIN, Math.min(x0, half - NAME_GAP / 2 - t.width))
+          : Math.min(W - MARGIN - t.width, Math.max(x0, half + NAME_GAP / 2));
+        for (let y = 0; y < t.h; y++) {
+          for (let x = 0; x < t.width; x++) {
+            const s = (y * t.w + t.minX + x) * 4;
+            const a = t.px[s + 3] / 255;
+            if (a === 0) continue;
+            const d = ((NAME_TOP + y) * W + x0 + x) * 4;
+            for (let k = 0; k < 3; k++) big[d + k] = Math.round(TEXT_RGB[k] * a + big[d + k] * (1 - a));
+          }
         }
       }
       const png = encodePng(W, H, big);

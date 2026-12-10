@@ -5,12 +5,15 @@
   "type": "module",
   "license": "GPL-3.0-or-later",
   "description": "Sango's live spectating relay as a standalone Node.js server",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.mjs",
     "test": "node test/test-spectate.mjs"
   },
   "dependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "protobufjs": "^7.4.0",
     "ws": "^8.18.0"
   }
