@@ -278,11 +278,7 @@ impl App {
 
         let body: Element<'_, Message> = match self.tab {
             Tab::Play => {
-                // Under the README popup the tab holds still: see
-                // `anim::hold_still`.
-                let note = self.package_note_layer(lang);
-                let build = || {
-                    self
+                let main = self
                     .play
                     .view(
                         lang,
@@ -302,11 +298,9 @@ impl App {
                             exit_snapshot: self.lobby_exit_snapshot.as_ref(),
                         },
                     )
-                    .map(Message::Play)
-                };
-                let main = if note.is_some() { anim::hold_still(build) } else { build() };
+                    .map(Message::Play);
                 let main: Element<'_, Message> = container(main).width(Fill).height(Fill).into();
-                match note {
+                match self.package_note_layer(lang) {
                     Some(note) => iced::widget::stack![main, note].into(),
                     None => main,
                 }

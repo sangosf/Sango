@@ -570,11 +570,17 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
 /// backdrop click — pass `None` while the modal is animating out
 /// so a click mid-fade can't re-fire the close (and for modals
 /// that must not be click-dismissed at all). The layer is opaque to
-/// the mouse, so nothing under it hovers (tooltips, hover styles). It
-/// always draws in the overlay layer, ranked above other floats (iced
-/// ranks a float's overlay by its scale, and sorts equal ranks in no
-/// fixed order): content sliding in beneath it floats while it moves
-/// and must stay under it. The 1e-5 scale is invisible.
+/// the mouse, so nothing under it hovers (tooltips, hover styles).
+///
+/// Content sliding in beneath it floats in iced's overlay layers while
+/// it moves, and iced draws those depth by depth: a slide nested in
+/// another slide (the save editor's panes inside the save body's
+/// slide-up) floats a level deeper, and every deeper level draws over
+/// every shallower one. So the modal floats [`MODAL_DEPTH`] levels
+/// deep, below any nesting the app has, and at each level it ranks
+/// above plain floats (iced ranks a float's overlay by its scale and
+/// sorts equal ranks in no fixed order). Each level's 1e-5 scale is
+/// invisible.
 pub fn modal_layer<'a, M: Clone + 'a>(
     panel: Element<'a, M>,
     backdrop_alpha: f32,
@@ -595,9 +601,16 @@ pub fn modal_layer<'a, M: Clone + 'a>(
     if let Some(m) = dismiss {
         backdrop = backdrop.on_press(move |_| m.clone());
     }
-    let layer = iced::widget::opaque(iced::widget::stack![Element::from(backdrop), Element::from(placement)]);
-    iced::widget::float(layer).scale(1.00001).into()
+    let mut layer = iced::widget::opaque(iced::widget::stack![Element::from(backdrop), Element::from(placement)]);
+    for _ in 0..MODAL_DEPTH {
+        layer = iced::widget::float(layer).scale(1.00001).into();
+    }
+    layer
 }
+
+/// How many overlay levels deep [`modal_layer`] draws: past the
+/// deepest nesting of slides under a modal (the Play tab nests a few).
+const MODAL_DEPTH: usize = 8;
 
 /// Matchup pane with the replay detail's standard red and blue tints.
 pub fn matchup_pane<'a, M: 'a>(left: Element<'a, M>, right: Element<'a, M>) -> Element<'a, M> {
