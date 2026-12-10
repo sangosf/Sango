@@ -445,10 +445,15 @@ async function webPages() {
   try {
     comp = JSON.parse(component);
   } catch {}
-  check(comp?.component?.type === 17 && comp.component.components[0].content.startsWith("## Ongoing match\n") &&
+  check(comp?.component?.type === 17 && comp.component.components[0].type === 9 &&
+    comp.component.components[0].components[0].content.startsWith("# 🥊 Ongoing match 🥊\n") &&
+    comp.component.components[0].accessory?.media?.url === "https://sango.f-00.xyz/icon.png" &&
     Buffer.byteLength(component) <= 3000, "the page carries a Discord component embed under 3000 bytes");
-  check(comp?.component?.components?.at(-1)?.components?.[0]?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "its Watch button opens the page");
-  check(component.includes("Test Mod 1.2.0") && !component.includes("Dimmed"), "the component embed names the Mod, never Patches");
+  check(comp?.component?.components?.at(-1)?.components?.[0]?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "its Open Sango button opens the page");
+  check(!component.includes("Dimmed"), "the component embed never names Patches");
+  const deco = (await pagesGet(`/spectate/${pubCode}?embed=deco`)).body;
+  const decoRow = JSON.parse(/<script id="discord:component-embed" type="application\/json">([^<]*)<\/script>/.exec(deco)?.[1] ?? "{}")?.component?.components?.at(-1)?.components ?? [];
+  check(decoRow.length === 3 && decoRow[0].style === 2 && decoRow[1].style === 5 && !page.body.includes("sango-deco"), "?embed=deco adds the sample's grey buttons, only there");
   check(/max-age=\d+/.test(page.headers["cache-control"] ?? ""), "a short Cache-Control");
   const markup = page.body.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/g, "");
   check(!/\b(LIVE|viewers?|HP)\b/.test(markup), "cacheable page markup does not include live readings");
@@ -507,7 +512,7 @@ async function webPages() {
   check(
     bdoc.media_attachments.length === 1 &&
       B.startsWith("https://sango.f-00.xyz/banner/1-11-1500-2000.png?") &&
-      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "5" &&
+      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "5" && bq.get("m") === "Test Mod 1.2.0" &&
       bdoc.media_attachments[0].type === "image" &&
       bdoc.media_attachments[0].meta.original.width === 350 &&
       bdoc.media_attachments[0].meta.original.height === 146,
@@ -515,7 +520,8 @@ async function webPages() {
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
   check(bpage.body.includes(`<meta property="og:image" content="${htmlB}">`) && bpage.body.includes('content="350"'), "og:image is the banner");
-  check(!bpage.body.includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
+  // (The embed's status id is the code in digits: it can hold 1111.)
+  check(!bpage.body.replace(/statuses\/\d+/g, "").includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
   check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${htmlB}"`), "the web card does not display the embed banner");
   const cardPath = `/spectate/${pubCode}/live`;
   const listPath = "/spectate/matches.json";
@@ -682,7 +688,7 @@ async function webPages() {
   check(play.body.includes('<meta property="og:title" content="Fight me in Sango">'), "the play link uses generic invite metadata");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
   check(playDoc.account.display_name === "Fight me in Sango" && playDoc.content.includes("brave-blue-wolf"), "a play link's embed invites with the code");
-  check(play.body.includes("## Fight me in Sango") && play.body.includes('"label":"Fight in Sango"'), "a play link's component embed invites with a Fight button");
+  check(play.body.includes("# Fight me in Sango") && play.body.includes('"label":"Fight in Sango"'), "a play link's component embed invites with a Fight button");
   for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }

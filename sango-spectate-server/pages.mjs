@@ -333,23 +333,27 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// in discord-api-docs): one Container of message components, shown in
   /// place of the preview where Discord supports it. Null when it would
   /// pass Discord's size cap (the Mastodon status and Open Graph remain).
-  function componentEmbed(v) {
+  /// The Discord component embed, the owner's sample of 2026-12-10: a
+  /// header with a line under it and Sango's logo beside them, the banner,
+  /// and the link button. `deco` (the page's ?embed=deco, a test) adds the
+  /// sample's grey 3号 buttons either side, which aren't link buttons.
+  function componentEmbed(v, deco = false) {
     const text = (content) => ({ type: 10, content });
+    const header = (content) => (iconUrl
+      ? { type: 9, components: [text(content)], accessory: { type: 11, media: { url: iconUrl }, description: "Sango" } }
+      : text(content));
     const parts = [];
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
-      const who = v.players.map((pl) => `**${md(pl.name)}**${pl.noise ? ` · ${md(pl.noise)}` : ""}`).join("   vs   ");
-      parts.push(text(`## ${md(embedHeading(v))}\n${who}\n-# ${md(GAME_NAME)}${v.mods ? ` · ${md(v.mods)}` : ""}`));
+      parts.push(header(`# 🥊 ${md(embedHeading(v))} 🥊\nLive match being played right now on Sango.`));
       if (v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     } else if (v.kind === "play") {
-      parts.push(text(`## ${md(embedHeading(v))}\n\`${v.code}\`\n-# ${md(GAME_NAME)}`));
+      parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
     } else {
-      parts.push(text(`## ${md(embedHeading(v))}`));
+      parts.push(header(`# ${md(embedHeading(v))}`));
     }
-    const label = v.kind === "play" ? "Fight in Sango" : "Watch in Sango";
-    parts.push({ type: 1, components: [
-      { type: 2, style: 5, url: v.pageUrl, label },
-      { type: 2, style: 5, url: GET_SANGO_URL, label: "Get Sango" },
-    ] });
+    const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Fight in Sango" : "Open Sango", emoji: { name: v.kind === "play" ? "🥊" : "📺" } };
+    const side = (n) => ({ type: 2, style: 2, label: "3号", custom_id: `sango-deco-${n}`, disabled: true });
+    parts.push({ type: 1, components: deco ? [side(1), open, side(2)] : [open] });
     const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: parts } })
       .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
     return Buffer.byteLength(json) <= COMPONENT_EMBED_MAX_BYTES ? json : null;
@@ -373,7 +377,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     // The large picture under the text, as the Mastodon embed shows it.
     if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
-    const component = isList ? null : componentEmbed(v);
+    const component = isList ? null : componentEmbed(v, v.deco);
     const tab = isPlay
       ? `<a class="spectate-tab" href="${esc(v.pageUrl)}" aria-current="page">${GAMEPAD_ICON}Play</a>`
       : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`;
@@ -573,6 +577,8 @@ ${LUCIDE_NOTICE}
     const valid = m[1] === "spectate" ? MATCH_ID_RE.test(code) : LINK_CODE_RE.test(code);
     if (!valid) return notFound(res, head);
     const v = m[1] === "spectate" ? spectateView(code, { human: !m[3] }) : playView(code);
+    // A test of Discord's embed: the sample's non-link buttons.
+    if (url.searchParams.get("embed") === "deco") v.deco = true;
     // Short: an embed may be fetched again a little later, and a match
     // can be taken out of the list while it runs.
     const cache = "public, max-age=60";
