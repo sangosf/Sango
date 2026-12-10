@@ -15,6 +15,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { inflateRawSync } from "node:zlib";
 import { PICTURE_H, PICTURE_STYLE, PICTURE_W, makeBanners, paddedLogo } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
@@ -186,6 +187,30 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   const LOGO_H = 32;
   const embedLogo = paddedLogo(iconPath, LOGO_FILL, LOGO_W, LOGO_H);
   const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}&s=${LOGO_W}x${LOGO_H}` : iconUrl;
+  /// Other logo pictures for the embed test page: `w`, `h` (8-512) and
+  /// `f` (0.05-1, the logo's share of the shorter side), made on demand.
+  const logoCache = new Map();
+  function logoPicture(params) {
+    const num = (k, lo, hi, d) => {
+      const n = Number(params.get(k));
+      return params.has(k) && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+    };
+    let w = LOGO_W;
+    let h = LOGO_H;
+    const s = /^(\d{1,3})x(\d{1,3})$/.exec(params.get("s") ?? "");
+    if (s) [w, h] = [Number(s[1]), Number(s[2])];
+    w = Math.round(num("w", 8, 512, Math.min(512, Math.max(8, w))));
+    h = Math.round(num("h", 8, 512, Math.min(512, Math.max(8, h))));
+    const f = Math.round(num("f", 0.05, 1, LOGO_FILL) * 100) / 100;
+    const key = `${w}x${h}@${f}`;
+    let png = logoCache.get(key);
+    if (png === undefined) {
+      png = paddedLogo(iconPath, f, w, h);
+      if (logoCache.size >= 64) logoCache.delete(logoCache.keys().next().value);
+      logoCache.set(key, png);
+    }
+    return png;
+  }
 
   /// What one link's page and embed say.
   function spectateView(code, { includeEmbed = true, human = false } = {}) {
@@ -495,6 +520,91 @@ ${LUCIDE_NOTICE}
     res.end(head ? undefined : body);
   }
 
+  /// The embed test: a page whose Discord embed is whatever JSON the
+  /// link carries (deflated, base64url), so the embed can be tried
+  /// without a match or a deploy. Every change is a new link, which
+  /// Discord has not cached yet.
+  function sampleEmbed() {
+    const names = ["F-00", "F-00"];
+    const v = {
+      kind: "spectate", code: "sample", pageUrl: `${baseUrl}/spectate/`, heading: "Ongoing match",
+      players: names.map((name) => ({ name })), match: {},
+      images: [bannerUrl([0, 1], [3400, 2950], names, "Sample Mod 1.0.0")].filter(Boolean),
+    };
+    return componentEmbed(v) ?? "{}";
+  }
+
+  function sendEmbedEditor(res, head) {
+    const nonce = randomBytes(16).toString("base64");
+    const sample = JSON.stringify(JSON.parse(sampleEmbed()), null, 2);
+    const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Sango embed test</title>
+<style nonce="${nonce}">
+body{background:#1b1d1c;color:#e6e6e6;font:14px system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px}
+textarea,input{width:100%;box-sizing:border-box;background:#111;color:#e6e6e6;border:1px solid #444;border-radius:6px;padding:8px;font:13px ui-monospace,monospace}
+textarea{height:420px}button{background:#333;color:#fff;border:1px solid #555;border-radius:6px;padding:6px 14px;margin:8px 8px 8px 0;cursor:pointer}
+code{background:#111;padding:1px 4px;border-radius:4px}#err{color:#f77}
+</style></head><body>
+<h1>Discord embed test</h1>
+<p>Edit the component JSON (the same shape as the sample), then make a link and paste it in Discord. Each change makes a new link, so Discord never shows an old preview.</p>
+<p>Logo pictures: <code>${esc(baseUrl)}/embed-logo.png?w=64&amp;h=32&amp;f=1</code> (w, h 8 to 512; f is the logo's share of the shorter side, 0.05 to 1). Banner: the sample's gallery URL; <code>p1</code>, <code>p2</code>, <code>m</code> set the names and the Mod line.</p>
+<textarea id="json" spellcheck="false">${esc(sample)}</textarea>
+<button id="make" type="button">Make link</button><button id="reset" type="button">Reset to the current embed</button>
+<p id="err" role="alert"></p>
+<input id="link" readonly placeholder="The test link appears here and is copied">
+<script nonce="${nonce}">
+const sample = ${JSON.stringify(sample).replace(/</g, "\\u003c")};
+const ta = document.getElementById("json");
+const saved = localStorage.getItem("sango-embed-test");
+if (saved) ta.value = saved;
+ta.addEventListener("input", () => localStorage.setItem("sango-embed-test", ta.value));
+document.getElementById("reset").onclick = () => { ta.value = sample; localStorage.removeItem("sango-embed-test"); };
+document.getElementById("make").onclick = async () => {
+  const err = document.getElementById("err");
+  err.textContent = "";
+  let json;
+  try { json = JSON.stringify(JSON.parse(ta.value)); } catch (e) { err.textContent = "Not valid JSON: " + e.message; return; }
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let b = ""; for (const x of bytes) b += String.fromCharCode(x);
+  const code = btoa(b).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  const link = location.origin + "/embed-test/" + code;
+  const out = document.getElementById("link");
+  out.value = link;
+  try { await navigator.clipboard.writeText(link); } catch {}
+  if (link.length > 1900) err.textContent = "The link is " + link.length + " characters; Discord messages hold 2000.";
+};
+</script></body></html>`;
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+      "Content-Security-Policy": `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'`,
+      "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : html);
+  }
+
+  function sendEmbedTest(res, head, data) {
+    let component;
+    try {
+      const raw = inflateRawSync(Buffer.from(data, "base64url"), { maxOutputLength: 16384 }).toString("utf8");
+      component = JSON.stringify(JSON.parse(raw)).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    } catch {
+      return notFound(res, head);
+    }
+    const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sango embed test</title>
+<meta property="og:title" content="Sango embed test"><meta property="og:site_name" content="Sango">
+<meta name="theme-color" content="${THEME}">
+<script id="discord:component-embed" type="application/json">${component}</script>
+</head><body><p>Sango embed test. <a href="/embed-test">Edit</a></p></body></html>`;
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=86400",
+      "Content-Security-Policy": "default-src 'none'", "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : html);
+  }
+
   function sendLiveJson(res, head, data) {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     res.end(head ? undefined : JSON.stringify(data));
@@ -519,15 +629,20 @@ ${LUCIDE_NOTICE}
       return;
     }
     if (path === "/embed-logo.png" && embedLogo) {
+      const png = logoPicture(url.searchParams);
+      if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",
-        "Content-Length": embedLogo.length,
+        "Content-Length": png.length,
         "Cache-Control": "public, max-age=86400",
         "X-Content-Type-Options": "nosniff",
       });
-      res.end(head ? undefined : embedLogo);
+      res.end(head ? undefined : png);
       return;
     }
+    if (path === "/embed-test" || path === "/embed-test/") return sendEmbedEditor(res, head);
+    const et = /^\/embed-test\/([A-Za-z0-9_-]{1,4000})$/.exec(path);
+    if (et) return sendEmbedTest(res, head, et[1]);
     if (path === "/icon.png") {
       if (!sendFile(res, head, iconPath, "image/png")) notFound(res, head);
       return;
