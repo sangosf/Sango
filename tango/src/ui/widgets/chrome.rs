@@ -570,7 +570,9 @@ pub fn panel(theme: &Theme) -> iced::widget::container::Style {
 /// backdrop click — pass `None` while the modal is animating out
 /// so a click mid-fade can't re-fire the close (and for modals
 /// that must not be click-dismissed at all). The layer is opaque to
-/// the mouse, so nothing under it hovers (tooltips, hover styles).
+/// the mouse, so nothing under it hovers (tooltips, hover styles). It
+/// always draws in the overlay layer (a hair's float), so content
+/// animating in beneath it, which floats while it moves, stays under it.
 pub fn modal_layer<'a, M: Clone + 'a>(
     panel: Element<'a, M>,
     backdrop_alpha: f32,
@@ -591,7 +593,10 @@ pub fn modal_layer<'a, M: Clone + 'a>(
     if let Some(m) = dismiss {
         backdrop = backdrop.on_press(move |_| m.clone());
     }
-    iced::widget::opaque(iced::widget::stack![Element::from(backdrop), Element::from(placement)])
+    let layer = iced::widget::opaque(iced::widget::stack![Element::from(backdrop), Element::from(placement)]);
+    iced::widget::float(layer)
+        .translate(|_, _| iced::Vector::new(0.0, 0.001))
+        .into()
 }
 
 /// Matchup pane with the replay detail's standard red and blue tints.

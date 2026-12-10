@@ -1,7 +1,7 @@
 //! The popup a Mod or Patch shows when it's picked on the Play tab: its
-//! README the first time, and what changed (its CHANGELOG.md) when a
-//! newer version than the one last seen is picked. "Don't show again"
-//! silences both for that package, by name.
+//! README, or what changed (its CHANGELOG.md) when a newer version than
+//! the one last seen is picked. "Don't show again" silences both for
+//! that package, by name.
 
 use super::{App, Message};
 use crate::config::PackageNotes;
@@ -34,8 +34,9 @@ pub enum NoteMessage {
 }
 
 /// What picking `version` of a package shows, given what's remembered of
-/// it: the README the first time, the CHANGELOG for a newer version than
-/// the one last seen, nothing once silenced. `true` with the CHANGELOG.
+/// it: the CHANGELOG for a newer version than the one last seen (when it
+/// has one), else the README; nothing once silenced. `true` with the
+/// CHANGELOG.
 pub fn note_for(
     notes: Option<&PackageNotes>,
     version: &semver::Version,
@@ -43,12 +44,14 @@ pub fn note_for(
     changelog: Option<&str>,
 ) -> Option<(bool, String)> {
     let filled = |s: Option<&str>| s.filter(|s| !s.trim().is_empty()).map(str::to_owned);
-    match notes {
-        Some(n) if n.silenced => None,
-        None | Some(PackageNotes { seen: None, .. }) => filled(readme).map(|r| (false, r)),
-        Some(PackageNotes { seen: Some(seen), .. }) if version > seen => filled(changelog).map(|c| (true, c)),
-        Some(_) => None,
+    if notes.is_some_and(|n| n.silenced) {
+        return None;
     }
+    let newer = notes.and_then(|n| n.seen.as_ref()).is_some_and(|seen| version > seen);
+    newer
+        .then(|| filled(changelog).map(|c| (true, c)))
+        .flatten()
+        .or_else(|| filled(readme).map(|r| (false, r)))
 }
 
 impl App {
@@ -200,16 +203,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_readme_first_then_changes_for_a_newer_version_until_silenced() {
+    fn the_readme_on_every_pick_changes_for_a_newer_version_until_silenced() {
         let v = |s: &str| semver::Version::parse(s).unwrap();
         let (readme, changes) = (Some("# Hi"), Some("- New"));
         assert_eq!(note_for(None, &v("1.0.0"), readme, changes), Some((false, "# Hi".into())));
         assert_eq!(note_for(None, &v("1.0.0"), None, changes), None, "no README, nothing");
         let seen = PackageNotes { seen: Some(v("1.0.0")), silenced: false };
-        assert_eq!(note_for(Some(&seen), &v("1.0.0"), readme, changes), None, "seen already");
+        assert_eq!(note_for(Some(&seen), &v("1.0.0"), readme, changes), Some((false, "# Hi".into())), "seen, still shown");
         assert_eq!(note_for(Some(&seen), &v("1.1.0"), readme, changes), Some((true, "- New".into())));
-        assert_eq!(note_for(Some(&seen), &v("0.9.0"), readme, changes), None, "an older one");
-        assert_eq!(note_for(Some(&seen), &v("1.1.0"), readme, Some("  ")), None, "an empty CHANGELOG");
+        assert_eq!(note_for(Some(&seen), &v("0.9.0"), readme, changes), Some((false, "# Hi".into())), "an older one");
+        assert_eq!(note_for(Some(&seen), &v("1.1.0"), readme, Some("  ")), Some((false, "# Hi".into())), "an empty CHANGELOG");
         let silenced = PackageNotes { silenced: true, ..seen };
         assert_eq!(note_for(Some(&silenced), &v("2.0.0"), readme, changes), None);
     }
