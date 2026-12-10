@@ -691,6 +691,7 @@ spectate-list-disconnect-timeout = Connection timed out
 spectate-list-disconnect-quit = Manual disconnection
 spectate-list-disconnect-unknown = Disconnect reason unavailable
 spectate-list-copy-link = Copy the spectate link
+lobby-copy-invite-link = Copy the invite link
 session-spectate-unlock-title = Unlock details
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = Current POV: { $name }

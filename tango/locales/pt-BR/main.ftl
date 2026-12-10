@@ -690,6 +690,7 @@ spectate-list-disconnect-timeout = Tempo de conexão expirado
 spectate-list-disconnect-quit = Desconexão manual
 spectate-list-disconnect-unknown = Motivo de desconexão não disponível
 spectate-list-copy-link = Copiar o link de assistência
+lobby-copy-invite-link = Copiar o link de convite
 session-spectate-unlock-title = Detalhes de desbloqueio
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = POV atual: { $name }

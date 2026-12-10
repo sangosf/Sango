@@ -259,7 +259,9 @@ impl<'a> Lobby<'a> {
                         } else {
                             t!(lang, "lobby-link-code", code = code.clone())
                         };
-                        (Icon::Link, shown, Some(code.clone()))
+                        // Copies the invite link (its web page opens Sango
+                        // searching on this code), not the bare code.
+                        (Icon::Link, shown, Some(crate::spectate_link::web_play_link(code)))
                     }
                     LinkIdent::Direct(_) if self.streamer_mode => return None,
                     LinkIdent::Direct(DirectRole::Host { port }) => {
@@ -288,7 +290,7 @@ impl<'a> Lobby<'a> {
                 LINK_CODE_FLASH_KEY,
                 Icon::ClipboardCopy,
                 TEXT_CAPTION,
-                t!(lang, "save-copy"),
+                t!(lang, "lobby-copy-invite-link"),
                 t!(lang, "copied"),
                 Some(Message::CopyText(code)),
                 [2.0, 5.0],

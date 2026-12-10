@@ -678,6 +678,7 @@ spectate-list-disconnect-timeout = Kết nối bị thời gian chờ
 spectate-list-disconnect-quit = Ngắt kết nối thủ công
 spectate-list-disconnect-unknown = Lý do ngắt kết nối không khả dụng
 spectate-list-copy-link = Sao chép liên kết xem
+lobby-copy-invite-link = Sao chép liên kết mời
 session-spectate-unlock-title = Mở khóa chi tiết
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = POV hiện tại: { $name }

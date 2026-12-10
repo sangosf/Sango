@@ -690,6 +690,7 @@ spectate-list-disconnect-timeout = Verbindungstimeout
 spectate-list-disconnect-quit = Manuelle Verbindung unterbrochen
 spectate-list-disconnect-unknown = Ungültiger Verbindungsausfall
 spectate-list-copy-link = Link kopieren
+lobby-copy-invite-link = Einladungslink kopieren
 session-spectate-unlock-title = Entsperrungsdetails
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = Aktueller POV: { $name }

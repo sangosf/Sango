@@ -697,6 +697,7 @@ spectate-list-disconnect-timeout = Таймаут соединения
 spectate-list-disconnect-quit = Ручное отключение
 spectate-list-disconnect-unknown = Причина отключения недоступна
 spectate-list-copy-link = Скопировать ссылку на просмотр
+lobby-copy-invite-link = Скопировать ссылку-приглашение
 session-spectate-unlock-title = Раскрыть детали
 playback-pov-versus = { $a } против { $b }
 playback-pov-current = Текущая точка зрения: { $name }

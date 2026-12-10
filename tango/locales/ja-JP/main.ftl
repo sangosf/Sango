@@ -686,6 +686,7 @@ spectate-list-disconnect-timeout = 接続タイムアウト
 spectate-list-disconnect-quit = 手動で切断
 spectate-list-disconnect-unknown = 切断理由不明
 spectate-list-copy-link = 観戦リンクをコピー
+lobby-copy-invite-link = 招待リンクをコピー
 session-spectate-unlock-title = 詳細を解除
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = 現在のPOV: { $name }

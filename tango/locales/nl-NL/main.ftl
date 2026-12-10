@@ -690,6 +690,7 @@ spectate-list-disconnect-timeout = Verbinding verloopt
 spectate-list-disconnect-quit = Handmatige afmelding
 spectate-list-disconnect-unknown = Oorzaak van afmelding niet beschikbaar
 spectate-list-copy-link = Link kopiëren
+lobby-copy-invite-link = Uitnodigingslink kopiëren
 session-spectate-unlock-title = Ontgrendel details
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = Huidige POV: { $name }

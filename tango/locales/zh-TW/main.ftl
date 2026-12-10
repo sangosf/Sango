@@ -685,6 +685,7 @@ spectate-list-disconnect-timeout = 連線逾時
 spectate-list-disconnect-quit = 手動斷線
 spectate-list-disconnect-unknown = 斷線原因不可用
 spectate-list-copy-link = 複製觀看連結
+lobby-copy-invite-link = 複製邀請連結
 session-spectate-unlock-title = 解鎖詳細資訊
 playback-pov-versus = { $a } vs { $b }
 playback-pov-current = 當前視角: { $name }
