@@ -202,16 +202,17 @@ pub fn scan_replays(storage: &dyn Storage, listing: &Listing) -> Vec<ScannedRepl
     out
 }
 
-/// Heavy stats computation for a single replay — full decode
-/// (metadata, both WRAM zstd frames, every input tick). Spawn
-/// this on a worker thread, never from the UI path.
+/// Stats computation for a single replay: reads the whole file and
+/// walks every input tick, stepping over the two saves rather than
+/// unpacking them ([`tango_replay::read_tick_count`]). Spawn this on a
+/// worker thread, never from the UI path.
 pub fn compute_stats(storage: &dyn Storage, path: &std::path::Path) -> Result<ReplayStats, tango_replay::DecodeError> {
-    let replay = tango_replay::Replay::decode(storage.open(path)?)?;
+    let (tick_count, is_complete) = tango_replay::read_tick_count(storage.open(path)?)?;
     Ok(ReplayStats {
-        tick_count: replay.inputs.len() as u32,
+        tick_count: tick_count as u32,
         // Not a header fact — see [`ReplayStats::round_count`].
         round_count: None,
-        is_complete: replay.is_complete,
+        is_complete,
     })
 }
 

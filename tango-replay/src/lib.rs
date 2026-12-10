@@ -173,6 +173,29 @@ fn read_zstd_frame(r: &mut impl std::io::BufRead) -> std::io::Result<Vec<u8>> {
     Ok(out)
 }
 
+/// What a replay list shows without playing a recording back: how many
+/// input ticks it holds and whether its stream ended on the sentinel,
+/// as [`Replay::decode`] reports them (`inputs.len()`, `is_complete`).
+/// The two saves are stepped over by their zstd frame sizes instead of
+/// unpacked: unpacking them is most of a full decode's time, and a
+/// listing never looks at them.
+pub fn read_tick_count(r: impl std::io::Read) -> Result<(usize, bool), DecodeError> {
+    let mut r = std::io::BufReader::new(r);
+    read_metadata(&mut r)?;
+    let mut rng_seed = [0u8; 16];
+    r.read_exact(&mut rng_seed)?;
+    let mut rest = Vec::new();
+    r.read_to_end(&mut rest)?;
+    let mut at = 0;
+    for _ in 0..2 {
+        at += zstd::zstd_safe::find_frame_compressed_size(&rest[at..]).map_err(|code| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, zstd::zstd_safe::get_error_name(code))
+        })?;
+    }
+    let stream = stream::Stream::read(&rest[at..])?;
+    Ok((stream.inputs.len(), stream.is_complete))
+}
+
 fn write_zstd_frame(w: impl Write, data: &[u8]) -> std::io::Result<()> {
     let mut encoder = zstd::stream::write::Encoder::new(w, 3)?;
     encoder.write_all(data)?;
@@ -404,6 +427,41 @@ mod tests {
         assert_eq!(replay.local_side().unwrap().nickname, "bob");
         assert_eq!(replay.remote_side().unwrap().nickname, "alice");
         assert_eq!(replay.local_side().unwrap().game_info.as_ref().unwrap().sim_version, 7);
+    }
+
+    /// The listing's read agrees with a full decode wherever a file
+    /// ends: whole, cut in the input stream (incomplete, the partial
+    /// record dropped), cut right after the saves (no ticks), or cut
+    /// inside a save or the header, which neither reads.
+    #[test]
+    fn tick_count_matches_a_full_decode() {
+        let bytes = write_replay(0);
+        let replay = Replay::decode(&bytes[..]).unwrap();
+        let header_len = encode_header(
+            VERSION,
+            0,
+            &replay.metadata,
+            replay.rng_seed,
+            [&replay.srams[0], &replay.srams[1]],
+        )
+        .unwrap()
+        .len();
+        assert_eq!(read_tick_count(&bytes[..]).unwrap(), (5, true));
+        for cut in 0..=bytes.len() {
+            let file = &bytes[..cut];
+            match (Replay::decode(file), read_tick_count(file)) {
+                (Ok(full), Ok(listed)) => {
+                    assert!(cut >= header_len, "cut at {cut} read a header that isn't all there");
+                    assert_eq!(listed, (full.inputs.len(), full.is_complete), "cut at {cut}");
+                }
+                (Err(_), Err(_)) => assert!(cut < header_len, "cut at {cut} failed after the header"),
+                (full, listed) => panic!("cut at {cut}: decode {:?}, listing {:?}", full.err(), listed),
+            }
+        }
+
+        let mut old = bytes.clone();
+        old[4] = 0x1D;
+        assert!(matches!(read_tick_count(&old[..]), Err(DecodeError::UnsupportedVersion(0x1D))));
     }
 
     /// What a live spectating stream sends: the header from
