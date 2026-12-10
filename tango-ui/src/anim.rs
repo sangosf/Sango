@@ -10,7 +10,7 @@
 use iced::animation::{Animation, Easing};
 use iced::time::Instant;
 use iced::Element;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::LazyLock;
 
 /// One duration for every show/hide transition in the app, so all
@@ -41,6 +41,21 @@ static ACTIVE_UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 pub fn kick(duration: std::time::Duration) {
     let until = (EPOCH.elapsed() + duration + std::time::Duration::from_millis(80)).as_millis() as u64;
     ACTIVE_UNTIL_MS.fetch_max(until, Ordering::Relaxed);
+}
+
+/// Set while [`hold_still`] builds a view: slides draw at rest.
+static STILL: AtomicBool = AtomicBool::new(false);
+
+/// Build `view` with every [`slide_in`] (and so every swap) drawn at
+/// rest. For content under a modal: a sliding element floats in iced's
+/// overlay layers, and one nested in another slide floats a level
+/// deeper, which draws above a modal at a shallower level whatever the
+/// modal's rank. Held still, the content never leaves the base layer.
+pub fn hold_still<R>(view: impl FnOnce() -> R) -> R {
+    let was = STILL.swap(true, Ordering::Relaxed);
+    let out = view();
+    STILL.store(was, Ordering::Relaxed);
+    out
 }
 
 /// Whether any [`kick`]ed animation may still be in flight.
@@ -180,6 +195,9 @@ impl Transition {
 /// moves, and at `progress == 1.0` the wrapper is a free
 /// pass-through.
 pub fn slide_in<'a, M: 'a>(content: impl Into<Element<'a, M>>, progress: f32, from: iced::Vector) -> Element<'a, M> {
+    if STILL.load(Ordering::Relaxed) {
+        return content.into();
+    }
     let offset = iced::Vector::new(from.x * (1.0 - progress), from.y * (1.0 - progress));
     iced::widget::float(content)
         .translate(move |_bounds, _viewport| offset)
