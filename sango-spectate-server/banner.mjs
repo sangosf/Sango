@@ -42,6 +42,9 @@ const NAME_ROW = 22;
 const NAME_BASELINE = 17;
 /// Two names keep this much space between them at the middle.
 const NAME_GAP = 4;
+/// Goes up with each change to how the picture looks: it is in the
+/// picture's address, which Cloudflare and Discord keep for a day.
+export const PICTURE_STYLE = 3;
 export const PICTURE_W = BANNER_W * ART_SCALE + 2 * MARGIN;
 export const PICTURE_H = NAME_TOP + NAME_ROW + MARGIN;
 const BACKGROUND = [0x1b, 0x1d, 0x1c, 255];

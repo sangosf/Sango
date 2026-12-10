@@ -15,7 +15,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { PICTURE_H, PICTURE_W, makeBanners } from "./banner.mjs";
+import { PICTURE_H, PICTURE_STYLE, PICTURE_W, makeBanners } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
@@ -163,11 +163,12 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// images later, maybe after the match ended), so it never looks a
   /// match up. Each HP box shows its player's max HP (the save's, the
   /// same all match long); none known yet: an empty box. The names go in
-  /// the query (`p1`, `p2`), as the pages show them.
+  /// the query (`p1`, `p2`), as the pages show them, with the picture's
+  /// style (`s`), so a new look gets a new address.
   const bannerUrl = (forms, hps, names) => {
     if (!banners.available()) return null;
     const hp = (h) => (Number.isInteger(h) && h > 0 ? String(Math.min(h, 9999)) : "x");
-    const q = new URLSearchParams({ p1: names[0], p2: names[1] });
+    const q = new URLSearchParams({ p1: names[0], p2: names[1], s: PICTURE_STYLE });
     return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;

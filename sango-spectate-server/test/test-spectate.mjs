@@ -499,7 +499,7 @@ async function webPages() {
     { hp: 640, maxHp: 2000, noiseBand: 0 }], turn: 2 };
   pub.send({ live: customLive });
   await sleep(300);
-  const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png?${new URLSearchParams({ p1: evil, p2: "Beta 2029" })}`;
+  const B = `https://sango.f-00.xyz/banner/1-11-1500-2000.png?${new URLSearchParams({ p1: evil, p2: "Beta 2029", s: 3 })}`;
   const htmlB = B.replace(/&/g, "&amp;");
   const bdoc = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
   check(
