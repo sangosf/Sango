@@ -350,7 +350,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       : text(content));
     const parts = [];
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
-      parts.push(header(`# 🥊 ${md(embedHeading(v))} 🥊\n\nLive match being played right now on Sango.`));
+      parts.push(header(`# 🥊 ${md(embedHeading(v))} 🥊\n\u200b\nLive match being played right now on Sango.`));
       if (v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     } else if (v.kind === "play") {
       parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
