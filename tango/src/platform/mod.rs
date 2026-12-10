@@ -24,6 +24,25 @@ pub mod video;
 #[cfg(target_os = "windows")]
 pub mod win_icon;
 
+/// Run this process at High priority (Windows): on a busy machine the
+/// match, its sound and the window get the CPU before ordinary programs,
+/// so a background task can't make a tick late. Sango sleeps between
+/// ticks, so this costs nothing when the machine is idle. The crash
+/// supervisor, which only waits, stays at Normal.
+pub fn raise_priority() {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, HIGH_PRIORITY_CLASS};
+        // SAFETY: the pseudo-handle for this process; nothing to close.
+        let ok = unsafe { SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS) };
+        if ok != 0 {
+            log::info!("process priority: high");
+        } else {
+            log::warn!("process priority: could not set high: {}", std::io::Error::last_os_error());
+        }
+    }
+}
+
 /// The primary monitor's resolution in physical pixels (what fullscreen
 /// covers), where the platform tells.
 pub fn primary_monitor_size() -> Option<(u32, u32)> {

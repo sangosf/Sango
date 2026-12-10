@@ -209,6 +209,8 @@ fn run_app() -> iced::Result {
     // lifetime of the process.
     std::mem::forget(platform::crash::client::install(platform::crash::client::connect()));
 
+    platform::raise_priority();
+
     // Re-parse the CLI in the child (the supervisor doesn't pass
     // it through). Bad args here would have failed in the
     // supervisor already, so unwrap is fine.
