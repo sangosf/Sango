@@ -987,14 +987,13 @@ fn middle_width(banner: (u32, u32)) -> f32 {
     game_pixels(TURN_PIXELS).0.max(game_pixels(banner).0).max(VS_SIZE * 1.4)
 }
 
-/// How wide a player's name is drawn in a list box, shaped as the text
-/// widget shapes it.
-fn name_width(name: &str) -> f32 {
+/// How wide `s` is drawn at `size`, shaped as the text widget shapes it.
+fn text_width(s: &str, size: f32) -> f32 {
     use iced::advanced::text::Paragraph as _;
     iced_graphics::text::Paragraph::with_text(iced::advanced::Text {
-        content: name,
+        content: s,
         bounds: iced::Size::INFINITE,
-        size: TEXT_BODY.into(),
+        size: size.into(),
         line_height: iced::advanced::text::LineHeight::default(),
         font: style::DEFAULT_FONT,
         align_x: iced::advanced::text::Alignment::Default,
@@ -1016,7 +1015,7 @@ fn fit_name(name: &str, room: f32) -> (String, f32) {
     if let Some(hit) = FITTED.with(|f| f.borrow().get(&key).cloned()) {
         return hit;
     }
-    let whole = name_width(name);
+    let whole = text_width(name, TEXT_BODY);
     let fitted = if whole <= room {
         (name.to_string(), whole)
     } else {
@@ -1026,14 +1025,14 @@ fn fit_name(name: &str, room: f32) -> (String, f32) {
         while lo < hi {
             let mid = (lo + hi + 1) / 2;
             let cut: String = chars[..mid].iter().collect::<String>().trim_end().to_string() + "…";
-            if name_width(&cut) <= room {
+            if text_width(&cut, TEXT_BODY) <= room {
                 lo = mid;
             } else {
                 hi = mid - 1;
             }
         }
         let cut = chars[..lo].iter().collect::<String>().trim_end().to_string() + "…";
-        let w = name_width(&cut);
+        let w = text_width(&cut, TEXT_BODY);
         (cut, w)
     };
     FITTED.with(|f| {
@@ -1191,6 +1190,7 @@ fn list_row<'a>(
     // name centred under it, HP and Noise on the outer side (centred on
     // the portrait); the whole centred between the box's edge and VS.
     let size = portrait_size();
+    let name_h = TEXT_BODY * 1.3;
     // Each player's room: the box's inner width (its padding is 12 a
     // side) less VS's column and the row's two 8 px gaps, halved.
     let side_w = (card_width(banner_pixels(top_banner(e))) - 24.0 - 16.0 - middle_width(banner_pixels(top_banner(e)))) / 2.0;
@@ -1211,26 +1211,53 @@ fn list_row<'a>(
             ),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
-        // The HP box (and what's under it) on the outer side; no room
-        // kept for it when an ended match never sent HP.
-        let gauges_w = if ended && e.m.live.get(i).is_none() { 0.0 } else { game_pixels(HP_PIXELS).0 + 4.0 };
         let gauges = container(gauges(i)).height(size.1).align_y(Alignment::Center);
         let block = if i == 0 { row![gauges, face] } else { row![face, gauges] };
         let block = container(block.spacing(4).align_y(Alignment::Start)).width(side_w).align_x(Alignment::Center);
-        // The name under the portrait, never widening the card (a long
-        // one pushed P2's HP box out of it), as the web card does it:
-        // centred under the portrait while it fits, else kept inside the
-        // player's room, its inner edge first, and cut with "…" at the
-        // card's edge.
-        let left = (side_w - (gauges_w + size.0)) / 2.0;
-        let face_centre = if i == 0 { left + gauges_w + size.0 / 2.0 } else { left + size.0 / 2.0 };
-        let (name, name_w) = fit_name(p.map(|p| p.name.as_str()).unwrap_or_default(), side_w);
-        let x = (face_centre - name_w / 2.0).clamp(0.0, (side_w - name_w).max(0.0));
-        let name = row![
-            Space::new().width(x),
-            text(name).size(TEXT_BODY).wrapping(iced::widget::text::Wrapping::None),
-        ];
-        column![block, container(name).width(side_w).clip(true)].spacing(4).into()
+        // Room for the name, drawn over the whole row (`names` below).
+        column![block, Space::new().height(name_h)].spacing(4).into()
+    };
+    // The score under VS in a match of more than one round (an ended
+    // match's is its banner, but a disconnect's banner says that: its
+    // score stays here).
+    let score = (info.rounds > 1 && e.m.rounds_won.len() == 2 && (!ended || e.m.disconnected > 0 || e.m.error))
+        .then(|| format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1]));
+    // The names under the portraits, as the web card: each centred on
+    // its portrait, reaching toward VS until a character's width before
+    // the card's middle (two between the names; before the score instead
+    // where one shows, level with them), as far out the other way, and
+    // cut with "…" past that. Never wider than the card (a long one used
+    // to push P2's HP box out of it).
+    let names = {
+        let inner = 2.0 * side_w + 16.0 + middle_width(banner_pixels(top_banner(e)));
+        let ch = text_width("0", TEXT_BODY);
+        let score_half = score.as_deref().map_or(0.0, |s| text_width(s, TEXT_CAPTION) / 2.0);
+        let centre = |i: usize| {
+            // The HP box (and what's under it) on the outer side; no room
+            // for it when an ended match never sent HP.
+            let gauges_w = if ended && e.m.live.get(i).is_none() { 0.0 } else { game_pixels(HP_PIXELS).0 + 4.0 };
+            let left = (side_w - (gauges_w + size.0)) / 2.0;
+            if i == 0 { left + gauges_w + size.0 / 2.0 } else { inner - side_w + left + size.0 / 2.0 }
+        };
+        let placed: Vec<(String, f32, f32)> = (0..2)
+            .map(|i| {
+                let c = centre(i);
+                let half = ((inner / 2.0 - c).abs() - ch - score_half).max(0.0);
+                let name = info.players.get(i).map(|p| p.name.as_str()).unwrap_or_default();
+                let (name, w) = fit_name(name, 2.0 * half);
+                (name, w, (c - w / 2.0).max(0.0))
+            })
+            .collect();
+        let [(n1, w1, x1), (n2, w2, x2)] = <[_; 2]>::try_from(placed).ok().unwrap();
+        let name = |n: String, w: f32| text(n).size(TEXT_BODY).width(w + 1.0).wrapping(iced::widget::text::Wrapping::None);
+        container(row![
+            Space::new().width(x1),
+            name(n1, w1),
+            Space::new().width((x2 - x1 - w1 - 1.0).max(0.0)),
+            name(n2, w2),
+        ])
+        .width(inner)
+        .clip(true)
     };
     // The turn banner level with the portraits' tops (its room kept
     // before the first turn, so nothing moves), and under it "VS" and
@@ -1254,10 +1281,8 @@ fn list_row<'a>(
     ]
     .width(middle_width(banner_pixels(banner_key)))
     .align_x(Alignment::Center);
-    // An ended match's score is its banner, but a disconnect's banner
-    // says that: its score stays here.
-    if info.rounds > 1 && e.m.rounds_won.len() == 2 && (!ended || e.m.disconnected > 0 || e.m.error) {
-        vs = vs.push(text(format!("{} - {}", e.m.rounds_won[0], e.m.rounds_won[1])).size(TEXT_CAPTION));
+    if let Some(score) = score {
+        vs = vs.push(text(score).size(TEXT_CAPTION));
     }
 
     // The game, its Mod under it, its Patches on hover.
@@ -1399,7 +1424,10 @@ fn list_row<'a>(
     }
 
     let mut card = column![
-        row![player(0), vs, player(1)].spacing(8).align_y(Alignment::Start),
+        iced::widget::stack![
+            row![player(0), vs, player(1)].spacing(8).align_y(Alignment::Start),
+            column![Space::new().height(size.1 + 4.0), names],
+        ],
         // The link to copy beside the game, over Watch, to keep the box
         // narrow and low.
         row![container(game).width(Fill), copy].spacing(8).align_y(Alignment::Center),
