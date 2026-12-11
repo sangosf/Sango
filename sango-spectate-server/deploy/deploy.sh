@@ -43,7 +43,7 @@ mkdir "$stage/fonts"
 cp "$here/../tango/fonts/NotoSans-Regular.ttf" "$stage/fonts/"
 # The banner's names: Noto Sans, and the CJK ones for names that need them.
 cp "$here/../tango/fonts/NotoSansJP-Regular.otf" "$here/../tango/fonts/NotoSansSC-Regular.otf" "$here/../tango/fonts/NotoSansTC-Regular.otf" "$stage/fonts/"
-tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js spectate-hud.js constellations.json live-card.mjs lucide.mjs banner.mjs \
+tar -cf - -C "$here" server.mjs pages.mjs spectate.css spectate.js spectate-hud.js constellations.json live-card.mjs lucide.mjs banner.mjs samples.mjs \
   package.json package-lock.json proto/spectate.proto \
   deploy/sango-spectate.service deploy/sango-spectate.env -C "$stage" icon.png fonts |
   ssh "$@" "$target" 'set -e

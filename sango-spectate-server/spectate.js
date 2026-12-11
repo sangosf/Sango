@@ -500,7 +500,8 @@ function retainCopyFeedback(previous, replacement) {
 
 const headingText = document.getElementById("match-heading-text");
 const unavailableNote = document.getElementById("match-unavailable");
-const liveUrl = matchList ? new URL("/spectate/matches.json", location.href) : matchCard && new URL(matchCard.dataset.live, location.href);
+// The list keeps its own query (?sample=... on the previews).
+const liveUrl = matchList ? new URL(`/spectate/matches.json${location.search}`, location.href) : matchCard && new URL(matchCard.dataset.live, location.href);
 if (matchCard) liveUrl.searchParams.set("animated", "1");
 let pollTimer;
 let clockTimer;

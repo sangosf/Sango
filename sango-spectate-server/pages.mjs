@@ -18,6 +18,7 @@ import { randomBytes } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import { PICTURE_H, PICTURE_STYLE, PICTURE_W, croppedLogo, makeBanners, paddedLogo } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
+import { SAMPLE_PLAY, SAMPLE_UNKNOWN, sampleMatches } from "./samples.mjs";
 import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
 /// Match codes (as server.mjs): 26 characters of lowercase base32.
@@ -167,6 +168,21 @@ const ACCENT = parseInt(THEME.slice(1), 16);
 /// and the banner's parts; `iconPath` Sango's own icon.
 export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
+  // The page previews' made-up matches (samples.mjs), found by their own
+  // codes before the real ones.
+  const sample = (code) => sampleMatches().find((s) => s.match.matchId === code)?.match;
+  const realLookup = lookup;
+  const realFinished = lookupFinished;
+  lookup = (code) => { const s = sample(code); return s ? (s.endedAtMs ? null : s) : realLookup(code); };
+  lookupFinished = (code) => { const s = sample(code); return s ? (s.endedAtMs ? s : null) : realFinished(code); };
+  /// The list's matches: the real ones, or with ?sample=1 the samples
+  /// (?sample=empty: none).
+  const listFor = (params) => {
+    const which = params.get("sample");
+    if (which === "1") return sampleMatches().map((s) => s.match);
+    if (which === "empty") return [];
+    return lookupList();
+  };
   const banners = makeBanners(join(portraitsDir, "banner-parts.json"),
     { hudPath: join(portraitsDir, "live-hud.json"), iconPath, gameName: GAME_NAME });
   const { render: liveCard, hudAtlas } = makeLiveCard({ portraitsDir, noiseForms: NOISE_FORMS, gameName: GAME_NAME, esc });
@@ -288,8 +304,8 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     return data;
   }
 
-  function publicCards(animated) {
-    return lookupList().map((match) => {
+  function publicCards(animated, list = lookupList()) {
+    return list.map((match) => {
       const { matchId: code, startedAtMs, endedAtMs } = match;
       const key = `${code}-${startedAtMs}`;
       const v = { ...describeMatch(match.info, startedAtMs), match };
@@ -639,6 +655,37 @@ document.getElementById("make").onclick = async () => {
     res.end(head ? undefined : html);
   }
 
+  /// Every page the site can show, with made-up matches (samples.mjs).
+  function sendPreviewIndex(res, head) {
+    const row = (href, what) => `<li><a href="${esc(href)}">${esc(what)}</a> <code>${esc(href)}</code></li>`;
+    const embedRow = (href, what) => `<li>${esc(what)}: <code>${esc(`${baseUrl}${href}`)}</code></li>`;
+    const spectate = sampleMatches().map((s) => row(`/spectate/${s.match.matchId}`, s.what));
+    const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>Sango page previews</title>
+<style>body{background:#1b1d1c;color:#e6e6e6;font:15px system-ui,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;line-height:1.6}a{color:${THEME}}code{color:#9a9a9a;font-size:12px;margin-left:6px}h2{margin-top:28px}</style>
+</head><body>
+<h1>Sango page previews</h1>
+<p>Every page the site can show, filled with made-up matches. The matches' times count from when a page is opened. Paste a link into Discord to see its embed.</p>
+<h2>Spectate links</h2><ul>${spectate.join("")}
+${row(`/spectate/${SAMPLE_UNKNOWN}`, "Unavailable: unknown, private or long-gone match")}</ul>
+<h2>Play links</h2><ul>${row(`/play/${SAMPLE_PLAY}`, "Link code page")}</ul>
+<h2>Public match list</h2><ul>${row("/spectate/?sample=1", "With every sample match")}
+${row("/spectate/?sample=empty", "No matches")}
+${row("/spectate/", "The real list, as it is now")}</ul>
+<h2>Other</h2><ul>${row("/no-such-page", "Not a Sango link (404)")}
+${row("/embed-test", "Embed test page")}</ul>
+<h2>Embeds (paste these into Discord)</h2><ul>${sampleMatches().map((s) => embedRow(`/spectate/${s.match.matchId}`, s.what)).join("")}
+${embedRow(`/spectate/${SAMPLE_UNKNOWN}`, "Unavailable")}
+${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
+</body></html>`;
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : html);
+  }
+
   function sendLiveJson(res, head, data) {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     res.end(head ? undefined : JSON.stringify(data));
@@ -712,9 +759,10 @@ document.getElementById("make").onclick = async () => {
       return;
     }
     if (path === "/spectate" || path === "/spectate/") {
-      return sendPage(res, head, { kind: "spectate-list", title: PUBLIC_LIST, pageUrl: `${baseUrl}/spectate/`, lines: [], images: [], cards: publicCards(false) }, "no-store");
+      return sendPage(res, head, { kind: "spectate-list", title: PUBLIC_LIST, pageUrl: `${baseUrl}/spectate/`, lines: [], images: [], cards: publicCards(false, listFor(url.searchParams)) }, "no-store");
     }
-    if (path === "/spectate/matches.json") return sendLiveJson(res, head, { cards: publicCards(true) });
+    if (path === "/spectate/matches.json") return sendLiveJson(res, head, { cards: publicCards(true, listFor(url.searchParams)) });
+    if (path === "/preview" || path === "/preview/") return sendPreviewIndex(res, head);
 
     const livePath = /^\/spectate\/([^/]+)\/live\/?$/.exec(path);
     if (livePath) {
