@@ -69,6 +69,8 @@ pub enum Message {
     DebugHoldGuessed(bool),
     /// Debug tab: the netgraph test (`telemetry::NETGRAPH_TEST`).
     DebugNetgraphTest(u8),
+    /// Debug tab: a spectator snapshot every 10 s (`pvp::SNAPSHOT_TEST`).
+    DebugSnapshotTest(bool),
     /// Debug tab: forget every package's README / changes popup state
     /// (seen versions and "Don't show again").
     DebugResetPackageNotes,

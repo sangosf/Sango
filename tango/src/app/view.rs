@@ -646,6 +646,10 @@ fn debug_view<'a>(
                 .on_toggle(Message::DebugHoldGuessed),
             text(t!(lang, "debug-hold-guessed-tip")).size(13),
             netgraph_test_ticks(lang),
+            checkbox(tango_session::pvp::SNAPSHOT_TEST.load(std::sync::atomic::Ordering::Relaxed))
+                .label(t!(lang, "debug-snapshot-test"))
+                .on_toggle(Message::DebugSnapshotTest),
+            text(t!(lang, "debug-snapshot-test-tip")).size(13),
         ]
         .spacing(8),
     )

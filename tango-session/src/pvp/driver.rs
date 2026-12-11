@@ -158,6 +158,7 @@ impl DriveContext {
             snapshot_wanted,
             rounds_won: [0; 2],
             live_sent_at: 0,
+            test_snapshot_at: 0,
             timing,
             netlog,
             last_remote_keys: 0,
@@ -377,6 +378,9 @@ pub struct PvpDriver {
     /// The settled tick HP and the gauge last went to the spectating
     /// list at.
     live_sent_at: u32,
+    /// The settled tick the Debug tab's snapshot test last took one at
+    /// ([`super::SNAPSHOT_TEST`]).
+    test_snapshot_at: u32,
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
     /// The netplay log ([`super::netlog`]), on whenever the host names
@@ -1018,19 +1022,31 @@ impl PvpDriver {
             }
             // A spectator wants a snapshot of now: the settled state,
             // which rollback keeps anyway, is exactly the confirmed one.
-            if self
+            let wanted = self
                 .snapshot_wanted
                 .as_ref()
-                .is_some_and(|w| w.swap(false, Ordering::Relaxed))
-            {
+                .is_some_and(|w| w.swap(false, Ordering::Relaxed));
+            let test = self.snapshot_wanted.is_some()
+                && super::SNAPSHOT_TEST.load(Ordering::Relaxed)
+                && self.confirmed_through >= self.test_snapshot_at + super::SNAPSHOT_TEST_EVERY;
+            if wanted || test {
                 let t = web_time::Instant::now();
                 match self.match_.export_settled() {
                     Some((frame, raw)) if frame <= self.confirmed_through => {
+                        let took = t.elapsed();
                         log::info!(
-                            "spectate: snapshot of frame {frame} for a viewer ({:.1} MB, copied in {:.1?})",
+                            "spectate: snapshot of frame {frame} for a viewer ({:.1} MB, copied in {took:.1?}){}",
                             raw.len() as f64 / 1e6,
-                            t.elapsed()
+                            if wanted { "" } else { " (Debug test)" }
                         );
+                        if let Some(n) = self.netlog.as_mut() {
+                            n.event(&format!(
+                                "spectate snapshot of frame {frame} copied in {:.2} ms{}",
+                                took.as_secs_f64() * 1e3,
+                                if wanted { "" } else { " (Debug test)" }
+                            ));
+                        }
+                        self.test_snapshot_at = self.confirmed_through;
                         s.snapshot(frame, raw);
                     }
                     Some((frame, _)) => {

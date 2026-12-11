@@ -164,6 +164,10 @@ impl App {
                 tango_library::game::set_sf3_sim11(on);
                 iced::Task::none()
             }
+            Message::DebugSnapshotTest(on) => {
+                tango_session::pvp::SNAPSHOT_TEST.store(on, std::sync::atomic::Ordering::Relaxed);
+                iced::Task::none()
+            }
             Message::DebugNetgraphTest(test) => {
                 crate::session::view::NETGRAPH_TEST.store(test, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()

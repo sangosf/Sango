@@ -86,6 +86,15 @@ const DS_TICKS_PER_SECOND: f64 = 59.8261;
 /// running match every tick, so it takes effect mid-match.
 pub static HOLD_GUESSED: AtomicBool = AtomicBool::new(false);
 
+/// Debug tab: take a spectator snapshot every [`SNAPSHOT_TEST_EVERY`]
+/// settled ticks in a match that streams to spectators, whether or not
+/// anyone asks, as if viewers kept joining: what that costs the match
+/// shows in the logs (the copy and the packing in Sango's log, each
+/// snapshot as an event in the netplay log). Off at every launch.
+pub static SNAPSHOT_TEST: AtomicBool = AtomicBool::new(false);
+/// About 10 s: the relay's fastest ask.
+pub const SNAPSHOT_TEST_EVERY: u32 = 600;
+
 /// A stored or user-entered frame delay, clamped into the supported range.
 pub fn clamp_frame_delay(frame_delay: u32) -> u32 {
     frame_delay.clamp(MIN_FRAME_DELAY, MAX_FRAME_DELAY)
