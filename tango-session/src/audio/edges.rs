@@ -12,12 +12,17 @@
 //! - [`GapMode::Fade`]: the last sound heard fades out over
 //!   [`FADE_SECS`] and the sound after the gap fades in over the same:
 //!   a short dip.
-//! - [`GapMode::Hold`]: the last note is held. The waveform's repeat
-//!   length is found in the last sound heard and that stretch loops
-//!   (packet loss concealment, as calls do), at full volume for
-//!   [`HOLD_SECS`], then fading out over [`HOLD_FADE_SECS`] if the gap
-//!   goes on (one short loop turns into a drone past that). The sound
-//!   after the gap crossfades in over it.
+//! - [`GapMode::Hold`]: the last sound loops, as a DS's does when its
+//!   game crashes: the last [`LOOP_SECS`] or so (whole cycles of the
+//!   waveform's repeat length, so the loop point lines up) plays over
+//!   and over at full volume for as long as the gap lasts, and the
+//!   sound after the gap crossfades in over it.
+//!
+//! The stream also cuts sound out mid-flow now and then (a backlog
+//! skipped after a stall's catch-up, the time stretcher switching):
+//! each is counted in [`glitches::SPLICES`](super::glitches::SPLICES)
+//! and gets the same crossfade, from the mode's fill into the sound
+//! after the cut, as a gap of no length.
 //!
 //! Only what plays changes: nothing here reaches the simulation.
 
@@ -53,21 +58,19 @@ pub fn gap_mode() -> GapMode {
 
 /// How long each edge of a gap takes to fade, in seconds.
 pub const FADE_SECS: f64 = 0.004;
-/// How long a held note plays at full volume.
-pub const HOLD_SECS: f64 = 0.03;
-/// How long a held note then takes to fade out.
-pub const HOLD_FADE_SECS: f64 = 0.03;
+/// The least the loop of [`GapMode::Hold`] lasts: long enough to be a
+/// stretch of music repeating (a crashed DS's stutter), not one cycle
+/// buzzing.
+pub const LOOP_SECS: f64 = 0.06;
 
-/// Sound kept to find the repeat length in, in seconds.
-const HISTORY_SECS: f64 = 0.085;
+/// Sound kept to find the repeat length in and loop, in seconds: two
+/// loops of the longest length.
+const HISTORY_SECS: f64 = 0.2;
 /// The stretch compared when looking for the repeat length.
 const MATCH_SECS: f64 = 0.01;
 /// Repeat lengths looked at: a 400 Hz cycle to a 50 Hz one.
 const MIN_PERIOD_SECS: f64 = 0.0025;
 const MAX_PERIOD_SECS: f64 = 0.02;
-/// The loop is at least this long (whole cycles), so it repeats less
-/// often and reads as a note, not a buzz.
-const MIN_LOOP_SECS: f64 = 0.01;
 
 pub struct Edges {
     rate: f64,
@@ -93,6 +96,8 @@ pub struct Edges {
     in_done: usize,
     /// The last frame played.
     last: [f32; NUM_CHANNELS],
+    /// [`glitches::SPLICES`](super::glitches::SPLICES) as last seen.
+    splices: u32,
 }
 
 impl Edges {
@@ -113,6 +118,7 @@ impl Edges {
             // A session's first sound fades in.
             in_done: 0,
             last: [0.0; NUM_CHANNELS],
+            splices: super::glitches::SPLICES.load(Ordering::Relaxed),
         }
     }
 
@@ -156,7 +162,7 @@ impl Edges {
             }
         }
         let period = best.1;
-        let looplen = period * secs(MIN_LOOP_SECS).div_ceil(period);
+        let looplen = period * secs(LOOP_SECS).div_ceil(period);
         // grain[j] = the sound `looplen - j` frames back, so it starts
         // one loop before the end and its last frame is the newest one;
         // the tail crossfades into the loop before that, which runs
@@ -179,6 +185,16 @@ impl Edges {
         self.grain_pos = 0;
     }
 
+    fn start_gap(&mut self) {
+        self.in_gap = true;
+        self.mode = gap_mode();
+        self.gap_frames = 0;
+        self.from = self.last;
+        if self.mode == GapMode::Hold {
+            self.build_grain();
+        }
+    }
+
     /// The next frame of whatever fills the gap, at its own volume.
     fn conceal(&mut self) -> [f32; NUM_CHANNELS] {
         let t = self.gap_frames;
@@ -193,22 +209,12 @@ impl Edges {
                 if self.grain.is_empty() {
                     return [0.0; NUM_CHANNELS];
                 }
-                let hold = (self.rate * HOLD_SECS) as usize;
-                let fade = ((self.rate * HOLD_FADE_SECS) as usize).max(1);
-                let g = if t < hold {
-                    1.0
-                } else {
-                    1.0 - ((t - hold) as f32 / fade as f32).min(1.0)
-                };
-                if g == 0.0 {
-                    return [0.0; NUM_CHANNELS];
-                }
                 let f = self.grain[self.grain_pos];
                 self.grain_pos = (self.grain_pos + 1) % self.grain.len();
                 // The first few ms blend from the last frame heard, so
                 // the loop's start can't be a step.
                 let lead = (t as f32 / self.len as f32).min(1.0);
-                std::array::from_fn(|c| (f[c] * lead + self.from[c] * (1.0 - lead)) * g)
+                std::array::from_fn(|c| f[c] * lead + self.from[c] * (1.0 - lead))
             }
         }
     }
@@ -218,7 +224,39 @@ impl Edges {
     /// mode is [`GapMode::Cut`] (the rest left for the host to zero),
     /// else all of it.
     pub fn apply(&mut self, buf: &mut [[i16; NUM_CHANNELS]], delivered: usize) -> usize {
+        if !super::record::recording() {
+            return self.apply_inner(buf, delivered);
+        }
+        let splices = self.splices;
+        let n = self.apply_inner(buf, delivered);
+        // What the device plays: the rest of a Cut fill is zeroed by
+        // the host.
+        buf[n..].fill([0; NUM_CHANNELS]);
+        super::record::fill(
+            self.rate as u32,
+            buf,
+            delivered,
+            self.in_gap,
+            splices != self.splices,
+            gap_mode() as u8,
+        );
+        n
+    }
+
+    fn apply_inner(&mut self, buf: &mut [[i16; NUM_CHANNELS]], delivered: usize) -> usize {
         let delivered = delivered.min(buf.len());
+        // The stream cut sound out before this fill: the fill's first
+        // frame follows on from something else. Crossfade into it from
+        // the mode's fill, as after a gap of no length.
+        let splices = super::glitches::SPLICES.load(Ordering::Relaxed);
+        if splices != self.splices {
+            self.splices = splices;
+            if !self.in_gap && delivered > 0 && gap_mode() != GapMode::Cut {
+                self.start_gap();
+                self.in_gap = false;
+                self.in_done = 0;
+            }
+        }
         // The common case: fully in, nothing missing.
         if delivered == buf.len() && !self.in_gap && self.in_done >= self.len {
             for f in buf.iter() {
@@ -239,13 +277,7 @@ impl Edges {
             let real = k < delivered;
             if !real && !self.in_gap {
                 // The sound just ran out.
-                self.in_gap = true;
-                self.mode = gap_mode();
-                self.gap_frames = 0;
-                self.from = self.last;
-                if self.mode == GapMode::Hold {
-                    self.build_grain();
-                }
+                self.start_gap();
             }
             let v: [f32; NUM_CHANNELS] = if real {
                 if self.in_gap {
@@ -344,20 +376,134 @@ mod tests {
 
     #[test]
     fn hold_keeps_the_note_through_a_short_gap() {
-        let out = run(GapMode::Hold, &[512, 512, 512, 200, 0, 512, 512]);
+        // 12 fills first: the loop is taken from the last ~130 ms heard.
+        let out = run(GapMode::Hold, &[512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 200, 0, 512, 512]);
         // No step anywhere, and the gap is not silent: the tone goes on.
         assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
-        let gap = &out[1536 + 200..2048 + 512];
+        let gap = &out[6144 + 200..6656 + 512];
         let peak = gap.iter().map(|f| (f[0] as i32).abs()).max().unwrap();
         assert!(peak > 9_000, "peak {peak}");
     }
 
     #[test]
-    fn hold_fades_out_in_a_long_gap() {
-        let out = run(GapMode::Hold, &[512, 512, 512, 0, 0, 0, 0, 0, 0, 512]);
-        // 60 ms (2880 frames) in, the held note is gone.
-        let late = &out[1536 + 3000..1536 + 3072];
-        assert!(late.iter().all(|f| *f == [0, 0]));
+    fn hold_loops_through_a_long_gap() {
+        let out = run(GapMode::Hold, &[512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 512, 0, 0, 0, 0, 0, 0, 512]);
+        // 60 ms (2880 frames) in, the loop still plays at full volume.
+        let late = &out[6144 + 2900..6144 + 3072];
+        let peak = late.iter().map(|f| (f[0] as i32).abs()).max().unwrap();
+        assert!(peak > 9_000, "peak {peak}");
         assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
+    }
+
+    #[test]
+    fn a_splice_is_crossfaded() {
+        let _g = LOCK.lock().unwrap();
+        let mut e = Edges::new(RATE);
+        let mut out = Vec::new();
+        for at in [0, 512, 1024] {
+            let mut buf = tone(at, 512);
+            e.apply(&mut buf, 512);
+            out.extend_from_slice(&buf);
+        }
+        // The stream skipped 300 frames: the next fill starts mid-cycle.
+        super::super::glitches::SPLICES.fetch_add(1, Ordering::Relaxed);
+        let mut buf = tone(1536 + 300, 512);
+        e.apply(&mut buf, 512);
+        out.extend_from_slice(&buf);
+        assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
+    }
+
+    /// The whole path a match's sound takes (ring, stream, edges) with
+    /// a PC that falls behind: rollbacks that rewrite sound the
+    /// listener partly heard, a 250 ms stall and its catch-up burst,
+    /// and rollbacks 50 ms slow. Whatever the stream does about it, no
+    /// two neighbouring frames may jump further than the tone itself
+    /// moves (a pop is exactly such a jump).
+    fn whole_path_widest_step(mode: GapMode) -> (i32, [u32; 6]) {
+        use super::super::{Source, Stream};
+        const SRC: f64 = 32768.0;
+        const FPS: f64 = 59.8261;
+        let _g = LOCK.lock().unwrap();
+        GAP_MODE.store(mode as u8, Ordering::Relaxed);
+        let (mut into, out) = super::super::ring();
+        into.set_sample_rate(SRC);
+        let mut stream = Stream::new(out, FPS as f32, move || FPS as f32, RATE);
+        let mut edges = Edges::new(RATE);
+        // The console: a 220 Hz tone, phase from the frame number, so a
+        // rollback that rewrites sound can play it a little shifted.
+        let mut produced = 0u64;
+        let mut shift = 0.0f64;
+        let mut tone_push = |into: &mut tango_match::AudioIn, n: usize, produced: &mut u64, shift: f64| {
+            let mut v = Vec::with_capacity(n * NUM_CHANNELS);
+            for k in 0..n {
+                let t = (*produced + k as u64) as f64 / SRC;
+                let x = (10_000.0 * (2.0 * std::f64::consts::PI * 220.0 * t + shift).sin()) as i16;
+                v.extend_from_slice(&[x; NUM_CHANNELS]);
+            }
+            into.push(&v);
+            *produced += n as u64;
+        };
+        let _ = super::super::glitches::take();
+        let per_tick = SRC / FPS;
+        let fill = 512usize;
+        let secs_per_fill = fill as f64 / RATE as f64;
+        let mut wall = 0.0f64;
+        let mut ticks_done = 0u64;
+        let mut out_all: Vec<[i16; NUM_CHANNELS]> = Vec::new();
+        let mut buf = vec![[0i16; NUM_CHANNELS]; fill];
+        let mut stall_until = 0.0f64;
+        for f in 0..1500 {
+            wall += secs_per_fill;
+            // A 250 ms stall at 4 s; from 8 s every 6th tick rolls back
+            // 4 deep and takes 50 ms more.
+            if f == 375 {
+                stall_until = wall + 0.25;
+            }
+            while wall >= stall_until && (ticks_done as f64) < wall * FPS {
+                let n = ((ticks_done + 1) as f64 * per_tick) as u64 - (ticks_done as f64 * per_tick) as u64;
+                if f > 750 && ticks_done % 6 == 0 {
+                    // Roll back: take back 4 ticks of sound and play
+                    // them again a little shifted (the corrected sound).
+                    let mark = produced.saturating_sub((4.0 * per_tick) as u64);
+                    let debt = into.revoke_to(mark);
+                    produced = mark;
+                    shift += 0.7;
+                    let again = (4.0 * per_tick) as u64;
+                    let mut regen = Vec::new();
+                    for k in 0..again {
+                        let t = (produced + k) as f64 / SRC;
+                        let x = (10_000.0 * (2.0 * std::f64::consts::PI * 220.0 * t + shift).sin()) as i16;
+                        regen.extend_from_slice(&[x; NUM_CHANNELS]);
+                    }
+                    let skip = (debt as usize).min(again as usize);
+                    into.push(&regen[skip * NUM_CHANNELS..]);
+                    produced += again;
+                    stall_until = wall + 0.05;
+                }
+                tone_push(&mut into, n as usize, &mut produced, shift);
+                ticks_done += 1;
+                if wall < stall_until {
+                    break;
+                }
+            }
+            let d = stream.fill(&mut buf);
+            let n = edges.apply(&mut buf, d);
+            buf[n..].fill([0, 0]);
+            out_all.extend_from_slice(&buf);
+        }
+        GAP_MODE.store(GapMode::Hold as u8, Ordering::Relaxed);
+        (widest_step(&out_all[48_000..]), super::super::glitches::take())
+    }
+
+    #[test]
+    fn a_slow_pc_never_pops_through_the_whole_path() {
+        for mode in [GapMode::Fade, GapMode::Hold] {
+            let (step, g) = whole_path_widest_step(mode);
+            eprintln!("{mode:?}: widest step {step}, glitches {g:?}");
+            assert!(g[0] + g[2] > 0, "the test made no gaps: {g:?}");
+            assert!(step <= TONE_STEP * 2, "{mode:?}: step {step}, glitches {g:?}");
+        }
+        let (step, g) = whole_path_widest_step(GapMode::Cut);
+        eprintln!("Cut: widest step {step}, glitches {g:?}");
     }
 }

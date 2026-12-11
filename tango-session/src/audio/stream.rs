@@ -271,6 +271,7 @@ impl super::Source for Stream {
             self.stretch.reset();
             self.stretching = stretch;
             super::glitches::count(&super::glitches::STRETCH_SWITCHES, 1);
+            super::glitches::count(&super::glitches::SPLICES, 1);
         }
         let base = if self.low_latency && super::LOW_LATENCY_SOLO.load(Ordering::Relaxed) {
             AUDIO_LOW_TARGET_QUEUED_SECS
@@ -311,6 +312,7 @@ impl super::Source for Stream {
             // rather than carrying seconds of extra latency.
             pull.discard_source((queued - target) as usize);
             super::glitches::count(&super::glitches::SKIPS, 1);
+            super::glitches::count(&super::glitches::SPLICES, 1);
             queued = target;
             self.stretch.reset();
         }

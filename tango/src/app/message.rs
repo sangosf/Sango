@@ -81,6 +81,9 @@ pub enum Message {
     /// Debug tab: what fills a gap in the sound
     /// ([`GapMode`](tango_session::audio::edges::GapMode)). Not saved.
     DebugGapMode(u8),
+    /// Debug tab: record what goes to the speakers; unticking writes
+    /// the file.
+    DebugRecordSound(bool),
     Play(tabs::play::Message),
     Spectate(tabs::spectate::Message),
     /// A sango:// link clicked while this Sango is open: watch that match.

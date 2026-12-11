@@ -15,6 +15,7 @@
 //! loaded drive loop cannot starve the sound by holding them.
 
 pub mod edges;
+pub mod record;
 mod resampler;
 pub mod stream;
 
@@ -54,6 +55,12 @@ pub mod glitches {
     /// The pitch-keeping stretcher switched on or off (each drops a few
     /// ms).
     pub static STRETCH_SWITCHES: AtomicU32 = AtomicU32::new(0);
+
+    /// Every time the stream cut out a stretch of sound mid-flow (a
+    /// backlog skipped, the stretcher switched): never zeroed, so
+    /// [`Edges`](super::Edges) can tell a new one happened and
+    /// crossfade over the cut.
+    pub static SPLICES: AtomicU32 = AtomicU32::new(0);
 
     pub(crate) fn count(c: &AtomicU32, n: u32) {
         c.fetch_add(n, Ordering::Relaxed);

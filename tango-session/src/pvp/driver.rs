@@ -506,15 +506,15 @@ fn describe_split_views(views: [u64; 2]) -> String {
 /// The sound's gaps over the match, from
 /// [`glitches`](crate::audio::glitches): what a PC too slow for its
 /// ticks sounds like, so a log tells whether that is what was heard.
-fn describe_sound_gaps([short, missing, silent, reprimes, skips, _]: [u32; 6]) -> String {
+fn describe_sound_gaps([short, missing, silent, reprimes, skips, switches]: [u32; 6]) -> String {
     let mode = format!("{:?}", crate::audio::edges::gap_mode()).to_lowercase();
-    if short == 0 && silent == 0 && skips == 0 {
+    if short == 0 && silent == 0 && skips == 0 && switches == 0 {
         return format!("sound: no gaps (gap mode {mode})");
     }
     // Missing frames are at the 48 kHz mix rate; silent fills are 512
     // of them each, roughly.
     format!(
-        "sound: {short} short fills ({:.0} ms missing), {reprimes} ran dry ({silent} silent fills), {skips} backlogs skipped (gap mode {mode})",
+        "sound: {short} short fills ({:.0} ms missing), {reprimes} ran dry ({silent} silent fills), {skips} backlogs skipped, {switches} stretcher switches (gap mode {mode})",
         missing as f64 / 48.0
     )
 }

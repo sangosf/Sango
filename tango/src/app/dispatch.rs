@@ -146,6 +146,15 @@ impl App {
                 tango_ui::widgets::set_ignore_editor_limits(on);
                 iced::Task::none()
             }
+            Message::DebugRecordSound(on) => {
+                if on {
+                    tango_session::audio::record::start();
+                } else {
+                    // Tens of MB: written off the UI thread.
+                    std::thread::spawn(tango_session::audio::record::stop);
+                }
+                iced::Task::none()
+            }
             Message::DebugGapMode(m) => {
                 tango_session::audio::edges::GAP_MODE.store(m, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()

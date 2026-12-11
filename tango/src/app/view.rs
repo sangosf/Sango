@@ -693,6 +693,10 @@ fn debug_view<'a>(
                 widgets::picker(options, selected, |c: Choice<u8>| Message::DebugGapMode(c.value))
             },
             text(t!(lang, "debug-sound-gaps-tip")).size(13),
+            checkbox(tango_session::audio::record::recording())
+                .label(t!(lang, "debug-record-sound"))
+                .on_toggle(Message::DebugRecordSound),
+            text(t!(lang, "debug-record-sound-tip")).size(13),
             netgraph_test_ticks(lang),
             checkbox(tango_session::pvp::SNAPSHOT_TEST.load(std::sync::atomic::Ordering::Relaxed))
                 .label(t!(lang, "debug-snapshot-test"))
