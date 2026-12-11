@@ -467,16 +467,51 @@ fn top_bar(
     use lucide_icons::Icon;
     use std::sync::LazyLock;
 
-    // Small Tango logo at the left edge of the nav strip.
-    // Uses `icon.png` (the standalone logo mark) — the emblem
-    // image is the long About-page banner, not what we want
-    // next to a button-sized tab strip. Parsed once via
-    // LazyLock so the image bytes aren't re-decoded every
-    // render.
-    static LOGO: LazyLock<Handle> = LazyLock::new(|| {
+    // Small Sango logo at the left edge of the nav strip: `icon.png`
+    // (the standalone logo mark; the emblem is the About page's long
+    // banner). The GPU samples a picture without mipmaps, so the 512 px
+    // icon drawn at 28 UI pixels came out jagged; it is shrunk here,
+    // once per screen size, to exactly the pixels it covers, with a
+    // smooth filter on premultiplied colours (no dark fringe).
+    const LOGO_SIZE: f32 = 28.0;
+    static ICON: LazyLock<Option<image::RgbaImage>> = LazyLock::new(|| {
         let raw: &'static [u8] = include_bytes!("../icon.png");
-        Handle::from_bytes(raw)
+        let mut img = image::load_from_memory(raw).ok()?.into_rgba8();
+        for p in img.pixels_mut() {
+            let a = p[3] as u32;
+            for c in 0..3 {
+                p[c] = ((p[c] as u32 * a + 127) / 255) as u8;
+            }
+        }
+        Some(img)
     });
+    static LOGO: std::sync::Mutex<Option<(u32, Handle)>> = std::sync::Mutex::new(None);
+    let logo = {
+        let px = (LOGO_SIZE * widgets::pixel_scale()).round().clamp(8.0, 512.0) as u32;
+        let mut cached = LOGO.lock().unwrap();
+        match &*cached {
+            Some((size, handle)) if *size == px => handle.clone(),
+            _ => {
+                let handle = match &*ICON {
+                    Some(icon) => {
+                        let mut small = image::imageops::resize(icon, px, px, image::imageops::FilterType::Lanczos3);
+                        for p in small.pixels_mut() {
+                            let a = p[3] as u32;
+                            if a > 0 {
+                                for c in 0..3 {
+                                    p[c] = ((p[c] as u32 * 255 + a / 2) / a).min(255) as u8;
+                                }
+                            }
+                        }
+                        Handle::from_rgba(px, px, small.into_raw())
+                    }
+                    None => Handle::from_bytes(include_bytes!("../icon.png").as_slice()),
+                };
+                *cached = Some((px, handle.clone()));
+                handle
+            }
+        }
+    };
 
     let tab =
         |icon, label, target: Tab| widgets::nav_tab_button(icon, label, Message::TabSelected(target), target == active);
@@ -484,9 +519,9 @@ fn top_bar(
         // Clicked 7 times in a row, it arms the Debug tab switch.
         iced::widget::mouse_area(
             iced::widget::container(
-                Image::new(LOGO.clone())
-                    .width(iced::Length::Fixed(28.0))
-                    .height(iced::Length::Fixed(28.0))
+                Image::new(logo)
+                    .width(iced::Length::Fixed(LOGO_SIZE))
+                    .height(iced::Length::Fixed(LOGO_SIZE))
                     .content_fit(iced::ContentFit::Contain),
             )
             .padding([2, 8]),
