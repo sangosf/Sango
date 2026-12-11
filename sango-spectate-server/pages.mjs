@@ -450,8 +450,9 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       // The owner's layout from the embed test page (2026-12-11).
       parts.push(header(`# 🌠 Ongoing match!\n${vs()}\nCurrently being played on Sango!`));
     } else if (v.kind === "spectate" && v.players) {
-      // Ended, kept as long as the list keeps it: the same, with the result.
-      parts.push(header(`# 🏁 Match ended!\n${vs()}\n${v.result.md}`));
+      // Ended, kept as long as the list keeps it: the owner's words
+      // (2026-12-11); the banner shows the result.
+      parts.push(header(`# 🌠 Match ended!\n${vs()}\nThis match played on Sango has concluded!`));
     } else if (v.kind === "play") {
       parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
     } else {
