@@ -177,15 +177,16 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
-  /// The embed's thumbnail: the logo at half its box (the owner found the
-  /// full one too big, 2026-12-10). `f` in the address: a new size, a new
-  /// address (Discord keeps pictures).
-  // (A 64x32 picture didn't make the embed shorter, 2026-12-10.)
+  /// The embed's thumbnail: the logo alone (no transparent border), at
+  /// twice the icon's size, centred in a square it fills 3/4 of: Discord
+  /// crops thumbnails square (owner's pick from the test page, 2026-12-11;
+  /// a 64x32 picture didn't make the embed shorter). The settings are in
+  /// the address: a new look, a new address (Discord keeps pictures).
   const LOGO_FILL = 0.5;
   const LOGO_W = 256;
   const LOGO_H = 256;
   const embedLogo = paddedLogo(iconPath, LOGO_FILL, LOGO_W, LOGO_H);
-  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?f=${LOGO_FILL}` : iconUrl;
+  const embedLogoUrl = embedLogo ? `${baseUrl}/embed-logo.png?crop=1&x=2&sq=1&f=0.75` : iconUrl;
   /// Other logo pictures for the embed test page: `w`, `h` (8-512) and
   /// `f` (0.05-1, the logo's share of the shorter side), made on demand.
   const logoCache = new Map();
