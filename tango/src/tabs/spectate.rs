@@ -987,6 +987,65 @@ fn middle_width(banner: (u32, u32)) -> f32 {
     game_pixels(TURN_PIXELS).0.max(game_pixels(banner).0).max(VS_SIZE * 1.4)
 }
 
+/// How wide a player's name is drawn in a list box, shaped as the text
+/// widget shapes it.
+fn name_width(name: &str) -> f32 {
+    use iced::advanced::text::Paragraph as _;
+    iced_graphics::text::Paragraph::with_text(iced::advanced::Text {
+        content: name,
+        bounds: iced::Size::INFINITE,
+        size: TEXT_BODY.into(),
+        line_height: iced::advanced::text::LineHeight::default(),
+        font: style::DEFAULT_FONT,
+        align_x: iced::advanced::text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: iced::advanced::text::Shaping::default(),
+        wrapping: iced::advanced::text::Wrapping::None,
+    })
+    .min_bounds()
+    .width
+}
+
+/// A player's name as it fits in `room` (cut with "…" when it doesn't)
+/// and its width; kept, since the list redraws often.
+fn fit_name(name: &str, room: f32) -> (String, f32) {
+    thread_local! {
+        static FITTED: std::cell::RefCell<std::collections::HashMap<(String, u32), (String, f32)>> = Default::default();
+    }
+    let key = (name.to_string(), room.to_bits());
+    if let Some(hit) = FITTED.with(|f| f.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let whole = name_width(name);
+    let fitted = if whole <= room {
+        (name.to_string(), whole)
+    } else {
+        // The most characters that fit with the "…".
+        let chars: Vec<char> = name.chars().collect();
+        let (mut lo, mut hi) = (0, chars.len());
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            let cut: String = chars[..mid].iter().collect::<String>().trim_end().to_string() + "…";
+            if name_width(&cut) <= room {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        let cut = chars[..lo].iter().collect::<String>().trim_end().to_string() + "…";
+        let w = name_width(&cut);
+        (cut, w)
+    };
+    FITTED.with(|f| {
+        let mut f = f.borrow_mut();
+        if f.len() > 256 {
+            f.clear();
+        }
+        f.insert(key, fitted.clone());
+    });
+    fitted
+}
+
 fn card_width(banner: (u32, u32)) -> f32 {
     let (hp, _) = game_pixels(HP_PIXELS);
     let (portrait, _) = portrait_size();
@@ -1132,6 +1191,9 @@ fn list_row<'a>(
     // name centred under it, HP and Noise on the outer side (centred on
     // the portrait); the whole centred between the box's edge and VS.
     let size = portrait_size();
+    // Each player's room: the box's inner width (its padding is 12 a
+    // side) less VS's column and the row's two 8 px gaps, halved.
+    let side_w = (card_width(banner_pixels(top_banner(e))) - 24.0 - 16.0 - middle_width(banner_pixels(top_banner(e)))) / 2.0;
     let player = |i: usize| -> Element<'a, Message> {
         let p = info.players.get(i);
         let form = p.and_then(|p| p.noise_form).unwrap_or(0) as usize;
@@ -1149,15 +1211,26 @@ fn list_row<'a>(
             ),
             None => iced::widget::Space::new().width(size.0).height(size.1).into(),
         };
-        let face = column![face, text(p.map(|p| p.name.clone()).unwrap_or_default()).size(TEXT_BODY)]
-            .spacing(4)
-            .align_x(Alignment::Center);
+        // The HP box (and what's under it) on the outer side; no room
+        // kept for it when an ended match never sent HP.
+        let gauges_w = if ended && e.m.live.get(i).is_none() { 0.0 } else { game_pixels(HP_PIXELS).0 + 4.0 };
         let gauges = container(gauges(i)).height(size.1).align_y(Alignment::Center);
         let block = if i == 0 { row![gauges, face] } else { row![face, gauges] };
-        container(block.spacing(4).align_y(Alignment::Start))
-            .width(Fill)
-            .align_x(Alignment::Center)
-            .into()
+        let block = container(block.spacing(4).align_y(Alignment::Start)).width(side_w).align_x(Alignment::Center);
+        // The name under the portrait, never widening the card (a long
+        // one pushed P2's HP box out of it), as the web card does it:
+        // centred under the portrait while it fits, else kept inside the
+        // player's room, its inner edge first, and cut with "…" at the
+        // card's edge.
+        let left = (side_w - (gauges_w + size.0)) / 2.0;
+        let face_centre = if i == 0 { left + gauges_w + size.0 / 2.0 } else { left + size.0 / 2.0 };
+        let (name, name_w) = fit_name(p.map(|p| p.name.as_str()).unwrap_or_default(), side_w);
+        let x = (face_centre - name_w / 2.0).clamp(0.0, (side_w - name_w).max(0.0));
+        let name = row![
+            Space::new().width(x),
+            text(name).size(TEXT_BODY).wrapping(iced::widget::text::Wrapping::None),
+        ];
+        column![block, container(name).width(side_w).clip(true)].spacing(4).into()
     };
     // The turn banner level with the portraits' tops (its room kept
     // before the first turn, so nothing moves), and under it "VS" and
