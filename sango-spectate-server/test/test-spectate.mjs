@@ -702,7 +702,8 @@ async function webPages() {
   for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
-  check((await pagesGet(`/play/${"a".repeat(100)}`)).status === 200, "a 100-character link code works");
+  check((await pagesGet(`/play/${"a".repeat(24)}`)).status === 200, "a 24-character link code works");
+  check((await pagesGet(`/play/${"a".repeat(25)}`)).status === 404, "a 25-character link code doesn't");
   check((await fetch(`${HTTP}://${BASE}/spectate/${pubCode}`)).status === 404, "the relay host doesn't answer pages");
 }
 

@@ -379,15 +379,17 @@ impl State {
                 // Link codes are lowercased as typed: matchmaking is
                 // case-sensitive, so this keeps a code read aloud or
                 // retyped from a screenshot from missing its lobby.
-                let filtered: String = if s.starts_with('/') {
-                    s
+                // Codes stop at MAX_LINK_CODE_LEN; a command keeps the
+                // room an address needs.
+                self.link_code = if s.starts_with('/') {
+                    s.chars().take(100).collect()
                 } else {
                     s.chars()
                         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
                         .map(|c| c.to_ascii_lowercase())
+                        .take(crate::spectate_link::MAX_LINK_CODE_LEN)
                         .collect()
                 };
-                self.link_code = filtered.chars().take(100).collect();
                 None
             }
             Message::CopyText(s) => {

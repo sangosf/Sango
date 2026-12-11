@@ -86,14 +86,17 @@ fn spectate_code(s: &str) -> Option<String> {
     well_formed.then_some(code)
 }
 
+/// The longest link code (the owner's limit, 2026-12-12).
+pub const MAX_LINK_CODE_LEN: usize = 24;
+
 /// A link code as the Play tab's field takes one: letters, digits and
 /// `-`, lowercased (matchmaking is case-sensitive, and the field
-/// lowercases what is typed), 1 to 100 of them. Never a `/` direct
-/// command: a link can't make Sango host or dial an address.
+/// lowercases what is typed), 1 to [`MAX_LINK_CODE_LEN`] of them. Never
+/// a `/` direct command: a link can't make Sango host or dial an address.
 pub fn play_code(s: &str) -> Option<String> {
     let code = s.trim_end_matches('/').to_ascii_lowercase();
     let well_formed =
-        (1..=100).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+        (1..=MAX_LINK_CODE_LEN).contains(&code.len()) && code.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
     well_formed.then_some(code)
 }
 
@@ -408,7 +411,8 @@ mod tests {
         ] {
             assert_eq!(parse_play(s), None, "{s}");
         }
-        assert_eq!(parse_play(&play_link(&"a".repeat(100))), Some("a".repeat(100)));
+        assert_eq!(parse_play(&play_link(&"a".repeat(24))), Some("a".repeat(24)));
+        assert_eq!(parse_play(&play_link(&"a".repeat(25))), None);
         assert_eq!(parse_play(&play_link(&"a".repeat(101))), None);
         assert_eq!(parse_link("sango://play/a:b"), None);
         assert_eq!(parse_link(&link(CODE)), Some(Link::Spectate(CODE.to_string())));

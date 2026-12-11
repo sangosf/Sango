@@ -24,8 +24,8 @@ import { CLOCK_FADING_ICON, GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY
 /// Match codes (as server.mjs): 26 characters of lowercase base32.
 const MATCH_ID_RE = /^[a-z2-7]{26}$/;
 /// Link codes as the Play tab takes them: letters, digits and '-',
-/// lowercased, at most 100 characters (no '/' direct commands).
-const LINK_CODE_RE = /^[a-z0-9-]{1,100}$/;
+/// lowercased, at most 24 characters (no '/' direct commands).
+const LINK_CODE_RE = /^[a-z0-9-]{1,24}$/;
 
 /// The Noise forms by `Player.noise_form` (the same in every version),
 /// with the portrait file each is served as.
