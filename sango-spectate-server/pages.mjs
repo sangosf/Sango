@@ -53,6 +53,7 @@ const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
 /// Under an expired or unknown match's line (owner's words, 2026-12-11).
 const EXPIRED_NOTE = "This match’s details are no longer available, they have either expired or a match on this link never existed.";
+const MISSING_NOTE = "There’s nothing at this address. The matches being played right now are on the Spectate page.";
 const PUBLIC_LIST = "Public live matches";
 const EMPTY_LIST = "No public matches right now. Hidden matches can still be watched with their link.";
 const GENERIC_PLAY = "Fight me in Sango";
@@ -475,8 +476,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const nonce = randomBytes(16).toString("base64");
     const isList = v.kind === "spectate-list";
     const isPlay = v.kind === "play";
+    // A page that isn't one (the 404): the site's look, pointing to the list.
+    const isMissing = v.kind === "missing";
     const ended = Boolean(v.match?.endedAtMs);
-    const unavailable = !isPlay && !isList && !v.match;
+    const unavailable = !isPlay && !isList && !isMissing && !v.match;
     const description = v.lines.join(" • ");
     const og = [
       ["og:title", isList ? v.title : embedHeading(v)],
@@ -489,7 +492,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     // The large picture under the text, as the Mastodon embed shows it.
     if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
-    const component = isList ? null : componentEmbed(v, v.deco);
+    const component = isList || isMissing ? null : componentEmbed(v, v.deco);
     const tab = isPlay
       ? `<a class="spectate-tab" href="${esc(v.pageUrl)}" aria-current="page">${GAMEPAD_ICON}Play</a>`
       : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`;
@@ -499,12 +502,15 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     // loads current readings from the uncached card route.
     const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
     const heading = isList ? `<div class="match-list-heading"><h1>${RADIO_TOWER_ICON}${PUBLIC_LIST}</h1><button id="refresh-matches" class="copy-code" type="button" data-tip="Refresh the list" aria-label="Refresh the list">${REFRESH_ICON}</button></div>`
-      : `<h1 class="match-heading${v.players ? " ongoing" : isPlay ? " play-heading" : " expired-heading"}">${isPlay ? LINK_ICON : unavailable ? CLOCK_FADING_ICON : GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
+      : `<h1 class="match-heading${v.players ? " ongoing" : isPlay ? " play-heading" : " expired-heading"}">${isPlay ? LINK_ICON : unavailable ? CLOCK_FADING_ICON : isMissing ? "" : GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
     const notice = isPlay
       ? `<p class="play-note">Clicking on the "Open Sango" button will start searching for an opponent on this code.</p>\n`
       : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>${esc(EXPIRED_NOTE)}</p>\n`;
     const matchCard = isPlay ? "" : `<div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>`;
-    const details = isList
+    const details = isMissing
+      ? `<p class="match-unavailable">${esc(MISSING_NOTE)}</p>
+<div class="matchup"><a class="open" id="open" href="/spectate/"><canvas id="open-plate" aria-hidden="true" hidden></canvas>${MONITOR_PLAY_ICON}<span class="open-label">Go to Spectate</span></a></div>`
+      : isList
       ? `<p id="match-list-note" class="match-list-note" role="status"${v.cards.length ? " hidden" : ""}>${EMPTY_LIST}</p><div id="public-match-grid">${v.cards.map(({ card }) => card).join("")}</div>`
       : `${notice}<div class="matchup"${ended ? ' data-state="ended"' : ""}>${matchCard}
 ${open}
@@ -518,7 +524,7 @@ ${open}
 <title>${esc(isPlay ? v.heading : v.title)}</title>
 ${meta}
 <meta name="theme-color" content="${THEME}">
-${isList ? "" : `<link href="${esc(`${baseUrl}/users/sango/statuses/${statusId(v.kind, v.code)}`)}" rel="alternate" type="application/activity+json">`}
+${isList || isMissing ? "" : `<link href="${esc(`${baseUrl}/users/sango/statuses/${statusId(v.kind, v.code)}`)}" rel="alternate" type="application/activity+json">`}
 ${component ? `<script id="discord:component-embed" type="application/json">${component}</script>` : ""}
 ${iconUrl ? `<link rel="icon" href="${esc(iconUrl)}" type="image/png">` : ""}
 <style nonce="${nonce}">
@@ -529,32 +535,34 @@ ${LINK_STYLE}
 ${header}
 <main${isList ? ' class="public-match-pane"' : ""}>
 ${heading}
-${details}${isPlay ? "" : '\n<canvas id="match-sprites" aria-hidden="true" hidden></canvas>'}
+${details}${isPlay || isMissing ? "" : '\n<canvas id="match-sprites" aria-hidden="true" hidden></canvas>'}
 ${SPECTATE_TEXT_FILTERS}
 ${isList ? "" : `<p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>`}
 </main>
 <div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>
 <script nonce="${nonce}">
 const constellations = ${CONSTELLATIONS};
-${isPlay ? "" : `${SPECTATE_HUD_SCRIPT}\n`}${LINK_SCRIPT}
+${isPlay || isMissing ? "" : `${SPECTATE_HUD_SCRIPT}\n`}${LINK_SCRIPT}
 </script>
 </body>
 ${LUCIDE_NOTICE}
 </html>
 `;
-    const csp = `default-src 'none'; img-src 'self'${isPlay ? "" : " data:; connect-src 'self'"}; font-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+    const csp = `default-src 'none'; img-src 'self'${isPlay || isMissing ? "" : " data:; connect-src 'self'"}; font-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
     return { html, csp };
   }
 
   function notFound(res, head) {
-    const body = `<!doctype html><meta charset="utf-8"><title>Not a Sango link</title><style>body{background:#0e1220;color:#e6e8ef;font:16px system-ui,sans-serif;text-align:center;padding:60px 16px}a{color:${THEME}}</style><h1>Not a Sango link</h1><p><a href="${GET_SANGO_URL}">Sango</a></p>`;
+    const { html, csp } = page({
+      kind: "missing", title: "Not a Sango link", heading: "Not a Sango link", pageUrl: `${baseUrl}/`, lines: [], images: [],
+    });
     res.writeHead(404, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "public, max-age=60",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+      "Content-Security-Policy": csp, "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
     });
-    res.end(head ? undefined : body);
+    res.end(head ? undefined : html);
   }
 
   function sendFile(res, head, path, type) {
