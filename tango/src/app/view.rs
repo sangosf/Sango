@@ -680,6 +680,19 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),
             text(t!(lang, "debug-hold-guessed-tip")).size(13),
+            text(t!(lang, "debug-sound-gaps")).size(14),
+            {
+                use widgets::Choice;
+                let mode = tango_session::audio::edges::GAP_MODE.load(std::sync::atomic::Ordering::Relaxed);
+                let options = vec![
+                    Choice::new(0u8, t!(lang, "debug-sound-gaps-cut")),
+                    Choice::new(1u8, t!(lang, "debug-sound-gaps-fade")),
+                    Choice::new(2u8, t!(lang, "debug-sound-gaps-hold")),
+                ];
+                let selected = options.iter().find(|c| c.value == mode).cloned();
+                widgets::picker(options, selected, |c: Choice<u8>| Message::DebugGapMode(c.value))
+            },
+            text(t!(lang, "debug-sound-gaps-tip")).size(13),
             netgraph_test_ticks(lang),
             checkbox(tango_session::pvp::SNAPSHOT_TEST.load(std::sync::atomic::Ordering::Relaxed))
                 .label(t!(lang, "debug-snapshot-test"))

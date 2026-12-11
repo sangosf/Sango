@@ -1212,6 +1212,7 @@ fn net_sim_of(name: &str) -> Option<(tango_net::netsim::Conditions, f64, f64)> {
             incoming: dir,
             spike_every_s: 4,
             spike_ms: 250,
+            slow_rollback_ms: 0,
         },
         6.0,
         11.0,

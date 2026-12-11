@@ -78,6 +78,9 @@ pub enum Message {
     /// [`RUN_AHEAD_MAX`](tango_session::singleplayer::RUN_AHEAD_MAX)
     /// frames. Not saved: off at every launch.
     DebugRunAhead(u8),
+    /// Debug tab: what fills a gap in the sound
+    /// ([`GapMode`](tango_session::audio::edges::GapMode)). Not saved.
+    DebugGapMode(u8),
     Play(tabs::play::Message),
     Spectate(tabs::spectate::Message),
     /// A sango:// link clicked while this Sango is open: watch that match.

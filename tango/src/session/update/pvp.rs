@@ -264,6 +264,8 @@ pub enum Message {
     NetSimDropFor(u32),
     /// Hold every match datagram, both ways, for this many ms.
     NetSimHoldFor(u32),
+    /// Make this PC's next tick this many ms late.
+    NetSimLateFrame(u32),
     /// Every simulated condition off, counters cleared.
     NetSimReset,
     /// The telemetry bar was laid out at this height.
@@ -396,6 +398,10 @@ pub(crate) fn update(state: &mut State, msg: Message, lang: &unic_langid::Langua
         Message::NetSimHoldFor(ms) => {
             log::info!("netsim: every match datagram held for {ms} ms");
             tango_net::netsim::hold_for(std::time::Duration::from_millis(ms as u64));
+        }
+        Message::NetSimLateFrame(ms) => {
+            log::info!("netsim: next tick {ms} ms late");
+            tango_net::netsim::late_frame(std::time::Duration::from_millis(ms as u64));
         }
         Message::NetSimReset => {
             log::info!("netsim: reset");

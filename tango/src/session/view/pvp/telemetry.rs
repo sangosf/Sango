@@ -868,7 +868,9 @@ fn net_sim_label<'a>(s: String) -> Element<'a, Message> {
 fn net_sim_shots<'a>(label: String, shots: &[u32], msg: fn(u32) -> Message) -> Element<'a, Message> {
     let mut r = row![net_sim_label(label)].spacing(6).align_y(Alignment::Center);
     for &ms in shots {
-        let s = if ms % 1000 == 0 {
+        let s = if ms < 100 {
+            format!("{ms} ms")
+        } else if ms % 1000 == 0 {
             format!("{} s", ms / 1000)
         } else {
             format!("{} s", ms as f32 / 1000.0)
@@ -988,6 +990,36 @@ fn net_sim_control<'a>(lang: &'a LanguageIdentifier, linked: bool) -> Element<'a
     let cut = net_sim_shots(t!(lang, "net-sim-cut"), &[500, 1500, 5000, 15000], Message::NetSimDropFor);
     let freeze = net_sim_shots(t!(lang, "net-sim-freeze"), &[250, 500, 1000, 3000], Message::NetSimHoldFor);
 
+    // A slow PC rather than the network: rollbacks that take longer
+    // than this PC's, and one-off late frames.
+    let slow = row![
+        net_sim_label(t!(lang, "net-sim-slow-rollbacks")),
+        net_sim_slider(
+            0..=50,
+            c.slow_rollback_ms,
+            if c.slow_rollback_ms == 0 {
+                t!(lang, "net-sim-off")
+            } else {
+                format!("+{} ms", c.slow_rollback_ms)
+            },
+            |v| {
+                let mut c = tango_net::netsim::conditions();
+                c.slow_rollback_ms = v;
+                Message::SetNetSim(c)
+            },
+        ),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    let late = net_sim_shots(t!(lang, "net-sim-late-frame"), &[20, 50, 100, 250], Message::NetSimLateFrame);
+    let slow_note = row![
+        net_sim_label(String::new()),
+        text(t!(lang, "net-sim-slow-tip"))
+            .size(TEXT_CAPTION)
+            .style(widgets::muted_text_style),
+    ]
+    .spacing(12);
+
     // What has been done so far, and a one-off still running.
     let (out, inc) = netsim::counts();
     let counts = |c: netsim::Counts| {
@@ -1025,6 +1057,9 @@ fn net_sim_control<'a>(lang: &'a LanguageIdentifier, linked: bool) -> Element<'a
         spike_note,
         cut,
         freeze,
+        slow,
+        late,
+        slow_note,
         text(t!(lang, "net-sim-tip"))
             .size(TEXT_CAPTION)
             .style(widgets::muted_text_style),

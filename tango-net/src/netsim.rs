@@ -56,11 +56,18 @@ pub struct Conditions {
     /// ... both directions hold their datagrams for this many
     /// milliseconds, then deliver them all at once.
     pub spike_ms: u32,
+    /// A slow PC, not the network: every tick that rolls back takes
+    /// this many milliseconds longer on this side (a PC whose rollbacks
+    /// don't fit in a frame), from [`stall_for`].
+    pub slow_rollback_ms: u32,
 }
 
 impl Conditions {
     pub fn is_off(&self) -> bool {
-        self.outgoing.is_off() && self.incoming.is_off() && (self.spike_every_s == 0 || self.spike_ms == 0)
+        self.outgoing.is_off()
+            && self.incoming.is_off()
+            && (self.spike_every_s == 0 || self.spike_ms == 0)
+            && self.slow_rollback_ms == 0
     }
 }
 
@@ -93,6 +100,8 @@ pub struct Counts {
 
 struct Sim {
     conditions: Conditions,
+    /// The next tick runs this much late (a one-off late frame).
+    late_frame: Option<Duration>,
     /// Everything is lost until then (a one-off outage).
     drop_until: Option<Instant>,
     /// Everything waits until then (a one-off or periodic spike).
@@ -131,7 +140,9 @@ static SIM: Mutex<Sim> = Mutex::new(Sim {
         },
         spike_every_s: 0,
         spike_ms: 0,
+        slow_rollback_ms: 0,
     },
+    late_frame: None,
     drop_until: None,
     hold_until: None,
     next_spike: None,
@@ -222,8 +233,13 @@ pub fn describe(c: &Conditions) -> String {
     } else {
         format!("a {} ms spike every {} s", c.spike_ms, c.spike_every_s)
     };
+    let slow = if c.slow_rollback_ms == 0 {
+        String::new()
+    } else {
+        format!("; every rollback {} ms slower", c.slow_rollback_ms)
+    };
     format!(
-        "network tester: sent {}; received {}; {spikes}",
+        "network tester: sent {}; received {}; {spikes}{slow}",
         way(&c.outgoing),
         way(&c.incoming)
     )
@@ -262,6 +278,26 @@ pub fn hold_for(d: Duration) {
     s.note(format!("network tester: every match datagram held for {} ms", d.as_millis()));
 }
 
+/// Make this side's next tick run `d` late: one late frame, as a PC
+/// too slow for one tick has.
+pub fn late_frame(d: Duration) {
+    let mut s = sim();
+    s.late_frame = Some(s.late_frame.map_or(d, |t| t.max(d)));
+    s.note(format!("tester: one frame {} ms late", d.as_millis()));
+}
+
+/// How long this tick should stall to play a slow PC: a pending late
+/// frame, plus the slow-rollback time if this tick rolled back. Zero
+/// when the tester is off.
+pub fn stall_for(rolled_back: bool) -> Duration {
+    let mut s = sim();
+    let mut d = s.late_frame.take().unwrap_or_default();
+    if rolled_back {
+        d += Duration::from_millis(s.conditions.slow_rollback_ms as u64);
+    }
+    d
+}
+
 /// Everything back to normal: conditions off, no outage or hold pending.
 /// Datagrams already waiting still arrive.
 pub fn reset() {
@@ -271,6 +307,7 @@ pub fn reset() {
     s.conditions.incoming.burst = 1;
     s.drop_until = None;
     s.hold_until = None;
+    s.late_frame = None;
     s.next_spike = None;
     s.burst_until = [None; 2];
     s.last_seen = [None; 2];

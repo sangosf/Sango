@@ -146,6 +146,10 @@ impl App {
                 tango_ui::widgets::set_ignore_editor_limits(on);
                 iced::Task::none()
             }
+            Message::DebugGapMode(m) => {
+                tango_session::audio::edges::GAP_MODE.store(m, std::sync::atomic::Ordering::Relaxed);
+                iced::Task::none()
+            }
             Message::DebugRunAhead(n) => {
                 let n = u32::from(n).min(tango_session::singleplayer::RUN_AHEAD_MAX);
                 tango_session::singleplayer::RUN_AHEAD.store(n, std::sync::atomic::Ordering::Relaxed);
