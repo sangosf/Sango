@@ -13,6 +13,7 @@ use tango_gamesupport::OpaqueBuildWarnings;
 use sweeten::widget::{column, row};
 
 mod telemetry;
+pub use telemetry::{NETGRAPH_CACHED, NETGRAPH_NO_LINES, NETGRAPH_TEST};
 use telemetry::{frame_delay_overlay, telemetry_panel};
 
 /// Docked sidebar surface for the PvP setup drawers — flush with

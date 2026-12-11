@@ -557,6 +557,26 @@ fn top_bar(
 /// for drawn art: a strip of controls, then every SF1 boss constellation
 /// in a grid, drawn exactly as the backdrop draws them; hide the grid to
 /// see the backdrop alone.
+/// The Debug tab's netgraph test: two ticks, at most one on, off at
+/// every launch (see `telemetry::NETGRAPH_TEST`).
+fn netgraph_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
+    use crate::session::view::{NETGRAPH_CACHED, NETGRAPH_NO_LINES};
+    use iced::widget::{checkbox, text};
+    let test = crate::session::view::NETGRAPH_TEST.load(std::sync::atomic::Ordering::Relaxed);
+    let tick = |mode: u8, label: String| {
+        checkbox(test == mode)
+            .label(label)
+            .on_toggle(move |on| Message::DebugNetgraphTest(if on { mode } else { 0 }))
+    };
+    column![
+        tick(NETGRAPH_NO_LINES, t!(lang, "debug-netgraph-no-lines")),
+        tick(NETGRAPH_CACHED, t!(lang, "debug-netgraph-cached")),
+        text(t!(lang, "debug-netgraph-test-tip")).size(13),
+    ]
+    .spacing(8)
+    .into()
+}
+
 fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
@@ -625,6 +645,7 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),
             text(t!(lang, "debug-hold-guessed-tip")).size(13),
+            netgraph_test_ticks(lang),
         ]
         .spacing(8),
     )
