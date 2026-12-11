@@ -149,7 +149,10 @@ impl<'a> Lobby<'a> {
     /// purpose; the icon + danger text of the status line carry the
     /// message, the wash just sets the mood.
     fn command_pane(&self, status: &Status<'_>, compat_ok: bool, failed: bool) -> Element<'a, Message> {
-        let mut status_col = column![self.status_line(status)].spacing(4);
+        // 2 px between the lines: all three (status, connection,
+        // Frame Delay warning) then fit in COMMAND_BAR_CONTENT, so the
+        // warning coming and going doesn't change the bar's height.
+        let mut status_col = column![self.status_line(status)].spacing(2);
         if let Some(line) = self.connection_line() {
             status_col = status_col.push(line);
         }
@@ -166,7 +169,17 @@ impl<'a> Lobby<'a> {
         let leave = container(self.leave_button())
             .height(Length::Fixed(COMMAND_BAR_CONTENT))
             .align_y(iced::alignment::Vertical::Center);
-        let left = row![leave, container(status_col).width(Length::Fill)]
+        // While the bar holds its settings, the status stack keeps the
+        // bar's height whatever lines it shows (centered in it), so the
+        // Frame Delay warning appearing moves nothing else. A failed
+        // lobby's status may wrap taller: the row grows around it then.
+        let mut status_box = container(status_col).width(Length::Fill);
+        if !failed {
+            status_box = status_box
+                .height(Length::Fixed(COMMAND_BAR_CONTENT))
+                .align_y(iced::alignment::Vertical::Center);
+        }
+        let left = row![leave, status_box]
             .spacing(12)
             .align_y(Alignment::Center)
             .width(Length::Fill);
