@@ -51,6 +51,9 @@ const GAME_NAME = "Mega Man Star Force 3";
 const ONGOING_SPECTATE = "Match ongoing";
 const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
+/// The unavailable match's embed (owner's words, 2026-12-12).
+const UNAVAILABLE_LABEL = "Expired or inexistent";
+const UNAVAILABLE_EMBED = "This match has expired or never existed.";
 /// Under an expired or unknown match's line (owner's words, 2026-12-11).
 const EXPIRED_NOTE = "This match’s details are no longer available, they have either expired or a match on this link never existed.";
 const MISSING_NOTE = "There’s nothing at this address. The matches being played right now are on the Spectate page.";
@@ -283,7 +286,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const pageUrl = `${baseUrl}/spectate/${code}`;
     const base = { kind: "spectate", code, pageUrl, appLink: `sango://spectate/${code}` };
     if (m == null) return {
-      ...base, title: "Match unavailable", embedTitle: "Match unavailable", embedLine: UNAVAILABLE_SPECTATE,
+      ...base, title: "Match unavailable", embedTitle: "Match unavailable", embedLine: UNAVAILABLE_EMBED,
       heading: UNAVAILABLE_SPECTATE, lines: [UNAVAILABLE_SPECTATE], images: [], published: new Date().toISOString(),
     };
     const d = describeMatch(m.info, m.startedAtMs);
@@ -382,7 +385,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     } else if (v.kind === "spectate" && v.players) {
       lines.push(`<b>${v.players.map((pl) => esc(pl.name)).join(" vs ")}</b>`, esc(v.result.text), esc(GAME_NAME));
     } else if (v.kind === "spectate") {
-      lines.push(esc(v.embedLine ?? ""));
+      lines.push(`<b>${esc(UNAVAILABLE_LABEL)}</b>`, esc(v.embedLine ?? ""));
     } else if (v.kind === "play") {
       lines.push(`<b>${esc(v.code)}</b>`, esc(PLAY_LINE));
     }
@@ -475,13 +478,15 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       parts.push(header(`# 🔍 Match search!\n**${v.code}**\n${PLAY_LINE}`));
     } else {
       // Nothing known about it: the play link's look, its own words.
-      parts.push(header(`# ${md(embedHeading(v))}\n${md(v.embedLine ?? "")} · ${md(GAME_NAME)}`));
+      // The owner's layout (2026-12-12).
+      parts.push(header(`# 🕓 ${md(embedHeading(v))}\n**${md(UNAVAILABLE_LABEL)}**\n${md(v.embedLine ?? "")}`));
     }
     if (v.players && v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Search on Sango" : "Watch on Sango", emoji: { name: v.kind === "play" ? "🔍" : "📡" } };
     // An ended match can't be watched: its button greyed out (owner,
     // 2026-12-11).
-    if (v.match?.endedAtMs) open.disabled = true;
+    // Nor can one that's unavailable (owner, 2026-12-12).
+    if (v.match?.endedAtMs || (v.kind === "spectate" && !v.players)) open.disabled = true;
     const side = (n) => ({ type: 2, style: 2, label: "3号", custom_id: `sango-deco-${n}`, disabled: true });
     parts.push({ type: 1, components: deco ? [side(1), open, side(2)] : [open] });
     const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: parts } })
