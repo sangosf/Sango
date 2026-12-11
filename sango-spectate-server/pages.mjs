@@ -452,7 +452,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     } else if (v.kind === "spectate" && v.players) {
       // Ended, kept as long as the list keeps it: the owner's words
       // (2026-12-11); the banner shows the result.
-      parts.push(header(`# 🌠 Match ended!\n${vs()}\nThis match played on Sango has concluded!`));
+      parts.push(header(`# 🌠 Match ended!\n${vs()}\nHas concluded!`));
     } else if (v.kind === "play") {
       parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
     } else {
@@ -461,6 +461,9 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     }
     if (v.players && v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Fight in Sango" : "Watch on Sango", emoji: { name: v.kind === "play" ? "🥊" : "📡" } };
+    // An ended match can't be watched: its button greyed out (owner,
+    // 2026-12-11).
+    if (v.match?.endedAtMs) open.disabled = true;
     const side = (n) => ({ type: 2, style: 2, label: "3号", custom_id: `sango-deco-${n}`, disabled: true });
     parts.push({ type: 1, components: deco ? [side(1), open, side(2)] : [open] });
     const json = JSON.stringify({ component: { type: 17, accent_color: ACCENT, components: parts } })
