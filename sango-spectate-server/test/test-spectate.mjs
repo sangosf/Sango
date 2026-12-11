@@ -697,8 +697,8 @@ async function webPages() {
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");
   check(play.body.includes('<meta property="og:title" content="Match search">'), "the play link uses generic invite metadata");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
-  check(playDoc.account.display_name === "Match search" && playDoc.content.includes("<code>brave-blue-wolf</code>") && playDoc.content.includes("Start searching for a match on Sango!"), "a play link's embed invites with the code");
-  check(play.body.includes("# 🔍 Match search!\\n`brave-blue-wolf`\\nStart searching for a match on Sango!") && play.body.includes('"label":"Search on Sango","emoji":{"name":"🔍"}'), "a play link's component embed: Match search, the code on its own line, a Search button");
+  check(playDoc.account.display_name === "Match search" && playDoc.content.includes("<b>brave-blue-wolf</b>") && playDoc.content.includes("Start searching for a match on Sango!"), "a play link's embed invites with the code");
+  check(play.body.includes("# 🔍 Match search!\\n**brave-blue-wolf**\\nStart searching for a match on Sango!") && play.body.includes('"label":"Search on Sango","emoji":{"name":"🔍"}'), "a play link's component embed: Match search, the code on its own line, a Search button");
   for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
