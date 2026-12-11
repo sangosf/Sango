@@ -17,6 +17,11 @@
 //!   waveform's repeat length, so the loop point lines up) plays over
 //!   and over at full volume for as long as the gap lasts, and the
 //!   sound after the gap crossfades in over it.
+//! - [`GapMode::Extend`]: the notes sounding when the sound ran out go
+//!   on, flat: the last [`EXTEND_WINDOW_SECS`] of sound is taken apart
+//!   into its frequencies, and each goes on at the strength and pitch
+//!   it had, phase by phase, for as long as the gap lasts. Nothing
+//!   repeats, so there is no loop point to buzz at.
 //!
 //! The stream also cuts sound out mid-flow now and then (a backlog
 //! skipped after a stall's catch-up, the time stretcher switching):
@@ -37,6 +42,7 @@ pub enum GapMode {
     Cut = 0,
     Fade = 1,
     Hold = 2,
+    Extend = 3,
 }
 
 impl GapMode {
@@ -44,13 +50,14 @@ impl GapMode {
         match v {
             0 => Self::Cut,
             1 => Self::Fade,
-            _ => Self::Hold,
+            2 => Self::Hold,
+            _ => Self::Extend,
         }
     }
 }
 
 /// The host's choice (Debug tab), read at every gap.
-pub static GAP_MODE: AtomicU8 = AtomicU8::new(GapMode::Hold as u8);
+pub static GAP_MODE: AtomicU8 = AtomicU8::new(GapMode::Extend as u8);
 
 pub fn gap_mode() -> GapMode {
     GapMode::from_u8(GAP_MODE.load(Ordering::Relaxed))
@@ -63,8 +70,13 @@ pub const FADE_SECS: f64 = 0.004;
 /// buzzing.
 pub const LOOP_SECS: f64 = 0.06;
 
-/// The longest a loop plays before it fades out anyway: past this the
-/// sim has not merely fallen behind (a pause, a peer gone quiet).
+/// The sound [`GapMode::Extend`] takes apart (to the nearest power of
+/// two in frames): long enough to tell notes a few Hz apart.
+pub const EXTEND_WINDOW_SECS: f64 = 0.043;
+
+/// The longest a loop or extended note plays before it fades out
+/// anyway: past this the sim has not merely fallen behind (a pause, a
+/// peer gone quiet).
 pub const LOOP_MAX_SECS: f64 = 1.0;
 
 /// Bumped when a match ends ([`cut`]): a loop or fade running then
@@ -104,6 +116,8 @@ pub struct Edges {
     /// Hold: the loop, and where in it the next frame is.
     grain: Vec<[f32; NUM_CHANNELS]>,
     grain_pos: usize,
+    /// Extend: the frozen notes and what they have made so far.
+    freeze: Freeze,
     /// Frames of the fade-in played since the sound came back (`len`
     /// once it is fully in).
     in_done: usize,
@@ -130,6 +144,7 @@ impl Edges {
             from: [0.0; NUM_CHANNELS],
             grain: Vec::new(),
             grain_pos: 0,
+            freeze: Freeze::new(rate),
             // A session's first sound fades in.
             in_done: 0,
             last: [0.0; NUM_CHANNELS],
@@ -217,8 +232,14 @@ impl Edges {
         self.mode = gap_mode();
         self.gap_frames = 0;
         self.from = self.last;
-        if self.mode == GapMode::Hold {
-            self.build_grain();
+        match self.mode {
+            GapMode::Hold => self.build_grain(),
+            GapMode::Extend => {
+                let n = self.freeze.n + self.freeze.ha;
+                let past: Vec<[f32; NUM_CHANNELS]> = (0..n).rev().map(|b| self.hist_at(b)).collect();
+                self.freeze.start(&past);
+            }
+            _ => {}
         }
     }
 
@@ -246,6 +267,17 @@ impl Edges {
                 self.grain_pos = (self.grain_pos + 1) % self.grain.len();
                 // The first few ms blend from the last frame heard, so
                 // the loop's start can't be a step.
+                let lead = (t as f32 / self.len as f32).min(1.0);
+                std::array::from_fn(|c| f[c] * lead + self.from[c] * (1.0 - lead))
+            }
+            GapMode::Extend => {
+                let max = (self.rate * LOOP_MAX_SECS) as usize;
+                if t >= max {
+                    self.stop_fill();
+                    return self.conceal();
+                }
+                let f = self.freeze.next();
+                // As the loop: a few ms from the last frame heard.
                 let lead = (t as f32 / self.len as f32).min(1.0);
                 std::array::from_fn(|c| f[c] * lead + self.from[c] * (1.0 - lead))
             }
@@ -348,6 +380,232 @@ impl Edges {
     }
 }
 
+/// [`GapMode::Extend`]'s notes: the last sound's frequencies, each
+/// carried on at its own strength and pitch (a phase vocoder that never
+/// moves on: a "spectral freeze").
+///
+/// Two windows of the last sound, `ha` frames apart, give each
+/// frequency band its strength (the newer window) and its true pitch
+/// (how far its phase turned between them). Each output window, `h`
+/// frames on from the one before, has the same strengths with each
+/// phase turned on by its pitch; Hann-windowed and overlapped four deep
+/// they add up to the notes going on unchanged.
+#[derive(Clone)]
+struct Freeze {
+    /// Window length (a power of two), output step, and the gap between
+    /// the two analysis windows (a quarter window: a pitch is read to
+    /// within two bands either way, the width of a Hann peak).
+    n: usize,
+    h: usize,
+    ha: usize,
+    window: Vec<f32>,
+    /// Per band and channel: strength, phase at the newest frame heard,
+    /// and phase turn per frame.
+    mag: Vec<[f32; NUM_CHANNELS]>,
+    phase: Vec<[f64; NUM_CHANNELS]>,
+    omega: Vec<[f64; NUM_CHANNELS]>,
+    /// The next output window; window `j` ends `j * h` frames after the
+    /// newest heard.
+    next_win: usize,
+    /// The output being added up, `n` frames from the next to play;
+    /// `pos` of its first `h` are played.
+    acc: Vec<[f32; NUM_CHANNELS]>,
+    pos: usize,
+    /// What the output is scaled by to be as loud as the sound heard.
+    gain: f32,
+    fft: Fft,
+    buf: Vec<(f64, f64)>,
+}
+
+impl Freeze {
+    fn new(rate: f64) -> Self {
+        let n = ((rate * EXTEND_WINDOW_SECS).max(64.0).log2().round().exp2() as usize).max(64);
+        let window = (0..n)
+            .map(|i| (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos()) as f32)
+            .collect();
+        Self {
+            n,
+            h: n / 4,
+            ha: n / 4,
+            window,
+            mag: Vec::new(),
+            phase: Vec::new(),
+            omega: Vec::new(),
+            next_win: 1,
+            acc: Vec::new(),
+            pos: 0,
+            gain: 1.0,
+            fft: Fft::new(n),
+            buf: vec![(0.0, 0.0); n],
+        }
+    }
+
+    /// Take the notes from `past`, oldest first: `n + ha` frames ending
+    /// with the newest heard.
+    fn start(&mut self, past: &[[f32; NUM_CHANNELS]]) {
+        let (n, ha) = (self.n, self.ha);
+        let bins = n / 2 + 1;
+        self.mag = vec![[0.0; NUM_CHANNELS]; bins];
+        self.phase = vec![[0.0; NUM_CHANNELS]; bins];
+        self.omega = vec![[0.0; NUM_CHANNELS]; bins];
+        let tau = std::f64::consts::TAU;
+        for ch in 0..NUM_CHANNELS {
+            // Older window: frames [0, n); newer: [ha, ha + n).
+            let older = self.spectrum(&past[..n], ch);
+            let newer = self.spectrum(&past[ha..ha + n], ch);
+            for k in 0..bins {
+                let (re, im) = newer[k];
+                let (ore, oim) = older[k];
+                let ph = im.atan2(re);
+                let expect = tau * k as f64 * ha as f64 / n as f64;
+                let dev = wrap(ph - oim.atan2(ore) - expect);
+                self.mag[k][ch] = (re * re + im * im).sqrt() as f32;
+                self.phase[k][ch] = ph;
+                self.omega[k][ch] = (expect + dev) / ha as f64;
+            }
+        }
+        // The first frame to play (1 after the newest heard) is in
+        // windows 1 to 4.
+        self.acc = vec![[0.0; NUM_CHANNELS]; n];
+        self.next_win = 1;
+        self.pos = 0;
+        self.gain = 1.0;
+        for _ in 0..4 {
+            self.add_window();
+        }
+        // Bands whose pitch is no steady note (noise, an attack) don't
+        // add up window to window and partly cancel: make up what that
+        // loses, so the gap is as loud as the window heard (up to
+        // twice). Measured on a copy's first window's worth.
+        let mut probe = self.clone();
+        let made: f64 = (0..n).map(|_| probe.next().iter().map(|v| (*v as f64).powi(2)).sum::<f64>()).sum();
+        let heard: f64 = past[ha..].iter().map(|f| f.iter().map(|v| (*v as f64).powi(2)).sum::<f64>()).sum();
+        if made > 0.0 {
+            self.gain = ((heard / made).sqrt() as f32).clamp(1.0, 2.0);
+        }
+    }
+
+    fn spectrum(&mut self, frames: &[[f32; NUM_CHANNELS]], ch: usize) -> Vec<(f64, f64)> {
+        let mut buf = std::mem::take(&mut self.buf);
+        for (i, f) in frames.iter().enumerate() {
+            buf[i] = ((f[ch] * self.window[i]) as f64, 0.0);
+        }
+        self.fft.run(&mut buf, false);
+        let out = buf.clone();
+        self.buf = buf;
+        out
+    }
+
+    /// Add output window `next_win` into `acc`.
+    fn add_window(&mut self) {
+        let (n, h) = (self.n, self.h);
+        let j = self.next_win;
+        self.next_win += 1;
+        // acc[0] is this frame after the newest heard: 1 while the
+        // first four windows go in, then one step on per window.
+        let base = j.saturating_sub(4) * h + 1;
+        let bins = n / 2 + 1;
+        let mut buf = std::mem::take(&mut self.buf);
+        for ch in 0..NUM_CHANNELS {
+            buf.fill((0.0, 0.0));
+            for k in 0..bins {
+                let ph = self.phase[k][ch] + self.omega[k][ch] * (j * h) as f64;
+                let m = self.mag[k][ch] as f64;
+                let (c, s) = (m * ph.cos(), m * ph.sin());
+                buf[k] = (c, s);
+                if k > 0 && k < n / 2 {
+                    buf[n - k] = (c, -s);
+                }
+            }
+            self.fft.run(&mut buf, true);
+            // The newer analysis window's sample i was frame i - (n - 1)
+            // (it ended on the newest heard); window j is the same
+            // `j * h` frames on.
+            for (i, v) in buf.iter().enumerate() {
+                let at = (j * h + i) as isize - (n as isize - 1) - base as isize;
+                if at < 0 || at >= n as isize {
+                    continue;
+                }
+                // Hann in and Hann out, four deep, add up to 1.5.
+                self.acc[at as usize][ch] += (v.0 / n as f64) as f32 * self.window[i] / 1.5;
+            }
+        }
+        self.buf = buf;
+    }
+
+    /// The next frame of the extended notes.
+    fn next(&mut self) -> [f32; NUM_CHANNELS] {
+        if self.mag.is_empty() {
+            return [0.0; NUM_CHANNELS];
+        }
+        if self.pos == self.h {
+            // Those `h` are played: on a step, and add the window that
+            // completes the next `h`.
+            self.acc.drain(..self.h);
+            self.acc.resize(self.n, [0.0; NUM_CHANNELS]);
+            self.pos = 0;
+            self.add_window();
+        }
+        let f = self.acc[self.pos];
+        self.pos += 1;
+        f.map(|v| v * self.gain)
+    }
+}
+
+/// An angle into [-pi, pi).
+fn wrap(a: f64) -> f64 {
+    let tau = std::f64::consts::TAU;
+    a - tau * ((a + std::f64::consts::PI) / tau).floor()
+}
+
+/// A radix-2 complex FFT of one size.
+#[derive(Clone)]
+struct Fft {
+    n: usize,
+    twiddle: Vec<(f64, f64)>,
+}
+
+impl Fft {
+    fn new(n: usize) -> Self {
+        assert!(n.is_power_of_two());
+        let twiddle = (0..n / 2)
+            .map(|k| {
+                let a = -std::f64::consts::TAU * k as f64 / n as f64;
+                (a.cos(), a.sin())
+            })
+            .collect();
+        Self { n, twiddle }
+    }
+
+    /// In place; `inverse` turns the other way (unscaled).
+    fn run(&self, buf: &mut [(f64, f64)], inverse: bool) {
+        let n = self.n;
+        let bits = n.trailing_zeros();
+        for i in 0..n {
+            let j = i.reverse_bits() >> (usize::BITS - bits);
+            if j > i {
+                buf.swap(i, j);
+            }
+        }
+        let mut len = 2;
+        while len <= n {
+            let step = n / len;
+            for start in (0..n).step_by(len) {
+                for k in 0..len / 2 {
+                    let (wr, wi) = self.twiddle[k * step];
+                    let wi = if inverse { -wi } else { wi };
+                    let (ar, ai) = buf[start + k];
+                    let (br, bi) = buf[start + k + len / 2];
+                    let (tr, ti) = (br * wr - bi * wi, br * wi + bi * wr);
+                    buf[start + k] = (ar + tr, ai + ti);
+                    buf[start + k + len / 2] = (ar - tr, ai - ti);
+                }
+            }
+            len *= 2;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,7 +641,7 @@ mod tests {
             buf[n..].fill([0, 0]);
             out.extend_from_slice(&buf);
         }
-        GAP_MODE.store(GapMode::Hold as u8, Ordering::Relaxed);
+        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
         out
     }
 
@@ -434,6 +692,45 @@ mod tests {
     }
 
     #[test]
+    fn extend_carries_the_notes_on_unchanged() {
+        // A chord, 12 fills heard, then 120 ms of nothing.
+        let chord = |i: usize| {
+            let t = i as f64 / RATE as f64;
+            let tau = 2.0 * std::f64::consts::PI;
+            6_000.0 * (tau * 220.0 * t).sin() + 3_000.0 * (tau * 329.6 * t).sin() + 2_000.0 * (tau * 523.3 * t + 1.0).sin()
+        };
+        let _g = LOCK.lock().unwrap();
+        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
+        let mut e = Edges::new(RATE);
+        let mut out = Vec::new();
+        let mut at = 0;
+        for d in [512; 12].into_iter().chain([0; 12]).chain([512; 2]) {
+            let mut buf: Vec<[i16; NUM_CHANNELS]> = (at..at + 512)
+                .map(|i| {
+                    let v = chord(i) as i16;
+                    [v, v]
+                })
+                .collect();
+            at += d;
+            e.apply(&mut buf, d);
+            out.extend_from_slice(&buf);
+        }
+        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
+        // Past the 4 ms lead, the gap is the chord as it would have
+        // gone on: the same notes, in phase.
+        let lead = (RATE as f64 * FADE_SECS) as usize;
+        let start = 6144;
+        let mut worst = 0f64;
+        for k in lead..12 * 512 {
+            let want = chord(start + k);
+            worst = worst.max((out[start + k][0] as f64 - want).abs());
+        }
+        assert!(worst < 300.0, "off by {worst}");
+        let step = out.windows(2).map(|w| (w[1][0] as i32 - w[0][0] as i32).abs()).max().unwrap();
+        assert!(step < 600, "step {step}");
+    }
+
+    #[test]
     fn a_splice_is_crossfaded() {
         let _g = LOCK.lock().unwrap();
         let mut e = Edges::new(RATE);
@@ -471,7 +768,7 @@ mod tests {
         // rollback that rewrites sound can play it a little shifted.
         let mut produced = 0u64;
         let mut shift = 0.0f64;
-        let mut tone_push = |into: &mut tango_match::AudioIn, n: usize, produced: &mut u64, shift: f64| {
+        let tone_push = |into: &mut tango_match::AudioIn, n: usize, produced: &mut u64, shift: f64| {
             let mut v = Vec::with_capacity(n * NUM_CHANNELS);
             for k in 0..n {
                 let t = (*produced + k as u64) as f64 / SRC;
@@ -529,13 +826,13 @@ mod tests {
             buf[n..].fill([0, 0]);
             out_all.extend_from_slice(&buf);
         }
-        GAP_MODE.store(GapMode::Hold as u8, Ordering::Relaxed);
+        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
         (widest_step(&out_all[48_000..]), super::super::glitches::take())
     }
 
     #[test]
     fn a_slow_pc_never_pops_through_the_whole_path() {
-        for mode in [GapMode::Fade, GapMode::Hold] {
+        for mode in [GapMode::Fade, GapMode::Hold, GapMode::Extend] {
             let (step, g) = whole_path_widest_step(mode);
             eprintln!("{mode:?}: widest step {step}, glitches {g:?}");
             assert!(g[0] + g[2] > 0, "the test made no gaps: {g:?}");
@@ -550,7 +847,7 @@ mod tests {
         // A cut (the match ended) stops it within the fade.
         {
             let _g = LOCK.lock().unwrap();
-            GAP_MODE.store(GapMode::Hold as u8, Ordering::Relaxed);
+            GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
             let mut e = Edges::new(RATE);
             for k in 0..12 {
                 let mut buf = tone(k * 512, 512);
