@@ -431,13 +431,18 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             return None;
         }
         let never = cart.is_some_and(|cart| cart.never_obtainable(id));
+        // A package may keep a Mega or Giga out of the Brother Roulette.
+        let no_roulette = !assets.in_brother_roulette(id);
         let card = id as u16;
-        let takers = if never { vec![] } else { slots.takers(loaded, save, card) };
+        let takers = if never || no_roulette { vec![] } else { slots.takers(loaded, save, card) };
         // No empty slot left for it is a full list, not dimmed.
         let mut full = false;
         let issue = takers.is_empty().then(|| {
             if never {
                 return t!(lang, "sf3-card-never-obtainable");
+            }
+            if no_roulette {
+                return t!(lang, "sf3-card-no-brother-roulette");
             }
             let can_hold = |brother| brother_can_hold(save, assets, brother, id);
             let open_elsewhere = (0..NUM_BROTHER_FOLDERS).any(|b| slots.open(b, class).is_some() && !can_hold(b));
@@ -471,6 +476,9 @@ pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSa
             return Some(t!(lang, "sf3-card-never-obtainable"));
         }
         let brother = folder_idx.checked_sub(FIRST_BROTHER_FOLDER).filter(|&b| b < NUM_BROTHER_FOLDERS)?;
+        if !loaded.assets.in_brother_roulette(id) {
+            return Some(t!(lang, "sf3-card-no-brother-roulette"));
+        }
         let version = cart?.exclusive_giga_version(id)?;
         (!brother_can_hold(save?, loaded.assets.as_ref(), brother, id)).then(|| required_brother(lang, version))
     })

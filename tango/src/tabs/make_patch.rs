@@ -97,6 +97,9 @@ pub enum Message {
     AddCardType,
     RemoveCardType(usize),
     CardTypeEdited(usize, CardTypeEdit),
+    AddCardRule,
+    RemoveCardRule(usize),
+    CardRuleEdited(usize, CardRuleEdit),
     Readme(text_editor::Action),
     Changelog(text_editor::Action),
     Save,
@@ -116,6 +119,7 @@ pub enum CardTypeEdit {
     DefReg(bool),
     Tag(bool),
     ColorOrder(Option<mods::ColorOrder>),
+    BrotherRoulette(bool),
     Byte(String),
     Mask(String),
     Values(String),
@@ -133,6 +137,7 @@ struct CardTypeForm {
     def_reg: bool,
     tag: bool,
     color_order: Option<mods::ColorOrder>,
+    brother_roulette: bool,
     byte: String,
     mask: String,
     values: String,
@@ -140,7 +145,7 @@ struct CardTypeForm {
 
 impl CardTypeForm {
     fn new() -> Self {
-        CardTypeForm { byte: "0".into(), ..Default::default() }
+        CardTypeForm { byte: "0".into(), brother_roulette: true, ..Default::default() }
     }
 
     fn from_type(t: &mods::CardType) -> Self {
@@ -153,6 +158,7 @@ impl CardTypeForm {
             def_reg: t.def_reg,
             tag: t.tag,
             color_order: t.color_order,
+            brother_roulette: t.brother_roulette,
             byte: t.when.byte.to_string(),
             mask: if t.when.mask == 0xff { String::new() } else { format!("0x{:02X}", t.when.mask) },
             values: t.when.values.iter().map(|v| format!("0x{v:02X}")).collect::<Vec<_>>().join(", "),
@@ -169,6 +175,7 @@ impl CardTypeForm {
             CardTypeEdit::DefReg(b) => self.def_reg = b,
             CardTypeEdit::Tag(b) => self.tag = b,
             CardTypeEdit::ColorOrder(o) => self.color_order = o,
+            CardTypeEdit::BrotherRoulette(b) => self.brother_roulette = b,
             CardTypeEdit::Byte(s) => self.byte = s,
             CardTypeEdit::Mask(s) => self.mask = s,
             CardTypeEdit::Values(s) => self.values = s,
@@ -216,8 +223,61 @@ impl CardTypeForm {
             def_reg: self.def_reg,
             tag: self.tag,
             color_order: self.color_order,
+            brother_roulette: self.brother_roulette,
             when: mods::CardMatch { byte, mask, values },
         })
+    }
+}
+
+/// One field of a card rule in the form.
+#[derive(Debug, Clone)]
+pub enum CardRuleEdit {
+    Ids(String),
+    BrotherRoulette(bool),
+}
+
+/// A card rule (`[[editor.cards]]`) as the form holds it: the IDs as
+/// typed.
+#[derive(Debug, Clone)]
+struct CardRuleForm {
+    ids: String,
+    brother_roulette: bool,
+}
+
+impl CardRuleForm {
+    fn new() -> Self {
+        CardRuleForm { ids: String::new(), brother_roulette: true }
+    }
+
+    fn from_rule(r: &mods::CardRule) -> Self {
+        CardRuleForm {
+            ids: r.ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "),
+            brother_roulette: r.brother_roulette.unwrap_or(true),
+        }
+    }
+
+    fn edit(&mut self, edit: CardRuleEdit) {
+        match edit {
+            CardRuleEdit::Ids(s) => self.ids = s,
+            CardRuleEdit::BrotherRoulette(b) => self.brother_roulette = b,
+        }
+    }
+
+    /// The manifest's rule. An ID that doesn't read is named.
+    fn to_rule(&self, n: usize) -> Result<mods::CardRule, BadNumber> {
+        let ids = self
+            .ids
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|v| !v.is_empty())
+            .map(|v| {
+                mods::CardId::parse(v).ok_or_else(|| BadNumber {
+                    card_type: (n + 1).to_string(),
+                    field: NumberField::Ids,
+                    value: v.to_owned(),
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(mods::CardRule { ids, brother_roulette: Some(self.brother_roulette) })
     }
 }
 
@@ -290,6 +350,8 @@ enum NumberField {
     Byte,
     Mask,
     Values,
+    /// A card rule's IDs; `card_type` is then the rule's number.
+    Ids,
 }
 
 #[derive(Debug, Clone)]
@@ -324,6 +386,7 @@ pub struct State {
     any_version_cards: bool,
     unobtainable_cards: bool,
     card_types: Vec<CardTypeForm>,
+    card_rules: Vec<CardRuleForm>,
     readme: text_editor::Content,
     changelog: text_editor::Content,
     status: Status,
@@ -354,6 +417,7 @@ impl Default for State {
             any_version_cards: false,
             unobtainable_cards: false,
             card_types: Vec::new(),
+            card_rules: Vec::new(),
             readme: text_editor::Content::new(),
             changelog: text_editor::Content::new(),
             status: Status::Idle,
@@ -439,6 +503,7 @@ impl State {
         self.any_version_cards = !m.editor.version_exclusive_cards;
         self.unobtainable_cards = m.editor.unobtainable_cards;
         self.card_types = m.editor.card_types.iter().map(CardTypeForm::from_type).collect();
+        self.card_rules = m.editor.cards.iter().map(CardRuleForm::from_rule).collect();
         self.games = sf3_games()
             .into_iter()
             .filter(|g| m.games.contains(&mods::target(g)))
@@ -546,6 +611,17 @@ impl State {
                     form.edit(edit);
                 }
             }
+            Message::AddCardRule => self.card_rules.push(CardRuleForm::new()),
+            Message::RemoveCardRule(i) => {
+                if i < self.card_rules.len() {
+                    self.card_rules.remove(i);
+                }
+            }
+            Message::CardRuleEdited(i, edit) => {
+                if let Some(form) = self.card_rules.get_mut(i) {
+                    form.edit(edit);
+                }
+            }
             Message::Readme(action) => self.readme.perform(action),
             Message::Changelog(action) => self.changelog.perform(action),
             Message::Save => {
@@ -560,6 +636,19 @@ impl State {
                     .collect::<Result<Vec<_>, _>>()
                 {
                     Ok(types) => types,
+                    Err(e) => {
+                        self.status = Status::BadNumber(e);
+                        return None;
+                    }
+                };
+                let cards = match self
+                    .card_rules
+                    .iter()
+                    .enumerate()
+                    .map(|(n, f)| f.to_rule(n))
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(rules) => rules,
                     Err(e) => {
                         self.status = Status::BadNumber(e);
                         return None;
@@ -594,6 +683,7 @@ impl State {
                         version_exclusive_cards: !self.any_version_cards,
                         unobtainable_cards: self.unobtainable_cards,
                         card_types,
+                        cards,
                     },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
                     changelog: Some(changelog).filter(|c| !c.trim().is_empty()),
@@ -795,6 +885,7 @@ impl State {
         let mut advanced: Vec<Element<'a, Message>> = vec![];
         let mut rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-editor-rules-hint"))];
         let mut card_types: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-types-hint"))];
+        let mut card_rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-rules-hint"))];
         let mut readme: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-readme-hint"))];
         let mut changelog: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-changelog-hint"))];
         if self.advanced {
@@ -917,6 +1008,10 @@ impl State {
                         tick(form.def_reg, CardTypeEdit::DefReg),
                     ))
                     .push(widgets::option_row(t!(lang, "make-patch-card-type-tag"), tick(form.tag, CardTypeEdit::Tag)))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-brother-roulette"),
+                        tick(form.brother_roulette, CardTypeEdit::BrotherRoulette),
+                    ))
                     .push(widgets::option_row_noted(
                         t!(lang, "make-patch-card-type-color-order"),
                         t!(lang, "make-patch-card-type-color-order-hint"),
@@ -959,6 +1054,58 @@ impl State {
                     Icon::Plus,
                     t!(lang, "make-patch-card-type-add"),
                     Message::AddCardType,
+                    STANDARD_PADDING,
+                    widgets::neutral,
+                ))
+                .padding([4, 10])
+                .into(),
+            );
+            for (i, form) in self.card_rules.iter().enumerate() {
+                if i > 0 {
+                    card_rules.push(iced::widget::Space::new().height(Length::Fixed(10.0)).into());
+                }
+                let rows = column![]
+                    .push(
+                        row![
+                            text(t!(lang, "make-patch-card-rule-n", n = (i + 1) as i64))
+                                .size(TEXT_BODY)
+                                .style(widgets::primary_text_style)
+                                .width(Fill),
+                            widgets::icon_button(
+                                Icon::X,
+                                t!(lang, "make-patch-card-rule-remove"),
+                                Message::RemoveCardRule(i),
+                                [4.0, 6.0]
+                            ),
+                        ]
+                        .spacing(12)
+                        .padding([4, 10])
+                        .align_y(Alignment::Center),
+                    )
+                    .push(widgets::option_row_noted(
+                        t!(lang, "make-patch-card-rule-ids"),
+                        t!(lang, "make-patch-card-rule-ids-hint"),
+                        true,
+                        text_input(&t!(lang, "make-patch-card-rule-ids-placeholder"), &form.ids)
+                            .on_input(move |s| Message::CardRuleEdited(i, CardRuleEdit::Ids(s)))
+                            .padding(STANDARD_PADDING)
+                            .width(Length::Fixed(FIELD))
+                            .style(widgets::chunky_text_input),
+                    ))
+                    .push(widgets::option_row(
+                        t!(lang, "make-patch-brother-roulette"),
+                        toggle(form.brother_roulette, move |b| {
+                            Message::CardRuleEdited(i, CardRuleEdit::BrotherRoulette(b))
+                        }),
+                    ))
+                    .spacing(2);
+                card_rules.push(rows.into());
+            }
+            card_rules.push(
+                container(widgets::labeled_icon_button(
+                    Icon::Plus,
+                    t!(lang, "make-patch-card-rule-add"),
+                    Message::AddCardRule,
                     STANDARD_PADDING,
                     widgets::neutral,
                 ))
@@ -1042,11 +1189,20 @@ impl State {
                             NumberField::Byte => t!(lang, "make-patch-card-type-byte"),
                             NumberField::Mask => t!(lang, "make-patch-card-type-mask"),
                             NumberField::Values => t!(lang, "make-patch-card-type-values"),
+                            NumberField::Ids => t!(lang, "make-patch-card-rule-ids"),
+                        };
+                        let name = match b.field {
+                            NumberField::Ids => t!(
+                                lang,
+                                "make-patch-card-rule-n",
+                                n = b.card_type.parse::<i64>().unwrap_or_default()
+                            ),
+                            _ => b.card_type.clone(),
                         };
                         t!(
                             lang,
                             "make-patch-card-type-bad-number",
-                            name = b.card_type.clone(),
+                            name = name,
                             field = field,
                             value = b.value.clone()
                         )
@@ -1145,6 +1301,7 @@ impl State {
                 .push(group(t!(lang, "make-patch-advanced"), advanced))
                 .push(group(t!(lang, "make-patch-editor-rules"), rules))
                 .push(group(t!(lang, "make-patch-card-types"), card_types))
+                .push(group(t!(lang, "make-patch-card-rules"), card_rules))
                 .push(group(t!(lang, "make-patch-readme"), readme))
                 .push(group(t!(lang, "make-patch-changelog"), changelog));
         }
@@ -1235,6 +1392,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_card_rule_reads_back_from_the_form() {
+        let rule = mods::CardRule { ids: vec![mods::CardId(0x1a2), mods::CardId(0x01f)], brother_roulette: Some(false) };
+        let mut form = CardRuleForm::from_rule(&rule);
+        assert_eq!(form.ids, "0x1A2, 0x01F");
+        assert_eq!(form.to_rule(0).unwrap(), rule);
+        form.edit(CardRuleEdit::Ids("0x1A2 31".into()));
+        assert_eq!(form.to_rule(0).unwrap(), rule);
+        form.edit(CardRuleEdit::Ids("0x1A2, zz".into()));
+        let bad = form.to_rule(1).unwrap_err();
+        assert!(matches!(bad.field, NumberField::Ids));
+        assert_eq!((bad.card_type.as_str(), bad.value.as_str()), ("2", "zz"));
+    }
+
+    #[test]
     fn a_card_type_reads_back_from_the_form() {
         let example_type = mods::CardType {
             name: "Example Type".into(),
@@ -1245,6 +1416,7 @@ mod tests {
             def_reg: true,
             tag: true,
             color_order: Some(mods::ColorOrder::BeforeGiga),
+            brother_roulette: false,
             when: mods::CardMatch { byte: 0, mask: 0xff, values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15] },
         };
         let mut form = CardTypeForm::from_type(&example_type);

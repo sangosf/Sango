@@ -416,6 +416,16 @@ pub struct CardType {
     /// and `2c + 2` just after it. `None`: just after the cards' own
     /// color.
     pub color_slot: Option<usize>,
+    /// Whether these can come up in the Brother Roulette.
+    pub brother_roulette: bool,
+}
+
+/// A package's rule for single cards (`[[editor.cards]]`). `None`: the
+/// card's type's, or the game's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardRule {
+    pub ids: Vec<u16>,
+    pub brother_roulette: Option<bool>,
 }
 
 impl CardType {
@@ -443,6 +453,7 @@ mod card_type_tests {
             mask: 0x03,
             values: vec![2],
             color_slot: None,
+            brother_roulette: true,
         };
         assert!(t.matches(&[0, 0x02]));
         assert!(t.matches(&[0, 0xfe]));
@@ -470,9 +481,22 @@ pub struct AssetDisplay {
     /// Card types the packages add (`[[editor.card_types]]`), the first
     /// that matches a card wins.
     pub card_types: Vec<CardType>,
+    /// Rules for single cards (`[[editor.cards]]`), the first that names
+    /// a card wins. A card's rule wins over its type.
+    pub card_rules: Vec<CardRule>,
 }
 
 impl AssetDisplay {
+    /// Whether card `id` can come up in the Brother Roulette, by its own
+    /// rule, else `type_says` (its card type's, or the game's: yes).
+    pub fn brother_roulette(&self, id: u16, type_says: bool) -> bool {
+        self.card_rules
+            .iter()
+            .filter(|r| r.ids.contains(&id))
+            .find_map(|r| r.brother_roulette)
+            .unwrap_or(type_says)
+    }
+
     /// `text` as this setting shows it.
     pub fn apply(&self, text: String) -> String {
         if !self.standard_letters {

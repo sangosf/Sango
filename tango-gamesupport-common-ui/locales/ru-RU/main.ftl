@@ -285,6 +285,7 @@ sf3-brother-folders-cannot-add-full = Нельзя добавить: ни у о�
 sf3-brother-folders-cannot-add-version = Нельзя добавить: ни у одного Брата { $version } нет свободных слотов.
 sf3-brother-folders-version-required = Нельзя добавить: требуется { $version } Брат
 sf3-card-never-obtainable = Нельзя добавить: эту карту обычно нельзя получить в игре
+sf3-card-no-brother-roulette = Нельзя добавить: эта карта не может выпасть в рулетке братьев.
 sf3-card-version-only = Нельзя добавить: эту карту можно получить только в { $version }
 sf3-folder-equip = Выбрать
 sf3-folder-name = Имя папки

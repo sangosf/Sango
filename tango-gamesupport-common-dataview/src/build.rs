@@ -269,6 +269,7 @@ mod tests {
             mask: 0xff,
             values: vec![2],
             color_slot: None,
+            brother_roulette: true,
         });
         let usage = FolderUsage {
             mega: 0,

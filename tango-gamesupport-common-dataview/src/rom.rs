@@ -133,6 +133,13 @@ pub trait Assets: crate::save::AsAny {
     fn card_types(&self) -> &[tango_gamesupport::CardType] {
         &[]
     }
+    /// Whether card `id` can come up in the Brother Roulette, as the
+    /// running packages' card rules and card types say. The game's own
+    /// rule (Mega and Giga cards) is the caller's.
+    fn in_brother_roulette(&self, id: usize) -> bool {
+        let _ = id;
+        true
+    }
     /// The short label the editor gives the folder's Regular chip (its
     /// toggle, badge and copy-as-text mark): "REG" unless the game names
     /// it otherwise (Star Force's US carts call it the default card, DEF).

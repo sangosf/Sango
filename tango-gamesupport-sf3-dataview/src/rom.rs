@@ -2166,6 +2166,11 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
         &self.display.card_types
     }
 
+    fn in_brother_roulette(&self, id: usize) -> bool {
+        let type_says = self.chip(id).and_then(|c| c.card_type().map(|t| t.brother_roulette)).unwrap_or(true);
+        u16::try_from(id).is_ok_and(|id| self.display.brother_roulette(id, type_says))
+    }
+
     /// The default card: DEF on the US carts, REG (as the JP carts'
     /// own text has it) on the JP ones.
     fn regular_chip_label(&self) -> &'static str {

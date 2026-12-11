@@ -274,6 +274,7 @@ sf3-brother-folders-cannot-add-full = Không thể thêm: Không Anh em nào cò
 sf3-brother-folders-cannot-add-version = Không thể thêm: Không Anh em { $version } nào còn ô trống.
 sf3-brother-folders-version-required = Không thể thêm: Cần một Anh em { $version }
 sf3-card-never-obtainable = Không thể thêm: thẻ này thường không thể nhận được trong game
+sf3-card-no-brother-roulette = Không thể thêm: thẻ này không thể xuất hiện trong Brother Roulette.
 sf3-card-version-only = Không thể thêm: thẻ này chỉ nhận được trong { $version }
 sf3-folder-equip = Trang bị
 sf3-folder-name = Tên Folder

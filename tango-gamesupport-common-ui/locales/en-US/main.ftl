@@ -278,6 +278,7 @@ sf3-brother-folders-cannot-add-full = Cannot add: every Brother has no free slot
 sf3-brother-folders-cannot-add-version = Cannot add: every { $version } Brother has no free slots.
 sf3-brother-folders-version-required = Cannot add: a { $version } brother is required
 sf3-card-never-obtainable = Cannot add: this card is not normally obtainable in the game
+sf3-card-no-brother-roulette = Cannot add: this card cannot appear in the Brother Roulette.
 sf3-card-version-only = Cannot add: this card is only obtainable in { $version }
 sf3-folder-equip = Equip
 sf3-folder-name = Name

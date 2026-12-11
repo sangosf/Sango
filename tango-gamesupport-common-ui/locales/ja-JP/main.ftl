@@ -274,6 +274,7 @@ sf3-brother-folders-cannot-add-full = 追加できません：空きスロット
 sf3-brother-folders-cannot-add-version = 追加できません：空きスロットのある{ $version }ブラザーがいません
 sf3-brother-folders-version-required = 追加できません：{ $version }ブロサが必要です
 sf3-card-never-obtainable = 追加できません：このカードはゲーム内で通常入手できません
+sf3-card-no-brother-roulette = 追加できません：このカードはブラザールーレットに出ません。
 sf3-card-version-only = 追加できません：このカードは{ $version }でのみ入手できます
 sf3-folder-equip = 装備する
 sf3-folder-name = フォルダ名

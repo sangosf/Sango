@@ -274,6 +274,7 @@ sf3-brother-folders-cannot-add-full = 无法添加：没有兄弟有空余插槽
 sf3-brother-folders-cannot-add-version = 无法添加：没有 { $version } 兄弟有空余插槽
 sf3-brother-folders-version-required = 无法添加：需要一个 { $version } 兄弟
 sf3-card-never-obtainable = 无法添加：这张卡在游戏中通常无法获得
+sf3-card-no-brother-roulette = 无法添加：这张卡不会出现在兄弟轮盘中。
 sf3-card-version-only = 无法添加：这张卡只能在 { $version } 中获得
 sf3-folder-equip = 装备
 sf3-folder-name = 卡组名称

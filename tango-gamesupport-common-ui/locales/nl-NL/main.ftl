@@ -277,6 +277,7 @@ sf3-brother-folders-cannot-add-full = Kan niet toevoegen: geen enkele Brother he
 sf3-brother-folders-cannot-add-version = Kan niet toevoegen: geen enkele { $version } Brother heeft een vrij slot.
 sf3-brother-folders-version-required = Kan niet toevoegen: een { $version } Brother is vereist
 sf3-card-never-obtainable = Kan niet toevoegen: deze kaart is normaal niet verkrijgbaar in het spel
+sf3-card-no-brother-roulette = Kan niet toevoegen: deze kaart kan niet in de Brother-roulette verschijnen.
 sf3-card-version-only = Kan niet toevoegen: deze kaart is alleen verkrijgbaar in { $version }
 sf3-folder-equip = Uitrusten
 sf3-folder-name = Mapnaam

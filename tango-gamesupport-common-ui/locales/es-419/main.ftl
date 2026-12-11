@@ -277,6 +277,7 @@ sf3-brother-folders-cannot-add-full = No se puede añadir: ningún Brother tiene
 sf3-brother-folders-cannot-add-version = No se puede añadir: ningún { $version } Brother tiene espacios libres.
 sf3-brother-folders-version-required = No se puede añadir: se requiere un Brother { $version }
 sf3-card-never-obtainable = No se puede añadir: esta carta no se puede obtener normalmente en el juego
+sf3-card-no-brother-roulette = No se puede añadir: esta carta no puede aparecer en la Ruleta de Hermanos.
 sf3-card-version-only = No se puede añadir: esta carta solo se puede obtener en { $version }
 sf3-folder-equip = Equipar
 sf3-folder-name = Nombre del Folder
