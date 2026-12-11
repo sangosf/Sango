@@ -84,7 +84,8 @@ pub trait Chip {
     fn library_attack(&self) -> u32 {
         self.attack_power()
     }
-    /// The package card type of a [`ChipClass::Custom`] chip.
+    /// The package card type of a chip: a [`ChipClass::Custom`] chip's
+    /// own class, or the attributes of one that keeps its class.
     fn card_type(&self) -> Option<&tango_gamesupport::CardType> {
         None
     }

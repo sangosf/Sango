@@ -737,8 +737,9 @@ when = { byte = 0, in = [0x01, 0x05, 0x09, 0x0D, 0x11, 0x15] }";
     assert_eq!(t.name, "Example Type");
     assert_eq!(t.rgb(), Ok(Some([0x3a, 0x5a, 0x8c])));
     assert_eq!((t.strip, t.folder_limit, t.copies, t.def_reg, t.tag), (true, Some(3), true, true, true));
-    assert_eq!((t.when.byte, t.when.mask), (0, 0xff));
-    assert_eq!(t.when.values, [0x01, 0x05, 0x09, 0x0d, 0x11, 0x15]);
+    let when = t.when.as_ref().unwrap();
+    assert_eq!((when.byte, when.mask), (0, 0xff));
+    assert_eq!(when.values, [0x01, 0x05, 0x09, 0x0d, 0x11, 0x15]);
     // Written back as it was read.
     assert_eq!(Manifest::parse(&m.to_toml().unwrap()).unwrap().editor, m.editor);
 
@@ -746,7 +747,7 @@ when = { byte = 0, in = [0x01, 0x05, 0x09, 0x0D, 0x11, 0x15] }";
     let bare = Manifest::parse(&with("name = \"Plain\"
 when = { byte = 0, mask = 3, in = [2] }")).unwrap();
     let t = &bare.editor.card_types[0];
-    assert_eq!((t.rgb(), t.strip, t.folder_limit, t.copies, t.when.mask), (Ok(None), false, None, false, 3));
+    assert_eq!((t.rgb(), t.strip, t.folder_limit, t.copies, t.when.as_ref().unwrap().mask), (Ok(None), false, None, false, 3));
 
     for bad in [
         example_type.replace("#3a5a8c", "#3a5a8"),

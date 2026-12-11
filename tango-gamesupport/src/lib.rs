@@ -386,9 +386,10 @@ pub fn detect(games: &[GameRef], rom: &mut Vec<u8>) -> Option<GameRef> {
 }
 
 /// A kind of card a package adds to the editor (a package's
-/// `[[editor.card_types]]`): the cards whose stats entry matches, with
-/// their own color, folder limit and Regular/Tag rules in place of their
-/// class's.
+/// `[[editor.card_types]]`): the cards whose stats entry matches or whose
+/// ID it names. As a separate class: with their own color, folder limit
+/// and Regular/Tag rules in place of their class's. Otherwise they keep
+/// their class and take only the color and attributes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardType {
     pub name: String,
@@ -396,18 +397,25 @@ pub struct CardType {
     /// [`Self::strip`].
     pub color: Option<[u8; 3]>,
     pub strip: bool,
+    /// Whether these are a class of their own (the limits and rules
+    /// below), or keep their game class.
+    pub separate_class: bool,
     /// How many of these cards one folder may hold. `None`: no limit of
     /// their own.
     pub folder_limit: Option<usize>,
     /// Whether a folder may hold the same card more than once (up to
     /// the folder limit).
     pub copies: bool,
+    /// With [`Self::copies`]: how many of one card. `None`: a Standard
+    /// card's.
+    pub copy_limit: Option<usize>,
     /// Whether one of these may be the folder's Regular card.
     pub regular: bool,
     /// Whether these may be Tag cards.
     pub tag: bool,
-    /// Which cards: byte `byte` of a card's stats entry, ANDed with
-    /// `mask`, is one of `values`.
+    /// Which cards: these IDs, and those whose stats entry's byte
+    /// `byte`, ANDed with `mask`, is one of `values` (none when empty).
+    pub ids: Vec<u16>,
     pub byte: usize,
     pub mask: u8,
     pub values: Vec<u8>,
@@ -420,18 +428,10 @@ pub struct CardType {
     pub brother_roulette: bool,
 }
 
-/// A package's rule for single cards (`[[editor.cards]]`). `None`: the
-/// card's type's, or the game's.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CardRule {
-    pub ids: Vec<u16>,
-    pub brother_roulette: Option<bool>,
-}
-
 impl CardType {
-    /// Whether the card with stats entry `entry` is of this type.
-    pub fn matches(&self, entry: &[u8]) -> bool {
-        entry.get(self.byte).is_some_and(|b| self.values.contains(&(b & self.mask)))
+    /// Whether card `id`, with stats entry `entry`, is of this type.
+    pub fn matches(&self, id: u16, entry: &[u8]) -> bool {
+        self.ids.contains(&id) || entry.get(self.byte).is_some_and(|b| self.values.contains(&(b & self.mask)))
     }
 }
 
@@ -445,21 +445,29 @@ mod card_type_tests {
             name: "T".into(),
             color: None,
             strip: false,
+            separate_class: true,
             folder_limit: None,
             copies: false,
+            copy_limit: None,
             regular: false,
             tag: false,
+            ids: vec![7],
             byte: 1,
             mask: 0x03,
             values: vec![2],
             color_slot: None,
             brother_roulette: true,
         };
-        assert!(t.matches(&[0, 0x02]));
-        assert!(t.matches(&[0, 0xfe]));
-        assert!(!t.matches(&[0x02, 0x01]));
+        assert!(t.matches(1, &[0, 0x02]));
+        assert!(t.matches(1, &[0, 0xfe]));
+        assert!(!t.matches(1, &[0x02, 0x01]));
         // An entry too short for the byte is no match.
-        assert!(!t.matches(&[0x02]));
+        assert!(!t.matches(1, &[0x02]));
+        // A named ID is, whatever its stats.
+        assert!(t.matches(7, &[0x02, 0x01]));
+        // No values: only the IDs.
+        let ids_only = CardType { values: vec![], ..t };
+        assert!(!ids_only.matches(1, &[0, 0x02]) && ids_only.matches(7, &[]));
     }
 }
 
@@ -481,22 +489,9 @@ pub struct AssetDisplay {
     /// Card types the packages add (`[[editor.card_types]]`), the first
     /// that matches a card wins.
     pub card_types: Vec<CardType>,
-    /// Rules for single cards (`[[editor.cards]]`), the first that names
-    /// a card wins. A card's rule wins over its type.
-    pub card_rules: Vec<CardRule>,
 }
 
 impl AssetDisplay {
-    /// Whether card `id` can come up in the Brother Roulette, by its own
-    /// rule, else `type_says` (its card type's, or the game's: yes).
-    pub fn brother_roulette(&self, id: u16, type_says: bool) -> bool {
-        self.card_rules
-            .iter()
-            .filter(|r| r.ids.contains(&id))
-            .find_map(|r| r.brother_roulette)
-            .unwrap_or(type_says)
-    }
-
     /// `text` as this setting shows it.
     pub fn apply(&self, text: String) -> String {
         if !self.standard_letters {

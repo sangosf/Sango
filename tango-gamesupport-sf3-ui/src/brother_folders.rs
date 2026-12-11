@@ -55,8 +55,13 @@ fn class_index(class: ChipClass) -> usize {
 }
 
 /// Each Brother's Megas and Gigas, and the empty slots the editor added.
+/// A Mega or Giga a package keeps out of the Brother Roulette isn't a
+/// slot (Advanced mode still edits it): it only counts toward the
+/// Brother's legit Mega and Giga limits.
 struct Slots {
     cards: [[Vec<u16>; 2]; NUM_BROTHER_FOLDERS],
+    /// The Megas and Gigas out of the Roulette, per class.
+    outside: [[usize; 2]; NUM_BROTHER_FOLDERS],
     added: [[u8; 2]; NUM_BROTHER_FOLDERS],
 }
 
@@ -67,8 +72,13 @@ impl Slots {
         if let Some(edit) = state.and_then(|s| s.editing.as_ref()) {
             added.copy_from_slice(&edit.brother_empty_slots[..NUM_BROTHER_FOLDERS]);
         }
+        let all: [[Vec<u16>; 2]; NUM_BROTHER_FOLDERS] =
+            std::array::from_fn(|b| CLASSES.map(|class| brother_class_cards(save, assets, b, class)));
         Self {
-            cards: std::array::from_fn(|b| CLASSES.map(|class| brother_class_cards(save, assets, b, class))),
+            cards: std::array::from_fn(|b| {
+                std::array::from_fn(|c| roulette_cards(loaded, &all[b][c]))
+            }),
+            outside: std::array::from_fn(|b| std::array::from_fn(|c| all[b][c].len() - roulette_cards(loaded, &all[b][c]).len())),
             added,
         }
     }
@@ -98,7 +108,7 @@ impl Slots {
         }
         let count = |class| {
             let cards = self.cards(brother, class).len();
-            cards.max(1) + self.added(brother, class)
+            cards.max(1) + self.added(brother, class) + self.outside[brother][class_index(class)]
         };
         brother_can_add_class(count(ChipClass::Mega), count(ChipClass::Giga), class)
     }
@@ -129,6 +139,11 @@ impl Slots {
         let edit: Arc<dyn GameEdit> = Arc::new(AddBrotherClassCards(brothers.iter().map(|&b| (b, card)).collect()));
         Action::BrotherEmptySlots(used, Some(edit))
     }
+}
+
+/// Those of `cards` that can come up in the Brother Roulette.
+fn roulette_cards(loaded: &OpenSave, cards: &[u16]) -> Vec<u16> {
+    cards.iter().copied().filter(|&c| loaded.assets.in_brother_roulette(c as usize)).collect()
 }
 
 /// The warning about the Brother's folder, if it holds a Giga of the
@@ -476,9 +491,6 @@ pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSa
             return Some(t!(lang, "sf3-card-never-obtainable"));
         }
         let brother = folder_idx.checked_sub(FIRST_BROTHER_FOLDER).filter(|&b| b < NUM_BROTHER_FOLDERS)?;
-        if !loaded.assets.in_brother_roulette(id) {
-            return Some(t!(lang, "sf3-card-no-brother-roulette"));
-        }
         let version = cart?.exclusive_giga_version(id)?;
         (!brother_can_hold(save?, loaded.assets.as_ref(), brother, id)).then(|| required_brother(lang, version))
     })
@@ -492,6 +504,7 @@ pub fn as_text(lang: &LanguageIdentifier, loaded: &OpenSave) -> Option<String> {
     let names = |brother: usize, class: ChipClass| {
         let names: Vec<String> = brother_class_cards(save, assets, brother, class)
             .into_iter()
+            .filter(|&c| assets.in_brother_roulette(c as usize))
             .map(|c| assets.chip(c as usize).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string()))
             .collect();
         if names.is_empty() {

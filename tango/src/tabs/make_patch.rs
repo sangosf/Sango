@@ -97,9 +97,6 @@ pub enum Message {
     AddCardType,
     RemoveCardType(usize),
     CardTypeEdited(usize, CardTypeEdit),
-    AddCardRule,
-    RemoveCardRule(usize),
-    CardRuleEdited(usize, CardRuleEdit),
     Readme(text_editor::Action),
     Changelog(text_editor::Action),
     Save,
@@ -120,6 +117,9 @@ pub enum CardTypeEdit {
     Tag(bool),
     ColorOrder(Option<mods::ColorOrder>),
     BrotherRoulette(bool),
+    SeparateClass(bool),
+    Ids(String),
+    CopyLimit(String),
     Byte(String),
     Mask(String),
     Values(String),
@@ -132,12 +132,15 @@ struct CardTypeForm {
     name: String,
     color: String,
     strip: bool,
+    separate_class: bool,
     limit: String,
     copies: bool,
+    copy_limit: String,
     def_reg: bool,
     tag: bool,
     color_order: Option<mods::ColorOrder>,
     brother_roulette: bool,
+    ids: String,
     byte: String,
     mask: String,
     values: String,
@@ -145,7 +148,7 @@ struct CardTypeForm {
 
 impl CardTypeForm {
     fn new() -> Self {
-        CardTypeForm { byte: "0".into(), brother_roulette: true, ..Default::default() }
+        CardTypeForm { byte: "0".into(), separate_class: true, brother_roulette: true, ..Default::default() }
     }
 
     fn from_type(t: &mods::CardType) -> Self {
@@ -153,15 +156,27 @@ impl CardTypeForm {
             name: t.name.clone(),
             color: t.color.clone().unwrap_or_default(),
             strip: t.strip,
+            separate_class: t.separate_class,
             limit: t.folder_limit.map(|l| l.to_string()).unwrap_or_default(),
             copies: t.copies,
+            copy_limit: t.copy_limit.map(|l| l.to_string()).unwrap_or_default(),
             def_reg: t.def_reg,
             tag: t.tag,
             color_order: t.color_order,
             brother_roulette: t.brother_roulette,
-            byte: t.when.byte.to_string(),
-            mask: if t.when.mask == 0xff { String::new() } else { format!("0x{:02X}", t.when.mask) },
-            values: t.when.values.iter().map(|v| format!("0x{v:02X}")).collect::<Vec<_>>().join(", "),
+            ids: t.ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "),
+            byte: t.when.as_ref().map_or_else(|| "0".into(), |w| w.byte.to_string()),
+            mask: match &t.when {
+                Some(w) if w.mask != 0xff => format!("0x{:02X}", w.mask),
+                _ => String::new(),
+            },
+            values: t
+                .when
+                .iter()
+                .flat_map(|w| &w.values)
+                .map(|v| format!("0x{v:02X}"))
+                .collect::<Vec<_>>()
+                .join(", "),
         }
     }
 
@@ -176,6 +191,9 @@ impl CardTypeForm {
             CardTypeEdit::Tag(b) => self.tag = b,
             CardTypeEdit::ColorOrder(o) => self.color_order = o,
             CardTypeEdit::BrotherRoulette(b) => self.brother_roulette = b,
+            CardTypeEdit::SeparateClass(b) => self.separate_class = b,
+            CardTypeEdit::Ids(s) => self.ids = s,
+            CardTypeEdit::CopyLimit(s) => self.copy_limit = s,
             CardTypeEdit::Byte(s) => self.byte = s,
             CardTypeEdit::Mask(s) => self.mask = s,
             CardTypeEdit::Values(s) => self.values = s,
@@ -203,81 +221,47 @@ impl CardTypeForm {
             "" => None,
             s => Some(s.parse::<u32>().map_err(|_| bad(NumberField::Limit, s))?),
         };
-        let byte = number(&self.byte).ok_or_else(|| bad(NumberField::Byte, &self.byte))?;
-        let mask = match self.mask.trim() {
-            "" => 0xff,
-            s => number(s).ok_or_else(|| bad(NumberField::Mask, s))?,
+        let copy_limit = match self.copy_limit.trim() {
+            "" => None,
+            s => Some(s.parse::<u32>().map_err(|_| bad(NumberField::CopyLimit, s))?),
         };
-        let values = self
-            .values
-            .split(|c: char| c == ',' || c.is_whitespace())
-            .filter(|v| !v.is_empty())
+        let split = |s: &'_ str| -> Vec<String> {
+            s.split(|c: char| c == ',' || c.is_whitespace()).filter(|v| !v.is_empty()).map(str::to_owned).collect()
+        };
+        let ids = split(&self.ids)
+            .iter()
+            .map(|v| mods::CardId::parse(v).ok_or_else(|| bad(NumberField::Ids, v)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let values = split(&self.values)
+            .iter()
             .map(|v| number(v).ok_or_else(|| bad(NumberField::Values, v)))
             .collect::<Result<Vec<_>, _>>()?;
+        // No values: the type names its cards by ID only.
+        let when = if values.is_empty() {
+            None
+        } else {
+            let byte = number(&self.byte).ok_or_else(|| bad(NumberField::Byte, &self.byte))?;
+            let mask = match self.mask.trim() {
+                "" => 0xff,
+                s => number(s).ok_or_else(|| bad(NumberField::Mask, s))?,
+            };
+            Some(mods::CardMatch { byte, mask, values })
+        };
         Ok(mods::CardType {
             name: self.name.trim().to_owned(),
             color,
             strip: self.strip,
+            separate_class: self.separate_class,
             folder_limit: limit,
             copies: self.copies,
+            copy_limit,
             def_reg: self.def_reg,
             tag: self.tag,
             color_order: self.color_order,
             brother_roulette: self.brother_roulette,
-            when: mods::CardMatch { byte, mask, values },
+            ids,
+            when,
         })
-    }
-}
-
-/// One field of a card rule in the form.
-#[derive(Debug, Clone)]
-pub enum CardRuleEdit {
-    Ids(String),
-    BrotherRoulette(bool),
-}
-
-/// A card rule (`[[editor.cards]]`) as the form holds it: the IDs as
-/// typed.
-#[derive(Debug, Clone)]
-struct CardRuleForm {
-    ids: String,
-    brother_roulette: bool,
-}
-
-impl CardRuleForm {
-    fn new() -> Self {
-        CardRuleForm { ids: String::new(), brother_roulette: true }
-    }
-
-    fn from_rule(r: &mods::CardRule) -> Self {
-        CardRuleForm {
-            ids: r.ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "),
-            brother_roulette: r.brother_roulette.unwrap_or(true),
-        }
-    }
-
-    fn edit(&mut self, edit: CardRuleEdit) {
-        match edit {
-            CardRuleEdit::Ids(s) => self.ids = s,
-            CardRuleEdit::BrotherRoulette(b) => self.brother_roulette = b,
-        }
-    }
-
-    /// The manifest's rule. An ID that doesn't read is named.
-    fn to_rule(&self, n: usize) -> Result<mods::CardRule, BadNumber> {
-        let ids = self
-            .ids
-            .split(|c: char| c == ',' || c.is_whitespace())
-            .filter(|v| !v.is_empty())
-            .map(|v| {
-                mods::CardId::parse(v).ok_or_else(|| BadNumber {
-                    card_type: (n + 1).to_string(),
-                    field: NumberField::Ids,
-                    value: v.to_owned(),
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(mods::CardRule { ids, brother_roulette: Some(self.brother_roulette) })
     }
 }
 
@@ -350,8 +334,8 @@ enum NumberField {
     Byte,
     Mask,
     Values,
-    /// A card rule's IDs; `card_type` is then the rule's number.
     Ids,
+    CopyLimit,
 }
 
 #[derive(Debug, Clone)]
@@ -386,7 +370,6 @@ pub struct State {
     any_version_cards: bool,
     unobtainable_cards: bool,
     card_types: Vec<CardTypeForm>,
-    card_rules: Vec<CardRuleForm>,
     readme: text_editor::Content,
     changelog: text_editor::Content,
     status: Status,
@@ -417,7 +400,6 @@ impl Default for State {
             any_version_cards: false,
             unobtainable_cards: false,
             card_types: Vec::new(),
-            card_rules: Vec::new(),
             readme: text_editor::Content::new(),
             changelog: text_editor::Content::new(),
             status: Status::Idle,
@@ -503,7 +485,6 @@ impl State {
         self.any_version_cards = !m.editor.version_exclusive_cards;
         self.unobtainable_cards = m.editor.unobtainable_cards;
         self.card_types = m.editor.card_types.iter().map(CardTypeForm::from_type).collect();
-        self.card_rules = m.editor.cards.iter().map(CardRuleForm::from_rule).collect();
         self.games = sf3_games()
             .into_iter()
             .filter(|g| m.games.contains(&mods::target(g)))
@@ -611,17 +592,6 @@ impl State {
                     form.edit(edit);
                 }
             }
-            Message::AddCardRule => self.card_rules.push(CardRuleForm::new()),
-            Message::RemoveCardRule(i) => {
-                if i < self.card_rules.len() {
-                    self.card_rules.remove(i);
-                }
-            }
-            Message::CardRuleEdited(i, edit) => {
-                if let Some(form) = self.card_rules.get_mut(i) {
-                    form.edit(edit);
-                }
-            }
             Message::Readme(action) => self.readme.perform(action),
             Message::Changelog(action) => self.changelog.perform(action),
             Message::Save => {
@@ -636,19 +606,6 @@ impl State {
                     .collect::<Result<Vec<_>, _>>()
                 {
                     Ok(types) => types,
-                    Err(e) => {
-                        self.status = Status::BadNumber(e);
-                        return None;
-                    }
-                };
-                let cards = match self
-                    .card_rules
-                    .iter()
-                    .enumerate()
-                    .map(|(n, f)| f.to_rule(n))
-                    .collect::<Result<Vec<_>, _>>()
-                {
-                    Ok(rules) => rules,
                     Err(e) => {
                         self.status = Status::BadNumber(e);
                         return None;
@@ -683,7 +640,6 @@ impl State {
                         version_exclusive_cards: !self.any_version_cards,
                         unobtainable_cards: self.unobtainable_cards,
                         card_types,
-                        cards,
                     },
                     readme: Some(readme).filter(|r| !r.trim().is_empty()),
                     changelog: Some(changelog).filter(|c| !c.trim().is_empty()),
@@ -885,7 +841,6 @@ impl State {
         let mut advanced: Vec<Element<'a, Message>> = vec![];
         let mut rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-editor-rules-hint"))];
         let mut card_types: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-types-hint"))];
-        let mut card_rules: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-card-rules-hint"))];
         let mut readme: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-readme-hint"))];
         let mut changelog: Vec<Element<'a, Message>> = vec![note(t!(lang, "make-patch-changelog-hint"))];
         if self.advanced {
@@ -971,7 +926,7 @@ impl State {
                 if i > 0 {
                     card_types.push(iced::widget::Space::new().height(Length::Fixed(10.0)).into());
                 }
-                let rows = column![]
+                let mut rows = column![]
                     .push(
                         row![
                             text(title).size(TEXT_BODY).style(widgets::primary_text_style).width(Fill),
@@ -995,19 +950,38 @@ impl State {
                         t!(lang, "make-patch-card-type-strip"),
                         tick(form.strip, CardTypeEdit::Strip),
                     ))
-                    .push(widgets::option_row(
-                        t!(lang, "make-patch-card-type-limit"),
-                        input(&form.limit, t!(lang, "make-patch-card-type-limit-placeholder"), CardTypeEdit::Limit),
-                    ))
-                    .push(widgets::option_row(
-                        t!(lang, "make-patch-card-type-copies"),
-                        tick(form.copies, CardTypeEdit::Copies),
-                    ))
-                    .push(widgets::option_row(
-                        t!(lang, "make-patch-card-type-def-reg"),
-                        tick(form.def_reg, CardTypeEdit::DefReg),
-                    ))
-                    .push(widgets::option_row(t!(lang, "make-patch-card-type-tag"), tick(form.tag, CardTypeEdit::Tag)))
+                    .push(widgets::option_row_noted(
+                        t!(lang, "make-patch-card-type-separate-class"),
+                        t!(lang, "make-patch-card-type-separate-class-hint"),
+                        true,
+                        tick(form.separate_class, CardTypeEdit::SeparateClass),
+                    ));
+                // A class's own rules, for a separate class only: cards
+                // that keep their class keep its rules.
+                if form.separate_class {
+                    rows = rows
+                        .push(widgets::option_row(
+                            t!(lang, "make-patch-card-type-limit"),
+                            input(&form.limit, t!(lang, "make-patch-card-type-limit-placeholder"), CardTypeEdit::Limit),
+                        ))
+                        .push(widgets::option_row(
+                            t!(lang, "make-patch-card-type-copies"),
+                            tick(form.copies, CardTypeEdit::Copies),
+                        ));
+                    if form.copies {
+                        rows = rows.push(widgets::option_row(
+                            t!(lang, "make-patch-card-type-copy-limit"),
+                            input(&form.copy_limit, "5".into(), CardTypeEdit::CopyLimit),
+                        ));
+                    }
+                    rows = rows
+                        .push(widgets::option_row(
+                            t!(lang, "make-patch-card-type-def-reg"),
+                            tick(form.def_reg, CardTypeEdit::DefReg),
+                        ))
+                        .push(widgets::option_row(t!(lang, "make-patch-card-type-tag"), tick(form.tag, CardTypeEdit::Tag)));
+                }
+                let rows = rows
                     .push(widgets::option_row(
                         t!(lang, "make-patch-brother-roulette"),
                         tick(form.brother_roulette, CardTypeEdit::BrotherRoulette),
@@ -1033,6 +1007,12 @@ impl State {
                         },
                     ))
                     .push(widgets::option_row_noted(
+                        t!(lang, "make-patch-card-type-ids"),
+                        t!(lang, "make-patch-card-type-ids-hint"),
+                        true,
+                        input(&form.ids, t!(lang, "make-patch-card-type-ids-placeholder"), CardTypeEdit::Ids),
+                    ))
+                    .push(widgets::option_row_noted(
                         t!(lang, "make-patch-card-type-byte"),
                         t!(lang, "make-patch-card-type-byte-hint"),
                         true,
@@ -1054,58 +1034,6 @@ impl State {
                     Icon::Plus,
                     t!(lang, "make-patch-card-type-add"),
                     Message::AddCardType,
-                    STANDARD_PADDING,
-                    widgets::neutral,
-                ))
-                .padding([4, 10])
-                .into(),
-            );
-            for (i, form) in self.card_rules.iter().enumerate() {
-                if i > 0 {
-                    card_rules.push(iced::widget::Space::new().height(Length::Fixed(10.0)).into());
-                }
-                let rows = column![]
-                    .push(
-                        row![
-                            text(t!(lang, "make-patch-card-rule-n", n = (i + 1) as i64))
-                                .size(TEXT_BODY)
-                                .style(widgets::primary_text_style)
-                                .width(Fill),
-                            widgets::icon_button(
-                                Icon::X,
-                                t!(lang, "make-patch-card-rule-remove"),
-                                Message::RemoveCardRule(i),
-                                [4.0, 6.0]
-                            ),
-                        ]
-                        .spacing(12)
-                        .padding([4, 10])
-                        .align_y(Alignment::Center),
-                    )
-                    .push(widgets::option_row_noted(
-                        t!(lang, "make-patch-card-rule-ids"),
-                        t!(lang, "make-patch-card-rule-ids-hint"),
-                        true,
-                        text_input(&t!(lang, "make-patch-card-rule-ids-placeholder"), &form.ids)
-                            .on_input(move |s| Message::CardRuleEdited(i, CardRuleEdit::Ids(s)))
-                            .padding(STANDARD_PADDING)
-                            .width(Length::Fixed(FIELD))
-                            .style(widgets::chunky_text_input),
-                    ))
-                    .push(widgets::option_row(
-                        t!(lang, "make-patch-brother-roulette"),
-                        toggle(form.brother_roulette, move |b| {
-                            Message::CardRuleEdited(i, CardRuleEdit::BrotherRoulette(b))
-                        }),
-                    ))
-                    .spacing(2);
-                card_rules.push(rows.into());
-            }
-            card_rules.push(
-                container(widgets::labeled_icon_button(
-                    Icon::Plus,
-                    t!(lang, "make-patch-card-rule-add"),
-                    Message::AddCardRule,
                     STANDARD_PADDING,
                     widgets::neutral,
                 ))
@@ -1189,20 +1117,13 @@ impl State {
                             NumberField::Byte => t!(lang, "make-patch-card-type-byte"),
                             NumberField::Mask => t!(lang, "make-patch-card-type-mask"),
                             NumberField::Values => t!(lang, "make-patch-card-type-values"),
-                            NumberField::Ids => t!(lang, "make-patch-card-rule-ids"),
-                        };
-                        let name = match b.field {
-                            NumberField::Ids => t!(
-                                lang,
-                                "make-patch-card-rule-n",
-                                n = b.card_type.parse::<i64>().unwrap_or_default()
-                            ),
-                            _ => b.card_type.clone(),
+                            NumberField::Ids => t!(lang, "make-patch-card-type-ids"),
+                            NumberField::CopyLimit => t!(lang, "make-patch-card-type-copy-limit"),
                         };
                         t!(
                             lang,
                             "make-patch-card-type-bad-number",
-                            name = name,
+                            name = b.card_type.clone(),
                             field = field,
                             value = b.value.clone()
                         )
@@ -1301,7 +1222,6 @@ impl State {
                 .push(group(t!(lang, "make-patch-advanced"), advanced))
                 .push(group(t!(lang, "make-patch-editor-rules"), rules))
                 .push(group(t!(lang, "make-patch-card-types"), card_types))
-                .push(group(t!(lang, "make-patch-card-rules"), card_rules))
                 .push(group(t!(lang, "make-patch-readme"), readme))
                 .push(group(t!(lang, "make-patch-changelog"), changelog));
         }
@@ -1392,35 +1312,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_card_rule_reads_back_from_the_form() {
-        let rule = mods::CardRule { ids: vec![mods::CardId(0x1a2), mods::CardId(0x01f)], brother_roulette: Some(false) };
-        let mut form = CardRuleForm::from_rule(&rule);
-        assert_eq!(form.ids, "0x1A2, 0x01F");
-        assert_eq!(form.to_rule(0).unwrap(), rule);
-        form.edit(CardRuleEdit::Ids("0x1A2 31".into()));
-        assert_eq!(form.to_rule(0).unwrap(), rule);
-        form.edit(CardRuleEdit::Ids("0x1A2, zz".into()));
-        let bad = form.to_rule(1).unwrap_err();
-        assert!(matches!(bad.field, NumberField::Ids));
-        assert_eq!((bad.card_type.as_str(), bad.value.as_str()), ("2", "zz"));
-    }
-
-    #[test]
     fn a_card_type_reads_back_from_the_form() {
         let example_type = mods::CardType {
             name: "Example Type".into(),
             color: Some("#5a7ab0".into()),
             strip: true,
+            separate_class: true,
             folder_limit: Some(3),
             copies: true,
+            copy_limit: Some(3),
             def_reg: true,
             tag: true,
             color_order: Some(mods::ColorOrder::BeforeGiga),
             brother_roulette: false,
-            when: mods::CardMatch { byte: 0, mask: 0xff, values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15] },
+            ids: vec![mods::CardId(0x1a2)],
+            when: Some(mods::CardMatch { byte: 0, mask: 0xff, values: vec![0x01, 0x05, 0x09, 0x0d, 0x11, 0x15] }),
         };
         let mut form = CardTypeForm::from_type(&example_type);
         assert_eq!((form.mask.as_str(), form.values.as_str()), ("", "0x01, 0x05, 0x09, 0x0D, 0x11, 0x15"));
+        assert_eq!(form.ids, "0x1A2");
         assert_eq!(form.to_type(0).unwrap(), example_type);
 
         // Typed loosely: no #, decimal and hex mixed, spaces for commas.
@@ -1432,7 +1342,7 @@ mod tests {
             form.edit(edit);
         }
         let read = form.to_type(0).unwrap();
-        assert_eq!((read.color.as_deref(), &read.when.values[..]), (Some("#5A7AB0"), &example_type.when.values[..]));
+        assert_eq!((read.color.as_deref(), read.when), (Some("#5A7AB0"), example_type.when.clone()));
         assert!(form.rgb().is_some());
 
         // A number that doesn't read names the type and the field.
@@ -1446,5 +1356,13 @@ mod tests {
         let bad = form.to_type(1).unwrap_err();
         assert_eq!(bad.card_type, "2");
         assert!(matches!(bad.field, NumberField::Byte));
+
+        // No values: the cards come by ID only, the byte unread.
+        form.edit(CardTypeEdit::Values(String::new()));
+        form.edit(CardTypeEdit::Ids("0x1A2 0x1a3".into()));
+        let read = form.to_type(1).unwrap();
+        assert_eq!((read.when, read.ids), (None, vec![mods::CardId(0x1a2), mods::CardId(0x1a3)]));
+        form.edit(CardTypeEdit::Ids("0x1A2, zz".into()));
+        assert!(matches!(form.to_type(1).unwrap_err().field, NumberField::Ids));
     }
 }

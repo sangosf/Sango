@@ -3361,10 +3361,9 @@ impl save::NaviView for NaviView<'_> {
                 tango_gamesupport_common_dataview::rom::ChipClass::Mega
                 | tango_gamesupport_common_dataview::rom::ChipClass::Giga => 1,
                 tango_gamesupport_common_dataview::rom::ChipClass::Custom => {
-                    if card.card_type().is_some_and(|t| t.copies) {
-                        5
-                    } else {
-                        1
+                    match card.card_type() {
+                        Some(t) if t.copies => t.copy_limit.unwrap_or(5),
+                        _ => 1,
                     }
                 }
                 tango_gamesupport_common_dataview::rom::ChipClass::Standard => 5,

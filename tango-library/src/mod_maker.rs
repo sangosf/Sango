@@ -419,17 +419,16 @@ from_package = \"files/new.bin\"
             name: "Example Type".into(),
             color: Some("#5a7ab0".into()),
             strip: true,
+            separate_class: false,
             folder_limit: Some(3),
             copies: true,
+            copy_limit: Some(2),
             def_reg: true,
             tag: true,
             color_order: None,
             brother_roulette: false,
-            when: tango_mods::CardMatch { byte: 0, mask: 0xff, values: vec![2] },
-        }];
-        let cards = vec![tango_mods::CardRule {
             ids: vec![tango_mods::CardId(0x1a2)],
-            brother_roulette: Some(false),
+            when: Some(tango_mods::CardMatch { byte: 0, mask: 0xff, values: vec![2] }),
         }];
         let request = Request {
             roms: Vec::new(),
@@ -445,7 +444,7 @@ from_package = \"files/new.bin\"
             incompatible_with: Vec::new(),
             only_with: Vec::new(),
             display: Default::default(),
-            editor: tango_mods::Editor { card_types: card_types.clone(), cards: cards.clone(), ..Default::default() },
+            editor: tango_mods::Editor { card_types: card_types.clone(), ..Default::default() },
             readme: None,
             changelog: None,
             base: Some(base.clone()),
@@ -459,7 +458,6 @@ from_package = \"files/new.bin\"
         assert_eq!(written.files, base.files);
         assert_eq!(written.manifest.title, "Base, recolored");
         assert_eq!(written.manifest.editor.card_types, card_types);
-        assert_eq!(written.manifest.editor.cards, cards);
         // An edited ROM picked still wins: without the clean one it fails.
         let mut with_rom = request.clone();
         with_rom.roms = vec![PathBuf::from("/missing.nds")];

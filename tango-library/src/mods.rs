@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use tango_mods::index::{Entry, Index};
 pub use tango_mods::footprint::Collision as BuildCollision;
-pub use tango_mods::{CardId, CardMatch, CardRule, CardType, ColorOrder, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
+pub use tango_mods::{CardId, CardMatch, CardType, ColorOrder, Display, Editor, Error as BuildError, HiddenLabel, Kind, Netplay, Package};
 
 /// One package version, the unit a selection, the wire and a replay
 /// all name.
@@ -461,23 +461,18 @@ pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
             // Checked when the package was read.
             color: t.rgb().ok().flatten(),
             strip: t.strip,
+            separate_class: t.separate_class,
             folder_limit: t.folder_limit.map(|l| l as usize),
             copies: t.copies,
+            copy_limit: t.copy_limit.map(|l| l as usize),
             regular: t.def_reg,
             tag: t.tag,
-            byte: t.when.byte as usize,
-            mask: t.when.mask,
-            values: t.when.values.clone(),
+            ids: t.ids.iter().map(|i| i.0).collect(),
+            byte: t.when.as_ref().map_or(0, |w| w.byte as usize),
+            mask: t.when.as_ref().map_or(0xff, |w| w.mask),
+            values: t.when.as_ref().map(|w| w.values.clone()).unwrap_or_default(),
             color_slot: t.color_order.map(|o| o.slot()),
             brother_roulette: t.brother_roulette,
-        })
-        .collect();
-    let card_rules = editor
-        .cards
-        .iter()
-        .map(|r| tango_gamesupport::CardRule {
-            ids: r.ids.iter().map(|i| i.0).collect(),
-            brother_roulette: r.brother_roulette,
         })
         .collect();
     tango_gamesupport::AssetDisplay {
@@ -485,7 +480,6 @@ pub fn display(mods: &[ModKey]) -> tango_gamesupport::AssetDisplay {
         any_version_cards: !editor.version_exclusive_cards,
         unobtainable_cards: editor.unobtainable_cards,
         card_types,
-        card_rules,
     }
 }
 

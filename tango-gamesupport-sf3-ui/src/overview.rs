@@ -1237,14 +1237,17 @@ struct BrotherLook {
 }
 
 /// The Megas, then the Gigas, in Brother `slot`'s (1-6) folder, in
-/// folder order.
+/// folder order: those that can come up in the Brother Roulette.
 fn class_cards(loaded: &OpenSave, save: &Save, slot: usize) -> Vec<u16> {
     let cards: Vec<u16> = (0..FOLDER_SIZE)
         .map(|i| save.folder_card(FIRST_BROTHER_FOLDER + slot - 1, i))
         .collect();
     let of = |class: ChipClass| {
         cards.iter().copied().filter(move |&c| {
-            c != 0 && c != 0xffff && loaded.assets.chip(c as usize).is_some_and(|x| x.class() == class)
+            c != 0
+                && c != 0xffff
+                && loaded.assets.chip(c as usize).is_some_and(|x| x.class() == class)
+                && loaded.assets.in_brother_roulette(c as usize)
         })
     };
     of(ChipClass::Mega).chain(of(ChipClass::Giga)).collect()

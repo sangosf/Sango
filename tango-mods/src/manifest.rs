@@ -125,12 +125,14 @@ pub struct Manifest {
 /// copies = true                     # the same card more than once
 /// def_reg = true                    # may be the Regular card
 /// tag = true                        # may be a Tag card
-/// brother_roulette = false          # never comes up in the Brother Roulette
+/// copy_limit = 3                    # with copies: at most 3 of one card
 /// when = { byte = 0, in = [0x01, 0x05, 0x09, 0x0D, 0x11, 0x15] }
 ///
-/// [[editor.cards]]                  # rules for single cards, by ID
-/// ids = [0x1A2, 0x1A3]
-/// brother_roulette = false
+/// [[editor.card_types]]             # cards that keep their class
+/// name = "Pseudo Giga"
+/// separate_class = false            # only the attributes below apply
+/// brother_roulette = false          # never comes up in the Brother Roulette
+/// ids = ["0x1A2", "0x1A3"]          # these cards, by ID (as well as `when`)
 /// ```
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -142,13 +144,10 @@ pub struct Editor {
     /// Whether the editor offers the cards the game has but never gives
     /// out (PegasusMagic GX, LeoKingdom GX, DragonSky GX) for folders.
     pub unobtainable_cards: bool,
-    /// Kinds of card the package adds, matched on the cards' stats.
+    /// Kinds of card the package adds, matched on the cards' stats or
+    /// IDs.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub card_types: Vec<CardType>,
-    /// Rules for single cards, by ID. A card's rule wins over its card
-    /// type's.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub cards: Vec<CardRule>,
 }
 
 impl Default for Editor {
@@ -157,16 +156,18 @@ impl Default for Editor {
             version_exclusive_cards: true,
             unobtainable_cards: false,
             card_types: Vec::new(),
-            cards: Vec::new(),
         }
     }
 }
 
 /// `[[editor.card_types]]`: a kind of card the package adds, for a
-/// package whose game tells some cards apart by their stats. The editor
+/// package whose game tells some cards apart by their stats (or that
+/// names them by ID). As a separate class (the default) the editor
 /// colors them, counts them against their own folder limit and lets them
 /// be the Regular or a Tag card as set here, in place of their class's
-/// rules.
+/// rules. With `separate_class = false` the cards keep their game class
+/// and its rules, and take only the type's color and attributes
+/// (`brother_roulette`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CardType {
@@ -177,12 +178,20 @@ pub struct CardType {
     pub color: Option<String>,
     #[serde(default)]
     pub strip: bool,
+    /// Whether these are a class of their own (the folder limit, copies,
+    /// Regular and Tag rules below), or keep their game class.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub separate_class: bool,
     /// How many of these one folder may hold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_limit: Option<u32>,
     /// The same card more than once (up to the folder limit).
     #[serde(default)]
     pub copies: bool,
+    /// With `copies`: how many of one card a folder may hold. Left out:
+    /// 5, as a Standard card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy_limit: Option<u32>,
     /// May be the folder's Regular card.
     #[serde(default)]
     pub def_reg: bool,
@@ -198,8 +207,12 @@ pub struct CardType {
     /// allows.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub brother_roulette: bool,
-    /// Which cards are this type.
-    pub when: CardMatch,
+    /// These cards, by ID, as well as the ones `when` matches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<CardId>,
+    /// Which cards are this type, by their stats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<CardMatch>,
 }
 
 fn yes() -> bool {
@@ -208,18 +221,6 @@ fn yes() -> bool {
 
 fn is_yes(b: &bool) -> bool {
     *b
-}
-
-/// `[[editor.cards]]`: rules for single cards, by their IDs (`0x1A2` or
-/// `"0x1A2"`; written as the string). Each attribute left out keeps the
-/// card's card type's, or the game's.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct CardRule {
-    pub ids: Vec<CardId>,
-    /// Whether these can come up in the Brother Roulette.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub brother_roulette: Option<bool>,
 }
 
 /// A card ID. Reads a number, or a string of one (`"0x1A2"` hex, else
@@ -270,19 +271,6 @@ impl<'de> Deserialize<'de> for CardId {
             }
         }
         d.deserialize_any(V)
-    }
-}
-
-impl CardRule {
-    fn validate(&self) -> Result<(), String> {
-        if self.ids.is_empty() {
-            return Err("a card rule lists no ids".into());
-        }
-        if self.brother_roulette.is_none() {
-            let ids: Vec<String> = self.ids.iter().map(|i| i.to_string()).collect();
-            return Err(format!("the card rule for {} sets nothing", ids.join(", ")));
-        }
-        Ok(())
     }
 }
 
@@ -364,14 +352,22 @@ impl CardType {
             return Err("a card type needs a name".into());
         }
         self.rgb()?;
-        if self.when.byte >= 16 {
-            return Err(format!("{}: when.byte {} is past a card's 16 bytes", self.name, self.when.byte));
+        if self.when.is_none() && self.ids.is_empty() {
+            return Err(format!("{}: names no cards (no when, no ids)", self.name));
         }
-        if self.when.values.is_empty() {
-            return Err(format!("{}: when.in lists no values", self.name));
+        if let Some(when) = &self.when {
+            if when.byte >= 16 {
+                return Err(format!("{}: when.byte {} is past a card's 16 bytes", self.name, when.byte));
+            }
+            if when.values.is_empty() {
+                return Err(format!("{}: when.in lists no values", self.name));
+            }
         }
         if self.folder_limit == Some(0) {
             return Err(format!("{}: folder_limit 0 leaves no room for one", self.name));
+        }
+        if self.copy_limit == Some(0) {
+            return Err(format!("{}: copy_limit 0 leaves no room for one", self.name));
         }
         Ok(())
     }
@@ -385,11 +381,8 @@ impl Editor {
     /// Two packages' rules: each one loosens what the editor allows, so
     /// either package loosening it is enough.
     /// The card types are both packages', the first package's first
-    /// where two name the same type. The card rules are both packages',
-    /// the first package's first (the first rule for a card wins).
+    /// where two name the same type.
     pub fn merge(self, other: Editor) -> Editor {
-        let mut cards = self.cards;
-        cards.extend(other.cards);
         let mut card_types = self.card_types;
         for t in other.card_types {
             if !card_types.iter().any(|c| c.name == t.name) {
@@ -400,7 +393,6 @@ impl Editor {
             version_exclusive_cards: self.version_exclusive_cards && other.version_exclusive_cards,
             unobtainable_cards: self.unobtainable_cards || other.unobtainable_cards,
             card_types,
-            cards,
         }
     }
 }
@@ -610,9 +602,6 @@ impl Manifest {
         for t in &self.editor.card_types {
             t.validate().or_else(bad)?;
         }
-        for c in &self.editor.cards {
-            c.validate().or_else(bad)?;
-        }
         for other in self.incompatible_with.iter().chain(&self.only_with) {
             if let Err(e) = tango_patch::validate_name(other) {
                 return bad(format!("{other}: {e}"));
@@ -737,34 +726,39 @@ mod color_order_tests {
 }
 
 #[cfg(test)]
-mod card_rule_tests {
-    use super::{CardId, CardType, Editor};
+mod card_type_tests {
+    use super::{CardId, CardType};
+
+    fn read(s: &str) -> CardType {
+        toml::from_str(s).unwrap()
+    }
 
     #[test]
     fn card_ids_read_as_numbers_or_strings_and_write_as_hex_strings() {
-        let e: Editor = toml::from_str("[[cards]]\nids = [0x1A2, \"0x1a3\", \"5\"]\nbrother_roulette = false").unwrap();
-        assert_eq!(e.cards[0].ids, vec![CardId(0x1a2), CardId(0x1a3), CardId(5)]);
-        assert_eq!(e.cards[0].brother_roulette, Some(false));
-        let written = toml::to_string(&e).unwrap();
+        let t = read("name = \"X\"\nids = [0x1A2, \"0x1a3\", \"5\"]");
+        assert_eq!(t.ids, vec![CardId(0x1a2), CardId(0x1a3), CardId(5)]);
+        assert_eq!(t.when, None);
+        let written = toml::to_string(&t).unwrap();
         assert!(written.contains("\"0x1A2\""), "{written}");
-        assert_eq!(toml::from_str::<Editor>(&written).unwrap(), e);
-        assert!(toml::from_str::<Editor>("[[cards]]\nids = [70000]\nbrother_roulette = false").is_err());
+        assert_eq!(read(&written), t);
+        assert!(toml::from_str::<CardType>("name = \"X\"\nids = [70000]").is_err());
     }
 
     #[test]
-    fn a_card_type_is_in_the_brother_roulette_unless_it_says_not() {
-        let t: CardType = toml::from_str("name = \"X\"\nwhen = { byte = 0, in = [2] }").unwrap();
-        assert!(t.brother_roulette);
-        assert!(!toml::to_string(&t).unwrap().contains("brother_roulette"));
-        let t: CardType = toml::from_str("name = \"X\"\nbrother_roulette = false\nwhen = { byte = 0, in = [2] }").unwrap();
-        assert!(!t.brother_roulette);
+    fn a_card_type_is_a_separate_class_in_the_brother_roulette_unless_it_says_not() {
+        let t = read("name = \"X\"\nwhen = { byte = 0, in = [2] }");
+        assert!(t.separate_class && t.brother_roulette);
+        let written = toml::to_string(&t).unwrap();
+        assert!(!written.contains("brother_roulette") && !written.contains("separate_class"), "{written}");
+        let t = read("name = \"X\"\nseparate_class = false\nbrother_roulette = false\nids = [1]");
+        assert!(!t.separate_class && !t.brother_roulette);
     }
 
     #[test]
-    fn a_card_rule_needs_ids_and_something_to_set() {
-        let rule = |s: &str| toml::from_str::<Editor>(s).unwrap().cards.remove(0).validate();
-        assert!(rule("[[cards]]\nids = []\nbrother_roulette = false").is_err());
-        assert!(rule("[[cards]]\nids = [1]").is_err());
-        assert!(rule("[[cards]]\nids = [1]\nbrother_roulette = true").is_ok());
+    fn a_card_type_names_cards_by_stats_or_ids() {
+        assert!(read("name = \"X\"").validate().is_err());
+        assert!(read("name = \"X\"\nids = [1]").validate().is_ok());
+        assert!(read("name = \"X\"\nwhen = { byte = 0, in = [2] }").validate().is_ok());
+        assert!(read("name = \"X\"\nids = [1]\ncopies = true\ncopy_limit = 0").validate().is_err());
     }
 }

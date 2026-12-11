@@ -615,8 +615,9 @@ pub fn render_folder_edit<'a>(
         let issues = if full {
             vec![]
         } else {
-            // A class at its limit (Mega, Giga, a package's card type)
-            // leaves its cards addable: the folder header shows it over.
+            // Mega or Giga at its limit leaves its cards addable: the
+            // folder header shows it over. A package's card type at its
+            // limit grays its cards.
             usage
                 .chip_issues(loaded.assets.as_ref(), id, &limits, 1)
                 .into_iter()
@@ -1277,13 +1278,14 @@ pub fn icon_cell<M: 'static>(loaded: &OpenSave, handle: Option<iced_image::Handl
 }
 
 /// Whether an issue one more copy of a card would have keeps the library
-/// from adding it: the card's own copy limit or legality, not a class
+/// from adding it: the card's own copy limit or legality, or a package
+/// card type's folder limit (owner, 2026-12-11), not a Mega or Giga
 /// total, which the folder header shows instead.
 fn blocks_adding(kind: &crate::build::BuildViolationKind) -> bool {
     use crate::build::BuildViolationKind as K;
     match kind {
-        K::ChipIllegalForGame | K::TooManyCopiesOfChip { .. } => true,
-        K::TooManyMegaChips { .. } | K::TooManyGigaChips { .. } | K::TooManyCustomCards { .. } => false,
+        K::ChipIllegalForGame | K::TooManyCopiesOfChip { .. } | K::TooManyCustomCards { .. } => true,
+        K::TooManyMegaChips { .. } | K::TooManyGigaChips { .. } => false,
     }
 }
 

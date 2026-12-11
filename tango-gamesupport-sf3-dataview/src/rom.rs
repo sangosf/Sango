@@ -2167,8 +2167,7 @@ impl tango_gamesupport_common_dataview::rom::Assets for Assets {
     }
 
     fn in_brother_roulette(&self, id: usize) -> bool {
-        let type_says = self.chip(id).and_then(|c| c.card_type().map(|t| t.brother_roulette)).unwrap_or(true);
-        u16::try_from(id).is_ok_and(|id| self.display.brother_roulette(id, type_says))
+        self.chip(id).and_then(|c| c.card_type().map(|t| t.brother_roulette)).unwrap_or(true)
     }
 
     /// The default card: DEF on the US carts, REG (as the JP carts'
@@ -2243,7 +2242,7 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
     }
 
     fn class(&self) -> ChipClass {
-        if self.card_type().is_some() {
+        if self.card_type().is_some_and(|t| t.separate_class) {
             return ChipClass::Custom;
         }
         match self.raw()[0] & 0x3 {
@@ -2266,7 +2265,7 @@ impl tango_gamesupport_common_dataview::rom::Chip for Chip<'_> {
             return None;
         }
         let raw = self.raw();
-        self.assets.display.card_types.iter().find(|t| t.matches(raw))
+        self.assets.display.card_types.iter().find(|t| t.matches(self.id as u16, raw))
     }
 
     /// Where the game's Card Box lists the card when it sorts by ID
