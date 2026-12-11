@@ -6072,7 +6072,7 @@ dependencies = [
 
 [[package]]
 name = "tango"
-version = "0.9.4-71-dev"
+version = "0.9.4-72-dev"
 dependencies = [
  "anyhow",
  "arboard",

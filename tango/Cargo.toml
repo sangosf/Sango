@@ -1,6 +1,6 @@
 [package]
 name = "tango"
-version = "0.9.4-71-dev"
+version = "0.9.4-72-dev"
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
