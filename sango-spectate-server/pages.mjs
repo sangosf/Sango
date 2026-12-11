@@ -194,10 +194,11 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// same all match long); none known yet: an empty box. The names go in
   /// the query (`p1`, `p2`), as the pages show them, with the picture's
   /// style (`s`), so a new look gets a new address.
-  const bannerUrl = (forms, hps, names, mods, end = null) => {
+  const bannerUrl = (forms, hps, names, mods, end = null, score = null) => {
     if (!banners.available()) return null;
     const hp = (h) => (Number.isInteger(h) && h > 0 ? String(Math.min(h, 9999)) : "x");
-    const q = new URLSearchParams({ p1: names[0], p2: names[1], ...(mods ? { m: mods } : {}), ...(end ? { e: endKey(end) } : {}), s: PICTURE_STYLE });
+    const q = new URLSearchParams({ p1: names[0], p2: names[1], ...(mods ? { m: mods } : {}), ...(end ? { e: endKey(end) } : {}),
+      ...(score ? { sc: score.join("-") } : {}), s: PICTURE_STYLE });
     return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
@@ -246,6 +247,15 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     return png;
   }
 
+  /// The rounds won to show under VS (as the Spectate tab): a match of
+  /// more than one round, live or ended by a disconnect or an error
+  /// (otherwise an ended one's score is its banner); else null.
+  const vsScore = (m) => {
+    const w = m.roundsWon ?? [];
+    const show = (m.info?.rounds ?? 1) > 1 && w.length === 2 && (!m.endedAtMs || m.disconnected || m.error);
+    return show ? w.map((n) => Math.min(99, Math.max(0, n | 0))) : null;
+  };
+
   /// How an ended match ended, in words: `text` plain, `md` for Discord.
   function endedResult(m, names) {
     const [a, b] = m.roundsWon ?? [];
@@ -283,6 +293,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
         d.players.map((p) => p.name),
         d.packages.mods.join(", "),
         endOf(m),
+        vsScore(m),
       );
       return {
         ...base, title: ENDED_SPECTATE, heading: ENDED_SPECTATE, result,
@@ -301,6 +312,8 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       [0, 1].map((i) => m.maxHps?.[i]),
       d.players.map((p) => p.name),
       d.packages.mods.join(", "),
+      null,
+      vsScore(m),
     );
     const images = banner ? [banner] : [];
     return { ...base, title: d.title, heading: ONGOING_SPECTATE, players: d.players, packages: d.packages, mods: d.mods, lines, images, published: d.startedAt, match: m };
@@ -796,7 +809,10 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       // An ended match's look (e=...); a bad one: not found.
       const end = url.searchParams.has("e") ? parseEndKey(url.searchParams.get("e")) : null;
       if (url.searchParams.has("e") && end == null) return notFound(res, head);
-      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end);
+      // The rounds won under VS (sc=A-B, 0-99 each).
+      const sc = /^(\d{1,2})-(\d{1,2})$/.exec(url.searchParams.get("sc") ?? "");
+      if (url.searchParams.has("sc") && sc == null) return notFound(res, head);
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end, sc && [Number(sc[1]), Number(sc[2])]);
       if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",

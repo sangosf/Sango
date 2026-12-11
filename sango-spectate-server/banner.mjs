@@ -306,14 +306,17 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
     /// is out of range. `end` (an ended match, see [endKey]): its top
     /// banner (final score, DRAW!, ! D/C ! or ERROR) in place of ONGOING,
     /// each player's result under their HP box, a loser's portrait grey.
-    png(forms, hps, names = ["", ""], mods = "", end = null) {
+    /// `score` ([P1, P2] rounds won, or null): under VS, as the Spectate
+    /// tab shows it in a match of more than one round.
+    png(forms, hps, names = ["", ""], mods = "", end = null, score = null) {
       const p = load();
       if (p == null || Resvg == null) return null;
       if (!forms.every((f) => Number.isInteger(f) && f >= 0 && f < FORMS)) return null;
       if (!hps.every((h) => h == null || (Number.isInteger(h) && h >= 0 && h <= MAX_HP))) return null;
       const hud = hudArt();
       const ended = end && hud.ended;
-      const key = JSON.stringify([forms, hps, names, mods, end]);
+      const scoreText = score ? `${score[0]} - ${score[1]}` : "";
+      const key = JSON.stringify([forms, hps, names, mods, end, scoreText]);
       const hit = cache.get(key);
       if (hit) {
         cache.delete(key);
@@ -349,22 +352,25 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
       // Each name centred under its portrait, reaching toward VS until a
       // character's width before the middle (two between the names), as
       // far out the other way; cut with "…" past that (as the web card).
+      // A score under VS sits level with them: before it instead.
       const ch = textWidth("0", BODY);
+      const scoreHalf = scoreText ? textWidth(scoreText, CAPTION) / 2 : 0;
       const nameTexts = [0, 1].map((i) => {
         const center = PORTRAITS[i][0] + 20;
-        const s = fit(names[i] ?? "", BODY, 2 * (Math.abs(PICTURE_W / 2 - center) - ch));
+        const s = fit(names[i] ?? "", BODY, 2 * (Math.abs(PICTURE_W / 2 - center) - ch - scoreHalf));
         const w = textWidth(s, BODY);
         return svgText(s, (center - w / 2).toFixed(2), 64, BODY, 21.125, TEXT);
       });
       const game = fit(gameName, BODY, GAME_MAX);
       const mod = fit(mods, CAPTION, GAME_MAX);
-      const all = [...names, gameName, mods].join("");
+      const all = [...names, gameName, mods, scoreText].join("");
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${PICTURE_W}" height="${PICTURE_H}">` +
         `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="${CORNER}" fill="${PANE}"/>` +
         `<rect x="0.625" y="0.625" width="${PICTURE_W - 1.25}" height="${PICTURE_H - 1.25}" rx="${CORNER - 0.625}" fill="none" stroke="#e6b422" stroke-opacity="0.2" stroke-width="1.25"/>` +
         `<image width="${PICTURE_W}" height="${PICTURE_H}" image-rendering="optimizeSpeed" xlink:href="${artUri}"/>` +
         nameTexts.join("") +
         svgText("VS", 175, 27.5, 22.5, 27, TEXT, "middle") +
+        svgText(scoreText, 175, 54.5, CAPTION, 17.875, TEXT, "middle") +
         svgText(game, GAME_X, 97.63, BODY, 21.125, TEXT) +
         svgText(mod, GAME_X, 117.75, CAPTION, 17.875, MUTED) +
 
