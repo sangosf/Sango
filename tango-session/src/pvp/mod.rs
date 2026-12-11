@@ -478,7 +478,7 @@ pub trait SpectateSink: Send {
     /// The state at the start of input `frame` (every tick before it has
     /// been pushed), as the link's bytes, uncompressed: compress and send
     /// it elsewhere, not on the drive thread.
-    fn snapshot(&mut self, _frame: u32, _raw: Vec<u8>) {}
+    fn snapshot(&mut self, _frame: u32, _raw: snapshots::SnapshotBytes) {}
     /// A round ended: the rounds each player (absolute, P1 then P2) has
     /// won so far.
     fn score(&mut self, _rounds_won: [u32; 2]) {}

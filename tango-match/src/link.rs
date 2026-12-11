@@ -94,8 +94,16 @@ pub trait Link: Send + 'static {
     /// ([`decode_snapshot`](Self::decode_snapshot) on a pair of the same
     /// games) — what a live match being spectated ships to its viewers.
     /// `None`: this engine can't.
-    fn encode_snapshot(&self, _snapshot: &Snapshot) -> Option<Vec<u8>> {
-        None
+    fn encode_snapshot(&self, snapshot: &Snapshot) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        self.encode_snapshot_into(snapshot, &mut out).then_some(out)
+    }
+
+    /// [`encode_snapshot`](Self::encode_snapshot), appended to `out`, so
+    /// a caller can keep one buffer between encodings. `false`: this
+    /// engine can't (`out` is then left as it was).
+    fn encode_snapshot_into(&self, _snapshot: &Snapshot, _out: &mut Vec<u8>) -> bool {
+        false
     }
 
     /// Inverse of [`encode_snapshot`](Self::encode_snapshot). `None` if

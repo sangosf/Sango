@@ -159,6 +159,7 @@ impl DriveContext {
             rounds_won: [0; 2],
             live_sent_at: 0,
             test_snapshot_at: 0,
+            snapshot_buffer: Default::default(),
             timing,
             netlog,
             last_remote_keys: 0,
@@ -381,6 +382,9 @@ pub struct PvpDriver {
     /// The settled tick the Debug tab's snapshot test last took one at
     /// ([`super::SNAPSHOT_TEST`]).
     test_snapshot_at: u32,
+    /// The buffer the last spectator snapshot was copied into, back once
+    /// it was packed ([`super::snapshots::SnapshotBytes`]).
+    snapshot_buffer: Arc<std::sync::Mutex<Option<Vec<u8>>>>,
     /// Diagnostics, off unless asked for ([`TimingLog`]).
     timing: Option<TimingLog>,
     /// The netplay log ([`super::netlog`]), on whenever the host names
@@ -1030,9 +1034,10 @@ impl PvpDriver {
                 && super::SNAPSHOT_TEST.load(Ordering::Relaxed)
                 && self.confirmed_through >= self.test_snapshot_at + super::SNAPSHOT_TEST_EVERY;
             if wanted || test {
+                let mut raw = self.snapshot_buffer.lock().unwrap().take().unwrap_or_default();
                 let t = web_time::Instant::now();
-                match self.match_.export_settled() {
-                    Some((frame, raw)) if frame <= self.confirmed_through => {
+                match self.match_.export_settled_into(&mut raw) {
+                    Some(frame) if frame <= self.confirmed_through => {
                         let took = t.elapsed();
                         log::info!(
                             "spectate: snapshot of frame {frame} for a viewer ({:.1} MB, copied in {took:.1?}){}",
@@ -1047,9 +1052,9 @@ impl PvpDriver {
                             ));
                         }
                         self.test_snapshot_at = self.confirmed_through;
-                        s.snapshot(frame, raw);
+                        s.snapshot(frame, super::snapshots::SnapshotBytes::new(raw, &self.snapshot_buffer));
                     }
-                    Some((frame, _)) => {
+                    Some(frame) => {
                         log::warn!("spectate: the settled state is at {frame}, past the {} ticks sent", self.confirmed_through)
                     }
                     None => log::info!("spectate: this game's engine can't export its state"),

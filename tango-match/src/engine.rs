@@ -585,9 +585,18 @@ impl Match {
     /// which a spectator can start from. A copy of the pair state (about
     /// 15 MB, a few ms); `None` if this engine can't encode its states.
     pub fn export_settled(&self) -> Option<(u32, Vec<u8>)> {
+        let mut out = Vec::new();
+        self.export_settled_into(&mut out).map(|tick| (tick, out))
+    }
+
+    /// [`export_settled`](Self::export_settled) into `out` (cleared
+    /// first), returning the tick: a buffer kept between copies is
+    /// already the right size, so the copy is all the copy costs.
+    pub fn export_settled_into(&self, out: &mut Vec<u8>) -> Option<u32> {
         let state = self.inner.settled_state();
         let link = self.link.lock().unwrap();
-        link.encode_snapshot(&state.snapshot).map(|b| (self.inner.settled_tick(), b))
+        out.clear();
+        link.encode_snapshot_into(&state.snapshot, out).then(|| self.inner.settled_tick())
     }
 
     /// Feed one remote input packet, in tick order. Sanitized on the

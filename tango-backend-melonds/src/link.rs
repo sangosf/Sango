@@ -470,11 +470,13 @@ impl tango_match::Link for Link {
         Ok(())
     }
 
-    fn encode_snapshot(&self, snapshot: &tango_match::Snapshot) -> Option<Vec<u8>> {
-        let snapshot = snapshot.downcast_ref::<DsSnapshot>()?;
-        let mut out = snapshot.tick.to_le_bytes().to_vec();
-        out.extend_from_slice(&snapshot.snap.to_bytes());
-        Some(out)
+    fn encode_snapshot_into(&self, snapshot: &tango_match::Snapshot, out: &mut Vec<u8>) -> bool {
+        let Some(snapshot) = snapshot.downcast_ref::<DsSnapshot>() else {
+            return false;
+        };
+        out.extend_from_slice(&snapshot.tick.to_le_bytes());
+        snapshot.snap.write_bytes(out);
+        true
     }
 
     fn decode_snapshot(&self, bytes: &[u8]) -> Option<tango_match::Snapshot> {

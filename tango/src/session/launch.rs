@@ -525,7 +525,7 @@ impl pvp::SpectateSink for SpectateFeed {
         self.streamer.live(players, turn as u32);
     }
 
-    fn snapshot(&mut self, frame: u32, raw: Vec<u8>) {
+    fn snapshot(&mut self, frame: u32, raw: pvp::snapshots::SnapshotBytes) {
         let sender = self.streamer.snapshot_sender();
         let spawned = std::thread::Builder::new()
             .name("sango-spectate-pack".into())

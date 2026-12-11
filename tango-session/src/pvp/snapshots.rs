@@ -18,6 +18,39 @@ pub fn compress(raw: &[u8]) -> std::io::Result<Vec<u8>> {
     zstd::bulk::compress(raw, ZSTD_LEVEL)
 }
 
+/// A copied snapshot on its way to the spectators. Dropped (once it is
+/// packed), its buffer goes back to the match that copied it, whose next
+/// copy then lands in memory it already has instead of a fresh 15 MB.
+pub struct SnapshotBytes {
+    bytes: Vec<u8>,
+    home: std::sync::Weak<std::sync::Mutex<Option<Vec<u8>>>>,
+}
+
+impl SnapshotBytes {
+    pub(crate) fn new(bytes: Vec<u8>, home: &std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>) -> Self {
+        SnapshotBytes {
+            bytes,
+            home: std::sync::Arc::downgrade(home),
+        }
+    }
+}
+
+impl std::ops::Deref for SnapshotBytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+impl Drop for SnapshotBytes {
+    fn drop(&mut self) {
+        // Gone with the match (the drive loop has ended): freed here.
+        if let Some(home) = self.home.upgrade() {
+            *home.lock().unwrap() = Some(std::mem::take(&mut self.bytes));
+        }
+    }
+}
+
 /// Decompress a snapshot as [`compress`] makes them.
 pub fn decompress(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
     // A pair state is ~15 MB; leave room.
