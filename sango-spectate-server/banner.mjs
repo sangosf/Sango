@@ -2,12 +2,12 @@
 // picture (the owner's design of 2026-12-10), at 1x as the desktop app
 // draws it at 125%: both players' Noise portraits with their names under
 // them, each one's HP box (their max HP) beside the portrait, "ONGOING" on
-// the turn banner's bar with "VS" under it, then the game and its Mod,
-// and Sango's logo where the card's Copy link button is. Nothing live
+// the turn banner's bar with "VS" under it, then the game and its Mod
+// (no logo: the embed's thumbnail is Sango's logo). Nothing live
 // (HP now, Noise). The pieces are the game's art, made from the user's
 // own ROM by tools/portraits.sh into `banner-parts.json` and
 // `live-hud.json` (never in the repo); this only puts them together, with
-// Node's own zlib and resvg (the card, the text, the logo). Everything
+// Node's own zlib and resvg (the card and the text). Everything
 // drawn comes from the picture's address: a Noise form (0-11), a max HP
 // and a name per side, and the Mod line.
 //
@@ -20,7 +20,6 @@
 //   names 16.25 px, centred under the portraits, their line at y 64
 //   "ONGOING" (88x16) at (131, 10), "VS" 22.5 px centred under it at y 27.5
 //   game 16.25 px at (15, 97.6), Mod 13.75 px at (15, 117.75)
-//   logo 24x24 centred in the Copy link button's place (284, 98, 51x36)
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -32,7 +31,7 @@ export const BANNER_H = 54;
 
 /// Goes up with each change to how the picture looks: it is in the
 /// picture's address, which Cloudflare and Discord keep for a day.
-export const PICTURE_STYLE = 5;
+export const PICTURE_STYLE = 6;
 export const PICTURE_W = 350;
 export const PICTURE_H = 146;
 const PANE = "#1b1d1c";
@@ -50,7 +49,6 @@ const ONGOING_AT = [131, 10];
 const COLUMNS = [[15, 121], [229, 335]];
 const GAME_X = 15;
 const GAME_MAX = 284 - 8 - GAME_X;
-const LOGO = { x: 297, y: 104, size: 24 };
 
 /// The fonts (as the web pages serve them): deployed next to this file, or
 /// the app's own in the repo. Noto Sans, and the CJK ones for names that
@@ -180,7 +178,7 @@ export function encodePng(w, h, px) {
 }
 
 /// Banners from the parts in `partsPath` and the "ONGOING" bar in
-/// `hudPath`, with Sango's logo from `iconPath` and the game's name,
+/// `hudPath`, with the game's name,
 /// made on request and kept (the inputs are few).
 export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameName = "" } = {}) {
   let parts = null;
@@ -189,7 +187,6 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
   const CACHE_MAX = 512;
   let ongoing;
   let ongoingMtime;
-  let logo;
 
   /// The parts, read again when the file changes (a new deploy of the
   /// art); null when there are none.
@@ -247,12 +244,6 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
     return ongoing;
   }
 
-  function logoUri() {
-    if (logo !== undefined) return logo;
-    logo = iconPath && existsSync(iconPath) ? `data:image/png;base64,${readFileSync(iconPath).toString("base64")}` : null;
-    return logo;
-  }
-
   return {
     /// Whether banners can be made.
     available: () => load() != null && Resvg != null,
@@ -294,7 +285,6 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
       const game = fit(gameName, BODY, GAME_MAX);
       const mod = fit(mods, CAPTION, GAME_MAX);
       const all = [...names, gameName, mods].join("");
-      const logoHref = logoUri();
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${PICTURE_W}" height="${PICTURE_H}">` +
         `<rect width="${PICTURE_W}" height="${PICTURE_H}" rx="${CORNER}" fill="${PANE}"/>` +
         `<rect x="0.625" y="0.625" width="${PICTURE_W - 1.25}" height="${PICTURE_H - 1.25}" rx="${CORNER - 0.625}" fill="none" stroke="#e6b422" stroke-opacity="0.2" stroke-width="1.25"/>` +
@@ -303,7 +293,7 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
         svgText("VS", 175, 27.5, 22.5, 27, TEXT, "middle") +
         svgText(game, GAME_X, 97.63, BODY, 21.125, TEXT) +
         svgText(mod, GAME_X, 117.75, CAPTION, 17.875, MUTED) +
-        (logoHref ? `<image x="${LOGO.x}" y="${LOGO.y}" width="${LOGO.size}" height="${LOGO.size}" xlink:href="${logoHref}"/>` : "") +
+
         "</svg>";
       const img = new Resvg(svg, { font: { fontFiles: fontFiles(all), loadSystemFonts: false, defaultFontFamily: "Noto Sans" } }).render();
       // resvg's pixels are premultiplied; a PNG's are not.

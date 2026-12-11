@@ -512,7 +512,7 @@ async function webPages() {
   check(
     bdoc.media_attachments.length === 1 &&
       B.startsWith("https://sango.f-00.xyz/banner/1-11-1500-2000.png?") &&
-      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "5" && bq.get("m") === "Test Mod 1.2.0" &&
+      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "6" && bq.get("m") === "Test Mod 1.2.0" &&
       bdoc.media_attachments[0].type === "image" &&
       bdoc.media_attachments[0].meta.original.width === 350 &&
       bdoc.media_attachments[0].meta.original.height === 146,
@@ -601,7 +601,7 @@ async function webPages() {
     check(ink(decoded, 64, 86, 15, 335) === 0, "no names asked: an empty name row");
     check(ink(decoded, 30, 54, 160, 190) > 20, "VS under ONGOING");
     check(ink(decoded, 98, 118, 15, 270) > 50, "the game's name");
-    check(ink(decoded, 104, 128, 297, 321) > 20, "Sango's logo where Copy link is");
+    check(ink(decoded, 104, 128, 297, 321) === 0, "no logo where Copy link is");
     const named = decodePng((await pagesGet("/banner/1-11-1500-2000.png?p1=Alpha&p2=Beta&m=Some%20Mod%201.0.0")).raw);
     check(named && ink(named, 64, 86, 15, 121) > 30 && ink(named, 64, 86, 229, 335) > 30, "the names drawn under the portraits");
     check(named && ink(named, 121, 136, 15, 270) > 30 && ink(decoded, 121, 136, 15, 270) === 0, "the Mod line only when given");
