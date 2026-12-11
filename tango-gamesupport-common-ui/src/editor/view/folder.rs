@@ -266,7 +266,7 @@ fn strip_lines<'a, M: 'a>(loaded: &'a OpenSave, items: Vec<StripItem>, width: f3
                 StripItem::Card(id, mark, off) => {
                     let info = assets.chip(id);
                     let tint = chip_tint(info.as_deref());
-                    let description = info.as_ref().and_then(|i| i.description());
+                    let description = card_description(info.as_ref().and_then(|i| i.description()), id);
                     let image = loaded.chip_images.get(id).cloned().flatten();
                     // The bare picture in the card's box, without the
                     // 28 px minimum a list row's icon cell keeps.
@@ -1183,7 +1183,7 @@ pub fn chip_row<M: 'static>(
     let Some(id) = chip_id else {
         return card;
     };
-    let description = loaded.assets.chip(id).and_then(|info| info.description());
+    let description = card_description(loaded.assets.chip(id).and_then(|info| info.description()), id);
     let image_handle = loaded.chip_images.get(id).cloned().flatten();
     let issue = render_build_violation_reasons(lang, loaded, &issues);
     chip_popover_with_issue(card, image_handle, description, tint, issue)
@@ -1482,9 +1482,22 @@ pub fn with_chip_tooltip_issue<'a>(
 ) -> Element<'a, Action> {
     let Some(id) = chip_id else { return inner };
     let info = loaded.assets.chip(id);
-    let description = info.as_ref().and_then(|i| i.description());
+    let description = card_description(info.as_ref().and_then(|i| i.description()), id);
     let image_handle = loaded.chip_images.get(id).cloned().flatten();
     detail_popover_with_issue(inner, image_handle, description, accent, issue)
+}
+
+/// A card's flyout text: its description, and in Debug mode (the Debug
+/// tab unlocked) its ID in hex below it.
+pub fn card_description(description: Option<String>, id: usize) -> Option<String> {
+    if !crate::widgets::debug_mode() {
+        return description;
+    }
+    let line = format!("ID: 0x{id:03X}");
+    Some(match description {
+        Some(d) => format!("{d}\n{line}"),
+        None => line,
+    })
 }
 
 /// A sprite handle's size in pixels (`None` for an undecoded one).

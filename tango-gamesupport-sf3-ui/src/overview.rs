@@ -604,7 +604,7 @@ fn profile_panel<'a>(
         let picture = folder::chip_popover(
             folder::icon_cell(loaded, folder::chip_icon_handle(loaded, id)),
             loaded.chip_images.get(id).cloned().flatten(),
-            chip.as_ref().and_then(|c| c.description()),
+            folder::card_description(chip.as_ref().and_then(|c| c.description()), id),
             folder::chip_tint(chip.as_deref()),
         );
         limits = limits.push(
@@ -1219,7 +1219,7 @@ fn class_icon<'a>(loaded: &'a OpenSave, card: u16, pad: iced::Padding) -> Elemen
     folder::chip_popover(
         padded(folder::strip_card_picture(loaded, card as usize), pad),
         loaded.chip_images.get(card as usize).cloned().flatten(),
-        Some(description),
+        folder::card_description(Some(description), card as usize),
         folder::chip_tint(chip.as_deref()),
     )
 }

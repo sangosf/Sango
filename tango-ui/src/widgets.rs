@@ -1051,6 +1051,18 @@ pub fn set_ignore_editor_limits(on: bool) {
     IGNORE_EDITOR_LIMITS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Whether the hidden Debug tab is unlocked: the editor then adds each
+/// card's ID to its flyout.
+static DEBUG_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn debug_mode() -> bool {
+    DEBUG_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_debug_mode(on: bool) {
+    DEBUG_MODE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 static WINDOW_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
 

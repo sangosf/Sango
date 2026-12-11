@@ -219,6 +219,7 @@ impl App {
             E::CopyText(s) => iced::clipboard::write(s),
             E::ToggleDebugTab => {
                 self.config.show_debug_tab = !self.config.show_debug_tab;
+                tango_ui::widgets::set_debug_mode(self.config.show_debug_tab);
                 self.persist_config();
                 if !self.config.show_debug_tab && self.tab == super::Tab::Debug {
                     self.tab = super::Tab::Play;

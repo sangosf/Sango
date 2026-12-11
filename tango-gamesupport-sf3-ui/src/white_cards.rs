@@ -94,7 +94,7 @@ fn card_hover<'a>(loaded: &'a OpenSave, card: u16, width: f32, height: f32) -> E
     // The battle cards' flyout: the card's picture, its description and
     // its class colour.
     let chip = loaded.assets.chip(card as usize);
-    let description = chip.as_ref().and_then(|c| c.description());
+    let description = folder::card_description(chip.as_ref().and_then(|c| c.description()), card as usize);
     let picture = loaded.chip_images.get(card as usize).cloned().flatten();
     folder::chip_popover(cell, picture, description, folder::chip_tint(chip.as_deref()))
 }
