@@ -1212,7 +1212,15 @@ fn art_icon_level() -> (usize, f32) {
 /// current display scale when it has one, else its sprite icon.
 pub fn chip_icon_handle(loaded: &OpenSave, id: usize) -> Option<iced_image::Handle> {
     match loaded.chip_art_icons.get(id) {
-        Some(Some(icons)) => Some(art_icon_handle(icons)),
+        Some(Some(icons)) => {
+            // A size not made yet (the display scale changed): the list
+            // is about to want it for every card, so make them all now.
+            let level = art_icon_level().0;
+            if !icons.has(level) {
+                crate::editor::loaded::make_art_level(&loaded.chip_art_icons, level);
+            }
+            Some(icons[level].clone())
+        }
         _ => loaded.chip_icons.get(id).cloned().flatten(),
     }
 }

@@ -151,17 +151,20 @@ fn bake(model: &crate::model::SaveModel) -> Baked {
     // Chip icons (14x14 cropped from 16x16; an icon of any other size,
     // like Star Force's scaled-down card pictures, is used whole) + full
     // chip images for hover previews. Both lazy per id; pre-pass once at
-    // load time. Star Force 3's art icons are ~2,400 Lanczos scalings
-    // (five list sizes per card), which held the window's thread for
-    // about 0.1 s on each save pick; each card's work is its own, so it
-    // runs on all cores, with the same handles in the same order.
+    // load time. Star Force 3's art icons are Lanczos scalings, one per
+    // card for the list size the display scale draws (the other sizes
+    // are made when asked for); each card's work is its own, so it runs
+    // on all cores, with the same handles in the same order.
+    let level = tango_ui::widgets::card_art_level().0;
     let per_chip = crate::dataview::par_map(assets.num_chips(), |id| {
         let chip = assets.chip(id);
         (
             // An icon wider than the 28 px sprite box is made from the art.
-            chip.as_ref()
-                .filter(|c| c.icon().width() > 28)
-                .map(|c| art_icons(&c.image())),
+            chip.as_ref().filter(|c| c.icon().width() > 28).map(|c| {
+                let icons = art_icons(&c.image());
+                let _ = &icons[level];
+                icons
+            }),
             chip.as_ref().map(|c| {
                 let icon = c.icon();
                 if icon.dimensions() == (16, 16) {
@@ -251,23 +254,67 @@ fn sprite_handle(img: &image::RgbaImage) -> iced_image::Handle {
 pub const ART_ICON_FACTORS: [f32; NUM_ART_ICONS] = tango_ui::widgets::CARD_ART_FACTORS;
 pub const NUM_ART_ICONS: usize = tango_ui::widgets::CARD_ART_FACTORS.len();
 
-/// Card art's list icons, one per [`ART_ICON_FACTORS`].
-pub type ArtIcons = [iced_image::Handle; NUM_ART_ICONS];
+/// Card art's list icons, one per [`ART_ICON_FACTORS`], each scaled
+/// (Lanczos) from the art the first time it is asked for: a list draws
+/// one size, the one for the display scale, so the others are only made
+/// if the scale changes or a view asks for one. `icons[level]` gives a
+/// size. Clones share the sizes made.
+#[derive(Clone)]
+pub struct ArtIcons(std::sync::Arc<ArtIconsInner>);
 
-/// `art` scaled down (Lanczos) to each of [`ART_ICON_FACTORS`].
+struct ArtIconsInner {
+    art: image::RgbaImage,
+    sizes: [std::sync::OnceLock<iced_image::Handle>; NUM_ART_ICONS],
+}
+
+impl ArtIcons {
+    /// Whether the size at `level` has been made yet.
+    pub fn has(&self, level: usize) -> bool {
+        self.0.sizes[level].get().is_some()
+    }
+}
+
+impl std::ops::Index<usize> for ArtIcons {
+    type Output = iced_image::Handle;
+
+    fn index(&self, level: usize) -> &iced_image::Handle {
+        self.0.sizes[level].get_or_init(|| {
+            let art = &self.0.art;
+            let f = ART_ICON_FACTORS[level];
+            let (w, h) = (
+                ((art.width() as f32 * f).round() as u32).max(1),
+                ((art.height() as f32 * f).round() as u32).max(1),
+            );
+            let scaled = if (w, h) == art.dimensions() {
+                art.clone()
+            } else {
+                image::imageops::resize(art, w, h, image::imageops::FilterType::Lanczos3)
+            };
+            iced_image::Handle::from_rgba(w, h, scaled.into_raw())
+        })
+    }
+}
+
+/// `art`'s list icons (see [`ArtIcons`]): none made yet.
 pub fn art_icons(art: &image::RgbaImage) -> ArtIcons {
-    ART_ICON_FACTORS.map(|f| {
-        let (w, h) = (
-            ((art.width() as f32 * f).round() as u32).max(1),
-            ((art.height() as f32 * f).round() as u32).max(1),
-        );
-        let scaled = if (w, h) == art.dimensions() {
-            art.clone()
-        } else {
-            image::imageops::resize(art, w, h, image::imageops::FilterType::Lanczos3)
-        };
-        iced_image::Handle::from_rgba(w, h, scaled.into_raw())
-    })
+    ArtIcons(std::sync::Arc::new(ArtIconsInner {
+        art: art.clone(),
+        sizes: Default::default(),
+    }))
+}
+
+/// Make the size at `level` for every card in `icons` that lacks it,
+/// on all cores: what a list about to draw them all at a new display
+/// scale needs, instead of making them one by one as it draws.
+pub fn make_art_level(icons: &[Option<ArtIcons>], level: usize) {
+    if icons.iter().flatten().all(|icons| icons.has(level)) {
+        return;
+    }
+    crate::dataview::par_map(icons.len(), |i| {
+        if let Some(icons) = &icons[i] {
+            let _ = &icons[level];
+        }
+    });
 }
 
 fn cropped_handle(src: &image::RgbaImage, x: u32, y: u32, w: u32, h: u32) -> iced_image::Handle {
