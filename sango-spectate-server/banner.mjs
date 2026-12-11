@@ -31,7 +31,7 @@ export const BANNER_H = 54;
 
 /// Goes up with each change to how the picture looks: it is in the
 /// picture's address, which Cloudflare and Discord keep for a day.
-export const PICTURE_STYLE = 6;
+export const PICTURE_STYLE = 7;
 export const PICTURE_W = 350;
 export const PICTURE_H = 146;
 const PANE = "#1b1d1c";
@@ -45,8 +45,6 @@ const CAPTION = 13.75;
 const PORTRAITS = [[74, 10], [235, 10]];
 const HP_BOXES = [[21, 25], [280, 25]];
 const ONGOING_AT = [131, 10];
-/// Each player's column (the name may use it all).
-const COLUMNS = [[15, 121], [229, 335]];
 const GAME_X = 15;
 const GAME_MAX = 284 - 8 - GAME_X;
 
@@ -152,6 +150,46 @@ export function hpBox(parts, hp) {
   return { w: 48, h: 18, rgba: box.px };
 }
 
+// Match list_score_banner and result_kind in the desktop Spectate tab.
+export function finalScore({ bar, digits, dash }, a, b) {
+  const cells = String(a).length + String(b).length + 7;
+  const score = canvas(cells * 8, 16);
+  const [left, middle, right] = bar;
+  const first = [...String(a)];
+  const second = [...String(b)];
+  const parts = [left, middle, ...first.map(() => middle), middle, dash, middle,
+    ...second.map(() => middle), middle, right];
+  parts.forEach((part, i) => score.put(part, i * 8, 0));
+  first.forEach((digit, i) => score.put(digits[digit], (i + 2) * 8, 0));
+  second.forEach((digit, i) => score.put(digits[digit], (i + 5 + first.length) * 8, 0));
+  return { w: score.w, h: score.h, rgba: score.px };
+}
+
+/// LOST 0, WON! 1, WON? 2 (the other disconnected), D/C 3; none for an
+/// error, a draw or no score.
+export function resultKind(match, seat) {
+  if (match.error) return null;
+  if (match.disconnected === 1 || match.disconnected === 2) return match.disconnected === seat + 1 ? 3 : 2;
+  const [a, b] = match.roundsWon ?? [];
+  return !match.disconnected && b != null && a !== b ? Number((a > b) === (seat === 0)) : null;
+}
+
+/// An ended match as a banner's `end`: its top banner ("A-B" final score,
+/// "draw", "dc" or "err"; "" none) and each player's result kind.
+export function endOf(match) {
+  const [a, b] = match.roundsWon ?? [];
+  const top = match.error ? "err" : match.disconnected ? "dc" : b == null ? "" : a === b ? "draw" : `${Math.min(a, 99)}-${Math.min(b, 99)}`;
+  return { top, results: [0, 1].map((i) => resultKind(match, i)) };
+}
+
+/// `end` in a banner's address (`e`), and back (null: not one).
+export const endKey = (end) => `${end.top || "x"}_${end.results.map((r) => r ?? "n").join("")}`;
+export function parseEndKey(s) {
+  const m = /^(\d{1,2}-\d{1,2}|draw|dc|err|x)_([0-3n])([0-3n])$/.exec(s ?? "");
+  if (!m) return null;
+  return { top: m[1] === "x" ? "" : m[1], results: [m[2], m[3]].map((r) => (r === "n" ? null : Number(r))) };
+}
+
 /// RGBA pixels as a PNG (8-bit RGBA, no filtering).
 export function encodePng(w, h, px) {
   const chunk = (type, data) => {
@@ -224,24 +262,39 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
     return parts;
   }
 
-  /// "ONGOING" on the banner's bar (null: none in the art yet).
-  function ongoingBar() {
-    if (hudPath == null) return null;
+  /// The HUD art the banner uses: "ONGOING" on its bar, and an ended
+  /// match's pictures (each null: none in the art yet).
+  function hudArt() {
+    if (hudPath == null) return { ongoing: null, ended: null };
     let mtime = null;
     try {
       mtime = statSync(hudPath).mtimeMs;
     } catch {}
     if (mtime === ongoingMtime) return ongoing;
     ongoingMtime = mtime;
-    ongoing = null;
+    ongoing = { ongoing: null, ended: null };
     try {
-      const o = mtime == null ? null : JSON.parse(readFileSync(hudPath, "utf8")).ongoing;
-      if (o) ongoing = picture(o);
-    } catch (e) {
-      console.error(`banner ${hudPath}: ${e.message}`);
+      const j = mtime == null ? null : JSON.parse(readFileSync(hudPath, "utf8"));
+      if (j?.ongoing) ongoing.ongoing = picture(j.ongoing);
+      const e = j?.ended;
+      if (e) ongoing.ended = {
+        results: e.results.map(picture), draw: picture(e.draw), error: picture(e.error), disconnect: picture(e.disconnect),
+        bar: e.bar.map(picture), digits: e.digits.map(picture), dash: picture(e.dash), grey: e.grey.map((g) => g && picture(g)),
+      };
+    } catch (err) {
+      console.error(`banner ${hudPath}: ${err.message}`);
     }
     cache.clear();
     return ongoing;
+  }
+
+  /// An ended match's top banner from its key's top part.
+  function endBanner(art, top) {
+    if (top === "draw") return art.draw;
+    if (top === "dc") return art.disconnect;
+    if (top === "err") return art.error;
+    const score = /^(\d{1,2})-(\d{1,2})$/.exec(top ?? "");
+    return score ? finalScore(art, Number(score[1]), Number(score[2])) : null;
   }
 
   return {
@@ -250,14 +303,17 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
     /// The banner PNG for Noise forms `forms` (0-11; P1, P2), max HP
     /// numbers `hps` (0-9999, or null for an empty box), the players'
     /// names and the Mod line; null when there are no parts or an input
-    /// is out of range.
-    png(forms, hps, names = ["", ""], mods = "") {
+    /// is out of range. `end` (an ended match, see [endKey]): its top
+    /// banner (final score, DRAW!, ! D/C ! or ERROR) in place of ONGOING,
+    /// each player's result under their HP box, a loser's portrait grey.
+    png(forms, hps, names = ["", ""], mods = "", end = null) {
       const p = load();
       if (p == null || Resvg == null) return null;
       if (!forms.every((f) => Number.isInteger(f) && f >= 0 && f < FORMS)) return null;
       if (!hps.every((h) => h == null || (Number.isInteger(h) && h >= 0 && h <= MAX_HP))) return null;
-      const bar = ongoingBar();
-      const key = JSON.stringify([forms, hps, names, mods]);
+      const hud = hudArt();
+      const ended = end && hud.ended;
+      const key = JSON.stringify([forms, hps, names, mods, end]);
       const hit = cache.get(key);
       if (hit) {
         cache.delete(key);
@@ -267,20 +323,38 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
       // The game's art in whole pixels, one layer the card's size.
       const art = canvas(PICTURE_W, PICTURE_H);
       for (let i = 0; i < 2; i++) {
+        const result = ended ? end.results[i] : null;
+        const lost = result === 0 || result === 3;
         // A form whose portrait the cart lacks: No Noise's, as the list.
-        art.put(p.portraits[forms[i]] ?? p.portraits[0], ...PORTRAITS[i]);
-        art.put(hpBox(p, hps[i]), ...HP_BOXES[i]);
+        const face = (lost && (ended.grey[forms[i]] ?? ended.grey[0])) || p.portraits[forms[i]] || p.portraits[0];
+        art.put(face, ...PORTRAITS[i]);
+        const box = hpBox(p, hps[i]);
+        if (result == null) {
+          art.put(box, ...HP_BOXES[i]);
+        } else {
+          // The HP box and the result under it, centred on the portrait
+          // together (as the match card).
+          const r = ended.results[result];
+          const top = Math.round(PORTRAITS[i][1] + 24 - (box.h + r.h) / 2);
+          art.put(box, HP_BOXES[i][0], top);
+          art.put(r, i === 0 ? HP_BOXES[i][0] + box.w - r.w : HP_BOXES[i][0], top + box.h);
+        }
       }
-      if (bar) art.put(bar, ...ONGOING_AT);
+      // ONGOING where it always was; an ended match's banner centred on
+      // the same spot (none without its art).
+      if (!end && hud.ongoing) art.put(hud.ongoing, ...ONGOING_AT);
+      const top = ended && endBanner(ended, end.top);
+      if (top) art.put(top, Math.round(ONGOING_AT[0] + 44 - top.w / 2), ONGOING_AT[1]);
       const artUri = `data:image/png;base64,${encodePng(PICTURE_W, PICTURE_H, art.px).toString("base64")}`;
-      // Each name centred under its portrait, inside its column.
+      // Each name centred under its portrait, reaching toward VS until a
+      // character's width before the middle (two between the names), as
+      // far out the other way; cut with "…" past that (as the web card).
+      const ch = textWidth("0", BODY);
       const nameTexts = [0, 1].map((i) => {
-        const [lo, hi] = COLUMNS[i];
-        const s = fit(names[i] ?? "", BODY, hi - lo);
-        const w = textWidth(s, BODY);
         const center = PORTRAITS[i][0] + 20;
-        const x = Math.min(Math.max(center - w / 2, lo), hi - w);
-        return svgText(s, x.toFixed(2), 64, BODY, 21.125, TEXT);
+        const s = fit(names[i] ?? "", BODY, 2 * (Math.abs(PICTURE_W / 2 - center) - ch));
+        const w = textWidth(s, BODY);
+        return svgText(s, (center - w / 2).toFixed(2), 64, BODY, 21.125, TEXT);
       });
       const game = fit(gameName, BODY, GAME_MAX);
       const mod = fit(mods, CAPTION, GAME_MAX);

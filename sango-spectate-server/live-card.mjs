@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { canvas, encodePng, hpBox, picture } from "./banner.mjs";
+import { canvas, encodePng, finalScore, hpBox, picture, resultKind } from "./banner.mjs";
 
 const MAX_HUD_NUMBER = 9999;
 const HP_BUG_EVERY = [0, 30, 20, 15, 10];
@@ -24,28 +24,6 @@ function noiseGauge(art, band, noise) {
   gauge.put(art.noiseDecimals[noise % 10], 32, 0);
   gauge.put(art.noisePercent, 40, 0);
   return { w: 48, h: 17, rgba: gauge.px };
-}
-
-// Match list_score_banner and result_kind in the desktop Spectate tab.
-function finalScore({ bar, digits, dash }, a, b) {
-  const cells = String(a).length + String(b).length + 7;
-  const score = canvas(cells * 8, 16);
-  const [left, middle, right] = bar;
-  const first = [...String(a)];
-  const second = [...String(b)];
-  const parts = [left, middle, ...first.map(() => middle), middle, dash, middle,
-    ...second.map(() => middle), middle, right];
-  parts.forEach((part, i) => score.put(part, i * 8, 0));
-  first.forEach((digit, i) => score.put(digits[digit], (i + 2) * 8, 0));
-  second.forEach((digit, i) => score.put(digits[digit], (i + 5 + first.length) * 8, 0));
-  return { w: score.w, h: score.h, rgba: score.px };
-}
-
-function resultKind(match, seat) {
-  if (match.error) return null;
-  if (match.disconnected === 1 || match.disconnected === 2) return match.disconnected === seat + 1 ? 3 : 2;
-  const [a, b] = match.roundsWon ?? [];
-  return !match.disconnected && b != null && a !== b ? Number((a > b) === (seat === 0)) : null;
 }
 
 function disconnectLabel(reason) {

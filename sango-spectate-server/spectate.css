@@ -28,8 +28,8 @@
   --face-width: calc(40 * var(--game-pixel));
   --face-height: calc(48 * var(--game-pixel));
   --gauge-width: calc(48 * var(--game-pixel));
-  /* How far a name may reach past its portrait toward VS: the gap. */
-  --name-reach: 10px;
+  /* The gap either side of VS's column. */
+  --players-gap: 10px;
   --turn-height: calc(16 * var(--game-pixel));
   --match-card-width: min(100%, max(350px, calc(264 * var(--game-pixel) + 80px)));
 }
@@ -160,15 +160,16 @@ h1 {
   display: block;
 }
 
-/* The play page's "Match code": the link icon to its left, centered together. */
-.match-heading.play-heading {
+/* The play page's "Match code" and an expired match's line: the icon to
+   its left, centered together. */
+.match-heading.play-heading, .match-heading.expired-heading {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
 }
 
-.match-heading.play-heading .lucide {
+.match-heading.play-heading .lucide, .match-heading.expired-heading .lucide {
   display: block;
 }
 
@@ -275,10 +276,12 @@ a.spectate-tab {
   display: grid;
   grid-template-columns: minmax(0, 1fr) calc(88 * var(--game-pixel)) minmax(0, 1fr);
   align-items: start;
-  gap: 10px;
+  gap: var(--players-gap);
 }
 
 .match-player {
+  /* Its width (100cqw) places the name. */
+  container-type: inline-size;
   display: grid;
   grid-template-columns: var(--gauge-width) var(--face-width);
   grid-template-rows: var(--face-height) auto;
@@ -339,44 +342,34 @@ a.spectate-tab {
   width: var(--face-width);
 }
 
-/* The name is centered under the portrait. It may reach into the gap
-   toward VS; a longer name keeps that inner edge and grows outward (the
-   "end" of the rtl box on the left), cut with an ellipsis at the card's
-   edge. */
+/* The name is centered under the portrait, and may reach toward VS until
+   a character's width before the card's middle (two between the names),
+   as far out on the other side; a longer one is cut with an ellipsis.
+   The portrait's centre is (column - HP box - 5 px gap) / 2 from the
+   column's inner edge, VS's column and the gap beyond that. */
 .player-name {
-  grid-column: 1 / -1;
+  grid-column: 2;
   grid-row: 2;
-  display: grid;
-  justify-items: end;
-  margin-inline-end: calc(-1 * var(--name-reach));
-  overflow: hidden;
-  container-type: inline-size;
-}
-
-.match-player.right .player-name {
-  justify-items: start;
-  margin-inline: calc(-1 * var(--name-reach)) 0;
-}
-
-.player-name-box {
-  display: flex;
-  justify-content: safe center;
-  width: calc(var(--face-width) + 2 * var(--name-reach));
-  direction: rtl;
-}
-
-.match-player.right .player-name-box {
-  direction: ltr;
-}
-
-.player-name-text {
-  direction: ltr;
-  unicode-bidi: isolate;
-  flex: none;
-  max-width: 100cqw;
+  justify-self: center;
+  width: max-content;
+  max-width: calc(100cqw - var(--gauge-width) - 5px + 2 * var(--players-gap) + 88 * var(--game-pixel) - 2ch - var(--score-room, 0px));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.match-player.right .player-name {
+  grid-column: 1;
+}
+
+/* A score under VS sits level with the names: they stop a character
+   before it instead (it is about 30 px wide). */
+.players:has(.match-score) .player-name {
+  --score-room: 30px;
+}
+
+.player-name-box, .player-name-text {
+  display: contents;
 }
 
 .matchup img {
@@ -522,10 +515,15 @@ a.spectate-tab {
   text-decoration: none;
 }
 
+/* Every page's Open button is the match card's size (the play page's
+   too: the desktop Search button's looked too big mid-page). */
+.matchup .open {
+  min-height: 36.125px;
+}
+
 .matchup:has(.players) .open {
   grid-area: open;
   justify-self: end;
-  min-height: 36.125px;
 }
 
 .open:hover {
@@ -536,36 +534,6 @@ a.spectate-tab {
 .open:active {
   --open-top: color-mix(in srgb, var(--accent), black 28%);
   --open-bottom: color-mix(in srgb, var(--accent), black 20%);
-}
-
-/* Play::bottom_strip's Search action and ReadyPalette::Idle at 125%. */
-.open.play-action {
-  --play-dark: color-mix(in srgb, var(--accent), black 25%);
-  --play-light: color-mix(in srgb, var(--accent), white 30%);
-  --open-top: var(--play-dark);
-  --open-bottom: var(--play-light);
-  --open-edge: color-mix(in srgb, var(--accent), white 45%);
-  --open-edge-width: 2.5px;
-  height: var(--bar-control-height);
-  padding: 12.5px 27.5px;
-  gap: 10px;
-  font-size: 18.75px;
-}
-
-/* Align Noto Sans with Iced's text baseline inside the 50px Play control. */
-.play-action .open-label {
-  position: relative;
-  top: -1px;
-}
-
-.open.play-action:hover {
-  --open-top: color-mix(in srgb, var(--accent), white 5%);
-  --open-bottom: color-mix(in srgb, var(--play-light), white 18%);
-}
-
-.open.play-action:active {
-  --open-top: color-mix(in srgb, var(--play-dark), black 12%);
-  --open-bottom: var(--play-dark);
 }
 
 .open:has(:is(#open-plate, .open-plate):not([hidden])) {
@@ -680,14 +648,6 @@ a.spectate-tab {
   font-size: var(--body-size);
 }
 
-.matchup:has(> .play-action) > .copy-code {
-  width: auto;
-  height: var(--bar-control-height);
-  /* Keep the original desktop copy button's proportions at the Play bar height. */
-  aspect-ratio: 51 / 36.125;
-  font-size: 18.75px;
-}
-
 .matchup:has(.players) .copy-code {
   grid-area: copy;
   justify-self: end;
@@ -767,8 +727,8 @@ a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
 }
 
 .players.stack-gauges .player-name, .players.stack-gauges .match-player.right .player-name {
-  justify-items: center;
-  margin-inline: 0;
+  grid-column: 1;
+  max-width: calc(100cqw + 2 * var(--players-gap) + 88 * var(--game-pixel) - 2ch - var(--score-room, 0px));
 }
 
 @media (max-width: 480px) {
@@ -782,7 +742,7 @@ a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
     padding-inline: 12px;
   }
 
-  .matchup:has(.players) .open, .matchup .copy-code {
+  .matchup .open, .matchup .copy-code {
     min-height: var(--control-height);
   }
 
@@ -802,7 +762,6 @@ a:focus-visible, button:focus-visible, [data-tip]:focus-visible {
   }
 
   .players {
-    column-gap: 2px;
-    --name-reach: 2px;
+    --players-gap: 2px;
   }
 }

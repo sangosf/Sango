@@ -333,11 +333,10 @@ class Room {
     }
     log(this, `ended: ${EndReasonName[reason] ?? reason}${completed ? " (completed)" : ""}, ${this.nextFrame ?? 0} frames`);
     rooms.delete(this.id);
-    // A listed match stays in the list a while, as ended.
-    if (this.listed) {
-      finished.push({ ...this.listEntry(), viewers: 0, viewerNames: [], endedAtMs: Date.now() });
-      pruneFinished(Date.now());
-    }
+    // An ended match stays a while, its page and embed showing how it
+    // ended; a listed one in the list too.
+    finished.push({ ...this.listEntry(), viewers: 0, viewerNames: [], endedAtMs: Date.now(), listed: this.listed });
+    pruneFinished(Date.now());
     this.#live = [];
     if (this.askTimer != null) clearTimeout(this.askTimer);
     totalBytes -= this.stored;
@@ -956,20 +955,23 @@ function viewerName(name) {
   return [...String(name ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim()].slice(0, 32).join("");
 }
 
-/// Listed matches that ended, newest last ({...LiveMatch, endedAtMs}).
-/// Each stays at least FINISHED_KEEP_MS, and until FINISHED_KEEP_NEWER
-/// newer ones have ended.
+/// Matches that ended, newest last ({...LiveMatch, endedAtMs, listed}).
+/// Each stays at least FINISHED_KEEP_MS, and a listed one until
+/// FINISHED_KEEP_NEWER newer listed ones have ended (the list shows at
+/// least that many).
 const finished = [];
 const FINISHED_KEEP_MS = 15 * 60_000;
-const FINISHED_KEEP_NEWER = 2;
+const FINISHED_KEEP_NEWER = 4;
 const FINISHED_MAX = 50;
 
 function pruneFinished(now) {
   // A burst of ends can't grow it without bound.
   if (finished.length > FINISHED_MAX) finished.splice(0, finished.length - FINISHED_MAX);
+  let newer = 0;
   for (let i = finished.length - 1; i >= 0; i--) {
-    const newer = finished.length - 1 - i;
-    if (now - finished[i].endedAtMs >= FINISHED_KEEP_MS && newer >= FINISHED_KEEP_NEWER) finished.splice(i, 1);
+    const { listed, endedAtMs } = finished[i];
+    if (now - endedAtMs >= FINISHED_KEEP_MS && (!listed || newer >= FINISHED_KEEP_NEWER)) finished.splice(i, 1);
+    else if (listed) newer++;
   }
 }
 
@@ -980,19 +982,19 @@ function publicEntries() {
     .sort((a, b) => a.startedAt - b.startedAt || (a.id < b.id ? -1 : 1))
     .map((r) => r.listEntry());
   pruneFinished(Date.now());
-  return [...live, ...[...finished].reverse()];
+  return [...live, ...finished.filter((m) => m.listed).reverse().map(({ listed, ...m }) => m)];
 }
 
 function liveList() {
   return LiveList.encode(LiveList.fromObject({ matches: publicEntries() })).finish();
 }
 
-/// Whether a live match may be shown on its web page: only a listed one
-/// (neither player ticked "Don't allow spectators"), and only while it
-/// runs. Anything else reads as an unknown code.
+/// A live match as its web page shows it: any match, listed or not (an
+/// unlisted one is only left out of the list; its link shows it as
+/// Sango would).
 function publicMatch(code) {
   const r = rooms.get(code);
-  if (r == null || !r.listed) return null;
+  if (r == null) return null;
   // The banner's HP boxes: each player's max HP (their save's, the same
   // all match long), never the HP now; unknown until the first update.
   const entry = r.listEntry();
@@ -1002,7 +1004,10 @@ function publicMatch(code) {
 function finishedMatch(code) {
   if (rooms.has(code)) return null;
   pruneFinished(Date.now());
-  return finished.findLast((match) => match.matchId === code) ?? null;
+  const match = finished.findLast((m) => m.matchId === code);
+  if (match == null) return null;
+  const { listed, ...rest } = match;
+  return rest;
 }
 
 // The pages behind https://sango.f-00.xyz links (pages.mjs): the same

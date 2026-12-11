@@ -417,7 +417,6 @@ function pagesGet(path, method = "GET") {
 
 async function webPages() {
   console.log("\n-- web pages for links (sango.f-00.xyz)");
-  const GENERIC = "Sango match, click to watch";
   const UNAVAILABLE = "This match doesn’t exist or has expired.";
   const evil = `<b>"Eve'</b>&`;
   const pub = new Host("10.7.0.1");
@@ -512,7 +511,7 @@ async function webPages() {
   check(
     bdoc.media_attachments.length === 1 &&
       B.startsWith("https://sango.f-00.xyz/banner/1-11-1500-2000.png?") &&
-      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "6" && bq.get("m") === "Test Mod 1.2.0" &&
+      bq.get("p1") === evil && bq.get("p2") === "Beta 2029" && bq.get("s") === "7" && bq.get("m") === "Test Mod 1.2.0" &&
       bdoc.media_attachments[0].type === "image" &&
       bdoc.media_attachments[0].meta.original.width === 350 &&
       bdoc.media_attachments[0].meta.original.height === 146,
@@ -613,8 +612,15 @@ async function webPages() {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
 
+  // An unlisted match's link shows it like any other (owner, 2026-12-11):
+  // it is only left out of the list.
+  {
+    const p = await pagesGet(`/spectate/${hidCode}`);
+    check(p.status === 200 && !p.body.includes(UNAVAILABLE) && p.body.includes("Secretname"), "an unlisted match: its page shows it");
+    check(JSON.parse((await pagesGet(`/spectate/${hidCode}/live`)).body).card !== "", "an unlisted match: its live card");
+    check(!(await pagesGet("/spectate/")).body.includes(hidCode), "an unlisted match: not on the list page");
+  }
   for (const [what, code] of [
-    ["an unlisted match", hidCode],
     ["an unknown code", newCode()],
   ]) {
     const p = await pagesGet(`/spectate/${code}`);
@@ -623,23 +629,22 @@ async function webPages() {
       !p.body.includes('location.href=document.getElementById("open").href'), `${what}: the unavailable page keeps the manual Sango action`);
     const liveResponse = JSON.parse((await pagesGet(`/spectate/${code}/live`)).body);
     check(liveResponse.heading === UNAVAILABLE && liveResponse.card === "", `${what}: an empty live card`);
-    const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace", "Star Force"];
+    const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
     check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).media_attachments.length === 0, `${what}: no banner or portraits`);
     const norm = (body, c) => body.replaceAll(c, "CODE").replace(/nonce="[^"]*"/g, "").replace(/statuses\/\d+/g, "statuses/ID");
     const other = newCode();
     check(norm(p.body, code) === norm((await pagesGet(`/spectate/${other}`)).body, other), `${what}: the same page as any unknown code`);
   }
-  // Taken out of the list mid-match: the page goes generic at once.
+  // Taken out of the list mid-match: its page still shows it.
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: true } });
   await sleep(300);
-  check((await pagesGet(`/spectate/${pubCode}`)).body.includes(UNAVAILABLE), "a match taken out of the list: unavailable page");
-  check(JSON.parse((await pagesGet(cardPath)).body).card === "", "a match taken out of the list: the card clears on refresh");
-  const unlisted = JSON.parse((await pagesGet(animatedPath)).body);
-  check(unlisted.card === "" && unlisted.players == null && unlisted.startedAtMs == null, "an unlisted match exposes no animation data");
+  check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(UNAVAILABLE), "a match taken out of the list: its page still shows it");
+  check(JSON.parse((await pagesGet(cardPath)).body).card !== "", "a match taken out of the list: the card stays");
+  check(!(await pagesGet("/spectate/")).body.includes(pubCode), "a match taken out of the list: off the list page");
   pub.send({ settings: { shown: 0, passwordShown: 0x7ff, hidden: false } });
   await sleep(300);
-  check(!(await pagesGet(`/spectate/${pubCode}`)).body.includes(UNAVAILABLE), "back in the list: shown again");
+  check((await pagesGet("/spectate/")).body.includes(pubCode), "back in the list: listed again");
   // The result stays visible for as long as it stays in the public list.
   pub.send({ end: { completed: true } });
   await pub.drain(3000);
@@ -657,8 +662,9 @@ async function webPages() {
     "the web list keeps the same recently ended entry with disabled actions");
   check([endedPage.body, endedCard.card, archivedRow.card].every(hasNeutralPlayerNames), "ended web cards keep neutral names");
   const endedEmbed = JSON.parse((await pagesGet(`/spectate/${pubCode}.json`)).body);
-  check(endedEmbed.account.display_name === GENERIC && endedEmbed.media_attachments.length === 0 && !endedPage.body.includes('property="og:image"'),
-    "an ended match still has generic Discord metadata");
+  check(endedEmbed.account.display_name === "Match ended" && endedEmbed.media_attachments.length === 1 &&
+    endedEmbed.media_attachments[0].url.includes("e=") && endedPage.body.includes('property="og:image"') && /won|draw|disconnected/i.test(endedEmbed.content),
+    "an ended match's embed shows how it ended, with the ended banner");
   const finishedReading = (await listed()).find((match) => match.matchId === pubCode)?.live[0];
   check(finishedReading?.customScreen === true && finishedReading.noise == null, "an ended match's public entry also masks private Noise");
   hid.send({ end: { completed: true } });
@@ -681,7 +687,7 @@ async function webPages() {
   check(play.status === 200 && play.body.includes("<title>Match code</title>") && playBody.includes('id="match-heading-text">Match code</span>'), "the play page is titled Match code");
   check(!playBody.includes("Fight me in Sango") && !playBody.includes("Mega Man Star Force 3"), "the play page shows neither invite copy nor a game name");
   check(playBody.includes('class="top-bar"') && playBody.includes('id="backdrop"') && playBody.includes('id="code-plate"'), "the play page uses the shared Sango page styling");
-  check(playBody.includes('class="open play-action" id="open"') && !currentRow.card.includes("play-action"), "only the play link uses the desktop Search button style");
+  check(playBody.includes('class="open" id="open"') && !playBody.includes("play-action"), "the play link's Open button is the match card's");
   check(playBody.includes('href="sango://play/brave-blue-wolf" data-auto-open') && playBody.includes(">Open Sango</span>"), "the play page opens sango://play/CODE");
   check(playBody.includes('readonly aria-label="Match code" value="brave-blue-wolf" data-code="brave-blue-wolf"') && playBody.includes('class="copy-code" type="button" data-tip="Copy code"'), "the play page displays and copies the normalized code");
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");

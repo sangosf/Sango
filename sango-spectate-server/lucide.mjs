@@ -1,5 +1,5 @@
 // Source: https://github.com/lucide-icons/lucide/tree/main/icons
-// MonitorPlay, RadioTower, Gamepad and Play are ISC. Link and RefreshCw have Feather (MIT) origins.
+// MonitorPlay, RadioTower, Gamepad, ClockFading and Play are ISC. Link and RefreshCw have Feather (MIT) origins.
 export const LUCIDE_NOTICE = `<!--
 ISC License
 Copyright (c) 2026 Lucide Icons and Contributors
@@ -37,6 +37,7 @@ const icon = (paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 
 
 export const MONITOR_PLAY_ICON = icon(`<path d="M15.033 9.44a.647.647 0 0 1 0 1.12l-4.065 2.352a.645.645 0 0 1-.968-.56V7.648a.645.645 0 0 1 .967-.56z"/><path d="M12 17v4"/><path d="M8 21h8"/><rect x="2" y="3" width="20" height="14" rx="2"/>`);
 export const GAMEPAD_ICON = icon(`<path d="M6 12h4M8 10v4M15 13h.01M18 11h.01"/><rect x="2" y="6" width="20" height="12" rx="2"/>`);
+export const CLOCK_FADING_ICON = icon(`<path d="M12 2a10 10 0 0 1 7.38 16.75"/><path d="M12 6v6l4 2"/><path d="M2.5 8.875a10 10 0 0 0-.5 3"/><path d="M2.83 16a10 10 0 0 0 2.43 3.4"/><path d="M4.636 5.235a10 10 0 0 1 .891-.857"/><path d="M8.644 21.42a10 10 0 0 0 7.631-.38"/>`);
 // The Play glyph (U+E13C) from Sango's lucide-icons 1.80.0 font.
 export const PLAY_ICON = `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="
   M6.432 2.064Q5.52 2.232 4.86 2.904 4.2 3.576 4.056 4.464 4.008 4.728 4.008 12 4.008 19.272 4.056 19.536

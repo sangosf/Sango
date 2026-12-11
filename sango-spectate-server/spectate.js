@@ -338,15 +338,6 @@ const watchPlate = {
   pressed: [mix(watchDark, black, 0.10), watchDark],
   border: mix(accent, white, 0.35), edgeWidth: 1.25,
 };
-// Play tab Search: tango/src/tabs/play/mod.rs::ready_button_style (Idle).
-const searchLight = mix(accent, white, 0.30);
-const searchDark = mix(accent, black, 0.25);
-const searchPlate = {
-  idle: [searchDark, searchLight],
-  hover: [mix(accent, white, 0.05), mix(searchLight, white, 0.18)],
-  pressed: [mix(searchDark, black, 0.12), searchDark],
-  border: mix(accent, white, 0.45), edgeWidth: 2.5,
-};
 const paintedButtons = new WeakMap();
 function paintOpenButton(button) {
   const plate = button.querySelector("canvas");
@@ -360,9 +351,8 @@ function paintOpenButton(button) {
   const key = `${state}/${bounds.width}/${bounds.height}/${window.devicePixelRatio}/${forcedColors.matches}`;
   if (paintedButtons.get(button) === key) return;
   paintedButtons.set(button, key);
-  const style = button.classList.contains("play-action") ? searchPlate : watchPlate;
-  const [top, bottom] = style[state];
-  paintControlPlate(plate, plate.getContext("2d"), bounds, { top, bottom, border: style.border, edgeWidth: style.edgeWidth });
+  const [top, bottom] = watchPlate[state];
+  paintControlPlate(plate, plate.getContext("2d"), bounds, { top, bottom, border: watchPlate.border, edgeWidth: watchPlate.edgeWidth });
 }
 
 function paintOpenPlate() {
@@ -499,7 +489,6 @@ function retainCopyFeedback(previous, replacement) {
 }
 
 const headingText = document.getElementById("match-heading-text");
-const unavailableNote = document.getElementById("match-unavailable");
 // The list keeps its own query (?sample=... on the previews).
 const liveUrl = matchList ? new URL(`/spectate/matches.json${location.search}`, location.href) : matchCard && new URL(matchCard.dataset.live, location.href);
 if (matchCard) liveUrl.searchParams.set("animated", "1");
@@ -735,7 +724,6 @@ async function refreshCard() {
     document.title = title;
     if (headingText.textContent !== heading) headingText.textContent = heading;
     headingText.parentElement.classList.toggle("ongoing", Boolean(card));
-    unavailableNote.hidden = Boolean(card);
     const ended = Boolean(endedAtMs);
     if (copyButton.disabled !== ended) {
       copyButton.disabled = ended;

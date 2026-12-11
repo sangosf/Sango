@@ -16,10 +16,10 @@ import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
-import { PICTURE_H, PICTURE_STYLE, PICTURE_W, croppedLogo, makeBanners, paddedLogo } from "./banner.mjs";
+import { PICTURE_H, PICTURE_STYLE, PICTURE_W, croppedLogo, endKey, endOf, makeBanners, paddedLogo, parseEndKey } from "./banner.mjs";
 import { makeLiveCard } from "./live-card.mjs";
 import { SAMPLE_PLAY, SAMPLE_UNKNOWN, sampleMatches } from "./samples.mjs";
-import { GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
+import { CLOCK_FADING_ICON, GAMEPAD_ICON, LINK_ICON, LUCIDE_NOTICE, MONITOR_PLAY_ICON, PLAY_ICON, RADIO_TOWER_ICON, REFRESH_ICON } from "./lucide.mjs";
 
 /// Match codes (as server.mjs): 26 characters of lowercase base32.
 const MATCH_ID_RE = /^[a-z2-7]{26}$/;
@@ -48,7 +48,6 @@ const PORTRAIT_FILES = new Set(NOISE_FORMS.map(([, f]) => `${f}.png`));
 const BANNER_SIZE = { width: PICTURE_W, height: PICTURE_H };
 
 const GAME_NAME = "Mega Man Star Force 3";
-const GENERIC_SPECTATE = "Sango match, click to watch";
 const ONGOING_SPECTATE = "Ongoing match";
 const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
@@ -192,10 +191,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// same all match long); none known yet: an empty box. The names go in
   /// the query (`p1`, `p2`), as the pages show them, with the picture's
   /// style (`s`), so a new look gets a new address.
-  const bannerUrl = (forms, hps, names, mods) => {
+  const bannerUrl = (forms, hps, names, mods, end = null) => {
     if (!banners.available()) return null;
     const hp = (h) => (Number.isInteger(h) && h > 0 ? String(Math.min(h, 9999)) : "x");
-    const q = new URLSearchParams({ p1: names[0], p2: names[1], ...(mods ? { m: mods } : {}), s: PICTURE_STYLE });
+    const q = new URLSearchParams({ p1: names[0], p2: names[1], ...(mods ? { m: mods } : {}), ...(end ? { e: endKey(end) } : {}), s: PICTURE_STYLE });
     return `${baseUrl}/banner/${forms.join("-")}-${hps.map(hp).join("-")}.png?${q}`;
   };
   const iconUrl = existsSync(iconPath) ? `${baseUrl}/icon.png` : null;
@@ -244,20 +243,50 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     return png;
   }
 
+  /// How an ended match ended, in words: `text` plain, `md` for Discord.
+  function endedResult(m, names) {
+    const [a, b] = m.roundsWon ?? [];
+    const rounds = m.info?.rounds ?? 1;
+    if (m.error) return { text: "The match ended with an error.", md: "The match ended with an error." };
+    if (m.disconnected === 1 || m.disconnected === 2) {
+      const who = names[m.disconnected - 1];
+      return { text: `${who} disconnected.`, md: `${mdName(who)} disconnected.` };
+    }
+    if (m.disconnected) return { text: "A player disconnected.", md: "A player disconnected." };
+    if (b == null) return { text: "The match has ended.", md: "The match has ended." };
+    if (a === b) return { text: "It's a draw!", md: "It's a draw!" };
+    const w = a > b ? 0 : 1;
+    const score = rounds > 1 ? ` ${Math.max(a, b)}-${Math.min(a, b)}` : "";
+    return { text: `${names[w]} won${score}!`, md: `${mdName(names[w])} won${score}!` };
+  }
+
   /// What one link's page and embed say.
-  function spectateView(code, { includeEmbed = true, human = false } = {}) {
-    const m = lookup(code) ?? (human ? lookupFinished(code) : null);
+  function spectateView(code, { includeEmbed = true } = {}) {
+    // An ended match too, while it is kept (the list's rule): its page
+    // and embed show how it ended.
+    const m = lookup(code) ?? lookupFinished(code);
     const pageUrl = `${baseUrl}/spectate/${code}`;
     const base = { kind: "spectate", code, pageUrl, appLink: `sango://spectate/${code}` };
     if (m == null) return {
-      ...base, title: human ? "Match unavailable" : GENERIC_SPECTATE, embedTitle: GENERIC_SPECTATE,
-      heading: human ? UNAVAILABLE_SPECTATE : GENERIC_SPECTATE, lines: [], images: [], published: new Date().toISOString(),
+      ...base, title: "Match unavailable", embedTitle: "Match unavailable", embedLine: UNAVAILABLE_SPECTATE,
+      heading: UNAVAILABLE_SPECTATE, lines: [UNAVAILABLE_SPECTATE], images: [], published: new Date().toISOString(),
     };
     const d = describeMatch(m.info, m.startedAtMs);
-    if (m.endedAtMs) return {
-      ...base, title: ENDED_SPECTATE, embedTitle: GENERIC_SPECTATE, heading: ENDED_SPECTATE,
-      players: d.players, packages: d.packages, lines: [], images: [], match: m,
-    };
+    if (m.endedAtMs) {
+      const result = endedResult(m, d.players.map((p) => p.name));
+      const banner = includeEmbed && bannerUrl(
+        d.players.map((p) => p.form ?? 0),
+        [0, 1].map((i) => m.live?.[i]?.maxHp || null),
+        d.players.map((p) => p.name),
+        d.packages.mods.join(", "),
+        endOf(m),
+      );
+      return {
+        ...base, title: ENDED_SPECTATE, heading: ENDED_SPECTATE, result,
+        players: d.players, packages: d.packages, mods: d.mods, lines: [GAME_NAME, result.text], images: banner ? [banner] : [],
+        published: new Date(m.endedAtMs).toISOString(), match: m,
+      };
+    }
     const lines = [GAME_NAME];
     for (const p of d.players) {
       lines.push(p.noise ? `${p.name}: Noise: ${p.noise}` : p.name);
@@ -332,6 +361,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       for (const pl of v.players) lines.push(`<b>${esc(pl.name)}</b>${pl.noise ? ` <code>Noise: ${esc(pl.noise)}</code>` : ""}`);
       lines.push(esc(GAME_NAME));
       if (v.mods) lines.push(esc(v.mods));
+    } else if (v.kind === "spectate" && v.players) {
+      lines.push(`<b>${v.players.map((pl) => esc(pl.name)).join(" vs ")}</b>`, esc(v.result.text), esc(GAME_NAME));
+    } else if (v.kind === "spectate") {
+      lines.push(esc(v.embedLine ?? ""));
     } else if (v.kind === "play") {
       lines.push(esc(GAME_NAME), `Link code: <code>${esc(v.code)}</code>`);
     }
@@ -410,15 +443,20 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       ? { type: 9, components: [text(content)], accessory: { type: 11, media: { url: embedLogoUrl }, description: "Sango" } }
       : text(content));
     const parts = [];
+    const vs = () => `**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**`;
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       // The owner's layout from the embed test page (2026-12-11).
-      parts.push(header(`# 🌠 Ongoing match!\n**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**\nCurrently being played on Sango!`));
-      if (v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
+      parts.push(header(`# 🌠 Ongoing match!\n${vs()}\nCurrently being played on Sango!`));
+    } else if (v.kind === "spectate" && v.players) {
+      // Ended, kept as long as the list keeps it: the same, with the result.
+      parts.push(header(`# 🏁 Match ended!\n${vs()}\n${v.result.md}`));
     } else if (v.kind === "play") {
       parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
     } else {
-      parts.push(header(`# ${md(embedHeading(v))}`));
+      // Nothing known about it: the play link's look, its own words.
+      parts.push(header(`# ${md(embedHeading(v))}\n${md(v.embedLine ?? "")} · ${md(GAME_NAME)}`));
     }
+    if (v.players && v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Fight in Sango" : "Watch on Sango", emoji: { name: v.kind === "play" ? "🥊" : "📡" } };
     const side = (n) => ({ type: 2, style: 2, label: "3号", custom_id: `sango-deco-${n}`, disabled: true });
     parts.push({ type: 1, components: deco ? [side(1), open, side(2)] : [open] });
@@ -453,12 +491,12 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
 <canvas id="backdrop" aria-hidden="true"></canvas>`;
     // The cacheable HTML can show stable match information. The browser
     // loads current readings from the uncached card route.
-    const open = `<a class="${isPlay ? "open play-action" : "open"}" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
+    const open = `<a class="open" id="open" ${ended ? 'aria-disabled="true"' : `href="${esc(v.appLink)}"`}${isPlay || (v.match && !ended) ? " data-auto-open" : ""}><canvas id="open-plate" aria-hidden="true" hidden></canvas>${PLAY_ICON}<span class="open-label">${ended ? "Watch" : "Open Sango"}</span></a>`;
     const heading = isList ? `<div class="match-list-heading"><h1>${RADIO_TOWER_ICON}${PUBLIC_LIST}</h1><button id="refresh-matches" class="copy-code" type="button" data-tip="Refresh the list" aria-label="Refresh the list">${REFRESH_ICON}</button></div>`
-      : `<h1 class="match-heading${v.players ? " ongoing" : isPlay ? " play-heading" : ""}">${isPlay ? LINK_ICON : GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
+      : `<h1 class="match-heading${v.players ? " ongoing" : isPlay ? " play-heading" : " expired-heading"}">${isPlay ? LINK_ICON : unavailable ? CLOCK_FADING_ICON : GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
     const notice = isPlay
       ? `<p class="play-note">Clicking on the "Open Sango" button will start searching for an opponent on this code.</p>\n`
-      : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>Private match links can still be opened in Sango.</p>\n`;
+      : "";
     const matchCard = isPlay ? "" : `<div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>`;
     const details = isList
       ? `<p id="match-list-note" class="match-list-note" role="status"${v.cards.length ? " hidden" : ""}>${EMPTY_LIST}</p><div id="public-match-grid">${v.cards.map(({ card }) => card).join("")}</div>`
@@ -668,7 +706,7 @@ document.getElementById("make").onclick = async () => {
 <h1>Sango page previews</h1>
 <p>Every page the site can show, filled with made-up matches. The matches' times count from when a page is opened. Paste a link into Discord to see its embed.</p>
 <h2>Spectate links</h2><ul>${spectate.join("")}
-${row(`/spectate/${SAMPLE_UNKNOWN}`, "Unavailable: unknown, private or long-gone match")}</ul>
+${row(`/spectate/${SAMPLE_UNKNOWN}`, "Unavailable: unknown or expired match")}</ul>
 <h2>Play links</h2><ul>${row(`/play/${SAMPLE_PLAY}`, "Link code page")}</ul>
 <h2>Public match list</h2><ul>${row("/spectate/?sample=1", "With every sample match")}
 ${row("/spectate/?sample=empty", "No matches")}
@@ -741,7 +779,10 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       const names = ["p1", "p2"].map((k) => (url.searchParams.has(k) ? cleanName(url.searchParams.get(k)) : ""));
       // The Mod line, printable and short (as a match's own).
       const mods = [...(url.searchParams.get("m") ?? "")].filter((c) => c >= " " && c !== "").slice(0, 200).join("");
-      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods);
+      // An ended match's look (e=...); a bad one: not found.
+      const end = url.searchParams.has("e") ? parseEndKey(url.searchParams.get("e")) : null;
+      if (url.searchParams.has("e") && end == null) return notFound(res, head);
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end);
       if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",
@@ -768,7 +809,7 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
     if (livePath) {
       const code = livePath[1].toLowerCase();
       if (!MATCH_ID_RE.test(code)) return notFound(res, head);
-      const v = spectateView(code, { includeEmbed: false, human: true });
+      const v = spectateView(code, { includeEmbed: false });
       const animated = url.searchParams.get("animated") === "1";
       return sendLiveJson(res, head, { title: v.title, heading: v.heading, ...cardData(v, animated) });
     }
@@ -793,7 +834,7 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
     const code = m[2].toLowerCase();
     const valid = m[1] === "spectate" ? MATCH_ID_RE.test(code) : LINK_CODE_RE.test(code);
     if (!valid) return notFound(res, head);
-    const v = m[1] === "spectate" ? spectateView(code, { human: !m[3] }) : playView(code);
+    const v = m[1] === "spectate" ? spectateView(code) : playView(code);
     // A test of Discord's embed: the sample's non-link buttons.
     if (url.searchParams.get("embed") === "deco") v.deco = true;
     // Short: an embed may be fetched again a little later, and a match
