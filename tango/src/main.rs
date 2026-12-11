@@ -304,6 +304,14 @@ fn run_app() -> iced::Result {
     // The VSync setting: taken here, when the window is made.
     let startup_config = config::Config::load_or_create();
     let vsync = startup_config.vsync;
+    // Without VSync the window's frames are unpaced: animations (the
+    // results card's graph, menu transitions, the waiting pulse) redraw
+    // at the display's refresh rate instead.
+    if !vsync {
+        let hz = display_refresh_hz().unwrap_or(60).clamp(30, 500);
+        log::info!("VSync off: animations paced at {hz} Hz");
+        ui::anim::set_frame_pace(Some(std::time::Duration::from_micros(1_000_000 / hz as u64)));
+    }
     // Fast VSync: one frame in flight, with VSync only.
     if vsync && startup_config.fast_vsync {
         iced_wgpu::present_hook::FRAME_LATENCY.store(1, std::sync::atomic::Ordering::Relaxed);
@@ -432,5 +440,22 @@ fn cpu_name() -> Option<String> {
 
 #[cfg(not(windows))]
 fn cpu_name() -> Option<String> {
+    None
+}
+
+/// The main display's refresh rate, as Windows has it set.
+#[cfg(windows)]
+fn display_refresh_hz() -> Option<u32> {
+    use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+    // SAFETY: a zeroed DEVMODEW with its size set, for the primary display.
+    let mut mode: DEVMODEW = unsafe { std::mem::zeroed() };
+    mode.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+    let ok = unsafe { EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    // 0 and 1 mean "the hardware's default".
+    (ok != 0 && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
+}
+
+#[cfg(not(windows))]
+fn display_refresh_hz() -> Option<u32> {
     None
 }

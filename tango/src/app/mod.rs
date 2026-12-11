@@ -507,7 +507,12 @@ impl App {
             subs.push(iced::time::every(MOD_LIST_REFRESH).map(|_| Message::RefreshModList));
         }
         if anim::any_active() || waiting_pulse_on_screen || input_pane_on_screen {
-            subs.push(iced::window::frames().map(|_| Message::AnimTick));
+            subs.push(match anim::frame_pace() {
+                // VSync off: a timer at the display's refresh rate, not
+                // the window's (unpaced) frames.
+                Some(pace) => iced::time::every(pace).map(|_| Message::AnimTick),
+                None => iced::window::frames().map(|_| Message::AnimTick),
+            });
         }
         iced::Subscription::batch(subs)
     }

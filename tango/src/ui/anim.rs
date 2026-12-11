@@ -4,9 +4,10 @@
 //! bools / enums, and these wrappers project it through time.
 //!
 //! Redraws while something is mid-flight come from an
-//! `iced::window::frames()` subscription that `App::subscription`
-//! gates on [`tango_ui::anim::any_active`] — when nothing is moving,
-//! the app goes back to redrawing only on events.
+//! `iced::window::frames()` subscription (or, with VSync off, a timer at
+//! the display's refresh rate: [`tango_ui::anim::set_frame_pace`]) that
+//! `App::subscription` gates on [`tango_ui::anim::any_active`] — when
+//! nothing is moving, the app goes back to redrawing only on events.
 
 pub use tango_ui::anim::*;
 

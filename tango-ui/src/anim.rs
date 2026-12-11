@@ -43,6 +43,27 @@ pub fn kick(duration: std::time::Duration) {
     ACTIVE_UNTIL_MS.fetch_max(until, Ordering::Relaxed);
 }
 
+/// The pace of animation redraws, in microseconds; 0 = one redraw per
+/// window frame. See [`set_frame_pace`].
+static FRAME_PACE_US: AtomicU64 = AtomicU64::new(0);
+
+/// Pace animation redraws with a timer of `pace` instead of the window's
+/// frames. For a window without VSync: its frames come as fast as the
+/// GPU can draw them, so an animation paced by them redraws hundreds or
+/// thousands of times a second for nothing (the GPU at full load, and
+/// the coil whine that comes with it). `None`: the window's frames.
+pub fn set_frame_pace(pace: Option<std::time::Duration>) {
+    FRAME_PACE_US.store(pace.map_or(0, |d| d.as_micros().max(1) as u64), Ordering::Relaxed);
+}
+
+/// See [`set_frame_pace`].
+pub fn frame_pace() -> Option<std::time::Duration> {
+    match FRAME_PACE_US.load(Ordering::Relaxed) {
+        0 => None,
+        us => Some(std::time::Duration::from_micros(us)),
+    }
+}
+
 /// Whether any [`kick`]ed animation may still be in flight.
 pub fn any_active() -> bool {
     (EPOCH.elapsed().as_millis() as u64) < ACTIVE_UNTIL_MS.load(Ordering::Relaxed)
