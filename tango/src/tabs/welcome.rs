@@ -756,6 +756,7 @@ mod tests {
                 false,
                 false,
                 1.25,
+                false,
             );
             for size in [Size::new(960.0, 620.0), Size::new(1536.0, 864.0)] {
                 let mut tree = Tree::new(welcome.as_widget());
