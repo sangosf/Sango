@@ -101,10 +101,11 @@ const KEYFRAME_ZSTD_LEVEL: i32 = 1;
 /// viewer near the live edge (or the end) seeks among most.
 const UNPACKED_WINDOW: u32 = 10 * 60;
 
-/// Take a keyframe at most once per this many ticks: a seek re-simulates
-/// at most this far past its keyframe, traded against one whole-pair
-/// capture held per interval for the length of the recording.
-pub const KEYFRAME_INTERVAL: u32 = 60;
+/// Take a keyframe at most once per this many ticks (two seconds): a
+/// seek re-simulates at most this far past its keyframe, traded against
+/// one whole-pair capture held per interval for the length of the
+/// recording (packed past [`UNPACKED_WINDOW`], ~4 MB each).
+pub const KEYFRAME_INTERVAL: u32 = 120;
 
 /// Depth of the [`RewindRing`]'s per-tick window behind the playhead:
 /// half a second. Each entry is a whole pair state (~16 MB), so the
