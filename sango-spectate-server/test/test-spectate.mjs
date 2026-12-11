@@ -446,7 +446,7 @@ async function webPages() {
     comp = JSON.parse(component);
   } catch {}
   check(comp?.component?.type === 17 && comp.component.components[0].type === 9 &&
-    /^# 🌠 Ongoing match!\n.+ vs .+\nCurrently being played on Sango!$/.test(comp.component.components[0].components[0].content) &&
+    /^# 🌠 Ongoing match!\n\*\*.+ vs .+\*\*\nCurrently being played on Sango!$/.test(comp.component.components[0].components[0].content) &&
     /^https:\/\/sango\.f-00\.xyz\/(embed-logo|icon)\.png/.test(comp.component.components[0].accessory?.media?.url ?? "") &&
     Buffer.byteLength(component) <= 3000, "the page carries a Discord component embed under 3000 bytes");
   check(comp?.component?.components?.at(-1)?.components?.[0]?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "its Watch on Sango button opens the page");

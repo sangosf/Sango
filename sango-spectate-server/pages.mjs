@@ -150,6 +150,12 @@ export function parseStatusId(id) {
 
 /// Text for Discord markdown: the marks that would format it escaped.
 const md = (s) => String(s).replace(/[\\*_~`|[\]()<>#]/g, "\\$&").replace(/^[-+]/, "\\$&");
+/// A player's name inside the embed's bold line: every Markdown mark
+/// escaped, and also `:` (emoji names), `@` (mentions), `/` (links,
+/// `https://` written in a name) and `.`, so nothing in a name can end
+/// the bold, make a link, an emoji or a mention. Names never hold line
+/// breaks (`cleanName`).
+const mdName = (s) => md(s).replace(/[:@/.]/g, "\\$&");
 /// Discord's cap on a component embed's JSON.
 const COMPONENT_EMBED_MAX_BYTES = 3000;
 const ACCENT = parseInt(THEME.slice(1), 16);
@@ -390,7 +396,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const parts = [];
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       // The owner's layout from the embed test page (2026-12-11).
-      parts.push(header(`# 🌠 Ongoing match!\n${v.players.map((pl) => md(pl.name)).join(" vs ")}\nCurrently being played on Sango!`));
+      parts.push(header(`# 🌠 Ongoing match!\n**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**\nCurrently being played on Sango!`));
       if (v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     } else if (v.kind === "play") {
       parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
