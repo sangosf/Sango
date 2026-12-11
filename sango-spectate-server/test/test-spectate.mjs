@@ -433,7 +433,7 @@ async function webPages() {
   const page = await pagesGet(`/spectate/${pubCode}`);
   check(page.status === 200 && /^text\/html/.test(page.headers["content-type"]), "a listed match's page answers HTML");
   check(page.body.includes(`sango://spectate/${pubCode}`), "the page opens the sango:// link");
-  check(page.body.includes('id="match-heading-text">Ongoing match</span>') && page.body.includes(`value="sango://spectate/${pubCode}"`), "the web heading and visible link use the new labels");
+  check(page.body.includes('id="match-heading-text">Match ongoing</span>') && page.body.includes(`value="sango://spectate/${pubCode}"`), "the web heading and visible link use the new labels");
   check(page.body.includes("Watch &lt;b&gt;&quot;Eve&#39;&lt;/b&gt;&amp; vs Beta 2029 in Sango"), "the title has both names, escaped");
   check(!page.body.includes(evil) && !page.body.includes("<b>\"Eve"), "a name's HTML never gets into the page raw");
   check(page.body.includes("Libra") && page.body.includes("Rogue"), "the page shows both Noise forms");
@@ -449,7 +449,7 @@ async function webPages() {
     comp = JSON.parse(component);
   } catch {}
   check(comp?.component?.type === 17 && comp.component.components[0].type === 9 &&
-    /^# 🌠 Ongoing match!\n\*\*.+ vs .+\*\*\nCurrently being played on Sango!$/.test(comp.component.components[0].components[0].content) &&
+    /^# 🌠 Match ongoing!\n\*\*.+ vs .+\*\*\nCurrently being played on Sango!$/.test(comp.component.components[0].components[0].content) &&
     /^https:\/\/sango\.f-00\.xyz\/(embed-logo|icon)\.png/.test(comp.component.components[0].accessory?.media?.url ?? "") &&
     Buffer.byteLength(component) <= 3000, "the page carries a Discord component embed under 3000 bytes");
   check(comp?.component?.components?.at(-1)?.components?.[0]?.url === `https://sango.f-00.xyz/spectate/${pubCode}`, "its Watch on Sango button opens the page");
@@ -467,8 +467,8 @@ async function webPages() {
   try {
     doc = JSON.parse(json.body);
   } catch {}
-  check(doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}` && doc?.account?.display_name === "Ongoing match" &&
-    doc?.account?.acct === "sango.f-00.xyz", "the embed is a Mastodon status: \"Ongoing match (@sango.f-00.xyz)\"");
+  check(doc?.url === `https://sango.f-00.xyz/spectate/${pubCode}` && doc?.account?.display_name === "Match ongoing" &&
+    doc?.account?.acct === "sango.f-00.xyz", "the embed is a Mastodon status: \"Match ongoing (@sango.f-00.xyz)\"");
   check(doc?.content?.includes("&lt;b&gt;") && !doc?.content?.includes(evil), "the embed's content escapes the name");
   check(doc?.content?.includes("Mod: Test Mod 1.2.0") && !doc?.content?.includes("Dimmed") && !doc?.content?.includes("Watch "),
     "the embed names the Mod, no Patches, no Watch title");
@@ -546,7 +546,7 @@ async function webPages() {
     html.includes('class="player-name" title="Beta 2029"');
   check([page.body, listPage.body, currentRow.card, publicCard].every(hasNeutralPlayerNames),
     "initial and refreshed web matchup cards keep neutral names when firmware colors are supplied");
-  check(heading === "Ongoing match" && publicCard.includes('data-tip="HP Bug level 2: loses 1 HP every 0.67 s"'), "the live card exposes the desktop HP Bug tooltip");
+  check(heading === "Match ongoing" && publicCard.includes('data-tip="HP Bug level 2: loses 1 HP every 0.67 s"'), "the live card exposes the desktop HP Bug tooltip");
   check(liveHeaders["cache-control"] === "no-store" && publicCard.includes('alt="HP: 1111"') && publicCard.includes('alt="Turn 2"'), "the uncached card shows live HP and the turn");
   check(publicCard.includes('alt="Noise: 34.5%"') && publicCard.includes('alt="Noise: ?.?%"'), "the card shows visible Noise and masks hidden Noise");
   check(publicCard.includes("0 spectators") && publicCard.includes(">1 - 0<"), "the card shows the spectator count and round score");
@@ -689,16 +689,16 @@ async function webPages() {
   const play = await pagesGet("/play/Brave-Blue-Wolf");
   const playBody = play.body.split("<body>")[1]?.split("<script")[0] ?? "";
   check(play.status === 200 && play.body.includes("<title>Match code</title>") && playBody.includes('id="match-heading-text">Match code</span>'), "the play page is titled Match code");
-  check(!playBody.includes("Fight me in Sango") && !playBody.includes("Mega Man Star Force 3"), "the play page shows neither invite copy nor a game name");
+  check(!playBody.includes("Match search") && !playBody.includes("Mega Man Star Force 3"), "the play page shows neither invite copy nor a game name");
   check(playBody.includes('class="top-bar"') && playBody.includes('id="backdrop"') && playBody.includes('id="code-plate"'), "the play page uses the shared Sango page styling");
   check(playBody.includes('class="open" id="open"') && !playBody.includes("play-action"), "the play link's Open button is the match card's");
   check(playBody.includes('href="sango://play/brave-blue-wolf" data-auto-open') && playBody.includes(">Open Sango</span>"), "the play page opens sango://play/CODE");
   check(playBody.includes('readonly aria-label="Match code" value="brave-blue-wolf" data-code="brave-blue-wolf"') && playBody.includes('class="copy-code" type="button" data-tip="Copy code"'), "the play page displays and copies the normalized code");
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");
-  check(play.body.includes('<meta property="og:title" content="Fight me in Sango">'), "the play link uses generic invite metadata");
+  check(play.body.includes('<meta property="og:title" content="Match search">'), "the play link uses generic invite metadata");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
-  check(playDoc.account.display_name === "Fight me in Sango" && playDoc.content.includes("brave-blue-wolf"), "a play link's embed invites with the code");
-  check(play.body.includes("# Fight me in Sango") && play.body.includes('"label":"Fight in Sango"'), "a play link's component embed invites with a Fight button");
+  check(playDoc.account.display_name === "Match search" && playDoc.content.includes("<code>brave-blue-wolf</code>") && playDoc.content.includes("Start searching for a match on Sango!"), "a play link's embed invites with the code");
+  check(play.body.includes("# 🔍 Match search!\\n`brave-blue-wolf`\\nStart searching for a match on Sango!") && play.body.includes('"label":"Search on Sango","emoji":{"name":"🔍"}'), "a play link's component embed: Match search, the code on its own line, a Search button");
   for (const bad of ["/play/", "/play/a.b", "/play/a%20b", "/play/%2Fhost", `/play/${"a".repeat(101)}`]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }

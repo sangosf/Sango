@@ -48,7 +48,7 @@ const PORTRAIT_FILES = new Set(NOISE_FORMS.map(([, f]) => `${f}.png`));
 const BANNER_SIZE = { width: PICTURE_W, height: PICTURE_H };
 
 const GAME_NAME = "Mega Man Star Force 3";
-const ONGOING_SPECTATE = "Ongoing match";
+const ONGOING_SPECTATE = "Match ongoing";
 const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
 /// Under an expired or unknown match's line (owner's words, 2026-12-11).
@@ -56,7 +56,9 @@ const EXPIRED_NOTE = "This match’s details are no longer available, they have 
 const MISSING_NOTE = "There’s nothing at this address. The matches being played right now are on the Spectate page.";
 const PUBLIC_LIST = "Public live matches";
 const EMPTY_LIST = "No public matches right now. Hidden matches can still be watched with their link.";
-const GENERIC_PLAY = "Fight me in Sango";
+/// A play link's embed (owner's words, 2026-12-12).
+const GENERIC_PLAY = "Match search";
+const PLAY_LINE = "Start searching for a match on Sango!";
 const GET_SANGO_URL = "https://f-00.xyz";
 const THEME = "#fbd300";
 const LINK_STYLE = readFileSync(new URL("./spectate.css", import.meta.url), "utf8").trim();
@@ -363,7 +365,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     });
   }
 
-  /// The heading an embed shows: "Ongoing match", "Match code", or the
+  /// The heading an embed shows: "Match ongoing", "Match search", or the
   /// generic line when the match isn't public.
   const embedHeading = (v) => v.embedTitle ?? v.heading;
   const host = new URL(baseUrl).host;
@@ -382,7 +384,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     } else if (v.kind === "spectate") {
       lines.push(esc(v.embedLine ?? ""));
     } else if (v.kind === "play") {
-      lines.push(esc(GAME_NAME), `Link code: <code>${esc(v.code)}</code>`);
+      lines.push(`<code>${esc(v.code)}</code>`, esc(PLAY_LINE));
     }
     const created = "2026-11-30T00:00:00.000Z";
     return JSON.stringify({
@@ -462,19 +464,20 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const vs = () => `**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**`;
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       // The owner's layout from the embed test page (2026-12-11).
-      parts.push(header(`# 🌠 Ongoing match!\n${vs()}\nCurrently being played on Sango!`));
+      parts.push(header(`# 🌠 Match ongoing!\n${vs()}\nCurrently being played on Sango!`));
     } else if (v.kind === "spectate" && v.players) {
       // Ended, kept as long as the list keeps it: the owner's words
       // (2026-12-11); the banner shows the result.
       parts.push(header(`# 🌠 Match ended!\n${vs()}\nThis match on Sango has concluded!`));
     } else if (v.kind === "play") {
-      parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
+      // The owner's layout (2026-12-12): the code on its own line.
+      parts.push(header(`# 🔍 Match search!\n\`${v.code}\`\n${PLAY_LINE}`));
     } else {
       // Nothing known about it: the play link's look, its own words.
       parts.push(header(`# ${md(embedHeading(v))}\n${md(v.embedLine ?? "")} · ${md(GAME_NAME)}`));
     }
     if (v.players && v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
-    const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Fight in Sango" : "Watch on Sango", emoji: { name: v.kind === "play" ? "🥊" : "📡" } };
+    const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Search on Sango" : "Watch on Sango", emoji: { name: v.kind === "play" ? "🔍" : "📡" } };
     // An ended match can't be watched: its button greyed out (owner,
     // 2026-12-11).
     if (v.match?.endedAtMs) open.disabled = true;
@@ -625,7 +628,7 @@ ${LUCIDE_NOTICE}
   function sampleEmbed() {
     const names = ["F-00", "F-00"];
     const v = {
-      kind: "spectate", code: "sample", pageUrl: `${baseUrl}/spectate/`, heading: "Ongoing match",
+      kind: "spectate", code: "sample", pageUrl: `${baseUrl}/spectate/`, heading: ONGOING_SPECTATE,
       players: names.map((name) => ({ name })), match: {},
       images: [bannerUrl([0, 1], [3400, 2950], names, "Sample Mod 1.0.0")].filter(Boolean),
     };
