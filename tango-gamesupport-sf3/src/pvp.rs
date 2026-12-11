@@ -71,7 +71,7 @@ pub fn direct_input() -> bool {
 }
 
 /// Sim 11's longer CPU slices for matches started from here on (a
-/// Debug toggle while it is tried out). Like the feed, both peers must
+/// Debug toggle only: sim 11 is deprecated, see `sim_version`). Like the feed, both peers must
 /// agree, so it is part of the sim version and the lobby turns away a
 /// peer on the other one. Off by default: sim 10.
 static LONG_SLICES: AtomicBool = AtomicBool::new(false);
@@ -219,7 +219,12 @@ impl tango_backend_melonds::GameSupport for Pvp {
     ///    phase: no wireless frame stretch or catch-up, each round's first Custom
     ///    Screen opened together, the steps aligned outside fighting.
     /// 11: 10 with the CPUs in slices of up to 1024 system cycles instead
-    ///    of 256 (~14% less to run a frame). A Debug toggle for now.
+    ///    of 256 (~14% less to run a frame). DEPRECATED (2026-12-11): a
+    ///    match on it split the two consoles' own link (replayed exactly,
+    ///    so the simulation, not the network). Kept as a Debug toggle and
+    ///    for its recordings; it never becomes the default.
+    ///
+    /// The next simulation revision is 12, not a change to 11.
     ///
     /// Recordings at 1, 6, 7, 8, 9 and 10 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
