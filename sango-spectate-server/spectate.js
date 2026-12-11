@@ -489,6 +489,7 @@ function retainCopyFeedback(previous, replacement) {
 }
 
 const headingText = document.getElementById("match-heading-text");
+const unavailableNote = document.getElementById("match-unavailable");
 // The list keeps its own query (?sample=... on the previews).
 const liveUrl = matchList ? new URL(`/spectate/matches.json${location.search}`, location.href) : matchCard && new URL(matchCard.dataset.live, location.href);
 if (matchCard) liveUrl.searchParams.set("animated", "1");
@@ -724,6 +725,7 @@ async function refreshCard() {
     document.title = title;
     if (headingText.textContent !== heading) headingText.textContent = heading;
     headingText.parentElement.classList.toggle("ongoing", Boolean(card));
+    if (unavailableNote) unavailableNote.hidden = Boolean(card);
     const ended = Boolean(endedAtMs);
     if (copyButton.disabled !== ended) {
       copyButton.disabled = ended;

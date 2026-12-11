@@ -51,6 +51,8 @@ const GAME_NAME = "Mega Man Star Force 3";
 const ONGOING_SPECTATE = "Ongoing match";
 const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
+/// Under an expired or unknown match's line (owner's words, 2026-12-11).
+const EXPIRED_NOTE = "This match’s details are no longer available, they have either expired or a match on this link never existed.";
 const PUBLIC_LIST = "Public live matches";
 const EMPTY_LIST = "No public matches right now. Hidden matches can still be watched with their link.";
 const GENERIC_PLAY = "Fight me in Sango";
@@ -496,7 +498,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       : `<h1 class="match-heading${v.players ? " ongoing" : isPlay ? " play-heading" : " expired-heading"}">${isPlay ? LINK_ICON : unavailable ? CLOCK_FADING_ICON : GAMEPAD_ICON}<span id="match-heading-text">${esc(v.heading)}</span></h1>`;
     const notice = isPlay
       ? `<p class="play-note">Clicking on the "Open Sango" button will start searching for an opponent on this code.</p>\n`
-      : "";
+      : `<p id="match-unavailable" class="match-unavailable"${unavailable ? "" : " hidden"}>${esc(EXPIRED_NOTE)}</p>\n`;
     const matchCard = isPlay ? "" : `<div id="match-card" data-live="/spectate/${v.code}/live">${v.players ? liveCard(v, ended ? { ...v.match, rounds: v.match.info.rounds } : undefined) : ""}</div>`;
     const details = isList
       ? `<p id="match-list-note" class="match-list-note" role="status"${v.cards.length ? " hidden" : ""}>${EMPTY_LIST}</p><div id="public-match-grid">${v.cards.map(({ card }) => card).join("")}</div>`
