@@ -723,6 +723,31 @@ fn play(args: &[String]) {
     let mut first: std::collections::HashMap<u32, String> = Default::default();
     let mut ring: std::collections::VecDeque<Arc<tango_match::Capture>> = Default::default();
     let (mut rollbacks, mut rerun_ticks, mut rerun_mismatch) = (0u32, 0u32, 0u32);
+    // REPLAY_AUDIO_RERUN=1 (with --rollback): each tick's sound from
+    // seat 0, and whether a re-run tick (same inputs) voices exactly
+    // the same: a restore that misses sound state shows up here.
+    let audio_rerun = std::env::var_os("REPLAY_AUDIO_RERUN").is_some() && rollback.is_some();
+    let mut tick_audio: std::collections::HashMap<u32, Vec<i16>> = Default::default();
+    let (mut rerun_audio_ticks, mut rerun_audio_differ, mut rerun_audio_len_differ) = (0u32, 0u32, 0u32);
+    let drain0 = |pb: &mut tango_match::Playback, buf: &mut Vec<i16>| {
+        let mut all = Vec::new();
+        for seat in 0..2 {
+            let mut side = pb.side(seat);
+            loop {
+                buf.resize(8192, 0);
+                let total = side.drain_audio(buf);
+                let got = total.min(buf.len() / 2);
+                if seat == 0 {
+                    all.extend_from_slice(&buf[..got * 2]);
+                }
+                if total <= buf.len() / 2 {
+                    break;
+                }
+            }
+        }
+        all
+    };
+    let mut abuf: Vec<i16> = Vec::new();
     let mut wrote_names = false;
     loop {
         let tick = pb.cursor();
@@ -750,7 +775,52 @@ fn play(args: &[String]) {
                 pb.load(&back).expect("load");
                 rollbacks += 1;
                 while pb.cursor() < tick {
-                    pb.step_muted();
+                    if audio_rerun {
+                        let was = pb.cursor();
+                        pb.step();
+                        let got = drain0(&mut pb, &mut abuf);
+                        if let Some(want) = tick_audio.get(&was) {
+                            rerun_audio_ticks += 1;
+                            if want.len() != got.len() {
+                                rerun_audio_len_differ += 1;
+                            }
+                            if *want != got {
+                                rerun_audio_differ += 1;
+                                if rerun_audio_differ <= 10 {
+                                    let first = want.iter().zip(&got).position(|(a, b)| a != b);
+                                    // Is it the same sound shifted? The lag
+                                    // (in stereo frames) that lines it up best.
+                                    let best = (-64i64..=64)
+                                        .map(|lag| {
+                                            let mut err = 0u64;
+                                            let mut n = 0u64;
+                                            for i in 0..want.len() as i64 / 2 {
+                                                let j = i + lag;
+                                                if j >= 0 && j < got.len() as i64 / 2 {
+                                                    err += (want[i as usize * 2] as i64 - got[j as usize * 2] as i64).unsigned_abs();
+                                                    n += 1;
+                                                }
+                                            }
+                                            (err / n.max(1), lag)
+                                        })
+                                        .min()
+                                        .unwrap();
+                                    let maxdiff = want.iter().zip(&got).map(|(a, b)| (*a as i32 - *b as i32).abs()).max().unwrap_or(0);
+                                    println!(
+                                        "re-run sound differs at tick {was}: {} vs {} samples, first different sample {first:?}, max diff {maxdiff}, best lag {} frames (mean err {}), want {:?} got {:?}",
+                                        want.len(),
+                                        got.len(),
+                                        best.1,
+                                        best.0,
+                                        &want[..8.min(want.len())],
+                                        &got[..8.min(got.len())]
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        pb.step_muted();
+                    }
                     rerun_ticks += 1;
                     let at = pb.cursor();
                     if let Some(want) = first.get(&at) {
@@ -800,6 +870,13 @@ fn play(args: &[String]) {
                 energy.1 = [0.0; 2];
                 energy.2 = [0; 2];
             }
+        } else if audio_rerun {
+            if !pb.step() {
+                break;
+            }
+            let got = drain0(&mut pb, &mut abuf);
+            tick_audio.insert(tick, got);
+            tick_audio.retain(|&t, _| t + 64 >= tick);
         } else if !pb.step_muted() {
             break;
         }
@@ -971,6 +1048,11 @@ fn play(args: &[String]) {
     );
     if let Some((d, k)) = rollback {
         println!("rollback {d}/{k}: {rollbacks} rollbacks, {rerun_ticks} re-run ticks, {rerun_mismatch} re-run ticks differ");
+        if audio_rerun {
+            println!(
+                "re-run sound: {rerun_audio_ticks} ticks compared, {rerun_audio_differ} differ ({rerun_audio_len_differ} in length)"
+            );
+        }
         if rerun_mismatch > 0 {
             std::process::exit(2);
         }
