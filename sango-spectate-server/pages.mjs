@@ -453,7 +453,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     } else if (v.kind === "spectate" && v.players) {
       // Ended, kept as long as the list keeps it: the owner's words
       // (2026-12-11); the banner shows the result.
-      parts.push(header(`# 🌠 Match ended!\n${vs()}\nHas concluded!`));
+      parts.push(header(`# 🌠 Match ended!\n${vs()}\nThis match on Sango has concluded!`));
     } else if (v.kind === "play") {
       parts.push(header(`# ${md(embedHeading(v))}\nLink code \`${v.code}\` · ${md(GAME_NAME)}`));
     } else {
