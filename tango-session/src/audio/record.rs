@@ -3,7 +3,7 @@
 //! kept, with a line per fill that had anything happen to it (sound
 //! missing, a gap, the stream cutting sound out). Turned off, it writes
 //! `sound_<time>.wav` and `sound_<time>.csv` beside the match logs
-//! (`logs/sound`). At most [`MAX_SECS`] are kept.
+//! (`logs/sound`), as every match's end does while it is on. At most [`MAX_SECS`] are kept.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -56,13 +56,41 @@ pub(crate) fn fill(rate: u32, buf: &[[i16; NUM_CHANNELS]], delivered: usize, in_
     }
 }
 
+/// At a match's end, while recording: write what was kept so far and go
+/// on recording into a new file.
+pub fn save_and_go_on() {
+    if !recording() {
+        return;
+    }
+    let rec = REC.lock().unwrap().replace(Rec {
+        rate: 0,
+        samples: Vec::new(),
+        events: Vec::new(),
+    });
+    if let Some(rec) = rec {
+        if !rec.samples.is_empty() {
+            std::thread::spawn(move || write(rec));
+        }
+    }
+}
+
 /// Stop and write the files; returns the WAV's path.
 pub fn stop() -> Option<std::path::PathBuf> {
     ON.store(false, Ordering::Relaxed);
     let rec = REC.lock().unwrap().take()?;
-    let (logs, _) = crate::diag::netplay_log_dir()?;
+    write(rec)
+}
+
+fn write(rec: Rec) -> Option<std::path::PathBuf> {
+    let Some((logs, _)) = crate::diag::netplay_log_dir() else {
+        log::warn!("sound recording: no logs folder, not written");
+        return None;
+    };
     let dir = logs.parent().unwrap_or(logs).join("sound");
-    std::fs::create_dir_all(&dir).ok()?;
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        log::warn!("sound recording: can't make {}: {e}", dir.display());
+        return None;
+    }
     let stamp = chrono_stamp();
     let wav = dir.join(format!("sound_{stamp}.wav"));
     let csv = dir.join(format!("sound_{stamp}.csv"));
@@ -84,7 +112,10 @@ pub fn stop() -> Option<std::path::PathBuf> {
     for s in &rec.samples {
         out.extend_from_slice(&s.to_le_bytes());
     }
-    std::fs::write(&wav, out).ok()?;
+    if let Err(e) = std::fs::write(&wav, out) {
+        log::warn!("sound recording: can't write {}: {e}", wav.display());
+        return None;
+    }
     let mut text = String::from("frame,delivered,of,in_gap,splice,mode\n");
     for e in &rec.events {
         text.push_str(e);
@@ -95,10 +126,11 @@ pub fn stop() -> Option<std::path::PathBuf> {
     Some(wav)
 }
 
-/// Seconds since the Unix epoch: unique enough for a file name.
+/// Milliseconds since the Unix epoch and the process: two Sangos on
+/// one PC never share a name.
 fn chrono_stamp() -> String {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs().to_string())
+        .map(|d| format!("{}_{}", d.as_millis(), std::process::id()))
         .unwrap_or_default()
 }

@@ -1314,6 +1314,10 @@ impl PvpDriver {
     /// [`crate::Drive::finish`], which is why a host must wind a driver
     /// down rather than drop it.
     pub fn finish(mut self) {
+        // Nothing plays on after the match (a gap's loop), and a sound
+        // recording (Debug tab) is saved.
+        crate::audio::edges::cut();
+        crate::audio::record::save_and_go_on();
         if let Some(mut n) = self.netlog.take() {
             let d = &self.desync;
             n.event(&match d.first {

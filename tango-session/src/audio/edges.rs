@@ -63,6 +63,19 @@ pub const FADE_SECS: f64 = 0.004;
 /// buzzing.
 pub const LOOP_SECS: f64 = 0.06;
 
+/// The longest a loop plays before it fades out anyway: past this the
+/// sim has not merely fallen behind (a pause, a peer gone quiet).
+pub const LOOP_MAX_SECS: f64 = 1.0;
+
+/// Bumped when a match ends ([`cut`]): a loop or fade running then
+/// stops at once (a 4 ms fade), so nothing plays on after the match.
+static CUTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The match is over: whatever fills a gap now stops.
+pub fn cut() {
+    CUTS.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Sound kept to find the repeat length in and loop, in seconds: two
 /// loops of the longest length.
 const HISTORY_SECS: f64 = 0.2;
@@ -98,6 +111,8 @@ pub struct Edges {
     last: [f32; NUM_CHANNELS],
     /// [`glitches::SPLICES`](super::glitches::SPLICES) as last seen.
     splices: u32,
+    /// [`CUTS`] as last seen.
+    cuts: u32,
 }
 
 impl Edges {
@@ -119,6 +134,7 @@ impl Edges {
             in_done: 0,
             last: [0.0; NUM_CHANNELS],
             splices: super::glitches::SPLICES.load(Ordering::Relaxed),
+            cuts: CUTS.load(Ordering::Relaxed),
         }
     }
 
@@ -185,6 +201,17 @@ impl Edges {
         self.grain_pos = 0;
     }
 
+    /// Stop what fills the gap: a 4 ms fade from the last frame played,
+    /// then silence until the sound comes back.
+    pub fn stop_fill(&mut self) {
+        if self.in_gap || self.in_done < self.len {
+            self.mode = GapMode::Fade;
+            self.from = self.last;
+            self.gap_frames = 0;
+            self.grain.clear();
+        }
+    }
+
     fn start_gap(&mut self) {
         self.in_gap = true;
         self.mode = gap_mode();
@@ -208,6 +235,12 @@ impl Edges {
             GapMode::Hold => {
                 if self.grain.is_empty() {
                     return [0.0; NUM_CHANNELS];
+                }
+                let max = (self.rate * LOOP_MAX_SECS) as usize;
+                if t >= max {
+                    // Too long: fade out from wherever the loop is.
+                    self.stop_fill();
+                    return self.conceal();
                 }
                 let f = self.grain[self.grain_pos];
                 self.grain_pos = (self.grain_pos + 1) % self.grain.len();
@@ -245,6 +278,11 @@ impl Edges {
 
     fn apply_inner(&mut self, buf: &mut [[i16; NUM_CHANNELS]], delivered: usize) -> usize {
         let delivered = delivered.min(buf.len());
+        let cuts = CUTS.load(Ordering::Relaxed);
+        if cuts != self.cuts {
+            self.cuts = cuts;
+            self.stop_fill();
+        }
         // The stream cut sound out before this fill: the fill's first
         // frame follows on from something else. Crossfade into it from
         // the mode's fill, as after a gap of no length.
@@ -505,5 +543,32 @@ mod tests {
         }
         let (step, g) = whole_path_widest_step(GapMode::Cut);
         eprintln!("Cut: widest step {step}, glitches {g:?}");
+    }
+
+    #[test]
+    fn a_cut_or_a_long_gap_ends_the_loop() {
+        // A cut (the match ended) stops it within the fade.
+        {
+            let _g = LOCK.lock().unwrap();
+            GAP_MODE.store(GapMode::Hold as u8, Ordering::Relaxed);
+            let mut e = Edges::new(RATE);
+            for k in 0..12 {
+                let mut buf = tone(k * 512, 512);
+                e.apply(&mut buf, 512);
+            }
+            let mut buf = tone(0, 512);
+            e.apply(&mut buf, 0);
+            assert!(buf.iter().any(|f| f[0] != 0), "the loop plays");
+            cut();
+            let mut buf = tone(0, 512);
+            e.apply(&mut buf, 0);
+            assert!(buf[200..].iter().all(|f| *f == [0, 0]), "cut");
+        }
+        // With no cut, it fades out after LOOP_MAX_SECS.
+        let mut pattern = vec![512; 12];
+        pattern.extend(std::iter::repeat_n(0, 110));
+        let out = run(GapMode::Hold, &pattern);
+        assert!(out[out.len() - 512..].iter().all(|f| *f == [0, 0]));
+        assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
     }
 }

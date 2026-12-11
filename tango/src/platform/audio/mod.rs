@@ -87,13 +87,20 @@ impl Source for LateBinder {
     fn fill(&mut self, buf: &mut [[i16; NUM_CHANNELS]]) -> usize {
         let mut s = self.stream.lock().unwrap();
 
+        let bound = s.is_some();
         let delivered = match &mut *s {
             Some(stream) => stream.fill(buf),
             None => 0,
         };
         drop(s);
         // Only the audio thread takes this lock.
-        let n = self.edges.lock().unwrap().apply(buf, delivered);
+        let mut edges = self.edges.lock().unwrap();
+        if !bound {
+            // No session: nothing may play on (a loop, say).
+            edges.stop_fill();
+        }
+        let n = edges.apply(buf, delivered);
+        drop(edges);
 
         // Master volume gain. Skip the multiply at unity so the
         // common case is free.
