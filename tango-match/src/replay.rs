@@ -39,14 +39,25 @@ pub struct LiveFrames {
 /// snapshot plus both seats' rendered frames, so previews and blits
 /// never need emulation.
 pub struct Capture {
-    snap: crate::Snapshot,
+    state: CaptureState,
     /// Both seats' rendered frames at this tick.
     pub frames: LiveFrames,
 }
 
+/// A capture's pair state: as the link took it, or packed (the link's
+/// own bytes for it, zstd-compressed) to keep a long recording's
+/// keyframes in memory at a quarter of the size.
+enum CaptureState {
+    Live(crate::Snapshot),
+    Packed(Vec<u8>),
+}
+
 impl Capture {
     pub fn new(snap: crate::Snapshot, frames: LiveFrames) -> Self {
-        Capture { snap, frames }
+        Capture {
+            state: CaptureState::Live(snap),
+            frames,
+        }
     }
 
     /// The tick this capture is poised at.
@@ -55,11 +66,40 @@ impl Capture {
     }
 
     /// The link snapshot inside, for a harness restoring by hand —
-    /// [`Playback::load`] is the normal path.
-    pub fn snapshot(&self) -> &crate::Snapshot {
-        &self.snap
+    /// [`Playback::load`] is the normal path. `None` for a packed one.
+    pub fn snapshot(&self) -> Option<&crate::Snapshot> {
+        match &self.state {
+            CaptureState::Live(s) => Some(s),
+            CaptureState::Packed(_) => None,
+        }
+    }
+
+    pub fn is_packed(&self) -> bool {
+        matches!(self.state, CaptureState::Packed(_))
+    }
+
+    /// This capture packed: `None` when it is packed already or the link
+    /// can't encode its snapshots.
+    fn pack(&self, link: &dyn Link) -> Option<Capture> {
+        let CaptureState::Live(snap) = &self.state else { return None };
+        let raw = link.encode_snapshot(snap)?;
+        let mut z = zstd::bulk::compress(&raw, KEYFRAME_ZSTD_LEVEL).ok()?;
+        // Compressing allocates for the worst case, the whole state's
+        // size and more: give back what the packed bytes don't use.
+        z.shrink_to_fit();
+        Some(Capture {
+            state: CaptureState::Packed(z),
+            frames: self.frames.clone(),
+        })
     }
 }
+
+/// zstd level for packed keyframes: fast enough to keep up with a live
+/// match's keyframe a second on the pass's thread (tens of ms each).
+const KEYFRAME_ZSTD_LEVEL: i32 = 1;
+/// Keyframes this close behind the newest one stay unpacked: what a
+/// viewer near the live edge (or the end) seeks among most.
+const UNPACKED_WINDOW: u32 = 10 * 60;
 
 /// Take a keyframe at most once per this many ticks: a seek re-simulates
 /// at most this far past its keyframe, traded against one whole-pair
@@ -137,6 +177,33 @@ impl<T> SnapshotStore<T> {
             ))
             .next_back()
             .map(|(_, s)| s.clone())
+    }
+}
+
+impl SnapshotStore<Capture> {
+    /// Keep the keyframes' memory in hand: pack every keyframe more than
+    /// [`UNPACKED_WINDOW`] behind the newest one (the link encodes, then
+    /// zstd). None is ever dropped, so a seek anywhere re-simulates at
+    /// most one keyframe interval. The packing happens outside the
+    /// store's lock, one keyframe at a time, so a seek or a preview never
+    /// waits long; a replay pass calls this as it lays keyframes.
+    pub fn compact(&self, link: &dyn Link) {
+        loop {
+            let candidate = {
+                let map = self.0.lock().unwrap();
+                let Some((&newest, _)) = map.last_key_value() else { return };
+                map.iter()
+                    .find(|(&t, c)| t + UNPACKED_WINDOW < newest && !c.is_packed())
+                    .map(|(&t, c)| (t, c.clone()))
+            };
+            let Some((tick, capture)) = candidate else { break };
+            let Some(packed) = capture.pack(link) else { break };
+            let mut map = self.0.lock().unwrap();
+            // Unless something replaced it meanwhile.
+            if map.get(&tick).is_some_and(|c| Arc::ptr_eq(c, &capture)) {
+                map.insert(tick, Arc::new(packed));
+            }
+        }
     }
 }
 
@@ -544,7 +611,7 @@ impl Playback {
         let f0 = self.native_frame(0);
         let f1 = self.native_frame(1);
         Ok(Arc::new(Capture {
-            snap,
+            state: CaptureState::Live(snap),
             frames: LiveFrames {
                 tick: self.cursor,
                 frames: [f0, f1],
@@ -554,7 +621,18 @@ impl Playback {
 
     /// Restore the pair to `capture` and move the cursor there.
     pub fn load(&mut self, capture: &Capture) -> Result<(), crate::Error> {
-        self.link.restore(&capture.snap)?;
+        match &capture.state {
+            CaptureState::Live(snap) => self.link.restore(snap)?,
+            CaptureState::Packed(z) => {
+                let raw = zstd::bulk::decompress(z, 64 << 20)
+                    .map_err(|e| crate::Error::Backend(Box::new(e)))?;
+                let snap = self
+                    .link
+                    .decode_snapshot(&raw)
+                    .ok_or(crate::Error::Unsupported("a packed keyframe this engine can't decode"))?;
+                self.link.restore(&snap)?;
+            }
+        }
         self.cursor = capture.tick();
         Ok(())
     }
@@ -939,6 +1017,10 @@ impl StatsPass {
 
             if self.store.snapshot_needed(tick) {
                 self.store.push(tick, self.playback.capture()?);
+                // Older keyframes packed as new ones come: unpacked, they
+                // hold a pair state (15 MB) per keyframe for as long as
+                // the recording lasts.
+                self.store.compact(self.playback.link.as_ref());
             }
         }
         Ok(!self.playback.at_end() || self.playback.waiting_for_more())

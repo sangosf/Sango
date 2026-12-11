@@ -13,6 +13,8 @@ log.workspace = true
 serde.workspace = true
 serde_repr.workspace = true
 getgud.workspace = true
+# Keyframes older than a few seconds are kept compressed (replay.rs).
+zstd.workspace = true
 
 # The predictor evaluation reads recorded input streams.
 [dev-dependencies]

@@ -6319,6 +6319,7 @@ dependencies = [
  "tango-replay",
  "thiserror 1.0.69",
  "web-time",
+ "zstd",
 ]
 
 [[package]]
