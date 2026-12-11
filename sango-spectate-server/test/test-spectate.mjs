@@ -271,6 +271,8 @@ class Host extends Socket {
     noiseForms = [undefined, undefined],
     firmwareColors = [undefined, undefined],
     rounds = 0,
+    restoreToken = undefined,
+    startedAtMs = undefined,
   } = {}) {
     await this.opened;
     this.header = header;
@@ -299,6 +301,8 @@ class Host extends Socket {
         passwords: passwords.map((pw) => (pw ? passwordHash(pw) : {})),
         sender,
         senderProof: proof,
+        restoreToken,
+        startedAtMs,
       },
     });
     const m = await this.next();
@@ -702,6 +706,67 @@ async function webPages() {
   check((await fetch(`${HTTP}://${BASE}/spectate/${pubCode}`)).status === 404, "the relay host doesn't answer pages");
 }
 
+/// The relay restarts mid-match (it forgets every match): both players'
+/// Sangos bring it back with their resume tokens, under its code and
+/// first start time, and send every input again; a viewer joins it as
+/// before. A token for another seat or code is refused, and a match
+/// opened under the code by someone without the players' proof makes
+/// way for the restored one.
+async function restore() {
+  console.log("\n-- the relay restarts: the match comes back");
+  const code = newCode();
+  const proof = randomBytes(32);
+  const p1 = new Host("10.9.0.1");
+  const s1 = await p1.start({ code, proof });
+  const p2 = new Host("10.9.0.2");
+  await p2.start({ code, proof, sender: 1, header: p1.header });
+  check(typeof s1?.started?.resumeToken === "string" && Number(s1?.started?.startedAtMs) > 0, "Started gives the start time with the token");
+  const startedAt = Number(s1.started.startedAtMs);
+  p1.inputs(30);
+  await sleep(300);
+  stopDev(dev);
+  await sleep(500);
+  dev = startDev();
+  check(await waitReady(), "the relay is up again");
+  check(!(await live()).some((m) => m.matchId === code), "after the restart the match is gone");
+  // Someone who read the public code opens it first, without the proof.
+  const squatter = new Host("10.9.0.3");
+  const sq = await squatter.start({ code, proof: randomBytes(32) });
+  check(sq?.started != null, "an unproven Start under the code opens it meanwhile");
+  check(await refusedReason({ start: { info: p1.info, header: p1.header, matchId: code, sender: 0, senderProof: proof, restoreToken: p2.token } }, "10.9.0.4", "/spectate/host") === Refused.REASON_BAD_RESUME_TOKEN,
+    "another seat's token is refused");
+  const back1 = new Host("10.9.0.1");
+  const r1 = await back1.start({ code, proof, header: p1.header, restoreToken: p1.token, startedAtMs: startedAt });
+  check(r1?.started?.matchId === code && r1.started.resumeToken === p1.token, `P1 brings the match back under its code, with the same token (${r1?.which} ${r1?.refused?.reason ?? ""})`);
+  check(Number(r1?.started?.startedAtMs) === startedAt, "the match keeps its first start time");
+  const sqEnd = await squatter.drain(3000);
+  check(sqEnd.some((m) => m.which === "ended") || squatter.closed, "the unproven match makes way");
+  for (const c of p1.chunks) back1.send({ inputs: c });
+  back1.chunks = p1.chunks;
+  back1.nextFrame = p1.nextFrame;
+  const back2 = new Host("10.9.0.2");
+  const r2 = await back2.start({ code, proof, sender: 1, header: p1.header, restoreToken: p2.token, startedAtMs: startedAt });
+  check(r2?.started?.matchId === code, "P2 brings it back too (one more sender)");
+  const entry = (await live()).find((m) => m.matchId === code);
+  check(entry != null && Number(entry.startedAtMs) === startedAt, "listed again with its first start time");
+  const v = new Viewer(code, "10.9.0.5");
+  await v.join("", true);
+  await v.pump(1000);
+  check(v.joined != null && same(v.inputBytes(), concat(p1.chunks.map((c) => c.data))) && v.contiguous(), "a viewer gets every input from the start again");
+  // A restore Start while the match is still there: a resume.
+  const again = new Host("10.9.0.1");
+  const r3 = await again.start({ code, proof, header: p1.header, restoreToken: p1.token, startedAtMs: startedAt });
+  check(r3?.resumed != null, "a restore while the match is still there resumes it");
+  // The squatter's own token is for its own proof: the restored match
+  // stays.
+  check(await refusedReason({ start: { info: p1.info, header: p1.header, matchId: code, sender: 0, senderProof: randomBytes(32), restoreToken: sq.started.resumeToken } }, "10.9.0.6", "/spectate/host") !== undefined &&
+    (await live()).some((m) => m.matchId === code), "a token from a match opened afresh can't take the restored one");
+  again.send({ end: { completed: true } });
+  await v.pump(1500);
+  check(v.ended === Ended.REASON_HOST_ENDED, "the restored match ends as any other");
+  for (const s of [p1, p2, back1, back2, again, v, squatter]) s.close();
+}
+
 // --- the server under test ------------------------------------------------
 if (REMOTE) {
   try {
@@ -722,13 +787,23 @@ if (REMOTE) {
 // Two fake Noise portraits (Libra, Rogue) for the link pages' embeds.
 const portraitsDir = mkdtempSync(join(tmpdir(), "sango-portraits-"));
 for (const f of ["libra.png", "rogue.png"]) writeFileSync(join(portraitsDir, f), PNG_BYTES);
-const dev = spawn(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url))], {
-  env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT), SPECTATE_PORTRAITS: portraitsDir },
-  stdio: ["ignore", "pipe", "pipe"],
-});
+// The relay's secret: the same across a restart (restore()).
+const DEV_SECRET = randomBytes(32).toString("hex");
 let devLog = "";
-dev.stdout.on("data", (d) => (devLog += d));
-dev.stderr.on("data", (d) => (devLog += d));
+function startDev() {
+  const p = spawn(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url))], {
+    env: { ...process.env, ...LIMITS, SPECTATE_PORT: String(DEV_PORT), SPECTATE_PORTRAITS: portraitsDir, SPECTATE_SECRET: DEV_SECRET },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  p.stdout.on("data", (d) => (devLog += d));
+  p.stderr.on("data", (d) => (devLog += d));
+  return p;
+}
+function stopDev(p) {
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(p.pid), "/T", "/F"]);
+  else p.kill("SIGKILL");
+}
+let dev = startDev();
 
 async function portFree() {
   try {
@@ -1495,14 +1570,14 @@ try {
   await leaverEnds();
   await unlockWhileWatching();
   await webPages();
+  await restore();
   await limits();
   await sleep(500);
   check((await live()).length === 0, "\nat the end the live list is empty again");
 } catch (e) {
   check(false, `test crashed: ${e?.stack ?? e}`);
 } finally {
-  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
-  else dev.kill();
+  stopDev(dev);
   await sleep(500);
   rmSync(portraitsDir, { recursive: true, force: true });
 }

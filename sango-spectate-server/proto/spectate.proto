@@ -186,6 +186,15 @@ message ToServer {
     // Per player (P1, P2): "don't allow spectators" (`listed` is false
     // when either is set). Empty from an older Sango.
     repeated bool hidden = 9;
+    // Bringing a match back after the relay lost it (a restart, a
+    // crash): this sender's resume token from `Started`. The relay makes
+    // tokens from the code and the seat with a secret it keeps, so it can
+    // check one without remembering the match. The match opens again
+    // under its code (or this sender resumes it, if it is still there),
+    // and the sender then sends every input again from frame 0.
+    string restore_token = 10;
+    // With `restore_token`: the match's start as `Started` gave it.
+    uint64 started_at_ms = 11;
   }
   // Host, during the match: its player's spectator settings changed
   // (`Player.shown`, `Player.password_shown`, "don't allow spectators").
@@ -290,8 +299,12 @@ message FromServer {
   // To the host, after its Start: the match is up under this code.
   message Started {
     string match_id = 1;
-    // Secret: lets this host resume the match after a dropped connection.
+    // Secret: lets this host resume the match after a dropped connection
+    // (`Resume`), or bring it back after the relay lost it
+    // (`Start.restore_token`).
     string resume_token = 2;
+    // When the match started on the relay (ms since the Unix epoch).
+    uint64 started_at_ms = 3;
   }
   // To a host after a good `Resume`. Send inputs from `next_frame` on
   // (`has_inputs` false: none were stored yet, start at any frame). An

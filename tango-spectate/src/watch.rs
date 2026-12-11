@@ -561,6 +561,15 @@ async fn session(
                         let _ = ws.close(None).await;
                         return Outcome::Done;
                     }
+                    // Back after a lost connection and the relay hasn't the
+                    // match: it restarted, and the players' Sangos are
+                    // bringing it back. Keep trying (inside the rejoin
+                    // window).
+                    Some(Which::Refused(r))
+                        if *joined_once && r.reason == proto::from_server::refused::Reason::NotFound as i32 =>
+                    {
+                        return Outcome::Lost("the relay doesn't have the match right now".into());
+                    }
                     Some(Which::Refused(r)) => {
                         let reason = proto::from_server::refused::Reason::try_from(r.reason)
                             .map(|r| r.as_str_name().to_string())

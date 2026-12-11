@@ -16,8 +16,9 @@
 // token within the grace period. The server never decodes the header, the
 // inputs or the snapshots.
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import protobuf from "protobufjs";
@@ -107,6 +108,38 @@ const sha256 = (...parts) => {
 };
 const sameBytes = (a, b) => a.length === b.length && timingSafeEqual(a, b);
 
+/// The relay's own secret, kept across restarts: resume tokens are made
+/// from it (`resumeTokenFor`), so a sender can bring a match back after a
+/// restart and the relay can check its token without remembering the
+/// match. In SPECTATE_SECRET (hex), else a file in the service's state
+/// folder (made the first time), else one for this run only.
+function loadSecret() {
+  if (/^[0-9a-f]{64,}$/i.test(process.env.SPECTATE_SECRET ?? "")) return Buffer.from(process.env.SPECTATE_SECRET, "hex");
+  const dir = process.env.SPECTATE_STATE_DIR ?? process.env.STATE_DIRECTORY;
+  if (dir) {
+    const file = join(dir, "secret");
+    try {
+      const kept = Buffer.from(readFileSync(file, "utf8").trim(), "hex");
+      if (kept.length >= 32) return kept;
+    } catch {}
+    const made = randomBytes(32);
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file, made.toString("hex"), { mode: 0o600 });
+      return made;
+    } catch (e) {
+      console.error(`relay secret ${file}: ${e.message}; matches won't survive a restart`);
+    }
+  }
+  return randomBytes(32);
+}
+const SECRET = loadSecret();
+/// The resume token of seat `slot` (0 = P1) of match `id` whose senders'
+/// proof hashes to `proofHash` (null: none). Bound to the proof, so a
+/// match opened under a public code by someone else gets other tokens.
+const resumeTokenFor = (id, slot, proofHash) =>
+  createHmac("sha256", SECRET).update(`resume:${id}:${slot}:${proofHash ? proofHash.toString("hex") : ""}`).digest("hex");
+
 function send(ws, bytes) {
   if (ws.readyState !== ws.OPEN) return;
   ws.send(bytes);
@@ -156,9 +189,9 @@ const rooms = new Map();
 
 /// One sender of a match: a player's Sango uploading it.
 class Sender {
-  constructor(slot) {
+  constructor(slot, roomId, proofHash) {
     this.slot = slot;
-    this.resumeToken = randomBytes(32).toString("hex");
+    this.resumeToken = resumeTokenFor(roomId, slot, proofHash);
     this.resumeHash = sha256(this.resumeToken);
     /** @type {import("ws").WebSocket | null} */
     this.ws = null;
@@ -208,6 +241,8 @@ class Room {
     /** @type {Map<number, Sender>} by player slot */
     this.senders = new Map();
     this.startedAt = now;
+    /// Brought back after the relay lost it (`Start.restore_token`).
+    this.restored = false;
     this.lastHostAt = now;
     this.nextFrame = null;
     /// The input stream's length in bytes, as kept.
@@ -282,9 +317,9 @@ class Room {
 
   /// Seat `ws` as the sender for player `slot`, and tell it so.
   addSender(ws, slot) {
-    const sender = new Sender(slot);
+    const sender = new Sender(slot, this.id, this.proofHash);
     this.senders.set(slot, sender);
-    this.attach(ws, sender, encode({ started: { matchId: this.id, resumeToken: sender.resumeToken } }));
+    this.attach(ws, sender, encode({ started: { matchId: this.id, resumeToken: sender.resumeToken, startedAtMs: this.startedAt } }));
   }
 
   /// Seat `ws` as `sender`'s socket, answer it with `first`, then tell
@@ -810,7 +845,32 @@ function startMatch(ws, start) {
   if (!MATCH_ID_RE.test(id)) return refuse(ws, RefuseReason.REASON_PROTOCOL_ERROR);
   const slot = start.sender === 1 ? 1 : 0;
   const proof = Buffer.from(start.senderProof ?? new Uint8Array(0));
-  const existing = rooms.get(id);
+  let existing = rooms.get(id);
+  // Bringing back a match the relay lost: only with this seat's token
+  // for this proof.
+  const restoring = (start.restoreToken ?? "") !== "";
+  if (restoring) {
+    const proofHash = proof.length === 32 ? sha256(proof) : null;
+    if (!sameBytes(Buffer.from(start.restoreToken), Buffer.from(resumeTokenFor(id, slot, proofHash)))) {
+      return refuse(ws, RefuseReason.REASON_BAD_RESUME_TOKEN);
+    }
+    const sameMatch = existing && existing.proofHash != null && proofHash != null && sameBytes(proofHash, existing.proofHash);
+    // Still here (the relay didn't lose it): this sender resumes.
+    if (sameMatch && existing.senders.has(slot)) return existing.resume(ws, start.restoreToken);
+    // Another match under the code. One brought back first keeps it;
+    // one opened afresh meanwhile (the code is public once a match is
+    // listed) goes.
+    if (existing && !sameMatch && existing.restored) return refuse(ws, RefuseReason.REASON_MATCH_ID_TAKEN);
+    if (existing && !sameMatch) {
+      log(existing, "taken over by a restored match");
+      existing.error = true;
+      existing.end(EndReason.REASON_PROTOCOL_ERROR);
+      // Not kept as an ended match either.
+      const gone = finished.lastIndexOf(finished.findLast((m) => m.matchId === id));
+      if (gone >= 0) finished.splice(gone, 1);
+      existing = null;
+    }
+  }
   if (existing) {
     // The other player's Sango: one more sender, if it shows the proof
     // the first one brought and its seat is free.
@@ -834,8 +894,15 @@ function startMatch(ws, start) {
     }
   }
   const room = new Room(id, ws.state.ip, info, Buffer.from(header), start.listed === true, start.passwords ?? [], proof, start.hidden);
+  if (restoring) {
+    room.restored = true;
+    // Its first start, as the sender kept it (never in the future, and
+    // never more than the time limit back).
+    const at = Number(start.startedAtMs ?? 0);
+    if (at > 0) room.startedAt = Math.min(Date.now(), Math.max(Date.now() - L.maxMatchMs, at));
+  }
   rooms.set(room.id, room);
-  log(room, `started by P${slot + 1} (${room.listed ? "listed" : "unlisted"})`);
+  log(room, `${restoring ? "restored" : "started"} by P${slot + 1} (${room.listed ? "listed" : "unlisted"})`);
   room.addSender(ws, slot);
 }
 
@@ -1080,11 +1147,14 @@ server.listen(L.port, L.host, () => {
   console.log(`sango-spectate-server listening on ${L.host}:${L.port} (proto ${protoPath})`);
 });
 
+// A restart (a deploy) or a stop: every connection just closes, with no
+// Ended, so players' Sangos bring their matches back once the relay is up
+// again (`Start.restore_token`) and viewers' Sangos rejoin them.
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.on(sig, () => {
-    for (const r of [...rooms.values()]) {
-      r.error = true;
-      r.end(EndReason.REASON_HOST_LEFT);
+    for (const r of rooms.values()) {
+      for (const s of r.senders.values()) s.ws?.close(1012, "restarting");
+      for (const v of r.viewers) v.close(1012, "restarting");
     }
     server.close();
     setTimeout(() => process.exit(0), 500).unref();

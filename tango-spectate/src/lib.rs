@@ -8,7 +8,11 @@
 //! only queue: the networking runs on its own task, so nothing here can
 //! slow or stall the netplay tick, and a failure only stops the stream.
 //! A dropped connection comes back with the relay's resume token, inside
-//! its grace period, and resends from the frame the relay asks for.
+//! its grace period, and resends from the frame the relay asks for. When
+//! the relay has lost the match (a restart, a crash), the stream brings
+//! it back with the same token (`Start.restore_token`), every
+//! [`RESTORE_EVERY`] until the relay answers, and sends it all again
+//! from the first input.
 //!
 //! The ticks are encoded with the replay's own stream codec into the
 //! same bytes the replay writer writes, and batched ten times a second,
@@ -455,12 +459,42 @@ fn host_url(endpoint: &str) -> String {
     format!("{}/spectate/host", endpoint.trim_end_matches('/'))
 }
 
-/// Connect and start the match: the socket, the match id and the
-/// resume token.
-async fn open(config: &Config, header: &[u8], sender: u32) -> Result<(Socket, String, String), String> {
+/// A started (or restored) match on a new connection.
+struct Opened {
+    ws: Socket,
+    match_id: String,
+    token: String,
+    /// When the match started on the relay (ms since the epoch; 0 from an
+    /// older relay).
+    started_at_ms: u64,
+    /// A restore that found the match still there resumed it: send from
+    /// this frame.
+    resumed_at: Option<u32>,
+}
+
+/// Why starting failed.
+enum OpenError {
+    /// The network, most likely: worth another try.
+    Retry(String),
+    /// The relay said no.
+    Refused(String),
+}
+
+impl std::fmt::Display for OpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OpenError::Retry(why) | OpenError::Refused(why) => f.write_str(why),
+        }
+    }
+}
+
+/// Connect and start the match; with `restore` (the resume token and
+/// the start time from the first `Started`), bring back a match the
+/// relay lost.
+async fn open(config: &Config, header: &[u8], sender: u32, restore: Option<(&str, u64)>) -> Result<Opened, OpenError> {
     let (mut ws, _) = tokio_tungstenite::connect_async(host_url(&config.endpoint))
         .await
-        .map_err(|e| format!("connect: {e}"))?;
+        .map_err(|e| OpenError::Retry(format!("connect: {e}")))?;
     ws.send(encode(proto::to_server::Which::Start(proto::to_server::Start {
         info: Some(config.info.clone()),
         header: header.to_vec(),
@@ -470,20 +504,43 @@ async fn open(config: &Config, header: &[u8], sender: u32) -> Result<(Socket, St
         hidden: config.hidden.to_vec(),
         sender,
         sender_proof: config.sender_proof.clone(),
+        restore_token: restore.map(|(token, _)| token.to_string()).unwrap_or_default(),
+        started_at_ms: restore.map_or(0, |(_, at)| at),
     })))
     .await
-    .map_err(|e| format!("send start: {e}"))?;
+    .map_err(|e| OpenError::Retry(format!("send start: {e}")))?;
     while let Some(msg) = ws.next().await {
-        let msg = msg.map_err(|e| format!("start: {e}"))?;
+        let msg = msg.map_err(|e| OpenError::Retry(format!("start: {e}")))?;
         match decode(&msg) {
-            Some(proto::from_server::Which::Started(s)) => return Ok((ws, s.match_id, s.resume_token)),
+            Some(proto::from_server::Which::Started(s)) => {
+                return Ok(Opened {
+                    ws,
+                    match_id: s.match_id,
+                    token: s.resume_token,
+                    started_at_ms: s.started_at_ms,
+                    resumed_at: None,
+                })
+            }
+            Some(proto::from_server::Which::Resumed(r)) => {
+                let (token, started_at_ms) = restore.unwrap_or_default();
+                return Ok(Opened {
+                    ws,
+                    match_id: config.match_id.clone(),
+                    token: token.to_string(),
+                    started_at_ms,
+                    resumed_at: Some(if r.has_inputs { r.next_frame } else { 0 }),
+                });
+            }
             Some(proto::from_server::Which::Refused(r)) => {
-                return Err(format!("refused: {:?}", proto::from_server::refused::Reason::try_from(r.reason)))
+                return Err(OpenError::Refused(format!(
+                    "refused: {:?}",
+                    proto::from_server::refused::Reason::try_from(r.reason)
+                )))
             }
             _ => {}
         }
     }
-    Err("closed before the match started".into())
+    Err(OpenError::Retry("closed before the match started".into()))
 }
 
 async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Command>, status: Arc<Status>) {
@@ -520,11 +577,25 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
         }
     };
 
-    let opened = tokio::time::timeout(CONNECT_TIMEOUT, open(&config, &header, sender)).await;
-    let (ws, match_id, token) = match opened {
+    let opened = tokio::time::timeout(CONNECT_TIMEOUT, open(&config, &header, sender, None)).await;
+    let Opened {
+        ws,
+        match_id,
+        token,
+        started_at_ms,
+        ..
+    } = match opened {
         Ok(Ok(v)) => v,
-        Ok(Err(e)) => return status.stop(e),
+        Ok(Err(e)) => return status.stop(e.to_string()),
         Err(_) => return status.stop("timed out connecting"),
+    };
+    // A relay that sends no start time: now is close enough.
+    let started_at_ms = if started_at_ms > 0 {
+        started_at_ms
+    } else {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
     };
     log::info!("spectate: streaming as match {match_id}");
     *status.match_id.lock().unwrap() = Some(match_id.clone());
@@ -561,7 +632,23 @@ async fn run(mut config: Config, mut rx: tokio::sync::mpsc::UnboundedReceiver<Co
                 drop(ws.take());
                 log::info!("spectate: connection lost ({why}); resuming");
                 status.set(State::Reconnecting);
-                match reconnect(&config, &match_id, &token, &mut rx, &mut encoded, &mut finish).await {
+                let back = match reconnect(&config, &match_id, &token, &mut rx, &mut encoded, &mut finish).await {
+                    Ok(v) => Ok(v),
+                    // The relay lost the match (restarted, or down past
+                    // the resume window): bring it back.
+                    Err(Gone::Missing(why)) => {
+                        log::info!("spectate: the relay lost the match ({why}); bringing it back");
+                        let restore = Restore {
+                            header: &header,
+                            sender,
+                            token: &token,
+                            started_at_ms,
+                        };
+                        restore_match(&config, restore, &mut rx, &mut encoded, &mut finish).await
+                    }
+                    Err(Gone::Fatal(why)) => Err(why),
+                };
+                match back {
                     Ok((socket, next_frame)) => {
                         ws = Some(socket);
                         sent = next_frame;
@@ -785,6 +872,15 @@ const END_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// grace period for a host.
 const RESUME_WINDOW: std::time::Duration = std::time::Duration::from_secs(25);
 
+/// Why the match couldn't be resumed.
+enum Gone {
+    /// The relay doesn't have it (any more), or didn't answer in time:
+    /// bring it back ([`restore_match`]).
+    Missing(String),
+    /// The relay refused otherwise.
+    Fatal(String),
+}
+
 /// Come back to the match with the resume token, retrying until
 /// [`RESUME_WINDOW`] runs out. The match goes on meanwhile: its ticks
 /// keep queueing in `rx` and are taken in here. Hands back the new
@@ -796,8 +892,9 @@ async fn reconnect(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
     encoded: &mut Encoded,
     finish: &mut Option<bool>,
-) -> Result<(Socket, u32), String> {
+) -> Result<(Socket, u32), Gone> {
     let deadline = tokio::time::Instant::now() + RESUME_WINDOW;
+    let timed_out = || Gone::Missing("could not reconnect in time".into());
     let mut wait = std::time::Duration::from_millis(500);
     loop {
         let attempt = resume(config, match_id, token);
@@ -806,12 +903,13 @@ async fn reconnect(
             tokio::select! {
                 r = &mut attempt => break r,
                 cmd = rx.recv(), if finish.is_none() => take(cmd, encoded, finish),
-                _ = tokio::time::sleep_until(deadline) => return Err("could not reconnect in time".into()),
+                _ = tokio::time::sleep_until(deadline) => return Err(timed_out()),
             }
         };
         match result {
             Ok(v) => return Ok(v),
-            Err(Resume::Fatal(why)) => return Err(why),
+            Err(Resume::NotFound) => return Err(Gone::Missing("the relay doesn't have it".into())),
+            Err(Resume::Fatal(why)) => return Err(Gone::Fatal(why)),
             Err(Resume::Retry(why)) => log::info!("spectate: resume attempt failed ({why}); retrying"),
         }
         let pause = tokio::time::sleep(wait);
@@ -820,17 +918,85 @@ async fn reconnect(
             tokio::select! {
                 _ = &mut pause => break,
                 cmd = rx.recv(), if finish.is_none() => take(cmd, encoded, finish),
-                _ = tokio::time::sleep_until(deadline) => return Err("could not reconnect in time".into()),
+                _ = tokio::time::sleep_until(deadline) => return Err(timed_out()),
             }
         }
         wait = (wait * 2).min(std::time::Duration::from_secs(4));
     }
 }
 
+/// How often a match the relay lost is offered again, until it answers.
+pub const RESTORE_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long after the match ended the stream still tries to bring it
+/// back (so viewers and the list get how it ended).
+const RESTORE_AFTER_END: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What bringing a match back needs from its first start.
+struct Restore<'a> {
+    header: &'a [u8],
+    sender: u32,
+    token: &'a str,
+    started_at_ms: u64,
+}
+
+/// Bring back a match the relay lost: start it again under its code with
+/// the resume token and its first start time, now and then every
+/// [`RESTORE_EVERY`], while the match goes on (its ticks are taken in
+/// here) and until [`RESTORE_AFTER_END`] after it ended. Hands back the
+/// new socket and the frame to send from: 0 (the relay has nothing), or
+/// where the relay's copy ends if it still had the match.
+async fn restore_match(
+    config: &Config,
+    restore: Restore<'_>,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Command>,
+    encoded: &mut Encoded,
+    finish: &mut Option<bool>,
+) -> Result<(Socket, u32), String> {
+    let mut ended_at: Option<tokio::time::Instant> = None;
+    loop {
+        if finish.is_some() {
+            let at = *ended_at.get_or_insert_with(tokio::time::Instant::now);
+            if at.elapsed() > RESTORE_AFTER_END {
+                return Err("the relay lost the match and didn't come back before it ended".into());
+            }
+        }
+        let attempt = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            open(config, restore.header, restore.sender, Some((restore.token, restore.started_at_ms))),
+        );
+        tokio::pin!(attempt);
+        let result = loop {
+            tokio::select! {
+                r = &mut attempt => break r,
+                cmd = rx.recv(), if finish.is_none() => take(cmd, encoded, finish),
+            }
+        };
+        match result {
+            Ok(Ok(opened)) => {
+                log::info!("spectate: match brought back");
+                return Ok((opened.ws, opened.resumed_at.unwrap_or(0)));
+            }
+            Ok(Err(OpenError::Refused(why))) => return Err(format!("could not bring the match back: {why}")),
+            Ok(Err(OpenError::Retry(why))) => log::info!("spectate: bringing the match back failed ({why}); trying again"),
+            Err(_) => log::info!("spectate: bringing the match back timed out; trying again"),
+        }
+        let pause = tokio::time::sleep(RESTORE_EVERY);
+        tokio::pin!(pause);
+        loop {
+            tokio::select! {
+                _ = &mut pause => break,
+                cmd = rx.recv(), if finish.is_none() => take(cmd, encoded, finish),
+            }
+        }
+    }
+}
+
 enum Resume {
     /// Worth another try (the network, most likely).
     Retry(String),
-    /// The relay said no (the match is gone, or the token is wrong).
+    /// The relay doesn't have the match.
+    NotFound,
+    /// The relay said no (the token is wrong).
     Fatal(String),
 }
 
@@ -852,6 +1018,9 @@ async fn resume(config: &Config, match_id: &str, token: &str) -> Result<(Socket,
             Some(Which::Resumed(r)) => return Ok((ws, if r.has_inputs { r.next_frame } else { 0 })),
             Some(Which::Refused(r)) => {
                 let reason = proto::from_server::refused::Reason::try_from(r.reason);
+                if reason == Ok(proto::from_server::refused::Reason::NotFound) {
+                    return Err(Resume::NotFound);
+                }
                 return Err(Resume::Fatal(format!("resume refused: {reason:?}")));
             }
             _ => {}
