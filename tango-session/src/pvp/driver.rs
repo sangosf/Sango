@@ -133,6 +133,8 @@ impl DriveContext {
         // before the match, so the log never passes its delays off as
         // the real network; changes come each tick (see `tick`).
         let _ = tango_net::netsim::take_changes();
+        // The sound's gaps are counted from here, for the match's end.
+        let _ = crate::audio::glitches::take();
         if let Some(n) = netlog.as_mut() {
             let c = tango_net::netsim::conditions();
             if !c.is_off() {
@@ -501,6 +503,21 @@ fn describe_split_views(views: [u64; 2]) -> String {
 }
 
 /// The console check's totals for the netplay log's end.
+/// The sound's gaps over the match, from
+/// [`glitches`](crate::audio::glitches): what a PC too slow for its
+/// ticks sounds like, so a log tells whether that is what was heard.
+fn describe_sound_gaps([short, missing, silent, reprimes, skips, _]: [u32; 6]) -> String {
+    if short == 0 && silent == 0 && skips == 0 {
+        return "sound: no gaps".to_string();
+    }
+    // Missing frames are at the 48 kHz mix rate; silent fills are 512
+    // of them each, roughly.
+    format!(
+        "sound: {short} short fills ({:.0} ms missing), {reprimes} ran dry ({silent} silent fills), {skips} backlogs skipped",
+        missing as f64 / 48.0
+    )
+}
+
 fn describe_console_checks(c: &tango_match::split::SplitCheck) -> String {
     if c.compared == 0 && c.unmatched == 0 && c.pending() == 0 {
         // Only Star Force 3's whole pairs (sim 10 on) report views.
@@ -1300,6 +1317,7 @@ impl PvpDriver {
                 None => format!("desync checks: {} compared, all agreed", d.compared),
             });
             n.event(&describe_console_checks(&self.split));
+            n.event(&describe_sound_gaps(crate::audio::glitches::take()));
             if self.hold_applied {
                 n.event(&format!("hold guessed frames: {} held", self.match_.held_ticks()));
             }

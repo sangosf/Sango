@@ -14,9 +14,11 @@
 //! runs on — without the callback ever reaching for a console, so a
 //! loaded drive loop cannot starve the sound by holding them.
 
+pub mod edges;
 mod resampler;
 pub mod stream;
 
+pub use edges::Edges;
 pub use resampler::Resampler;
 pub use stream::Stream;
 

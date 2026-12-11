@@ -6,7 +6,7 @@
 
 pub mod cpal;
 
-pub use tango_session::audio::{Source, Stream, NUM_CHANNELS, SAMPLES};
+pub use tango_session::audio::{Edges, Source, Stream, NUM_CHANNELS, SAMPLES};
 
 /// Stable session-facing mix rate. Device-native rate changes are
 /// handled in the CPAL boundary, so a hotplug never invalidates a
@@ -43,6 +43,9 @@ pub struct LateBinder {
     /// so the UI thread can mutate it while the audio thread reads it
     /// on each `fill`. Domain is [0.0, 1.0]; values outside clamp.
     volume: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// Fades both edges of every gap in the sound (a source that came
+    /// up short, or none bound), so a gap is a dip, not a pop.
+    edges: std::sync::Arc<std::sync::Mutex<Edges>>,
 }
 
 impl LateBinder {
@@ -51,6 +54,7 @@ impl LateBinder {
             sample_rate: MIX_SAMPLE_RATE,
             stream: std::sync::Arc::new(std::sync::Mutex::new(None)),
             volume: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0_f32.to_bits())),
+            edges: std::sync::Arc::new(std::sync::Mutex::new(Edges::new(MIX_SAMPLE_RATE))),
         }
     }
 
@@ -83,14 +87,13 @@ impl Source for LateBinder {
     fn fill(&mut self, buf: &mut [[i16; NUM_CHANNELS]]) -> usize {
         let mut s = self.stream.lock().unwrap();
 
-        let Some(stream) = &mut *s else {
-            for v in buf.iter_mut() {
-                *v = [0, 0];
-            }
-            return buf.len();
+        let delivered = match &mut *s {
+            Some(stream) => stream.fill(buf),
+            None => 0,
         };
-
-        let n = stream.fill(buf);
+        drop(s);
+        // Only the audio thread takes this lock.
+        let n = self.edges.lock().unwrap().apply(buf, delivered);
 
         // Master volume gain. Skip the multiply at unity so the
         // common case is free.
