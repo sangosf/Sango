@@ -106,14 +106,17 @@ const UNPACKED_WINDOW: u32 = 10 * 60;
 /// capture held per interval for the length of the recording.
 pub const KEYFRAME_INTERVAL: u32 = 60;
 
-/// Depth of the [`RewindRing`]'s per-tick window behind the playhead.
-pub const REWIND_FRAMES: u32 = 90;
+/// Depth of the [`RewindRing`]'s per-tick window behind the playhead:
+/// half a second. Each entry is a whole pair state (~16 MB), so the
+/// window is most of what an open replay holds; a step back past it
+/// re-simulates from the keyframe before.
+pub const REWIND_FRAMES: u32 = 30;
 
 /// Hard cap on rewind-ring entries. The window proper spans
-/// `REWIND_FRAMES + KEYFRAME_INTERVAL + 1` ticks behind the anchor; the
-/// headroom covers captures a chase lays on either side of it, and the
-/// cap bounds the ring's memory whatever a chase does.
-const REWIND_MAX_ENTRIES: usize = 192;
+/// `REWIND_FRAMES + 1` ticks behind the anchor; the headroom covers
+/// captures left on the far side of it after a seek back, and the cap
+/// bounds the ring's memory whatever a chase does.
+const REWIND_MAX_ENTRIES: usize = 2 * REWIND_FRAMES as usize + 4;
 
 /// Sparse keyframe store covering the whole replay, shared between the
 /// prefetch worker, the drive loop, and the seek chase.
@@ -253,7 +256,7 @@ impl<T> RewindRing<T> {
         let anchor = self.0.anchor.load(Ordering::Acquire);
         let mut entries = self.0.entries.lock().unwrap();
         entries.insert(tick, snap);
-        let keep_from = anchor.saturating_sub(REWIND_FRAMES + KEYFRAME_INTERVAL + 1);
+        let keep_from = anchor.saturating_sub(REWIND_FRAMES);
         while let Some((&lo, _)) = entries.first_key_value() {
             if lo < keep_from {
                 entries.pop_first();
@@ -1480,7 +1483,7 @@ mod tests {
     #[test]
     fn the_ring_trails_its_anchor() {
         let ring: RewindRing = RewindRing::new();
-        let horizon = REWIND_FRAMES + KEYFRAME_INTERVAL + 1;
+        let horizon = REWIND_FRAMES + 1;
         for tick in 0..=horizon * 2 {
             ring.insert(tick, cap(tick));
         }

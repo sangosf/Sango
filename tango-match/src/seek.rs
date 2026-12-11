@@ -257,7 +257,7 @@ impl SeekChase {
                 (tick >= target || tick >= pb.total(), false)
             } else {
                 (
-                    target - tick.min(target) <= crate::replay::REWIND_FRAMES + crate::replay::KEYFRAME_INTERVAL + 1,
+                    target - tick.min(target) <= crate::replay::REWIND_FRAMES,
                     store.snapshot_needed(tick),
                 )
             };
