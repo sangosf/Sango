@@ -1488,12 +1488,12 @@ pub fn with_chip_tooltip_issue<'a>(
 }
 
 /// A card's flyout text: its description, and in Debug mode (the Debug
-/// tab unlocked) its ID in hex below it.
+/// tab unlocked) its ID, in decimal and in hex, below it.
 pub fn card_description(description: Option<String>, id: usize) -> Option<String> {
     if !crate::widgets::debug_mode() {
         return description;
     }
-    let line = format!("ID: 0x{id:03X}");
+    let line = format!("ID: {id}\nHex: 0x{id:03X}");
     Some(match description {
         Some(d) => format!("{d}\n{line}"),
         None => line,
