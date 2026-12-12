@@ -706,6 +706,8 @@ async function webPages() {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
   check((await pagesGet(`/play/${"a".repeat(24)}`)).status === 200, "a 24-character link code works");
+  const lic = await pagesGet("/licenses");
+  check(lic.status === 200 && lic.body.includes("</html>") && !/<script/i.test(lic.body), "the licenses page is served (static, no script)");
   check((await pagesGet(`/play/${"a".repeat(25)}`)).status === 404, "a 25-character link code doesn't");
   check((await fetch(`${HTTP}://${BASE}/spectate/${pubCode}`)).status === 404, "the relay host doesn't answer pages");
 }

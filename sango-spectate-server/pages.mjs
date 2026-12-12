@@ -67,6 +67,7 @@ const PLAY_LINE = "Start searching for a match on Sango!";
 const GET_SANGO_URL = "https://f-00.xyz";
 /// The main page's drafts (sendLanding).
 const LANDING_DIR = fileURLToPath(new URL("./landing/", import.meta.url));
+const LICENSES_PATH = fileURLToPath(new URL("./licenses.html", import.meta.url));
 const THEME = "#fbd300";
 const LINK_STYLE = readFileSync(new URL("./spectate.css", import.meta.url), "utf8").trim();
 const LINK_SCRIPT = readFileSync(new URL("./spectate.js", import.meta.url), "utf8").trim();
@@ -801,6 +802,26 @@ ${LUCIDE_NOTICE}
     res.end(head ? undefined : html);
   }
 
+  /// The open source licenses page Sango's About links to
+  /// (licenses.html, made by tango/tools/licenses.py): static, no script.
+  function sendLicenses(res, head) {
+    let html;
+    try {
+      html = readFileSync(LICENSES_PATH);
+    } catch {
+      return notFound(res, head);
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Length": html.length,
+      "Cache-Control": "public, max-age=3600",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : html);
+  }
+
   /// Every page the site can show, with made-up matches (samples.mjs).
   function sendPreviewIndex(res, head) {
     const row = (href, what) => `<li><a href="${esc(href)}">${esc(what)}</a> <code>${esc(href)}</code></li>`;
@@ -820,7 +841,8 @@ ${row(`/spectate/${SAMPLE_UNKNOWN}`, "Unavailable: unknown or expired match")}</
 ${row("/spectate/?sample=empty", "No matches")}
 ${row("/spectate/", "The real list, as it is now")}</ul>
 <h2>Other</h2><ul>${row("/no-such-page", "Not a Sango link (404)")}
-${row("/embed-test", "Embed test page")}</ul>
+${row("/embed-test", "Embed test page")}
+${row("/licenses", "Open source licenses")}</ul>
 <h2>Embeds (paste these into Discord)</h2><ul>${sampleMatches().map((s) => embedRow(`/spectate/${s.match.matchId}`, s.what)).join("")}
 ${embedRow(`/spectate/${SAMPLE_UNKNOWN}`, "Unavailable")}
 ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
@@ -852,6 +874,7 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       return notFound(res, head);
     }
     if (path === "/" || path === "") return sendLanding(res, head, url.searchParams.get("variant"));
+    if (path === "/licenses" || path === "/licenses/") return sendLicenses(res, head);
     if (path === "/embed-logo.png" && embedLogo) {
       const png = logoPicture(url.searchParams);
       if (png == null) return notFound(res, head);
