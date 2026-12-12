@@ -52,7 +52,7 @@ const ONGOING_SPECTATE = "Match ongoing";
 const ENDED_SPECTATE = "Match ended";
 const UNAVAILABLE_SPECTATE = "This match doesn’t exist or has expired.";
 /// The unavailable match's embed (owner's words, 2026-12-12).
-const UNAVAILABLE_LABEL = "Expired or inexistent";
+const UNAVAILABLE_LABEL = "Expired or doesn’t exist";
 const UNAVAILABLE_EMBED = "This match has expired or never existed.";
 /// Under an expired or unknown match's line (owner's words, 2026-12-11).
 const EXPIRED_NOTE = "This match’s details are no longer available, they have either expired or a match on this link never existed.";

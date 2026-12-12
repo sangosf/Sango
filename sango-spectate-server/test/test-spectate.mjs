@@ -634,8 +634,8 @@ async function webPages() {
       !p.body.includes('location.href=document.getElementById("open").href'), `${what}: the unavailable page keeps the manual Sango action`);
     const liveResponse = JSON.parse((await pagesGet(`/spectate/${code}/live`)).body);
     check(liveResponse.heading === UNAVAILABLE && liveResponse.card === "", `${what}: an empty live card`);
-    check(p.body.includes("# 🕓 Match unavailable\\n**Expired or inexistent**\\nThis match has expired or never existed.") && p.body.includes('"label":"Watch on Sango","emoji":{"name":"📡"},"disabled":true') &&
-      JSON.parse(j.body).content.includes("<b>Expired or inexistent</b><br>This match has expired or never existed."), `${what}: the embed says so, its button greyed out`);
+    check(p.body.includes("# 🕓 Match unavailable\\n**Expired or doesn’t exist**\\nThis match has expired or never existed.") && p.body.includes('"label":"Watch on Sango","emoji":{"name":"📡"},"disabled":true') &&
+      JSON.parse(j.body).content.includes("<b>Expired or doesn’t exist</b><br>This match has expired or never existed."), `${what}: the embed says so, its button greyed out`);
     const leaks = ["Secretname", "Otherhidden", "Corvus", "Cancer", "Test Mod", "Dimmed", "Red Joker", "Black Ace"];
     check(!leaks.some((l) => p.body.includes(l) || j.body.includes(l)), `${what}: no names, versions, Noise or Mods in page or embed`);
     check(!p.body.includes("og:image") && !p.body.includes("/banner/") && !p.body.includes("/portraits/") && JSON.parse(j.body).media_attachments.length === 0, `${what}: no banner or portraits`);
