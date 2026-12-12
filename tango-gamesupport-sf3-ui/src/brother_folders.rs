@@ -504,6 +504,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
                 return t!(lang, "sf3-card-no-brother-roulette");
             }
             let can_hold = |brother| brother_can_hold(save, assets, brother, id);
+            // Every Brother who can hold it has it: dimmed, like a card
+            // nobody can take.
+            let holders: Vec<usize> = (0..NUM_BROTHER_FOLDERS).filter(|&b| can_hold(b)).collect();
+            if !holders.is_empty() && holders.iter().all(|&b| slots.cards(b, class).contains(&card)) {
+                return t!(lang, "sf3-brother-folders-cannot-add-every-brother-has-it");
+            }
             let open_elsewhere = (0..NUM_BROTHER_FOLDERS).any(|b| slots.open(b, class).is_some() && !can_hold(b));
             match cart.and_then(|cart| cart.exclusive_giga_version(id)) {
                 Some(version) if !(0..NUM_BROTHER_FOLDERS).any(can_hold) => required_brother(lang, version),

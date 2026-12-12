@@ -272,6 +272,7 @@ sf3-brother-folders-opposing-giga = 対抗ギガ検出
 sf3-brother-folders-extra-copies = 同じメガ・ギガカードが2枚以上あります
 sf3-brother-folders-fill-tip = プロヒント：カードを右クリックすると、すべての空きスロットにこのカードが埋められます
 sf3-brother-folders-cannot-add-full = 追加できません：空きスロットのあるブラザーがいません
+sf3-brother-folders-cannot-add-every-brother-has-it = 追加できません：すべてのブラザーのフォルダにすでにこのカードがあります
 sf3-brother-folders-cannot-add-version = 追加できません：空きスロットのある{ $version }ブラザーがいません
 sf3-brother-folders-version-required = 追加できません：{ $version }ブロサが必要です
 sf3-card-never-obtainable = 追加できません：このカードはゲーム内で通常入手できません

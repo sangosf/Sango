@@ -275,6 +275,7 @@ sf3-brother-folders-opposing-giga = Se detectó una versión opuesta de Giga
 sf3-brother-folders-extra-copies = más de una copia de una carta Mega o Giga
 sf3-brother-folders-fill-tip = Consejo: Haz clic derecho en una carta, aquí o en la lista, para llenar todos los espacios vacíos con ella
 sf3-brother-folders-cannot-add-full = No se puede añadir: ningún Brother tiene espacios libres.
+sf3-brother-folders-cannot-add-every-brother-has-it = No se puede añadir: cada Brother ya tiene esta carta en su Folder.
 sf3-brother-folders-cannot-add-version = No se puede añadir: ningún { $version } Brother tiene espacios libres.
 sf3-brother-folders-version-required = No se puede añadir: se requiere un Brother { $version }
 sf3-card-never-obtainable = No se puede añadir: esta carta no se puede obtener normalmente en el juego

@@ -272,6 +272,7 @@ sf3-brother-folders-opposing-giga = 偵測到對抗版本的 Giga
 sf3-brother-folders-extra-copies = 同一張 Mega 或 Giga 卡超過一張
 sf3-brother-folders-fill-tip = 小技巧：點兩下卡片，這裡或在清單中，會將所有空位填滿該卡片
 sf3-brother-folders-cannot-add-full = 無法新增：沒有兄弟有空插槽
+sf3-brother-folders-cannot-add-every-brother-has-it = 無法新增：每位兄弟的卡組中都已有這張卡
 sf3-brother-folders-cannot-add-version = 無法新增：沒有 { $version } 兄弟有空插槽
 sf3-brother-folders-version-required = 無法新增：需要一個 { $version } 兄弟
 sf3-card-never-obtainable = 無法新增：這張卡在遊戲中通常無法取得

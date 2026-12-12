@@ -283,6 +283,7 @@ sf3-brother-folders-opposing-giga = Обнаружена противополо�
 sf3-brother-folders-extra-copies = больше одной копии карты Mega или Giga
 sf3-brother-folders-fill-tip = Совет: щелчок правой кнопкой мыши по карте, здесь или в списке, заполняет все пустые слоты этой картой
 sf3-brother-folders-cannot-add-full = Нельзя добавить: ни у одного Брата нет свободных слотов.
+sf3-brother-folders-cannot-add-every-brother-has-it = Нельзя добавить: у каждого Брата эта карта уже есть в папке.
 sf3-brother-folders-cannot-add-version = Нельзя добавить: ни у одного Брата { $version } нет свободных слотов.
 sf3-brother-folders-version-required = Нельзя добавить: требуется { $version } Брат
 sf3-card-never-obtainable = Нельзя добавить: эту карту обычно нельзя получить в игре

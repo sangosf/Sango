@@ -276,6 +276,7 @@ sf3-brother-folders-opposing-giga = opposing version Giga detected
 sf3-brother-folders-extra-copies = more than one copy of a Mega or Giga card
 sf3-brother-folders-fill-tip = Pro tip: Right-clicking a card, here or in the list, fills every empty slot with it
 sf3-brother-folders-cannot-add-full = Cannot add: every Brother has no free slots.
+sf3-brother-folders-cannot-add-every-brother-has-it = Cannot add: every Brother already has this card in their folder.
 sf3-brother-folders-cannot-add-version = Cannot add: every { $version } Brother has no free slots.
 sf3-brother-folders-version-required = Cannot add: a { $version } brother is required
 sf3-card-never-obtainable = Cannot add: this card is not normally obtainable in the game

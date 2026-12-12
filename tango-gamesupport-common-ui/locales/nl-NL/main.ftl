@@ -275,6 +275,7 @@ sf3-brother-folders-opposing-giga = oppositie versie Giga gedetecteerd
 sf3-brother-folders-extra-copies = meer dan één kopie van een Mega- of Giga-kaart
 sf3-brother-folders-fill-tip = Pro tip: Rechtsklikken op een kaart, hier of in de lijst, vult elke lege slot met deze kaart
 sf3-brother-folders-cannot-add-full = Kan niet toevoegen: geen enkele Brother heeft een vrij slot.
+sf3-brother-folders-cannot-add-every-brother-has-it = Kan niet toevoegen: elke Brother heeft deze kaart al in zijn map.
 sf3-brother-folders-cannot-add-version = Kan niet toevoegen: geen enkele { $version } Brother heeft een vrij slot.
 sf3-brother-folders-version-required = Kan niet toevoegen: een { $version } Brother is vereist
 sf3-card-never-obtainable = Kan niet toevoegen: deze kaart is normaal niet verkrijgbaar in het spel

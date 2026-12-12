@@ -272,6 +272,7 @@ sf3-brother-folders-opposing-giga = Phiên bản Giga đối lập được phá
 sf3-brother-folders-extra-copies = nhiều hơn một bản của một thẻ Mega hoặc Giga
 sf3-brother-folders-fill-tip = Lưu ý: Nhấp chuột phải vào một thẻ, ở đây hoặc trong danh sách, sẽ điền đầy các vị trí trống với thẻ này
 sf3-brother-folders-cannot-add-full = Không thể thêm: Không Anh em nào còn ô trống.
+sf3-brother-folders-cannot-add-every-brother-has-it = Không thể thêm: Mỗi Anh em đã có thẻ này trong folder.
 sf3-brother-folders-cannot-add-version = Không thể thêm: Không Anh em { $version } nào còn ô trống.
 sf3-brother-folders-version-required = Không thể thêm: Cần một Anh em { $version }
 sf3-card-never-obtainable = Không thể thêm: thẻ này thường không thể nhận được trong game
