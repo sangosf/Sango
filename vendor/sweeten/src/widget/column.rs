@@ -663,13 +663,22 @@ where
                         }
                     }
                     Action::Picking {
-                        now: current_now, ..
+                        now: current_now,
+                        animations,
+                        ..
                     }
                     | Action::Dragging {
-                        now: current_now, ..
+                        now: current_now,
+                        animations,
+                        ..
                     } => {
                         *current_now = *now;
-                        crate::request_frame(shell, *now);
+                        // Only while rows still slide: a still cursor
+                        // over a settled list needs no new frames, and
+                        // each move of the cursor asks for its own.
+                        if animations.is_animating(*now) {
+                            crate::request_frame(shell, *now);
+                        }
                     }
                 }
             }
@@ -1041,6 +1050,11 @@ where
 
                         let translation = Vector::new(offset_x, offset_y);
 
+                        // Out of view: nothing to draw, as iced's own column skips it.
+                        if !(child_layout.bounds() + translation).intersects(viewport) {
+                            continue;
+                        }
+
                         renderer.with_translation(translation, |renderer| {
                             child.as_widget().draw(
                                 state,
@@ -1123,6 +1137,11 @@ where
 
                     let translation = Vector::new(offset_x, offset_y);
 
+                    // Out of view: nothing to draw, as iced's own column skips it.
+                    if !(child_layout.bounds() + translation).intersects(viewport) {
+                        continue;
+                    }
+
                     renderer.with_translation(translation, |renderer| {
                         child.as_widget().draw(
                             state,
@@ -1159,6 +1178,7 @@ where
                     .iter()
                     .zip(&tree.children)
                     .zip(layout.children())
+                    .filter(|(_, layout)| layout.bounds().intersects(viewport))
                 {
                     child.as_widget().draw(
                         state, renderer, theme, defaults, layout, cursor,

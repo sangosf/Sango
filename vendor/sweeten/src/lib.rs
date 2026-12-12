@@ -109,7 +109,7 @@ pub fn set_frame_pace(pace: Option<std::time::Duration>) {
 
 /// Ask for the next redraw: a pace after `last`, the frame drawn last, or
 /// the next window frame with no pace set.
-pub(crate) fn request_frame<Message>(
+pub fn request_frame<Message>(
     shell: &mut core::Shell<'_, Message>,
     last: core::time::Instant,
 ) {

@@ -207,12 +207,21 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for DragScrolling<'_,
                     .last_frame
                     .map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f32())
                     .min(MAX_STEP);
-                state.last_frame = Some(*now);
-                let distance = speed(position.y, layout.bounds()) * step;
+                let speed = speed(position.y, layout.bounds());
+                // Kept only while scrolling: frames stop away from the
+                // edges, and the first one back at an edge takes no step.
+                state.last_frame = (speed != 0.0).then_some(*now);
+                let distance = speed * step;
                 if distance != 0.0 {
                     self.content
                         .as_widget_mut()
                         .operate(&mut tree.children[0], layout, renderer, &mut ScrollBy(distance));
+                }
+                // At an edge the list keeps scrolling with the cursor
+                // still, so it asks for its own frames: the list asks only
+                // while its rows slide.
+                if speed != 0.0 {
+                    sweeten::request_frame(shell, *now);
                 }
                 distance != 0.0
             }
