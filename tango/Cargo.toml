@@ -106,7 +106,7 @@ anyhow.workspace = true
 # Linux, a Mach exception server on macOS (needed for
 # EXC_BAD_ACCESS), SetUnhandledExceptionFilter + a vectored handler
 # on Windows. Installed in the child UI process so segfaults from
-# mgba / datachannel / wgpu C code are caught.
+# melonDS / datachannel / wgpu C code are caught.
 crash-handler = "0.6"
 # Out-of-process minidump writing + IPC. The child's crash handler
 # only ships the crash context over this channel; the supervisor

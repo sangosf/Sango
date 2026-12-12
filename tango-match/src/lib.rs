@@ -2,9 +2,8 @@
 //!
 //! A match is two consoles linked together, simulated locally, with the
 //! pair as the rollback unit — but *which* consoles, and what links
-//! them, is the engine's business. The GBA games run on mgba over an
-//! emulated link cable (`tango-backend-mgba`); BN5 Double Team DS runs
-//! on melonDS over emulated local wireless (`tango-backend-melonds`).
+//! them, is the engine's business. The DS games run on melonDS over
+//! emulated local wireless (`tango-backend-melonds`).
 //!
 //! Nothing here names an emulator, so a game pulls in exactly the engine
 //! it needs and no other.

@@ -46,7 +46,7 @@ optimized `release-dist` profile.
 | Library | `tango-library` | Game registry, catalogs, shared loadout preparation and stats persistence |
 | Sessions | `tango-session` | Single-player, optional netplay, training, replay drivers |
 | Match engine | `tango-match` | Backend interfaces, rollback coordination, audio, telemetry |
-| Emulators | `tango-backend-mgba`, `tango-backend-melonds` | GBA and DS implementations |
+| Emulator | `tango-backend-melonds` | The DS implementation (melonDS) |
 | Matchmaking | `tango-lobby`, `tango-net-protocol` | Lobby state and wire messages |
 | Transport / platform | `tango-net`, `tango-platform` | Connections, reconnect, portable tasks and timers |
 | Replays | `tango-replay`, `tango-replay-renderer` | Recording format and video export |

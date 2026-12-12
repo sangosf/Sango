@@ -5,8 +5,7 @@
 //! melonDS engine arrives through one object per registered cartridge.
 //! [`DsBackend`] is that object. The one thing the engine cannot know
 //! is how to get a booted pair into a game's link battle, so that
-//! arrives through [`GameSupport`] — the game crate's half of the deal,
-//! the DS counterpart of `tango-backend-mgba`'s trait of the same name.
+//! arrives through [`GameSupport`] — the game crate's half of the deal.
 
 use std::sync::atomic::AtomicBool;
 
@@ -151,8 +150,7 @@ pub trait GameSupport: Sync {
 }
 
 /// A DS cartridge's engine support, as the engine-neutral backend its
-/// registration holds — the counterpart of `tango-backend-mgba`'s
-/// `GbaBackend`. No family table here: a DS link is one cart in two
+/// registration holds. No family table here: a DS link is one cart in two
 /// consoles, so there is no crossplay seat to resolve.
 pub struct DsBackend {
     support: &'static (dyn GameSupport + Send + Sync),

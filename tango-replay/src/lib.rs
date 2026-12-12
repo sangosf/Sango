@@ -77,7 +77,7 @@ pub struct Replay {
     pub rng_seed: [u8; 16],
     /// Each player's SRAM dump as
     /// the save's `to_sram_dump` produces it — ready
-    /// to hand to `mgba::core::Core::load_save` without further
+    /// to hand to the emulator's save loading without further
     /// conversion.
     pub srams: [Vec<u8>; 2],
     /// One continuous run of (p1, p2) input pair ticks from session

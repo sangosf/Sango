@@ -1,14 +1,13 @@
 //! The engine seam: what a match needs from an emulator, and what a
 //! host needs from a match.
 //!
-//! A Battle Network netplay match is two consoles linked together —
-//! but *which* consoles, and what links them, is the engine's
-//! business. The GBA games are two GBAs on an emulated link cable
-//! (`tango-backend-mgba`); BN5 Double Team DS is two DSes on emulated
-//! local wireless (`tango-backend-melonds`). The two engines agree on
-//! their whole outline — boot a pair, prime it into a battle, run a
-//! rollback session over it, feed local input in and forward the
-//! peer's — and disagree on every detail below it.
+//! A netplay match is two consoles linked together — but *which*
+//! consoles, and what links them, is the engine's business. The DS
+//! games are two DSes on emulated local wireless
+//! (`tango-backend-melonds`). An engine's outline is the same whatever
+//! the hardware — boot a pair, prime it into a battle, run a rollback
+//! session over it, feed local input in and forward the peer's — and
+//! the details below it are its own.
 //!
 //! So the seam is [`Link`], the linked pair itself, and [`Side`], one
 //! console of it. An engine hands a link over and the shared

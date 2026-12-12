@@ -36,7 +36,7 @@ flowchart TD
     Library --> Protocol
     Library --> Model[headless save models and validation]
     Library --> Games[per-game registrations]
-    Games --> Backends[mgba / melonDS backends]
+    Games --> Backends[melonDS backend]
     Backends --> Match
 ```
 

@@ -11,7 +11,6 @@ members = [
     "tango-match",
     "tango-mods",
     "tango-backend-melonds",
-    "tango-backend-mgba",
     "tango-replay",
     "tango-replay-renderer",
     "tango-session",
@@ -32,7 +31,6 @@ default-members = [
     "tango-platform",
     "tango-match",
     "tango-mods",
-    "tango-backend-mgba",
     "tango-replay",
     "tango-replay-renderer",
     "tango-session",
@@ -69,8 +67,6 @@ itertools = "0.13"
 log = "0.4"
 lucide-icons = { version = "1.59", features = ["iced"] }
 mailparse = "0.14"
-mgba = { git = "https://github.com/tangobattle/mgba-rs" }
-mgba-rollback = { git = "https://github.com/tangobattle/mgba-rollback" }
 num-derive = "0.4.2"
 num-rational = { version = "0.4", default-features = false, features = ["std"] }
 num-traits = "0.2"
@@ -107,12 +103,11 @@ zstd = "0.13"
 # binaries use the `release-dist` profile below — the platform build scripts
 # (win/macos/linux) pass `--profile release-dist`.
 #
-# For a CPU-bound emulator the hot Rust paths (mgba fastforwarder, getgud
-# rollback, stepper) benefit measurably from cross-crate inlining. Thin LTO
-# gets most of fat LTO's runtime win at a fraction of the build-time cost;
-# codegen-units = 1 maximizes per-crate optimization of the tight loops.
-# mgba's C side is unaffected (it's a separate cmake static lib already built
-# -O3 -DNDEBUG).
+# For a CPU-bound emulator the hot Rust paths (getgud rollback, the
+# melonDS link, stepper) benefit measurably from cross-crate inlining. Thin
+# LTO gets most of fat LTO's runtime win at a fraction of the build-time
+# cost; codegen-units = 1 maximizes per-crate optimization of the tight
+# loops. melonDS's C++ side is unaffected (a separate cmake static lib).
 [profile.release-dist]
 inherits = "release"
 lto = "thin"

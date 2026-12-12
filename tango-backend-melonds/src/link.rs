@@ -1,10 +1,9 @@
 //! The melonDS link: [`tango_match::Link`] over a pair of emulated
 //! DSes on emulated local wireless.
 //!
-//! The sibling of `tango-backend-mgba`'s link. Both answer the same
-//! questions — how does a pair tick, snapshot, restore and draw — for
-//! very different hardware, which is what lets one
-//! [`Match`](tango_match::Match) drive either.
+//! It answers the seam's questions — how does a pair tick, snapshot,
+//! restore and draw — which is what lets a
+//! [`Match`](tango_match::Match) drive it.
 
 use num_rational::Ratio;
 use tango_match::telemetry::Telemetry;

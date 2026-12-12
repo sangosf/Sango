@@ -6,9 +6,8 @@ rustflags = ["-C", "link-args=-weak_framework CoreHaptics"]
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "link-args=-weak_framework CoreHaptics"]
 
-# mgba-sys calls SHGetKnownFolderPath (shell32) but doesn't emit a
-# rustc-link-lib for it; app binaries pick shell32 up transitively via
-# SDL, but headless example/test binaries (e.g. the gamesupport sio
-# probes) don't — link it explicitly.
+# Headless example/test binaries don't always pick up shell32 the way
+# the app does (via SDL); link it explicitly. (It was added for mgba-sys,
+# now gone; kept because it costs nothing and examples may lean on it.)
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "link-arg=shell32.lib"]
