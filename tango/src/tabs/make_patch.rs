@@ -1018,12 +1018,16 @@ impl State {
                         true,
                         input(&form.byte, "0".into(), CardTypeEdit::Byte),
                     ))
-                    .push(widgets::option_row(
+                    .push(widgets::option_row_noted(
                         t!(lang, "make-patch-card-type-mask"),
+                        t!(lang, "make-patch-card-type-mask-hint"),
+                        true,
                         input(&form.mask, t!(lang, "make-patch-card-type-mask-placeholder"), CardTypeEdit::Mask),
                     ))
-                    .push(widgets::option_row(
+                    .push(widgets::option_row_noted(
                         t!(lang, "make-patch-card-type-values"),
+                        t!(lang, "make-patch-card-type-values-hint"),
+                        true,
                         input(&form.values, t!(lang, "make-patch-card-type-values-placeholder"), CardTypeEdit::Values),
                     ))
                     .spacing(2);
