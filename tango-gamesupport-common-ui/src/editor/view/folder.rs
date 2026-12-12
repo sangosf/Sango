@@ -588,7 +588,7 @@ pub fn render_folder_edit<'a>(
         }
         // A mod's card types with a folder limit, after the classes
         // (none in a folder the game doesn't check).
-        for t in assets.card_types().iter().filter(|_| limits.card_type_limits) {
+        for t in assets.card_types().iter().filter(|t| limits.card_type_limits && t.separate_class) {
             let Some(limit) = t.folder_limit else { continue };
             let used = usage.custom.get(&t.name).copied().unwrap_or(0);
             r = r.push(limit_caption(
@@ -961,7 +961,9 @@ impl SortEntry {
             name,
             atk: info.library_attack(),
             elem: info.element(),
-            color: match info.card_type() {
+            // A type that keeps its class sorts with the class unless it
+            // names its own place.
+            color: match info.card_type().filter(|t| t.separate_class || t.color_slot.is_some()) {
                 Some(t) => (t.color_slot.unwrap_or(info.library_color() * 2 + 2), Some(t.name.clone())),
                 None => (info.library_color() * 2 + 1, None),
             },
@@ -1308,9 +1310,16 @@ pub fn class_accent(class: Option<crate::dataview::rom::ChipClass>) -> Option<ic
 /// [`class_accent`] for a chip from the ROM, plus a stripe for SF3's
 /// White cards (Standard by every rule, which stay unstriped).
 pub fn chip_accent(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
-    // A mod's card type is striped only when its package says so.
+    // A mod's card type is striped only when its package says so. One
+    // that keeps its class keeps the class's stripe unless it brings a
+    // striped color of its own.
     if let Some(t) = info.and_then(|i| i.card_type()) {
-        return if t.strip { chip_tint(info) } else { None };
+        if t.separate_class {
+            return if t.strip { chip_tint(info) } else { None };
+        }
+        if t.strip && t.color.is_some() {
+            return chip_tint(info);
+        }
     }
     match info.and_then(|i| i.standard_color()) {
         Some(crate::dataview::rom::StandardColor::White) => Some(iced::Color::from_rgb8(0xc0, 0xc0, 0xc0)),
@@ -1321,9 +1330,15 @@ pub fn chip_accent(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Opti
 /// The popover tint for a chip from the ROM: its class color only, so
 /// Standard chips keep the plain popover even where they're striped.
 pub fn chip_tint(info: Option<&(dyn crate::dataview::rom::Chip + '_)>) -> Option<iced::Color> {
-    // A card type from a mod's package brings its own color.
+    // A card type from a mod's package brings its own color. One that
+    // keeps its class and names none keeps the class's color.
     if let Some(t) = info.and_then(|i| i.card_type()) {
-        return t.color.map(|[r, g, b]| iced::Color::from_rgb8(r, g, b));
+        if let Some([r, g, b]) = t.color {
+            return Some(iced::Color::from_rgb8(r, g, b));
+        }
+        if t.separate_class {
+            return None;
+        }
     }
     class_accent(info.map(|i| i.class()))
 }
