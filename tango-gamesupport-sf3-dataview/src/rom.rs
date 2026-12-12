@@ -737,7 +737,32 @@ pub struct HpCells {
     pub blank: Picture,
     pub digits: Vec<Picture>,
     pub shadow: Vec<Picture>,
+    /// A "?" in the digits' style, for an HP not known yet: the game has
+    /// none, so it is the blank cell with [`HP_QUESTION`] in the digits'
+    /// colour.
+    pub question: Picture,
 }
+
+/// The HP box's "?" (the owner's drawing, 2026-12-12): `#` is the
+/// digits' colour, `.` the blank cell as it is. 8x16, as a digit cell.
+pub const HP_QUESTION: [&str; 16] = [
+    "........",
+    "........",
+    "........",
+    "..####..",
+    ".######.",
+    ".##..##.",
+    ".##..##.",
+    "....###.",
+    "...###..",
+    "...##...",
+    "........",
+    "...##...",
+    "...##...",
+    "........",
+    "........",
+    "........",
+];
 
 /// The battle HUD's archive: the HP box is raw 4bpp entries 8 px wide
 /// (3 left cap, 4 right cap, 5-7 the shadow under it, 8 blank, 9-18 the
@@ -808,10 +833,21 @@ pub fn hud_art(rom: &[u8]) -> Option<HudArt> {
     let glyph = |i: usize| Some(screen_colours(menu_sprite(&glyphs, i, i)?));
     let cells = |palette: usize| -> Option<HpCells> {
         let colours = colours(palette);
+        let blank = tile(8, &colours)?;
+        let mut question = blank.clone();
+        for (y, row) in HP_QUESTION.iter().enumerate() {
+            for (x, c) in row.bytes().enumerate() {
+                if c == b'#' && (x as u32) < question.width() && (y as u32) < question.height() {
+                    // Colour 3: the digits' (2 is the cell's).
+                    question.put_pixel(x as u32, y as u32, colours[3]);
+                }
+            }
+        }
         Some(HpCells {
             left: tile(3, &colours)?,
             right: tile(4, &colours)?,
-            blank: tile(8, &colours)?,
+            blank,
+            question,
             digits: (9..19).map(|i| tile(i, &colours)).collect::<Option<_>>()?,
             shadow: (5..8).map(|i| tile(i, &colours)).collect::<Option<_>>()?,
         })

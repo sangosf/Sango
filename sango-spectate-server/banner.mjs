@@ -137,13 +137,17 @@ export function canvas(w, h) {
   return { w, h, px, put };
 }
 
-/// The HP box with `hp` right-aligned (none: an empty box), 48x18: left
-/// cap, blank cells, the digits, right cap, and the shadow under it, as
+/// The HP box with `hp` right-aligned (none, not known yet: "????", or
+/// an empty box with art from before the "?"), 48x18: left cap, blank
+/// cells, the digits, right cap, and the shadow under it, as
 /// `HudArt::hp_box` builds it.
 export function hpBox(parts, hp) {
   const box = canvas(48, 18);
   const digits = hp == null ? "" : String(Math.min(hp, MAX_HP));
-  const cells = [parts.hp.left, ...Array(4 - digits.length).fill(parts.hp.blank), ...[...digits].map((d) => parts.hp.digits[d]), parts.hp.right];
+  const unknown = hp == null && parts.hp.question;
+  const cells = unknown
+    ? [parts.hp.left, ...Array(4).fill(parts.hp.question), parts.hp.right]
+    : [parts.hp.left, ...Array(4 - digits.length).fill(parts.hp.blank), ...[...digits].map((d) => parts.hp.digits[d]), parts.hp.right];
   cells.forEach((c, i) => box.put(c, 8 * i, 0));
   const shadow = [parts.hp.shadow[0], ...Array(4).fill(parts.hp.shadow[1]), parts.hp.shadow[2]];
   shadow.forEach((c, i) => box.put(c, 8 * i, 16));
@@ -250,6 +254,8 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
           blank: picture(j.hp.blank),
           digits: j.hp.digits.map(picture),
           shadow: j.hp.shadow.map(picture),
+          // From newer art (tools/portraits.sh): none, an empty box.
+          question: j.hp.question ? picture(j.hp.question) : null,
         },
       };
       if (parts.hp.digits.length !== 10 || parts.hp.shadow.length !== 3) throw new Error("bad HP cells");

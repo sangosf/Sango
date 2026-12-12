@@ -15,7 +15,7 @@
 //! - `banner-parts.json`: the embed banner's pieces at 1x, as the relay
 //!   puts them together (`banner.mjs`): the portraits (40x48), the HP
 //!   box's cells in its normal palette (caps, blank, digits 0-9 and its
-//!   shadow: `HudArt::hp_box`'s), and the "VS" banner (the battle
+//!   shadow: `HudArt::hp_box`'s, and the "?" for an HP not known yet), and the "VS" banner (the battle
 //!   banners' bar ends, bar and letters, as the turn banner is made).
 //!   Each picture is `{w, h, rgba}`, `rgba` as hex.
 
@@ -74,13 +74,14 @@ fn main() {
         let hp = &art.hp[0];
         let list = |ps: &[Picture]| ps.iter().map(json).collect::<Vec<_>>().join(",");
         let parts = format!(
-            "{{\"portraits\":[{}],\"hp\":{{\"left\":{},\"right\":{},\"blank\":{},\"digits\":[{}],\"shadow\":[{}]}},\"vs\":{}}}\n",
+            "{{\"portraits\":[{}],\"hp\":{{\"left\":{},\"right\":{},\"blank\":{},\"digits\":[{}],\"shadow\":[{}],\"question\":{}}},\"vs\":{}}}\n",
             faces.join(","),
             json(&hp.left),
             json(&hp.right),
             json(&hp.blank),
             list(&hp.digits),
             list(&hp.shadow),
+            json(&hp.question),
             json(&vs_banner(&art)),
         );
         let path = out.join("banner-parts.json");

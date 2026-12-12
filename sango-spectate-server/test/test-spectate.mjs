@@ -372,6 +372,7 @@ function fakeBannerParts() {
       blank: solid(8, 16, [0, 0, 90, 255]),
       digits: Array.from({ length: 10 }, (_, d) => solid(8, 16, [0, d, 0, 255])),
       shadow: [0, 1, 2].map((i) => solid(8, 2, [9, 9, i, 255])),
+      question: solid(8, 16, [0, 0, 91, 255]),
     },
     vs: solid(48, 17, [0, 200, 0, 255]),
   };
@@ -611,7 +612,7 @@ async function webPages() {
   }
   const small = decodePng((await pagesGet("/banner/0-0-640-x.png")).raw);
   check(small && at(small, 29, 25) === "0,0,90,255" && at(small, 37, 25) === "0,6,0,255", "a shorter HP number is right-aligned after blank cells");
-  check(small && [288, 296, 304, 312].every((x) => at(small, x, 25) === "0,0,90,255"), "no HP known: an empty box (blank cells)");
+  check(small && [288, 296, 304, 312].every((x) => at(small, x, 25) === "0,0,91,255"), "no HP known: \"????\" in the box");
   for (const bad of ["/banner/12-0-1-1.png", "/banner/0-0-10000-1.png", "/banner/a-0-1-1.png", "/banner/0-0-1-1.PNG", "/banner/0-0-1.png", "/banner/0-0--1-1.png"]) {
     check((await pagesGet(bad)).status === 404, `${bad}: not found`);
   }
