@@ -70,13 +70,13 @@ pub fn direct_input() -> bool {
     DIRECT_INPUT.load(Ordering::Relaxed)
 }
 
-/// Sim 11's longer CPU slices for matches started from here on (a
-/// Debug toggle only: sim 11 is deprecated, see `sim_version`). Like the feed, both peers must
-/// agree, so it is part of the sim version and the lobby turns away a
-/// peer on the other one. Off by default: sim 12.
+/// Sim 13's longer CPU slices for matches started from here on (a
+/// Debug toggle). Like the feed, both peers must agree, so it is part of
+/// the sim version and the lobby turns away a peer on the other one. Off
+/// by default: sim 12.
 static LONG_SLICES: AtomicBool = AtomicBool::new(false);
 
-/// Flip sim 11 for every match started from here on.
+/// Flip sim 13 for every match started from here on.
 pub fn set_long_slices(on: bool) {
     LONG_SLICES.store(on, Ordering::Relaxed);
 }
@@ -200,6 +200,7 @@ impl Rules {
             10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: false, opening_whole: false }),
             11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: false, opening_whole: false }),
             12 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true, opening_whole: true }),
+            13 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: true, opening_whole: true }),
             _ => None,
         }
     }
@@ -246,15 +247,16 @@ impl tango_backend_melonds::GameSupport for Pvp {
     ///    counts every battle frame, then ran a frame apart for the
     ///    whole next round. Both pad objects are also cleared at each
     ///    round's start, so nothing from before it can carry over.
+    /// 13: 12 with 11's CPU slices (a Debug toggle; it replaces 11's).
     ///
-    /// The next simulation revision is 13.
+    /// The next simulation revision is 14.
     ///
-    /// Recordings at 1, 6, 7, 8, 9, 10 and 11 still replay as they were made
+    /// Recordings at 1, 6, 7, 8, 9, 10, 11 and 12 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
             if long_slices() {
-                11
+                13
             } else {
                 12
             }
@@ -281,7 +283,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// step and both's traps.
     fn arm(&self, link: &mut Link, sim: u16) {
         let rules = Rules::of(sim).unwrap_or_default();
-        // Sim 11's slices, and 256 for every version before it: a pair
+        // Sim 11's and 13's slices, and 256 for the others: a pair
         // is reused only within one sim, but set it either way.
         for seat in 0..2 {
             link.console(seat).set_max_slice_cycles(rules.slice.max(256));
@@ -2529,6 +2531,11 @@ mod tests {
         assert_eq!(super::US_RJ.sim_version(), 12);
         assert_eq!(super::US_RJ_DIRECT.sim_version(), 12);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
+        // The Debug tab's longer slices: sim 13, never 11 any more.
+        super::set_long_slices(true);
+        assert_eq!(super::US_RJ.sim_version(), 13);
+        super::set_long_slices(false);
+        assert_eq!(super::US_RJ.sim_version(), 12);
     }
 
     /// Recordings from before the Custom Screen timer still replay, each
@@ -2550,7 +2557,8 @@ mod tests {
             let r = super::Rules::of(old).unwrap();
             assert!(!r.pad_reset && !r.opening_whole);
         }
-        for gone in [0, 2, 3, 4, 5, 13] {
+        assert_eq!(super::Rules::of(13).map(|r| (r.slice, r.pad_reset, r.opening_whole)), Some((1024, true, true)));
+        for gone in [0, 2, 3, 4, 5, 14] {
             assert_eq!(rules(gone), None);
         }
         assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));

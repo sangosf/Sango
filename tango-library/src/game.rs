@@ -69,11 +69,11 @@ pub fn set_sf3_direct_input(on: bool) {
     let _ = on;
 }
 
-/// Star Force 3 matches on sim 11 (CPU slices of up to 1024 system
+/// Star Force 3 matches on sim 13 (sim 12 with CPU slices of up to 1024 system
 /// cycles instead of 256), for every match started from here on. Peers
 /// must agree; the game's sim version follows it, so the lobby turns
 /// away a peer on the other one. A no-op without SF3 support.
-pub fn set_sf3_sim11(on: bool) {
+pub fn set_sf3_sim13(on: bool) {
     #[cfg(feature = "gamesupport-sf3")]
     tango_gamesupport_sf3::pvp::set_long_slices(on);
     #[cfg(not(feature = "gamesupport-sf3"))]

@@ -64,7 +64,7 @@ pub enum Message {
     DebugIgnoreLimits(bool),
     /// Debug tab: the netgraph's network conditions flyout.
     DebugNetSim(bool),
-    DebugSim11(bool),
+    DebugSim13(bool),
     /// Debug tab: hold back match frames that may show a guessed input.
     DebugHoldGuessed(bool),
     /// Debug tab: the netgraph test (`telemetry::NETGRAPH_TEST`).

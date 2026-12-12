@@ -171,10 +171,10 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
-            Message::DebugSim11(on) => {
-                self.config.sf3_sim11 = on;
+            Message::DebugSim13(on) => {
+                self.config.sf3_sim13 = on;
                 self.persist_config();
-                tango_library::game::set_sf3_sim11(on);
+                tango_library::game::set_sf3_sim13(on);
                 iced::Task::none()
             }
             Message::DebugSnapshotTest(on) => {

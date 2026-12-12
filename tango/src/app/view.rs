@@ -325,7 +325,7 @@ impl App {
                 lang,
                 self.debug_gallery,
                 self.config.net_sim_tester,
-                self.config.sf3_sim11,
+                self.config.sf3_sim13,
                 self.config.hold_guessed_frames,
                 self.config.game_window,
             ),
@@ -616,7 +616,7 @@ fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
     net_sim: bool,
-    sim11: bool,
+    sim13: bool,
     hold_guessed: bool,
     game_window: crate::config::GameWindow,
 ) -> Element<'a, Message> {
@@ -672,10 +672,10 @@ fn debug_view<'a>(
                 .label(t!(lang, "debug-net-sim"))
                 .on_toggle(Message::DebugNetSim),
             text(t!(lang, "debug-net-sim-tip")).size(13),
-            checkbox(sim11)
-                .label(t!(lang, "debug-sim11"))
-                .on_toggle(Message::DebugSim11),
-            text(t!(lang, "debug-sim11-tip")).size(13),
+            checkbox(sim13)
+                .label(t!(lang, "debug-sim13"))
+                .on_toggle(Message::DebugSim13),
+            text(t!(lang, "debug-sim13-tip")).size(13),
             checkbox(hold_guessed)
                 .label(t!(lang, "debug-hold-guessed"))
                 .on_toggle(Message::DebugHoldGuessed),

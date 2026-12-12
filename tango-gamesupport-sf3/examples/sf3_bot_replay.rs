@@ -174,8 +174,8 @@ fn game_of(rom: &[u8]) -> tango_gamesupport::GameRef {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // SF3_SIM11=1: sim 11 (the Debug tab's toggle) instead of 10.
-    tango_gamesupport_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM11").is_some());
+    // SF3_SIM13=1: sim 13 (the Debug tab's toggle) instead of 12.
+    tango_gamesupport_sf3::pvp::set_long_slices(std::env::var_os("SF3_SIM13").is_some());
     let flag = |name: &str| args.iter().position(|a| a == name).map(|i| args[i + 1].clone());
     let ticks: u32 = flag("--ticks").map(|v| v.parse().unwrap()).unwrap_or(6600);
     let seed: u64 = flag("--seed").map(|v| v.parse().unwrap()).unwrap_or(1);
