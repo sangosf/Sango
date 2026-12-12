@@ -1,0 +1,666 @@
+// Direction C, "desktop-app look": the page reads like Sango's own window.
+// A centered logo-forward hero, then one pane with a tab strip in the
+// app's style (Play, Spectate, Replays, Save editor, Mods and Patches) as
+// real accessible tabs, then where to find opponents, then the credits.
+// The save editor is not one of the app's tabs, so the copy does not
+// claim the strip copies them.
+// Metrics follow tango-ui/src/style.rs and widgets.rs at 125%: pane
+// padding 15 px, pane gap 10 px, pane stroke 1.25 px accent at 20%,
+// TEXT_TITLE 22.5 / HEADING 18.75 / BODY 16.25 / CAPTION 13.75.
+
+export default (kit) => {
+  const { esc, icons, iconUrl, baseUrl } = kit;
+  const make = icons.icon ?? ((paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
+
+  // Lucide (ISC) path data. The app's own icons for its tabs: Gamepad,
+  // MonitorPlay, Film, PencilLine, Puzzle.
+  const HOUSE = make(`<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`);
+  const DOWNLOAD = make(`<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>`);
+  const CODE = make(`<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>`);
+  const FILM = make(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>`);
+  const PENCIL_LINE = make(`<path d="M13 21h8"/><path d="m15 5 4 4"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>`);
+  const PUZZLE = make(`<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>`);
+  const USERS = make(`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`);
+  const MESSAGE = make(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`);
+  const LAYOUT = make(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>`);
+  const GAMEPAD = icons.GAMEPAD_ICON ?? "";
+  const MONITOR_PLAY = icons.MONITOR_PLAY_ICON ?? "";
+  const RADIO_TOWER = icons.RADIO_TOWER_ICON ?? "";
+  const LINK = icons.LINK_ICON ?? "";
+
+  // The play link's host as the address bar shows it.
+  const host = String(baseUrl || "https://sango.f-00.xyz").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+
+  const sections = [
+    {
+      id: "play", tab: "Play", icon: GAMEPAD, title: "Play online with rollback",
+      points: [
+        "Rollback netcode keeps your inputs responsive in online matches.",
+        "Share a link code, or send a play link that opens Sango and starts searching.",
+        "Discord shows what you are playing, and friends can join from an invite.",
+      ],
+    },
+    {
+      id: "spectate", tab: "Spectate", icon: MONITOR_PLAY, title: "Watch matches live",
+      points: [
+        "Every match gets a spectate link. Public matches are listed live on the Spectate page.",
+        "Each player chooses what spectators see: hand, Custom Screen, Noise and more.",
+        "Set a spectator password to choose who can watch.",
+      ],
+    },
+    {
+      id: "replays", tab: "Replays", icon: FILM, title: "Every match, saved",
+      points: [
+        "Sango records a replay of every match automatically.",
+        "Play it back any time, or export it as a video.",
+      ],
+    },
+    {
+      id: "editor", tab: "Save editor", icon: PENCIL_LINE, title: "Edit your save",
+      points: [
+        "Change folders, Brothers and the Brother Band, abilities, Noise, the Card Box and more.",
+        "Or start from a ready-made sample save.",
+      ],
+    },
+    {
+      id: "mods", tab: "Mods and Patches", icon: PUZZLE, title: "Mods and Patches",
+      points: [
+        "Pick one Mod plus any Patches for a match.",
+        "Both players get them automatically.",
+      ],
+    },
+  ];
+
+  const tabList = sections.map((s, i) => `<button class="landing-tab" type="button" role="tab" id="tour-tab-${s.id}" aria-controls="tour-${s.id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${s.icon}<span>${esc(s.tab)}</span></button>`).join("");
+
+  const panels = sections.map((s) => `<section class="landing-panel" id="tour-${s.id}" aria-labelledby="tour-${s.id}-title">
+<div class="landing-shot" role="img" aria-label="Screenshot of the ${esc(s.tab)} tab (placeholder)" data-todo="screenshot">${s.icon}<span>Screenshot</span></div>
+<div class="landing-panel-text">
+<h3 id="tour-${s.id}-title">${s.icon}<span>${esc(s.title)}</span></h3>
+<ul class="landing-points">${s.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+</div>
+</section>`).join("\n");
+
+  // The site's text weights (pages.mjs SPECTATE_TEXT_FILTERS): the landing
+  // shell does not carry them, so the page brings its own copy.
+  const inkFilters = `<svg class="spectate-text-filters" width="0" height="0" aria-hidden="true" focusable="false">
+<filter id="landing-body-ink" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="gamma" amplitude="1" exponent="2.2" offset="0"/></feComponentTransfer></filter>
+<filter id="landing-caption-ink" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="gamma" amplitude="1" exponent="1.5" offset="0"/></feComponentTransfer></filter>
+</svg>`;
+
+  const html = `${inkFilters}
+<section class="landing-pane landing-hero" aria-labelledby="landing-title">
+${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" height="512" alt=""></div>` : ""}
+<h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">Mega Man Star Force 3 online, with rollback netcode.</span></h1>
+<p class="landing-sub">A free, open-source app for Windows. Black Ace and Red Joker, in English or Japanese.</p>
+<div class="landing-actions">
+<a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label">Download for Windows</span><span class="landing-version" data-todo="version">vX.Y.Z</span></a>
+<a class="copy-code landing-button" href="#github" data-todo="github url" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
+</div>
+<p class="landing-legal">You need your own copy of the game, dumped from your own cartridge. Sango ships none of the game's data.</p>
+</section>
+
+<section class="landing-pane landing-window" aria-labelledby="tour-title">
+<div class="landing-window-head">
+<h2 id="tour-title">${LAYOUT}<span>Inside Sango</span></h2>
+<p class="landing-caption">What each part of the app does.</p>
+</div>
+<div class="landing-tabs" role="tablist" aria-label="Parts of Sango" hidden>${tabList}</div>
+<div class="landing-panels">
+${panels}
+</div>
+</section>
+
+<section class="landing-pane landing-join" aria-labelledby="join-title">
+<h2 id="join-title">${USERS}<span>Find opponents</span></h2>
+<div class="landing-join-grid">
+<div class="landing-join-item">
+<h3>${MESSAGE}<span>Join a community</span></h3>
+<p>Find players and arrange matches.</p>
+<ul class="landing-communities">
+<li><a class="copy-code landing-button" href="#community" data-todo="community links">Join the community</a></li>
+</ul>
+</div>
+<div class="landing-join-item">
+<h3>${LINK}<span>Play with a link code</span></h3>
+<p>Agree on a code with a friend and both enter it in Sango. Or send a play link that opens Sango and starts searching:</p>
+<p class="landing-code-sample"><code>${esc(host)}/play/CODE</code></p>
+</div>
+<div class="landing-join-item">
+<h3>${RADIO_TOWER}<span>Watch live matches</span></h3>
+<p>See every public match that is on right now. Pick one to watch it in Sango.</p>
+<a class="copy-code landing-button" href="/spectate/">${MONITOR_PLAY}<span>Go to Spectate</span></a>
+</div>
+</div>
+</section>
+
+<footer class="landing-footer">
+<p>Sango is free and open source under the <span class="landing-nowrap">GPL-3.0</span> license. <a href="#github" data-todo="github url">Read the source code on GitHub</a></p>
+<p>Sango is a fork of Tango, the rollback netplay frontend for the Mega Man Battle Network games, and runs the game on a DS core from melonDS.</p>
+<p>Mega Man Star Force and Ryuusei no Rockman are trademarks of Capcom. Sango is a fan project, not affiliated with or endorsed by Capcom.</p>
+</footer>`;
+
+  const css = String.raw`
+/* The landing shell's main is a layout column of panes, not one pane. */
+body.landing main.landing-main {
+  place-self: start center;
+  display: grid;
+  gap: 10px;
+  width: min(1100px, calc(100% - 20px));
+  margin: 10px auto 24px;
+  padding: 0;
+  background: none;
+  text-align: left;
+  font-size: var(--body-size);
+  line-height: 1.45;
+}
+
+body.landing main.landing-main::before {
+  content: none;
+}
+
+body.landing .landing-main h1,
+body.landing .landing-main h2,
+body.landing .landing-main h3 {
+  margin: 0;
+  font-weight: normal;
+  overflow-wrap: normal;
+}
+
+/* Inactive top-bar tabs read like the app's: no plate, a muted label,
+   a faint primary wash on hover. The current tab keeps the lit plate. */
+body.landing .top-bar .spectate-tab:not([aria-current="page"]),
+body.landing .landing-tab:not([aria-selected="true"]) {
+  background: none;
+  color: color-mix(in srgb, var(--text) 82%, var(--surface));
+}
+
+body.landing .top-bar .spectate-tab:not([aria-current="page"]):hover,
+body.landing .landing-tab:not([aria-selected="true"]):hover {
+  background: #e6b4222e;
+  color: color-mix(in srgb, var(--text) 55%, var(--accent));
+}
+
+/* The app's pane: tinted plate, 1.25 px accent hairline, 5 px corners. */
+body.landing .landing-pane {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: 5px;
+  background: #e6b42233;
+  padding: clamp(15px, 3vw, 25px);
+}
+
+body.landing .landing-pane::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  clip-path: inset(1.25px round 3.75px);
+  background: var(--pane);
+}
+
+/* Hero */
+body.landing .landing-hero {
+  display: grid;
+  justify-items: center;
+  gap: 12.5px;
+  padding-block: clamp(25px, 6vw, 50px);
+  text-align: center;
+}
+
+body.landing .landing-logo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(88px, 16vw, 128px);
+  aspect-ratio: 1;
+  margin-bottom: 5px;
+}
+
+body.landing .landing-logo::before {
+  content: "";
+  position: absolute;
+  inset: -35%;
+  z-index: -1;
+  background: radial-gradient(closest-side, #e6b42240, #e6b42200);
+}
+
+body.landing .landing-logo img {
+  width: 100%;
+  height: 100%;
+}
+
+body.landing .landing-hero h1 {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+}
+
+body.landing .landing-wordmark {
+  color: var(--accent);
+  font-size: clamp(36px, 8vw, 56px);
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+}
+
+body.landing .landing-headline {
+  max-width: 30ch;
+  font-size: clamp(20px, 3.6vw, 28px);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+body.landing .landing-sub {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--body-size);
+  text-wrap: balance;
+}
+
+body.landing .landing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 7.5px;
+}
+
+body.landing .landing-download {
+  min-height: var(--bar-control-height);
+  padding-inline: 22.5px;
+  font-size: 18.75px;
+}
+
+body.landing .landing-version {
+  padding-inline-start: 10px;
+  border-inline-start: 1.25px solid #0a201259;
+  font-size: var(--caption-size);
+}
+
+body.landing .landing-button {
+  gap: 7.5px;
+  min-height: var(--control-height);
+  padding: 7.5px 17.5px;
+  font-size: var(--body-size);
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+body.landing .landing-actions .landing-button {
+  min-height: var(--bar-control-height);
+}
+
+body.landing .landing-legal {
+  max-width: 52ch;
+  margin: 2.5px 0 0;
+  color: var(--muted);
+  font-size: var(--caption-size);
+  text-wrap: balance;
+}
+
+/* Section headings: TEXT_TITLE with the icon to the left, like the
+   spectate list's "Public live matches". */
+body.landing .landing-main h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22.5px;
+  line-height: 1.3;
+}
+
+body.landing .landing-main h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18.75px;
+  line-height: 1.3;
+}
+
+body.landing .landing-main h2 .lucide,
+body.landing .landing-main h3 .lucide {
+  color: var(--accent);
+}
+
+body.landing .landing-caption {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--caption-size);
+}
+
+/* The window: a head row, the app's tab strip (its top bar, divider and
+   all), then the open tab's body. */
+body.landing .landing-window {
+  padding: 1.25px;
+}
+
+body.landing .landing-window-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 5px 15px;
+  padding: clamp(15px, 3vw, 20px) clamp(15px, 3vw, 25px) 15px;
+}
+
+body.landing .landing-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px clamp(10px, 2vw, 20px) 13.75px;
+  background: linear-gradient(#060607, #0a0b0c);
+  box-shadow: inset 0 -3.75px var(--accent);
+}
+
+body.landing .landing-tabs[hidden],
+body.landing .landing-panel[hidden] {
+  display: none;
+}
+
+/* pill_tab_style at 125%: TEXT_HEADING label, tech-frame corners. */
+body.landing .landing-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--control-height);
+  padding: 7.5px 20px;
+  border: 0;
+  border-radius: 15px 3.75px;
+  background: linear-gradient(color-mix(in srgb, var(--accent), black 18%),
+    color-mix(in srgb, var(--accent), white 22%));
+  color: var(--ink);
+  font: inherit;
+  font-size: 18.75px;
+  line-height: 24px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+body.landing .landing-tab .lucide {
+  width: 18.75px;
+  height: 18.75px;
+}
+
+body.landing .landing-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(15px, 3vw, 30px);
+  padding: clamp(15px, 3vw, 25px);
+}
+
+/* Without the script every panel shows, one under another. */
+body.landing .landing-panel + .landing-panel {
+  border-top: 1.25px solid #e6b42233;
+}
+
+body.landing .landing-window[data-tabbed] .landing-panel {
+  border-top: 0;
+}
+
+body.landing .landing-panel:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -6px;
+  border-radius: 5px;
+}
+
+body.landing .landing-panel-text {
+  display: grid;
+  gap: 12.5px;
+  min-width: 0;
+}
+
+body.landing .landing-points {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+body.landing .landing-points li {
+  position: relative;
+  padding-inline-start: 22px;
+}
+
+/* A small lit diamond, the Brother Band chain's star at list size. */
+body.landing .landing-points li::before {
+  content: "";
+  position: absolute;
+  top: 0.62em;
+  left: 3px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  box-shadow: 0 0 6px #e6b42299;
+  transform: rotate(45deg);
+}
+
+/* Screenshot placeholders: the size of an app window shot (16:10). */
+body.landing .landing-shot {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 7.5px;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 5px;
+  background:
+    linear-gradient(#e6b42214 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, #e6b42214 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(color-mix(in srgb, var(--lift) 7%, var(--surface)), var(--surface));
+  box-shadow: inset 0 0 0 1.25px var(--surface-strong);
+  color: var(--muted);
+  font-size: var(--caption-size);
+}
+
+body.landing .landing-shot .lucide {
+  width: 28px;
+  height: 28px;
+  opacity: 0.6;
+}
+
+/* Find opponents */
+body.landing .landing-join {
+  display: grid;
+  gap: 15px;
+}
+
+body.landing .landing-join-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 10px;
+}
+
+body.landing .landing-join-item {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 15px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--lift) 4%, var(--pane));
+  box-shadow: inset 0 0 0 1.25px #e6b4221f;
+}
+
+body.landing .landing-join-item p {
+  margin: 0;
+  color: var(--muted);
+}
+
+body.landing .landing-communities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The play link in the app's text-field recipe. */
+body.landing .landing-code-sample code {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 5px 12.5px;
+  border-radius: var(--button-corners);
+  background: linear-gradient(color-mix(in srgb, var(--lift) 15%, var(--surface)),
+    color-mix(in srgb, var(--lift) 9%, var(--surface)));
+  box-shadow: inset 0 0 0 1.25px var(--surface-strong);
+  color: var(--text);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+body.landing .landing-nowrap {
+  white-space: nowrap;
+}
+
+/* Footer: caption text straight on the backdrop. */
+body.landing .landing-footer {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 10px 10px 0;
+  color: var(--muted);
+  font-size: var(--caption-size);
+  text-align: center;
+}
+
+body.landing .landing-footer p {
+  max-width: 70ch;
+  margin: 0;
+  text-wrap: balance;
+}
+
+body.landing .landing-footer a,
+body.landing .landing-legal a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+body.landing .landing-footer a:hover {
+  text-decoration: underline;
+}
+
+/* The site's ink weights, as on the spectate pages. */
+@media (forced-colors: none) {
+  body.landing .landing-main h1,
+  body.landing .landing-main h2,
+  body.landing .landing-main h3,
+  body.landing .landing-tab,
+  body.landing .landing-points li {
+    filter: url(#landing-body-ink);
+  }
+
+  body.landing .landing-caption,
+  body.landing .landing-legal,
+  body.landing .landing-footer,
+  body.landing .landing-shot > span,
+  body.landing .match-tooltip > span {
+    filter: url(#landing-caption-ink);
+  }
+}
+
+@media (max-width: 760px) {
+  body.landing .landing-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body.landing .landing-tab {
+    padding-inline: 14px;
+    font-size: var(--body-size);
+  }
+
+  body.landing .landing-tab .lucide {
+    width: var(--body-size);
+    height: var(--body-size);
+  }
+}
+
+@media (max-width: 480px) {
+  body.landing main.landing-main {
+    width: calc(100% - 12px);
+    margin-top: 6px;
+    gap: 6px;
+  }
+
+  body.landing .top-bar .spectate-tab {
+    padding-inline: 12px;
+    font-size: var(--body-size);
+  }
+
+  body.landing .landing-tabs {
+    gap: 4px;
+  }
+
+  body.landing .landing-tab {
+    padding-inline: 10px;
+  }
+
+  body.landing .landing-download {
+    padding-inline: 17.5px;
+    font-size: var(--body-size);
+  }
+}
+`;
+
+  // Tabs: roving tabindex, automatic activation, arrows/Home/End. Kept in
+  // a block so nothing clashes with the site script's top-level names.
+  const script = String.raw`
+{
+  const tourWindow = document.querySelector(".landing-window");
+  const tourList = tourWindow?.querySelector('[role="tablist"]');
+  const tourTabs = [...(tourList?.querySelectorAll('[role="tab"]') ?? [])];
+  const tourPanels = tourTabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls") ?? ""));
+  // Every tab needs its panel; otherwise leave the panels stacked.
+  if (tourList && tourTabs.length && tourPanels.every(Boolean)) {
+    const selectTourTab = (index, focus) => {
+      tourTabs.forEach((tab, i) => {
+        const on = i === index;
+        tab.setAttribute("aria-selected", String(on));
+        tab.tabIndex = on ? 0 : -1;
+        tourPanels[i].hidden = !on;
+      });
+      if (focus) tourTabs[index].focus();
+    };
+    tourPanels.forEach((panel, i) => {
+      panel.setAttribute("role", "tabpanel");
+      panel.setAttribute("aria-labelledby", tourTabs[i].id);
+      panel.tabIndex = 0;
+    });
+    tourList.addEventListener("click", (event) => {
+      const tab = event.target.closest('[role="tab"]');
+      if (tab) selectTourTab(tourTabs.indexOf(tab), false);
+    });
+    tourList.addEventListener("keydown", (event) => {
+      const at = tourTabs.indexOf(document.activeElement);
+      if (at < 0) return;
+      const last = tourTabs.length - 1;
+      const next = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at === 0 ? last : at - 1, Home: 0, End: last }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      selectTourTab(next, true);
+    });
+    tourWindow.dataset.tabbed = "";
+    tourList.hidden = false;
+    selectTourTab(0, false);
+  }
+}
+`;
+
+  const tabs = `<a class="spectate-tab" href="/" aria-current="page">${HOUSE}Home</a><a class="spectate-tab" href="/spectate/">${MONITOR_PLAY}Spectate</a>`;
+
+  return {
+    title: "Sango: Mega Man Star Force 3 online with rollback netcode",
+    description: "Sango is a free, open-source Windows app for Mega Man Star Force 3 with rollback netplay, live spectating, automatic replays and a save editor.",
+    css,
+    html,
+    script,
+    tabs,
+  };
+};

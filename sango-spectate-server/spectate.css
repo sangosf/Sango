@@ -679,6 +679,7 @@ a.spectate-tab {
 
 .get a {
   color: var(--accent);
+  text-decoration: none;
 }
 
 /* tooltip_chrome, with the caption and padding from tooltip_bubble at 125%. */

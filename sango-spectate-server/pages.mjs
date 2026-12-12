@@ -12,8 +12,10 @@
 // player's own business (Sango's Spectate list doesn't show it either).
 // Public cards use the relay's live and retained list entries.
 
-import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as lucide from "./lucide.mjs";
 import { randomBytes } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import { PICTURE_H, PICTURE_STYLE, PICTURE_W, croppedLogo, endKey, endOf, makeBanners, paddedLogo, parseEndKey } from "./banner.mjs";
@@ -63,6 +65,8 @@ const EMPTY_LIST = "No public matches right now. Hidden matches can still be wat
 const GENERIC_PLAY = "Match search";
 const PLAY_LINE = "Start searching for a match on Sango!";
 const GET_SANGO_URL = "https://f-00.xyz";
+/// The main page's drafts (sendLanding).
+const LANDING_DIR = fileURLToPath(new URL("./landing/", import.meta.url));
 const THEME = "#fbd300";
 const LINK_STYLE = readFileSync(new URL("./spectate.css", import.meta.url), "utf8").trim();
 const LINK_SCRIPT = readFileSync(new URL("./spectate.js", import.meta.url), "utf8").trim();
@@ -559,7 +563,7 @@ ${header}
 ${heading}
 ${details}${isPlay || isMissing ? "" : '\n<canvas id="match-sprites" aria-hidden="true" hidden></canvas>'}
 ${SPECTATE_TEXT_FILTERS}
-${isList ? "" : `<p class="get">Don't have Sango? <a href="${GET_SANGO_URL}">Get it here</a>.</p>`}
+${isList ? "" : `<p class="get">Don't have Sango? <a href="/">Get it here</a></p>`}
 </main>
 <div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>
 <script nonce="${nonce}">
@@ -729,6 +733,75 @@ document.getElementById("make").onclick = async () => {
     res.end(head ? undefined : html);
   }
 
+  /// The main page: what Sango is and where to get it. Its body and
+  /// styles come from landing/<variant>.mjs (drafts while one is chosen;
+  /// `?variant=` picks one, the first by default).
+  /// What a landing draft gets to build with: escaping, the site's
+  /// Lucide icons (and `icon(paths)` for another one), the logo, links.
+  const landingKit = { esc, icons: lucide, iconUrl, baseUrl, GAME_NAME, GET_SANGO_URL };
+
+  async function sendLanding(res, head, variant) {
+    const names = existsSync(LANDING_DIR) ? readdirSync(LANDING_DIR).filter((f) => /^[a-z0-9-]+\.mjs$/.test(f)).sort() : [];
+    const file = names.find((f) => f === `${variant}.mjs`) ?? names[0];
+    if (!file) {
+      res.writeHead(302, { Location: GET_SANGO_URL, "Cache-Control": "public, max-age=300" }).end();
+      return;
+    }
+    let body;
+    try {
+      // Read fresh each time while drafting (no import cache).
+      const mod = await import(`${pathToFileURL(join(LANDING_DIR, file)).href}?t=${statSync(join(LANDING_DIR, file)).mtimeMs}`);
+      body = mod.default(landingKit);
+    } catch (e) {
+      console.error(`landing ${file}: ${e.stack ?? e}`);
+      return notFound(res, head);
+    }
+    const nonce = randomBytes(16).toString("base64");
+    const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(body.title ?? "Sango")}</title>
+<meta name="description" content="${esc(body.description ?? "")}">
+<meta property="og:title" content="${esc(body.title ?? "Sango")}">
+<meta property="og:description" content="${esc(body.description ?? "")}">
+<meta property="og:url" content="${esc(`${baseUrl}/`)}">
+<meta property="og:site_name" content="Sango">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="${THEME}">
+${iconUrl ? `<link rel="icon" href="${esc(iconUrl)}" type="image/png">` : ""}
+<style nonce="${nonce}">
+${LINK_STYLE}
+${body.css ?? ""}
+</style>
+</head>
+<body class="landing">
+<header class="top-bar">${iconUrl ? `<a class="home" href="/"><img src="${esc(iconUrl)}" width="35" height="35" alt="Sango"></a>` : ""}${body.tabs ?? `<a class="spectate-tab" href="/spectate/">${MONITOR_PLAY_ICON}Spectate</a>`}<canvas id="brother-band" aria-hidden="true"></canvas></header>
+<canvas id="backdrop" aria-hidden="true"></canvas>
+<main class="landing-main">
+${body.html}
+</main>
+<div id="match-tooltip" class="match-tooltip" role="tooltip" hidden><span></span></div>
+<script nonce="${nonce}">
+const constellations = ${CONSTELLATIONS};
+${LINK_SCRIPT}
+${body.script ?? ""}
+</script>
+</body>
+${LUCIDE_NOTICE}
+</html>
+`;
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Content-Security-Policy": `default-src 'none'; img-src 'self' data:; connect-src 'self'; font-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(head ? undefined : html);
+  }
+
   /// Every page the site can show, with made-up matches (samples.mjs).
   function sendPreviewIndex(res, head) {
     const row = (href, what) => `<li><a href="${esc(href)}">${esc(what)}</a> <code>${esc(href)}</code></li>`;
@@ -779,10 +852,7 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
     } catch {
       return notFound(res, head);
     }
-    if (path === "/" || path === "") {
-      res.writeHead(302, { Location: GET_SANGO_URL, "Cache-Control": "public, max-age=300" }).end();
-      return;
-    }
+    if (path === "/" || path === "") return sendLanding(res, head, url.searchParams.get("variant"));
     if (path === "/embed-logo.png" && embedLogo) {
       const png = logoPicture(url.searchParams);
       if (png == null) return notFound(res, head);

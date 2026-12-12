@@ -355,14 +355,17 @@ function paintOpenButton(button) {
   paintControlPlate(plate, plate.getContext("2d"), bounds, { top, bottom, border: watchPlate.border, edgeWidth: watchPlate.edgeWidth });
 }
 
+// The page's yellow buttons: its Open button, the list's, or (the main
+// page) every .open in <main> with a plate canvas.
+const openScope = openButton ?? matchList ?? document.querySelector("main");
 function paintOpenPlate() {
   if (openButton) paintOpenButton(openButton);
-  else for (const button of matchList.querySelectorAll(".open")) paintOpenButton(button);
+  else for (const button of openScope.querySelectorAll(".open")) if (button.querySelector("canvas")) paintOpenButton(button);
 }
 
-new ResizeObserver(paintOpenPlate).observe(openButton ?? matchList);
+new ResizeObserver(paintOpenPlate).observe(openScope);
 for (const event of ["pointerover", "pointerout", "pointerdown", "keydown", "keyup", "focusout"]) {
-  (openButton ?? matchList).addEventListener(event, (e) => {
+  openScope.addEventListener(event, (e) => {
     const button = e.target.closest(".open");
     if (button) requestAnimationFrame(() => paintOpenButton(button));
   });
