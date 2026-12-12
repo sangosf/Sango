@@ -128,6 +128,9 @@ pub struct Edges {
     freeze: Freeze,
     /// Extend: the chip offered for the next gap, and the one playing.
     offered: Option<Box<dyn tango_match::audio::Sustain>>,
+    /// The next gap is a pause ([`Edges::hold`]): it fades out whatever
+    /// the mode.
+    fade_next: bool,
     chip: Chip,
     /// Frames of the fade-in played since the sound came back (`len`
     /// once it is fully in).
@@ -157,6 +160,7 @@ impl Edges {
             grain_pos: 0,
             freeze: Freeze::new(rate),
             offered: None,
+            fade_next: false,
             chip: Chip::default(),
             // A session's first sound fades in.
             in_done: 0,
@@ -240,6 +244,17 @@ impl Edges {
         }
     }
 
+    /// The source is paused on purpose ([`super::Source::held`]): the
+    /// sound stops with a 4 ms fade, and nothing plays on in its place.
+    pub fn hold(&mut self) {
+        self.offered = None;
+        if self.in_gap {
+            self.stop_fill();
+        } else {
+            self.fade_next = true;
+        }
+    }
+
     /// Whether a chip offered now would play in the next gap.
     pub fn wants_sustain(&self) -> bool {
         !self.in_gap && gap_mode() == GapMode::Extend
@@ -255,7 +270,11 @@ impl Edges {
     /// not where the sound before it ended).
     fn start_gap(&mut self, splice: bool) {
         self.in_gap = true;
-        self.mode = gap_mode();
+        self.mode = if std::mem::take(&mut self.fade_next) {
+            GapMode::Fade
+        } else {
+            gap_mode()
+        };
         self.gap_frames = 0;
         self.from = self.last;
         let offered = self.offered.take();
@@ -842,6 +861,43 @@ mod tests {
         }
         assert!(worst < 150, "off by {worst}");
         assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
+    }
+
+    /// A pause (the source held) fades out in 4 ms and stays silent,
+    /// whatever the mode: no chip plays on, no loop, and the gap after
+    /// it is filled as the mode says again.
+    #[test]
+    fn a_pause_stops_the_sound() {
+        let _g = LOCK.lock().unwrap();
+        for mode in [GapMode::Extend, GapMode::Hold, GapMode::Freeze] {
+            GAP_MODE.store(mode as u8, Ordering::Relaxed);
+            let mut e = Edges::new(RATE);
+            let mut out = Vec::new();
+            let mut at = 0;
+            // 12 heard, 6 paused, 12 heard (the pause's end), 6 short.
+            let fills = [512; 12].into_iter().map(|d| (d, false)).chain([(0, true); 6]).chain([(512, false); 12]).chain([(0, false); 6]);
+            for (d, held) in fills {
+                let mut buf = tone(at, 512);
+                at += d;
+                if held {
+                    e.hold();
+                } else if d < 512 && e.wants_sustain() {
+                    e.offer_sustain(Some(Box::new(ToneChip { t: at as f64 / RATE as f64 })));
+                }
+                let n = e.apply(&mut buf, d);
+                buf[n..].fill([0, 0]);
+                out.extend_from_slice(&buf);
+            }
+            let lead = (RATE as f64 * FADE_SECS) as usize;
+            assert!(out[6144 + lead..6144 + 3072].iter().all(|f| f[0] == 0), "{mode:?} paused");
+            let at_step = out.windows(2).position(|w| (w[1][0] as i32 - w[0][0] as i32).abs() > TONE_STEP + 60);
+            assert!(at_step.is_none(), "{mode:?} step at {at_step:?}");
+            // The gap after the pause is filled again.
+            let gap = &out[6144 + 3072 + 6144 + 2 * lead..6144 + 3072 + 6144 + 1024];
+            let peak = gap.iter().map(|f| (f[0] as i32).abs()).max().unwrap();
+            assert!(peak > 9_000, "{mode:?} peak {peak}");
+        }
+        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
     }
 
     #[test]

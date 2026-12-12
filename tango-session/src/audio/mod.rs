@@ -109,4 +109,11 @@ pub trait Source {
     fn take_sustain(&mut self) -> Option<Box<dyn tango_match::audio::Sustain>> {
         None
     }
+
+    /// Paused on purpose (a replay's pause): nothing comes, and nothing
+    /// may fill in for it either; the sound stops and, unpaused, goes on
+    /// from where it stopped.
+    fn held(&self) -> bool {
+        false
+    }
 }

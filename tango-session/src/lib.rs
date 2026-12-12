@@ -262,6 +262,9 @@ impl InputCell {
 pub struct PauseGate {
     paused: std::sync::Mutex<bool>,
     unpaused: std::sync::Condvar,
+    /// The flag again, read without the lock: the audio thread asks
+    /// every fill ([`crate::audio::Stream::held_by`]).
+    now: std::sync::atomic::AtomicBool,
 }
 
 impl PauseGate {
@@ -274,15 +277,19 @@ impl PauseGate {
         Self {
             paused: std::sync::Mutex::new(paused),
             unpaused: std::sync::Condvar::new(),
+            now: std::sync::atomic::AtomicBool::new(paused),
         }
     }
 
     pub fn paused(&self) -> bool {
-        *self.paused.lock().unwrap()
+        self.now.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn set(&self, paused: bool) {
-        *self.paused.lock().unwrap() = paused;
+        let mut g = self.paused.lock().unwrap();
+        *g = paused;
+        self.now.store(paused, std::sync::atomic::Ordering::Relaxed);
+        drop(g);
         if !paused {
             self.unpaused.notify_all();
         }

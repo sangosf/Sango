@@ -164,6 +164,11 @@ pub struct Stream {
     off_secs: f64,
     /// Follows [`super::LOW_LATENCY_SOLO`] (set by [`Stream::low_latency`]).
     low_latency: bool,
+    /// The gate that pauses the session's sim on purpose
+    /// ([`Stream::held_by`]): while it is shut the queue stays where it
+    /// is, so the sound stops and goes on from there, instead of
+    /// draining into a gap that [`super::Edges`] fills.
+    hold: Option<Arc<crate::PauseGate>>,
     scratch: Vec<i16>,
 }
 
@@ -186,8 +191,16 @@ impl Stream {
             stretching: false,
             off_secs: 0.0,
             low_latency: false,
+            hold: None,
             scratch: Vec::new(),
         }
+    }
+
+    /// Stop with `gate`: a replay's pause (the button, a scrub, a seek's
+    /// chase, the end) pauses the sound with the picture.
+    pub fn held_by(mut self, gate: Arc<crate::PauseGate>) -> Self {
+        self.hold = Some(gate);
+        self
     }
 
     /// Let the host's low-latency sound setting halve this stream's
@@ -207,6 +220,9 @@ impl Stream {
 impl super::Source for Stream {
     fn take_sustain(&mut self) -> Option<Box<dyn tango_match::audio::Sustain>> {
         self.pull.take_sustain()
+    }
+    fn held(&self) -> bool {
+        self.hold.as_ref().is_some_and(|g| g.paused())
     }
     fn fill(&mut self, buf: &mut [[i16; super::NUM_CHANNELS]]) -> usize {
         let frame_count = buf.len();
@@ -318,6 +334,16 @@ impl super::Source for Stream {
             super::glitches::count(&super::glitches::SPLICES, 1);
             queued = target;
             self.stretch.reset();
+        }
+
+        if self.hold.as_ref().is_some_and(|g| g.paused()) {
+            // Paused: keep the queue for the unpause. Whatever the sim
+            // still makes meanwhile (a step, a seek's chase) leaves the
+            // newest of it, what leads into the frame shown.
+            if queued > target {
+                pull.discard_source((queued - target) as usize);
+            }
+            return 0;
         }
 
         // Re-prime across stalls: hold silence until the queue is back

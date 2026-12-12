@@ -304,7 +304,8 @@ impl ReplaySession {
             speed.pacing().audio_stream_at_target(audio_out, sample_rate)
         } else {
             speed.pacing().audio_stream(audio_out, sample_rate)
-        };
+        }
+        .held_by(paused.clone());
 
         // The three loops this session needs run. Which of them get
         // threads is the host's call: a desktop gives each one
