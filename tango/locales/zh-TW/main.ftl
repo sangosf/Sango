@@ -920,22 +920,30 @@ package-note-changes = { $title } { $version } 的新內容
 package-note-dont-show = 不再顯示
 package-note-ok = 確定
 about-sango-credits =
-    { "[Sango](https://github.com/sangosf/sango) 無論是誰的貢獻，都讓這個項目成為可能。" }
+    { "[Sango](https://sango.f-00.xyz/) 無論是誰的貢獻，都讓這個項目成為可能。" }
 
     { "## 開發" }
 
-    { "- 模擬：[Arisotura](https://github.com/Arisotura) (melonDS)" }
-    { "- 逆向工程：[Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- 模擬：[Arisotura](https://github.com/Arisotura) (melonDS), [Claude](https://claude.ai)" }
+    { "- 逆向工程：[Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
     { "- 100% 存檔：[Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
-    { "- 建置預設：TBA" }
+    { "- 建置預設：[F-00](https://f-00.xyz)" }
     { "- 遊戲支援：[F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- 實時觀看：[F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- 細節打磨：[F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
-    { "- [無數開源專案](https://tango.n1gp.net/licenses)（這頁已經過時，不如我們自己製作）" }
+    { "- [其他各種開源專案](https://sango.f-00.xyz/licenses)" }
 
-    { "## 翻譯 (TBD)" }
+    { "## 翻譯" }
 
-    { "- TBD" }
+    { "- 日文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 簡體中文：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 西班牙語（拉丁美洲）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 葡萄牙語（巴西）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 法語（法國）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 德語（德國）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 越南語：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 俄語（俄羅斯）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- 荷蘭語（荷蘭）：[ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
 
     { "## 美術" }
 
@@ -951,7 +959,7 @@ about-sango-credits =
 
     { "感謝大家多年來維持這個系列的活躍，並讓這個專案成為可能。" }
 
-    { "最後但同樣重要的是，所有幫助這個專案基礎得以實現的人，有多個名單適用於 [Sango](https://github.com/sangosf/sango)，程度各有不同：" }
+    { "最後但同樣重要的是，所有幫助這個專案基礎得以實現的人，有多個名單適用於 [Sango](https://sango.f-00.xyz/)，程度各有不同：" }
 about-tango-credits =
     { "[Tango](https://tango.n1gp.net) 無論是誰的貢獻，都讓這個項目成為可能。" }
 

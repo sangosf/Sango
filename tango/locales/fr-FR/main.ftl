@@ -925,22 +925,30 @@ package-note-changes = Nouveautés de { $title } { $version }
 package-note-dont-show = Ne plus afficher
 package-note-ok = OK
 about-sango-credits =
-    { "[Sango](https://github.com/sangosf/sango) ne serait pas une réalité sans le travail de toutes les personnes qui ont (directement ou indirectement) contribué à rendre cela possible." }
+    { "[Sango](https://sango.f-00.xyz/) ne serait pas une réalité sans le travail de toutes les personnes qui ont (directement ou indirectement) contribué à rendre cela possible." }
 
     { "## Développement" }
 
-    { "- Emulation : [Arisotura](https://github.com/Arisotura) (melonDS)" }
-    { "- Reverse engineering : [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)" }
+    { "- Emulation : [Arisotura](https://github.com/Arisotura) (melonDS), [Claude](https://claude.ai)" }
+    { "- Reverse engineering : [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))" }
     { "- Sauvegardes à 100 % : [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
-    { "- Préférences de build : TBA" }
+    { "- Préférences de build : [F-00](https://f-00.xyz)" }
     { "- Support jeu : [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- Observation en direct : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- Polissage : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
-    { "- [Projets open source nombreux](https://tango.n1gp.net/licenses) (il faut changer cela, cette page est obsolète, autant en faire un nouveau)" }
+    { "- [Divers autres projets open source](https://sango.f-00.xyz/licenses)" }
 
-    { "## Traduction (TBD)" }
+    { "## Traduction" }
 
-    { "- TBD" }
+    { "- Japonais: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Mandarin (Chine continentale): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Espagnol (Amérique latine): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Portugais (Brésil): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Français (France): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Allemand (Allemagne): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Vietnamien: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Russe (Russie): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
+    { "- Néerlandais (Pays-Bas): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)" }
 
     { "## Graphismes" }
 
@@ -956,7 +964,7 @@ about-sango-credits =
 
     { "Merci à tous pour avoir maintenu cette série vivante tout au long des années et pour avoir rendu possible ce projet." }
 
-    { "Et enfin, tout le monde qui a contribué à rendre possible ce sur quoi ce projet s'appuie, plusieurs entrées ici s'appliquent à [Sango](https://github.com/sangosf/sango) dans une certaine mesure :" }
+    { "Et enfin, tout le monde qui a contribué à rendre possible ce sur quoi ce projet s'appuie, plusieurs entrées ici s'appliquent à [Sango](https://sango.f-00.xyz/) dans une certaine mesure :" }
 about-tango-credits =
     { "[Tango](https://tango.n1gp.net) ne serait pas une réalité sans le travail de toutes les personnes qui ont contribué à rendre cela possible." }
 

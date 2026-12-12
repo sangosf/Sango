@@ -1,4 +1,4 @@
-[Sango](https://github.com/sangosf/sango) would not be a reality without the work of the many people who have (directly or indirectly) helped make this possible.
+[Sango](https://sango.f-00.xyz/) would not be a reality without the work of the many people who have (directly or indirectly) helped make this possible.
 
 ## Development
 
@@ -9,7 +9,7 @@
 - Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Live spectating: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
-- [Countless open source projects](https://tango.n1gp.net/licenses) (need to change this, this page is outdated, might as well make our own)
+- [Various other open source projects](https://sango.f-00.xyz/licenses)
 
 ## Translation
 
@@ -38,4 +38,4 @@
 
 Thank you all for keeping this series alive throughout the years and for making this project possible.
 
-And last but not least, everyone that helped make what this project is based on possible, multiple entries here are applicable for [Sango](https://github.com/sangosf/sango) to varying extents:
+And last but not least, everyone that helped make what this project is based on possible, multiple entries here are applicable for [Sango](https://sango.f-00.xyz/) to varying extents:
