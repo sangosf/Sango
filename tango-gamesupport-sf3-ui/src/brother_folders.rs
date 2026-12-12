@@ -171,28 +171,59 @@ fn has_extra_copies(loaded: &OpenSave, save: &Save, brother: usize) -> bool {
         })
 }
 
-/// What keeps the save from being saved on this tab: a Brother's folder
-/// with more copies of a Mega or Giga than allowed, "Brother N: ...".
+/// Whether the Brother's folder holds more cards of `class` than the
+/// folder rules allow (the legit limits, 10 Megas and 5 Gigas traded off,
+/// unless a package says otherwise): only an outside save can, and it
+/// keeps the save from being saved.
+fn over_class_limit(loaded: &OpenSave, save: &Save, brother: usize, class: ChipClass) -> bool {
+    brother_class_cards(save, loaded.assets.as_ref(), brother, class).into_iter().any(|card| {
+        card_issues(loaded, brother, card).iter().any(|issue| match class {
+            ChipClass::Mega => matches!(issue, BuildViolationKind::TooManyMegaChips { .. }),
+            _ => matches!(issue, BuildViolationKind::TooManyGigaChips { .. }),
+        })
+    })
+}
+
+/// What in the Brother's folder keeps the save from being saved: more
+/// copies of a Mega or Giga than allowed, more Megas or Gigas than allowed.
+fn save_problems(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Vec<String> {
+    let mut problems = vec![];
+    if has_extra_copies(loaded, save, brother) {
+        problems.push(t!(lang, "sf3-brother-folders-extra-copies"));
+    }
+    if over_class_limit(loaded, save, brother, ChipClass::Mega) {
+        problems.push(t!(lang, "sf3-brother-folders-too-many-megas"));
+    }
+    if over_class_limit(loaded, save, brother, ChipClass::Giga) {
+        problems.push(t!(lang, "sf3-brother-folders-too-many-gigas"));
+    }
+    problems
+}
+
+/// What keeps the save from being saved on this tab ([`save_problems`]),
+/// "Brother N: ...", one line per problem.
 pub(crate) fn errors(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<String> {
     let Some(save) = save_of(loaded) else {
         return vec![];
     };
     (0..NUM_BROTHER_FOLDERS)
-        .filter(|&b| has_extra_copies(loaded, save, b))
-        .map(|b| format!("{}: {}", owner_label(lang, b + 1), t!(lang, "sf3-brother-folders-extra-copies")))
+        .flat_map(|b| {
+            save_problems(lang, loaded, save, b)
+                .into_iter()
+                .map(move |problem| (b, problem))
+        })
+        .map(|(b, problem)| format!("{}: {}", owner_label(lang, b + 1), problem))
         .collect()
 }
 
 /// The warning about the Brother's folder, if it needs one: a Giga of the
-/// version they don't play, more than one copy of a Mega or Giga.
+/// version they don't play, and what keeps the save from being saved.
 fn folder_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
     let mut parts = vec![];
     if brother_opposing_gigas(save, loaded.assets.as_ref(), brother) > 0 {
         parts.push(t!(lang, "sf3-brother-folders-opposing-giga"));
     }
-    if has_extra_copies(loaded, save, brother) {
-        parts.push(t!(lang, "sf3-brother-folders-extra-copies"));
-    }
+    parts.extend(save_problems(lang, loaded, save, brother));
     let sentence = parts.join(", ");
     let mut letters = sentence.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect())
