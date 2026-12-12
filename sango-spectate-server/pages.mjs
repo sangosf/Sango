@@ -391,7 +391,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     } else if (v.kind === "spectate") {
       lines.push(`<b>${esc(UNAVAILABLE_LABEL)}</b>`, esc(v.embedLine ?? ""));
     } else if (v.kind === "play") {
-      lines.push(`<b>${esc(v.code)}</b>`, esc(PLAY_LINE));
+      lines.push(`<b>Link code:</b> <code>${esc(v.code)}</code>`, esc(PLAY_LINE));
     }
     const created = "2026-11-30T00:00:00.000Z";
     return JSON.stringify({
@@ -477,9 +477,8 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       // (2026-12-11); the banner shows the result.
       parts.push(header(`# 🌠 Match ended!\n${vs()}\nThis match on Sango has concluded!`));
     } else if (v.kind === "play") {
-      // The owner's layout (2026-12-12): the code on its own line, in
-      // bold like the players' names.
-      parts.push(header(`# 🔍 Match search!\n**${v.code}**\n${PLAY_LINE}`));
+      // The owner's layout (2026-12-12): the code on its own line.
+      parts.push(header(`# 🔍 Match search!\n**Link code:** \`${v.code}\`\n${PLAY_LINE}`));
     } else {
       // Nothing known about it: the play link's look, its own words.
       // The owner's layout (2026-12-12).
