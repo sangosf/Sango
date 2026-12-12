@@ -33,7 +33,7 @@ impl App {
         }
         // Building the window's widgets; a slow build freezes it too.
         let watch = super::dispatch::SlowWatch::named("the window");
-        let element = self.view_inner();
+        let element = crate::ui::widgets::frame_meter(self.view_inner());
         watch.check("laying out");
         element
     }
@@ -612,6 +612,31 @@ fn netgraph_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message>
     .into()
 }
 
+/// The Debug tab's menu redraw test: log the window's redraws, and cap
+/// the redraws of animations and dragged lists. Off at every launch.
+fn frame_test_ticks<'a>(lang: &'a LanguageIdentifier) -> Element<'a, Message> {
+    use iced::widget::{checkbox, text};
+    let cap = FRAME_CAP.load(std::sync::atomic::Ordering::Relaxed);
+    let tick = |hz: u32, label: String| {
+        checkbox(cap == hz)
+            .label(label)
+            .on_toggle(move |on| Message::DebugFrameCap(if on { hz } else { 0 }))
+    };
+    column![
+        checkbox(crate::ui::widgets::FRAME_METER.load(std::sync::atomic::Ordering::Relaxed))
+            .label(t!(lang, "debug-frame-meter"))
+            .on_toggle(Message::DebugFrameMeter),
+        tick(144, t!(lang, "debug-frame-cap-144")),
+        tick(60, t!(lang, "debug-frame-cap-60")),
+        text(t!(lang, "debug-frame-test-tip")).size(13),
+    ]
+    .spacing(8)
+    .into()
+}
+
+/// The Debug tab's redraw cap (0: none), see [`frame_test_ticks`].
+pub(super) static FRAME_CAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn debug_view<'a>(
     lang: &'a LanguageIdentifier,
     gallery: bool,
@@ -700,6 +725,7 @@ fn debug_view<'a>(
                 .on_toggle(Message::DebugRecordSound),
             text(t!(lang, "debug-record-sound-tip")).size(13),
             netgraph_test_ticks(lang),
+            frame_test_ticks(lang),
             checkbox(tango_session::pvp::SNAPSHOT_TEST.load(std::sync::atomic::Ordering::Relaxed))
                 .label(t!(lang, "debug-snapshot-test"))
                 .on_toggle(Message::DebugSnapshotTest),

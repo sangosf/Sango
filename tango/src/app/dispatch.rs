@@ -181,6 +181,15 @@ impl App {
                 tango_session::pvp::SNAPSHOT_TEST.store(on, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()
             }
+            Message::DebugFrameMeter(on) => {
+                crate::ui::widgets::FRAME_METER.store(on, std::sync::atomic::Ordering::Relaxed);
+                iced::Task::none()
+            }
+            Message::DebugFrameCap(hz) => {
+                super::view::FRAME_CAP.store(hz, std::sync::atomic::Ordering::Relaxed);
+                crate::ui::anim::cap_frame_rate((hz != 0).then_some(hz));
+                iced::Task::none()
+            }
             Message::DebugNetgraphTest(test) => {
                 crate::session::view::NETGRAPH_TEST.store(test, std::sync::atomic::Ordering::Relaxed);
                 iced::Task::none()

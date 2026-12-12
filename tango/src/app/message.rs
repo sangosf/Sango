@@ -69,6 +69,10 @@ pub enum Message {
     DebugHoldGuessed(bool),
     /// Debug tab: the netgraph test (`telemetry::NETGRAPH_TEST`).
     DebugNetgraphTest(u8),
+    /// Debug tab: log the window's redraws each second.
+    DebugFrameMeter(bool),
+    /// Debug tab: cap animation and drag redraws a second (0: none).
+    DebugFrameCap(u32),
     /// Debug tab: a spectator snapshot every 10 s (`pvp::SNAPSHOT_TEST`).
     DebugSnapshotTest(bool),
     /// Debug tab: forget every package's README / changes popup state

@@ -53,9 +53,29 @@ static FRAME_PACE_US: AtomicU64 = AtomicU64::new(0);
 /// thousands of times a second for nothing (the GPU at full load, and
 /// the coil whine that comes with it). `None`: the window's frames.
 pub fn set_frame_pace(pace: Option<std::time::Duration>) {
-    FRAME_PACE_US.store(pace.map_or(0, |d| d.as_micros().max(1) as u64), Ordering::Relaxed);
+    let us = pace.map_or(0, |d| d.as_micros().max(1) as u64);
+    DISPLAY_PACE_US.store(us, Ordering::Relaxed);
+    apply_pace(us);
+}
+
+/// The pace [`set_frame_pace`] set, which [`cap_frame_rate`] goes back to.
+static DISPLAY_PACE_US: AtomicU64 = AtomicU64::new(0);
+
+/// Debug tab test: animations and dragged lists redraw at most `cap`
+/// times a second (never faster than [`set_frame_pace`]'s pace); `None`
+/// goes back to that pace.
+pub fn cap_frame_rate(cap: Option<u32>) {
+    let display = DISPLAY_PACE_US.load(Ordering::Relaxed);
+    apply_pace(match cap {
+        Some(hz) => display.max(1_000_000 / hz.max(1) as u64),
+        None => display,
+    });
+}
+
+fn apply_pace(us: u64) {
+    FRAME_PACE_US.store(us, Ordering::Relaxed);
     // The drag-and-drop lists redraw at the same pace while dragged.
-    sweeten::set_frame_pace(pace);
+    sweeten::set_frame_pace((us != 0).then(|| std::time::Duration::from_micros(us)));
 }
 
 /// See [`set_frame_pace`].

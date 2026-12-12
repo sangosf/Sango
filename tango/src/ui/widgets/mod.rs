@@ -30,6 +30,9 @@ pub use icon_pick_list::{icon_pick_list, Line as IconLine};
 mod menu_button;
 pub use menu_button::{MenuButton, MenuItem};
 
+mod frame_meter;
+pub use frame_meter::{frame_meter, FRAME_METER};
+
 /// A ⋮ "more actions" button: [`icon_button`] chrome on the trigger,
 /// the standard dropdown overlay for the actions. `label` is the
 /// hover tooltip; each item's message fires on selection (the
