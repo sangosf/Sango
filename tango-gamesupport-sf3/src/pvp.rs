@@ -70,18 +70,18 @@ pub fn direct_input() -> bool {
     DIRECT_INPUT.load(Ordering::Relaxed)
 }
 
-/// Sim 13's longer CPU slices for matches started from here on (a
+/// Sim 15's longer CPU slices for matches started from here on (a
 /// Debug toggle). Like the feed, both peers must agree, so it is part of
 /// the sim version and the lobby turns away a peer on the other one. Off
-/// by default: sim 12.
+/// by default: sim 14.
 static LONG_SLICES: AtomicBool = AtomicBool::new(false);
 
-/// Flip sim 13 for every match started from here on.
+/// Flip sim 15 for every match started from here on.
 pub fn set_long_slices(on: bool) {
     LONG_SLICES.store(on, Ordering::Relaxed);
 }
 
-/// Whether matches started now run sim 11.
+/// Whether matches started now run sim 15.
 pub fn long_slices() -> bool {
     LONG_SLICES.load(Ordering::Relaxed)
 }
@@ -186,21 +186,35 @@ struct Rules {
     /// frame apart on the two consoles; fed, both see them on the same
     /// frame and start the round together.
     opening_whole: bool,
+    /// While fighting, a frame runs only once its DataSharing set is in,
+    /// as in the game, instead of on every due vblank whatever came. The
+    /// game pairs each frame with one set: a frame that runs without
+    /// one leaves that console a set behind its frames for good, so
+    /// once the frames wait on sets again (the Custom Screen, a round's
+    /// end) everything DataSharing brings, the Custom Screen's OK
+    /// included, reaches it a frame earlier or later than the other
+    /// console (RE notes `docs/wireless_netcode.md`, "A frame without
+    /// its set"). With the feed and the alignment a set is nearly always
+    /// in by then; when one console's frame runs long, the other now
+    /// waits for it as a real pair would.
+    set_lockstep: bool,
 }
 
 impl Rules {
     /// The versions this build still runs; `None` for the rest.
     fn of(sim: u16) -> Option<Rules> {
         match sim {
-            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
-            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
-            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
-            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
-            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
-            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: false, opening_whole: false }),
-            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: false, opening_whole: false }),
-            12 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true, opening_whole: true }),
-            13 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: true, opening_whole: true }),
+            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: false, opening_whole: false, set_lockstep: false }),
+            12 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true, opening_whole: true, set_lockstep: false }),
+            13 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: true, opening_whole: true, set_lockstep: false }),
+            14 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true, opening_whole: true, set_lockstep: true }),
+            15 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: true, opening_whole: true, set_lockstep: true }),
             _ => None,
         }
     }
@@ -247,18 +261,24 @@ impl tango_backend_melonds::GameSupport for Pvp {
     ///    counts every battle frame, then ran a frame apart for the
     ///    whole next round. Both pad objects are also cleared at each
     ///    round's start, so nothing from before it can carry over.
-    /// 13: 12 with 11's CPU slices (a Debug toggle; it replaces 11's).
+    /// 13: 12 with 11's CPU slices (a Debug toggle until 15 replaced it).
+    /// 14: 12 with fighting frames waiting for their DataSharing set: a
+    ///    console that ran one without it (its partner's frame had run
+    ///    long) was a set behind for the rest of the match, so the next
+    ///    round's Custom Screen took its OK a frame apart on the two
+    ///    consoles and the round went on from there apart.
+    /// 15: 14 with 11's CPU slices (the Debug toggle).
     ///
-    /// The next simulation revision is 14.
+    /// The next simulation revision is 16.
     ///
-    /// Recordings at 1, 6, 7, 8, 9, 10, 11 and 12 still replay as they were made
+    /// Recordings at 1, 6, 7, 8, 9, 10, 11, 12 and 13 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
             if long_slices() {
-                13
+                15
             } else {
-                12
+                14
             }
         } else {
             8
@@ -283,13 +303,13 @@ impl tango_backend_melonds::GameSupport for Pvp {
     /// step and both's traps.
     fn arm(&self, link: &mut Link, sim: u16) {
         let rules = Rules::of(sim).unwrap_or_default();
-        // Sim 11's and 13's slices, and 256 for the others: a pair
+        // Sim 11's, 13's and 15's slices, and 256 for the others: a pair
         // is reused only within one sim, but set it either way.
         for seat in 0..2 {
             link.console(seat).set_max_slice_cycles(rules.slice.max(256));
         }
         if rules.direct {
-            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset, rules.opening_whole);
+            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset, rules.opening_whole, rules.set_lockstep);
         } else if rules.wifi_timer {
             for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
                 link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
@@ -324,6 +344,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
             rules.aligned,
             rules.pad_reset,
             rules.opening_whole,
+            rules.set_lockstep,
         )
     }
 
@@ -1468,6 +1489,7 @@ pub mod priming {
             aligned: bool,
             pad_reset: bool,
             opening_whole: bool,
+            set_lockstep: bool,
         ) -> Result<(), tango_match::Error> {
             // Each console walks its own cart's addresses: the pair may
             // be Red Joker and Black Ace.
@@ -1479,7 +1501,7 @@ pub mod priming {
                 let mut traps = traps;
                 if direct_input {
                     let whole = Layout::whole_pair(lays, whole_all);
-                    traps.extend(lays[seat].feed_traps(whole, pad_reset, opening_whole));
+                    traps.extend(lays[seat].feed_traps(whole, pad_reset, opening_whole, set_lockstep));
                     // The consoles' views of the fight, for checking the
                     // pair's two consoles against each other: on the
                     // whole pair's slot fill, a site already trapped, so
@@ -1725,7 +1747,7 @@ pub mod priming {
         /// opens a new epoch; with `whole` (both builds of the pair ported,
         /// [`Layout::whole_pair`]) also the whole-record fill and the open
         /// frame gate. Not merged; callers merge.
-        fn feed_traps(&'static self, whole: bool, pad_reset: bool, opening_whole: bool) -> Vec<Trap> {
+        fn feed_traps(&'static self, whole: bool, pad_reset: bool, opening_whole: bool, set_lockstep: bool) -> Vec<Trap> {
             let ram = &self.ram;
             let scene_battle = self.scenes.battle;
             let stage = ram.feed_stage;
@@ -1782,13 +1804,22 @@ pub mod priming {
                         // The alignment asked this console for its next
                         // frame a vblank early: make it due now. Or some
                         // vblanks late: each time it is due, make it due
-                        // on the next vblank instead.
+                        // on the next vblank instead. From sim 14 a frame
+                        // held back is held here too, by a whole interval
+                        // as the frame gate used to: there, once the
+                        // receive step had run, it handed the same set to
+                        // the game twice.
                         let hold = nds.read32(stage + feed::HOLD);
                         if nds.reg(0) != scene {
                             return;
                         }
                         let interval = nds.read8(scene + FRAME_INTERVAL);
-                        if hold & feed::ADVANCE != 0 {
+                        if set_lockstep && hold & feed::HOLD_FRAMES > 0 {
+                            if interval > 0 && nds.read8(scene + FRAME_VBLANKS) >= interval && self.fighting(nds) {
+                                nds.write32(stage + feed::HOLD, hold - 1);
+                                nds.write8(scene + FRAME_VBLANKS, 0);
+                            }
+                        } else if hold & feed::ADVANCE != 0 {
                             nds.write32(stage + feed::HOLD, hold & !feed::ADVANCE);
                             nds.write8(scene + FRAME_VBLANKS, interval);
                         } else if hold & feed::DELAYS != 0 && interval > 0 && nds.read8(scene + FRAME_VBLANKS) >= interval {
@@ -1837,9 +1868,10 @@ pub mod priming {
                     traps.push((
                         check.site,
                         Box::new(move |nds: &mut Nds| {
-                            // While fighting the frame gate is open, so a
-                            // DataSharing set can come without one console
-                            // and the check would end the battle (state 5).
+                            // While fighting a DataSharing set can come
+                            // without one console (before sim 14 the frame
+                            // gate was open then, too) and the check would
+                            // end the battle (state 5).
                             // Both consoles run on the feed's records then,
                             // so pass it; anywhere else the game's own check
                             // stands.
@@ -1862,9 +1894,23 @@ pub mod priming {
                         if !self.fighting(nds) {
                             return;
                         }
-                        // Due a frame now: run it, unless the pair's
-                        // alignment holds this console back one (the
-                        // frame pacing then waits a whole interval).
+                        // From sim 14: run the frame only once its
+                        // DataSharing set is in (the game's own answer
+                        // here), so every frame still takes exactly one
+                        // set. The game would try again a whole interval
+                        // later (the pacing has already counted from 0);
+                        // try on the next vblank instead, so a late set
+                        // costs one vblank, not a battle frame.
+                        if set_lockstep {
+                            if nds.reg(0) == 0 {
+                                let interval = nds.read8(scene + FRAME_INTERVAL);
+                                nds.write8(scene + FRAME_VBLANKS, interval.saturating_sub(1));
+                            }
+                            return;
+                        }
+                        // Before: due a frame now, run it, unless the
+                        // pair's alignment holds this console back one
+                        // (the frame pacing then waits a whole interval).
                         let hold = nds.read32(stage + feed::HOLD);
                         if hold & feed::HOLD_FRAMES > 0 {
                             nds.write32(stage + feed::HOLD, hold - 1);
@@ -1881,8 +1927,9 @@ pub mod priming {
         /// Whether this console is in a round's fighting part with the
         /// direct feed established: the battle scene, a round running, its
         /// Custom Screen closed, and some frames into the round. Then its
-        /// frames need nothing from DataSharing, and the outer loop runs a
-        /// game frame on every vblank instead of waiting for a data set.
+        /// frames take their records from the feed; before sim 14 the
+        /// outer loop also ran a game frame on every due vblank instead of
+        /// waiting for a data set.
         fn fighting(&self, nds: &mut Nds) -> bool {
             nds.read32(self.ram.scene) == self.scenes.battle
                 && nds.read8(self.ram.battle) == super::BATTLE_ROUND
@@ -2460,6 +2507,7 @@ pub mod priming {
             aligned: bool,
             pad_reset: bool,
             opening_whole: bool,
+            set_lockstep: bool,
         ) {
             let lays = self.pair(link);
             let whole = Self::whole_pair(lays, whole_all);
@@ -2470,7 +2518,7 @@ pub mod priming {
                 Self::stage_live(lays, whole, link, inputs)
             })));
             for seat in 0..2 {
-                let mut traps = lays[seat].feed_traps(whole, pad_reset, opening_whole);
+                let mut traps = lays[seat].feed_traps(whole, pad_reset, opening_whole, set_lockstep);
                 if wifi_timer {
                     traps.extend(lays[seat].wifi_timer_traps());
                 }
@@ -2528,14 +2576,14 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 8);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 12);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 12);
+        assert_eq!(super::US_RJ.sim_version(), 14);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 14);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
-        // The Debug tab's longer slices: sim 13, never 11 any more.
+        // The Debug tab's longer slices: sim 15, never 11 or 13 any more.
         super::set_long_slices(true);
-        assert_eq!(super::US_RJ.sim_version(), 13);
+        assert_eq!(super::US_RJ.sim_version(), 15);
         super::set_long_slices(false);
-        assert_eq!(super::US_RJ.sim_version(), 12);
+        assert_eq!(super::US_RJ.sim_version(), 14);
     }
 
     /// Recordings from before the Custom Screen timer still replay, each
@@ -2558,7 +2606,12 @@ mod tests {
             assert!(!r.pad_reset && !r.opening_whole);
         }
         assert_eq!(super::Rules::of(13).map(|r| (r.slice, r.pad_reset, r.opening_whole)), Some((1024, true, true)));
-        for gone in [0, 2, 3, 4, 5, 14] {
+        for old in [1, 6, 7, 8, 9, 10, 11, 12, 13] {
+            assert!(!super::Rules::of(old).unwrap().set_lockstep);
+        }
+        assert_eq!(super::Rules::of(14).map(|r| (r.slice, r.pad_reset, r.opening_whole, r.set_lockstep)), Some((256, true, true, true)));
+        assert_eq!(super::Rules::of(15).map(|r| (r.slice, r.pad_reset, r.opening_whole, r.set_lockstep)), Some((1024, true, true, true)));
+        for gone in [0, 2, 3, 4, 5, 16] {
             assert_eq!(rules(gone), None);
         }
         assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));

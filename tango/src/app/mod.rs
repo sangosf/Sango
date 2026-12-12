@@ -232,7 +232,7 @@ impl App {
         tango_ui::widgets::set_ui_scale(config.ui_scale);
         tango_ui::widgets::set_debug_mode(config.show_debug_tab);
         tango_library::game::set_sf3_direct_input(config.sf3_direct_input);
-        tango_library::game::set_sf3_sim13(config.sf3_sim13);
+        tango_library::game::set_sf3_sim15(config.sf3_sim15);
         tango_session::pvp::HOLD_GUESSED.store(config.hold_guessed_frames, std::sync::atomic::Ordering::Relaxed);
         tango_library::game::set_sf3_no_battle_music(config.sf3_no_battle_music);
 

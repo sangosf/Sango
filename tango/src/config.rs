@@ -651,10 +651,10 @@ pub struct Config {
     /// bad connections on purpose.
     #[serde(default)]
     pub net_sim_tester: bool,
-    /// Debug tab: Star Force 3 matches on sim 13 (longer CPU slices)
-    /// instead of sim 12. Both players must agree.
+    /// Debug tab: Star Force 3 matches on sim 15 (longer CPU slices)
+    /// instead of sim 14. Both players must agree.
     #[serde(default)]
-    pub sf3_sim13: bool,
+    pub sf3_sim15: bool,
     /// Debug tab: in a match, show the frame before instead of one that
     /// may show a guessed opponent input (late input only).
     #[serde(default)]
@@ -898,7 +898,7 @@ impl Default for Config {
             hide_netgraph: false,
             show_debug_tab: false,
             net_sim_tester: false,
-            sf3_sim13: false,
+            sf3_sim15: false,
             hold_guessed_frames: false,
             show_fps: false,
             game_window: GameWindow::Main,
@@ -1228,7 +1228,7 @@ mod tests {
             "game_window": "TwoWindows",
             "game_window_places": [{ "position": [-1900.0, 40.0], "size": [800.0, 600.0], "fullscreen": true }, { "position": null, "size": null, "fullscreen": false }],
             "net_sim_tester": true,
-            "sf3_sim13": true,
+            "sf3_sim15": true,
             "hold_guessed_frames": true,
             "fast_vsync": true,
             "show_replay_inputs": true,
