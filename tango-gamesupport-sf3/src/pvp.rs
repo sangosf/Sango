@@ -180,20 +180,26 @@ struct Rules {
     /// opening's who-goes-first handshake rides the wireless link), and
     /// the pad objects' key-repeat phase counts every one of them.
     pad_reset: bool,
+    /// Whole records fed in each round's opening (battle state 0) too,
+    /// not only while fighting: its who-goes-first handshake waits on
+    /// the slots' flags and RNG words, which DataSharing can bring a
+    /// frame apart on the two consoles; fed, both see them on the same
+    /// frame and start the round together.
+    opening_whole: bool,
 }
 
 impl Rules {
     /// The versions this build still runs; `None` for the rest.
     fn of(sim: u16) -> Option<Rules> {
         match sim {
-            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
-            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
-            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
-            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
-            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256, pad_reset: false }),
-            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: false }),
-            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: false }),
-            12 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true }),
+            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
+            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
+            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
+            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
+            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256, pad_reset: false, opening_whole: false }),
+            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: false, opening_whole: false }),
+            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: false, opening_whole: false }),
+            12 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true, opening_whole: true }),
             _ => None,
         }
     }
@@ -233,12 +239,13 @@ impl tango_backend_melonds::GameSupport for Pvp {
     ///
     ///    (That split was the round-opening gap 12 fixes, not the slices:
     ///    it shows on 10 the same way.)
-    /// 12: 10 with both consoles' pad objects cleared at each round's
-    ///    start. Between rounds the consoles can run a different number
-    ///    of battle frames (the who-goes-first handshake rides the
-    ///    wireless link); the pad objects' key-repeat phase counted
-    ///    every one, so a held direction could repeat a frame apart on
-    ///    the two consoles for the whole next round.
+    /// 12: 10 with each round's opening (battle state 0, who goes first)
+    ///    fed whole records, as fighting is, so both consoles finish it
+    ///    on the same frame: through DataSharing one could finish a
+    ///    frame sooner, and the pad objects' key-repeat phase, which
+    ///    counts every battle frame, then ran a frame apart for the
+    ///    whole next round. Both pad objects are also cleared at each
+    ///    round's start, so nothing from before it can carry over.
     ///
     /// The next simulation revision is 13.
     ///
@@ -280,7 +287,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
             link.console(seat).set_max_slice_cycles(rules.slice.max(256));
         }
         if rules.direct {
-            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset);
+            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset, rules.opening_whole);
         } else if rules.wifi_timer {
             for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
                 link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
@@ -314,6 +321,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
             rules.whole_all,
             rules.aligned,
             rules.pad_reset,
+            rules.opening_whole,
         )
     }
 
@@ -990,6 +998,9 @@ pub mod priming {
     const GAME_PAD_MASK: u32 = 0x0fff;
     /// `battle::CUSTOM` while fighting (the Custom Screen closed).
     const FIGHTING: u8 = 1;
+    /// The battle state of a round's opening (ov8 `0x0212cdb0`): who
+    /// goes first, decided over the slots (RE notes docs/battle_input.md).
+    const BATTLE_OPENING: u8 = 0;
     /// Frames into a round before the feed runs it free of DataSharing,
     /// so both consoles' records are staged before the first one.
     const FIGHTING_AFTER: u32 = 8;
@@ -1454,6 +1465,7 @@ pub mod priming {
             whole_all: bool,
             aligned: bool,
             pad_reset: bool,
+            opening_whole: bool,
         ) -> Result<(), tango_match::Error> {
             // Each console walks its own cart's addresses: the pair may
             // be Red Joker and Black Ace.
@@ -1465,7 +1477,7 @@ pub mod priming {
                 let mut traps = traps;
                 if direct_input {
                     let whole = Layout::whole_pair(lays, whole_all);
-                    traps.extend(lays[seat].feed_traps(whole, pad_reset));
+                    traps.extend(lays[seat].feed_traps(whole, pad_reset, opening_whole));
                     // The consoles' views of the fight, for checking the
                     // pair's two consoles against each other: on the
                     // whole pair's slot fill, a site already trapped, so
@@ -1711,7 +1723,7 @@ pub mod priming {
         /// opens a new epoch; with `whole` (both builds of the pair ported,
         /// [`Layout::whole_pair`]) also the whole-record fill and the open
         /// frame gate. Not merged; callers merge.
-        fn feed_traps(&'static self, whole: bool, pad_reset: bool) -> Vec<Trap> {
+        fn feed_traps(&'static self, whole: bool, pad_reset: bool, opening_whole: bool) -> Vec<Trap> {
             let ram = &self.ram;
             let scene_battle = self.scenes.battle;
             let stage = ram.feed_stage;
@@ -1790,13 +1802,14 @@ pub mod priming {
                         if !fill.resident(nds) || nds.reg(4) != ram.battle || nds.read32(ram.scene) != scene_battle {
                             return;
                         }
-                        // Whole records only while fighting: on the Custom
-                        // Screen the flags DataSharing brings are the
-                        // screen's own (the confirm), newer than any record
-                        // staged, so only the pads are fed then.
+                        // Whole records only while fighting (and, from sim
+                        // 12, in a round's opening): on the Custom Screen
+                        // the flags DataSharing brings are the screen's own
+                        // (the confirm), newer than any record staged, so
+                        // only the pads are fed then.
                         let own = nds.read32(stage + feed::OWN);
                         if own & 0xffff != 0 {
-                            let whole = self.fighting(nds);
+                            let whole = self.fighting(nds) || (opening_whole && nds.read8(ram.battle) == BATTLE_OPENING);
                             self.apply_frame(nds, own, whole, true);
                         }
                     }),
@@ -2437,7 +2450,15 @@ pub mod priming {
         /// Install the feed on a fresh pair: the between-ticks step and
         /// the traps (which the walk re-installs with its own sets), with
         /// the timer's when `wifi_timer`.
-        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool, whole_all: bool, aligned: bool, pad_reset: bool) {
+        pub(super) fn arm_feed(
+            &'static self,
+            link: &mut Link,
+            wifi_timer: bool,
+            whole_all: bool,
+            aligned: bool,
+            pad_reset: bool,
+            opening_whole: bool,
+        ) {
             let lays = self.pair(link);
             let whole = Self::whole_pair(lays, whole_all);
             link.set_post_tick(Some(Box::new(move |link: &mut Link| {
@@ -2447,7 +2468,7 @@ pub mod priming {
                 Self::stage_live(lays, whole, link, inputs)
             })));
             for seat in 0..2 {
-                let mut traps = lays[seat].feed_traps(whole, pad_reset);
+                let mut traps = lays[seat].feed_traps(whole, pad_reset, opening_whole);
                 if wifi_timer {
                     traps.extend(lays[seat].wifi_timer_traps());
                 }
@@ -2524,9 +2545,10 @@ mod tests {
         assert_eq!(rules(11), Some((true, true, true, true)));
         assert_eq!(super::Rules::of(11).map(|r| r.slice), Some(1024));
         assert_eq!(rules(12), Some((true, true, true, true)));
-        assert_eq!(super::Rules::of(12).map(|r| (r.slice, r.pad_reset)), Some((256, true)));
+        assert_eq!(super::Rules::of(12).map(|r| (r.slice, r.pad_reset, r.opening_whole)), Some((256, true, true)));
         for old in [1, 6, 7, 8, 9, 10, 11] {
-            assert!(!super::Rules::of(old).unwrap().pad_reset);
+            let r = super::Rules::of(old).unwrap();
+            assert!(!r.pad_reset && !r.opening_whole);
         }
         for gone in [0, 2, 3, 4, 5, 13] {
             assert_eq!(rules(gone), None);
