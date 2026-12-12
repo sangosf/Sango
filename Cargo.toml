@@ -147,4 +147,6 @@ iced_wgpu = { path = "vendor/iced_wgpu" }
 wgpu-hal = { path = "vendor/wgpu-hal" }
 # sweeten 0.14.0 whose pick_list steps through its entries with the
 # mouse wheel and the Up/Down keys (no Ctrl needed).
+# Its reorder lists also stop their row moves on a drop, as the app
+# reorders right away.
 sweeten = { path = "vendor/sweeten" }

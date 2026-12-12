@@ -875,6 +875,12 @@ where
                                     target_index,
                                 }));
                                 shell.capture_event();
+                                // Sango: the app reorders its children in
+                                // the same update, so the moves still
+                                // running (offsets from the old order)
+                                // would push the reordered rows about for
+                                // a moment, showing the old order.
+                                animations.zero();
                             }
                         } else if let Some(on_drag) = &self.on_drag {
                             shell.publish(on_drag(DragEvent::Canceled {
