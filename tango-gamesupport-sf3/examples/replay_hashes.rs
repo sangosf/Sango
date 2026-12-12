@@ -52,6 +52,11 @@
 //! player 1's console with player 2's frame by frame: it prints the first
 //! frame they saw differently, if any, and how many frames it compared.
 //!
+//! Desync hunting, with `REPLAY_HP=1` (the per-step probe): `REPLAY_STEPS`
+//! writes each step's feed counters, `REPLAY_OBJ` both consoles' pad
+//! objects (and player objects with `REPLAY_OBJ_PLAYERS`) per step,
+//! `REPLAY_PADMAIN` each console's battle frames and round starts.
+//!
 //! `diff` prints the first tick where two files disagree and which
 //! columns / sections differ there, and how many ticks differ.
 //! A second file missing ticks the first has fails unless `--partial`.
@@ -167,6 +172,37 @@ fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> 
     }
     // `--hp`: each battle step, both battle sides' (lane, HP), recorded
     // when it changes, so the two consoles' views of the fight compare.
+    // REPLAY_PADMAIN=<path>: at every battle frame's end (the pad feed)
+    // and every round start, on each console: tick, aid, feed stamp,
+    // scene, both pad objects' key-repeat phase bytes (+0x29, +0x38,
+    // +0x47) and the battle state word. Shows a console running more
+    // frames than the other between rounds.
+    if let Ok(path) = std::env::var("REPLAY_PADMAIN") {
+        static PM_OUT: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<std::fs::File>>> = std::sync::OnceLock::new();
+        let out = PM_OUT.get_or_init(|| std::sync::Arc::new(std::sync::Mutex::new(std::fs::File::create(path).unwrap()))).clone();
+        for (name, site, what) in [
+            ("rj us", 0x0212_ca4cu32, "feed"), ("ba us", 0x0212_ca2c, "feed"), ("rj jp", 0x0212_694c, "feed"), ("ba jp", 0x0212_692c, "feed"),
+            ("rj us", 0x0212_d27a, "start"), ("ba us", 0x0212_d25a, "start"), ("rj jp", 0x0212_717a, "start"), ("ba jp", 0x0212_715a, "start"),
+        ] {
+            let out = out.clone();
+            t.push((
+                site,
+                Box::new(move |n: &mut tango_backend_melonds::Nds| {
+                    let a = addrs::of(n);
+                    if a.name != name {
+                        return;
+                    }
+                    let mut o = out.lock().unwrap();
+                    let _ = write!(o, "{what},");
+                    let tick = MUSIC_TICK.load(std::sync::atomic::Ordering::Relaxed);
+                    let aid = n.read8(a.aid) & 1;
+                    let ph = |n: &mut tango_backend_melonds::Nds, p: u32| (n.read8(p + 0x29) as u32) << 16 | (n.read8(p + 0x38) as u32) << 8 | n.read8(p + 0x47) as u32;
+                    let (p0, p1) = (ph(n, a.pads[0]), ph(n, a.pads[1]));
+                    let _ = writeln!(o, "{tick},{aid},{:08x},{:08x},{:06x},{:06x},{:08x}", n.read32(a.own), n.read32(a.scene), p0, p1, n.read32(a.battle));
+                }),
+            ));
+        }
+    }
     if std::env::var_os("REPLAY_HP").is_some() {
         for (name, site) in [("rj us", 0x0212_c8b0), ("ba us", 0x0212_c890), ("rj jp", 0x0212_67b0), ("ba jp", 0x0212_6790)] {
             t.push((
@@ -190,11 +226,32 @@ fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> 
                     {
                         let tick = MUSIC_TICK.load(std::sync::atomic::Ordering::Relaxed);
                         let fc = addrs::pvp(n).feed_counts(n);
-                        // (own stamp, applied-decisions hash); conflicts in the top of the stamp word's log line
+                        // (own stamp, both pads, direct << 16 | kept frames,
+                        // fresh << 8 | conflicts)
                         let pads = (n.read16(a.pads[0]) as u32) << 16 | n.read16(a.pads[1]) as u32;
-                        let _ = fc[2];
-                        let rng = [fc[3], pads];
+                        let rng = [fc[3], pads, fc[0] << 16 | (fc[1] & 0xffff), fc[5] << 8 | fc[4]];
                         STEP_EVENTS.lock().unwrap().push((tick, aid as u8, rng, packed));
+                        // REPLAY_OBJ=<path>: both pad objects each battle
+                        // step (and with REPLAY_OBJ_PLAYERS both player
+                        // objects), as hex, by feed stamp and console.
+                        if let Ok(path) = std::env::var("REPLAY_OBJ") {
+                            if fc[3] & 0xffff != 0 {
+                                static OBJ_OUT: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+                                let mut g = OBJ_OUT.lock().unwrap();
+                                let fo = g.get_or_insert_with(|| std::fs::File::create(&path).unwrap());
+                                for slot in 0..2u32 {
+                                    if std::env::var_os("REPLAY_OBJ_PLAYERS").is_none() { break }
+                                    let obj = n.read32(a.players + 4 * slot);
+                                    let side = n.read8(obj + 0x28) & 1;
+                                    let bytes: String = (0..0x400u32).map(|i| format!("{:02x}", n.read8(obj + i))).collect();
+                                    writeln!(fo, "{:08x},{},{},{:08x},{}", fc[3], aid, side, obj, bytes).unwrap();
+                                }
+                                for (i, &pa) in a.pads.iter().enumerate() {
+                                    let bytes: String = (0..0x4au32).map(|j| format!("{:02x}", n.read8(pa + j))).collect();
+                                    writeln!(fo, "{:08x},{},p{},{:08x},{}", fc[3], aid, i, pa, bytes).unwrap();
+                                }
+                            }
+                        }
                     }
                     let mut last = HP_LAST.lock().unwrap();
                     if last[aid] != Some(packed) {
@@ -217,7 +274,7 @@ fn describe_view(v: u64) -> String {
     format!("P1 {}, P2 {}", p((v >> 32) as u32), p(v as u32))
 }
 
-static STEP_EVENTS: std::sync::Mutex<Vec<(u32, u8, [u32; 2], u64)>> = std::sync::Mutex::new(Vec::new());
+static STEP_EVENTS: std::sync::Mutex<Vec<(u32, u8, [u32; 4], u64)>> = std::sync::Mutex::new(Vec::new());
 static HP_LAST: std::sync::Mutex<[Option<u64>; 2]> = std::sync::Mutex::new([None, None]);
 static HP_EVENTS: std::sync::Mutex<Vec<(u32, u8, u64)>> = std::sync::Mutex::new(Vec::new());
 
@@ -1102,7 +1159,7 @@ fn play(args: &[String]) {
             if let Ok(path) = std::env::var("REPLAY_STEPS") {
                 let mut f = std::io::BufWriter::new(std::fs::File::create(path).unwrap());
                 for e in st.iter() {
-                    writeln!(f, "{},{},{:08x},{:08x},{:016x}", e.0, e.1, e.2[0], e.2[1], e.3).unwrap();
+                    writeln!(f, "{},{},{:08x},{:08x},{:08x},{:x},{:016x}", e.0, e.1, e.2[0], e.2[1], e.2[2], e.2[3], e.3).unwrap();
                 }
             }
             let mut first = [None, None];
