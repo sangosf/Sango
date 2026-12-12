@@ -262,6 +262,9 @@ impl GameSaveEditor for Ui {
         if !brother_folders::errors(&LanguageIdentifier::default(), loaded).is_empty() {
             report.error_tabs.insert(Tab::BrotherFolders);
         }
+        if !noise_cards::errors(&LanguageIdentifier::default(), loaded).is_empty() {
+            report.error_tabs.insert(Tab::NoiseCards);
+        }
         report
     }
 
@@ -272,6 +275,9 @@ impl GameSaveEditor for Ui {
         }
         if tab == Tab::BrotherFolders {
             errors.extend(brother_folders::errors(lang, loaded));
+        }
+        if tab == Tab::NoiseCards {
+            errors.extend(noise_cards::errors(lang, loaded));
         }
         errors
     }

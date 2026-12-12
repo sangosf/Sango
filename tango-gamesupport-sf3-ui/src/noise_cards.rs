@@ -13,7 +13,7 @@ use iced::{Alignment, Element, Fill, Length};
 use iced::widget::image;
 use tango_gamesupport_common_ui::editor::loaded::{self, OpenSave};
 use tango_gamesupport_common_ui::editor::view::{
-    baseline_row, caption_on_baseline, clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption,
+    baseline_row, caption_on_baseline, clear_all_button, drag_handle, drag_scrolling, edit_row_wrap, edit_row_wrap_maybe_danger_text, editor_pane, editor_panes, folder, limit_caption,
     placeholder, remove_button, reorder_list, sorted_library_header, Action, DragEvent, NoiseCardSort, State,
 };
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
@@ -143,6 +143,89 @@ pub(crate) fn cells<'a>(
 /// share theirs, so only one Joker may be equipped.
 fn suit_rank_key(cart: &rom::Assets, number: u16) -> Option<(u8, u8)> {
     cart.noise_card(number as usize).map(|c| (c.suit, c.rank))
+}
+
+/// A rule the equipped cards break, which only a save from outside Sango
+/// can (the editor never equips a clashing card): it keeps the save from
+/// being saved.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Clash {
+    /// The same card in two slots.
+    SameCard,
+    /// Two Jokers (they all share one suit and rank).
+    Jokers,
+    /// Two cards of one suit and rank.
+    SuitRank,
+}
+
+impl Clash {
+    /// "the same card is equipped more than once", lower case, for a list.
+    fn text(self, lang: &LanguageIdentifier) -> String {
+        match self {
+            Clash::SameCard => t!(lang, "noise-card-clash-same-card"),
+            Clash::Jokers => t!(lang, "noise-card-clash-jokers"),
+            Clash::SuitRank => t!(lang, "noise-card-clash-suit-rank"),
+        }
+    }
+}
+
+/// What the card in `slot` of `equipped` clashes with another slot over,
+/// if anything.
+fn slot_clash(cart: &rom::Assets, equipped: &[u16], slot: usize) -> Option<Clash> {
+    let number = equipped[slot];
+    let others = || equipped.iter().enumerate().filter(move |&(i, _)| i != slot).map(|(_, &n)| n);
+    if others().any(|n| n == number) {
+        return Some(Clash::SameCard);
+    }
+    let key = suit_rank_key(cart, number)?;
+    others().any(|n| suit_rank_key(cart, n) == Some(key)).then(|| {
+        if SUITS.get(key.0 as usize).is_none() {
+            Clash::Jokers
+        } else {
+            Clash::SuitRank
+        }
+    })
+}
+
+/// Every rule the equipped cards break, each once, in slot order.
+fn clashes(cart: &rom::Assets, equipped: &[u16]) -> Vec<Clash> {
+    let mut found = vec![];
+    for slot in 0..equipped.len() {
+        if let Some(clash) = slot_clash(cart, equipped, slot).filter(|c| !found.contains(c)) {
+            found.push(clash);
+        }
+    }
+    found
+}
+
+/// `text` with its first letter in upper case.
+fn sentence(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// What keeps the save from being saved on this tab: the rules the
+/// equipped cards break, one line each.
+pub(crate) fn errors(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<String> {
+    let (Some(save), Some(cart)) = (save_of(loaded), cart_of(loaded)) else {
+        return vec![];
+    };
+    clashes(cart, &packed(save, cart)).into_iter().map(|c| sentence(&c.text(lang))).collect()
+}
+
+/// The warning beside the card count when the equipped cards break a
+/// rule, as the Brother Folders tab shows a Brother's.
+fn clash_warning<'a>(lang: &LanguageIdentifier, cart: &rom::Assets, equipped: &[u16]) -> Option<Element<'a, Action>> {
+    let found = clashes(cart, equipped);
+    if found.is_empty() {
+        return None;
+    }
+    let words = found.iter().map(|c| c.text(lang)).collect::<Vec<_>>().join(", ");
+    let icon = lucide_icons::Icon::TriangleAlert
+        .widget()
+        .size(TEXT_CAPTION)
+        .style(|theme: &iced::Theme| text::Style { color: Some(theme.palette().danger) });
+    Some(row![icon, limit_caption(sentence(&words), true)].spacing(4).align_y(Alignment::Center).into())
 }
 
 /// Where a Noise Card's art comes from: a Battle Card of this cart, or
@@ -554,29 +637,31 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, inverted: 
     };
     let equipped = packed(save, cart);
     let hand = hand_pane(lang, cart, &equipped, false);
-    let header = container(
-        tango_gamesupport_common_ui::editor::view::wrap_bar()
-            .push(baseline_row([
-                text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
-                caption_on_baseline(count_caption(lang, equipped.len())),
-            ]))
-            .push(invert_tick(lang, inverted)),
-    )
-    .width(Fill)
-    .padding(style::HEADER_PADDING);
+    let mut bar = tango_gamesupport_common_ui::editor::view::wrap_bar()
+        .push(baseline_row([
+            text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
+            caption_on_baseline(count_caption(lang, equipped.len())),
+        ]))
+        .push(invert_tick(lang, inverted));
+    if let Some(warning) = clash_warning(lang, cart, &equipped) {
+        bar = bar.push(warning);
+    }
+    let header = container(bar).width(Fill).padding(style::HEADER_PADDING);
     let mut list = column![].spacing(widgets::row_gap());
-    for (i, number) in equipped.into_iter().enumerate() {
+    for (i, &number) in equipped.iter().enumerate() {
         let Some(card) = cart.noise_card(number as usize) else {
             continue;
         };
+        let clash = slot_clash(cart, &equipped, i);
         let [suit, icon, rest] = cells(loaded, cart, card, inverted);
         let inner = row![suit, icon, rest]
             .spacing(8)
             .height(Length::Fixed(ROW_HEIGHT))
             .align_y(Alignment::Center);
-        let row = edit_row_wrap(container(inner).padding([3, 12]).into(), accent(card), i, None);
+        let row = edit_row_wrap_maybe_danger_text(container(inner).padding([3, 12]).into(), accent(card), i, None, clash.is_some());
         let row = if save.noise_cards_on() { row } else { washed_out(row) };
-        list = list.push(with_description(loaded, cart, card, None, None, row));
+        let issue = clash.map(|c| sentence(&c.text(lang)) + ".");
+        list = list.push(with_description(loaded, cart, card, None, issue, row));
     }
     let cards = container(column![header, widgets::hover_gaps(list)])
         .width(Fill)
@@ -635,13 +720,15 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             Some(card) => {
                 let mut rest = equipped.clone();
                 rest.remove(slot);
+                let clash = slot_clash(cart, &equipped, slot);
                 let [suit, icon, label] = cells(loaded, cart, card, state.noise_card_inverted);
                 let inner = row![suit, icon, label, remove_button(set(rest))]
                     .spacing(8)
                     .height(Length::Fixed(ROW_HEIGHT))
                     .align_y(Alignment::Center);
-                let inner = with_description(loaded, cart, card, None, None, container(inner).padding([3, 12]).into());
-                let row = edit_row_wrap(inner, accent(card), slot, Some(drag_handle()));
+                let issue = clash.map(|c| sentence(&c.text(lang)) + ".");
+                let inner = with_description(loaded, cart, card, None, issue, container(inner).padding([3, 12]).into());
+                let row = edit_row_wrap_maybe_danger_text(inner, accent(card), slot, Some(drag_handle()), clash.is_some());
                 if save.noise_cards_on() { row } else { washed_out(row) }
             }
             None => {
@@ -681,8 +768,12 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
             text(t!(lang, "noise-card-edit-cards")).size(TEXT_BODY).into(),
             caption_on_baseline(count_caption(lang, equipped.len())),
         ]))
-        .push(invert_tick(lang, state.noise_card_inverted))
-        .push_end(clear_all_button(lang, set(vec![])));
+        .push(invert_tick(lang, state.noise_card_inverted));
+    let header = match clash_warning(lang, cart, &equipped) {
+        Some(warning) => header.push(warning),
+        None => header,
+    };
+    let header = header.push_end(clear_all_button(lang, set(vec![])));
     // Only as tall as the 5 slots; the Noise Hand under them takes the rest.
     let slots_pane = container(column![
         container(header).width(Fill).padding(style::HEADER_PADDING),
