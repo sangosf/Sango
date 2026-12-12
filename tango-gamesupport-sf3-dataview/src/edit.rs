@@ -818,19 +818,25 @@ impl GameEdit for AddBrotherClassCards {
     }
 }
 
-/// Take cards out of Brothers' folders, (brother, card) pairs: every
-/// slot holding it is emptied.
+/// Take cards out of Brothers' folders, (brother, card) pairs: the last
+/// copy of each, or with `every_copy` every slot holding it.
 #[derive(Debug)]
-pub struct RemoveBrotherCards(pub Vec<(usize, u16)>);
+pub struct RemoveBrotherCards {
+    pub cards: Vec<(usize, u16)>,
+    pub every_copy: bool,
+}
 
 impl GameEdit for RemoveBrotherCards {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            for &(brother, card) in &self.0 {
+            for &(brother, card) in &self.cards {
                 let folder = FIRST_BROTHER_FOLDER + brother;
-                for slot in 0..FOLDER_SIZE {
+                for slot in (0..FOLDER_SIZE).rev() {
                     if save.folder_card(folder, slot) == card {
                         save.set_folder_card(folder, slot, 0);
+                        if !self.every_copy {
+                            break;
+                        }
                     }
                 }
             }

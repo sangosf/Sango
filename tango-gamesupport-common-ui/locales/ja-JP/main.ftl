@@ -269,6 +269,7 @@ sf3-brother-folders-add-mega = メガを追加
 sf3-brother-folders-add-giga = ギガを追加
 sf3-brother-folders-advanced-mode = 詳細モード
 sf3-brother-folders-opposing-giga = 対抗ギガ検出
+sf3-brother-folders-extra-copies = 同じメガ・ギガカードが2枚以上あります
 sf3-brother-folders-fill-tip = プロヒント：カードを右クリックすると、すべての空きスロットにこのカードが埋められます
 sf3-brother-folders-cannot-add-full = 追加できません：空きスロットのあるブラザーがいません
 sf3-brother-folders-cannot-add-version = 追加できません：空きスロットのある{ $version }ブラザーがいません

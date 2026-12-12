@@ -280,6 +280,7 @@ sf3-brother-folders-add-mega = Добавить Mega
 sf3-brother-folders-add-giga = Добавить Giga
 sf3-brother-folders-advanced-mode = Расширенный режим
 sf3-brother-folders-opposing-giga = Обнаружена противоположная версия Giga
+sf3-brother-folders-extra-copies = больше одной копии карты Mega или Giga
 sf3-brother-folders-fill-tip = Совет: щелчок правой кнопкой мыши по карте, здесь или в списке, заполняет все пустые слоты этой картой
 sf3-brother-folders-cannot-add-full = Нельзя добавить: ни у одного Брата нет свободных слотов.
 sf3-brother-folders-cannot-add-version = Нельзя добавить: ни у одного Брата { $version } нет свободных слотов.

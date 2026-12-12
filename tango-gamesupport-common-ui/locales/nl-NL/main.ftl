@@ -272,6 +272,7 @@ sf3-brother-folders-add-mega = Mega toevoegen
 sf3-brother-folders-add-giga = Giga toevoegen
 sf3-brother-folders-advanced-mode = Geavanceerde modus
 sf3-brother-folders-opposing-giga = oppositie versie Giga gedetecteerd
+sf3-brother-folders-extra-copies = meer dan één kopie van een Mega- of Giga-kaart
 sf3-brother-folders-fill-tip = Pro tip: Rechtsklikken op een kaart, hier of in de lijst, vult elke lege slot met deze kaart
 sf3-brother-folders-cannot-add-full = Kan niet toevoegen: geen enkele Brother heeft een vrij slot.
 sf3-brother-folders-cannot-add-version = Kan niet toevoegen: geen enkele { $version } Brother heeft een vrij slot.

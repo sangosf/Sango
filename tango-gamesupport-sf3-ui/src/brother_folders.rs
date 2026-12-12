@@ -16,9 +16,11 @@ use iced::{Alignment, Element, Fill, Length};
 use tango_gamesupport_common_ui::dataview::rom::ChipClass;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
-    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
+    baseline_row, caption_on_baseline, clear_all_button, edit_row_wrap_maybe_danger_text, editor_pane, editor_panes, folder, limit_caption, placeholder, remove_button,
     remove_button_right, Action, State,
 };
+use tango_gamesupport_common_ui::dataview::build::folder_limits;
+use tango_gamesupport_common_ui::editor::view::folder::{BuildViolationKind, FolderUsage};
 use tango_gamesupport_common_ui::model::edit::GameEdit;
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
@@ -146,19 +148,58 @@ fn roulette_cards(loaded: &OpenSave, cards: &[u16]) -> Vec<u16> {
     cards.iter().copied().filter(|&c| loaded.assets.in_brother_roulette(c as usize)).collect()
 }
 
-/// The warning about the Brother's folder, if it holds a Giga of the
-/// version they don't play.
-fn opposing_giga_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
-    if brother_opposing_gigas(save, loaded.assets.as_ref(), brother) == 0 {
-        return None;
+/// `card`'s legality issues in the Brother's folder, as Advanced Mode
+/// shows them: too many copies, over the class limits, not for the game.
+fn card_issues(loaded: &OpenSave, brother: usize, card: u16) -> Vec<BuildViolationKind> {
+    let (save, assets) = (loaded.save.as_ref(), loaded.assets.as_ref());
+    let folder = FIRST_BROTHER_FOLDER + brother;
+    let limits = folder_limits(save, assets, folder);
+    FolderUsage::scan(save, assets, folder).chip_issues(assets, card as usize, &limits, 0)
+}
+
+/// Whether the Brother's folder holds more copies of a Mega or Giga than
+/// the folder rules allow (one, unless a package says otherwise): only an
+/// outside save can, and it keeps the save from being saved.
+fn has_extra_copies(loaded: &OpenSave, save: &Save, brother: usize) -> bool {
+    CLASSES
+        .into_iter()
+        .flat_map(|class| brother_class_cards(save, loaded.assets.as_ref(), brother, class))
+        .any(|card| {
+            card_issues(loaded, brother, card)
+                .iter()
+                .any(|issue| matches!(issue, BuildViolationKind::TooManyCopiesOfChip { .. }))
+        })
+}
+
+/// What keeps the save from being saved on this tab: a Brother's folder
+/// with more copies of a Mega or Giga than allowed, "Brother N: ...".
+pub(crate) fn errors(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<String> {
+    let Some(save) = save_of(loaded) else {
+        return vec![];
+    };
+    (0..NUM_BROTHER_FOLDERS)
+        .filter(|&b| has_extra_copies(loaded, save, b))
+        .map(|b| format!("{}: {}", owner_label(lang, b + 1), t!(lang, "sf3-brother-folders-extra-copies")))
+        .collect()
+}
+
+/// The warning about the Brother's folder, if it needs one: a Giga of the
+/// version they don't play, more than one copy of a Mega or Giga.
+fn folder_warning(lang: &LanguageIdentifier, loaded: &OpenSave, save: &Save, brother: usize) -> Option<String> {
+    let mut parts = vec![];
+    if brother_opposing_gigas(save, loaded.assets.as_ref(), brother) > 0 {
+        parts.push(t!(lang, "sf3-brother-folders-opposing-giga"));
     }
-    let sentence = t!(lang, "sf3-brother-folders-opposing-giga");
+    if has_extra_copies(loaded, save, brother) {
+        parts.push(t!(lang, "sf3-brother-folders-extra-copies"));
+    }
+    let sentence = parts.join(", ");
     let mut letters = sentence.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect())
 }
 
-/// A Brother's name over their slots, the warning if they hold a Giga of
-/// the other version and, editing (`slots`), the "+ Mega" / "+ Giga"
+/// A Brother's name over their slots, the warning if their folder needs
+/// one ([`folder_warning`]) and, editing (`slots`), the "+ Mega" / "+ Giga"
 /// buttons at the right end.
 fn brother_label<'a>(
     lang: &LanguageIdentifier,
@@ -172,7 +213,7 @@ fn brother_label<'a>(
         .style(muted_text_style)]
     .spacing(8)
     .align_y(Alignment::Center);
-    match opposing_giga_warning(lang, loaded, save, brother) {
+    match folder_warning(lang, loaded, save, brother) {
         Some(warning) => {
             let icon = lucide_icons::Icon::TriangleAlert
                 .widget()
@@ -247,7 +288,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
                         &folder::GroupedChip::default(),
                         false,
                         row_idx,
-                        vec![],
+                        card.map(|c| card_issues(loaded, brother, c as u16)).unwrap_or_default(),
                         None,
                     ));
                     row_idx += 1;
@@ -267,6 +308,7 @@ pub fn render<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave) -> Element
 /// first Brother with an empty slot for it who can hold it when clicked,
 /// to every such Brother when right-clicked.
 fn slot_row<'a>(
+    lang: &LanguageIdentifier,
     loaded: &'a OpenSave,
     save: &Save,
     slots: &Slots,
@@ -284,16 +326,16 @@ fn slot_row<'a>(
             let name = loaded.assets.chip(card as usize).and_then(|c| c.name()).unwrap_or_else(|| "???".to_string());
             let [element, atk] = folder::chip_stat_cells(loaded, None, card as usize);
             let holders = (0..NUM_BROTHER_FOLDERS).filter(|&b| slots.cards(b, class).contains(&card));
-            let remove = |pairs: Vec<(usize, u16)>| Action::Game(Arc::new(RemoveBrotherCards(pairs)));
+            let remove = |cards: Vec<(usize, u16)>, every_copy| Action::Game(Arc::new(RemoveBrotherCards { cards, every_copy }));
             inner = inner
                 .push(text(name).size(TEXT_BODY).width(Fill))
                 .push(element)
                 .push(atk)
-                // Right-clicked, the ✕ takes this card from every Brother
-                // holding it.
+                // The ✕ takes this copy out; right-clicked, every copy from
+                // every Brother holding it.
                 .push(remove_button_right(
-                    remove(vec![(brother, card)]),
-                    Some(remove(holders.map(|b| (b, card)).collect())),
+                    remove(vec![(brother, card)], false),
+                    Some(remove(holders.map(|b| (b, card)).collect(), true)),
                 ));
         }
         None => {
@@ -306,8 +348,10 @@ fn slot_row<'a>(
             }
         }
     }
-    let tipped = folder::with_chip_tooltip(loaded, id, accent, inner.padding([3, 12]).into());
-    let row = edit_row_wrap(tipped, accent, row_idx, None);
+    let issues = card.map(|c| card_issues(loaded, brother, c)).unwrap_or_default();
+    let reason = folder::render_build_violation_reasons(lang, loaded, &issues);
+    let tipped = folder::with_chip_tooltip_issue(loaded, id, accent, reason, inner.padding([3, 12]).into());
+    let row = edit_row_wrap_maybe_danger_text(tipped, accent, row_idx, None, !issues.is_empty());
     let Some(card) = card else {
         return row;
     };
@@ -365,7 +409,7 @@ fn brothers_pane<'a>(
                 }
                 rows.extend(std::iter::repeat_n((None, true), slots.added(brother, class)));
                 for (card, added) in rows {
-                    list = list.push(slot_row(loaded, save, slots, brother, class, card, added, row_idx));
+                    list = list.push(slot_row(lang, loaded, save, slots, brother, class, card, added, row_idx));
                     row_idx += 1;
                 }
             }
@@ -384,7 +428,7 @@ fn brothers_pane<'a>(
         lang,
         Action::BrotherEmptySlots(
             brothers.clone().flat_map(|b| [(b, 0, i8::MIN), (b, 1, i8::MIN)]).collect(),
-            Some(Arc::new(RemoveBrotherCards(everything))),
+            Some(Arc::new(RemoveBrotherCards { cards: everything, every_copy: true })),
         ),
     );
     let tally = |class: ChipClass| limit_caption(format!("{} / {}", count(class), brothers.len()), false);

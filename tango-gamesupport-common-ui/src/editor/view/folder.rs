@@ -895,7 +895,7 @@ pub fn library_row<'a>(
     with_chip_tooltip_issue(loaded, Some(chip_id), tint, issue, row_el)
 }
 
-fn render_build_violation_reasons(
+pub fn render_build_violation_reasons(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     issues: &[BuildViolationKind],

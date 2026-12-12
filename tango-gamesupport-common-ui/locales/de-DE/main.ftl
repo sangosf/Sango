@@ -272,6 +272,7 @@ sf3-brother-folders-add-mega = Mega hinzufügen
 sf3-brother-folders-add-giga = Giga hinzufügen
 sf3-brother-folders-advanced-mode = Erweiterter Modus
 sf3-brother-folders-opposing-giga = Giga der gegensätzlichen Version erkannt
+sf3-brother-folders-extra-copies = mehr als eine Kopie einer Mega- oder Giga-Karte
 sf3-brother-folders-fill-tip = Pro-Tipp: Klicken Sie mit der rechten Maustaste auf eine Karte, hier oder in der Liste, um alle leeren Slots mit dieser Karte zu füllen
 sf3-brother-folders-cannot-add-full = Hinzufügen nicht möglich: Kein Bruder hat einen freien Slot.
 sf3-brother-folders-cannot-add-version = Hinzufügen nicht möglich: Kein { $version } Bruder hat einen freien Slot.

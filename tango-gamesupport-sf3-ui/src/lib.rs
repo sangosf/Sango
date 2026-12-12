@@ -259,6 +259,9 @@ impl GameSaveEditor for Ui {
         if !abilities::errors(&LanguageIdentifier::default(), loaded).is_empty() {
             report.error_tabs.insert(Tab::Abilities);
         }
+        if !brother_folders::errors(&LanguageIdentifier::default(), loaded).is_empty() {
+            report.error_tabs.insert(Tab::BrotherFolders);
+        }
         report
     }
 
@@ -266,6 +269,9 @@ impl GameSaveEditor for Ui {
         let mut errors = tango_gamesupport_common_ui::build::tab_errors(lang, tab, loaded.save.as_ref(), loaded.assets.as_ref());
         if tab == Tab::Abilities {
             errors.extend(abilities::errors(lang, loaded));
+        }
+        if tab == Tab::BrotherFolders {
+            errors.extend(brother_folders::errors(lang, loaded));
         }
         errors
     }
