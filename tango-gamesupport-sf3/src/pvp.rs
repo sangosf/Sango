@@ -73,7 +73,7 @@ pub fn direct_input() -> bool {
 /// Sim 11's longer CPU slices for matches started from here on (a
 /// Debug toggle only: sim 11 is deprecated, see `sim_version`). Like the feed, both peers must
 /// agree, so it is part of the sim version and the lobby turns away a
-/// peer on the other one. Off by default: sim 10.
+/// peer on the other one. Off by default: sim 12.
 static LONG_SLICES: AtomicBool = AtomicBool::new(false);
 
 /// Flip sim 11 for every match started from here on.
@@ -174,19 +174,26 @@ struct Rules {
     /// The longest ARM9 slice ahead of the ARM7, in system cycles
     /// ([`melonds::Nds::set_max_slice_cycles`]).
     slice: u32,
+    /// Both pad objects cleared at each round's start
+    /// ([`priming::Layout::feed_traps`]): the consoles may run a
+    /// different number of battle frames between rounds (the round
+    /// opening's who-goes-first handshake rides the wireless link), and
+    /// the pad objects' key-repeat phase counts every one of them.
+    pad_reset: bool,
 }
 
 impl Rules {
     /// The versions this build still runs; `None` for the rest.
     fn of(sim: u16) -> Option<Rules> {
         match sim {
-            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256 }),
-            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256 }),
-            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256 }),
-            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256 }),
-            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256 }),
-            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256 }),
-            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024 }),
+            1 => Some(Rules { direct: false, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
+            6 => Some(Rules { direct: true, wifi_timer: false, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
+            7 => Some(Rules { direct: true, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
+            8 => Some(Rules { direct: false, wifi_timer: true, whole_all: false, aligned: false, slice: 256, pad_reset: false }),
+            9 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: false, slice: 256, pad_reset: false }),
+            10 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: false }),
+            11 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 1024, pad_reset: false }),
+            12 => Some(Rules { direct: true, wifi_timer: true, whole_all: true, aligned: true, slice: 256, pad_reset: true }),
             _ => None,
         }
     }
@@ -224,16 +231,25 @@ impl tango_backend_melonds::GameSupport for Pvp {
     ///    so the simulation, not the network). Kept as a Debug toggle and
     ///    for its recordings; it never becomes the default.
     ///
-    /// The next simulation revision is 12, not a change to 11.
+    ///    (That split was the round-opening gap 12 fixes, not the slices:
+    ///    it shows on 10 the same way.)
+    /// 12: 10 with both consoles' pad objects cleared at each round's
+    ///    start. Between rounds the consoles can run a different number
+    ///    of battle frames (the who-goes-first handshake rides the
+    ///    wireless link); the pad objects' key-repeat phase counted
+    ///    every one, so a held direction could repeat a frame apart on
+    ///    the two consoles for the whole next round.
     ///
-    /// Recordings at 1, 6, 7, 8, 9 and 10 still replay as they were made
+    /// The next simulation revision is 13.
+    ///
+    /// Recordings at 1, 6, 7, 8, 9, 10 and 11 still replay as they were made
     /// ([`replays`](tango_backend_melonds::GameSupport::replays)).
     fn sim_version(&self) -> u16 {
         if self.direct() {
             if long_slices() {
                 11
             } else {
-                10
+                12
             }
         } else {
             8
@@ -264,7 +280,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
             link.console(seat).set_max_slice_cycles(rules.slice.max(256));
         }
         if rules.direct {
-            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned);
+            self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset);
         } else if rules.wifi_timer {
             for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
                 link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
@@ -297,6 +313,7 @@ impl tango_backend_melonds::GameSupport for Pvp {
             rules.wifi_timer,
             rules.whole_all,
             rules.aligned,
+            rules.pad_reset,
         )
     }
 
@@ -654,6 +671,12 @@ pub mod priming {
         /// This console's wireless aid (0 the host), the comm layer's
         /// first byte: the slot its record goes in.
         comm_aid: u32,
+        /// The two battle sides' pad objects (ov8), fed from the slots
+        /// at each battle frame's end (`0x020086b8`, RE notes
+        /// docs/battle_input.md): held / pressed / released, and three
+        /// key-repeat sets of 15 bytes from +0x1c (13 per-key counters,
+        /// then a free-running phase byte at +0xd).
+        pads: [u32; 2],
         /// The comm screen object, for the stall log only. It is heap
         /// allocated but sits at the same address on every run seen.
         comm_object: u32,
@@ -708,6 +731,7 @@ pub mod priming {
             turn:               0x0219_2a62,
             feed_stage:         0x0210_c6bc,
             comm_aid:           0x0210_c62c,
+            pads:               [0x0218_f09c, 0x0218_f0e6],
             comm_object:        0x021a_f730,
         },
         scenes: Scenes {
@@ -770,6 +794,7 @@ pub mod priming {
             turn:               0x0219_2a42,
             feed_stage:         0x0210_c69c,
             comm_aid:           0x0210_c60c,
+            pads:               [0x0218_f07c, 0x0218_f0c6],
             comm_object:        0x021a_f710,
         },
         scenes: Scenes {
@@ -834,6 +859,7 @@ pub mod priming {
             turn:               0x0218_c37a,
             feed_stage:         0x0210_667c,
             comm_aid:           0x0210_65ec,
+            pads:               [0x0218_89b4, 0x0218_89fe],
             comm_object:        0x021a_8f30,
         },
         scenes: Scenes {
@@ -893,6 +919,7 @@ pub mod priming {
             turn:               0x0218_c33a,
             feed_stage:         0x0210_665c,
             comm_aid:           0x0210_65cc,
+            pads:               [0x0218_8974, 0x0218_89be],
             comm_object:        0x021a_8ef0,
         },
         scenes: Scenes {
@@ -1426,6 +1453,7 @@ pub mod priming {
             wifi_timer: bool,
             whole_all: bool,
             aligned: bool,
+            pad_reset: bool,
         ) -> Result<(), tango_match::Error> {
             // Each console walks its own cart's addresses: the pair may
             // be Red Joker and Black Ace.
@@ -1437,7 +1465,7 @@ pub mod priming {
                 let mut traps = traps;
                 if direct_input {
                     let whole = Layout::whole_pair(lays, whole_all);
-                    traps.extend(lays[seat].feed_traps(whole));
+                    traps.extend(lays[seat].feed_traps(whole, pad_reset));
                     // The consoles' views of the fight, for checking the
                     // pair's two consoles against each other: on the
                     // whole pair's slot fill, a site already trapped, so
@@ -1683,7 +1711,7 @@ pub mod priming {
         /// opens a new epoch; with `whole` (both builds of the pair ported,
         /// [`Layout::whole_pair`]) also the whole-record fill and the open
         /// frame gate. Not merged; callers merge.
-        fn feed_traps(&'static self, whole: bool) -> Vec<Trap> {
+        fn feed_traps(&'static self, whole: bool, pad_reset: bool) -> Vec<Trap> {
             let ram = &self.ram;
             let scene_battle = self.scenes.battle;
             let stage = ram.feed_stage;
@@ -1697,6 +1725,24 @@ pub mod priming {
                         }
                         let epoch = nds.read32(stage + feed::OWN) >> 16;
                         nds.write32(stage + feed::OWN, (epoch + 1) << 16);
+                        if pad_reset {
+                            // The round's first frame is where both
+                            // consoles' stamps restart together; the pad
+                            // objects carry the frames before it (the
+                            // round opening's, which the two consoles
+                            // may count differently). Clear both alike:
+                            // the keys, their repeat counters and the
+                            // free-running repeat phase. +0x49 (a "wait
+                            // for release" latch) is the game's own.
+                            for pad in ram.pads {
+                                // Halfword-aligned only (the second
+                                // object sits at +0x4a).
+                                for at in (0..0x48).step_by(2) {
+                                    nds.write16(pad + at, 0);
+                                }
+                                nds.write8(pad + 0x48, 0);
+                            }
+                        }
                     }),
                 ),
                 (
@@ -2391,7 +2437,7 @@ pub mod priming {
         /// Install the feed on a fresh pair: the between-ticks step and
         /// the traps (which the walk re-installs with its own sets), with
         /// the timer's when `wifi_timer`.
-        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool, whole_all: bool, aligned: bool) {
+        pub(super) fn arm_feed(&'static self, link: &mut Link, wifi_timer: bool, whole_all: bool, aligned: bool, pad_reset: bool) {
             let lays = self.pair(link);
             let whole = Self::whole_pair(lays, whole_all);
             link.set_post_tick(Some(Box::new(move |link: &mut Link| {
@@ -2401,7 +2447,7 @@ pub mod priming {
                 Self::stage_live(lays, whole, link, inputs)
             })));
             for seat in 0..2 {
-                let mut traps = lays[seat].feed_traps(whole);
+                let mut traps = lays[seat].feed_traps(whole, pad_reset);
                 if wifi_timer {
                     traps.extend(lays[seat].wifi_timer_traps());
                 }
@@ -2459,8 +2505,8 @@ mod tests {
         super::set_direct_input(false);
         assert_eq!(super::US_RJ.sim_version(), 8);
         super::set_direct_input(true);
-        assert_eq!(super::US_RJ.sim_version(), 10);
-        assert_eq!(super::US_RJ_DIRECT.sim_version(), 10);
+        assert_eq!(super::US_RJ.sim_version(), 12);
+        assert_eq!(super::US_RJ_DIRECT.sim_version(), 12);
         assert_eq!(super::US_RJ_DATASHARING.sim_version(), 8);
     }
 
@@ -2477,7 +2523,12 @@ mod tests {
         assert_eq!(rules(10), Some((true, true, true, true)));
         assert_eq!(rules(11), Some((true, true, true, true)));
         assert_eq!(super::Rules::of(11).map(|r| r.slice), Some(1024));
-        for gone in [0, 2, 3, 4, 5, 12] {
+        assert_eq!(rules(12), Some((true, true, true, true)));
+        assert_eq!(super::Rules::of(12).map(|r| (r.slice, r.pad_reset)), Some((256, true)));
+        for old in [1, 6, 7, 8, 9, 10, 11] {
+            assert!(!super::Rules::of(old).unwrap().pad_reset);
+        }
+        for gone in [0, 2, 3, 4, 5, 13] {
             assert_eq!(rules(gone), None);
         }
         assert!(super::US_RJ.replays(6) && super::US_RJ.replays(1));

@@ -652,7 +652,7 @@ pub struct Config {
     #[serde(default)]
     pub net_sim_tester: bool,
     /// Debug tab: Star Force 3 matches on sim 11 (longer CPU slices)
-    /// instead of sim 10. Both players must agree.
+    /// instead of sim 12. Both players must agree.
     #[serde(default)]
     pub sf3_sim11: bool,
     /// Debug tab: in a match, show the frame before instead of one that
