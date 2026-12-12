@@ -212,6 +212,19 @@ impl App {
                 }
                 iced::Task::none()
             }
+            Message::LayoutEditorChanged(d) => {
+                self.set_ds_display(d);
+                self.persist_config();
+                iced::Task::none()
+            }
+            Message::LayoutEditorContext(c) => {
+                self.layout_editor = Some(c);
+                iced::Task::none()
+            }
+            Message::LayoutEditorDone => {
+                self.layout_editor = None;
+                iced::Task::none()
+            }
             Message::LogoClicked => {
                 let now = std::time::Instant::now();
                 let (count, last) = self.logo_clicks;

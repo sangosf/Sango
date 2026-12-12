@@ -68,6 +68,9 @@ pub struct App {
     settings: tabs::settings::State,
     /// Debug tab: constellation gallery shown over the backdrop.
     debug_gallery: bool,
+    /// The screen layout editor over a stand-in pane (no session
+    /// running), showing the Custom layout of this kind of session.
+    layout_editor: Option<crate::config::DsLayoutContext>,
     /// Top-bar logo clicks in a row (each within [`LOGO_CLICK_GAP`] of
     /// the last); 7 arm the Debug tab switch.
     logo_clicks: (u8, Option<std::time::Instant>),
@@ -317,6 +320,7 @@ impl App {
             welcome,
             settings: tabs::settings::State::default(),
             debug_gallery: true,
+            layout_editor: None,
             logo_clicks: (0, None),
             spectate,
             pending_watch: None,
@@ -369,6 +373,20 @@ impl App {
     /// logged by the writer thread.
     fn persist_config(&self) {
         self.config_writer.write(self.config.clone());
+    }
+
+    /// New DS screen settings. Sizes dragged in the layout editor show in
+    /// the Custom sizing's boxes too.
+    fn set_ds_display(&mut self, d: crate::config::DsDisplay) {
+        let old = self.config.ds_display;
+        let text = |v: f32| if v.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") };
+        if d.custom_top != old.custom_top {
+            self.config.ds_custom_top = text(d.custom_top);
+        }
+        if d.custom_bottom != old.custom_bottom {
+            self.config.ds_custom_bottom = text(d.custom_bottom);
+        }
+        self.config.ds_display = d;
     }
 }
 

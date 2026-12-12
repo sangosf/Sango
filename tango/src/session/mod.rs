@@ -194,6 +194,10 @@ pub struct State {
     /// (`Message::CloseSettings`). The emulator keeps running
     /// underneath; we just swap what `App::view` renders.
     pub settings: anim::Overlay,
+    /// The screen layout editor is over the game pane (Settings >
+    /// Graphics > Edit screen layout): mouse presses resize and move the
+    /// screens instead of touching the game.
+    pub layout_editing: bool,
     /// PvP-only, a match spectators can watch: this player's spectator
     /// settings over the match (the Spectate tab's), changeable mid-match.
     pub spectator_settings: anim::Overlay,
@@ -311,6 +315,7 @@ impl Default for State {
             speed_up_engaged: false,
             display_hotkeys_held: [false; 2],
             settings: anim::Overlay::new(false),
+            layout_editing: false,
             spectator_settings: anim::Overlay::new(false),
             disconnect: anim::Overlay::new(false),
             frame_delay_control: anim::Overlay::new(false),
@@ -475,6 +480,10 @@ pub enum Message {
     /// Hide the in-session Settings overlay (the "back to
     /// session" button on the overlay's header).
     CloseSettings,
+    /// The screen layout editor changed the DS screen settings.
+    LayoutEdited(crate::config::DsDisplay),
+    /// The screen layout editor's Done.
+    LayoutEditDone,
     /// Show / hide this player's spectator settings over a match.
     OpenSpectatorSettings,
     CloseSpectatorSettings,
@@ -731,6 +740,10 @@ impl State {
             }
             Message::CloseSettings => {
                 self.settings.close();
+            }
+            Message::LayoutEdited(d) => return Some(update::Effect::PersistDsDisplay(d)),
+            Message::LayoutEditDone => {
+                self.layout_editing = false;
             }
             Message::OpenSpectatorSettings => {
                 self.spectator_settings.open();

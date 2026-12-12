@@ -15,6 +15,19 @@ impl App {
             Some(E::OpenUrl(url)) => return open_url(&url),
             // A rescan reads the mod list, fetching a remote one first.
             Some(E::ReloadModList) => return self.rescan_off_thread(RescanFollowup::Refresh),
+            // Over the running game when there is one (the settings
+            // overlay steps aside), else over a stand-in pane.
+            Some(E::EditScreenLayout) => {
+                // (Not while the game is in windows of its own: the
+                // main window has no game pane then.)
+                if !self.session.is_active() {
+                    self.layout_editor = Some(crate::config::DsLayoutContext::Matches);
+                } else if !self.game_elsewhere() {
+                    self.session.settings.close();
+                    self.session.layout_editing = true;
+                }
+                return iced::Task::none();
+            }
             // Kicks the installer and exits the process on success.
             Some(E::InstallUpdate) => {
                 if crate::updater::AVAILABLE {
@@ -82,7 +95,7 @@ impl App {
             }
             C::VideoFilter(s) => self.config.video_filter = s,
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
-            C::DsDisplay(d) => self.config.ds_display = d,
+            C::DsDisplay(d) => self.set_ds_display(d),
             C::DsCustomSize(top, s) => {
                 // Only a number goes in: digits, and one point with
                 // Fractional scaling on.

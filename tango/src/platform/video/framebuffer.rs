@@ -1248,6 +1248,7 @@ mod tests {
             swap: false,
             aspect_top: ds_layout::Aspect::Native,
             aspect_bottom: ds_layout::Aspect::Native,
+            placement: None,
         }
     }
 

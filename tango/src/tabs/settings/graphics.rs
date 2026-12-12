@@ -126,6 +126,7 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
                     (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
                     (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
                     (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
+                    (LayoutType::Custom, t!(lang, "settings-ds-layout-custom")),
                 ],
                 |d, v| d.layout = v,
             ),
@@ -157,6 +158,15 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
     // out unless Custom is picked.
     rows.push(custom_size_row(lang, config, true));
     rows.push(custom_size_row(lang, config, false));
+    // The layout editor: drag the screens' sizes and places on the game
+    // view (or a stand-in for it).
+    rows.push(option_row::<Message>(
+        t!(lang, "settings-ds-edit-layout"),
+        button(text(t!(lang, "settings-ds-edit-layout-button")))
+            .on_press(Message::EditScreenLayout)
+            .padding(STANDARD_PADDING)
+            .style(widgets::neutral),
+    ));
     rows.extend(vec![
         option_row::<Message>(
             t!(lang, "settings-ds-rotation"),
@@ -243,6 +253,7 @@ fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config,
                 aspect_top: d.aspect_top,
                 aspect_bottom: d.aspect_bottom,
                 custom,
+                placement: None,
             };
             let laid = crate::platform::video::ds_layout::setup(w, h, params);
             let screen = if top {

@@ -330,10 +330,11 @@ impl App {
                 self.config.game_window,
             ),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
-            Tab::Settings => {
-                tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
-                    .map(Message::Settings)
-            }
+            Tab::Settings => match self.layout_editor {
+                Some(context) => layout_editor_view(lang, &self.config, context),
+                None => tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
+                    .map(Message::Settings),
+            },
         };
 
         // Body content rides on the drawn cyberworld backdrop (the
@@ -881,4 +882,78 @@ pub(super) fn session_input(
         }
         input.to_event().map(|ev| Message::Session(session::Message::Input(ev)))
     }
+}
+
+/// The screen layout editor with no session running: a stand-in pane
+/// shaped like the game view as last drawn, its screens drawn as labeled
+/// boxes, under the editor's bar (which picks the kind of session whose
+/// Custom layout is edited).
+fn layout_editor_view<'a>(
+    lang: &'a unic_langid::LanguageIdentifier,
+    config: &crate::config::Config,
+    context: crate::config::DsLayoutContext,
+) -> Element<'a, Message> {
+    use crate::platform::video::ds_layout;
+    use crate::ui::layout_editor;
+    let display = config.ds_display;
+    let (sizing, custom) = display.resolve(match display.sizing {
+        ds_layout::Sizing::Auto => ds_layout::Sizing::Even,
+        s => s,
+    });
+    let params = ds_layout::Params {
+        custom,
+        layout: display.layout,
+        rotation: display.rotation,
+        sizing,
+        gap: display.gap,
+        integer: !config.fractional_scaling,
+        swap: display.swap,
+        aspect_top: display.aspect_top,
+        aspect_bottom: display.aspect_bottom,
+        placement: display.placements.get(context),
+    };
+    let labels = [
+        crate::i18n::t(lang, "layout-editor-top-screen"),
+        crate::i18n::t(lang, "layout-editor-bottom-screen"),
+    ];
+    let bar = layout_editor::bar(
+        lang,
+        display,
+        context,
+        Some(Message::LayoutEditorContext),
+        Message::LayoutEditorChanged,
+        Message::LayoutEditorDone,
+    );
+    let pane = iced::widget::responsive(move |size| {
+        // The game view's size as last drawn (physical), else this
+        // area's; fitted here with its shape kept.
+        let (pw, ph) = ds_layout::last_game_pane().unwrap_or((size.width.max(1.0), size.height.max(1.0)));
+        let k = (size.width / pw).min(size.height / ph);
+        let (w, h) = ((pw * k).floor().max(1.0), (ph * k).floor().max(1.0));
+        let editor = iced::widget::canvas(layout_editor::Editor {
+            display,
+            context,
+            params,
+            pane: layout_editor::Pane::Stand(pw, ph),
+            stand_in: true,
+            labels: labels.clone(),
+            on_change: Box::new(Message::LayoutEditorChanged),
+        })
+        .width(iced::Length::Fixed(w))
+        .height(iced::Length::Fixed(h));
+        container(
+            container(editor).style(|_: &iced::Theme| iced::widget::container::Style {
+                background: Some(iced::Color::BLACK.into()),
+                ..Default::default()
+            }),
+        )
+        .center(Fill)
+        .into()
+    });
+    column![container(bar).width(Fill).align_x(iced::alignment::Horizontal::Center), pane]
+        .spacing(12)
+        .padding(16)
+        .width(Fill)
+        .height(Fill)
+        .into()
 }

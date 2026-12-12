@@ -21,6 +21,78 @@ pub enum LayoutType {
     Horizontal,
     /// One screen large, both small beside it.
     Hybrid,
+    /// Sango's own: each screen wherever it was dragged, at the size it
+    /// was dragged to ([`Placement`], one for matches, one for replays
+    /// and one for live spectating).
+    Custom,
+}
+
+/// Where one screen sits in Sango's Custom layout.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct ScreenPlace {
+    /// Where the screen sits across the pane's free room: 0 against the
+    /// left edge, 1 against the right one. Kept as a share of the room
+    /// left beside the screen, so a screen against an edge stays there
+    /// whatever the window's size.
+    pub x: f32,
+    /// The same, down: 0 against the top edge, 1 against the bottom.
+    pub y: f32,
+    /// Pane pixels per native pixel (along the screen's height, which no
+    /// aspect stretches). Shrunk only as far as the pane needs.
+    pub scale: f32,
+}
+
+/// Both screens' places in Sango's Custom layout.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Placement {
+    pub top: ScreenPlace,
+    pub bottom: ScreenPlace,
+}
+
+impl Placement {
+    /// The place of `screen`.
+    pub fn get(&self, screen: Screen) -> ScreenPlace {
+        match screen {
+            Screen::Top => self.top,
+            Screen::Bottom => self.bottom,
+        }
+    }
+
+    /// The place of `screen`, to change.
+    pub fn get_mut(&mut self, screen: Screen) -> &mut ScreenPlace {
+        match screen {
+            Screen::Top => &mut self.top,
+            Screen::Bottom => &mut self.bottom,
+        }
+    }
+
+    /// The places a laid-out pane of `w` × `h` shows its screens at, for
+    /// starting a Custom layout from what is on screen. A screen the
+    /// layout doesn't draw keeps the other's size, centered.
+    pub fn from_layout(layout: &Layout, w: f32, h: f32) -> Self {
+        let place = |screen: Screen| {
+            layout.screens.iter().find(|(s, _)| *s == screen).map(|(_, m)| {
+                let (x0, y0, x1, y1) = screen_bounds(m);
+                let room = |free: f32, at: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
+                ScreenPlace {
+                    x: room(w - (x1 - x0), x0),
+                    y: room(h - (y1 - y0), y0),
+                    scale: m[2].hypot(m[3]),
+                }
+            })
+        };
+        let top = place(Screen::Top);
+        let bottom = place(Screen::Bottom);
+        let fallback = |other: Option<ScreenPlace>| ScreenPlace {
+            x: 0.5,
+            y: 0.5,
+            scale: other.map(|p| p.scale).unwrap_or(1.0),
+        };
+        Self {
+            top: top.unwrap_or_else(|| fallback(bottom)),
+            bottom: bottom.unwrap_or_else(|| fallback(top)),
+        }
+    }
 }
 
 /// Clockwise rotation of both screens.
@@ -100,6 +172,9 @@ pub struct Params {
     /// multipliers (times native). With [`Sizing::Custom`] they pick the
     /// sizing (the larger one emphasized, Even when equal) and cap it.
     pub custom: Option<(f32, f32)>,
+    /// Sango's Custom layout's screen places; without one, Custom lays
+    /// out as Natural does.
+    pub placement: Option<Placement>,
 }
 
 /// The game view's drawn area, in physical pixels, the last time it was
@@ -123,7 +198,7 @@ pub enum Screen {
     Bottom,
 }
 
-type M23 = [f32; 6];
+pub type M23 = [f32; 6];
 
 const IDENTITY: M23 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
@@ -246,6 +321,12 @@ impl Layout {
 /// (melonDS would show the bottom one only, which shows little of a
 /// battle).
 pub fn setup(w: f32, h: f32, p: Params) -> Layout {
+    if p.layout == LayoutType::Custom {
+        if let Some(placement) = p.placement {
+            return setup_custom(w, h, p, placement);
+        }
+        return setup(w, h, Params { layout: LayoutType::Natural, ..p });
+    }
     let laid = setup_melonds(w, h, p);
     let two = !matches!(p.sizing, Sizing::TopOnly | Sizing::BottomOnly);
     let dropped = laid.screens.iter().any(|(_, m)| m[0].hypot(m[1]).max(m[2].hypot(m[3])) < 0.5);
@@ -299,7 +380,7 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
         LayoutType::Natural => rotation % 2,
         LayoutType::Vertical => 0,
         LayoutType::Horizontal => 1,
-        LayoutType::Hybrid => unreachable!(),
+        LayoutType::Hybrid | LayoutType::Custom => unreachable!(),
     };
 
     let bot_scale: f32;
@@ -623,6 +704,80 @@ pub fn auto_sizing(history: [bool; 3]) -> Sizing {
     }
 }
 
+/// Sango's Custom layout: each screen on its own at its [`ScreenPlace`],
+/// rotated and stretched like the others, shrunk to fit the pane (in
+/// whole steps with integer scaling) and kept inside it. Only the
+/// one-screen sizings matter here; swap and gap have no meaning.
+fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
+    let rotation = p.rotation.index();
+    let (top_enable, bot_enable) = match p.sizing {
+        Sizing::TopOnly => (true, false),
+        Sizing::BottomOnly => (false, true),
+        _ => (true, true),
+    };
+    let mut screens = Vec::with_capacity(2);
+    let mut touch = None;
+    for (screen, enabled, aspect) in [
+        (Screen::Top, top_enable, p.aspect_top.ratio(w, h)),
+        (Screen::Bottom, bot_enable, p.aspect_bottom.ratio(w, h)),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let place = placement.get(screen);
+        // The screen's native size as rotated.
+        let (nw, nh) = if rotation % 2 == 0 { (256.0 * aspect, 192.0) } else { (192.0, 256.0 * aspect) };
+        let fit = (w / nw).min(h / nh);
+        let mut s = place.scale.max(0.01).min(fit);
+        if p.integer && s >= 1.0 {
+            s = s.floor();
+        }
+        let (sw, sh) = (nw * s, nh * s);
+        // Not rounded to whole pixels, as melonDS's own layouts aren't
+        // (the picture is drawn at whole pixels all the same).
+        let left = place.x.clamp(0.0, 1.0) * (w - sw).max(0.0);
+        let top = place.y.clamp(0.0, 1.0) * (h - sh).max(0.0);
+        let (cx, cy) = (left + sw / 2.0, top + sh / 2.0);
+
+        let mut m = IDENTITY;
+        translate(&mut m, -128.0, -96.0);
+        scale_xy(&mut m, aspect, 1.0);
+        let mut rot = IDENTITY;
+        rotate_fast(&mut rot, rotation);
+        m = multiply(&rot, &m);
+        scale(&mut m, s);
+        translate(&mut m, cx, cy);
+        screens.push((screen, m));
+
+        if screen == Screen::Bottom {
+            let mut t = IDENTITY;
+            translate(&mut t, -cx, -cy);
+            scale(&mut t, 1.0 / s);
+            let mut back = IDENTITY;
+            rotate_fast(&mut back, (4 - rotation) & 3);
+            t = multiply(&back, &t);
+            scale_xy(&mut t, 1.0 / aspect, 1.0);
+            translate(&mut t, 128.0, 96.0);
+            touch = Some(t);
+        }
+    }
+    Layout {
+        screens,
+        touch,
+        hybrid_touch: None,
+    }
+}
+
+/// The box one screen's transform covers in the pane.
+pub fn screen_bounds(m: &M23) -> (f32, f32, f32, f32) {
+    let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for c in [(0.0, 0.0), (256.0, 0.0), (0.0, 192.0), (256.0, 192.0)] {
+        let (x, y) = transform(m, c);
+        b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+    }
+    b
+}
+
 /// The bounding box of a layout's screens, for sizing a box around it.
 pub fn bounds(layout: &Layout) -> (f32, f32, f32, f32) {
     let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -650,6 +805,7 @@ mod tests {
             swap: false,
             aspect_top: Aspect::Native,
             aspect_bottom: Aspect::Native,
+            placement: None,
         }
     }
 
@@ -800,5 +956,93 @@ mod tests {
         assert_eq!(auto_sizing([true, true, true]), Sizing::EmphasizeTop);
         assert_eq!(auto_sizing([false, false, false]), Sizing::EmphasizeBottom);
         assert_eq!(auto_sizing([true, false, true]), Sizing::Even);
+    }
+
+    fn near(a: &M23, b: &M23) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
+    }
+
+    #[test]
+    fn custom_from_a_layout_draws_that_layout_again() {
+        // Every rotation and a stretched screen: the Custom layout
+        // started from what is on screen puts each screen back exactly,
+        // and touches land on the same pixels.
+        for rotation in [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270] {
+            for layout in [LayoutType::Natural, LayoutType::Horizontal] {
+                let p = Params {
+                    rotation,
+                    layout,
+                    integer: true,
+                    gap: 8,
+                    aspect_bottom: Aspect::Wide16x9,
+                    ..params()
+                };
+                let (w, h) = (1500.0, 1100.0);
+                let laid = setup(w, h, p);
+                let placement = Placement::from_layout(&laid, w, h);
+                let custom = setup(
+                    w,
+                    h,
+                    Params {
+                        layout: LayoutType::Custom,
+                        placement: Some(placement),
+                        ..p
+                    },
+                );
+                assert_eq!(custom.screens.len(), 2);
+                for (screen, m) in &laid.screens {
+                    let (_, c) = custom.screens.iter().find(|(s, _)| s == screen).unwrap();
+                    assert!(near(m, c), "{rotation:?} {layout:?} {screen:?}: {m:?} vs {c:?}");
+                }
+                for spot in [(3, 4), (128, 96), (250, 190)] {
+                    let at = laid.touch_spot(spot).unwrap();
+                    assert_eq!(custom.touch(at, false), laid.touch(at, false), "{rotation:?} {layout:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn custom_keeps_a_screen_against_its_edge_and_shrinks_to_fit() {
+        let placement = Placement {
+            top: ScreenPlace { x: 1.0, y: 0.0, scale: 3.0 },
+            bottom: ScreenPlace { x: 0.0, y: 1.0, scale: 9.0 },
+        };
+        let p = Params {
+            layout: LayoutType::Custom,
+            placement: Some(placement),
+            integer: true,
+            ..params()
+        };
+        let l = setup(1000.0, 800.0, p);
+        // Top: 3x against the top-right corner.
+        assert_eq!(rect(&l, 0), (232.0, 0.0, 1000.0, 576.0));
+        // Bottom: 9x doesn't fit, so the most whole size that does (3x),
+        // against the bottom-left corner.
+        assert_eq!(rect(&l, 1), (0.0, 224.0, 768.0, 800.0));
+        // Without a placement, Custom lays out as Natural.
+        let natural = setup(1000.0, 800.0, Params { placement: None, ..p });
+        assert_eq!(natural, setup(1000.0, 800.0, Params { layout: LayoutType::Natural, ..p }));
+    }
+
+    #[test]
+    fn custom_draws_one_screen_for_the_one_screen_sizings() {
+        let placement = Placement {
+            top: ScreenPlace { x: 0.0, y: 0.0, scale: 1.0 },
+            bottom: ScreenPlace { x: 1.0, y: 1.0, scale: 1.0 },
+        };
+        let p = Params {
+            layout: LayoutType::Custom,
+            placement: Some(placement),
+            sizing: Sizing::TopOnly,
+            ..params()
+        };
+        let l = setup(600.0, 600.0, p);
+        assert_eq!(l.screens.len(), 1);
+        assert_eq!(l.screens[0].0, Screen::Top);
+        assert_eq!(l.touch((500.0, 500.0), false), None);
+        let l = setup(600.0, 600.0, Params { sizing: Sizing::BottomOnly, ..p });
+        assert_eq!(l.screens[0].0, Screen::Bottom);
+        assert_eq!(l.touch((344.0 + 10.0, 408.0 + 8.0), false), Some((10, 8)));
     }
 }

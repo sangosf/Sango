@@ -257,6 +257,55 @@ pub struct DsDisplay {
     /// native). Parsed from [`Config::ds_custom_top`] / `ds_custom_bottom`.
     pub custom_top: f32,
     pub custom_bottom: f32,
+    /// The Custom layout's screen places, one set for each kind of
+    /// session; `None` until the screens are first moved (Custom then
+    /// lays out as Natural).
+    #[serde(skip_serializing_if = "DsPlacements::is_empty")]
+    pub placements: DsPlacements,
+}
+
+/// Which kind of session a DS pane shows: each has its own Custom
+/// layout ([`DsPlacements`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DsLayoutContext {
+    /// A match being played, netplay or alone.
+    Matches,
+    /// A replay being watched.
+    Replays,
+    /// A live match being watched.
+    Spectating,
+}
+
+/// The Custom layout's screen places for each [`DsLayoutContext`].
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct DsPlacements {
+    pub matches: Option<ds_layout::Placement>,
+    pub replays: Option<ds_layout::Placement>,
+    pub spectating: Option<ds_layout::Placement>,
+}
+
+impl DsPlacements {
+    /// No places kept (what an older config says, too).
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn get(&self, context: DsLayoutContext) -> Option<ds_layout::Placement> {
+        match context {
+            DsLayoutContext::Matches => self.matches,
+            DsLayoutContext::Replays => self.replays,
+            DsLayoutContext::Spectating => self.spectating,
+        }
+    }
+
+    pub fn set(&mut self, context: DsLayoutContext, placement: Option<ds_layout::Placement>) {
+        match context {
+            DsLayoutContext::Matches => self.matches = placement,
+            DsLayoutContext::Replays => self.replays = placement,
+            DsLayoutContext::Spectating => self.spectating = placement,
+        }
+    }
 }
 
 /// The largest size multiplier the Custom sizing takes.
@@ -286,6 +335,7 @@ pub fn smart_custom_sizes(w: f32, h: f32, display: &DsDisplay) -> Option<(f32, f
         aspect_top: display.aspect_top,
         aspect_bottom: display.aspect_bottom,
         custom,
+        placement: None,
     };
     let scales = |p| {
         let laid = ds_layout::setup(w, h, p);
@@ -360,6 +410,7 @@ impl Default for DsDisplay {
             filter: false,
             custom_top: 5.0,
             custom_bottom: 2.0,
+            placements: DsPlacements::default(),
         }
     }
 }

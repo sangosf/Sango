@@ -84,8 +84,22 @@ fn ds_params(state: &State, d: crate::config::DsDisplay, fractional_scaling: boo
             swap: d.swap,
             aspect_top: d.aspect_top,
             aspect_bottom: d.aspect_bottom,
+            placement: d.placements.get(layout_context(state)),
         }
     })
+}
+
+/// Which Custom layout a session's panes use: a live match being
+/// watched, a replay, or a match being played.
+pub(crate) fn layout_context(state: &State) -> crate::config::DsLayoutContext {
+    use crate::config::DsLayoutContext as C;
+    if state.live.is_some() {
+        C::Spectating
+    } else if state.replay_path.is_some() {
+        C::Replays
+    } else {
+        C::Matches
+    }
 }
 
 /// A live match's viewer, both of whose players hide their Custom
@@ -434,6 +448,10 @@ pub(super) fn framebuffer_view<'a>(
     let filter = ctx.ds_display.filter;
     if let Some(params) = presentation.ds {
         let published = state.ds_published[0].clone();
+        // Settings > Graphics > Edit screen layout: the editor over the
+        // pane, taking the mouse from the stylus.
+        let editing = state.layout_editing.then(|| (ctx.ds_display, layout_context(state)));
+        let lang = ctx.lang;
         return iced::widget::responsive(move |size| {
             let ds = DsPresent {
                 params,
@@ -459,6 +477,29 @@ pub(super) fn framebuffer_view<'a>(
             // thing a press lands on.
             if let Some(copy) = priming.as_ref() {
                 fb = stack![fb, priming_notice(copy, size.width, size.height)].into();
+            }
+            if let Some((display, context)) = editing {
+                let bar = crate::ui::layout_editor::bar(
+                    lang,
+                    display,
+                    context,
+                    None,
+                    Message::LayoutEdited,
+                    Message::LayoutEditDone,
+                );
+                let editor = iced::widget::canvas(crate::ui::layout_editor::Editor {
+                    display,
+                    context,
+                    params,
+                    pane: crate::ui::layout_editor::Pane::Published(published.clone()),
+                    stand_in: false,
+                    labels: Default::default(),
+                    on_change: Box::new(Message::LayoutEdited),
+                })
+                .width(Fill)
+                .height(Fill);
+                let bar = container(bar).width(Fill).padding(12).align_x(iced::alignment::Horizontal::Center);
+                fb = stack![fb, editor, bar].into();
             }
             fb
         })
@@ -616,7 +657,7 @@ pub(crate) fn pip_overlay<'a>(
             let ds = DsPresent {
                 params: ds_layout::Params {
                     integer: false,
-                    ..params
+                    ..boxed(params)
                 },
                 smooth: ctx.ds_display.filter,
                 published: published.clone(),
@@ -663,7 +704,7 @@ fn ds_box(params: ds_layout::Params, factor: f32) -> (f32, f32) {
         4096.0,
         ds_layout::Params {
             integer: false,
-            ..params
+            ..boxed(params)
         },
     );
     let (x0, y0, x1, y1) = ds_layout::bounds(&layout);
@@ -671,6 +712,20 @@ fn ds_box(params: ds_layout::Params, factor: f32) -> (f32, f32) {
     let area = factor * factor * 256.0 * 192.0 * layout.screens.len().min(2) as f32;
     let w = (area * aspect).sqrt();
     (w, w / aspect)
+}
+
+/// `params` for a box sized to the screens (the picture-in-picture
+/// inset): the Custom layout's places are for a whole pane, so such a
+/// box takes Natural's shape instead.
+fn boxed(params: ds_layout::Params) -> ds_layout::Params {
+    if params.layout == ds_layout::LayoutType::Custom {
+        ds_layout::Params {
+            layout: ds_layout::LayoutType::Natural,
+            ..params
+        }
+    } else {
+        params
+    }
 }
 
 /// Radius of a displayed touch, in native touch-screen pixels — about

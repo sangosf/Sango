@@ -174,6 +174,9 @@ pub enum Message {
     DsDisplayChanged(config::DsDisplay),
     /// A Custom sizing multiplier as typed: the top screen's or not.
     DsCustomSizeChanged(bool, String),
+    /// "Edit screen layout": the layout editor, over the game when a
+    /// session is running.
+    EditScreenLayout,
     /// The DS layout's swap toggle.
     ToggleDsSwap(bool),
     /// The DS layout's "Swap screen emphasis" toggle.
@@ -304,6 +307,8 @@ pub enum Effect {
     InstallUpdate,
     /// Read the mod list again.
     ReloadModList,
+    /// Open the screen layout editor.
+    EditScreenLayout,
 }
 
 impl State {
@@ -316,6 +321,7 @@ impl State {
             Message::OpenDataFolderPicker => Some(Effect::PickDataFolder),
             Message::UpdateNow => Some(Effect::InstallUpdate),
             Message::ReloadModList => Some(Effect::ReloadModList),
+            Message::EditScreenLayout => Some(Effect::EditScreenLayout),
             msg => self.change(msg).map(Effect::Change),
         }
     }
@@ -356,7 +362,11 @@ impl State {
             Message::ToggleSf3SoloInput(b) => Some(ConfigChange::Sf3SoloInput(b)),
             Message::ModListChanged(s) => Some(ConfigChange::ModList(s)),
             // Effects, taken by `update` before this.
-            Message::OpenDataFolderPicker | Message::UpdateNow | Message::OpenUrl(_) | Message::ReloadModList => None,
+            Message::OpenDataFolderPicker
+            | Message::UpdateNow
+            | Message::OpenUrl(_)
+            | Message::ReloadModList
+            | Message::EditScreenLayout => None,
             Message::DataFolderPicked(Some(path)) => Some(ConfigChange::DataPath(path)),
             // Dialog dismissed — nothing to change.
             Message::DataFolderPicked(None) => None,
