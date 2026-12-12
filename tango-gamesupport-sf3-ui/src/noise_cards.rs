@@ -797,9 +797,18 @@ pub fn render_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSave, state
         }
         let number = card.number as u16;
         let key = |n| suit_rank_key(cart, n);
-        let next = with_noise_card(&equipped, number, key);
-        let replaced = key(number).and_then(|k| equipped.iter().copied().find(|&e| key(e) == Some(k)));
-        let issue = if equipped.contains(&number) {
+        // The Debug tab's Ignore editor limits: any card to the first empty
+        // slot, a second Joker, suit and rank or copy too.
+        let ignore = widgets::ignore_editor_limits();
+        let next = if ignore {
+            (equipped.len() < NUM_NOISE_SLOTS).then(|| [equipped.as_slice(), &[number]].concat())
+        } else {
+            with_noise_card(&equipped, number, key)
+        };
+        let replaced = key(number)
+            .filter(|_| !ignore)
+            .and_then(|k| equipped.iter().copied().find(|&e| key(e) == Some(k)));
+        let issue = if equipped.contains(&number) && !ignore {
             Some(t!(lang, "noise-card-equipped"))
         } else if next.is_none() {
             Some(t!(lang, "noise-card-cannot-add-full"))

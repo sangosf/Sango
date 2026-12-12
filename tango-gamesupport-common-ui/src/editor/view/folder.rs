@@ -465,10 +465,12 @@ pub fn render_folder_edit<'a>(
         // row does (another click, another copy; right-clicked, a Standard
         // up to 5), under the same limits.
         let more = chip.as_ref().and_then(|c| {
+            // The Debug tab's Ignore editor limits leaves only a full folder.
             let addable = filled < folder_size
-                && limits.id_is_legal(assets, c.id)
-                && disabled_card_reason(folder_idx, c.id).is_none()
-                && !usage.chip_issues(assets, c.id, &limits, 1).iter().any(blocks_adding);
+                && (crate::widgets::ignore_editor_limits()
+                    || limits.id_is_legal(assets, c.id)
+                        && disabled_card_reason(folder_idx, c.id).is_none()
+                        && !usage.chip_issues(assets, c.id, &limits, 1).iter().any(blocks_adding));
             let standard = assets
                 .chip(c.id)
                 .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
@@ -605,14 +607,16 @@ pub fn render_folder_edit<'a>(
     // ----- Right pane: the card library -----
     let visible = |id| limits.id_is_legal(assets, id) || disabled_card_reason(folder_idx, id).is_some();
     let library = library_pane(lang, loaded, state, visible, |id, name, shown| {
-        if let Some(reason) = disabled_card_reason(folder_idx, id) {
+        // The Debug tab's Ignore editor limits leaves only a full folder.
+        let ignore = crate::widgets::ignore_editor_limits();
+        if let Some(reason) = disabled_card_reason(folder_idx, id).filter(|_| !ignore) {
             return Some(library_row(loaded, Some(folder_idx), id, name, shown, Some(reason), None, None, true));
         }
         // A full folder and any addition that would violate a folder limit
         // are disabled, the tooltip saying why. Only a limit grays the row
         // out: a full folder leaves the list in its own colors.
         let full = filled >= folder_size;
-        let issues = if full {
+        let issues = if full || ignore {
             vec![]
         } else {
             // Mega or Giga at its limit leaves its cards addable: the

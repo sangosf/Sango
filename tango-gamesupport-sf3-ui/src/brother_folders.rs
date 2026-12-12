@@ -116,16 +116,18 @@ impl Slots {
     }
 
     /// The Brothers with an empty slot of `card`'s class who can hold it
-    /// and don't yet.
+    /// and don't yet; with the Debug tab's Ignore editor limits, every
+    /// Brother with an empty slot of its class.
     fn takers(&self, loaded: &OpenSave, save: &Save, card: u16) -> Vec<usize> {
         let assets = loaded.assets.as_ref();
         let Some(class) = assets.chip(card as usize).map(|c| c.class()) else {
             return vec![];
         };
+        let ignore = widgets::ignore_editor_limits();
         (0..NUM_BROTHER_FOLDERS)
             .filter(|&b| self.open(b, class).is_some())
-            .filter(|&b| !self.cards(b, class).contains(&card))
-            .filter(|&b| brother_can_hold(save, assets, b, card as usize))
+            .filter(|&b| ignore || !self.cards(b, class).contains(&card))
+            .filter(|&b| ignore || brother_can_hold(save, assets, b, card as usize))
             .collect()
     }
 
@@ -138,7 +140,10 @@ impl Slots {
             .filter(|&&b| self.open(b, class) == Some(true))
             .map(|&b| (b, class_index(class), -1))
             .collect();
-        let edit: Arc<dyn GameEdit> = Arc::new(AddBrotherClassCards(brothers.iter().map(|&b| (b, card)).collect()));
+        let edit: Arc<dyn GameEdit> = Arc::new(AddBrotherClassCards {
+            cards: brothers.iter().map(|&b| (b, card)).collect(),
+            copies: widgets::ignore_editor_limits(),
+        });
         Action::BrotherEmptySlots(used, Some(edit))
     }
 }

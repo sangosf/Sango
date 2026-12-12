@@ -774,13 +774,14 @@ pub fn brother_can_add_class(megas: usize, gigas: usize, class: ChipClass) -> bo
 fn with_added_class_card(
     mut cards: [u16; FOLDER_SIZE],
     card: u16,
+    copies: bool,
     class_of: &impl Fn(u16) -> Option<ChipClass>,
 ) -> [u16; FOLDER_SIZE] {
     let class = match class_of(card) {
         Some(class @ (ChipClass::Mega | ChipClass::Giga)) => class,
         _ => return cards,
     };
-    if cards.contains(&card) {
+    if cards.contains(&card) && !copies {
         return cards;
     }
     if !cards.iter().any(|&c| class_of(c) == Some(class)) {
@@ -797,19 +798,24 @@ fn with_added_class_card(
 }
 
 /// Give Brothers a Mega or Giga each, (brother, card) pairs
-/// ([`with_added_class_card`]); every other card of theirs stays.
+/// ([`with_added_class_card`]); every other card of theirs stays. With
+/// `copies` (the Debug tab's Ignore editor limits) a Brother who has the
+/// card already gets another copy.
 #[derive(Debug)]
-pub struct AddBrotherClassCards(pub Vec<(usize, u16)>);
+pub struct AddBrotherClassCards {
+    pub cards: Vec<(usize, u16)>,
+    pub copies: bool,
+}
 
 impl GameEdit for AddBrotherClassCards {
     fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
         let assets = model.assets.as_ref();
         let class_of = |card: u16| card_class(assets, card);
         if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
-            for &(brother, card) in &self.0 {
+            for &(brother, card) in &self.cards {
                 let folder = FIRST_BROTHER_FOLDER + brother;
                 let cards = std::array::from_fn(|slot| save.folder_card(folder, slot));
-                for (slot, card) in with_added_class_card(cards, card, &class_of).into_iter().enumerate() {
+                for (slot, card) in with_added_class_card(cards, card, self.copies, &class_of).into_iter().enumerate() {
                     save.set_folder_card(folder, slot, card);
                 }
             }
@@ -959,18 +965,19 @@ mod tests {
             _ => Some(ChipClass::Standard),
         };
         let mut cards = [STANDARD; FOLDER_SIZE];
-        let out = with_added_class_card(cards, 11, &class_of);
+        let out = with_added_class_card(cards, 11, false, &class_of);
         assert_eq!(out[0], 11, "the first Mega goes home");
-        let out = with_added_class_card(out, 21, &class_of);
+        let out = with_added_class_card(out, 21, false, &class_of);
         assert_eq!(out[..2], [11, 21], "the first Giga goes home");
-        let out = with_added_class_card(out, 12, &class_of);
+        let out = with_added_class_card(out, 12, false, &class_of);
         assert_eq!(out[..3], [11, 21, 12], "a second Mega over a Standard");
-        assert_eq!(with_added_class_card(out, 12, &class_of), out, "no second copy");
+        assert_eq!(with_added_class_card(out, 12, false, &class_of), out, "no second copy");
+        assert_eq!(with_added_class_card(out, 12, true, &class_of).iter().filter(|&&c| c == 12).count(), 2, "unless asked");
         cards = out;
         cards[20] = 0;
-        let out = with_added_class_card(cards, 22, &class_of);
+        let out = with_added_class_card(cards, 22, false, &class_of);
         assert_eq!((out[3], out[20]), (STANDARD, 22), "an empty slot first");
-        assert_eq!(with_added_class_card(cards, STANDARD, &class_of), cards, "only Megas and Gigas");
+        assert_eq!(with_added_class_card(cards, STANDARD, false, &class_of), cards, "only Megas and Gigas");
     }
 
     #[test]
