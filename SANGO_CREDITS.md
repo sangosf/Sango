@@ -2,18 +2,27 @@
 
 ## Development
 
-- Emulation: [Arisotura](https://github.com/Arisotura) (melonDS)
-- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) (Ghidra)
+- Emulation: [Arisotura](https://github.com/Arisotura) (melonDS), [Claude](https://claude.ai)
+- Reverse engineering: [Claude](https://claude.ai), [F-00](https://f-00.xyz) (SF3/RnR3), [Prof. 9](https://twitter.com/Prof9) ([TextPet](https://github.com/Prof9/TextPet)), [National Security Agency](https://www.nsa.gov) ([Ghidra](http://ghidra.net/))
 - 100% saves: [Leokirb](https://gamefaqs.gamespot.com/community/Leokirb), [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
-- Build presets: TBA
+- Build presets: [F-00](https://f-00.xyz)
 - Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Live spectating: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - [Countless open source projects](https://tango.n1gp.net/licenses) (need to change this, this page is outdated, might as well make our own)
 
-## Translation (TBD)
+## Translation
 
-- TBD
+- Japanese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Mandarin (mainland China): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Spanish (Latin America): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Portuguese (Brazil): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- French (France): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- German (Germany): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Vietnamese: [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Russian (Russia): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+- Dutch (Netherlands): [ChatGPT](https://chatgpt.com/), [Claude](https://claude.ai)
+
 
 ## Art
 
