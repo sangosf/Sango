@@ -231,6 +231,36 @@ fn music_traps() -> Vec<(u32, Box<dyn FnMut(&mut tango_backend_melonds::Nds)>)> 
                         let pads = (n.read16(a.pads[0]) as u32) << 16 | n.read16(a.pads[1]) as u32;
                         let rng = [fc[3], pads, fc[0] << 16 | (fc[1] & 0xffff), fc[5] << 8 | fc[4]];
                         STEP_EVENTS.lock().unwrap().push((tick, aid as u8, rng, packed));
+                        // REPLAY_RAM=<first stamp hex>,<last>,<dir>: both
+                        // consoles' main RAM at each step in that range, as
+                        // <dir>/ram_<stamp>_<aid>.bin, to diff.
+                        if let Ok(spec) = std::env::var("REPLAY_RAM") {
+                            let v: Vec<&str> = spec.split(',').collect();
+                            let (lo, hi) = (u32::from_str_radix(v[0], 16).unwrap(), u32::from_str_radix(v[1], 16).unwrap());
+                            if (lo..=hi).contains(&fc[3]) {
+                                let ram: Vec<u8> = (0..0x40_0000u32).step_by(4).flat_map(|i| n.read32(0x0200_0000 + i).to_le_bytes()).collect();
+                                std::fs::write(format!("{}/ram_{:08x}_{}.bin", v[2], fc[3], aid), ram).unwrap();
+                            }
+                        }
+                        // REPLAY_PEEK=<path>,<lo>,<hi>,<addr>:<len>,...: those
+                        // memory ranges on both consoles at each step from
+                        // stamp lo to hi, as hex (with REPLAY_HP=1, which installs
+                        // this step hook).
+                        if let Ok(spec) = std::env::var("REPLAY_PEEK") {
+                            let v: Vec<&str> = spec.split(',').collect();
+                            let (lo, hi) = (u32::from_str_radix(v[1], 16).unwrap(), u32::from_str_radix(v[2], 16).unwrap());
+                            if (lo..=hi).contains(&fc[3]) {
+                                static PEEK_OUT: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+                                let mut g = PEEK_OUT.lock().unwrap();
+                                let fo = g.get_or_insert_with(|| std::fs::File::create(v[0]).unwrap());
+                                for r in &v[3..] {
+                                    let (ad, len) = r.split_once(':').unwrap();
+                                    let (ad, len) = (u32::from_str_radix(ad, 16).unwrap(), u32::from_str_radix(len, 16).unwrap());
+                                    let bytes: String = (0..len).map(|i| format!("{:02x}", n.read8(ad + i))).collect();
+                                    writeln!(fo, "{:08x},{},{:08x},{}", fc[3], aid, ad, bytes).unwrap();
+                                }
+                            }
+                        }
                         // REPLAY_OBJ=<path>: both pad objects each battle
                         // step (and with REPLAY_OBJ_PLAYERS both player
                         // objects), as hex, by feed stamp and console.
