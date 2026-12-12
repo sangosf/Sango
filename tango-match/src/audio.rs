@@ -209,15 +209,48 @@ pub fn channel(capacity: usize) -> (AudioIn, AudioOut) {
         fade_at: 0,
         last: [0; CHANNELS],
     }));
-    (AudioIn { ring: ring.clone() }, AudioOut { ring })
+    let sustain = Arc::new(Mutex::new(None));
+    (
+        AudioIn {
+            ring: ring.clone(),
+            sustain: sustain.clone(),
+        },
+        AudioOut { ring, sustain },
+    )
 }
+
+/// A console's sound chip playing on by itself, as a real DS's does when
+/// its CPUs stop: what the console would sound like from the end of the
+/// sound published so far if its game froze there. The notes sounding go
+/// on, each as its own instrument. A host plays it where the sound runs
+/// out before the next tick is made (see [`AudioOut::take_sustain`]).
+pub trait Sustain: Send {
+    /// The next `out.len() / 2` stereo frames, interleaved, at
+    /// [`rate`](Self::rate).
+    fn render(&mut self, out: &mut [i16]);
+    fn rate(&self) -> f64;
+    /// For a console to capture into one it made before.
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+/// The newest [`Sustain`], handed from the producing end to the playing
+/// one.
+type SustainSlot = Arc<Mutex<Option<Box<dyn Sustain>>>>;
 
 /// The producing end, held by whoever turns the simulation's crank.
 pub struct AudioIn {
     ring: Arc<Mutex<Ring>>,
+    sustain: SustainSlot,
 }
 
 impl AudioIn {
+    /// Offer the sound chip as it stands at the end of what is published
+    /// (swapped with `spare`, which gets back whatever was offered
+    /// before, for the next capture to reuse).
+    pub fn offer_sustain(&mut self, spare: &mut Option<Box<dyn Sustain>>) {
+        std::mem::swap(&mut *self.sustain.lock().unwrap(), spare);
+    }
+
     /// Publish interleaved stereo frames, dropping whatever will not
     /// fit. Answers with how many landed.
     ///
@@ -298,9 +331,17 @@ impl AudioIn {
 /// device callback may use it directly.
 pub struct AudioOut {
     ring: Arc<Mutex<Ring>>,
+    sustain: SustainSlot,
 }
 
 impl AudioOut {
+    /// The sound chip as it stood at the end of the newest sound
+    /// published, if the console offers one: to play where the sound
+    /// runs out. Taken: the next tick offers a fresh one.
+    pub fn take_sustain(&mut self) -> Option<Box<dyn Sustain>> {
+        self.sustain.lock().unwrap().take()
+    }
+
     /// Frames ready to play.
     pub fn available(&self) -> usize {
         self.ring.lock().unwrap().queued()
@@ -380,6 +421,9 @@ pub(crate) struct Pump {
     /// Landing buffer for the drain. Reused because this runs every
     /// tick.
     scratch: Vec<i16>,
+    /// The sound chip captured after a tick, before it is offered; and
+    /// the one offered before, back for the next capture to reuse.
+    spare: Option<Box<dyn Sustain>>,
 }
 
 impl Pump {
@@ -391,6 +435,7 @@ impl Pump {
             playing,
             debt: 0,
             scratch: Vec::new(),
+            spare: None,
         }
     }
 
@@ -458,6 +503,11 @@ impl Pump {
     /// Empty one console, publishing what comes out.
     fn take(&mut self, side: &mut dyn crate::Side) {
         self.into.set_sample_rate(side.audio_sample_rate().to_f64().unwrap());
+        // The chip as it stands now is how the sound about to be
+        // published ends.
+        if side.capture_sustain(&mut self.spare) {
+            self.into.offer_sustain(&mut self.spare);
+        }
         loop {
             self.scratch.resize(DRAIN_CHUNK * CHANNELS, 0);
             // A drain fills as far as it goes and answers with the

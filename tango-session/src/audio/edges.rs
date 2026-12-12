@@ -18,10 +18,16 @@
 //!   and over at full volume for as long as the gap lasts, and the
 //!   sound after the gap crossfades in over it.
 //! - [`GapMode::Extend`]: the notes sounding when the sound ran out go
-//!   on, flat: the last [`EXTEND_WINDOW_SECS`] of sound is taken apart
-//!   into its frequencies, and each goes on at the strength and pitch
-//!   it had, phase by phase, for as long as the gap lasts. Nothing
-//!   repeats, so there is no loop point to buzz at.
+//!   on, as notes made longer in a sequencer do: the console's sound
+//!   chip, as it stood where the sound ran out
+//!   ([`tango_match::audio::Sustain`]), plays on by itself, each channel
+//!   through its own instrument's sample and loop at the volume, pan and
+//!   pitch it had, as a real DS's chip does when its game freezes. A
+//!   source with no chip to offer fades instead.
+//! - [`GapMode::Freeze`]: the last [`EXTEND_WINDOW_SECS`] of the mixed
+//!   sound is taken apart into its frequencies, and each goes on at the
+//!   strength and pitch it had (a spectral freeze: smooth, but
+//!   metallic).
 //!
 //! The stream also cuts sound out mid-flow now and then (a backlog
 //! skipped after a stall's catch-up, the time stretcher switching):
@@ -43,6 +49,7 @@ pub enum GapMode {
     Fade = 1,
     Hold = 2,
     Extend = 3,
+    Freeze = 4,
 }
 
 impl GapMode {
@@ -51,6 +58,7 @@ impl GapMode {
             0 => Self::Cut,
             1 => Self::Fade,
             2 => Self::Hold,
+            4 => Self::Freeze,
             _ => Self::Extend,
         }
     }
@@ -70,7 +78,7 @@ pub const FADE_SECS: f64 = 0.004;
 /// buzzing.
 pub const LOOP_SECS: f64 = 0.06;
 
-/// The sound [`GapMode::Extend`] takes apart (to the nearest power of
+/// The sound [`GapMode::Freeze`] takes apart (to the nearest power of
 /// two in frames): long enough to tell notes a few Hz apart.
 pub const EXTEND_WINDOW_SECS: f64 = 0.043;
 
@@ -116,8 +124,11 @@ pub struct Edges {
     /// Hold: the loop, and where in it the next frame is.
     grain: Vec<[f32; NUM_CHANNELS]>,
     grain_pos: usize,
-    /// Extend: the frozen notes and what they have made so far.
+    /// Freeze: the frozen notes and what they have made so far.
     freeze: Freeze,
+    /// Extend: the chip offered for the next gap, and the one playing.
+    offered: Option<Box<dyn tango_match::audio::Sustain>>,
+    chip: Chip,
     /// Frames of the fade-in played since the sound came back (`len`
     /// once it is fully in).
     in_done: usize,
@@ -145,6 +156,8 @@ impl Edges {
             grain: Vec::new(),
             grain_pos: 0,
             freeze: Freeze::new(rate),
+            offered: None,
+            chip: Chip::default(),
             // A session's first sound fades in.
             in_done: 0,
             last: [0.0; NUM_CHANNELS],
@@ -227,14 +240,32 @@ impl Edges {
         }
     }
 
-    fn start_gap(&mut self) {
+    /// Whether a chip offered now would play in the next gap.
+    pub fn wants_sustain(&self) -> bool {
+        !self.in_gap && gap_mode() == GapMode::Extend
+    }
+
+    /// The sound chip as it stood where the sound delivered so far ends:
+    /// what [`GapMode::Extend`] plays on in the gap that may start now.
+    pub fn offer_sustain(&mut self, chip: Option<Box<dyn tango_match::audio::Sustain>>) {
+        self.offered = chip;
+    }
+
+    /// `splice`: no gap, the sound jumped (the chip offered, if any, is
+    /// not where the sound before it ended).
+    fn start_gap(&mut self, splice: bool) {
         self.in_gap = true;
         self.mode = gap_mode();
         self.gap_frames = 0;
         self.from = self.last;
+        let offered = self.offered.take();
         match self.mode {
             GapMode::Hold => self.build_grain(),
-            GapMode::Extend => {
+            GapMode::Extend => match offered {
+                Some(chip) if !splice => self.chip.start(chip, self.rate),
+                _ => self.mode = GapMode::Fade,
+            },
+            GapMode::Freeze => {
                 let n = self.freeze.n + self.freeze.ha;
                 let past: Vec<[f32; NUM_CHANNELS]> = (0..n).rev().map(|b| self.hist_at(b)).collect();
                 self.freeze.start(&past);
@@ -271,6 +302,19 @@ impl Edges {
                 std::array::from_fn(|c| f[c] * lead + self.from[c] * (1.0 - lead))
             }
             GapMode::Extend => {
+                let max = (self.rate * LOOP_MAX_SECS) as usize;
+                if t >= max {
+                    self.stop_fill();
+                    return self.conceal();
+                }
+                let f = self.chip.next();
+                // It carries on from the frame heard last; the few ms
+                // from that frame only smooth over the two resamplers'
+                // differing phase.
+                let lead = (t as f32 / self.len as f32).min(1.0);
+                std::array::from_fn(|c| f[c] * lead + self.from[c] * (1.0 - lead))
+            }
+            GapMode::Freeze => {
                 let max = (self.rate * LOOP_MAX_SECS) as usize;
                 if t >= max {
                     self.stop_fill();
@@ -322,7 +366,7 @@ impl Edges {
         if splices != self.splices {
             self.splices = splices;
             if !self.in_gap && delivered > 0 && gap_mode() != GapMode::Cut {
-                self.start_gap();
+                self.start_gap(true);
                 self.in_gap = false;
                 self.in_done = 0;
             }
@@ -347,7 +391,7 @@ impl Edges {
             let real = k < delivered;
             if !real && !self.in_gap {
                 // The sound just ran out.
-                self.start_gap();
+                self.start_gap(false);
             }
             let v: [f32; NUM_CHANNELS] = if real {
                 if self.in_gap {
@@ -380,7 +424,66 @@ impl Edges {
     }
 }
 
-/// [`GapMode::Extend`]'s notes: the last sound's frequencies, each
+/// [`GapMode::Extend`]'s chip, played on at the output's rate (a
+/// Catmull-Rom curve through its own frames).
+#[derive(Default)]
+struct Chip {
+    chip: Option<Box<dyn tango_match::audio::Sustain>>,
+    /// Its frames not yet passed, the one before the cursor first.
+    frames: Vec<[f32; NUM_CHANNELS]>,
+    /// Where the next output frame falls in `frames`.
+    pos: f64,
+    /// Chip frames per output frame.
+    step: f64,
+    scratch: Vec<i16>,
+}
+
+impl Chip {
+    const PULL: usize = 256;
+
+    fn start(&mut self, chip: Box<dyn tango_match::audio::Sustain>, out_rate: f64) {
+        self.step = chip.rate() / out_rate;
+        self.chip = Some(chip);
+        self.frames.clear();
+        self.pull();
+        // The first frame stands in for the one before it too.
+        let first = self.frames[0];
+        self.frames.insert(0, first);
+        self.pos = 1.0;
+    }
+
+    fn pull(&mut self) {
+        let Some(chip) = self.chip.as_mut() else {
+            self.frames.extend(std::iter::repeat_n([0.0; NUM_CHANNELS], Self::PULL));
+            return;
+        };
+        self.scratch.resize(Self::PULL * NUM_CHANNELS, 0);
+        chip.render(&mut self.scratch);
+        self.frames
+            .extend(self.scratch.chunks_exact(NUM_CHANNELS).map(|f| std::array::from_fn(|c| f[c] as f32)));
+    }
+
+    fn next(&mut self) -> [f32; NUM_CHANNELS] {
+        let i = self.pos as usize;
+        while self.frames.len() < i + 3 {
+            self.pull();
+        }
+        let t = (self.pos - i as f64) as f32;
+        let (a, b, c, d) = (self.frames[i - 1], self.frames[i], self.frames[i + 1], self.frames[i + 2]);
+        let out = std::array::from_fn(|ch| {
+            let (a, b, c, d) = (a[ch], b[ch], c[ch], d[ch]);
+            b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
+        });
+        self.pos += self.step;
+        if i > 4 * Self::PULL {
+            self.frames.drain(..i - 1);
+            self.pos -= (i - 1) as f64;
+        }
+        out
+    }
+}
+
+/// [`GapMode::Freeze`]'s notes: the last sound's frequencies, each
 /// carried on at its own strength and pitch (a phase vocoder that never
 /// moves on: a "spectral freeze").
 ///
@@ -691,8 +794,65 @@ mod tests {
         assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
     }
 
+    /// A chip playing a 220 Hz tone at 32768 Hz from where `tone` left
+    /// off at frame `at` (of RATE).
+    struct ToneChip {
+        t: f64,
+    }
+
+    impl tango_match::audio::Sustain for ToneChip {
+        fn render(&mut self, out: &mut [i16]) {
+            for f in out.chunks_exact_mut(2) {
+                let v = (10_000.0 * (self.t * 2.0 * std::f64::consts::PI * 220.0).sin()) as i16;
+                f[0] = v;
+                f[1] = v;
+                self.t += 1.0 / 32768.0;
+            }
+        }
+        fn rate(&self) -> f64 {
+            32768.0
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
     #[test]
-    fn extend_carries_the_notes_on_unchanged() {
+    fn extend_plays_the_chip_on() {
+        let _g = LOCK.lock().unwrap();
+        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
+        let mut e = Edges::new(RATE);
+        let mut out = Vec::new();
+        let mut at = 0;
+        for d in [512, 512, 512, 0, 0, 0, 0, 0, 0, 512, 512] {
+            let mut buf = tone(at, 512);
+            at += d;
+            if d < 512 && e.wants_sustain() {
+                e.offer_sustain(Some(Box::new(ToneChip { t: at as f64 / RATE as f64 })));
+            }
+            e.apply(&mut buf, d);
+            out.extend_from_slice(&buf);
+        }
+        // Past the 4 ms lead, the gap is the tone going on, in phase.
+        let lead = (RATE as f64 * FADE_SECS) as usize;
+        let mut worst = 0i32;
+        for k in lead..6 * 512 {
+            let want = tone(1536 + k, 1)[0][0] as i32;
+            worst = worst.max((out[1536 + k][0] as i32 - want).abs());
+        }
+        assert!(worst < 150, "off by {worst}");
+        assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
+    }
+
+    #[test]
+    fn extend_with_no_chip_fades() {
+        let out = run(GapMode::Extend, &[512, 512, 200, 0, 512, 512]);
+        assert!(widest_step(&out) <= TONE_STEP + 60, "step {}", widest_step(&out));
+        assert!(out[1024 + 200 + 200..1536 + 512].iter().all(|f| f[0] == 0));
+    }
+
+    #[test]
+    fn freeze_carries_the_notes_on_unchanged() {
         // A chord, 12 fills heard, then 120 ms of nothing.
         let chord = |i: usize| {
             let t = i as f64 / RATE as f64;
@@ -700,7 +860,7 @@ mod tests {
             6_000.0 * (tau * 220.0 * t).sin() + 3_000.0 * (tau * 329.6 * t).sin() + 2_000.0 * (tau * 523.3 * t + 1.0).sin()
         };
         let _g = LOCK.lock().unwrap();
-        GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
+        GAP_MODE.store(GapMode::Freeze as u8, Ordering::Relaxed);
         let mut e = Edges::new(RATE);
         let mut out = Vec::new();
         let mut at = 0;
@@ -832,7 +992,7 @@ mod tests {
 
     #[test]
     fn a_slow_pc_never_pops_through_the_whole_path() {
-        for mode in [GapMode::Fade, GapMode::Hold, GapMode::Extend] {
+        for mode in [GapMode::Fade, GapMode::Hold, GapMode::Freeze] {
             let (step, g) = whole_path_widest_step(mode);
             eprintln!("{mode:?}: widest step {step}, glitches {g:?}");
             assert!(g[0] + g[2] > 0, "the test made no gaps: {g:?}");
@@ -847,7 +1007,7 @@ mod tests {
         // A cut (the match ended) stops it within the fade.
         {
             let _g = LOCK.lock().unwrap();
-            GAP_MODE.store(GapMode::Extend as u8, Ordering::Relaxed);
+            GAP_MODE.store(GapMode::Hold as u8, Ordering::Relaxed);
             let mut e = Edges::new(RATE);
             for k in 0..12 {
                 let mut buf = tone(k * 512, 512);

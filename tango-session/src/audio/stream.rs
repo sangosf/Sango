@@ -205,6 +205,9 @@ impl Stream {
 }
 
 impl super::Source for Stream {
+    fn take_sustain(&mut self) -> Option<Box<dyn tango_match::audio::Sustain>> {
+        self.pull.take_sustain()
+    }
     fn fill(&mut self, buf: &mut [[i16; super::NUM_CHANNELS]]) -> usize {
         let frame_count = buf.len();
         let pull = &mut self.pull;

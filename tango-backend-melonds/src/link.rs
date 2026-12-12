@@ -773,6 +773,36 @@ impl tango_match::Side for DsSide<'_> {
         let (written, queued) = self.0.take_audio(out);
         written + queued
     }
+
+    fn capture_sustain(&mut self, into: &mut Option<Box<dyn tango_match::audio::Sustain>>) -> bool {
+        let fresh = match into.as_mut().and_then(|s| s.as_any_mut().downcast_mut::<DsSustain>()) {
+            Some(_) => false,
+            None => true,
+        };
+        if fresh {
+            *into = Some(Box::new(DsSustain(melonds::Sustain::new())));
+        }
+        let kit = into.as_mut().unwrap().as_any_mut().downcast_mut::<DsSustain>().unwrap();
+        self.0.console().capture_sustain(&mut kit.0);
+        true
+    }
+}
+
+/// The DS sound chip playing on by itself: see [`melonds::Sustain`].
+struct DsSustain(melonds::Sustain);
+
+impl tango_match::audio::Sustain for DsSustain {
+    fn render(&mut self, out: &mut [i16]) {
+        self.0.render(out);
+    }
+
+    fn rate(&self) -> f64 {
+        self.0.rate()
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
 }
 
 /// Compose the core's unpacked BGR666 screens into one RGBA8 frame, in

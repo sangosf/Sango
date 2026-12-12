@@ -748,6 +748,19 @@ fn play(args: &[String]) {
         all
     };
     let mut abuf: Vec<i16> = Vec::new();
+    // REPLAY_SUSTAIN=1: before every tick, the console's sound chip is
+    // captured and played on by itself for that tick's length; it should
+    // match the tick's real sound until the game changes a register.
+    // Reports how long it matched and what a capture costs.
+    // REPLAY_SUSTAIN_WAV=<dir>: also writes the match's sound with a gap
+    // every 2 s (30, 60, 120, 250, 500 ms) filled by the chip playing on,
+    // and the same without gaps.
+    let sustain_check = std::env::var_os("REPLAY_SUSTAIN").is_some() || std::env::var_os("REPLAY_SUSTAIN_WAV").is_some();
+    let sustain_wav = std::env::var_os("REPLAY_SUSTAIN_WAV").map(std::path::PathBuf::from);
+    let mut kit: Option<Box<dyn tango_match::audio::Sustain>> = None;
+    let (mut sus_ticks, mut sus_exact, mut sus_match_sum, mut sus_cap_ns, mut sus_cap_max) = (0u64, 0u64, 0u64, 0u128, 0u128);
+    let (mut wav_plain, mut wav_gaps): (Vec<i16>, Vec<i16>) = (Vec::new(), Vec::new());
+    let (mut next_gap_at, mut gap_i) = (2.0f64, 0usize);
     let mut wrote_names = false;
     loop {
         let tick = pb.cursor();
@@ -870,6 +883,64 @@ fn play(args: &[String]) {
                 energy.1 = [0.0; 2];
                 energy.2 = [0; 2];
             }
+        } else if sustain_check {
+            let t0 = std::time::Instant::now();
+            let have = pb.side(0).capture_sustain(&mut kit);
+            let ns = t0.elapsed().as_nanos();
+            sus_cap_ns += ns;
+            sus_cap_max = sus_cap_max.max(ns);
+            if !pb.step() {
+                break;
+            }
+            let got = drain0(&mut pb, &mut abuf);
+            if have && !got.is_empty() {
+                let k = kit.as_mut().unwrap();
+                let mut played = vec![0i16; got.len()];
+                k.render(&mut played);
+                let same = got.iter().zip(&played).take_while(|(a, b)| a == b).count() / 2;
+                sus_ticks += 1;
+                sus_match_sum += same as u64;
+                if same * 2 == got.len() {
+                    sus_exact += 1;
+                }
+                if sustain_wav.is_some() {
+                    let rate = k.rate();
+                    wav_plain.extend_from_slice(&got);
+                    let secs = wav_gaps.len() as f64 / 2.0 / rate;
+                    if secs >= next_gap_at {
+                        // A gap here: the chip plays on for its length,
+                        // then the real sound (this tick's) crossfades in
+                        // over 4 ms of it.
+                        let ms = [30.0, 60.0, 120.0, 250.0, 500.0][gap_i % 5];
+                        gap_i += 1;
+                        next_gap_at += 2.0;
+                        // The gap starts where the last tick's sound
+                        // ended, which is where the kit (captured then)
+                        // starts: it has played this tick's length
+                        // already, and plays on for the rest of the gap.
+                        let fill = ((ms / 1000.0 * rate) as usize).saturating_sub(played.len() / 2);
+                        wav_gaps.extend_from_slice(&played);
+                        let mut on = vec![0i16; fill * 2];
+                        k.render(&mut on);
+                        wav_gaps.extend_from_slice(&on);
+                        // Then this tick's real sound, late, crossfading
+                        // in over 4 ms of the chip.
+                        let fade = ((0.004 * rate) as usize).min(got.len() / 2);
+                        let mut tail = vec![0i16; fade * 2];
+                        k.render(&mut tail);
+                        for i in 0..fade {
+                            let g = (i + 1) as f64 / fade as f64;
+                            for c in 0..2 {
+                                let v = got[i * 2 + c] as f64 * g + tail[i * 2 + c] as f64 * (1.0 - g);
+                                wav_gaps.push(v.round() as i16);
+                            }
+                        }
+                        wav_gaps.extend_from_slice(&got[fade * 2..]);
+                    } else {
+                        wav_gaps.extend_from_slice(&got);
+                    }
+                }
+            }
         } else if audio_rerun {
             if !pb.step() {
                 break;
@@ -883,6 +954,42 @@ fn play(args: &[String]) {
         take_split_views(&mut split);
     }
     out.flush().unwrap();
+    if sustain_check {
+        println!(
+            "sustain: {sus_ticks} ticks, {sus_exact} played on exactly as the console did, {:.1} ms matched on average; capture {:.1} us mean, {:.1} us max",
+            sus_match_sum as f64 / sus_ticks.max(1) as f64 / 32.728,
+            sus_cap_ns as f64 / sus_ticks.max(1) as f64 / 1000.0,
+            sus_cap_max as f64 / 1000.0
+        );
+        if let Some(dir) = &sustain_wav {
+            std::fs::create_dir_all(dir).unwrap();
+            let rate = kit.as_ref().map(|k| k.rate()).unwrap_or(32728.5) as u32;
+            let write = |name: &str, frames: &[i16]| {
+                let data = (frames.len() * 2) as u32;
+                let mut b = Vec::new();
+                b.extend_from_slice(b"RIFF");
+                b.extend_from_slice(&(36 + data).to_le_bytes());
+                b.extend_from_slice(b"WAVEfmt ");
+                for v in [16u32] {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                b.extend_from_slice(&1u16.to_le_bytes());
+                b.extend_from_slice(&2u16.to_le_bytes());
+                b.extend_from_slice(&rate.to_le_bytes());
+                b.extend_from_slice(&(rate * 4).to_le_bytes());
+                b.extend_from_slice(&4u16.to_le_bytes());
+                b.extend_from_slice(&16u16.to_le_bytes());
+                b.extend_from_slice(b"data");
+                b.extend_from_slice(&data.to_le_bytes());
+                for v in frames {
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+                std::fs::write(dir.join(name), b).unwrap();
+            };
+            write("plain.wav", &wav_plain);
+            write("extend_notes.wav", &wav_gaps);
+        }
+    }
     if split_check {
         take_split_views(&mut split);
         for seat in 0..2 {

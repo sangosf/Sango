@@ -111,6 +111,11 @@ pub struct Resampler {
 }
 
 impl Resampler {
+    /// See [`AudioOut::take_sustain`].
+    pub fn take_sustain(&mut self) -> Option<Box<dyn tango_match::audio::Sustain>> {
+        self.out.take_sustain()
+    }
+
     pub fn new(out: AudioOut) -> Self {
         Resampler {
             out,

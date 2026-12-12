@@ -92,9 +92,16 @@ impl Source for LateBinder {
             Some(stream) => stream.fill(buf),
             None => 0,
         };
-        drop(s);
         // Only the audio thread takes this lock.
         let mut edges = self.edges.lock().unwrap();
+        // Short: a gap may start here, and the sound chip as it stood at
+        // the end of what came is what plays on in it.
+        if delivered < buf.len() && edges.wants_sustain() {
+            if let Some(stream) = &mut *s {
+                edges.offer_sustain(stream.take_sustain());
+            }
+        }
+        drop(s);
         if !bound {
             // No session: nothing may play on (a loop, say).
             edges.stop_fill();

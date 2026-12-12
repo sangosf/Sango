@@ -102,4 +102,11 @@ pub fn ring() -> (tango_match::AudioIn, tango_match::AudioOut) {
 /// desktop's late-binding mux, so the device outlives any one session).
 pub trait Source {
     fn fill(&mut self, buf: &mut [[i16; NUM_CHANNELS]]) -> usize;
+
+    /// The console's sound chip as it stood where the sound delivered so
+    /// far ends, to play on by itself in a gap
+    /// ([`tango_match::audio::Sustain`]), if there is one.
+    fn take_sustain(&mut self) -> Option<Box<dyn tango_match::audio::Sustain>> {
+        None
+    }
 }

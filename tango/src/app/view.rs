@@ -689,6 +689,7 @@ fn debug_view<'a>(
                     Choice::new(1u8, t!(lang, "debug-sound-gaps-fade")),
                     Choice::new(2u8, t!(lang, "debug-sound-gaps-hold")),
                     Choice::new(3u8, t!(lang, "debug-sound-gaps-extend")),
+                    Choice::new(4u8, t!(lang, "debug-sound-gaps-freeze")),
                 ];
                 let selected = options.iter().find(|c| c.value == mode).cloned();
                 widgets::picker(options, selected, |c: Choice<u8>| Message::DebugGapMode(c.value))

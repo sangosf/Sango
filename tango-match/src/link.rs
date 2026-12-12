@@ -385,6 +385,15 @@ pub trait Side {
     /// a host plays, so nothing a console keeps ever has to survive
     /// until a sound callback comes asking.
     fn drain_audio(&mut self, out: &mut [i16]) -> usize;
+
+    /// Capture the console's sound chip as it stands, to play on by
+    /// itself where the sound runs out (see
+    /// [`Sustain`](crate::audio::Sustain)): into `into`'s own if it holds
+    /// one this console made, else a new one. Answers whether it did; a
+    /// console with no such chip leaves `into` alone and answers false.
+    fn capture_sustain(&mut self, _into: &mut Option<Box<dyn crate::audio::Sustain>>) -> bool {
+        false
+    }
 }
 
 /// One screen a console presents.
