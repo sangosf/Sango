@@ -649,7 +649,7 @@ where
                         *current_now = Some(*now);
 
                         if animations.is_animating(*now) {
-                            shell.request_redraw();
+                            crate::request_frame(shell, *now);
                         }
                     }
                     Action::Picking {
@@ -659,7 +659,7 @@ where
                         now: current_now, ..
                     } => {
                         *current_now = *now;
-                        shell.request_redraw();
+                        crate::request_frame(shell, *now);
                     }
                 }
             }
@@ -728,7 +728,9 @@ where
                     animations,
                     ..
                 } => {
-                    shell.request_redraw();
+                    // Paced from the frame drawn last: a fast mouse moves
+                    // more often than the display refreshes.
+                    crate::request_frame(shell, *now);
 
                     if let Some(cursor_position) = cursor.position() {
                         animations.with_capacity(self.children.len());

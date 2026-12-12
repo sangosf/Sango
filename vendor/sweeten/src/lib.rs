@@ -91,3 +91,30 @@ pub use widget::button;
 pub use widget::overlay;
 #[doc(hidden)]
 pub use widget::text_input;
+
+/// The pace of the drag-and-drop lists' redraws, in microseconds; 0 = one
+/// redraw per window frame. See [`set_frame_pace`].
+static FRAME_PACE_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Pace the redraws a [`column`] or [`row`] asks for while a child is
+/// picked or dragged, or settles, at `pace` instead of every window frame.
+/// For a window without VSync, whose frames come as fast as the GPU can
+/// draw them. `None`: every window frame.
+pub fn set_frame_pace(pace: Option<std::time::Duration>) {
+    FRAME_PACE_US.store(
+        pace.map_or(0, |d| d.as_micros().max(1) as u64),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Ask for the next redraw: a pace after `last`, the frame drawn last, or
+/// the next window frame with no pace set.
+pub(crate) fn request_frame<Message>(
+    shell: &mut core::Shell<'_, Message>,
+    last: core::time::Instant,
+) {
+    match FRAME_PACE_US.load(std::sync::atomic::Ordering::Relaxed) {
+        0 => shell.request_redraw(),
+        us => shell.request_redraw_at(last + std::time::Duration::from_micros(us)),
+    }
+}

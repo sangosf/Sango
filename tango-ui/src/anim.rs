@@ -54,6 +54,8 @@ static FRAME_PACE_US: AtomicU64 = AtomicU64::new(0);
 /// the coil whine that comes with it). `None`: the window's frames.
 pub fn set_frame_pace(pace: Option<std::time::Duration>) {
     FRAME_PACE_US.store(pace.map_or(0, |d| d.as_micros().max(1) as u64), Ordering::Relaxed);
+    // The drag-and-drop lists redraw at the same pace while dragged.
+    sweeten::set_frame_pace(pace);
 }
 
 /// See [`set_frame_pace`].
