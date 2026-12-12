@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use iced::widget::{checkbox, column, container, row, scrollable, text};
 use iced::{Alignment, Element, Fill, Length};
+use sweeten::widget::text_input;
 use lucide_icons::Icon;
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
 use tango_gamesupport_common_ui::editor::view::{
@@ -41,6 +42,8 @@ const SUB_CARD_NAMES: [&str; NUM_SUB_CARDS] = ["SmEnrgy", "LrgEnrgy", "D.Enrgy",
 /// Number field keys ([`edit_number_field`]): one per field on the page.
 const SUB_CARD_KEY: u32 = 0x1000;
 const KEY_ITEM_KEY: u32 = 0x1100;
+/// The Opponent Noise records' White Card set fields, one each.
+const WHITE_CARD_KEY: u32 = 0x1200;
 /// The Hertzes and Noise Frags section's items, with the names to show
 /// when the cart's aren't loaded (the US carts').
 const KEY_ITEMS: [(usize, &str); 2] = [(MR_HERTZ, "Mr. Hertz"), (NOISE_FRAG, "Noise Frag")];
@@ -279,17 +282,42 @@ fn white_card_names(loaded: &OpenSave, cart: Option<&rom::Assets>, set: u8) -> S
         .join(", ")
 }
 
-/// A White Card set number typed in hex ("3A", "0x3A"): the last two
-/// digits when the whole is past `max`, so typing on after two digits
-/// goes on from them; `None` for anything else.
-fn parse_set(typed: &str, max: u8) -> Option<u8> {
-    let digits = typed.trim().trim_start_matches("0x").trim_start_matches("0X");
-    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
+/// A White Card set number as typed in hex ("3A", "0x3A"): the field's
+/// text (up to two digits, upper case, no "0x") and its set, `None` while
+/// empty. Past `max`, it takes `max`.
+fn typed_set(typed: &str, max: u8) -> (String, Option<u8>) {
+    let typed = typed.trim();
+    let typed = typed.strip_prefix("0x").or_else(|| typed.strip_prefix("0X")).unwrap_or(typed);
+    let digits: String = typed.chars().filter(|c| c.is_ascii_hexdigit()).take(2).collect::<String>().to_uppercase();
+    match u8::from_str_radix(&digits, 16) {
+        Ok(set) if set > max => (format!("{max:02X}"), Some(max)),
+        Ok(set) => (digits, Some(set)),
+        Err(_) => (String::new(), None),
     }
-    let tail = &digits[digits.len().saturating_sub(2)..];
-    let value = u32::from_str_radix(digits, 16).ok().filter(|&v| v <= max as u32);
-    value.map(|v| v as u8).or_else(|| u8::from_str_radix(tail, 16).ok().filter(|&v| v <= max))
+}
+
+/// The White Card set field, in hex. It keeps the digits as typed while
+/// it has focus, so they read left to right like any field, and shows
+/// them padded ("03") once it loses focus; emptied, it keeps the set it
+/// had.
+fn white_card_field<'a>(key: u32, value: u8, max: u8, edit: &EditState, on_set: impl Fn(u8) -> Action + 'a) -> Element<'a, Action> {
+    let draft = edit.field_draft.as_ref().filter(|(k, _)| *k == key).map(|(_, t)| t.clone());
+    let shown = draft.unwrap_or_else(|| format!("{value:02X}"));
+    text_input("", &shown)
+        .on_input(move |typed| {
+            let (digits, set) = typed_set(&typed, max);
+            let edit = set.map(&on_set).and_then(|action| match action {
+                Action::Game(e) => Some(e),
+                _ => None,
+            });
+            Action::TypeField(key, digits, edit)
+        })
+        .on_blur(Action::FieldBlurred(key, None))
+        .padding(style::CONTROL_PADDING)
+        .size(TEXT_BODY)
+        .width(Length::Fixed(NUMBER_WIDTH))
+        .style(widgets::chunky_text_input)
+        .into()
 }
 
 /// The 8 Opponent Noise records: kept or not, name, Noise form and
@@ -308,7 +336,7 @@ fn opponent_noise<'a>(
             let owned = save.opponent_noise_owned(n);
             let number = text(format!("{}", n + 1)).size(TEXT_CAPTION).style(muted_text_style).width(Length::Fixed(16.0));
             let line: Element<'a, Action> = match edit {
-                Some(_) => {
+                Some(edit) => {
                     let kept = checkbox(owned)
                         .label(t!(lang, "sf3-items-owned"))
                         .on_toggle(move |on| Action::Game(Arc::new(SetOpponentNoiseOwned(n, on))))
@@ -328,11 +356,8 @@ fn opponent_noise<'a>(
                     let last = (cart.map_or(0x61, |c| c.num_white_card_sets()).clamp(1, 0x100) - 1) as u8;
                     let white = row![
                         text("0x").size(TEXT_BODY),
-                        edit_field(&format!("{:02X}", record.white_card), Length::Fixed(NUMBER_WIDTH), move |typed| {
-                            match parse_set(&typed, last) {
-                                Some(set) => Action::Game(Arc::new(SetOpponentNoiseWhiteCard(n, set))),
-                                None => Action::Game(Arc::new(Unchanged)),
-                            }
+                        white_card_field(WHITE_CARD_KEY + n as u32, record.white_card, last, edit, move |set| {
+                            Action::Game(Arc::new(SetOpponentNoiseWhiteCard(n, set)))
                         }),
                     ]
                     .spacing(2)
@@ -564,17 +589,16 @@ pub fn render_edit<'a>(lang: &LanguageIdentifier, loaded: &OpenSave, state: &Sta
 
 #[cfg(test)]
 mod tests {
-    use super::parse_set;
+    use super::typed_set;
 
     #[test]
     fn set_numbers_typed_in_hex() {
-        assert_eq!(parse_set("3A", 0x60), Some(0x3a));
-        assert_eq!(parse_set("0x3a", 0x60), Some(0x3a));
-        assert_eq!(parse_set("3A4", 0x60), None, "past the last set, and so is its tail 0xA4");
-        assert_eq!(parse_set("034", 0x60), Some(0x34));
-        assert_eq!(parse_set("5F", 0x60), Some(0x5f));
-        assert_eq!(parse_set("61", 0x60), None);
-        assert_eq!(parse_set("", 0x60), None);
-        assert_eq!(parse_set("zz", 0x60), None);
+        assert_eq!(typed_set("3a", 0x60), ("3A".into(), Some(0x3a)));
+        assert_eq!(typed_set("0x3a", 0x60), ("3A".into(), Some(0x3a)));
+        assert_eq!(typed_set("3", 0x60), ("3".into(), Some(0x03)), "one digit stays as typed");
+        assert_eq!(typed_set("3A4", 0x60), ("3A".into(), Some(0x3a)), "a third digit isn't taken");
+        assert_eq!(typed_set("61", 0x60), ("60".into(), Some(0x60)), "past the last set: the last");
+        assert_eq!(typed_set("", 0x60), (String::new(), None));
+        assert_eq!(typed_set("zz", 0x60), (String::new(), None));
     }
 }
