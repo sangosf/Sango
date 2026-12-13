@@ -94,7 +94,7 @@ ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" he
 <h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">A rollback netcode solution for the Mega Man Star Force series of games.</span></h1>
 <p class="landing-sub">Free and open-source, based on Tango and the getgud protocol.</p>
 <div class="landing-actions">
-<a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label">Download for Windows</span><span class="landing-version" data-todo="version">vX.Y.Z</span></a>
+<a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label" data-todo="version">Download X.Y.Z</span></a>
 <a class="copy-code landing-button" href="#github" data-todo="github url" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
 </div>
 <p class="landing-legal">You need your own copies of the games, dumped from your own cartridges. Sango ships none of the games' data.</p>
@@ -280,16 +280,12 @@ body.landing .landing-actions {
   margin-top: 7.5px;
 }
 
-body.landing .landing-download {
+/* The two hero buttons share one size: same height, padding and text. */
+body.landing .landing-actions > .open,
+body.landing .landing-actions > .landing-button {
   min-height: var(--bar-control-height);
   padding-inline: 22.5px;
   font-size: 18.75px;
-}
-
-body.landing .landing-version {
-  padding-inline-start: 10px;
-  border-inline-start: 1.25px solid #0a201259;
-  font-size: var(--caption-size);
 }
 
 body.landing .landing-button {
@@ -299,10 +295,6 @@ body.landing .landing-button {
   font-size: var(--body-size);
   line-height: 1.3;
   text-decoration: none;
-}
-
-body.landing .landing-actions .landing-button {
-  min-height: var(--bar-control-height);
 }
 
 body.landing .landing-legal {
@@ -619,7 +611,8 @@ body.landing .landing-footer a:hover {
     padding-inline: 10px;
   }
 
-  body.landing .landing-download {
+  body.landing .landing-actions > .open,
+  body.landing .landing-actions > .landing-button {
     padding-inline: 17.5px;
     font-size: var(--body-size);
   }
