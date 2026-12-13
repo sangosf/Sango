@@ -33,33 +33,33 @@ export default (kit) => {
 
   const sections = [
     {
-      id: "play", tab: "Play", icon: GAMEPAD, title: "Play online with rollback",
+      id: "play", tab: "Play", icon: GAMEPAD, title: "Play online with rollback netcode",
       points: [
         "Rollback netcode keeps your inputs responsive in online matches.",
-        "Share a link code, or send a play link that opens Sango and starts searching.",
-        "Discord shows what you are playing, and friends can join from an invite.",
+        "Start searching for an opponent, or share a link code or URL that opens Sango and starts searching.",
+        "Discord shows what you are playing thanks to the Rich Presence integration, friends can join from an invite.",
       ],
     },
     {
       id: "spectate", tab: "Spectate", icon: MONITOR_PLAY, title: "Watch matches live",
       points: [
         "Every match gets a spectate link. Public matches are listed live on the Spectate page.",
-        "Each player chooses what spectators see: hand, Custom Screen, Noise and more.",
-        "Set a spectator password to choose who can watch.",
+        "Each player chooses what spectators see: Hand, Custom Screen, Noise Gauge and more (or less).",
+        "Spectator passwords are automatically generated and can be shared to reveal additional details on the console's screens as set in the settings.",
       ],
     },
     {
       id: "replays", tab: "Replays", icon: FILM, title: "Every match, saved",
       points: [
         "Sango records a replay of every match automatically.",
-        "Play it back any time, or export it as a video.",
+        "Play it back any time, or export it as a video with various options to make the format exactly as desired.",
       ],
     },
     {
       id: "editor", tab: "Save editor", icon: PENCIL_LINE, title: "Edit your save",
       points: [
-        "Change folders, Brothers and the Brother Band, abilities, Noise, the Card Box and more.",
-        "Or start from a ready-made sample save.",
+        "Directly edit Folders, Abilities, Noise Cards, Brother Bands, Purpose Card, White Cards, and more, all from a convenient and intuitive UI.",
+        "Sample saves are provided to give an idea of what full builds look like.",
       ],
     },
     {
@@ -91,13 +91,13 @@ export default (kit) => {
   const html = `${inkFilters}
 <section class="landing-pane landing-hero" aria-labelledby="landing-title">
 ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" height="512" alt=""></div>` : ""}
-<h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">Mega Man Star Force 3 online, with rollback netcode.</span></h1>
-<p class="landing-sub">A free, open-source app for Windows. Black Ace and Red Joker, in English or Japanese.</p>
+<h1 id="landing-title"><span class="landing-wordmark">Sango</span> <span class="landing-headline">A rollback netcode solution for the Mega Man Star Force series of games.</span></h1>
+<p class="landing-sub">Free and open-source, based on Tango and the getgud protocol.</p>
 <div class="landing-actions">
 <a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label">Download for Windows</span><span class="landing-version" data-todo="version">vX.Y.Z</span></a>
 <a class="copy-code landing-button" href="#github" data-todo="github url" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
 </div>
-<p class="landing-legal">You need your own copy of the game, dumped from your own cartridge. Sango ships none of the game's data.</p>
+<p class="landing-legal">You need your own copies of the games, dumped from your own cartridges. Sango ships none of the games' data.</p>
 </section>
 
 <section class="landing-pane landing-window" aria-labelledby="tour-title">
