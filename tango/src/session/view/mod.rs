@@ -19,8 +19,8 @@ pub mod singleplayer;
 pub mod training;
 pub(crate) use frame::live_opponent_view;
 use frame::{framebuffer_view, pip_overlay, stacked_framebuffers};
-pub use frame::{editor_frames, game_window_view, GameScreen};
-pub(crate) use frame::layout_context;
+pub use frame::{editor_frames, game_window_view, GameScreen, PIP_MARGIN};
+pub(crate) use frame::{layout_context, layout_key};
 use hud::{
     corner_commands_overlay, exit_hold_overlay, hud_chip_plate, lit_plate_button, telemetry_plate_button,
     CONTROLS_SLIDE,
@@ -80,9 +80,10 @@ pub struct Ctx<'a> {
     /// How modes with two perspectives present the auxiliary surface.
     /// Read live from config so replay and training switch immediately.
     pub opponent_view: crate::config::OpponentView,
-    /// How a DS session's screens are laid out in the pane. Read live
-    /// from config, so a change re-lays out an active session.
-    pub ds_display: crate::config::DsDisplay,
+    /// How a DS session's screens are laid out in the pane, for each
+    /// configuration. Read live from config, so a change re-lays out an
+    /// active session.
+    pub ds_displays: crate::config::DsDisplays,
     /// How the presented DS console's picture is rendered (live).
     pub ds_renderer: tango_match::DisplayRenderer,
     /// The replay player's own 3D renderer setting, for its bar's menus

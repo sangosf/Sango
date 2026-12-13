@@ -129,8 +129,8 @@ pub struct State {
     /// the pane leaves the screen (its wrapper unmounts mid-hold and
     /// the releases would never arrive).
     pub held: input::HeldState,
-    /// Graphics, Manual mode: the Custom layout whose screen places are
-    /// typed (its index in `config::DsLayoutKey::ALL`).
+    /// Graphics, Manual mode: the configuration whose screen settings
+    /// are shown (its index in `config::DsLayoutKey::ALL`).
     pub place_key: usize,
     /// Graphics, Manual mode: screen place boxes as typed, while what is
     /// typed isn't (yet) a number the place takes.
@@ -284,6 +284,8 @@ pub enum ConfigChange {
     DsEditMode(config::DsEditMode),
     /// A screen's place in a Custom layout, typed: its box and number.
     DsPlace(PlaceBox, f32),
+    /// Another configuration picked in Manual mode.
+    DsShownConfig,
     DsFilter(bool),
     DsRendering(config::DsRendering),
     DsHiresCoordinates(bool),
@@ -330,6 +332,11 @@ pub enum Effect {
 }
 
 impl State {
+    /// The configuration Manual mode shows.
+    pub fn ds_key(&self) -> crate::config::DsLayoutKey {
+        crate::config::DsLayoutKey::ALL[self.place_key.min(crate::config::DsLayoutKey::ALL.len() - 1)]
+    }
+
     /// Apply a settings message to local UI state. Returns the
     /// [`Effect`] the caller performs; `None` for purely-local navigation
     /// like TabSelected.
@@ -398,7 +405,7 @@ impl State {
             Message::DsPlaceKeyPicked(k) => {
                 self.place_key = k;
                 self.place_drafts.clear();
-                None
+                Some(ConfigChange::DsShownConfig)
             }
             Message::DsPlaceTyped(place, s) => {
                 use crate::ui::layout_editor::PlaceField;

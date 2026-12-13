@@ -66,6 +66,21 @@ impl Placement {
         }
     }
 
+    /// "Swap screens" and "Swap screen emphasis" in the Custom layout:
+    /// the screens trade spots, sizes included (as in melonDS, the big
+    /// spot stays big), and with emphasis swapped they trade sizes. Its
+    /// own inverse.
+    pub fn swapped(self, swap: bool, emphasis: bool) -> Self {
+        let (mut top, mut bottom) = (self.top, self.bottom);
+        if swap {
+            std::mem::swap(&mut top, &mut bottom);
+        }
+        if emphasis {
+            std::mem::swap(&mut top.scale, &mut bottom.scale);
+        }
+        Self { top, bottom }
+    }
+
     /// The places a laid-out pane of `w` × `h` shows its screens at, for
     /// starting a Custom layout from what is on screen. A screen the
     /// layout doesn't draw keeps the other's size, centered.
@@ -831,6 +846,63 @@ pub fn bounds(layout: &Layout) -> (f32, f32, f32, f32) {
         }
     }
     b
+}
+
+/// The other console's picture-in-picture: its screens laid out as the
+/// main pane's are (the Custom layout as Natural), in a box drawn at
+/// `scale` physical pixels per native one.
+pub fn pip_params(params: Params) -> Params {
+    Params {
+        layout: if params.layout == LayoutType::Custom { LayoutType::Natural } else { params.layout },
+        integer: false,
+        placement: None,
+        ..params
+    }
+}
+
+/// The picture-in-picture box's size at 1x (native pixels).
+pub fn pip_native(params: Params) -> (f32, f32) {
+    let laid = setup(4096.0, 4096.0, pip_params(params));
+    let (x0, y0, x1, y1) = bounds(&laid);
+    let s = laid.screens.first().map(|(_, m)| m[2].hypot(m[3])).filter(|s| *s > 0.0).unwrap_or(1.0);
+    (((x1 - x0) / s).max(1.0), ((y1 - y0) / s).max(1.0))
+}
+
+/// Where the picture-in-picture box goes in a game area of `area`
+/// (physical pixels), and its scale: at `place`, else top right `margin`
+/// (right, top) in from the corner at `default_scale` (a whole size, the
+/// main bottom screen's). Never bigger than the area.
+pub fn pip_rect(
+    area: (f32, f32),
+    params: Params,
+    place: Option<ScreenPlace>,
+    default_scale: f32,
+    margin: (f32, f32),
+) -> ((f32, f32, f32, f32), f32) {
+    let (nw, nh) = pip_native(params);
+    let fit = (area.0 / nw).min(area.1 / nh);
+    let mut scale = place.map(|p| p.scale).unwrap_or_else(|| default_scale.floor().max(1.0));
+    if scale > fit {
+        scale = if place.is_none() && fit >= 1.0 { fit.floor() } else { fit };
+    }
+    let (w, h) = (nw * scale, nh * scale);
+    let (x0, y0) = match place {
+        Some(p) => (p.x.clamp(0.0, 1.0) * (area.0 - w).max(0.0), p.y.clamp(0.0, 1.0) * (area.1 - h).max(0.0)),
+        None => ((area.0 - w - margin.0).max(0.0), margin.1.min((area.1 - h).max(0.0))),
+    };
+    ((x0, y0, x0 + w, y0 + h), scale)
+}
+
+/// The main pane's bottom screen size in `area`: the picture-in-
+/// picture's default.
+pub fn pip_default_scale(area: (f32, f32), params: Params) -> f32 {
+    setup(area.0, area.1, params)
+        .screens
+        .iter()
+        .rev()
+        .find(|(s, _)| *s == Screen::Bottom)
+        .map(|(_, m)| m[2].hypot(m[3]))
+        .unwrap_or(1.0)
 }
 
 #[cfg(test)]

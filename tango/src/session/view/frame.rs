@@ -20,8 +20,10 @@ use crate::platform::video::framebuffer::{DsPresent, Published, DS_COMPOSITE};
 struct Presentation {
     /// The DS layout, for a two-screen console.
     ds: Option<ds_layout::Params>,
-    /// The Custom layout this session's panes use.
+    /// The configuration this session's panes use.
     key: crate::config::DsLayoutKey,
+    /// Its screen settings.
+    display: crate::config::DsDisplay,
     /// Both consoles' four screens are placed over the whole game area
     /// (a Custom layout made for both consoles, both shown side by side
     /// or stacked): the panes then overlap, each the whole area.
@@ -33,16 +35,17 @@ struct Presentation {
 impl Presentation {
     fn of(ctx: Ctx<'_>) -> Self {
         let active = ctx.state.active.as_ref();
-        let d = ctx.ds_display;
         let key = layout_key(ctx.state, ctx.opponent_view);
+        let d = ctx.ds_displays.get(key);
         let four_screens =
-            key.both && d.layout == ds_layout::LayoutType::Custom && d.placements.get_all(key).is_some();
+            key.both && d.layout == ds_layout::LayoutType::Custom && d.placements_of(key).is_some();
         // Split panes without four-screen places each take the one-console
         // layout's.
         let placement = if four_screens {
-            d.placements.get(key, 0)
+            d.placement(key, 0)
         } else {
-            d.placements.get(crate::config::DsLayoutKey::one(key.context), 0)
+            let one = crate::config::DsLayoutKey::one(key.context);
+            ctx.ds_displays.get(one).placement(one, 0)
         };
         let ds = ds_params(ctx.state, d, ctx.fractional_scaling, placement);
         let four_screens = four_screens && ds.is_some();
@@ -55,6 +58,7 @@ impl Presentation {
         Self {
             ds,
             key,
+            display: d,
             four_screens,
             native,
         }
@@ -62,9 +66,9 @@ impl Presentation {
 
     /// The other console's layout: the main one's, but in a four-screen
     /// Custom layout with its own places.
-    fn other_ds(&self, d: crate::config::DsDisplay) -> Option<ds_layout::Params> {
+    fn other_ds(&self) -> Option<ds_layout::Params> {
         self.ds.map(|p| ds_layout::Params {
-            placement: if self.four_screens { d.placements.get(self.key, 1) } else { p.placement },
+            placement: if self.four_screens { self.display.placement(self.key, 1) } else { p.placement },
             ..p
         })
     }
@@ -482,7 +486,7 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
     };
     let ds = DsPresent {
         params,
-        smooth: ctx.ds_display.filter,
+        smooth: presentation.display.filter,
         published: published.clone(),
         game_view: false,
         area: None,
@@ -550,7 +554,7 @@ pub(super) fn framebuffer_view<'a>(
         base_frame.effect = &crate::platform::video::effects::PASSTHROUGH;
     }
 
-    let filter = ctx.ds_display.filter;
+    let filter = presentation.display.filter;
     if let Some(params) = presentation.ds {
         let published = state.ds_published[0].clone();
         let area = presentation.area(ctx.opponent_view);
@@ -628,11 +632,11 @@ fn opponent_framebuffer_view<'a>(
         .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
     base_frame.effect = effect;
 
-    if let Some(params) = presentation.other_ds(ctx.ds_display) {
+    if let Some(params) = presentation.other_ds() {
         let published = ctx.state.ds_published[1].clone();
         let ds = DsPresent {
             params,
-            smooth: ctx.ds_display.filter,
+            smooth: presentation.display.filter,
             published: published.clone(),
             game_view: false,
             area: None,
@@ -754,24 +758,57 @@ pub(crate) fn pip_overlay<'a>(
     frame.effect = ctx.effect;
     let fb: Element<'a, Message> = match presentation.ds {
         Some(params) => {
-            // The layout's own shape, at about 1.5x native area.
-            let (w, h) = ds_box(params, 1.5);
+            // Where the screen editor put it (physical pixels of the
+            // pane), else top right at the main bottom screen's whole
+            // size.
+            let place = presentation.display.pip;
+            let smooth = presentation.display.filter;
             let published = ctx.state.ds_published[1].clone();
-            let ds = DsPresent {
-                params: ds_layout::Params {
-                    integer: false,
-                    ..boxed(params)
-                },
-                smooth: ctx.ds_display.filter,
-                published: published.clone(),
-                game_view: false,
-                area: None,
-            };
-            let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(frame, ds))
-                .width(Length::Fixed(w))
-                .height(Length::Fixed(h));
-            let spot = touch_spot.map(|touch| SpotAt::Ds { touch, published });
-            with_touch_spot(fb.into(), spot, Length::Fixed(w), Length::Fixed(h))
+            return Some(
+                iced::widget::responsive(move |size| {
+                    let ps = tango_ui::widgets::pixel_scale().max(0.01);
+                    let area = (size.width * ps, size.height * ps);
+                    let ((x0, y0, x1, y1), _) = ds_layout::pip_rect(
+                        area,
+                        params,
+                        place,
+                        ds_layout::pip_default_scale(area, params),
+                        (PIP_MARGIN.0 * ps, PIP_MARGIN.1 * ps),
+                    );
+                    let (w, h) = ((x1 - x0) / ps, (y1 - y0) / ps);
+                    let ds = DsPresent {
+                        params: ds_layout::pip_params(params),
+                        smooth,
+                        published: published.clone(),
+                        game_view: false,
+                        area: None,
+                    };
+                    let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(
+                        frame.clone(),
+                        ds,
+                    ))
+                    .width(Length::Fixed(w))
+                    .height(Length::Fixed(h));
+                    let spot = touch_spot.map(|touch| SpotAt::Ds {
+                        touch,
+                        published: published.clone(),
+                    });
+                    let fb = with_touch_spot(fb.into(), spot, Length::Fixed(w), Length::Fixed(h));
+                    // The plate's rim sits around the picture, outside.
+                    let plate = container(fb).padding(PIP_RIM).style(hud_chip_plate);
+                    container(plate)
+                        .width(Fill)
+                        .height(Fill)
+                        .padding(iced::Padding {
+                            top: (y0 / ps - PIP_RIM).max(0.0),
+                            left: (x0 / ps - PIP_RIM).max(0.0),
+                            right: 0.0,
+                            bottom: 0.0,
+                        })
+                        .into()
+                })
+                .into(),
+            );
         }
         None => {
             // 1.5x native: readable without dominating the main view.
@@ -800,37 +837,12 @@ pub(crate) fn pip_overlay<'a>(
     )
 }
 
-/// A box shaped like `params`' layout with `factor`² times a DS's native
-/// two-screen area: the layout in a big square pane, measured.
-fn ds_box(params: ds_layout::Params, factor: f32) -> (f32, f32) {
-    let layout = ds_layout::setup(
-        4096.0,
-        4096.0,
-        ds_layout::Params {
-            integer: false,
-            ..boxed(params)
-        },
-    );
-    let (x0, y0, x1, y1) = ds_layout::bounds(&layout);
-    let aspect = ((x1 - x0) / (y1 - y0)).max(0.05);
-    let area = factor * factor * 256.0 * 192.0 * layout.screens.len().min(2) as f32;
-    let w = (area * aspect).sqrt();
-    (w, w / aspect)
-}
-
-/// `params` for a box sized to the screens (the picture-in-picture
-/// inset): the Custom layout's places are for a whole pane, so such a
-/// box takes Natural's shape instead.
-fn boxed(params: ds_layout::Params) -> ds_layout::Params {
-    if params.layout == ds_layout::LayoutType::Custom {
-        ds_layout::Params {
-            layout: ds_layout::LayoutType::Natural,
-            ..params
-        }
-    } else {
-        params
-    }
-}
+/// The picture-in-picture's default gap from the pane's top right
+/// corner (logical pixels: right, top), clear of the corner commands'
+/// resting spot.
+pub const PIP_MARGIN: (f32, f32) = (12.0 + PIP_RIM, 56.0 + PIP_RIM);
+/// The picture-in-picture plate's rim (logical pixels).
+const PIP_RIM: f32 = 3.0;
 
 /// Radius of a displayed touch, in native touch-screen pixels — about
 /// a stylus tip. Scales with the pane like everything else drawn in it.

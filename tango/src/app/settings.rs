@@ -30,7 +30,8 @@ impl App {
                     self.session.settings.close();
                     crate::session::view::layout_context(&self.session)
                 } else {
-                    crate::config::DsLayoutContext::Matches
+                    // The configuration Manual mode shows.
+                    self.settings.ds_key().context
                 };
                 self.layout_editor = Some(crate::ui::layout_editor::EditorUi {
                     context,
@@ -105,7 +106,15 @@ impl App {
             }
             C::VideoFilter(s) => self.config.video_filter = s,
             C::FractionalScaling(b) => self.config.fractional_scaling = b,
-            C::DsDisplay(d) => self.set_ds_display(d),
+            C::DsDisplay(d) => self.set_ds_display(self.settings.ds_key(), d),
+            // The Custom size boxes show the picked configuration's.
+            C::DsShownConfig => {
+                let d = self.config.display(self.settings.ds_key());
+                let text = |v: f32| if v.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") };
+                self.config.ds_custom_top = text(d.custom_top);
+                self.config.ds_custom_bottom = text(d.custom_bottom);
+                return iced::Task::none();
+            }
             C::DsCustomSize(top, s) => {
                 // Only a number goes in: digits, and one point with
                 // Fractional scaling on.
@@ -115,11 +124,14 @@ impl App {
                     .filter(|c| c.is_ascii_digit() || (*c == '.' && !std::mem::replace(&mut point, true)))
                     .collect();
                 if let Some(v) = crate::config::parse_ds_multiplier(&s, self.config.fractional_scaling) {
+                    let key = self.settings.ds_key();
+                    let mut d = self.config.display(key);
                     if top {
-                        self.config.ds_display.custom_top = v;
+                        d.custom_top = v;
                     } else {
-                        self.config.ds_display.custom_bottom = v;
+                        d.custom_bottom = v;
                     }
+                    self.config.set_display(key, d);
                 }
                 if top {
                     self.config.ds_custom_top = s;
@@ -127,8 +139,18 @@ impl App {
                     self.config.ds_custom_bottom = s;
                 }
             }
-            C::DsSwap(b) => self.config.ds_display.swap = b,
-            C::DsSwapEmphasis(b) => self.config.ds_display.swap_emphasis = b,
+            C::DsSwap(b) => {
+                let key = self.settings.ds_key();
+                let mut d = self.config.display(key);
+                d.swap = b;
+                self.config.set_display(key, d);
+            }
+            C::DsSwapEmphasis(b) => {
+                let key = self.settings.ds_key();
+                let mut d = self.config.display(key);
+                d.swap_emphasis = b;
+                self.config.set_display(key, d);
+            }
             C::DsEditMode(m) => self.config.ds_edit_mode = m,
             C::DsPlace((index, console, top, field), value) => {
                 use crate::ui::layout_editor::{self as editor, PlaceField};
@@ -148,10 +170,15 @@ impl App {
                         crate::platform::video::ds_layout::Screen::Bottom
                     };
                     let d = editor::with_position(&scene, console, screen, field, value);
-                    self.set_ds_display(d);
+                    self.set_ds_display(key, d);
                 }
             }
-            C::DsFilter(b) => self.config.ds_display.filter = b,
+            C::DsFilter(b) => {
+                let key = self.settings.ds_key();
+                let mut d = self.config.display(key);
+                d.filter = b;
+                self.config.set_display(key, d);
+            }
             // Live: the view hands the renderer to the session every
             // repaint.
             C::DsRendering(r) => self.config.ds_rendering = r,

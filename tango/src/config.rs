@@ -262,6 +262,21 @@ pub struct DsDisplay {
     /// lays out as Natural).
     #[serde(skip_serializing_if = "DsPlacements::is_empty")]
     pub placements: DsPlacements,
+    /// Where the other console's picture-in-picture sits over the game
+    /// area and its size (physical pixels per native one); `None` for
+    /// the default, top right at a whole size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pip: Option<ds_layout::ScreenPlace>,
+}
+
+/// Every configuration's screen settings, by [`DsLayoutKey::index`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct DsDisplays(pub [DsDisplay; 5]);
+
+impl DsDisplays {
+    pub fn get(&self, key: DsLayoutKey) -> DsDisplay {
+        self.0[key.index()]
+    }
 }
 
 /// Which kind of session a DS pane shows: each has its own Custom
@@ -451,6 +466,28 @@ fn default_ds_custom_bottom() -> String {
 }
 
 impl DsDisplay {
+    /// A Custom layout's places as drawn: "Swap screens" trades the two
+    /// screens' spots, "Swap screen emphasis" their sizes.
+    pub fn placement(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
+        self.placements
+            .get(key, console)
+            .map(|p| p.swapped(self.swap, self.swap_emphasis))
+    }
+
+    /// Every console's places as drawn (see [`Self::placement`]).
+    pub fn placements_of(&self, key: DsLayoutKey) -> Option<Vec<ds_layout::Placement>> {
+        self.placements
+            .get_all(key)
+            .map(|v| v.into_iter().map(|p| p.swapped(self.swap, self.swap_emphasis)).collect())
+    }
+
+    /// Keeps places as drawn (see [`Self::placement`]).
+    pub fn set_placements(&mut self, key: DsLayoutKey, places: Option<&[ds_layout::Placement]>) {
+        let (swap, emphasis) = (self.swap, self.swap_emphasis);
+        let stored: Option<Vec<_>> = places.map(|v| v.iter().map(|p| p.swapped(swap, emphasis)).collect());
+        self.placements.set_all(key, stored.as_deref());
+    }
+
     /// `sizing` (Auto already guessed) with "Swap screen emphasis"
     /// applied, and Custom's multipliers (swapped with it).
     pub fn resolve(&self, sizing: ds_layout::Sizing) -> (ds_layout::Sizing, Option<(f32, f32)>) {
@@ -489,6 +526,7 @@ impl Default for DsDisplay {
             custom_top: 5.0,
             custom_bottom: 2.0,
             placements: DsPlacements::default(),
+            pip: None,
         }
     }
 }
@@ -697,6 +735,12 @@ pub struct Config {
     /// out immediately. Ignored for single-screen consoles.
     #[serde(default)]
     pub ds_display: DsDisplay,
+    /// The other configurations' screen settings (Replays, Replays with
+    /// both consoles, Live spectating, Live spectating with both
+    /// consoles); `None` while one still follows [`Self::ds_display`]
+    /// (Matches').
+    #[serde(default)]
+    pub ds_display_for: [Option<DsDisplay>; 4],
     /// The Custom sizing's size multipliers as typed; each valid edit
     /// sets [`DsDisplay::custom_top`] / `custom_bottom`.
     #[serde(default = "default_ds_custom_top")]
@@ -1013,6 +1057,7 @@ impl Default for Config {
                 sizing: ds_layout::Sizing::EmphasizeTop,
                 ..DsDisplay::default()
             },
+            ds_display_for: [None; 4],
             ds_custom_top: default_ds_custom_top(),
             ds_custom_bottom: default_ds_custom_bottom(),
             ds_edit_mode: DsEditMode::Manual,
@@ -1087,6 +1132,37 @@ impl std::ops::Deref for Config {
 impl std::ops::DerefMut for Config {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.library
+    }
+}
+
+impl Config {
+    /// Every configuration's screen settings.
+    pub fn ds_displays(&self) -> DsDisplays {
+        let mut all = [self.ds_display; 5];
+        for (slot, own) in all[1..].iter_mut().zip(self.ds_display_for) {
+            if let Some(own) = own {
+                *slot = own;
+            }
+        }
+        DsDisplays(all)
+    }
+
+    /// One configuration's screen settings.
+    pub fn display(&self, key: DsLayoutKey) -> DsDisplay {
+        self.ds_displays().get(key)
+    }
+
+    /// Sets one configuration's screen settings. The others keep theirs
+    /// (one still following Matches' gets a copy first).
+    pub fn set_display(&mut self, key: DsLayoutKey, display: DsDisplay) {
+        let before = self.ds_displays();
+        for (i, own) in self.ds_display_for.iter_mut().enumerate() {
+            own.get_or_insert(before.0[i + 1]);
+        }
+        match key.index() {
+            0 => self.ds_display = display,
+            i => self.ds_display_for[i - 1] = Some(display),
+        }
     }
 }
 
@@ -1421,6 +1497,10 @@ mod tests {
         });
         every["ds_display"]["placements"] = placements;
         every["ds_edit_mode"] = serde_json::json!("Interactive");
+        let mut replays = every["ds_display"].clone();
+        replays["layout"] = serde_json::json!("Custom");
+        replays["pip"] = serde_json::json!({"x": 0.25, "y": 0.75, "scale": 2.0});
+        every["ds_display_for"] = serde_json::json!([replays, null, null, null]);
         every
     }
 

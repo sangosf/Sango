@@ -244,7 +244,7 @@ impl ReplaysState {
             }
             ExportMessage::CopyGraphicsLayout => {
                 let l = &mut self.export_settings.layout;
-                l.display = config.ds_display;
+                l.display = config.display(crate::config::DsLayoutKey::one(crate::config::DsLayoutContext::Replays));
                 l.integer = !config.fractional_scaling;
                 Some(Effect::PersistExportLayout(*l))
             }

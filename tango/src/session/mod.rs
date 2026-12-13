@@ -660,10 +660,19 @@ impl State {
                 let pressed = [0, 1].map(|i| held[i] && !self.display_hotkeys_held[i]);
                 self.display_hotkeys_held = held;
                 if pressed.contains(&true) {
-                    let mut d = config.ds_display;
+                    // The configuration on screen (a live match's
+                    // stacking may differ from the setting, but either
+                    // stacking is the same configuration).
+                    let view_setting = if self.live.is_some() {
+                        config.live_opponent_view
+                    } else {
+                        config.opponent_view
+                    };
+                    let key = view::layout_key(self, view_setting);
+                    let mut d = config.display(key);
                     d.swap ^= pressed[0];
                     d.swap_emphasis ^= pressed[1];
-                    return Some(update::Effect::PersistDsDisplay(d));
+                    return Some(update::Effect::PersistDsDisplay(key, d));
                 }
             }
             Message::Stylus(ev) => {

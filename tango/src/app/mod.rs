@@ -376,16 +376,20 @@ impl App {
 
     /// New DS screen settings. Sizes dragged in the layout editor show in
     /// the Custom sizing's boxes too.
-    fn set_ds_display(&mut self, d: crate::config::DsDisplay) {
-        let old = self.config.ds_display;
-        let text = |v: f32| if v.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") };
-        if d.custom_top != old.custom_top {
-            self.config.ds_custom_top = text(d.custom_top);
+    /// Sets one configuration's screen settings. The Custom size boxes
+    /// (Manual mode) follow the configuration they show.
+    fn set_ds_display(&mut self, key: crate::config::DsLayoutKey, d: crate::config::DsDisplay) {
+        let old = self.config.display(key);
+        self.config.set_display(key, d);
+        if key == self.settings.ds_key() {
+            let text = |v: f32| if v.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") };
+            if d.custom_top != old.custom_top {
+                self.config.ds_custom_top = text(d.custom_top);
+            }
+            if d.custom_bottom != old.custom_bottom {
+                self.config.ds_custom_bottom = text(d.custom_bottom);
+            }
         }
-        if d.custom_bottom != old.custom_bottom {
-            self.config.ds_custom_bottom = text(d.custom_bottom);
-        }
-        self.config.ds_display = d;
     }
 }
 

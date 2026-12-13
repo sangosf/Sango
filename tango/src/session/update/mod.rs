@@ -19,7 +19,7 @@ pub enum Effect {
     /// Remember how the opponent's screen is presented.
     PersistOpponentView(crate::config::OpponentView),
     /// Keep the DS layout a display hotkey changed.
-    PersistDsDisplay(crate::config::DsDisplay),
+    PersistDsDisplay(crate::config::DsLayoutKey, crate::config::DsDisplay),
     /// Show or hide the replay input display.
     PersistReplayInputs(bool),
     /// Remember the replay player's 3D renderer.

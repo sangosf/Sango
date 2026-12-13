@@ -442,12 +442,12 @@ impl App {
                     &self.session,
                     self.config.live_opponent_view,
                     live.view_picked,
-                    self.config.ds_display,
+                    self.config.display(crate::config::DsLayoutKey::both(crate::config::DsLayoutContext::Spectating)),
                 )
             } else {
                 self.config.opponent_view
             },
-            ds_display: self.config.ds_display,
+            ds_displays: self.config.ds_displays(),
             // A replay (a live match being watched too) is drawn
             // with the player's own renderer setting, apart from the
             // one matches use.
@@ -918,17 +918,38 @@ pub(super) fn session_input(
 }
 
 impl App {
+    /// The configuration the screen editor shows, and how its consoles
+    /// show: the running session's, else the kind of session picked in
+    /// it with its opponent view setting.
+    pub(super) fn editor_key(
+        &self,
+        ui: crate::ui::layout_editor::EditorUi,
+    ) -> (crate::config::DsLayoutKey, crate::config::OpponentView) {
+        use crate::config::{DsLayoutContext as C, OpponentView as V};
+        if self.session.is_active() {
+            let view = self.session_ctx().opponent_view;
+            return (session::view::layout_key(&self.session, view), view);
+        }
+        let view = match ui.context {
+            C::Replays => self.config.opponent_view,
+            C::Spectating => self.config.live_opponent_view,
+            C::Matches => V::Off,
+        };
+        (
+            crate::config::DsLayoutKey::new(ui.context, matches!(view, V::StackHorizontally | V::StackVertically)),
+            view,
+        )
+    }
+
     /// The screen editor, over the whole window: the game area of the
     /// running session (its screens live) or of the kind of session
     /// picked in it (its screens as labeled boxes), at the size it was
     /// last drawn, with the options along the top.
     fn screen_editor_view(&self, ui: crate::ui::layout_editor::EditorUi) -> Element<'_, Message> {
-        use crate::config::OpponentView as V;
         use crate::platform::video::ds_layout;
         use crate::platform::video::framebuffer::{self, DsPresent, PipProgram, Program};
         use crate::ui::layout_editor;
         let lang = &self.config.language;
-        let display = self.config.ds_display;
         let fractional = self.config.fractional_scaling;
         // A running session's screens, live, laid out as it shows them.
         let live = self
@@ -936,28 +957,14 @@ impl App {
             .is_active()
             .then(|| session::view::editor_frames(self.session_ctx()))
             .flatten();
-        let (key, view) = match &live {
-            Some((_, _, key, _)) => {
-                let ctx = self.session_ctx();
-                (*key, ctx.opponent_view)
-            }
-            None => {
-                let view = match ui.context {
-                    crate::config::DsLayoutContext::Replays => self.config.opponent_view,
-                    crate::config::DsLayoutContext::Spectating => self.config.live_opponent_view,
-                    crate::config::DsLayoutContext::Matches => V::Off,
-                };
-                (
-                    crate::config::DsLayoutKey::new(ui.context, matches!(view, V::StackHorizontally | V::StackVertically)),
-                    view,
-                )
-            }
-        };
+        let (key, view) = self.editor_key(ui);
+        let display = self.config.display(key);
         let bar = layout_editor::options_bar(
             lang,
             display,
             fractional,
             &self.config.video_filter,
+            layout_editor::sizing_choices(lang, &layout_editor::scene_for(&self.config, key)),
             key,
             live.is_none().then_some(view),
             ui.collapsed,
@@ -998,6 +1005,9 @@ impl App {
                     framebuffer::AreaOf::Whole => layout_editor::split_of(view),
                     s => s,
                 },
+                pip: !key.both
+                    && key.context != crate::config::DsLayoutContext::Matches
+                    && view == crate::config::OpponentView::PictureInPicture,
             };
             let (lw, lh) = (area.0 / scale, area.1 / scale);
             let mut layers: Vec<Element<'_, Message>> = Vec::new();
@@ -1037,6 +1047,32 @@ impl App {
                             .into(),
                     );
                 }
+            }
+            // The other console's picture-in-picture, live.
+            if let (Some((_, Some(other))), Some(((x0, y0, x1, y1), _))) = (frames.as_ref(), scene.pip_rect(scale)) {
+                let ds = DsPresent {
+                    params: ds_layout::pip_params(scene.panes()[0].params),
+                    smooth: filter,
+                    published: published[1].clone(),
+                    game_view: false,
+                    area: None,
+                };
+                layers.push(
+                    container(
+                        iced::widget::shader::Shader::new(PipProgram::ds(other.clone(), ds))
+                            .width(iced::Length::Fixed((x1 - x0) / scale))
+                            .height(iced::Length::Fixed((y1 - y0) / scale)),
+                    )
+                    .padding(iced::Padding {
+                        top: y0 / scale,
+                        left: x0 / scale,
+                        right: 0.0,
+                        bottom: 0.0,
+                    })
+                    .width(iced::Length::Fixed(lw))
+                    .height(iced::Length::Fixed(lh))
+                    .into(),
+                );
             }
             let stand_in = frames.is_none();
             layers.push(

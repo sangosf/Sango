@@ -222,7 +222,10 @@ impl App {
                 match m {
                     M::Display(d) => {
                         self.settings.place_drafts.clear();
-                        self.set_ds_display(d)
+                        if let Some(ui) = self.layout_editor {
+                            let (key, _) = self.editor_key(ui);
+                            self.set_ds_display(key, d);
+                        }
                     }
                     M::Fractional(b) => self.config.fractional_scaling = b,
                     M::VideoFilter(s) => self.config.video_filter = s,

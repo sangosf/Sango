@@ -107,8 +107,8 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
 
 /// The DS screen settings, melonDS's set: layout, swap, rotation, gap,
 /// sizing, each screen's aspect and screen filtering.
-fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<Element<'a, Message>> {
-    let d = config.ds_display;
+fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: config::DsLayoutKey) -> Vec<Element<'a, Message>> {
+    let d = config.display(key);
     let mut rows = vec![
         option_row::<Message>(
             t!(lang, "settings-ds-layout"),
@@ -150,8 +150,8 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
     ];
     // Custom's two size multipliers, right under it: always shown, grayed
     // out unless Custom is picked.
-    rows.push(custom_size_row(lang, config, true));
-    rows.push(custom_size_row(lang, config, false));
+    rows.push(custom_size_row(lang, config, true, key));
+    rows.push(custom_size_row(lang, config, false, key));
     rows.extend(vec![
         option_row::<Message>(
             t!(lang, "settings-ds-rotation"),
@@ -184,6 +184,7 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
             t!(lang, "settings-ds-aspect-bottom"),
             ds_picker(d, d.aspect_bottom, aspect_options(lang), |d, v| d.aspect_bottom = v),
         ),
+        option_row(t!(lang, "settings-ds-filter"), toggle(d.filter, Message::ToggleDsFilter)),
     ]);
     rows
 }
@@ -207,6 +208,20 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
         ]
         .spacing(6),
     )];
+    // Which configuration: each kind of session keeps its own screen
+    // settings (the screen editor opens on it too).
+    let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, k)| Choice::new(i, crate::ui::layout_editor::key_label(lang, *k)))
+        .collect();
+    let selected = options.get(state.place_key.min(options.len() - 1)).cloned();
+    rows.push(widgets::option_row_noted(
+        t!(lang, "settings-ds-config"),
+        t!(lang, "settings-ds-config-note"),
+        true,
+        widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
+    ));
     match mode {
         config::DsEditMode::Interactive => rows.push(option_row::<Message>(
             t!(lang, "settings-ds-edit-layout"),
@@ -216,7 +231,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
                 .style(widgets::primary_button),
         )),
         config::DsEditMode::Manual => {
-            rows.extend(ds_rows(lang, config));
+            rows.extend(ds_rows(lang, config, state.ds_key()));
             rows.extend(place_rows(lang, config, state));
         }
     }
@@ -230,15 +245,9 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
 fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
     use crate::platform::video::ds_layout::Screen;
     use crate::ui::layout_editor::{self as editor, PlaceField};
-    let custom = config.ds_display.layout == LayoutType::Custom;
-    let index = state.place_key.min(config::DsLayoutKey::ALL.len() - 1);
-    let key = config::DsLayoutKey::ALL[index];
-    let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, k)| Choice::new(i, editor::key_label(lang, *k)))
-        .collect();
-    let selected = options.get(index).cloned();
+    let key = state.ds_key();
+    let index = key.index();
+    let custom = config.display(key).layout == LayoutType::Custom;
     let scene = editor::scene_for(config, key);
     let places = editor::effective_places(&scene);
     let gray = |e: Element<'a, Message>| -> Element<'a, Message> {
@@ -272,7 +281,7 @@ fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, stat
             )
         },
         true,
-        widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
+        Space::new(),
     ))];
     for console in 0..key.consoles() {
         for (top, screen) in [(true, Screen::Top), (false, Screen::Bottom)] {
@@ -330,8 +339,13 @@ fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, stat
 /// and on its left a red note when what is typed isn't a size, or when
 /// the game view (as last drawn) has no room for it: "Not enough
 /// space, currently reduced to n".
-fn custom_size_row<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, top: bool) -> Element<'a, Message> {
-    let d = config.ds_display;
+fn custom_size_row<'a>(
+    lang: &'a LanguageIdentifier,
+    config: &'a config::Config,
+    top: bool,
+    key: config::DsLayoutKey,
+) -> Element<'a, Message> {
+    let d = config.display(key);
     let custom = d.sizing == Sizing::Custom;
     let typed = if top { &config.ds_custom_top } else { &config.ds_custom_bottom };
     let mut field = text_input(if top { "5" } else { "2" }, typed)
@@ -518,10 +532,6 @@ pub(super) fn settings_graphics<'a>(
                         Message::VideoFilterChanged(c.value)
                     })
                 }),
-                option_row(
-                    t!(lang, "settings-ds-filter"),
-                    toggle(config.ds_display.filter, Message::ToggleDsFilter),
-                ),
                 option_row(
                     t!(lang, "settings-fractional-scaling"),
                     toggle(config.fractional_scaling, Message::ToggleFractionalScaling),
