@@ -266,7 +266,7 @@ pub struct DsDisplay {
 
 /// Which kind of session a DS pane shows: each has its own Custom
 /// layout ([`DsPlacements`]).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum DsLayoutContext {
     /// A match being played, netplay or alone.
     Matches,
@@ -276,13 +276,67 @@ pub enum DsLayoutContext {
     Spectating,
 }
 
-/// The Custom layout's screen places for each [`DsLayoutContext`].
+/// One Custom layout: a kind of session, and for replays and live
+/// spectating whether both consoles are shown (four screens, laid out
+/// over the whole game area) or one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct DsLayoutKey {
+    pub context: DsLayoutContext,
+    pub both: bool,
+}
+
+impl DsLayoutKey {
+    /// Every Custom layout, in the order the settings list them.
+    pub const ALL: [Self; 5] = [
+        Self::one(DsLayoutContext::Matches),
+        Self::one(DsLayoutContext::Replays),
+        Self::both(DsLayoutContext::Replays),
+        Self::one(DsLayoutContext::Spectating),
+        Self::both(DsLayoutContext::Spectating),
+    ];
+
+    pub const fn one(context: DsLayoutContext) -> Self {
+        Self { context, both: false }
+    }
+
+    pub const fn both(context: DsLayoutContext) -> Self {
+        Self { context, both: true }
+    }
+
+    /// Matches only ever show one console.
+    pub fn new(context: DsLayoutContext, both: bool) -> Self {
+        Self {
+            context,
+            both: both && context != DsLayoutContext::Matches,
+        }
+    }
+
+    /// The number of consoles this layout places.
+    pub fn consoles(self) -> usize {
+        if self.both {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// Its place in [`Self::ALL`].
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|k| *k == self).unwrap_or(0)
+    }
+}
+
+/// The Custom layout's screen places for each [`DsLayoutKey`]: one
+/// console's two screens, or both consoles' four (the main console's
+/// first), each in the whole game area.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct DsPlacements {
     pub matches: Option<ds_layout::Placement>,
     pub replays: Option<ds_layout::Placement>,
     pub spectating: Option<ds_layout::Placement>,
+    pub replays_both: Option<[ds_layout::Placement; 2]>,
+    pub spectating_both: Option<[ds_layout::Placement; 2]>,
 }
 
 impl DsPlacements {
@@ -291,21 +345,45 @@ impl DsPlacements {
         *self == Self::default()
     }
 
-    pub fn get(&self, context: DsLayoutContext) -> Option<ds_layout::Placement> {
-        match context {
-            DsLayoutContext::Matches => self.matches,
-            DsLayoutContext::Replays => self.replays,
-            DsLayoutContext::Spectating => self.spectating,
+    /// The places of one console (0: the main one) in a layout.
+    pub fn get(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
+        match (key.context, key.both) {
+            (DsLayoutContext::Replays, true) => self.replays_both.map(|p| p[console.min(1)]),
+            (DsLayoutContext::Spectating, true) => self.spectating_both.map(|p| p[console.min(1)]),
+            _ if console > 0 => None,
+            (DsLayoutContext::Matches, _) => self.matches,
+            (DsLayoutContext::Replays, _) => self.replays,
+            (DsLayoutContext::Spectating, _) => self.spectating,
         }
     }
 
-    pub fn set(&mut self, context: DsLayoutContext, placement: Option<ds_layout::Placement>) {
-        match context {
-            DsLayoutContext::Matches => self.matches = placement,
-            DsLayoutContext::Replays => self.replays = placement,
-            DsLayoutContext::Spectating => self.spectating = placement,
+    /// Every console's places in a layout, if it has any.
+    pub fn get_all(&self, key: DsLayoutKey) -> Option<Vec<ds_layout::Placement>> {
+        (0..key.consoles()).map(|i| self.get(key, i)).collect()
+    }
+
+    /// Sets (or with `None` forgets) a layout's places: one per console
+    /// it places.
+    pub fn set_all(&mut self, key: DsLayoutKey, places: Option<&[ds_layout::Placement]>) {
+        let one = places.and_then(|p| p.first().copied());
+        let two = places.and_then(|p| (p.len() >= 2).then(|| [p[0], p[1]]));
+        match (key.context, key.both) {
+            (DsLayoutContext::Replays, true) => self.replays_both = two,
+            (DsLayoutContext::Spectating, true) => self.spectating_both = two,
+            (DsLayoutContext::Matches, _) => self.matches = one,
+            (DsLayoutContext::Replays, _) => self.replays = one,
+            (DsLayoutContext::Spectating, _) => self.spectating = one,
         }
     }
+}
+
+/// How the screens are set up in Settings > Graphics: with the rows of
+/// settings, or in the screen editor.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum DsEditMode {
+    #[default]
+    Manual,
+    Interactive,
 }
 
 /// The largest size multiplier the Custom sizing takes.
@@ -625,6 +703,10 @@ pub struct Config {
     pub ds_custom_top: String,
     #[serde(default = "default_ds_custom_bottom")]
     pub ds_custom_bottom: String,
+    /// Settings > Graphics: the screens set up with rows of settings or
+    /// in the screen editor.
+    #[serde(default)]
+    pub ds_edit_mode: DsEditMode,
     /// How a DS's picture is rendered for display (melonDS's video
     /// settings). Applied live to the presented console.
     #[serde(default)]
@@ -933,6 +1015,7 @@ impl Default for Config {
             },
             ds_custom_top: default_ds_custom_top(),
             ds_custom_bottom: default_ds_custom_bottom(),
+            ds_edit_mode: DsEditMode::Manual,
             ds_rendering: DsRendering::default(),
             replay_view_rendering: DsRendering::default(),
             replay_export_rendering: DsRendering::default(),
@@ -1199,7 +1282,18 @@ mod tests {
     /// present and every value off its default, so a key either half
     /// stops reading shows up as a changed value on the way back out.
     fn every_key() -> serde_json::Value {
-        serde_json::json!({
+        // Apart: one macro this deep overflows its recursion limit.
+        let placements = serde_json::json!({
+            "matches": {"top": {"x": 0.0, "y": 0.5, "scale": 2.0}, "bottom": {"x": 1.0, "y": 1.0, "scale": 1.5}},
+            "replays": null,
+            "spectating": null,
+            "replays_both": [
+                {"top": {"x": 0.0, "y": 0.0, "scale": 2.0}, "bottom": {"x": 0.0, "y": 1.0, "scale": 2.0}},
+                {"top": {"x": 1.0, "y": 0.0, "scale": 2.0}, "bottom": {"x": 1.0, "y": 1.0, "scale": 2.0}},
+            ],
+            "spectating_both": null,
+        });
+        let mut every = serde_json::json!({
             "nickname": "someone",
             "show_first_launch": true,
             "language": "ja-JP",
@@ -1324,7 +1418,10 @@ mod tests {
             "replay_autoplay_queue": false,
             "show_debug_tab": true,
             "package_notes": { "sf3_pvp": { "seen": "1.1.0", "silenced": true } },
-        })
+        });
+        every["ds_display"]["placements"] = placements;
+        every["ds_edit_mode"] = serde_json::json!("Interactive");
+        every
     }
 
     /// Splitting the settings model into a library half and a frontend

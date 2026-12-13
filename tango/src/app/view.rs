@@ -88,6 +88,40 @@ impl App {
             );
         }
 
+        // The screen editor takes the whole window; a running session
+        // keeps its input.
+        // Esc closes it (in a session too: it never reaches the session's
+        // hold-to-quit, whose countdown isn't shown here).
+        if let Some(ui) = self.layout_editor {
+            use crate::platform::input_capture::Input;
+            let editor = self.screen_editor_view(ui);
+            let session_keys = self.session.is_active().then(|| {
+                session_input(
+                    self.session
+                        .active_as::<session::replay::ReplaySession>()
+                        .map(|replay| replay.speed()),
+                )
+            });
+            return crate::platform::input_capture::InputCapture::new(editor, move |input: Input<'_>| {
+                use iced::keyboard::{key::Code, key::Physical, Event as K};
+                if let Input::Keyboard(kb) = &input {
+                    match kb {
+                        K::KeyPressed {
+                            physical_key: Physical::Code(Code::Escape),
+                            ..
+                        } => return Some(Message::LayoutEditor(crate::ui::layout_editor::Message::Done)),
+                        K::KeyReleased {
+                            physical_key: Physical::Code(Code::Escape),
+                            ..
+                        } => return None,
+                        _ => {}
+                    }
+                }
+                session_keys.as_ref().and_then(|keys| keys(input))
+            })
+            .into();
+        }
+
         if self.session.is_active() {
             // Deliver keyboard + gamepad input through the
             // synchronous widget path so each event reaches
@@ -330,11 +364,10 @@ impl App {
                 self.config.game_window,
             ),
             Tab::Spectate => self.spectate.view(lang, &self.config).map(Message::Spectate),
-            Tab::Settings => match self.layout_editor {
-                Some(context) => layout_editor_view(lang, &self.config, context),
-                None => tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
-                    .map(Message::Settings),
-            },
+            Tab::Settings => {
+                tabs::settings::view(lang, &self.config, &self.settings, self.updater.status_blocking(), None)
+                    .map(Message::Settings)
+            }
         };
 
         // Body content rides on the drawn cyberworld backdrop (the
@@ -884,76 +917,155 @@ pub(super) fn session_input(
     }
 }
 
-/// The screen layout editor with no session running: a stand-in pane
-/// shaped like the game view as last drawn, its screens drawn as labeled
-/// boxes, under the editor's bar (which picks the kind of session whose
-/// Custom layout is edited).
-fn layout_editor_view<'a>(
-    lang: &'a unic_langid::LanguageIdentifier,
-    config: &crate::config::Config,
-    context: crate::config::DsLayoutContext,
-) -> Element<'a, Message> {
-    use crate::platform::video::ds_layout;
-    use crate::ui::layout_editor;
-    let display = config.ds_display;
-    let (sizing, custom) = display.resolve(match display.sizing {
-        ds_layout::Sizing::Auto => ds_layout::Sizing::Even,
-        s => s,
-    });
-    let params = ds_layout::Params {
-        custom,
-        layout: display.layout,
-        rotation: display.rotation,
-        sizing,
-        gap: display.gap,
-        integer: !config.fractional_scaling,
-        swap: display.swap,
-        aspect_top: display.aspect_top,
-        aspect_bottom: display.aspect_bottom,
-        placement: display.placements.get(context),
-    };
-    let labels = [
-        crate::i18n::t(lang, "layout-editor-top-screen"),
-        crate::i18n::t(lang, "layout-editor-bottom-screen"),
-    ];
-    let bar = layout_editor::bar(
-        lang,
-        display,
-        context,
-        Some(Message::LayoutEditorContext),
-        Message::LayoutEditorChanged,
-        Message::LayoutEditorDone,
-    );
-    let pane = iced::widget::responsive(move |size| {
-        // The game view's size as last drawn (physical), else this
-        // area's; fitted here with its shape kept.
-        let (pw, ph) = ds_layout::last_game_pane().unwrap_or((size.width.max(1.0), size.height.max(1.0)));
-        let k = (size.width / pw).min(size.height / ph);
-        let (w, h) = ((pw * k).floor().max(1.0), (ph * k).floor().max(1.0));
-        let editor = iced::widget::canvas(layout_editor::Editor {
+impl App {
+    /// The screen editor, over the whole window: the game area of the
+    /// running session (its screens live) or of the kind of session
+    /// picked in it (its screens as labeled boxes), at the size it was
+    /// last drawn, with the options along the top.
+    fn screen_editor_view(&self, ui: crate::ui::layout_editor::EditorUi) -> Element<'_, Message> {
+        use crate::config::OpponentView as V;
+        use crate::platform::video::ds_layout;
+        use crate::platform::video::framebuffer::{self, DsPresent, PipProgram, Program};
+        use crate::ui::layout_editor;
+        let lang = &self.config.language;
+        let display = self.config.ds_display;
+        let fractional = self.config.fractional_scaling;
+        // A running session's screens, live, laid out as it shows them.
+        let live = self
+            .session
+            .is_active()
+            .then(|| session::view::editor_frames(self.session_ctx()))
+            .flatten();
+        let (key, view) = match &live {
+            Some((_, _, key, _)) => {
+                let ctx = self.session_ctx();
+                (*key, ctx.opponent_view)
+            }
+            None => {
+                let view = match ui.context {
+                    crate::config::DsLayoutContext::Replays => self.config.opponent_view,
+                    crate::config::DsLayoutContext::Spectating => self.config.live_opponent_view,
+                    crate::config::DsLayoutContext::Matches => V::Off,
+                };
+                (
+                    crate::config::DsLayoutKey::new(ui.context, matches!(view, V::StackHorizontally | V::StackVertically)),
+                    view,
+                )
+            }
+        };
+        let bar = layout_editor::options_bar(
+            lang,
             display,
-            context,
-            params,
-            pane: layout_editor::Pane::Stand(pw, ph),
-            stand_in: true,
-            labels: labels.clone(),
-            on_change: Box::new(Message::LayoutEditorChanged),
-        })
-        .width(iced::Length::Fixed(w))
-        .height(iced::Length::Fixed(h));
-        container(
-            container(editor).style(|_: &iced::Theme| iced::widget::container::Style {
+            fractional,
+            &self.config.video_filter,
+            key,
+            live.is_none().then_some(view),
+            ui.collapsed,
+        )
+        .map(Message::LayoutEditor);
+        let labels = [
+            t(lang, "layout-editor-top-screen"),
+            t(lang, "layout-editor-bottom-screen"),
+            t(lang, "layout-editor-console-1"),
+            t(lang, "layout-editor-console-2"),
+        ];
+        let mut params = layout_editor::base_params(display, fractional);
+        if let Some((_, _, _, shown)) = &live {
+            params.sizing = shown.sizing;
+            params.custom = shown.custom;
+        }
+        let frames = live.map(|(main, other, _, _)| (main, other));
+        let published = self.session.ds_published.clone();
+        let filter = display.filter;
+        let area_view = iced::widget::responsive(move |size| {
+            // Physical pixels per logical one.
+            let scale = layout_editor::pixel_scale();
+            let window = (size.width * scale, size.height * scale);
+            // The game area as last drawn (split as it was then), no
+            // bigger than the window.
+            let (area, split) = match ds_layout::game_area(key.index()) {
+                Some((area, split)) => (area, framebuffer::AreaOf::from_code(split)),
+                None => (window, framebuffer::AreaOf::Whole),
+            };
+            let area = (area.0.min(window.0).max(1.0), area.1.min(window.1).max(1.0));
+            let scene = layout_editor::Scene {
+                display,
+                key,
+                params,
+                area,
+                scale,
+                split: match split {
+                    framebuffer::AreaOf::Whole => layout_editor::split_of(view),
+                    s => s,
+                },
+            };
+            let (lw, lh) = (area.0 / scale, area.1 / scale);
+            let mut layers: Vec<Element<'_, Message>> = Vec::new();
+            if let Some((main, other)) = frames.as_ref() {
+                for (i, pane) in scene.panes().into_iter().enumerate() {
+                    let ds = DsPresent {
+                        params: pane.params,
+                        smooth: filter,
+                        // The session's own: its readback size follows
+                        // the screens as they are edited.
+                        published: published[i.min(1)].clone(),
+                        game_view: false,
+                        area: None,
+                    };
+                    let (w, h) = (pane.size.0 / scale, pane.size.1 / scale);
+                    let fb: Element<'_, Message> = match (i, other) {
+                        (0, _) => iced::widget::shader::Shader::new(Program::ds(main.clone(), ds))
+                            .width(iced::Length::Fixed(w))
+                            .height(iced::Length::Fixed(h))
+                            .into(),
+                        (_, Some(other)) => iced::widget::shader::Shader::new(PipProgram::ds(other.clone(), ds))
+                            .width(iced::Length::Fixed(w))
+                            .height(iced::Length::Fixed(h))
+                            .into(),
+                        _ => continue,
+                    };
+                    layers.push(
+                        container(fb)
+                            .padding(iced::Padding {
+                                top: pane.offset.1 / scale,
+                                left: pane.offset.0 / scale,
+                                right: 0.0,
+                                bottom: 0.0,
+                            })
+                            .width(iced::Length::Fixed(lw))
+                            .height(iced::Length::Fixed(lh))
+                            .into(),
+                    );
+                }
+            }
+            let stand_in = frames.is_none();
+            layers.push(
+                iced::widget::canvas(layout_editor::Editor {
+                    scene,
+                    stand_in,
+                    labels: labels.clone(),
+                    on_change: Box::new(|d| Message::LayoutEditor(layout_editor::Message::Display(d))),
+                })
+                .width(iced::Length::Fixed(lw))
+                .height(iced::Length::Fixed(lh))
+                .into(),
+            );
+            container(iced::widget::Stack::with_children(layers))
+                .center(Fill)
+                .into()
+        });
+        let black = container(area_view)
+            .width(Fill)
+            .height(Fill)
+            .style(|_: &Theme| iced::widget::container::Style {
                 background: Some(iced::Color::BLACK.into()),
                 ..Default::default()
-            }),
-        )
-        .center(Fill)
-        .into()
-    });
-    column![container(bar).width(Fill).align_x(iced::alignment::Horizontal::Center), pane]
-        .spacing(12)
-        .padding(16)
-        .width(Fill)
-        .height(Fill)
-        .into()
+            });
+        // Presses on the bar never reach the screens under it.
+        let bar = container(iced::widget::opaque(bar))
+            .width(Fill)
+            .padding(8)
+            .align_x(iced::alignment::Horizontal::Center);
+        iced::widget::stack![black, bar].width(Fill).height(Fill).into()
+    }
 }

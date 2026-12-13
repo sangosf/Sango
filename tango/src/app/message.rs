@@ -55,11 +55,8 @@ pub enum Message {
     /// The top bar's logo was clicked (7 in a row arm the Debug tab
     /// switch).
     LogoClicked,
-    /// The screen layout editor over a stand-in pane (no session
-    /// running): new screen settings, the kind of session edited, Done.
-    LayoutEditorChanged(crate::config::DsDisplay),
-    LayoutEditorContext(crate::config::DsLayoutContext),
-    LayoutEditorDone,
+    /// The screen editor (Settings > Graphics, Interactive mode).
+    LayoutEditor(crate::ui::layout_editor::Message),
     /// Debug tab: new random pick of backdrop constellations.
     DebugReroll,
     /// Debug tab: show / hide the constellation gallery (hidden

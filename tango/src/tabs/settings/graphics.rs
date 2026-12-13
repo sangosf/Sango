@@ -26,13 +26,7 @@ fn ds_picker<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
 }
 
 fn aspect_options(lang: &LanguageIdentifier) -> Vec<(Aspect, String)> {
-    vec![
-        (Aspect::Native, t!(lang, "settings-ds-aspect-native")),
-        (Aspect::Ds3, t!(lang, "settings-ds-aspect-3ds")),
-        (Aspect::Wide16x9, "16:9".into()),
-        (Aspect::Wide21x9, "21:9".into()),
-        (Aspect::Window, t!(lang, "settings-ds-aspect-window")),
-    ]
+    crate::ui::layout_editor::aspect_options(lang)
 }
 
 /// melonDS's video settings: the 3D renderer and its OpenGL options.
@@ -158,15 +152,6 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
     // out unless Custom is picked.
     rows.push(custom_size_row(lang, config, true));
     rows.push(custom_size_row(lang, config, false));
-    // The layout editor: drag the screens' sizes and places on the game
-    // view (or a stand-in for it).
-    rows.push(option_row::<Message>(
-        t!(lang, "settings-ds-edit-layout"),
-        button(text(t!(lang, "settings-ds-edit-layout-button")))
-            .on_press(Message::EditScreenLayout)
-            .padding(STANDARD_PADDING)
-            .style(widgets::neutral),
-    ));
     rows.extend(vec![
         option_row::<Message>(
             t!(lang, "settings-ds-rotation"),
@@ -200,6 +185,144 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Vec<
             ds_picker(d, d.aspect_bottom, aspect_options(lang), |d, v| d.aspect_bottom = v),
         ),
     ]);
+    rows
+}
+
+/// The DS screens' rows: how they're set up (Manual or Interactive),
+/// then Manual's rows of settings, or Interactive's screen editor button
+/// (the editor has the rest along its top).
+fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
+    let mode = config.ds_edit_mode;
+    let pill = |label: String, m: config::DsEditMode| {
+        button(text(label))
+            .padding(STANDARD_PADDING)
+            .style(widgets::pill_tab_style(mode == m))
+            .on_press(Message::DsEditModeChanged(m))
+    };
+    let mut rows = vec![option_row::<Message>(
+        t!(lang, "settings-ds-edit-mode"),
+        iced::widget::row![
+            pill(t!(lang, "settings-ds-edit-mode-manual"), config::DsEditMode::Manual),
+            pill(t!(lang, "settings-ds-edit-mode-interactive"), config::DsEditMode::Interactive),
+        ]
+        .spacing(6),
+    )];
+    match mode {
+        config::DsEditMode::Interactive => rows.push(option_row::<Message>(
+            t!(lang, "settings-ds-edit-layout"),
+            button(text(t!(lang, "settings-ds-edit-layout-button")))
+                .on_press(Message::EditScreenLayout)
+                .padding(STANDARD_PADDING)
+                .style(widgets::primary_button),
+        )),
+        config::DsEditMode::Manual => {
+            rows.extend(ds_rows(lang, config));
+            rows.extend(place_rows(lang, config, state));
+        }
+    }
+    rows
+}
+
+/// Manual mode's screen places: which Custom layout, then each screen's
+/// left and top edges (pixels in the game area as last drawn) and size.
+/// Grayed out unless the Custom layout is picked; typing one switches to
+/// it, every other screen staying where it is.
+fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
+    use crate::platform::video::ds_layout::Screen;
+    use crate::ui::layout_editor::{self as editor, PlaceField};
+    let custom = config.ds_display.layout == LayoutType::Custom;
+    let index = state.place_key.min(config::DsLayoutKey::ALL.len() - 1);
+    let key = config::DsLayoutKey::ALL[index];
+    let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, k)| Choice::new(i, editor::key_label(lang, *k)))
+        .collect();
+    let selected = options.get(index).cloned();
+    let scene = editor::scene_for(config, key);
+    let places = editor::effective_places(&scene);
+    let gray = |e: Element<'a, Message>| -> Element<'a, Message> {
+        if custom {
+            e
+        } else {
+            container(e)
+                .style(|theme: &iced::Theme| container::Style {
+                    text_color: Some(widgets::muted_color(theme)),
+                    ..container::Style::default()
+                })
+                .into()
+        }
+    };
+    let mut rows = vec![gray(widgets::option_row_noted(
+        t!(lang, "settings-ds-place-for"),
+        // Measured in the window until this layout has been drawn.
+        if crate::platform::video::ds_layout::game_area(scene.key.index()).is_some() {
+            t!(
+                lang,
+                "settings-ds-place-note",
+                width = format!("{}", scene.area.0.round()),
+                height = format!("{}", scene.area.1.round())
+            )
+        } else {
+            t!(
+                lang,
+                "settings-ds-place-note-window",
+                width = format!("{}", scene.area.0.round()),
+                height = format!("{}", scene.area.1.round())
+            )
+        },
+        true,
+        widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
+    ))];
+    for console in 0..key.consoles() {
+        for (top, screen) in [(true, Screen::Top), (false, Screen::Bottom)] {
+            let (x, y, size) = editor::position(&scene, &places, console, screen);
+            let field = |f: PlaceField, value: f32, width: f32| {
+                let place = (index, console, top, f);
+                let shown = match f {
+                    PlaceField::Size if value.fract() != 0.0 => format!("{value:.2}"),
+                    _ => format!("{}", value.round()),
+                };
+                // What's typed while it is still being typed (empty, a
+                // trailing point, a 0 before its point) or is this
+                // number; else the place as it is.
+                let typed = state.place_drafts.get(&place).filter(|d| {
+                    let d = d.trim();
+                    d.is_empty()
+                        || d.ends_with('.')
+                        || d.parse::<f32>().is_ok_and(|v| {
+                            v == 0.0
+                                || match f {
+                                    PlaceField::Size => (v - value).abs() < 0.005,
+                                    _ => (v - value).abs() < 0.5,
+                                }
+                        })
+                });
+                text_input("", typed.cloned().as_deref().unwrap_or(&shown))
+                    .on_input(move |s| Message::DsPlaceTyped(place, s))
+                    .padding(STANDARD_PADDING)
+                    .width(Length::Fixed(width))
+                    .style(widgets::chunky_text_input)
+            };
+            let caption = |s: String| text(s).size(TEXT_CAPTION).style(widgets::muted_text_style);
+            let content = iced::widget::row![
+                caption("X".into()),
+                field(PlaceField::X, x, 72.0),
+                caption("Y".into()),
+                field(PlaceField::Y, y, 72.0),
+                caption(t!(lang, "settings-ds-place-size")),
+                field(PlaceField::Size, size, 64.0),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center);
+            let mut label = if top { t!(lang, "layout-editor-top-screen") } else { t!(lang, "layout-editor-bottom-screen") };
+            if key.both {
+                let name = if console == 0 { t!(lang, "layout-editor-console-1") } else { t!(lang, "layout-editor-console-2") };
+                label = format!("{name} · {label}");
+            }
+            rows.push(gray(option_row::<Message>(label, content)));
+        }
+    }
     rows
 }
 
@@ -310,7 +433,11 @@ pub(crate) fn ui_scale_choice(scale: f32) -> Choice<f32> {
     Choice::new(scale, format!("{}%", (scale * 100.0).round() as u32))
 }
 
-pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config) -> Element<'a, Message> {
+pub(super) fn settings_graphics<'a>(
+    lang: &'a LanguageIdentifier,
+    config: &'a config::Config,
+    state: &'a State,
+) -> Element<'a, Message> {
     let resolution_options: Vec<Choice<(f32, f32)>> = window::STANDARD_RESOLUTIONS
         .iter()
         .map(|&(w, h)| resolution_choice(w as f32, h as f32))
@@ -401,7 +528,7 @@ pub(super) fn settings_graphics<'a>(lang: &'a LanguageIdentifier, config: &'a co
                 ),
             ]
             .into_iter()
-            .chain(ds_rows(lang, config))
+            .chain(screen_rows(lang, config, state))
             .collect(),
         ),
         settings_group(t!(lang, "settings-group-ds-rendering"), ds_rendering_rows(lang, config)),

@@ -1,106 +1,354 @@
-//! The DS screen layout editor: drawn over a game pane (or a stand-in for
-//! one), it lets the screens be resized and moved with the mouse.
+//! The DS screen editor (Settings > Graphics, Interactive mode): the
+//! whole window shows the game area of one kind of session, its screens
+//! live when that session is running and as labeled boxes when not, with
+//! the settings that resizing leaves alone along the top.
 //!
 //! - In melonDS's own layouts (Natural, Vertical, Horizontal), the line
-//!   between the screens drags: one screen grows as the other shrinks,
-//!   and the sizes land in the Custom sizing's two multipliers.
-//! - In Sango's Custom layout, each screen drags anywhere (pulled onto
-//!   the pane's edges and the other screen's edges when close), and its
-//!   corner handle resizes it. Each kind of session keeps its own places
-//!   ([`DsPlacements`](crate::config::DsPlacements)).
+//!   between a console's screens drags: one screen grows as the other
+//!   shrinks, and the sizes land in the Custom sizing's two multipliers.
+//! - Dragging a screen itself moves it, in Sango's Custom layout (a
+//!   screen dragged in another layout switches to Custom, every screen
+//!   staying where it was). Each screen also resizes from its corner.
+//!   Edges are pulled onto the area's edges and middle and onto the other
+//!   screens' edges (the screen gap apart when side by side) and middles.
+//! - Replays and live spectating can show both consoles: their Custom
+//!   layout for both places all four screens over the whole game area.
 //!
-//! Whole sizes unless Fractional scaling is on. While the editor is up it
-//! takes every mouse event over the pane, so the game gets no touches.
-//! Every change is a new [`DsDisplay`], applied and saved at once.
-
-use std::sync::{Arc, Mutex};
+//! Whole sizes unless Fractional scaling is on. Every change is a new
+//! [`DsDisplay`], applied and saved at once. The same places can be typed
+//! in Manual mode ([`effective_places`], [`with_position`]).
 
 use iced::mouse;
 use iced::widget::canvas::{self, Path, Stroke};
 use iced::{Color, Point, Rectangle, Size};
 
-use crate::config::{DsDisplay, DsLayoutContext};
-use crate::platform::video::ds_layout::{self, LayoutType, Placement, Screen, ScreenPlace, Sizing};
-use crate::platform::video::framebuffer::Published;
+use crate::config::{DsDisplay, DsLayoutContext, DsLayoutKey, OpponentView};
+use crate::platform::video::ds_layout::{self, LayoutType, Placement, Screen, ScreenPlace, Sizing, M23};
+use crate::platform::video::framebuffer::AreaOf;
 
-/// How far (in logical pixels) a dragged screen's edge is pulled onto a
-/// pane edge or the other screen's edge.
+/// How far (in logical pixels) a dragged screen's edge is pulled onto an
+/// edge or a middle.
 pub const SNAP: f32 = 8.0;
 /// How near (in logical pixels) the cursor must be to grab a line or a
 /// corner handle.
 const GRAB: f32 = 8.0;
 /// The corner handle's side, in logical pixels.
-const HANDLE: f32 = 12.0;
+const HANDLE: f32 = 14.0;
 /// The smallest size a screen can be dragged to with Fractional scaling.
 const MIN_FRACTIONAL: f32 = 0.25;
 
-/// How the pane under the editor maps to physical pixels.
-#[derive(Clone)]
-pub enum Pane {
-    /// A live game pane: as it was last drawn.
-    Published(Arc<Mutex<Option<Published>>>),
-    /// A stand-in box for a pane this many physical pixels big (the
-    /// game view as last drawn), shaped like it.
-    Stand(f32, f32),
+/// The layout settings a screen editor or the settings' pixel positions
+/// lay the screens out with: the display settings, Auto's guess as Even.
+pub fn base_params(display: DsDisplay, fractional_scaling: bool) -> ds_layout::Params {
+    let (sizing, custom) = display.resolve(match display.sizing {
+        Sizing::Auto => Sizing::Even,
+        s => s,
+    });
+    ds_layout::Params {
+        custom,
+        layout: display.layout,
+        rotation: display.rotation,
+        sizing,
+        gap: display.gap,
+        integer: !fractional_scaling,
+        swap: display.swap,
+        aspect_top: display.aspect_top,
+        aspect_bottom: display.aspect_bottom,
+        placement: None,
+    }
 }
 
-/// The pane's geometry for one event or draw.
+/// How both consoles share the game area when shown side by side or
+/// stacked (and their Custom layout has no places yet).
+pub fn split_of(view: OpponentView) -> AreaOf {
+    match view {
+        OpponentView::StackVertically => AreaOf::TopOfTwo,
+        _ => AreaOf::LeftOfTwo,
+    }
+}
+
+/// One Custom layout's game area, laid out: what the screen editor shows
+/// and edits, all in the area's physical pixels.
 #[derive(Clone, Copy, Debug)]
-struct Geo {
+pub struct Scene {
+    pub display: DsDisplay,
+    pub key: DsLayoutKey,
+    /// [`base_params`].
+    pub params: ds_layout::Params,
+    /// The game area, physical pixels.
+    pub area: (f32, f32),
     /// Physical pixels per logical one.
-    scale: f32,
-    /// Where the laid-out area starts inside the widget, physical.
-    origin: (f32, f32),
-    /// The laid-out area's size, physical.
-    size: (f32, f32),
+    pub scale: f32,
+    /// How two consoles share the area before their screens are placed.
+    pub split: AreaOf,
 }
 
-impl Geo {
-    fn of(pane: &Pane, bounds: Rectangle) -> Option<Self> {
-        match pane {
-            Pane::Published(published) => {
-                let guard = published.lock().unwrap();
-                let p = guard.as_ref()?;
-                let s = p.scale;
-                // The drawn area: the widget's edges rounded inward to
-                // whole pixels, as the framebuffer does.
-                let (x0, y0) = ((bounds.x * s).ceil(), (bounds.y * s).ceil());
-                let (x1, y1) = (((bounds.x + bounds.width) * s).floor(), ((bounds.y + bounds.height) * s).floor());
-                Some(Self {
-                    scale: s,
-                    origin: p.origin,
-                    size: ((x1 - x0).max(1.0), (y1 - y0).max(1.0)),
+/// One console's pane in a [`Scene`].
+#[derive(Clone, Copy, Debug)]
+pub struct ScenePane {
+    pub offset: (f32, f32),
+    pub size: (f32, f32),
+    pub params: ds_layout::Params,
+}
+
+/// One screen in a [`Scene`]: its console, which screen, its transform
+/// (into the area, offset included) and box.
+#[derive(Clone, Copy, Debug)]
+pub struct SceneScreen {
+    pub console: usize,
+    pub screen: Screen,
+    pub m: M23,
+    pub rect: (f32, f32, f32, f32),
+}
+
+impl Scene {
+    /// Both consoles' four screens are placed over the whole area.
+    pub fn four_screens(&self) -> bool {
+        self.key.both && self.display.layout == LayoutType::Custom && self.display.placements.get_all(self.key).is_some()
+    }
+
+    /// Each console's pane, the main one first.
+    pub fn panes(&self) -> Vec<ScenePane> {
+        let d = self.display;
+        if !self.key.both {
+            return vec![ScenePane {
+                offset: (0.0, 0.0),
+                size: self.area,
+                params: ds_layout::Params {
+                    placement: d.placements.get(self.key, 0),
+                    ..self.params
+                },
+            }];
+        }
+        if self.four_screens() {
+            return (0..2)
+                .map(|i| ScenePane {
+                    offset: (0.0, 0.0),
+                    size: self.area,
+                    params: ds_layout::Params {
+                        placement: d.placements.get(self.key, i),
+                        ..self.params
+                    },
                 })
+                .collect();
+        }
+        self.split
+            .panes(self.area, self.scale)
+            .into_iter()
+            .map(|(offset, size)| ScenePane {
+                offset,
+                size,
+                params: self.params,
+            })
+            .collect()
+    }
+
+    /// Every screen, in drawing order.
+    pub fn screens(&self) -> Vec<SceneScreen> {
+        let mut out = Vec::new();
+        for (console, pane) in self.panes().into_iter().enumerate() {
+            let laid = ds_layout::setup(pane.size.0, pane.size.1, pane.params);
+            for (screen, mut m) in laid.screens {
+                m[4] += pane.offset.0;
+                m[5] += pane.offset.1;
+                out.push(SceneScreen {
+                    console,
+                    screen,
+                    m,
+                    rect: ds_layout::screen_bounds(&m),
+                });
             }
-            Pane::Stand(w, h) => {
-                let s = w / bounds.width.max(1.0);
-                Some(Self {
-                    scale: s,
-                    origin: (0.0, 0.0),
-                    size: (*w, *h),
-                })
+        }
+        out
+    }
+
+    /// The places every screen has now, as a Custom layout for this key:
+    /// its own when it has them, else where the screens are drawn.
+    pub fn places(&self) -> Vec<Placement> {
+        if self.display.layout == LayoutType::Custom {
+            if let Some(p) = self.display.placements.get_all(self.key) {
+                return p;
+            }
+        }
+        self.panes()
+            .into_iter()
+            .map(|pane| {
+                let laid = ds_layout::setup(pane.size.0, pane.size.1, pane.params);
+                let mut p = Placement::from_layout_at(&laid, pane.offset, self.area.0, self.area.1);
+                if self.key.both {
+                    // Placed over the whole area, a screen can draw wider
+                    // than in its pane (a "Window" aspect follows the
+                    // area's shape): keep its corner where it was seen.
+                    for screen in [Screen::Top, Screen::Bottom] {
+                        let Some((_, m)) = laid.screens.iter().rev().find(|(s, _)| *s == screen) else {
+                            continue;
+                        };
+                        let (x0, y0, _, _) = ds_layout::screen_bounds(m);
+                        let place = p.get(screen);
+                        let (a0, b0, a1, b1) = place_rect(self, screen, place);
+                        let place = p.get_mut(screen);
+                        place.x = share(x0 + pane.offset.0, self.area.0 - (a1 - a0));
+                        place.y = share(y0 + pane.offset.1, self.area.1 - (b1 - b0));
+                    }
+                }
+                p
+            })
+            .collect()
+    }
+}
+
+/// Physical pixels per logical one now.
+pub fn pixel_scale() -> f32 {
+    let s = tango_ui::widgets::pixel_scale();
+    if s.is_finite() && s > 0.0 {
+        s
+    } else {
+        ds_layout::pixel_scale().unwrap_or(1.0)
+    }
+}
+
+/// The game area a Custom layout was last drawn in and how two consoles
+/// split it there, else the window (physical pixels) split as `view`
+/// asks.
+pub fn area_for(key: DsLayoutKey, view: OpponentView) -> ((f32, f32), AreaOf) {
+    match ds_layout::game_area(key.index()) {
+        Some((area, split)) => (area, AreaOf::from_code(split)),
+        None => {
+            let s = pixel_scale();
+            let area = tango_ui::widgets::window_size()
+                .map(|(w, h)| (w * s, h * s))
+                .unwrap_or((1280.0, 720.0));
+            (area, split_of(view))
+        }
+    }
+}
+
+/// A Custom layout's game area as the settings measure it: as last
+/// drawn, else the window's size.
+pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
+    let view = match key.context {
+        DsLayoutContext::Replays => config.opponent_view,
+        DsLayoutContext::Spectating => config.live_opponent_view,
+        DsLayoutContext::Matches => OpponentView::Off,
+    };
+    let (area, split) = area_for(key, view);
+    Scene {
+        display: config.ds_display,
+        key,
+        params: base_params(config.ds_display, config.fractional_scaling),
+        area,
+        scale: pixel_scale(),
+        split: match split {
+            AreaOf::Whole => split_of(view),
+            s => s,
+        },
+    }
+}
+
+/// The places a Custom layout has (or would start with) in an area: for
+/// the settings' pixel positions.
+pub fn effective_places(scene: &Scene) -> Vec<Placement> {
+    let custom = Scene {
+        display: DsDisplay {
+            layout: LayoutType::Custom,
+            ..scene.display
+        },
+        params: ds_layout::Params {
+            layout: LayoutType::Custom,
+            ..scene.params
+        },
+        ..*scene
+    };
+    custom.places()
+}
+
+/// A screen's box in the area for `place`, as the Custom layout draws it
+/// (see `ds_layout::setup_custom`).
+pub fn place_rect(scene: &Scene, screen: Screen, place: ScreenPlace) -> (f32, f32, f32, f32) {
+    let one = Placement { top: place, bottom: place };
+    let laid = ds_layout::setup(
+        scene.area.0,
+        scene.area.1,
+        ds_layout::Params {
+            layout: LayoutType::Custom,
+            sizing: Sizing::Even,
+            placement: Some(one),
+            ..scene.params
+        },
+    );
+    laid.screens
+        .iter()
+        .find(|(s, _)| *s == screen)
+        .map(|(_, m)| ds_layout::screen_bounds(m))
+        .unwrap_or((0.0, 0.0, 0.0, 0.0))
+}
+
+/// Which number of a screen's place is typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlaceField {
+    /// Its left edge, pixels from the area's left.
+    X,
+    /// Its top edge, pixels from the area's top.
+    Y,
+    /// Its size multiplier.
+    Size,
+}
+
+/// A screen's place as numbers: left and top edges in the area's pixels,
+/// and its size.
+pub fn position(scene: &Scene, places: &[Placement], console: usize, screen: Screen) -> (f32, f32, f32) {
+    let Some(p) = places.get(console) else {
+        return (0.0, 0.0, 1.0);
+    };
+    let place = p.get(screen);
+    let (x0, y0, _, _) = place_rect(scene, screen, place);
+    (x0, y0, place.scale)
+}
+
+/// The display with one screen's typed number applied to its Custom
+/// layout (the layout switching to Custom, other screens staying put).
+pub fn with_position(
+    scene: &Scene,
+    console: usize,
+    screen: Screen,
+    field: PlaceField,
+    value: f32,
+) -> DsDisplay {
+    let mut places = effective_places(scene);
+    let Some(p) = places.get_mut(console) else {
+        return scene.display;
+    };
+    let place = p.get(screen);
+    let mut new = place;
+    match field {
+        PlaceField::Size => new.scale = value,
+        PlaceField::X | PlaceField::Y => {
+            let (x0, y0, x1, y1) = place_rect(scene, screen, place);
+            let (w, h) = (x1 - x0, y1 - y0);
+            let share = |at: f32, free: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
+            if field == PlaceField::X {
+                new.x = share(value, scene.area.0 - w);
+            } else {
+                new.y = share(value, scene.area.1 - h);
             }
         }
     }
-
-    fn to_pane(&self, p: Point) -> (f32, f32) {
-        (p.x * self.scale - self.origin.0, p.y * self.scale - self.origin.1)
-    }
-
-    fn to_widget(&self, (x, y): (f32, f32)) -> Point {
-        Point::new((x + self.origin.0) / self.scale, (y + self.origin.1) / self.scale)
-    }
+    *p.get_mut(screen) = new;
+    let mut out = scene.display;
+    out.layout = LayoutType::Custom;
+    out.placements.set_all(scene.key, Some(&places));
+    out
 }
 
 /// What a press grabbed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Grab {
-    /// A screen's body (Custom layout): it moves.
-    Move(Screen),
-    /// A screen's corner handle (Custom layout): it resizes.
-    Resize(Screen),
-    /// The line between the screens (melonDS's layouts).
-    Line(Line),
+    /// A screen's body: it moves.
+    Move(usize, Screen),
+    /// A screen's corner handle: it resizes.
+    Resize(usize, Screen),
+    /// The line between a console's screens (melonDS's layouts).
+    Line(usize, Line),
 }
 
 /// The line between two stacked screens.
@@ -116,18 +364,15 @@ pub struct Line {
     pub span: (f32, f32),
 }
 
-/// A screen's box in the pane.
-fn rect(layout: &ds_layout::Layout, screen: Screen) -> Option<(f32, f32, f32, f32)> {
-    layout
-        .screens
-        .iter()
-        .find(|(s, _)| *s == screen)
-        .map(|(_, m)| ds_layout::screen_bounds(m))
+/// A console's screen; Hybrid's big copy (drawn last) for its doubled
+/// one, which is the copy a Custom layout starts from.
+fn find(screens: &[SceneScreen], console: usize, screen: Screen) -> Option<&SceneScreen> {
+    screens.iter().rev().find(|s| s.console == console && s.screen == screen)
 }
 
-/// A screen's scale in a layout (pane pixels per native one).
-fn scale_of(layout: &ds_layout::Layout, screen: Screen) -> Option<f32> {
-    layout.screen_scale(screen)
+/// A screen's scale (area pixels per native one, down the screen).
+fn scale_of(m: &M23) -> f32 {
+    m[2].hypot(m[3])
 }
 
 /// Whether the line between the screens can be dragged in `params`.
@@ -136,10 +381,10 @@ fn has_line(params: &ds_layout::Params) -> bool {
         && !matches!(params.sizing, Sizing::TopOnly | Sizing::BottomOnly)
 }
 
-/// The line between the two screens of a melonDS layout.
-pub fn line(layout: &ds_layout::Layout) -> Option<Line> {
-    let a = rect(layout, Screen::Top)?;
-    let b = rect(layout, Screen::Bottom)?;
+/// The line between a console's two screens.
+pub fn line(screens: &[SceneScreen], console: usize) -> Option<Line> {
+    let a = find(screens, console, Screen::Top)?.rect;
+    let b = find(screens, console, Screen::Bottom)?.rect;
     let center = |r: (f32, f32, f32, f32)| ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
     let (ca, cb) = (center(a), center(b));
     let vertical = (cb.1 - ca.1).abs() >= (cb.0 - ca.0).abs();
@@ -165,27 +410,38 @@ pub fn line(layout: &ds_layout::Layout) -> Option<Line> {
     })
 }
 
-/// What the cursor at `q` (physical, in the pane) would grab.
-pub fn hit(layout: &ds_layout::Layout, params: &ds_layout::Params, q: (f32, f32), grab: f32, handle: f32) -> Option<Grab> {
-    if params.layout == LayoutType::Custom {
-        // Last drawn is on top.
-        for (screen, m) in layout.screens.iter().rev() {
-            let (x0, y0, x1, y1) = ds_layout::screen_bounds(m);
-            if (x1 - handle - grab..=x1 + grab).contains(&q.0) && (y1 - handle - grab..=y1 + grab).contains(&q.1) {
-                return Some(Grab::Resize(*screen));
-            }
-            if (x0..=x1).contains(&q.0) && (y0..=y1).contains(&q.1) {
-                return Some(Grab::Move(*screen));
+/// What the cursor at `q` (physical, in the area) would grab: a line
+/// first (it sits between screens), then a corner handle, then a screen.
+pub fn hit(scene: &Scene, screens: &[SceneScreen], q: (f32, f32), grab: f32, handle: f32) -> Option<Grab> {
+    if has_line(&scene.params) && !scene.four_screens() && scene.display.layout != LayoutType::Custom {
+        let consoles = screens.iter().map(|s| s.console + 1).max().unwrap_or(0);
+        for console in 0..consoles {
+            if let Some(l) = line(screens, console) {
+                let (along, across) = if l.vertical { (q.1, q.0) } else { (q.0, q.1) };
+                if (along - l.at).abs() <= grab && (l.span.0..=l.span.1).contains(&across) {
+                    return Some(Grab::Line(console, l));
+                }
             }
         }
-        return None;
     }
-    if !has_line(params) {
-        return None;
+    // Last drawn is on top: its corner handle, then its body. Hybrid's
+    // small copy of the doubled screen grabs nothing (its big copy is
+    // the one that moves).
+    let mut seen: Vec<(usize, Screen)> = Vec::new();
+    for s in screens.iter().rev() {
+        if seen.contains(&(s.console, s.screen)) {
+            continue;
+        }
+        seen.push((s.console, s.screen));
+        let (x0, y0, x1, y1) = s.rect;
+        if (x1 - handle - grab..=x1 + grab).contains(&q.0) && (y1 - handle - grab..=y1 + grab).contains(&q.1) {
+            return Some(Grab::Resize(s.console, s.screen));
+        }
+        if (x0..=x1).contains(&q.0) && (y0..=y1).contains(&q.1) {
+            return Some(Grab::Move(s.console, s.screen));
+        }
     }
-    let l = line(layout)?;
-    let (along, across) = if l.vertical { (q.1, q.0) } else { (q.0, q.1) };
-    ((along - l.at).abs() <= grab && (l.span.0..=l.span.1).contains(&across)).then_some(Grab::Line(l))
+    None
 }
 
 /// A size as dragged: whole (at least 1) without Fractional scaling,
@@ -198,103 +454,170 @@ fn snap_size(s: f32, integer: bool) -> f32 {
     }
 }
 
-/// `start`'s places, `screen` moved by `delta` (physical) from where it
-/// was in `layout`, pulled onto an edge within `snap` physical pixels.
+/// Where a box `size` long whose near edge was dragged to `lo` goes along
+/// one axis of a room `room` long: pulled onto the room's edges and
+/// middle, onto the other boxes' far edges plus `gap` and near edges
+/// minus it (side by side, the gap apart), and onto their edges and
+/// middles (lined up), when one is within `snap`; always inside the room.
+fn pull(lo: f32, size: f32, room: f32, others: &[(f32, f32)], gap: f32, snap: f32) -> f32 {
+    let mut best: Option<(f32, f32)> = None;
+    let mut offer = |edge: f32, target: f32, at: f32| {
+        let d = (edge - target).abs();
+        if d <= snap && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, at));
+        }
+    };
+    let (hi, mid) = (lo + size, lo + size / 2.0);
+    offer(lo, 0.0, 0.0);
+    offer(hi, room, room - size);
+    offer(mid, room / 2.0, room / 2.0 - size / 2.0);
+    for &(o0, o1) in others {
+        // Side by side.
+        offer(lo, o1 + gap, o1 + gap);
+        offer(hi, o0 - gap, o0 - gap - size);
+        // Lined up.
+        offer(lo, o0, o0);
+        offer(hi, o1, o1 - size);
+        offer(mid, (o0 + o1) / 2.0, (o0 + o1) / 2.0 - size / 2.0);
+    }
+    best.map(|(_, at)| at).unwrap_or(lo).clamp(0.0, (room - size).max(0.0))
+}
+
+fn share(at: f32, free: f32) -> f32 {
+    if free > 0.5 {
+        (at / free).clamp(0.0, 1.0)
+    } else {
+        0.5
+    }
+}
+
+/// `start`'s places, one screen moved by `delta` (physical) from where
+/// it was in `screens`, pulled onto an edge or middle within `snap`
+/// physical pixels; side by side with another screen, `gap` native pixels
+/// (at the moved screen's size) apart.
 pub fn moved(
-    start: Placement,
-    layout: &ds_layout::Layout,
-    pane: (f32, f32),
-    screen: Screen,
+    start: &[Placement],
+    screens: &[SceneScreen],
+    area: (f32, f32),
+    which: (usize, Screen),
     delta: (f32, f32),
     snap: f32,
-) -> Placement {
-    let Some((x0, y0, x1, y1)) = rect(layout, screen) else {
-        return start;
+    gap: u32,
+) -> Vec<Placement> {
+    let mut out = start.to_vec();
+    let Some(s) = find(screens, which.0, which.1) else {
+        return out;
     };
-    let other = rect(
-        layout,
-        match screen {
-            Screen::Top => Screen::Bottom,
-            Screen::Bottom => Screen::Top,
-        },
-    );
+    let (x0, y0, x1, y1) = s.rect;
     let (w, h) = (x1 - x0, y1 - y0);
-    let pull = |lo: f32, size: f32, room: f32, others: &[f32]| {
-        let hi = lo + size;
-        let mut best: Option<(f32, f32)> = None;
-        for &t in [0.0, room].iter().chain(others) {
-            for (edge, at) in [(lo, t), (hi, t - size)] {
-                let d = (edge - t).abs();
-                if d <= snap && best.is_none_or(|(bd, _)| d < bd) {
-                    best = Some((d, at));
-                }
-            }
-        }
-        best.map(|(_, at)| at).unwrap_or(lo).clamp(0.0, (room - size).max(0.0))
-    };
-    let xs: Vec<f32> = other.map(|o| vec![o.0, o.2]).unwrap_or_default();
-    let ys: Vec<f32> = other.map(|o| vec![o.1, o.3]).unwrap_or_default();
-    let left = pull(x0 + delta.0, w, pane.0, &xs);
-    let top = pull(y0 + delta.1, h, pane.1, &ys);
-    let share = |at: f32, free: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
-    let mut out = start;
-    let place = out.get_mut(screen);
-    place.x = share(left, pane.0 - w);
-    place.y = share(top, pane.1 - h);
+    let gap = gap as f32 * scale_of(&s.m);
+    let others: Vec<_> = screens
+        .iter()
+        .filter(|o| (o.console, o.screen) != which)
+        .map(|o| o.rect)
+        .collect();
+    let xs: Vec<_> = others.iter().map(|r| (r.0, r.2)).collect();
+    let ys: Vec<_> = others.iter().map(|r| (r.1, r.3)).collect();
+    let left = pull(x0 + delta.0, w, area.0, &xs, gap, snap);
+    let top = pull(y0 + delta.1, h, area.1, &ys, gap, snap);
+    if let Some(p) = out.get_mut(which.0) {
+        let place = p.get_mut(which.1);
+        place.x = share(left, area.0 - w);
+        place.y = share(top, area.1 - h);
+    }
     out
 }
 
-/// `start`'s places, `screen` resized by dragging its corner `delta`
-/// (physical) from where it was in `layout`, its top-left corner kept.
+/// `start`'s places, one screen resized by dragging its corner `delta`
+/// (physical) from where it was in `screens`, its top-left corner kept
+/// where the area allows. With Fractional scaling, the dragged edges are
+/// pulled onto the area's edges and middle and the other screens' edges
+/// (`gap` native pixels short of a screen beside it) within `snap`.
+#[allow(clippy::too_many_arguments)]
 pub fn resized(
-    start: Placement,
-    layout: &ds_layout::Layout,
-    pane: (f32, f32),
-    screen: Screen,
+    start: &[Placement],
+    screens: &[SceneScreen],
+    area: (f32, f32),
+    which: (usize, Screen),
     delta: (f32, f32),
     integer: bool,
-) -> Placement {
-    let (Some((x0, y0, x1, y1)), Some(scale)) = (rect(layout, screen), scale_of(layout, screen)) else {
-        return start;
+    snap: f32,
+    gap: u32,
+) -> Vec<Placement> {
+    let mut out = start.to_vec();
+    let Some(s) = find(screens, which.0, which.1) else {
+        return out;
     };
+    let (x0, y0, x1, y1) = s.rect;
+    let scale = scale_of(&s.m);
     let (w, h) = (x1 - x0, y1 - y0);
     // The corner follows whichever way the cursor went further.
-    let grow = ((w + delta.0) / w).max((h + delta.1) / h);
-    let mut s = snap_size(scale * grow, integer);
-    // At most what the pane holds (the kept corner gives way if needed).
-    let most = scale * (pane.0 / w).min(pane.1 / h);
-    if s > most {
-        s = if integer { most.floor().max(1.0) } else { most };
+    let mut grow = ((w + delta.0) / w).max((h + delta.1) / h);
+    if !integer {
+        let gap = gap as f32 * scale_of(&s.m);
+        let others: Vec<_> = screens
+            .iter()
+            .filter(|o| (o.console, o.screen) != which)
+            .map(|o| o.rect)
+            .collect();
+        // The far edge (at `lo + len`) pulled onto a target within
+        // `snap`: the growth that puts it there, and how far it moved.
+        let edge = |lo: f32, len: f32, room: f32, targets: &mut dyn Iterator<Item = f32>| {
+            let hi = lo + len * grow;
+            let mut best: Option<(f32, f32)> = None;
+            for t in std::iter::once(room).chain(std::iter::once(room / 2.0)).chain(targets) {
+                let d = (hi - t).abs();
+                if t > lo && d <= snap && best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, (t - lo) / len));
+                }
+            }
+            best
+        };
+        let xs = edge(x0, w, area.0, &mut others.iter().flat_map(|r| [r.0 - gap, r.0, r.2]));
+        let ys = edge(y0, h, area.1, &mut others.iter().flat_map(|r| [r.1 - gap, r.1, r.3]));
+        if let Some((_, g)) = [xs, ys].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0)) {
+            grow = g;
+        }
     }
-    let (nw, nh) = (w * s / scale, h * s / scale);
-    let share = |at: f32, free: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
-    let mut out = start;
-    let place = out.get_mut(screen);
-    place.scale = s;
-    place.x = share(x0.min((pane.0 - nw).max(0.0)), pane.0 - nw);
-    place.y = share(y0.min((pane.1 - nh).max(0.0)), pane.1 - nh);
+    let mut size = snap_size(scale * grow, integer);
+    // At most what the area holds (the kept corner gives way if needed).
+    let most = scale * (area.0 / w).min(area.1 / h);
+    if size > most {
+        size = if integer { most.floor().max(1.0) } else { most };
+    }
+    let (nw, nh) = (w * size / scale, h * size / scale);
+    if let Some(p) = out.get_mut(which.0) {
+        let place = p.get_mut(which.1);
+        place.scale = size;
+        place.x = share(x0.min((area.0 - nw).max(0.0)), area.0 - nw);
+        place.y = share(y0.min((area.1 - nh).max(0.0)), area.1 - nh);
+    }
     out
 }
 
-/// `start` with the line between the screens dragged `delta` (physical,
-/// along the stack) from where it was in `layout`: the first screen grows
-/// by what the second gives up, both as Custom sizing multipliers.
-pub fn line_dragged(start: DsDisplay, layout: &ds_layout::Layout, l: Line, delta: f32, integer: bool) -> DsDisplay {
+/// `start` with the line between a console's screens dragged `delta`
+/// (physical, along the stack) from where it was in `screens`: the first
+/// screen grows by what the second gives up, both as Custom sizing
+/// multipliers.
+pub fn line_dragged(
+    start: DsDisplay,
+    screens: &[SceneScreen],
+    console: usize,
+    l: Line,
+    delta: f32,
+    integer: bool,
+) -> DsDisplay {
     let second = match l.first {
         Screen::Top => Screen::Bottom,
         Screen::Bottom => Screen::Top,
     };
-    let (Some(fr), Some(sr), Some(fs), Some(ss)) = (
-        rect(layout, l.first),
-        rect(layout, second),
-        scale_of(layout, l.first),
-        scale_of(layout, second),
-    ) else {
+    let (Some(f), Some(s)) = (find(screens, console, l.first), find(screens, console, second)) else {
         return start;
     };
+    let (fs, ss) = (scale_of(&f.m), scale_of(&s.m));
     // Each screen's native length along the stack.
     let along = |r: (f32, f32, f32, f32), s: f32| if l.vertical { (r.3 - r.1) / s } else { (r.2 - r.0) / s };
-    let (fl, sl) = (along(fr, fs), along(sr, ss));
+    let (fl, sl) = (along(f.rect, fs), along(s.rect, ss));
     let first = snap_size(fs + delta / fl, integer);
     let second_size = snap_size(ss - delta / sl, integer);
     let (top, bottom) = match l.first {
@@ -320,11 +643,10 @@ struct Drag {
     grab: Grab,
     /// Where the press was, logical, in the widget.
     from: Point,
-    /// The settings when it started.
-    display: DsDisplay,
-    /// The pane laid out when it started.
-    layout: ds_layout::Layout,
-    geo: Geo,
+    /// The scene when it started.
+    scene: Scene,
+    screens: Vec<SceneScreen>,
+    places: Vec<Placement>,
 }
 
 #[derive(Default)]
@@ -333,46 +655,61 @@ pub struct State {
     hover: Option<Grab>,
 }
 
-/// The editor over one pane.
+/// The editor's canvas, sized to the game area.
 pub struct Editor<M> {
-    pub display: DsDisplay,
-    pub context: DsLayoutContext,
-    /// The pane's layout settings as it is drawn (Auto guessed, the
-    /// context's places in).
-    pub params: ds_layout::Params,
-    pub pane: Pane,
-    /// Fill the screens (a stand-in pane has no game under them).
+    pub scene: Scene,
+    /// Fill the screens and label them (no game under them).
     pub stand_in: bool,
-    pub labels: [String; 2],
+    /// "Top screen", "Bottom screen", and the consoles' names.
+    pub labels: [String; 4],
     pub on_change: Box<dyn Fn(DsDisplay) -> M>,
 }
 
 impl<M> Editor<M> {
-    fn layout(&self, geo: &Geo) -> ds_layout::Layout {
-        ds_layout::setup(geo.size.0, geo.size.1, self.params)
+    /// Physical pixels per logical one in this widget.
+    fn scale(&self, bounds: Rectangle) -> f32 {
+        self.scene.area.0 / bounds.width.max(1.0)
     }
 
     /// The display after a drag from `drag` to `to` (logical).
-    fn dragged(&self, drag: &Drag, to: Point) -> DsDisplay {
-        let s = drag.geo.scale;
-        let delta = ((to.x - drag.from.x) * s, (to.y - drag.from.y) * s);
-        let integer = self.params.integer;
+    fn dragged(&self, drag: &Drag, to: Point, scale: f32) -> DsDisplay {
+        let delta = ((to.x - drag.from.x) * scale, (to.y - drag.from.y) * scale);
+        let scene = drag.scene;
+        let integer = scene.params.integer;
         match drag.grab {
-            Grab::Line(l) => {
-                line_dragged(drag.display, &drag.layout, l, if l.vertical { delta.1 } else { delta.0 }, integer)
-            }
-            Grab::Move(screen) | Grab::Resize(screen) => {
-                let start = drag
-                    .display
-                    .placements
-                    .get(self.context)
-                    .unwrap_or_else(|| Placement::from_layout(&drag.layout, drag.geo.size.0, drag.geo.size.1));
-                let placement = match drag.grab {
-                    Grab::Move(_) => moved(start, &drag.layout, drag.geo.size, screen, delta, SNAP * s),
-                    _ => resized(start, &drag.layout, drag.geo.size, screen, delta, integer),
+            Grab::Line(console, l) => line_dragged(
+                scene.display,
+                &drag.screens,
+                console,
+                l,
+                if l.vertical { delta.1 } else { delta.0 },
+                integer,
+            ),
+            Grab::Move(console, screen) | Grab::Resize(console, screen) => {
+                let places = match drag.grab {
+                    Grab::Move(..) => moved(
+                        &drag.places,
+                        &drag.screens,
+                        scene.area,
+                        (console, screen),
+                        delta,
+                        SNAP * scale,
+                        scene.display.gap,
+                    ),
+                    _ => resized(
+                        &drag.places,
+                        &drag.screens,
+                        scene.area,
+                        (console, screen),
+                        delta,
+                        integer,
+                        SNAP * scale,
+                        scene.display.gap,
+                    ),
                 };
-                let mut out = drag.display;
-                out.placements.set(self.context, Some(placement));
+                let mut out = scene.display;
+                out.layout = LayoutType::Custom;
+                out.placements.set_all(scene.key, Some(&places));
                 out
             }
         }
@@ -393,44 +730,47 @@ impl<M> canvas::Program<M> for Editor<M> {
         let iced::Event::Mouse(event) = event else {
             return None;
         };
-        let geo = Geo::of(&self.pane, bounds)?;
+        let scale = self.scale(bounds);
         let at = cursor.position_in(bounds);
         match event {
             mouse::Event::ButtonPressed(mouse::Button::Left) => {
                 let p = at?;
-                let layout = self.layout(&geo);
-                state.drag = hit(&layout, &self.params, geo.to_pane(p), GRAB * geo.scale, HANDLE * geo.scale).map(
-                    |grab| Drag {
-                        grab,
-                        from: p,
-                        display: self.display,
-                        layout,
-                        geo,
-                    },
-                );
+                let screens = self.scene.screens();
+                let q = (p.x * scale, p.y * scale);
+                state.drag = hit(&self.scene, &screens, q, GRAB * scale, HANDLE * scale).map(|grab| Drag {
+                    grab,
+                    from: p,
+                    scene: self.scene,
+                    places: self.scene.places(),
+                    screens,
+                });
                 Some(Action::capture())
             }
             mouse::Event::ButtonReleased(mouse::Button::Left) if state.drag.is_some() => {
                 state.drag = None;
-                Some(Action::capture())
+                Some(Action::request_redraw().and_capture())
             }
             mouse::Event::CursorMoved { .. } => {
                 if let Some(drag) = state.drag.as_ref() {
-                    let raw = cursor.position()?;
+                    // Over the options bar too.
+                    let raw = cursor.land().position()?;
                     let to = Point::new(raw.x - bounds.x, raw.y - bounds.y);
-                    let display = self.dragged(drag, to);
-                    if display == self.display {
+                    let display = self.dragged(drag, to, scale);
+                    if display == self.scene.display {
                         return Some(Action::capture());
                     }
                     return Some(Action::publish((self.on_change)(display)).and_capture());
                 }
-                let p = at?;
-                let layout = self.layout(&geo);
-                state.hover = hit(&layout, &self.params, geo.to_pane(p), GRAB * geo.scale, HANDLE * geo.scale);
-                Some(Action::request_redraw().and_capture())
+                let hover = at.and_then(|p| {
+                    let screens = self.scene.screens();
+                    hit(&self.scene, &screens, (p.x * scale, p.y * scale), GRAB * scale, HANDLE * scale)
+                });
+                if hover != state.hover {
+                    state.hover = hover;
+                    return Some(Action::request_redraw());
+                }
+                None
             }
-            // Every other press, release and scroll over the pane stays
-            // here: none reaches the game.
             _ => at.map(|_| Action::capture()),
         }
     }
@@ -444,61 +784,73 @@ impl<M> canvas::Program<M> for Editor<M> {
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(renderer, bounds.size());
-        let Some(geo) = Geo::of(&self.pane, bounds) else {
-            return vec![frame.into_geometry()];
-        };
+        let scale = self.scale(bounds);
+        let to_widget = |(x, y): (f32, f32)| Point::new(x / scale, y / scale);
         let accent = theme.extended_palette().primary.base.color;
-        let layout = self.layout(&geo);
+        let text_color = theme.palette().text;
+        // The game area's edge.
+        frame.stroke(
+            &Path::rectangle(Point::ORIGIN, bounds.size()),
+            Stroke::default()
+                .with_color(Color { a: 0.35, ..accent })
+                .with_width(1.0),
+        );
+        let screens = self.scene.screens();
         let active = state.drag.as_ref().map(|d| d.grab).or(state.hover);
-        for (screen, m) in &layout.screens {
-            let (x0, y0, x1, y1) = ds_layout::screen_bounds(m);
-            let a = geo.to_widget((x0, y0));
-            let b = geo.to_widget((x1, y1));
+        let consoles = screens.iter().map(|s| s.console + 1).max().unwrap_or(0);
+        for s in &screens {
+            let (x0, y0, x1, y1) = s.rect;
+            let a = to_widget((x0, y0));
+            let b = to_widget((x1, y1));
             let size = Size::new(b.x - a.x, b.y - a.y);
-            let lit = matches!(active, Some(Grab::Move(s) | Grab::Resize(s)) if s == *screen);
+            let lit = matches!(active, Some(Grab::Move(c, sc) | Grab::Resize(c, sc)) if (c, sc) == (s.console, s.screen));
             if self.stand_in {
-                frame.fill_rectangle(a, size, Color { a: 0.12, ..accent });
-                let label = &self.labels[if *screen == Screen::Top { 0 } else { 1 }];
+                frame.fill_rectangle(a, size, Color { a: 0.14, ..accent });
+                let mut label = self.labels[if s.screen == Screen::Top { 0 } else { 1 }].clone();
+                if consoles > 1 {
+                    label = format!("{} · {label}", self.labels[2 + s.console.min(1)]);
+                }
                 frame.fill_text(canvas::Text {
-                    content: label.clone(),
+                    content: label,
                     position: Point::new(a.x + size.width / 2.0, a.y + size.height / 2.0),
-                    color: theme.palette().text,
+                    color: text_color,
                     size: iced::Pixels(15.0),
                     align_x: iced::alignment::Horizontal::Center.into(),
                     align_y: iced::alignment::Vertical::Center,
                     ..canvas::Text::default()
                 });
             } else if lit {
-                frame.fill_rectangle(a, size, Color { a: 0.10, ..accent });
+                frame.fill_rectangle(a, size, Color { a: 0.12, ..accent });
             }
             frame.stroke(
                 &Path::rectangle(a, size),
                 Stroke::default()
                     .with_color(Color {
-                        a: if lit { 1.0 } else { 0.7 },
+                        a: if lit { 1.0 } else { 0.75 },
                         ..accent
                     })
                     .with_width(2.0),
             );
-            if self.params.layout == LayoutType::Custom {
-                let lit = matches!(active, Some(Grab::Resize(s)) if s == *screen);
-                frame.fill_rectangle(
-                    Point::new(b.x - HANDLE, b.y - HANDLE),
-                    Size::new(HANDLE, HANDLE),
-                    Color {
-                        a: if lit { 1.0 } else { 0.8 },
-                        ..accent
-                    },
-                );
-            }
+            let lit = matches!(active, Some(Grab::Resize(c, sc)) if (c, sc) == (s.console, s.screen));
+            frame.fill_rectangle(
+                Point::new(b.x - HANDLE, b.y - HANDLE),
+                Size::new(HANDLE, HANDLE),
+                Color {
+                    a: if lit { 1.0 } else { 0.8 },
+                    ..accent
+                },
+            );
         }
-        if has_line(&self.params) {
-            if let Some(l) = line(&layout) {
-                let lit = matches!(active, Some(Grab::Line(_)));
+        if has_line(&self.scene.params) && self.scene.display.layout != LayoutType::Custom {
+            for console in 0..consoles {
+                let Some(l) = line(&screens, console) else {
+                    continue;
+                };
+                let lit = matches!(active, Some(Grab::Line(c, _)) if c == console);
                 let (a, b) = if l.vertical {
-                    (geo.to_widget((l.span.0, l.at)), geo.to_widget((l.span.1, l.at)))
+                    (to_widget((l.span.0, l.at)), to_widget((l.span.1, l.at)))
                 } else {
-                    (geo.to_widget((l.at, l.span.0)), geo.to_widget((l.at, l.span.1)))
+                    (to_widget((l.at, l.span.0)), to_widget((l.at, l.span.1)))
                 };
                 frame.stroke(
                     &Path::line(a, b),
@@ -511,114 +863,404 @@ impl<M> canvas::Program<M> for Editor<M> {
                 );
                 // A grip in the middle.
                 let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-                let grip = if l.vertical { Size::new(36.0, 10.0) } else { Size::new(10.0, 36.0) };
-                frame.fill_rectangle(
-                    Point::new(mid.x - grip.width / 2.0, mid.y - grip.height / 2.0),
-                    grip,
-                    accent,
-                );
+                let grip = if l.vertical { Size::new(40.0, 10.0) } else { Size::new(10.0, 40.0) };
+                frame.fill_rectangle(Point::new(mid.x - grip.width / 2.0, mid.y - grip.height / 2.0), grip, accent);
             }
         }
         vec![frame.into_geometry()]
     }
 
     fn mouse_interaction(&self, state: &State, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
-        let grab = state.drag.as_ref().map(|d| d.grab).or(state.hover);
         if state.drag.is_none() && !cursor.is_over(bounds) {
             return mouse::Interaction::default();
         }
-        match grab {
-            Some(Grab::Move(_)) if state.drag.is_some() => mouse::Interaction::Grabbing,
-            Some(Grab::Move(_)) => mouse::Interaction::Grab,
-            Some(Grab::Resize(_)) => mouse::Interaction::ResizingDiagonallyDown,
-            Some(Grab::Line(l)) if l.vertical => mouse::Interaction::ResizingVertically,
-            Some(Grab::Line(_)) => mouse::Interaction::ResizingHorizontally,
+        match state.drag.as_ref().map(|d| d.grab).or(state.hover) {
+            Some(Grab::Move(..)) if state.drag.is_some() => mouse::Interaction::Grabbing,
+            Some(Grab::Move(..)) => mouse::Interaction::Grab,
+            Some(Grab::Resize(..)) => mouse::Interaction::ResizingDiagonallyDown,
+            Some(Grab::Line(_, l)) if l.vertical => mouse::Interaction::ResizingVertically,
+            Some(Grab::Line(..)) => mouse::Interaction::ResizingHorizontally,
             None => mouse::Interaction::default(),
         }
     }
 }
 
-/// The settings with the layout reset: the context's Custom places
-/// forgotten (back to Natural's), or melonDS's layouts' sizing back to
-/// even.
-pub fn reset(display: DsDisplay, context: DsLayoutContext) -> DsDisplay {
+/// The settings with a Custom layout's places forgotten (it starts again
+/// from Natural's), or melonDS's layouts' sizing back to even.
+pub fn reset(display: DsDisplay, key: DsLayoutKey) -> DsDisplay {
     let mut out = display;
     if display.layout == LayoutType::Custom {
-        out.placements.set(context, None);
+        out.placements.set_all(key, None);
+        // Both screens back too.
+        if matches!(display.sizing, Sizing::TopOnly | Sizing::BottomOnly) {
+            out.sizing = Sizing::Even;
+        }
     } else {
         out.sizing = Sizing::Even;
     }
     out
 }
 
-/// The settings switched to the Custom layout, or back to Natural.
-pub fn toggle_custom(display: DsDisplay) -> DsDisplay {
-    let mut out = display;
-    out.layout = if display.layout == LayoutType::Custom {
-        LayoutType::Natural
-    } else {
-        LayoutType::Custom
-    };
-    out
+/// Which screens show: both, or one (the sizing's Top only and Bottom
+/// only), for the editor's Screens picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Both,
+    Top,
+    Bottom,
 }
 
-/// The editor's bar: what to do, the kind of session whose Custom layout
-/// is edited (a stand-in pane only: a running session edits its own),
-/// the Custom layout switch, Reset and Done.
-pub fn bar<'a, M: Clone + 'a>(
+impl Shown {
+    pub fn of(sizing: Sizing) -> Self {
+        match sizing {
+            Sizing::TopOnly => Self::Top,
+            Sizing::BottomOnly => Self::Bottom,
+            _ => Self::Both,
+        }
+    }
+
+    /// `display` showing these screens (both from one: Even).
+    pub fn apply(self, display: &mut DsDisplay) {
+        display.sizing = match (self, display.sizing) {
+            (Self::Top, _) => Sizing::TopOnly,
+            (Self::Bottom, _) => Sizing::BottomOnly,
+            (Self::Both, Sizing::TopOnly | Sizing::BottomOnly) => Sizing::Even,
+            (Self::Both, s) => s,
+        };
+    }
+}
+
+/// The Layout picker's choices.
+pub fn layout_options(lang: &unic_langid::LanguageIdentifier) -> Vec<(LayoutType, String)> {
+    use crate::i18n::t;
+    vec![
+        (LayoutType::Natural, t(lang, "settings-ds-layout-natural")),
+        (LayoutType::Vertical, t(lang, "settings-ds-layout-vertical")),
+        (LayoutType::Horizontal, t(lang, "settings-ds-layout-horizontal")),
+        (LayoutType::Hybrid, t(lang, "settings-ds-layout-hybrid")),
+        (LayoutType::Custom, t(lang, "settings-ds-layout-custom")),
+    ]
+}
+
+/// The Rotation picker's choices.
+pub fn rotation_options() -> Vec<(ds_layout::Rotation, String)> {
+    use ds_layout::Rotation;
+    vec![
+        (Rotation::Deg0, "0°".into()),
+        (Rotation::Deg90, "90°".into()),
+        (Rotation::Deg180, "180°".into()),
+        (Rotation::Deg270, "270°".into()),
+    ]
+}
+
+/// The Screen gap picker's choices.
+pub fn gap_options() -> Vec<(u32, String)> {
+    crate::config::DS_SCREEN_GAPS.iter().map(|&g| (g, format!("{g} px"))).collect()
+}
+
+/// The aspect pickers' choices.
+pub fn aspect_options(lang: &unic_langid::LanguageIdentifier) -> Vec<(ds_layout::Aspect, String)> {
+    use crate::i18n::t;
+    use ds_layout::Aspect;
+    vec![
+        (Aspect::Native, t(lang, "settings-ds-aspect-native")),
+        (Aspect::Ds3, t(lang, "settings-ds-aspect-3ds")),
+        (Aspect::Wide16x9, "16:9".into()),
+        (Aspect::Wide21x9, "21:9".into()),
+        (Aspect::Window, t(lang, "settings-ds-aspect-window")),
+    ]
+}
+
+/// The name a Custom layout goes by in the settings.
+pub fn key_label(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey) -> String {
+    use crate::i18n::t;
+    let context = match key.context {
+        DsLayoutContext::Matches => t(lang, "layout-editor-matches"),
+        DsLayoutContext::Replays => t(lang, "layout-editor-replays"),
+        DsLayoutContext::Spectating => t(lang, "layout-editor-spectating"),
+    };
+    if key.both {
+        crate::t!(lang, "layout-editor-both-consoles-of", context = context)
+    } else {
+        context
+    }
+}
+
+/// The screen editor's own UI state.
+#[derive(Clone, Copy, Debug)]
+pub struct EditorUi {
+    /// The kind of session whose layout is shown (outside a session; a
+    /// running session shows its own).
+    pub context: DsLayoutContext,
+    /// The options folded away, leaving the screens in full view.
+    pub collapsed: bool,
+}
+
+/// What the screen editor asks of the app.
+#[derive(Clone, Debug)]
+pub enum Message {
+    /// New screen settings (dragged, picked or ticked).
+    Display(DsDisplay),
+    /// Show another kind of session's layout.
+    Context(DsLayoutContext),
+    /// How a replay or live match shows the other console (the opponent
+    /// view setting of [`EditorUi::context`]).
+    Consoles(OpponentView),
+    /// Fractional scaling on or off.
+    Fractional(bool),
+    /// The video filter (`config.video_filter`).
+    VideoFilter(String),
+    /// Fold the options away, or back.
+    Collapse(bool),
+    Done,
+}
+
+/// The editor's options along the top of the window: what to do, which
+/// kind of session (outside one) and how its consoles show, the settings
+/// that resizing the screens leaves alone, Reset and Done.
+pub fn options_bar<'a>(
     lang: &unic_langid::LanguageIdentifier,
     display: DsDisplay,
-    context: DsLayoutContext,
-    choose_context: Option<fn(DsLayoutContext) -> M>,
-    on_change: impl Fn(DsDisplay) -> M + 'a,
-    on_done: M,
-) -> iced::Element<'a, M> {
-    use crate::ui::style::TEXT_CAPTION;
-    use crate::ui::widgets;
-    use iced::widget::{button, column, container, row, text};
-    let custom = display.layout == LayoutType::Custom;
-    let hint = if custom {
-        crate::t!(lang, "layout-editor-hint-custom")
-    } else if matches!(display.layout, LayoutType::Hybrid) {
-        crate::t!(lang, "layout-editor-hint-hybrid")
-    } else {
-        crate::t!(lang, "layout-editor-hint-line")
-    };
-    let chip = |label: String, lit: bool, message: M| {
-        button(text(label).size(TEXT_CAPTION))
-            .padding([4, 10])
-            .style(if lit { widgets::primary_button } else { widgets::neutral })
+    fractional_scaling: bool,
+    video_filter: &str,
+    key: DsLayoutKey,
+    // Outside a session: the kinds of session to pick from, and how the
+    // picked one shows its consoles.
+    pick: Option<OpponentView>,
+    collapsed: bool,
+) -> iced::Element<'a, Message> {
+    use crate::i18n::t;
+    use crate::ui::style::{TEXT_BODY, TEXT_CAPTION};
+    use crate::ui::widgets::{self, Choice};
+    use iced::widget::{button, checkbox, column, container, row, text, Row};
+    use iced::Alignment;
+
+    let chip = |label: String, lit: bool, message: Message| {
+        button(text(label).size(TEXT_BODY))
+            .padding([5, 12])
+            .style(widgets::pill_tab_style(lit))
             .on_press(message)
     };
-    let mut buttons = row![].spacing(6).align_y(iced::Alignment::Center);
-    if let Some(choose) = choose_context {
-        for (c, key) in [
-            (DsLayoutContext::Matches, "layout-editor-matches"),
-            (DsLayoutContext::Replays, "layout-editor-replays"),
-            (DsLayoutContext::Spectating, "layout-editor-spectating"),
-        ] {
-            buttons = buttons.push(chip(crate::i18n::t(lang, key), c == context, choose(c)));
-        }
-        buttons = buttons.push(iced::widget::Space::new().width(10));
+    let done = button(text(t(lang, "layout-editor-done")).size(TEXT_BODY))
+        .padding([5, 14])
+        .style(widgets::primary_button)
+        .on_press(Message::Done);
+    if collapsed {
+        let unfold = button(text(t(lang, "layout-editor-show-options")).size(TEXT_BODY))
+            .padding([5, 12])
+            .style(widgets::neutral)
+            .on_press(Message::Collapse(false));
+        return container(row![unfold, done].spacing(8).align_y(Alignment::Center))
+            .padding([6, 10])
+            .style(widgets::hud_bar)
+            .into();
     }
-    buttons = buttons
-        .push(chip(
-            crate::t!(lang, "settings-ds-layout-custom"),
-            custom,
-            on_change(toggle_custom(display)),
+
+    // Top line: whose layout, then Reset, Fold and Done on the right.
+    let mut top = Row::new().spacing(6).align_y(Alignment::Center);
+    top = top.push(text(t(lang, "layout-editor-title")).size(TEXT_BODY));
+    top = top.push(iced::widget::Space::new().width(8));
+    if let Some(view) = pick {
+        for c in [DsLayoutContext::Matches, DsLayoutContext::Replays, DsLayoutContext::Spectating] {
+            top = top.push(chip(key_label(lang, DsLayoutKey::one(c)), c == key.context, Message::Context(c)));
+        }
+        if key.context != DsLayoutContext::Matches {
+            top = top.push(iced::widget::Space::new().width(12));
+            top = top.push(text(t(lang, "layout-editor-other-console")).size(TEXT_CAPTION));
+            for (v, label) in [
+                (OpponentView::Off, "opponent-view-off"),
+                (OpponentView::PictureInPicture, "opponent-view-picture-in-picture"),
+                (OpponentView::StackHorizontally, "opponent-view-stack-horizontally"),
+                (OpponentView::StackVertically, "opponent-view-stack-vertically"),
+            ] {
+                top = top.push(chip(t(lang, label), v == view, Message::Consoles(v)));
+            }
+        }
+    } else {
+        top = top.push(text(key_label(lang, key)).size(TEXT_CAPTION).style(widgets::muted_text_style));
+    }
+    let right = row![]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .push(
+            button(text(t(lang, "layout-editor-reset")).size(TEXT_BODY))
+                .padding([5, 12])
+                .style(widgets::neutral)
+                .on_press(Message::Display(reset(display, key))),
+        )
+        .push(
+            button(text(t(lang, "layout-editor-hide-options")).size(TEXT_BODY))
+                .padding([5, 12])
+                .style(widgets::neutral)
+                .on_press(Message::Collapse(true)),
+        )
+        .push(done);
+
+    // The settings resizing leaves alone.
+    fn pick_one<'a, T: Copy + PartialEq + std::fmt::Debug + 'static>(
+        caption: String,
+        display: DsDisplay,
+        current: T,
+        options: Vec<(T, String)>,
+        set: fn(&mut DsDisplay, T),
+    ) -> iced::Element<'a, Message> {
+        let options: Vec<Choice<T>> = options.into_iter().map(|(v, l)| Choice::new(v, l)).collect();
+        let selected = options.iter().find(|c| c.value == current).cloned();
+        column![
+            text(caption).size(TEXT_CAPTION).style(widgets::muted_text_style),
+            widgets::picker(options, selected, move |c: Choice<T>| {
+                let mut d = display;
+                set(&mut d, c.value);
+                Message::Display(d)
+            }),
+        ]
+        .spacing(2)
+        .into()
+    }
+    let tick = |label: String, checked: bool, message: fn(bool) -> Message| -> iced::Element<'a, Message> {
+        row![
+            checkbox(checked)
+                .on_toggle(message)
+                .size(crate::ui::style::TEXT_HEADING)
+                .style(widgets::chunky_checkbox),
+            text(label).size(TEXT_BODY),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center)
+        .into()
+    };
+    let flip = move |set: fn(&mut DsDisplay, bool)| {
+        move |b: bool| {
+            let mut d = display;
+            set(&mut d, b);
+            Message::Display(d)
+        }
+    };
+    // The Custom layout places each screen itself: nothing to swap.
+    let swappable = display.layout != LayoutType::Custom;
+    let filters: Vec<Choice<String>> = crate::platform::video::effects::EFFECTS
+        .iter()
+        .map(|effect| Choice::new(effect.id.into(), effect.name))
+        .collect();
+    let filter = filters.iter().find(|c| c.value == video_filter).cloned();
+    let settings = Row::new()
+        .spacing(14)
+        .align_y(Alignment::End)
+        .push(pick_one(
+            t(lang, "settings-ds-layout"),
+            display,
+            display.layout,
+            layout_options(lang),
+            |d, v| d.layout = v,
         ))
-        .push(chip(
-            crate::t!(lang, "layout-editor-reset"),
-            false,
-            on_change(reset(display, context)),
+        .push(pick_one(
+            t(lang, "layout-editor-screens"),
+            display,
+            Shown::of(display.sizing),
+            vec![
+                (Shown::Both, t(lang, "layout-editor-screens-both")),
+                (Shown::Top, t(lang, "settings-ds-sizing-top-only")),
+                (Shown::Bottom, t(lang, "settings-ds-sizing-bottom-only")),
+            ],
+            |d, v| v.apply(d),
         ))
-        .push(chip(crate::t!(lang, "layout-editor-done"), true, on_done));
+        .push(pick_one(
+            t(lang, "settings-ds-rotation"),
+            display,
+            display.rotation,
+            rotation_options(),
+            |d, v| d.rotation = v,
+        ))
+        .push(pick_one(t(lang, "settings-ds-gap"), display, display.gap, gap_options(), |d, v| {
+            d.gap = v
+        }))
+        .push(pick_one(
+            t(lang, "settings-ds-aspect-top"),
+            display,
+            display.aspect_top,
+            aspect_options(lang),
+            |d, v| d.aspect_top = v,
+        ))
+        .push(pick_one(
+            t(lang, "settings-ds-aspect-bottom"),
+            display,
+            display.aspect_bottom,
+            aspect_options(lang),
+            |d, v| d.aspect_bottom = v,
+        ))
+        .push(
+            column![
+                row![
+                    checkbox(display.swap)
+                        .on_toggle_maybe(swappable.then_some(flip(|d, b| d.swap = b)))
+                        .size(crate::ui::style::TEXT_HEADING)
+                        .style(widgets::chunky_checkbox),
+                    text(t(lang, "settings-ds-swap")).size(TEXT_BODY),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                row![
+                    checkbox(display.swap_emphasis)
+                        .on_toggle_maybe(swappable.then_some(flip(|d, b| d.swap_emphasis = b)))
+                        .size(crate::ui::style::TEXT_HEADING)
+                        .style(widgets::chunky_checkbox),
+                    text(t(lang, "settings-ds-swap-emphasis")).size(TEXT_BODY),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            ]
+            .spacing(4),
+        )
+        .push(
+            column![
+                row![
+                    checkbox(display.filter)
+                        .on_toggle(flip(|d, b| d.filter = b))
+                        .size(crate::ui::style::TEXT_HEADING)
+                        .style(widgets::chunky_checkbox),
+                    text(t(lang, "settings-ds-filter")).size(TEXT_BODY),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+                tick(
+                    t(lang, "settings-fractional-scaling"),
+                    fractional_scaling,
+                    Message::Fractional
+                ),
+            ]
+            .spacing(4),
+        )
+        .push(
+            column![
+                text(t(lang, "settings-video-filter"))
+                    .size(TEXT_CAPTION)
+                    .style(widgets::muted_text_style),
+                widgets::picker(filters, filter, |c: Choice<String>| Message::VideoFilter(c.value)),
+            ]
+            .spacing(2),
+        )
+        .wrap()
+        .vertical_spacing(8);
+
+    let hint = if display.layout == LayoutType::Custom {
+        t(lang, "layout-editor-hint-custom")
+    } else if !has_line(&base_params(display, fractional_scaling)) {
+        t(lang, "layout-editor-hint-hybrid")
+    } else {
+        t(lang, "layout-editor-hint-line")
+    };
     container(
-        column![text(hint).size(TEXT_CAPTION), buttons]
-            .spacing(6)
-            .align_x(iced::Alignment::Center),
+        column![
+            row![container(top.wrap().vertical_spacing(6)).width(iced::Fill), right]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            settings,
+            text(hint).size(TEXT_CAPTION).style(widgets::muted_text_style),
+        ]
+        .spacing(10),
     )
-    .padding([8, 12])
+    .width(iced::Fill)
+    .padding([10, 14])
     .style(widgets::hud_bar)
     .into()
 }
@@ -631,108 +1273,230 @@ pub fn place(x: f32, y: f32, scale: f32) -> ScreenPlace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ds_layout::{Aspect, Params, Rotation};
 
-    fn params(layout: LayoutType) -> Params {
-        Params {
-            custom: None,
+    fn scene(layout: LayoutType, area: (f32, f32), key: DsLayoutKey) -> Scene {
+        let display = DsDisplay {
             layout,
-            rotation: Rotation::Deg0,
-            sizing: Sizing::Even,
-            gap: 0,
-            integer: true,
-            swap: false,
-            aspect_top: Aspect::Native,
-            aspect_bottom: Aspect::Native,
-            placement: None,
+            ..DsDisplay::default()
+        };
+        Scene {
+            display,
+            key,
+            params: base_params(display, false),
+            area,
+            scale: 1.0,
+            split: AreaOf::LeftOfTwo,
         }
     }
 
+    const MATCHES: DsLayoutKey = DsLayoutKey::one(DsLayoutContext::Matches);
+    const REPLAYS_BOTH: DsLayoutKey = DsLayoutKey::both(DsLayoutContext::Replays);
+
     #[test]
     fn the_line_sits_between_stacked_screens() {
-        let laid = ds_layout::setup(512.0, 768.0, params(LayoutType::Natural));
-        let l = line(&laid).unwrap();
+        let s = scene(LayoutType::Natural, (512.0, 768.0), MATCHES);
+        let screens = s.screens();
+        let l = line(&screens, 0).unwrap();
         assert!(l.vertical);
         assert_eq!(l.first, Screen::Top);
         assert_eq!(l.at, 384.0);
-        let p = params(LayoutType::Natural);
-        assert_eq!(hit(&laid, &p, (100.0, 388.0), 8.0, 12.0), Some(Grab::Line(l)));
-        assert_eq!(hit(&laid, &p, (100.0, 300.0), 8.0, 12.0), None);
-        let across = ds_layout::setup(1024.0, 384.0, params(LayoutType::Horizontal));
-        let l = line(&across).unwrap();
+        assert_eq!(hit(&s, &screens, (100.0, 388.0), 8.0, 12.0), Some(Grab::Line(0, l)));
+        assert_eq!(hit(&s, &screens, (100.0, 300.0), 8.0, 12.0), Some(Grab::Move(0, Screen::Top)));
+        let across = scene(LayoutType::Horizontal, (1024.0, 384.0), MATCHES);
+        let l = line(&across.screens(), 0).unwrap();
         assert!(!l.vertical);
         assert_eq!(l.at, 512.0);
     }
 
     #[test]
     fn dragging_the_line_trades_size_between_the_screens() {
-        let laid = ds_layout::setup(1024.0, 1152.0, params(LayoutType::Natural));
+        let s = scene(LayoutType::Natural, (1024.0, 1152.0), MATCHES);
+        let screens = s.screens();
         // Even: both 3x (1152 / 384).
-        let l = line(&laid).unwrap();
-        let d = line_dragged(DsDisplay::default(), &laid, l, 192.0, true);
+        let l = line(&screens, 0).unwrap();
+        let d = line_dragged(DsDisplay::default(), &screens, 0, l, 192.0, true);
         assert_eq!(d.sizing, Sizing::Custom);
         assert_eq!((d.custom_top, d.custom_bottom), (4.0, 2.0));
-        let d = line_dragged(DsDisplay { swap_emphasis: true, ..DsDisplay::default() }, &laid, l, 192.0, true);
+        let swapped = DsDisplay {
+            swap_emphasis: true,
+            ..DsDisplay::default()
+        };
+        let d = line_dragged(swapped, &screens, 0, l, 192.0, true);
         assert_eq!((d.custom_top, d.custom_bottom), (2.0, 4.0));
         // Never below 1x.
-        let d = line_dragged(DsDisplay::default(), &laid, l, 2000.0, true);
+        let d = line_dragged(DsDisplay::default(), &screens, 0, l, 2000.0, true);
         assert_eq!(d.custom_bottom, 1.0);
         // Fractional: to the hundredth.
-        let d = line_dragged(DsDisplay::default(), &laid, l, 96.0, false);
+        let d = line_dragged(DsDisplay::default(), &screens, 0, l, 96.0, false);
         assert_eq!((d.custom_top, d.custom_bottom), (3.5, 2.5));
     }
 
-    fn custom(placement: Placement) -> Params {
-        Params {
-            placement: Some(placement),
-            ..params(LayoutType::Custom)
-        }
+    fn custom(places: &[Placement], area: (f32, f32), key: DsLayoutKey) -> Scene {
+        let mut s = scene(LayoutType::Custom, area, key);
+        s.display.placements.set_all(key, Some(places));
+        s
     }
 
     #[test]
     fn a_moved_screen_snaps_to_edges_and_stays_inside() {
-        let start = Placement {
+        let start = [Placement {
             top: place(0.0, 0.0, 2.0),
             bottom: place(1.0, 1.0, 1.0),
-        };
-        let pane = (1000.0, 800.0);
-        let laid = ds_layout::setup(pane.0, pane.1, custom(start));
+        }];
+        let area = (1000.0, 800.0);
+        let s = custom(&start, area, MATCHES);
+        let screens = s.screens();
         // Top (512x384 at 0,0) dragged near the right edge: pulled on.
-        let p = moved(start, &laid, pane, Screen::Top, (480.0, 3.0), 8.0);
-        assert_eq!(p.top.x, 1.0);
-        assert_eq!(p.top.y, 0.0);
+        let p = moved(&start, &screens, area, (0, Screen::Top), (480.0, 3.0), 8.0, 0);
+        assert_eq!((p[0].top.x, p[0].top.y), (1.0, 0.0));
         // Dragged way off: kept inside.
-        let p = moved(start, &laid, pane, Screen::Top, (-500.0, 5000.0), 8.0);
-        assert_eq!((p.top.x, p.top.y), (0.0, 1.0));
+        let p = moved(&start, &screens, area, (0, Screen::Top), (-500.0, 5000.0), 8.0, 0);
+        assert_eq!((p[0].top.x, p[0].top.y), (0.0, 1.0));
         // Bottom (256x192 at 744,608) dragged so its right edge nears the
-        // top screen's right edge (512): pulled onto it.
-        let p = moved(start, &laid, pane, Screen::Bottom, (-491.0, -200.0), 8.0);
-        let after = ds_layout::setup(pane.0, pane.1, custom(p));
-        let (_, _, x1, _) = rect(&after, Screen::Bottom).unwrap();
-        assert_eq!(x1, 512.0);
-        assert_eq!(p.top, start.top);
+        // top screen's right edge (512): lined up with it.
+        let p = moved(&start, &screens, area, (0, Screen::Bottom), (-491.0, -200.0), 8.0, 0);
+        let after = custom(&p, area, MATCHES).screens();
+        assert_eq!(find(&after, 0, Screen::Bottom).unwrap().rect.2, 512.0);
+        assert_eq!(p[0].top, start[0].top);
+    }
+
+    #[test]
+    fn side_by_side_screens_keep_the_screen_gap() {
+        let start = [Placement {
+            top: place(0.0, 0.0, 2.0),
+            bottom: place(1.0, 1.0, 2.0),
+        }];
+        let area = (1200.0, 800.0);
+        let mut s = custom(&start, area, MATCHES);
+        s.display.gap = 8;
+        let screens = s.screens();
+        // Bottom (512x384 at 688,416) dragged up and left so its top edge
+        // nears the top screen's bottom edge (384): 8 native pixels at 2x
+        // below it.
+        let p = moved(&start, &screens, area, (0, Screen::Bottom), (-300.0, -20.0), 8.0, 8);
+        let mut after = custom(&p, area, MATCHES);
+        after.display.gap = 8;
+        let r = find(&after.screens(), 0, Screen::Bottom).unwrap().rect;
+        assert_eq!(r.1, 384.0 + 16.0);
     }
 
     #[test]
     fn the_corner_handle_resizes_in_whole_steps() {
-        let start = Placement {
+        let start = [Placement {
             top: place(0.0, 0.0, 2.0),
             bottom: place(1.0, 1.0, 1.0),
-        };
-        let pane = (1000.0, 800.0);
-        let p = custom(start);
-        let laid = ds_layout::setup(pane.0, pane.1, p);
-        assert_eq!(hit(&laid, &p, (510.0, 380.0), 8.0, 12.0), Some(Grab::Resize(Screen::Top)));
-        assert_eq!(hit(&laid, &p, (100.0, 100.0), 8.0, 12.0), Some(Grab::Move(Screen::Top)));
-        // +200 px across: 512 -> 712, 2.78x -> 3x... which fits (768x576).
-        let r = resized(start, &laid, pane, Screen::Top, (200.0, 0.0), true);
-        assert_eq!(r.top.scale, 3.0);
-        assert_eq!((r.top.x, r.top.y), (0.0, 0.0));
-        // Huge: the most whole size the pane holds (4x is 1024 wide: 3x).
-        let r = resized(start, &laid, pane, Screen::Top, (5000.0, 5000.0), true);
-        assert_eq!(r.top.scale, 3.0);
+        }];
+        let area = (1000.0, 800.0);
+        let s = custom(&start, area, MATCHES);
+        let screens = s.screens();
+        assert_eq!(hit(&s, &screens, (510.0, 380.0), 8.0, 12.0), Some(Grab::Resize(0, Screen::Top)));
+        assert_eq!(hit(&s, &screens, (100.0, 100.0), 8.0, 12.0), Some(Grab::Move(0, Screen::Top)));
+        let r = resized(&start, &screens, area, (0, Screen::Top), (200.0, 0.0), true, 0.0, 0);
+        assert_eq!(r[0].top.scale, 3.0);
+        assert_eq!((r[0].top.x, r[0].top.y), (0.0, 0.0));
+        // Huge: the most whole size the area holds (4x is 1024 wide: 3x).
+        let r = resized(&start, &screens, area, (0, Screen::Top), (5000.0, 5000.0), true, 0.0, 0);
+        assert_eq!(r[0].top.scale, 3.0);
         // Shrinking never goes below 1x.
-        let r = resized(start, &laid, pane, Screen::Top, (-5000.0, -5000.0), true);
-        assert_eq!(r.top.scale, 1.0);
+        let r = resized(&start, &screens, area, (0, Screen::Top), (-5000.0, -5000.0), true, 0.0, 0);
+        assert_eq!(r[0].top.scale, 1.0);
+    }
+
+    #[test]
+    fn both_consoles_split_then_place_all_four_screens() {
+        // Side by side: two panes of 500x800 (no margin at scale 0).
+        let mut s = scene(LayoutType::Natural, (1000.0, 800.0), REPLAYS_BOTH);
+        s.scale = 0.0;
+        let screens = s.screens();
+        assert_eq!(screens.len(), 4);
+        let right = find(&screens, 1, Screen::Top).unwrap().rect;
+        assert!(right.0 >= 500.0, "{right:?}");
+        // Dragging the other console's top screen switches to Custom with
+        // every screen where it was.
+        let places = s.places();
+        assert_eq!(places.len(), 2);
+        let p = moved(&places, &screens, s.area, (1, Screen::Top), (0.0, 0.0), 0.0, 0);
+        let mut d = s.display;
+        d.layout = LayoutType::Custom;
+        d.placements.set_all(REPLAYS_BOTH, Some(&p));
+        let after = Scene { display: d, params: base_params(d, false), ..s };
+        assert!(after.four_screens());
+        for (a, b) in screens.iter().zip(after.screens()) {
+            for (x, y) in [(a.rect.0, b.rect.0), (a.rect.1, b.rect.1), (a.rect.2, b.rect.2), (a.rect.3, b.rect.3)] {
+                assert!((x - y).abs() < 0.01, "{a:?} vs {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn typed_positions_and_sizes_land_where_typed() {
+        let s = scene(LayoutType::Natural, (1000.0, 800.0), MATCHES);
+        let d = with_position(&s, 0, Screen::Bottom, PlaceField::X, 100.0);
+        assert_eq!(d.layout, LayoutType::Custom);
+        let after = Scene { display: d, params: base_params(d, false), ..s };
+        let places = effective_places(&after);
+        assert_eq!(position(&after, &places, 0, Screen::Bottom).0, 100.0);
+        let d = with_position(&after, 0, Screen::Top, PlaceField::Size, 1.0);
+        let after = Scene { display: d, params: base_params(d, false), ..s };
+        let places = effective_places(&after);
+        assert_eq!(position(&after, &places, 0, Screen::Top).2, 1.0);
+        // The bottom screen kept its place.
+        assert_eq!(position(&after, &places, 0, Screen::Bottom).0, 100.0);
+    }
+
+    #[test]
+    fn a_window_aspect_keeps_its_corner_when_four_screens_are_placed() {
+        let mut s = scene(LayoutType::Natural, (1600.0, 800.0), REPLAYS_BOTH);
+        s.scale = 0.0;
+        s.display.aspect_top = ds_layout::Aspect::Window;
+        s.params = base_params(s.display, false);
+        let screens = s.screens();
+        let p = moved(&s.places(), &screens, s.area, (1, Screen::Bottom), (0.0, 0.0), 0.0, 0);
+        let mut d = s.display;
+        d.layout = LayoutType::Custom;
+        d.placements.set_all(REPLAYS_BOTH, Some(&p));
+        let after = Scene { display: d, params: base_params(d, false), ..s };
+        // Twice as wide over the whole area: every screen keeps its top
+        // edge, and its left one where it still fits.
+        for (a, b) in screens.iter().zip(after.screens()) {
+            assert!((a.rect.1 - b.rect.1).abs() < 0.01, "{a:?} vs {b:?}");
+            if a.rect.0 + (b.rect.2 - b.rect.0) <= s.area.0 {
+                assert!((a.rect.0 - b.rect.0).abs() < 0.01, "{a:?} vs {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn hybrid_grabs_and_seeds_its_big_screen() {
+        let s = scene(LayoutType::Hybrid, (1280.0, 720.0), MATCHES);
+        let screens = s.screens();
+        assert_eq!(screens.len(), 3);
+        let big = screens[2];
+        let c = ((big.rect.0 + big.rect.2) / 2.0, (big.rect.1 + big.rect.3) / 2.0);
+        assert_eq!(hit(&s, &screens, c, GRAB, HANDLE), Some(Grab::Move(0, big.screen)));
+        // Seeded where the big copy is.
+        let p = s.places();
+        let mut d = s.display;
+        d.layout = LayoutType::Custom;
+        d.placements.set_all(MATCHES, Some(&p));
+        let after = Scene { display: d, params: base_params(d, false), ..s };
+        let now = find(&after.screens(), 0, big.screen).unwrap().rect;
+        assert!((now.0 - big.rect.0).abs() < 0.01 && (now.2 - big.rect.2).abs() < 0.01, "{now:?} vs {:?}", big.rect);
+    }
+
+    #[test]
+    fn a_fractional_resize_snaps_its_edge_to_the_area() {
+        let mut s = scene(LayoutType::Custom, (1000.0, 800.0), MATCHES);
+        s.params = base_params(s.display, true);
+        let screens = s.screens();
+        let top = find(&screens, 0, Screen::Top).unwrap().rect;
+        // Drag the corner to within a few pixels of the right edge.
+        let dx = 1000.0 - top.2 - 3.0;
+        let r = resized(&s.places(), &screens, s.area, (0, Screen::Top), (dx, 0.0), false, 8.0, 0);
+        let mut d = s.display;
+        d.placements.set_all(MATCHES, Some(&r));
+        let after = Scene { display: d, params: base_params(d, true), ..s };
+        let now = find(&after.screens(), 0, Screen::Top).unwrap().rect;
+        assert!((now.2 - 1000.0).abs() < 3.0, "{now:?}");
     }
 }

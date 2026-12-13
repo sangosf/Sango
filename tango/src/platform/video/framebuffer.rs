@@ -325,6 +325,73 @@ pub struct DsPresent {
     /// The main game view's: its drawn area is remembered for the
     /// Graphics settings ([`ds_layout::remember_game_pane`]).
     pub game_view: bool,
+    /// The game area of a Custom layout (`config::DsLayoutKey::index`)
+    /// this widget covers whole: remembered for the screen editor and
+    /// the settings' pixel positions ([`ds_layout::remember_game_area`]).
+    pub area: Option<(usize, AreaOf)>,
+}
+
+/// How a pane's drawn area makes up its Custom layout's game area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaOf {
+    /// The pane is the whole area.
+    Whole,
+    /// The left of two side-by-side panes, with [`SPLIT_MARGIN`] outside
+    /// each.
+    LeftOfTwo,
+    /// The top of two stacked panes, with [`SPLIT_MARGIN`] outside each.
+    TopOfTwo,
+}
+
+/// The margin (logical pixels) outside two panes side by side or
+/// stacked, along the split.
+pub const SPLIT_MARGIN: f32 = 12.0;
+
+impl AreaOf {
+    /// As [`ds_layout::GameArea`] keeps it.
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Whole => 0,
+            Self::LeftOfTwo => 1,
+            Self::TopOfTwo => 2,
+        }
+    }
+
+    /// Back from [`Self::code`].
+    pub fn from_code(code: u8) -> Self {
+        match code {
+            1 => Self::LeftOfTwo,
+            2 => Self::TopOfTwo,
+            _ => Self::Whole,
+        }
+    }
+
+    /// The whole area for a pane `w` × `h` (physical) at `scale`
+    /// physical pixels per logical one.
+    pub fn whole(self, (w, h): (f32, f32), scale: f32) -> (f32, f32) {
+        match self {
+            Self::Whole => (w, h),
+            Self::LeftOfTwo => (w * 2.0 + 2.0 * SPLIT_MARGIN * scale, h),
+            Self::TopOfTwo => (w, h * 2.0 + 2.0 * SPLIT_MARGIN * scale),
+        }
+    }
+
+    /// The two panes' places (offset, size; physical) in a whole area,
+    /// or the whole area for [`Self::Whole`].
+    pub fn panes(self, (w, h): (f32, f32), scale: f32) -> [((f32, f32), (f32, f32)); 2] {
+        let m = SPLIT_MARGIN * scale;
+        match self {
+            Self::Whole => [((0.0, 0.0), (w, h)); 2],
+            Self::LeftOfTwo => {
+                let pw = ((w - 2.0 * m) / 2.0).max(1.0);
+                [((m, 0.0), (pw, h)), ((m + pw, 0.0), (pw, h))]
+            }
+            Self::TopOfTwo => {
+                let ph = ((h - 2.0 * m) / 2.0).max(1.0);
+                [((0.0, m), (w, ph)), ((0.0, m + ph), (w, ph))]
+            }
+        }
+    }
 }
 
 /// The layout a [`DsPresent`] widget was last drawn with.
@@ -883,6 +950,11 @@ impl Pipeline {
         if ds.game_view {
             ds_layout::remember_game_pane(w, h);
         }
+        if let Some((index, of)) = ds.area {
+            let (aw, ah) = of.whole((w, h), scale);
+            ds_layout::remember_game_area(index, aw, ah, of.code());
+            ds_layout::remember_pixel_scale(scale);
+        }
         let layout = ds_layout::setup(w, h, ds.params);
 
         let mut data = [0f32; 3 * 8 + 4];
@@ -1143,6 +1215,7 @@ mod tests {
                 smooth: false,
                 published: published.clone(),
                 game_view: false,
+                area: None,
             }),
         };
         let mut pipeline = Pipeline::new(&device, &queue, format);

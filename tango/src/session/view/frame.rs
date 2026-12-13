@@ -20,6 +20,12 @@ use crate::platform::video::framebuffer::{DsPresent, Published, DS_COMPOSITE};
 struct Presentation {
     /// The DS layout, for a two-screen console.
     ds: Option<ds_layout::Params>,
+    /// The Custom layout this session's panes use.
+    key: crate::config::DsLayoutKey,
+    /// Both consoles' four screens are placed over the whole game area
+    /// (a Custom layout made for both consoles, both shown side by side
+    /// or stacked): the panes then overlap, each the whole area.
+    four_screens: bool,
     /// Native size of a presented single-screen frame.
     native: (u32, u32),
 }
@@ -27,14 +33,64 @@ struct Presentation {
 impl Presentation {
     fn of(ctx: Ctx<'_>) -> Self {
         let active = ctx.state.active.as_ref();
-        let ds = ds_params(ctx.state, ctx.ds_display, ctx.fractional_scaling);
+        let d = ctx.ds_display;
+        let key = layout_key(ctx.state, ctx.opponent_view);
+        let four_screens =
+            key.both && d.layout == ds_layout::LayoutType::Custom && d.placements.get_all(key).is_some();
+        // Split panes without four-screen places each take the one-console
+        // layout's.
+        let placement = if four_screens {
+            d.placements.get(key, 0)
+        } else {
+            d.placements.get(crate::config::DsLayoutKey::one(key.context), 0)
+        };
+        let ds = ds_params(ctx.state, d, ctx.fractional_scaling, placement);
+        let four_screens = four_screens && ds.is_some();
         let native = active
             .map(|s| s.frame_size())
             // Unreachable in practice — the app only renders this view
             // over an active session — and an absent one draws only the
             // black placeholder, where shape doesn't matter.
             .unwrap_or((1, 1));
-        Self { ds, native }
+        Self {
+            ds,
+            key,
+            four_screens,
+            native,
+        }
+    }
+
+    /// The other console's layout: the main one's, but in a four-screen
+    /// Custom layout with its own places.
+    fn other_ds(&self, d: crate::config::DsDisplay) -> Option<ds_layout::Params> {
+        self.ds.map(|p| ds_layout::Params {
+            placement: if self.four_screens { d.placements.get(self.key, 1) } else { p.placement },
+            ..p
+        })
+    }
+
+    /// The game area the main pane's GPU pass measures for the screen
+    /// editor: its own when it covers the whole area, else the area of
+    /// two panes when both consoles share it, split.
+    fn area(&self, view: crate::config::OpponentView) -> Option<(usize, crate::platform::video::framebuffer::AreaOf)> {
+        use crate::config::OpponentView as V;
+        use crate::platform::video::framebuffer::AreaOf;
+        let split = match view {
+            V::StackHorizontally => Some(AreaOf::LeftOfTwo),
+            V::StackVertically => Some(AreaOf::TopOfTwo),
+            _ => None,
+        };
+        let index = self.key.index();
+        // One console's layout (matches never stack; training's stacked
+        // panes each draw it whole) covers the pane.
+        if !self.key.both {
+            return Some((index, AreaOf::Whole));
+        }
+        match split {
+            _ if self.four_screens => Some((index, AreaOf::Whole)),
+            Some(split) => Some((index, split)),
+            None => None,
+        }
     }
 
     /// The screens worth composing, as a mask over the session's own
@@ -52,7 +108,12 @@ impl Presentation {
 /// two-screen console: the display settings, with Auto's guess made.
 /// A live match's viewer whose players both hide their Custom Screen
 /// (their touch screens black all battle) gets their top screens only.
-fn ds_params(state: &State, d: crate::config::DsDisplay, fractional_scaling: bool) -> Option<ds_layout::Params> {
+fn ds_params(
+    state: &State,
+    d: crate::config::DsDisplay,
+    fractional_scaling: bool,
+    placement: Option<ds_layout::Placement>,
+) -> Option<ds_layout::Params> {
     let active = state.active.as_ref();
     let layout = active.map(|s| s.screen_layout());
     let two_screens = layout
@@ -84,9 +145,19 @@ fn ds_params(state: &State, d: crate::config::DsDisplay, fractional_scaling: boo
             swap: d.swap,
             aspect_top: d.aspect_top,
             aspect_bottom: d.aspect_bottom,
-            placement: d.placements.get(layout_context(state)),
+            placement,
         }
     })
+}
+
+/// The Custom layout a session's panes use: [`layout_context`]'s, for
+/// both consoles when both are shown side by side or stacked.
+pub(crate) fn layout_key(state: &State, opponent_view: crate::config::OpponentView) -> crate::config::DsLayoutKey {
+    use crate::config::OpponentView as V;
+    crate::config::DsLayoutKey::new(
+        layout_context(state),
+        matches!(opponent_view, V::StackHorizontally | V::StackVertically),
+    )
 }
 
 /// Which Custom layout a session's panes use: a live match being
@@ -130,7 +201,7 @@ pub(crate) fn live_opponent_view(
     if picked || !matches!(chosen, V::StackHorizontally | V::StackVertically) {
         return chosen;
     }
-    let (Some((w, h)), Some(params)) = (tango_ui::widgets::window_size(), ds_params(state, d, true)) else {
+    let (Some((w, h)), Some(params)) = (tango_ui::widgets::window_size(), ds_params(state, d, true, None)) else {
         return chosen;
     };
     // The screens' area in a pane of this size, at the smooth fit (the
@@ -305,6 +376,39 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
     }
 }
 
+/// The running session's frames for the screen editor, when it is a DS:
+/// the main console's (composed whole, as the editor shows every screen)
+/// and the other console's when there is one, and the Custom layout the
+/// session shows them with.
+pub fn editor_frames(
+    ctx: Ctx<'_>,
+) -> Option<(
+    crate::platform::video::framebuffer::Frame,
+    Option<crate::platform::video::framebuffer::Frame>,
+    crate::config::DsLayoutKey,
+    // As the session lays its screens out (Auto's guess, a spectator's
+    // top screens only).
+    ds_layout::Params,
+)> {
+    let presentation = Presentation::of(ctx);
+    let params = presentation.ds?;
+    let mut main = ctx
+        .state
+        .current_frame
+        .clone()
+        .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
+    main.effect = ctx.effect;
+    tell_session(ctx, u8::MAX, &mut main);
+    if main.width > DS_COMPOSITE.0 {
+        main.effect = &crate::platform::video::effects::PASSTHROUGH;
+    }
+    let other = ctx.state.pip_frame.clone().map(|mut f| {
+        f.effect = ctx.effect;
+        f
+    });
+    Some((main, other, presentation.key, params))
+}
+
 /// Which of a session's screens a game window of its own shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum GameScreen {
@@ -381,6 +485,7 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
         smooth: ctx.ds_display.filter,
         published: published.clone(),
         game_view: false,
+        area: None,
     };
     let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(base_frame, ds))
         .width(Fill)
@@ -448,16 +553,14 @@ pub(super) fn framebuffer_view<'a>(
     let filter = ctx.ds_display.filter;
     if let Some(params) = presentation.ds {
         let published = state.ds_published[0].clone();
-        // Settings > Graphics > Edit screen layout: the editor over the
-        // pane, taking the mouse from the stylus.
-        let editing = state.layout_editing.then(|| (ctx.ds_display, layout_context(state)));
-        let lang = ctx.lang;
+        let area = presentation.area(ctx.opponent_view);
         return iced::widget::responsive(move |size| {
             let ds = DsPresent {
                 params,
                 smooth: filter,
                 published: published.clone(),
                 game_view: true,
+                area,
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(
                 base_frame.clone(),
@@ -477,29 +580,6 @@ pub(super) fn framebuffer_view<'a>(
             // thing a press lands on.
             if let Some(copy) = priming.as_ref() {
                 fb = stack![fb, priming_notice(copy, size.width, size.height)].into();
-            }
-            if let Some((display, context)) = editing {
-                let bar = crate::ui::layout_editor::bar(
-                    lang,
-                    display,
-                    context,
-                    None,
-                    Message::LayoutEdited,
-                    Message::LayoutEditDone,
-                );
-                let editor = iced::widget::canvas(crate::ui::layout_editor::Editor {
-                    display,
-                    context,
-                    params,
-                    pane: crate::ui::layout_editor::Pane::Published(published.clone()),
-                    stand_in: false,
-                    labels: Default::default(),
-                    on_change: Box::new(Message::LayoutEdited),
-                })
-                .width(Fill)
-                .height(Fill);
-                let bar = container(bar).width(Fill).padding(12).align_x(iced::alignment::Horizontal::Center);
-                fb = stack![fb, editor, bar].into();
             }
             fb
         })
@@ -548,13 +628,14 @@ fn opponent_framebuffer_view<'a>(
         .unwrap_or_else(crate::platform::video::framebuffer::Frame::black);
     base_frame.effect = effect;
 
-    if let Some(params) = presentation.ds {
+    if let Some(params) = presentation.other_ds(ctx.ds_display) {
         let published = ctx.state.ds_published[1].clone();
         let ds = DsPresent {
             params,
             smooth: ctx.ds_display.filter,
             published: published.clone(),
             game_view: false,
+            area: None,
         };
         let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(base_frame, ds))
             .width(Fill)
@@ -590,6 +671,28 @@ pub(super) fn stacked_framebuffers<'a>(
     opponent_touch: Option<(u16, u16)>,
     view: crate::config::OpponentView,
 ) -> Element<'a, Message> {
+    // A Custom layout for both consoles: each console's pane is the whole
+    // area, the screens wherever they were placed.
+    if Presentation::of(ctx).four_screens
+        && matches!(
+            view,
+            crate::config::OpponentView::StackHorizontally | crate::config::OpponentView::StackVertically
+        )
+    {
+        let opponent = opponent_framebuffer_view(
+            ctx,
+            opponent_touch,
+            iced::alignment::Horizontal::Center,
+            iced::alignment::Vertical::Center,
+        );
+        return stack![
+            container(main).width(Fill).height(Fill),
+            container(opponent).width(Fill).height(Fill),
+        ]
+        .width(Fill)
+        .height(Fill)
+        .into();
+    }
     match view {
         crate::config::OpponentView::StackHorizontally => {
             let opponent = opponent_framebuffer_view(
@@ -603,7 +706,7 @@ pub(super) fn stacked_framebuffers<'a>(
                 container(opponent).width(Length::FillPortion(1)).height(Fill),
             ]
             .spacing(0)
-            .padding([0, 12])
+            .padding([0.0, crate::platform::video::framebuffer::SPLIT_MARGIN])
             .width(Fill)
             .height(Fill)
             .into()
@@ -620,7 +723,7 @@ pub(super) fn stacked_framebuffers<'a>(
                 container(opponent).width(Fill).height(Length::FillPortion(1)),
             ]
             .spacing(0)
-            .padding([12, 0])
+            .padding([crate::platform::video::framebuffer::SPLIT_MARGIN, 0.0])
             .width(Fill)
             .height(Fill)
             .into()
@@ -662,6 +765,7 @@ pub(crate) fn pip_overlay<'a>(
                 smooth: ctx.ds_display.filter,
                 published: published.clone(),
                 game_view: false,
+                area: None,
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(frame, ds))
                 .width(Length::Fixed(w))

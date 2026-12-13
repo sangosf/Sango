@@ -1089,8 +1089,8 @@ pub fn set_window_size(size: iced::Size) {
 /// The window's height as the window system gives it; 0 until known.
 static WINDOW_HEIGHT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// The window's size as the window system gives it (before the app's UI
-/// scale), if known: its shape, for laying views out by.
+/// The window's size in logical pixels (the DPI scale and the app's UI
+/// scale taken out), if known: its shape, for laying views out by.
 pub fn window_size() -> Option<(f32, f32)> {
     let load = |a: &std::sync::atomic::AtomicU32| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed));
     let (w, h) = (load(&WINDOW_WIDTH), load(&WINDOW_HEIGHT));

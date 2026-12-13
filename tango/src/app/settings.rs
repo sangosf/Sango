@@ -11,21 +11,31 @@ impl App {
         use tabs::settings::Effect as E;
         let change = match self.settings.update(msg) {
             None => return iced::Task::none(),
-            Some(E::Change(change)) => change,
+            Some(E::Change(change)) => {
+                // Typed places are shown until something else moves the
+                // screens.
+                if !matches!(change, tabs::settings::ConfigChange::DsPlace(..)) {
+                    self.settings.place_drafts.clear();
+                }
+                change
+            }
             Some(E::OpenUrl(url)) => return open_url(&url),
             // A rescan reads the mod list, fetching a remote one first.
             Some(E::ReloadModList) => return self.rescan_off_thread(RescanFollowup::Refresh),
-            // Over the running game when there is one (the settings
-            // overlay steps aside), else over a stand-in pane.
+            // The screen editor, over the whole window: the running
+            // session's screens (the settings overlay steps aside), else
+            // labeled boxes for a kind of session picked in it.
             Some(E::EditScreenLayout) => {
-                // (Not while the game is in windows of its own: the
-                // main window has no game pane then.)
-                if !self.session.is_active() {
-                    self.layout_editor = Some(crate::config::DsLayoutContext::Matches);
-                } else if !self.game_elsewhere() {
+                let context = if self.session.is_active() {
                     self.session.settings.close();
-                    self.session.layout_editing = true;
-                }
+                    crate::session::view::layout_context(&self.session)
+                } else {
+                    crate::config::DsLayoutContext::Matches
+                };
+                self.layout_editor = Some(crate::ui::layout_editor::EditorUi {
+                    context,
+                    collapsed: false,
+                });
                 return iced::Task::none();
             }
             // Kicks the installer and exits the process on success.
@@ -119,6 +129,28 @@ impl App {
             }
             C::DsSwap(b) => self.config.ds_display.swap = b,
             C::DsSwapEmphasis(b) => self.config.ds_display.swap_emphasis = b,
+            C::DsEditMode(m) => self.config.ds_edit_mode = m,
+            C::DsPlace((index, console, top, field), value) => {
+                use crate::ui::layout_editor::{self as editor, PlaceField};
+                let key = crate::config::DsLayoutKey::ALL[index.min(4)];
+                let fractional = self.config.fractional_scaling;
+                // Sizes: as the Custom sizing takes them; places: at
+                // least 0.
+                let value = match field {
+                    PlaceField::Size => crate::config::parse_ds_multiplier(&format!("{value}"), fractional),
+                    _ => Some(value.max(0.0)),
+                };
+                if let Some(value) = value {
+                    let scene = editor::scene_for(&self.config, key);
+                    let screen = if top {
+                        crate::platform::video::ds_layout::Screen::Top
+                    } else {
+                        crate::platform::video::ds_layout::Screen::Bottom
+                    };
+                    let d = editor::with_position(&scene, console, screen, field, value);
+                    self.set_ds_display(d);
+                }
+            }
             C::DsFilter(b) => self.config.ds_display.filter = b,
             // Live: the view hands the renderer to the session every
             // repaint.

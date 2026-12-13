@@ -68,9 +68,8 @@ pub struct App {
     settings: tabs::settings::State,
     /// Debug tab: constellation gallery shown over the backdrop.
     debug_gallery: bool,
-    /// The screen layout editor over a stand-in pane (no session
-    /// running), showing the Custom layout of this kind of session.
-    layout_editor: Option<crate::config::DsLayoutContext>,
+    /// The screen editor, over the whole window while it is open.
+    layout_editor: Option<crate::ui::layout_editor::EditorUi>,
     /// Top-bar logo clicks in a row (each within [`LOGO_CLICK_GAP`] of
     /// the last); 7 arm the Debug tab switch.
     logo_clicks: (u8, Option<std::time::Instant>),

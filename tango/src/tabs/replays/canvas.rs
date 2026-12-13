@@ -29,7 +29,7 @@ fn params(layout: &config::ReplayExportLayout, auto: ds_layout::Sizing) -> ds_la
         aspect_top: d.aspect_top,
         aspect_bottom: d.aspect_bottom,
         // An exported replay: the replays' Custom layout.
-        placement: d.placements.replays,
+        placement: d.placements.get(crate::config::DsLayoutKey::one(crate::config::DsLayoutContext::Replays), 0),
     }
 }
 

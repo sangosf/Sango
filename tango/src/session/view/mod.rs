@@ -19,7 +19,8 @@ pub mod singleplayer;
 pub mod training;
 pub(crate) use frame::live_opponent_view;
 use frame::{framebuffer_view, pip_overlay, stacked_framebuffers};
-pub use frame::{game_window_view, GameScreen};
+pub use frame::{editor_frames, game_window_view, GameScreen};
+pub(crate) use frame::layout_context;
 use hud::{
     corner_commands_overlay, exit_hold_overlay, hud_chip_plate, lit_plate_button, telemetry_plate_button,
     CONTROLS_SLIDE,

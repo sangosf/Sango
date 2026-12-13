@@ -129,7 +129,17 @@ pub struct State {
     /// the pane leaves the screen (its wrapper unmounts mid-hold and
     /// the releases would never arrive).
     pub held: input::HeldState,
+    /// Graphics, Manual mode: the Custom layout whose screen places are
+    /// typed (its index in `config::DsLayoutKey::ALL`).
+    pub place_key: usize,
+    /// Graphics, Manual mode: screen place boxes as typed, while what is
+    /// typed isn't (yet) a number the place takes.
+    pub place_drafts: std::collections::HashMap<PlaceBox, String>,
 }
+
+/// One screen place box in Graphics' Manual mode: the Custom layout's
+/// index, the console, the top screen or not, and which number.
+pub type PlaceBox = (usize, usize, bool, crate::ui::layout_editor::PlaceField);
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -174,9 +184,14 @@ pub enum Message {
     DsDisplayChanged(config::DsDisplay),
     /// A Custom sizing multiplier as typed: the top screen's or not.
     DsCustomSizeChanged(bool, String),
-    /// "Edit screen layout": the layout editor, over the game when a
-    /// session is running.
+    /// "Open screen editor": the screen editor, over the whole window.
     EditScreenLayout,
+    /// Screens set up with rows of settings or in the screen editor.
+    DsEditModeChanged(config::DsEditMode),
+    /// Manual mode: the Custom layout whose places are typed.
+    DsPlaceKeyPicked(usize),
+    /// Manual mode: a screen place box as typed.
+    DsPlaceTyped(PlaceBox, String),
     /// The DS layout's swap toggle.
     ToggleDsSwap(bool),
     /// The DS layout's "Swap screen emphasis" toggle.
@@ -266,6 +281,9 @@ pub enum ConfigChange {
     DsCustomSize(bool, String),
     DsSwap(bool),
     DsSwapEmphasis(bool),
+    DsEditMode(config::DsEditMode),
+    /// A screen's place in a Custom layout, typed: its box and number.
+    DsPlace(PlaceBox, f32),
     DsFilter(bool),
     DsRendering(config::DsRendering),
     DsHiresCoordinates(bool),
@@ -376,6 +394,25 @@ impl State {
             Message::DsCustomSizeChanged(top, s) => Some(ConfigChange::DsCustomSize(top, s)),
             Message::ToggleDsSwap(b) => Some(ConfigChange::DsSwap(b)),
             Message::ToggleDsSwapEmphasis(b) => Some(ConfigChange::DsSwapEmphasis(b)),
+            Message::DsEditModeChanged(m) => Some(ConfigChange::DsEditMode(m)),
+            Message::DsPlaceKeyPicked(k) => {
+                self.place_key = k;
+                self.place_drafts.clear();
+                None
+            }
+            Message::DsPlaceTyped(place, s) => {
+                use crate::ui::layout_editor::PlaceField;
+                // Digits, and one point (sizes with Fractional scaling
+                // are checked when applied).
+                let mut point = place.3 != PlaceField::Size;
+                let s: String = s
+                    .chars()
+                    .filter(|c| c.is_ascii_digit() || (*c == '.' && !std::mem::replace(&mut point, true)))
+                    .collect();
+                let value = s.trim().parse::<f32>().ok().filter(|v| v.is_finite());
+                self.place_drafts.insert(place, s);
+                value.map(|v| ConfigChange::DsPlace(place, v))
+            }
             Message::ToggleDsFilter(b) => Some(ConfigChange::DsFilter(b)),
             Message::DsRenderingChanged(r) => Some(ConfigChange::DsRendering(r)),
             Message::ToggleDsHiresCoordinates(b) => Some(ConfigChange::DsHiresCoordinates(b)),
@@ -479,7 +516,7 @@ pub fn view<'a>(
 
     let body: Element<'a, Message> = match active {
         SettingsTab::General => settings_general(lang, config),
-        SettingsTab::Graphics => settings_graphics(lang, config),
+        SettingsTab::Graphics => settings_graphics(lang, config, state),
         SettingsTab::Audio => settings_audio(lang, config),
         SettingsTab::Input => settings_input(lang, config, state, session_held.unwrap_or(&state.held)),
         SettingsTab::Netplay => settings_netplay(lang, config),

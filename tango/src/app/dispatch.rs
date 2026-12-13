@@ -81,6 +81,11 @@ impl App {
         what.check("handling");
         let now = iced::time::Instant::now();
         let screen_after = self.screen_key();
+        // A session starting or ending closes the screen editor: it was
+        // showing the other one's screens.
+        if screen_before != screen_after && (screen_before == ScreenKey::Session || screen_after == ScreenKey::Session) {
+            self.layout_editor = None;
+        }
         if screen_before != screen_after {
             self.screen_enter.start(now);
             self.screen_enter_scope = match (screen_before, screen_after) {
@@ -212,17 +217,38 @@ impl App {
                 }
                 iced::Task::none()
             }
-            Message::LayoutEditorChanged(d) => {
-                self.set_ds_display(d);
+            Message::LayoutEditor(m) => {
+                use crate::ui::layout_editor::Message as M;
+                match m {
+                    M::Display(d) => {
+                        self.settings.place_drafts.clear();
+                        self.set_ds_display(d)
+                    }
+                    M::Fractional(b) => self.config.fractional_scaling = b,
+                    M::VideoFilter(s) => self.config.video_filter = s,
+                    M::Consoles(v) => match self.layout_editor.map(|ui| ui.context) {
+                        Some(crate::config::DsLayoutContext::Replays) => self.config.opponent_view = v,
+                        Some(crate::config::DsLayoutContext::Spectating) => self.config.live_opponent_view = v,
+                        _ => {}
+                    },
+                    M::Context(c) => {
+                        if let Some(ui) = self.layout_editor.as_mut() {
+                            ui.context = c;
+                        }
+                        return iced::Task::none();
+                    }
+                    M::Collapse(b) => {
+                        if let Some(ui) = self.layout_editor.as_mut() {
+                            ui.collapsed = b;
+                        }
+                        return iced::Task::none();
+                    }
+                    M::Done => {
+                        self.layout_editor = None;
+                        return iced::Task::none();
+                    }
+                }
                 self.persist_config();
-                iced::Task::none()
-            }
-            Message::LayoutEditorContext(c) => {
-                self.layout_editor = Some(c);
-                iced::Task::none()
-            }
-            Message::LayoutEditorDone => {
-                self.layout_editor = None;
                 iced::Task::none()
             }
             Message::LogoClicked => {

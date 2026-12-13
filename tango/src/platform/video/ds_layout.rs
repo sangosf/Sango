@@ -70,9 +70,18 @@ impl Placement {
     /// starting a Custom layout from what is on screen. A screen the
     /// layout doesn't draw keeps the other's size, centered.
     pub fn from_layout(layout: &Layout, w: f32, h: f32) -> Self {
+        Self::from_layout_at(layout, (0.0, 0.0), w, h)
+    }
+
+    /// As [`Self::from_layout`], for a layout drawn at `offset` inside a
+    /// bigger area of `w` × `h` (one console's pane among two).
+    pub fn from_layout_at(layout: &Layout, offset: (f32, f32), w: f32, h: f32) -> Self {
+        // The last of a screen's transforms: Hybrid draws one screen
+        // twice, its big copy last.
         let place = |screen: Screen| {
-            layout.screens.iter().find(|(s, _)| *s == screen).map(|(_, m)| {
+            layout.screens.iter().rev().find(|(s, _)| *s == screen).map(|(_, m)| {
                 let (x0, y0, x1, y1) = screen_bounds(m);
+                let (x0, y0, x1, y1) = (x0 + offset.0, y0 + offset.1, x1 + offset.0, y1 + offset.1);
                 let room = |free: f32, at: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
                 ScreenPlace {
                     x: room(w - (x1 - x0), x0),
@@ -189,6 +198,40 @@ pub fn remember_game_pane(w: f32, h: f32) {
 /// The game view's drawn area the last time it was drawn, if it has been.
 pub fn last_game_pane() -> Option<(f32, f32)> {
     *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A game area as last drawn: its size (physical pixels) and how two
+/// consoles split it there (`framebuffer::AreaOf`, as a number: 0 whole,
+/// 1 side by side, 2 stacked).
+pub type GameArea = ((f32, f32), u8);
+
+/// The game area each Custom layout was last drawn in, by the layout's
+/// index (`config::DsLayoutKey::index`), and the physical pixels per
+/// logical one then: what the screen editor and the settings' pixel
+/// positions measure against.
+static GAME_AREAS: std::sync::Mutex<([Option<GameArea>; 5], Option<f32>)> = std::sync::Mutex::new(([None; 5], None));
+
+/// Remembers a Custom layout's game area (see [`game_area`]).
+pub fn remember_game_area(index: usize, w: f32, h: f32, split: u8) {
+    let mut areas = GAME_AREAS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = areas.0.get_mut(index) {
+        *slot = Some(((w, h), split));
+    }
+}
+
+/// A Custom layout's game area as last drawn, if it has been.
+pub fn game_area(index: usize) -> Option<GameArea> {
+    GAME_AREAS.lock().unwrap_or_else(|e| e.into_inner()).0.get(index).copied().flatten()
+}
+
+/// Remembers the physical pixels per logical one the game was drawn at.
+pub fn remember_pixel_scale(scale: f32) {
+    GAME_AREAS.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(scale);
+}
+
+/// The physical pixels per logical one the game was last drawn at.
+pub fn pixel_scale() -> Option<f32> {
+    GAME_AREAS.lock().unwrap_or_else(|e| e.into_inner()).1
 }
 
 /// Which DS screen a transform draws.
