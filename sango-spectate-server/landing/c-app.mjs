@@ -167,15 +167,35 @@ body.landing .landing-main h3 {
   overflow-wrap: normal;
 }
 
-/* Inactive top-bar tabs read like the app's: no plate, a muted label,
-   a faint primary wash on hover. The current tab keeps the lit plate. */
-body.landing .top-bar .spectate-tab:not([aria-current="page"]),
+/* Top bar as Sango's own (option A's): Home is the current tab; other
+   tabs are the desktop's idle pill_tab (no plate, slightly muted text, a
+   faint accent wash on hover). */
+body.landing .top-bar .home {
+  display: flex;
+  flex: none;
+  border-radius: 5px;
+}
+
+body.landing .spectate-tab + .spectate-tab {
+  margin-inline-start: -10px;
+}
+
+body.landing a.spectate-tab:not([aria-current]) {
+  background: none;
+  color: color-mix(in srgb, var(--text) 82%, var(--surface));
+}
+
+body.landing a.spectate-tab:not([aria-current]):hover {
+  background: #e6b4222e;
+  color: color-mix(in srgb, var(--text) 55%, var(--accent));
+}
+
+/* The page's own tab strip reads the same way. */
 body.landing .landing-tab:not([aria-selected="true"]) {
   background: none;
   color: color-mix(in srgb, var(--text) 82%, var(--surface));
 }
 
-body.landing .top-bar .spectate-tab:not([aria-current="page"]):hover,
 body.landing .landing-tab:not([aria-selected="true"]):hover {
   background: #e6b4222e;
   color: color-mix(in srgb, var(--text) 55%, var(--accent));
@@ -217,14 +237,6 @@ body.landing .landing-logo {
   width: clamp(88px, 16vw, 128px);
   aspect-ratio: 1;
   margin-bottom: 5px;
-}
-
-body.landing .landing-logo::before {
-  content: "";
-  position: absolute;
-  inset: -35%;
-  z-index: -1;
-  background: radial-gradient(closest-side, #e6b42240, #e6b42200);
 }
 
 body.landing .landing-logo img {
@@ -589,9 +601,14 @@ body.landing .landing-footer a:hover {
     gap: 6px;
   }
 
-  body.landing .top-bar .spectate-tab {
-    padding-inline: 12px;
+  body.landing .spectate-tab {
+    gap: 7.5px;
+    padding: 8px 12px;
     font-size: var(--body-size);
+  }
+
+  body.landing .spectate-tab + .spectate-tab {
+    margin-inline-start: -6px;
   }
 
   body.landing .landing-tabs {
