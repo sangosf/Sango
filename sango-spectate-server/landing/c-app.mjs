@@ -673,8 +673,8 @@ body.landing .landing-footer a:hover {
   const tabs = `<a class="spectate-tab" href="/" aria-current="page">${HOUSE}Home</a><a class="spectate-tab" href="/spectate/">${MONITOR_PLAY}Spectate</a>`;
 
   return {
-    title: "Sango: Mega Man Star Force 3 online with rollback netcode",
-    description: "Sango is a free, open-source Windows app for Mega Man Star Force 3 with rollback netplay, live spectating, automatic replays and a save editor.",
+    title: "Sango",
+    description: "A rollback netcode solution for the Mega Man Star Force series of games. Free and open-source, based on Tango and the getgud protocol.",
     css,
     html,
     script,
