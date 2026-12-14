@@ -470,7 +470,7 @@ pub fn render_folder_edit<'a>(
                 && (crate::widgets::ignore_editor_limits()
                     || limits.id_is_legal(assets, c.id)
                         && disabled_card_reason(folder_idx, c.id).is_none()
-                        && !usage.chip_issues(assets, c.id, &limits, 1).iter().any(blocks_adding));
+                        && usage.chip_issues(assets, c.id, &limits, 1).is_empty());
             let standard = assets
                 .chip(c.id)
                 .is_some_and(|i| matches!(i.class(), crate::dataview::rom::ChipClass::Standard));
@@ -619,16 +619,12 @@ pub fn render_folder_edit<'a>(
         let issues = if full || ignore {
             vec![]
         } else {
-            // Mega or Giga at its limit leaves its cards addable: the
-            // folder header shows it over. A package's card type at its
-            // limit grays its cards.
-            usage
-                .chip_issues(loaded.assets.as_ref(), id, &limits, 1)
-                .into_iter()
-                .filter(blocks_adding)
-                .collect()
+            // Every limit keeps the card out; only its own limits and a
+            // package's card type gray it, not a Mega or Giga total.
+            usage.chip_issues(loaded.assets.as_ref(), id, &limits, 1)
         };
         let addable = !full && issues.is_empty();
+        let dim = issues.iter().any(blocks_adding);
         Some(library_entry_row(
             lang,
             loaded,
@@ -638,6 +634,7 @@ pub fn render_folder_edit<'a>(
             shown,
             issues,
             addable,
+            dim,
         ))
     });
     editor_panes(folder_pane, library)
@@ -785,6 +782,7 @@ fn library_entry_row<'a>(
     row_idx: usize,
     issues: Vec<BuildViolationKind>,
     addable: bool,
+    dim: bool,
 ) -> Element<'a, Action> {
     let info = loaded.assets.chip(chip_id);
     let issue = if !issues.is_empty() {
@@ -816,7 +814,7 @@ fn library_entry_row<'a>(
         issue,
         addable.then_some(Action::AddChip { chip_id }),
         on_right,
-        !issues.is_empty(),
+        dim,
     )
 }
 
@@ -1283,10 +1281,12 @@ pub fn icon_cell<M: 'static>(loaded: &OpenSave, handle: Option<iced_image::Handl
         .into()
 }
 
-/// Whether an issue one more copy of a card would have keeps the library
-/// from adding it: the card's own copy limit or legality, or a package
-/// card type's folder limit (owner, 2026-12-11), not a Mega or Giga
-/// total, which the folder header shows instead.
+/// Whether an issue one more copy of a card would have grays its library
+/// row out: the card's own copy limit or legality, or a package card
+/// type's folder limit (owner, 2026-12-11), not a Mega or Giga total
+/// (owner, 2026-12-05). Every issue keeps the card from being added
+/// (owner, 2026-12-14): a Mega or Giga at its limit stays in its colors,
+/// its tooltip saying why, as with a full folder.
 fn blocks_adding(kind: &crate::build::BuildViolationKind) -> bool {
     use crate::build::BuildViolationKind as K;
     match kind {
