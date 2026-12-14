@@ -37,11 +37,19 @@ impl Presentation {
         let active = ctx.state.active.as_ref();
         let key = layout_key(ctx.state, ctx.opponent_view);
         let d = ctx.ds_displays.get(key);
-        let four_screens =
-            key.both && d.layout == ds_layout::LayoutType::Custom && d.placements_of(key).is_some();
+        // A live match's top screens alone (both Custom Screens hidden)
+        // take the most room their pane has, not a Custom layout's places
+        // (made for the whole console): see `ds_params`.
+        let hidden = live_custom_screens_hidden(ctx.state);
+        let four_screens = !hidden
+            && key.both
+            && d.layout == ds_layout::LayoutType::Custom
+            && d.placements_of(key).is_some();
         // Split panes without four-screen places each take the one-console
         // layout's.
-        let placement = if four_screens {
+        let placement = if hidden {
+            None
+        } else if four_screens {
             d.placement(key, 0)
         } else {
             let one = crate::config::DsLayoutKey::one(key.context);
@@ -134,14 +142,17 @@ fn ds_params(
             s => s,
         };
         let (sizing, custom) = d.resolve(sizing);
-        let sizing = if live_custom_screens_hidden(state) {
-            ds_layout::Sizing::TopOnly
-        } else {
-            sizing
-        };
+        let hidden = live_custom_screens_hidden(state);
+        let sizing = if hidden { ds_layout::Sizing::TopOnly } else { sizing };
         ds_layout::Params {
             custom,
-            layout: d.layout,
+            // The top screen alone fills its pane (a Custom layout's
+            // places are for the whole console).
+            layout: if hidden && d.layout == ds_layout::LayoutType::Custom {
+                ds_layout::LayoutType::Natural
+            } else {
+                d.layout
+            },
             rotation: d.rotation,
             sizing,
             gap: d.gap,
@@ -149,7 +160,7 @@ fn ds_params(
             swap: d.swap,
             aspect_top: d.aspect_top,
             aspect_bottom: d.aspect_bottom,
-            placement,
+            placement: if hidden { None } else { placement },
         }
     })
 }

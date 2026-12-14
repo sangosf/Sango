@@ -70,6 +70,15 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
         .on_press(SessionMessage::Replay(Message::TogglePlay))
         .into();
     let mut stacked = stack![base];
+    // PiP: the opponent's screen while that presentation is selected,
+    // just over the game and under everything else (the input display,
+    // the bar, the badges). Outside the controls gate — it's for
+    // watching, so it must not tuck away with the idle cursor.
+    if ctx.opponent_view == crate::config::OpponentView::PictureInPicture {
+        if let Some(o) = pip_overlay(ctx, pip_touch_spot) {
+            stacked = stacked.push(o);
+        }
+    }
     // The controls live in a floating bar over the emulator (no
     // reserved bottom strip), sliding away after the cursor sits
     // still — see `replay_controls`. When fully hidden it isn't
@@ -124,14 +133,6 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     // Whose view is where, also outside the controls gate.
     if let Some(o) = pov_overlay(lang, r, state, ctx.show_replay_pov, ctx.replay_pov_place, ctx.opponent_view) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
-    }
-    // PiP: the opponent's screen while that presentation is selected. Also
-    // outside the controls gate — it's for watching, so it must not
-    // tuck away with the idle cursor.
-    if ctx.opponent_view == crate::config::OpponentView::PictureInPicture {
-        if let Some(o) = pip_overlay(ctx, pip_touch_spot) {
-            stacked = stacked.push(o);
-        }
     }
     if let Some(o) = scrub_thumbnail_overlay(state) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
