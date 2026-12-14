@@ -22,6 +22,9 @@ pub struct FolderExtra {
     pub name: String,
     pub icons: Option<crate::editor::loaded::ArtIcons>,
     pub accent: Option<iced::Color>,
+    /// How many of it the row stands for (Brothers alike stack), shown
+    /// as the grouped list's count.
+    pub count: usize,
     pub switch: Option<Action>,
     pub edit: Option<(Action, String)>,
 }
@@ -49,12 +52,13 @@ fn extra_rows(extras: Vec<FolderExtra>, grouped: bool) -> Vec<(FolderExtra, usiz
                     _ => false,
                 });
                 if let Some((_, count)) = same {
-                    *count += 1;
+                    *count += extra.count;
                     continue;
                 }
             }
         }
-        rows.push((extra, 1));
+        let count = extra.count;
+        rows.push((extra, count));
     }
     rows
 }

@@ -25,7 +25,7 @@ use tango_gamesupport_sf3_dataview::edit::{
     EquipFolder, PasteBrother, PutBrothersOnTeam, SetFolderArchive, SetFolderChecked, SetFolderName,
 };
 use tango_gamesupport_sf3_dataview::save::{
-    view_folder, ProfileText, Save, FIRST_BROTHER_FOLDER, FIRST_OWN_CARDS_FOLDER, NUM_ARCHIVE_FOLDERS,
+    view_folder, ProfileText, Save, Version, FIRST_BROTHER_FOLDER, FIRST_OWN_CARDS_FOLDER, NUM_ARCHIVE_FOLDERS,
     NUM_BROTHER_FOLDERS, NUM_FOLDERS,
 };
 use unic_langid::LanguageIdentifier;
@@ -413,7 +413,7 @@ const WHITE_CARD_STRIPE: iced::Color = iced::Color::from_rgb8(0xc0, 0xc0, 0xc0);
 /// the game), and its edit button goes to that tab.
 pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<tango_gamesupport_common_ui::editor::view::folder::FolderExtra> {
     use tango_gamesupport_common_ui::editor::view::folder::{chip_icon_box, FolderExtra, StripItem};
-    use tango_gamesupport_sf3_dataview::edit::{SetBrotherCardOn, SetPlayerWhiteCardOn};
+    use tango_gamesupport_sf3_dataview::edit::{SetBrotherCardsOn, SetPlayerWhiteCardOn};
     use tango_gamesupport_sf3_dataview::save::ProfileText;
     let (Some(save), Some(cart)) = (crate::abilities::save_of(loaded), crate::abilities::cart_of(loaded)) else {
         return vec![];
@@ -426,6 +426,7 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec
             name: String::new(),
             icons: None,
             accent: Some(WHITE_CARD_STRIPE),
+            count: 1,
             // The game's one switch: all four at once.
             switch: Some(Action::Game(Arc::new(SetPlayerWhiteCardOn(!white_on)))),
             edit: Some((
@@ -437,20 +438,39 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec
     // The Brother cards' pictures at the scale the cards' pictures are
     // drawn at, as the Overview's strip draws them.
     let times = chip_icon_box(loaded).0 * widgets::pixel_scale() / rom::CARD_PICTURE_SIZE.0 as f32;
+    // Brothers alike in all the Overview's Brothers list compares (and in
+    // version, which colors the card) stack in one row, as they do there
+    // (owner, 2026-12-14), their names joined.
+    let mut groups: Vec<(Vec<usize>, (crate::overview::BrotherLook, Version))> = vec![];
     for slot in 1..=6 {
+        let look = (crate::overview::brother_look(loaded, save, cart, slot), save.profile_version(slot));
+        match groups.iter_mut().find(|(_, l)| *l == look) {
+            Some((slots, _)) => slots.push(slot),
+            None => groups.push((vec![slot], look)),
+        }
+    }
+    for (slots, _) in groups {
+        let slot = slots[0];
         let Some((item, icons)) = crate::brothers::folder_card_and_icons(cart, save, slot, times, true) else {
             continue;
         };
         // Named as the game names a Brother card: the Brother's name.
-        let name = save.profile_text(slot, ProfileText::Name);
-        let name = if name.is_empty() { t!(lang, "brother-no-name") } else { name };
+        let name = slots
+            .iter()
+            .map(|&s| {
+                let name = save.profile_text(s, ProfileText::Name);
+                if name.is_empty() { t!(lang, "brother-no-name") } else { name }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
         let on = save.brother_card_on(slot);
         extras.push(FolderExtra {
             item,
             name,
             icons,
             accent: None,
-            switch: Some(Action::Game(Arc::new(SetBrotherCardOn(slot, !on)))),
+            count: slots.len(),
+            switch: Some(Action::Game(Arc::new(SetBrotherCardsOn(slots, !on)))),
             edit: Some((
                 Action::SelectTab(Tab::Brothers),
                 t!(lang, "sf3-overview-go-to", tab = t!(lang, "save-tab-brothers")),

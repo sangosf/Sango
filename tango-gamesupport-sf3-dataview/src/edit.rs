@@ -309,6 +309,23 @@ impl GameEdit for SetBrotherCardOn {
     }
 }
 
+/// Turn the cards of Brother slots `.0` on or off in folders at once
+/// ([`Save::set_brother_card_on`]): the Folder tab's row for Brothers
+/// alike.
+#[derive(Debug)]
+pub struct SetBrotherCardsOn(pub Vec<usize>, pub bool);
+
+impl GameEdit for SetBrotherCardsOn {
+    fn apply(&self, model: &mut tango_gamesupport_common_dataview::model::SaveModel) -> Invalidation {
+        if let Some(save) = model.save.as_any_mut().downcast_mut::<Save>() {
+            for &slot in &self.0 {
+                save.set_brother_card_on(slot, self.1);
+            }
+        }
+        Invalidation::default()
+    }
+}
+
 /// Set the battle camera mode ([`Save::set_battle_camera`]).
 #[derive(Debug)]
 pub struct SetBattleCamera(pub u8);

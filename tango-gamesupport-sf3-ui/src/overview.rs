@@ -1227,7 +1227,7 @@ fn class_icon<'a>(loaded: &'a OpenSave, card: u16, pad: iced::Padding) -> Elemen
 /// What a Brother row shows besides the name: Brothers alike in all of
 /// it share one row, their names joined.
 #[derive(PartialEq)]
-struct BrotherLook {
+pub(crate) struct BrotherLook {
     slot: BrotherSlot,
     noise: u8,
     white_card: Option<[u16; 4]>,
@@ -1253,7 +1253,7 @@ fn class_cards(loaded: &OpenSave, save: &Save, slot: usize) -> Vec<u16> {
     of(ChipClass::Mega).chain(of(ChipClass::Giga)).collect()
 }
 
-fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize) -> BrotherLook {
+pub(crate) fn brother_look(loaded: &OpenSave, save: &Save, cart: &rom::Assets, slot: usize) -> BrotherLook {
     let real = save.brother_kind(slot) == REAL_BROTHER;
     let with_profile = matches!(
         save.brother_slot(slot),
