@@ -208,20 +208,6 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
         ]
         .spacing(6),
     )];
-    // Which configuration: each kind of session keeps its own screen
-    // settings (the screen editor opens on it too).
-    let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, k)| Choice::new(i, crate::ui::layout_editor::key_label(lang, *k)))
-        .collect();
-    let selected = options.get(state.place_key.min(options.len() - 1)).cloned();
-    rows.push(widgets::option_row_noted(
-        t!(lang, "settings-ds-config"),
-        t!(lang, "settings-ds-config-note"),
-        true,
-        widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
-    ));
     match mode {
         config::DsEditMode::Interactive => rows.push(option_row::<Message>(
             t!(lang, "settings-ds-edit-layout"),
@@ -231,6 +217,20 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
                 .style(widgets::primary_button),
         )),
         config::DsEditMode::Manual => {
+            // Which configuration: each kind of session keeps its own
+            // screen settings (the screen editor has its own picker).
+            let options: Vec<Choice<usize>> = config::DsLayoutKey::ALL
+                .iter()
+                .enumerate()
+                .map(|(i, k)| Choice::new(i, crate::ui::layout_editor::key_label(lang, *k)))
+                .collect();
+            let selected = options.get(state.place_key.min(options.len() - 1)).cloned();
+            rows.push(widgets::option_row_noted(
+                t!(lang, "settings-ds-config"),
+                t!(lang, "settings-ds-config-note"),
+                true,
+                widgets::picker(options, selected, |c: Choice<usize>| Message::DsPlaceKeyPicked(c.value)),
+            ));
             rows.extend(ds_rows(lang, config, state.ds_key()));
             rows.extend(place_rows(lang, config, state));
         }

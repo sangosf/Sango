@@ -647,8 +647,8 @@ fn with_custom_sizes(display: DsDisplay, top: f32, bottom: f32) -> DsDisplay {
 /// The biggest sizes the screens on either side of a console's line
 /// can have with the line nearest `target` (physical, along the stack):
 /// for each size of the first screen, the biggest second screen that
-/// still fits, and of those the pair whose line lands nearest (the
-/// bigger pair on a tie). Every pair that fills the room can be reached
+/// still fits (kept when the first can't grow beside it either), and of
+/// those the pair whose line lands nearest (the bigger pair on a tie). Every pair that fills the room can be reached
 /// this way, back and forth. Whole sizes, else hundredths.
 pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer: bool) -> DsDisplay {
     let Some(pane) = scene.panes().into_iter().nth(console) else {
@@ -725,7 +725,11 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
             }
             (lo * 100.0).floor() / 100.0
         };
-        if let Some((display, line_at)) = at(first, other) {
+        // Only pairs where neither screen could grow: the same ends both
+        // ways (a first screen that could still grow beside this second
+        // one is the mirror of a second that could, which is never kept).
+        let grows = at(((first + step) * 100.0).round() / 100.0, other).is_some();
+        if let Some((display, line_at)) = at(first, other).filter(|_| !grows) {
             let d = (line_at - target).abs();
             let total = first + other;
             if best.is_none_or(|(bd, bt, _)| d < bd - 0.5 || ((d - bd).abs() <= 0.5 && total > bt)) {
@@ -1781,5 +1785,14 @@ mod tests {
         m.gap = 16;
         c.set_display(MATCHES, m);
         assert_ne!(c.display(DsLayoutKey::one(DsLayoutContext::Spectating)).gap, 16);
+    }
+
+    #[test]
+    fn the_line_ends_mirror_each_other() {
+        let s = scene(LayoutType::Horizontal, (2400.0, 1290.0), MATCHES);
+        let l = line(&s.screens(), 0).unwrap();
+        let left = line_dragged(&s, 0, l, -10000.0, true);
+        let right = line_dragged(&s, 0, l, 10000.0, true);
+        assert_eq!((left.custom_top, left.custom_bottom), (right.custom_bottom, right.custom_top));
     }
 }
