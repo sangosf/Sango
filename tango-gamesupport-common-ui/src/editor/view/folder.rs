@@ -2012,22 +2012,11 @@ fn mark_badge<M: 'static>(mark: StripMark) -> Element<'static, M> {
 fn mark_button<'a>(mark: StripMark, on_press: Option<Action>) -> Element<'a, Action> {
     button(text(mark.label).size(TEXT_CAPTION))
         .padding([4, 8])
-        .style(move |_, status| {
-            let hovered = matches!(status, iced::widget::button::Status::Hovered);
-            iced::widget::button::Style {
-                background: Some(iced::Background::Color(if hovered {
-                    crate::widgets::mix(mark.color, mark.text, 0.12)
-                } else {
-                    mark.color
-                })),
-                text_color: mark.text,
-                border: iced::Border {
-                    radius: crate::widgets::tech_radius(10.0),
-                    width: 1.0,
-                    color: mark.text,
-                },
-                ..Default::default()
-            }
+        // Lit as a REG / TAG toggle is (its fade, border and glow), in
+        // the mark's color, its words in the mark's own.
+        .style(move |theme: &iced::Theme, status| iced::widget::button::Style {
+            text_color: mark.text,
+            ..crate::widgets::tinted_button(theme, status, mark.color)
         })
         .on_press_maybe(on_press)
         .into()
