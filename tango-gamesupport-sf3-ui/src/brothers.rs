@@ -13,7 +13,7 @@ use iced::widget::{button, column, container, image, mouse_area, row, stack, tex
 use iced::{Alignment, Element, Fill, Length};
 use sweeten::widget::pick_list;
 use lucide_icons::Icon;
-use tango_gamesupport_common_ui::editor::loaded::OpenSave;
+use tango_gamesupport_common_ui::editor::loaded::{art_icons, ArtIcons, OpenSave};
 use tango_gamesupport_common_ui::editor::view::{
     brother_clipboard, folder, edit_choice, edit_field, edit_number_field, editor_pane, placeholder, tooltip_style, Action,
     EditState, State,
@@ -481,19 +481,35 @@ fn export_team_logo(lang: &LanguageIdentifier, profile: usize, name: &str, rgba:
 /// Standard card's size (the flyout shows the Brother screen's ACCESS
 /// card).
 pub(crate) fn folder_card(cart: &rom::Assets, save: &Save, slot: usize, times: f32) -> Option<folder::StripItem> {
+    folder_card_and_icons(cart, save, slot, times, false).map(|(item, _)| item)
+}
+
+/// [`folder_card`] and, with `icons`, the list icons a folder list row
+/// draws its picture with (as a card's art is drawn in the list).
+pub(crate) fn folder_card_and_icons(
+    cart: &rom::Assets,
+    save: &Save,
+    slot: usize,
+    times: f32,
+    icons: bool,
+) -> Option<(folder::StripItem, Option<ArtIcons>)> {
     // The picture, with the battle cards' flyout: the `whole` picture
     // bigger (uncut but for its transparent columns) and the description the game gives the card.
-    type Make = Box<dyn FnOnce(&rom::Assets) -> Option<rom::Picture>>;
+    type Make = Box<dyn Fn(&rom::Assets) -> Option<rom::Picture>>;
     let draw = |key: (u8, usize), source, shown: Make, whole: Make| {
-        let shown = cart_handle(cart, key, shown);
-        let whole = cart_handle(cart, (key.0 + 10, key.1), whole);
-        folder::StripItem::Picture {
-            dimmed: save.has_brother_card(slot) && !save.brother_card_on(slot),
-            picture: shown,
-            times,
-            flyout: whole,
-            description: cart.brother_card_description(source).map(str::to_owned),
-        }
+        let list_icons = icons.then(|| cart_icons(cart, key, |c| shown(c))).flatten();
+        let shown = cart_handle(cart, key, |c| shown(c));
+        let whole = cart_handle(cart, (key.0 + 10, key.1), |c| whole(c));
+        (
+            folder::StripItem::Picture {
+                dimmed: save.has_brother_card(slot) && !save.brother_card_on(slot),
+                picture: shown,
+                times,
+                flyout: whole,
+                description: cart.brother_card_description(source).map(str::to_owned),
+            },
+            list_icons,
+        )
     };
     // The 75 columns of an 80x48 OPPONENT card that are drawn, made a
     // Standard card's 72 wide without cutting into what shows (the
@@ -585,6 +601,22 @@ fn cart_picture_times<'a>(
 ) -> Element<'a, Action> {
     let made = cart.and_then(|cart| cart_handle(cart, key, picture));
     draw_cart_handle(made, size, times)
+}
+
+/// A cart picture's list icons (see [`art_icons`]), made once per `key`
+/// and cart and kept, as [`cart_handle`] keeps its handle.
+fn cart_icons(
+    cart: &rom::Assets,
+    key: (u8, usize),
+    picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
+) -> Option<ArtIcons> {
+    static ICONS: LazyLock<Mutex<HashMap<(usize, (u8, usize)), Option<ArtIcons>>>> = LazyLock::new(Default::default);
+    ICONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((cart.load_id(), key))
+        .or_insert_with(|| picture(cart).map(|p| art_icons(&p)))
+        .clone()
 }
 
 /// A cart picture's image handle with its size, made once per `key` and

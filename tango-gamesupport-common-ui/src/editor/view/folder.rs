@@ -5,6 +5,64 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use sweeten::widget::{column, row};
 
 pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, opts: RenderOpts) -> Element<'static, M> {
+    render_folder_with(lang, loaded, opts, vec![])
+}
+
+/// A row a game lists after the folder's own cards: SF3's White Cards
+/// and Brother cards, which the game's folder screen puts at the end of
+/// every folder (owner, 2026-12-14). `item` is a card by ID with its mark,
+/// or a picture of the game's own (a Brother card); either is grayed out
+/// when switched off (its `dimmed`). A picture's row shows `name` and
+/// its list icon `icons`. In the editor, `switch` is the tick that turns
+/// it on or off: the action a click sends and the tick's hover text.
+pub struct FolderExtra {
+    pub item: StripItem,
+    pub name: String,
+    pub icons: Option<crate::editor::loaded::ArtIcons>,
+    pub switch: Option<(Action, String)>,
+}
+
+impl FolderExtra {
+    fn dimmed(&self) -> bool {
+        match &self.item {
+            StripItem::Card(_, _, dimmed) | StripItem::Picture { dimmed, .. } => *dimmed,
+        }
+    }
+}
+
+/// `extras` side by side as the folder lists them, with how many each
+/// row stands for: grouped, the same card with the same mark and switch
+/// one row (the White Cards a set holds twice); a picture is its own.
+fn extra_rows(extras: Vec<FolderExtra>, grouped: bool) -> Vec<(FolderExtra, usize)> {
+    let mut rows: Vec<(FolderExtra, usize)> = vec![];
+    for extra in extras {
+        if grouped {
+            if let StripItem::Card(id, mark, dimmed) = &extra.item {
+                let same = rows.iter_mut().find(|(o, _)| match &o.item {
+                    StripItem::Card(o_id, o_mark, o_dimmed) => {
+                        o_id == id && o_dimmed == dimmed && o_mark.map(|m| m.label) == mark.map(|m| m.label)
+                    }
+                    _ => false,
+                });
+                if let Some((_, count)) = same {
+                    *count += 1;
+                    continue;
+                }
+            }
+        }
+        rows.push((extra, 1));
+    }
+    rows
+}
+
+/// [`render_folder`] with the game's `extras` listed after the folder's
+/// own cards.
+pub fn render_folder_with<M: 'static>(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    opts: RenderOpts,
+    extras: Vec<FolderExtra>,
+) -> Element<'static, M> {
     let grouped = opts.folder_grouped;
     let Some(chips_view) = loaded.save.view_chips() else {
         return placeholder(t!(lang, "save-empty"));
@@ -62,6 +120,7 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
                         has_tag1: t1,
                         has_tag2: t2,
                         slots: vec![i],
+                        ..Default::default()
                     },
                 )
             })
@@ -103,8 +162,12 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
         ));
         visible_idx += 1;
     }
-
-    let _ = grouped;
+    // The game's own rows after the folder's cards, grayed out while
+    // switched off.
+    for (extra, count) in extra_rows(extras, grouped) {
+        body = body.push(extra_view_row(lang, loaded, extra, count, grouped, visible_idx, folder_idx));
+        visible_idx += 1;
+    }
     // Rows are flush to the pane edges; the outer scrollable in
     // `view` handles vertical overflow once total content exceeds
     // the available height.
@@ -410,6 +473,7 @@ pub fn render_folder_edit<'a>(
     loaded: &'a OpenSave,
     state: &'a State,
     disabled_card_reason: impl Fn(usize, usize) -> Option<String>,
+    extras: Vec<FolderExtra>,
 ) -> Element<'a, Action> {
     // Only reached while editing, so the EditState is present.
     let Some(edit) = state.editing.as_ref() else {
@@ -511,6 +575,20 @@ pub fn render_folder_edit<'a>(
     }
     // Draggable list: grab a card row (or a gap) and drop it to reorder.
     let folder_list = reorder_list(folder_rows, Action::ReorderChips);
+    // The game's own rows after the folder's cards (they don't move),
+    // each with its switch.
+    let folder_list: Element<'a, Action> = if extras.is_empty() {
+        folder_list
+    } else {
+        let mut rows = column![].spacing(crate::widgets::row_gap()).width(Fill);
+        for (i, extra) in extras.into_iter().enumerate() {
+            rows = rows.push(extra_edit_row(loaded, extra, folder_size + i, folder_idx));
+        }
+        column![folder_list, crate::widgets::hover_gaps(rows)]
+            .spacing(crate::widgets::row_gap())
+            .width(Fill)
+            .into()
+    };
     let clear_all = clear_all_button(lang, Action::ClearFolder);
     // "Folder" label, then a smaller count that turns red while the
     // folder is short of the 30 cards a legal folder needs (a folder the
@@ -1072,6 +1150,10 @@ pub struct GroupedChip {
     pub is_regular: bool,
     pub has_tag1: bool,
     pub has_tag2: bool,
+    /// A game's own mark after the name (SF3's White Cards' "W").
+    pub mark: Option<StripMark>,
+    /// Grayed out: switched off on the game's folder screen.
+    pub dimmed: bool,
     /// Raw folder slots represented by this row. Empty for rows that aren't
     /// a folder's own (a Brother's Mega and Giga list).
     pub slots: Vec<usize>,
@@ -1136,6 +1218,9 @@ pub fn chip_row<M: 'static>(
     if g.has_tag2 {
         indicator_row = indicator_row.push(badge("TAG2", TAG_COLOR));
     }
+    if let Some(mark) = g.mark {
+        indicator_row = indicator_row.push(mark_badge(mark));
+    }
 
     // The attack sits in a fixed-width right-aligned column so the numbers
     // line up vertically across rows, in the theme's text color.
@@ -1174,6 +1259,7 @@ pub fn chip_row<M: 'static>(
         left: 12.0,
     };
     let card = card_wrap_maybe_danger_text(r.padding(padding).into(), accent, row_idx, illegal);
+    let card = if g.dimmed { washed_out(card) } else { card };
     // Hover tooltip with card image preview + description, whenever the
     // card has either.
     let Some(id) = chip_id else {
@@ -1714,6 +1800,7 @@ fn clipboard_rows(loaded: &OpenSave, opts: RenderOpts) -> Option<Vec<ClipboardRo
                     has_tag1,
                     has_tag2,
                     slots: vec![],
+                    ..Default::default()
                 };
                 clipboard_row(assets, None, chip, &grouped)
             })
@@ -1875,4 +1962,171 @@ mod clipboard_tests {
         let png = BASE64.decode(encoded).unwrap();
         assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     }
+}
+
+/// A game's mark as a REG / TAG badge is drawn, in its own colors.
+fn mark_badge<M: 'static>(mark: StripMark) -> Element<'static, M> {
+    container(text(mark.label).size(10).color(mark.text))
+        .padding([1, 4])
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(mark.color)),
+            border: iced::Border {
+                radius: 3.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+/// A game's mark in an editor row, the size of the DEF / TAG toggles
+/// beside it, in its own colors (owner, 2026-12-14: a button saying "W").
+fn mark_button<'a>(mark: StripMark) -> Element<'a, Action> {
+    container(text(mark.label).size(TEXT_CAPTION).color(mark.text))
+        .padding([4, 8])
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(mark.color)),
+            border: iced::Border {
+                radius: crate::widgets::tech_radius(10.0),
+                width: 1.0,
+                color: mark.text,
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+/// `content` grayed out, as a switched-off card is: a translucent wash of
+/// the pane's color over it, as over a library card that can't be added.
+fn washed_out<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
+    stack![
+        content,
+        container(Space::new())
+            .width(Fill)
+            .height(Fill)
+            .style(|theme: &iced::Theme| container::Style {
+                background: Some(iced::Background::Color(iced::Color {
+                    a: 0.6,
+                    ..theme.palette().background
+                })),
+                ..Default::default()
+            }),
+    ]
+    .into()
+}
+
+/// One of a game's own rows in the read-only folder list, standing for
+/// `count` of them (the count shown when `show_count_cell`): a card as a
+/// folder card's row with its mark, a picture with its name and no
+/// element or attack, the flyout its bigger picture and description.
+fn extra_view_row<M: 'static>(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    extra: FolderExtra,
+    count: usize,
+    show_count_cell: bool,
+    row_idx: usize,
+    folder: usize,
+) -> Element<'static, M> {
+    let dimmed = extra.dimmed();
+    match extra.item {
+        StripItem::Card(id, mark, _) => {
+            let g = GroupedChip {
+                count,
+                mark,
+                dimmed,
+                ..Default::default()
+            };
+            chip_row(lang, loaded, Some(id), &g, show_count_cell, row_idx, vec![], Some(folder))
+        }
+        StripItem::Picture { flyout, description, .. } => {
+            let mut r = row![].spacing(10).align_y(Alignment::Center);
+            if show_count_cell {
+                r = r.push(
+                    text(format!("{}×", count))
+                        .size(TEXT_BODY)
+                        .width(Length::Fixed(22.0))
+                        .style(|theme: &iced::Theme| iced::widget::text::Style {
+                            color: Some(theme.palette().text),
+                        }),
+                );
+            }
+            // No element or attack: their cells stay empty so the rows'
+            // columns keep lining up.
+            r = r
+                .push(icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)))
+                .push(container(text(extra.name).size(TEXT_BODY)).width(Length::Fill))
+                .push(Space::new().width(Length::Fixed(element_cell_width(loaded))))
+                .push(Space::new().width(Length::Fixed(50.0)));
+            let padding = iced::Padding {
+                top: 3.0,
+                right: 20.0,
+                bottom: 3.0,
+                left: 12.0,
+            };
+            let card = card_wrap_maybe_danger_text(r.padding(padding).into(), None, row_idx, false);
+            let card = if dimmed { washed_out(card) } else { card };
+            chip_popover(card, flyout, description, None)
+        }
+    }
+}
+
+/// One of a game's own rows in the folder editor, after the folder's
+/// cards: it doesn't move or come out, so it has no grip or ✕; a card
+/// shows its stats and mark (as a DEF / TAG toggle is drawn), a picture
+/// its name. Its tick turns it on or off, as its own tab's does; off, all
+/// but the tick is grayed out.
+fn extra_edit_row<'a>(
+    loaded: &'a OpenSave,
+    extra: FolderExtra,
+    row_idx: usize,
+    folder: usize,
+) -> Element<'a, Action> {
+    let dimmed = extra.dimmed();
+    let (content, accent): (Element<'a, Action>, Option<iced::Color>) = match extra.item {
+        StripItem::Card(id, mark, _) => {
+            let info = loaded.assets.chip(id);
+            let accent = chip_accent(info.as_deref());
+            let tint = chip_tint(info.as_deref());
+            let name = info.as_ref().and_then(|i| i.name()).unwrap_or_else(|| "???".to_string());
+            let [element, atk] = chip_stat_cells(loaded, Some(folder), id);
+            let mut inner = row![chip_icon(loaded, Some(id)), text(name).size(TEXT_BODY).width(Fill), element, atk]
+                .spacing(8)
+                .align_y(Alignment::Center);
+            if let Some(mark) = mark {
+                inner = inner.push(mark_button(mark));
+            }
+            let inner: Element<'a, Action> = container(inner).padding([3, 0]).into();
+            let inner = if dimmed { washed_out(inner) } else { inner };
+            (with_chip_tooltip(loaded, Some(id), tint, inner), accent)
+        }
+        StripItem::Picture { flyout, description, .. } => {
+            let inner = row![
+                icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)),
+                text(extra.name).size(TEXT_BODY).width(Fill),
+                Space::new().width(Length::Fixed(element_cell_width(loaded))),
+                Space::new().width(Length::Fixed(50.0)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center);
+            let inner: Element<'a, Action> = container(inner).padding([3, 0]).into();
+            let inner = if dimmed { washed_out(inner) } else { inner };
+            (chip_popover(inner, flyout, description, None), None)
+        }
+    };
+    let mut r = row![container(content).width(Fill)].spacing(8).align_y(Alignment::Center);
+    if let Some((action, tip)) = extra.switch {
+        let tick = iced::widget::checkbox(!dimmed)
+            .size(TEXT_BODY)
+            .style(crate::widgets::chunky_checkbox)
+            .on_toggle(move |_| action.clone());
+        r = r.push(iced::widget::tooltip(
+            tick,
+            container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+            iced::widget::tooltip::Position::Bottom,
+        ));
+    }
+    // The grip's room, empty, so the rows line up with the folder's.
+    let leading: Element<'a, Action> = Space::new().width(Length::Fixed(16.0)).into();
+    edit_row_wrap_maybe_danger_text(r.padding([0, 12]).into(), accent, row_idx, Some(leading), false)
 }

@@ -392,3 +392,62 @@ pub fn controls<'a>(
     }
     container(controls).padding([0.0, 6.0]).into()
 }
+
+/// The White Cards' mark: "W" in the folder screen's White Card white
+/// (owner, 2026-12-14), its words in the Overview strip's gray.
+pub(crate) const WHITE_CARD_MARK: tango_gamesupport_common_ui::editor::view::folder::StripMark =
+    tango_gamesupport_common_ui::editor::view::folder::StripMark {
+        label: "W",
+        color: iced::Color::from_rgb8(0xfb, 0xfb, 0xfb),
+        text: iced::Color::from_rgb8(0x79, 0x79, 0x79),
+    };
+
+/// What the game's folder screen lists after a folder's 30 cards, in its
+/// order (owner, 2026-12-14): Mega Man's White Cards, marked "W", then
+/// the Brother cards, each grayed out while the folder screen has it
+/// switched off. In the editor each has the tick its own tab has: the
+/// White Cards' one switch (all four at once, as in the game) and each
+/// Brother card's own.
+pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<tango_gamesupport_common_ui::editor::view::folder::FolderExtra> {
+    use tango_gamesupport_common_ui::editor::view::folder::{chip_icon_box, FolderExtra, StripItem};
+    use tango_gamesupport_sf3_dataview::edit::{SetBrotherCardOn, SetPlayerWhiteCardOn};
+    use tango_gamesupport_sf3_dataview::save::ProfileText;
+    let (Some(save), Some(cart)) = (crate::abilities::save_of(loaded), crate::abilities::cart_of(loaded)) else {
+        return vec![];
+    };
+    let mut extras = vec![];
+    let white_on = save.player_white_card_on();
+    for card in crate::white_cards::set_cards(cart, save.profile_white_card(0)).into_iter().filter(|&c| c != 0) {
+        extras.push(FolderExtra {
+            item: StripItem::Card(card as usize, Some(WHITE_CARD_MARK), !white_on),
+            name: String::new(),
+            icons: None,
+            switch: Some((
+                Action::Game(Arc::new(SetPlayerWhiteCardOn(!white_on))),
+                t!(lang, "sf3-player-white-card-turned-on"),
+            )),
+        });
+    }
+    // The Brother cards' pictures at the scale the cards' pictures are
+    // drawn at, as the Overview's strip draws them.
+    let times = chip_icon_box(loaded).0 * widgets::pixel_scale() / rom::CARD_PICTURE_SIZE.0 as f32;
+    for slot in 1..=6 {
+        let Some((item, icons)) = crate::brothers::folder_card_and_icons(cart, save, slot, times, true) else {
+            continue;
+        };
+        // Named as the game names a Brother card: the Brother's name.
+        let name = save.profile_text(slot, ProfileText::Name);
+        let name = if name.is_empty() { t!(lang, "brother-no-name") } else { name };
+        let on = save.brother_card_on(slot);
+        extras.push(FolderExtra {
+            item,
+            name,
+            icons,
+            switch: Some((
+                Action::Game(Arc::new(SetBrotherCardOn(slot, !on))),
+                t!(lang, "brother-enabled-in-folder"),
+            )),
+        });
+    }
+    extras
+}

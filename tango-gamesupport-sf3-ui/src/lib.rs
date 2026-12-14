@@ -116,6 +116,9 @@ impl GameSaveEditor for Ui {
             }
             Tab::BrotherFolders => brother_folders::render(lang, loaded),
             Tab::Miscellaneous => miscellaneous::render(lang, loaded, opts.misc_section, opts.misc_boss),
+            // White Cards and Brother cards after the folder's own, as the
+            // game's folder screen lists them.
+            Tab::Folder => sv::folder::render_folder_with(lang, loaded, opts, folders::folder_extras(lang, loaded)),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -142,9 +145,8 @@ impl GameSaveEditor for Ui {
             // A folder showing its Transformation Archive's cards: they're
             // the ROM's, so read-only ("Show original cards" edits the
             // save's own).
-            Tab::Folder if folders::shows_archive(loaded, state.folder) => iced::widget::scrollable(sv::render_standard(
+            Tab::Folder if folders::shows_archive(loaded, state.folder) => iced::widget::scrollable(sv::folder::render_folder_with(
                 lang,
-                Tab::Folder,
                 loaded,
                 RenderOpts {
                     folder_grouped: state.folder_grouped,
@@ -156,15 +158,22 @@ impl GameSaveEditor for Ui {
                     folder: state.folder,
                     noise_card_inverted: state.noise_card_inverted,
                 },
+                folders::folder_extras(lang, loaded),
             ))
             .style(tango_gamesupport_common_ui::widgets::chunky_scrollable)
             .width(iced::Fill)
             .height(iced::Fill)
             .into(),
             // Cards the game never gives this folder are listed grayed out.
-            Tab::Folder => sv::folder::render_folder_edit(lang, loaded, state, |folder_idx, id| {
-                folders::unobtainable_reason(lang, loaded, folder_idx, id)
-            }),
+            // White Cards and Brother cards after the folder's own, each
+            // with its switch.
+            Tab::Folder => sv::folder::render_folder_edit(
+                lang,
+                loaded,
+                state,
+                |folder_idx, id| folders::unobtainable_reason(lang, loaded, folder_idx, id),
+                folders::folder_extras(lang, loaded),
+            ),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
     }

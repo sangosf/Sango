@@ -579,7 +579,7 @@ pub fn render_advanced_edit<'a>(lang: &'a LanguageIdentifier, loaded: &'a OpenSa
         let brother = folder_idx.checked_sub(FIRST_BROTHER_FOLDER).filter(|&b| b < NUM_BROTHER_FOLDERS)?;
         let version = cart?.exclusive_giga_version(id)?;
         (!brother_can_hold(save?, loaded.assets.as_ref(), brother, id)).then(|| required_brother(lang, version))
-    })
+    }, vec![])
 }
 
 /// The tab as text: a Brother a line, "Brother 1: Megas, Gigas", "---"
