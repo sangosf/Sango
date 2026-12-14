@@ -13,13 +13,17 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
 /// every folder (owner, 2026-12-14). `item` is a card by ID with its mark,
 /// or a picture of the game's own (a Brother card); either is grayed out
 /// when switched off (its `dimmed`). A picture's row shows `name` and
-/// its list icon `icons`. In the editor, `switch` is the tick that turns
-/// it on or off: the action a click sends and the tick's hover text.
+/// its list icon `icons`; `accent` is its row's stripe. In the editor,
+/// a click on the row sends `switch` (turning it on or off, as a click
+/// on a folder card adds a copy), and `edit` is the button in the ✕'s
+/// place, which goes to the item's own tab, with its hover text.
 pub struct FolderExtra {
     pub item: StripItem,
     pub name: String,
     pub icons: Option<crate::editor::loaded::ArtIcons>,
-    pub switch: Option<(Action, String)>,
+    pub accent: Option<iced::Color>,
+    pub switch: Option<Action>,
+    pub edit: Option<(Action, String)>,
 }
 
 impl FolderExtra {
@@ -1154,6 +1158,9 @@ pub struct GroupedChip {
     pub mark: Option<StripMark>,
     /// Grayed out: switched off on the game's folder screen.
     pub dimmed: bool,
+    /// A stripe of the game's own in place of the card's (SF3's White
+    /// Cards' white one).
+    pub accent: Option<iced::Color>,
     /// Raw folder slots represented by this row. Empty for rows that aren't
     /// a folder's own (a Brother's Mega and Giga list).
     pub slots: Vec<usize>,
@@ -1172,7 +1179,7 @@ pub fn chip_row<M: 'static>(
     folder: Option<usize>,
 ) -> Element<'static, M> {
     let info = chip_id.and_then(|id| loaded.assets.chip(id));
-    let accent = chip_accent(info.as_deref());
+    let accent = g.accent.or_else(|| chip_accent(info.as_deref()));
     let tint = chip_tint(info.as_deref());
     let is_empty_slot = chip_id.is_none();
     let illegal = !issues.is_empty();
@@ -2035,6 +2042,7 @@ fn extra_view_row<M: 'static>(
                 count,
                 mark,
                 dimmed,
+                accent: extra.accent,
                 ..Default::default()
             };
             chip_row(lang, loaded, Some(id), &g, show_count_cell, row_idx, vec![], Some(folder))
@@ -2064,7 +2072,7 @@ fn extra_view_row<M: 'static>(
                 bottom: 3.0,
                 left: 12.0,
             };
-            let card = card_wrap_maybe_danger_text(r.padding(padding).into(), None, row_idx, false);
+            let card = card_wrap_maybe_danger_text(r.padding(padding).into(), extra.accent, row_idx, false);
             let card = if dimmed { washed_out(card) } else { card };
             chip_popover(card, flyout, description, None)
         }
@@ -2072,61 +2080,108 @@ fn extra_view_row<M: 'static>(
 }
 
 /// One of a game's own rows in the folder editor, after the folder's
-/// cards: it doesn't move or come out, so it has no grip or ✕; a card
-/// shows its stats and mark (as a DEF / TAG toggle is drawn), a picture
-/// its name. Its tick turns it on or off, as its own tab's does; off, all
-/// but the tick is grayed out.
-fn extra_edit_row<'a>(
-    loaded: &'a OpenSave,
-    extra: FolderExtra,
-    row_idx: usize,
-    folder: usize,
-) -> Element<'a, Action> {
+/// cards, laid out as a folder card's row (owner, 2026-12-14) so its
+/// element, attack and buttons line up with theirs: no grip (it doesn't
+/// move); a card's mark in the default card toggle's place, lit while on
+/// as a toggle is; the edit button in the ✕'s place. A click anywhere
+/// else on it switches it on or off; off, all but its buttons is grayed
+/// out.
+fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, folder: usize) -> Element<'a, Action> {
+    let assets = loaded.assets.as_ref();
     let dimmed = extra.dimmed();
-    let (content, accent): (Element<'a, Action>, Option<iced::Color>) = match extra.item {
-        StripItem::Card(id, mark, _) => {
-            let info = loaded.assets.chip(id);
-            let accent = chip_accent(info.as_deref());
-            let tint = chip_tint(info.as_deref());
-            let name = info.as_ref().and_then(|i| i.name()).unwrap_or_else(|| "???".to_string());
-            let [element, atk] = chip_stat_cells(loaded, Some(folder), id);
-            let mut inner = row![chip_icon(loaded, Some(id)), text(name).size(TEXT_BODY).width(Fill), element, atk]
-                .spacing(8)
-                .align_y(Alignment::Center);
-            if let Some(mark) = mark {
-                inner = inner.push(mark_button(mark));
-            }
-            let inner: Element<'a, Action> = container(inner).padding([3, 0]).into();
-            let inner = if dimmed { washed_out(inner) } else { inner };
-            (with_chip_tooltip(loaded, Some(id), tint, inner), accent)
-        }
-        StripItem::Picture { flyout, description, .. } => {
-            let inner = row![
-                icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)),
-                text(extra.name).size(TEXT_BODY).width(Fill),
-                Space::new().width(Length::Fixed(element_cell_width(loaded))),
-                Space::new().width(Length::Fixed(50.0)),
-            ]
-            .spacing(8)
-            .align_y(Alignment::Center);
-            let inner: Element<'a, Action> = container(inner).padding([3, 0]).into();
-            let inner = if dimmed { washed_out(inner) } else { inner };
-            (chip_popover(inner, flyout, description, None), None)
-        }
+    // An empty cell as wide as a toggle saying `label`, so the next cells
+    // sit where a folder card's do.
+    let toggle_room = |label: &'static str| -> Element<'a, Action> {
+        container(text(label).size(TEXT_CAPTION).color(iced::Color::TRANSPARENT))
+            .padding([4, 8])
+            .into()
     };
-    let mut r = row![container(content).width(Fill)].spacing(8).align_y(Alignment::Center);
-    if let Some((action, tip)) = extra.switch {
-        let tick = iced::widget::checkbox(!dimmed)
-            .size(TEXT_BODY)
-            .style(crate::widgets::chunky_checkbox)
-            .on_toggle(move |_| action.clone());
-        r = r.push(iced::widget::tooltip(
-            tick,
+    let (stats, mark, accent, tint, id) = match &extra.item {
+        StripItem::Card(id, mark, _) => {
+            let info = assets.chip(*id);
+            let [element, atk] = chip_stat_cells(loaded, Some(folder), *id);
+            (
+                row![element, atk].spacing(8).align_y(Alignment::Center),
+                *mark,
+                extra.accent.or_else(|| chip_accent(info.as_deref())),
+                chip_tint(info.as_deref()),
+                Some(*id),
+            )
+        }
+        StripItem::Picture { .. } => (
+            row![
+                Space::new().width(Length::Fixed(element_cell_width(loaded))),
+                Space::new().width(Length::Fixed(46.0)),
+            ]
+            .spacing(8),
+            None,
+            extra.accent,
+            None,
+            None,
+        ),
+    };
+    let (icon, name): (Element<'a, Action>, String) = match id {
+        Some(id) => (
+            chip_icon(loaded, Some(id)),
+            assets.chip(id).and_then(|i| i.name()).unwrap_or_else(|| "???".to_string()),
+        ),
+        None => (icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)), extra.name.clone()),
+    };
+    let named = row![icon, text(name).size(TEXT_BODY).width(Fill), stats]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    let named: Element<'a, Action> = container(named).width(Fill).into();
+    let named = if dimmed { washed_out(named) } else { named };
+    // The default card and tag toggles' room, the mark centred in the
+    // first, drawn as a toggle: in its colors while on, plain while off.
+    let reg_label = assets.regular_chip_label();
+    let mark_cell: Element<'a, Action> = match mark {
+        Some(mark) => {
+            let shown: Element<'a, Action> = if dimmed {
+                container(text(mark.label).size(TEXT_CAPTION))
+                    .padding([4, 8])
+                    .style(|theme: &iced::Theme| {
+                        let b = crate::widgets::neutral(theme, iced::widget::button::Status::Active);
+                        container::Style {
+                            background: b.background,
+                            text_color: Some(iced::Color { a: 0.5, ..b.text_color }),
+                            border: b.border,
+                            ..Default::default()
+                        }
+                    })
+                    .into()
+            } else {
+                mark_button(mark)
+            };
+            stack![toggle_room(reg_label), container(shown).center_x(Fill)].into()
+        }
+        None => toggle_room(reg_label),
+    };
+    let mut inner = row![named, mark_cell, toggle_room("TAG")].spacing(8).align_y(Alignment::Center);
+    if let Some((action, tip)) = extra.edit {
+        let edit = button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
+            .padding([3, 8])
+            .style(crate::widgets::neutral)
+            .on_press(action);
+        inner = inner.push(iced::widget::tooltip(
+            edit,
             container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
             iced::widget::tooltip::Position::Bottom,
         ));
     }
+    let inner: Element<'a, Action> = inner.padding([3, 12]).into();
+    let tipped = match &extra.item {
+        StripItem::Card(..) => with_chip_tooltip(loaded, id, tint, inner),
+        StripItem::Picture { flyout, description, .. } => chip_popover(inner, flyout.clone(), description.clone(), None),
+    };
+    let tipped = match extra.switch {
+        Some(action) => iced::widget::mouse_area(tipped)
+            .on_press(action)
+            .interaction(iced::mouse::Interaction::Pointer)
+            .into(),
+        None => tipped,
+    };
     // The grip's room, empty, so the rows line up with the folder's.
     let leading: Element<'a, Action> = Space::new().width(Length::Fixed(16.0)).into();
-    edit_row_wrap_maybe_danger_text(r.padding([0, 12]).into(), accent, row_idx, Some(leading), false)
+    edit_row_wrap_maybe_danger_text(tipped, accent, row_idx, Some(leading), false)
 }

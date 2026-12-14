@@ -15,7 +15,7 @@ use iced::widget::{button, checkbox, container, row, text, tooltip};
 use iced::{Alignment, Element, Length};
 use sweeten::widget::{pick_list, text_input};
 use tango_gamesupport_common_ui::editor::loaded::OpenSave;
-use tango_gamesupport_common_ui::editor::view::{folder_group_tick, wrap_bar, Action};
+use tango_gamesupport_common_ui::editor::view::{folder_group_tick, wrap_bar, Action, Tab};
 use tango_gamesupport_common_ui::style::{self, TEXT_BODY, TEXT_CAPTION};
 use tango_gamesupport_common_ui::t;
 use tango_gamesupport_common_ui::widgets::{self, muted_text_style};
@@ -402,12 +402,15 @@ pub(crate) const WHITE_CARD_MARK: tango_gamesupport_common_ui::editor::view::fol
         text: iced::Color::from_rgb8(0x79, 0x79, 0x79),
     };
 
+/// The White Cards' stripe, the one a White card's row has.
+const WHITE_CARD_STRIPE: iced::Color = iced::Color::from_rgb8(0xc0, 0xc0, 0xc0);
+
 /// What the game's folder screen lists after a folder's 30 cards, in its
 /// order (owner, 2026-12-14): Mega Man's White Cards, marked "W", then
 /// the Brother cards, each grayed out while the folder screen has it
-/// switched off. In the editor each has the tick its own tab has: the
-/// White Cards' one switch (all four at once, as in the game) and each
-/// Brother card's own.
+/// switched off. In the editor a click on one switches it, as its own
+/// tab's tick does (the White Cards' one switch turns all four, as in
+/// the game), and its edit button goes to that tab.
 pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<tango_gamesupport_common_ui::editor::view::folder::FolderExtra> {
     use tango_gamesupport_common_ui::editor::view::folder::{chip_icon_box, FolderExtra, StripItem};
     use tango_gamesupport_sf3_dataview::edit::{SetBrotherCardOn, SetPlayerWhiteCardOn};
@@ -422,9 +425,12 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec
             item: StripItem::Card(card as usize, Some(WHITE_CARD_MARK), !white_on),
             name: String::new(),
             icons: None,
-            switch: Some((
-                Action::Game(Arc::new(SetPlayerWhiteCardOn(!white_on))),
-                t!(lang, "sf3-player-white-card-turned-on"),
+            accent: Some(WHITE_CARD_STRIPE),
+            // The game's one switch: all four at once.
+            switch: Some(Action::Game(Arc::new(SetPlayerWhiteCardOn(!white_on)))),
+            edit: Some((
+                Action::SelectTab(Tab::WhiteCards),
+                t!(lang, "sf3-overview-go-to", tab = t!(lang, "save-tab-white-cards")),
             )),
         });
     }
@@ -443,9 +449,11 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec
             item,
             name,
             icons,
-            switch: Some((
-                Action::Game(Arc::new(SetBrotherCardOn(slot, !on))),
-                t!(lang, "brother-enabled-in-folder"),
+            accent: None,
+            switch: Some(Action::Game(Arc::new(SetBrotherCardOn(slot, !on)))),
+            edit: Some((
+                Action::SelectTab(Tab::Brothers),
+                t!(lang, "sf3-overview-go-to", tab = t!(lang, "save-tab-brothers")),
             )),
         });
     }
