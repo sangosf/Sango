@@ -280,7 +280,7 @@ pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, ad
 
 /// The bar's controls for the shown folder (`folder`, else the equipped
 /// one). `editing` adds what changes it; viewing, the "Group by card"
-/// tick follows the pick, then the ticks that hide the White Cards and
+/// tick follows the pick, then the ticks that show the White Cards and
 /// the Brother cards after the folder's (owner, 2026-12-14).
 pub fn controls<'a>(
     lang: &LanguageIdentifier,
@@ -325,14 +325,14 @@ pub fn controls<'a>(
         controls = controls
             .push(folder_group_tick(lang, state.folder_grouped))
             .push(tick(
-                state.folder_hide_white_cards,
-                t!(lang, "sf3-folder-hide-white-cards"),
-                Action::ToggleFolderHideWhiteCards,
+                state.folder_show_white_cards,
+                t!(lang, "sf3-folder-show-white-cards"),
+                Action::ToggleFolderShowWhiteCards,
             ))
             .push(tick(
-                state.folder_hide_brother_cards,
-                t!(lang, "sf3-folder-hide-brother-cards"),
-                Action::ToggleFolderHideBrotherCards,
+                state.folder_show_brother_cards,
+                t!(lang, "sf3-folder-show-brother-cards"),
+                Action::ToggleFolderShowBrotherCards,
             ));
     }
     if editing {

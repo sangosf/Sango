@@ -119,11 +119,11 @@ impl GameSaveEditor for Ui {
             // White Cards and Brother cards after the folder's own, as the
             // game's folder screen lists them.
             Tab::Folder => sv::folder::render_folder_with(lang, loaded, opts, {
-                // The ticks beside "Group by card" leave either kind out.
+                // The ticks beside "Group by card" list either kind or not.
                 let mut extras = folders::folder_extras(lang, loaded, true);
                 extras.retain(|e| match e.item {
-                    sv::folder::StripItem::Card(..) => !opts.folder_hide_white_cards,
-                    sv::folder::StripItem::Picture { .. } => !opts.folder_hide_brother_cards,
+                    sv::folder::StripItem::Card(..) => opts.folder_show_white_cards,
+                    sv::folder::StripItem::Picture { .. } => opts.folder_show_brother_cards,
                 });
                 extras
             }),
@@ -158,8 +158,8 @@ impl GameSaveEditor for Ui {
                 loaded,
                 RenderOpts {
                     folder_grouped: state.folder_grouped,
-                    folder_hide_white_cards: state.folder_hide_white_cards,
-                    folder_hide_brother_cards: state.folder_hide_brother_cards,
+                    folder_show_white_cards: state.folder_show_white_cards,
+                    folder_show_brother_cards: state.folder_show_brother_cards,
                     brother_folders_advanced: state.brother_folders_advanced,
                     misc_section: state.misc_section,
                     misc_boss: state.misc_boss,

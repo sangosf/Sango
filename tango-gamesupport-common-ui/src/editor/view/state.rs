@@ -69,10 +69,10 @@ const FIRST_BROTHER_FOLDER: usize = 4;
 #[derive(Default, Clone, Copy)]
 pub struct RenderOpts {
     pub folder_grouped: bool,
-    /// [`State::folder_hide_white_cards`].
-    pub folder_hide_white_cards: bool,
-    /// [`State::folder_hide_brother_cards`].
-    pub folder_hide_brother_cards: bool,
+    /// [`State::folder_show_white_cards`].
+    pub folder_show_white_cards: bool,
+    /// [`State::folder_show_brother_cards`].
+    pub folder_show_brother_cards: bool,
     /// The Brother Folders tab's mode ([`State::brother_folders_advanced`]).
     pub brother_folders_advanced: bool,
     /// The Miscellaneous tab's section ([`State::misc_section`]).
@@ -102,11 +102,12 @@ pub struct State {
     /// reveals the normal viewer without turning Cover into a section tab.
     pub reviewing: bool,
     pub folder_grouped: bool,
-    /// The Folder tab's view leaves out the White Cards a game lists
-    /// after the folder's cards ([`Action::ToggleFolderHideWhiteCards`]).
-    pub folder_hide_white_cards: bool,
-    /// And the Brother cards ([`Action::ToggleFolderHideBrotherCards`]).
-    pub folder_hide_brother_cards: bool,
+    /// The Folder tab's view lists the White Cards a game puts after the
+    /// folder's cards ([`Action::ToggleFolderShowWhiteCards`]), on at
+    /// first (owner, 2026-12-14).
+    pub folder_show_white_cards: bool,
+    /// And the Brother cards ([`Action::ToggleFolderShowBrotherCards`]).
+    pub folder_show_brother_cards: bool,
     /// The folder the Folder tab shows and edits, `None` the equipped
     /// one ([`Action::ShowFolder`]). On [`Tab::BrotherFolders`], the
     /// Brother folder shown.
@@ -298,8 +299,8 @@ impl State {
             active_tab: None,
             reviewing: false,
             folder_grouped: true,
-            folder_hide_white_cards: false,
-            folder_hide_brother_cards: false,
+            folder_show_white_cards: true,
+            folder_show_brother_cards: true,
             folder: None,
             parked_folder: Some(FIRST_BROTHER_FOLDER),
             brother_folders_advanced: false,
@@ -464,8 +465,8 @@ impl State {
         self.reviewing = other.reviewing;
         self.prev_tab = other.prev_tab;
         self.folder_grouped = other.folder_grouped;
-        self.folder_hide_white_cards = other.folder_hide_white_cards;
-        self.folder_hide_brother_cards = other.folder_hide_brother_cards;
+        self.folder_show_white_cards = other.folder_show_white_cards;
+        self.folder_show_brother_cards = other.folder_show_brother_cards;
         self.folder = other.folder;
         self.parked_folder = other.parked_folder;
         self.brother_folders_advanced = other.brother_folders_advanced;
@@ -664,12 +665,12 @@ impl State {
                 self.folder_grouped = *g;
                 iced::Task::none()
             }
-            Action::ToggleFolderHideWhiteCards(h) => {
-                self.folder_hide_white_cards = *h;
+            Action::ToggleFolderShowWhiteCards(h) => {
+                self.folder_show_white_cards = *h;
                 iced::Task::none()
             }
-            Action::ToggleFolderHideBrotherCards(h) => {
-                self.folder_hide_brother_cards = *h;
+            Action::ToggleFolderShowBrotherCards(h) => {
+                self.folder_show_brother_cards = *h;
                 iced::Task::none()
             }
             // Another folder's tag pair is its own: an open edit session
@@ -990,8 +991,8 @@ impl State {
             Action::CopyTab(tab) => {
                 let opts = RenderOpts {
                     folder_grouped: self.folder_grouped,
-                    folder_hide_white_cards: self.folder_hide_white_cards,
-                    folder_hide_brother_cards: self.folder_hide_brother_cards,
+                    folder_show_white_cards: self.folder_show_white_cards,
+                    folder_show_brother_cards: self.folder_show_brother_cards,
                     brother_folders_advanced: self.brother_folders_advanced,
                     misc_section: self.misc_section,
                     misc_boss: self.misc_boss,

@@ -26,8 +26,8 @@ save-empty = 此存档没有该视图的数据。
 
 # Sango localization
 folder-group-cards = 按卡分组
-sf3-folder-hide-white-cards = 隐藏白卡
-sf3-folder-hide-brother-cards = 隐藏兄弟访问点
+sf3-folder-show-white-cards = 显示白卡
+sf3-folder-show-brother-cards = 显示兄弟访问点
 save-view-widen = 扩展构建视图
 save-view-narrow = 收窄构建视图
 folder-edit-search-cards = 搜索卡片…

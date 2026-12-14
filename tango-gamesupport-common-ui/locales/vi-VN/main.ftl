@@ -26,8 +26,8 @@ save-empty = Save này không có dữ liệu cho mục này.
 
 # Sango localization
 folder-group-cards = Nhóm theo thẻ
-sf3-folder-hide-white-cards = Ẩn thẻ trắng
-sf3-folder-hide-brother-cards = Ẩn Brother Access Point
+sf3-folder-show-white-cards = Hiện thẻ trắng
+sf3-folder-show-brother-cards = Hiện Brother Access Point
 save-view-widen = Mở rộng giao diện xây dựng
 save-view-narrow = Thu gọn giao diện xây dựng
 folder-edit-search-cards = Tìm thẻ…
