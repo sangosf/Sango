@@ -19,7 +19,9 @@ pub fn render_folder<M: 'static>(lang: &LanguageIdentifier, loaded: &OpenSave, o
 /// place, which goes to the item's own tab, with its hover text.
 pub struct FolderExtra {
     pub item: StripItem,
-    pub name: String,
+    /// A picture row's names, comma-separated, each muted (gray) when
+    /// `true`: a nameless Brother's "(no name)".
+    pub name: Vec<(String, bool)>,
     pub icons: Option<crate::editor::loaded::ArtIcons>,
     pub accent: Option<iced::Color>,
     /// How many of it the row stands for (Brothers alike stack), shown
@@ -1975,6 +1977,20 @@ mod clipboard_tests {
     }
 }
 
+/// A picture row's names, comma-separated and wrapping, a muted one
+/// (a nameless Brother's "(no name)") in gray, as the Overview's
+/// Brothers list writes them.
+fn extra_names<'a, M: 'a>(names: Vec<(String, bool)>) -> Element<'a, M> {
+    let count = names.len();
+    let words = names.into_iter().enumerate().map(|(i, (name, muted))| -> Element<'a, M> {
+        let comma = if i + 1 < count { "," } else { "" };
+        let word = text(name).size(TEXT_BODY);
+        let word: Element<'a, M> = if muted { word.style(muted_text_style).into() } else { word.into() };
+        iced::widget::Row::with_children([word, text(comma).size(TEXT_BODY).into()]).into()
+    });
+    iced::widget::Row::with_children(words).spacing(4).wrap().into()
+}
+
 /// A game's mark as a REG / TAG badge is drawn, in its own colors.
 fn mark_badge<M: 'static>(mark: StripMark) -> Element<'static, M> {
     container(text(mark.label).size(10).color(mark.text))
@@ -2078,7 +2094,7 @@ fn extra_view_row<M: 'static>(
             // columns keep lining up.
             r = r
                 .push(icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)))
-                .push(container(text(extra.name).size(TEXT_BODY)).width(Length::Fill))
+                .push(container(extra_names(extra.name)).width(Length::Fill))
                 .push(Space::new().width(Length::Fixed(element_cell_width(loaded))))
                 .push(Space::new().width(Length::Fixed(50.0)));
             let padding = iced::Padding {
@@ -2135,14 +2151,16 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
             None,
         ),
     };
-    let (icon, name): (Element<'a, Action>, String) = match id {
+    let (icon, name): (Element<'a, Action>, Element<'a, Action>) = match id {
         Some(id) => (
             chip_icon(loaded, Some(id)),
-            assets.chip(id).and_then(|i| i.name()).unwrap_or_else(|| "???".to_string()),
+            text(assets.chip(id).and_then(|i| i.name()).unwrap_or_else(|| "???".to_string()))
+                .size(TEXT_BODY)
+                .into(),
         ),
-        None => (icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)), extra.name.clone()),
+        None => (icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)), extra_names(extra.name.clone())),
     };
-    let named = row![icon, text(name).size(TEXT_BODY).width(Fill), stats]
+    let named = row![icon, container(name).width(Fill), stats]
         .spacing(8)
         .align_y(Alignment::Center);
     let named: Element<'a, Action> = container(named).width(Fill).into();

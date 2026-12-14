@@ -423,7 +423,7 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave, stack:
     for card in crate::white_cards::set_cards(cart, save.profile_white_card(0)).into_iter().filter(|&c| c != 0) {
         extras.push(FolderExtra {
             item: StripItem::Card(card as usize, Some(WHITE_CARD_MARK), !white_on),
-            name: String::new(),
+            name: vec![],
             icons: None,
             accent: Some(WHITE_CARD_STRIPE),
             count: 1,
@@ -456,14 +456,14 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave, stack:
             continue;
         };
         // Named as the game names a Brother card: the Brother's name.
+        // A nameless one says "(no name)" in gray, as the Brothers tab does.
         let name = slots
             .iter()
             .map(|&s| {
                 let name = save.profile_text(s, ProfileText::Name);
-                if name.is_empty() { t!(lang, "brother-no-name") } else { name }
+                if name.is_empty() { (t!(lang, "brother-no-name"), true) } else { (name, false) }
             })
-            .collect::<Vec<_>>()
-            .join(", ");
+            .collect::<Vec<_>>();
         let on = save.brother_card_on(slot);
         extras.push(FolderExtra {
             item,
