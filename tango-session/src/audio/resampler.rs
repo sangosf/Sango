@@ -246,6 +246,15 @@ impl Resampler {
         self.out.skip(frames - staged);
     }
 
+    /// Drop everything: the backlog, and what was already converted
+    /// and not yet played. A seek's jump: none of it is where playback
+    /// is going.
+    pub fn discard_all(&mut self) {
+        let queued = self.source_available();
+        self.discard_source(queued);
+        self.dest.clear();
+    }
+
     pub fn read(&mut self, out: &mut [i16], frames: usize) -> usize {
         let frames = frames.min(self.dest.len() / NUM_CHANNELS).min(out.len() / NUM_CHANNELS);
         out[..frames * NUM_CHANNELS].copy_from_slice(&self.dest[..frames * NUM_CHANNELS]);

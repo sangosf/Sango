@@ -132,6 +132,7 @@ impl Playhead {
         }
         if apply_jump(&self.jump, &self.cursor, &self.shown_from, &self.perspective, pb, &self.held) {
             self.resync.store(true, Ordering::Relaxed);
+            self.speed.pacing().restart_clock();
             return true;
         }
         if first {
@@ -403,6 +404,8 @@ impl DriveWorker {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_while_paused(&self) {
         self.paused.wait();
+        // Paused time is not the drive loop's pace.
+        self.speed.pacing().restart_clock();
     }
 }
 
@@ -423,6 +426,7 @@ impl crate::Drive for DriveWorker {
             return false;
         }
         if self.paused.paused() {
+            self.speed.pacing().restart_clock();
             return true;
         }
         self.playhead.step()
@@ -451,13 +455,20 @@ impl SeekWorker {
     pub fn step(&self, budget: u32) -> bool {
         let mut guard = self.playback.lock().unwrap();
         let Some(pb) = guard.as_mut() else { return false };
-        let working = pb.seek_step(
+        let step = pb.seek_step(
             &self.seek,
             budget,
             &mut |tick| self.cursor.store(tick, Ordering::Relaxed),
             &mut |frames| self.perspective.publish_frames(frames),
             &mut || self.paused.set(false),
-        ) == tango_match::SeekStep::Working;
+        );
+        let working = step == tango_match::SeekStep::Working;
+        if step != tango_match::SeekStep::Idle {
+            // The drive loop waited on the pair for the chase: that wait
+            // is not its pace. Cleared with the pair still held, so the
+            // drive loop's next tick sees it.
+            self.speed.pacing().restart_clock();
+        }
         self.speed.set_custom_screens(pb.players_in_custom_screen(), pb.custom_gauge_full(), pb.cursor());
         working
     }

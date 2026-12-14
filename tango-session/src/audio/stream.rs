@@ -169,6 +169,13 @@ pub struct Stream {
     /// is, so the sound stops and goes on from there, instead of
     /// draining into a gap that [`super::Edges`] fills.
     hold: Option<Arc<crate::PauseGate>>,
+    /// A seek in flight ([`Stream::dropped_while`]): what is queued
+    /// belongs to the position being left, so it goes, and the sound
+    /// stays stopped until the landing's own has queued up.
+    seeking: Option<Box<dyn Fn() -> bool + Send>>,
+    /// Stopped by a seek and not yet refilled: held, so nothing plays on
+    /// in the gap (see [`super::Source::held`]).
+    reopening: bool,
     scratch: Vec<i16>,
 }
 
@@ -192,6 +199,8 @@ impl Stream {
             off_secs: 0.0,
             low_latency: false,
             hold: None,
+            seeking: None,
+            reopening: false,
             scratch: Vec::new(),
         }
     }
@@ -200,6 +209,17 @@ impl Stream {
     /// chase, the end) pauses the sound with the picture.
     pub fn held_by(mut self, gate: Arc<crate::PauseGate>) -> Self {
         self.hold = Some(gate);
+        self
+    }
+
+    /// Stop for good while `seeking` says a seek is in flight: the
+    /// queue is dropped (it is the sound of where playback was), and
+    /// the sound starts again, at once and at speed, from the landing.
+    /// Before, a seek let the queue run dry under the chase, the gap
+    /// filler played the last notes on, and the chase's wait read as a
+    /// slow pace: the music warped.
+    pub fn dropped_while(mut self, seeking: impl Fn() -> bool + Send + 'static) -> Self {
+        self.seeking = Some(Box::new(seeking));
         self
     }
 
@@ -222,7 +242,7 @@ impl super::Source for Stream {
         self.pull.take_sustain()
     }
     fn held(&self) -> bool {
-        self.hold.as_ref().is_some_and(|g| g.paused())
+        self.reopening || self.hold.as_ref().is_some_and(|g| g.paused())
     }
     fn fill(&mut self, buf: &mut [[i16; super::NUM_CHANNELS]]) -> usize {
         let frame_count = buf.len();
@@ -336,6 +356,17 @@ impl super::Source for Stream {
             self.stretch.reset();
         }
 
+        if self.seeking.as_ref().is_some_and(|s| s()) {
+            // Seeking: what is queued is where playback was. The landing
+            // re-primes, held, so it opens on a full queue and nothing
+            // plays on meanwhile.
+            pull.discard_all();
+            self.stretch.reset();
+            self.priming = true;
+            self.reopening = true;
+            return 0;
+        }
+
         if self.hold.as_ref().is_some_and(|g| g.paused()) {
             // Paused: keep the queue for the unpause. Whatever the sim
             // still makes meanwhile (a step, a seek's chase) leaves the
@@ -356,6 +387,7 @@ impl super::Source for Stream {
                 return 0;
             }
             self.priming = false;
+            self.reopening = false;
         }
 
         // Servo: nudge the claimed source rate so the queue level
@@ -770,5 +802,54 @@ mod tests {
             "lumpy 4x delivery starved fills: {:?}",
             &run.short.iter().filter(|&&i| i >= 100).collect::<Vec<_>>()
         );
+    }
+
+    /// A seek stops the sound outright: the old position's queue goes,
+    /// the stream stays held (nothing plays on in the gap) until the
+    /// landing's sound has queued to target, then plays it in full.
+    #[test]
+    fn a_seek_drops_the_queue_and_resumes_clean() {
+        let (mut into, out) = super::super::ring();
+        into.set_sample_rate(RATE);
+        let seeking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut stream = Stream::new(out, NATIVE_FPS as f32, || NATIVE_FPS as f32, OUT_RATE).dropped_while({
+            let seeking = seeking.clone();
+            move || seeking.load(Ordering::Relaxed)
+        });
+        let per_fill = (RATE * FILL as f64 / OUT_RATE as f64) as usize + 1;
+        let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
+        into.push(&vec![100i16; (RATE * AUDIO_TARGET_QUEUED_SECS) as usize * NUM_CHANNELS]);
+        for _ in 0..20 {
+            into.push(&vec![100i16; per_fill * NUM_CHANNELS]);
+            assert_eq!(stream.fill(&mut buf), FILL);
+            assert!(!stream.held());
+        }
+        // The chase: the old queue is dropped, and the sound is held.
+        seeking.store(true, Ordering::Relaxed);
+        assert_eq!(stream.fill(&mut buf), 0);
+        assert!(stream.held());
+        assert_eq!(stream.pull.source_available(), 0);
+        // Landed: held while the landing's sound queues up...
+        seeking.store(false, Ordering::Relaxed);
+        let mut held_fills = 0;
+        loop {
+            into.push(&vec![1000i16; per_fill * NUM_CHANNELS]);
+            let n = stream.fill(&mut buf);
+            if n > 0 {
+                // The first sound after the landing is the landing's.
+                assert!(buf[..n].iter().all(|f| f[0] > 500), "{:?}", &buf[..4]);
+                break;
+            }
+            assert!(stream.held());
+            held_fills += 1;
+            assert!(held_fills < 10);
+        }
+        // ...then whole fills of it, and nothing from before the seek.
+        assert!(!stream.held());
+        for _ in 0..20 {
+            into.push(&vec![1000i16; per_fill * NUM_CHANNELS]);
+            assert_eq!(stream.fill(&mut buf), FILL);
+            assert!(buf.iter().all(|f| f[0] > 500));
+        }
     }
 }

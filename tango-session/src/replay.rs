@@ -305,7 +305,11 @@ impl ReplaySession {
         } else {
             speed.pacing().audio_stream(audio_out, sample_rate)
         }
-        .held_by(paused.clone());
+        .held_by(paused.clone())
+        .dropped_while({
+            let seek = seek.clone();
+            move || seek.pending_target().is_some()
+        });
 
         // The three loops this session needs run. Which of them get
         // threads is the host's call: a desktop gives each one

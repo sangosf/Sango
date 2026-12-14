@@ -159,9 +159,19 @@ impl Pacing {
         }
     }
 
+    /// The drive loop stopped on purpose (a pause, a seek): the time
+    /// until its next tick is not its pace. The rate it had carries on
+    /// from there, so the sound resumes at the speed it stopped at.
+    pub(crate) fn restart_clock(&self) {
+        *self.last_tick.lock().unwrap() = None;
+    }
+
     /// The drive loop ticked: fold it into the achieved rate, a ~0.3 s
-    /// running average. A gap longer than a quarter second (a pause, a
-    /// seek, a stall) starts it over rather than reading as a slow rate.
+    /// running average. A gap longer than a quarter second (a stall)
+    /// is left out rather than read as a slow rate; the rate before it
+    /// carries on. (It used to start the average over, so the first
+    /// tick after a pause or seek set the sound's speed on its own,
+    /// and a pause too short for the cut-off counted in full.)
     pub(crate) fn note_tick(&self) {
         const WINDOW: f32 = 0.3;
         let now = web_time::Instant::now();
@@ -172,7 +182,6 @@ impl Pacing {
             return;
         }
         if dt > 0.25 {
-            self.achieved_bits.store(0, Ordering::Relaxed);
             return;
         }
         let rate = 1.0 / dt;
@@ -243,5 +252,35 @@ impl Pacing {
 
     pub(crate) fn fps_target(&self) -> f32 {
         f32::from_bits(self.fps_bits.load(Ordering::Relaxed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn achieved(p: &Pacing) -> f32 {
+        f32::from_bits(p.achieved_bits.load(Ordering::Relaxed))
+    }
+
+    /// A pause in the middle of playback leaves the measured pace where
+    /// it was: the sound resumes at the speed it stopped at.
+    #[test]
+    fn a_pause_is_not_a_pace() {
+        let p = Pacing::at(60.0);
+        for _ in 0..30 {
+            p.note_tick();
+            std::thread::sleep(std::time::Duration::from_millis(16));
+        }
+        let before = achieved(&p);
+        assert!(before > 20.0);
+        p.restart_clock();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        p.note_tick();
+        assert_eq!(achieved(&p), before);
+        // A stall past the cut-off is left out too.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        p.note_tick();
+        assert_eq!(achieved(&p), before);
     }
 }
