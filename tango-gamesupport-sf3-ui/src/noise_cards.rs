@@ -129,7 +129,7 @@ pub(crate) fn cells<'a>(
     };
     [
         suit_rank_cell(card),
-        folder::icon_cell(loaded, arts(card).iter().find_map(|&art| art_icon(loaded, art))),
+        folder::icon_cell(loaded, arts(card).iter().find_map(|&art| noise_art_icon(loaded, art))),
         baseline_row([
             text(first).size(TEXT_BODY).into(),
             caption_on_baseline(text(second).size(TEXT_CAPTION).style(muted_text_style).width(Fill)),
@@ -371,6 +371,46 @@ fn older_art(game: older::Game, id: u16) -> OlderArt {
         .clone()
 }
 
+/// An SF3 card's picture from the clean cart the last ROM scan read
+/// (`picker_cards`), never a Mod's: the Noise Cards show the game's own
+/// art whatever Mod the editor reads. Made into handles once per scan.
+fn clean_art(id: u16) -> OlderArt {
+    type Kept = (Option<Arc<rom::PickerCards>>, HashMap<u16, OlderArt>);
+    static HANDLES: LazyLock<Mutex<Kept>> = LazyLock::new(Default::default);
+    let cards = tango_gamesupport_sf3_dataview::picker_cards::cards()?;
+    let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+    if !handles.0.as_ref().is_some_and(|kept| Arc::ptr_eq(kept, &cards)) {
+        *handles = (Some(cards.clone()), HashMap::new());
+    }
+    handles
+        .1
+        .entry(id)
+        .or_insert_with(|| {
+            let picture = cards.cards.get(id as usize)?.as_ref()?.1.clone();
+            let icons = loaded::art_icons(&picture);
+            let (w, h) = picture.dimensions();
+            Some(((w, h, image::Handle::from_rgba(w, h, picture.into_raw())), icons))
+        })
+        .clone()
+}
+
+/// [`art_image`] for a Noise Card: an SF3 card's picture from the clean
+/// cart ([`clean_art`]), the loaded save's only when no scan read one.
+fn noise_art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
+    match art {
+        Sf3(id) => clean_art(id).map(|(picture, _)| picture).or_else(|| art_image(loaded, art)),
+        _ => art_image(loaded, art),
+    }
+}
+
+/// [`art_icon`] for a Noise Card, from the clean cart as [`noise_art_image`].
+fn noise_art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
+    match art {
+        Sf3(id) => clean_art(id).map(|(_, icons)| folder::art_icon_handle(&icons)).or_else(|| art_icon(loaded, art)),
+        _ => art_icon(loaded, art),
+    }
+}
+
 /// Art's picture for the popover: this cart's from the loaded save's
 /// images, an older game's from [`older_art`].
 pub(crate) fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
@@ -408,7 +448,7 @@ pub(crate) fn with_description<'a>(
         description.push_str(&note);
     }
     let description = (!description.is_empty()).then_some(description);
-    let image = arts(card).iter().find_map(|&art| art_image(loaded, art));
+    let image = arts(card).iter().find_map(|&art| noise_art_image(loaded, art));
     folder::detail_popover_with_issue(inner, image, description, None, issue)
 }
 
