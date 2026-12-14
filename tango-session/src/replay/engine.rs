@@ -90,6 +90,7 @@ impl EngineReplay {
                 },
                 want_stats: false,
                 hiding: None,
+                battle_music_off: None,
                 // The local seat's game ran the match, at the version its
                 // side recorded; a recording without one is taken as the
                 // current version (the library's resolve has already

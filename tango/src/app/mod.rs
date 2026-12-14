@@ -311,6 +311,7 @@ impl App {
             config.replay_export_inputs,
             config.replay_export_input_players,
             config.replay_export_custom_speedup,
+            config.replay_export_no_battle_music,
         );
         let mut app = Self {
             config,

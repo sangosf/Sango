@@ -496,6 +496,7 @@ replays-export-input-display = Hiển thị màn hình đầu vào
 replays-export-input-players-both = Cả hai người chơi
 replays-export-input-display-off = Tắt
 replays-export-custom-screen-speedup = Tăng tốc 2× trong màn hình tùy chỉnh
+replays-export-no-battle-music = Bỏ nhạc trận đấu
 replays-export-size-fit = Phù hợp với màn hình
 replays-export-size-custom = Tùy chỉnh
 replays-export-copy-graphics = Nhập từ cài đặt đồ họa

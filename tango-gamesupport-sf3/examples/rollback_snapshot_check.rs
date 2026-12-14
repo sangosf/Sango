@@ -297,6 +297,7 @@ fn main() {
                 want_stats: false,
                 hiding: (viewer && viewer_hiding)
                     .then(|| std::sync::Arc::new(tango_match::spectator::Hiding::new([u32::MAX; 2]))),
+                battle_music_off: None,
                 sim_version: replay_sim,
             })
             .expect("open replay");

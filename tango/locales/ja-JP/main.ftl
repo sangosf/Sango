@@ -504,6 +504,7 @@ replays-export-input-display = 入力表示
 replays-export-input-players-both = 両プレイヤー
 replays-export-input-display-off = オフ
 replays-export-custom-screen-speedup = カスタム画面中は2×速度
+replays-export-no-battle-music = バトルBGMを除く
 replays-export-size-fit = 画面をフィットさせる
 replays-export-size-custom = カスタム
 replays-export-copy-graphics = グラフィック設定からインポート

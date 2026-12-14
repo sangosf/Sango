@@ -322,9 +322,16 @@ struct SoundRule {
     seat: usize,
     a: &'static Addrs,
     hiding: Option<Arc<Hiding>>,
+    /// The pair's own battle music choice, over the app's setting
+    /// ([`tango_backend_melonds::Link::set_battle_music_off`]).
+    music: Option<bool>,
 }
 
 impl SoundRule {
+    fn music_off(&self) -> bool {
+        self.music.unwrap_or_else(no_battle_music)
+    }
+
     fn hides(&self, nds: &mut Nds, se: u32) -> bool {
         let Some(h) = &self.hiding else { return false };
         (h.hides(self.seat, item::CUSTOM_SCREEN) && nds.read8(self.a.battle + 0x07) == IN_CUSTOM && se != SE_CUSTOM_OPEN)
@@ -336,7 +343,7 @@ impl SoundRule {
     /// is the battle's (the music manager's slot 1 song: the battle's
     /// theme and its end cues, whatever a Mod makes them).
     fn hides_music(&self, nds: &mut Nds, song: u16) -> bool {
-        no_battle_music() && song != 0xffff && song == nds.read16(self.a.sound_manager + snd::BATTLE_SONG)
+        self.music_off() && song != 0xffff && song == nds.read16(self.a.sound_manager + snd::BATTLE_SONG)
     }
 }
 
@@ -381,6 +388,7 @@ const UNSURE_PASSES: u8 = 8;
 
 impl Sounds {
     fn new(rule: SoundRule) -> Self {
+        let music_off = rule.music_off();
         Self {
             rule,
             loads: None,
@@ -392,7 +400,7 @@ impl Sounds {
             channels: 0,
             unsure: 0,
             head_at_sync: None,
-            music_off: no_battle_music(),
+            music_off,
         }
     }
 
@@ -400,7 +408,7 @@ impl Sounds {
     /// take up from what the engine's records say, judged as of now.
     fn sync(&mut self, nds: &mut Nds) {
         let loads = nds.loads();
-        let music_off = no_battle_music();
+        let music_off = self.rule.music_off();
         if self.loads == Some(loads) && self.music_off == music_off {
             return;
         }
@@ -579,9 +587,9 @@ fn marker_obj(nds: &mut Nds, a: &Addrs, field: u32) -> Option<u32> {
 /// and the ARM7's, to join the standing sets the walk leaves. Each checks
 /// `hiding` as it fires, so a changed setting takes effect at once (on
 /// sounds from their next start).
-pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec<Trap>) {
+pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>, music: Option<bool>) -> (Vec<Trap>, Vec<Trap>) {
     let Some(a) = addrs_of(nds) else { return (Vec::new(), Vec::new()) };
-    let (mut traps, traps7) = sound_traps(nds, seat, Some(hiding.clone()));
+    let (mut traps, traps7) = sound_traps(nds, seat, Some(hiding.clone()), music);
     traps.extend(marker_traps(a, seat, hiding));
     (traps, traps7)
 }
@@ -589,10 +597,11 @@ pub fn traps(nds: &mut Nds, seat: usize, hiding: Arc<Hiding>) -> (Vec<Trap>, Vec
 /// The sound traps on console `seat`, the ARM9's and the ARM7's, for
 /// every pair a walk leaves (match, training, replay, viewer): what this
 /// PC hears of its consoles, sound by sound. `hiding` is a viewer's;
-/// "No battle music" is every pair's ([`set_no_battle_music`]). Installed
+/// "No battle music" is every pair's ([`set_no_battle_music`]), or the
+/// pair's own choice in `music` (a replay export's). Installed
 /// whatever the settings, so every pair runs the same traps, and each
 /// checks the settings as it fires.
-pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>) -> (Vec<Trap>, Vec<Trap>) {
+pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>, music: Option<bool>) -> (Vec<Trap>, Vec<Trap>) {
     let Some(a) = addrs_of(nds) else { return (Vec::new(), Vec::new()) };
     let mut traps: Vec<Trap> = Vec::new();
 
@@ -605,7 +614,7 @@ pub fn sound_traps(nds: &mut Nds, seat: usize, hiding: Option<Arc<Hiding>>) -> (
     // hear ([`Nds::set_audio_host_mute`]), so it does the same work for
     // it. The traps follow each request through the engine to the
     // channels that play it ([`snd`]).
-    let sounds = Arc::new(Mutex::new(Sounds::new(SoundRule { seat, a, hiding })));
+    let sounds = Arc::new(Mutex::new(Sounds::new(SoundRule { seat, a, hiding, music })));
     let s = sounds.clone();
     traps.push((
         a.sound_play_se,

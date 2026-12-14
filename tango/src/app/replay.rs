@@ -118,6 +118,11 @@ impl App {
                 self.persist_config();
                 iced::Task::none()
             }
+            E::PersistExportNoBattleMusic(on) => {
+                self.config.replay_export_no_battle_music = on;
+                self.persist_config();
+                iced::Task::none()
+            }
             E::PersistExportInputs(on, players) => {
                 self.config.replay_export_inputs = on;
                 self.config.replay_export_input_players = players;
@@ -486,6 +491,9 @@ impl App {
                 }
                 _ => None,
             };
+        let mut engine = engine;
+        // The video's own choice, over the app's "Mute battle music".
+        engine.config.battle_music_off = Some(user_settings.no_battle_music);
         let job = crate::replay_render::Job {
             engine,
             rounds_mask,

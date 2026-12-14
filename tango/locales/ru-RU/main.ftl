@@ -511,6 +511,7 @@ replays-export-input-display = Отображение ввода
 replays-export-input-players-both = Оба игрока
 replays-export-input-display-off = Выкл.
 replays-export-custom-screen-speedup = 2× скорость во время кастомного экрана
+replays-export-no-battle-music = Убрать музыку в битвах
 replays-export-size-fit = Подогнать экраны
 replays-export-size-custom = Кастомный
 replays-export-copy-graphics = Импорт из настроек графики

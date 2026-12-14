@@ -777,6 +777,10 @@ pub struct Config {
     /// Play open custom screens at 2x in exported videos.
     #[serde(default)]
     pub replay_export_custom_speedup: bool,
+    /// Leave the battle music out of exported videos (Star Force 3).
+    /// The video's own choice, whatever the app's "Mute battle music".
+    #[serde(default)]
+    pub replay_export_no_battle_music: bool,
     /// Where the input display's pads are, shown player first; `None`
     /// is the default spot (bottom left / bottom right).
     #[serde(default)]
@@ -1068,6 +1072,7 @@ impl Default for Config {
             replay_export_inputs: false,
             replay_export_input_players: [true; 2],
             replay_export_custom_speedup: false,
+            replay_export_no_battle_music: false,
             replay_input_pads: [None; 2],
             replay_input_players: [true; 2],
             vsync: false,
@@ -1440,6 +1445,7 @@ mod tests {
             "replay_export_inputs": true,
             "replay_export_input_players": [false, true],
             "replay_export_custom_speedup": true,
+            "replay_export_no_battle_music": true,
             "replay_input_pads": [{ "x": 0.25, "y": 0.5, "scale": 1.5 }, null],
             "replay_input_players": [true, false],
             "vsync": true,

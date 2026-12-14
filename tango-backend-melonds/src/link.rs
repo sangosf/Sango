@@ -132,6 +132,7 @@ pub struct Link {
     /// A live match's viewer: what it may see of each player's screens
     /// ([`set_spectator`](Link::set_spectator)).
     spectator: Option<std::sync::Arc<tango_match::spectator::Hiding>>,
+    battle_music_off: Option<bool>,
     /// The game's edits to the frames a viewer is shown
     /// ([`set_display_filter`](Link::set_display_filter)).
     display_filter: Option<std::sync::Arc<dyn DisplayFilter>>,
@@ -254,6 +255,7 @@ impl Link {
             post_tick: None,
             pre_tick: None,
             spectator: None,
+            battle_music_off: None,
             display_filter: None,
             shares: [None, None],
             ram_log: RamLog::open(),
@@ -280,6 +282,19 @@ impl Link {
     /// See [`set_spectator`](Link::set_spectator).
     pub fn spectator(&self) -> Option<std::sync::Arc<tango_match::spectator::Hiding>> {
         self.spectator.clone()
+    }
+
+    /// Leave the battle music out of what this pair's consoles hand the
+    /// host to play (`Some`), or follow the app's setting (`None`): a
+    /// replay export's own choice. Sound only, so it changes no
+    /// console's work. Set before the game's support arms the pair.
+    pub fn set_battle_music_off(&mut self, off: Option<bool>) {
+        self.battle_music_off = off;
+    }
+
+    /// See [`set_battle_music_off`](Link::set_battle_music_off).
+    pub fn battle_music_off(&self) -> Option<bool> {
+        self.battle_music_off
     }
 
     /// The game's frame edits for a viewer ([`DisplayFilter`]).

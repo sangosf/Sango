@@ -193,7 +193,7 @@ impl Pacing {
         // change landing meanwhile ([`Self::set_speed`]) keeps its step.
         let _ = self
             .achieved_bits
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
                 let old = f32::from_bits(bits);
                 let avg = if old > 0.0 {
                     old + (rate - old) * (dt / WINDOW).min(1.0)

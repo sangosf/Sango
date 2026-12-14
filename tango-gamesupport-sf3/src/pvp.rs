@@ -310,9 +310,16 @@ impl tango_backend_melonds::GameSupport for Pvp {
         }
         if rules.direct {
             self.layout.arm_feed(link, rules.wifi_timer, rules.whole_all, rules.aligned, rules.pad_reset, rules.opening_whole, rules.set_lockstep);
-        } else if rules.wifi_timer {
+        } else {
+            // The listener's traps on a pair that may never walk (see
+            // `arm_feed`), and the timer's.
             for (seat, lay) in self.layout.pair(link).into_iter().enumerate() {
-                link.console(seat).set_traps(priming::merge(lay.wifi_timer_traps()));
+                let (mut traps, traps7) = priming::Layout::listener_traps(link, seat);
+                if rules.wifi_timer {
+                    traps.extend(lay.wifi_timer_traps());
+                }
+                link.console(seat).set_traps(priming::merge(traps));
+                link.console(seat).set_traps7(traps7);
             }
         }
     }
@@ -1561,15 +1568,9 @@ pub mod priming {
             // the title's, field's and comm module's addresses. A live
             // match viewer's pair also takes what hides a player's
             // secrets (display and sound only, see `crate::spectator`).
-            let hiding = link.spectator();
             for seat in 0..2 {
                 let mut traps = lays[seat].lifecycle_traps(seat == 0, events, fired[seat].clone());
-                // Every pair's sound traps ("No battle music"), a viewer's
-                // with what it hides.
-                let (hide, mut traps7) = match &hiding {
-                    Some(hiding) => crate::spectator::traps(link.console(seat), seat, hiding.clone()),
-                    None => crate::spectator::sound_traps(link.console(seat), seat, None),
-                };
+                let (hide, mut traps7) = Self::listener_traps(link, seat);
                 traps.extend(hide);
                 if aligned {
                     traps7.extend(Self::steady_frame_traps7());
@@ -2496,6 +2497,18 @@ pub mod priming {
             }
         }
 
+        /// What every pair runs for its listener, on console `seat`, the
+        /// ARM9's and the ARM7's: the sound traps ("No battle music", the
+        /// app's or the pair's own choice), a viewer's with what it hides.
+        /// Display and sound only, so they change no console's work.
+        pub(super) fn listener_traps(link: &mut Link, seat: usize) -> (Vec<Trap>, Vec<Trap>) {
+            let music = link.battle_music_off();
+            match link.spectator() {
+                Some(hiding) => crate::spectator::traps(link.console(seat), seat, hiding, music),
+                None => crate::spectator::sound_traps(link.console(seat), seat, None, music),
+            }
+        }
+
         /// Install the feed on a fresh pair: the between-ticks step and
         /// the traps (which the walk re-installs with its own sets), with
         /// the timer's when `wifi_timer`.
@@ -2522,6 +2535,11 @@ pub mod priming {
                 if wifi_timer {
                     traps.extend(lays[seat].wifi_timer_traps());
                 }
+                // A pair that never walks (a replay's statistics pair, an
+                // export from part way in) still hears what a walked one
+                // does: "No battle music" left it the music.
+                let (listen, listen7) = Self::listener_traps(link, seat);
+                traps.extend(listen);
                 link.console(seat).set_traps(merge(traps));
                 // What the walk leaves standing on the ARM7 that changes
                 // the match: a replay's statistics pair (and every seek
@@ -2530,9 +2548,11 @@ pub mod priming {
                 // waited on DataSharing (sim 14). A walk replaces this
                 // with its own sets before its first frame and puts it
                 // back when it retires.
+                let mut traps7 = listen7;
                 if aligned {
-                    link.console(seat).set_traps7(Self::steady_frame_traps7());
+                    traps7.extend(Self::steady_frame_traps7());
                 }
+                link.console(seat).set_traps7(traps7);
             }
         }
 

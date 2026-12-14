@@ -508,6 +508,7 @@ replays-export-input-display = Visualización de entrada
 replays-export-input-players-both = Ambos jugadores
 replays-export-input-display-off = Desactivado
 replays-export-custom-screen-speedup = 2× de velocidad durante la pantalla personalizada
+replays-export-no-battle-music = Quitar la música de batalla
 replays-export-size-fit = Ajustar para que se ajuste a las pantallas
 replays-export-size-custom = Personalizado
 replays-export-copy-graphics = Importar desde ajustes de gráficos

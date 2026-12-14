@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 // Foundations.
 mod config;

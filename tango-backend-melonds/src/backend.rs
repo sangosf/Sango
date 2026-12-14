@@ -340,6 +340,7 @@ impl tango_match::Backend for DsBackend {
             match_type: config.match_type,
             rng_seed: config.rng_seed,
             hiding: config.hiding.clone(),
+            battle_music_off: config.battle_music_off,
             sim: config.sim_version as u16,
             jit: (config.sim_version >> 16) as u16 == BACKEND_SIM_VERSION_JIT,
         };
@@ -370,6 +371,8 @@ struct Boot {
     rng_seed: [u8; 16],
     /// A live match's viewer: what it may see ([`Link::set_spectator`]).
     hiding: Option<std::sync::Arc<tango_match::spectator::Hiding>>,
+    /// The export's own battle music choice ([`Link::set_battle_music_off`]).
+    battle_music_off: Option<bool>,
     /// The game half the recording was made at, which its pairs run.
     sim: u16,
     /// Whether the recording's consoles ran on the JIT (engine half 6)
@@ -464,6 +467,7 @@ impl Boot {
         }
         link.set_screens(self.support.pvp_screens(self.match_type));
         link.set_spectator(self.hiding.clone());
+        link.set_battle_music_off(self.battle_music_off);
         self.support.arm(&mut link, self.sim);
         Ok(link)
     }

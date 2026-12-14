@@ -66,6 +66,7 @@ pub enum ExportMessage {
     SetInputs(Option<[bool; 2]>),
     /// Play open custom screens at 2x in the video.
     SetCustomSpeedup(bool),
+    SetNoBattleMusic(bool),
     /// "Custom" picked (or left) as the video size.
     SetCustomSize(bool),
     /// The custom video size's width (`false`) or height (`true`) field.
@@ -261,6 +262,10 @@ impl ReplaysState {
                 self.export_settings.custom_screen_speedup = on;
                 Some(Effect::PersistExportCustomSpeedup(on))
             }
+            ExportMessage::SetNoBattleMusic(on) => {
+                self.export_settings.no_battle_music = on;
+                Some(Effect::PersistExportNoBattleMusic(on))
+            }
             ExportMessage::ToggleLayoutSection => {
                 self.export_layout_open = !self.export_layout_open;
                 None
@@ -429,6 +434,9 @@ pub struct ExportSettings {
     /// Play open custom screens at 2x
     /// ([`crate::config::Config::replay_export_custom_speedup`]).
     pub custom_screen_speedup: bool,
+    /// Leave the battle music out
+    /// ([`crate::config::Config::replay_export_no_battle_music`]).
+    pub no_battle_music: bool,
     /// The 3D renderer the picture is drawn with, kept in the config
     /// ([`crate::config::Config::replay_export_rendering`]).
     pub rendering: crate::config::DsRendering,
@@ -442,6 +450,7 @@ impl Default for ExportSettings {
             input_display: false,
             input_players: [true; 2],
             custom_screen_speedup: false,
+            no_battle_music: false,
             rendering: Default::default(),
         }
     }
@@ -455,6 +464,7 @@ impl ReplaysState {
         input_display: bool,
         input_players: [bool; 2],
         custom_screen_speedup: bool,
+        no_battle_music: bool,
     ) -> Self {
         let mut state = Self::default();
         state.export_settings.rendering = rendering;
@@ -462,6 +472,7 @@ impl ReplaysState {
         state.export_settings.input_display = input_display;
         state.export_settings.input_players = input_players;
         state.export_settings.custom_screen_speedup = custom_screen_speedup;
+        state.export_settings.no_battle_music = no_battle_music;
         // A remembered size that isn't one of the presets is a custom one.
         if let Some((w, h)) = layout.size.filter(|s| !VIDEO_SIZES.contains(s)) {
             state.export_custom_size = Some((w.to_string(), h.to_string()));
@@ -1106,8 +1117,12 @@ pub(super) fn export_popover<'a>(
         .label(t!(lang, "replays-export-custom-screen-speedup"))
         .style(widgets::chunky_checkbox)
         .on_toggle(|b| Message::Export(ExportMessage::SetCustomSpeedup(b)));
+    let music_chk = iced::widget::checkbox(settings.no_battle_music)
+        .label(t!(lang, "replays-export-no-battle-music"))
+        .style(widgets::chunky_checkbox)
+        .on_toggle(|b| Message::Export(ExportMessage::SetNoBattleMusic(b)));
     let controls_row = row![scale_picker].spacing(14).align_y(Alignment::Center);
-    let mut body = column![controls_row, speedup_chk].spacing(8);
+    let mut body = column![controls_row, speedup_chk, music_chk].spacing(8);
     body = body.push(input_players_row(
         lang,
         settings.input_display,

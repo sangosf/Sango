@@ -508,6 +508,7 @@ replays-export-input-display = Invoer weergave
 replays-export-input-players-both = Beide spelers
 replays-export-input-display-off = Uit
 replays-export-custom-screen-speedup = 2× snelheid tijdens aangepaste schermweergave
+replays-export-no-battle-music = Gevechtsmuziek weglaten
 replays-export-size-fit = Schermen passend maken
 replays-export-size-custom = Aangepaste grootte
 replays-export-copy-graphics = Importeren vanaf Grafiek-instellingen

@@ -503,6 +503,7 @@ replays-export-input-display = 输入显示
 replays-export-input-players-both = 双方玩家
 replays-export-input-display-off = 关闭
 replays-export-custom-screen-speedup = 自定义屏幕期间2×速度
+replays-export-no-battle-music = 去除战斗音乐
 replays-export-size-fit = 适应屏幕
 replays-export-size-custom = 自定义
 replays-export-copy-graphics = 从图形设置导入
