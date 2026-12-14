@@ -852,9 +852,13 @@ pub fn bounds(layout: &Layout) -> (f32, f32, f32, f32) {
 /// main pane's are (the Custom layout as Natural), in a box drawn at
 /// `scale` physical pixels per native one.
 pub fn pip_params(params: Params) -> Params {
+    // The other console's top screen alone, at whole sizes.
     Params {
-        layout: if params.layout == LayoutType::Custom { LayoutType::Natural } else { params.layout },
-        integer: false,
+        layout: LayoutType::Natural,
+        sizing: Sizing::TopOnly,
+        custom: None,
+        swap: false,
+        integer: true,
         placement: None,
         ..params
     }
@@ -870,8 +874,8 @@ pub fn pip_native(params: Params) -> (f32, f32) {
 
 /// Where the picture-in-picture box goes in a game area of `area`
 /// (physical pixels), and its scale: at `place`, else top right `margin`
-/// (right, top) in from the corner at `default_scale` (a whole size, the
-/// main bottom screen's). Never bigger than the area.
+/// (right, top) in from the corner at `default_scale` (the main bottom
+/// screen's). Always a whole size, never bigger than the area.
 pub fn pip_rect(
     area: (f32, f32),
     params: Params,
@@ -881,9 +885,10 @@ pub fn pip_rect(
 ) -> ((f32, f32, f32, f32), f32) {
     let (nw, nh) = pip_native(params);
     let fit = (area.0 / nw).min(area.1 / nh);
-    let mut scale = place.map(|p| p.scale).unwrap_or_else(|| default_scale.floor().max(1.0));
+    // Whole sizes only, unless even 1x doesn't fit.
+    let mut scale = place.map(|p| p.scale).unwrap_or(default_scale).floor().max(1.0);
     if scale > fit {
-        scale = if place.is_none() && fit >= 1.0 { fit.floor() } else { fit };
+        scale = if fit >= 1.0 { fit.floor() } else { fit };
     }
     let (w, h) = (nw * scale, nh * scale);
     let (x0, y0) = match place {

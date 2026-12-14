@@ -926,7 +926,9 @@ impl App {
         ui: crate::ui::layout_editor::EditorUi,
     ) -> (crate::config::DsLayoutKey, crate::config::OpponentView) {
         use crate::config::{DsLayoutContext as C, OpponentView as V};
-        if self.session.is_active() {
+        // The running session's own configuration shows it live; any
+        // other is picked as outside a session.
+        if self.session.is_active() && ui.context == session::view::layout_context(&self.session) {
             let view = self.session_ctx().opponent_view;
             return (session::view::layout_key(&self.session, view), view);
         }
@@ -955,8 +957,9 @@ impl App {
         let live = self
             .session
             .is_active()
-            .then(|| session::view::editor_frames(self.session_ctx()))
-            .flatten();
+            .then(|| ui.context == session::view::layout_context(&self.session))
+            .filter(|on| *on)
+            .and_then(|_| session::view::editor_frames(self.session_ctx()));
         let (key, view) = self.editor_key(ui);
         let display = self.config.display(key);
         let bar = layout_editor::options_bar(
@@ -966,7 +969,7 @@ impl App {
             &self.config.video_filter,
             layout_editor::sizing_choices(lang, &layout_editor::scene_for(&self.config, key)),
             key,
-            live.is_none().then_some(view),
+            Some(view),
             ui.collapsed,
         )
         .map(Message::LayoutEditor);

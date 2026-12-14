@@ -842,10 +842,11 @@ fn pip_dragged(scene: &Scene, screens: &[SceneScreen], resize: bool, delta: (f32
     if resize {
         let (nw, nh) = (w / s, h / s);
         let grow = ((w + delta.0) / w).max((h + delta.1) / h);
-        let mut size = snap_size(s * grow, scene.params.integer);
+        // Whole sizes only, as it is drawn.
+        let mut size = snap_size(s * grow, true);
         let fit = (aw / nw).min(ah / nh);
         if size > fit {
-            size = if scene.params.integer && fit >= 1.0 { fit.floor() } else { fit };
+            size = if fit >= 1.0 { fit.floor() } else { fit };
         }
         let (w, h) = (nw * size, nh * size);
         return Some(ScreenPlace {
@@ -856,8 +857,10 @@ fn pip_dragged(scene: &Scene, screens: &[SceneScreen], resize: bool, delta: (f32
     }
     let xs: Vec<_> = screens.iter().map(|o| (o.rect.0, o.rect.2)).collect();
     let ys: Vec<_> = screens.iter().map(|o| (o.rect.1, o.rect.3)).collect();
-    let left = pull(x0 + delta.0, w, aw, &xs, 0.0, SNAP * scale);
-    let top = pull(y0 + delta.1, h, ah, &ys, 0.0, SNAP * scale);
+    // Beside a screen, the screen gap apart (at the PiP's size).
+    let gap = scene.display.gap as f32 * s;
+    let left = pull(x0 + delta.0, w, aw, &xs, gap, SNAP * scale);
+    let top = pull(y0 + delta.1, h, ah, &ys, gap, SNAP * scale);
     Some(ScreenPlace {
         x: share(left, aw - w),
         y: share(top, ah - h),
