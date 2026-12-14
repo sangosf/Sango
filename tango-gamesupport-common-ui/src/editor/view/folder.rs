@@ -1986,25 +1986,36 @@ fn mark_badge<M: 'static>(mark: StripMark) -> Element<'static, M> {
         .into()
 }
 
-/// A game's mark in an editor row, the size of the DEF / TAG toggles
-/// beside it, in its own colors (owner, 2026-12-14: a button saying "W").
-fn mark_button<'a>(mark: StripMark) -> Element<'a, Action> {
-    container(text(mark.label).size(TEXT_CAPTION).color(mark.text))
+/// A game's mark in an editor row, a button the size of the DEF / TAG
+/// toggles beside it, in its own colors (owner, 2026-12-14: a button
+/// saying "W"), sending `on_press`.
+fn mark_button<'a>(mark: StripMark, on_press: Option<Action>) -> Element<'a, Action> {
+    button(text(mark.label).size(TEXT_CAPTION))
         .padding([4, 8])
-        .style(move |_| container::Style {
-            background: Some(iced::Background::Color(mark.color)),
-            border: iced::Border {
-                radius: crate::widgets::tech_radius(10.0),
-                width: 1.0,
-                color: mark.text,
-            },
-            ..Default::default()
+        .style(move |_, status| {
+            let hovered = matches!(status, iced::widget::button::Status::Hovered);
+            iced::widget::button::Style {
+                background: Some(iced::Background::Color(if hovered {
+                    crate::widgets::mix(mark.color, mark.text, 0.12)
+                } else {
+                    mark.color
+                })),
+                text_color: mark.text,
+                border: iced::Border {
+                    radius: crate::widgets::tech_radius(10.0),
+                    width: 1.0,
+                    color: mark.text,
+                },
+                ..Default::default()
+            }
         })
+        .on_press_maybe(on_press)
         .into()
 }
 
-/// `content` grayed out, as a switched-off card is: a translucent wash of
-/// the pane's color over it, as over a library card that can't be added.
+/// A whole row grayed out, as a switched-off card is: a translucent wash
+/// of the pane's color over it from edge to edge, stripe and buttons too,
+/// as the White Cards tab washes out a set row (owner, 2026-12-14).
 fn washed_out<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
     stack![
         content,
@@ -2014,7 +2025,7 @@ fn washed_out<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
             .style(|theme: &iced::Theme| container::Style {
                 background: Some(iced::Background::Color(iced::Color {
                     a: 0.6,
-                    ..theme.palette().background
+                    ..crate::widgets::plate_color(theme)
                 })),
                 ..Default::default()
             }),
@@ -2131,28 +2142,13 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
         .spacing(8)
         .align_y(Alignment::Center);
     let named: Element<'a, Action> = container(named).width(Fill).into();
-    let named = if dimmed { washed_out(named) } else { named };
     // The default card and tag toggles' room, the mark centred in the
-    // first, drawn as a toggle: in its colors while on, plain while off.
+    // first: a button that switches it, as the row does, grayed out with
+    // the row while off.
     let reg_label = assets.regular_chip_label();
     let mark_cell: Element<'a, Action> = match mark {
         Some(mark) => {
-            let shown: Element<'a, Action> = if dimmed {
-                container(text(mark.label).size(TEXT_CAPTION))
-                    .padding([4, 8])
-                    .style(|theme: &iced::Theme| {
-                        let b = crate::widgets::neutral(theme, iced::widget::button::Status::Active);
-                        container::Style {
-                            background: b.background,
-                            text_color: Some(iced::Color { a: 0.5, ..b.text_color }),
-                            border: b.border,
-                            ..Default::default()
-                        }
-                    })
-                    .into()
-            } else {
-                mark_button(mark)
-            };
+            let shown = mark_button(mark, extra.switch.clone());
             stack![toggle_room(reg_label), container(shown).center_x(Fill)].into()
         }
         None => toggle_room(reg_label),
@@ -2183,5 +2179,7 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
     };
     // The grip's room, empty, so the rows line up with the folder's.
     let leading: Element<'a, Action> = Space::new().width(Length::Fixed(16.0)).into();
-    edit_row_wrap_maybe_danger_text(tipped, accent, row_idx, Some(leading), false)
+    let row = edit_row_wrap_maybe_danger_text(tipped, accent, row_idx, Some(leading), false);
+    // Off, the whole row is grayed out, stripe and buttons too.
+    if dimmed { washed_out(row) } else { row }
 }
