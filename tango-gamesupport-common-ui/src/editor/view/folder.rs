@@ -1,7 +1,6 @@
 use std::{cmp::Ordering, collections::HashMap, io::Cursor};
 
 use super::*;
-use crate::widgets::muted_color;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use sweeten::widget::{column, row};
 
@@ -1146,24 +1145,17 @@ pub fn chip_row<M: 'static>(
         .align_x(iced::alignment::Horizontal::Right)
         .into();
 
-    // Count column on the left for grouped mode. Theme-aware text:
-    // full strength for count > 1, muted for count == 1 (since "1×" is
-    // visual noise) — both readable on light + dark.
+    // Count column on the left for grouped mode, every count in the
+    // text color (a muted "1×" read as thin and gray next to the others,
+    // owner 2026-12-14), as the Overview's counts are.
     let mut r = row![].spacing(10).align_y(Alignment::Center);
     if show_count_cell {
-        let count_is_one = g.count == 1;
         r = r.push(
             text(format!("{}×", g.count))
                 .size(TEXT_BODY)
                 .width(Length::Fixed(22.0))
                 .style(move |theme: &iced::Theme| iced::widget::text::Style {
-                    color: Some(if illegal {
-                        theme.palette().danger
-                    } else if count_is_one {
-                        muted_color(theme)
-                    } else {
-                        theme.palette().text
-                    }),
+                    color: Some(if illegal { theme.palette().danger } else { theme.palette().text }),
                 }),
         );
     }
