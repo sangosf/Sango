@@ -35,8 +35,6 @@ use tango_gamesupport_sf3_dataview::rom;
 
 const PICKER_WIDTH: f32 = 210.0;
 const NAME_FIELD_WIDTH: f32 = 130.0;
-/// Padding for compact controls in the editor bar.
-const CONTROL_PADDING: [f32; 2] = [4.0, 10.0];
 /// Folder 4 (entry 0x3003): the game never lets you edit it, whatever
 /// its flag says.
 const NEVER_EDITABLE: usize = 3;
@@ -341,12 +339,15 @@ pub fn controls<'a>(
                 .spacing(12)
                 .align_y(Alignment::Center),
             )
-            .push(
-                button(text(t!(lang, "sf3-folder-equip")).size(TEXT_BODY))
-                    .padding(CONTROL_PADDING)
-                    .style(widgets::neutral)
-                    .on_press_maybe((folder != equipped).then(|| Action::Game(Arc::new(EquipFolder(folder))))),
-            )
+            // Built as the Edit and Play buttons are (icon, label, the
+            // shared padding), so it is exactly as tall; yellow as Play is.
+            .push(widgets::labeled_icon_button_maybe(
+                lucide_icons::Icon::FolderCheck,
+                t!(lang, "sf3-folder-equip"),
+                (folder != equipped).then(|| Action::Game(Arc::new(EquipFolder(folder)))),
+                style::CONTROL_PADDING,
+                widgets::primary_button,
+            ))
             .push(
                 tooltip(
                     checkbox(!checked)

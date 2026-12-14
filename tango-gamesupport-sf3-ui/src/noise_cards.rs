@@ -547,13 +547,15 @@ pub(crate) fn presets<'a>(
         Some(preset) => noise::PRESETS[preset].cards.to_vec(),
         None => noise::FLUSH_PRESETS[edit.noise_card_preset_suit.min(noise::FLUSH_PRESETS.len() - 1)].cards.to_vec(),
     });
-    parts.push(
-        button(text(t!(lang, "noise-card-preset-apply")).size(TEXT_BODY))
-            .padding(style::CONTROL_PADDING)
-            .style(widgets::neutral)
-            .on_press_maybe(cards.map(|cards| set(cards)))
-            .into(),
-    );
+    // Built as the Edit and Play buttons are (icon, label, the shared
+    // padding), so it is exactly as tall; yellow as Play is.
+    parts.push(widgets::labeled_icon_button_maybe(
+        lucide_icons::Icon::Check,
+        t!(lang, "noise-card-preset-apply"),
+        cards.map(set),
+        style::CONTROL_PADDING,
+        widgets::primary_button,
+    ));
     parts
 }
 
