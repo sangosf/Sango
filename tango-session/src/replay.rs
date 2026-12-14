@@ -307,8 +307,15 @@ impl ReplaySession {
         }
         .held_by(paused.clone())
         .dropped_while({
+            // A seek still in flight, or one made since the last fill,
+            // however fast it landed (a capture load takes a few ms; a
+            // fill comes every ten or so).
             let seek = seek.clone();
-            move || seek.pending_target().is_some()
+            let seen = AtomicU32::new(seek.requests());
+            move || {
+                let now = seek.requests();
+                seen.swap(now, Ordering::Relaxed) != now || seek.pending_target().is_some()
+            }
         });
 
         // The three loops this session needs run. Which of them get

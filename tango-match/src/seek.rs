@@ -29,6 +29,8 @@ pub struct SeekController {
     resume: AtomicBool,
     /// Tells the worker and any in-flight chase to exit.
     cancel: AtomicBool,
+    /// Counts the requests ever made ([`Self::requests`]).
+    requests: AtomicU32,
     wake_mutex: Mutex<()>,
     wake_cv: Condvar,
 }
@@ -47,6 +49,7 @@ impl SeekController {
             chasing: AtomicBool::new(false),
             resume: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
+            requests: AtomicU32::new(0),
             wake_mutex: Mutex::new(()),
             wake_cv: Condvar::new(),
         }
@@ -58,10 +61,19 @@ impl SeekController {
         self.target.store(target, Ordering::Release);
         self.resume.store(resume_after, Ordering::Release);
         self.dirty.store(true, Ordering::Release);
+        self.requests.fetch_add(1, Ordering::Release);
         // Hold the wake mutex across notify so the signal can't slip
         // between the worker's dirty check and its wait.
         let _guard = self.wake_mutex.lock().unwrap();
         self.wake_cv.notify_one();
+    }
+
+    /// How many seeks have been asked for so far. A listener that only
+    /// looks now and then (the sound, once per device fill) compares
+    /// this to tell a seek happened, however quickly it landed;
+    /// [`Self::pending_target`] only covers one still in flight.
+    pub fn requests(&self) -> u32 {
+        self.requests.load(Ordering::Acquire)
     }
 
     /// Permanently stop the worker (and abort any in-flight chase).
@@ -333,6 +345,11 @@ impl SeekChase {
                 log::error!("replay seek: capture load failed: {e:?}");
                 return Plan::Done;
             }
+            // What the consoles still hold is the position being left
+            // (a drive tick's, run between the request and this load):
+            // a landing straight onto the capture never reaches the
+            // walk's purge.
+            pb.discard_audio();
             on_progress(pb.cursor());
             if snap.tick() >= target {
                 publish_landing(snap);

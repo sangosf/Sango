@@ -142,6 +142,9 @@ pub(crate) struct Pacing {
     achieved_bits: Arc<AtomicU32>,
     /// When the drive loop last ticked.
     last_tick: Arc<std::sync::Mutex<Option<web_time::Instant>>>,
+    /// Counts the speed changes asked for ([`Self::set_speed`]): the
+    /// sound takes one at once, where it rides out a dip in the pace.
+    speed_epoch: Arc<AtomicU32>,
 }
 
 impl Pacing {
@@ -156,6 +159,7 @@ impl Pacing {
             fps_bits: Arc::new(AtomicU32::new(expected_fps.to_bits())),
             achieved_bits: Arc::new(AtomicU32::new(0)),
             last_tick: Default::default(),
+            speed_epoch: Arc::new(AtomicU32::new(0)),
         }
     }
 
@@ -185,13 +189,19 @@ impl Pacing {
             return;
         }
         let rate = 1.0 / dt;
-        let old = f32::from_bits(self.achieved_bits.load(Ordering::Relaxed));
-        let avg = if old > 0.0 {
-            old + (rate - old) * (dt / WINDOW).min(1.0)
-        } else {
-            rate
-        };
-        self.achieved_bits.store(avg.to_bits(), Ordering::Relaxed);
+        // Folded in only over the value it was computed from: a speed
+        // change landing meanwhile ([`Self::set_speed`]) keeps its step.
+        let _ = self
+            .achieved_bits
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+                let old = f32::from_bits(bits);
+                let avg = if old > 0.0 {
+                    old + (rate - old) * (dt / WINDOW).min(1.0)
+                } else {
+                    rate
+                };
+                Some(avg.to_bits())
+            });
     }
 
     /// An audio stream over `audio_out` whose rate control follows this
@@ -220,6 +230,7 @@ impl Pacing {
             },
             sample_rate,
         )
+        .speed_set_by(self.speed_epoch.clone())
     }
 
     /// An audio stream over `audio_out` that plays at this dial's target
@@ -238,6 +249,7 @@ impl Pacing {
             crate::audio::Stream::fps_from_bits(target),
             sample_rate,
         )
+        .speed_set_by(self.speed_epoch.clone())
     }
 
     /// Fast-forward pacing target: native rate × `factor`, clamped to
@@ -245,9 +257,33 @@ impl Pacing {
     /// production overshoots the [`Stream`](crate::audio::Stream)
     /// discard cap and fast-forward turns into constant skips, so the
     /// clamp keeps it coherent.
+    ///
+    /// A change is a step, not a ramp: the measured pace jumps to the
+    /// new target (it falls from there only if the loop can't reach it)
+    /// and the sound takes the new speed on its next fill. Before, the
+    /// pace's running average carried the old speed into the new one
+    /// for a third of a second, and a kept pitch waited another 0.4 s
+    /// before it engaged, so a speed change glided.
     pub(crate) fn set_speed(&self, factor: f32) {
         let target = (self.expected_fps * factor).clamp(1.0, self.expected_fps * 4.0);
-        self.fps_bits.store(target.to_bits(), Ordering::Relaxed);
+        let old = f32::from_bits(self.fps_bits.swap(target.to_bits(), Ordering::AcqRel));
+        if old != target {
+            // The share of its target the loop was reaching carries over
+            // (a PC that made 1.6x of 2x is asked 3.2x of 4x, not 4x, so
+            // the sound doesn't outrun it); a loop keeping up takes the
+            // new speed exactly.
+            let achieved = f32::from_bits(self.achieved_bits.load(Ordering::Acquire));
+            let share = if achieved > 0.0 && old > 0.0 {
+                (achieved / old).clamp(0.25, 1.0)
+            } else {
+                1.0
+            };
+            let share = if share > 0.95 { 1.0 } else { share };
+            self.achieved_bits.store((target * share).to_bits(), Ordering::Release);
+            self.restart_clock();
+            // Last, so a fill that sees the count sees the new speed.
+            self.speed_epoch.fetch_add(1, Ordering::Release);
+        }
     }
 
     pub(crate) fn fps_target(&self) -> f32 {
@@ -282,5 +318,24 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(300));
         p.note_tick();
         assert_eq!(achieved(&p), before);
+    }
+
+    /// A speed change is a step: the pace is the new target at once.
+    #[test]
+    fn a_speed_change_is_a_step() {
+        let p = Pacing::at(60.0);
+        let epoch = p.speed_epoch.load(Ordering::Relaxed);
+        p.set_speed(2.0);
+        assert_eq!(achieved(&p), 120.0);
+        assert_eq!(p.speed_epoch.load(Ordering::Relaxed), epoch + 1);
+        // The same speed again is no change.
+        p.set_speed(2.0);
+        assert_eq!(p.speed_epoch.load(Ordering::Relaxed), epoch + 1);
+        p.set_speed(1.0);
+        assert_eq!(achieved(&p), 60.0);
+        // A loop reaching 80% of its target is asked 80% of the next.
+        p.achieved_bits.store(48.0f32.to_bits(), Ordering::Relaxed);
+        p.set_speed(2.0);
+        assert_eq!(achieved(&p), 96.0);
     }
 }

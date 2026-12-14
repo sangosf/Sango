@@ -176,6 +176,10 @@ pub struct Stream {
     /// Stopped by a seek and not yet refilled: held, so nothing plays on
     /// in the gap (see [`super::Source::held`]).
     reopening: bool,
+    /// Counts the speed changes the host asked for
+    /// ([`Stream::speed_set_by`]), and the count last seen.
+    speed_epoch: Option<Arc<std::sync::atomic::AtomicU32>>,
+    seen_epoch: u32,
     scratch: Vec<i16>,
 }
 
@@ -201,6 +205,8 @@ impl Stream {
             hold: None,
             seeking: None,
             reopening: false,
+            speed_epoch: None,
+            seen_epoch: 0,
             scratch: Vec::new(),
         }
     }
@@ -220,6 +226,16 @@ impl Stream {
     /// slow pace: the music warped.
     pub fn dropped_while(mut self, seeking: impl Fn() -> bool + Send + 'static) -> Self {
         self.seeking = Some(Box::new(seeking));
+        self
+    }
+
+    /// Take a speed change the host asked for (`epoch` counts them) at
+    /// once: a kept pitch engages on the fill that sees it, instead of
+    /// waiting out [`STRETCH_AFTER_SECS`], which is for dips in the pace
+    /// nobody asked for.
+    pub fn speed_set_by(mut self, epoch: Arc<std::sync::atomic::AtomicU32>) -> Self {
+        self.seen_epoch = epoch.load(Ordering::Relaxed);
+        self.speed_epoch = Some(epoch);
         self
     }
 
@@ -247,6 +263,10 @@ impl super::Source for Stream {
     fn fill(&mut self, buf: &mut [[i16; super::NUM_CHANNELS]]) -> usize {
         let frame_count = buf.len();
         let pull = &mut self.pull;
+
+        // Before the pace: a speed change publishes its count last, so
+        // the pace read after it is the new one.
+        let epoch_now = self.speed_epoch.as_ref().map(|e| e.load(Ordering::Acquire));
 
         let mut fps_target = (self.fps_target)();
         if fps_target <= 0.0 {
@@ -296,6 +316,13 @@ impl super::Source for Stream {
         // than bending the pitch the whole way.
         let speed = 1.0 / faux_clock;
         let off = (speed - 1.0).abs();
+        if let Some(now) = epoch_now {
+            if now != self.seen_epoch {
+                // Asked for: no waiting to see whether it lasts.
+                self.seen_epoch = now;
+                self.off_secs = STRETCH_AFTER_SECS;
+            }
+        }
         let want = super::KEEP_PITCH.load(Ordering::Relaxed)
             && if self.stretching { off > 0.01 } else { off > 0.05 };
         let stretch = if want && !self.stretching {
@@ -850,6 +877,34 @@ mod tests {
             into.push(&vec![1000i16; per_fill * NUM_CHANNELS]);
             assert_eq!(stream.fill(&mut buf), FILL);
             assert!(buf.iter().all(|f| f[0] > 500));
+        }
+    }
+
+    /// A speed change the host asked for keeps the pitch from the fill
+    /// that sees it; the same change unasked (a dip in the pace) waits
+    /// to see whether it lasts.
+    #[test]
+    fn an_asked_speed_change_stretches_at_once() {
+        for asked in [true, false] {
+            let (mut into, out) = super::super::ring();
+            into.set_sample_rate(RATE);
+            let published = Arc::new(std::sync::atomic::AtomicU32::new((NATIVE_FPS as f32).to_bits()));
+            let epoch = Arc::new(std::sync::atomic::AtomicU32::new(0));
+            let mut stream = Stream::new(out, NATIVE_FPS as f32, Stream::fps_from_bits(published.clone()), OUT_RATE)
+                .speed_set_by(epoch.clone());
+            let mut buf = vec![[0i16; NUM_CHANNELS]; FILL];
+            for _ in 0..20 {
+                into.push(&vec![100i16; 2 * FILL * NUM_CHANNELS]);
+                stream.fill(&mut buf);
+            }
+            assert!(!stream.stretching);
+            published.store(((NATIVE_FPS * 2.0) as f32).to_bits(), Ordering::Relaxed);
+            if asked {
+                epoch.fetch_add(1, Ordering::Relaxed);
+            }
+            into.push(&vec![100i16; 2 * FILL * NUM_CHANNELS]);
+            stream.fill(&mut buf);
+            assert_eq!(stream.stretching, asked);
         }
     }
 }
