@@ -1736,10 +1736,10 @@ mod tests {
     }
 
     #[test]
-    fn swaps_trade_custom_spots_and_sizes() {
+    fn swaps_trade_custom_positions_and_sizes() {
         let p = Placement { top: place(0.0, 0.0, 3.0), bottom: place(1.0, 1.0, 1.0) };
         let s = p.swapped(true, false);
-        assert_eq!((s.top, s.bottom), (p.bottom, p.top));
+        assert_eq!((s.top, s.bottom), (place(1.0, 1.0, 3.0), place(0.0, 0.0, 1.0)));
         let e = p.swapped(false, true);
         assert_eq!((e.top.x, e.top.scale, e.bottom.scale), (0.0, 1.0, 3.0));
         assert_eq!(p.swapped(true, true).swapped(true, true), p);

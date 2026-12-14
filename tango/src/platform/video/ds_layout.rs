@@ -67,13 +67,13 @@ impl Placement {
     }
 
     /// "Swap screens" and "Swap screen emphasis" in the Custom layout:
-    /// the screens trade spots, sizes included (as in melonDS, the big
-    /// spot stays big), and with emphasis swapped they trade sizes. Its
-    /// own inverse.
+    /// the screens trade positions (each keeps its own size), and with
+    /// emphasis swapped they trade sizes. Its own inverse.
     pub fn swapped(self, swap: bool, emphasis: bool) -> Self {
         let (mut top, mut bottom) = (self.top, self.bottom);
         if swap {
-            std::mem::swap(&mut top, &mut bottom);
+            std::mem::swap(&mut top.x, &mut bottom.x);
+            std::mem::swap(&mut top.y, &mut bottom.y);
         }
         if emphasis {
             std::mem::swap(&mut top.scale, &mut bottom.scale);
