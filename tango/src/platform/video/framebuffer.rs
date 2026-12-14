@@ -941,10 +941,23 @@ impl Pipeline {
 
         // The drawn area: the widget's physical rectangle, edges rounded
         // inward to whole pixels so an integer scale lands on the grid.
-        let (x0, y0) = ((bounds.x * scale).ceil(), (bounds.y * scale).ceil());
+        // An edge a hair off a whole pixel (logical sizes made from
+        // physical ones) is that pixel: rounded inward it would lose a
+        // whole pixel, and an integer scale with it (the picture-in-
+        // picture dropping a size as it moved).
+        let inward = |v: f32, up: bool| {
+            if (v - v.round()).abs() < 0.01 {
+                v.round()
+            } else if up {
+                v.ceil()
+            } else {
+                v.floor()
+            }
+        };
+        let (x0, y0) = (inward(bounds.x * scale, true), inward(bounds.y * scale, true));
         let (x1, y1) = (
-            ((bounds.x + bounds.width) * scale).floor(),
-            ((bounds.y + bounds.height) * scale).floor(),
+            inward((bounds.x + bounds.width) * scale, false),
+            inward((bounds.y + bounds.height) * scale, false),
         );
         let (w, h) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
         if ds.game_view {

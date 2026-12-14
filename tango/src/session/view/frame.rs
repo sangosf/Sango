@@ -794,14 +794,13 @@ pub(crate) fn pip_overlay<'a>(
                         published: published.clone(),
                     });
                     let fb = with_touch_spot(fb.into(), spot, Length::Fixed(w), Length::Fixed(h));
-                    // The plate's rim sits around the picture, outside.
-                    let plate = container(fb).padding(PIP_RIM).style(hud_chip_plate);
-                    container(plate)
+                    // The picture alone, nothing behind or around it.
+                    container(fb)
                         .width(Fill)
                         .height(Fill)
                         .padding(iced::Padding {
-                            top: (y0 / ps - PIP_RIM).max(0.0),
-                            left: (x0 / ps - PIP_RIM).max(0.0),
+                            top: y0 / ps,
+                            left: x0 / ps,
                             right: 0.0,
                             bottom: 0.0,
                         })

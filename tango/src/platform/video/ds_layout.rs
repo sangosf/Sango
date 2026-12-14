@@ -895,6 +895,8 @@ pub fn pip_rect(
         Some(p) => (p.x.clamp(0.0, 1.0) * (area.0 - w).max(0.0), p.y.clamp(0.0, 1.0) * (area.1 - h).max(0.0)),
         None => ((area.0 - w - margin.0).max(0.0), margin.1.min((area.1 - h).max(0.0))),
     };
+    // On whole pixels, so a whole size stays whole where it is drawn.
+    let (x0, y0) = (x0.round().min((area.0 - w).max(0.0).floor()), y0.round().min((area.1 - h).max(0.0).floor()));
     ((x0, y0, x0 + w, y0 + h), scale)
 }
 
@@ -926,6 +928,18 @@ mod tests {
             aspect_top: Aspect::Native,
             aspect_bottom: Aspect::Native,
             placement: None,
+        }
+    }
+
+    #[test]
+    fn the_picture_in_picture_sits_on_whole_pixels_at_a_whole_size() {
+        let place = ScreenPlace { x: 0.337, y: 0.611, scale: 2.6 };
+        for (area, place) in [((1918.75, 1003.75), Some(place)), ((1918.75, 1003.75), None)] {
+            let ((x0, y0, x1, y1), scale) = pip_rect(area, params(), place, 3.4, (18.75, 73.75));
+            assert_eq!(scale, scale.floor());
+            assert_eq!((x0, y0), (x0.round(), y0.round()));
+            assert_eq!((x1 - x0, y1 - y0), (256.0 * scale, 192.0 * scale));
+            assert!(x1 <= area.0 && y1 <= area.1);
         }
     }
 
