@@ -411,7 +411,7 @@ const WHITE_CARD_STRIPE: iced::Color = iced::Color::from_rgb8(0xc0, 0xc0, 0xc0);
 /// switched off. In the editor a click on one switches it, as its own
 /// tab's tick does (the White Cards' one switch turns all four, as in
 /// the game), and its edit button goes to that tab.
-pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec<tango_gamesupport_common_ui::editor::view::folder::FolderExtra> {
+pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave, stack: bool) -> Vec<tango_gamesupport_common_ui::editor::view::folder::FolderExtra> {
     use tango_gamesupport_common_ui::editor::view::folder::{chip_icon_box, FolderExtra, StripItem};
     use tango_gamesupport_sf3_dataview::edit::{SetBrotherCardsOn, SetPlayerWhiteCardOn};
     use tango_gamesupport_sf3_dataview::save::ProfileText;
@@ -440,11 +440,12 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave) -> Vec
     let times = chip_icon_box(loaded).0 * widgets::pixel_scale() / rom::CARD_PICTURE_SIZE.0 as f32;
     // Brothers alike in all the Overview's Brothers list compares (and in
     // version, which colors the card) stack in one row, as they do there
-    // (owner, 2026-12-14), their names joined.
+    // (owner, 2026-12-14), their names joined; not while editing (`stack`
+    // false), where each Brother keeps a row of its own.
     let mut groups: Vec<(Vec<usize>, (crate::overview::BrotherLook, Version))> = vec![];
     for slot in 1..=6 {
         let look = (crate::overview::brother_look(loaded, save, cart, slot), save.profile_version(slot));
-        match groups.iter_mut().find(|(_, l)| *l == look) {
+        match groups.iter_mut().find(|(_, l)| stack && *l == look) {
             Some((slots, _)) => slots.push(slot),
             None => groups.push((vec![slot], look)),
         }

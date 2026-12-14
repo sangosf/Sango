@@ -118,7 +118,7 @@ impl GameSaveEditor for Ui {
             Tab::Miscellaneous => miscellaneous::render(lang, loaded, opts.misc_section, opts.misc_boss),
             // White Cards and Brother cards after the folder's own, as the
             // game's folder screen lists them.
-            Tab::Folder => sv::folder::render_folder_with(lang, loaded, opts, folders::folder_extras(lang, loaded)),
+            Tab::Folder => sv::folder::render_folder_with(lang, loaded, opts, folders::folder_extras(lang, loaded, true)),
             tab => sv::render_standard(lang, tab, loaded, opts),
         }
     }
@@ -158,7 +158,7 @@ impl GameSaveEditor for Ui {
                     folder: state.folder,
                     noise_card_inverted: state.noise_card_inverted,
                 },
-                folders::folder_extras(lang, loaded),
+                folders::folder_extras(lang, loaded, false),
             ))
             .style(tango_gamesupport_common_ui::widgets::chunky_scrollable)
             .width(iced::Fill)
@@ -172,7 +172,7 @@ impl GameSaveEditor for Ui {
                 loaded,
                 state,
                 |folder_idx, id| folders::unobtainable_reason(lang, loaded, folder_idx, id),
-                folders::folder_extras(lang, loaded),
+                folders::folder_extras(lang, loaded, false),
             ),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }
