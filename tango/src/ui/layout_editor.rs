@@ -58,6 +58,21 @@ pub fn base_params(display: DsDisplay, fractional_scaling: bool) -> ds_layout::P
     }
 }
 
+/// [`base_params`] for a configuration: with both bottom screens hidden
+/// (live spectating), the top screens alone.
+pub fn key_params(display: DsDisplay, key: DsLayoutKey, fractional_scaling: bool) -> ds_layout::Params {
+    let mut params = base_params(display, fractional_scaling);
+    if key.hidden {
+        params.sizing = Sizing::TopOnly;
+        params.custom = None;
+        // Hybrid lays out both screens whatever the sizing.
+        if params.layout == LayoutType::Hybrid {
+            params.layout = LayoutType::Natural;
+        }
+    }
+    params
+}
+
 /// How both consoles share the game area when shown side by side or
 /// stacked (and their Custom layout has no places yet).
 pub fn split_of(view: OpponentView) -> AreaOf {
@@ -254,7 +269,7 @@ pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
     Scene {
         display: config.display(key),
         key,
-        params: base_params(config.display(key), config.fractional_scaling),
+        params: key_params(config.display(key), key, config.fractional_scaling),
         area,
         scale: pixel_scale(),
         split: match split {
@@ -1137,6 +1152,10 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
 /// The Screen sizing picker's choices, each with the settings it gives.
 pub fn sizing_choices(lang: &unic_langid::LanguageIdentifier, scene: &Scene) -> Vec<(Sizing, String, DsDisplay)> {
     use crate::i18n::t;
+    // The bottom screens hidden: the top screens are all there is.
+    if scene.key.hidden {
+        return vec![(Sizing::TopOnly, t(lang, "settings-ds-sizing-top-only"), scene.display)];
+    }
     [
         (Sizing::Even, "settings-ds-sizing-even"),
         (Sizing::EmphasizeTop, "settings-ds-sizing-emphasize-top"),
@@ -1200,10 +1219,15 @@ pub fn key_label(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey) -> St
         DsLayoutContext::Replays => t(lang, "layout-editor-replays"),
         DsLayoutContext::Spectating => t(lang, "layout-editor-spectating"),
     };
-    if key.both {
+    let label = if key.both {
         crate::t!(lang, "layout-editor-both-consoles-of", context = context)
     } else {
         context
+    };
+    if key.hidden {
+        crate::t!(lang, "layout-editor-hidden-of", context = label)
+    } else {
+        label
     }
 }
 
@@ -1213,6 +1237,8 @@ pub struct EditorUi {
     /// The kind of session whose layout is shown (outside a session; a
     /// running session shows its own).
     pub context: DsLayoutContext,
+    /// Live spectating's configuration with both bottom screens hidden.
+    pub hidden: bool,
     /// The options folded away, leaving the screens in full view.
     pub collapsed: bool,
 }
@@ -1224,6 +1250,9 @@ pub enum Message {
     Display(DsDisplay),
     /// Show another kind of session's layout.
     Context(DsLayoutContext),
+    /// Live spectating's configuration with both bottom screens hidden,
+    /// or the usual one.
+    Hidden(bool),
     /// How a replay or live match shows the other console (the opponent
     /// view setting of [`EditorUi::context`]).
     Consoles(OpponentView),
@@ -1286,6 +1315,10 @@ pub fn options_bar<'a>(
     if let Some(view) = pick {
         for c in [DsLayoutContext::Matches, DsLayoutContext::Replays, DsLayoutContext::Spectating] {
             top = top.push(chip(key_label(lang, DsLayoutKey::one(c)), c == key.context, Message::Context(c)));
+        }
+        if key.context == DsLayoutContext::Spectating {
+            top = top.push(iced::widget::Space::new().width(12));
+            top = top.push(chip(t(lang, "layout-editor-hidden"), key.hidden, Message::Hidden(!key.hidden)));
         }
         if key.context != DsLayoutContext::Matches {
             top = top.push(iced::widget::Space::new().width(12));
@@ -1380,6 +1413,7 @@ pub fn options_bar<'a>(
             let selected = sizings
                 .iter()
                 .position(|(s, _, _)| *s == display.sizing)
+                .or((sizings.len() == 1).then_some(0))
                 .and_then(|i| options.get(i).cloned());
             let results: Vec<DsDisplay> = sizings.into_iter().map(|(_, _, d)| d).collect();
             column![
@@ -1470,7 +1504,7 @@ pub fn options_bar<'a>(
 
     let hint = if display.layout == LayoutType::Custom {
         t(lang, "layout-editor-hint-custom")
-    } else if !has_line(&base_params(display, fractional_scaling)) {
+    } else if !has_line(&key_params(display, key, fractional_scaling)) {
         t(lang, "layout-editor-hint-hybrid")
     } else {
         t(lang, "layout-editor-hint-line")
@@ -1797,5 +1831,45 @@ mod tests {
         let left = line_dragged(&s, 0, l, -10000.0, true);
         let right = line_dragged(&s, 0, l, 10000.0, true);
         assert_eq!((left.custom_top, left.custom_bottom), (right.custom_bottom, right.custom_top));
+    }
+
+    #[test]
+    fn hidden_bottom_screens_have_their_own_configuration() {
+        use crate::config::Config;
+        let live = DsLayoutKey::one(DsLayoutContext::Spectating);
+        let both = DsLayoutKey::both(DsLayoutContext::Spectating);
+        let (live_hidden, both_hidden) = (live.with_hidden(true), both.with_hidden(true));
+        assert_eq!(DsLayoutKey::ALL.len(), crate::config::DS_CONFIGURATIONS);
+        assert!(!DsLayoutKey::one(DsLayoutContext::Replays).with_hidden(true).hidden);
+        let mut c = Config::default();
+        // Until changed, each follows the one without hidden screens.
+        let mut d = c.display(both);
+        d.gap = 16;
+        c.set_display(both, d);
+        assert_eq!(c.display(both_hidden).gap, 16);
+        // Then its own: places included.
+        let mut h = c.display(both_hidden);
+        h.layout = LayoutType::Custom;
+        let places = [Placement { top: place(0.0, 0.0, 2.0), bottom: place(1.0, 1.0, 2.0) }; 2];
+        h.set_placements(both_hidden, Some(&places));
+        c.set_display(both_hidden, h);
+        assert_eq!(c.display(both_hidden).placements_of(both_hidden).map(|p| p.len()), Some(2));
+        assert_eq!(c.display(both).placements_of(both), None);
+        assert_ne!(c.display(both).layout, LayoutType::Custom);
+        assert_eq!(c.display(live_hidden).gap, c.display(live).gap);
+        // Its editor shows the top screens alone.
+        let s = scene_for(&c, both_hidden);
+        assert_eq!(s.params.sizing, Sizing::TopOnly);
+        assert!(s.screens().iter().all(|sc| sc.screen == Screen::Top));
+        // Saved and read back, older configs (four slots) too.
+        let json = serde_json::to_value(&c).unwrap();
+        let back: Config = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(back.ds_displays(), c.ds_displays());
+        let mut old = json;
+        // Older builds read exactly four slots.
+        assert_eq!(old["ds_display_for"].as_array().map(|a| a.len()), Some(4));
+        old.as_object_mut().unwrap().remove("ds_display_hidden");
+        let older: Config = serde_json::from_value(old).unwrap();
+        assert_eq!(older.ds_display_hidden, [None; 2]);
     }
 }

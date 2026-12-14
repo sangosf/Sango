@@ -442,7 +442,10 @@ impl App {
                     &self.session,
                     self.config.live_opponent_view,
                     live.view_picked,
-                    self.config.display(crate::config::DsLayoutKey::both(crate::config::DsLayoutContext::Spectating)),
+                    self.config.display(
+                        crate::config::DsLayoutKey::both(crate::config::DsLayoutContext::Spectating)
+                            .with_hidden(session::view::live_custom_screens_hidden(&self.session)),
+                    ),
                 )
             } else {
                 self.config.opponent_view
@@ -928,7 +931,7 @@ impl App {
         use crate::config::{DsLayoutContext as C, OpponentView as V};
         // The running session's own configuration shows it live; any
         // other is picked as outside a session.
-        if self.session.is_active() && ui.context == session::view::layout_context(&self.session) {
+        if self.is_live_editor(ui) {
             let view = self.session_ctx().opponent_view;
             return (session::view::layout_key(&self.session, view), view);
         }
@@ -938,9 +941,19 @@ impl App {
             C::Matches => V::Off,
         };
         (
-            crate::config::DsLayoutKey::new(ui.context, matches!(view, V::StackHorizontally | V::StackVertically)),
+            crate::config::DsLayoutKey::new(ui.context, matches!(view, V::StackHorizontally | V::StackVertically))
+                .with_hidden(ui.hidden),
             view,
         )
+    }
+
+    /// The screen editor shows the running session's own configuration
+    /// (its screens live), not another one picked in it.
+    fn is_live_editor(&self, ui: crate::ui::layout_editor::EditorUi) -> bool {
+        self.session.is_active()
+            && ui.context == session::view::layout_context(&self.session)
+            && (ui.hidden && ui.context == crate::config::DsLayoutContext::Spectating)
+                == session::view::live_custom_screens_hidden(&self.session)
     }
 
     /// The screen editor, over the whole window: the game area of the
@@ -957,7 +970,7 @@ impl App {
         let live = self
             .session
             .is_active()
-            .then(|| ui.context == session::view::layout_context(&self.session))
+            .then(|| self.is_live_editor(ui))
             .filter(|on| *on)
             .and_then(|_| session::view::editor_frames(self.session_ctx()));
         let (key, view) = self.editor_key(ui);
@@ -979,7 +992,7 @@ impl App {
             t(lang, "layout-editor-console-1"),
             t(lang, "layout-editor-console-2"),
         ];
-        let mut params = layout_editor::base_params(display, fractional);
+        let mut params = layout_editor::key_params(display, key, fractional);
         if let Some((_, _, _, shown)) = &live {
             params.sizing = shown.sizing;
             params.custom = shown.custom;

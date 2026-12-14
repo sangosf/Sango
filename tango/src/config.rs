@@ -271,7 +271,11 @@ pub struct DsDisplay {
 
 /// Every configuration's screen settings, by [`DsLayoutKey::index`].
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct DsDisplays(pub [DsDisplay; 5]);
+pub struct DsDisplays(pub [DsDisplay; DS_CONFIGURATIONS]);
+
+/// How many configurations keep their own screen settings
+/// ([`DsLayoutKey::ALL`]).
+pub const DS_CONFIGURATIONS: usize = 7;
 
 impl DsDisplays {
     pub fn get(&self, key: DsLayoutKey) -> DsDisplay {
@@ -291,31 +295,44 @@ pub enum DsLayoutContext {
     Spectating,
 }
 
-/// One Custom layout: a kind of session, and for replays and live
-/// spectating whether both consoles are shown (four screens, laid out
-/// over the whole game area) or one.
+/// One configuration (and its Custom layout): a kind of session, for
+/// replays and live spectating whether both consoles are shown (four
+/// screens, laid out over the whole game area) or one, and for live
+/// spectating whether both players hide their Custom Screen (the bottom
+/// screens black all battle, so only the top screens are drawn).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub struct DsLayoutKey {
     pub context: DsLayoutContext,
     pub both: bool,
+    pub hidden: bool,
 }
 
 impl DsLayoutKey {
-    /// Every Custom layout, in the order the settings list them.
-    pub const ALL: [Self; 5] = [
+    /// Every configuration, in the order the settings list them.
+    pub const ALL: [Self; DS_CONFIGURATIONS] = [
         Self::one(DsLayoutContext::Matches),
         Self::one(DsLayoutContext::Replays),
         Self::both(DsLayoutContext::Replays),
         Self::one(DsLayoutContext::Spectating),
+        Self::one(DsLayoutContext::Spectating).with_hidden(true),
         Self::both(DsLayoutContext::Spectating),
+        Self::both(DsLayoutContext::Spectating).with_hidden(true),
     ];
 
     pub const fn one(context: DsLayoutContext) -> Self {
-        Self { context, both: false }
+        Self {
+            context,
+            both: false,
+            hidden: false,
+        }
     }
 
     pub const fn both(context: DsLayoutContext) -> Self {
-        Self { context, both: true }
+        Self {
+            context,
+            both: true,
+            hidden: false,
+        }
     }
 
     /// Matches only ever show one console.
@@ -323,6 +340,41 @@ impl DsLayoutKey {
         Self {
             context,
             both: both && context != DsLayoutContext::Matches,
+            hidden: false,
+        }
+    }
+
+    /// The same, with both bottom screens hidden or not (live spectating
+    /// only).
+    pub const fn with_hidden(self, hidden: bool) -> Self {
+        Self {
+            hidden: hidden && matches!(self.context, DsLayoutContext::Spectating),
+            ..self
+        }
+    }
+
+    /// The one it follows until it has settings of its own: with the
+    /// bottom screens hidden, the same without; every other, Playing's.
+    pub const fn follows(self) -> Self {
+        if self.hidden {
+            self.with_hidden(false)
+        } else {
+            Self::one(DsLayoutContext::Matches)
+        }
+    }
+
+    /// Its slot: 0-3 in [`Config::ds_display_for`] (stable: older
+    /// configs keep theirs), 4-5 in [`Config::ds_display_hidden`];
+    /// `None` for Playing's ([`Config::ds_display`]).
+    fn stored(self) -> Option<usize> {
+        match (self.context, self.both, self.hidden) {
+            (DsLayoutContext::Matches, _, _) => None,
+            (DsLayoutContext::Replays, false, _) => Some(0),
+            (DsLayoutContext::Replays, true, _) => Some(1),
+            (DsLayoutContext::Spectating, false, false) => Some(2),
+            (DsLayoutContext::Spectating, true, false) => Some(3),
+            (DsLayoutContext::Spectating, false, true) => Some(4),
+            (DsLayoutContext::Spectating, true, true) => Some(5),
         }
     }
 
@@ -352,6 +404,11 @@ pub struct DsPlacements {
     pub spectating: Option<ds_layout::Placement>,
     pub replays_both: Option<[ds_layout::Placement; 2]>,
     pub spectating_both: Option<[ds_layout::Placement; 2]>,
+    /// Live spectating with both bottom screens hidden.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spectating_hidden: Option<ds_layout::Placement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spectating_both_hidden: Option<[ds_layout::Placement; 2]>,
 }
 
 impl DsPlacements {
@@ -362,13 +419,15 @@ impl DsPlacements {
 
     /// The places of one console (0: the main one) in a layout.
     pub fn get(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
-        match (key.context, key.both) {
-            (DsLayoutContext::Replays, true) => self.replays_both.map(|p| p[console.min(1)]),
-            (DsLayoutContext::Spectating, true) => self.spectating_both.map(|p| p[console.min(1)]),
+        match (key.context, key.both, key.hidden) {
+            (DsLayoutContext::Replays, true, _) => self.replays_both.map(|p| p[console.min(1)]),
+            (DsLayoutContext::Spectating, true, false) => self.spectating_both.map(|p| p[console.min(1)]),
+            (DsLayoutContext::Spectating, true, true) => self.spectating_both_hidden.map(|p| p[console.min(1)]),
             _ if console > 0 => None,
-            (DsLayoutContext::Matches, _) => self.matches,
-            (DsLayoutContext::Replays, _) => self.replays,
-            (DsLayoutContext::Spectating, _) => self.spectating,
+            (DsLayoutContext::Matches, _, _) => self.matches,
+            (DsLayoutContext::Replays, _, _) => self.replays,
+            (DsLayoutContext::Spectating, _, false) => self.spectating,
+            (DsLayoutContext::Spectating, _, true) => self.spectating_hidden,
         }
     }
 
@@ -382,12 +441,14 @@ impl DsPlacements {
     pub fn set_all(&mut self, key: DsLayoutKey, places: Option<&[ds_layout::Placement]>) {
         let one = places.and_then(|p| p.first().copied());
         let two = places.and_then(|p| (p.len() >= 2).then(|| [p[0], p[1]]));
-        match (key.context, key.both) {
-            (DsLayoutContext::Replays, true) => self.replays_both = two,
-            (DsLayoutContext::Spectating, true) => self.spectating_both = two,
-            (DsLayoutContext::Matches, _) => self.matches = one,
-            (DsLayoutContext::Replays, _) => self.replays = one,
-            (DsLayoutContext::Spectating, _) => self.spectating = one,
+        match (key.context, key.both, key.hidden) {
+            (DsLayoutContext::Replays, true, _) => self.replays_both = two,
+            (DsLayoutContext::Spectating, true, false) => self.spectating_both = two,
+            (DsLayoutContext::Spectating, true, true) => self.spectating_both_hidden = two,
+            (DsLayoutContext::Matches, _, _) => self.matches = one,
+            (DsLayoutContext::Replays, _, _) => self.replays = one,
+            (DsLayoutContext::Spectating, _, false) => self.spectating = one,
+            (DsLayoutContext::Spectating, _, true) => self.spectating_hidden = one,
         }
     }
 }
@@ -469,21 +530,31 @@ impl DsDisplay {
     /// A Custom layout's places as drawn: "Swap screens" trades the two
     /// screens' spots, "Swap screen emphasis" their sizes.
     pub fn placement(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
-        self.placements
-            .get(key, console)
-            .map(|p| p.swapped(self.swap, self.swap_emphasis))
+        let (swap, emphasis) = self.swaps(key);
+        self.placements.get(key, console).map(|p| p.swapped(swap, emphasis))
+    }
+
+    /// The swaps a configuration's places are drawn with: none with the
+    /// bottom screens hidden (only the top screens are placed).
+    fn swaps(&self, key: DsLayoutKey) -> (bool, bool) {
+        if key.hidden {
+            (false, false)
+        } else {
+            (self.swap, self.swap_emphasis)
+        }
     }
 
     /// Every console's places as drawn (see [`Self::placement`]).
     pub fn placements_of(&self, key: DsLayoutKey) -> Option<Vec<ds_layout::Placement>> {
+        let (swap, emphasis) = self.swaps(key);
         self.placements
             .get_all(key)
-            .map(|v| v.into_iter().map(|p| p.swapped(self.swap, self.swap_emphasis)).collect())
+            .map(|v| v.into_iter().map(|p| p.swapped(swap, emphasis)).collect())
     }
 
     /// Keeps places as drawn (see [`Self::placement`]).
     pub fn set_placements(&mut self, key: DsLayoutKey, places: Option<&[ds_layout::Placement]>) {
-        let (swap, emphasis) = (self.swap, self.swap_emphasis);
+        let (swap, emphasis) = self.swaps(key);
         let stored: Option<Vec<_>> = places.map(|v| v.iter().map(|p| p.swapped(swap, emphasis)).collect());
         self.placements.set_all(key, stored.as_deref());
     }
@@ -737,10 +808,17 @@ pub struct Config {
     pub ds_display: DsDisplay,
     /// The other configurations' screen settings (Replays, Replays with
     /// both consoles, Live spectating, Live spectating with both
-    /// consoles); `None` while one still follows [`Self::ds_display`]
-    /// (Matches').
+    /// consoles; see [`DsLayoutKey::stored`]); `None` while one still
+    /// follows Playing's.
     #[serde(default)]
     pub ds_display_for: [Option<DsDisplay>; 4],
+    /// Live spectating's two with both bottom screens hidden (one
+    /// console, both); `None` while one still follows the same without
+    /// ([`DsLayoutKey::follows`]). Apart from [`Self::ds_display_for`],
+    /// whose length older builds read exactly (an unknown key they
+    /// skip).
+    #[serde(default)]
+    pub ds_display_hidden: [Option<DsDisplay>; 2],
     /// The Custom sizing's size multipliers as typed; each valid edit
     /// sets [`DsDisplay::custom_top`] / `custom_bottom`.
     #[serde(default = "default_ds_custom_top")]
@@ -1062,6 +1140,7 @@ impl Default for Config {
                 ..DsDisplay::default()
             },
             ds_display_for: [None; 4],
+            ds_display_hidden: [None; 2],
             ds_custom_top: default_ds_custom_top(),
             ds_custom_bottom: default_ds_custom_bottom(),
             ds_edit_mode: DsEditMode::Manual,
@@ -1140,13 +1219,21 @@ impl std::ops::DerefMut for Config {
     }
 }
 
+
 impl Config {
     /// Every configuration's screen settings.
     pub fn ds_displays(&self) -> DsDisplays {
-        let mut all = [self.ds_display; 5];
-        for (slot, own) in all[1..].iter_mut().zip(self.ds_display_for) {
-            if let Some(own) = own {
-                *slot = own;
+        let own = |key: DsLayoutKey| match key.stored() {
+            None => Some(self.ds_display),
+            Some(i) => self.ds_slot(i),
+        };
+        let mut all = [self.ds_display; DS_CONFIGURATIONS];
+        // Those that follow Playing's first, then those that follow them.
+        for hidden in [false, true] {
+            for (i, key) in DsLayoutKey::ALL.iter().enumerate() {
+                if key.hidden == hidden {
+                    all[i] = own(*key).unwrap_or(all[key.follows().index()]);
+                }
             }
         }
         DsDisplays(all)
@@ -1158,15 +1245,35 @@ impl Config {
     }
 
     /// Sets one configuration's screen settings. The others keep theirs
-    /// (one still following Matches' gets a copy first).
+    /// (one still following Playing's gets a copy first).
     pub fn set_display(&mut self, key: DsLayoutKey, display: DsDisplay) {
+        // Those following Playing's keep what they showed; one with the
+        // bottom screens hidden goes on following its own (the same
+        // settings, the top screens alone) until it is changed itself.
         let before = self.ds_displays();
-        for (i, own) in self.ds_display_for.iter_mut().enumerate() {
-            own.get_or_insert(before.0[i + 1]);
+        for k in DsLayoutKey::ALL {
+            if let Some(i) = k.stored().filter(|_| k.follows() == key && !k.hidden) {
+                self.ds_slot_mut(i).get_or_insert(before.get(k));
+            }
         }
-        match key.index() {
-            0 => self.ds_display = display,
-            i => self.ds_display_for[i - 1] = Some(display),
+        match key.stored() {
+            None => self.ds_display = display,
+            Some(i) => *self.ds_slot_mut(i) = Some(display),
+        }
+    }
+
+    /// A configuration's own settings by [`DsLayoutKey::stored`].
+    fn ds_slot(&self, i: usize) -> Option<DsDisplay> {
+        match i {
+            0..4 => self.ds_display_for[i],
+            _ => self.ds_display_hidden[i - 4],
+        }
+    }
+
+    fn ds_slot_mut(&mut self, i: usize) -> &mut Option<DsDisplay> {
+        match i {
+            0..4 => &mut self.ds_display_for[i],
+            _ => &mut self.ds_display_hidden[(i - 4).min(1)],
         }
     }
 }
@@ -1506,7 +1613,8 @@ mod tests {
         let mut replays = every["ds_display"].clone();
         replays["layout"] = serde_json::json!("Custom");
         replays["pip"] = serde_json::json!({"x": 0.25, "y": 0.75, "scale": 2.0});
-        every["ds_display_for"] = serde_json::json!([replays, null, null, null]);
+        every["ds_display_for"] = serde_json::json!([replays.clone(), null, null, null]);
+        every["ds_display_hidden"] = serde_json::json!([null, replays]);
         every
     }
 

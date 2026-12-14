@@ -240,6 +240,12 @@ impl App {
                         }
                         return iced::Task::none();
                     }
+                    M::Hidden(b) => {
+                        if let Some(ui) = self.layout_editor.as_mut() {
+                            ui.hidden = b;
+                        }
+                        return iced::Task::none();
+                    }
                     M::Collapse(b) => {
                         if let Some(ui) = self.layout_editor.as_mut() {
                             ui.collapsed = b;

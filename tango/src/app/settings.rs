@@ -26,15 +26,20 @@ impl App {
             // session's screens (the settings overlay steps aside), else
             // labeled boxes for a kind of session picked in it.
             Some(E::EditScreenLayout) => {
-                let context = if self.session.is_active() {
+                let (context, hidden) = if self.session.is_active() {
                     self.session.settings.close();
-                    crate::session::view::layout_context(&self.session)
+                    (
+                        crate::session::view::layout_context(&self.session),
+                        crate::session::view::live_custom_screens_hidden(&self.session),
+                    )
                 } else {
                     // The configuration Manual mode shows.
-                    self.settings.ds_key().context
+                    let key = self.settings.ds_key();
+                    (key.context, key.hidden)
                 };
                 self.layout_editor = Some(crate::ui::layout_editor::EditorUi {
                     context,
+                    hidden,
                     collapsed: false,
                 });
                 return iced::Task::none();
@@ -154,7 +159,7 @@ impl App {
             C::DsEditMode(m) => self.config.ds_edit_mode = m,
             C::DsPlace((index, console, top, field), value) => {
                 use crate::ui::layout_editor::{self as editor, PlaceField};
-                let key = crate::config::DsLayoutKey::ALL[index.min(4)];
+                let key = crate::config::DsLayoutKey::ALL[index.min(crate::config::DsLayoutKey::ALL.len() - 1)];
                 let fractional = self.config.fractional_scaling;
                 // Sizes: as the Custom sizing takes them; places: at
                 // least 0.

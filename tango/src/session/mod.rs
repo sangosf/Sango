@@ -668,7 +668,9 @@ impl State {
                     } else {
                         config.opponent_view
                     };
-                    let key = view::layout_key(self, view_setting);
+                    // With the bottom screens hidden the swaps change
+                    // nothing seen: they go to the usual configuration.
+                    let key = view::layout_key(self, view_setting).with_hidden(false);
                     let mut d = config.display(key);
                     d.swap ^= pressed[0];
                     d.swap_emphasis ^= pressed[1];

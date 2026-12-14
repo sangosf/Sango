@@ -125,12 +125,17 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
                 |d, v| d.layout = v,
             ),
         ),
-        option_row(t!(lang, "settings-ds-swap"), toggle(d.swap, Message::ToggleDsSwap)),
-        option_row(
+    ];
+    // With both bottom screens hidden the top screens are all there is:
+    // no swaps or sizing between two screens, no bottom screen's shape.
+    let both_screens = !key.hidden;
+    if both_screens {
+        rows.push(option_row(t!(lang, "settings-ds-swap"), toggle(d.swap, Message::ToggleDsSwap)));
+        rows.push(option_row(
             t!(lang, "settings-ds-swap-emphasis"),
             toggle(d.swap_emphasis, Message::ToggleDsSwapEmphasis),
-        ),
-        option_row::<Message>(
+        ));
+        rows.push(option_row::<Message>(
             t!(lang, "settings-ds-sizing"),
             ds_picker(
                 d,
@@ -146,12 +151,12 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
                 ],
                 |d, v| d.sizing = v,
             ),
-        ),
-    ];
-    // Custom's two size multipliers, right under it: always shown, grayed
-    // out unless Custom is picked.
-    rows.push(custom_size_row(lang, config, true, key));
-    rows.push(custom_size_row(lang, config, false, key));
+        ));
+        // Custom's two size multipliers, right under it: always shown,
+        // grayed out unless Custom is picked.
+        rows.push(custom_size_row(lang, config, true, key));
+        rows.push(custom_size_row(lang, config, false, key));
+    }
     rows.extend(vec![
         option_row::<Message>(
             t!(lang, "settings-ds-rotation"),
@@ -180,12 +185,14 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
             t!(lang, "settings-ds-aspect-top"),
             ds_picker(d, d.aspect_top, aspect_options(lang), |d, v| d.aspect_top = v),
         ),
-        option_row::<Message>(
+    ]);
+    if both_screens {
+        rows.push(option_row::<Message>(
             t!(lang, "settings-ds-aspect-bottom"),
             ds_picker(d, d.aspect_bottom, aspect_options(lang), |d, v| d.aspect_bottom = v),
-        ),
-        option_row(t!(lang, "settings-ds-filter"), toggle(d.filter, Message::ToggleDsFilter)),
-    ]);
+        ));
+    }
+    rows.push(option_row(t!(lang, "settings-ds-filter"), toggle(d.filter, Message::ToggleDsFilter)));
     rows
 }
 
@@ -285,6 +292,10 @@ fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, stat
     ))];
     for console in 0..key.consoles() {
         for (top, screen) in [(true, Screen::Top), (false, Screen::Bottom)] {
+            // The bottom screens hidden: never drawn, nothing to place.
+            if key.hidden && !top {
+                continue;
+            }
             let (x, y, size) = editor::position(&scene, &places, console, screen);
             let field = |f: PlaceField, value: f32, width: f32| {
                 let place = (index, console, top, f);

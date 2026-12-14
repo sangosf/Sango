@@ -224,7 +224,7 @@ pub type GameArea = ((f32, f32), u8);
 /// index (`config::DsLayoutKey::index`), and the physical pixels per
 /// logical one then: what the screen editor and the settings' pixel
 /// positions measure against.
-static GAME_AREAS: std::sync::Mutex<([Option<GameArea>; 5], Option<f32>)> = std::sync::Mutex::new(([None; 5], None));
+static GAME_AREAS: std::sync::Mutex<([Option<GameArea>; 7], Option<f32>)> = std::sync::Mutex::new(([None; 7], None));
 
 /// Remembers a Custom layout's game area (see [`game_area`]).
 pub fn remember_game_area(index: usize, w: f32, h: f32, split: u8) {
