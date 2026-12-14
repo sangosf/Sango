@@ -666,6 +666,14 @@ pub trait Session: std::any::Any {
         let _ = renderer;
     }
 
+    /// The display renderer for the other console's picture-in-picture,
+    /// sized to the inset as the main one is to the main screens: handed
+    /// over just before [`set_display_renderer`](Self::set_display_renderer),
+    /// which applies both. The default does nothing.
+    fn set_pip_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
+        let _ = renderer;
+    }
+
     /// [`pip_frame`](Self::pip_frame) at a display renderer's
     /// resolution: `(scale, pixels)`.
     fn pip_frame_scaled(&self) -> Option<(u32, std::sync::Arc<Vec<u8>>)> {

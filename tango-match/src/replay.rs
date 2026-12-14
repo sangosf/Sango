@@ -384,6 +384,12 @@ pub struct Playback {
     audio: Option<crate::audio::Pump>,
 }
 
+/// How far back a paused redraw starts when a display renderer was just
+/// set or changed: far enough for frames drawn with it to come out
+/// (melonDS holds the last frame until three have been drawn with new
+/// settings, and reads each back a frame later).
+pub const SETTLE_LEAD: u32 = 6;
+
 impl Playback {
     /// Take the wheel of a booted pair, poised at tick 0.
     pub fn new(link: Box<dyn Link>, inputs: Arc<ReplayInputs>) -> Self {
@@ -431,7 +437,10 @@ impl Playback {
 
     /// Whether `seat`'s picture is at its renderer's resolution yet: a
     /// display renderer just set draws its first frame a moment later
-    /// (compiling its shaders), the native picture meanwhile.
+    /// (compiling its shaders), the native picture meanwhile; one just
+    /// changed (another resolution: a swap between the main view and the
+    /// opponent's inset) keeps its last frame up until the new settings
+    /// have settled, a few ticks on, so its frames are not its own yet.
     pub fn display_ready(&mut self, seat: usize) -> bool {
         self.display[seat].is_none() || self.link.side(seat).has_display_frame()
     }
@@ -872,22 +881,45 @@ impl Replay {
     /// the native picture. Two ticks, because a display renderer's
     /// picture is read back a frame late. `false` when there's no capture
     /// to step from.
-    pub fn redraw(&mut self) -> bool {
+    ///
+    /// While a seat in `seats` (the ones shown) has a display renderer
+    /// that hasn't settled ([`Playback::display_ready`]), it starts at
+    /// least [`SETTLE_LEAD`] ticks back instead, from the latest capture
+    /// no more than `reach` ticks back: a window's thread keeps that
+    /// short, a thread that is only waiting anyway can go as far as the
+    /// keyframes are apart ([`KEYFRAME_INTERVAL`] + [`SETTLE_LEAD`]).
+    /// `stop` is asked every tick of the walk: `true` gives up (`false`
+    /// back), the pair left wherever it got to.
+    pub fn redraw(&mut self, reach: u32, seats: [bool; 2], stop: &dyn Fn() -> bool) -> bool {
         let mut pb = self.playback.lock().unwrap();
         let target = pb.cursor();
-        let Some(before) = target.checked_sub(2).or(target.checked_sub(1)) else {
-            return false;
+        let exact = |before: u32| {
+            [self.store.best_at_or_before(before), self.rewind.best_at_or_before(before)]
+                .into_iter()
+                .flatten()
+                .find(|c| c.tick() == before)
         };
-        let capture = [self.store.best_at_or_before(before), self.rewind.best_at_or_before(before)]
-            .into_iter()
+        // A renderer just set or changed steps far enough back for frames
+        // drawn with it to come out ([`Playback::display_ready`]): from
+        // the latest capture that far back, if one is near enough.
+        let settling = (0..2).any(|seat| seats[seat] && !pb.display_ready(seat));
+        let capture = settling
+            .then(|| {
+                let before = target.checked_sub(SETTLE_LEAD)?;
+                [self.store.best_at_or_before(before), self.rewind.best_at_or_before(before)]
+                    .into_iter()
+                    .flatten()
+                    .max_by_key(|c| c.tick())
+                    .filter(|c| target - c.tick() <= reach)
+            })
             .flatten()
-            .find(|c| c.tick() == before);
+            .or_else(|| target.checked_sub(2).or(target.checked_sub(1)).and_then(exact));
         let Some(capture) = capture else { return false };
         if pb.load(&capture).is_err() {
             return false;
         }
         while pb.cursor() < target {
-            if !pb.step_muted() {
+            if stop() || !pb.step_muted() {
                 return false;
             }
         }

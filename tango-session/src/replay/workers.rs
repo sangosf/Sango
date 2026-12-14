@@ -160,7 +160,11 @@ impl Playhead {
             // playback stalled there and then had to catch up, seen and
             // heard), and drawing before the match is shown.
             let seat = self.perspective.settle_shown(pb);
-            let drawn = pb.display_ready(seat) && (!self.perspective.surfaces.pip_visible() || pb.display_ready(1 - seat));
+            // (A finished recording caught up with has no more frames to
+            // come: shown as it is.)
+            let drawn = (pb.display_ready(seat)
+                && (!self.perspective.surfaces.pip_visible() || pb.display_ready(1 - seat)))
+                || (pb.at_end() && !pb.waiting_for_more());
             let shown = !load_unshown(&self.shown_from, pb);
             if drawn && shown && pb.len().saturating_sub(pb.cursor()) <= target {
                 *self.joining.lock().unwrap() = None;
@@ -369,9 +373,49 @@ pub struct DriveWorker {
     /// The engine playback runs on, for its readiness gate — same
     /// story as the PvP boot's.
     pub(super) backend: &'static (dyn tango_match::Backend + Send + Sync),
+    /// The tick and window redraw count a paused picture was last settled
+    /// at ([`Self::finish_paused_settle`]), so each change is tried once,
+    /// not on every wake.
+    pub(super) settled_at: std::sync::atomic::AtomicU64,
+    /// A seek asked for gives up a settle's walk ([`Self::finish_paused_settle`]).
+    pub(super) seek: Arc<SeekController>,
 }
 
 impl DriveWorker {
+    /// A paused picture not yet what it should be (a swap the pause
+    /// caught halfway, a renderer changed while paused that the window's
+    /// short redraw couldn't settle), with nothing ticking to settle it:
+    /// the tick drawn again, from as far back as that takes. Here, where
+    /// the loop only waits, not on the window's thread.
+    fn finish_paused_settle(&self) {
+        let ph = &self.playhead;
+        let perspective = &ph.perspective;
+        let needed = match ph.playback.try_lock() {
+            Ok(mut guard) => match guard.as_mut() {
+                Some(pb) => {
+                    // A live match's jump queued while the pair was busy
+                    // (only playing ticks take it up otherwise).
+                    apply_jump(&ph.jump, &ph.cursor, &ph.shown_from, perspective, pb, &ph.held);
+                    perspective.settle_needed(pb)
+                }
+                None => false,
+            },
+            // A seek's walk: its landing draws the picture.
+            Err(_) => return,
+        };
+        let at = (u64::from(ph.cursor.load(Ordering::Relaxed)) << 32)
+            | u64::from(perspective.redraw_gen.load(Ordering::Relaxed));
+        if !needed || self.settled_at.load(Ordering::Relaxed) == at {
+            return;
+        }
+        // Given up for a close, a play or a seek, which all draw anew.
+        let stop = || self.cancel.load(Ordering::Relaxed) || !self.paused.paused() || self.seek.pending_target().is_some();
+        perspective.redraw_paused_within(&ph.playback, super::DRIVE_REDRAW_REACH, &stop);
+        if !stop() {
+            self.settled_at.store(at, Ordering::Relaxed);
+        }
+    }
+
     /// Whether the host's pacer should start its cadence over from now
     /// (see [`Playhead::resync`]); once per time it's set.
     pub fn take_resync(&self) -> bool {
@@ -403,6 +447,7 @@ impl DriveWorker {
     /// Park until unpaused, for a host that has a thread to park.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_while_paused(&self) {
+        self.finish_paused_settle();
         self.paused.wait();
         // Paused time is not the drive loop's pace.
         self.speed.pacing().restart_clock();
@@ -427,6 +472,7 @@ impl crate::Drive for DriveWorker {
         }
         if self.paused.paused() {
             self.speed.pacing().restart_clock();
+            self.finish_paused_settle();
             return true;
         }
         self.playhead.step()

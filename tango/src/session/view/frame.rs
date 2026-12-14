@@ -224,10 +224,11 @@ pub(crate) fn live_opponent_view(
     }
 }
 
-/// The internal resolution the screens as last drawn can show: the
-/// most physical pixels per native one any drawn screen has (main view
-/// and opponent view), rounded up (one pixel past a whole scale is the
-/// next one). `None` before anything is drawn.
+/// The internal resolution the main console's screens as last drawn
+/// can show: the most physical pixels per native one they have, rounded
+/// up (one pixel past a whole scale is the next one). `None` before
+/// anything is drawn. The other console's picture-in-picture is held to
+/// its own (see `tell_session`).
 ///
 /// Only a replay or a live match's viewer showing both consoles at once
 /// (the opponent view, stacked or inset) is held to it: everywhere else
@@ -244,7 +245,7 @@ pub(crate) fn needed_scale(state: &State, opponent_view: crate::config::Opponent
     if !replay || opponent_view == crate::config::OpponentView::Off {
         return None;
     }
-    shown_scale(state)
+    main_scale(state)
 }
 
 /// The scale the screens are drawn at on screen, the biggest of them,
@@ -252,10 +253,61 @@ pub(crate) fn needed_scale(state: &State, opponent_view: crate::config::Opponent
 /// GPU shrinks a bigger picture first, so only what is shown is copied
 /// out). `None` before anything is drawn.
 pub(crate) fn shown_scale(state: &State) -> Option<u8> {
-    let most = state
-        .ds_published
+    scale_of(state, &[0, 1, 2])
+}
+
+/// [`shown_scale`] of the main console's screens alone (the main view
+/// and a separate bottom screen), and of the other console's inset
+/// alone: each console's display renderer is sized to its own.
+fn main_scale(state: &State) -> Option<u8> {
+    scale_of(state, &[0, 2])
+}
+
+fn pip_scale(state: &State) -> Option<u8> {
+    scale_of(state, &[1])
+}
+
+/// The inset's scale before it is first drawn (a live viewer joining
+/// has no opponent picture until caught up), so its console starts at
+/// the size it keeps rather than changing resolution as the inset shows:
+/// the screen editor's size, else the main bottom screen's whole size
+/// (what `ds_layout::pip_rect` gives it in a window big enough). The
+/// other stacked views are as big as the main one.
+fn pip_scale_ahead(ctx: Ctx<'_>) -> Option<u8> {
+    if ctx.opponent_view != crate::config::OpponentView::PictureInPicture {
+        return main_scale(ctx.state);
+    }
+    let presentation = Presentation::of(ctx);
+    let params = presentation.ds?;
+    let scale = match presentation.display.pip {
+        Some(place) => place.scale,
+        None => {
+            let main = ctx.state.ds_published[0].lock().unwrap();
+            main.as_ref()?
+                .layout
+                .screens
+                .iter()
+                .rev()
+                .find(|(s, _)| *s == ds_layout::Screen::Bottom)
+                .map(|(_, m)| m[2].hypot(m[3]))
+                .unwrap_or(1.0)
+        }
+    }
+    .floor()
+    .max(1.0);
+    // The inset at that whole size, as it is laid out (a stretched top
+    // screen is drawn wider than its height says): rounded as
+    // `scale_of` rounds the drawn one.
+    let (nw, nh) = ds_layout::pip_native(params);
+    let laid = ds_layout::setup(nw * scale, nh * scale, ds_layout::pip_params(params));
+    let most = laid.max_screen_scale();
+    (most > 0.0).then(|| ((most - 0.001).ceil() as u8).clamp(1, 16))
+}
+
+fn scale_of(state: &State, surfaces: &[usize]) -> Option<u8> {
+    let most = surfaces
         .iter()
-        .filter_map(|p| p.lock().unwrap().as_ref().map(|p| p.layout.max_screen_scale()))
+        .filter_map(|&i| state.ds_published[i].lock().unwrap().as_ref().map(|p| p.layout.max_screen_scale()))
         .fold(0.0f32, f32::max);
     (most > 0.0).then(|| ((most - 0.001).ceil() as u8).clamp(1, 16))
 }
@@ -362,14 +414,37 @@ fn tell_session(ctx: Ctx<'_>, mask: u8, base_frame: &mut crate::platform::video:
             // a change and ignores the rest. For a replay or a live
             // match's viewer showing both consoles, its resolution no
             // higher than the screens are drawn at (see `needed_scale`).
-            let mut renderer = ctx.ds_renderer;
-            if let Some(needed) = needed_scale(ctx.state, ctx.opponent_view) {
+            let picked = ctx.ds_renderer;
+            let mut renderer = picked;
+            let needed = needed_scale(ctx.state, ctx.opponent_view);
+            let both = needed.is_some();
+            if let Some(needed) = needed {
+                // Each console to its own screens: the main one to the
+                // main view, the inset's to the inset (below).
                 renderer.scale = renderer.scale.min(needed);
             }
             // Read back no bigger than shown: the 3D is still drawn at
             // the resolution picked, as melonDS draws its big picture
             // into a smaller window.
-            renderer.output_scale = shown_scale(ctx.state).unwrap_or(0);
+            renderer.output_scale = if both { main_scale(ctx.state) } else { shown_scale(ctx.state) }.unwrap_or(0);
+            if both {
+                // The other console's picture-in-picture, drawn and read
+                // back at no more than the inset shows: a small inset
+                // costs a small picture's drawing, not the main view's.
+                // Handed over first: the main one applies both at once.
+                let mut pip = picked;
+                if let Some(needed) = pip_scale(ctx.state).or_else(|| pip_scale_ahead(ctx)) {
+                    pip.scale = pip.scale.min(needed);
+                    pip.output_scale = needed;
+                } else {
+                    pip = renderer;
+                }
+                active.set_pip_display_renderer(pip);
+            } else {
+                // None while it is off: one from before would be stale
+                // when it comes back on.
+                active.set_pip_display_renderer(tango_match::DisplayRenderer::default());
+            }
             active.set_display_renderer(renderer);
             // An OpenGL display renderer's frames can come straight from
             // the GPU, in images shared with the window.

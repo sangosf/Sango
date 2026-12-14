@@ -677,7 +677,10 @@ impl tango_match::Side for DsSide<'_> {
     }
 
     fn has_display_frame(&mut self) -> bool {
-        self.0.console().display_frame().is_some()
+        // One drawn with the settings it has now: a change keeps the last
+        // frame up until the new ones settle.
+        let console = self.0.console();
+        console.display_settled() && console.display_frame().is_some()
     }
 
     fn frame_scaled_into(&mut self, out: &mut Vec<u8>) -> Option<u32> {

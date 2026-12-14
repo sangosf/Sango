@@ -78,6 +78,9 @@ pub struct ReplaySession {
     /// ([`DisplayRenderer::to_bits`](tango_match::DisplayRenderer::to_bits)),
     /// applied by the drive loop on its next tick.
     display_renderer: Arc<AtomicU32>,
+    /// The inset's renderer changed since the main one was last handed
+    /// over ([`crate::Session::set_pip_display_renderer`]).
+    pip_changed: AtomicBool,
     /// The drive loop's presentation state, for redrawing a paused frame.
     perspective: Perspective,
     /// The playback machinery (pair, workers, seek state).
@@ -283,6 +286,7 @@ impl ReplaySession {
         let (audio_in, audio_out) = crate::audio::ring();
 
         let display_renderer = Arc::new(AtomicU32::new(tango_match::DisplayRenderer::default().to_bits()));
+        let pip_renderer = Arc::new(AtomicU32::new(tango_match::DisplayRenderer::default().to_bits()));
         let perspective = Perspective {
             shown_seat: shown_seat.clone(),
             displayed: Arc::new(AtomicUsize::new(local_player)),
@@ -292,6 +296,9 @@ impl ReplaySession {
             swap_perspective: swap_perspective.clone(),
             local_player,
             display_renderer: display_renderer.clone(),
+            pip_renderer: pip_renderer.clone(),
+            redraw_gen: Default::default(),
+            capture_shown: Default::default(),
             display_applied: Arc::new(Mutex::new([None; 2])),
             native_size: layout.composite_size(),
             spare: Default::default(),
@@ -351,6 +358,8 @@ impl ReplaySession {
                 cancel: cancel.clone(),
                 booted: false,
                 backend: engine.backend,
+                settled_at: std::sync::atomic::AtomicU64::new(u64::MAX),
+                seek: seek.clone(),
             },
             seek: SeekWorker {
                 seek: seek.clone(),
@@ -384,6 +393,7 @@ impl ReplaySession {
             speed,
             hiding,
             display_renderer,
+            pip_changed: AtomicBool::new(false),
             perspective: perspective.clone(),
             engine: Engine {
                 local_player,
@@ -809,6 +819,9 @@ impl ReplaySession {
             local_player: snap.local_player,
             // A snapshot blit never touches the pair's renderer.
             display_renderer: self.display_renderer.clone(),
+            pip_renderer: self.perspective.pip_renderer.clone(),
+            redraw_gen: self.perspective.redraw_gen.clone(),
+            capture_shown: self.perspective.capture_shown.clone(),
             display_applied: self.perspective.display_applied.clone(),
             native_size: self.layout.composite_size(),
             spare: self.perspective.spare.clone(),
@@ -833,12 +846,23 @@ impl crate::Session for ReplaySession {
 
     fn set_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
         let bits = renderer.to_bits();
-        if self.display_renderer.swap(bits, Ordering::Relaxed) != bits && self.is_paused() {
+        let changed = self.display_renderer.swap(bits, Ordering::Relaxed) != bits;
+        let pip_changed = self.pip_changed.swap(false, Ordering::Relaxed) && self.surfaces.pip_visible();
+        if (changed || pip_changed) && self.is_paused() {
             // Handed over every repaint; only a change while paused needs
-            // the frame drawn again (playing, the next tick picks it up).
+            // the frame drawn again (playing, the next tick picks it up),
+            // once for both.
             if !self.perspective.redraw_paused(&self.engine.playback) {
                 self.refresh_paused_frame();
             }
+        }
+    }
+
+    fn set_pip_display_renderer(&self, renderer: tango_match::DisplayRenderer) {
+        // Applied with the main one, handed over next.
+        let bits = renderer.to_bits();
+        if self.perspective.pip_renderer.swap(bits, Ordering::Relaxed) != bits {
+            self.pip_changed.store(true, Ordering::Relaxed);
         }
     }
 
@@ -890,6 +914,17 @@ impl NearestSnapshot {
     }
 }
 
+/// How far back a paused redraw from the window may start to settle a
+/// renderer ([`tango_match::Replay::redraw`]): a few ticks' work, which
+/// the rewind ring just behind has whenever the ticks were played. What
+/// needs more the drive loop settles while it waits
+/// ([`Perspective::settle_needed`]).
+const WINDOW_REDRAW_REACH: u32 = tango_match::replay::SETTLE_LEAD + 2;
+
+/// The same for the drive loop, which only waits meanwhile: as far as
+/// the keyframes are apart.
+pub(super) const DRIVE_REDRAW_REACH: u32 = tango_match::replay::KEYFRAME_INTERVAL + tango_match::replay::SETTLE_LEAD;
+
 /// The display surfaces an SIO playback session publishes into, plus
 /// the perspective toggles that pick which core lands where — shared
 /// between the drive loop, the seek worker's landing publisher, and
@@ -915,9 +950,20 @@ struct Perspective {
     local_player: usize,
     /// The host's display renderer, as [`ReplaySession::display_renderer`]
     /// holds it, and what each seat was last set to (renderer bits). The
-    /// shown seat gets it, and the other one too while it is on screen
-    /// (the opponent view); otherwise that one stays native.
+    /// shown seat gets it, the other one the inset's while it is on
+    /// screen (the opponent view); otherwise that one stays native.
     display_renderer: Arc<AtomicU32>,
+    /// The host's renderer for the picture-in-picture: the main one at no
+    /// more than the inset is drawn at ([`crate::Session::set_pip_display_renderer`]).
+    pip_renderer: Arc<AtomicU32>,
+    /// Counts the window's paused redraws: a change the window could
+    /// draw only partly (its redraws stay short) is settled by the drive
+    /// loop while it waits, once per change ([`Self::settle_needed`]).
+    redraw_gen: Arc<AtomicU32>,
+    /// The paused picture is a capture's (native) while a display
+    /// renderer draws: a seek's landing, a redraw that couldn't be done.
+    /// Drawn again by the drive loop ([`Self::settle_needed`]).
+    capture_shown: Arc<AtomicBool>,
     display_applied: Arc<Mutex<[Option<u32>; 2]>>,
     /// One seat's composite frame size at native resolution.
     native_size: (u32, u32),
@@ -937,7 +983,14 @@ impl Perspective {
         let mut spare = self.spare.lock().unwrap();
         let [main_buf, other_buf] = &mut *spare;
         let main = pb.frame_scaled_shared(shown, main_buf).filter(|(_, f)| !f.is_empty());
-        let other = if self.surfaces.pip_visible() {
+        // The inset once its console draws with the renderer it has now:
+        // until then (just changed, or back from dark, whose last frame
+        // may be minutes old) it keeps the picture it had.
+        self.capture_shown.store(false, Ordering::Relaxed);
+        // (At a finished recording's end nothing more will come to settle
+        // it: as it is.)
+        let ended = pb.at_end() && !pb.waiting_for_more();
+        let other = if self.surfaces.pip_visible() && (pb.display_ready(1 - shown) || ended) {
             pb.frame_scaled_shared(1 - shown, other_buf).filter(|(_, f)| !f.is_empty())
         } else {
             None
@@ -953,16 +1006,7 @@ impl Perspective {
         let picked = self.shown();
         let mut displayed = self.displayed.load(Ordering::Relaxed);
         self.apply_renderers(pb, picked, displayed);
-        if self.idle_hidden {
-            let mut rendering = self.rendering.lock().unwrap();
-            for seat in 0..2 {
-                let on = seat == picked || seat == displayed || self.surfaces.pip_visible();
-                if rendering[seat] != Some(on) {
-                    pb.set_seat_render(seat, on);
-                    rendering[seat] = Some(on);
-                }
-            }
-        }
+        self.apply_rendering(pb, picked, displayed);
         if picked != displayed && pb.display_ready(picked) {
             log::info!("replay: showing seat {picked} (its display renderer is ready)");
             displayed = picked;
@@ -973,17 +1017,46 @@ impl Perspective {
     }
 
     /// Give each seat the renderer it should draw with now: the host's
-    /// for the seat picked, the seat on screen and (the opponent view)
-    /// the other one, and for a seat that has it already, which keeps
-    /// it (starting a display renderer takes a moment, a swap would
-    /// otherwise start one every time). `true` if any changed.
+    /// for the seat picked and the seat on screen, the inset's (the same
+    /// renderer at no more than the inset is drawn at) for the other one
+    /// while the opponent view is up, and otherwise the host's for a seat
+    /// that has one already, which keeps it (starting a display renderer
+    /// takes a moment). `true` if any changed.
     fn apply_renderers(&self, pb: &mut tango_match::Replay, picked: usize, displayed: usize) -> bool {
         let want = self.display_renderer.load(Ordering::Relaxed);
         let native = tango_match::DisplayRenderer::default().to_bits();
+        // The inset's: the same renderer, drawn and read back no bigger
+        // than the inset shows (until the window says, the main one's).
+        // Native when the main one is.
+        let pip_want = {
+            let pip = self.pip_renderer.load(Ordering::Relaxed);
+            if want == native || pip == native {
+                want
+            } else {
+                // The main one's kind and options (the inset's may be
+                // from before they changed), at the inset's size.
+                let pip = tango_match::DisplayRenderer::from_bits(pip);
+                let mut r = tango_match::DisplayRenderer::from_bits(want);
+                r.scale = pip.scale.max(1);
+                r.output_scale = pip.output_scale;
+                r.to_bits()
+            }
+        };
         let mut applied = self.display_applied.lock().unwrap();
         let wanted: [u32; 2] = std::array::from_fn(|seat| {
             let had = applied[seat].is_some_and(|bits| bits != native);
-            if seat == picked || seat == displayed || self.surfaces.pip_visible() || had {
+            if seat == picked || seat == displayed {
+                want
+            } else if self.surfaces.pip_visible() {
+                if want == native || self.pip_renderer.load(Ordering::Relaxed) != native {
+                    pip_want
+                } else {
+                    // The inset's size not handed over yet (the opponent
+                    // view just came on): as it is until it is, rather
+                    // than built at the main size and again at once.
+                    applied[seat].unwrap_or(native)
+                }
+            } else if had {
                 want
             } else {
                 native
@@ -1018,16 +1091,69 @@ impl Perspective {
     /// walk) it doesn't wait, and the caller falls back to a capture; the
     /// seek's landing draws the frame anyway.
     fn redraw_paused(&self, playback: &SharedPlayback) -> bool {
+        self.redraw_gen.fetch_add(1, Ordering::Relaxed);
+        self.redraw_paused_within(playback, WINDOW_REDRAW_REACH, &|| false)
+    }
+
+    /// [`redraw_paused`](Self::redraw_paused), settling a renderer from a
+    /// capture up to `reach` ticks back ([`tango_match::Replay::redraw`]).
+    pub(super) fn redraw_paused_within(&self, playback: &SharedPlayback, reach: u32, stop: &dyn Fn() -> bool) -> bool {
         let Ok(mut guard) = playback.try_lock() else { return false };
         let Some(pb) = guard.as_mut() else { return false };
         let picked = self.shown();
         let displayed = self.displayed.load(Ordering::Relaxed);
         self.apply_renderers(pb, picked, displayed);
-        if !pb.redraw() {
+        // Drawing before the walk, so a seat back from dark is drawn in it.
+        self.apply_rendering(pb, picked, displayed);
+        if !pb.redraw(reach, self.shown_seats(picked, displayed), stop) {
             return false;
         }
         self.publish_live(pb);
         true
+    }
+
+    /// The seats on screen: the one picked and the one shown (the same
+    /// but in a swap), both while the opponent view is up.
+    fn shown_seats(&self, picked: usize, displayed: usize) -> [bool; 2] {
+        let both = self.surfaces.pip_visible();
+        std::array::from_fn(|seat| both || seat == picked || seat == displayed)
+    }
+
+    /// A live viewer's consoles draw only while on screen
+    /// ([`Self::idle_hidden`]).
+    fn apply_rendering(&self, pb: &mut tango_match::Replay, picked: usize, displayed: usize) {
+        if !self.idle_hidden {
+            return;
+        }
+        let on = self.shown_seats(picked, displayed);
+        let mut rendering = self.rendering.lock().unwrap();
+        for seat in 0..2 {
+            if rendering[seat] != Some(on[seat]) {
+                pb.set_seat_render(seat, on[seat]);
+                rendering[seat] = Some(on[seat]);
+            }
+        }
+    }
+
+    /// Whether a paused picture is not yet what it should be: a swap not
+    /// on screen yet, or a seat on screen still settling its renderer.
+    pub(super) fn settle_needed(&self, pb: &mut tango_match::Replay) -> bool {
+        let picked = self.picked();
+        let displayed = self.displayed.load(Ordering::Relaxed);
+        let seats = self.shown_seats(picked, displayed);
+        picked != displayed
+            || self.capture_shown.load(Ordering::Relaxed)
+            || (0..2).any(|seat| seats[seat] && !pb.display_ready(seat))
+    }
+
+    /// The seat picked for the main screen (the swap), without moving the
+    /// sound to it as [`shown`](Self::shown) does.
+    fn picked(&self) -> usize {
+        if self.swap_perspective.load(Ordering::Relaxed) {
+            1 - self.local_player
+        } else {
+            self.local_player
+        }
     }
 
     /// Which seat the main screen currently shows.
@@ -1045,6 +1171,9 @@ impl Perspective {
     /// Publish a capture's frames — live or landed, the player draws no
     /// distinction and neither does this.
     fn publish_frames(&self, frames: &tango_match::LiveFrames) {
+        let native = tango_match::DisplayRenderer::default().to_bits();
+        self.capture_shown
+            .store(self.display_renderer.load(Ordering::Relaxed) != native, Ordering::Relaxed);
         let shown = self.shown();
         fn pick(fb: &[u8]) -> Option<&[u8]> {
             (!fb.is_empty()).then_some(fb)
