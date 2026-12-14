@@ -46,6 +46,28 @@ struct PreviewAssets {
 
 static PREVIEW_ASSETS: std::sync::Mutex<Option<PreviewAssets>> = std::sync::Mutex::new(None);
 
+/// The save editor's ROM assets for `game` with `mods`, if its last pick
+/// built them from the ROMs and packages there are now.
+pub(crate) fn preview_assets(
+    roms: &rom::Scanner,
+    game: rom::GameRef,
+    mods: &[crate::mods::ModKey],
+) -> Option<tango_gamesupport_common_dataview::SharedAssets> {
+    let generation = roms.generation();
+    let packages = crate::mods::all();
+    let cached = PREVIEW_ASSETS.lock().unwrap_or_else(|e| e.into_inner());
+    cached
+        .as_ref()
+        .filter(|c| {
+            c.game == game
+                && c.mods == mods
+                && c.generation == generation
+                && c.roms.same_as(roms)
+                && std::sync::Arc::ptr_eq(&c.packages, &packages)
+        })
+        .map(|c| c.assets.clone())
+}
+
 /// The catalog resources a preparation operation is allowed to read.
 pub struct Resolver<'a> {
     pub storage: &'a dyn Storage,

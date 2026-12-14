@@ -115,12 +115,13 @@ fn copy_saves(loadout: &Selection, scanners: &Catalog) -> Vec<CopySave> {
 /// where the save has none there).
 fn copy_save_picker<'a>(
     lang: &LanguageIdentifier,
+    loadout: &Selection,
     scanners: &Catalog,
     saves: &[CopySave],
     save: Option<&CopySave>,
     slot: u8,
 ) -> Element<'a, Message> {
-    let icon = |s: &CopySave| loadout_strip::save_file_icon(scanners, s.game, &s.path, slot as usize);
+    let icon = |s: &CopySave| loadout_strip::save_file_icon(loadout, scanners, s.game, &s.path, slot as usize);
     let selected = save.map(|s| (icon(s), s.label.clone()));
     let lines = saves
         .iter()
@@ -619,7 +620,7 @@ impl State {
                 let picked_slot = slots.iter().find(|o| o.file == *slot).copied();
                 row![
                     text(t!(lang, "save-copy-file-to", data = data)).style(widgets::muted_text_style),
-                    copy_save_picker(lang, scanners, saves, save.as_ref(), *slot),
+                    copy_save_picker(lang, loadout, scanners, saves, save.as_ref(), *slot),
                     widgets::picker(slots, picked_slot, Message::SaveCopyFileSlotPicked),
                     save_action_cancel_button(lang),
                     confirm,
@@ -844,7 +845,7 @@ fn creation_template_options(
         for (name, template) in save::templates(g) {
             out.push(TemplateOption {
                 choice: save_template_choice(lang, g, &name),
-                icon: loadout_strip::save_data_icon(template.as_ref()),
+                icon: loadout_strip::save_data_icon(loadout, scanners, g, template.as_ref()),
             });
         }
     }

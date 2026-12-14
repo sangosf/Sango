@@ -7,6 +7,7 @@ use tango_net_protocol::control as protocol;
 
 mod resolve;
 pub use resolve::{PreparedMatch, ResolvedLoadout, Resolver};
+pub(crate) use resolve::preview_assets;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

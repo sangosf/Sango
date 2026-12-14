@@ -942,7 +942,6 @@ const NUM_NOISE_FORM_PICTURES: usize = 12;
 /// keeps only that (which also loads [`archive_table`]). None for a cart
 /// that isn't a supported SF3 one.
 pub fn picker_cards(rom: &[u8]) -> Option<PickerCards> {
-    use tango_gamesupport_common_dataview::rom::Assets as _;
     let offsets: &'static Offsets = match rom.get(0x0c..0x10)? {
         b"CRRE" => &CRRE_00,
         b"CRBE" => &CRBE_00,
@@ -950,14 +949,20 @@ pub fn picker_cards(rom: &[u8]) -> Option<PickerCards> {
         b"CRBJ" => &CRBJ_01,
         _ => return None,
     };
-    let assets = Assets::new(offsets, rom.to_vec());
+    Some(picker_cards_from(&Assets::new(offsets, rom.to_vec())))
+}
+
+/// [`PickerCards`] from a cart's [`Assets`] already built (the save
+/// editor's, Mod and Patches included).
+pub fn picker_cards_from(assets: &Assets) -> PickerCards {
+    use tango_gamesupport_common_dataview::rom::Assets as _;
     let cards = (0..assets.num_chips())
         .map(|id| Some((assets.raw(id)?[0] >> 2 & 0x7, assets.pictures(id)?.0.clone())))
         .collect();
-    Some(PickerCards {
+    PickerCards {
         cards,
         white_cards: assets.white_cards.clone(),
-    })
+    }
 }
 
 /// The list icon: the picture at half size, 36 px wide (36x27 for the

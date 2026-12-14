@@ -481,7 +481,7 @@ pub fn save_picker<'a>(
             let save = &saves.get(&o.game)?.iter().find(|s| s.path == o.path)?.save;
             save.picker_icon_id(picked_file(config, &o.path, save.as_ref()))?
         };
-        save_icon(id, factor)
+        save_icon(picture_source(loadout, scanners, o.game), id, factor)
     };
     let selected = loadout
         .save()
@@ -504,6 +504,7 @@ pub fn save_picker<'a>(
 /// as the save picker draws it, for the other pickers of saves (Copy
 /// DATA0n to…). None for a file with none, or that doesn't read.
 pub(super) fn save_file_icon(
+    loadout: &Selection,
     scanners: &Catalog,
     game: rom::GameRef,
     path: &std::path::Path,
@@ -515,14 +516,30 @@ pub(super) fn save_file_icon(
         let save = &saves.get(&game)?.iter().find(|s| s.path == path)?.save;
         save.picker_icon_id(file)?
     };
-    save_icon(id, factor)
+    save_icon(picture_source(loadout, scanners, game), id, factor)
 }
 
-/// The picture a save that isn't a file (a new-save template) leads
-/// with, as the save picker would draw it for its selected file.
-pub(super) fn save_data_icon(save: &dyn tango_gamesupport::SaveData) -> Option<iced::widget::image::Handle> {
+/// The picture a save that isn't a file (a new-save template of `game`)
+/// leads with, as the save picker would draw it for its selected file.
+pub(super) fn save_data_icon(
+    loadout: &Selection,
+    scanners: &Catalog,
+    game: rom::GameRef,
+    save: &dyn tango_gamesupport::SaveData,
+) -> Option<iced::widget::image::Handle> {
     let (_, factor) = save_icon_size();
-    save_icon(save.picker_icon_id(save.selected_file())?, factor)
+    save_icon(picture_source(loadout, scanners, game), save.picker_icon_id(save.selected_file())?, factor)
+}
+
+/// Where a save of `game`'s row picture comes from (see
+/// `tango_library::rom::save_picker_source`): the Mod and Patches picked
+/// for the game picked, once their pictures are built; the clean cart's
+/// otherwise (another game's saves, or while they build).
+fn picture_source(loadout: &Selection, scanners: &Catalog, game: rom::GameRef) -> u64 {
+    if loadout.game() != Some(game) {
+        return 0;
+    }
+    rom::save_picker_source(&scanners.roms, Some(game), loadout.mods()).unwrap_or(0)
 }
 
 /// The size [`save_file_icon`]'s pictures are drawn at.
@@ -568,20 +585,40 @@ fn save_icon_size() -> (iced::Size, u32) {
     (size, (factor * 1000.0).round() as u32)
 }
 
-/// Picture `id` (see `tango_library::rom::save_picker_icon`) scaled down
+/// Picture `id` from `source` (see `tango_library::rom::save_picker_icon`) scaled down
 /// (Lanczos) by `factor` thousandths, never enlarged; the field draws it
 /// at the whole multiple [`save_icon_size`] gives, pixel for pixel. Made
 /// once per picture and size and kept (iced uploads an image once per
 /// handle).
-fn save_icon(id: u32, factor: u32) -> Option<iced::widget::image::Handle> {
-    static HANDLES: std::sync::LazyLock<
-        std::sync::Mutex<std::collections::HashMap<(u32, u32), iced::widget::image::Handle>>,
-    > = std::sync::LazyLock::new(Default::default);
-    let mut handles = HANDLES.lock().unwrap_or_else(|e| e.into_inner());
+fn save_icon(source: u64, id: u32, factor: u32) -> Option<iced::widget::image::Handle> {
+    // The clean cart's pictures, and one Mod's at a time.
+    static CLEAN: std::sync::LazyLock<std::sync::Mutex<IconHandles>> = std::sync::LazyLock::new(Default::default);
+    static MODDED: std::sync::LazyLock<std::sync::Mutex<(u64, IconHandles)>> =
+        std::sync::LazyLock::new(Default::default);
+    if source == 0 {
+        return cached_icon(&mut CLEAN.lock().unwrap_or_else(|e| e.into_inner()), 0, id, factor);
+    }
+    let mut modded = MODDED.lock().unwrap_or_else(|e| e.into_inner());
+    if modded.0 != source {
+        *modded = (source, IconHandles::default());
+    }
+    cached_icon(&mut modded.1, source, id, factor)
+}
+
+/// Save row pictures made, by picture and size.
+type IconHandles = std::collections::HashMap<(u32, u32), iced::widget::image::Handle>;
+
+/// [`save_icon`] from `handles`, made and kept there on a miss.
+fn cached_icon(
+    handles: &mut IconHandles,
+    source: u64,
+    id: u32,
+    factor: u32,
+) -> Option<iced::widget::image::Handle> {
     if let Some(handle) = handles.get(&(id, factor)) {
         return Some(handle.clone());
     }
-    let (w, h, pixels) = tango_library::rom::save_picker_icon(id)?;
+    let (w, h, pixels) = tango_library::rom::save_picker_icon(source, id)?;
     let mut picture = image::RgbaImage::from_raw(w, h, pixels)?;
     let (pw, ph) = save_icon_pixels(factor as f32 / 1000.0);
     if (pw, ph) != picture.dimensions() {

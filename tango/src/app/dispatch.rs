@@ -126,7 +126,7 @@ impl App {
             self.play.animate_family_switch(now);
         }
         // The game's own windows follow the session and the setting.
-        iced::Task::batch([task, self.sync_game_windows()])
+        iced::Task::batch([task, self.sync_game_windows(), self.sync_save_pictures()])
     }
 
     pub(super) fn update_inner(&mut self, message: Message) -> iced::Task<Message> {

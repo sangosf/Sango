@@ -269,18 +269,140 @@ pub fn older_star_force_found() -> [bool; 2] {
     }
 }
 
-/// The picture a save's `SaveData::picker_icon_id` names, from the last
-/// ROM scan, as (width, height, RGBA pixels): Star Force 3's Battle Card
-/// pictures (72x54). None without it.
-pub fn save_picker_icon(id: u32) -> Option<(u32, u32, Vec<u8>)> {
+/// The picked Mod and Patches' card pictures for the save rows, built
+/// from the ROM they make: kept for one stack at a time, while the game,
+/// the stack, the scanned ROMs and the installed packages are the ones
+/// they came from.
+struct ModCards {
+    roms: Scanner,
+    generation: u64,
+    packages: std::sync::Arc<Vec<std::sync::Arc<crate::mods::Package>>>,
+    game: GameRef,
+    mods: Vec<crate::mods::ModKey>,
+    /// `None`: the stack's ROM gave no card pictures (it didn't build);
+    /// the rows keep the clean cart's.
+    #[cfg(feature = "gamesupport-sf3")]
+    cards: Option<std::sync::Arc<tango_gamesupport_sf3::dataview::rom::PickerCards>>,
+    /// Tells this set of pictures from the ones before it (never 0).
+    source: u64,
+}
+
+impl ModCards {
+    fn matches(&self, roms: &Scanner, game: GameRef, mods: &[crate::mods::ModKey]) -> bool {
+        self.game == game
+            && self.mods == mods
+            && self.generation == roms.generation()
+            && self.roms.same_as(roms)
+            && std::sync::Arc::ptr_eq(&self.packages, &crate::mods::all())
+    }
+}
+
+static MOD_CARDS: std::sync::Mutex<Option<ModCards>> = std::sync::Mutex::new(None);
+
+/// The stack [`build_save_picker_cards`] is building, so it's started once.
+static MOD_CARDS_BUILDING: std::sync::Mutex<Option<(GameRef, Vec<crate::mods::ModKey>)>> =
+    std::sync::Mutex::new(None);
+
+/// Where the save rows' pictures for `game` with `mods` come from, for
+/// [`save_picker_icon`]: 0 the clean cart the ROM scan read (no Mod or
+/// Patch picked, or the stack's ROM gave none), otherwise that stack's
+/// built pictures. `None` while they aren't built: the rows show the
+/// clean cart's meanwhile, and the caller starts
+/// [`build_save_picker_cards`].
+pub fn save_picker_source(roms: &Scanner, game: Option<GameRef>, mods: &[crate::mods::ModKey]) -> Option<u64> {
+    let Some(game) = game.filter(|_| !mods.is_empty()) else {
+        return Some(0);
+    };
+    let kept = MOD_CARDS.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = kept.as_ref().filter(|k| k.matches(roms, game, mods))?;
     #[cfg(feature = "gamesupport-sf3")]
     {
-        tango_gamesupport_sf3::dataview::picker_cards::icon(u16::try_from(id).ok()?)
+        Some(if kept.cards.is_some() { kept.source } else { 0 })
+    }
+    #[cfg(not(feature = "gamesupport-sf3"))]
+    {
+        let _ = kept;
+        Some(0)
+    }
+}
+
+/// Claim the build of `game` with `mods`' save row pictures: false when
+/// it is already being built.
+pub fn claim_save_picker_build(game: GameRef, mods: &[crate::mods::ModKey]) -> bool {
+    let mut building = MOD_CARDS_BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    if building.as_ref().is_some_and(|(g, m)| *g == game && m == mods) {
+        return false;
+    }
+    *building = Some((game, mods.to_vec()));
+    true
+}
+
+/// Build the save rows' pictures for `game` with `mods` (after
+/// [`claim_save_picker_build`]): from the save editor's assets when it
+/// has built this stack's, otherwise from the ROM the stack makes. Slow
+/// (the ROM and its pictures): run it off the UI thread.
+pub fn build_save_picker_cards(roms: &Scanner, game: GameRef, mods: &[crate::mods::ModKey]) {
+    static SOURCES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let generation = roms.generation();
+    let packages = crate::mods::all();
+    #[cfg(feature = "gamesupport-sf3")]
+    let cards = {
+        use tango_gamesupport_sf3::dataview::rom as sf3;
+        let from_editor = crate::loadout::preview_assets(roms, game, mods).and_then(|assets| {
+            assets
+                .underlying_any()
+                .downcast_ref::<sf3::Assets>()
+                .map(sf3::picker_cards_from)
+        });
+        from_editor
+            .or_else(|| match load(roms, game, mods) {
+                Ok(rom) => sf3::picker_cards(&rom),
+                Err(e) => {
+                    log::warn!("save row pictures: {e}; showing the clean cart's");
+                    None
+                }
+            })
+            .map(std::sync::Arc::new)
+    };
+    *MOD_CARDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(ModCards {
+        roms: roms.clone(),
+        generation,
+        packages,
+        game,
+        mods: mods.to_vec(),
+        #[cfg(feature = "gamesupport-sf3")]
+        cards,
+        source: SOURCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+    });
+    let mut building = MOD_CARDS_BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    if building.as_ref().is_some_and(|(g, m)| *g == game && m == mods) {
+        *building = None;
+    }
+}
+
+/// The picture a save's `SaveData::picker_icon_id` names, as (width,
+/// height, RGBA pixels): Star Force 3's Battle Card pictures (72x54),
+/// from `source` ([`save_picker_source`]): the picked Mod's when they
+/// are still the ones kept, otherwise the clean cart's from the last ROM
+/// scan. None without them.
+pub fn save_picker_icon(source: u64, id: u32) -> Option<(u32, u32, Vec<u8>)> {
+    #[cfg(feature = "gamesupport-sf3")]
+    {
+        let id = u16::try_from(id).ok()?;
+        let modded = (source != 0)
+            .then(|| {
+                let kept = MOD_CARDS.lock().unwrap_or_else(|e| e.into_inner());
+                let cards = kept.as_ref().filter(|k| k.source == source)?.cards.clone()?;
+                Some(cards.cards.get(id as usize)?.as_ref()?.1.clone())
+            })
+            .flatten();
+        modded
+            .or_else(|| tango_gamesupport_sf3::dataview::picker_cards::icon(id))
             .map(|icon| (icon.width(), icon.height(), icon.into_raw()))
     }
     #[cfg(not(feature = "gamesupport-sf3"))]
     {
-        let _ = id;
+        let _ = (source, id);
         None
     }
 }

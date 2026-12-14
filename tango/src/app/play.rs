@@ -45,6 +45,28 @@ impl App {
     /// App-level selection and run the selection-change
     /// follow-ups. The caller batches a lobby settings-resend after
     /// this, so a mid-lobby save or Mod and Patches switch reaches the peer.
+    /// Build the picked Mod and Patches' card pictures for the save rows
+    /// when they aren't built for the stack picked (a new pick, rescan
+    /// or package change), off the UI thread; the rows show the clean
+    /// cart's meanwhile, and the next message after it draws them.
+    pub(super) fn sync_save_pictures(&self) -> iced::Task<Message> {
+        use crate::library::rom;
+        let game = self.loadout.game();
+        let mods = self.loadout.mods();
+        let Some(game) = game.filter(|_| rom::save_picker_source(&self.scanners.roms, game, mods).is_none()) else {
+            return iced::Task::none();
+        };
+        if !rom::claim_save_picker_build(game, mods) {
+            return iced::Task::none();
+        }
+        let roms = self.scanners.roms.clone();
+        let mods = mods.to_vec();
+        iced::Task::perform(
+            tokio::task::spawn_blocking(move || rom::build_save_picker_cards(&roms, game, &mods)),
+            |_| Message::NoOp,
+        )
+    }
+
     pub(super) fn update_loadout(&mut self, msg: loadout_strip::Message) -> iced::Task<Message> {
         // Download controls act on the fetch, not the selection, so they
         // carry their own key and skip the selection-changed follow-ups.
