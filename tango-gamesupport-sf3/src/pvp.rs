@@ -2523,6 +2523,16 @@ pub mod priming {
                     traps.extend(lays[seat].wifi_timer_traps());
                 }
                 link.console(seat).set_traps(merge(traps));
+                // What the walk leaves standing on the ARM7 that changes
+                // the match: a replay's statistics pair (and every seek
+                // that lands on its keyframes) never walks, and without
+                // the steady frame it played another match once fighting
+                // waited on DataSharing (sim 14). A walk replaces this
+                // with its own sets before its first frame and puts it
+                // back when it retires.
+                if aligned {
+                    link.console(seat).set_traps7(Self::steady_frame_traps7());
+                }
             }
         }
 

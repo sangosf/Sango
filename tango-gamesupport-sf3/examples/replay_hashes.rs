@@ -744,6 +744,14 @@ fn play(args: &[String]) {
     let t = std::time::Instant::now();
     let mut pb = set.linear_observed(None, observe).expect("boot");
     println!("primed in {:.1?}", t.elapsed());
+    // REPLAY_LAND: play on a bare pair landed on the walked pair's first
+    // capture instead, the way the replay viewer's statistics pair and
+    // its seeks' keyframes are made.
+    if std::env::var_os("REPLAY_LAND").is_some() {
+        let first = pb.capture().expect("capture");
+        pb = set.linear_observed(Some(&first), observe).expect("landed boot");
+        println!("landed on the walked pair's first capture");
+    }
     if no_render {
         for seat in 0..2 {
             pb.set_seat_render(seat, false);
