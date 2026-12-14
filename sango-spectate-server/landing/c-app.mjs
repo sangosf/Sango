@@ -23,6 +23,8 @@ export default (kit) => {
   const USERS = make(`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`);
   const MESSAGE = make(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`);
   const WAND_SPARKLES = make(`<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>`);
+  const CHEVRON_LEFT = make(`<path d="m15 18-6-6 6-6"/>`);
+  const CHEVRON_RIGHT = make(`<path d="m9 18 6-6-6-6"/>`);
   const GAMEPAD = icons.GAMEPAD_ICON ?? "";
   const MONITOR_PLAY = icons.MONITOR_PLAY_ICON ?? "";
   const RADIO_TOWER = icons.RADIO_TOWER_ICON ?? "";
@@ -104,7 +106,7 @@ ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" he
 <div class="landing-window-head">
 <h2 id="tour-title">${WAND_SPARKLES}<span>Sango's features</span></h2>
 </div>
-<div class="landing-tabs" role="tablist" aria-label="Parts of Sango" hidden>${tabList}</div>
+<div class="landing-tabbar" hidden><button class="landing-tab-arrow" type="button" data-dir="-1" tabindex="-1" aria-label="Scroll tabs left" hidden>${CHEVRON_LEFT}</button><div class="landing-tabs-clip"><div class="landing-tabs" role="tablist" aria-label="Parts of Sango">${tabList}</div></div><button class="landing-tab-arrow" type="button" data-dir="1" tabindex="-1" aria-label="Scroll tabs right" hidden>${CHEVRON_RIGHT}</button></div>
 <div class="landing-panels">
 ${panels}
 </div>
@@ -348,16 +350,87 @@ body.landing .landing-window-head {
   padding: clamp(15px, 3vw, 20px) clamp(15px, 3vw, 25px) 15px;
 }
 
-body.landing .landing-tabs {
+/* The tab strip as Sango's editor tabs: one line that scrolls instead of
+   wrapping or shrinking. While the tabs overflow, a chevron at each end
+   scrolls it (idle pill_tab look), shown only when it can go that way,
+   and a 30 px fade marks the side with hidden tabs. */
+body.landing .landing-tabbar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 2.5px;
   padding: 10px clamp(10px, 2vw, 20px) 13.75px;
   background: linear-gradient(#060607, #0a0b0c);
   box-shadow: inset 0 -3.75px var(--accent);
 }
 
-body.landing .landing-tabs[hidden],
+body.landing .landing-tabs-clip {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body.landing .landing-tabs-clip::before,
+body.landing .landing-tabs-clip::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  width: 30px;
+  pointer-events: none;
+  opacity: 0;
+}
+
+body.landing .landing-tabs-clip::before {
+  inset-inline-start: 0;
+  background: linear-gradient(to right, #08090a, #08090a00);
+}
+
+body.landing .landing-tabs-clip::after {
+  inset-inline-end: 0;
+  background: linear-gradient(to left, #08090a, #08090a00);
+}
+
+body.landing .landing-tabbar[data-left] .landing-tabs-clip::before,
+body.landing .landing-tabbar[data-right] .landing-tabs-clip::after {
+  opacity: 1;
+}
+
+body.landing .landing-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body.landing .landing-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+body.landing .landing-tab-arrow {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-height: var(--control-height);
+  padding: 7.5px;
+  border: 0;
+  border-radius: 15px 3.75px;
+  background: none;
+  color: color-mix(in srgb, var(--text) 82%, var(--surface));
+  cursor: pointer;
+}
+
+body.landing .landing-tab-arrow:hover {
+  background: #e6b4222e;
+  color: color-mix(in srgb, var(--text) 55%, var(--accent));
+}
+
+body.landing .landing-tab-arrow .lucide {
+  width: 18.75px;
+  height: 18.75px;
+}
+
+body.landing .landing-tabbar[hidden],
+body.landing .landing-tab-arrow[hidden],
 body.landing .landing-panel[hidden] {
   display: none;
 }
@@ -574,15 +647,6 @@ body.landing .landing-footer a:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  body.landing .landing-tab {
-    padding-inline: 14px;
-    font-size: var(--body-size);
-  }
-
-  body.landing .landing-tab .lucide {
-    width: var(--body-size);
-    height: var(--body-size);
-  }
 }
 
 @media (max-width: 480px) {
@@ -600,14 +664,6 @@ body.landing .landing-footer a:hover {
 
   body.landing .spectate-tab + .spectate-tab {
     margin-inline-start: -6px;
-  }
-
-  body.landing .landing-tabs {
-    gap: 4px;
-  }
-
-  body.landing .landing-tab {
-    padding-inline: 10px;
   }
 
   body.landing .landing-actions > .open,
@@ -655,8 +711,34 @@ body.landing .landing-footer a:hover {
       event.preventDefault();
       selectTourTab(next, true);
     });
+    // Edge chevrons, as Sango's editor tab strip.
+    const tourBar = tourList.closest(".landing-tabbar");
+    const [tourPrev, tourNext] = tourBar.querySelectorAll(".landing-tab-arrow");
+    const tourEdges = () => {
+      const max = tourList.scrollWidth - tourList.clientWidth;
+      const left = max > 0.5 && tourList.scrollLeft > 0.5;
+      const right = max > 0.5 && tourList.scrollLeft < max - 0.5;
+      tourPrev.hidden = !left;
+      tourNext.hidden = !right;
+      tourBar.toggleAttribute("data-left", left);
+      tourBar.toggleAttribute("data-right", right);
+    };
+    // Most of the strip's width a click, so a tab cut at the edge comes
+    // fully into view without skipping the next one.
+    for (const arrow of [tourPrev, tourNext]) {
+      arrow.addEventListener("click", () => {
+        const step = Math.max(tourList.clientWidth * 0.6, 120);
+        tourList.scrollBy({ left: step * Number(arrow.dataset.dir), behavior: "smooth" });
+      });
+    }
+    tourList.addEventListener("scroll", tourEdges, { passive: true });
+    new ResizeObserver(tourEdges).observe(tourList);
+    tourList.addEventListener("focusin", (event) => {
+      event.target.closest('[role="tab"]')?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    });
     tourWindow.dataset.tabbed = "";
-    tourList.hidden = false;
+    tourBar.hidden = false;
+    tourEdges();
     selectTourTab(0, false);
   }
 }
