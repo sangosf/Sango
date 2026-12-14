@@ -48,14 +48,14 @@ const PARAM_COLUMN_WIDTH: f32 = 110.0;
 /// An equipped ability column: name and P value.
 const ABILITY_COLUMN_WIDTH: f32 = 150.0;
 /// The Battle Card whose art stands for each Mega Weapon (the user's
-/// picks, 2026-11-06); the SF1/SF2 ones come from those ROMs when the ROM
+/// picks, 2026-11-06, Aqua Fang 2026-12-14); the SF1/SF2 ones come from those ROMs when the ROM
 /// scan found one. Zenny Finder's is the Results screen's Zenny picture.
 const MEGA_WEAPON_ART: [Option<NoiseArt>; NUM_MEGA_WEAPONS] = [
     Some(NoiseArt::Sf3(0x00c)), // Pointed Fangs: Beast Slap 1
     Some(NoiseArt::Sf1(0x061)), // Star Hoop: SyncHook1 (SF1)
     Some(NoiseArt::Sf3(0x115)), // Shadow Claw: Beast Slap X
     Some(NoiseArt::Sf2(0x02e)), // Quick Ring: FireRing1 (SF2)
-    Some(NoiseArt::Sf1(0x03a)), // Aqua Fang: ChainBubl1 (SF1)
+    Some(NoiseArt::Sf3(0x03c)), // Aqua Fang: Bubble Hook 1 (owner, 2026-12-14)
     Some(NoiseArt::Sf3(0x0e4)), // Storm Hoop: Puff Blast 3
     Some(NoiseArt::Sf3(0x04b)), // Paralyze Wing: Thunder Head 1
     Some(NoiseArt::Sf1(0x0cc)), // Rapid-Fire Claw: WolfWoodsSP (SF1)
