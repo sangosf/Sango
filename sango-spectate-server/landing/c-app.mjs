@@ -115,7 +115,7 @@ ${panels}
 <div class="landing-join-grid">
 <div class="landing-join-item">
 <h3>${MESSAGE}<span>Join the community</span></h3>
-<p>Join the Mega Man Star Force PvP Community Discord server to find players, arrange matches, and explore resources to learn and improve at the games!</p>
+<p>Join the <b>Mega Man Star Force PvP Community</b> Discord server to find players, arrange matches, and explore resources to learn and improve at the games!</p>
 <ul class="landing-communities">
 <li><a class="copy-code landing-button" href="https://discord.gg/tW7dxYbgEP" rel="noopener">Join the Discord server</a></li>
 </ul>
@@ -235,7 +235,7 @@ body.landing .landing-logo {
   place-items: center;
   width: clamp(88px, 16vw, 128px);
   aspect-ratio: 1;
-  margin-bottom: -5px;
+  margin-bottom: -8.75px;
 }
 
 body.landing .landing-logo img {
