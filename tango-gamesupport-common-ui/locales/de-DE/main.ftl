@@ -29,6 +29,8 @@ save-empty = Dieser Speicherstand hat keine Daten für diese Ansicht.
 
 # Sango localization
 folder-group-cards = Nach Karte gruppieren
+sf3-folder-hide-white-cards = Weiße Karten ausblenden
+sf3-folder-hide-brother-cards = Brother Access Point ausblenden
 save-view-widen = Aufbauansicht erweitern
 save-view-narrow = Aufbauansicht verkürzen
 folder-edit-search-cards = Karten suchen…

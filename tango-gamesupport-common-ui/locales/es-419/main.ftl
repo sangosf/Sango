@@ -29,6 +29,8 @@ save-empty = Este guardado no tiene datos para esta vista.
 
 # Sango localization
 folder-group-cards = Agrupar por carta
+sf3-folder-hide-white-cards = Ocultar cartas blancas
+sf3-folder-hide-brother-cards = Ocultar Brother Access Point
 save-view-widen = Expandir vista de construcción
 save-view-narrow = Reducir vista de construcción
 folder-edit-search-cards = Buscar cartas…

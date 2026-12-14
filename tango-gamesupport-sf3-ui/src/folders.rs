@@ -280,13 +280,14 @@ pub fn brother_controls<'a>(lang: &LanguageIdentifier, folder: Option<usize>, ad
 
 /// The bar's controls for the shown folder (`folder`, else the equipped
 /// one). `editing` adds what changes it; viewing, the "Group by card"
-/// tick (ticked when `grouped`) follows the pick.
+/// tick follows the pick, then the ticks that hide the White Cards and
+/// the Brother cards after the folder's (owner, 2026-12-14).
 pub fn controls<'a>(
     lang: &LanguageIdentifier,
     save: &Save,
     folder: Option<usize>,
     editing: bool,
-    grouped: bool,
+    state: &tango_gamesupport_common_ui::editor::view::State,
     loaded: &OpenSave,
 ) -> Element<'a, Action> {
     let equipped = save.equipped_folder();
@@ -313,7 +314,26 @@ pub fn controls<'a>(
 
     let mut controls = wrap_bar().spacing(12.0).push(picker);
     if !editing {
-        controls = controls.push(folder_group_tick(lang, grouped));
+        let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
+            checkbox(on)
+                .label(label)
+                .on_toggle(toggle)
+                .size(TEXT_BODY)
+                .text_size(12)
+                .style(widgets::chunky_checkbox)
+        };
+        controls = controls
+            .push(folder_group_tick(lang, state.folder_grouped))
+            .push(tick(
+                state.folder_hide_white_cards,
+                t!(lang, "sf3-folder-hide-white-cards"),
+                Action::ToggleFolderHideWhiteCards,
+            ))
+            .push(tick(
+                state.folder_hide_brother_cards,
+                t!(lang, "sf3-folder-hide-brother-cards"),
+                Action::ToggleFolderHideBrotherCards,
+            ));
     }
     if editing {
         let name_red = name_color(save, folder);

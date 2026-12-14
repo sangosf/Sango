@@ -30,6 +30,8 @@ save-empty = В этом сохранении нет данных для это�
 
 # Sango localization
 folder-group-cards = Группировать по карте
+sf3-folder-hide-white-cards = Скрыть белые карты
+sf3-folder-hide-brother-cards = Скрыть Brother Access Point
 save-view-widen = Расширить вид построения
 save-view-narrow = Сократить вид построения
 folder-edit-search-cards = Поиск карт…

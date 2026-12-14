@@ -474,6 +474,8 @@ pub fn view<'a>(
             } else {
                 let opts = RenderOpts {
                     folder_grouped: state.folder_grouped,
+                    folder_hide_white_cards: state.folder_hide_white_cards,
+                    folder_hide_brother_cards: state.folder_hide_brother_cards,
                     brother_folders_advanced: state.brother_folders_advanced,
                     misc_section: state.misc_section,
                     misc_boss: state.misc_boss,

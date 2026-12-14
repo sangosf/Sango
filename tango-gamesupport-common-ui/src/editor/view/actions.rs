@@ -52,6 +52,12 @@ pub enum Action {
     /// Natural width of the tab buttons row, from its sensor.
     TabContentSized(f32),
     ToggleFolderGrouped(bool),
+    /// The Folder tab's view leaves out the White Cards after the folder's
+    /// cards (Star Force 3's "Hide White Cards" tick).
+    ToggleFolderHideWhiteCards(bool),
+    /// The Folder tab's view leaves out the Brother cards after the
+    /// folder's cards (Star Force 3's "Hide Brother Access Point" tick).
+    ToggleFolderHideBrotherCards(bool),
     /// Show (and edit) this folder instead of the equipped one. Only a
     /// game that offers a folder pick (Star Force 3) sends it.
     ShowFolder(usize),

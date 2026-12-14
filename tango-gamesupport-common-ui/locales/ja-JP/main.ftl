@@ -26,6 +26,8 @@ save-empty = このセーブにはこのビューのデータがありません�
 
 # Sango localization
 folder-group-cards = カードでグループ化
+sf3-folder-hide-white-cards = ホワイトカードを隠す
+sf3-folder-hide-brother-cards = ブラザーアクセスポイントを隠す
 save-view-widen = 構築ビューを広げる
 save-view-narrow = 構築ビューを狭げる
 folder-edit-search-cards = カードを検索…
