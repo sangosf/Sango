@@ -22,7 +22,7 @@ export default (kit) => {
   const PUZZLE = make(`<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>`);
   const USERS = make(`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`);
   const MESSAGE = make(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`);
-  const STAR = make(`<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>`);
+  const WAND_SPARKLES = make(`<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/>`);
   const GAMEPAD = icons.GAMEPAD_ICON ?? "";
   const MONITOR_PLAY = icons.MONITOR_PLAY_ICON ?? "";
   const RADIO_TOWER = icons.RADIO_TOWER_ICON ?? "";
@@ -33,9 +33,9 @@ export default (kit) => {
 
   const sections = [
     {
-      id: "play", tab: "Play", icon: GAMEPAD, title: "Play online with rollback netcode",
+      id: "play", tab: "Play", icon: GAMEPAD, title: "Battle against opponents online",
       points: [
-        "Rollback netcode keeps your inputs responsive in online matches.",
+        "Rollback netcode provides a seamless experience with a low frame delay even at high latencies.",
         "Start searching for an opponent, or share a link code or URL that opens Sango and starts searching.",
         "Discord shows what you are playing thanks to the Rich Presence integration, friends can join from an invite.",
       ],
@@ -97,12 +97,12 @@ ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" he
 <a class="open landing-download" href="#download" data-todo="download url"><canvas class="open-plate" aria-hidden="true" hidden></canvas>${DOWNLOAD}<span class="open-label" data-todo="version">Download X.Y.Z</span></a>
 <a class="copy-code landing-button" href="#github" data-todo="github url" data-tip="Free and open source under GPL-3.0">${CODE}<span>Source code</span></a>
 </div>
-<p class="landing-legal">You need your own copies of the games, dumped from your own cartridges. Sango ships none of the games' data.</p>
+<p class="landing-legal">To be able to play, you need your own copies of the games, dumped from your own cartridges. Sango ships none of the games' data.</p>
 </section>
 
 <section class="landing-pane landing-window" aria-labelledby="tour-title">
 <div class="landing-window-head">
-<h2 id="tour-title">${STAR}<span>Sango's features</span></h2>
+<h2 id="tour-title">${WAND_SPARKLES}<span>Sango's features</span></h2>
 </div>
 <div class="landing-tabs" role="tablist" aria-label="Parts of Sango" hidden>${tabList}</div>
 <div class="landing-panels">
@@ -111,23 +111,23 @@ ${panels}
 </section>
 
 <section class="landing-pane landing-join" aria-labelledby="join-title">
-<h2 id="join-title">${USERS}<span>Find opponents</span></h2>
+<h2 id="join-title">${USERS}<span>Find opponents and start playing</span></h2>
 <div class="landing-join-grid">
 <div class="landing-join-item">
-<h3>${MESSAGE}<span>Join a community</span></h3>
-<p>Find players and arrange matches.</p>
+<h3>${MESSAGE}<span>Join the community</span></h3>
+<p>Join the Mega Man Star Force PvP Community Discord server to find players, arrange matches, and explore resources to learn and improve at the games!</p>
 <ul class="landing-communities">
-<li><a class="copy-code landing-button" href="#community" data-todo="community links">Join the community</a></li>
+<li><a class="copy-code landing-button" href="https://discord.gg/tW7dxYbgEP" rel="noopener">Join the Discord server</a></li>
 </ul>
 </div>
 <div class="landing-join-item">
 <h3>${LINK}<span>Play with a link code</span></h3>
-<p>Agree on a code with a friend and both enter it in Sango. Or send a play link that opens Sango and starts searching:</p>
+<p>Share a link code to match against an opponent or simply start searching to use the default code. You can also just send a play link that opens Sango and starts searching automatically:</p>
 <p class="landing-code-sample"><code>${esc(host)}/play/CODE</code></p>
 </div>
 <div class="landing-join-item">
 <h3>${RADIO_TOWER}<span>Watch live matches</span></h3>
-<p>See every public match that is on right now. Pick one to watch it in Sango.</p>
+<p>Every public match happening right now can be watched <b>live</b> within Sango. The Spectate page here lists all of the matches happening right now and shows details about the ongoing matches.</p>
 <a class="copy-code landing-button" href="/spectate/">${MONITOR_PLAY}<span>Go to Spectate</span></a>
 </div>
 </div>
