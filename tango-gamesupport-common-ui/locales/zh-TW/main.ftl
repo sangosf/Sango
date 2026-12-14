@@ -27,7 +27,7 @@ save-empty = 此存檔沒有此檢視的資料。
 # Sango localization
 folder-group-cards = 按卡組分類
 sf3-folder-show-white-cards = 顯示白卡
-sf3-folder-show-brother-cards = 顯示兄弟存取點
+sf3-folder-show-brother-cards = 顯示兄弟欄位卡
 save-view-widen = 擴充套件建造檢視
 save-view-narrow = 縮小建造檢視
 folder-edit-search-cards = 搜尋卡片…

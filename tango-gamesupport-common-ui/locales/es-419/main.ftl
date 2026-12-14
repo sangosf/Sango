@@ -30,7 +30,7 @@ save-empty = Este guardado no tiene datos para esta vista.
 # Sango localization
 folder-group-cards = Agrupar por carta
 sf3-folder-show-white-cards = Mostrar cartas blancas
-sf3-folder-show-brother-cards = Mostrar Brother Access Point
+sf3-folder-show-brother-cards = Mostrar cartas de las ranuras de Brother
 save-view-widen = Expandir vista de construcción
 save-view-narrow = Reducir vista de construcción
 folder-edit-search-cards = Buscar cartas…

@@ -30,7 +30,7 @@ save-empty = Deze save heeft geen gegevens voor deze weergave.
 # Sango localization
 folder-group-cards = Sorteer op kaart
 sf3-folder-show-white-cards = Witte kaarten tonen
-sf3-folder-show-brother-cards = Brother Access Point tonen
+sf3-folder-show-brother-cards = Brother-slotkaarten tonen
 save-view-widen = Breed build-uitzicht
 save-view-narrow = Verkromp het build-uitzicht
 folder-edit-search-cards = Kaarten zoeken…

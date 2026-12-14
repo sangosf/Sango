@@ -56,7 +56,7 @@ pub enum Action {
     /// cards (Star Force 3's "Show White Cards" tick).
     ToggleFolderShowWhiteCards(bool),
     /// The Folder tab's view lists the Brother cards after the folder's
-    /// cards (Star Force 3's "Show Brother Access Point" tick).
+    /// cards (Star Force 3's "Show Brother slot cards" tick).
     ToggleFolderShowBrotherCards(bool),
     /// Show (and edit) this folder instead of the equipped one. Only a
     /// game that offers a folder pick (Star Force 3) sends it.
