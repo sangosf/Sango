@@ -22,7 +22,7 @@ export default (kit) => {
   const PUZZLE = make(`<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/>`);
   const USERS = make(`<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>`);
   const MESSAGE = make(`<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>`);
-  const LAYOUT = make(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>`);
+  const STAR = make(`<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.12 2.12 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.12 2.12 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.12 2.12 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.12 2.12 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.12 2.12 0 0 0 1.597-1.16z"/>`);
   const GAMEPAD = icons.GAMEPAD_ICON ?? "";
   const MONITOR_PLAY = icons.MONITOR_PLAY_ICON ?? "";
   const RADIO_TOWER = icons.RADIO_TOWER_ICON ?? "";
@@ -41,6 +41,13 @@ export default (kit) => {
       ],
     },
     {
+      id: "editor", tab: "Save editor", icon: PENCIL_LINE, title: "Edit your save",
+      points: [
+        "Directly edit Folders, Abilities, Noise Cards, Brother Bands, Purpose Card, White Cards, and more, all from a convenient and intuitive UI.",
+        "Sample saves are provided to give an idea of what full builds look like.",
+      ],
+    },
+    {
       id: "spectate", tab: "Spectate", icon: MONITOR_PLAY, title: "Watch matches live",
       points: [
         "Every match gets a spectate link. Public matches are listed live on the Spectate page.",
@@ -53,13 +60,6 @@ export default (kit) => {
       points: [
         "Sango records a replay of every match automatically.",
         "Play it back any time, or export it as a video with various options to make the format exactly as desired.",
-      ],
-    },
-    {
-      id: "editor", tab: "Save editor", icon: PENCIL_LINE, title: "Edit your save",
-      points: [
-        "Directly edit Folders, Abilities, Noise Cards, Brother Bands, Purpose Card, White Cards, and more, all from a convenient and intuitive UI.",
-        "Sample saves are provided to give an idea of what full builds look like.",
       ],
     },
     {
@@ -102,8 +102,7 @@ ${iconUrl ? `<div class="landing-logo"><img src="${esc(iconUrl)}" width="512" he
 
 <section class="landing-pane landing-window" aria-labelledby="tour-title">
 <div class="landing-window-head">
-<h2 id="tour-title">${LAYOUT}<span>Inside Sango</span></h2>
-<p class="landing-caption">What each part of the app does.</p>
+<h2 id="tour-title">${STAR}<span>Sango's features</span></h2>
 </div>
 <div class="landing-tabs" role="tablist" aria-label="Parts of Sango" hidden>${tabList}</div>
 <div class="landing-panels">
@@ -236,7 +235,7 @@ body.landing .landing-logo {
   place-items: center;
   width: clamp(88px, 16vw, 128px);
   aspect-ratio: 1;
-  margin-bottom: 5px;
+  margin-bottom: -5px;
 }
 
 body.landing .landing-logo img {
@@ -246,7 +245,7 @@ body.landing .landing-logo img {
 
 body.landing .landing-hero h1 {
   display: grid;
-  gap: 5px;
+  gap: 12.5px;
   justify-items: center;
 }
 
