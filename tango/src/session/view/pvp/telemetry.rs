@@ -723,13 +723,15 @@ pub(super) fn telemetry_panel<'a>(
         .push(telemetry_content(lang, &state.metric_history, spectate))
         .spacing(8)
         .align_y(Alignment::Center);
+    // Spaced as the row inside it: the tester chip's commit moved the
+    // spacing onto a wrapper, and the divider sat flush against the
+    // spectator count and the frame delay chip.
     let bar = row![bar, status_divider()]
         .push_maybe(net_sim.then(|| net_sim_chip(lang, state.net_sim_control.shown())))
-        .push(frame_delay_chip(lang, pvp, state.frame_delay_control.shown()));
-    let bar = row![bar]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .width(Fill);
+        .push(frame_delay_chip(lang, pvp, state.frame_delay_control.shown()))
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .width(Fill);
     let panel = container(bar).padding([6.0, 8.0]).width(Fill).style(hud_chip_plate);
 
     let bar = container(panel).width(Fill).padding(iced::Padding {
