@@ -1,5 +1,7 @@
 //! Where a DS's two screens go in a pane: rotation, gap, layout, sizing,
-//! aspect and integer scaling, exactly as melonDS lays them out.
+//! aspect and integer scaling, exactly as melonDS lays them out, except
+//! Hybrid, which keeps the screen gap between its big screen and the pair
+//! and, with integer scaling, makes the big screen's scale whole too.
 //!
 //! A port of melonDS 1.1's `src/frontend/ScreenLayout.cpp` (GPLv3, like
 //! Tango), kept close to the original so its behavior can be checked line
@@ -19,7 +21,7 @@ pub enum LayoutType {
     Natural,
     Vertical,
     Horizontal,
-    /// One screen large, both small beside it.
+    /// One screen large, both small beside it, the screen gap apart.
     Hybrid,
     /// Sango's own: each screen wherever it was dragged, at the size it
     /// was dragged to ([`Placement`], one for matches, one for replays
@@ -397,7 +399,9 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
     let two = !matches!(p.sizing, Sizing::TopOnly | Sizing::BottomOnly);
     let dropped = laid.screens.iter().any(|(_, m)| m[0].hypot(m[1]).max(m[2].hypot(m[3])) < 0.5);
     if two && dropped {
-        return setup_melonds(w, h, Params { sizing: Sizing::TopOnly, ..p });
+        // Not as Hybrid, which would set its sizing back to Even.
+        let layout = if p.layout == LayoutType::Hybrid { LayoutType::Natural } else { p.layout };
+        return setup_melonds(w, h, Params { sizing: Sizing::TopOnly, layout, ..p });
     }
     laid
 }
@@ -539,16 +543,21 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
             }
             let mut h_size = max_x - min_x;
             let mut v_size = max_y - min_y;
+            // The pair's own length, its gap included.
+            let pair_len = if layout == 0 { v_size } else { h_size };
+            // Hybrid: the big screen as long as the pair (as melonDS)
+            // and, unlike melonDS, the screen gap between it and the pair.
+            let mut hyb_ratio = 0.0f32;
             if hyb_enable {
-                hyb_scale = if layout == 0 {
+                hyb_ratio = if layout == 0 {
                     (4.0 * v_size) / (3.0 * h_size)
                 } else {
                     (4.0 * h_size) / (3.0 * v_size)
                 };
                 if layout == 0 {
-                    h_size += (v_size * 4.0) / 3.0;
+                    h_size += (v_size * 4.0) / 3.0 + gap;
                 } else {
-                    v_size += (h_size * 4.0) / 3.0;
+                    v_size += (h_size * 4.0) / 3.0 + gap;
                 }
             }
             let mut s = (w / h_size).min(h / v_size);
@@ -559,7 +568,19 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
             if p.integer {
                 s = s.floor();
             }
-            hyb_scale *= s;
+            // Whole too with integer scaling (melonDS's is s × (384 +
+            // gap) / 192, fractional with a gap).
+            let hyb_whole = |s: f32| if p.integer { (hyb_ratio * s).floor() } else { hyb_ratio * s };
+            // A whole big screen can free room for one more step.
+            if p.integer && hyb_enable {
+                let next = s + 1.0;
+                let (across, along) = if layout == 0 { (w, h) } else { (h, w) };
+                let fits = 256.0 * (hyb_whole(next) + next) + gap * next <= across && pair_len * next <= along;
+                if fits && custom.is_none_or(|(t, _)| next <= t) {
+                    s = next;
+                }
+            }
+            hyb_scale = hyb_whole(s);
             scale(&mut top, s);
             scale(&mut bot, s);
             scale(&mut hyb, hyb_scale);
@@ -571,11 +592,8 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
 
             // move screens aside
             if hyb_enable {
-                let mut hyb_width = if layout == 0 {
-                    (s * v_size * 4.0) / 3.0
-                } else {
-                    (s * h_size * 4.0) / 3.0
-                };
+                // The big screen's 256 side, then the gap at the pair's scale.
+                let mut hyb_width = 256.0 * hyb_scale + gap * s;
                 if rotation > 1 {
                     hyb_width = -hyb_width;
                 }
@@ -593,6 +611,10 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
 
                 hyb_trans[0] = s * if rotation == 0 || rotation == 3 { min_x } else { max_x };
                 hyb_trans[1] = s * if rotation == 0 || rotation == 1 { min_y } else { max_y };
+                // A whole big scale can leave it shorter than the pair:
+                // centred along the pair, on a whole pixel.
+                let spare = ((pair_len * s - 192.0 * hyb_scale) / 2.0).floor().max(0.0);
+                hyb_trans[(1 - layout) as usize] += if rotation == 0 || rotation == 3 { spare } else { -spare };
                 translate(&mut hyb, hyb_trans[0], hyb_trans[1]);
                 for i in 4..6 {
                     let (x, y) = transform(&hyb, (refpoints[i][0], refpoints[i][1]));
@@ -1202,6 +1224,154 @@ mod tests {
         let center = |r: (f32, f32, f32, f32)| ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
         assert_eq!(l.touch(center(small), false), Some((128, 96)));
         assert_eq!(l.touch(center(big), false), Some((128, 96)));
+    }
+
+    fn hybrid(w: f32, h: f32, rotation: Rotation, gap: u32, integer: bool, swap: bool) -> Layout {
+        setup(
+            w,
+            h,
+            Params {
+                layout: LayoutType::Hybrid,
+                rotation,
+                gap,
+                integer,
+                swap,
+                ..params()
+            },
+        )
+    }
+
+    fn near_rect(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+        [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)].iter().all(|(x, y)| (x - y).abs() < 0.01)
+    }
+
+    #[test]
+    fn hybrid_without_a_gap_lays_out_as_melonds() {
+        // 1200 / 768 = 600 / 384: small 1.5625×, big twice that.
+        let l = hybrid(1200.0, 600.0, Rotation::Deg0, 0, false, false);
+        assert_eq!(l.screens[2].0, Screen::Top);
+        assert!(near_rect(rect(&l, 2), (0.0, 0.0, 800.0, 600.0)));
+        assert!(near_rect(rect(&l, 0), (800.0, 0.0, 1200.0, 300.0)));
+        assert!(near_rect(rect(&l, 1), (800.0, 300.0, 1200.0, 600.0)));
+    }
+
+    #[test]
+    fn hybrid_keeps_the_screen_gap_between_the_big_screen_and_the_pair() {
+        let l = hybrid(1600.0, 900.0, Rotation::Deg0, 16, false, false);
+        let (top, bottom, big) = (rect(&l, 0), rect(&l, 1), rect(&l, 2));
+        let s = (top.2 - top.0) / 256.0;
+        assert!((top.0 - big.2 - 16.0 * s).abs() < 0.01);
+        assert!((bottom.1 - top.3 - 16.0 * s).abs() < 0.01);
+        // As long as the pair, its gap included.
+        assert!(((big.3 - big.1) - (bottom.3 - top.1)).abs() < 0.01);
+        assert!(big.0 >= -0.01 && bottom.2 <= 1600.01);
+    }
+
+    #[test]
+    fn hybrid_integer_scales_every_screen_whole() {
+        let mut checked = 0;
+        for rotation in [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270] {
+            for gap in [0, 5, 8, 16, 90] {
+                for (w, h) in [
+                    (1920.0, 1080.0),
+                    (1280.0, 720.0),
+                    (2560.0, 1440.0),
+                    (1366.0, 768.0),
+                    (1080.0, 1920.0),
+                    (720.0, 1280.0),
+                ] {
+                    for swap in [false, true] {
+                        let l = hybrid(w, h, rotation, gap, true, swap);
+                        if l.screens.len() != 3 {
+                            // Too small for a whole pair: the top screen alone.
+                            assert_eq!(l.screens.len(), 1);
+                            assert_eq!(l.screens[0].0, Screen::Top);
+                            assert!(l.screens[0].1[0].hypot(l.screens[0].1[1]) >= 1.0);
+                            continue;
+                        }
+                        checked += 1;
+                        let case = format!("{rotation:?} gap {gap} {w}x{h} swap {swap}");
+                        assert_eq!(l.screens[2].0, if swap { Screen::Bottom } else { Screen::Top }, "{case}");
+                        for (_, m) in &l.screens {
+                            for v in [m[0].hypot(m[1]), m[2].hypot(m[3])] {
+                                assert!((v - v.round()).abs() < 1e-4 && v >= 1.0, "{case}: scale {v}");
+                            }
+                        }
+                        let s = l.screens[0].1[0].hypot(l.screens[0].1[1]);
+                        let (top, bottom, big) = (rect(&l, 0), rect(&l, 1), rect(&l, 2));
+                        let pair = (top.0.min(bottom.0), top.1.min(bottom.1), top.2.max(bottom.2), top.3.max(bottom.3));
+                        // The pair lies along x when rotated a quarter turn.
+                        let across_x = matches!(rotation, Rotation::Deg0 | Rotation::Deg180);
+                        let span = |r: (f32, f32, f32, f32), x: bool| if x { (r.0, r.2) } else { (r.1, r.3) };
+                        let ((p0, p1), (b0, b1)) = (span(pair, across_x), span(big, across_x));
+                        let apart = (p0 - b1).max(b0 - p1);
+                        assert!((apart - gap as f32 * s).abs() < 0.01, "{case}: {apart} apart");
+                        let ((t0, t1), (u0, u1)) = (span(top, !across_x), span(bottom, !across_x));
+                        assert!(((t0 - u1).max(u0 - t1) - gap as f32 * s).abs() < 0.01, "{case}");
+                        let ((p0, p1), (b0, b1)) = (span(pair, !across_x), span(big, !across_x));
+                        assert!(b0 >= p0 - 0.01 && b1 <= p1 + 0.01, "{case}: big outside the pair");
+                        assert!(((b0 - p0) - (p1 - b1)).abs() <= 1.0, "{case}: big off centre");
+                        for r in [top, bottom, big] {
+                            let inside = r.0 >= -0.01 && r.1 >= -0.01 && r.2 <= w + 0.01 && r.3 <= h + 0.01;
+                            assert!(inside, "{case}: {r:?}");
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 150, "{checked}");
+
+        // melonDS gave the big screen 2 × 392 / 192 = 4.083×; now 4×,
+        // 8 px short of the pair at each end.
+        let l = hybrid(1920.0, 1080.0, Rotation::Deg0, 8, true, false);
+        let (top, bottom, big) = (rect(&l, 0), rect(&l, 1), rect(&l, 2));
+        assert_eq!(big.2 - big.0, 1024.0);
+        assert_eq!(top.2 - top.0, 512.0);
+        assert_eq!((big.1 - top.1, bottom.3 - big.3), (8.0, 8.0));
+        assert_eq!(top.0 - big.2, 16.0);
+    }
+
+    #[test]
+    fn hybrid_touch_lands_on_both_bottoms_with_a_gap() {
+        let center = |r: (f32, f32, f32, f32)| ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
+        for rotation in [Rotation::Deg0, Rotation::Deg90, Rotation::Deg180, Rotation::Deg270] {
+            let (w, h) = if matches!(rotation, Rotation::Deg0 | Rotation::Deg180) {
+                (1920.0, 1080.0)
+            } else {
+                (1080.0, 1920.0)
+            };
+            let l = hybrid(w, h, rotation, 8, true, true);
+            assert_eq!(l.screens[2].0, Screen::Bottom);
+            let (small, big) = (rect(&l, 1), rect(&l, 2));
+            assert_eq!(l.touch(center(small), false), Some((128, 96)), "{rotation:?}");
+            assert_eq!(l.touch(center(big), false), Some((128, 96)), "{rotation:?}");
+            let big_m = l.screens[2].1;
+            assert_eq!(l.touch(transform(&big_m, (3.5, 4.5)), false), Some((3, 4)), "{rotation:?}");
+            let small_m = l.screens[1].1;
+            assert_eq!(l.touch(transform(&small_m, (250.5, 2.5)), false), Some((250, 2)), "{rotation:?}");
+            // Midway between the big screen and the pair: neither.
+            let top = rect(&l, 0);
+            let pair = (top.0.min(small.0), top.1.min(small.1), top.2.max(small.2), top.3.max(small.3));
+            let mid = if matches!(rotation, Rotation::Deg0 | Rotation::Deg180) {
+                let x = if pair.0 > big.2 { (pair.0 + big.2) / 2.0 } else { (big.0 + pair.2) / 2.0 };
+                (x, center(pair).1)
+            } else {
+                let y = if pair.1 > big.3 { (pair.1 + big.3) / 2.0 } else { (big.1 + pair.3) / 2.0 };
+                (center(pair).0, y)
+            };
+            assert_eq!(l.touch(mid, false), None, "{rotation:?}");
+        }
+    }
+
+    #[test]
+    fn hybrid_integer_takes_the_step_a_whole_big_screen_frees() {
+        // 1560 / (256 + 256 × 392 / 192 + 8) = 1.98, floored to 1; but at
+        // 2× the big screen is a whole 4×: 1024 + 16 + 512 = 1552 fits.
+        let l = hybrid(1560.0, 2000.0, Rotation::Deg0, 8, true, false);
+        let (top, big) = (rect(&l, 0), rect(&l, 2));
+        assert_eq!(top.2 - top.0, 512.0);
+        assert_eq!(big.2 - big.0, 1024.0);
+        assert!(big.0 >= 0.0 && top.2 <= 1560.0);
     }
 
     #[test]
