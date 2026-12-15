@@ -105,6 +105,34 @@ pub fn key_params(
     params
 }
 
+/// A configuration's screens laid out in a pane of `w` × `h`: both top
+/// screens as one console's two as [`ds_layout::setup_joint`] does
+/// (both kept where whole scales leave one no room), any other as
+/// [`ds_layout::setup`].
+pub fn lay_out(key: DsLayoutKey, w: f32, h: f32, params: ds_layout::Params) -> ds_layout::Layout {
+    if key.joint() {
+        ds_layout::setup_joint(w, h, params)
+    } else {
+        ds_layout::setup(w, h, params)
+    }
+}
+
+/// Both consoles one over the other, the second under the first, so the
+/// bar's strip under them is kept free: stacked vertically, or both top
+/// screens as one console's two laid out one over the other (`layout`:
+/// theirs as [`joint_params`] gives it; one placed by hand stays in the
+/// area the stacking left it).
+pub fn stacks_vertically(key: DsLayoutKey, layout: LayoutType, view: OpponentView) -> bool {
+    if key.joint() {
+        match layout {
+            LayoutType::Vertical => return true,
+            LayoutType::Horizontal | LayoutType::Hybrid => return false,
+            LayoutType::Natural | LayoutType::Custom => {}
+        }
+    }
+    view == OpponentView::StackVertically
+}
+
 /// How both consoles share the game area when shown side by side or
 /// stacked (and their Custom layout has no places yet).
 pub fn split_of(view: OpponentView) -> AreaOf {
@@ -119,6 +147,10 @@ pub fn split_of(view: OpponentView) -> AreaOf {
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
     pub display: DsDisplay,
+    /// The configuration's settings with the bottom screens shown (the
+    /// same as [`Self::display`] unless they are hidden): what the
+    /// picture-in-picture's default size is measured against.
+    pub shown: DsDisplay,
     pub key: DsLayoutKey,
     /// [`base_params`].
     pub params: ds_layout::Params,
@@ -159,9 +191,14 @@ impl Scene {
         self.pip.then(|| {
             let params = self.panes()[0].params;
             // With the bottom screens hidden, the default size is still
-            // the one the bottom screen would have if shown.
+            // the one the bottom screen has with them shown, Custom
+            // places included.
             let basis = if self.key.hidden {
-                base_params(self.display, !self.params.integer)
+                let shown = self.key.with_hidden(false);
+                ds_layout::Params {
+                    placement: self.shown.placement(shown, 0),
+                    ..base_params(self.shown, !self.params.integer)
+                }
             } else {
                 params
             };
@@ -227,11 +264,7 @@ impl Scene {
     pub fn screens(&self) -> Vec<SceneScreen> {
         let mut out = Vec::new();
         for (console, pane) in self.panes().into_iter().enumerate() {
-            let laid = if self.key.joint() {
-                ds_layout::setup_joint(pane.size.0, pane.size.1, pane.params)
-            } else {
-                ds_layout::setup(pane.size.0, pane.size.1, pane.params)
-            };
+            let laid = lay_out(self.key, pane.size.0, pane.size.1, pane.params);
             for (screen, mut m) in laid.screens {
                 m[4] += pane.offset.0;
                 m[5] += pane.offset.1;
@@ -288,7 +321,7 @@ impl Scene {
         self.panes()
             .into_iter()
             .map(|pane| {
-                let laid = ds_layout::setup(pane.size.0, pane.size.1, pane.params);
+                let laid = lay_out(self.key, pane.size.0, pane.size.1, pane.params);
                 let mut p = Placement::from_layout_at(&laid, pane.offset, self.area.0, self.area.1);
                 if self.key.both && !self.key.joint() {
                     // Placed over the whole area, a screen can draw wider
@@ -325,7 +358,7 @@ pub fn pixel_scale() -> f32 {
 /// The game area a Custom layout was last drawn in and how two consoles
 /// split it there, else the window (physical pixels) split as `view`
 /// asks.
-pub fn area_for(key: DsLayoutKey, view: OpponentView) -> ((f32, f32), AreaOf) {
+pub fn area_for(key: DsLayoutKey, display: DsDisplay, view: OpponentView) -> ((f32, f32), AreaOf) {
     match ds_layout::game_area(key.index()) {
         Some((area, split)) => (area, AreaOf::from_code(split)),
         None => {
@@ -333,34 +366,55 @@ pub fn area_for(key: DsLayoutKey, view: OpponentView) -> ((f32, f32), AreaOf) {
             let window = tango_ui::widgets::window_size()
                 .map(|(w, h)| (w * s, h * s))
                 .unwrap_or((1280.0, 720.0));
-            (fallback_area(window, key, view, s), split_of(view))
+            (fallback_area(window, key, display, view, s), split_of(view))
         }
     }
 }
 
 /// The game area before one is drawn: the window (physical pixels at
-/// `scale` per logical one), less the strip a vertical stack keeps for
-/// the bar under both consoles.
-pub fn fallback_area(window: (f32, f32), key: DsLayoutKey, view: OpponentView, scale: f32) -> (f32, f32) {
-    let reserve = if key.both && split_of(view) == AreaOf::TopOfTwo {
-        crate::session::view::stack_bar_reserve(key.context, view) * scale
+/// `scale` per logical one), less the strip consoles one over the other
+/// keep for the bar under them (`display`: the configuration's settings).
+pub fn fallback_area(
+    window: (f32, f32),
+    key: DsLayoutKey,
+    display: DsDisplay,
+    view: OpponentView,
+    scale: f32,
+) -> (f32, f32) {
+    let layout = key_params(display, key, view, true).layout;
+    let reserve = if key.both && stacks_vertically(key, layout, view) {
+        crate::session::view::bar_rest(key.context) * scale
     } else {
         0.0
     };
     (window.0, (window.1 - reserve).max(1.0))
 }
 
-/// A Custom layout's game area as the settings measure it: as last
-/// drawn, else the window's size.
-pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
+/// How a configuration's session shows the other console, as Settings
+/// lays its screens out: the opponent view setting, but both top screens
+/// as one console's two follow the stacking a live viewer's window picks
+/// (see [`crate::session::view::joint_view`]).
+pub fn settings_view(config: &crate::config::Config, key: DsLayoutKey) -> OpponentView {
     let view = match key.context {
         DsLayoutContext::Replays => config.opponent_view,
         DsLayoutContext::Spectating => config.live_opponent_view,
         DsLayoutContext::Matches => OpponentView::Off,
     };
-    let (area, split) = area_for(key, view);
+    if key.joint() {
+        crate::session::view::joint_view(view, config.display(key))
+    } else {
+        view
+    }
+}
+
+/// A Custom layout's game area as the settings measure it: as last
+/// drawn, else the window's size.
+pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
+    let view = settings_view(config, key);
+    let (area, split) = area_for(key, config.display(key), view);
     Scene {
         display: config.display(key),
+        shown: config.display(key.with_hidden(false)),
         key,
         params: key_params(config.display(key), key, view, config.fractional_scaling),
         area,
@@ -805,7 +859,8 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
         };
         let display = with_custom_sizes(scene.display, top, bottom);
         let (sizing, custom) = display.resolve(Sizing::Custom);
-        let laid = ds_layout::setup(
+        let laid = lay_out(
+            scene.key,
             pane.size.0,
             pane.size.1,
             ds_layout::Params {
@@ -1273,7 +1328,7 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
     let params = key_params(natural, scene.key, scene.view, !scene.params.integer);
     for (console, p) in places.iter_mut().enumerate() {
         let pane = panes.get(console).or(panes.first()).copied().unwrap_or(scene.area);
-        let laid = ds_layout::setup(pane.0, pane.1, params);
+        let laid = lay_out(scene.key, pane.0, pane.1, params);
         for screen in [Screen::Top, Screen::Bottom] {
             let Some(want) = laid.screen_scale(screen) else {
                 continue;
@@ -1745,6 +1800,7 @@ mod tests {
         };
         Scene {
             display,
+            shown: display,
             key,
             params: base_params(display, false),
             area,
@@ -1761,19 +1817,30 @@ mod tests {
     #[test]
     fn the_fallback_area_leaves_out_the_bar_under_a_vertical_stack() {
         let window = (2400.0, 1500.0);
+        let d = DsDisplay::default();
         assert_eq!(
-            fallback_area(window, REPLAYS_BOTH, OpponentView::StackVertically, 1.25),
+            fallback_area(window, REPLAYS_BOTH, d, OpponentView::StackVertically, 1.25),
             (2400.0, 1500.0 - 96.0 * 1.25)
         );
         let live = DsLayoutKey::both(DsLayoutContext::Spectating);
         assert_eq!(
-            fallback_area(window, live, OpponentView::StackVertically, 2.0),
+            fallback_area(window, live, d, OpponentView::StackVertically, 2.0),
             (2400.0, 1500.0 - 62.0 * 2.0)
         );
-        assert_eq!(fallback_area(window, REPLAYS_BOTH, OpponentView::StackHorizontally, 1.25), window);
+        assert_eq!(fallback_area(window, REPLAYS_BOTH, d, OpponentView::StackHorizontally, 1.25), window);
         let one = DsLayoutKey::one(DsLayoutContext::Replays);
-        assert_eq!(fallback_area(window, one, OpponentView::StackVertically, 1.25), window);
-        assert_eq!(fallback_area(window, MATCHES, OpponentView::Off, 1.0), window);
+        assert_eq!(fallback_area(window, one, d, OpponentView::StackVertically, 1.25), window);
+        assert_eq!(fallback_area(window, MATCHES, d, OpponentView::Off, 1.0), window);
+        // Both top screens as one console's two: as their layout stacks
+        // them, whatever the opponent view.
+        let joint = live.with_hidden(true);
+        let at = |layout| DsDisplay { layout, ..d };
+        let less = (2400.0, 1500.0 - 62.0);
+        let area = |layout, view| fallback_area(window, joint, at(layout), view, 1.0);
+        assert_eq!(area(LayoutType::Vertical, OpponentView::StackHorizontally), less);
+        assert_eq!(area(LayoutType::Horizontal, OpponentView::StackVertically), window);
+        assert_eq!(area(LayoutType::Natural, OpponentView::StackVertically), less);
+        assert_eq!(area(LayoutType::Natural, OpponentView::StackHorizontally), window);
     }
 
     #[test]
@@ -2053,6 +2120,7 @@ mod tests {
         let at = |key: DsLayoutKey| {
             let s = Scene {
                 display,
+                shown: display,
                 key,
                 params: key_params(display, key, OpponentView::PictureInPicture, false),
                 area: (1920.0, 1080.0),
@@ -2066,6 +2134,60 @@ mod tests {
         let shown = at(shown_key);
         assert!(shown > 1.0);
         assert_eq!(at(shown_key.with_hidden(true)), shown);
+    }
+
+    /// A Custom layout's bottom place sets the inset's default size with
+    /// the bottom screens hidden too.
+    #[test]
+    fn the_picture_in_picture_keeps_a_custom_size_with_the_bottom_screens_hidden() {
+        let shown_key = DsLayoutKey::one(DsLayoutContext::Spectating);
+        let mut display = DsDisplay {
+            layout: LayoutType::Custom,
+            ..DsDisplay::default()
+        };
+        display.set_placements(shown_key, Some(&[Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 3.0))]));
+        let at = |key: DsLayoutKey| {
+            let s = Scene {
+                display,
+                shown: display,
+                key,
+                params: key_params(display, key, OpponentView::PictureInPicture, false),
+                area: (1920.0, 1080.0),
+                scale: 1.0,
+                split: AreaOf::LeftOfTwo,
+                pip: true,
+                view: OpponentView::PictureInPicture,
+            };
+            s.pip_rect(1.0).unwrap().1
+        };
+        assert_eq!(at(shown_key), 3.0);
+        assert_eq!(at(shown_key.with_hidden(true)), 3.0);
+    }
+
+    /// Where whole scales leave one of both top screens no room, the
+    /// places start where both are drawn (both kept, smaller), not with
+    /// console 2's missing.
+    #[test]
+    fn joint_places_match_the_drawn_screens_in_a_short_area() {
+        let s = joint_scene(DsDisplay::default(), (600.0, 380.0), OpponentView::StackVertically);
+        let screens = s.screens();
+        assert_eq!(screens.len(), 2);
+        let places = s.places();
+        let bottom = find(&screens, 0, Screen::Bottom).unwrap();
+        assert_eq!(places[0].bottom.scale, scale_of(&bottom.m));
+        assert!(places[0].bottom.y > places[0].top.y, "{places:?}");
+        // A sizing picked keeps both too.
+        let custom = joint_scene(
+            DsDisplay {
+                layout: LayoutType::Custom,
+                ..DsDisplay::default()
+            },
+            (600.0, 380.0),
+            OpponentView::StackVertically,
+        );
+        let d = sized(&custom, Sizing::EmphasizeTop);
+        let p = d.placement(JOINT, 0).unwrap();
+        assert!(p.top.scale > 0.5 && p.bottom.scale > 0.5, "{p:?}");
     }
 
     #[test]
@@ -2103,6 +2225,7 @@ mod tests {
     fn joint_scene(display: DsDisplay, area: (f32, f32), view: OpponentView) -> Scene {
         Scene {
             display,
+            shown: display,
             key: JOINT,
             params: key_params(display, JOINT, view, false),
             area,

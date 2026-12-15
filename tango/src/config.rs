@@ -422,8 +422,9 @@ impl DsLayoutKey {
     }
 
     /// Its slot: 0-3 in [`Config::ds_display_for`] (stable: older
-    /// configs keep theirs), 4-5 in [`Config::ds_display_hidden`];
-    /// `None` for Playing's ([`Config::ds_display`]).
+    /// configs keep theirs), 4 in [`Config::ds_display_hidden`], 5 in
+    /// [`Config::ds_display_joint`]; `None` for Playing's
+    /// ([`Config::ds_display`]).
     fn stored(self) -> Option<usize> {
         match (self.context, self.both, self.hidden) {
             (DsLayoutContext::Matches, _, _) => None,
@@ -592,6 +593,25 @@ pub fn smart_custom_sizes(w: f32, h: f32, display: &DsDisplay) -> Option<(f32, f
         t -= 1.0;
     }
     None
+}
+
+/// Both consoles' top screens as one console's two, from an older
+/// build's settings for them: a copy of those with both bottom screens
+/// shown, where each console drew its own top screen in its half. What
+/// meant nothing there starts as a new one does (Natural, Even,
+/// unswapped); the rest, and a Custom layout's places (each console's
+/// top screen's, as they are kept now), stay.
+fn older_joint(older: DsDisplay) -> DsDisplay {
+    let joint = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
+    let new = joint.following(older);
+    DsDisplay {
+        layout: if older.layout == ds_layout::LayoutType::Custom {
+            older.layout
+        } else {
+            new.layout
+        },
+        ..new
+    }
 }
 
 /// A sizing as both consoles' top screens laid out as one console's
@@ -916,9 +936,17 @@ pub struct Config {
     /// console, both); `None` while one still follows the same without
     /// ([`DsLayoutKey::follows`]). Apart from [`Self::ds_display_for`],
     /// whose length older builds read exactly (an unknown key they
-    /// skip).
+    /// skip). The second is only read from older builds now (see
+    /// [`Self::ds_display_joint`]).
     #[serde(default)]
     pub ds_display_hidden: [Option<DsDisplay>; 2],
+    /// Both consoles' top screens as one console's two
+    /// ([`DsLayoutKey::joint`]): their own settings, `None` while they
+    /// follow. Apart from `ds_display_hidden[1]`, where older builds
+    /// kept a copy of the settings with both bottom screens shown, read
+    /// only while this is unset (see [`older_joint`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ds_display_joint: Option<DsDisplay>,
     /// The Custom sizing's size multipliers as typed; each valid edit
     /// sets [`DsDisplay::custom_top`] / `custom_bottom`.
     #[serde(default = "default_ds_custom_top")]
@@ -1241,6 +1269,7 @@ impl Default for Config {
             },
             ds_display_for: [None; 4],
             ds_display_hidden: [None; 2],
+            ds_display_joint: None,
             ds_custom_top: default_ds_custom_top(),
             ds_custom_bottom: default_ds_custom_bottom(),
             ds_edit_mode: DsEditMode::Manual,
@@ -1372,14 +1401,16 @@ impl Config {
     fn ds_slot(&self, i: usize) -> Option<DsDisplay> {
         match i {
             0..4 => self.ds_display_for[i],
-            _ => self.ds_display_hidden[i - 4],
+            4 => self.ds_display_hidden[0],
+            _ => self.ds_display_joint.or_else(|| self.ds_display_hidden[1].map(older_joint)),
         }
     }
 
     fn ds_slot_mut(&mut self, i: usize) -> &mut Option<DsDisplay> {
         match i {
             0..4 => &mut self.ds_display_for[i],
-            _ => &mut self.ds_display_hidden[(i - 4).min(1)],
+            4 => &mut self.ds_display_hidden[0],
+            _ => &mut self.ds_display_joint,
         }
     }
 }
@@ -1792,17 +1823,68 @@ mod tests {
         assert_eq!((j.custom_top, j.custom_bottom), (4.0, 4.0));
         // Nothing written for it while it follows.
         assert_eq!(c.ds_display_hidden, [None; 2]);
-        // An own one of an older build (only Top only was offered) is even.
+        assert_eq!(c.ds_display_joint, None);
+        // Its own, saved apart from where older builds kept theirs.
+        let mut own = j;
+        own.sizing = ds_layout::Sizing::EmphasizeBottom;
+        own.swap = true;
+        c.set_display(joint, own);
+        assert_eq!(c.ds_display_hidden, [None; 2]);
+        assert_eq!(c.display(joint), own);
+        let back: Config = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert_eq!(back.display(joint), own);
+    }
+
+    /// An older build's own settings for both bottom screens hidden are
+    /// a copy of those with them shown: what meant nothing there (each
+    /// console drew its own top screen in its half) doesn't now lay the
+    /// two top screens out uneven, swapped or in a fixed stacking.
+    #[test]
+    fn an_older_joint_copy_starts_as_a_new_one() {
+        let mut c = smart_1440p();
+        let joint = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
+        let older = DsDisplay {
+            layout: ds_layout::LayoutType::Vertical,
+            sizing: ds_layout::Sizing::Custom,
+            swap: true,
+            swap_emphasis: true,
+            gap: 12,
+            aspect_top: ds_layout::Aspect::Wide16x9,
+            ..c.ds_display
+        };
+        c.ds_display_hidden[1] = Some(older);
+        let j = c.display(joint);
+        assert_eq!(j.layout, ds_layout::LayoutType::Natural);
+        assert_eq!(j.sizing, ds_layout::Sizing::Even);
+        assert!(!j.swap && !j.swap_emphasis);
+        // What it set that still means the same stays.
+        assert_eq!(j.gap, 12);
+        assert_eq!((j.aspect_top, j.aspect_bottom), (ds_layout::Aspect::Wide16x9, ds_layout::Aspect::Wide16x9));
+        // Top only (all older builds offered) is even too.
         c.ds_display_hidden[1] = Some(DsDisplay {
             sizing: ds_layout::Sizing::TopOnly,
-            ..j
+            ..older
         });
         assert_eq!(c.display(joint).sizing, ds_layout::Sizing::Even);
-        c.ds_display_hidden[1] = Some(DsDisplay {
-            sizing: ds_layout::Sizing::EmphasizeBottom,
-            ..j
-        });
-        assert_eq!(c.display(joint).sizing, ds_layout::Sizing::EmphasizeBottom);
+        // A Custom layout keeps its places: each console's top screen's.
+        let at = |x: f32| ds_layout::ScreenPlace { x, y: 0.5, scale: 2.0 };
+        let mut custom = DsDisplay {
+            layout: ds_layout::LayoutType::Custom,
+            ..older
+        };
+        let one = |x: f32| ds_layout::Placement::new(at(x), at(x));
+        custom.placements.spectating_both_hidden = Some([one(0.0), one(1.0)]);
+        c.ds_display_hidden[1] = Some(custom);
+        let j = c.display(joint);
+        assert_eq!(j.layout, ds_layout::LayoutType::Custom);
+        assert_eq!(j.placement(joint, 0).map(|p| (p.top.x, p.bottom.x)), Some((0.0, 1.0)));
+        // Once changed here, its own is read, the older copy left as it
+        // was for older builds.
+        let mut own = j;
+        own.sizing = ds_layout::Sizing::EmphasizeTop;
+        c.set_display(joint, own);
+        assert_eq!(c.display(joint).sizing, ds_layout::Sizing::EmphasizeTop);
+        assert_eq!(c.ds_display_hidden[1], Some(custom));
     }
 
     #[test]

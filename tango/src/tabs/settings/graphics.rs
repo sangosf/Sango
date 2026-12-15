@@ -388,17 +388,18 @@ fn custom_size_row<'a>(
         // The game view as last drawn, laid out as the game would.
         crate::platform::video::ds_layout::last_game_pane().and_then(|(w, h)| {
             // As the game lays them out: both top screens as one
-            // console's two too (console 1's the top one).
+            // console's two too (console 1's the top one), in the
+            // stacking the game draws them in.
             let params = crate::ui::layout_editor::key_params(
                 config::DsDisplay {
                     sizing: Sizing::Custom,
                     ..d
                 },
                 key,
-                config.live_opponent_view,
+                crate::ui::layout_editor::settings_view(config, key),
                 config.fractional_scaling,
             );
-            let laid = crate::platform::video::ds_layout::setup(w, h, params);
+            let laid = crate::ui::layout_editor::lay_out(key, w, h, params);
             let screen = if top {
                 crate::platform::video::ds_layout::Screen::Top
             } else {

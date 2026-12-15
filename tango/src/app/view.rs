@@ -975,6 +975,7 @@ impl App {
             .and_then(|_| session::view::editor_frames(self.session_ctx()));
         let (key, view) = self.editor_key(ui);
         let display = self.config.display(key);
+        let shown = self.config.display(key.with_hidden(false));
         let bar = layout_editor::options_bar(
             lang,
             display,
@@ -1009,13 +1010,14 @@ impl App {
             let (area, split) = match ds_layout::game_area(key.index()) {
                 Some((area, split)) => (area, framebuffer::AreaOf::from_code(split)),
                 None => (
-                    layout_editor::fallback_area(window, key, view, scale),
+                    layout_editor::fallback_area(window, key, display, view, scale),
                     framebuffer::AreaOf::Whole,
                 ),
             };
             let area = (area.0.min(window.0).max(1.0), area.1.min(window.1).max(1.0));
             let scene = layout_editor::Scene {
                 display,
+                shown,
                 key,
                 params,
                 area,

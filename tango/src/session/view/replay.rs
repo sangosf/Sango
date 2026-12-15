@@ -53,9 +53,11 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     };
     let (main_horizontal, main_vertical) = main_frame_alignment(ctx.opponent_view);
     let frame = framebuffer_view(ctx, touch_spot, main_horizontal, main_vertical);
-    // Stacked one over the other, the bottom console stays above the bar.
-    let reserve = stack_bar_reserve(layout_context(state), ctx.opponent_view);
+    // One over the other, the bottom console stays above the bar.
+    let reserve = bar_rest(layout_context(state));
     let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view, reserve);
+    // Whose view shows where, as the screens are placed.
+    let pov = pov_stacking(ctx);
     // A live match's viewer: the players' setup drawers, each as its
     // player lets spectators see it (or a password unlocked it).
     let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, tango_match::spectator::SETUP));
@@ -104,6 +106,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             ctx.show_replay_pov,
             ctx.replay_input_players,
             ctx.opponent_view,
+            pov,
             ctx.replay_rendering,
             ctx.clip_export_scale,
             ctx.clip_job,
@@ -139,7 +142,7 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
     // Whose view is where, also outside the controls gate.
-    if let Some(o) = pov_overlay(lang, r, state, ctx.show_replay_pov, ctx.replay_pov_place, ctx.opponent_view) {
+    if let Some(o) = pov_overlay(lang, r, state, ctx.show_replay_pov, ctx.replay_pov_place, pov) {
         stacked = stacked.push(o.map(SessionMessage::Replay));
     }
     if let Some(o) = scrub_thumbnail_overlay(state) {
@@ -471,6 +474,7 @@ fn replay_controls<'a>(
     show_replay_pov: bool,
     input_players: [bool; 2],
     opponent_view: crate::config::OpponentView,
+    pov: (crate::config::OpponentView, bool),
     rendering: crate::config::DsRendering,
     clip_export_scale: u8,
     clip_job: Option<ClipJob<'a>>,
@@ -487,6 +491,7 @@ fn replay_controls<'a>(
         show_replay_pov,
         input_players,
         opponent_view,
+        pov,
         rendering,
         clip_export_scale,
         clip_job,
@@ -557,6 +562,7 @@ fn replay_bar<'a>(
     show_replay_pov: bool,
     input_players: [bool; 2],
     opponent_view: crate::config::OpponentView,
+    pov: (crate::config::OpponentView, bool),
     rendering: crate::config::DsRendering,
     clip_export_scale: u8,
     clip_job: Option<ClipJob<'a>>,
@@ -918,7 +924,7 @@ fn replay_bar<'a>(
                     .font(iced::Font::MONOSPACE)
                     .style(widgets::muted_text_style),
             )
-            .push(pov_line(lang, r, opponent_view))
+            .push(pov_line(lang, r, pov))
             .push(iced::widget::space::horizontal())
             .push(pov_toggle)
             .push(input_toggle)
@@ -928,7 +934,7 @@ fn replay_bar<'a>(
             .push_maybe(resolution_menu);
         return column![].spacing(4).padding([8, 8]).width(Fill).push(controls).into();
     }
-    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, opponent_view))
+    let controls = replay_transport(lang, r, state, controls, queued, autoplay_queue, pov_line(lang, r, pov))
         .push(clip_toggle)
         .push(speed_menu)
         .push(pov_toggle)
@@ -1100,6 +1106,22 @@ pub(super) struct Povs {
     pub other: String,
 }
 
+impl Povs {
+    /// The main and other screens' names in the order they show: the
+    /// other first when the main console comes second (right or under).
+    pub(super) fn placed(self, main_second: bool) -> Self {
+        if main_second {
+            Self {
+                main: self.other,
+                other: self.main,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+}
+
 pub(super) fn povs(r: &ReplaySession) -> Povs {
     let (local, remote) = r.nicknames();
     let (p1, p2) = if r.local_player() == 0 { (local, remote) } else { (remote, local) };
@@ -1114,10 +1136,14 @@ pub(super) fn povs(r: &ReplaySession) -> Povs {
 
 /// After the time in the bar: "| P1 vs P2 | " and whose view shows
 /// where, by the opponent view (one screen: the current POV; stacked:
-/// left and right, or up and down; the main screen comes first).
-fn pov_line<'a>(lang: &'a LanguageIdentifier, r: &ReplaySession, view: crate::config::OpponentView) -> Element<'a, Message> {
+/// left and right, or up and down), as [`pov_stacking`] places them.
+fn pov_line<'a>(
+    lang: &'a LanguageIdentifier,
+    r: &ReplaySession,
+    (view, main_second): (crate::config::OpponentView, bool),
+) -> Element<'a, Message> {
     use crate::config::OpponentView as V;
-    let p = povs(r);
+    let p = povs(r).placed(main_second);
     let where_ = match view {
         V::Off | V::PictureInPicture => t!(lang, "playback-pov-current", name = p.main.as_str()),
         V::StackHorizontally => t!(lang, "playback-pov-left-right", left = p.main.as_str(), right = p.other.as_str()),

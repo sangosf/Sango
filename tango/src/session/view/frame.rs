@@ -21,8 +21,8 @@ struct Presentation {
     /// The DS layout, for a two-screen console.
     ds: Option<ds_layout::Params>,
     /// What the picture-in-picture's default size is measured against:
-    /// [`Self::ds`], or with the bottom screens hidden, the same
-    /// settings with them shown.
+    /// [`Self::ds`], or with the bottom screens hidden, the configuration
+    /// with them shown (its Custom places too).
     pip_basis: Option<ds_layout::Params>,
     /// The configuration this session's panes use.
     key: crate::config::DsLayoutKey,
@@ -58,10 +58,15 @@ impl Presentation {
         };
         let ds = ds_params(ctx.state, d, ctx.fractional_scaling, placement, ctx.opponent_view);
         let pip_basis = if key.hidden {
-            ds_params_as(ctx.state, d, ctx.fractional_scaling, None, false)
+            let shown = key.with_hidden(false);
+            let s = ctx.ds_displays.get(shown);
+            ds_params_as(ctx.state, s, ctx.fractional_scaling, s.placement(shown, 0), false)
         } else {
             ds
         };
+        if key.joint() {
+            remember_joint_view(ctx.opponent_view);
+        }
         let four_screens = four_screens && ds.is_some();
         let joint = key.joint() && ds.is_some();
         let native = active
@@ -112,6 +117,34 @@ impl Presentation {
             Some(split) => Some((index, split)),
             None => None,
         }
+    }
+
+    /// Both consoles one over the other, so the bar's strip under them
+    /// is kept free (see [`crate::ui::layout_editor::stacks_vertically`]).
+    fn stacks_vertically(&self, view: crate::config::OpponentView) -> bool {
+        let layout = self.ds.map_or(ds_layout::LayoutType::Natural, |p| p.layout);
+        crate::ui::layout_editor::stacks_vertically(self.key, layout, view)
+    }
+
+    /// Where the other console shows beside the main one, when both
+    /// consoles' screens share the whole game area (both top screens as
+    /// one console's, or a Custom layout for both): side by side or one
+    /// over the other, as the layout places them, and whether the main
+    /// console comes second (right of or under the other). `None` when
+    /// the panes split the area as the opponent view says.
+    fn placed_stacking(&self) -> Option<(crate::config::OpponentView, bool)> {
+        let params = self.ds?;
+        if !(self.joint || self.four_screens) {
+            return None;
+        }
+        let (w, h) = ds_layout::game_area(self.key.index()).map_or((1920.0, 1080.0), |(area, _)| area);
+        let (main, other) = if self.joint {
+            let laid = ds_layout::setup_joint(w, h, params);
+            (laid.joint_part(0), laid.joint_part(1))
+        } else {
+            (ds_layout::setup(w, h, params), ds_layout::setup(w, h, self.other_ds()?))
+        };
+        Some(stacking_of(screens_center(&main)?, screens_center(&other)?))
     }
 
     /// The screens worth composing, as a mask over the session's own
@@ -259,18 +292,14 @@ pub(crate) fn live_opponent_view(
     let Some((w, h)) = tango_ui::widgets::window_size() else {
         return chosen;
     };
-    let reserve = stack_bar_reserve(crate::config::DsLayoutContext::Spectating, V::StackVertically);
     if live_custom_screens_hidden(state) {
-        // Both top screens as one console's two: only Natural follows
-        // the stacking; any other layout draws the same either way.
-        if d.layout != ds_layout::LayoutType::Natural || !two_screens(state) {
+        // Both top screens as one console's two.
+        if !two_screens(state) {
             return chosen;
         }
-        let area = |view: V, pw: f32, ph: f32| {
-            screens_area(&ds_layout::setup_joint(pw, ph, crate::ui::layout_editor::joint_params(d, view, true)))
-        };
-        return pick_joint_stack(w, h, reserve, area);
+        return pick_joint_view(chosen, d, (w, h));
     }
+    let reserve = bar_rest(crate::config::DsLayoutContext::Spectating);
     let Some(params) = ds_params(state, d, true, None, chosen) else {
         return chosen;
     };
@@ -278,6 +307,89 @@ pub(crate) fn live_opponent_view(
     // window's shape is what decides, not its whole-pixel steps).
     let area = |pw: f32, ph: f32| screens_area(&ds_layout::setup(pw, ph, params));
     pick_stack(w, h, reserve, area)
+}
+
+/// The middle of what a laid-out pane draws: of its last screen (a
+/// Hybrid's big copy) alone, when it draws one screen twice.
+fn screens_center(laid: &ds_layout::Layout) -> Option<(f32, f32)> {
+    let first = laid.screens.first()?.0;
+    let (x0, y0, x1, y1) = if laid.screens.iter().all(|(s, _)| *s == first) {
+        ds_layout::screen_bounds(&laid.screens.last()?.1)
+    } else {
+        ds_layout::bounds(laid)
+    };
+    Some(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+}
+
+/// Side by side or one over the other, from the middles of the main
+/// console's screens and the other's, and whether the main one comes
+/// second (right or under). One over the other on a tie.
+fn stacking_of(main: (f32, f32), other: (f32, f32)) -> (crate::config::OpponentView, bool) {
+    use crate::config::OpponentView as V;
+    let (dx, dy) = (other.0 - main.0, other.1 - main.1);
+    if dx.abs() > dy.abs() {
+        (V::StackHorizontally, dx < 0.0)
+    } else {
+        (V::StackVertically, dy < 0.0)
+    }
+}
+
+/// Whose view shows where, for naming the players: the opponent view,
+/// and whether the main console comes second (right of or under the
+/// other). Where both consoles' screens share the whole game area, as
+/// their layout places them ("Swap consoles" included).
+pub(crate) fn pov_stacking(ctx: Ctx<'_>) -> (crate::config::OpponentView, bool) {
+    use crate::config::OpponentView as V;
+    let view = ctx.opponent_view;
+    if !matches!(view, V::StackHorizontally | V::StackVertically) {
+        return (view, false);
+    }
+    Presentation::of(ctx).placed_stacking().unwrap_or((view, false))
+}
+
+/// The stacking both top screens as one console's two were last drawn
+/// with (a live viewer's window picks it, see [`live_opponent_view`]):
+/// what Settings lays them out by.
+static JOINT_VIEW: std::sync::Mutex<Option<crate::config::OpponentView>> = std::sync::Mutex::new(None);
+
+fn remember_joint_view(view: crate::config::OpponentView) {
+    *JOINT_VIEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(view);
+}
+
+/// The stacking both top screens as one console's two follow, for
+/// Settings: as last drawn, else what a live viewer's window would pick
+/// (`chosen`: the opponent view setting; `d`: their settings).
+pub(crate) fn joint_view(
+    chosen: crate::config::OpponentView,
+    d: crate::config::DsDisplay,
+) -> crate::config::OpponentView {
+    use crate::config::OpponentView as V;
+    if let Some(view) = *JOINT_VIEW.lock().unwrap_or_else(|e| e.into_inner()) {
+        return view;
+    }
+    if !matches!(chosen, V::StackHorizontally | V::StackVertically) {
+        return chosen;
+    }
+    match tango_ui::widgets::window_size() {
+        Some(window) => pick_joint_view(chosen, d, window),
+        None => chosen,
+    }
+}
+
+/// [`pick_joint_stack`] for a `window` (logical px): only a Natural
+/// layout follows the stacking; any other draws the same either way.
+fn pick_joint_view(
+    chosen: crate::config::OpponentView,
+    d: crate::config::DsDisplay,
+    (w, h): (f32, f32),
+) -> crate::config::OpponentView {
+    if d.layout != ds_layout::LayoutType::Natural {
+        return chosen;
+    }
+    let area = |view, pw: f32, ph: f32| {
+        screens_area(&ds_layout::setup_joint(pw, ph, crate::ui::layout_editor::joint_params(d, view, true)))
+    };
+    pick_joint_stack(w, h, bar_rest(crate::config::DsLayoutContext::Spectating), area)
 }
 
 /// The area the screens of a laid-out pane cover.
@@ -315,15 +427,15 @@ fn pick_stack(w: f32, h: f32, reserve: f32, area: impl Fn(f32, f32) -> f32) -> c
     }
 }
 
-/// Room (logical px) kept under a vertical stack for the bar that floats
-/// there, so the bottom console sits above it (the bar at rest; the
-/// strip stays when it hides).
-pub fn stack_bar_reserve(context: crate::config::DsLayoutContext, view: crate::config::OpponentView) -> f32 {
-    use crate::config::{DsLayoutContext as C, OpponentView as V};
-    match (context, view) {
-        (C::Replays, V::StackVertically) => super::replay::REPLAY_BAR_REST,
-        (C::Spectating, V::StackVertically) => super::replay::LIVE_BAR_REST,
-        _ => 0.0,
+/// Room (logical px) kept under consoles one over the other for the bar
+/// that floats there, so the bottom console sits above it (the bar at
+/// rest; the strip stays when it hides): none where no bar floats.
+pub fn bar_rest(context: crate::config::DsLayoutContext) -> f32 {
+    use crate::config::DsLayoutContext as C;
+    match context {
+        C::Replays => super::replay::REPLAY_BAR_REST,
+        C::Spectating => super::replay::LIVE_BAR_REST,
+        C::Matches => 0.0,
     }
 }
 
@@ -867,8 +979,8 @@ fn opponent_framebuffer_view<'a>(
 
 /// Split the emulator body into two equal perspective panes along the
 /// selected axis. Both arrangements have a zero-width center seam.
-/// `bottom_reserve` (logical px, from [`stack_bar_reserve`]) is kept
-/// empty under a vertical stack, so the bottom console ends above it.
+/// `bottom_reserve` (logical px, from [`bar_rest`]) is kept empty under
+/// consoles one over the other, so the bottom one ends above it.
 pub(super) fn stacked_framebuffers<'a>(
     ctx: Ctx<'a>,
     main: Element<'a, Message>,
@@ -876,10 +988,12 @@ pub(super) fn stacked_framebuffers<'a>(
     view: crate::config::OpponentView,
     bottom_reserve: f32,
 ) -> Element<'a, Message> {
-    // Under a vertical stack only: the area both consoles share ends
-    // above the strip.
+    // One over the other only: the area both consoles share ends above
+    // the strip.
+    let presentation = Presentation::of(ctx);
+    let vertical = presentation.stacks_vertically(view);
     let reserve = |e: Element<'a, Message>| -> Element<'a, Message> {
-        if view != crate::config::OpponentView::StackVertically || bottom_reserve <= 0.0 {
+        if !vertical || bottom_reserve <= 0.0 {
             return e;
         }
         container(e)
@@ -894,7 +1008,6 @@ pub(super) fn stacked_framebuffers<'a>(
     // A Custom layout for both consoles, or both top screens laid out as
     // one console's: each console's pane is the whole area, the screens
     // wherever the layout puts them.
-    let presentation = Presentation::of(ctx);
     if (presentation.four_screens || presentation.joint)
         && matches!(
             view,
@@ -1137,15 +1250,34 @@ mod tests {
     use crate::config::{DsLayoutContext as C, OpponentView as V};
 
     #[test]
-    fn only_a_vertical_stack_keeps_room_for_its_bar() {
-        assert_eq!(stack_bar_reserve(C::Replays, V::StackVertically), 96.0);
-        assert_eq!(stack_bar_reserve(C::Spectating, V::StackVertically), 62.0);
-        for context in [C::Matches, C::Replays, C::Spectating] {
-            for view in [V::Off, V::PictureInPicture, V::StackHorizontally] {
-                assert_eq!(stack_bar_reserve(context, view), 0.0, "{context:?} {view:?}");
-            }
-        }
-        assert_eq!(stack_bar_reserve(C::Matches, V::StackVertically), 0.0);
+    fn only_consoles_one_over_the_other_keep_room_for_the_bar() {
+        assert_eq!(bar_rest(C::Replays), 96.0);
+        assert_eq!(bar_rest(C::Spectating), 62.0);
+        assert_eq!(bar_rest(C::Matches), 0.0);
+        let at = |key: crate::config::DsLayoutKey, layout| Presentation {
+            ds: Some(ds_layout::Params {
+                layout,
+                ..crate::ui::layout_editor::base_params(crate::config::DsDisplay::default(), false)
+            }),
+            pip_basis: None,
+            key,
+            display: crate::config::DsDisplay::default(),
+            four_screens: false,
+            joint: key.joint(),
+            native: (1, 1),
+        };
+        let both = crate::config::DsLayoutKey::both(C::Spectating);
+        let joint = both.with_hidden(true);
+        use ds_layout::LayoutType as L;
+        // Split panes: as the opponent view stacks them.
+        assert!(at(both, L::Vertical).stacks_vertically(V::StackVertically));
+        assert!(!at(both, L::Vertical).stacks_vertically(V::StackHorizontally));
+        // Both top screens as one console's: as their layout puts them.
+        assert!(at(joint, L::Vertical).stacks_vertically(V::StackHorizontally));
+        assert!(!at(joint, L::Horizontal).stacks_vertically(V::StackVertically));
+        assert!(!at(joint, L::Hybrid).stacks_vertically(V::StackVertically));
+        // Placed by hand: in the area the stacking left them.
+        assert!(at(joint, L::Custom).stacks_vertically(V::StackVertically));
     }
 
     #[test]
@@ -1159,6 +1291,69 @@ mod tests {
         };
         assert_eq!(pick_joint_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
         assert_eq!(pick_joint_stack(1080.0, 1920.0, 62.0, area), V::StackVertically);
+    }
+
+    #[test]
+    fn a_window_picks_the_joint_stacking_only_for_natural() {
+        let d = crate::config::DsDisplay {
+            gap: 8,
+            ..Default::default()
+        };
+        assert_eq!(pick_joint_view(V::StackVertically, d, (1920.0, 1080.0)), V::StackHorizontally);
+        assert_eq!(pick_joint_view(V::StackHorizontally, d, (1080.0, 1920.0)), V::StackVertically);
+        let vertical = crate::config::DsDisplay {
+            layout: ds_layout::LayoutType::Vertical,
+            ..d
+        };
+        assert_eq!(pick_joint_view(V::StackHorizontally, vertical, (1920.0, 1080.0)), V::StackHorizontally);
+    }
+
+    /// The POV labels name the players where the joint layout puts
+    /// them: "Swap consoles" puts the main one second, and a layout of
+    /// its own decides the direction, not the opponent view.
+    #[test]
+    fn joint_consoles_are_named_where_they_are_drawn() {
+        let joint = crate::config::DsLayoutKey::both(C::Spectating).with_hidden(true);
+        let at = |d: crate::config::DsDisplay, view| {
+            Presentation {
+                ds: Some(crate::ui::layout_editor::joint_params(d, view, false)),
+                pip_basis: None,
+                key: joint,
+                display: d,
+                four_screens: false,
+                joint: true,
+                native: (1, 1),
+            }
+            .placed_stacking()
+        };
+        let d = crate::config::DsDisplay::default();
+        assert_eq!(at(d, V::StackVertically), Some((V::StackVertically, false)));
+        assert_eq!(at(d, V::StackHorizontally), Some((V::StackHorizontally, false)));
+        let swapped = crate::config::DsDisplay { swap: true, ..d };
+        assert_eq!(at(swapped, V::StackVertically), Some((V::StackVertically, true)));
+        assert_eq!(at(swapped, V::StackHorizontally), Some((V::StackHorizontally, true)));
+        let across = crate::config::DsDisplay {
+            layout: ds_layout::LayoutType::Horizontal,
+            ..d
+        };
+        assert_eq!(at(across, V::StackVertically), Some((V::StackHorizontally, false)));
+        // Split panes go as the opponent view says.
+        let split = Presentation {
+            joint: false,
+            key: joint.with_hidden(false),
+            ..Presentation {
+                ds: Some(crate::ui::layout_editor::base_params(d, false)),
+                pip_basis: None,
+                key: joint,
+                display: d,
+                four_screens: false,
+                joint: true,
+                native: (1, 1),
+            }
+        };
+        assert_eq!(split.placed_stacking(), None);
+        assert_eq!(stacking_of((0.0, 0.0), (10.0, 10.0)), (V::StackVertically, false));
+        assert_eq!(stacking_of((100.0, 0.0), (0.0, 10.0)), (V::StackHorizontally, true));
     }
 
     #[test]

@@ -23,13 +23,14 @@ pub(super) fn pov_overlay<'a>(
     state: &'a State,
     shown: bool,
     place: Option<PadPlace>,
-    view: crate::config::OpponentView,
+    (view, main_second): (crate::config::OpponentView, bool),
 ) -> Option<Element<'a, Message>> {
     use crate::config::OpponentView as V;
     if !shown {
         return None;
     }
-    let p = povs(r);
+    // Stacked, the first line names who shows left or up.
+    let p = povs(r).placed(main_second);
     // Each line after an arrow to where that player is: one screen
     // (off, picture-in-picture) shows the current POV's battlefield,
     // where the opponent stands at the far (upper) end.
