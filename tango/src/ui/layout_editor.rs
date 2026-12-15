@@ -197,11 +197,42 @@ impl Scene {
     }
 
     /// The places every screen has now, as a Custom layout for this key:
-    /// its own when it has them, else where the screens are drawn.
+    /// its own when it has them, else where the screens are drawn. Own
+    /// places set in another area size are taken where they are drawn in
+    /// this one (sizes kept), as if set here.
     pub fn places(&self) -> Vec<Placement> {
         if self.display.layout == LayoutType::Custom {
-            if let Some(p) = self.display.placements_of(self.key) {
-                return p;
+            if let Some(mut places) = self.display.placements_of(self.key) {
+                for p in &mut places {
+                    if p.made_in.is_none_or(|a| a == self.area) {
+                        continue;
+                    }
+                    // Both screens, a hidden one too, as drawn here.
+                    let laid = ds_layout::setup(
+                        self.area.0,
+                        self.area.1,
+                        ds_layout::Params {
+                            layout: LayoutType::Custom,
+                            sizing: Sizing::Even,
+                            placement: Some(*p),
+                            ..self.params
+                        },
+                    );
+                    for (screen, m) in &laid.screens {
+                        let (x0, y0, x1, y1) = ds_layout::screen_bounds(m);
+                        let place = p.get_mut(*screen);
+                        // A screen filling the room keeps its share.
+                        let (free_x, free_y) = (self.area.0 - (x1 - x0), self.area.1 - (y1 - y0));
+                        if free_x > 0.5 {
+                            place.x = share(x0, free_x);
+                        }
+                        if free_y > 0.5 {
+                            place.y = share(y0, free_y);
+                        }
+                    }
+                    p.made_in = Some(self.area);
+                }
+                return places;
             }
         }
         self.panes()
@@ -300,7 +331,7 @@ pub fn effective_places(scene: &Scene) -> Vec<Placement> {
 /// A screen's box in the area for `place`, as the Custom layout draws it
 /// (see `ds_layout::setup_custom`).
 pub fn place_rect(scene: &Scene, screen: Screen, place: ScreenPlace) -> (f32, f32, f32, f32) {
-    let one = Placement { top: place, bottom: place };
+    let one = Placement::new(place, place);
     let laid = ds_layout::setup(
         scene.area.0,
         scene.area.1,
@@ -369,6 +400,9 @@ pub fn with_position(
         }
     }
     *p.get_mut(screen) = new;
+    for p in &mut places {
+        p.made_in = Some(scene.area);
+    }
     let mut out = scene.display;
     out.layout = LayoutType::Custom;
     out.set_placements(scene.key, Some(&places));
@@ -836,6 +870,14 @@ impl<M> Editor<M> {
                         scene.display.gap,
                     ),
                 };
+                // Set in this area (each Custom pane is the whole area).
+                let places: Vec<_> = places
+                    .into_iter()
+                    .map(|p| Placement {
+                        made_in: Some(scene.area),
+                        ..p
+                    })
+                    .collect();
                 let mut out = scene.display;
                 out.layout = LayoutType::Custom;
                 // A screen resized: the sizing is Custom's from here (its
@@ -1619,10 +1661,7 @@ mod tests {
 
     #[test]
     fn a_moved_screen_snaps_to_edges_and_stays_inside() {
-        let start = [Placement {
-            top: place(0.0, 0.0, 2.0),
-            bottom: place(1.0, 1.0, 1.0),
-        }];
+        let start = [Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 1.0))];
         let area = (1000.0, 800.0);
         let s = custom(&start, area, MATCHES);
         let screens = s.screens();
@@ -1642,10 +1681,7 @@ mod tests {
 
     #[test]
     fn side_by_side_screens_keep_the_screen_gap() {
-        let start = [Placement {
-            top: place(0.0, 0.0, 2.0),
-            bottom: place(1.0, 1.0, 2.0),
-        }];
+        let start = [Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 2.0))];
         let area = (1200.0, 800.0);
         let mut s = custom(&start, area, MATCHES);
         s.display.gap = 8;
@@ -1664,10 +1700,7 @@ mod tests {
     fn the_snap_gap_scales_with_both_screens_as_in_melonds() {
         // Top at 3x, bottom at 1x: 8 DS pixels is 4 x 3 + 4 x 1 = 16
         // pixels between them, as melonDS draws it.
-        let start = [Placement {
-            top: place(0.0, 0.0, 3.0),
-            bottom: place(1.0, 1.0, 1.0),
-        }];
+        let start = [Placement::new(place(0.0, 0.0, 3.0), place(1.0, 1.0, 1.0))];
         let area = (1200.0, 800.0);
         let mut s = custom(&start, area, MATCHES);
         s.display.gap = 8;
@@ -1681,10 +1714,7 @@ mod tests {
 
     #[test]
     fn the_corner_handle_resizes_in_whole_steps() {
-        let start = [Placement {
-            top: place(0.0, 0.0, 2.0),
-            bottom: place(1.0, 1.0, 1.0),
-        }];
+        let start = [Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 1.0))];
         let area = (1000.0, 800.0);
         let s = custom(&start, area, MATCHES);
         let screens = s.screens();
@@ -1801,7 +1831,7 @@ mod tests {
 
     #[test]
     fn swaps_trade_custom_positions_and_sizes() {
-        let p = Placement { top: place(0.0, 0.0, 3.0), bottom: place(1.0, 1.0, 1.0) };
+        let p = Placement::new(place(0.0, 0.0, 3.0), place(1.0, 1.0, 1.0));
         let s = p.swapped(true, false);
         assert_eq!((s.top, s.bottom), (place(1.0, 1.0, 3.0), place(0.0, 0.0, 1.0)));
         let e = p.swapped(false, true);
@@ -1816,7 +1846,7 @@ mod tests {
 
     #[test]
     fn a_sizing_preset_resizes_custom_screens_in_place() {
-        let places = [Placement { top: place(0.0, 0.0, 1.0), bottom: place(1.0, 1.0, 1.0) }];
+        let places = [Placement::new(place(0.0, 0.0, 1.0), place(1.0, 1.0, 1.0))];
         let s = custom(&places, (1024.0, 1152.0), MATCHES);
         let d = sized(&s, Sizing::Even);
         assert_eq!(d.sizing, Sizing::Even);
@@ -1880,7 +1910,7 @@ mod tests {
         // Then its own: places included.
         let mut h = c.display(both_hidden);
         h.layout = LayoutType::Custom;
-        let places = [Placement { top: place(0.0, 0.0, 2.0), bottom: place(1.0, 1.0, 2.0) }; 2];
+        let places = [Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 2.0)); 2];
         h.set_placements(both_hidden, Some(&places));
         c.set_display(both_hidden, h);
         assert_eq!(c.display(both_hidden).placements_of(both_hidden).map(|p| p.len()), Some(2));
@@ -1911,5 +1941,116 @@ mod tests {
         assert_eq!(parse_screen_gap("012"), 12);
         assert_eq!(parse_screen_gap("1a5 px"), 15);
         assert_eq!(parse_screen_gap("123456"), 999);
+    }
+
+    #[test]
+    fn snapped_screens_stay_the_gap_apart_in_a_shorter_area() {
+        // Snapped stacked in a 1200x1000 area: a 3x top, a 1x bottom 16
+        // below it (gap 8), and side by side in another configuration.
+        let area = (1200.0, 1000.0);
+        let start = [Placement::new(place(0.0, 0.0, 3.0), place(0.0, 1.0, 1.0))];
+        let mut s = custom(&start, area, MATCHES);
+        s.display.gap = 8;
+        s.params.gap = 8;
+        let screens = s.screens();
+        let p = moved(&s.places(), &screens, area, (0, Screen::Bottom), (0.0, -212.0), 8.0, 8);
+        let mut p = p;
+        p[0].made_in = Some(area);
+        let mut d = s.display;
+        d.set_placements(MATCHES, Some(&p));
+        // Drawn in a match whose netgraph takes 120 of the height.
+        for (w, h) in [(1200.0, 880.0), (1200.0, 1000.0), (1000.0, 1200.0)] {
+            let mut short = s;
+            short.area = (w, h);
+            short.display = d;
+            let sc = short.screens();
+            let t = find(&sc, 0, Screen::Top).unwrap().rect;
+            let b = find(&sc, 0, Screen::Bottom).unwrap().rect;
+            assert_eq!(b.1 - t.3, 16.0, "in {w}x{h}");
+            // Lined up on the left all the same.
+            assert_eq!((t.0, b.0), (0.0, 0.0));
+            // Editing there starts from what is drawn.
+            let again = short.places();
+            assert_eq!(again[0].made_in, Some((w, h)));
+            let mut redrawn = short;
+            redrawn.display.set_placements(MATCHES, Some(&again));
+            let sc2 = redrawn.screens();
+            assert_eq!(find(&sc2, 0, Screen::Bottom).unwrap().rect, b);
+        }
+        // Screens far apart still go by their own shares.
+        let far = [Placement { made_in: Some(area), ..Placement::new(place(0.0, 0.0, 1.0), place(1.0, 1.0, 1.0)) }];
+        let mut f = custom(&far, (1200.0, 880.0), MATCHES);
+        f.display.gap = 8;
+        f.params.gap = 8;
+        let b = find(&f.screens(), 0, Screen::Bottom).unwrap().rect;
+        assert_eq!(b.3, 880.0);
+    }
+
+    #[test]
+    fn joined_screens_stay_joined_when_one_shrinks_or_lines_up() {
+        let made = (2000.0, 1080.0);
+        let draw = |places: Placement, area: (f32, f32), integer: bool| {
+            let mut s = custom(&[places], area, MATCHES);
+            s.display.gap = 8;
+            s.params.gap = 8;
+            s.params.integer = integer;
+            let sc = s.screens();
+            (find(&sc, 0, Screen::Top).unwrap().rect, find(&sc, 0, Screen::Bottom).unwrap().rect)
+        };
+        // Fractional: a 5.625x top filling the height, a 1.875x bottom
+        // touching its right side. The top shrinks to fit 960: still
+        // touching.
+        let p = Placement {
+            made_in: Some(made),
+            ..Placement::new(place(0.0, 0.0, 5.625), place(1440.0 / 1520.0, 0.0, 1.875))
+        };
+        let (t, b) = draw(p, made, false);
+        assert_eq!(b.0, t.2);
+        let (t, b) = draw(p, (2000.0, 960.0), false);
+        assert_eq!(t.3, 960.0);
+        assert_eq!(b.0, t.2);
+        // Filling the width there: the top screen stays at the left edge.
+        let p = Placement {
+            made_in: Some(made),
+            ..Placement::new(place(0.0, 0.0, 5.625), place(1.0, 0.0, 2.1875))
+        };
+        let (t, b) = draw(p, (2000.0, 960.0), false);
+        assert_eq!((t.0, b.0), (0.0, t.2));
+        // Lined up on their top edges, the top screen in the middle.
+        let area = (1200.0, 1000.0);
+        let p = Placement {
+            made_in: Some(area),
+            ..Placement::new(place(0.0, 0.5, 3.0), place(1.0, 212.0 / 808.0, 1.0))
+        };
+        let (t, b) = draw(p, area, true);
+        assert_eq!(t.1, b.1);
+        let (t, b) = draw(p, (1200.0, 880.0), true);
+        assert_eq!(t.1, b.1);
+        assert_eq!(t.1, 152.0);
+    }
+
+    #[test]
+    fn a_hidden_screen_keeps_its_place_through_an_edit_elsewhere() {
+        // Snapped stacked in 1200x1000, edited in 1200x880 with the bottom
+        // screen hidden, then shown there again: still 16 below the top.
+        let made = (1200.0, 1000.0);
+        let p = Placement {
+            made_in: Some(made),
+            ..Placement::new(place(0.0, 0.0, 3.0), place(0.0, 592.0 / 808.0, 1.0))
+        };
+        let mut s = custom(&[p], (1200.0, 880.0), MATCHES);
+        s.display.gap = 8;
+        s.params.gap = 8;
+        s.params.sizing = Sizing::TopOnly;
+        let places = s.places();
+        assert_eq!(places[0].made_in, Some((1200.0, 880.0)));
+        let mut shown = custom(&places, (1200.0, 880.0), MATCHES);
+        shown.params.gap = 8;
+        let sc = shown.screens();
+        let (t, b) = (find(&sc, 0, Screen::Top).unwrap().rect, find(&sc, 0, Screen::Bottom).unwrap().rect);
+        assert_eq!(b.1 - t.3, 16.0);
+        // The top screen alone is drawn where places() says it is.
+        let top_alone = find(&s.screens(), 0, Screen::Top).unwrap().rect;
+        assert_eq!(top_alone, t);
     }
 }

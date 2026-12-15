@@ -47,9 +47,20 @@ pub struct ScreenPlace {
 pub struct Placement {
     pub top: ScreenPlace,
     pub bottom: ScreenPlace,
+    /// The pane size the places were last set in. In a pane of another
+    /// size (a match's netgraph takes height, a window resized), two
+    /// screens touching or the screen gap apart there stay so, along
+    /// that axis, instead of each moving with its own share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_in: Option<(f32, f32)>,
 }
 
 impl Placement {
+    /// Both places, set in no particular pane.
+    pub fn new(top: ScreenPlace, bottom: ScreenPlace) -> Self {
+        Self { top, bottom, made_in: None }
+    }
+
     /// The place of `screen`.
     pub fn get(&self, screen: Screen) -> ScreenPlace {
         match screen {
@@ -78,7 +89,7 @@ impl Placement {
         if emphasis {
             std::mem::swap(&mut top.scale, &mut bottom.scale);
         }
-        Self { top, bottom }
+        Self { top, bottom, ..self }
     }
 
     /// The places a laid-out pane of `w` × `h` shows its screens at, for
@@ -112,10 +123,7 @@ impl Placement {
             y: 0.5,
             scale: other.map(|p| p.scale).unwrap_or(1.0),
         };
-        Self {
-            top: top.unwrap_or_else(|| fallback(bottom)),
-            bottom: bottom.unwrap_or_else(|| fallback(top)),
-        }
+        Self::new(top.unwrap_or_else(|| fallback(bottom)), bottom.unwrap_or_else(|| fallback(top)))
     }
 }
 
@@ -773,28 +781,37 @@ fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
         Sizing::BottomOnly => (false, true),
         _ => (true, true),
     };
+    // Both screens, a hidden one too, so one shown alone sits where it
+    // does beside the other.
+    let mut boxes = custom_boxes(w, h, p, placement, [true, true]);
+    // Set in a pane of another size: two screens that were joined along
+    // an axis there (touching or up to the screen gap apart, or lined up
+    // on an edge or middle) stay so along it, moving as one box.
+    if let (Some((rw, rh)), [a, b]) = (placement.made_in, &mut boxes[..]) {
+        if (rw, rh) != (w, h) {
+            let made = custom_boxes(rw, rh, p, placement, [true, true]);
+            for (axis, room, made_room) in [(0, w, rw), (1, h, rh)] {
+                let shares = if axis == 0 {
+                    [placement.top.x, placement.bottom.x]
+                } else {
+                    [placement.top.y, placement.bottom.y]
+                };
+                if let Some([at_a, at_b]) =
+                    keep_joined(axis, room, made_room, p.gap as f32, (a, b), (&made[0], &made[1]), shares)
+                {
+                    a.4[axis] = at_a;
+                    b.4[axis] = at_b;
+                }
+            }
+        }
+    }
+    boxes.retain(|b| match b.0 {
+        Screen::Top => top_enable,
+        Screen::Bottom => bot_enable,
+    });
     let mut screens = Vec::with_capacity(2);
     let mut touch = None;
-    for (screen, enabled, aspect) in [
-        (Screen::Top, top_enable, p.aspect_top.ratio(w, h)),
-        (Screen::Bottom, bot_enable, p.aspect_bottom.ratio(w, h)),
-    ] {
-        if !enabled {
-            continue;
-        }
-        let place = placement.get(screen);
-        // The screen's native size as rotated.
-        let (nw, nh) = if rotation % 2 == 0 { (256.0 * aspect, 192.0) } else { (192.0, 256.0 * aspect) };
-        let fit = (w / nw).min(h / nh);
-        let mut s = place.scale.max(0.01).min(fit);
-        if p.integer && s >= 1.0 {
-            s = s.floor();
-        }
-        let (sw, sh) = (nw * s, nh * s);
-        // Not rounded to whole pixels, as melonDS's own layouts aren't
-        // (the picture is drawn at whole pixels all the same).
-        let left = place.x.clamp(0.0, 1.0) * (w - sw).max(0.0);
-        let top = place.y.clamp(0.0, 1.0) * (h - sh).max(0.0);
+    for (screen, aspect, s, [sw, sh], [left, top]) in boxes {
         let (cx, cy) = (left + sw / 2.0, top + sh / 2.0);
 
         let mut m = IDENTITY;
@@ -824,6 +841,108 @@ fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
         touch,
         hybrid_touch: None,
     }
+}
+
+/// One screen of a Custom layout: which, its aspect, scale, size and near
+/// corner.
+type CustomBox = (Screen, f32, f32, [f32; 2], [f32; 2]);
+
+/// The Custom layout's screens in a `w` × `h` pane (those `enabled`, top
+/// then bottom), each at its own share of the room beside it.
+fn custom_boxes(w: f32, h: f32, p: Params, placement: Placement, enabled: [bool; 2]) -> Vec<CustomBox> {
+    let rotation = p.rotation.index();
+    let mut boxes = Vec::with_capacity(2);
+    for (screen, enabled, aspect) in [
+        (Screen::Top, enabled[0], p.aspect_top.ratio(w, h)),
+        (Screen::Bottom, enabled[1], p.aspect_bottom.ratio(w, h)),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let place = placement.get(screen);
+        // The screen's native size as rotated.
+        let (nw, nh) = if rotation % 2 == 0 { (256.0 * aspect, 192.0) } else { (192.0, 256.0 * aspect) };
+        let fit = (w / nw).min(h / nh);
+        let mut s = place.scale.max(0.01).min(fit);
+        if p.integer && s >= 1.0 {
+            s = s.floor();
+        }
+        let size = [nw * s, nh * s];
+        // Not rounded to whole pixels, as melonDS's own layouts aren't
+        // (the picture is drawn at whole pixels all the same).
+        let at = [
+            place.x.clamp(0.0, 1.0) * (w - size[0]).max(0.0),
+            place.y.clamp(0.0, 1.0) * (h - size[1]).max(0.0),
+        ];
+        boxes.push((screen, aspect, s, size, at));
+    }
+    boxes
+}
+
+/// Along `axis`, where two screens go in a room `room` long (their
+/// sizes here in `now`) when in the pane they were set in (`made`, a
+/// room `made_room` long) they were joined: side by side touching or up
+/// to the screen gap apart (`gap` DS pixels, scaled as melonDS does),
+/// or lined up on their near edges, far edges or middles. The pair
+/// keeps that, the gap at their sizes here, and moves as one box at its
+/// share of the room (when the pair filled the room, the first one's
+/// own share in `shares`, top then bottom). `None` when they weren't
+/// joined or the pair doesn't fit.
+fn keep_joined(
+    axis: usize,
+    room: f32,
+    made_room: f32,
+    gap: f32,
+    now: (&CustomBox, &CustomBox),
+    made: (&CustomBox, &CustomBox),
+    shares: [f32; 2],
+) -> Option<[f32; 2]> {
+    const NEAR: f32 = 0.5;
+    let (lo_a, len_a) = (made.0 .4[axis], made.0 .3[axis]);
+    let (lo_b, len_b) = (made.1 .4[axis], made.1 .3[axis]);
+    let (now_a, now_b) = (now.0 .3[axis], now.1 .3[axis]);
+    let made_gap = gap * (made.0 .2 + made.1 .2) / 2.0;
+    let now_gap = gap * (now.0 .2 + now.1 .2) / 2.0;
+    let (first_a, apart) = if lo_a <= lo_b {
+        (true, lo_b - (lo_a + len_a))
+    } else {
+        (false, lo_a - (lo_b + len_b))
+    };
+    // Each one's start in the pair's box, and the box's length, here.
+    let (in_a, in_b) = if (-NEAR..=made_gap + NEAR).contains(&apart) {
+        // Side by side: the gap kept as the gap, any other spacing kept.
+        let between = if (apart - made_gap).abs() <= NEAR { now_gap } else { apart.max(0.0) };
+        if first_a {
+            (0.0, now_a + between)
+        } else {
+            (now_b + between, 0.0)
+        }
+    } else if (lo_a - lo_b).abs() <= NEAR {
+        (0.0, 0.0)
+    } else if (lo_a + len_a - (lo_b + len_b)).abs() <= NEAR {
+        let span = now_a.max(now_b);
+        (span - now_a, span - now_b)
+    } else if (lo_a + len_a / 2.0 - (lo_b + len_b / 2.0)).abs() <= NEAR {
+        let span = now_a.max(now_b);
+        ((span - now_a) / 2.0, (span - now_b) / 2.0)
+    } else {
+        return None;
+    };
+    let span = (in_a + now_a).max(in_b + now_b);
+    if span > room + NEAR {
+        return None;
+    }
+    // The pair's box where it was, as a share of the room beside it.
+    let made_lo = lo_a.min(lo_b);
+    let made_span = (lo_a + len_a).max(lo_b + len_b) - made_lo;
+    let free = made_room - made_span;
+    let share = if free > NEAR {
+        (made_lo / free).clamp(0.0, 1.0)
+    } else {
+        shares[if first_a { 0 } else { 1 }].clamp(0.0, 1.0)
+    };
+    let start = share * (room - span).max(0.0);
+    Some([start + in_a, start + in_b])
 }
 
 /// The box one screen's transform covers in the pane.
@@ -1139,6 +1258,7 @@ mod tests {
     #[test]
     fn custom_keeps_a_screen_against_its_edge_and_shrinks_to_fit() {
         let placement = Placement {
+            made_in: None,
             top: ScreenPlace { x: 1.0, y: 0.0, scale: 3.0 },
             bottom: ScreenPlace { x: 0.0, y: 1.0, scale: 9.0 },
         };
@@ -1162,6 +1282,7 @@ mod tests {
     #[test]
     fn custom_draws_one_screen_for_the_one_screen_sizings() {
         let placement = Placement {
+            made_in: None,
             top: ScreenPlace { x: 0.0, y: 0.0, scale: 1.0 },
             bottom: ScreenPlace { x: 1.0, y: 1.0, scale: 1.0 },
         };
