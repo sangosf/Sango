@@ -502,12 +502,20 @@ fn snap_size(s: f32, integer: bool) -> f32 {
     }
 }
 
+/// The screen gap between two screens drawn `a` and `b` physical pixels
+/// per DS pixel, as melonDS draws it: half of it beside each screen, at
+/// that screen's size.
+fn gap_between(gap: u32, a: f32, b: f32) -> f32 {
+    gap as f32 * (a + b) / 2.0
+}
+
 /// Where a box `size` long whose near edge was dragged to `lo` goes along
 /// one axis of a room `room` long: pulled onto the room's edges and
-/// middle, onto the other boxes' far edges plus `gap` and near edges
-/// minus it (side by side, the gap apart), and onto their edges and
-/// middles (lined up), when one is within `snap`; always inside the room.
-fn pull(lo: f32, size: f32, room: f32, others: &[(f32, f32)], gap: f32, snap: f32) -> f32 {
+/// middle, onto each other box `(start, end, gap)`'s far edge plus its
+/// gap and near edge minus it (side by side, the gap apart), and onto
+/// their edges and middles (lined up), when one is within `snap`; always
+/// inside the room.
+fn pull(lo: f32, size: f32, room: f32, others: &[(f32, f32, f32)], snap: f32) -> f32 {
     let mut best: Option<(f32, f32)> = None;
     let mut offer = |edge: f32, target: f32, at: f32| {
         let d = (edge - target).abs();
@@ -519,7 +527,7 @@ fn pull(lo: f32, size: f32, room: f32, others: &[(f32, f32)], gap: f32, snap: f3
     offer(lo, 0.0, 0.0);
     offer(hi, room, room - size);
     offer(mid, room / 2.0, room / 2.0 - size / 2.0);
-    for &(o0, o1) in others {
+    for &(o0, o1, gap) in others {
         // Side by side.
         offer(lo, o1 + gap, o1 + gap);
         offer(hi, o0 - gap, o0 - gap - size);
@@ -541,8 +549,8 @@ fn share(at: f32, free: f32) -> f32 {
 
 /// `start`'s places, one screen moved by `delta` (physical) from where
 /// it was in `screens`, pulled onto an edge or middle within `snap`
-/// physical pixels; side by side with another screen, `gap` native pixels
-/// (at the moved screen's size) apart.
+/// physical pixels; side by side with another screen, the `gap` apart
+/// that melonDS would put between the two at their sizes.
 pub fn moved(
     start: &[Placement],
     screens: &[SceneScreen],
@@ -558,16 +566,16 @@ pub fn moved(
     };
     let (x0, y0, x1, y1) = s.rect;
     let (w, h) = (x1 - x0, y1 - y0);
-    let gap = gap as f32 * scale_of(&s.m);
+    let own = scale_of(&s.m);
     let others: Vec<_> = screens
         .iter()
         .filter(|o| (o.console, o.screen) != which)
-        .map(|o| o.rect)
+        .map(|o| (o.rect, gap_between(gap, own, scale_of(&o.m))))
         .collect();
-    let xs: Vec<_> = others.iter().map(|r| (r.0, r.2)).collect();
-    let ys: Vec<_> = others.iter().map(|r| (r.1, r.3)).collect();
-    let left = pull(x0 + delta.0, w, area.0, &xs, gap, snap);
-    let top = pull(y0 + delta.1, h, area.1, &ys, gap, snap);
+    let xs: Vec<_> = others.iter().map(|(r, g)| (r.0, r.2, *g)).collect();
+    let ys: Vec<_> = others.iter().map(|(r, g)| (r.1, r.3, *g)).collect();
+    let left = pull(x0 + delta.0, w, area.0, &xs, snap);
+    let top = pull(y0 + delta.1, h, area.1, &ys, snap);
     if let Some(p) = out.get_mut(which.0) {
         let place = p.get_mut(which.1);
         place.x = share(left, area.0 - w);
@@ -580,7 +588,8 @@ pub fn moved(
 /// (physical) from where it was in `screens`, its top-left corner kept
 /// where the area allows. With Fractional scaling, the dragged edges are
 /// pulled onto the area's edges and middle and the other screens' edges
-/// (`gap` native pixels short of a screen beside it) within `snap`.
+/// (short of a screen beside it by the `gap` melonDS would put between
+/// the two) within `snap`.
 #[allow(clippy::too_many_arguments)]
 pub fn resized(
     start: &[Placement],
@@ -602,11 +611,13 @@ pub fn resized(
     // The corner follows whichever way the cursor went further.
     let mut grow = ((w + delta.0) / w).max((h + delta.1) / h);
     if !integer {
-        let gap = gap as f32 * scale_of(&s.m);
+        // The gap at the size the screen is growing to: the edge's
+        // targets are found for the current size, close enough within
+        // `snap`.
         let others: Vec<_> = screens
             .iter()
             .filter(|o| (o.console, o.screen) != which)
-            .map(|o| o.rect)
+            .map(|o| (o.rect, gap_between(gap, scale * grow, scale_of(&o.m))))
             .collect();
         // The far edge (at `lo + len`) pulled onto a target within
         // `snap`: the growth that puts it there, and how far it moved.
@@ -621,8 +632,8 @@ pub fn resized(
             }
             best
         };
-        let xs = edge(x0, w, area.0, &mut others.iter().flat_map(|r| [r.0 - gap, r.0, r.2]));
-        let ys = edge(y0, h, area.1, &mut others.iter().flat_map(|r| [r.1 - gap, r.1, r.3]));
+        let xs = edge(x0, w, area.0, &mut others.iter().flat_map(|(r, g)| [r.0 - g, r.0, r.2]));
+        let ys = edge(y0, h, area.1, &mut others.iter().flat_map(|(r, g)| [r.1 - g, r.1, r.3]));
         if let Some((_, g)) = [xs, ys].into_iter().flatten().min_by(|a, b| a.0.total_cmp(&b.0)) {
             grow = g;
         }
@@ -870,12 +881,13 @@ fn pip_dragged(scene: &Scene, screens: &[SceneScreen], resize: bool, delta: (f32
             scale: size,
         });
     }
-    let xs: Vec<_> = screens.iter().map(|o| (o.rect.0, o.rect.2)).collect();
-    let ys: Vec<_> = screens.iter().map(|o| (o.rect.1, o.rect.3)).collect();
-    // Beside a screen, the screen gap apart (at the PiP's size).
-    let gap = scene.display.gap as f32 * s;
-    let left = pull(x0 + delta.0, w, aw, &xs, gap, SNAP * scale);
-    let top = pull(y0 + delta.1, h, ah, &ys, gap, SNAP * scale);
+    // Beside a screen, the screen gap apart, as melonDS would put it
+    // between the two at their sizes.
+    let gaps: Vec<_> = screens.iter().map(|o| gap_between(scene.display.gap, s, scale_of(&o.m))).collect();
+    let xs: Vec<_> = screens.iter().zip(&gaps).map(|(o, g)| (o.rect.0, o.rect.2, *g)).collect();
+    let ys: Vec<_> = screens.iter().zip(&gaps).map(|(o, g)| (o.rect.1, o.rect.3, *g)).collect();
+    let left = pull(x0 + delta.0, w, aw, &xs, SNAP * scale);
+    let top = pull(y0 + delta.1, h, ah, &ys, SNAP * scale);
     Some(ScreenPlace {
         x: share(left, aw - w),
         y: share(top, ah - h),
@@ -1646,6 +1658,25 @@ mod tests {
         after.display.gap = 8;
         let r = find(&after.screens(), 0, Screen::Bottom).unwrap().rect;
         assert_eq!(r.1, 384.0 + 16.0);
+    }
+
+    #[test]
+    fn the_snap_gap_scales_with_both_screens_as_in_melonds() {
+        // Top at 3x, bottom at 1x: 8 DS pixels is 4 x 3 + 4 x 1 = 16
+        // pixels between them, as melonDS draws it.
+        let start = [Placement {
+            top: place(0.0, 0.0, 3.0),
+            bottom: place(1.0, 1.0, 1.0),
+        }];
+        let area = (1200.0, 800.0);
+        let mut s = custom(&start, area, MATCHES);
+        s.display.gap = 8;
+        let screens = s.screens();
+        // Bottom (256x192 at 944,608) dragged up so its top edge is at
+        // 596, 4 below the gap's 592 (and 12 below 584, 8 at its size).
+        let p = moved(&start, &screens, area, (0, Screen::Bottom), (-300.0, -12.0), 8.0, 8);
+        let r = find(&custom(&p, area, MATCHES).screens(), 0, Screen::Bottom).unwrap().rect;
+        assert_eq!(r.1, 576.0 + 16.0);
     }
 
     #[test]
