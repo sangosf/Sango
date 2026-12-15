@@ -475,11 +475,16 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave, stack:
         let Some((item, icons)) = crate::brothers::folder_card_and_icons(cart, save, slot, times, true) else {
             continue;
         };
-        // Named as the game names a Brother card: the Brother's name.
-        // A nameless one says "(no name)" in gray, as the Brothers tab does.
+        // Named as the game names a Brother card: the Brother's name; a
+        // Satellite or Meteor Server its level and name ("Meteor Server
+        // LV8 Theta", owner 2026-12-15). A nameless Brother says "(no
+        // name)" in gray, as the Brothers tab does.
         let name = slots
             .iter()
             .map(|&s| {
+                if let tango_gamesupport_sf3_dataview::save::BrotherSlot::Server(server) = save.brother_slot(s) {
+                    return (crate::brothers::server_label(lang, Some(cart), server), false);
+                }
                 let name = save.profile_text(s, ProfileText::Name);
                 if name.is_empty() { (t!(lang, "brother-no-name"), true) } else { (name, false) }
             })

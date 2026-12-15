@@ -915,7 +915,7 @@ pub(crate) fn kind_label(lang: &LanguageIdentifier, kind: u8) -> String {
 
 /// A BCD Access Port server's name: Satellite Server LV1-32, then Meteor
 /// Server LV1-24.
-fn server_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, server: u8) -> String {
+pub(crate) fn server_label(lang: &LanguageIdentifier, cart: Option<&rom::Assets>, server: u8) -> String {
     let level = if server < FIRST_METEOR_SERVER {
         t!(lang, "brother-server-satellite", level = server as i64)
     } else {
