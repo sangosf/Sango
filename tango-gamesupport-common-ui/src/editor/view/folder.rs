@@ -2164,7 +2164,12 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
         }
         None => toggle_room(reg_label),
     };
-    let mut inner = row![named, mark_cell, toggle_room("TAG")].spacing(8).align_y(Alignment::Center);
+    let mut inner = row![named, mark_cell].spacing(8).align_y(Alignment::Center);
+    // The tag toggle's room only where the folder cards have one.
+    let tag_supported = loaded.save.view_chips().is_some_and(|v| v.tag_chip_indexes(folder).is_some());
+    if tag_supported {
+        inner = inner.push(toggle_room("TAG"));
+    }
     if let Some((action, tip)) = extra.edit {
         let edit = button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
             .padding([3, 8])
