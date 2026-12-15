@@ -334,3 +334,30 @@ pub fn download_row<'a, M: Clone + 'a>(
     }
     controls.into()
 }
+
+/// The largest screen gap that can be typed.
+pub const MAX_SCREEN_GAP: u32 = 999;
+
+/// A typed screen gap: its digits (anything else dropped), empty as 0,
+/// at most [`MAX_SCREEN_GAP`].
+pub fn parse_screen_gap(typed: &str) -> u32 {
+    let digits: String = typed.chars().filter(char::is_ascii_digit).take(4).collect();
+    digits.parse::<u32>().unwrap_or(0).min(MAX_SCREEN_GAP)
+}
+
+/// The screen gap as a number to type (in DS pixels, scaled with the
+/// screens as melonDS does), with "px" after it.
+pub fn screen_gap_field<'a, M: Clone + 'a>(gap: u32, on_change: impl Fn(u32) -> M + 'a) -> Element<'a, M> {
+    row![
+        sweeten::widget::text_input("8", &gap.to_string())
+            .on_input(move |s| on_change(parse_screen_gap(&s)))
+            .size(TEXT_BODY)
+            .padding([6.0, 10.0])
+            .width(Length::Fixed(70.0))
+            .style(chunky_text_input),
+        text("px").size(TEXT_BODY),
+    ]
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
+}

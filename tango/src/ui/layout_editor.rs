@@ -541,7 +541,7 @@ fn share(at: f32, free: f32) -> f32 {
 
 /// `start`'s places, one screen moved by `delta` (physical) from where
 /// it was in `screens`, pulled onto an edge or middle within `snap`
-/// physical pixels; side by side with another screen, `gap` pixels
+/// physical pixels; side by side with another screen, `gap` native pixels
 /// (at the moved screen's size) apart.
 pub fn moved(
     start: &[Placement],
@@ -558,7 +558,7 @@ pub fn moved(
     };
     let (x0, y0, x1, y1) = s.rect;
     let (w, h) = (x1 - x0, y1 - y0);
-    let gap = gap as f32;
+    let gap = gap as f32 * scale_of(&s.m);
     let others: Vec<_> = screens
         .iter()
         .filter(|o| (o.console, o.screen) != which)
@@ -580,7 +580,7 @@ pub fn moved(
 /// (physical) from where it was in `screens`, its top-left corner kept
 /// where the area allows. With Fractional scaling, the dragged edges are
 /// pulled onto the area's edges and middle and the other screens' edges
-/// (`gap` pixels short of a screen beside it) within `snap`.
+/// (`gap` native pixels short of a screen beside it) within `snap`.
 #[allow(clippy::too_many_arguments)]
 pub fn resized(
     start: &[Placement],
@@ -602,7 +602,7 @@ pub fn resized(
     // The corner follows whichever way the cursor went further.
     let mut grow = ((w + delta.0) / w).max((h + delta.1) / h);
     if !integer {
-        let gap = gap as f32;
+        let gap = gap as f32 * scale_of(&s.m);
         let others: Vec<_> = screens
             .iter()
             .filter(|o| (o.console, o.screen) != which)
@@ -872,8 +872,8 @@ fn pip_dragged(scene: &Scene, screens: &[SceneScreen], resize: bool, delta: (f32
     }
     let xs: Vec<_> = screens.iter().map(|o| (o.rect.0, o.rect.2)).collect();
     let ys: Vec<_> = screens.iter().map(|o| (o.rect.1, o.rect.3)).collect();
-    // Beside a screen, the screen gap apart.
-    let gap = scene.display.gap as f32;
+    // Beside a screen, the screen gap apart (at the PiP's size).
+    let gap = scene.display.gap as f32 * s;
     let left = pull(x0 + delta.0, w, aw, &xs, gap, SNAP * scale);
     let top = pull(y0 + delta.1, h, ah, &ys, gap, SNAP * scale);
     Some(ScreenPlace {
@@ -1193,11 +1193,6 @@ pub fn rotation_options() -> Vec<(ds_layout::Rotation, String)> {
     ]
 }
 
-/// The Screen gap picker's choices.
-pub fn gap_options() -> Vec<(u32, String)> {
-    crate::config::DS_SCREEN_GAPS.iter().map(|&g| (g, format!("{g} px"))).collect()
-}
-
 /// The aspect pickers' choices.
 pub fn aspect_options(lang: &unic_langid::LanguageIdentifier) -> Vec<(ds_layout::Aspect, String)> {
     use crate::i18n::t;
@@ -1431,9 +1426,13 @@ pub fn options_bar<'a>(
             rotation_options(),
             |d, v| d.rotation = v,
         ))
-        .push(pick_one(t(lang, "settings-ds-gap"), display, display.gap, gap_options(), |d, v| {
-            d.gap = v
-        }))
+        .push(
+            column![
+                text(t(lang, "settings-ds-gap")).size(TEXT_CAPTION).style(widgets::muted_text_style),
+                widgets::screen_gap_field(display.gap, move |g| Message::Display(DsDisplay { gap: g, ..display })),
+            ]
+            .spacing(2),
+        )
         .push(pick_one(
             t(lang, "settings-ds-aspect-top"),
             display,
@@ -1640,13 +1639,13 @@ mod tests {
         s.display.gap = 8;
         let screens = s.screens();
         // Bottom (512x384 at 688,416) dragged up and left so its top edge
-        // nears the top screen's bottom edge (384): the 8 pixel gap below
-        // it, whatever the screens' size.
+        // nears the top screen's bottom edge (384): 8 native pixels at 2x
+        // below it.
         let p = moved(&start, &screens, area, (0, Screen::Bottom), (-300.0, -20.0), 8.0, 8);
         let mut after = custom(&p, area, MATCHES);
         after.display.gap = 8;
         let r = find(&after.screens(), 0, Screen::Bottom).unwrap().rect;
-        assert_eq!(r.1, 384.0 + 8.0);
+        assert_eq!(r.1, 384.0 + 16.0);
     }
 
     #[test]
@@ -1871,5 +1870,15 @@ mod tests {
         old.as_object_mut().unwrap().remove("ds_display_hidden");
         let older: Config = serde_json::from_value(old).unwrap();
         assert_eq!(older.ds_display_hidden, [None; 2]);
+    }
+
+    #[test]
+    fn a_typed_screen_gap_takes_its_digits() {
+        use crate::ui::widgets::parse_screen_gap;
+        assert_eq!(parse_screen_gap("8"), 8);
+        assert_eq!(parse_screen_gap(""), 0);
+        assert_eq!(parse_screen_gap("012"), 12);
+        assert_eq!(parse_screen_gap("1a5 px"), 15);
+        assert_eq!(parse_screen_gap("123456"), 999);
     }
 }

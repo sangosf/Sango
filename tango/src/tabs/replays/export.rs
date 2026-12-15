@@ -914,15 +914,11 @@ fn layout_section<'a>(
                 ),
                 form_row(
                     t!(lang, "settings-ds-gap"),
-                    layout_picker(
-                        l,
-                        d.gap,
-                        crate::config::DS_SCREEN_GAPS
-                            .iter()
-                            .map(|&g| (g, format!("{g} px")))
-                            .collect(),
-                        |l, v| l.display.gap = v,
-                    ),
+                    widgets::screen_gap_field(d.gap, move |g| {
+                        let mut l = l;
+                        l.display.gap = g;
+                        Message::Export(ExportMessage::SetLayout(l))
+                    }),
                 ),
             ]
             .spacing(14),

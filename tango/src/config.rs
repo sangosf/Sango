@@ -699,9 +699,6 @@ impl Default for ReplayExportLayout {
     }
 }
 
-/// The screen gaps offered, as melonDS offers them (plus 2 px).
-pub const DS_SCREEN_GAPS: &[u32] = &[0, 1, 2, 8, 64, 90, 128];
-
 /// How a two-screen console's screens were arranged before
 /// [`DsDisplay`]. Only read, to carry an old config over.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default, Debug)]

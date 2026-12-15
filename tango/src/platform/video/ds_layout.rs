@@ -395,10 +395,6 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
 }
 
 fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
-    // The whole pane, for centering; `w` and `h` become the room the
-    // screens are sized in (the gap taken out).
-    let (pane_w, pane_h) = (w, h);
-    let (mut w, mut h) = (w, h);
     let mut layout_type = p.layout;
     // Custom: whole multipliers without fractional scaling, the larger
     // screen emphasized, Even when they match.
@@ -417,9 +413,6 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
     let (mut top_aspect, mut bot_aspect) = (p.aspect_top.ratio(w, h), p.aspect_bottom.ratio(w, h));
     let rotation = p.rotation.index();
     let gap = p.gap as f32;
-    // Which way the screens are apart: the axis, and the top screen's
-    // side (-1 before the bottom one).
-    let mut gap_apart: Option<(usize, f32)> = None;
 
     let hyb_enable = layout_type == LayoutType::Hybrid;
     let mut hyb_screen = Screen::Top;
@@ -503,21 +496,11 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
         {
             let idx = if layout == 0 { 1 } else { 0 };
             let move_v = rotation % 2 == layout;
-            // The gap is in the pane's pixels, whatever the screens'
-            // sizes (melonDS counts it in DS pixels, scaled with each
-            // screen): taken out of the room here, put between the
-            // screens once they are sized.
-            let mut offset_bot = (if move_v { 192.0 } else { 256.0 * bot_aspect }) / 2.0;
-            let mut offset_top = -((if move_v { 192.0 } else { 256.0 * top_aspect }) / 2.0);
+            let mut offset_bot = (if move_v { 192.0 } else { 256.0 * bot_aspect }) / 2.0 + gap / 2.0;
+            let mut offset_top = -((if move_v { 192.0 } else { 256.0 * top_aspect }) / 2.0 + gap / 2.0);
             if (rotation == 1 || rotation == 2) ^ swap {
                 offset_top = -offset_top;
                 offset_bot = -offset_bot;
-            }
-            gap_apart = Some((idx, offset_top.signum()));
-            if idx == 1 {
-                h = (h - gap).max(1.0);
-            } else {
-                w = (w - gap).max(1.0);
             }
             translate(
                 &mut top,
@@ -701,20 +684,6 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
             }
             bot_scale = if emph_top { sec_scale } else { prim_scale };
         }
-
-        // The gap between the sized screens, half on each side.
-        if let Some((idx, side)) = gap_apart {
-            let half = gap / 2.0;
-            let (dt, db) = (side * half, -side * half);
-            let along = |d: f32| if idx == 0 { (d, 0.0) } else { (0.0, d) };
-            translate(&mut top, along(dt).0, along(dt).1);
-            translate(&mut bot, along(db).0, along(db).1);
-            refpoints[0][idx] += dt;
-            refpoints[1][idx] += dt;
-            refpoints[2][idx] += db;
-            refpoints[3][idx] += db;
-            bot_trans[2 + idx] += db;
-        }
     }
 
     // position
@@ -729,8 +698,8 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
             max_y = max_y.max(r[1]);
         }
         // melonDS halves the pane in integer arithmetic (`screenWidth/2`).
-        let tx = (pane_w as i32 / 2) as f32 - (max_x - min_x) / 2.0 - min_x;
-        let ty = (pane_h as i32 / 2) as f32 - (max_y - min_y) / 2.0 - min_y;
+        let tx = (w as i32 / 2) as f32 - (max_x - min_x) / 2.0 - min_x;
+        let ty = (h as i32 / 2) as f32 - (max_y - min_y) / 2.0 - min_y;
         translate(&mut top, tx, ty);
         translate(&mut bot, tx, ty);
         translate(&mut hyb, tx, ty);
@@ -1019,21 +988,6 @@ mod tests {
         );
         assert_eq!(rect(&l, 0), (0.0, 208.0, 256.0, 400.0));
         assert_eq!(rect(&l, 1), (0.0, 0.0, 256.0, 192.0));
-    }
-
-    #[test]
-    fn the_gap_is_pane_pixels_at_any_size() {
-        // Even at 2x: 8 pixels between, not 16.
-        let l = setup(512.0, 800.0, Params { gap: 8, integer: true, ..params() });
-        assert_eq!(rect(&l, 1).1 - rect(&l, 0).3, 8.0);
-        // Emphasized at 3x and 1x: still 8.
-        let l = setup(1000.0, 800.0, Params { gap: 8, integer: true, sizing: Sizing::EmphasizeTop, ..params() });
-        assert_eq!(rect(&l, 1).1 - rect(&l, 0).3, 8.0);
-        // Side by side, and the touch screen still maps back.
-        let l = setup(1200.0, 400.0, Params { gap: 8, integer: true, layout: LayoutType::Horizontal, ..params() });
-        assert_eq!(rect(&l, 1).0 - rect(&l, 0).2, 8.0);
-        let (x0, y0, _, _) = rect(&l, 1);
-        assert_eq!(l.touch((x0 + 0.5, y0 + 0.5), false), Some((0, 0)));
     }
 
     #[test]

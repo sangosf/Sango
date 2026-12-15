@@ -174,12 +174,11 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
         ),
         option_row::<Message>(
             t!(lang, "settings-ds-gap"),
-            ds_picker(
-                d,
-                d.gap,
-                config::DS_SCREEN_GAPS.iter().map(|&g| (g, format!("{g} px"))).collect(),
-                |d, v| d.gap = v,
-            ),
+            widgets::screen_gap_field(d.gap, move |g| {
+                let mut d = d;
+                d.gap = g;
+                Message::DsDisplayChanged(d)
+            }),
         ),
         option_row::<Message>(
             t!(lang, "settings-ds-aspect-top"),
