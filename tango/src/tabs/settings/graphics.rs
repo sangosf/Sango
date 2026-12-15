@@ -337,7 +337,7 @@ fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, stat
             let mut label = if top { t!(lang, "layout-editor-top-screen") } else { t!(lang, "layout-editor-bottom-screen") };
             if key.both {
                 let name = if console == 0 { t!(lang, "layout-editor-console-1") } else { t!(lang, "layout-editor-console-2") };
-                label = format!("{name} · {label}");
+                label = format!("{name} - {label}");
             }
             rows.push(gray(option_row::<Message>(label, content)));
         }

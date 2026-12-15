@@ -1069,7 +1069,7 @@ impl<M> canvas::Program<M> for Editor<M> {
             let (x0, y0, x1, y1) = s.rect;
             let mut label = self.labels[if s.screen == Screen::Top { 0 } else { 1 }].clone();
             if consoles > 1 {
-                label = format!("{} · {label}", self.labels[2 + s.console.min(1)]);
+                label = format!("{} - {label}", self.labels[2 + s.console.min(1)]);
             }
             draw_box(
                 &mut frame,
