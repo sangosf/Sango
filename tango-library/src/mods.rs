@@ -262,8 +262,28 @@ pub fn scan(storage: &dyn Storage, config: &Config, listing: &Listing) -> Vec<St
         log::warn!("mods: {problem}");
     }
     log::info!("mods: {} packages ({} built in)", packages.len(), tango_mods::builtin::all().len());
-    *CATALOG.write().unwrap() = Some(Arc::new(packages));
+    // The same packages as before keep the catalog it was: every cache
+    // keyed by it (the save rows' and the editor's modded card art) stays
+    // good, so saving a save doesn't flash the clean cart's art while
+    // they're rebuilt (owner, 2026-12-15).
+    let mut catalog = CATALOG.write().unwrap();
+    let unchanged = catalog.as_ref().is_some_and(|old| {
+        old.len() == packages.len() && old.iter().zip(&packages).all(|(a, b)| same_package(a, b))
+    });
+    if !unchanged {
+        *catalog = Some(Arc::new(packages));
+    }
     problems
+}
+
+/// Whether two reads of a package are the same package: manifest, files,
+/// texts and where it was read from.
+fn same_package(a: &Package, b: &Package) -> bool {
+    a.manifest == b.manifest
+        && a.file == b.file
+        && a.readme == b.readme
+        && a.changelog == b.changelog
+        && a.files == b.files
 }
 
 /// Bring a remote mod list up to date: the list (when it changed, by
