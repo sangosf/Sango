@@ -193,7 +193,7 @@ A package can also refuse others by name (any version), whatever the order:
 
 ```toml
 incompatible_with = ["rnr3_english"]   # never with these
-only_with = ["sf3_custom_dimmed_cards"] # or: only with these, nothing else alongside
+only_with = ["sf3_custom_no_touch"]    # or: only with these, nothing else alongside
 ```
 
 These go with the other top-level keys, above the first `[[changes]]`. Left out, packages go together as above, the top Patch winning.
@@ -216,5 +216,3 @@ cargo run -q -p tango-mods --example sango_mod -- apply my_patch-1.0.0.sangomod 
 `index` writes `index.json`, the mod list, describing every package under that folder with its size and hash. Then press **Reload** on the Patches tab (or Settings → Mods and Patches). Your patch shows on the Patches tab and in the Play tab's Patch dropdown for the versions it supports.
 
 A `.sangomod` dropped into `%APPDATA%\Sango\mods` loads even without an index entry. To share a list, put the folder anywhere (or on a web server) and set **Mod list** in Settings to its path or URL.
-
-`examples/dummy_patch` is a complete, minimal example: it replaces one small file with the same file from the same ROM, so it changes nothing.
