@@ -1047,7 +1047,19 @@ fn side_card_subline(lang: &LanguageIdentifier, settings: &Settings) -> String {
     let mut subline = settings
         .game_info
         .as_ref()
-        .map(|gi| game::family_display_name_or_raw(lang, &gi.family_and_variant.0, gi.family_and_variant.1))
+        .map(|gi| {
+            // A Mod that reveals the version names it ("...: Red
+            // Joker"); otherwise the game alone.
+            let reveal = gi
+                .patch
+                .as_ref()
+                .and_then(|p| crate::library::mods::find(&p.name, &p.version))
+                .is_some_and(|p| p.manifest.reveal_version);
+            match game::find_by_family_and_variant(&gi.family_and_variant.0, gi.family_and_variant.1) {
+                Some(g) if reveal => game::display_name(lang, g),
+                _ => game::family_display_name_or_raw(lang, &gi.family_and_variant.0, gi.family_and_variant.1),
+            }
+        })
         .unwrap_or_else(|| t!(lang, "lobby-no-game"));
     if let Some(p) = settings.game_info.as_ref().and_then(|gi| gi.patch.as_ref()) {
         subline.push_str(&format!(" · {} v{}", p.name, p.version));

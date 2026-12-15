@@ -89,6 +89,7 @@ pub enum Message {
     Group(String),
     IncompatibleWith(String),
     OnlyWith(String),
+    RevealVersion(bool),
     StandardLetters(bool),
     ReloadEditor(Tri),
     HiddenLabelPicked(Option<HiddenLabel>),
@@ -364,6 +365,7 @@ pub struct State {
     group: String,
     incompatible_with: String,
     only_with: String,
+    reveal_version: bool,
     standard_letters: bool,
     reload_editor: Tri,
     hidden_label: Option<HiddenLabel>,
@@ -394,6 +396,7 @@ impl Default for State {
             group: String::new(),
             incompatible_with: String::new(),
             only_with: String::new(),
+            reveal_version: false,
             standard_letters: false,
             reload_editor: Tri::Default,
             hidden_label: None,
@@ -479,6 +482,7 @@ impl State {
         self.source = m.source.clone().unwrap_or_default();
         self.incompatible_with = m.incompatible_with.join(", ");
         self.only_with = m.only_with.join(", ");
+        self.reveal_version = m.reveal_version;
         self.standard_letters = m.display.standard_letters;
         self.reload_editor = Tri::from(m.display.reload_editor);
         self.hidden_label = m.display.hidden_label;
@@ -576,6 +580,7 @@ impl State {
             Message::Group(s) => self.group = s,
             Message::IncompatibleWith(s) => self.incompatible_with = s,
             Message::OnlyWith(s) => self.only_with = s,
+            Message::RevealVersion(b) => self.reveal_version = b,
             Message::StandardLetters(b) => self.standard_letters = b,
             Message::ReloadEditor(t) => self.reload_editor = t,
             Message::HiddenLabelPicked(h) => self.hidden_label = h,
@@ -631,6 +636,7 @@ impl State {
                     source: Some(self.source.trim().to_owned()).filter(|s| !s.is_empty()),
                     incompatible_with: list(&self.incompatible_with),
                     only_with: list(&self.only_with),
+                    reveal_version: self.reveal_version,
                     display: mods::Display {
                         standard_letters: self.standard_letters,
                         reload_editor: self.reload_editor.value(),
@@ -828,6 +834,14 @@ impl State {
                 netplay,
             ),
         ];
+        if self.kind == Kind::Mod {
+            details.push(widgets::option_row_noted(
+                t!(lang, "make-patch-reveal-version"),
+                t!(lang, "make-patch-reveal-version-hint"),
+                true,
+                toggle(self.reveal_version, Message::RevealVersion),
+            ));
+        }
         if self.netplay == NetplayChoice::Group {
             details.push(widgets::option_row_noted(
                 t!(lang, "make-patch-group"),

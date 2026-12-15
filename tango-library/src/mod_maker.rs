@@ -29,6 +29,8 @@ pub struct Request {
     pub source: Option<String>,
     pub incompatible_with: Vec<String>,
     pub only_with: Vec<String>,
+    /// A Mod: the lobby shows the game's version before the match.
+    pub reveal_version: bool,
     pub display: tango_mods::Display,
     pub editor: tango_mods::Editor,
     pub readme: Option<String>,
@@ -196,6 +198,7 @@ pub fn make(
             games,
             incompatible_with: Vec::new(),
             only_with: Vec::new(),
+            reveal_version: false,
             changes: Vec::new(),
             display: Default::default(),
             editor: Default::default(),
@@ -219,6 +222,7 @@ pub fn make(
         m.source = request.source.clone().filter(|s| !s.trim().is_empty());
         m.incompatible_with = request.incompatible_with.clone();
         m.only_with = request.only_with.clone();
+        m.reveal_version = request.reveal_version && request.kind == tango_mods::Kind::Mod;
         m.display = request.display;
         m.editor = request.editor.clone();
         m.validate()?;
@@ -332,6 +336,7 @@ mod tests {
             source: None,
             incompatible_with: Vec::new(),
             only_with: Vec::new(),
+            reveal_version: false,
             display: Default::default(),
             editor: Default::default(),
             readme: Some("# Test".into()),
@@ -376,6 +381,7 @@ mod tests {
             source: None,
             incompatible_with: Vec::new(),
             only_with: Vec::new(),
+            reveal_version: false,
             display: Default::default(),
             editor: tango_mods::Editor { version_exclusive_cards: false, ..Default::default() },
             readme: None,
@@ -443,6 +449,7 @@ from_package = \"files/new.bin\"
             source: None,
             incompatible_with: Vec::new(),
             only_with: Vec::new(),
+            reveal_version: false,
             display: Default::default(),
             editor: tango_mods::Editor { card_types: card_types.clone(), ..Default::default() },
             readme: None,

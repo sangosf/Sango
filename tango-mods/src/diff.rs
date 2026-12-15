@@ -247,6 +247,7 @@ pub fn package(name: &str, pairs: &[Pair]) -> Result<(Package, Report), Error> {
         games,
         incompatible_with: Vec::new(),
         only_with: Vec::new(),
+        reveal_version: false,
         changes: adds.into_iter().chain(replaces).chain(edits).collect(),
         display: Display::default(),
         editor: Default::default(),

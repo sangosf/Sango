@@ -96,6 +96,10 @@ pub struct Manifest {
     /// be picked with; anything else alongside it is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub only_with: Vec<String>,
+    /// A Mod: show the game's version (Red Joker, Black Ace) in the
+    /// lobby before the match, in place of the game alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reveal_version: bool,
     #[serde(default)]
     pub changes: Vec<Change>,
     /// How the save viewer/editor shows the data of a ROM running this
