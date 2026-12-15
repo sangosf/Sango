@@ -1088,6 +1088,22 @@ fn menu_sprite_placed(
     Some((img, (-left, -top)))
 }
 
+/// `picture` without its fully transparent edge rows and columns (the
+/// sprite's objects are whole tiles; the art inside them is smaller: the
+/// folder list's "E" is 11x11 in a 16x16 object).
+fn trim_transparent(picture: &image::RgbaImage) -> image::RgbaImage {
+    let (w, h) = picture.dimensions();
+    let opaque = |x: u32, y: u32| picture.get_pixel(x, y)[3] != 0;
+    let cols: Vec<u32> = (0..w).filter(|&x| (0..h).any(|y| opaque(x, y))).collect();
+    let rows: Vec<u32> = (0..h).filter(|&y| (0..w).any(|x| opaque(x, y))).collect();
+    match (cols.first(), cols.last(), rows.first(), rows.last()) {
+        (Some(&l), Some(&r), Some(&t), Some(&b)) => {
+            image::imageops::crop_imm(picture, l, t, r - l + 1, b - t + 1).to_image()
+        }
+        _ => picture.clone(),
+    }
+}
+
 /// A title screen mark (ov012 RJ US `0x0212e3e0` on sets each one's
 /// animation): the stars are the language's `title_local.bin` entry 3,
 /// animations S COMP 0, M COMP 1, G COMP 2, SS 3, AJ 4, Σ 5, Rogue 7
@@ -1668,9 +1684,12 @@ impl Assets {
         let brother_card_windows = CARD_PANEL_PALETTES.map(|palette| {
             card_panel_window(&archive_entry(local, CARD_PANEL_ENTRY)?, palette)
         });
-        let equipped_labels =
-            [0, 1].map(|frame| menu_sprite(&archive_entry(local, EQUIPPED_LABEL_ENTRY)?, frame, 0));
-        let equipped_folder_mark = archive_entry(local, EQUIPPED_FOLDER_ENTRY).and_then(|d| menu_sprite(&d, 0, 0));
+        let equipped_labels = [0, 1].map(|frame| {
+            menu_sprite(&archive_entry(local, EQUIPPED_LABEL_ENTRY)?, frame, 0).map(|p| trim_transparent(&p))
+        });
+        let equipped_folder_mark = archive_entry(local, EQUIPPED_FOLDER_ENTRY)
+            .and_then(|d| menu_sprite(&d, 0, 0))
+            .map(|p| trim_transparent(&p));
         let servers = infotbl(SERVERS_ENTRY)
             .chunks_exact(2 * SERVER_CARDS)
             .map(|s| std::array::from_fn(|i| u16_at(s, 2 * i)))
@@ -1966,7 +1985,7 @@ impl Assets {
         self.brother_card_windows[red_joker as usize].as_ref()
     }
 
-    /// The folder screen's EQUIPD label, 48x16: green and yellow while
+    /// The folder screen's EQUIPD label, without its empty edges: green and yellow while
     /// `on`, blue while off, as the game shows a Brother card switched on
     /// or off (the language's `subscreen_local.bin` entry 4, cell 0,
     /// frames 0 and 1).
@@ -1975,7 +1994,7 @@ impl Assets {
     }
 
     /// The "E" the folder list puts before the equipped folder's name,
-    /// 16x16 (the language's `subscreen_local.bin` entry 2, cell 0).
+    /// 11x11 without its empty edges (the language's `subscreen_local.bin` entry 2, cell 0).
     pub fn equipped_folder_mark(&self) -> Option<&Picture> {
         self.equipped_folder_mark.as_ref()
     }

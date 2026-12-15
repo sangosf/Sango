@@ -2095,6 +2095,7 @@ fn extra_view_row<M: 'static>(
             chip_row(lang, loaded, Some(id), &g, show_count_cell, row_idx, vec![], Some(folder))
         }
         StripItem::Picture { flyout, description, .. } => {
+            let hole = Hole::default();
             let mut r = row![].spacing(10).align_y(Alignment::Center);
             if show_count_cell {
                 r = r.push(
@@ -2112,13 +2113,15 @@ fn extra_view_row<M: 'static>(
                 .push(icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)))
                 .push(container(extra_names(extra.name)).width(Length::Fill))
                 // The element and attack's room, holding the row's game
-                // picture, centred, if it has one.
+                // picture where the element starts, if it has one; kept
+                // out of the off row's wash (its off frame says it).
                 .push(
                     container(match extra.badge {
-                        Some(badge) => game_picture(badge),
+                        Some(badge) => unwashed(game_picture(badge), hole.clone()),
                         None => Space::new().into(),
                     })
-                    .center_x(Length::Fixed(element_cell_width(loaded) + 10.0 + 50.0)),
+                    .width(Length::Fixed(element_cell_width(loaded) + 10.0 + 50.0))
+                    .align_x(iced::alignment::Horizontal::Left),
                 );
             let padding = iced::Padding {
                 top: 3.0,
@@ -2127,7 +2130,7 @@ fn extra_view_row<M: 'static>(
                 left: 12.0,
             };
             let card = card_wrap_maybe_danger_text(r.padding(padding).into(), extra.accent, row_idx, false);
-            let card = if dimmed { washed_out(card) } else { card };
+            let card = if dimmed { washed_out_except(card, hole) } else { card };
             chip_popover(card, flyout, description, None)
         }
     }
@@ -2143,6 +2146,9 @@ fn extra_view_row<M: 'static>(
 fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, folder: usize) -> Element<'a, Action> {
     let assets = loaded.assets.as_ref();
     let dimmed = extra.dimmed();
+    // Where the row's game picture is drawn, kept out of the off row's
+    // wash (its off frame says it).
+    let hole = Hole::default();
     // An empty cell as wide as a toggle saying `label`, so the next cells
     // sit where a folder card's do.
     let toggle_room = |label: &'static str| -> Element<'a, Action> {
@@ -2166,15 +2172,18 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
         // (a bare button that switches the row), centred, if it has one.
         StripItem::Picture { .. } => (
             row![container(match extra.badge.clone() {
-                Some(badge) => Element::from(
+                Some(badge) => unwashed(
                     button(game_picture(badge))
                         .padding(0)
                         .style(|_: &iced::Theme, _| iced::widget::button::Style::default())
-                        .on_press_maybe(extra.switch.clone()),
+                        .on_press_maybe(extra.switch.clone())
+                        .into(),
+                    hole.clone(),
                 ),
                 None => Space::new().into(),
             })
-            .center_x(Length::Fixed(element_cell_width(loaded) + 8.0 + 46.0))],
+            .width(Length::Fixed(element_cell_width(loaded) + 8.0 + 46.0))
+            .align_x(iced::alignment::Horizontal::Left)],
             None,
             extra.accent,
             None,
@@ -2237,6 +2246,196 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
     // The grip's room, empty, so the rows line up with the folder's.
     let leading: Element<'a, Action> = Space::new().width(Length::Fixed(16.0)).into();
     let row = edit_row_wrap_maybe_danger_text(tipped, accent, row_idx, Some(leading), false);
-    // Off, the whole row is grayed out, stripe and buttons too.
-    if dimmed { washed_out(row) } else { row }
+    // Off, the whole row is grayed out, stripe and buttons too, all but
+    // its game picture.
+    if dimmed { washed_out_except(row, hole) } else { row }
+}
+
+/// Where an [`unwashed`] picture was drawn, for the [`washed_out_except`]
+/// around it to leave out of its wash.
+type Hole = std::rc::Rc<std::cell::Cell<Option<iced::Rectangle>>>;
+
+/// [`washed_out`], but for the picture [`unwashed`] marks with `hole`:
+/// the game picture that says the row is off (the EQUIPD label's blue
+/// frame) keeps its own colors (owner, 2026-12-16).
+fn washed_out_except<'a, M: 'a>(content: Element<'a, M>, hole: Hole) -> Element<'a, M> {
+    Element::new(Washed { content, hole })
+}
+
+/// `content`, its bounds kept in `hole` each time it is drawn.
+fn unwashed<'a, M: 'a>(content: Element<'a, M>, hole: Hole) -> Element<'a, M> {
+    Element::new(Marked { content, hole })
+}
+
+struct Washed<'a, M> {
+    content: Element<'a, M>,
+    hole: Hole,
+}
+
+struct Marked<'a, M> {
+    content: Element<'a, M>,
+    hole: Hole,
+}
+
+macro_rules! delegate_widget {
+    ($content:ident) => {
+        fn children(&self) -> Vec<iced::advanced::widget::Tree> {
+            vec![iced::advanced::widget::Tree::new(&self.$content)]
+        }
+
+        fn diff(&self, tree: &mut iced::advanced::widget::Tree) {
+            tree.diff_children(std::slice::from_ref(&self.$content));
+        }
+
+        fn size(&self) -> iced::Size<Length> {
+            self.$content.as_widget().size()
+        }
+
+        fn size_hint(&self) -> iced::Size<Length> {
+            self.$content.as_widget().size_hint()
+        }
+
+        fn layout(
+            &mut self,
+            tree: &mut iced::advanced::widget::Tree,
+            renderer: &iced::Renderer,
+            limits: &iced::advanced::layout::Limits,
+        ) -> iced::advanced::layout::Node {
+            self.$content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+        }
+
+        fn operate(
+            &mut self,
+            tree: &mut iced::advanced::widget::Tree,
+            layout: iced::advanced::Layout<'_>,
+            renderer: &iced::Renderer,
+            operation: &mut dyn iced::advanced::widget::Operation,
+        ) {
+            self.$content.as_widget_mut().operate(&mut tree.children[0], layout, renderer, operation);
+        }
+
+        fn update(
+            &mut self,
+            tree: &mut iced::advanced::widget::Tree,
+            event: &iced::Event,
+            layout: iced::advanced::Layout<'_>,
+            cursor: iced::mouse::Cursor,
+            renderer: &iced::Renderer,
+            clipboard: &mut dyn iced::advanced::Clipboard,
+            shell: &mut iced::advanced::Shell<'_, M>,
+            viewport: &iced::Rectangle,
+        ) {
+            self.$content.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+
+        fn mouse_interaction(
+            &self,
+            tree: &iced::advanced::widget::Tree,
+            layout: iced::advanced::Layout<'_>,
+            cursor: iced::mouse::Cursor,
+            viewport: &iced::Rectangle,
+            renderer: &iced::Renderer,
+        ) -> iced::mouse::Interaction {
+            self.$content
+                .as_widget()
+                .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        }
+
+        fn overlay<'b>(
+            &'b mut self,
+            tree: &'b mut iced::advanced::widget::Tree,
+            layout: iced::advanced::Layout<'b>,
+            renderer: &iced::Renderer,
+            viewport: &iced::Rectangle,
+            translation: iced::Vector,
+        ) -> Option<iced::advanced::overlay::Element<'b, M, iced::Theme, iced::Renderer>> {
+            self.$content
+                .as_widget_mut()
+                .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+        }
+    };
+}
+
+impl<M> iced::advanced::Widget<M, iced::Theme, iced::Renderer> for Washed<'_, M> {
+    delegate_widget!(content);
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        self.hole.set(None);
+        self.content
+            .as_widget()
+            .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        let bounds = layout.bounds();
+        let color = iced::Color {
+            a: 0.6,
+            ..crate::widgets::plate_color(theme)
+        };
+        // The wash over all of it but the hole: the bands above and
+        // below the hole, and left and right of it.
+        let rects = match self.hole.get().and_then(|h| h.intersection(&bounds)) {
+            None => vec![bounds],
+            Some(h) => vec![
+                iced::Rectangle::new(bounds.position(), iced::Size::new(bounds.width, h.y - bounds.y)),
+                iced::Rectangle::new(
+                    iced::Point::new(bounds.x, h.y + h.height),
+                    iced::Size::new(bounds.width, bounds.y + bounds.height - h.y - h.height),
+                ),
+                iced::Rectangle::new(iced::Point::new(bounds.x, h.y), iced::Size::new(h.x - bounds.x, h.height)),
+                iced::Rectangle::new(
+                    iced::Point::new(h.x + h.width, h.y),
+                    iced::Size::new(bounds.x + bounds.width - h.x - h.width, h.height),
+                ),
+            ],
+        };
+        // A layer of its own, over the content's text and pictures.
+        renderer.with_layer(bounds, |renderer| {
+            for r in rects.into_iter().filter(|r| r.width > 0.0 && r.height > 0.0) {
+                renderer.fill_quad(
+                    iced::advanced::renderer::Quad {
+                        bounds: r,
+                        ..Default::default()
+                    },
+                    color,
+                );
+            }
+        });
+    }
+}
+
+impl<M> iced::advanced::Widget<M, iced::Theme, iced::Renderer> for Marked<'_, M> {
+    delegate_widget!(content);
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        viewport: &iced::Rectangle,
+    ) {
+        self.hole.set(Some(layout.bounds()));
+        self.content
+            .as_widget()
+            .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+    }
 }
