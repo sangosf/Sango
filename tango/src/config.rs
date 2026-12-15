@@ -549,6 +549,19 @@ pub fn parse_ds_multiplier(text: &str, fractional: bool) -> Option<f32> {
     (v.is_finite() && v > 0.0 && v <= DS_CUSTOM_MAX && (fractional || v.fract() == 0.0)).then_some(v)
 }
 
+/// Playing's screen settings as a new setup has them: Emphasize top,
+/// or sizes picked for the monitor (`monitor`, physical pixels) when it
+/// has room for more.
+fn new_ds_display(monitor: Option<(u32, u32)>) -> DsDisplay {
+    let mut d = Config::default().ds_display;
+    if let Some((top, bottom)) = monitor.and_then(|(w, h)| smart_custom_sizes(w as f32, h as f32, &d)) {
+        d.sizing = ds_layout::Sizing::Custom;
+        d.custom_top = top;
+        d.custom_bottom = bottom;
+    }
+    d
+}
+
 /// The default screen sizing's sizes for a `w` × `h` pane (the
 /// monitor, fullscreen), with whole scaling: `None` when Emphasize top
 /// keeps the top screen at most 2.5 times the bottom one's size; else
@@ -1489,16 +1502,23 @@ impl Config {
             ..Self::default()
         };
         // A new setup's screen sizing fits the monitor (fullscreen).
-        if let Some((w, h)) = crate::platform::primary_monitor_size() {
-            if let Some((top, bottom)) = smart_custom_sizes(w as f32, h as f32, &config.ds_display) {
-                config.ds_display.sizing = ds_layout::Sizing::Custom;
-                config.ds_display.custom_top = top;
-                config.ds_display.custom_bottom = bottom;
-                config.ds_custom_top = format!("{top}");
-                config.ds_custom_bottom = format!("{bottom}");
-            }
+        config.ds_display = new_ds_display(crate::platform::primary_monitor_size());
+        if config.ds_display.sizing == ds_layout::Sizing::Custom {
+            config.ds_custom_top = format!("{}", config.ds_display.custom_top);
+            config.ds_custom_bottom = format!("{}", config.ds_display.custom_bottom);
         }
         config
+    }
+
+    /// A configuration's screen settings as a new setup has them, on a
+    /// monitor of `monitor` (physical pixels): what the screen editor's
+    /// Reset goes back to.
+    pub fn default_display(key: DsLayoutKey, monitor: Option<(u32, u32)>) -> DsDisplay {
+        let config = Self {
+            ds_display: new_ds_display(monitor),
+            ..Self::default()
+        };
+        config.display(key)
     }
 
     pub fn save(&self) -> std::io::Result<()> {

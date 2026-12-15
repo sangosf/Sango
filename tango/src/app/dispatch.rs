@@ -227,6 +227,15 @@ impl App {
                             self.set_ds_display(key, d);
                         }
                     }
+                    M::Reset => {
+                        self.settings.place_drafts.clear();
+                        if let Some(ui) = self.layout_editor {
+                            let (key, _) = self.editor_key(ui);
+                            let default =
+                                crate::config::Config::default_display(key, crate::platform::primary_monitor_size());
+                            self.set_ds_display(key, crate::ui::layout_editor::reset(self.config.display(key), key, default));
+                        }
+                    }
                     M::Fractional(b) => self.config.fractional_scaling = b,
                     M::VideoFilter(s) => self.config.video_filter = s,
                     M::Consoles(v) => match self.layout_editor.map(|ui| ui.context) {

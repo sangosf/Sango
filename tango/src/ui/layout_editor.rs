@@ -1284,21 +1284,18 @@ impl<M> canvas::Program<M> for Editor<M> {
     }
 }
 
-/// The settings with a Custom layout's places forgotten (it starts again
-/// from Natural's), or melonDS's layouts' sizing back to even.
-pub fn reset(display: DsDisplay, key: DsLayoutKey) -> DsDisplay {
-    let mut out = display;
-    // The picture-in-picture back to its corner too.
-    out.pip = None;
-    if display.layout == LayoutType::Custom {
-        out.set_placements(key, None);
-        // Both screens back too.
-        if matches!(display.sizing, Sizing::TopOnly | Sizing::BottomOnly) {
-            out.sizing = Sizing::Even;
-        }
-    } else {
-        out.sizing = Sizing::Even;
-    }
+/// The configuration's settings back to a new setup's (`default`, from
+/// [`crate::config::Config::default_display`]): its layout, sizing, gap,
+/// swaps, aspects, its Custom places and the picture-in-picture's. The
+/// screen filter and the other configurations' places stay.
+pub fn reset(display: DsDisplay, key: DsLayoutKey, default: DsDisplay) -> DsDisplay {
+    let mut out = DsDisplay {
+        filter: display.filter,
+        placements: display.placements,
+        pip: None,
+        ..default
+    };
+    out.set_placements(key, None);
     out
 }
 
@@ -1494,6 +1491,9 @@ pub struct EditorUi {
 pub enum Message {
     /// New screen settings (dragged, picked or ticked).
     Display(DsDisplay),
+    /// The shown configuration's screen settings back to a new setup's
+    /// (see [`reset`]).
+    Reset,
     /// Show another kind of session's layout.
     Context(DsLayoutContext),
     /// Live spectating's configuration with both bottom screens hidden,
@@ -1584,7 +1584,7 @@ pub fn options_bar<'a>(
             button(text(t(lang, "layout-editor-reset")).size(TEXT_BODY))
                 .padding([5, 12])
                 .style(widgets::neutral)
-                .on_press(Message::Display(reset(display, key))),
+                .on_press(Message::Reset),
         )
         .push(
             button(text(t(lang, "layout-editor-hide-options")).size(TEXT_BODY))
@@ -2492,5 +2492,38 @@ mod tests {
         // The top screen alone is drawn where places() says it is.
         let top_alone = find(&s.screens(), 0, Screen::Top).unwrap().rect;
         assert_eq!(top_alone, t);
+    }
+
+    #[test]
+    fn reset_goes_back_to_each_configurations_new_setup_settings() {
+        use crate::config::Config;
+        let both = DsLayoutKey::both(DsLayoutContext::Replays);
+        let joint = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
+        let mut c = Config::default();
+        let mut odd = c.display(both);
+        odd.layout = LayoutType::Vertical;
+        odd.sizing = Sizing::Even;
+        odd.gap = 40;
+        odd.swap = true;
+        odd.filter = true;
+        c.set_display(both, odd);
+        // 1080p: Playing's Emphasize top, both consoles Emphasize top too.
+        let d = reset(c.display(both), both, Config::default_display(both, Some((1920, 1080))));
+        assert_eq!((d.layout, d.sizing, d.gap, d.swap), (LayoutType::Horizontal, Sizing::EmphasizeTop, 8, false));
+        assert!(d.filter);
+        // 1440p: Playing's sizes for the monitor; both consoles still
+        // Emphasize top; two consoles' top screens alone Even.
+        let playing = Config::default_display(DsLayoutKey::one(DsLayoutContext::Matches), Some((2560, 1440)));
+        assert_eq!((playing.sizing, playing.custom_top, playing.custom_bottom), (Sizing::Custom, 6.0, 3.0));
+        assert_eq!(Config::default_display(both, Some((2560, 1440))).sizing, Sizing::EmphasizeTop);
+        assert_eq!(Config::default_display(joint, Some((2560, 1440))).sizing, Sizing::Even);
+        // Only this configuration's places go.
+        let mut placed = c.display(both);
+        placed.layout = LayoutType::Custom;
+        placed.set_placements(MATCHES, Some(&[Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 1.0))]));
+        placed.set_placements(both, Some(&[Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 1.0)); 2]));
+        let d = reset(placed, both, Config::default_display(both, None));
+        assert!(d.placements_of(both).is_none());
+        assert!(d.placements_of(MATCHES).is_some());
     }
 }
