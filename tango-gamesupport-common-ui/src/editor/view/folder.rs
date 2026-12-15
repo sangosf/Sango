@@ -37,6 +37,46 @@ pub struct FolderExtra {
     pub badge: Option<(u32, u32, iced_image::Handle)>,
 }
 
+/// The ticks that show the White Cards and the Brother cards after a
+/// folder's cards in the editor, each while the folder has that kind
+/// (`has_white_cards`, `has_brother_cards`): the box at its usual size,
+/// the words at the Mega / Giga counts' so their line keeps its height
+/// (owner, 2026-12-16; a smaller box keeps its 2 px border and 5 px
+/// corners and reads as a blob).
+pub fn extras_ticks<'a>(
+    lang: &LanguageIdentifier,
+    state: &State,
+    has_white_cards: bool,
+    has_brother_cards: bool,
+) -> Vec<Element<'a, Action>> {
+    let tick = |on: bool, label: String, toggle: fn(bool) -> Action| -> Element<'a, Action> {
+        iced::widget::checkbox(on)
+            .label(label)
+            .on_toggle(toggle)
+            .size(TEXT_BODY)
+            .spacing(6)
+            .text_size(TEXT_CAPTION)
+            .style(crate::widgets::chunky_checkbox)
+            .into()
+    };
+    let mut ticks = vec![];
+    if has_white_cards {
+        ticks.push(tick(
+            state.folder_show_white_cards,
+            t!(lang, "sf3-folder-show-white-cards"),
+            Action::ToggleFolderShowWhiteCards,
+        ));
+    }
+    if has_brother_cards {
+        ticks.push(tick(
+            state.folder_show_brother_cards,
+            t!(lang, "sf3-folder-show-brother-cards"),
+            Action::ToggleFolderShowBrotherCards,
+        ));
+    }
+    ticks
+}
+
 /// A game picture's logical size, scaled as the element icons and card
 /// marks are (owner, 2026-12-15): twice its pixels from 100 %, three
 /// times from 175 %, whole screen pixels each.
@@ -723,30 +763,9 @@ pub fn render_folder_edit<'a>(
             ));
         }
         // After the counts, the view's ticks that show the White Cards
-        // and the Brother cards after the folder's (owner, 2026-12-16), at
-        // the counts' size so the line keeps its height.
-        let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
-            iced::widget::checkbox(on)
-                .label(label)
-                .on_toggle(toggle)
-                .size(TEXT_CAPTION)
-                .spacing(6)
-                .text_size(TEXT_CAPTION)
-                .style(crate::widgets::chunky_checkbox)
-        };
-        if has_white_cards {
-            r = r.push(tick(
-                state.folder_show_white_cards,
-                t!(lang, "sf3-folder-show-white-cards"),
-                Action::ToggleFolderShowWhiteCards,
-            ));
-        }
-        if has_brother_cards {
-            r = r.push(tick(
-                state.folder_show_brother_cards,
-                t!(lang, "sf3-folder-show-brother-cards"),
-                Action::ToggleFolderShowBrotherCards,
-            ));
+        // and the Brother cards after the folder's (owner, 2026-12-16).
+        for tick in extras_ticks(lang, state, has_white_cards, has_brother_cards) {
+            r = r.push(tick);
         }
         r
     };

@@ -153,7 +153,17 @@ impl GameSaveEditor for Ui {
             // A folder showing its Transformation Archive's cards: they're
             // the ROM's, so read-only ("Show original cards" edits the
             // save's own).
-            Tab::Folder if folders::shows_archive(loaded, state.folder) => iced::widget::scrollable(sv::folder::render_folder_with(
+            Tab::Folder if folders::shows_archive(loaded, state.folder) => {
+                let all = folders::folder_extras(lang, loaded, false);
+                // The editor's ticks, on a line of their own where its
+                // Mega / Giga line would be (owner, 2026-12-16).
+                let ticks = sv::folder::extras_ticks(
+                    lang,
+                    state,
+                    all.iter().any(|e| matches!(e.item, sv::folder::StripItem::Card(..))),
+                    all.iter().any(|e| matches!(e.item, sv::folder::StripItem::Picture { .. })),
+                );
+                let list = iced::widget::scrollable(sv::folder::render_folder_with(
                 lang,
                 loaded,
                 RenderOpts {
@@ -169,7 +179,7 @@ impl GameSaveEditor for Ui {
                     noise_card_inverted: state.noise_card_inverted,
                 },
                 {
-                    let mut extras = folders::folder_extras(lang, loaded, false);
+                    let mut extras = all;
                     extras.retain(|e| match e.item {
                         sv::folder::StripItem::Card(..) => state.folder_show_white_cards,
                         sv::folder::StripItem::Picture { .. } => state.folder_show_brother_cards,
@@ -179,8 +189,12 @@ impl GameSaveEditor for Ui {
             ))
             .style(tango_gamesupport_common_ui::widgets::chunky_scrollable)
             .width(iced::Fill)
-            .height(iced::Fill)
-            .into(),
+            .height(iced::Fill);
+                let head = iced::widget::container(iced::widget::Row::with_children(ticks).spacing(12))
+                    .width(iced::Fill)
+                    .padding(tango_gamesupport_common_ui::style::HEADER_PADDING);
+                iced::widget::column![head, list].into()
+            }
             // Cards the game never gives this folder are listed grayed out.
             // White Cards and Brother cards after the folder's own, each
             // with its switch.

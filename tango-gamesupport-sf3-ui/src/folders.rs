@@ -336,9 +336,8 @@ pub fn controls<'a>(
             .style(widgets::chunky_checkbox)
     };
     // The ticks that show the White Cards and the Brother cards after
-    // the folder's: viewing, and while editing a folder that shows its
-    // Transformation Archive's cards (read-only, so the editor's own
-    // ticks aren't there; owner, 2026-12-16).
+    // the folder's, viewing (the editor has its own, on its Mega / Giga
+    // line).
     let show_ticks = || {
         [
             tick(
@@ -425,11 +424,6 @@ pub fn controls<'a>(
                     .text_size(TEXT_BODY)
                     .style(widgets::chunky_checkbox),
             );
-    }
-    if editing && shows_archive(loaded, state.folder) {
-        for t in show_ticks() {
-            controls = controls.push(t);
-        }
     }
 
     if folder == NEVER_EDITABLE {
