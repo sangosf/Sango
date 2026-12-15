@@ -377,12 +377,28 @@ impl DsLayoutKey {
     }
 
     /// The one it follows until it has settings of its own: with the
-    /// bottom screens hidden, the same without; every other, Playing's.
+    /// bottom screens hidden, the same without; every other, Playing's
+    /// (both consoles with Emphasize top, see [`Self::following`]).
     pub const fn follows(self) -> Self {
         if self.hidden {
             self.with_hidden(false)
         } else {
             Self::one(DsLayoutContext::Matches)
+        }
+    }
+
+    /// What it shows while it still follows another: that one's
+    /// settings, but both consoles (bottom screens shown) emphasize the
+    /// top screen, as sizes picked for one console over the whole pane
+    /// don't fit half of it.
+    fn following(self, followed: DsDisplay) -> DsDisplay {
+        if self.both && !self.hidden {
+            DsDisplay {
+                sizing: ds_layout::Sizing::EmphasizeTop,
+                ..followed
+            }
+        } else {
+            followed
         }
     }
 
@@ -829,7 +845,7 @@ pub struct Config {
     /// The other configurations' screen settings (Replays, Replays with
     /// both consoles, Live spectating, Live spectating with both
     /// consoles; see [`DsLayoutKey::stored`]); `None` while one still
-    /// follows Playing's.
+    /// follows Playing's (both consoles with Emphasize top).
     #[serde(default)]
     pub ds_display_for: [Option<DsDisplay>; 4],
     /// Live spectating's two with both bottom screens hidden (one
@@ -1252,7 +1268,7 @@ impl Config {
         for hidden in [false, true] {
             for (i, key) in DsLayoutKey::ALL.iter().enumerate() {
                 if key.hidden == hidden {
-                    all[i] = own(*key).unwrap_or(all[key.follows().index()]);
+                    all[i] = own(*key).unwrap_or_else(|| key.following(all[key.follows().index()]));
                 }
             }
         }
@@ -1267,9 +1283,10 @@ impl Config {
     /// Sets one configuration's screen settings. The others keep theirs
     /// (one still following Playing's gets a copy first).
     pub fn set_display(&mut self, key: DsLayoutKey, display: DsDisplay) {
-        // Those following Playing's keep what they showed; one with the
-        // bottom screens hidden goes on following its own (the same
-        // settings, the top screens alone) until it is changed itself.
+        // Those following Playing's keep what they showed (both consoles
+        // with Emphasize top); one with the bottom screens hidden goes on
+        // following its own (the same settings, the top screens alone)
+        // until it is changed itself.
         let before = self.ds_displays();
         for k in DsLayoutKey::ALL {
             if let Some(i) = k.stored().filter(|_| k.follows() == key && !k.hidden) {
@@ -1649,6 +1666,95 @@ mod tests {
         assert_eq!(smart_custom_sizes(2560.0, 1440.0, &display), Some((6.0, 3.0)));
         // Emphasize top's 5 and 2 is within 2.5x: kept.
         assert_eq!(smart_custom_sizes(1920.0, 1080.0, &display), None);
+    }
+
+    /// Playing's 1440p default (Custom 6 and 3) on a fresh config.
+    fn smart_1440p() -> Config {
+        let mut c = Config::default();
+        c.ds_display.sizing = ds_layout::Sizing::Custom;
+        c.ds_display.custom_top = 6.0;
+        c.ds_display.custom_bottom = 3.0;
+        c
+    }
+
+    #[test]
+    fn both_consoles_default_to_emphasize_top() {
+        let c = smart_1440p();
+        let playing = c.ds_display;
+        for context in [DsLayoutContext::Replays, DsLayoutContext::Spectating] {
+            let both = c.display(DsLayoutKey::both(context));
+            assert_eq!(both.sizing, ds_layout::Sizing::EmphasizeTop);
+            // Everything else still Playing's.
+            assert_eq!(DsDisplay { sizing: playing.sizing, ..both }, playing);
+            // One console (and so the picture-in-picture) keeps Playing's.
+            assert_eq!(c.display(DsLayoutKey::one(context)), playing);
+        }
+        let both_hidden = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
+        assert_eq!(c.display(both_hidden).sizing, ds_layout::Sizing::EmphasizeTop);
+        assert_eq!(c.display(DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true)), playing);
+        // Nothing is written while they follow.
+        let json = serde_json::to_value(&c).unwrap();
+        assert_eq!(json["ds_display_for"], serde_json::json!([null, null, null, null]));
+    }
+
+    #[test]
+    fn a_playing_change_freezes_both_at_emphasize_top() {
+        let mut c = smart_1440p();
+        let matches = DsLayoutKey::one(DsLayoutContext::Matches);
+        let mut m = c.display(matches);
+        m.gap = 16;
+        c.set_display(matches, m);
+        for i in [1, 3] {
+            let kept = c.ds_display_for[i].expect("frozen when Playing's changed");
+            assert_eq!(kept.sizing, ds_layout::Sizing::EmphasizeTop);
+            assert_eq!(kept.gap, 8);
+        }
+        assert_eq!(c.ds_display_for[0].map(|d| d.sizing), Some(ds_layout::Sizing::Custom));
+        assert_eq!(c.display(DsLayoutKey::both(DsLayoutContext::Replays)).gap, 8);
+    }
+
+    #[test]
+    fn a_both_configuration_of_its_own_keeps_its_sizing() {
+        let mut c = smart_1440p();
+        let replays_both = DsLayoutKey::both(DsLayoutContext::Replays);
+        let mut d = c.display(replays_both);
+        d.sizing = ds_layout::Sizing::Custom;
+        c.set_display(replays_both, d);
+        assert_eq!(c.display(replays_both).sizing, ds_layout::Sizing::Custom);
+        // A saved one (older configs' too) is read as it is.
+        let back: Config = serde_json::from_value(serde_json::to_value(&c).unwrap()).unwrap();
+        assert_eq!(back.display(replays_both).sizing, ds_layout::Sizing::Custom);
+    }
+
+    /// Why: in half a 1440p pane side by side, Playing's 6 and 3 shrink
+    /// to an even 2 and 2; Emphasize top keeps the top screen large.
+    #[test]
+    fn emphasize_top_fits_half_a_1440p_pane() {
+        let display = Config::default().ds_display;
+        let scales = |sizing, custom| {
+            let laid = ds_layout::setup(
+                1270.0,
+                1300.0,
+                ds_layout::Params {
+                    layout: display.layout,
+                    rotation: display.rotation,
+                    sizing,
+                    gap: display.gap,
+                    integer: true,
+                    swap: display.swap,
+                    aspect_top: display.aspect_top,
+                    aspect_bottom: display.aspect_bottom,
+                    custom,
+                    placement: None,
+                },
+            );
+            (
+                laid.screen_scale(ds_layout::Screen::Top).unwrap(),
+                laid.screen_scale(ds_layout::Screen::Bottom).unwrap(),
+            )
+        };
+        assert_eq!(scales(ds_layout::Sizing::Custom, Some((6.0, 3.0))), (2.0, 2.0));
+        assert_eq!(scales(ds_layout::Sizing::EmphasizeTop, None), (3.0, 1.0));
     }
 
     #[test]
