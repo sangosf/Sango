@@ -166,23 +166,20 @@ fn finish_session_stack<'a>(
 
 /// Localized label for one opponent-surface presentation. Shared by the
 /// replay and training menus so the same setting reads identically in both.
-fn opponent_view_label(lang: &LanguageIdentifier, view: crate::config::OpponentView) -> String {
+pub(crate) fn opponent_view_label(lang: &LanguageIdentifier, view: crate::config::OpponentView) -> String {
     match view {
         crate::config::OpponentView::Off => t!(lang, "opponent-view-off"),
         crate::config::OpponentView::PictureInPicture => t!(lang, "opponent-view-picture-in-picture"),
-        crate::config::OpponentView::StackHorizontally => t!(lang, "opponent-view-stack-horizontally"),
         crate::config::OpponentView::StackVertically => t!(lang, "opponent-view-stack-vertically"),
+        crate::config::OpponentView::StackHorizontally => t!(lang, "opponent-view-stack-horizontally"),
     }
 }
 
-/// Platform-native chord for one replay opponent-view preset.
+/// Platform-native chord for one replay opponent-view preset. The digit
+/// is the view's place in `OpponentView::ORDER`, the same one the
+/// replay key handler reads.
 fn opponent_view_shortcut(view: crate::config::OpponentView) -> String {
-    let digit = match view {
-        crate::config::OpponentView::Off => "1",
-        crate::config::OpponentView::PictureInPicture => "2",
-        crate::config::OpponentView::StackHorizontally => "3",
-        crate::config::OpponentView::StackVertically => "4",
-    };
+    let digit = char::from(view.shortcut_digit());
     if cfg!(target_os = "macos") {
         format!("⌥{digit}")
     } else {
@@ -199,8 +196,7 @@ fn opponent_view_items<M>(
     message: impl Fn(crate::config::OpponentView) -> M,
     show_shortcuts: bool,
 ) -> Vec<widgets::MenuItem<M>> {
-    use crate::config::OpponentView::{Off, PictureInPicture, StackHorizontally, StackVertically};
-    [Off, PictureInPicture, StackHorizontally, StackVertically]
+    crate::config::OpponentView::ORDER
         .into_iter()
         .map(|view| {
             let item = widgets::MenuItem::toggle(opponent_view_label(lang, view), message(view), view == selected);
@@ -274,4 +270,59 @@ fn emulator_body<'a>(frame: Element<'a, Message>, slots: [Option<f32>; 2]) -> El
     }
     let body = stack![backdrop, Element::from(content_row)];
     container(body).width(Fill).height(Fill).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::OpponentView;
+    use crate::session::update::replay::{keyboard_shortcut, Message};
+    use iced::keyboard::key::{Code, Physical};
+    use iced::keyboard::{Event, Key, Location, Modifiers};
+
+    fn alt_digit(code: Code) -> Event {
+        Event::KeyPressed {
+            key: Key::Unidentified,
+            modified_key: Key::Unidentified,
+            physical_key: Physical::Code(code),
+            location: Location::Standard,
+            modifiers: Modifiers::ALT,
+            text: None,
+            repeat: false,
+        }
+    }
+
+    #[test]
+    fn opponent_view_menus_list_stack_vertically_before_stack_horizontally() {
+        assert_eq!(
+            OpponentView::ORDER,
+            [
+                OpponentView::Off,
+                OpponentView::PictureInPicture,
+                OpponentView::StackVertically,
+                OpponentView::StackHorizontally,
+            ]
+        );
+        let lang: LanguageIdentifier = "en-US".parse().unwrap();
+        assert_eq!(opponent_view_label(&lang, OpponentView::ORDER[2]), "Stack vertically");
+        assert_eq!(opponent_view_label(&lang, OpponentView::ORDER[3]), "Stack horizontally");
+        assert_eq!(opponent_view_items(&lang, OpponentView::Off, |v| v, true).len(), OpponentView::ORDER.len());
+    }
+
+    #[test]
+    fn the_shown_opponent_view_chord_is_the_one_the_handler_reads() {
+        let codes = [Code::Digit1, Code::Digit2, Code::Digit3, Code::Digit4];
+        for (i, view) in OpponentView::ORDER.into_iter().enumerate() {
+            let digit = (i + 1).to_string();
+            assert!(opponent_view_shortcut(view).ends_with(&digit), "{view:?}");
+            assert!(
+                matches!(keyboard_shortcut(&alt_digit(codes[i]), 1.0), Some(Message::SetOpponentView(v)) if v == view),
+                "{view:?}"
+            );
+        }
+        assert!(opponent_view_shortcut(OpponentView::StackVertically).ends_with('3'));
+        assert!(opponent_view_shortcut(OpponentView::StackHorizontally).ends_with('4'));
+        assert_eq!(OpponentView::from_shortcut_digit(b'0'), None);
+        assert_eq!(OpponentView::from_shortcut_digit(b'5'), None);
+    }
 }

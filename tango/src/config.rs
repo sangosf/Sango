@@ -173,10 +173,33 @@ pub enum OpponentView {
     Off,
     /// Float the other perspective over the main screen.
     PictureInPicture,
-    /// Give both perspectives equal left/right panes.
-    StackHorizontally,
     /// Give both perspectives equal top/bottom panes.
     StackVertically,
+    /// Give both perspectives equal left/right panes.
+    StackHorizontally,
+}
+
+impl OpponentView {
+    /// Every view in the order menus, chips and pickers list them.
+    /// Alt+1 to Alt+4 follow it too. Saved configs store the name, so
+    /// this order never changes what a config means.
+    pub const ORDER: [OpponentView; 4] = [
+        OpponentView::Off,
+        OpponentView::PictureInPicture,
+        OpponentView::StackVertically,
+        OpponentView::StackHorizontally,
+    ];
+
+    /// The digit of this view's Alt shortcut: its place in [`Self::ORDER`], from 1.
+    pub fn shortcut_digit(self) -> u8 {
+        let i = Self::ORDER.iter().position(|v| *v == self).unwrap_or(0);
+        b'1' + i as u8
+    }
+
+    /// The view Alt plus this digit picks, if any.
+    pub fn from_shortcut_digit(digit: u8) -> Option<OpponentView> {
+        Self::ORDER.get(usize::from(digit.checked_sub(b'1')?)).copied()
+    }
 }
 
 /// Read the old `show_opponent_pip: bool` setting as well as the new
@@ -1752,5 +1775,26 @@ mod tests {
     fn an_out_of_range_frame_delay_is_clamped_on_load() {
         let config: Config = serde_json::from_value(serde_json::json!({ "frame_delay": 99 })).unwrap();
         assert_eq!(config.frame_delay, crate::session::pvp::MAX_FRAME_DELAY);
+    }
+
+    #[test]
+    fn opponent_views_are_saved_by_name_not_by_place() {
+        // The menus list Stack vertically first; a saved value keeps its meaning.
+        for view in OpponentView::ORDER {
+            let json = serde_json::to_string(&view).unwrap();
+            assert_eq!(serde_json::from_str::<OpponentView>(&json).unwrap(), view);
+        }
+        assert_eq!(serde_json::to_string(&OpponentView::StackVertically).unwrap(), "\"StackVertically\"");
+        assert_eq!(
+            serde_json::from_str::<OpponentView>("\"StackHorizontally\"").unwrap(),
+            OpponentView::StackHorizontally
+        );
+        let config: Config = serde_json::from_value(serde_json::json!({
+            "opponent_view": "StackHorizontally",
+            "live_opponent_view": "StackVertically",
+        }))
+        .unwrap();
+        assert_eq!(config.opponent_view, OpponentView::StackHorizontally);
+        assert_eq!(config.live_opponent_view, OpponentView::StackVertically);
     }
 }

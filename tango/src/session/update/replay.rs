@@ -180,18 +180,18 @@ pub(crate) fn keyboard_shortcut(event: &iced::keyboard::Event, speed: f32) -> Op
         (Code::Tab, Modifiers::NONE, false) => Some(Message::ToggleSwapPerspective),
         // Option reports as Alt on macOS. Keep bare digits free for
         // conventional timeline seeking and make each view a direct preset.
-        (Code::Digit1, Modifiers::ALT, false) => Some(Message::SetOpponentView(crate::config::OpponentView::Off)),
-        (Code::Digit2, Modifiers::ALT, false) => {
-            Some(Message::SetOpponentView(crate::config::OpponentView::PictureInPicture))
-        }
-        (Code::Digit3, Modifiers::ALT, false) => {
-            Some(Message::SetOpponentView(crate::config::OpponentView::StackHorizontally))
-        }
-        (Code::Digit4, Modifiers::ALT, false) => {
-            Some(Message::SetOpponentView(crate::config::OpponentView::StackVertically))
-        }
+        // The digit picks from `OpponentView::ORDER`, as the menus show it.
+        (Code::Digit1, Modifiers::ALT, false) => opponent_view_preset(b'1'),
+        (Code::Digit2, Modifiers::ALT, false) => opponent_view_preset(b'2'),
+        (Code::Digit3, Modifiers::ALT, false) => opponent_view_preset(b'3'),
+        (Code::Digit4, Modifiers::ALT, false) => opponent_view_preset(b'4'),
         _ => None,
     }
+}
+
+/// Alt plus a digit: the opponent view in that place of the shown order.
+fn opponent_view_preset(digit: u8) -> Option<Message> {
+    crate::config::OpponentView::from_shortcut_digit(digit).map(Message::SetOpponentView)
 }
 
 /// A press on an input display pad, with what a drag from it needs.
@@ -770,11 +770,11 @@ mod tests {
         ));
         assert!(matches!(
             keyboard_shortcut(&key_press(Code::Digit3, Modifiers::ALT, false), 1.0),
-            Some(Message::SetOpponentView(crate::config::OpponentView::StackHorizontally)),
+            Some(Message::SetOpponentView(crate::config::OpponentView::StackVertically)),
         ));
         assert!(matches!(
             keyboard_shortcut(&key_press(Code::Digit4, Modifiers::ALT, false), 1.0),
-            Some(Message::SetOpponentView(crate::config::OpponentView::StackVertically)),
+            Some(Message::SetOpponentView(crate::config::OpponentView::StackHorizontally)),
         ));
         assert!(keyboard_shortcut(&key_press(Code::Tab, Modifiers::NONE, true), 1.0,).is_none());
         assert!(keyboard_shortcut(&key_press(Code::KeyI, Modifiers::NONE, true), 1.0,).is_none());

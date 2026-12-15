@@ -812,12 +812,10 @@ fn size_rows<'a>(
     let opponent = layout_picker(
         l,
         l.opponent,
-        vec![
-            (V::Off, t!(lang, "opponent-view-off")),
-            (V::PictureInPicture, t!(lang, "opponent-view-picture-in-picture")),
-            (V::StackHorizontally, t!(lang, "opponent-view-stack-horizontally")),
-            (V::StackVertically, t!(lang, "opponent-view-stack-vertically")),
-        ],
+        V::ORDER
+            .into_iter()
+            .map(|v| (v, crate::session::view::opponent_view_label(lang, v)))
+            .collect(),
         |l, v| l.opponent = v,
     );
     column![size_row, form_row(t!(lang, "playback-opponent-view"), opponent)]

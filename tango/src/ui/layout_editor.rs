@@ -1372,13 +1372,9 @@ pub fn options_bar<'a>(
         if key.context != DsLayoutContext::Matches {
             top = top.push(iced::widget::Space::new().width(12));
             top = top.push(text(t(lang, "layout-editor-other-console")).size(TEXT_CAPTION));
-            for (v, label) in [
-                (OpponentView::Off, "opponent-view-off"),
-                (OpponentView::PictureInPicture, "opponent-view-picture-in-picture"),
-                (OpponentView::StackHorizontally, "opponent-view-stack-horizontally"),
-                (OpponentView::StackVertically, "opponent-view-stack-vertically"),
-            ] {
-                top = top.push(chip(t(lang, label), v == view, Message::Consoles(v)));
+            for v in OpponentView::ORDER {
+                let label = crate::session::view::opponent_view_label(lang, v);
+                top = top.push(chip(label, v == view, Message::Consoles(v)));
             }
         }
     } else {
