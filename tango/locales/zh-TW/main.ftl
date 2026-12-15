@@ -964,6 +964,7 @@ about-sango-credits =
     { "- 建置預設：[F-00](https://f-00.xyz)" }
     { "- 遊戲支援：[F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- 實時觀看：[F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- 模組/補丁系統：[F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- 細節打磨：[F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- [其他各種開源專案](https://sango.f-00.xyz/licenses)" }
 

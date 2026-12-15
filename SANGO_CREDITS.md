@@ -8,6 +8,7 @@
 - Build presets: [F-00](https://f-00.xyz)
 - Game support: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)
 - Live spectating: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
+- Modding/Patching system: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - Polishing: [F-00](https://f-00.xyz), [Claude](https://claude.ai)
 - [Various other open source projects](https://sango.f-00.xyz/licenses)
 

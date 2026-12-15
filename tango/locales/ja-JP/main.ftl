@@ -965,6 +965,7 @@ about-sango-credits =
     { "- ビルドプリセット: [F-00](https://f-00.xyz)" }
     { "- ゲームサポート: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- ライブ観戦: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Mod/パッチシステム: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- 仕上げ: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- [その他さまざまなオープンソースプロジェクト](https://sango.f-00.xyz/licenses)" }
 

@@ -957,6 +957,7 @@ about-sango-credits =
     { "- Cài đặt xây dựng: [F-00](https://f-00.xyz)" }
     { "- Hỗ trợ trò chơi: [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- Xem trực tiếp: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Hệ thống mod/bản vá: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- Điều chỉnh: [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- [Nhiều dự án mã nguồn mở khác](https://sango.f-00.xyz/licenses)" }
 

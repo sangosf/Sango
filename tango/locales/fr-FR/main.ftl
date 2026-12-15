@@ -969,6 +969,7 @@ about-sango-credits =
     { "- Préférences de build : [F-00](https://f-00.xyz)" }
     { "- Support jeu : [F-00](https://f-00.xyz), [Claude](https://claude.ai) (SF3/RnR3)" }
     { "- Observation en direct : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
+    { "- Système de mods/patchs : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- Polissage : [F-00](https://f-00.xyz), [Claude](https://claude.ai)" }
     { "- [Divers autres projets open source](https://sango.f-00.xyz/licenses)" }
 
