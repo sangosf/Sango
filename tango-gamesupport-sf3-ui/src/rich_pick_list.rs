@@ -21,10 +21,20 @@ use tango_gamesupport_common_ui::widgets;
 /// A color that follows the theme (light or dark).
 pub type ThemeColor = fn(&iced::Theme) -> iced::Color;
 
-/// A run of a line's text, in `color` or the line's own.
+/// A run of a line's text, in `color` or the line's own; or, with
+/// `picture`, a game picture (width, height, handle) at whole screen
+/// pixels, its text empty.
 pub struct Span {
     pub text: String,
     pub color: Option<ThemeColor>,
+    pub picture: Option<(u32, u32, iced::widget::image::Handle)>,
+}
+
+impl Span {
+    /// Text in the line's own color.
+    pub fn plain(text: impl Into<String>) -> Self {
+        Span { text: text.into(), color: None, picture: None }
+    }
 }
 
 /// The empty label the field's pick_list shows.
@@ -39,12 +49,16 @@ impl std::fmt::Display for Blank {
 
 fn spans<'a>(line: Vec<Span>, size: f32) -> Element<'a, Action> {
     row(line.into_iter().map(|s| {
+        if let Some(picture) = s.picture {
+            return tango_gamesupport_common_ui::editor::view::folder::game_picture(picture);
+        }
         let t = text(s.text).size(size);
         match s.color {
             Some(c) => t.style(move |theme: &iced::Theme| iced::widget::text::Style { color: Some(c(theme)) }).into(),
             None => t.into(),
         }
     }))
+    .align_y(iced::Alignment::Center)
     .into()
 }
 
@@ -55,7 +69,10 @@ pub fn fit_width(lines: &[Vec<Span>], text_size: f32, padding: [f32; 2]) -> f32 
     let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.6 };
     let longest = lines
         .iter()
-        .map(|line| line.iter().flat_map(|s| s.text.chars()).map(em).sum::<f32>())
+        .map(|line| {
+            let pictures: f32 = line.iter().filter_map(|s| s.picture.as_ref()).map(|p| p.0 as f32 * 1.25 / text_size).sum();
+            line.iter().flat_map(|s| s.text.chars()).map(em).sum::<f32>() + pictures
+        })
         .fold(0.0, f32::max);
     (longest * text_size + 2.0 * padding[1] + text_size * 2.0).ceil()
 }
@@ -412,7 +429,7 @@ mod tests {
             Some("tiny-skia"),
         ))
         .unwrap();
-        let span = |i| Span { text: format!("Archive {i}"), color: None };
+        let span = |i| Span::plain(format!("Archive {i}"));
         let mut picker = rich_pick_list(
             (0..31).map(|i| vec![span(i)]).collect(),
             vec![span(0)],

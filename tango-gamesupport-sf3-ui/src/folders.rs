@@ -105,15 +105,29 @@ pub(crate) fn archive_name(save: &Save, cart: Option<&rom::Assets>, folder: usiz
 /// A folder's line in the picker: its name, the archive it holds in
 /// brackets and red, then " (Equipped)" for the equipped one. The
 /// Overview's folder picker uses it too.
+/// [`crate::brothers::cart_handle`] keys of the folder screen's EQUIPD
+/// label (on 1, off 0) and the folder list's "E".
+const EQUIPPED_LABEL_KEY: u8 = 40;
+const EQUIPPED_FOLDER_KEY: u8 = 41;
+
 pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::Assets>, folder: usize) -> Vec<Span> {
-    let mut line = vec![Span { text: name(lang, save, folder), color: name_color(save, folder) }];
+    let mut line = vec![];
+    // The equipped folder's name follows the folder list's "E", as the
+    // game's does (owner, 2026-12-15); the others' get no room for it.
+    if folder == save.equipped_folder() {
+        if let Some(mark) = cart.and_then(|c| crate::brothers::cart_handle(c, (EQUIPPED_FOLDER_KEY, 0), |c| c.equipped_folder_mark().cloned())) {
+            line.push(Span { text: String::new(), color: None, picture: Some(mark) });
+            line.push(Span::plain(" "));
+        }
+    }
+    line.push(Span { text: name(lang, save, folder), color: name_color(save, folder), picture: None });
     if let Some(archive) = archive_name(save, cart, folder) {
-        line.push(Span { text: " [".into(), color: None });
-        line.push(Span { text: archive, color: Some(transformation_archive_color) });
-        line.push(Span { text: "]".into(), color: None });
+        line.push(Span::plain(" ["));
+        line.push(Span { text: archive, color: Some(transformation_archive_color), picture: None });
+        line.push(Span::plain("]"));
     }
     if folder == save.equipped_folder() {
-        line.push(Span { text: format!(" ({})", t!(lang, "sf3-folder-equipped")), color: None });
+        line.push(Span::plain(format!(" ({})", t!(lang, "sf3-folder-equipped"))));
     }
     line
 }
@@ -134,13 +148,13 @@ fn archive_picker<'a>(
             .map(|a| a.name.clone())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| format!("0x{id:04X}"));
-        vec![Span { text: name, color: Some(transformation_archive_color) }]
+        vec![Span { text: name, color: Some(transformation_archive_color), picture: None }]
     };
-    let mut lines = vec![vec![Span { text: t!(lang, "sf3-folder-no-archive"), color: None }]];
+    let mut lines = vec![vec![Span::plain(t!(lang, "sf3-folder-no-archive"))]];
     lines.extend(ids.iter().map(|&id| archive_label(id)));
     let held = save.folder_archive(folder);
     let selected = ids.iter().position(|&id| id == held).map_or(0, |i| i + 1);
-    let shown = lines[selected].iter().map(|s| Span { text: s.text.clone(), color: s.color }).collect();
+    let shown = lines[selected].iter().map(|s| Span { text: s.text.clone(), color: s.color, picture: s.picture.clone() }).collect();
     let padding = style::CONTROL_PADDING;
     let width = fit_width(&lines, TEXT_BODY, padding);
     rich_pick_list(
@@ -453,6 +467,7 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave, stack:
                 Action::SelectTab(Tab::WhiteCards),
                 t!(lang, "sf3-overview-go-to", tab = t!(lang, "save-tab-white-cards")),
             )),
+            badge: None,
         });
     }
     // The Brother cards' pictures at the scale the cards' pictures are
@@ -501,6 +516,11 @@ pub(crate) fn folder_extras(lang: &LanguageIdentifier, loaded: &OpenSave, stack:
                 Action::SelectTab(Tab::Brothers),
                 t!(lang, "sf3-overview-go-to", tab = t!(lang, "save-tab-brothers")),
             )),
+            // The folder screen's EQUIPD label on the card, lit while it
+            // is on (owner, 2026-12-15).
+            badge: crate::brothers::cart_handle(cart, (EQUIPPED_LABEL_KEY, on as usize), |c| {
+                c.equipped_label(on).cloned()
+            }),
         });
     }
     extras

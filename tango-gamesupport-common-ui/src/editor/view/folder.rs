@@ -29,6 +29,25 @@ pub struct FolderExtra {
     pub count: usize,
     pub switch: Option<Action>,
     pub edit: Option<(Action, String)>,
+    /// A game picture for a picture row's state, as (width, height,
+    /// handle): the folder screen's EQUIPD label on a Brother card, lit
+    /// or not (owner, 2026-12-15). In the edit row it sits where a
+    /// card's mark does and switches the row; in the list, after the
+    /// names.
+    pub badge: Option<(u32, u32, iced_image::Handle)>,
+}
+
+/// A game picture at whole screen pixels per pixel of it (the nearest
+/// multiple of the display scale, at least one), nearest neighbour.
+pub fn game_picture<'a, M: 'a>(picture: (u32, u32, iced_image::Handle)) -> Element<'a, M> {
+    let scale = crate::widgets::pixel_scale();
+    let times = scale.round().max(1.0);
+    let (w, h, handle) = picture;
+    iced_image::Image::new(handle)
+        .width(Length::Fixed(w as f32 * times / scale))
+        .height(Length::Fixed(h as f32 * times / scale))
+        .filter_method(iced_image::FilterMethod::Nearest)
+        .into()
 }
 
 impl FolderExtra {
@@ -2084,8 +2103,15 @@ fn extra_view_row<M: 'static>(
             r = r
                 .push(icon_cell(loaded, extra.icons.as_ref().map(art_icon_handle)))
                 .push(container(extra_names(extra.name)).width(Length::Fill))
-                .push(Space::new().width(Length::Fixed(element_cell_width(loaded))))
-                .push(Space::new().width(Length::Fixed(50.0)));
+                // The element and attack's room, holding the row's game
+                // picture, centred, if it has one.
+                .push(
+                    container(match extra.badge {
+                        Some(badge) => game_picture(badge),
+                        None => Space::new().into(),
+                    })
+                    .center_x(Length::Fixed(element_cell_width(loaded) + 10.0 + 50.0)),
+                );
             let padding = iced::Padding {
                 top: 3.0,
                 right: 20.0,
@@ -2128,12 +2154,19 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
                 Some(*id),
             )
         }
+        // No element or attack: their room holds the row's game picture
+        // (a bare button that switches the row), centred, if it has one.
         StripItem::Picture { .. } => (
-            row![
-                Space::new().width(Length::Fixed(element_cell_width(loaded))),
-                Space::new().width(Length::Fixed(46.0)),
-            ]
-            .spacing(8),
+            row![container(match extra.badge.clone() {
+                Some(badge) => Element::from(
+                    button(game_picture(badge))
+                        .padding(0)
+                        .style(|_: &iced::Theme, _| iced::widget::button::Style::default())
+                        .on_press_maybe(extra.switch.clone()),
+                ),
+                None => Space::new().into(),
+            })
+            .center_x(Length::Fixed(element_cell_width(loaded) + 8.0 + 46.0))],
             None,
             extra.accent,
             None,

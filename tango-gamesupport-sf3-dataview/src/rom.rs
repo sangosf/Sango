@@ -1135,6 +1135,10 @@ fn first_cell(data: &[u8], animation: usize) -> Option<(usize, usize)> {
 /// 77x59 rectangle from (-49, -28) of the cell's origin; a Brother's
 /// face is drawn over it.
 const CARD_PANEL_ENTRY: usize = 0;
+/// The folder screen's EQUIPD label (frame 0 on, 1 off) and the folder
+/// list's "E", in the language's `subscreen_local.bin`.
+const EQUIPPED_LABEL_ENTRY: usize = 4;
+const EQUIPPED_FOLDER_ENTRY: usize = 2;
 const CARD_PANEL_PALETTES: [usize; 2] = [6, 9];
 const CARD_PANEL_WINDOW: (i32, i32) = (-49, -28);
 const CARD_PANEL_WINDOW_SIZE: (u32, u32) = (77, 59);
@@ -1452,6 +1456,10 @@ pub struct Assets {
     brother_card_backgrounds: [Option<Picture>; 2],
     /// The same, the panel's whole picture window.
     brother_card_windows: [Option<Picture>; 2],
+    /// The folder screen's EQUIPD label, on and off ([`equipped_label`](Assets::equipped_label)).
+    equipped_labels: [Option<Picture>; 2],
+    /// The folder list's "E" ([`equipped_folder_mark`](Assets::equipped_folder_mark)).
+    equipped_folder_mark: Option<Picture>,
     /// The Custom Screen's Satellite and Meteor Server cards
     /// ([`BATTLE_SERVER_CARDS`]).
     battle_server_cards: [Option<Picture>; 2],
@@ -1660,6 +1668,9 @@ impl Assets {
         let brother_card_windows = CARD_PANEL_PALETTES.map(|palette| {
             card_panel_window(&archive_entry(local, CARD_PANEL_ENTRY)?, palette)
         });
+        let equipped_labels =
+            [0, 1].map(|frame| menu_sprite(&archive_entry(local, EQUIPPED_LABEL_ENTRY)?, frame, 0));
+        let equipped_folder_mark = archive_entry(local, EQUIPPED_FOLDER_ENTRY).and_then(|d| menu_sprite(&d, 0, 0));
         let servers = infotbl(SERVERS_ENTRY)
             .chunks_exact(2 * SERVER_CARDS)
             .map(|s| std::array::from_fn(|i| u16_at(s, 2 * i)))
@@ -1811,6 +1822,8 @@ impl Assets {
                 .map(|entry| menu_sprite(&archive_entry(cart.file(VERSION_BANNERS.0), entry)?, 0, 0)),
             brother_card_backgrounds,
             brother_card_windows,
+            equipped_labels,
+            equipped_folder_mark,
             battle_server_cards: BATTLE_SERVER_CARDS
                 .1
                 .map(|entry| battle_server_card(cart.file(BATTLE_SERVER_CARDS.0), entry)),
@@ -1951,6 +1964,20 @@ impl Assets {
     /// at [`brother_card_picture_at`](Self::brother_card_picture_at) in it.
     pub fn brother_card_window(&self, red_joker: bool) -> Option<&Picture> {
         self.brother_card_windows[red_joker as usize].as_ref()
+    }
+
+    /// The folder screen's EQUIPD label, 48x16: green and yellow while
+    /// `on`, blue while off, as the game shows a Brother card switched on
+    /// or off (the language's `subscreen_local.bin` entry 4, cell 0,
+    /// frames 0 and 1).
+    pub fn equipped_label(&self, on: bool) -> Option<&Picture> {
+        self.equipped_labels[!on as usize].as_ref()
+    }
+
+    /// The "E" the folder list puts before the equipped folder's name,
+    /// 16x16 (the language's `subscreen_local.bin` entry 2, cell 0).
+    pub fn equipped_folder_mark(&self) -> Option<&Picture> {
+        self.equipped_folder_mark.as_ref()
     }
 
     /// Where a card's 72x54 picture sits in the folder screen's window.

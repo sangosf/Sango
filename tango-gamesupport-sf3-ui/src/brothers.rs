@@ -621,7 +621,7 @@ fn cart_icons(
 
 /// A cart picture's image handle with its size, made once per `key` and
 /// cart and kept (iced uploads an image once per handle).
-fn cart_handle(
+pub(crate) fn cart_handle(
     cart: &rom::Assets,
     key: (u8, usize),
     picture: impl FnOnce(&rom::Assets) -> Option<rom::Picture>,
