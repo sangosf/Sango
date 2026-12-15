@@ -327,27 +327,37 @@ pub fn controls<'a>(
     );
 
     let mut controls = wrap_bar().spacing(12.0).push(picker);
-    if !editing {
-        let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
-            checkbox(on)
-                .label(label)
-                .on_toggle(toggle)
-                .size(TEXT_BODY)
-                .text_size(12)
-                .style(widgets::chunky_checkbox)
-        };
-        controls = controls
-            .push(folder_group_tick(lang, state.folder_grouped))
-            .push(tick(
+    let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
+        checkbox(on)
+            .label(label)
+            .on_toggle(toggle)
+            .size(TEXT_BODY)
+            .text_size(12)
+            .style(widgets::chunky_checkbox)
+    };
+    // The ticks that show the White Cards and the Brother cards after
+    // the folder's: viewing, and while editing a folder that shows its
+    // Transformation Archive's cards (read-only, so the editor's own
+    // ticks aren't there; owner, 2026-12-16).
+    let show_ticks = || {
+        [
+            tick(
                 state.folder_show_white_cards,
                 t!(lang, "sf3-folder-show-white-cards"),
                 Action::ToggleFolderShowWhiteCards,
-            ))
-            .push(tick(
+            ),
+            tick(
                 state.folder_show_brother_cards,
                 t!(lang, "sf3-folder-show-brother-cards"),
                 Action::ToggleFolderShowBrotherCards,
-            ));
+            ),
+        ]
+    };
+    if !editing {
+        controls = controls.push(folder_group_tick(lang, state.folder_grouped));
+        for t in show_ticks() {
+            controls = controls.push(t);
+        }
     }
     if editing {
         let name_red = name_color(save, folder);
@@ -415,6 +425,11 @@ pub fn controls<'a>(
                     .text_size(TEXT_BODY)
                     .style(widgets::chunky_checkbox),
             );
+    }
+    if editing && shows_archive(loaded, state.folder) {
+        for t in show_ticks() {
+            controls = controls.push(t);
+        }
     }
 
     if folder == NEVER_EDITABLE {

@@ -722,8 +722,8 @@ pub fn render_folder_edit<'a>(
                 used > limit,
             ));
         }
-        // At the right, the view's ticks that show the White Cards and
-        // the Brother cards after the folder's (owner, 2026-12-16), at
+        // After the counts, the view's ticks that show the White Cards
+        // and the Brother cards after the folder's (owner, 2026-12-16), at
         // the counts' size so the line keeps its height.
         let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
             iced::widget::checkbox(on)
@@ -735,14 +735,14 @@ pub fn render_folder_edit<'a>(
                 .style(crate::widgets::chunky_checkbox)
         };
         if has_white_cards {
-            r = r.push_end(tick(
+            r = r.push(tick(
                 state.folder_show_white_cards,
                 t!(lang, "sf3-folder-show-white-cards"),
                 Action::ToggleFolderShowWhiteCards,
             ));
         }
         if has_brother_cards {
-            r = r.push_end(tick(
+            r = r.push(tick(
                 state.folder_show_brother_cards,
                 t!(lang, "sf3-folder-show-brother-cards"),
                 Action::ToggleFolderShowBrotherCards,
