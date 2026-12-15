@@ -1051,10 +1051,10 @@ fn side_card_subline(lang: &LanguageIdentifier, settings: &Settings) -> String {
             // A Mod that reveals the version names it ("...: Red
             // Joker"); otherwise the game alone.
             let reveal = gi
-                .patch
-                .as_ref()
-                .and_then(|p| crate::library::mods::find(&p.name, &p.version))
-                .is_some_and(|p| p.manifest.reveal_version);
+                .mods
+                .iter()
+                .filter_map(|m| crate::library::mods::find(&m.name, &m.version))
+                .any(|p| p.manifest.kind == crate::library::mods::Kind::Mod && p.manifest.reveal_version);
             match game::find_by_family_and_variant(&gi.family_and_variant.0, gi.family_and_variant.1) {
                 Some(g) if reveal => game::display_name(lang, g),
                 _ => game::family_display_name_or_raw(lang, &gi.family_and_variant.0, gi.family_and_variant.1),
