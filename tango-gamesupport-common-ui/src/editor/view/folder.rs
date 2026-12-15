@@ -723,13 +723,15 @@ pub fn render_folder_edit<'a>(
             ));
         }
         // At the right, the view's ticks that show the White Cards and
-        // the Brother cards after the folder's (owner, 2026-12-16).
+        // the Brother cards after the folder's (owner, 2026-12-16), at
+        // the counts' size so the line keeps its height.
         let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
             iced::widget::checkbox(on)
                 .label(label)
                 .on_toggle(toggle)
-                .size(TEXT_BODY)
-                .text_size(12)
+                .size(TEXT_CAPTION)
+                .spacing(6)
+                .text_size(TEXT_CAPTION)
                 .style(crate::widgets::chunky_checkbox)
         };
         if has_white_cards {
