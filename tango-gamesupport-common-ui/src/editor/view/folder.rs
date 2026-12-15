@@ -614,6 +614,16 @@ pub fn render_folder_edit<'a>(
     let folder_list = reorder_list(folder_rows, Action::ReorderChips);
     // The game's own rows after the folder's cards (they don't move),
     // each with its switch.
+    // Which kinds the folder has, before the ticks on the Mega / Giga
+    // line (owner, 2026-12-16) leave any out: a tick shows while its kind
+    // is there to show.
+    let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
+    let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
+    let mut extras = extras;
+    extras.retain(|e| match e.item {
+        StripItem::Card(..) => state.folder_show_white_cards,
+        StripItem::Picture { .. } => state.folder_show_brother_cards,
+    });
     let folder_list: Element<'a, Action> = if extras.is_empty() {
         folder_list
     } else {
@@ -710,6 +720,30 @@ pub fn render_folder_edit<'a>(
             r = r.push(limit_caption(
                 t!(lang, "folder-edit-custom", name = t.name.clone(), used = used as i64, limit = limit as i64),
                 used > limit,
+            ));
+        }
+        // At the right, the view's ticks that show the White Cards and
+        // the Brother cards after the folder's (owner, 2026-12-16).
+        let tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
+            iced::widget::checkbox(on)
+                .label(label)
+                .on_toggle(toggle)
+                .size(TEXT_BODY)
+                .text_size(12)
+                .style(crate::widgets::chunky_checkbox)
+        };
+        if has_white_cards {
+            r = r.push_end(tick(
+                state.folder_show_white_cards,
+                t!(lang, "sf3-folder-show-white-cards"),
+                Action::ToggleFolderShowWhiteCards,
+            ));
+        }
+        if has_brother_cards {
+            r = r.push_end(tick(
+                state.folder_show_brother_cards,
+                t!(lang, "sf3-folder-show-brother-cards"),
+                Action::ToggleFolderShowBrotherCards,
             ));
         }
         r

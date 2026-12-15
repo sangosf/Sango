@@ -168,7 +168,14 @@ impl GameSaveEditor for Ui {
                     folder: state.folder,
                     noise_card_inverted: state.noise_card_inverted,
                 },
-                folders::folder_extras(lang, loaded, false),
+                {
+                    let mut extras = folders::folder_extras(lang, loaded, false);
+                    extras.retain(|e| match e.item {
+                        sv::folder::StripItem::Card(..) => state.folder_show_white_cards,
+                        sv::folder::StripItem::Picture { .. } => state.folder_show_brother_cards,
+                    });
+                    extras
+                },
             ))
             .style(tango_gamesupport_common_ui::widgets::chunky_scrollable)
             .width(iced::Fill)
