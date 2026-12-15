@@ -242,10 +242,30 @@ pub(crate) fn live_opponent_view(
             .map(|(_, m)| (m[0] * m[3] - m[1] * m[2]).abs())
             .sum::<f32>()
     };
-    if area(w / 2.0, h) > area(w, h / 2.0) * 1.001 {
+    pick_stack(w, h, stack_bar_reserve(crate::config::DsLayoutContext::Spectating, V::StackVertically), area)
+}
+
+/// Side by side or one over the other, whichever gives the screens more
+/// room (`area` of a pane, logical px) in a `w` × `h` window. One over
+/// the other keeps `reserve` free under the stack, for the bar.
+fn pick_stack(w: f32, h: f32, reserve: f32, area: impl Fn(f32, f32) -> f32) -> crate::config::OpponentView {
+    use crate::config::OpponentView as V;
+    if area(w / 2.0, h) > area(w, ((h - reserve) / 2.0).max(1.0)) * 1.001 {
         V::StackHorizontally
     } else {
         V::StackVertically
+    }
+}
+
+/// Room (logical px) kept under a vertical stack for the bar that floats
+/// there, so the bottom console sits above it (the bar at rest; the
+/// strip stays when it hides).
+pub fn stack_bar_reserve(context: crate::config::DsLayoutContext, view: crate::config::OpponentView) -> f32 {
+    use crate::config::{DsLayoutContext as C, OpponentView as V};
+    match (context, view) {
+        (C::Replays, V::StackVertically) => super::replay::REPLAY_BAR_REST,
+        (C::Spectating, V::StackVertically) => super::replay::LIVE_BAR_REST,
+        _ => 0.0,
     }
 }
 
@@ -776,12 +796,30 @@ fn opponent_framebuffer_view<'a>(
 
 /// Split the emulator body into two equal perspective panes along the
 /// selected axis. Both arrangements have a zero-width center seam.
+/// `bottom_reserve` (logical px, from [`stack_bar_reserve`]) is kept
+/// empty under a vertical stack, so the bottom console ends above it.
 pub(super) fn stacked_framebuffers<'a>(
     ctx: Ctx<'a>,
     main: Element<'a, Message>,
     opponent_touch: Option<(u16, u16)>,
     view: crate::config::OpponentView,
+    bottom_reserve: f32,
 ) -> Element<'a, Message> {
+    // Under a vertical stack only: the area both consoles share ends
+    // above the strip.
+    let reserve = |e: Element<'a, Message>| -> Element<'a, Message> {
+        if view != crate::config::OpponentView::StackVertically || bottom_reserve <= 0.0 {
+            return e;
+        }
+        container(e)
+            .padding(iced::Padding {
+                bottom: bottom_reserve,
+                ..iced::Padding::ZERO
+            })
+            .width(Fill)
+            .height(Fill)
+            .into()
+    };
     // A Custom layout for both consoles: each console's pane is the whole
     // area, the screens wherever they were placed.
     if Presentation::of(ctx).four_screens
@@ -796,13 +834,15 @@ pub(super) fn stacked_framebuffers<'a>(
             iced::alignment::Horizontal::Center,
             iced::alignment::Vertical::Center,
         );
-        return stack![
-            container(main).width(Fill).height(Fill),
-            container(opponent).width(Fill).height(Fill),
-        ]
-        .width(Fill)
-        .height(Fill)
-        .into();
+        return reserve(
+            stack![
+                container(main).width(Fill).height(Fill),
+                container(opponent).width(Fill).height(Fill),
+            ]
+            .width(Fill)
+            .height(Fill)
+            .into(),
+        );
     }
     match view {
         crate::config::OpponentView::StackHorizontally => {
@@ -829,15 +869,17 @@ pub(super) fn stacked_framebuffers<'a>(
                 iced::alignment::Horizontal::Center,
                 iced::alignment::Vertical::Top,
             );
-            column![
-                container(main).width(Fill).height(Length::FillPortion(1)),
-                container(opponent).width(Fill).height(Length::FillPortion(1)),
-            ]
-            .spacing(0)
-            .padding([crate::platform::video::framebuffer::SPLIT_MARGIN, 0.0])
-            .width(Fill)
-            .height(Fill)
-            .into()
+            reserve(
+                column![
+                    container(main).width(Fill).height(Length::FillPortion(1)),
+                    container(opponent).width(Fill).height(Length::FillPortion(1)),
+                ]
+                .spacing(0)
+                .padding([crate::platform::video::framebuffer::SPLIT_MARGIN, 0.0])
+                .width(Fill)
+                .height(Fill)
+                .into(),
+            )
         }
         _ => main,
     }
@@ -1012,5 +1054,41 @@ impl<M> canvas::Program<M> for TouchSpot {
             Stroke::default().with_width(2.0).with_color(accent),
         );
         vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{DsLayoutContext as C, OpponentView as V};
+
+    #[test]
+    fn only_a_vertical_stack_keeps_room_for_its_bar() {
+        assert_eq!(stack_bar_reserve(C::Replays, V::StackVertically), 96.0);
+        assert_eq!(stack_bar_reserve(C::Spectating, V::StackVertically), 62.0);
+        for context in [C::Matches, C::Replays, C::Spectating] {
+            for view in [V::Off, V::PictureInPicture, V::StackHorizontally] {
+                assert_eq!(stack_bar_reserve(context, view), 0.0, "{context:?} {view:?}");
+            }
+        }
+        assert_eq!(stack_bar_reserve(C::Matches, V::StackVertically), 0.0);
+    }
+
+    #[test]
+    fn the_bar_strip_can_tip_a_square_window_to_side_by_side() {
+        // Two whole DS consoles (256 x 384) fitted into a pane, smooth.
+        let area = |w: f32, h: f32| {
+            let s = (w / 256.0).min(h / 384.0);
+            256.0 * 384.0 * s * s
+        };
+        // 1024 x 1560: one over the other fits 1024 x 780 per pane
+        // (2.03x), side by side 512 x 1560 (2x); stacked wins without
+        // the strip...
+        assert_eq!(pick_stack(1024.0, 1560.0, 0.0, area), V::StackVertically);
+        // ...but not once 62 px are kept for the bar (1.95x).
+        assert_eq!(pick_stack(1024.0, 1560.0, 62.0, area), V::StackHorizontally);
+        // A tall window stays one over the other, a wide one side by side.
+        assert_eq!(pick_stack(800.0, 2000.0, 62.0, area), V::StackVertically);
+        assert_eq!(pick_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
     }
 }

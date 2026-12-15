@@ -1008,7 +1008,10 @@ impl App {
             // bigger than the window.
             let (area, split) = match ds_layout::game_area(key.index()) {
                 Some((area, split)) => (area, framebuffer::AreaOf::from_code(split)),
-                None => (window, framebuffer::AreaOf::Whole),
+                None => (
+                    layout_editor::fallback_area(window, key, view, scale),
+                    framebuffer::AreaOf::Whole,
+                ),
             };
             let area = (area.0.min(window.0).max(1.0), area.1.min(window.1).max(1.0));
             let scene = layout_editor::Scene {

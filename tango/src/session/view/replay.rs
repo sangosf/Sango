@@ -20,12 +20,18 @@ use inputs::input_display_overlay;
 pub(crate) use pov::POV_SLOT;
 use pov::pov_overlay;
 
+/// The replay bar at rest, from the window's bottom edge: margin +
+/// strip padding + scrub bar + the row spacing around the collapsed
+/// clip-strip slot + control row + strip padding + plate border.
+pub(crate) const REPLAY_BAR_REST: f32 = 12.0 + 8.0 + scrubber::HEIGHT + 4.0 + 4.0 + 32.0 + 8.0 + 2.0;
+
+/// A live match's bar at rest: one row, no scrub bar.
+pub(crate) const LIVE_BAR_REST: f32 = 12.0 + 8.0 + 32.0 + 8.0 + 2.0;
+
 /// Vertical clearance that floats a bottom-anchored popover just
-/// above the replay transport bar (bottom margin + strip padding
-/// + control height + row spacing to the collapsed clip-strip slot
-/// + row spacing + scrub bar + plate border + gap). The clip strip's
-/// expanded height rides on top via [`clip_lift`].
-const POPOVER_LIFT: f32 = 12.0 + 16.0 + 32.0 + 4.0 + 4.0 + 26.0 + 2.0 + 6.0;
+/// above the replay transport bar (the bar at rest + a gap). The clip
+/// strip's expanded height rides on top via [`clip_lift`].
+const POPOVER_LIFT: f32 = REPLAY_BAR_REST + 6.0;
 
 /// Replay playback: emulator + click-to-play base, the transport bar,
 /// input display, PiP inset, and the scrub hover thumbnail.
@@ -47,7 +53,9 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
     };
     let (main_horizontal, main_vertical) = main_frame_alignment(ctx.opponent_view);
     let frame = framebuffer_view(ctx, touch_spot, main_horizontal, main_vertical);
-    let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view);
+    // Stacked one over the other, the bottom console stays above the bar.
+    let reserve = stack_bar_reserve(layout_context(state), ctx.opponent_view);
+    let frame = stacked_framebuffers(ctx, frame, pip_touch_spot, ctx.opponent_view, reserve);
     // A live match's viewer: the players' setup drawers, each as its
     // player lets spectators see it (or a password unlocked it).
     let seats: [bool; 2] = std::array::from_fn(|p| state.live.is_some() && r.shows(p, tango_match::spectator::SETUP));
@@ -79,9 +87,9 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             stacked = stacked.push(o);
         }
     }
-    // The controls live in a floating bar over the emulator (no
-    // reserved bottom strip), sliding away after the cursor sits
-    // still — see `replay_controls`. When fully hidden it isn't
+    // The controls live in a floating bar over the emulator (a bottom
+    // strip is kept for it only under a vertical stack), sliding away
+    // after the cursor sits still — see `replay_controls`. When fully hidden it isn't
     // in the tree at all, so no invisible buttons linger where it
     // used to be.
     if state.controls_anim.visible(now) {
@@ -1245,4 +1253,17 @@ fn scrub_thumbnail_overlay(state: &State) -> Option<Element<'_, Message>> {
         })
         .into(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn popovers_float_just_above_the_resting_bar() {
+        assert_eq!(REPLAY_BAR_REST, 96.0);
+        assert_eq!(LIVE_BAR_REST, 62.0);
+        assert_eq!(POPOVER_LIFT, REPLAY_BAR_REST + 6.0);
+        assert_eq!(POPOVER_LIFT, 102.0);
+    }
 }

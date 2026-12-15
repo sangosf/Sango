@@ -25,6 +25,10 @@ pub struct HoverInfo {
     pub x: f32,
 }
 
+/// The bar's height (logical px): tall enough for the largest
+/// (hover/drag) playhead handle plus its border.
+pub const HEIGHT: f32 = 26.0;
+
 pub struct Scrubber<M> {
     current: u32,
     total: u32,
@@ -68,10 +72,9 @@ impl<M> Scrubber<M> {
             on_seek: Box::new(on_seek),
             on_commit: Box::new(on_commit),
             on_hover: Box::new(on_hover),
-            // Tall enough for the largest (hover/drag) playhead handle
-            // plus its border to protrude above + below the slim track
-            // without clipping against the canvas edges.
-            height: 26.0,
+            // Room for the handle to protrude above + below the slim
+            // track without clipping against the canvas edges.
+            height: HEIGHT,
         }
     }
 

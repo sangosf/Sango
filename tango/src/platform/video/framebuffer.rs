@@ -1399,4 +1399,20 @@ mod tests {
         assert_eq!(at(200, 128), BLACK);
         assert_eq!(at(390, 128), RED);
     }
+
+    /// Two stacked panes make up the area they were measured from, and
+    /// the area splits back into them (a strip kept under the stack is
+    /// outside both).
+    #[test]
+    fn top_of_two_whole_and_panes_round_trip() {
+        for scale in [1.0f32, 1.25, 2.0] {
+            let pane = (600.0, 300.0);
+            let whole = AreaOf::TopOfTwo.whole(pane, scale);
+            let m = SPLIT_MARGIN * scale;
+            assert_eq!(whole, (600.0, 600.0 + 2.0 * m));
+            let panes = AreaOf::TopOfTwo.panes(whole, scale);
+            assert_eq!(panes[0], ((0.0, m), pane));
+            assert_eq!(panes[1], ((0.0, m + 300.0), pane));
+        }
+    }
 }

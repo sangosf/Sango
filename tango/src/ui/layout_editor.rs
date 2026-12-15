@@ -287,12 +287,24 @@ pub fn area_for(key: DsLayoutKey, view: OpponentView) -> ((f32, f32), AreaOf) {
         Some((area, split)) => (area, AreaOf::from_code(split)),
         None => {
             let s = pixel_scale();
-            let area = tango_ui::widgets::window_size()
+            let window = tango_ui::widgets::window_size()
                 .map(|(w, h)| (w * s, h * s))
                 .unwrap_or((1280.0, 720.0));
-            (area, split_of(view))
+            (fallback_area(window, key, view, s), split_of(view))
         }
     }
+}
+
+/// The game area before one is drawn: the window (physical pixels at
+/// `scale` per logical one), less the strip a vertical stack keeps for
+/// the bar under both consoles.
+pub fn fallback_area(window: (f32, f32), key: DsLayoutKey, view: OpponentView, scale: f32) -> (f32, f32) {
+    let reserve = if key.both && split_of(view) == AreaOf::TopOfTwo {
+        crate::session::view::stack_bar_reserve(key.context, view) * scale
+    } else {
+        0.0
+    };
+    (window.0, (window.1 - reserve).max(1.0))
 }
 
 /// A Custom layout's game area as the settings measure it: as last
@@ -1615,6 +1627,24 @@ mod tests {
 
     const MATCHES: DsLayoutKey = DsLayoutKey::one(DsLayoutContext::Matches);
     const REPLAYS_BOTH: DsLayoutKey = DsLayoutKey::both(DsLayoutContext::Replays);
+
+    #[test]
+    fn the_fallback_area_leaves_out_the_bar_under_a_vertical_stack() {
+        let window = (2400.0, 1500.0);
+        assert_eq!(
+            fallback_area(window, REPLAYS_BOTH, OpponentView::StackVertically, 1.25),
+            (2400.0, 1500.0 - 96.0 * 1.25)
+        );
+        let live = DsLayoutKey::both(DsLayoutContext::Spectating);
+        assert_eq!(
+            fallback_area(window, live, OpponentView::StackVertically, 2.0),
+            (2400.0, 1500.0 - 62.0 * 2.0)
+        );
+        assert_eq!(fallback_area(window, REPLAYS_BOTH, OpponentView::StackHorizontally, 1.25), window);
+        let one = DsLayoutKey::one(DsLayoutContext::Replays);
+        assert_eq!(fallback_area(window, one, OpponentView::StackVertically, 1.25), window);
+        assert_eq!(fallback_area(window, MATCHES, OpponentView::Off, 1.0), window);
+    }
 
     #[test]
     fn the_line_sits_between_stacked_screens() {
