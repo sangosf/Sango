@@ -16,6 +16,7 @@ use iced::{keyboard, mouse, Element, Event, Length, Point, Rectangle, Size, Vect
 use sweeten::widget::overlay::menu;
 use sweeten::widget::pick_list;
 use tango_gamesupport_common_ui::editor::view::Action;
+use tango_gamesupport_common_ui::editor::view::folder::game_picture_size;
 use tango_gamesupport_common_ui::widgets;
 
 /// A color that follows the theme (light or dark).
@@ -70,7 +71,7 @@ pub fn fit_width(lines: &[Vec<Span>], text_size: f32, padding: [f32; 2]) -> f32 
     let longest = lines
         .iter()
         .map(|line| {
-            let pictures: f32 = line.iter().filter_map(|s| s.picture.as_ref()).map(|p| p.0 as f32 * 1.25 / text_size).sum();
+            let pictures: f32 = line.iter().filter_map(|s| s.picture.as_ref()).map(|p| (game_picture_size(p.0, p.1).0 + 4.0) / text_size).sum();
             line.iter().flat_map(|s| s.text.chars()).map(em).sum::<f32>() + pictures
         })
         .fold(0.0, f32::max);
@@ -87,6 +88,17 @@ pub fn rich_pick_list<'a>(
     padding: [f32; 2],
     text_size: f32,
 ) -> Element<'a, Action> {
+    // A picture taller than the text (the equipped folder's "E", scaled
+    // as the element icons are) gets the field and menu lines tall
+    // enough for it, with a pixel to spare each side.
+    let tallest = lines
+        .iter()
+        .chain(std::iter::once(&selected))
+        .flatten()
+        .filter_map(|s| s.picture.as_ref())
+        .map(|p| game_picture_size(p.0, p.1).1)
+        .fold(0.0, f32::max);
+    let padding = [padding[0].max((tallest + 2.0 - text_size * 1.3) / 2.0), padding[1]];
     let field = pick_list(vec![Blank], Some(Blank), |_| Action::ShowFolder(0))
         .padding(padding)
         .text_size(text_size)

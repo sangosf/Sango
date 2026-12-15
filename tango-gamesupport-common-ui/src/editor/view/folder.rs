@@ -37,17 +37,25 @@ pub struct FolderExtra {
     pub badge: Option<(u32, u32, iced_image::Handle)>,
 }
 
-/// A game picture at whole screen pixels per pixel of it (the nearest
-/// multiple of the display scale, at least one), nearest neighbour.
+/// A game picture's logical size, scaled as the element icons and card
+/// marks are (owner, 2026-12-15): twice its pixels from 100 %, three
+/// times from 175 %, whole screen pixels each.
+pub fn game_picture_size(w: u32, h: u32) -> (f32, f32) {
+    (sprite_side(w), sprite_side(h))
+}
+
+/// A game picture at [`game_picture_size`], nearest neighbour, on whole
+/// screen pixels.
 pub fn game_picture<'a, M: 'a>(picture: (u32, u32, iced_image::Handle)) -> Element<'a, M> {
-    let scale = crate::widgets::pixel_scale();
-    let times = scale.round().max(1.0);
     let (w, h, handle) = picture;
-    iced_image::Image::new(handle)
-        .width(Length::Fixed(w as f32 * times / scale))
-        .height(Length::Fixed(h as f32 * times / scale))
-        .filter_method(iced_image::FilterMethod::Nearest)
-        .into()
+    let (width, height) = game_picture_size(w, h);
+    crate::widgets::pixel_snap(
+        iced_image::Image::new(handle)
+            .width(Length::Fixed(width))
+            .height(Length::Fixed(height))
+            .filter_method(iced_image::FilterMethod::Nearest)
+            .content_fit(ContentFit::Fill),
+    )
 }
 
 impl FolderExtra {
