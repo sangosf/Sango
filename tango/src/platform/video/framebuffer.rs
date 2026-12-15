@@ -329,6 +329,9 @@ pub struct DsPresent {
     /// this widget covers whole: remembered for the screen editor and
     /// the settings' pixel positions ([`ds_layout::remember_game_area`]).
     pub area: Option<(usize, AreaOf)>,
+    /// Two consoles' top screens laid out as one console's two, this
+    /// widget drawing console `n`'s ([`ds_layout::Layout::joint_part`]).
+    pub joint: Option<usize>,
 }
 
 /// How a pane's drawn area makes up its Custom layout's game area.
@@ -968,7 +971,10 @@ impl Pipeline {
             ds_layout::remember_game_area(index, aw, ah, of.code());
             ds_layout::remember_pixel_scale(scale);
         }
-        let layout = ds_layout::setup(w, h, ds.params);
+        let layout = match ds.joint {
+            Some(console) => ds_layout::setup_joint(w, h, ds.params).joint_part(console),
+            None => ds_layout::setup(w, h, ds.params),
+        };
 
         let mut data = [0f32; 3 * 8 + 4];
         for (i, (screen, m)) in layout.screens.iter().enumerate() {
@@ -1229,6 +1235,7 @@ mod tests {
                 published: published.clone(),
                 game_view: false,
                 area: None,
+                joint: None,
             }),
         };
         let mut pipeline = Pipeline::new(&device, &queue, format);

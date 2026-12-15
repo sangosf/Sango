@@ -32,6 +32,11 @@ struct Presentation {
     /// (a Custom layout made for both consoles, both shown side by side
     /// or stacked): the panes then overlap, each the whole area.
     four_screens: bool,
+    /// Both consoles' top screens laid out as one console's two (both
+    /// bottom screens hidden, both consoles shown side by side or
+    /// stacked): each pane is the whole area, drawing its own top screen
+    /// ([`crate::config::DsLayoutKey::joint`]).
+    joint: bool,
     /// Native size of a presented single-screen frame.
     native: (u32, u32),
 }
@@ -42,22 +47,23 @@ impl Presentation {
         let key = layout_key(ctx.state, ctx.opponent_view);
         let d = ctx.ds_displays.get(key);
         let four_screens =
-            key.both && d.layout == ds_layout::LayoutType::Custom && d.placements_of(key).is_some();
+            key.both && !key.hidden && d.layout == ds_layout::LayoutType::Custom && d.placements_of(key).is_some();
         // Split panes without four-screen places each take the one-console
         // layout's.
-        let placement = if four_screens {
+        let placement = if four_screens || key.joint() {
             d.placement(key, 0)
         } else {
             let one = crate::config::DsLayoutKey::one(key.context).with_hidden(key.hidden);
             ctx.ds_displays.get(one).placement(one, 0)
         };
-        let ds = ds_params(ctx.state, d, ctx.fractional_scaling, placement);
+        let ds = ds_params(ctx.state, d, ctx.fractional_scaling, placement, ctx.opponent_view);
         let pip_basis = if key.hidden {
             ds_params_as(ctx.state, d, ctx.fractional_scaling, None, false)
         } else {
             ds
         };
         let four_screens = four_screens && ds.is_some();
+        let joint = key.joint() && ds.is_some();
         let native = active
             .map(|s| s.frame_size())
             // Unreachable in practice — the app only renders this view
@@ -70,6 +76,7 @@ impl Presentation {
             key,
             display: d,
             four_screens,
+            joint,
             native,
         }
     }
@@ -101,7 +108,7 @@ impl Presentation {
             return Some((index, AreaOf::Whole));
         }
         match split {
-            _ if self.four_screens => Some((index, AreaOf::Whole)),
+            _ if self.four_screens || self.joint => Some((index, AreaOf::Whole)),
             Some(split) => Some((index, split)),
             None => None,
         }
@@ -110,6 +117,10 @@ impl Presentation {
     /// The screens worth composing, as a mask over the session's own
     /// order (upper, touch): one alone is all a one-screen sizing shows.
     fn presented_mask(&self) -> u8 {
+        // The bottom screens hidden: black, whatever the sizing.
+        if self.key.hidden {
+            return 0b01;
+        }
         match self.ds.map(|p| p.sizing) {
             Some(ds_layout::Sizing::TopOnly) => 0b01,
             Some(ds_layout::Sizing::BottomOnly) => 0b10,
@@ -121,14 +132,32 @@ impl Presentation {
 /// The DS layout the active session's screens are drawn with, for a
 /// two-screen console: the display settings, with Auto's guess made.
 /// A live match's viewer whose players both hide their Custom Screen
-/// (their touch screens black all battle) gets their top screens only.
+/// (their touch screens black all battle) gets their top screens only:
+/// one console's alone, both consoles' laid out as one console's two
+/// (see [`crate::ui::layout_editor::joint_params`]).
 fn ds_params(
     state: &State,
     d: crate::config::DsDisplay,
     fractional_scaling: bool,
     placement: Option<ds_layout::Placement>,
+    view: crate::config::OpponentView,
 ) -> Option<ds_layout::Params> {
+    if layout_key(state, view).joint() {
+        return two_screens(state).then(|| ds_layout::Params {
+            placement,
+            ..crate::ui::layout_editor::joint_params(d, view, fractional_scaling)
+        });
+    }
     ds_params_as(state, d, fractional_scaling, placement, live_custom_screens_hidden(state))
+}
+
+/// The session's console has two screens, laid out by [`ds_layout`].
+fn two_screens(state: &State) -> bool {
+    state
+        .active
+        .as_ref()
+        .map(|s| s.screen_layout())
+        .is_some_and(|layout| layout.screens.len() == 2 && layout.composite_size() == DS_COMPOSITE)
 }
 
 /// [`ds_params`] with the bottom screens `hidden` or not.
@@ -140,11 +169,7 @@ fn ds_params_as(
     hidden: bool,
 ) -> Option<ds_layout::Params> {
     let active = state.active.as_ref();
-    let layout = active.map(|s| s.screen_layout());
-    let two_screens = layout
-        .as_ref()
-        .is_some_and(|layout| layout.screens.len() == 2 && layout.composite_size() == DS_COMPOSITE);
-    two_screens.then(|| {
+    two_screens(state).then(|| {
         let sizing = match d.sizing {
             // melonDS's guess, from which screen the 3D engine is on;
             // even until the session has said.
@@ -217,7 +242,8 @@ pub(crate) fn live_custom_screens_hidden(state: &State) -> bool {
 /// The view a live match's viewer gets when they keep a stacked one and
 /// haven't picked a view by hand this match: the stack, side by side or
 /// one over the other, that draws the screens bigger in this window.
-/// With the touch screens hidden, the top screens alone; with them
+/// With the touch screens hidden, both top screens laid out as one
+/// console's (only a Natural layout follows the stacking); with them
 /// shown, the whole console, so side by side only where the window is
 /// wide enough for that (one over the other on a tie).
 pub(crate) fn live_opponent_view(
@@ -230,19 +256,51 @@ pub(crate) fn live_opponent_view(
     if picked || !matches!(chosen, V::StackHorizontally | V::StackVertically) {
         return chosen;
     }
-    let (Some((w, h)), Some(params)) = (tango_ui::widgets::window_size(), ds_params(state, d, true, None)) else {
+    let Some((w, h)) = tango_ui::widgets::window_size() else {
+        return chosen;
+    };
+    let reserve = stack_bar_reserve(crate::config::DsLayoutContext::Spectating, V::StackVertically);
+    if live_custom_screens_hidden(state) {
+        // Both top screens as one console's two: only Natural follows
+        // the stacking; any other layout draws the same either way.
+        if d.layout != ds_layout::LayoutType::Natural || !two_screens(state) {
+            return chosen;
+        }
+        let area = |view: V, pw: f32, ph: f32| {
+            screens_area(&ds_layout::setup_joint(pw, ph, crate::ui::layout_editor::joint_params(d, view, true)))
+        };
+        return pick_joint_stack(w, h, reserve, area);
+    }
+    let Some(params) = ds_params(state, d, true, None, chosen) else {
         return chosen;
     };
     // The screens' area in a pane of this size, at the smooth fit (the
     // window's shape is what decides, not its whole-pixel steps).
-    let area = |pw: f32, ph: f32| {
-        ds_layout::setup(pw, ph, params)
-            .screens
-            .iter()
-            .map(|(_, m)| (m[0] * m[3] - m[1] * m[2]).abs())
-            .sum::<f32>()
-    };
-    pick_stack(w, h, stack_bar_reserve(crate::config::DsLayoutContext::Spectating, V::StackVertically), area)
+    let area = |pw: f32, ph: f32| screens_area(&ds_layout::setup(pw, ph, params));
+    pick_stack(w, h, reserve, area)
+}
+
+/// The area the screens of a laid-out pane cover.
+fn screens_area(laid: &ds_layout::Layout) -> f32 {
+    laid.screens.iter().map(|(_, m)| (m[0] * m[3] - m[1] * m[2]).abs()).sum()
+}
+
+/// Both top screens as one console's two (see [`ds_layout::Layout::joint_part`]):
+/// side by side or one over the other, whichever `area` (the stacking's
+/// layout in a `w` × `h` game area) draws bigger. One over the other
+/// keeps `reserve` free under it, for the bar.
+fn pick_joint_stack(
+    w: f32,
+    h: f32,
+    reserve: f32,
+    area: impl Fn(crate::config::OpponentView, f32, f32) -> f32,
+) -> crate::config::OpponentView {
+    use crate::config::OpponentView as V;
+    if area(V::StackHorizontally, w, h) > area(V::StackVertically, w, (h - reserve).max(1.0)) * 1.001 {
+        V::StackHorizontally
+    } else {
+        V::StackVertically
+    }
 }
 
 /// Side by side or one over the other, whichever gives the screens more
@@ -602,6 +660,15 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
             .into(),
         );
     };
+    if presentation.joint {
+        // Both top screens laid out as one console's: this window shows
+        // the main console's alone, as one console's view does.
+        let one = crate::config::DsLayoutKey::one(presentation.key.context).with_hidden(true);
+        let d = ctx.ds_displays.get(one);
+        if let Some(p) = ds_params_as(state, d, ctx.fractional_scaling, d.placement(one, 0), true) {
+            params = p;
+        }
+    }
     params.sizing = match screen {
         GameScreen::Both => params.sizing,
         GameScreen::Top => ds_layout::Sizing::TopOnly,
@@ -617,6 +684,7 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
         published: published.clone(),
         game_view: false,
         area: None,
+        joint: None,
     };
     let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(base_frame, ds))
         .width(Fill)
@@ -685,6 +753,7 @@ pub(super) fn framebuffer_view<'a>(
     if let Some(params) = presentation.ds {
         let published = state.ds_published[0].clone();
         let area = presentation.area(ctx.opponent_view);
+        let joint = presentation.joint.then_some(0);
         return iced::widget::responsive(move |size| {
             let ds = DsPresent {
                 params,
@@ -692,6 +761,7 @@ pub(super) fn framebuffer_view<'a>(
                 published: published.clone(),
                 game_view: true,
                 area,
+                joint,
             };
             let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::Program::ds(
                 base_frame.clone(),
@@ -767,6 +837,7 @@ fn opponent_framebuffer_view<'a>(
             published: published.clone(),
             game_view: false,
             area: None,
+            joint: presentation.joint.then_some(1),
         };
         let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(base_frame, ds))
             .width(Fill)
@@ -820,9 +891,11 @@ pub(super) fn stacked_framebuffers<'a>(
             .height(Fill)
             .into()
     };
-    // A Custom layout for both consoles: each console's pane is the whole
-    // area, the screens wherever they were placed.
-    if Presentation::of(ctx).four_screens
+    // A Custom layout for both consoles, or both top screens laid out as
+    // one console's: each console's pane is the whole area, the screens
+    // wherever the layout puts them.
+    let presentation = Presentation::of(ctx);
+    if (presentation.four_screens || presentation.joint)
         && matches!(
             view,
             crate::config::OpponentView::StackHorizontally | crate::config::OpponentView::StackVertically
@@ -932,6 +1005,7 @@ pub(crate) fn pip_overlay<'a>(
                         published: published.clone(),
                         game_view: false,
                         area: None,
+                        joint: None,
                     };
                     let fb = iced::widget::shader::Shader::new(crate::platform::video::framebuffer::PipProgram::ds(
                         frame.clone(),
@@ -1072,6 +1146,40 @@ mod tests {
             }
         }
         assert_eq!(stack_bar_reserve(C::Matches, V::StackVertically), 0.0);
+    }
+
+    #[test]
+    fn joint_picks_the_stacking_that_draws_bigger() {
+        let d = crate::config::DsDisplay {
+            gap: 8,
+            ..Default::default()
+        };
+        let area = |view, w, h| {
+            screens_area(&ds_layout::setup_joint(w, h, crate::ui::layout_editor::joint_params(d, view, true)))
+        };
+        assert_eq!(pick_joint_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
+        assert_eq!(pick_joint_stack(1080.0, 1920.0, 62.0, area), V::StackVertically);
+    }
+
+    #[test]
+    fn hidden_bottom_screens_are_never_composed() {
+        let joint = crate::config::DsLayoutKey::both(C::Spectating).with_hidden(true);
+        let display = crate::config::DsDisplay::default();
+        let at = |key: crate::config::DsLayoutKey| Presentation {
+            ds: Some(crate::ui::layout_editor::key_params(display, key, V::StackHorizontally, false)),
+            pip_basis: None,
+            key,
+            display,
+            four_screens: false,
+            joint: key.joint(),
+            native: (1, 1),
+        };
+        // Even sizing, but the two drawn screens are both top screens.
+        assert_eq!(at(joint).presented_mask(), 0b01);
+        assert_eq!(at(crate::config::DsLayoutKey::one(C::Spectating).with_hidden(true)).presented_mask(), 0b01);
+        assert_eq!(at(joint.with_hidden(false)).presented_mask(), u8::MAX);
+        let whole = crate::platform::video::framebuffer::AreaOf::Whole;
+        assert_eq!(at(joint).area(V::StackVertically).map(|(_, a)| a), Some(whole));
     }
 
     #[test]

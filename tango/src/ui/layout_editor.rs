@@ -58,9 +58,41 @@ pub fn base_params(display: DsDisplay, fractional_scaling: bool) -> ds_layout::P
     }
 }
 
+/// [`base_params`] for two consoles' top screens laid out as one
+/// console's two (see [`DsLayoutKey::joint`]): console 1's as the top
+/// screen, console 2's as the bottom one, both with the top screens'
+/// aspect; Natural (and Custom before it has places) follows the
+/// stacking (`view`), side by side or one over the other.
+pub fn joint_params(display: DsDisplay, view: OpponentView, fractional_scaling: bool) -> ds_layout::Params {
+    let display = DsDisplay {
+        sizing: crate::config::joint_sizing(display.sizing),
+        ..display
+    };
+    let mut params = base_params(display, fractional_scaling);
+    params.aspect_bottom = params.aspect_top;
+    let unplaced = params.layout == LayoutType::Custom && display.placements.joint().is_none();
+    if params.layout == LayoutType::Natural || unplaced {
+        params.layout = if view == OpponentView::StackHorizontally {
+            LayoutType::Horizontal
+        } else {
+            LayoutType::Vertical
+        };
+    }
+    params
+}
+
 /// [`base_params`] for a configuration: with both bottom screens hidden
-/// (live spectating), the top screens alone.
-pub fn key_params(display: DsDisplay, key: DsLayoutKey, fractional_scaling: bool) -> ds_layout::Params {
+/// (live spectating), one console's top screen alone, or both consoles'
+/// as one console's two ([`joint_params`], stacked as `view` says).
+pub fn key_params(
+    display: DsDisplay,
+    key: DsLayoutKey,
+    view: OpponentView,
+    fractional_scaling: bool,
+) -> ds_layout::Params {
+    if key.joint() {
+        return joint_params(display, view, fractional_scaling);
+    }
     let mut params = base_params(display, fractional_scaling);
     if key.hidden {
         params.sizing = Sizing::TopOnly;
@@ -98,6 +130,9 @@ pub struct Scene {
     pub split: AreaOf,
     /// The other console shows as a picture-in-picture over the area.
     pub pip: bool,
+    /// How the session shows the other console (which way a Natural
+    /// layout stacks both top screens, see [`joint_params`]).
+    pub view: OpponentView,
 }
 
 /// One console's pane in a [`Scene`].
@@ -145,13 +180,17 @@ impl Scene {
 
     /// Both consoles' four screens are placed over the whole area.
     pub fn four_screens(&self) -> bool {
-        self.key.both && self.display.layout == LayoutType::Custom && self.display.placements_of(self.key).is_some()
+        self.key.both
+            && !self.key.hidden
+            && self.display.layout == LayoutType::Custom
+            && self.display.placements_of(self.key).is_some()
     }
 
-    /// Each console's pane, the main one first.
+    /// Each console's pane, the main one first. Both top screens laid out
+    /// as one console's two are one pane.
     pub fn panes(&self) -> Vec<ScenePane> {
         let d = self.display;
-        if !self.key.both {
+        if !self.key.both || self.key.joint() {
             return vec![ScenePane {
                 offset: (0.0, 0.0),
                 size: self.area,
@@ -188,7 +227,11 @@ impl Scene {
     pub fn screens(&self) -> Vec<SceneScreen> {
         let mut out = Vec::new();
         for (console, pane) in self.panes().into_iter().enumerate() {
-            let laid = ds_layout::setup(pane.size.0, pane.size.1, pane.params);
+            let laid = if self.key.joint() {
+                ds_layout::setup_joint(pane.size.0, pane.size.1, pane.params)
+            } else {
+                ds_layout::setup(pane.size.0, pane.size.1, pane.params)
+            };
             for (screen, mut m) in laid.screens {
                 m[4] += pane.offset.0;
                 m[5] += pane.offset.1;
@@ -247,7 +290,7 @@ impl Scene {
             .map(|pane| {
                 let laid = ds_layout::setup(pane.size.0, pane.size.1, pane.params);
                 let mut p = Placement::from_layout_at(&laid, pane.offset, self.area.0, self.area.1);
-                if self.key.both {
+                if self.key.both && !self.key.joint() {
                     // Placed over the whole area, a screen can draw wider
                     // than in its pane (a "Window" aspect follows the
                     // area's shape): keep its corner where it was seen.
@@ -319,7 +362,7 @@ pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
     Scene {
         display: config.display(key),
         key,
-        params: key_params(config.display(key), key, config.fractional_scaling),
+        params: key_params(config.display(key), key, view, config.fractional_scaling),
         area,
         scale: pixel_scale(),
         split: match split {
@@ -327,21 +370,26 @@ pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
             s => s,
         },
         pip: !key.both && key.context != DsLayoutContext::Matches && view == OpponentView::PictureInPicture,
+        view,
     }
 }
 
 /// The places a Custom layout has (or would start with) in an area: for
 /// the settings' pixel positions.
 pub fn effective_places(scene: &Scene) -> Vec<Placement> {
+    let display = DsDisplay {
+        layout: LayoutType::Custom,
+        ..scene.display
+    };
+    // Both top screens as one console's start from the stacking's layout.
+    let layout = if scene.key.joint() {
+        joint_params(display, scene.view, !scene.params.integer).layout
+    } else {
+        LayoutType::Custom
+    };
     let custom = Scene {
-        display: DsDisplay {
-            layout: LayoutType::Custom,
-            ..scene.display
-        },
-        params: ds_layout::Params {
-            layout: LayoutType::Custom,
-            ..scene.params
-        },
+        display,
+        params: ds_layout::Params { layout, ..scene.params },
         ..*scene
     };
     custom.places()
@@ -379,9 +427,21 @@ pub enum PlaceField {
     Size,
 }
 
+/// Where a console's screen is among a scene's places: both top screens
+/// laid out as one console's two are its top (console 1's) and bottom
+/// (console 2's) screens.
+fn placed_as(scene: &Scene, console: usize, screen: Screen) -> (usize, Screen) {
+    if scene.key.joint() {
+        (0, if console == 0 { Screen::Top } else { Screen::Bottom })
+    } else {
+        (console, screen)
+    }
+}
+
 /// A screen's place as numbers: left and top edges in the area's pixels,
 /// and its size.
 pub fn position(scene: &Scene, places: &[Placement], console: usize, screen: Screen) -> (f32, f32, f32) {
+    let (console, screen) = placed_as(scene, console, screen);
     let Some(p) = places.get(console) else {
         return (0.0, 0.0, 1.0);
     };
@@ -399,6 +459,7 @@ pub fn with_position(
     field: PlaceField,
     value: f32,
 ) -> DsDisplay {
+    let (console, screen) = placed_as(scene, console, screen);
     let mut places = effective_places(scene);
     let Some(p) = places.get_mut(console) else {
         return scene.display;
@@ -1093,7 +1154,10 @@ impl<M> canvas::Program<M> for Editor<M> {
         for s in &screens {
             let (x0, y0, x1, y1) = s.rect;
             let mut label = self.labels[if s.screen == Screen::Top { 0 } else { 1 }].clone();
-            if consoles > 1 {
+            if self.scene.key.joint() {
+                // Each console's top screen, laid out as one console's.
+                label = format!("{} - {}", self.labels[2 + usize::from(s.screen == Screen::Bottom)], self.labels[0]);
+            } else if consoles > 1 {
                 label = format!("{} - {label}", self.labels[2 + s.console.min(1)]);
             }
             draw_box(
@@ -1196,7 +1260,7 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
     }
     let mut places = scene.places();
     // The panes Natural would lay each console out in.
-    let panes: Vec<(f32, f32)> = if scene.key.both {
+    let panes: Vec<(f32, f32)> = if scene.key.both && !scene.key.joint() {
         scene.split.panes(scene.area, scene.scale).iter().map(|(_, size)| *size).collect()
     } else {
         vec![scene.area]
@@ -1206,7 +1270,7 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
         sizing: if sizing == Sizing::Auto { Sizing::Even } else { sizing },
         ..scene.display
     };
-    let params = base_params(natural, !scene.params.integer);
+    let params = key_params(natural, scene.key, scene.view, !scene.params.integer);
     for (console, p) in places.iter_mut().enumerate() {
         let pane = panes.get(console).or(panes.first()).copied().unwrap_or(scene.area);
         let laid = ds_layout::setup(pane.0, pane.1, params);
@@ -1232,7 +1296,20 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
 /// The Screen sizing picker's choices, each with the settings it gives.
 pub fn sizing_choices(lang: &unic_langid::LanguageIdentifier, scene: &Scene) -> Vec<(Sizing, String, DsDisplay)> {
     use crate::i18n::t;
-    // The bottom screens hidden: the top screens are all there is.
+    // Both top screens laid out as one console's two: either console's
+    // emphasized, or Custom's sizes.
+    if scene.key.joint() {
+        return [
+            (Sizing::Even, "settings-ds-sizing-even"),
+            (Sizing::EmphasizeTop, "settings-ds-sizing-emphasize-console-1"),
+            (Sizing::EmphasizeBottom, "settings-ds-sizing-emphasize-console-2"),
+            (Sizing::Custom, "settings-ds-sizing-custom"),
+        ]
+        .into_iter()
+        .map(|(s, label)| (s, t(lang, label), sized(scene, s)))
+        .collect();
+    }
+    // One console's top screen alone.
     if scene.key.hidden {
         return vec![(Sizing::TopOnly, t(lang, "settings-ds-sizing-top-only"), scene.display)];
     }
@@ -1260,6 +1337,45 @@ pub fn layout_options(lang: &unic_langid::LanguageIdentifier) -> Vec<(LayoutType
         (LayoutType::Hybrid, t(lang, "settings-ds-layout-hybrid")),
         (LayoutType::Custom, t(lang, "settings-ds-layout-custom")),
     ]
+}
+
+/// The Layout picker's choices for a configuration: one console's top
+/// screen alone is centered or placed (Custom); both top screens laid
+/// out as one console's have Natural follow the stacking.
+pub fn layout_options_for(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey) -> Vec<(LayoutType, String)> {
+    use crate::i18n::t;
+    if key.hidden && !key.both {
+        return vec![
+            (LayoutType::Natural, t(lang, "settings-ds-layout-centered")),
+            (LayoutType::Custom, t(lang, "settings-ds-layout-custom")),
+        ];
+    }
+    let mut options = layout_options(lang);
+    if key.joint() {
+        options[0].1 = t(lang, "settings-ds-layout-natural-stacking");
+    }
+    options
+}
+
+/// The layout a configuration's picker shows: one console's top screen
+/// alone is centered (Natural) in every layout but Custom.
+pub fn shown_layout(key: DsLayoutKey, layout: LayoutType) -> LayoutType {
+    if key.hidden && !key.both && layout != LayoutType::Custom {
+        LayoutType::Natural
+    } else {
+        layout
+    }
+}
+
+/// The swap ticks' names for a configuration: both top screens laid out
+/// as one console's trade the consoles.
+pub fn swap_labels(lang: &unic_langid::LanguageIdentifier, key: DsLayoutKey) -> (String, String) {
+    use crate::i18n::t;
+    if key.joint() {
+        (t(lang, "settings-ds-swap-consoles"), t(lang, "settings-ds-swap-console-emphasis"))
+    } else {
+        (t(lang, "settings-ds-swap"), t(lang, "settings-ds-swap-emphasis"))
+    }
 }
 
 /// The Rotation picker's choices.
@@ -1468,14 +1584,18 @@ pub fn options_bar<'a>(
         .map(|effect| Choice::new(effect.id.into(), effect.name))
         .collect();
     let filter = filters.iter().find(|c| c.value == video_filter).cloned();
-    let settings = Row::new()
+    // One console's top screen alone: no second screen to swap with,
+    // put a gap beside or shape.
+    let one_alone = key.hidden && !key.both;
+    let (swap_label, swap_emphasis_label) = swap_labels(lang, key);
+    let mut settings = Row::new()
         .spacing(14)
         .align_y(Alignment::End)
         .push(pick_one(
             t(lang, "settings-ds-layout"),
             display,
-            display.layout,
-            layout_options(lang),
+            shown_layout(key, display.layout),
+            layout_options_for(lang, key),
             |d, v| d.layout = v,
         ))
         .push({
@@ -1501,36 +1621,43 @@ pub fn options_bar<'a>(
             display.rotation,
             rotation_options(),
             |d, v| d.rotation = v,
-        ))
-        .push(
+        ));
+    if !one_alone {
+        settings = settings.push(
             column![
                 text(t(lang, "settings-ds-gap")).size(TEXT_CAPTION).style(widgets::muted_text_style),
                 widgets::screen_gap_field(display.gap, move |g| Message::Display(DsDisplay { gap: g, ..display })),
             ]
             .spacing(2),
-        )
-        .push(pick_one(
-            t(lang, "settings-ds-aspect-top"),
-            display,
-            display.aspect_top,
-            aspect_options(lang),
-            |d, v| d.aspect_top = v,
-        ))
-        .push(pick_one(
+        );
+    }
+    settings = settings.push(pick_one(
+        t(lang, "settings-ds-aspect-top"),
+        display,
+        display.aspect_top,
+        aspect_options(lang),
+        |d, v| d.aspect_top = v,
+    ));
+    // Both bottom screens hidden: no bottom screen's shape (both top
+    // screens laid out as one console's take the top screens' one).
+    if !key.hidden {
+        settings = settings.push(pick_one(
             t(lang, "settings-ds-aspect-bottom"),
             display,
             display.aspect_bottom,
             aspect_options(lang),
             |d, v| d.aspect_bottom = v,
-        ))
-        .push(
+        ));
+    }
+    if !one_alone {
+        settings = settings.push(
             column![
                 row![
                     checkbox(display.swap)
                         .on_toggle(flip(|d, b| d.swap = b))
                         .size(crate::ui::style::TEXT_HEADING)
                         .style(widgets::chunky_checkbox),
-                    text(t(lang, "settings-ds-swap")).size(TEXT_BODY),
+                    text(swap_label).size(TEXT_BODY),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
@@ -1539,13 +1666,15 @@ pub fn options_bar<'a>(
                         .on_toggle(flip(|d, b| d.swap_emphasis = b))
                         .size(crate::ui::style::TEXT_HEADING)
                         .style(widgets::chunky_checkbox),
-                    text(t(lang, "settings-ds-swap-emphasis")).size(TEXT_BODY),
+                    text(swap_emphasis_label).size(TEXT_BODY),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center),
             ]
             .spacing(4),
-        )
+        );
+    }
+    let settings = settings
         .push(
             column![
                 row![
@@ -1579,7 +1708,7 @@ pub fn options_bar<'a>(
 
     let hint = if display.layout == LayoutType::Custom {
         t(lang, "layout-editor-hint-custom")
-    } else if !has_line(&key_params(display, key, fractional_scaling)) {
+    } else if !has_line(&key_params(display, key, pick.unwrap_or(OpponentView::StackVertically), fractional_scaling)) {
         t(lang, "layout-editor-hint-hybrid")
     } else {
         t(lang, "layout-editor-hint-line")
@@ -1622,6 +1751,7 @@ mod tests {
             scale: 1.0,
             split: AreaOf::LeftOfTwo,
             pip: false,
+            view: OpponentView::StackHorizontally,
         }
     }
 
@@ -1924,11 +2054,12 @@ mod tests {
             let s = Scene {
                 display,
                 key,
-                params: key_params(display, key, false),
+                params: key_params(display, key, OpponentView::PictureInPicture, false),
                 area: (1920.0, 1080.0),
                 scale: 1.0,
                 split: AreaOf::LeftOfTwo,
                 pip: true,
+                view: OpponentView::PictureInPicture,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -1967,6 +2098,111 @@ mod tests {
         assert_eq!((left.custom_top, left.custom_bottom), (right.custom_bottom, right.custom_top));
     }
 
+    const JOINT: DsLayoutKey = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
+
+    fn joint_scene(display: DsDisplay, area: (f32, f32), view: OpponentView) -> Scene {
+        Scene {
+            display,
+            key: JOINT,
+            params: key_params(display, JOINT, view, false),
+            area,
+            scale: 1.0,
+            split: split_of(view),
+            pip: false,
+            view,
+        }
+    }
+
+    #[test]
+    fn joint_natural_follows_the_stacking() {
+        let d = DsDisplay::default();
+        let side = key_params(d, JOINT, OpponentView::StackHorizontally, false);
+        assert_eq!(side.layout, LayoutType::Horizontal);
+        let over = key_params(d, JOINT, OpponentView::StackVertically, false);
+        assert_eq!(over.layout, LayoutType::Vertical);
+        // Others as set; one aspect for both; a one-screen sizing is even.
+        let d = DsDisplay {
+            layout: LayoutType::Hybrid,
+            sizing: Sizing::TopOnly,
+            aspect_top: ds_layout::Aspect::Ds3,
+            ..d
+        };
+        let p = key_params(d, JOINT, OpponentView::StackVertically, false);
+        assert_eq!((p.layout, p.sizing), (LayoutType::Hybrid, Sizing::Even));
+        assert_eq!(p.aspect_bottom, ds_layout::Aspect::Ds3);
+        // One console's top screen alone stays so (Hybrid centered).
+        let one = DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true);
+        let p = key_params(d, one, OpponentView::Off, false);
+        assert_eq!((p.layout, p.sizing), (LayoutType::Natural, Sizing::TopOnly));
+        // Custom follows the stacking until it has places.
+        let mut d = DsDisplay {
+            layout: LayoutType::Custom,
+            ..d
+        };
+        let p = key_params(d, JOINT, OpponentView::StackHorizontally, false);
+        assert_eq!(p.layout, LayoutType::Horizontal);
+        d.set_placements(JOINT, Some(&[Placement::new(place(0.0, 0.5, 2.0), place(1.0, 0.5, 2.0))]));
+        let p = key_params(d, JOINT, OpponentView::StackHorizontally, false);
+        assert_eq!(p.layout, LayoutType::Custom);
+    }
+
+    #[test]
+    fn joint_line_drag_sets_console_sizes() {
+        let display = DsDisplay {
+            gap: 8,
+            ..DsDisplay::default()
+        };
+        let s = joint_scene(display, (1920.0, 1080.0), OpponentView::StackHorizontally);
+        assert_eq!(s.panes().len(), 1);
+        let screens = s.screens();
+        // Side by side, both 3x, 8 DS pixels apart.
+        let (a, b) = (find(&screens, 0, Screen::Top).unwrap(), find(&screens, 0, Screen::Bottom).unwrap());
+        assert_eq!((scale_of(&a.m), scale_of(&b.m)), (3.0, 3.0));
+        assert_eq!(b.rect.0 - a.rect.2, 24.0);
+        let l = line(&screens, 0).unwrap();
+        assert!(!l.vertical);
+        assert_eq!(hit(&s, &screens, (l.at, 540.0), 8.0, 12.0), Some(Grab::Line(0, l)));
+        let d = line_dragged(&s, 0, l, l.at + 400.0, true);
+        assert_eq!(d.sizing, Sizing::Custom);
+        assert!(d.custom_top > d.custom_bottom, "{d:?}");
+        let lang: unic_langid::LanguageIdentifier = "en-US".parse().unwrap();
+        let choices = sizing_choices(&lang, &s);
+        assert_eq!(
+            choices.iter().map(|c| c.0).collect::<Vec<_>>(),
+            [Sizing::Even, Sizing::EmphasizeTop, Sizing::EmphasizeBottom, Sizing::Custom]
+        );
+    }
+
+    #[test]
+    fn joint_place_rows_map_console_2_to_bottom() {
+        // Side by side, the places start where the screens are drawn.
+        let side = joint_scene(DsDisplay::default(), (1920.0, 1080.0), OpponentView::StackHorizontally);
+        let places = effective_places(&side);
+        let (left, right) = (position(&side, &places, 0, Screen::Top), position(&side, &places, 1, Screen::Top));
+        let drawn = side.screens();
+        assert_eq!((left.0, right.0), (drawn[0].rect.0, drawn[1].rect.0));
+        let s = joint_scene(DsDisplay::default(), (1920.0, 1080.0), OpponentView::StackVertically);
+        let places = effective_places(&s);
+        assert_eq!(places.len(), 1);
+        // Console 2's top screen is the joint layout's bottom one.
+        let before = position(&s, &places, 1, Screen::Top);
+        let first = position(&s, &places, 0, Screen::Top);
+        // Stacked one over the other: console 2's under console 1's.
+        assert_eq!(before.0, first.0);
+        assert!(before.1 > first.1, "{before:?} {first:?}");
+        assert_eq!(before.2, places[0].bottom.scale);
+        let d = with_position(&s, 1, Screen::Top, PlaceField::X, 100.0);
+        assert_eq!(d.layout, LayoutType::Custom);
+        let after = Scene { display: d, params: key_params(d, JOINT, s.view, false), ..s };
+        let places = effective_places(&after);
+        assert_eq!(position(&after, &places, 1, Screen::Top).0, 100.0);
+        // Console 1's stayed put.
+        assert_eq!(position(&after, &places, 0, Screen::Top), position(&s, &effective_places(&s), 0, Screen::Top));
+        // Stored as each console's top screen.
+        let [a, b] = d.placements.spectating_both_hidden.unwrap();
+        assert_eq!((a.top, b.top), (places[0].top, places[0].bottom));
+    }
+
     #[test]
     fn hidden_bottom_screens_have_their_own_configuration() {
         use crate::config::Config;
@@ -1987,12 +2223,19 @@ mod tests {
         let places = [Placement::new(place(0.0, 0.0, 2.0), place(1.0, 1.0, 2.0)); 2];
         h.set_placements(both_hidden, Some(&places));
         c.set_display(both_hidden, h);
-        assert_eq!(c.display(both_hidden).placements_of(both_hidden).map(|p| p.len()), Some(2));
+        // Both top screens as one console's two: one place, the joint one.
+        assert_eq!(c.display(both_hidden).placements_of(both_hidden).map(|p| p.len()), Some(1));
         assert_eq!(c.display(both).placements_of(both), None);
         assert_ne!(c.display(both).layout, LayoutType::Custom);
         assert_eq!(c.display(live_hidden).gap, c.display(live).gap);
-        // Its editor shows the top screens alone.
+        // Its editor shows them as one console's two screens.
         let s = scene_for(&c, both_hidden);
+        assert_ne!(s.params.sizing, Sizing::TopOnly);
+        let screens = s.screens();
+        let shown: Vec<_> = screens.iter().map(|sc| (sc.console, sc.screen)).collect();
+        assert_eq!(shown, [(0, Screen::Top), (0, Screen::Bottom)]);
+        // One console's alone: its top screen.
+        let s = scene_for(&c, live_hidden);
         assert_eq!(s.params.sizing, Sizing::TopOnly);
         assert!(s.screens().iter().all(|sc| sc.screen == Screen::Top));
         // Saved and read back, older configs (four slots) too.

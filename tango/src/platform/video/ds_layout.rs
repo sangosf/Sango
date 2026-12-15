@@ -373,6 +373,24 @@ impl Layout {
         self.screens.iter().find(|(s, _)| *s == screen).map(|(_, m)| m[2].hypot(m[3]))
     }
 
+    /// One console's part of two consoles' top screens laid out as one
+    /// console's two: console 0's is the top screen's transforms,
+    /// console 1's the bottom one's, each drawn as that console's top
+    /// screen. No touch screen.
+    pub fn joint_part(&self, console: usize) -> Layout {
+        let want = if console == 0 { Screen::Top } else { Screen::Bottom };
+        Layout {
+            screens: self
+                .screens
+                .iter()
+                .filter(|(s, _)| *s == want)
+                .map(|(_, m)| (Screen::Top, *m))
+                .collect(),
+            touch: None,
+            hybrid_touch: None,
+        }
+    }
+
     /// Where a touch-screen pixel shows in the pane: on the bottom
     /// screen's transform (the first, when hybrid draws it twice).
     pub fn touch_spot(&self, (x, y): (u16, u16)) -> Option<(f32, f32)> {
@@ -404,6 +422,18 @@ pub fn setup(w: f32, h: f32, p: Params) -> Layout {
         return setup_melonds(w, h, Params { sizing: Sizing::TopOnly, layout, ..p });
     }
     laid
+}
+
+/// [`setup`] for two consoles' top screens laid out as one console's two
+/// (see [`Layout::joint_part`]): where whole scales leave one of them no
+/// room, both at what fits instead of the first alone.
+pub fn setup_joint(w: f32, h: f32, p: Params) -> Layout {
+    let laid = setup(w, h, p);
+    let both = [Screen::Top, Screen::Bottom].iter().all(|s| laid.screens.iter().any(|(t, _)| t == s));
+    if both || !p.integer {
+        return laid;
+    }
+    setup(w, h, Params { integer: false, ..p })
 }
 
 fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
@@ -1156,6 +1186,45 @@ mod tests {
         // min(700/256, 900/384) = 2.34 -> 2: 512 x 768, centered.
         assert_eq!(rect(&l, 0), (94.0, 66.0, 606.0, 450.0));
         assert_eq!(rect(&l, 1), (94.0, 450.0, 606.0, 834.0));
+    }
+
+    #[test]
+    fn joint_part_splits_the_two_top_screens() {
+        let p = Params {
+            layout: LayoutType::Horizontal,
+            gap: 8,
+            integer: true,
+            ..params()
+        };
+        let laid = setup_joint(1100.0, 400.0, p);
+        let (a, b) = (laid.joint_part(0), laid.joint_part(1));
+        assert_eq!((a.screens.len(), b.screens.len()), (1, 1));
+        assert!(a.screens.iter().chain(&b.screens).all(|(s, _)| *s == Screen::Top));
+        assert_eq!((a.screen_scale(Screen::Top), b.screen_scale(Screen::Top)), (Some(2.0), Some(2.0)));
+        let (ra, rb) = (rect(&a, 0), rect(&b, 0));
+        // Console 1's on the left, the gap (at their scale) between.
+        assert_eq!(rb.0 - ra.2, 16.0);
+        assert_eq!(a.touch((ra.0 + 10.0, ra.1 + 10.0), true), None);
+        assert_eq!(b.touch_spot((10, 10)), None);
+        // Swapped, console 2's on the left.
+        let swapped = setup_joint(1100.0, 400.0, Params { swap: true, ..p });
+        assert_eq!(rect(&swapped.joint_part(1), 0).0, ra.0);
+        // Hybrid: console 1's big, and small beside console 2's.
+        let hybrid = setup_joint(1100.0, 400.0, Params { layout: LayoutType::Hybrid, ..p });
+        assert_eq!((hybrid.joint_part(0).screens.len(), hybrid.joint_part(1).screens.len()), (2, 1));
+    }
+
+    #[test]
+    fn joint_keeps_both_top_screens_where_whole_sizes_would_drop_one() {
+        let p = Params {
+            layout: LayoutType::Vertical,
+            sizing: Sizing::EmphasizeTop,
+            integer: true,
+            ..params()
+        };
+        assert_eq!(setup(256.0, 300.0, p).screens.len(), 1);
+        let laid = setup_joint(256.0, 300.0, p);
+        assert_eq!((laid.joint_part(0).screens.len(), laid.joint_part(1).screens.len()), (1, 1));
     }
 
     #[test]

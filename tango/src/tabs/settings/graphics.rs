@@ -108,84 +108,82 @@ fn ds_rendering_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Confi
 /// The DS screen settings, melonDS's set: layout, swap, rotation, gap,
 /// sizing, each screen's aspect and screen filtering.
 fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: config::DsLayoutKey) -> Vec<Element<'a, Message>> {
+    use crate::ui::layout_editor as editor;
     let d = config.display(key);
-    let mut rows = vec![
-        option_row::<Message>(
-            t!(lang, "settings-ds-layout"),
-            ds_picker(
-                d,
-                d.layout,
-                vec![
-                    (LayoutType::Natural, t!(lang, "settings-ds-layout-natural")),
-                    (LayoutType::Vertical, t!(lang, "settings-ds-layout-vertical")),
-                    (LayoutType::Horizontal, t!(lang, "settings-ds-layout-horizontal")),
-                    (LayoutType::Hybrid, t!(lang, "settings-ds-layout-hybrid")),
-                    (LayoutType::Custom, t!(lang, "settings-ds-layout-custom")),
-                ],
-                |d, v| d.layout = v,
-            ),
+    let mut rows = vec![option_row::<Message>(
+        t!(lang, "settings-ds-layout"),
+        ds_picker(
+            d,
+            editor::shown_layout(key, d.layout),
+            editor::layout_options_for(lang, key),
+            |d, v| d.layout = v,
         ),
-    ];
-    // With both bottom screens hidden the top screens are all there is:
-    // no swaps or sizing between two screens, no bottom screen's shape.
-    let both_screens = !key.hidden;
-    if both_screens {
-        rows.push(option_row(t!(lang, "settings-ds-swap"), toggle(d.swap, Message::ToggleDsSwap)));
-        rows.push(option_row(
-            t!(lang, "settings-ds-swap-emphasis"),
-            toggle(d.swap_emphasis, Message::ToggleDsSwapEmphasis),
-        ));
+    )];
+    // One console's top screen alone (both bottom screens hidden): no
+    // swaps, sizing or gap between two screens, no bottom screen's
+    // shape. Both consoles' top screens are laid out as one console's
+    // two: the swaps and sizing are between the consoles.
+    let one_alone = key.hidden && !key.both;
+    if !one_alone {
+        let (swap, swap_emphasis) = editor::swap_labels(lang, key);
+        rows.push(option_row(swap, toggle(d.swap, Message::ToggleDsSwap)));
+        rows.push(option_row(swap_emphasis, toggle(d.swap_emphasis, Message::ToggleDsSwapEmphasis)));
+        let sizings = if key.joint() {
+            vec![
+                (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
+                (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-console-1")),
+                (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-console-2")),
+                (Sizing::Custom, t!(lang, "settings-ds-sizing-custom")),
+            ]
+        } else {
+            vec![
+                (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
+                (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-top")),
+                (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-bottom")),
+                (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
+                (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
+                (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
+                (Sizing::Custom, t!(lang, "settings-ds-sizing-custom")),
+            ]
+        };
         rows.push(option_row::<Message>(
             t!(lang, "settings-ds-sizing"),
-            ds_picker(
-                d,
-                d.sizing,
-                vec![
-                    (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
-                    (Sizing::EmphasizeTop, t!(lang, "settings-ds-sizing-emphasize-top")),
-                    (Sizing::EmphasizeBottom, t!(lang, "settings-ds-sizing-emphasize-bottom")),
-                    (Sizing::Auto, t!(lang, "settings-ds-sizing-auto")),
-                    (Sizing::TopOnly, t!(lang, "settings-ds-sizing-top-only")),
-                    (Sizing::BottomOnly, t!(lang, "settings-ds-sizing-bottom-only")),
-                    (Sizing::Custom, t!(lang, "settings-ds-sizing-custom")),
-                ],
-                |d, v| d.sizing = v,
-            ),
+            ds_picker(d, d.sizing, sizings, |d, v| d.sizing = v),
         ));
         // Custom's two size multipliers, right under it: always shown,
         // grayed out unless Custom is picked.
         rows.push(custom_size_row(lang, config, true, key));
         rows.push(custom_size_row(lang, config, false, key));
     }
-    rows.extend(vec![
-        option_row::<Message>(
-            t!(lang, "settings-ds-rotation"),
-            ds_picker(
-                d,
-                d.rotation,
-                vec![
-                    (Rotation::Deg0, "0°".into()),
-                    (Rotation::Deg90, "90°".into()),
-                    (Rotation::Deg180, "180°".into()),
-                    (Rotation::Deg270, "270°".into()),
-                ],
-                |d, v| d.rotation = v,
-            ),
+    rows.push(option_row::<Message>(
+        t!(lang, "settings-ds-rotation"),
+        ds_picker(
+            d,
+            d.rotation,
+            vec![
+                (Rotation::Deg0, "0°".into()),
+                (Rotation::Deg90, "90°".into()),
+                (Rotation::Deg180, "180°".into()),
+                (Rotation::Deg270, "270°".into()),
+            ],
+            |d, v| d.rotation = v,
         ),
-        option_row::<Message>(
+    ));
+    if !one_alone {
+        rows.push(option_row::<Message>(
             t!(lang, "settings-ds-gap"),
             widgets::screen_gap_field(d.gap, move |g| {
                 let mut d = d;
                 d.gap = g;
                 Message::DsDisplayChanged(d)
             }),
-        ),
-        option_row::<Message>(
-            t!(lang, "settings-ds-aspect-top"),
-            ds_picker(d, d.aspect_top, aspect_options(lang), |d, v| d.aspect_top = v),
-        ),
-    ]);
-    if both_screens {
+        ));
+    }
+    rows.push(option_row::<Message>(
+        t!(lang, "settings-ds-aspect-top"),
+        ds_picker(d, d.aspect_top, aspect_options(lang), |d, v| d.aspect_top = v),
+    ));
+    if !key.hidden {
         rows.push(option_row::<Message>(
             t!(lang, "settings-ds-aspect-bottom"),
             ds_picker(d, d.aspect_bottom, aspect_options(lang), |d, v| d.aspect_bottom = v),
@@ -389,19 +387,17 @@ fn custom_size_row<'a>(
     } else {
         // The game view as last drawn, laid out as the game would.
         crate::platform::video::ds_layout::last_game_pane().and_then(|(w, h)| {
-            let (sizing, custom) = d.resolve(Sizing::Custom);
-            let params = crate::platform::video::ds_layout::Params {
-                layout: d.layout,
-                rotation: d.rotation,
-                sizing: if d.sizing == Sizing::Custom { Sizing::Custom } else { sizing },
-                gap: d.gap,
-                integer: !config.fractional_scaling,
-                swap: d.swap,
-                aspect_top: d.aspect_top,
-                aspect_bottom: d.aspect_bottom,
-                custom,
-                placement: None,
-            };
+            // As the game lays them out: both top screens as one
+            // console's two too (console 1's the top one).
+            let params = crate::ui::layout_editor::key_params(
+                config::DsDisplay {
+                    sizing: Sizing::Custom,
+                    ..d
+                },
+                key,
+                config.live_opponent_view,
+                config.fractional_scaling,
+            );
             let laid = crate::platform::video::ds_layout::setup(w, h, params);
             let screen = if top {
                 crate::platform::video::ds_layout::Screen::Top
@@ -421,7 +417,12 @@ fn custom_size_row<'a>(
             })
         })
     };
-    let label = if top { t!(lang, "settings-ds-custom-top") } else { t!(lang, "settings-ds-custom-bottom") };
+    let label = match (key.joint(), top) {
+        (true, true) => t!(lang, "settings-ds-custom-console-1"),
+        (true, false) => t!(lang, "settings-ds-custom-console-2"),
+        (false, true) => t!(lang, "settings-ds-custom-top"),
+        (false, false) => t!(lang, "settings-ds-custom-bottom"),
+    };
     // The note's slot is always there (empty without one), so the box
     // keeps its place in the widget tree and its focus while typing.
     let note = note.unwrap_or_else(|| Space::new().into());

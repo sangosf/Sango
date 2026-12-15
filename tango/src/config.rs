@@ -376,6 +376,13 @@ impl DsLayoutKey {
         }
     }
 
+    /// Both consoles' top screens laid out as one console's two (both
+    /// bottom screens hidden): console 1's as the top screen, console
+    /// 2's as the bottom one.
+    pub const fn joint(self) -> bool {
+        self.both && self.hidden
+    }
+
     /// The one it follows until it has settings of its own: with the
     /// bottom screens hidden, the same without; every other, Playing's
     /// (both consoles with Emphasize top, see [`Self::following`]).
@@ -391,8 +398,20 @@ impl DsLayoutKey {
     /// settings, but both consoles (bottom screens shown) emphasize the
     /// top screen, as sizes picked for one console over the whole pane
     /// don't fit half of it.
+    /// Both consoles' top screens as one console (see [`Self::joint`])
+    /// start even, following the stacking, unswapped.
     fn following(self, followed: DsDisplay) -> DsDisplay {
-        if self.both && !self.hidden {
+        if self.joint() {
+            DsDisplay {
+                layout: ds_layout::LayoutType::Natural,
+                sizing: ds_layout::Sizing::Even,
+                swap: false,
+                swap_emphasis: false,
+                aspect_bottom: followed.aspect_top,
+                custom_bottom: followed.custom_top,
+                ..followed
+            }
+        } else if self.both && !self.hidden {
             DsDisplay {
                 sizing: ds_layout::Sizing::EmphasizeTop,
                 ..followed
@@ -468,6 +487,24 @@ impl DsPlacements {
             (DsLayoutContext::Spectating, _, false) => self.spectating,
             (DsLayoutContext::Spectating, _, true) => self.spectating_hidden,
         }
+    }
+
+    /// Both consoles' top screens as one console's places (see
+    /// [`DsLayoutKey::joint`]): console 1's top place as the top, console
+    /// 2's as the bottom.
+    pub fn joint(&self) -> Option<ds_layout::Placement> {
+        self.spectating_both_hidden.map(|[a, b]| ds_layout::Placement {
+            top: a.top,
+            bottom: b.top,
+            made_in: a.made_in,
+        })
+    }
+
+    /// Keeps [`Self::joint`]'s places as each console's top screen's, as
+    /// older builds read them.
+    pub fn set_joint(&mut self, joint: Option<ds_layout::Placement>) {
+        let one = |p: ds_layout::ScreenPlace, made_in| ds_layout::Placement { top: p, bottom: p, made_in };
+        self.spectating_both_hidden = joint.map(|j| [one(j.top, j.made_in), one(j.bottom, j.made_in)]);
     }
 
     /// Every console's places in a layout, if it has any.
@@ -557,6 +594,17 @@ pub fn smart_custom_sizes(w: f32, h: f32, display: &DsDisplay) -> Option<(f32, f
     None
 }
 
+/// A sizing as both consoles' top screens laid out as one console's
+/// two take it (see [`DsLayoutKey::joint`]): those that place one
+/// screen alone, or guess, are Even's.
+pub fn joint_sizing(sizing: ds_layout::Sizing) -> ds_layout::Sizing {
+    use ds_layout::Sizing::*;
+    match sizing {
+        EmphasizeTop | EmphasizeBottom | Custom | Even => sizing,
+        Auto | TopOnly | BottomOnly => Even,
+    }
+}
+
 fn default_ds_custom_top() -> String {
     "5".to_string()
 }
@@ -569,6 +617,14 @@ impl DsDisplay {
     /// A Custom layout's places as drawn: "Swap screens" trades the two
     /// screens' spots, "Swap screen emphasis" their sizes.
     pub fn placement(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
+        // Both top screens as one console's: "Swap screens" trades the
+        // consoles' spots, "Swap screen emphasis" their sizes.
+        if key.joint() {
+            return (console == 0)
+                .then(|| self.placements.joint())
+                .flatten()
+                .map(|p| p.swapped(self.swap, self.swap_emphasis));
+        }
         let (swap, emphasis) = self.swaps(key);
         self.placements.get(key, console).map(|p| p.swapped(swap, emphasis))
     }
@@ -585,6 +641,9 @@ impl DsDisplay {
 
     /// Every console's places as drawn (see [`Self::placement`]).
     pub fn placements_of(&self, key: DsLayoutKey) -> Option<Vec<ds_layout::Placement>> {
+        if key.joint() {
+            return self.placement(key, 0).map(|p| vec![p]);
+        }
         let (swap, emphasis) = self.swaps(key);
         self.placements
             .get_all(key)
@@ -593,6 +652,11 @@ impl DsDisplay {
 
     /// Keeps places as drawn (see [`Self::placement`]).
     pub fn set_placements(&mut self, key: DsLayoutKey, places: Option<&[ds_layout::Placement]>) {
+        if key.joint() {
+            let joint = places.and_then(|p| p.first()).map(|p| p.swapped(self.swap, self.swap_emphasis));
+            self.placements.set_joint(joint);
+            return;
+        }
         let (swap, emphasis) = self.swaps(key);
         let stored: Option<Vec<_>> = places.map(|v| v.iter().map(|p| p.swapped(swap, emphasis)).collect());
         self.placements.set_all(key, stored.as_deref());
@@ -1270,6 +1334,11 @@ impl Config {
                 if key.hidden == hidden {
                     all[i] = own(*key).unwrap_or_else(|| key.following(all[key.follows().index()]));
                 }
+                // Older builds only offered Top only there: the sizings
+                // that place one screen (or guess) are Even's.
+                if key.joint() {
+                    all[i].sizing = joint_sizing(all[i].sizing);
+                }
             }
         }
         DsDisplays(all)
@@ -1689,12 +1758,83 @@ mod tests {
             // One console (and so the picture-in-picture) keeps Playing's.
             assert_eq!(c.display(DsLayoutKey::one(context)), playing);
         }
+        // Both top screens as one console's two: even.
         let both_hidden = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
-        assert_eq!(c.display(both_hidden).sizing, ds_layout::Sizing::EmphasizeTop);
+        assert_eq!(c.display(both_hidden).sizing, ds_layout::Sizing::Even);
         assert_eq!(c.display(DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true)), playing);
         // Nothing is written while they follow.
         let json = serde_json::to_value(&c).unwrap();
         assert_eq!(json["ds_display_for"], serde_json::json!([null, null, null, null]));
+    }
+
+    #[test]
+    fn joint_default_is_even_natural() {
+        let mut c = smart_1440p();
+        let both = DsLayoutKey::both(DsLayoutContext::Spectating);
+        let mut d = c.display(both);
+        d.layout = ds_layout::LayoutType::Hybrid;
+        d.swap = true;
+        d.swap_emphasis = true;
+        d.gap = 12;
+        d.aspect_top = ds_layout::Aspect::Wide16x9;
+        d.custom_top = 4.0;
+        c.set_display(both, d);
+        let joint = both.with_hidden(true);
+        let one_hidden = DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true);
+        assert!(joint.joint() && !both.joint() && !one_hidden.joint());
+        let j = c.display(joint);
+        assert_eq!(j.layout, ds_layout::LayoutType::Natural);
+        assert_eq!(j.sizing, ds_layout::Sizing::Even);
+        assert!(!j.swap && !j.swap_emphasis);
+        // The rest followed: one aspect and size for both top screens.
+        assert_eq!(j.gap, 12);
+        assert_eq!((j.aspect_top, j.aspect_bottom), (ds_layout::Aspect::Wide16x9, ds_layout::Aspect::Wide16x9));
+        assert_eq!((j.custom_top, j.custom_bottom), (4.0, 4.0));
+        // Nothing written for it while it follows.
+        assert_eq!(c.ds_display_hidden, [None; 2]);
+        // An own one of an older build (only Top only was offered) is even.
+        c.ds_display_hidden[1] = Some(DsDisplay {
+            sizing: ds_layout::Sizing::TopOnly,
+            ..j
+        });
+        assert_eq!(c.display(joint).sizing, ds_layout::Sizing::Even);
+        c.ds_display_hidden[1] = Some(DsDisplay {
+            sizing: ds_layout::Sizing::EmphasizeBottom,
+            ..j
+        });
+        assert_eq!(c.display(joint).sizing, ds_layout::Sizing::EmphasizeBottom);
+    }
+
+    #[test]
+    fn joint_places_round_trip_and_swap() {
+        use ds_layout::{Placement, ScreenPlace};
+        let joint = DsLayoutKey::both(DsLayoutContext::Spectating).with_hidden(true);
+        let at = |x: f32, scale: f32| ScreenPlace { x, y: 0.5, scale };
+        let j = Placement {
+            top: at(0.0, 3.0),
+            bottom: at(1.0, 2.0),
+            made_in: Some((1920.0, 1080.0)),
+        };
+        let mut d = DsDisplay::default();
+        d.set_placements(joint, Some(&[j]));
+        // Kept as each console's top screen, as older builds read them.
+        let [a, b] = d.placements.spectating_both_hidden.unwrap();
+        assert_eq!((a.top, b.top), (j.top, j.bottom));
+        assert_eq!((a.made_in, b.made_in), (j.made_in, j.made_in));
+        assert_eq!(d.placement(joint, 0), Some(j));
+        assert_eq!(d.placement(joint, 1), None);
+        assert_eq!(d.placements_of(joint), Some(vec![j]));
+        // Swaps trade the consoles' spots and sizes; set as drawn, they
+        // read back the same.
+        d.swap = true;
+        d.swap_emphasis = true;
+        let drawn = d.placement(joint, 0).unwrap();
+        assert_eq!((drawn.top.x, drawn.top.scale), (1.0, 2.0));
+        assert_eq!((drawn.bottom.x, drawn.bottom.scale), (0.0, 3.0));
+        d.set_placements(joint, Some(&[drawn]));
+        assert_eq!(d.placements.joint(), Some(j));
+        d.set_placements(joint, None);
+        assert_eq!(d.placements.spectating_both_hidden, None);
     }
 
     #[test]

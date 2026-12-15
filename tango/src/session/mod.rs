@@ -668,9 +668,12 @@ impl State {
                     } else {
                         config.opponent_view
                     };
-                    // With the bottom screens hidden the swaps change
-                    // nothing seen: they go to the usual configuration.
-                    let key = view::layout_key(self, view_setting).with_hidden(false);
+                    // One console's top screen alone: the swaps change
+                    // nothing seen, so they go to the usual configuration.
+                    // Both top screens laid out as one console's keep
+                    // them: they trade the consoles.
+                    let key = view::layout_key(self, view_setting);
+                    let key = if key.hidden && !key.both { key.with_hidden(false) } else { key };
                     let mut d = config.display(key);
                     d.swap ^= pressed[0];
                     d.swap_emphasis ^= pressed[1];

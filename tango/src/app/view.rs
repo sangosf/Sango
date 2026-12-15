@@ -992,7 +992,7 @@ impl App {
             t(lang, "layout-editor-console-1"),
             t(lang, "layout-editor-console-2"),
         ];
-        let mut params = layout_editor::key_params(display, key, fractional);
+        let mut params = layout_editor::key_params(display, key, view, fractional);
         if let Some((_, _, _, shown)) = &live {
             params.sizing = shown.sizing;
             params.custom = shown.custom;
@@ -1027,10 +1027,37 @@ impl App {
                 pip: !key.both
                     && key.context != crate::config::DsLayoutContext::Matches
                     && view == crate::config::OpponentView::PictureInPicture,
+                view,
             };
             let (lw, lh) = (area.0 / scale, area.1 / scale);
             let mut layers: Vec<Element<'_, Message>> = Vec::new();
-            if let Some((main, other)) = frames.as_ref() {
+            if let (Some((main, other)), true) = (frames.as_ref(), key.joint()) {
+                // Both top screens laid out as one console's two: each
+                // console's widget covers the area, drawing its own.
+                let params = scene.panes()[0].params;
+                let ds = |i: usize| DsPresent {
+                    params,
+                    smooth: filter,
+                    published: published[i].clone(),
+                    game_view: false,
+                    area: None,
+                    joint: Some(i),
+                };
+                layers.push(
+                    iced::widget::shader::Shader::new(Program::ds(main.clone(), ds(0)))
+                        .width(iced::Length::Fixed(lw))
+                        .height(iced::Length::Fixed(lh))
+                        .into(),
+                );
+                if let Some(other) = other {
+                    layers.push(
+                        iced::widget::shader::Shader::new(PipProgram::ds(other.clone(), ds(1)))
+                            .width(iced::Length::Fixed(lw))
+                            .height(iced::Length::Fixed(lh))
+                            .into(),
+                    );
+                }
+            } else if let Some((main, other)) = frames.as_ref() {
                 for (i, pane) in scene.panes().into_iter().enumerate() {
                     let ds = DsPresent {
                         params: pane.params,
@@ -1040,6 +1067,7 @@ impl App {
                         published: published[i.min(1)].clone(),
                         game_view: false,
                         area: None,
+                        joint: None,
                     };
                     let (w, h) = (pane.size.0 / scale, pane.size.1 / scale);
                     let fb: Element<'_, Message> = match (i, other) {
@@ -1075,6 +1103,7 @@ impl App {
                     published: published[1].clone(),
                     game_view: false,
                     area: None,
+                    joint: None,
                 };
                 layers.push(
                     container(
