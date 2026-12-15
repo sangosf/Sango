@@ -79,7 +79,8 @@ fn bottom_bar<'a>(
             crate::ui::style::STANDARD_PADDING,
             opponent_view_style,
         )
-        .menu_width(260.0)
+        // Room for the longest label ("(top screen)" added).
+        .menu_width(300.0)
         .on_toggle(Message::BarMenuToggled),
         widgets::tooltip_bubble(format!(
             "{}: {}",

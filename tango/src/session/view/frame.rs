@@ -20,6 +20,10 @@ use crate::platform::video::framebuffer::{DsPresent, Published, DS_COMPOSITE};
 struct Presentation {
     /// The DS layout, for a two-screen console.
     ds: Option<ds_layout::Params>,
+    /// What the picture-in-picture's default size is measured against:
+    /// [`Self::ds`], or with the bottom screens hidden, the same
+    /// settings with them shown.
+    pip_basis: Option<ds_layout::Params>,
     /// The configuration this session's panes use.
     key: crate::config::DsLayoutKey,
     /// Its screen settings.
@@ -48,6 +52,11 @@ impl Presentation {
             ctx.ds_displays.get(one).placement(one, 0)
         };
         let ds = ds_params(ctx.state, d, ctx.fractional_scaling, placement);
+        let pip_basis = if key.hidden {
+            ds_params_as(ctx.state, d, ctx.fractional_scaling, None, false)
+        } else {
+            ds
+        };
         let four_screens = four_screens && ds.is_some();
         let native = active
             .map(|s| s.frame_size())
@@ -57,6 +66,7 @@ impl Presentation {
             .unwrap_or((1, 1));
         Self {
             ds,
+            pip_basis,
             key,
             display: d,
             four_screens,
@@ -118,6 +128,17 @@ fn ds_params(
     fractional_scaling: bool,
     placement: Option<ds_layout::Placement>,
 ) -> Option<ds_layout::Params> {
+    ds_params_as(state, d, fractional_scaling, placement, live_custom_screens_hidden(state))
+}
+
+/// [`ds_params`] with the bottom screens `hidden` or not.
+fn ds_params_as(
+    state: &State,
+    d: crate::config::DsDisplay,
+    fractional_scaling: bool,
+    placement: Option<ds_layout::Placement>,
+    hidden: bool,
+) -> Option<ds_layout::Params> {
     let active = state.active.as_ref();
     let layout = active.map(|s| s.screen_layout());
     let two_screens = layout
@@ -134,7 +155,6 @@ fn ds_params(
             s => s,
         };
         let (sizing, custom) = d.resolve(sizing);
-        let hidden = live_custom_screens_hidden(state);
         let sizing = if hidden { ds_layout::Sizing::TopOnly } else { sizing };
         ds_layout::Params {
             custom,
@@ -295,6 +315,13 @@ fn pip_scale_ahead(ctx: Ctx<'_>) -> Option<u8> {
                 .rev()
                 .find(|(s, _)| *s == ds_layout::Screen::Bottom)
                 .map(|(_, m)| m[2].hypot(m[3]))
+                // No bottom screen drawn (hidden, or Top only): the size
+                // `pip_overlay` gives it in the same game area.
+                .or_else(|| {
+                    let basis = presentation.pip_basis.unwrap_or(params);
+                    ds_layout::game_area(presentation.key.index())
+                        .map(|(area, _)| ds_layout::pip_default_scale(area, basis))
+                })
                 .unwrap_or(1.0)
         }
     }
@@ -842,6 +869,7 @@ pub(crate) fn pip_overlay<'a>(
             // pane), else top right at the main bottom screen's whole
             // size.
             let place = presentation.display.pip;
+            let basis = presentation.pip_basis.unwrap_or(params);
             let smooth = presentation.display.filter;
             let published = ctx.state.ds_published[1].clone();
             return Some(
@@ -852,7 +880,7 @@ pub(crate) fn pip_overlay<'a>(
                         area,
                         params,
                         place,
-                        ds_layout::pip_default_scale(area, params),
+                        ds_layout::pip_default_scale(area, basis),
                         (PIP_MARGIN.0 * ps, PIP_MARGIN.1 * ps),
                     );
                     let (w, h) = ((x1 - x0) / ps, (y1 - y0) / ps);

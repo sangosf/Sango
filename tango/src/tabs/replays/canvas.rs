@@ -99,9 +99,8 @@ fn even(v: f32) -> u32 {
     v + (v & 1)
 }
 
-/// The picture-in-picture inset's share of the video's height, and its
-/// margin from the top-right corner as a share of the same.
-const PIP_HEIGHT: f32 = 0.3;
+/// The picture-in-picture inset's margin from the top-right corner, as
+/// a share of the video's height.
 const PIP_MARGIN: f32 = 0.02;
 
 /// The canvas for an export with `layout`, at `scale` times native for
@@ -133,13 +132,7 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
         OpponentView::Off => {}
         OpponentView::StackHorizontally => seats.push(seat(layout, (w / 2.0, 0.0, w / 2.0, h), integer)),
         OpponentView::StackVertically => seats.push(seat(layout, (0.0, h / 2.0, w, h / 2.0), integer)),
-        OpponentView::PictureInPicture => {
-            // The layout's own shape, inset at the top right.
-            let ph = (h * PIP_HEIGHT).round();
-            let pw = (ph * nw / nh).round();
-            let margin = (h * PIP_MARGIN).round();
-            seats.push(seat(layout, (w - margin - pw, margin, pw, ph), false));
-        }
+        OpponentView::PictureInPicture => seats.push(pip_seat(layout, (w, h), integer)),
     }
     Canvas {
         width,
@@ -147,6 +140,29 @@ pub fn canvas(layout: &config::ReplayExportLayout, scale: u8) -> Canvas {
         seats,
         smooth: layout.display.filter,
     }
+}
+
+/// The other console's picture-in-picture, as the player draws it: its
+/// top screen alone, top right at the main bottom screen's whole size,
+/// but no more than half the video each way (a video that fits its
+/// screens has no room beside them, unlike a window).
+fn pip_seat(layout: &config::ReplayExportLayout, (w, h): (f32, f32), integer: bool) -> SeatPlacement {
+    // Auto's sizes measured as Emphasize top, as the canvas is.
+    let main = ds_layout::Params {
+        integer,
+        ..params(layout, ds_layout::Sizing::EmphasizeTop)
+    };
+    let margin = (h * PIP_MARGIN).round();
+    let (nw, nh) = ds_layout::pip_native(main);
+    let half = (w / 2.0 / nw).min(h / 2.0 / nh).floor().max(1.0);
+    let ((x0, y0, x1, y1), _) = ds_layout::pip_rect(
+        (w, h),
+        main,
+        None,
+        ds_layout::pip_default_scale((w, h), main).min(half),
+        (margin, margin),
+    );
+    SeatPlacement::Fixed(place(ds_layout::pip_params(main), (x0, y0, x1 - x0, y1 - y0)))
 }
 
 /// The input display's chips in a `width` × `height` video laid out
@@ -230,6 +246,33 @@ mod tests {
             panic!("fixed sizing")
         };
         assert_eq!(p[0].transform[4], 512.0);
+    }
+
+    /// The inset is the other console's top screen alone, top right at
+    /// a whole size, as the player draws it.
+    #[test]
+    fn the_picture_in_picture_is_the_other_top_screen() {
+        let mut l = layout();
+        l.opponent = OpponentView::PictureInPicture;
+        for size in [None, Some((1920, 1080))] {
+            l.size = size;
+            let c = canvas(&l, 3);
+            assert_eq!(c.seats.len(), 2);
+            let SeatPlacement::Fixed(p) = &c.seats[1] else {
+                panic!("fixed sizing")
+            };
+            assert_eq!(p.len(), 1);
+            assert_eq!(p[0].screen, 0);
+            let [a, b, cc, d, x, y] = p[0].transform;
+            assert_eq!((b, cc), (0.0, 0.0));
+            assert_eq!((a, d), (a.floor(), a));
+            assert!(a >= 1.0);
+            // Inside the video, in its top-right corner, at most half of it.
+            let (w, h) = (c.width as f32, c.height as f32);
+            assert!(256.0 * a <= w / 2.0 && 192.0 * a <= h / 2.0);
+            assert!(x + 256.0 * a <= w && x + 256.0 * a > w - 0.05 * h);
+            assert!(y >= 0.0 && y < 0.05 * h);
+        }
     }
 
     /// A fixed size keeps its size and centers the screens in it.

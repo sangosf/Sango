@@ -714,7 +714,8 @@ fn replay_bar<'a>(
             crate::ui::style::STANDARD_PADDING,
             opponent_view_style,
         )
-        .menu_width(320.0)
+        // Room for the longest label ("(top screen)" added) beside its key.
+        .menu_width(380.0)
         .on_toggle(Message::BarMenuToggled),
         widgets::tooltip_bubble(format!(
             "{} ({}): {}",

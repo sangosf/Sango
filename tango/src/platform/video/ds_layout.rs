@@ -1042,14 +1042,31 @@ pub fn pip_rect(
 }
 
 /// The main pane's bottom screen size in `area`: the picture-in-
-/// picture's default.
+/// picture's default. A layout without one (Top only) takes the size
+/// it would have with Emphasize top.
 pub fn pip_default_scale(area: (f32, f32), params: Params) -> f32 {
-    setup(area.0, area.1, params)
-        .screens
-        .iter()
-        .rev()
-        .find(|(s, _)| *s == Screen::Bottom)
-        .map(|(_, m)| m[2].hypot(m[3]))
+    let bottom = |p: Params| {
+        setup(area.0, area.1, p)
+            .screens
+            .iter()
+            .rev()
+            .find(|(s, _)| *s == Screen::Bottom)
+            .map(|(_, m)| m[2].hypot(m[3]))
+    };
+    bottom(params)
+        .or_else(|| {
+            bottom(Params {
+                sizing: Sizing::EmphasizeTop,
+                custom: None,
+                placement: None,
+                layout: if params.layout == LayoutType::Custom {
+                    LayoutType::Natural
+                } else {
+                    params.layout
+                },
+                ..params
+            })
+        })
         .unwrap_or(1.0)
 }
 
@@ -1070,6 +1087,31 @@ mod tests {
             aspect_bottom: Aspect::Native,
             placement: None,
         }
+    }
+
+    /// Top only has no bottom screen to size the inset by: it takes the
+    /// one Emphasize top would show, not 1x.
+    #[test]
+    fn the_picture_in_picture_default_with_the_top_screen_alone() {
+        let area = (1920.0, 1080.0);
+        // Side by side, where the bottom screen gets more than 1x.
+        let top = Params {
+            layout: LayoutType::Horizontal,
+            sizing: Sizing::EmphasizeTop,
+            integer: true,
+            ..params()
+        };
+        let emphasized = pip_default_scale(area, top);
+        assert!(emphasized > 1.0);
+        assert_eq!(pip_default_scale(area, Params { sizing: Sizing::TopOnly, ..top }), emphasized);
+        // A Custom layout with no places lays out as Natural.
+        let natural = Params { layout: LayoutType::Natural, ..top };
+        let custom = Params {
+            sizing: Sizing::TopOnly,
+            layout: LayoutType::Custom,
+            ..top
+        };
+        assert_eq!(pip_default_scale(area, custom), pip_default_scale(area, natural));
     }
 
     #[test]

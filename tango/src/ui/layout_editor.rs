@@ -123,11 +123,18 @@ impl Scene {
     pub fn pip_rect(&self, scale: f32) -> Option<((f32, f32, f32, f32), f32)> {
         self.pip.then(|| {
             let params = self.panes()[0].params;
+            // With the bottom screens hidden, the default size is still
+            // the one the bottom screen would have if shown.
+            let basis = if self.key.hidden {
+                base_params(self.display, !self.params.integer)
+            } else {
+                params
+            };
             ds_layout::pip_rect(
                 self.area,
                 params,
                 self.display.pip,
-                ds_layout::pip_default_scale(self.area, params),
+                ds_layout::pip_default_scale(self.area, basis),
                 (
                     crate::session::view::PIP_MARGIN.0 * scale,
                     crate::session::view::PIP_MARGIN.1 * scale,
@@ -829,6 +836,12 @@ pub struct Editor<M> {
     pub on_change: Box<dyn Fn(DsDisplay) -> M>,
 }
 
+/// The picture-in-picture box's label from the editor's `labels`:
+/// "Console 2 - Top screen", like the four-screen boxes'.
+fn pip_label(labels: &[String; 4]) -> String {
+    format!("{} - {}", labels[3], labels[0])
+}
+
 impl<M> Editor<M> {
     /// Physical pixels per logical one in this widget.
     fn scale(&self, bounds: Rectangle) -> f32 {
@@ -1088,7 +1101,8 @@ impl<M> canvas::Program<M> for Editor<M> {
                 &mut frame,
                 to_widget((x0, y0)),
                 to_widget((x1, y1)),
-                self.stand_in.then(|| self.labels[3].clone()),
+                // Only the other console's top screen shows there.
+                self.stand_in.then(|| pip_label(&self.labels)),
                 matches!(active, Some(Grab::PipMove | Grab::PipResize)),
                 matches!(active, Some(Grab::PipResize)),
                 accent,
@@ -1863,6 +1877,40 @@ mod tests {
         let moved = Scene { display: DsDisplay { pip: Some(p), ..s.display }, ..s };
         let ((a0, b0, _, _), _) = moved.pip_rect(1.0).unwrap();
         assert!((a0 - (x0 - 100.0)).abs() < 0.01 && (b0 - (y0 + 50.0)).abs() < 0.01);
+    }
+
+    /// With the bottom screens hidden, the inset starts as big as with
+    /// them shown, not at 1x.
+    #[test]
+    fn the_picture_in_picture_keeps_its_size_with_the_bottom_screens_hidden() {
+        let shown_key = DsLayoutKey::one(DsLayoutContext::Spectating);
+        // Playing's default: side by side, Emphasize top.
+        let display = DsDisplay {
+            layout: LayoutType::Horizontal,
+            sizing: Sizing::EmphasizeTop,
+            ..DsDisplay::default()
+        };
+        let at = |key: DsLayoutKey| {
+            let s = Scene {
+                display,
+                key,
+                params: key_params(display, key, false),
+                area: (1920.0, 1080.0),
+                scale: 1.0,
+                split: AreaOf::LeftOfTwo,
+                pip: true,
+            };
+            s.pip_rect(1.0).unwrap().1
+        };
+        let shown = at(shown_key);
+        assert!(shown > 1.0);
+        assert_eq!(at(shown_key.with_hidden(true)), shown);
+    }
+
+    #[test]
+    fn the_picture_in_picture_box_names_the_top_screen() {
+        let labels = ["Top screen", "Bottom screen", "Console 1", "Console 2"].map(String::from);
+        assert_eq!(pip_label(&labels), "Console 2 - Top screen");
     }
 
     #[test]
