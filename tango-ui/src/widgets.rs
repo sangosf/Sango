@@ -490,6 +490,9 @@ pub fn pill_tab_style(active: bool) -> impl Fn(&Theme, button::Status) -> button
 /// what separates them, no explicit lines needed. Pair with
 /// `.padding(PANE_PADDING)` at the call site for consistent
 /// breathing room across the app.
+/// The corner radius of a [`pane`].
+pub const PANE_RADIUS: f32 = 4.0;
+
 pub fn pane(theme: &Theme) -> iced::widget::container::Style {
     let p = theme.extended_palette();
     let plate = plate_color(theme);
@@ -500,7 +503,7 @@ pub fn pane(theme: &Theme) -> iced::widget::container::Style {
         // panel, just enough edge that panes read as PET
         // screen regions against the cyberworld backdrop.
         border: iced::Border {
-            radius: 4.0.into(),
+            radius: PANE_RADIUS.into(),
             width: 1.0,
             color: iced::Color {
                 a: if p.is_dark { 0.20 } else { 0.30 },
