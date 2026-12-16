@@ -887,10 +887,17 @@ pub fn render_folder_edit<'a>(
         }
         // A full folder and any addition that would violate a folder limit
         // are disabled, the tooltip saying why. Only a limit grays the row
-        // out: a full folder leaves the list in its own colors.
+        // out: a full folder leaves the list in its own colors, but a card
+        // at its own limit still grays in one.
         let full = filled >= folder_size;
-        let issues = if full || ignore {
+        let issues = if ignore {
             vec![]
+        } else if full {
+            usage
+                .chip_issues(loaded.assets.as_ref(), id, &limits, 1)
+                .into_iter()
+                .filter(blocks_adding)
+                .collect()
         } else {
             // Every limit keeps the card out; only its own limits and a
             // package's card type gray it, not a Mega or Giga total.
