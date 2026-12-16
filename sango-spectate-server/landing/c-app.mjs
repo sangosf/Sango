@@ -389,10 +389,28 @@ body.landing .landing-tab-arrow {
   place-items: center;
   padding: 0 7.5px;
   border: 0;
-  border-radius: 15px 3.75px;
+  /* Square and solid, so nothing under it shows at its corners; the
+     hover plate inside (::before) has the pill_tab corners. */
+  border-radius: 0;
   background: #08090a;
   color: color-mix(in srgb, var(--text) 82%, var(--surface));
   cursor: pointer;
+}
+
+body.landing .landing-tab-arrow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 15px 3.75px;
+  pointer-events: none;
+}
+
+body.landing .landing-tab-arrow:hover::before {
+  background: #e6b4222e;
+}
+
+body.landing .landing-tab-arrow .lucide {
+  position: relative;
 }
 
 body.landing .landing-tab-arrow[data-dir="-1"] {
@@ -423,7 +441,6 @@ body.landing .landing-tab-arrow[data-dir="1"]::after {
 }
 
 body.landing .landing-tab-arrow:hover {
-  background: linear-gradient(#e6b4222e, #e6b4222e), #08090a;
   color: color-mix(in srgb, var(--text) 55%, var(--accent));
 }
 
