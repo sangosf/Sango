@@ -112,8 +112,9 @@ pub(crate) fn archive_name(save: &Save, cart: Option<&rom::Assets>, folder: usiz
     )
 }
 
-/// A folder's line in the picker: its name, the archive it holds in
-/// brackets and red, then " (Equipped)" for the equipped one. The
+/// A folder's line in the picker: the folder list's "E" on the equipped
+/// one, its name, then the archive it holds in brackets and red. Without
+/// the cart's "E" the equipped one ends in " (Equipped)" instead. The
 /// Overview's folder picker uses it too.
 /// [`crate::brothers::cart_handle`] keys of the folder screen's EQUIPD
 /// label (on 1, off 0) and the folder list's "E".
@@ -124,10 +125,12 @@ pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::A
     let mut line = vec![];
     // The equipped folder's name follows the folder list's "E", as the
     // game's does (owner, 2026-12-15); the others' get no room for it.
+    let mut marked = false;
     if folder == save.equipped_folder() {
         if let Some(mark) = cart.and_then(|c| crate::brothers::cart_handle(c, (EQUIPPED_FOLDER_KEY, 0), |c| c.equipped_folder_mark().cloned())) {
             line.push(Span { text: String::new(), color: None, picture: Some(mark) });
             line.push(Span::plain(" "));
+            marked = true;
         }
     }
     line.push(Span { text: name(lang, save, folder), color: name_color(save, folder), picture: None });
@@ -136,7 +139,7 @@ pub(crate) fn label(lang: &LanguageIdentifier, save: &Save, cart: Option<&rom::A
         line.push(Span { text: archive, color: Some(transformation_archive_color), picture: None });
         line.push(Span::plain("]"));
     }
-    if folder == save.equipped_folder() {
+    if folder == save.equipped_folder() && !marked {
         line.push(Span::plain(format!(" ({})", t!(lang, "sf3-folder-equipped"))));
     }
     line
