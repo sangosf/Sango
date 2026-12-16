@@ -860,6 +860,45 @@ fn game_elsewhere_notice<'a>(lang: &LanguageIdentifier) -> Element<'a, Message> 
     .into()
 }
 
+/// The rows (logical px: top, height) the main console's screens take
+/// in a `size` (logical px) game area at `scale` physical pixels per
+/// logical one, with consoles packed one over the other
+/// ([`ds_layout::stacked_panes`]) laid out with `params` and sized into
+/// `extra` (logical px) of strip: what is shown over the main console
+/// goes there, clear of the other console drawn over it.
+fn main_console_rows(params: ds_layout::Params, extra: f32, size: iced::Size, scale: f32) -> (f32, f32) {
+    let ds = DsPresent {
+        params,
+        smooth: false,
+        published: Default::default(),
+        game_view: false,
+        area: None,
+        joint: None,
+        stacked: Some(0),
+        extra,
+    };
+    let (laid, _) =
+        crate::platform::video::framebuffer::present_layout(&ds, size.width * scale, size.height * scale, scale);
+    let (_, y0, _, y1) = ds_layout::bounds(&laid);
+    if laid.screens.is_empty() || y1 <= y0 {
+        return (0.0, size.height);
+    }
+    let top = (y0 / scale).clamp(0.0, size.height);
+    (top, ((y1 - y0) / scale).min(size.height - top))
+}
+
+/// `e` over the `rows` (logical px: top, height) of the area.
+fn in_rows<'a>(e: Element<'a, Message>, (top, height): (f32, f32)) -> Element<'a, Message> {
+    container(container(e).width(Fill).height(Length::Fixed(height)))
+        .padding(iced::Padding {
+            top,
+            ..iced::Padding::ZERO
+        })
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
 /// The live framebuffer, rendered through a custom wgpu shader widget
 /// (one persistent GPU texture, written in place each vblank) instead
 /// of a per-frame `image` handle. A DS frame fills the pane and the GPU
@@ -895,7 +934,19 @@ pub(super) fn framebuffer_view<'a>(
     base_frame.effect = effect;
 
     if ctx.game_elsewhere {
-        return game_elsewhere_notice(ctx.lang);
+        // Over the main console, clear of the other one drawn over it.
+        let lang = ctx.lang;
+        return match presentation.ds.filter(|_| presentation.packed(ctx.opponent_view)) {
+            Some(params) => {
+                let extra = presentation.bar_strip(ctx.opponent_view);
+                iced::widget::responsive(move |size| {
+                    let rows = main_console_rows(params, extra, size, crate::ui::layout_editor::pixel_scale());
+                    in_rows(game_elsewhere_notice(lang), rows)
+                })
+                .into()
+            }
+            None => game_elsewhere_notice(lang),
+        };
     }
     tell_session(ctx, presentation.presented_mask(), &mut base_frame);
     // A display renderer's frame is already high resolution: the pixel
@@ -911,6 +962,11 @@ pub(super) fn framebuffer_view<'a>(
         let joint = presentation.joint.then_some(0);
         let stacked = presentation.packed(ctx.opponent_view).then_some(0);
         let extra = presentation.bar_strip(ctx.opponent_view);
+        // Only a match takes the stylus. Elsewhere its area would catch
+        // every press over the game, which a replay's click to play or
+        // pause has to get (the other console, drawn over this one,
+        // takes none).
+        let stylus = presentation.key.context == crate::config::DsLayoutContext::Matches;
         return iced::widget::responsive(move |size| {
             let ds = DsPresent {
                 params,
@@ -933,13 +989,18 @@ pub(super) fn framebuffer_view<'a>(
                 published: published.clone(),
             });
             let fb = with_touch_spot(fb.into(), spot, Fill, Fill);
-            let mut fb = ds_stylus(fb, published.clone());
+            let mut fb = if stylus { ds_stylus(fb, published.clone()) } else { fb };
             // The priming notice over the pane, last in, so it sits over
             // the stylus area: while it's up there is no battle to point
             // at, and its own dismissal (the failure case) has to be the
-            // thing a press lands on.
+            // thing a press lands on. Consoles packed one over the other,
+            // over the main console's screens, clear of the other one.
             if let Some(copy) = priming.as_ref() {
-                fb = stack![fb, priming_notice(copy, size.width, size.height)].into();
+                let rows = match stacked {
+                    Some(_) => main_console_rows(params, extra, size, crate::ui::layout_editor::pixel_scale()),
+                    None => (0.0, size.height),
+                };
+                fb = stack![fb, in_rows(priming_notice(copy, size.width, rows.1), rows)].into();
             }
             fb
         })
@@ -1059,8 +1120,8 @@ pub(super) fn stacked_framebuffers<'a>(
     // A Custom layout for both consoles, both top screens laid out as
     // one console's, or two consoles packed one over the other: each
     // console's pane is the whole area, the screens wherever the layout
-    // puts them. The main console's stylus is under the other's pane,
-    // which takes no pointer events.
+    // puts them. The main console's stylus (a match's only) is under the
+    // other's pane, which takes no pointer events.
     if (presentation.four_screens || presentation.joint || presentation.packed(view))
         && matches!(
             view,
@@ -1452,6 +1513,40 @@ mod tests {
         // A tall window stays one over the other, a wide one side by side.
         assert_eq!(pick_stack(800.0, 2000.0, 62.0, area), V::StackVertically);
         assert_eq!(pick_stack(1920.0, 1080.0, 62.0, area), V::StackHorizontally);
+    }
+
+    /// A notice over the main console of two packed one over the other
+    /// takes its screens' rows, clear of the other console's.
+    #[test]
+    fn the_main_consoles_rows_are_its_screens() {
+        let params = crate::ui::layout_editor::base_params(crate::config::DsDisplay::default(), true);
+        let size = iced::Size::new(1000.0, 1000.0);
+        for scale in [1.0f32, 1.5] {
+            let (top, height) = main_console_rows(params, 96.0, size, scale);
+            let ds = |console| DsPresent {
+                params,
+                smooth: false,
+                published: Default::default(),
+                game_view: false,
+                area: None,
+                joint: None,
+                stacked: Some(console),
+                extra: 96.0,
+            };
+            let at = |console| {
+                let (laid, _) = crate::platform::video::framebuffer::present_layout(
+                    &ds(console),
+                    1000.0 * scale,
+                    1000.0 * scale,
+                    scale,
+                );
+                let (_, y0, _, y1) = ds_layout::bounds(&laid);
+                (y0 / scale, y1 / scale)
+            };
+            let ((a0, a1), (b0, _)) = (at(0), at(1));
+            assert!((top - a0).abs() < 0.01 && (top + height - a1).abs() < 0.01, "{top} {height} {a0} {a1}");
+            assert!(top > 0.0 && top + height <= b0 && height > 300.0, "{top} {height} {b0}");
+        }
     }
 
     /// Consoles one over the other draw packed over the whole area,

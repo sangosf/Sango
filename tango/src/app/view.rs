@@ -976,6 +976,7 @@ impl App {
         let (key, view) = self.editor_key(ui);
         let display = self.config.display(key);
         let shown = self.config.display(key.with_hidden(false));
+        let split_placement = layout_editor::split_placement(&self.config, key);
         let bar = layout_editor::options_bar(
             lang,
             display,
@@ -1030,7 +1031,7 @@ impl App {
                     && key.context != crate::config::DsLayoutContext::Matches
                     && view == crate::config::OpponentView::PictureInPicture,
                 view,
-                extra: layout_editor::scene_extra(key, params.layout, view, scale),
+                split_placement,
             };
             let (lw, lh) = (area.0 / scale, area.1 / scale);
             let mut layers: Vec<Element<'_, Message>> = Vec::new();
@@ -1049,7 +1050,7 @@ impl App {
                     area: None,
                     joint: joint.then_some(i),
                     stacked: (!joint).then_some(i),
-                    extra: scene.extra / scale,
+                    extra: scene.extra() / scale,
                 };
                 layers.push(
                     iced::widget::shader::Shader::new(Program::ds(main.clone(), ds(0)))

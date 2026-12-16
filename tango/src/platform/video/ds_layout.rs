@@ -211,19 +211,49 @@ pub struct Params {
     pub placement: Option<Placement>,
 }
 
-/// The pane the game view laid its screens out in (its drawn area, or a
-/// console's pane when two share it), in physical pixels, the last time
-/// it was drawn: what the Graphics settings measure the Custom sizing
-/// against.
-static LAST_GAME_PANE: std::sync::Mutex<Option<(f32, f32)>> = std::sync::Mutex::new(None);
-
-/// Remembers the game view's pane (see [`last_game_pane`]).
-pub fn remember_game_pane(w: f32, h: f32) {
-    *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner()) = Some((w, h));
+/// A drawn area (physical pixels) and how its consoles' panes are laid
+/// out in it. The panes follow the screens' sizes, so they are worked
+/// out again for whatever sizing is laid out in them.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum GamePane {
+    /// The area is the pane.
+    Whole((f32, f32)),
+    /// Two consoles one over the other ([`stacked_panes`]), `margin`
+    /// kept above and below and `extra` of strip under the area.
+    Stacked { area: (f32, f32), margin: f32, extra: f32 },
+    /// Two consoles' top screens laid out as one console's two
+    /// ([`joint_pane`]), `extra` of strip under the area.
+    Joint { area: (f32, f32), extra: f32 },
 }
 
-/// The game view's pane the last time it was drawn, if it has been.
-pub fn last_game_pane() -> Option<(f32, f32)> {
+impl GamePane {
+    /// Each console's pane for screens laid out with `p`.
+    pub fn panes(self, p: Params) -> [Pane; 2] {
+        match self {
+            Self::Whole(size) => [((0.0, 0.0), size); 2],
+            Self::Stacked { area, margin, extra } => stacked_panes(area.0, area.1, p, margin, extra),
+            Self::Joint { area, extra } => [joint_pane(area.0, area.1, p, extra); 2],
+        }
+    }
+
+    /// The size of the main console's pane for screens laid out with `p`.
+    pub fn size(self, p: Params) -> (f32, f32) {
+        self.panes(p)[0].1
+    }
+}
+
+/// The game view's drawn area and how its panes are laid out, the last
+/// time it was drawn: what the Graphics settings measure the Custom
+/// sizing against.
+static LAST_GAME_PANE: std::sync::Mutex<Option<GamePane>> = std::sync::Mutex::new(None);
+
+/// Remembers the game view's area (see [`last_game_pane`]).
+pub fn remember_game_pane(pane: GamePane) {
+    *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner()) = Some(pane);
+}
+
+/// The game view's area the last time it was drawn, if it has been.
+pub fn last_game_pane() -> Option<GamePane> {
     *LAST_GAME_PANE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -459,13 +489,13 @@ fn vertical_ends(laid: &Layout) -> Option<((f32, f32), (f32, f32))> {
     Some((top?, bottom?))
 }
 
-/// The largest `e` in `0..=extra` that `fits` (it does at 0, and fits
+/// The largest `e` in `lo..=hi` that `fits` (it does at `lo`, and fits
 /// less as `e` grows), to within a 16th halving.
-fn largest_fitting(extra: f32, fits: impl Fn(f32) -> bool) -> f32 {
-    if fits(extra) {
-        return extra;
+fn largest_fitting(lo: f32, hi: f32, fits: impl Fn(f32) -> bool) -> f32 {
+    if fits(hi) {
+        return hi;
     }
-    let (mut lo, mut hi) = (0.0f32, extra);
+    let (mut lo, mut hi) = (lo, hi);
     for _ in 0..16 {
         let mid = (lo + hi) / 2.0;
         if fits(mid) {
@@ -477,6 +507,15 @@ fn largest_fitting(extra: f32, fits: impl Fn(f32) -> bool) -> f32 {
     lo
 }
 
+/// A taller pane draws the screens no smaller. Not so for a "Window"
+/// aspect turned a quarter: it stretches the screens along their height
+/// by the pane's width over its height, so a taller pane draws them
+/// shorter once the width is what limits them.
+fn taller_draws_bigger(p: &Params) -> bool {
+    let turned = matches!(p.rotation, Rotation::Deg90 | Rotation::Deg270);
+    !(turned && (p.aspect_top == Aspect::Window || p.aspect_bottom == Aspect::Window))
+}
+
 /// Two consoles one over the other in a `w` × `h` game area, `margin`
 /// kept above and below: each console laid out as in its half of the
 /// area (both alike), but with the halves sized as if the area were up
@@ -484,9 +523,11 @@ fn largest_fitting(extra: f32, fits: impl Fn(f32) -> bool) -> f32 {
 /// the pair still fits, and the pair packed: the screen gap (at the two
 /// facing screens' sizes, as melonDS scales it) between the first
 /// console's lowest screen and the second's highest, the pair centered
-/// between the margins. Where the halves are filled, the gap between
-/// the consoles shrinks to what is left; the screens are never smaller
-/// than in the halves. A Custom layout's places are kept in the halves.
+/// between the margins. Where the halves are filled, smooth sizes give
+/// up what the gap between the consoles needs (about half of it each);
+/// on whole sizes, which would drop a whole step, the gap shrinks to
+/// what is left instead. A Custom layout's places are kept in the
+/// halves.
 pub fn stacked_panes(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Pane; 2] {
     let half = ((h - 2.0 * margin) / 2.0).max(1.0);
     let halves = [((0.0, margin), (w, half)), ((0.0, margin + half), (w, half))];
@@ -494,15 +535,31 @@ pub fn stacked_panes(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Pan
         return halves;
     }
     let room = 2.0 * half;
-    // The pane `e` taller than the halves: its height, where its content
-    // starts, how tall the content is, and the gap between two of it.
+    // The pane `e` taller than the halves (shorter, below 0): its
+    // height, where its content starts, how tall the content is, and
+    // the gap between two of it.
     let at = |e: f32| {
         let ph = half + e / 2.0;
         let ((y0, top_scale), (y1, bottom_scale)) = vertical_ends(&setup(w, ph, p))?;
         Some((ph, y0, y1 - y0, gap_between(p.gap, bottom_scale, top_scale)))
     };
     let fits = |e: f32| at(e).is_some_and(|(_, _, c, g)| 2.0 * c + g <= room + 0.01);
-    let e = if extra > 0.0 && fits(0.0) { largest_fitting(extra, fits) } else { 0.0 };
+    let grows = taller_draws_bigger(&p);
+    let e = if fits(0.0) {
+        if extra > 0.0 && grows {
+            largest_fitting(0.0, extra, fits)
+        } else {
+            0.0
+        }
+    } else {
+        // The halves filled: a pane down to a pixel tall.
+        let shortest = 2.0 * (1.0 - half);
+        if !p.integer && grows && shortest < 0.0 && fits(shortest) {
+            largest_fitting(shortest, 0.0, fits)
+        } else {
+            0.0
+        }
+    };
     let Some((ph, y0, c, g)) = at(e) else {
         return halves;
     };
@@ -520,11 +577,11 @@ pub fn stacked_panes(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Pan
 /// Two consoles' top screens laid out as one console's two ([`setup_joint`])
 /// in a `w` × `h` game area: the pane sized as if the area were up to
 /// `extra` taller (the strip kept under it for a bar) where the content
-/// still fits in the area, the content centered in it. The whole area
-/// without `extra`, or for a Custom layout's places.
+/// still fits in the area and is no smaller, the content centered in
+/// it. The whole area without `extra`, or for a Custom layout's places.
 pub fn joint_pane(w: f32, h: f32, p: Params, extra: f32) -> Pane {
     let whole = ((0.0, 0.0), (w, h));
-    if extra <= 0.0 || (p.layout == LayoutType::Custom && p.placement.is_some()) {
+    if extra <= 0.0 || (p.layout == LayoutType::Custom && p.placement.is_some()) || !taller_draws_bigger(&p) {
         return whole;
     }
     // The pane `e` taller: where its content starts, and how tall it is.
@@ -537,7 +594,7 @@ pub fn joint_pane(w: f32, h: f32, p: Params, extra: f32) -> Pane {
         return whole;
     }
     // Less than a pixel taller draws the same.
-    let e = largest_fitting(extra, fits);
+    let e = largest_fitting(0.0, extra, fits);
     let Some((y0, c)) = at(e).filter(|_| e >= 0.5) else {
         return whole;
     };
@@ -1759,21 +1816,76 @@ mod tests {
     }
 
     #[test]
-    fn stacked_consoles_filling_their_halves_give_up_the_gap() {
-        // Fractional: each console fills its half, so no room is left
-        // for the gap between them, and none is taken from the screens.
+    fn stacked_consoles_filling_their_halves_keep_the_gap() {
+        // Fractional: each console fills its half, so the screens give
+        // up just what the gap between the consoles needs.
         let p = Params { gap: 8, ..params() };
         let [a, b] = stacked(1000.0, 1700.0, p, 12.0, 96.0);
-        let halves = setup(1000.0, 838.0, p);
-        assert_eq!(a.screen_scale(Screen::Top), halves.screen_scale(Screen::Top));
+        let halves = setup(1000.0, 838.0, p).screen_scale(Screen::Top).unwrap();
+        let s = a.screen_scale(Screen::Top).unwrap();
+        // 2 * 392s + 8s = 1676.
+        assert!((s - 1676.0 / 792.0).abs() < 0.001, "{s} vs {halves}");
+        assert!(s < halves && s > halves * 0.98, "{s} vs {halves}");
         let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
-        assert!((b0 - a1).abs() < 0.01, "{a1} {b0}");
+        assert!((b0 - a1 - 8.0 * s).abs() < 0.05, "{a1} {b0}");
         assert!(a0 >= 11.99 && b1 <= 1688.01, "{a0} {b1}");
-        // Whole sizes the strip doesn't reach: as in the halves, packed.
+        // Whole sizes: a whole step down would cost far more, so the gap
+        // gives way.
         let p = Params { integer: true, ..p };
+        let [a, b] = stacked(1000.0, 808.0, p, 12.0, 96.0);
+        assert_eq!(a.screen_scale(Screen::Top), Some(1.0));
+        assert_eq!(span_y(&b).0, span_y(&a).1);
+        // Whole sizes the strip doesn't reach: as in the halves, packed.
         let [a, b] = stacked(1000.0, 1000.0, p, 12.0, 96.0);
         assert_eq!(a.screen_scale(Screen::Top), Some(1.0));
         assert_eq!(span_y(&b).0 - span_y(&a).1, 8.0);
+    }
+
+    #[test]
+    fn stacked_window_aspect_turned_a_quarter_is_never_shrunk() {
+        // Stretched along their height by the pane's width over its
+        // height: a taller pane would draw them shorter, so the strip is
+        // left alone.
+        let p = Params {
+            rotation: Rotation::Deg90,
+            aspect_top: Aspect::Window,
+            aspect_bottom: Aspect::Window,
+            ..params()
+        };
+        let panes = stacked_panes(1000.0, 1624.0, p, 12.0, 96.0);
+        assert_eq!(panes[0].1, (1000.0, 800.0));
+        let [a, _] = stacked(1000.0, 1624.0, p, 12.0, 96.0);
+        let halves = setup(1000.0, 800.0, p);
+        let ((a0, a1), (h0, h1)) = (span_y(&a), span_y(&halves));
+        assert!(((a1 - a0) - (h1 - h0)).abs() < 0.01, "{} vs {}", a1 - a0, h1 - h0);
+        assert!((h1 - h0 - 625.0).abs() < 0.5, "{}", h1 - h0);
+        // Both top screens as one console's two, likewise.
+        assert_eq!(joint_pane(1000.0, 1624.0, p, 96.0), ((0.0, 0.0), (1000.0, 1624.0)));
+    }
+
+    #[test]
+    fn a_game_pane_is_laid_out_for_the_sizes_asked() {
+        // Whole sizes, top 3x wanted: in the pane grown for 1x screens it
+        // would fit, but the pair at 3x doesn't, so it is drawn at 2x.
+        let one = Params {
+            integer: true,
+            sizing: Sizing::Custom,
+            custom: Some((1.0, 1.0)),
+            ..params()
+        };
+        let three = Params { custom: Some((3.0, 1.0)), ..one };
+        let area = GamePane::Stacked {
+            area: (1000.0, 1504.0),
+            margin: 12.0,
+            extra: 96.0,
+        };
+        assert_eq!(area.size(one), (1000.0, 788.0));
+        let (w, h) = area.size(three);
+        assert_eq!(setup(w, h, three).screen_scale(Screen::Top), Some(2.0));
+        let [drawn, _] = stacked(1000.0, 1504.0, three, 12.0, 96.0);
+        assert_eq!(drawn.screen_scale(Screen::Top), Some(2.0));
+        assert_eq!(setup(1000.0, 788.0, three).screen_scale(Screen::Top), Some(3.0));
+        assert_eq!(GamePane::Whole((640.0, 480.0)).size(three), (640.0, 480.0));
     }
 
     #[test]

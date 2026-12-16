@@ -322,8 +322,8 @@ pub struct DsPresent {
     /// Sample smoothly where a screen's scale isn't whole.
     pub smooth: bool,
     pub published: Arc<Mutex<Option<Published>>>,
-    /// The main game view's: the pane its screens are laid out in is
-    /// remembered for the Graphics settings
+    /// The main game view's: its drawn area and how its panes are laid
+    /// out there are remembered for the Graphics settings
     /// ([`ds_layout::remember_game_pane`]).
     pub game_view: bool,
     /// The game area of a Custom layout (`config::DsLayoutKey::index`)
@@ -343,25 +343,34 @@ pub struct DsPresent {
     pub extra: f32,
 }
 
-/// The layout a [`DsPresent`] draws in a drawn area of `w` × `h`
-/// physical pixels at `scale` physical pixels per logical one, and the
-/// size of the pane its screens are laid out in (the area itself, but
-/// for [`DsPresent::stacked`] and [`DsPresent::joint`]).
-pub fn present_layout(ds: &DsPresent, w: f32, h: f32, scale: f32) -> (ds_layout::Layout, (f32, f32)) {
-    let extra = ds.extra * scale;
+/// How a [`DsPresent`] lays its consoles' panes out in a drawn area of
+/// `w` × `h` physical pixels at `scale` physical pixels per logical one:
+/// the area itself, but for [`DsPresent::stacked`] and [`DsPresent::joint`].
+pub fn present_pane(ds: &DsPresent, w: f32, h: f32, scale: f32) -> ds_layout::GamePane {
+    let (area, extra) = ((w, h), ds.extra * scale);
     match (ds.joint, ds.stacked) {
-        (Some(console), _) => {
-            let (offset, (pw, ph)) = ds_layout::joint_pane(w, h, ds.params, extra);
-            let laid = ds_layout::setup_joint(pw, ph, ds.params).joint_part(console);
-            (laid.translated(offset), (pw, ph))
-        }
-        (None, Some(console)) => {
-            let panes = ds_layout::stacked_panes(w, h, ds.params, SPLIT_MARGIN * scale, extra);
-            let (offset, (pw, ph)) = panes[console.min(1)];
-            (ds_layout::setup(pw, ph, ds.params).translated(offset), (pw, ph))
-        }
-        (None, None) => (ds_layout::setup(w, h, ds.params), (w, h)),
+        (Some(_), _) => ds_layout::GamePane::Joint { area, extra },
+        (None, Some(_)) => ds_layout::GamePane::Stacked {
+            area,
+            margin: SPLIT_MARGIN * scale,
+            extra,
+        },
+        (None, None) => ds_layout::GamePane::Whole(area),
     }
+}
+
+/// The layout a [`DsPresent`] draws in a drawn area of `w` × `h`
+/// physical pixels at `scale` physical pixels per logical one, and how
+/// its panes are laid out there ([`present_pane`]).
+pub fn present_layout(ds: &DsPresent, w: f32, h: f32, scale: f32) -> (ds_layout::Layout, ds_layout::GamePane) {
+    let pane = present_pane(ds, w, h, scale);
+    let console = ds.joint.or(ds.stacked).unwrap_or(0).min(1);
+    let (offset, (pw, ph)) = pane.panes(ds.params)[console];
+    let laid = match ds.joint {
+        Some(console) => ds_layout::setup_joint(pw, ph, ds.params).joint_part(console),
+        None => ds_layout::setup(pw, ph, ds.params),
+    };
+    (laid.translated(offset), pane)
 }
 
 /// How a pane's drawn area makes up its Custom layout's game area.
@@ -1007,9 +1016,9 @@ impl Pipeline {
         }
         let (layout, pane) = present_layout(ds, w, h, scale);
         if ds.game_view {
-            // The pane the screens are laid out in, which the Graphics
-            // settings lay them out in again.
-            ds_layout::remember_game_pane(pane.0, pane.1);
+            // The area and how its panes are laid out, which the Graphics
+            // settings lay the screens out in again, at the sizes typed.
+            ds_layout::remember_game_pane(pane);
         }
 
         let mut data = [0f32; 3 * 8 + 4];

@@ -165,9 +165,10 @@ pub struct Scene {
     /// How the session shows the other console (which way a Natural
     /// layout stacks both top screens, see [`joint_params`]).
     pub view: OpponentView,
-    /// The bar's strip under the area (physical pixels) both consoles
-    /// one over the other may size their panes into ([`scene_extra`]).
-    pub extra: f32,
+    /// The one-console configuration's places, which each console's
+    /// pane takes when both share the area without four-screen places of
+    /// their own, as the session draws them ([`split_placement`]).
+    pub split_placement: Option<Placement>,
 }
 
 /// The strip (physical pixels, at `scale` per logical one) under a
@@ -180,6 +181,14 @@ pub fn scene_extra(key: DsLayoutKey, layout: LayoutType, view: OpponentView, sca
     } else {
         0.0
     }
+}
+
+/// The places each console's pane takes when both consoles share the
+/// game area without four-screen places of their own: the one-console
+/// configuration's, as the session draws them.
+pub fn split_placement(config: &crate::config::Config, key: DsLayoutKey) -> Option<Placement> {
+    let one = DsLayoutKey::one(key.context).with_hidden(key.hidden);
+    config.display(one).placement(one, 0)
 }
 
 /// One console's pane in a [`Scene`].
@@ -244,6 +253,24 @@ impl Scene {
         self.key.both && !self.key.joint() && !self.four_screens() && self.split == AreaOf::TopOfTwo
     }
 
+    /// The bar's strip under the area (physical pixels) both consoles
+    /// one over the other may size their panes into: by the split the
+    /// area was drawn with (a live viewer stacks by the window's shape,
+    /// whatever the setting says), and for both top screens as one
+    /// console's two, by the stacking they were drawn in.
+    pub fn extra(&self) -> f32 {
+        let stacked = if self.key.joint() {
+            stacks_vertically(self.key, self.params.layout, self.view)
+        } else {
+            self.key.both && self.split == AreaOf::TopOfTwo
+        };
+        if stacked {
+            crate::session::view::bar_rest(self.key.context) * self.scale
+        } else {
+            0.0
+        }
+    }
+
     /// Each console's pane, the main one first. Both top screens laid out
     /// as one console's two are one pane. Two consoles one over the
     /// other are packed as the session draws them
@@ -256,7 +283,7 @@ impl Scene {
                 ..self.params
             };
             let (offset, size) = if self.key.joint() {
-                ds_layout::joint_pane(self.area.0, self.area.1, params, self.extra)
+                ds_layout::joint_pane(self.area.0, self.area.1, params, self.extra())
             } else {
                 ((0.0, 0.0), self.area)
             };
@@ -274,14 +301,16 @@ impl Scene {
                 })
                 .collect();
         }
+        // Each pane with the one-console configuration's places, as the
+        // session draws it.
+        let params = ds_layout::Params {
+            placement: self.split_placement,
+            ..self.params
+        };
         self.split
-            .panes(self.area, self.scale, self.params, self.extra)
+            .panes(self.area, self.scale, params, self.extra())
             .into_iter()
-            .map(|(offset, size)| ScenePane {
-                offset,
-                size,
-                params: self.params,
-            })
+            .map(|(offset, size)| ScenePane { offset, size, params })
             .collect()
     }
 
@@ -448,7 +477,7 @@ pub fn scene_for(config: &crate::config::Config, key: DsLayoutKey) -> Scene {
         },
         pip: !key.both && key.context != DsLayoutContext::Matches && view == OpponentView::PictureInPicture,
         view,
-        extra: scene_extra(key, params.layout, view, scale),
+        split_placement: split_placement(config, key),
     }
 }
 
@@ -1831,7 +1860,7 @@ mod tests {
             split: AreaOf::LeftOfTwo,
             pip: false,
             view: OpponentView::StackHorizontally,
-            extra: 0.0,
+            split_placement: None,
         }
     }
 
@@ -2043,9 +2072,9 @@ mod tests {
             split: split_of(view),
             pip: false,
             view,
-            extra: scene_extra(REPLAYS_BOTH, params.layout, view, scale),
+            split_placement: None,
         };
-        assert_eq!(s.extra, 96.0 * 1.25);
+        assert_eq!(s.extra(), 96.0 * 1.25);
         assert!(s.packed());
         let screens = s.screens();
         for console in 0..2 {
@@ -2079,6 +2108,67 @@ mod tests {
             for (x, y) in [(a.rect.0, b.rect.0), (a.rect.1, b.rect.1), (a.rect.2, b.rect.2), (a.rect.3, b.rect.3)] {
                 assert!((x - y).abs() < 0.01, "{a:?} vs {b:?}");
             }
+        }
+    }
+
+    /// The strip the panes may size into goes by the split the area was
+    /// drawn with: a live viewer stacks by the window's shape, whatever
+    /// the setting says.
+    #[test]
+    fn the_strip_follows_the_split_drawn() {
+        let key = DsLayoutKey::both(DsLayoutContext::Spectating);
+        let strip = crate::session::view::bar_rest(DsLayoutContext::Spectating);
+        let mut s = scene(LayoutType::Natural, (1000.0, 1600.0), key);
+        // Set side by side, drawn one over the other.
+        s.split = AreaOf::TopOfTwo;
+        assert!(s.packed());
+        assert_eq!(s.extra(), strip);
+        let margin = crate::platform::video::framebuffer::SPLIT_MARGIN;
+        let packed = ds_layout::stacked_panes(1000.0, 1600.0, s.params, margin, strip);
+        assert_eq!(s.panes().iter().map(|p| (p.offset, p.size)).collect::<Vec<_>>(), packed.to_vec());
+        // Set one over the other, drawn side by side.
+        s.split = AreaOf::LeftOfTwo;
+        s.view = OpponentView::StackVertically;
+        assert_eq!(s.extra(), 0.0);
+    }
+
+    /// Both consoles sharing the area without four-screen places each
+    /// take the one-console configuration's, as the session draws them.
+    #[test]
+    fn split_panes_take_the_one_console_places() {
+        use crate::platform::video::framebuffer::{present_layout, DsPresent, SPLIT_MARGIN};
+        let place = Placement::new(
+            ScreenPlace { x: 0.0, y: 0.0, scale: 1.0 },
+            ScreenPlace { x: 1.0, y: 1.0, scale: 1.0 },
+        );
+        let mut s = scene(LayoutType::Custom, (1000.0, 1600.0), REPLAYS_BOTH);
+        s.split = AreaOf::TopOfTwo;
+        s.view = OpponentView::StackVertically;
+        s.split_placement = Some(place);
+        assert!(!s.four_screens() && s.packed());
+        let panes = s.panes();
+        let half = (1600.0 - 2.0 * SPLIT_MARGIN) / 2.0;
+        assert_eq!(panes[0].params.placement, Some(place));
+        assert_eq!((panes[0].offset, panes[0].size), ((0.0, SPLIT_MARGIN), (1000.0, half)));
+        assert_eq!((panes[1].offset, panes[1].size), ((0.0, SPLIT_MARGIN + half), (1000.0, half)));
+        let screens = s.screens();
+        for console in 0..2 {
+            let ds = DsPresent {
+                params: ds_layout::Params {
+                    placement: Some(place),
+                    ..s.params
+                },
+                smooth: false,
+                published: Default::default(),
+                game_view: false,
+                area: None,
+                joint: None,
+                stacked: Some(console),
+                extra: crate::session::view::bar_rest(DsLayoutContext::Replays),
+            };
+            let (laid, _) = present_layout(&ds, 1000.0, 1600.0, 1.0);
+            let ours: Vec<_> = screens.iter().filter(|sc| sc.console == console).map(|sc| (sc.screen, sc.m)).collect();
+            assert_eq!(ours, laid.screens, "console {console}");
         }
     }
 
@@ -2216,7 +2306,7 @@ mod tests {
                 split: AreaOf::LeftOfTwo,
                 pip: true,
                 view: OpponentView::PictureInPicture,
-                extra: 0.0,
+                split_placement: None,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -2246,7 +2336,7 @@ mod tests {
                 split: AreaOf::LeftOfTwo,
                 pip: true,
                 view: OpponentView::PictureInPicture,
-                extra: 0.0,
+                split_placement: None,
             };
             s.pip_rect(1.0).unwrap().1
         };
@@ -2323,7 +2413,7 @@ mod tests {
             split: split_of(view),
             pip: false,
             view,
-            extra: 0.0,
+            split_placement: None,
         }
     }
 
