@@ -176,9 +176,12 @@ impl Presentation {
         if self.key.hidden {
             return 0b01;
         }
+        // Hybrid mode lays melonDS's layouts out as Hybrid, both
+        // screens whatever the sizing.
+        let hybrid = self.ds.is_some_and(|p| p.hybrid && p.layout != ds_layout::LayoutType::Custom);
         match self.ds.map(|p| p.sizing) {
-            Some(ds_layout::Sizing::TopOnly) => 0b01,
-            Some(ds_layout::Sizing::BottomOnly) => 0b10,
+            Some(ds_layout::Sizing::TopOnly) if !hybrid => 0b01,
+            Some(ds_layout::Sizing::BottomOnly) if !hybrid => 0b10,
             _ => u8::MAX,
         }
     }
@@ -252,6 +255,8 @@ fn ds_params_as(
             aspect_top: d.aspect_top,
             aspect_bottom: d.aspect_bottom,
             placement,
+            // Nothing with the top screens alone.
+            hybrid: d.hybrid && !hidden,
         }
     })
 }
@@ -827,6 +832,11 @@ pub fn game_window_view<'a>(ctx: Ctx<'a>, screen: GameScreen) -> Element<'a, Mes
         GameScreen::Top => ds_layout::Sizing::TopOnly,
         GameScreen::Bottom => ds_layout::Sizing::BottomOnly,
     };
+    // One screen alone: no Hybrid mode, which lays out both whatever the
+    // sizing.
+    if !matches!(screen, GameScreen::Both) {
+        params.hybrid = false;
+    }
     let published = match screen {
         GameScreen::Bottom => state.ds_published[2].clone(),
         _ => state.ds_published[0].clone(),

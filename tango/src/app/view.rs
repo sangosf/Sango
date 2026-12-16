@@ -977,22 +977,27 @@ impl App {
         let display = self.config.display(key);
         let shown = self.config.display(key.with_hidden(false));
         let split_placement = layout_editor::split_placement(&self.config, key);
+        let settings_scene = layout_editor::scene_for(&self.config, key);
         let bar = layout_editor::options_bar(
             lang,
             display,
             fractional,
             &self.config.video_filter,
-            layout_editor::sizing_choices(lang, &layout_editor::scene_for(&self.config, key)),
+            layout_editor::sizing_choices(lang, &settings_scene),
             key,
             Some(view),
             ui.collapsed,
+            layout_editor::hybrid_applies(key).then(|| layout_editor::with_hybrid(&settings_scene, !display.hybrid)),
         )
         .map(Message::LayoutEditor);
+        let (top_label, bottom_label) = (t(lang, "layout-editor-top-screen"), t(lang, "layout-editor-bottom-screen"));
         let labels = [
-            t(lang, "layout-editor-top-screen"),
-            t(lang, "layout-editor-bottom-screen"),
+            top_label.clone(),
+            bottom_label.clone(),
             t(lang, "layout-editor-console-1"),
             t(lang, "layout-editor-console-2"),
+            crate::t!(lang, "layout-editor-large-screen", screen = top_label),
+            crate::t!(lang, "layout-editor-large-screen", screen = bottom_label),
         ];
         let mut params = layout_editor::key_params(display, key, view, fractional);
         if let Some((_, _, _, shown)) = &live {

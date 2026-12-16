@@ -265,7 +265,7 @@ pub struct DsDisplay {
     /// Gap between the screens, in the screens' own pixels.
     pub gap: u32,
     pub sizing: ds_layout::Sizing,
-    /// Swap the screens' places (in Hybrid: which one is large).
+    /// Swap the screens' places (in Hybrid mode: which one is large).
     pub swap: bool,
     /// melonDS's "Swap screen emphasis": Emphasize top shows as Emphasize
     /// bottom and the other way round. Like melonDS's hotkey, it leaves
@@ -290,6 +290,15 @@ pub struct DsDisplay {
     /// the default, top right at a whole size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pip: Option<ds_layout::ScreenPlace>,
+    /// "Hybrid mode": melonDS's Hybrid layout's third screen, a large
+    /// copy of the top screen (of the bottom one with "Swap screens").
+    /// Natural, Vertical and Horizontal lay out as melonDS's Hybrid; the
+    /// Custom layout places the copy like the other screens
+    /// ([`ds_layout::Placement::hybrid`]). Nothing with the bottom
+    /// screens hidden. An older build's Hybrid layout reads as Natural
+    /// with this on ([`Self::migrated`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hybrid: bool,
 }
 
 /// Every configuration's screen settings, by [`DsLayoutKey::index`].
@@ -498,13 +507,17 @@ impl DsPlacements {
             top: a.top,
             bottom: b.top,
             made_in: a.made_in,
+            hybrid: None,
         })
     }
 
     /// Keeps [`Self::joint`]'s places as each console's top screen's, as
     /// older builds read them.
     pub fn set_joint(&mut self, joint: Option<ds_layout::Placement>) {
-        let one = |p: ds_layout::ScreenPlace, made_in| ds_layout::Placement { top: p, bottom: p, made_in };
+        let one = |p: ds_layout::ScreenPlace, made_in| ds_layout::Placement {
+            made_in,
+            ..ds_layout::Placement::new(p, p)
+        };
         self.spectating_both_hidden = joint.map(|j| [one(j.top, j.made_in), one(j.bottom, j.made_in)]);
     }
 
@@ -580,6 +593,7 @@ pub fn smart_custom_sizes(w: f32, h: f32, display: &DsDisplay) -> Option<(f32, f
         aspect_bottom: display.aspect_bottom,
         custom,
         placement: None,
+        hybrid: display.hybrid,
     };
     let scales = |p| {
         let laid = ds_layout::setup(w, h, p);
@@ -647,6 +661,26 @@ fn default_ds_custom_bottom() -> String {
 }
 
 impl DsDisplay {
+    /// An older build's Hybrid layout as it is kept now: Natural with
+    /// Hybrid mode on (read so, never rewritten until changed).
+    pub fn migrated(self) -> Self {
+        if self.layout == ds_layout::LayoutType::Hybrid {
+            Self {
+                layout: ds_layout::LayoutType::Natural,
+                hybrid: true,
+                ..self
+            }
+        } else {
+            self
+        }
+    }
+
+    /// Hybrid mode applies in `key`'s configuration: ticked, and the
+    /// bottom screens shown.
+    pub fn hybrid_for(&self, key: DsLayoutKey) -> bool {
+        self.hybrid && !key.hidden
+    }
+
     /// A Custom layout's places as drawn: "Swap screens" trades the two
     /// screens' spots, "Swap screen emphasis" their sizes.
     pub fn placement(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
@@ -734,6 +768,7 @@ impl Default for DsDisplay {
             custom_bottom: 2.0,
             placements: DsPlacements::default(),
             pip: None,
+            hybrid: false,
         }
     }
 }
@@ -1365,11 +1400,15 @@ impl std::ops::DerefMut for Config {
 impl Config {
     /// Every configuration's screen settings.
     pub fn ds_displays(&self) -> DsDisplays {
-        let own = |key: DsLayoutKey| match key.stored() {
-            None => Some(self.ds_display),
-            Some(i) => self.ds_slot(i),
+        // An older build's Hybrid layout reads as Hybrid mode.
+        let own = |key: DsLayoutKey| {
+            match key.stored() {
+                None => Some(self.ds_display),
+                Some(i) => self.ds_slot(i),
+            }
+            .map(DsDisplay::migrated)
         };
-        let mut all = [self.ds_display; DS_CONFIGURATIONS];
+        let mut all = [self.ds_display.migrated(); DS_CONFIGURATIONS];
         // Those that follow Playing's first, then those that follow them.
         for hidden in [false, true] {
             for (i, key) in DsLayoutKey::ALL.iter().enumerate() {
@@ -1818,6 +1857,32 @@ mod tests {
         assert_eq!(json["ds_display_for"], serde_json::json!([null, null, null, null]));
     }
 
+    /// An older build's Hybrid layout reads as Natural with Hybrid mode
+    /// on, and is written back as it was until changed.
+    #[test]
+    fn a_stored_hybrid_layout_reads_as_hybrid_mode() {
+        let mut every = every_key();
+        assert_eq!(every["ds_display"]["layout"], serde_json::json!("Hybrid"));
+        every["ds_display_for"][0]["layout"] = serde_json::json!("Hybrid");
+        let c: Config = serde_json::from_value(every.clone()).unwrap();
+        for key in DsLayoutKey::ALL {
+            let d = c.display(key);
+            assert_ne!(d.layout, ds_layout::LayoutType::Hybrid, "{key:?}");
+        }
+        let playing = c.display(DsLayoutKey::one(DsLayoutContext::Matches));
+        assert_eq!((playing.layout, playing.hybrid), (ds_layout::LayoutType::Natural, true));
+        let replays = c.display(DsLayoutKey::one(DsLayoutContext::Replays));
+        assert_eq!((replays.layout, replays.hybrid), (ds_layout::LayoutType::Natural, true));
+        assert_eq!(serde_json::to_value(&c).unwrap(), every);
+        // Hybrid mode is written only when on.
+        let mut d = DsDisplay::default();
+        assert!(serde_json::to_value(d).unwrap().get("hybrid").is_none());
+        d.hybrid = true;
+        assert_eq!(serde_json::to_value(d).unwrap()["hybrid"], serde_json::json!(true));
+        let back: DsDisplay = serde_json::from_value(serde_json::to_value(d).unwrap()).unwrap();
+        assert_eq!(back, d);
+    }
+
     #[test]
     fn joint_default_is_even_natural() {
         let mut c = smart_1440p();
@@ -1916,6 +1981,7 @@ mod tests {
             top: at(0.0, 3.0),
             bottom: at(1.0, 2.0),
             made_in: Some((1920.0, 1080.0)),
+            hybrid: None,
         };
         let mut d = DsDisplay::default();
         d.set_placements(joint, Some(&[j]));
@@ -1988,6 +2054,7 @@ mod tests {
                     aspect_bottom: display.aspect_bottom,
                     custom,
                     placement: None,
+                    hybrid: false,
                 },
             );
             (

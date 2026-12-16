@@ -2,6 +2,8 @@
 //! aspect and integer scaling, exactly as melonDS lays them out, except
 //! Hybrid, which keeps the screen gap between its big screen and the pair
 //! and, with integer scaling, makes the big screen's scale whole too.
+//! Sango's Hybrid mode ([`Params::hybrid`]) is melonDS's Hybrid layout
+//! for its own layouts, and a third place in Sango's Custom one.
 //!
 //! A port of melonDS 1.1's `src/frontend/ScreenLayout.cpp` (GPLv3, like
 //! Tango), kept close to the original so its behavior can be checked line
@@ -22,6 +24,8 @@ pub enum LayoutType {
     Vertical,
     Horizontal,
     /// One screen large, both small beside it, the screen gap apart.
+    /// Settings no longer offer it (it is Hybrid mode, [`Params::hybrid`]);
+    /// an exported video's layout still does.
     Hybrid,
     /// Sango's own: each screen wherever it was dragged, at the size it
     /// was dragged to ([`Placement`], one for matches, one for replays
@@ -44,7 +48,41 @@ pub struct ScreenPlace {
     pub scale: f32,
 }
 
-/// Both screens' places in Sango's Custom layout.
+/// One of the places a Custom layout keeps: a screen's own, or Hybrid
+/// mode's large copy's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Spot {
+    Top,
+    Bottom,
+    /// Hybrid mode's large copy of the top screen (of the bottom one
+    /// with "Swap screens").
+    Large,
+}
+
+impl From<Screen> for Spot {
+    fn from(screen: Screen) -> Self {
+        match screen {
+            Screen::Top => Spot::Top,
+            Screen::Bottom => Spot::Bottom,
+        }
+    }
+}
+
+impl Spot {
+    /// The screen a spot shows: Hybrid mode's large copy is the top
+    /// screen's, the bottom one's when `swap`.
+    pub fn screen(self, swap: bool) -> Screen {
+        match self {
+            Spot::Top => Screen::Top,
+            Spot::Bottom => Screen::Bottom,
+            Spot::Large if swap => Screen::Bottom,
+            Spot::Large => Screen::Top,
+        }
+    }
+}
+
+/// Both screens' places in Sango's Custom layout, and Hybrid mode's
+/// large copy's.
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Placement {
     pub top: ScreenPlace,
@@ -55,12 +93,40 @@ pub struct Placement {
     /// that axis, instead of each moving with its own share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_in: Option<(f32, f32)>,
+    /// Hybrid mode's large copy of a screen ([`Spot::Large`]), drawn
+    /// only with Hybrid mode on; `None` without one (older builds don't
+    /// read it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hybrid: Option<ScreenPlace>,
 }
 
 impl Placement {
     /// Both places, set in no particular pane.
     pub fn new(top: ScreenPlace, bottom: ScreenPlace) -> Self {
-        Self { top, bottom, made_in: None }
+        Self {
+            top,
+            bottom,
+            made_in: None,
+            hybrid: None,
+        }
+    }
+
+    /// The place of `spot`, if it has one (the large copy may not).
+    pub fn place(&self, spot: Spot) -> Option<ScreenPlace> {
+        match spot {
+            Spot::Top => Some(self.top),
+            Spot::Bottom => Some(self.bottom),
+            Spot::Large => self.hybrid,
+        }
+    }
+
+    /// The place of `spot`, to change, if it has one.
+    pub fn place_mut(&mut self, spot: Spot) -> Option<&mut ScreenPlace> {
+        match spot {
+            Spot::Top => Some(&mut self.top),
+            Spot::Bottom => Some(&mut self.bottom),
+            Spot::Large => self.hybrid.as_mut(),
+        }
     }
 
     /// The place of `screen`.
@@ -81,10 +147,12 @@ impl Placement {
 
     /// "Swap screens" and "Swap screen emphasis" in the Custom layout:
     /// the screens trade positions (each keeps its own size), and with
-    /// emphasis swapped they trade sizes. Its own inverse.
+    /// emphasis swapped they trade sizes. Its own inverse. With Hybrid
+    /// mode's large copy, "Swap screens" only picks which screen the copy
+    /// shows, as in melonDS's Hybrid, so the two keep their positions.
     pub fn swapped(self, swap: bool, emphasis: bool) -> Self {
         let (mut top, mut bottom) = (self.top, self.bottom);
-        if swap {
+        if swap && self.hybrid.is_none() {
             std::mem::swap(&mut top.x, &mut bottom.x);
             std::mem::swap(&mut top.y, &mut bottom.y);
         }
@@ -102,13 +170,12 @@ impl Placement {
     }
 
     /// As [`Self::from_layout`], for a layout drawn at `offset` inside a
-    /// bigger area of `w` × `h` (one console's pane among two).
+    /// bigger area of `w` × `h` (one console's pane among two). Hybrid's
+    /// large copy takes the [`Self::hybrid`] place.
     pub fn from_layout_at(layout: &Layout, offset: (f32, f32), w: f32, h: f32) -> Self {
-        // The last of a screen's transforms: Hybrid draws one screen
-        // twice, its big copy last.
-        let place = |screen: Screen| {
-            layout.screens.iter().rev().find(|(s, _)| *s == screen).map(|(_, m)| {
-                let (x0, y0, x1, y1) = screen_bounds(m);
+        let place = |spot: Spot| {
+            layout.spot(spot).map(|m| {
+                let (x0, y0, x1, y1) = screen_bounds(&m);
                 let (x0, y0, x1, y1) = (x0 + offset.0, y0 + offset.1, x1 + offset.0, y1 + offset.1);
                 let room = |free: f32, at: f32| if free > 0.5 { (at / free).clamp(0.0, 1.0) } else { 0.5 };
                 ScreenPlace {
@@ -118,14 +185,17 @@ impl Placement {
                 }
             })
         };
-        let top = place(Screen::Top);
-        let bottom = place(Screen::Bottom);
+        let top = place(Spot::Top);
+        let bottom = place(Spot::Bottom);
         let fallback = |other: Option<ScreenPlace>| ScreenPlace {
             x: 0.5,
             y: 0.5,
             scale: other.map(|p| p.scale).unwrap_or(1.0),
         };
-        Self::new(top.unwrap_or_else(|| fallback(bottom)), bottom.unwrap_or_else(|| fallback(top)))
+        Self {
+            hybrid: place(Spot::Large),
+            ..Self::new(top.unwrap_or_else(|| fallback(bottom)), bottom.unwrap_or_else(|| fallback(top)))
+        }
     }
 }
 
@@ -209,6 +279,10 @@ pub struct Params {
     /// Sango's Custom layout's screen places; without one, Custom lays
     /// out as Natural does.
     pub placement: Option<Placement>,
+    /// Sango's Hybrid mode: Natural, Vertical and Horizontal lay out as
+    /// melonDS's Hybrid; Custom draws its places' large copy
+    /// ([`Placement::hybrid`]) too.
+    pub hybrid: bool,
 }
 
 /// A drawn area (physical pixels) and how its consoles' panes are laid
@@ -369,9 +443,25 @@ pub struct Layout {
     touch: Option<M23>,
     /// Hybrid with the bottom screen as the large one: its own way back.
     hybrid_touch: Option<M23>,
+    /// Which of [`Self::screens`] is Hybrid's large copy, if one is.
+    large: Option<usize>,
 }
 
 impl Layout {
+    /// The screens to draw, in drawing order, each with its [`Spot`]
+    /// (Hybrid's large copy as [`Spot::Large`]).
+    pub fn spots(&self) -> impl Iterator<Item = (Spot, Screen, M23)> + '_ {
+        self.screens.iter().enumerate().map(|(i, (screen, m))| {
+            let spot = if self.large == Some(i) { Spot::Large } else { Spot::from(*screen) };
+            (spot, *screen, *m)
+        })
+    }
+
+    /// The transform of `spot`, if it is drawn.
+    pub fn spot(&self, spot: Spot) -> Option<M23> {
+        self.spots().find(|(s, _, _)| *s == spot).map(|(_, _, m)| m)
+    }
+
     /// The most screen pixels any drawn screen spreads one of its own
     /// over, along either side (physical pixels per native one).
     pub fn max_screen_scale(&self) -> f32 {
@@ -420,6 +510,7 @@ impl Layout {
                 .collect(),
             touch: None,
             hybrid_touch: None,
+            large: None,
         }
     }
 
@@ -454,6 +545,7 @@ impl Layout {
                 .collect(),
             touch: self.touch.map(back),
             hybrid_touch: self.hybrid_touch.map(back),
+            large: self.large,
         }
     }
 }
@@ -615,8 +707,19 @@ pub fn joint_pane(w: f32, h: f32, p: Params, extra: f32) -> Pane {
 /// the pane leaves a screen of two no room at all (whole scales in a
 /// small pane: one at 0×), the top screen alone instead, at what fits
 /// (melonDS would show the bottom one only, which shows little of a
-/// battle).
+/// battle). Hybrid mode lays melonDS's own layouts out as its Hybrid.
 pub fn setup(w: f32, h: f32, p: Params) -> Layout {
+    if p.hybrid && matches!(p.layout, LayoutType::Natural | LayoutType::Vertical | LayoutType::Horizontal) {
+        return setup(
+            w,
+            h,
+            Params {
+                layout: LayoutType::Hybrid,
+                hybrid: false,
+                ..p
+            },
+        );
+    }
     if p.layout == LayoutType::Custom {
         if let Some(placement) = p.placement {
             return setup_custom(w, h, p, placement);
@@ -1013,6 +1116,7 @@ fn setup_melonds(w: f32, h: f32, p: Params) -> Layout {
         screens.push((hyb_screen, hyb));
     }
     Layout {
+        large: hyb_enable.then(|| screens.len() - 1),
         screens,
         touch,
         hybrid_touch,
@@ -1034,8 +1138,10 @@ pub fn auto_sizing(history: [bool; 3]) -> Sizing {
 
 /// Sango's Custom layout: each screen on its own at its [`ScreenPlace`],
 /// rotated and stretched like the others, shrunk to fit the pane (in
-/// whole steps with integer scaling) and kept inside it. Only the
-/// one-screen sizings matter here; swap and gap have no meaning.
+/// whole steps with integer scaling) and kept inside it, and with Hybrid
+/// mode the large copy at its own place, drawn last (as melonDS's Hybrid
+/// draws its own). Only the one-screen sizings matter here; gap has no
+/// meaning, and swap only picks the screen the large copy shows.
 fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
     let rotation = p.rotation.index();
     let (top_enable, bot_enable) = match p.sizing {
@@ -1043,15 +1149,19 @@ fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
         Sizing::BottomOnly => (false, true),
         _ => (true, true),
     };
+    let enabled = |screen: Screen| match screen {
+        Screen::Top => top_enable,
+        Screen::Bottom => bot_enable,
+    };
     // Both screens, a hidden one too, so one shown alone sits where it
     // does beside the other.
-    let mut boxes = custom_boxes(w, h, p, placement, [true, true]);
+    let mut boxes = custom_boxes(w, h, p, placement);
     // Set in a pane of another size: two screens that were joined along
     // an axis there (touching or up to the screen gap apart, or lined up
     // on an edge or middle) stay so along it, moving as one box.
     if let (Some((rw, rh)), [a, b]) = (placement.made_in, &mut boxes[..]) {
         if (rw, rh) != (w, h) {
-            let made = custom_boxes(rw, rh, p, placement, [true, true]);
+            let made = custom_boxes(rw, rh, p, placement);
             for (axis, room, made_room) in [(0, w, rw), (1, h, rh)] {
                 let shares = if axis == 0 {
                     [placement.top.x, placement.bottom.x]
@@ -1067,13 +1177,18 @@ fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
             }
         }
     }
-    boxes.retain(|b| match b.0 {
-        Screen::Top => top_enable,
-        Screen::Bottom => bot_enable,
-    });
-    let mut screens = Vec::with_capacity(2);
+    boxes.retain(|b| enabled(b.0));
+    // Hybrid mode's large copy, shown with the screen it copies.
+    let large = placement
+        .hybrid
+        .filter(|_| p.hybrid)
+        .map(|place| custom_box(w, h, p, Spot::Large.screen(p.swap), place))
+        .filter(|b| enabled(b.0));
+    let pair = boxes.len();
+    let mut screens = Vec::with_capacity(3);
     let mut touch = None;
-    for (screen, aspect, s, [sw, sh], [left, top]) in boxes {
+    let mut hybrid_touch = None;
+    for (i, (screen, aspect, s, [sw, sh], [left, top])) in boxes.into_iter().chain(large).enumerate() {
         let (cx, cy) = (left + sw / 2.0, top + sh / 2.0);
 
         let mut m = IDENTITY;
@@ -1095,13 +1210,18 @@ fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
             t = multiply(&back, &t);
             scale_xy(&mut t, 1.0 / aspect, 1.0);
             translate(&mut t, 128.0, 96.0);
-            touch = Some(t);
+            if i < pair {
+                touch = Some(t);
+            } else {
+                hybrid_touch = Some(t);
+            }
         }
     }
     Layout {
+        large: (screens.len() > pair).then_some(pair),
         screens,
         touch,
-        hybrid_touch: None,
+        hybrid_touch,
     }
 }
 
@@ -1109,36 +1229,38 @@ fn setup_custom(w: f32, h: f32, p: Params, placement: Placement) -> Layout {
 /// corner.
 type CustomBox = (Screen, f32, f32, [f32; 2], [f32; 2]);
 
-/// The Custom layout's screens in a `w` × `h` pane (those `enabled`, top
-/// then bottom), each at its own share of the room beside it.
-fn custom_boxes(w: f32, h: f32, p: Params, placement: Placement, enabled: [bool; 2]) -> Vec<CustomBox> {
+/// The Custom layout's top and bottom screens in a `w` × `h` pane, each
+/// at its own share of the room beside it.
+fn custom_boxes(w: f32, h: f32, p: Params, placement: Placement) -> Vec<CustomBox> {
+    vec![
+        custom_box(w, h, p, Screen::Top, placement.top),
+        custom_box(w, h, p, Screen::Bottom, placement.bottom),
+    ]
+}
+
+/// One of the Custom layout's screens (or the large copy of it) at
+/// `place` in a `w` × `h` pane.
+fn custom_box(w: f32, h: f32, p: Params, screen: Screen, place: ScreenPlace) -> CustomBox {
     let rotation = p.rotation.index();
-    let mut boxes = Vec::with_capacity(2);
-    for (screen, enabled, aspect) in [
-        (Screen::Top, enabled[0], p.aspect_top.ratio(w, h)),
-        (Screen::Bottom, enabled[1], p.aspect_bottom.ratio(w, h)),
-    ] {
-        if !enabled {
-            continue;
-        }
-        let place = placement.get(screen);
-        // The screen's native size as rotated.
-        let (nw, nh) = if rotation % 2 == 0 { (256.0 * aspect, 192.0) } else { (192.0, 256.0 * aspect) };
-        let fit = (w / nw).min(h / nh);
-        let mut s = place.scale.max(0.01).min(fit);
-        if p.integer && s >= 1.0 {
-            s = s.floor();
-        }
-        let size = [nw * s, nh * s];
-        // Not rounded to whole pixels, as melonDS's own layouts aren't
-        // (the picture is drawn at whole pixels all the same).
-        let at = [
-            place.x.clamp(0.0, 1.0) * (w - size[0]).max(0.0),
-            place.y.clamp(0.0, 1.0) * (h - size[1]).max(0.0),
-        ];
-        boxes.push((screen, aspect, s, size, at));
+    let aspect = match screen {
+        Screen::Top => p.aspect_top.ratio(w, h),
+        Screen::Bottom => p.aspect_bottom.ratio(w, h),
+    };
+    // The screen's native size as rotated.
+    let (nw, nh) = if rotation % 2 == 0 { (256.0 * aspect, 192.0) } else { (192.0, 256.0 * aspect) };
+    let fit = (w / nw).min(h / nh);
+    let mut s = place.scale.max(0.01).min(fit);
+    if p.integer && s >= 1.0 {
+        s = s.floor();
     }
-    boxes
+    let size = [nw * s, nh * s];
+    // Not rounded to whole pixels, as melonDS's own layouts aren't
+    // (the picture is drawn at whole pixels all the same).
+    let at = [
+        place.x.clamp(0.0, 1.0) * (w - size[0]).max(0.0),
+        place.y.clamp(0.0, 1.0) * (h - size[1]).max(0.0),
+    ];
+    (screen, aspect, s, size, at)
 }
 
 /// Along `axis`, where two screens go in a room `room` long (their
@@ -1241,6 +1363,7 @@ pub fn pip_params(params: Params) -> Params {
         swap: false,
         integer: true,
         placement: None,
+        hybrid: false,
         ..params
     }
 }
@@ -1371,6 +1494,7 @@ mod tests {
             aspect_top: Aspect::Native,
             aspect_bottom: Aspect::Native,
             placement: None,
+            hybrid: false,
         }
     }
 
@@ -1793,11 +1917,10 @@ mod tests {
 
     #[test]
     fn custom_keeps_a_screen_against_its_edge_and_shrinks_to_fit() {
-        let placement = Placement {
-            made_in: None,
-            top: ScreenPlace { x: 1.0, y: 0.0, scale: 3.0 },
-            bottom: ScreenPlace { x: 0.0, y: 1.0, scale: 9.0 },
-        };
+        let placement = Placement::new(
+            ScreenPlace { x: 1.0, y: 0.0, scale: 3.0 },
+            ScreenPlace { x: 0.0, y: 1.0, scale: 9.0 },
+        );
         let p = Params {
             layout: LayoutType::Custom,
             placement: Some(placement),
@@ -2027,11 +2150,10 @@ mod tests {
 
     #[test]
     fn custom_draws_one_screen_for_the_one_screen_sizings() {
-        let placement = Placement {
-            made_in: None,
-            top: ScreenPlace { x: 0.0, y: 0.0, scale: 1.0 },
-            bottom: ScreenPlace { x: 1.0, y: 1.0, scale: 1.0 },
-        };
+        let placement = Placement::new(
+            ScreenPlace { x: 0.0, y: 0.0, scale: 1.0 },
+            ScreenPlace { x: 1.0, y: 1.0, scale: 1.0 },
+        );
         let p = Params {
             layout: LayoutType::Custom,
             placement: Some(placement),
@@ -2068,5 +2190,73 @@ mod tests {
         assert!(full.screens.iter().any(|(_, m)| screen_bounds(m).2 > 1000.0));
         let (r, _) = pip_rect((1024.0, 768.0), Params { layout: LayoutType::Horizontal, ..wide }, None, 1.0, (20.0, 75.0));
         assert_eq!((r.0, r.1), (1024.0 - 256.0 - 20.0, 75.0));
+    }
+
+    /// Hybrid mode with melonDS's own layouts draws exactly its Hybrid.
+    #[test]
+    fn hybrid_mode_lays_melonds_layouts_out_as_hybrid() {
+        for layout in [LayoutType::Natural, LayoutType::Vertical, LayoutType::Horizontal] {
+            for (gap, integer) in [(0, false), (8, false), (0, true), (8, true)] {
+                for swap in [false, true] {
+                    let p = Params { layout, gap, integer, swap, hybrid: true, ..params() };
+                    let hybrid = Params { layout: LayoutType::Hybrid, hybrid: false, ..p };
+                    for (w, h) in [(1920.0, 1080.0), (1000.0, 1400.0)] {
+                        let laid = setup(w, h, p);
+                        assert_eq!(laid, setup(w, h, hybrid), "{layout:?} gap {gap} integer {integer} swap {swap}");
+                        assert_eq!(laid.screens.len(), 3);
+                        assert_eq!(laid.spots().last().map(|(s, _, _)| s), Some(Spot::Large));
+                    }
+                }
+            }
+        }
+        // Without it, the layout as picked.
+        let natural = Params { hybrid: false, ..params() };
+        assert_eq!(setup(1920.0, 1080.0, natural).screens.len(), 2);
+    }
+
+    /// Custom with Hybrid mode: the large copy at its own place, drawn
+    /// last; swapped, the bottom screen's, which takes touches too.
+    #[test]
+    fn hybrid_mode_in_custom_draws_the_large_copy_at_its_place() {
+        let placement = Placement {
+            hybrid: Some(ScreenPlace { x: 0.0, y: 0.0, scale: 4.0 }),
+            ..Placement::new(ScreenPlace { x: 1.0, y: 0.0, scale: 2.0 }, ScreenPlace { x: 1.0, y: 1.0, scale: 2.0 })
+        };
+        let p = Params {
+            layout: LayoutType::Custom,
+            placement: Some(placement),
+            integer: true,
+            hybrid: true,
+            ..params()
+        };
+        let l = setup(1600.0, 800.0, p);
+        assert_eq!(l.screens.len(), 3);
+        assert_eq!(l.screens.iter().map(|(s, _)| *s).collect::<Vec<_>>(), [Screen::Top, Screen::Bottom, Screen::Top]);
+        assert_eq!(rect(&l, 0), (1088.0, 0.0, 1600.0, 384.0));
+        assert_eq!(rect(&l, 1), (1088.0, 416.0, 1600.0, 800.0));
+        assert_eq!(rect(&l, 2), (0.0, 0.0, 1024.0, 768.0));
+        assert_eq!(l.spot(Spot::Large), Some(l.screens[2].1));
+        // Nothing on the copy of the top screen is a touch.
+        assert_eq!(l.touch((512.0, 384.0), false), None);
+        assert_eq!(l.touch((1088.0 + 20.0, 416.0 + 10.0), false), Some((10, 5)));
+        // Swapped: the bottom screen's copy, and the two keep their places.
+        let swapped = setup(1600.0, 800.0, Params { swap: true, ..p });
+        assert_eq!(swapped.screens[2].0, Screen::Bottom);
+        assert_eq!((rect(&swapped, 0), rect(&swapped, 1)), (rect(&l, 0), rect(&l, 1)));
+        assert_eq!(swapped.touch((4.0 * 3.5, 4.0 * 4.5), false), Some((3, 4)));
+        assert_eq!(swapped.touch((1088.0 + 20.0, 416.0 + 10.0), false), Some((10, 5)));
+        assert_eq!(placement.swapped(true, false), placement);
+        // Hybrid mode off: the two screens alone.
+        assert_eq!(setup(1600.0, 800.0, Params { hybrid: false, ..p }).screens.len(), 2);
+        // Started from Hybrid's own layout: every screen where it was.
+        let hybrid = Params { layout: LayoutType::Natural, placement: None, ..p };
+        let laid = setup(1600.0, 800.0, hybrid);
+        let from = Placement::from_layout(&laid, 1600.0, 800.0);
+        assert!(from.hybrid.is_some());
+        let again = setup(1600.0, 800.0, Params { placement: Some(from), ..p });
+        for ((a, b), (c, d)) in laid.screens.iter().zip(&again.screens) {
+            assert_eq!(a, c);
+            assert!(near(b, d), "{b:?} vs {d:?}");
+        }
     }
 }

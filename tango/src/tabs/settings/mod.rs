@@ -138,8 +138,14 @@ pub struct State {
 }
 
 /// One screen place box in Graphics' Manual mode: the Custom layout's
-/// index, the console, the top screen or not, and which number.
-pub type PlaceBox = (usize, usize, bool, crate::ui::layout_editor::PlaceField);
+/// index, the console, the screen (or Hybrid mode's large copy), and
+/// which number.
+pub type PlaceBox = (
+    usize,
+    usize,
+    crate::platform::video::ds_layout::Spot,
+    crate::ui::layout_editor::PlaceField,
+);
 
 #[derive(Debug, Clone)]
 pub enum Message {
@@ -196,6 +202,8 @@ pub enum Message {
     ToggleDsSwap(bool),
     /// The DS layout's "Swap screen emphasis" toggle.
     ToggleDsSwapEmphasis(bool),
+    /// "Hybrid mode".
+    ToggleDsHybrid(bool),
     /// "Screen filtering".
     ToggleDsFilter(bool),
     /// A DS rendering setting changed (the whole set, with it).
@@ -281,6 +289,7 @@ pub enum ConfigChange {
     DsCustomSize(bool, String),
     DsSwap(bool),
     DsSwapEmphasis(bool),
+    DsHybrid(bool),
     DsEditMode(config::DsEditMode),
     /// A screen's place in a Custom layout, typed: its box and number.
     DsPlace(PlaceBox, f32),
@@ -401,6 +410,7 @@ impl State {
             Message::DsCustomSizeChanged(top, s) => Some(ConfigChange::DsCustomSize(top, s)),
             Message::ToggleDsSwap(b) => Some(ConfigChange::DsSwap(b)),
             Message::ToggleDsSwapEmphasis(b) => Some(ConfigChange::DsSwapEmphasis(b)),
+            Message::ToggleDsHybrid(b) => Some(ConfigChange::DsHybrid(b)),
             Message::DsEditModeChanged(m) => Some(ConfigChange::DsEditMode(m)),
             Message::DsPlaceKeyPicked(k) => {
                 self.place_key = k;

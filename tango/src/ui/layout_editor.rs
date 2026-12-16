@@ -13,6 +13,8 @@
 //!   screens' edges (the screen gap apart when side by side) and middles.
 //! - Replays and live spectating can show both consoles: their Custom
 //!   layout for both places all four screens over the whole game area.
+//! - Hybrid mode adds melonDS's Hybrid third screen, a large copy of one
+//!   screen: the Custom layout places it like the others.
 //!
 //! Whole sizes unless Fractional scaling is on. Every change is a new
 //! [`DsDisplay`], applied and saved at once. The same places can be typed
@@ -23,7 +25,9 @@ use iced::widget::canvas::{self, Path, Stroke};
 use iced::{Color, Point, Rectangle, Size};
 
 use crate::config::{DsDisplay, DsLayoutContext, DsLayoutKey, OpponentView};
-use crate::platform::video::ds_layout::{self, gap_between, LayoutType, Placement, Screen, ScreenPlace, Sizing, M23};
+use crate::platform::video::ds_layout::{
+    self, gap_between, LayoutType, Placement, Screen, ScreenPlace, Sizing, Spot, M23,
+};
 use crate::platform::video::framebuffer::AreaOf;
 
 /// How far (in logical pixels) a dragged screen's edge is pulled onto an
@@ -55,6 +59,7 @@ pub fn base_params(display: DsDisplay, fractional_scaling: bool) -> ds_layout::P
         aspect_top: display.aspect_top,
         aspect_bottom: display.aspect_bottom,
         placement: None,
+        hybrid: display.hybrid,
     }
 }
 
@@ -70,6 +75,8 @@ pub fn joint_params(display: DsDisplay, view: OpponentView, fractional_scaling: 
     };
     let mut params = base_params(display, fractional_scaling);
     params.aspect_bottom = params.aspect_top;
+    // No bottom screens to copy.
+    params.hybrid = false;
     let unplaced = params.layout == LayoutType::Custom && display.placements.joint().is_none();
     if params.layout == LayoutType::Natural || unplaced {
         params.layout = if view == OpponentView::StackHorizontally {
@@ -101,6 +108,7 @@ pub fn key_params(
         if params.layout == LayoutType::Hybrid {
             params.layout = LayoutType::Natural;
         }
+        params.hybrid = false;
     }
     params
 }
@@ -199,14 +207,34 @@ pub struct ScenePane {
     pub params: ds_layout::Params,
 }
 
-/// One screen in a [`Scene`]: its console, which screen, its transform
-/// (into the area, offset included) and box.
+/// One screen in a [`Scene`]: its console, which screen, its spot (Hybrid
+/// mode's large copy is its own), its transform (into the area, offset
+/// included) and box.
 #[derive(Clone, Copy, Debug)]
 pub struct SceneScreen {
     pub console: usize,
     pub screen: Screen,
+    pub spot: Spot,
     pub m: M23,
     pub rect: (f32, f32, f32, f32),
+}
+
+/// A laid-out pane's screens as a [`Scene`]'s, moved by the pane's
+/// `offset`.
+fn scene_screens(laid: &ds_layout::Layout, console: usize, offset: (f32, f32)) -> Vec<SceneScreen> {
+    laid.spots()
+        .map(|(spot, screen, mut m)| {
+            m[4] += offset.0;
+            m[5] += offset.1;
+            SceneScreen {
+                console,
+                screen,
+                spot,
+                m,
+                rect: ds_layout::screen_bounds(&m),
+            }
+        })
+        .collect()
 }
 
 impl Scene {
@@ -319,18 +347,15 @@ impl Scene {
         let mut out = Vec::new();
         for (console, pane) in self.panes().into_iter().enumerate() {
             let laid = lay_out(self.key, pane.size.0, pane.size.1, pane.params);
-            for (screen, mut m) in laid.screens {
-                m[4] += pane.offset.0;
-                m[5] += pane.offset.1;
-                out.push(SceneScreen {
-                    console,
-                    screen,
-                    m,
-                    rect: ds_layout::screen_bounds(&m),
-                });
-            }
+            out.extend(scene_screens(&laid, console, pane.offset));
         }
         out
+    }
+
+    /// The screen `spot` shows (Hybrid mode's large copy: the top one,
+    /// the bottom one with "Swap screens").
+    pub fn spot_screen(&self, spot: Spot) -> Screen {
+        spot.screen(self.params.swap)
     }
 
     /// The places every screen has now, as a Custom layout for this key:
@@ -355,9 +380,11 @@ impl Scene {
                             ..self.params
                         },
                     );
-                    for (screen, m) in &laid.screens {
-                        let (x0, y0, x1, y1) = ds_layout::screen_bounds(m);
-                        let place = p.get_mut(*screen);
+                    for (spot, _, m) in laid.spots() {
+                        let (x0, y0, x1, y1) = ds_layout::screen_bounds(&m);
+                        let Some(place) = p.place_mut(spot) else {
+                            continue;
+                        };
                         // A screen filling the room keeps its share.
                         let (free_x, free_y) = (self.area.0 - (x1 - x0), self.area.1 - (y1 - y0));
                         if free_x > 0.5 {
@@ -381,14 +408,15 @@ impl Scene {
                     // Placed over the whole area, a screen can draw wider
                     // than in its pane (a "Window" aspect follows the
                     // area's shape): keep its corner where it was seen.
-                    for screen in [Screen::Top, Screen::Bottom] {
-                        let Some((_, m)) = laid.screens.iter().rev().find(|(s, _)| *s == screen) else {
+                    for (spot, screen, m) in laid.spots() {
+                        let (x0, y0, _, _) = ds_layout::screen_bounds(&m);
+                        let Some(place) = p.place(spot) else {
                             continue;
                         };
-                        let (x0, y0, _, _) = ds_layout::screen_bounds(m);
-                        let place = p.get(screen);
                         let (a0, b0, a1, b1) = place_rect(self, screen, place);
-                        let place = p.get_mut(screen);
+                        let Some(place) = p.place_mut(spot) else {
+                            continue;
+                        };
                         place.x = share(x0 + pane.offset.0, self.area.0 - (a1 - a0));
                         place.y = share(y0 + pane.offset.1, self.area.1 - (b1 - b0));
                     }
@@ -537,23 +565,22 @@ pub enum PlaceField {
 /// Where a console's screen is among a scene's places: both top screens
 /// laid out as one console's two are its top (console 1's) and bottom
 /// (console 2's) screens.
-fn placed_as(scene: &Scene, console: usize, screen: Screen) -> (usize, Screen) {
+fn placed_as(scene: &Scene, console: usize, spot: Spot) -> (usize, Spot) {
     if scene.key.joint() {
-        (0, if console == 0 { Screen::Top } else { Screen::Bottom })
+        (0, if console == 0 { Spot::Top } else { Spot::Bottom })
     } else {
-        (console, screen)
+        (console, spot)
     }
 }
 
 /// A screen's place as numbers: left and top edges in the area's pixels,
 /// and its size.
-pub fn position(scene: &Scene, places: &[Placement], console: usize, screen: Screen) -> (f32, f32, f32) {
-    let (console, screen) = placed_as(scene, console, screen);
-    let Some(p) = places.get(console) else {
+pub fn position(scene: &Scene, places: &[Placement], console: usize, spot: impl Into<Spot>) -> (f32, f32, f32) {
+    let (console, spot) = placed_as(scene, console, spot.into());
+    let Some(place) = places.get(console).and_then(|p| p.place(spot)) else {
         return (0.0, 0.0, 1.0);
     };
-    let place = p.get(screen);
-    let (x0, y0, _, _) = place_rect(scene, screen, place);
+    let (x0, y0, _, _) = place_rect(scene, scene.spot_screen(spot), place);
     (x0, y0, place.scale)
 }
 
@@ -562,16 +589,19 @@ pub fn position(scene: &Scene, places: &[Placement], console: usize, screen: Scr
 pub fn with_position(
     scene: &Scene,
     console: usize,
-    screen: Screen,
+    spot: impl Into<Spot>,
     field: PlaceField,
     value: f32,
 ) -> DsDisplay {
-    let (console, screen) = placed_as(scene, console, screen);
+    let (console, spot) = placed_as(scene, console, spot.into());
+    let screen = scene.spot_screen(spot);
     let mut places = effective_places(scene);
     let Some(p) = places.get_mut(console) else {
         return scene.display;
     };
-    let place = p.get(screen);
+    let Some(place) = p.place(spot) else {
+        return scene.display;
+    };
     let mut new = place;
     match field {
         PlaceField::Size => new.scale = value,
@@ -586,7 +616,9 @@ pub fn with_position(
             }
         }
     }
-    *p.get_mut(screen) = new;
+    if let Some(place) = p.place_mut(spot) {
+        *place = new;
+    }
     for p in &mut places {
         p.made_in = Some(scene.area);
     }
@@ -600,9 +632,9 @@ pub fn with_position(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Grab {
     /// A screen's body: it moves.
-    Move(usize, Screen),
+    Move(usize, Spot),
     /// A screen's corner handle: it resizes.
-    Resize(usize, Screen),
+    Resize(usize, Spot),
     /// The line between a console's screens (melonDS's layouts).
     Line(usize, Line),
     /// The other console's picture-in-picture: it moves.
@@ -624,10 +656,10 @@ pub struct Line {
     pub span: (f32, f32),
 }
 
-/// A console's screen; Hybrid's big copy (drawn last) for its doubled
-/// one, which is the copy a Custom layout starts from.
-fn find(screens: &[SceneScreen], console: usize, screen: Screen) -> Option<&SceneScreen> {
-    screens.iter().rev().find(|s| s.console == console && s.screen == screen)
+/// A console's screen at `spot` (Hybrid's large copy is its own).
+fn find(screens: &[SceneScreen], console: usize, spot: impl Into<Spot>) -> Option<&SceneScreen> {
+    let spot = spot.into();
+    screens.iter().find(|s| s.console == console && s.spot == spot)
 }
 
 /// A screen's scale (area pixels per native one, down the screen).
@@ -635,9 +667,11 @@ fn scale_of(m: &M23) -> f32 {
     m[2].hypot(m[3])
 }
 
-/// Whether the line between the screens can be dragged in `params`.
+/// Whether the line between the screens can be dragged in `params`
+/// (Hybrid mode sizes its screens itself).
 fn has_line(params: &ds_layout::Params) -> bool {
     matches!(params.layout, LayoutType::Natural | LayoutType::Vertical | LayoutType::Horizontal)
+        && !params.hybrid
         && !matches!(params.sizing, Sizing::TopOnly | Sizing::BottomOnly)
 }
 
@@ -694,20 +728,14 @@ pub fn hit(scene: &Scene, screens: &[SceneScreen], q: (f32, f32), grab: f32, han
         }
     }
     // Last drawn is on top: its corner handle, then its body. Hybrid's
-    // small copy of the doubled screen grabs nothing (its big copy is
-    // the one that moves).
-    let mut seen: Vec<(usize, Screen)> = Vec::new();
+    // large copy is a screen of its own.
     for s in screens.iter().rev() {
-        if seen.contains(&(s.console, s.screen)) {
-            continue;
-        }
-        seen.push((s.console, s.screen));
         let (x0, y0, x1, y1) = s.rect;
         if (x1 - handle - grab..=x1 + grab).contains(&q.0) && (y1 - handle - grab..=y1 + grab).contains(&q.1) {
-            return Some(Grab::Resize(s.console, s.screen));
+            return Some(Grab::Resize(s.console, s.spot));
         }
         if (x0..=x1).contains(&q.0) && (y0..=y1).contains(&q.1) {
-            return Some(Grab::Move(s.console, s.screen));
+            return Some(Grab::Move(s.console, s.spot));
         }
     }
     None
@@ -769,11 +797,12 @@ pub fn moved(
     start: &[Placement],
     screens: &[SceneScreen],
     area: (f32, f32),
-    which: (usize, Screen),
+    which: (usize, impl Into<Spot>),
     delta: (f32, f32),
     snap: f32,
     gap: u32,
 ) -> Vec<Placement> {
+    let which = (which.0, which.1.into());
     let mut out = start.to_vec();
     let Some(s) = find(screens, which.0, which.1) else {
         return out;
@@ -783,15 +812,14 @@ pub fn moved(
     let own = scale_of(&s.m);
     let others: Vec<_> = screens
         .iter()
-        .filter(|o| (o.console, o.screen) != which)
+        .filter(|o| (o.console, o.spot) != which)
         .map(|o| (o.rect, gap_between(gap, own, scale_of(&o.m))))
         .collect();
     let xs: Vec<_> = others.iter().map(|(r, g)| (r.0, r.2, *g)).collect();
     let ys: Vec<_> = others.iter().map(|(r, g)| (r.1, r.3, *g)).collect();
     let left = pull(x0 + delta.0, w, area.0, &xs, snap);
     let top = pull(y0 + delta.1, h, area.1, &ys, snap);
-    if let Some(p) = out.get_mut(which.0) {
-        let place = p.get_mut(which.1);
+    if let Some(place) = out.get_mut(which.0).and_then(|p| p.place_mut(which.1)) {
         place.x = share(left, area.0 - w);
         place.y = share(top, area.1 - h);
     }
@@ -809,12 +837,13 @@ pub fn resized(
     start: &[Placement],
     screens: &[SceneScreen],
     area: (f32, f32),
-    which: (usize, Screen),
+    which: (usize, impl Into<Spot>),
     delta: (f32, f32),
     integer: bool,
     snap: f32,
     gap: u32,
 ) -> Vec<Placement> {
+    let which = (which.0, which.1.into());
     let mut out = start.to_vec();
     let Some(s) = find(screens, which.0, which.1) else {
         return out;
@@ -830,7 +859,7 @@ pub fn resized(
         // `snap`.
         let others: Vec<_> = screens
             .iter()
-            .filter(|o| (o.console, o.screen) != which)
+            .filter(|o| (o.console, o.spot) != which)
             .map(|o| (o.rect, gap_between(gap, scale * grow, scale_of(&o.m))))
             .collect();
         // The far edge (at `lo + len`) pulled onto a target within
@@ -859,8 +888,7 @@ pub fn resized(
         size = if integer { most.floor().max(1.0) } else { most };
     }
     let (nw, nh) = (w * size / scale, h * size / scale);
-    if let Some(p) = out.get_mut(which.0) {
-        let place = p.get_mut(which.1);
+    if let Some(place) = out.get_mut(which.0).and_then(|p| p.place_mut(which.1)) {
         place.scale = size;
         place.x = share(x0.min((area.0 - nw).max(0.0)), area.0 - nw);
         place.y = share(y0.min((area.1 - nh).max(0.0)), area.1 - nh);
@@ -917,21 +945,7 @@ pub fn line_dragged(scene: &Scene, console: usize, l: Line, target: f32, integer
         };
         let pane = sized.panes().into_iter().nth(console)?;
         let laid = lay_out(scene.key, pane.size.0, pane.size.1, pane.params);
-        let screens: Vec<SceneScreen> = laid
-            .screens
-            .iter()
-            .map(|(screen, m)| {
-                let mut m = *m;
-                m[4] += pane.offset.0;
-                m[5] += pane.offset.1;
-                SceneScreen {
-                    console,
-                    screen: *screen,
-                    m,
-                    rect: ds_layout::screen_bounds(&m),
-                }
-            })
-            .collect();
+        let screens = scene_screens(&laid, console, pane.offset);
         // Drawn at the sizes asked (not shrunk to fit), stacked the same
         // way.
         let fits = |screen: Screen, want: f32| find(&screens, console, screen).is_some_and(|s| (scale_of(&s.m) - want).abs() < 0.001);
@@ -1007,14 +1021,15 @@ pub struct Editor<M> {
     pub scene: Scene,
     /// Fill the screens and label them (no game under them).
     pub stand_in: bool,
-    /// "Top screen", "Bottom screen", and the consoles' names.
-    pub labels: [String; 4],
+    /// "Top screen", "Bottom screen", the consoles' names, and Hybrid
+    /// mode's large copies of the top and bottom screens.
+    pub labels: [String; 6],
     pub on_change: Box<dyn Fn(DsDisplay) -> M>,
 }
 
 /// The picture-in-picture box's label from the editor's `labels`:
 /// "Console 2 - Top screen", like the four-screen boxes'.
-fn pip_label(labels: &[String; 4]) -> String {
+fn pip_label(labels: &[String; 6]) -> String {
     format!("{} - {}", labels[3], labels[0])
 }
 
@@ -1037,13 +1052,13 @@ impl<M> Editor<M> {
                 l.at + if l.vertical { delta.1 } else { delta.0 },
                 integer,
             ),
-            Grab::Move(console, screen) | Grab::Resize(console, screen) => {
+            Grab::Move(console, spot) | Grab::Resize(console, spot) => {
                 let places = match drag.grab {
                     Grab::Move(..) => moved(
                         &drag.places,
                         &drag.screens,
                         scene.area,
-                        (console, screen),
+                        (console, spot),
                         delta,
                         SNAP * scale,
                         scene.display.gap,
@@ -1052,7 +1067,7 @@ impl<M> Editor<M> {
                         &drag.places,
                         &drag.screens,
                         scene.area,
-                        (console, screen),
+                        (console, spot),
                         delta,
                         integer,
                         SNAP * scale,
@@ -1067,6 +1082,8 @@ impl<M> Editor<M> {
                         ..p
                     })
                     .collect();
+                // Hybrid mode stays on: its large copy keeps the place
+                // it was drawn at.
                 let mut out = scene.display;
                 out.layout = LayoutType::Custom;
                 // A screen resized: the sizing is Custom's from here (its
@@ -1256,7 +1273,12 @@ impl<M> canvas::Program<M> for Editor<M> {
         let consoles = screens.iter().map(|s| s.console + 1).max().unwrap_or(0);
         for s in &screens {
             let (x0, y0, x1, y1) = s.rect;
-            let mut label = self.labels[if s.screen == Screen::Top { 0 } else { 1 }].clone();
+            let mut label = match (s.spot, s.screen) {
+                (Spot::Large, Screen::Top) => self.labels[4].clone(),
+                (Spot::Large, Screen::Bottom) => self.labels[5].clone(),
+                (_, Screen::Top) => self.labels[0].clone(),
+                (_, Screen::Bottom) => self.labels[1].clone(),
+            };
             if self.scene.key.joint() {
                 // Each console's top screen, laid out as one console's.
                 label = format!("{} - {}", self.labels[2 + usize::from(s.screen == Screen::Bottom)], self.labels[0]);
@@ -1268,8 +1290,8 @@ impl<M> canvas::Program<M> for Editor<M> {
                 to_widget((x0, y0)),
                 to_widget((x1, y1)),
                 self.stand_in.then_some(label),
-                matches!(active, Some(Grab::Move(c, sc) | Grab::Resize(c, sc)) if (c, sc) == (s.console, s.screen)),
-                matches!(active, Some(Grab::Resize(c, sc)) if (c, sc) == (s.console, s.screen)),
+                matches!(active, Some(Grab::Move(c, sc) | Grab::Resize(c, sc)) if (c, sc) == (s.console, s.spot)),
+                matches!(active, Some(Grab::Resize(c, sc)) if (c, sc) == (s.console, s.spot)),
                 accent,
                 text_color,
             );
@@ -1359,9 +1381,12 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
         return out;
     }
     let mut places = scene.places();
+    // The two screens take the sizing's sizes (Hybrid mode's large copy
+    // keeps its own).
     let natural = DsDisplay {
         layout: LayoutType::Natural,
         sizing: if sizing == Sizing::Auto { Sizing::Even } else { sizing },
+        hybrid: false,
         ..scene.display
     };
     let params = key_params(natural, scene.key, scene.view, !scene.params.integer);
@@ -1394,6 +1419,54 @@ pub fn sized(scene: &Scene, sizing: Sizing) -> DsDisplay {
         }
     }
     out.set_placements(scene.key, Some(&places));
+    out
+}
+
+/// Whether Hybrid mode does anything in a configuration: not where only
+/// the top screens show.
+pub fn hybrid_applies(key: DsLayoutKey) -> bool {
+    !key.hidden
+}
+
+/// `scene`'s settings with Hybrid mode ticked (`on`) or cleared. In the
+/// Custom layout, ticking it places every console's three screens where
+/// melonDS's Hybrid draws them in this area, to start from; clearing it
+/// drops the large copy's place, the other screens staying where they
+/// are.
+pub fn with_hybrid(scene: &Scene, on: bool) -> DsDisplay {
+    let mut out = scene.display;
+    out.hybrid = on;
+    if scene.display.layout != LayoutType::Custom || !hybrid_applies(scene.key) {
+        return out;
+    }
+    if on {
+        let hybrid = DsDisplay {
+            layout: LayoutType::Natural,
+            hybrid: true,
+            ..scene.display
+        };
+        let laid = Scene {
+            display: hybrid,
+            params: ds_layout::Params {
+                layout: LayoutType::Natural,
+                hybrid: true,
+                ..scene.params
+            },
+            ..*scene
+        };
+        let places: Vec<Placement> = laid
+            .places()
+            .into_iter()
+            .map(|p| Placement {
+                made_in: Some(scene.area),
+                ..p
+            })
+            .collect();
+        out.set_placements(scene.key, Some(&places));
+    } else if let Some(places) = scene.display.placements_of(scene.key) {
+        let places: Vec<Placement> = places.into_iter().map(|p| Placement { hybrid: None, ..p }).collect();
+        out.set_placements(scene.key, Some(&places));
+    }
     out
 }
 
@@ -1431,14 +1504,13 @@ pub fn sizing_choices(lang: &unic_langid::LanguageIdentifier, scene: &Scene) -> 
     .collect()
 }
 
-/// The Layout picker's choices.
+/// The Layout picker's choices (Hybrid is Hybrid mode's tick).
 pub fn layout_options(lang: &unic_langid::LanguageIdentifier) -> Vec<(LayoutType, String)> {
     use crate::i18n::t;
     vec![
         (LayoutType::Natural, t(lang, "settings-ds-layout-natural")),
         (LayoutType::Vertical, t(lang, "settings-ds-layout-vertical")),
         (LayoutType::Horizontal, t(lang, "settings-ds-layout-horizontal")),
-        (LayoutType::Hybrid, t(lang, "settings-ds-layout-hybrid")),
         (LayoutType::Custom, t(lang, "settings-ds-layout-custom")),
     ]
 }
@@ -1578,6 +1650,9 @@ pub fn options_bar<'a>(
     // picked one shows its consoles.
     pick: Option<OpponentView>,
     collapsed: bool,
+    // The settings with Hybrid mode flipped ([`with_hybrid`]); `None`
+    // where it does nothing ([`hybrid_applies`]).
+    hybrid: Option<DsDisplay>,
 ) -> iced::Element<'a, Message> {
     use crate::i18n::t;
     use crate::ui::style::{TEXT_BODY, TEXT_CAPTION};
@@ -1781,6 +1856,19 @@ pub fn options_bar<'a>(
             .spacing(4),
         );
     }
+    if let Some(flipped) = hybrid {
+        settings = settings.push(
+            row![
+                checkbox(display.hybrid)
+                    .on_toggle(move |_| Message::Display(flipped))
+                    .size(crate::ui::style::TEXT_HEADING)
+                    .style(widgets::chunky_checkbox),
+                text(t(lang, "settings-ds-hybrid")).size(TEXT_BODY),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
     let settings = settings
         .push(
             column![
@@ -1905,7 +1993,7 @@ mod tests {
         assert_eq!(l.first, Screen::Top);
         assert_eq!(l.at, 384.0);
         assert_eq!(hit(&s, &screens, (100.0, 388.0), 8.0, 12.0), Some(Grab::Line(0, l)));
-        assert_eq!(hit(&s, &screens, (100.0, 300.0), 8.0, 12.0), Some(Grab::Move(0, Screen::Top)));
+        assert_eq!(hit(&s, &screens, (100.0, 300.0), 8.0, 12.0), Some(Grab::Move(0, Spot::Top)));
         let across = scene(LayoutType::Horizontal, (1024.0, 384.0), MATCHES);
         let l = line(&across.screens(), 0).unwrap();
         assert!(!l.vertical);
@@ -2008,8 +2096,8 @@ mod tests {
         let area = (1000.0, 800.0);
         let s = custom(&start, area, MATCHES);
         let screens = s.screens();
-        assert_eq!(hit(&s, &screens, (510.0, 380.0), 8.0, 12.0), Some(Grab::Resize(0, Screen::Top)));
-        assert_eq!(hit(&s, &screens, (100.0, 100.0), 8.0, 12.0), Some(Grab::Move(0, Screen::Top)));
+        assert_eq!(hit(&s, &screens, (510.0, 380.0), 8.0, 12.0), Some(Grab::Resize(0, Spot::Top)));
+        assert_eq!(hit(&s, &screens, (100.0, 100.0), 8.0, 12.0), Some(Grab::Move(0, Spot::Top)));
         let r = resized(&start, &screens, area, (0, Screen::Top), (200.0, 0.0), true, 0.0, 0);
         assert_eq!(r[0].top.scale, 3.0);
         assert_eq!((r[0].top.x, r[0].top.y), (0.0, 0.0));
@@ -2210,22 +2298,137 @@ mod tests {
         }
     }
 
-    #[test]
-    fn hybrid_grabs_and_seeds_its_big_screen() {
-        let s = scene(LayoutType::Hybrid, (1280.0, 720.0), MATCHES);
+    fn near_rects(a: &[SceneScreen], b: &[SceneScreen]) {
+        assert_eq!(a.len(), b.len(), "{a:?} vs {b:?}");
+        for (a, b) in a.iter().zip(b) {
+            assert_eq!((a.console, a.spot, a.screen), (b.console, b.spot, b.screen));
+            for (x, y) in [(a.rect.0, b.rect.0), (a.rect.1, b.rect.1), (a.rect.2, b.rect.2), (a.rect.3, b.rect.3)] {
+                assert!((x - y).abs() < 0.01, "{a:?} vs {b:?}");
+            }
+        }
+    }
+
+    fn hybrid_scene(area: (f32, f32), key: DsLayoutKey, swap: bool) -> Scene {
+        let mut s = scene(LayoutType::Natural, area, key);
+        s.display.hybrid = true;
+        s.display.swap = swap;
+        s.params = base_params(s.display, false);
+        s
+    }
+
+    /// The display after dragging `grab` by `delta`, as the editor does.
+    fn drag(s: &Scene, grab: Grab, delta: (f32, f32)) -> DsDisplay {
+        let editor = Editor {
+            scene: *s,
+            stand_in: true,
+            labels: Default::default(),
+            on_change: Box::new(|d: DsDisplay| d),
+        };
         let screens = s.screens();
-        assert_eq!(screens.len(), 3);
-        let big = screens[2];
-        let c = ((big.rect.0 + big.rect.2) / 2.0, (big.rect.1 + big.rect.3) / 2.0);
-        assert_eq!(hit(&s, &screens, c, GRAB, HANDLE), Some(Grab::Move(0, big.screen)));
-        // Seeded where the big copy is.
-        let p = s.places();
-        let mut d = s.display;
-        d.layout = LayoutType::Custom;
-        d.set_placements(MATCHES, Some(&p));
+        let drag = Drag {
+            grab,
+            from: Point::ORIGIN,
+            scene: *s,
+            places: s.places(),
+            screens,
+        };
+        editor.dragged(&drag, Point::new(delta.0, delta.1), 1.0)
+    }
+
+    #[test]
+    fn hybrid_mode_grabs_each_screen_and_a_drag_keeps_all_three() {
+        for swap in [false, true] {
+            let s = hybrid_scene((1280.0, 720.0), MATCHES, swap);
+            let screens = s.screens();
+            assert_eq!(screens.len(), 3);
+            let big = screens[2];
+            assert_eq!((big.spot, big.screen), (Spot::Large, if swap { Screen::Bottom } else { Screen::Top }));
+            let center = |r: (f32, f32, f32, f32)| ((r.0 + r.2) / 2.0, (r.1 + r.3) / 2.0);
+            assert_eq!(hit(&s, &screens, center(big.rect), GRAB, HANDLE), Some(Grab::Move(0, Spot::Large)));
+            assert_eq!(hit(&s, &screens, center(screens[0].rect), GRAB, HANDLE), Some(Grab::Move(0, Spot::Top)));
+            // No line to drag: Hybrid sizes its screens itself.
+            assert!(!has_line(&s.params));
+            // Grabbed, not moved yet: Custom with Hybrid mode, every
+            // screen where it was drawn.
+            for spot in [Spot::Top, Spot::Bottom, Spot::Large] {
+                let d = drag(&s, Grab::Move(0, spot), (0.0, 0.0));
+                assert_eq!((d.layout, d.hybrid), (LayoutType::Custom, true));
+                let after = Scene { display: d, params: base_params(d, false), ..s };
+                near_rects(&screens, &after.screens());
+            }
+            // The large copy moves alone.
+            let d = drag(&s, Grab::Move(0, Spot::Large), (0.0, 100.0));
+            let after = Scene { display: d, params: base_params(d, false), ..s }.screens();
+            near_rects(&screens[..2], &after[..2]);
+            assert!(after[2].rect.1 > big.rect.1, "{:?} vs {:?}", after[2], big);
+        }
+    }
+
+    #[test]
+    fn hybrid_mode_ticked_in_custom_starts_from_hybrids_places() {
+        let area = (1280.0, 720.0);
+        for swap in [false, true] {
+            let start = [Placement::new(place(0.0, 0.0, 1.0), place(1.0, 1.0, 1.0))];
+            let mut s = custom(&start, area, MATCHES);
+            s.display.swap = swap;
+            s.params = base_params(s.display, false);
+            let on = with_hybrid(&s, true);
+            assert_eq!((on.layout, on.hybrid), (LayoutType::Custom, true));
+            let places = on.placement(MATCHES, 0).unwrap();
+            assert_eq!(places.made_in, Some(area));
+            let after = Scene { display: on, params: base_params(on, false), ..s };
+            let drawn = after.screens();
+            near_rects(&hybrid_scene(area, MATCHES, swap).screens(), &drawn);
+            // The large copy's place, as typed numbers too.
+            let big = drawn[2].rect;
+            let (x, y, size) = position(&after, &effective_places(&after), 0, Spot::Large);
+            assert_eq!((x, y, size), (big.0, big.1, scale_of(&drawn[2].m)));
+            let typed = with_position(&after, 0, Spot::Large, PlaceField::X, 0.0);
+            let moved = Scene { display: typed, params: base_params(typed, false), ..s }.screens();
+            assert_eq!(moved[2].rect.0, 0.0);
+            // Cleared: the copy goes, the other two stay where they are.
+            let off = with_hybrid(&after, false);
+            assert!(!off.hybrid);
+            assert_eq!(off.placement(MATCHES, 0).unwrap().hybrid, None);
+            let cleared = Scene { display: off, params: base_params(off, false), ..s }.screens();
+            near_rects(&drawn[..2], &cleared);
+        }
+        // Not Custom: only the tick.
+        let s = scene(LayoutType::Vertical, area, MATCHES);
+        let on = with_hybrid(&s, true);
+        assert_eq!((on.layout, on.hybrid, on.placements), (LayoutType::Vertical, true, s.display.placements));
+        // The bottom screens hidden: it does nothing there.
+        assert!(!hybrid_applies(DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true)));
+        assert!(!hybrid_applies(JOINT));
+        let mut hidden = s;
+        hidden.key = DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true);
+        hidden.display.hybrid = true;
+        assert!(!key_params(hidden.display, hidden.key, OpponentView::Off, false).hybrid);
+        assert!(!key_params(hidden.display, JOINT, OpponentView::StackVertically, false).hybrid);
+    }
+
+    #[test]
+    fn hybrid_mode_for_both_consoles_places_six_screens() {
+        let mut s = hybrid_scene((1600.0, 800.0), REPLAYS_BOTH, false);
+        s.scale = 0.0;
+        let screens = s.screens();
+        assert_eq!(screens.len(), 6);
+        assert_eq!(screens.iter().filter(|sc| sc.spot == Spot::Large).count(), 2);
+        // Dragged: four-screen Custom, each console with its own copy,
+        // every screen where it was.
+        let d = drag(&s, Grab::Move(1, Spot::Large), (0.0, 0.0));
+        assert!(d.placements_of(REPLAYS_BOTH).unwrap().iter().all(|p| p.hybrid.is_some()));
         let after = Scene { display: d, params: base_params(d, false), ..s };
-        let now = find(&after.screens(), 0, big.screen).unwrap().rect;
-        assert!((now.0 - big.rect.0).abs() < 0.01 && (now.2 - big.rect.2).abs() < 0.01, "{now:?} vs {:?}", big.rect);
+        assert!(after.four_screens());
+        near_rects(&screens, &after.screens());
+        // Cleared and ticked again: back to Hybrid's six places.
+        let off = with_hybrid(&after, false);
+        let cleared = Scene { display: off, params: base_params(off, false), ..s };
+        assert_eq!(cleared.screens().len(), 4);
+        let on = with_hybrid(&cleared, true);
+        let again = Scene { display: on, params: base_params(on, false), ..s };
+        assert!(again.four_screens());
+        near_rects(&screens, &again.screens());
     }
 
     #[test]
@@ -2380,7 +2583,15 @@ mod tests {
 
     #[test]
     fn the_picture_in_picture_box_names_the_top_screen() {
-        let labels = ["Top screen", "Bottom screen", "Console 1", "Console 2"].map(String::from);
+        let labels = [
+            "Top screen",
+            "Bottom screen",
+            "Console 1",
+            "Console 2",
+            "Top screen (large)",
+            "Bottom screen (large)",
+        ]
+        .map(String::from);
         assert_eq!(pip_label(&labels), "Console 2 - Top screen");
     }
 
@@ -2432,20 +2643,21 @@ mod tests {
         assert_eq!(side.layout, LayoutType::Horizontal);
         let over = key_params(d, JOINT, OpponentView::StackVertically, false);
         assert_eq!(over.layout, LayoutType::Vertical);
-        // Others as set; one aspect for both; a one-screen sizing is even.
+        // Others as set; one aspect for both; a one-screen sizing is even;
+        // no Hybrid mode.
         let d = DsDisplay {
-            layout: LayoutType::Hybrid,
+            hybrid: true,
             sizing: Sizing::TopOnly,
             aspect_top: ds_layout::Aspect::Ds3,
             ..d
         };
         let p = key_params(d, JOINT, OpponentView::StackVertically, false);
-        assert_eq!((p.layout, p.sizing), (LayoutType::Hybrid, Sizing::Even));
+        assert_eq!((p.layout, p.sizing, p.hybrid), (LayoutType::Vertical, Sizing::Even, false));
         assert_eq!(p.aspect_bottom, ds_layout::Aspect::Ds3);
-        // One console's top screen alone stays so (Hybrid centered).
+        // One console's top screen alone stays so (no Hybrid mode).
         let one = DsLayoutKey::one(DsLayoutContext::Spectating).with_hidden(true);
         let p = key_params(d, one, OpponentView::Off, false);
-        assert_eq!((p.layout, p.sizing), (LayoutType::Natural, Sizing::TopOnly));
+        assert_eq!((p.layout, p.sizing, p.hybrid), (LayoutType::Natural, Sizing::TopOnly, false));
         // Custom follows the stacking until it has places.
         let mut d = DsDisplay {
             layout: LayoutType::Custom,

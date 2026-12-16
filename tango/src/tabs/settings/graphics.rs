@@ -128,6 +128,12 @@ fn ds_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, key: co
         let (swap, swap_emphasis) = editor::swap_labels(lang, key);
         rows.push(option_row(swap, toggle(d.swap, Message::ToggleDsSwap)));
         rows.push(option_row(swap_emphasis, toggle(d.swap_emphasis, Message::ToggleDsSwapEmphasis)));
+    }
+    // Only the top screens shown: Hybrid mode does nothing there.
+    if editor::hybrid_applies(key) {
+        rows.push(option_row(t!(lang, "settings-ds-hybrid"), toggle(d.hybrid, Message::ToggleDsHybrid)));
+    }
+    if !one_alone {
         let sizings = if key.joint() {
             vec![
                 (Sizing::Even, t!(lang, "settings-ds-sizing-even")),
@@ -247,7 +253,7 @@ fn screen_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, sta
 /// Grayed out unless the Custom layout is picked; typing one switches to
 /// it, every other screen staying where it is.
 fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, state: &'a State) -> Vec<Element<'a, Message>> {
-    use crate::platform::video::ds_layout::Screen;
+    use crate::platform::video::ds_layout::{self, Spot};
     use crate::ui::layout_editor::{self as editor, PlaceField};
     let key = state.ds_key();
     let index = key.index();
@@ -287,15 +293,20 @@ fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, stat
         true,
         Space::new(),
     ))];
+    // Hybrid mode's large copy, where it shows.
+    let hybrid = config.display(key).hybrid_for(key);
     for console in 0..key.consoles() {
-        for (top, screen) in [(true, Screen::Top), (false, Screen::Bottom)] {
+        for spot in [Spot::Top, Spot::Bottom, Spot::Large] {
             // The bottom screens hidden: never drawn, nothing to place.
-            if key.hidden && !top {
+            if key.hidden && spot == Spot::Bottom {
                 continue;
             }
-            let (x, y, size) = editor::position(&scene, &places, console, screen);
+            if spot == Spot::Large && !(hybrid && places.get(console).is_some_and(|p| p.hybrid.is_some())) {
+                continue;
+            }
+            let (x, y, size) = editor::position(&scene, &places, console, spot);
             let field = |f: PlaceField, value: f32, width: f32| {
-                let place = (index, console, top, f);
+                let place = (index, console, spot, f);
                 let shown = match f {
                     PlaceField::Size if value.fract() != 0.0 => format!("{value:.2}"),
                     _ => format!("{}", value.round()),
@@ -332,7 +343,13 @@ fn place_rows<'a>(lang: &'a LanguageIdentifier, config: &'a config::Config, stat
             ]
             .spacing(6)
             .align_y(Alignment::Center);
-            let mut label = if top { t!(lang, "layout-editor-top-screen") } else { t!(lang, "layout-editor-bottom-screen") };
+            let mut label = match spot.screen(scene.params.swap) {
+                ds_layout::Screen::Top => t!(lang, "layout-editor-top-screen"),
+                ds_layout::Screen::Bottom => t!(lang, "layout-editor-bottom-screen"),
+            };
+            if spot == Spot::Large {
+                label = t!(lang, "layout-editor-large-screen", screen = label);
+            }
             if key.both {
                 let name = if console == 0 { t!(lang, "layout-editor-console-1") } else { t!(lang, "layout-editor-console-2") };
                 label = format!("{name} - {label}");
@@ -372,7 +389,9 @@ fn custom_size_row<'a>(
             .into()
     };
     // An empty box keeps the last size, quietly.
-    let note: Option<Element<'a, Message>> = if !custom || typed.trim().is_empty() {
+    // Hybrid mode sizes melonDS's own layouts itself.
+    let hybrid = d.hybrid_for(key) && d.layout != LayoutType::Custom;
+    let note: Option<Element<'a, Message>> = if !custom || typed.trim().is_empty() || hybrid {
         None
     } else if config::parse_ds_multiplier(typed, config.fractional_scaling).is_none() {
         Some(if config.fractional_scaling {

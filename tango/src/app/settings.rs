@@ -156,8 +156,13 @@ impl App {
                 d.swap_emphasis = b;
                 self.config.set_display(key, d);
             }
+            C::DsHybrid(b) => {
+                let key = self.settings.ds_key();
+                let scene = crate::ui::layout_editor::scene_for(&self.config, key);
+                self.set_ds_display(key, crate::ui::layout_editor::with_hybrid(&scene, b));
+            }
             C::DsEditMode(m) => self.config.ds_edit_mode = m,
-            C::DsPlace((index, console, top, field), value) => {
+            C::DsPlace((index, console, spot, field), value) => {
                 use crate::ui::layout_editor::{self as editor, PlaceField};
                 let key = crate::config::DsLayoutKey::ALL[index.min(crate::config::DsLayoutKey::ALL.len() - 1)];
                 let fractional = self.config.fractional_scaling;
@@ -169,12 +174,7 @@ impl App {
                 };
                 if let Some(value) = value {
                     let scene = editor::scene_for(&self.config, key);
-                    let screen = if top {
-                        crate::platform::video::ds_layout::Screen::Top
-                    } else {
-                        crate::platform::video::ds_layout::Screen::Bottom
-                    };
-                    let d = editor::with_position(&scene, console, screen, field, value);
+                    let d = editor::with_position(&scene, console, spot, field, value);
                     self.set_ds_display(key, d);
                 }
             }

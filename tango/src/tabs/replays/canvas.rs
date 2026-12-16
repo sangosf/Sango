@@ -30,6 +30,9 @@ fn params(layout: &config::ReplayExportLayout, auto: ds_layout::Sizing) -> ds_la
         aspect_bottom: d.aspect_bottom,
         // An exported replay: the replays' Custom layout.
         placement: d.placement(crate::config::DsLayoutKey::one(crate::config::DsLayoutContext::Replays), 0),
+        // The export picks Hybrid as a layout of its own; a Custom layout
+        // copied from the replays' keeps its large copy.
+        hybrid: d.hybrid && d.layout == ds_layout::LayoutType::Custom,
     }
 }
 

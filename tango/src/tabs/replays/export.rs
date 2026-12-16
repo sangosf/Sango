@@ -245,7 +245,13 @@ impl ReplaysState {
             }
             ExportMessage::CopyGraphicsLayout => {
                 let l = &mut self.export_settings.layout;
-                l.display = config.display(crate::config::DsLayoutKey::one(crate::config::DsLayoutContext::Replays));
+                let mut d = config.display(crate::config::DsLayoutKey::one(crate::config::DsLayoutContext::Replays));
+                // Hybrid mode is the export's own Hybrid layout.
+                if d.hybrid && d.layout != crate::platform::video::ds_layout::LayoutType::Custom {
+                    d.layout = crate::platform::video::ds_layout::LayoutType::Hybrid;
+                    d.hybrid = false;
+                }
+                l.display = d;
                 l.integer = !config.fractional_scaling;
                 Some(Effect::PersistExportLayout(*l))
             }
