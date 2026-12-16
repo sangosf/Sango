@@ -163,7 +163,7 @@ impl GameSaveEditor for Ui {
                     all.iter().any(|e| matches!(e.item, sv::folder::StripItem::Card(..))),
                     all.iter().any(|e| matches!(e.item, sv::folder::StripItem::Picture { .. })),
                 );
-                let list = iced::widget::scrollable(sv::folder::render_folder_with(
+                let list = sv::folder::render_folder_with(
                 lang,
                 loaded,
                 RenderOpts {
@@ -186,14 +186,12 @@ impl GameSaveEditor for Ui {
                     });
                     extras
                 },
-            ))
-            .style(tango_gamesupport_common_ui::widgets::chunky_scrollable)
-            .width(iced::Fill)
-            .height(iced::Fill);
+            );
+                // In the folder's box, as a folder being edited is.
                 let head = iced::widget::container(iced::widget::Row::with_children(ticks).spacing(12))
                     .width(iced::Fill)
                     .padding(tango_gamesupport_common_ui::style::HEADER_PADDING);
-                iced::widget::column![head, list].into()
+                sv::editor_pane(head, list)
             }
             // Cards the game never gives this folder are listed grayed out.
             // White Cards and Brother cards after the folder's own, each
