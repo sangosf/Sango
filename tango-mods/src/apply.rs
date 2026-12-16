@@ -112,6 +112,23 @@ pub fn build(
         if !package.manifest.games.contains(&target) {
             return Err(Error::NotForGame { package: label, target });
         }
+        // Two packages adding files clash whatever the files are. Say so
+        // by name before the cart refuses a file that's already there.
+        let adds_files = package
+            .manifest
+            .changes
+            .iter()
+            .filter(|c| c.applies_to(target))
+            .any(|c| matches!(c, Change::AddFile { .. } | Change::AddOverlay { .. }));
+        if adds_files {
+            if let Some((earlier, _)) = touched.iter().find(|(_, t)| t.contains(&Touch::FileTable)) {
+                return Err(Error::Conflict {
+                    first: earlier.clone(),
+                    second: label,
+                    why: footprint::Collision::FileTable,
+                });
+            }
+        }
         if package.manifest.kind == Kind::Patch && base.is_none() {
             base = Some(Cart::parse(rom.clone())?);
         }

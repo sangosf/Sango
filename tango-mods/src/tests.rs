@@ -603,6 +603,9 @@ fn files_and_overlays_can_be_added() {
     // Two packages adding files clash.
     let q = with_file(patch("more", &add("dir/d.bin", "z")), "z", vec![4]);
     assert!(matches!(run(&[&p, &q]), Err(Error::Conflict { why: Collision::FileTable, .. })));
+    // Even when they add the same file, the clash names both packages.
+    let same = with_file(patch("same", &add("0.bin", "w")), "w", vec![5]);
+    assert!(matches!(run(&[&p, &same]), Err(Error::Conflict { why: Collision::FileTable, .. })));
     // An overlay has to take the next id.
     let bad = with_file(
         patch("bad", "[[changes]]\ntype = \"add_overlay\"\noverlay = 7\nfrom_package = \"ov\"\nram_address = 0\n"),
