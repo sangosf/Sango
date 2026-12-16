@@ -522,8 +522,10 @@ fn taller_draws_bigger(p: &Params) -> bool {
 /// to `extra` taller (the strip kept under the stack for a bar) where
 /// the pair still fits, and the pair packed: the screen gap (at the two
 /// facing screens' sizes, as melonDS scales it) between the first
-/// console's lowest screen and the second's highest, the pair centered
-/// between the margins. Where the halves are filled, smooth sizes give
+/// console's lowest screen and the second's highest. The pair is
+/// centered as if the strip were part of the area (where it would be
+/// with no bar), and only moves up as far as it must to stay above the
+/// strip, inside the margins. Where the halves are filled, smooth sizes give
 /// up what the gap between the consoles needs (about half of it each);
 /// on whole sizes, which would drop a whole step, the gap shrinks to
 /// what is left instead. A Custom layout's places are kept in the
@@ -564,7 +566,8 @@ pub fn stacked_panes(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Pan
         return halves;
     };
     let g = g.min((room - 2.0 * c).max(0.0));
-    let mut first = margin + (room - (2.0 * c + g)) / 2.0;
+    let pair = 2.0 * c + g;
+    let mut first = margin + ((room + extra.max(0.0) - pair) / 2.0).min(room - pair).max(0.0);
     let mut second = first + c + g;
     if p.integer {
         // On whole pixels, so whole scales stay crisp.
@@ -577,11 +580,13 @@ pub fn stacked_panes(w: f32, h: f32, p: Params, margin: f32, extra: f32) -> [Pan
 /// Two consoles' top screens laid out as one console's two ([`setup_joint`])
 /// in a `w` × `h` game area: the pane sized as if the area were up to
 /// `extra` taller (the strip kept under it for a bar) where the content
-/// still fits in the area and is no smaller, the content centered in
-/// it. The whole area without `extra`, or for a Custom layout's places.
+/// still fits in the area and is no smaller. The content is centered as
+/// if the strip were part of the area, and only moves up as far as it
+/// must to stay above it. The whole area without `extra`, or for a
+/// Custom layout's places.
 pub fn joint_pane(w: f32, h: f32, p: Params, extra: f32) -> Pane {
     let whole = ((0.0, 0.0), (w, h));
-    if extra <= 0.0 || (p.layout == LayoutType::Custom && p.placement.is_some()) || !taller_draws_bigger(&p) {
+    if extra <= 0.0 || (p.layout == LayoutType::Custom && p.placement.is_some()) {
         return whole;
     }
     // The pane `e` taller: where its content starts, and how tall it is.
@@ -594,11 +599,12 @@ pub fn joint_pane(w: f32, h: f32, p: Params, extra: f32) -> Pane {
         return whole;
     }
     // Less than a pixel taller draws the same.
-    let e = largest_fitting(0.0, extra, fits);
-    let Some((y0, c)) = at(e).filter(|_| e >= 0.5) else {
+    let e = if taller_draws_bigger(&p) { largest_fitting(0.0, extra, fits) } else { 0.0 };
+    let e = if e >= 0.5 { e } else { 0.0 };
+    let Some((y0, c)) = at(e) else {
         return whole;
     };
-    let mut top = (h - c) / 2.0;
+    let mut top = ((h + extra - c) / 2.0).min(h - c).max(0.0);
     if p.integer {
         top = top.floor();
     }
@@ -1860,7 +1866,7 @@ mod tests {
         assert!(((a1 - a0) - (h1 - h0)).abs() < 0.01, "{} vs {}", a1 - a0, h1 - h0);
         assert!((h1 - h0 - 625.0).abs() < 0.5, "{}", h1 - h0);
         // Both top screens as one console's two, likewise.
-        assert_eq!(joint_pane(1000.0, 1624.0, p, 96.0), ((0.0, 0.0), (1000.0, 1624.0)));
+        assert_eq!(joint_pane(1000.0, 1624.0, p, 96.0).1, (1000.0, 1624.0));
     }
 
     #[test]
@@ -1906,7 +1912,11 @@ mod tests {
         let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
         assert!((a1 - b0).abs() < 0.01);
         assert!(a0 >= 12.0 && b1 <= 988.0, "{a0} {b1}");
-        assert!(((a0 - 12.0) - (988.0 - b1)).abs() < 0.01);
+        // Centered as if the strip were part of the area, else as low as
+        // staying above it lets it.
+        let pair = b1 - a0;
+        let want = 12.0 + ((976.0 + 100.0 - pair) / 2.0).min(976.0 - pair);
+        assert!((a0 - want).abs() < 0.01, "{a0} vs {want}");
     }
 
     #[test]
@@ -1939,10 +1949,35 @@ mod tests {
         assert!(laid.screen_scale(Screen::Top).unwrap() > before * 1.1);
         let (y0, y1) = span_y(&laid);
         assert!(y0 >= 0.0 && y1 <= 600.0, "{y0} {y1}");
-        assert!((y0 - (600.0 - y1)).abs() < 0.01);
+        // Centered as if the strip were there too, else as low as it
+        // can go above it.
+        let centered = (700.0 - (y1 - y0)) / 2.0;
+        assert!((y0 - centered.min(600.0 - (y1 - y0))).abs() < 0.01, "{y0} {y1}");
         // Content that fills the area already stays as it was.
         let over = Params { layout: LayoutType::Vertical, ..params() };
         assert_eq!(joint_pane(1600.0, 600.0, over, 100.0), ((0.0, 0.0), (1600.0, 600.0)));
+        // Content with room to spare sits where it would with no bar.
+        let small = Params { integer: true, ..params() };
+        let (offset, (pw, ph)) = joint_pane(1600.0, 600.0, small, 100.0);
+        let (y0, y1) = span_y(&setup_joint(pw, ph, small).translated(offset));
+        let (n0, n1) = span_y(&setup_joint(1600.0, 700.0, small));
+        assert!((y0 - n0).abs() <= 1.0 && (y1 - n1).abs() <= 1.0, "{y0} {y1} vs {n0} {n1}");
+    }
+
+    #[test]
+    fn stacked_consoles_sit_where_they_would_with_no_bar() {
+        // Width-bound 1x consoles (768 tall as a pair) in a 1000 area
+        // with a 100 strip under it: centered on the 1100, as with no
+        // bar, so not moved up at all.
+        let p = Params { integer: true, ..params() };
+        let [a, b] = stacked(1000.0, 1000.0, p, 12.0, 100.0);
+        let ((a0, _), (_, b1)) = (span_y(&a), span_y(&b));
+        assert_eq!((a0, b1), (166.0, 934.0));
+        // Taller pair: only as far up as staying above the strip needs.
+        let [a, b] = stacked(1000.0, 800.0, p, 12.0, 100.0);
+        let ((a0, a1), (b0, b1)) = (span_y(&a), span_y(&b));
+        assert_eq!(a1, b0);
+        assert!(b1 <= 788.0 && a0 >= 12.0, "{a0} {b1}");
     }
 
     #[test]
