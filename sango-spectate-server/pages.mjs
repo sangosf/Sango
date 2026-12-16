@@ -514,7 +514,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       ["og:type", "website"],
     ];
     if (description) og.push(["og:description", description]);
-    if (v.images[0]) og.push(["og:image", v.images[0]], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
+    // Open Graph's copy has hard corners (c=1, see banner.mjs); Discord
+    // reads the component embed and the Mastodon status, which keep the
+    // smooth one.
+    if (v.images[0]) og.push(["og:image", `${v.images[0]}&c=1`], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
     let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     // The large picture under the text, as the Mastodon embed shows it.
     if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
@@ -913,7 +916,10 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       // The rounds won under VS (sc=A-B, 0-99 each).
       const sc = /^(\d{1,2})-(\d{1,2})$/.exec(url.searchParams.get("sc") ?? "");
       if (url.searchParams.has("sc") && sc == null) return notFound(res, head);
-      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end, sc && [Number(sc[1]), Number(sc[2])]);
+      // Hard corners (c=1), for Open Graph.
+      const hard = url.searchParams.get("c") === "1";
+      if (url.searchParams.has("c") && !hard) return notFound(res, head);
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end, sc && [Number(sc[1]), Number(sc[2])], hard);
       if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",

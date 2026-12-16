@@ -314,7 +314,10 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
     /// each player's result under their HP box, a loser's portrait grey.
     /// `score` ([P1, P2] rounds won, or null): under VS, as the Spectate
     /// tab shows it in a match of more than one round.
-    png(forms, hps, names = ["", ""], mods = "", end = null, score = null) {
+    /// `hard`: no see-through edge pixels, every pixel either solid or
+    /// clear. For the Open Graph picture: WhatsApp draws part-clear pixels
+    /// near white, which showed as light dots around the rounded corners.
+    png(forms, hps, names = ["", ""], mods = "", end = null, score = null, hard = false) {
       const p = load();
       if (p == null || Resvg == null) return null;
       if (!forms.every((f) => Number.isInteger(f) && f >= 0 && f < FORMS)) return null;
@@ -322,7 +325,7 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
       const hud = hudArt();
       const ended = end && hud.ended;
       const scoreText = score ? `${score[0]} - ${score[1]}` : "";
-      const key = JSON.stringify([forms, hps, names, mods, end, scoreText]);
+      const key = JSON.stringify([forms, hps, names, mods, end, scoreText, hard]);
       const hit = cache.get(key);
       if (hit) {
         cache.delete(key);
@@ -387,6 +390,10 @@ export function makeBanners(partsPath, { hudPath = null, iconPath = null, gameNa
       for (let i = 0; i < px.length; i += 4) {
         const a = px[i + 3];
         if (a && a < 255) for (let k = 0; k < 3; k++) px[i + k] = Math.min(255, Math.round((px[i + k] * 255) / a));
+        if (hard && a < 255) {
+          if (a >= 128) px[i + 3] = 255;
+          else px.fill(0, i, i + 4);
+        }
       }
       const png = encodePng(PICTURE_W, PICTURE_H, px);
       cache.set(key, png);

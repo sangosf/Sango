@@ -523,7 +523,16 @@ async function webPages() {
     "the embed attaches one 350x146 banner (forms 1 and 11, max HP 1500 and 2000, both names)",
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
-  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}">`) && bpage.body.includes('content="350"'), "og:image is the banner");
+  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}&amp;c=1">`) && bpage.body.includes('content="350"'), "og:image is the banner, with hard corners");
+  {
+    const local = (u) => u.replace("https://sango.f-00.xyz", "");
+    const soft = await pagesGet(local(B));
+    const hard = await pagesGet(local(`${B}&c=1`));
+    const alphas = (r) => new Set(decodePng(r.raw).px.filter((_, i) => i % 4 === 3));
+    check(soft.status === 200 && hard.status === 200 && [...alphas(soft)].some((a) => a > 0 && a < 255) &&
+      [...alphas(hard)].every((a) => a === 0 || a === 255), "the Open Graph banner has no part-clear pixels (WhatsApp), the embed's keeps them");
+    check((await pagesGet(local(`${B}&c=2`))).status === 404, "a bad corner option is not found");
+  }
   // (The embed's status id is the code in digits: it can hold 1111.)
   check(!bpage.body.replace(/statuses\/\d+/g, "").includes("1111") && !bdoc.content.includes("1111"), "live HP is absent from both cacheable HTML and the embed");
   check(!bpage.body.includes(`<img class="banner"`) && !bpage.body.includes(`src="${htmlB}"`), "the web card does not display the embed banner");
