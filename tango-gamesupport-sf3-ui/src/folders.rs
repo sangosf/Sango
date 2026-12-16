@@ -66,6 +66,16 @@ pub(crate) fn transformation_archive_color(theme: &iced::Theme) -> iced::Color {
 
 /// Whether the Folder tab's pick (`folder`, else the equipped one) shows a
 /// Transformation Archive's cards rather than the save's.
+/// Whether the shown folder (`folder`, else the equipped one) is marked
+/// as a Transformation Archive folder.
+pub(crate) fn marked_as_archive(loaded: &OpenSave, folder: Option<usize>) -> bool {
+    let Some(save) = crate::abilities::save_of(loaded) else {
+        return false;
+    };
+    let shown = folder.filter(|&f| f < FIRST_OWN_CARDS_FOLDER + NUM_FOLDERS).unwrap_or(save.equipped_folder());
+    !save.folder_checked(view_folder(shown).0)
+}
+
 pub(crate) fn shows_archive(loaded: &OpenSave, folder: Option<usize>) -> bool {
     let Some(save) = crate::abilities::save_of(loaded) else {
         return false;
@@ -411,6 +421,40 @@ pub fn controls<'a>(
         // holds, "No Archive" (the tick's plain mark) first.
         if !checked && folder < NUM_ARCHIVE_FOLDERS {
             controls = controls.push(archive_picker(lang, save, cart, folder));
+        }
+        // Not marked, the ticks that show the White Cards and the Brother
+        // cards after the folder's follow the mark's tick (each while the
+        // folder has that kind); marked, they're on the folder's own lines
+        // (owner, 2026-12-16).
+        if checked {
+            let extras = folder_extras(lang, loaded, false);
+            let has = |card: bool| {
+                extras.iter().any(|e| {
+                    matches!(e.item, tango_gamesupport_common_ui::editor::view::folder::StripItem::Card(..)) == card
+                })
+            };
+            let big_tick = |on: bool, label: String, toggle: fn(bool) -> Action| {
+                checkbox(on)
+                    .label(label)
+                    .on_toggle(toggle)
+                    .size(TEXT_BODY)
+                    .text_size(TEXT_BODY)
+                    .style(widgets::chunky_checkbox)
+            };
+            if has(true) {
+                controls = controls.push(big_tick(
+                    state.folder_show_white_cards,
+                    t!(lang, "sf3-folder-show-white-cards"),
+                    Action::ToggleFolderShowWhiteCards,
+                ));
+            }
+            if has(false) {
+                controls = controls.push(big_tick(
+                    state.folder_show_brother_cards,
+                    t!(lang, "sf3-folder-show-brother-cards"),
+                    Action::ToggleFolderShowBrotherCards,
+                ));
+            }
         }
     }
 

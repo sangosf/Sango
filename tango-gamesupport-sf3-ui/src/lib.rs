@@ -180,6 +180,7 @@ impl GameSaveEditor for Ui {
                 state,
                 |folder_idx, id| folders::unobtainable_reason(lang, loaded, folder_idx, id),
                 folders::folder_extras(lang, loaded, false),
+                folders::marked_as_archive(loaded, state.folder),
             ),
             tab => sv::render_standard_edit(lang, tab, loaded, state),
         }

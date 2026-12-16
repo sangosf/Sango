@@ -660,7 +660,7 @@ pub fn render_standard_edit<'a>(
     state: &'a State,
 ) -> Element<'a, Action> {
     match tab {
-        Tab::Folder => folder::render_folder_edit(lang, loaded, state, |_, _| None, vec![]),
+        Tab::Folder => folder::render_folder_edit(lang, loaded, state, |_, _| None, vec![], false),
         _ => placeholder(t!(lang, "save-empty")),
     }
 }

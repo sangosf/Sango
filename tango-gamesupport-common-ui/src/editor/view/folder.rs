@@ -625,6 +625,7 @@ pub fn render_folder_edit<'a>(
     state: &'a State,
     disabled_card_reason: impl Fn(usize, usize) -> Option<String>,
     extras: Vec<FolderExtra>,
+    show_ticks: bool,
 ) -> Element<'a, Action> {
     // Only reached while editing, so the EditState is present.
     let Some(edit) = state.editing.as_ref() else {
@@ -837,8 +838,9 @@ pub fn render_folder_edit<'a>(
             ));
         }
         // After the counts, the view's ticks that show the White Cards
-        // and the Brother cards after the folder's (owner, 2026-12-16).
-        for tick in extras_ticks(lang, state, has_white_cards, has_brother_cards) {
+        // and the Brother cards after the folder's, where the game's bar
+        // doesn't have them (`show_ticks`; owner, 2026-12-16).
+        for tick in extras_ticks(lang, state, show_ticks && has_white_cards, show_ticks && has_brother_cards) {
             r = r.push(tick);
         }
         r
