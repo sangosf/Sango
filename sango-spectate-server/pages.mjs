@@ -169,6 +169,13 @@ const md = (s) => String(s).replace(/[\\*_~`|[\]()<>#]/g, "\\$&").replace(/^[-+]
 /// the bold, make a link, an emoji or a mention. Names never hold line
 /// breaks (`cleanName`).
 const mdName = (s) => md(s).replace(/[:@/.]/g, "\\$&");
+/// The public match list's link preview (Discord embed and Open Graph).
+const LIST_EMBED = {
+  title: "Public live matches!",
+  lines: ["Matches being played right now", "Watch any public match live on Sango!"],
+  button: "See the matches",
+};
+
 /// Discord's cap on a component embed's JSON.
 const COMPONENT_EMBED_MAX_BYTES = 3000;
 const ACCENT = parseInt(THEME.slice(1), 16);
@@ -470,7 +477,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       : text(content));
     const parts = [];
     const vs = () => `**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**`;
-    if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
+    if (v.kind === "spectate-list") {
+      // The public list (2026-12-16): the matches' layout, its own words.
+      parts.push(header(`# 📡 ${LIST_EMBED.title}\n**${LIST_EMBED.lines[0]}**\n${LIST_EMBED.lines[1]}`));
+    } else if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       // The owner's layout from the embed test page (2026-12-11).
       parts.push(header(`# 🌠 Match ongoing!\n${vs()}\nCurrently being played on Sango!`));
     } else if (v.kind === "spectate" && v.players) {
@@ -486,7 +496,8 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
       parts.push(header(`# 🕓 ${md(embedHeading(v))}\n**${md(UNAVAILABLE_LABEL)}**\n${md(v.embedLine ?? "")}`));
     }
     if (v.players && v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
-    const open = { type: 2, style: 5, url: v.pageUrl, label: v.kind === "play" ? "Search on Sango" : "Watch on Sango", emoji: { name: v.kind === "play" ? "🔍" : "📡" } };
+    const label = v.kind === "play" ? "Search on Sango" : v.kind === "spectate-list" ? LIST_EMBED.button : "Watch on Sango";
+    const open = { type: 2, style: 5, url: v.pageUrl, label, emoji: { name: v.kind === "play" ? "🔍" : "📡" } };
     // An ended match can't be watched: its button greyed out (owner,
     // 2026-12-11).
     // Nor can one that's unavailable (owner, 2026-12-12).
@@ -502,6 +513,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// embed's, its header as the title and its two lines as the
   /// description. The list and the 404 keep their plain ones.
   function ogText(v) {
+    if (v.kind === "spectate-list") return { title: `📡 ${LIST_EMBED.title}`, lines: LIST_EMBED.lines };
     const vs = () => v.players.map((pl) => pl.name).join(" vs ");
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       return { title: "🌠 Match ongoing!", lines: [vs(), "Currently being played on Sango!"] };
@@ -521,10 +533,10 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const isMissing = v.kind === "missing";
     const ended = Boolean(v.match?.endedAtMs);
     const unavailable = !isPlay && !isList && !isMissing && !v.match;
-    const words = isList || isMissing ? { title: isList ? v.title : embedHeading(v), lines: v.lines } : ogText(v);
+    const words = isMissing ? { title: embedHeading(v), lines: v.lines } : ogText(v);
     // The embed's two lines joined by " - " (owner, 2026-12-16: WhatsApp
     // drops a line break with no space); the list and the 404 keep " • ".
-    const description = words.lines.join(isList || isMissing ? " • " : " - ");
+    const description = words.lines.join(isMissing ? " • " : " - ");
     const og = [
       ["og:title", words.title],
       ["og:url", v.pageUrl],
@@ -539,7 +551,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     // The large picture under the text, as the Mastodon embed shows it.
     if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
-    const component = isList || isMissing ? null : componentEmbed(v, v.deco);
+    const component = isMissing ? null : componentEmbed(v, v.deco);
     const tab = isPlay
       ? `<a class="spectate-tab" href="${esc(v.pageUrl)}" aria-current="page">${GAMEPAD_ICON}Play</a>`
       : `<a class="spectate-tab" href="/spectate/"${isList ? ' aria-current="page"' : ""}>${MONITOR_PLAY_ICON}Spectate</a>`;
