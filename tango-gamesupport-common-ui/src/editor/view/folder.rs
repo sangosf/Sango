@@ -1809,8 +1809,11 @@ fn sprite_side_down(source: u32, down: u32) -> f32 {
         return native;
     };
     let times = times.saturating_sub(down);
+    // Stepped down to 1×: one screen pixel a sprite pixel, which at 125%
+    // is smaller than `native` (that rounds up to reach the sprite's own
+    // logical size, so 2×).
     if times <= 1 {
-        return native;
+        return if down > 0 { source as f32 / scale } else { native };
     }
     let times = times as f32;
     native.max(crate::widgets::whole_pixel_size(source, source as f32 * times / scale))
