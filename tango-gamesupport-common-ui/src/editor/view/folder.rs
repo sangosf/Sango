@@ -148,13 +148,13 @@ pub fn render_folder_with<M: 'static>(
     extras: Vec<FolderExtra>,
 ) -> Element<'static, M> {
     let grouped = opts.folder_grouped;
-    let Some((mut body, mut visible_idx, folder_idx)) = view_card_rows(lang, loaded, opts) else {
+    let Some((mut body, mut visible_idx, folder_idx)) = view_card_rows(lang, loaded, opts, false) else {
         return placeholder(t!(lang, "save-empty"));
     };
     // The game's own rows after the folder's cards, grayed out while
     // switched off.
     for (extra, count) in extra_rows(extras, grouped) {
-        body = body.push(extra_view_row(lang, loaded, extra, count, grouped, visible_idx, folder_idx));
+        body = body.push(extra_view_row(lang, loaded, extra, count, grouped, visible_idx, folder_idx, None));
         visible_idx += 1;
     }
     // Rows are flush to the pane edges; the outer scrollable in
@@ -175,7 +175,7 @@ pub fn render_folder_read_only_edit<'a>(
     opts: RenderOpts,
     extras: Vec<FolderExtra>,
 ) -> Element<'a, Action> {
-    let Some((body, visible_idx, folder_idx)) = view_card_rows::<Action>(lang, loaded, opts) else {
+    let Some((body, visible_idx, folder_idx)) = view_card_rows::<Action>(lang, loaded, opts, true) else {
         return placeholder(t!(lang, "save-empty"));
     };
     let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
@@ -193,7 +193,10 @@ pub fn render_folder_read_only_edit<'a>(
         .collect();
     for (i, (extra, count)) in extra_rows(shown, opts.folder_grouped).into_iter().enumerate() {
         let switch = extra.switch.clone();
-        let row = extra_view_row(lang, loaded, extra, count, opts.folder_grouped, visible_idx + i, folder_idx);
+        // Its edit button at the end, in the room the cards above keep
+        // for it (owner, 2026-12-16).
+        let edit = extra.edit.clone().map(|(action, tip)| edit_button(action, tip));
+        let row = extra_view_row(lang, loaded, extra, count, opts.folder_grouped, visible_idx + i, folder_idx, edit);
         rows.push(match switch {
             Some(action) => iced::widget::mouse_area(row)
                 .on_press(action)
@@ -247,6 +250,7 @@ fn view_card_rows<M: 'static>(
     lang: &LanguageIdentifier,
     loaded: &OpenSave,
     opts: RenderOpts,
+    tail_room: bool,
 ) -> Option<(sweeten::widget::Column<'static, M>, usize, usize)> {
     let grouped = opts.folder_grouped;
     let chips_view = loaded.save.view_chips()?;
@@ -333,7 +337,7 @@ fn view_card_rows<M: 'static>(
                 }
             }
         }
-        body = body.push(chip_row(
+        body = body.push(chip_row_with_tail(
             lang,
             loaded,
             chip_id,
@@ -342,6 +346,7 @@ fn view_card_rows<M: 'static>(
             visible_idx,
             issues,
             Some(folder_idx),
+            tail_room.then(|| Space::new().into()),
         ));
         visible_idx += 1;
     }
@@ -1365,6 +1370,26 @@ pub fn chip_row<M: 'static>(
     issues: Vec<BuildViolationKind>,
     folder: Option<usize>,
 ) -> Element<'static, M> {
+    chip_row_with_tail(lang, loaded, chip_id, g, show_count_cell, row_idx, issues, folder, None)
+}
+
+/// The room at a row's end for an edit button ([`edit_button`]).
+const TAIL_WIDTH: f32 = 32.0;
+
+/// [`chip_row`] with `tail` (an edit button, or nothing to keep its
+/// room) after the attack, in a [`TAIL_WIDTH`] column.
+#[allow(clippy::too_many_arguments)]
+fn chip_row_with_tail<M: 'static>(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    chip_id: Option<usize>,
+    g: &folder::GroupedChip,
+    show_count_cell: bool,
+    row_idx: usize,
+    issues: Vec<BuildViolationKind>,
+    folder: Option<usize>,
+    tail: Option<Element<'static, M>>,
+) -> Element<'static, M> {
     let info = chip_id.and_then(|id| loaded.assets.chip(id));
     let accent = g.accent.or_else(|| chip_accent(info.as_deref()));
     let tint = chip_tint(info.as_deref());
@@ -1443,6 +1468,9 @@ pub fn chip_row<M: 'static>(
         .push(container(row![title, indicator_row].spacing(8).align_y(Alignment::Center)).width(Length::Fill))
         .push(element_icon)
         .push(power_text);
+    if let Some(tail) = tail {
+        r = r.push(container(tail).width(Length::Fixed(TAIL_WIDTH)).align_x(iced::alignment::Horizontal::Right));
+    }
 
     // The damage ends the row: keep it as far off the scrollbar as the
     // editors' rows keep theirs.
@@ -2248,6 +2276,7 @@ fn extra_view_row<M: 'static>(
     show_count_cell: bool,
     row_idx: usize,
     folder: usize,
+    tail: Option<Element<'static, M>>,
 ) -> Element<'static, M> {
     let dimmed = extra.dimmed();
     match extra.item {
@@ -2259,7 +2288,7 @@ fn extra_view_row<M: 'static>(
                 accent: extra.accent,
                 ..Default::default()
             };
-            chip_row(lang, loaded, Some(id), &g, show_count_cell, row_idx, vec![], Some(folder))
+            chip_row_with_tail(lang, loaded, Some(id), &g, show_count_cell, row_idx, vec![], Some(folder), tail)
         }
         StripItem::Picture { flyout, description, .. } => {
             let hole = Hole::default();
@@ -2290,6 +2319,9 @@ fn extra_view_row<M: 'static>(
                     .width(Length::Fixed(element_cell_width(loaded) + 10.0 + 50.0))
                     .align_x(iced::alignment::Horizontal::Left),
                 );
+            if let Some(tail) = tail {
+                r = r.push(container(tail).width(Length::Fixed(TAIL_WIDTH)).align_x(iced::alignment::Horizontal::Right));
+            }
             let padding = iced::Padding {
                 top: 3.0,
                 right: 20.0,
@@ -2388,15 +2420,7 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
         inner = inner.push(toggle_room("TAG"));
     }
     if let Some((action, tip)) = extra.edit {
-        let edit = button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
-            .padding([3, 8])
-            .style(crate::widgets::neutral)
-            .on_press(action);
-        inner = inner.push(iced::widget::tooltip(
-            edit,
-            container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
-            iced::widget::tooltip::Position::Bottom,
-        ));
+        inner = inner.push(edit_button(action, tip));
     }
     let inner: Element<'a, Action> = inner.padding([3, 12]).into();
     let tipped = match &extra.item {
@@ -2416,6 +2440,20 @@ fn extra_edit_row<'a>(loaded: &'a OpenSave, extra: FolderExtra, row_idx: usize, 
     // Off, the whole row is grayed out, stripe and buttons too, all but
     // its game picture.
     if dimmed { washed_out_except(row, hole) } else { row }
+}
+
+/// A game row's edit button (to its own tab), `tip` under it.
+fn edit_button(action: Action, tip: String) -> Element<'static, Action> {
+    let edit = button(lucide_icons::Icon::Pencil.widget().size(TEXT_BODY))
+        .padding([3, 8])
+        .style(crate::widgets::neutral)
+        .on_press(action);
+    iced::widget::tooltip(
+        edit,
+        container(text(tip).size(TEXT_CAPTION)).padding(6).style(tooltip_style),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .into()
 }
 
 /// Where an [`unwashed`] picture was drawn, for the [`washed_out_except`]
