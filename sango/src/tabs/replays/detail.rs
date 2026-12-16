@@ -371,7 +371,13 @@ pub(super) fn replay_detail<'a>(
     .padding(style::PANE_PADDING)
     .style(widgets::pane);
 
-    let matchup_pane = widgets::matchup_pane(
+    // Each side's card in the DS colour that player picked, as the lobby
+    // shows it; red and blue for a recording without one.
+    let fills = [r.local_side(), r.remote_side()]
+        .map(|side| side.and_then(|s| s.firmware_color).and_then(|c| u8::try_from(c).ok()))
+        .map(widgets::matchup_player_fill);
+    let fills = [0, 1].map(|i| fills[i].unwrap_or([widgets::FIELD_RED, widgets::FIELD_BLUE][i].scale_alpha(0.35)));
+    let matchup_pane = widgets::matchup_pane_with_fills(
         row_for_side(
             t!(lang, "play-you"),
             r.local_side(),
@@ -384,6 +390,7 @@ pub(super) fn replay_detail<'a>(
             BuildSide::Opponent,
             state.opponent_loaded.is_some(),
         ),
+        fills,
     );
 
     // HP-over-time pane: the match graph, at a fixed height with the

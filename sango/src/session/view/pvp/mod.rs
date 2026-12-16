@@ -656,7 +656,7 @@ pub(in crate::session::view) fn setup_handles_overlay<'a>(
 /// accent. They ride the shared auto-hide, slipping out through
 /// their own edges; the opponent handle isn't rendered at all
 /// while the peer has blinded their setup.
-fn setup_handles_overlay_with_tints<'a>(
+pub(in crate::session::view) fn setup_handles_overlay_with_tints<'a>(
     lang: &'a LanguageIdentifier,
     state: &'a State,
     hide_progress: f32,

@@ -113,7 +113,18 @@ pub(crate) fn view<'a>(r: &'a ReplaySession, ctx: Ctx<'a>) -> Element<'a, Sessio
             ctx.autoplay_queue,
         ));
         if panes.is_some() {
-            stacked = stacked.push(super::pvp::setup_handles_overlay(lang, state, state.controls_anim.progress(now), seats));
+            // Each handle in its player's DS colour, red and blue without one.
+            let colors = state.live.as_ref().map(|l| l.status.firmware_colors()).unwrap_or([None; 2]);
+            stacked = stacked.push(super::pvp::setup_handles_overlay_with_tints(
+                lang,
+                state,
+                state.controls_anim.progress(now),
+                seats,
+                move |theme, side| match colors[side] {
+                    Some(_) => crate::ui::theme::player_color(theme, colors[side]),
+                    None => [widgets::FIELD_RED, widgets::FIELD_BLUE][side],
+                },
+            ));
         }
         stacked = stacked.push(corner_commands_overlay(lang, state, SessionMessage::Close, slots[1].is_some()));
     }
