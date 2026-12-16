@@ -181,15 +181,26 @@ pub fn render_folder_read_only_edit<'a>(
     let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
     let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
     let mut rows: Vec<Element<'a, Action>> = vec![body.into()];
-    for (i, extra) in extras
+    // Laid out and grouped as the cards above them are, the White Cards
+    // stacking with Group by card (owner, 2026-12-16); a click switches
+    // one on or off, as its edit row's does.
+    let shown: Vec<FolderExtra> = extras
         .into_iter()
         .filter(|e| match e.item {
             StripItem::Card(..) => state.folder_show_white_cards,
             StripItem::Picture { .. } => state.folder_show_brother_cards,
         })
-        .enumerate()
-    {
-        rows.push(extra_edit_row(loaded, extra, visible_idx + i, folder_idx));
+        .collect();
+    for (i, (extra, count)) in extra_rows(shown, opts.folder_grouped).into_iter().enumerate() {
+        let switch = extra.switch.clone();
+        let row = extra_view_row(lang, loaded, extra, count, opts.folder_grouped, visible_idx + i, folder_idx);
+        rows.push(match switch {
+            Some(action) => iced::widget::mouse_area(row)
+                .on_press(action)
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into(),
+            None => row,
+        });
     }
     let list = crate::widgets::hover_gaps(
         iced::widget::Column::with_children(rows)
