@@ -38,8 +38,11 @@ export default (kit) => {
       id: "play", tab: "Play", icon: GAMEPAD, title: "Battle against opponents online",
       points: [
         "Rollback netcode provides a seamless experience with a low frame delay even at high latencies.",
-        "Start searching for an opponent, or share a link code or URL that opens Sango and starts searching.",
-        "Discord shows what you are playing thanks to the Rich Presence integration, friends can join from an invite.",
+        "Start searching for an opponent, or share a link code or URL that opens Sango and starts automatically searching.",
+        // Hidden by the owner (2026-12-16): "i think this part should be
+        // revisited later, Discord RPC shouldn't really be a selling point,
+        // nobody really cares".
+        // "Discord shows what you are playing thanks to the Rich Presence integration, friends can join from an invite.",
       ],
     },
     {
@@ -60,7 +63,7 @@ export default (kit) => {
     {
       id: "replays", tab: "Replays", icon: FILM, title: "Every match, saved",
       points: [
-        "Sango records a replay of every match automatically.",
+        "Sango keeps a replay of every match automatically.",
         "Play it back any time, or export it as a video with various options to make the format exactly as desired.",
       ],
     },
@@ -69,6 +72,7 @@ export default (kit) => {
       points: [
         "Pick one Mod plus any Patches for a match.",
         "Both players get them automatically.",
+        "Extensive Save Editor support for a seamless experience.",
       ],
     },
   ];
@@ -119,7 +123,7 @@ ${panels}
 <h3>${MESSAGE}<span>Join the community</span></h3>
 <p>Join the <b>Mega Man Star Force PvP Community</b> Discord server to find players, arrange matches, and explore resources to learn and improve at the games!</p>
 <ul class="landing-communities">
-<li><a class="copy-code landing-button" href="https://discord.gg/tW7dxYbgEP" rel="noopener">Join the Discord server</a></li>
+<li><a class="copy-code landing-button" href="https://discord.gg/tW7dxYbgEP" rel="noopener">Join the Discord server!</a></li>
 </ul>
 </div>
 <div class="landing-join-item">
