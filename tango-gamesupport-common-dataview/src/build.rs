@@ -145,8 +145,12 @@ impl FolderUsage {
 /// ([`save::ChipsView::folder_checked`]).
 pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx: usize) -> save::FolderLimits {
     if save.view_chips().is_some_and(|v| !v.folder_checked(folder_idx)) {
+        // The game's own checks skip such a folder, but its battle still
+        // enforces the folder rules on a Mega or Giga DEF or tag card.
+        let navi = save.view_navi();
         return save::FolderLimits {
-            legal_ids: save.view_navi().and_then(|navi| navi.unchecked_legal_ids(assets)),
+            legal_ids: navi.as_ref().and_then(|navi| navi.unchecked_legal_ids(assets)),
+            reg_tag_standard_only: navi.is_some_and(|navi| navi.limits_of_folder(assets, folder_idx).reg_tag_standard_only),
             ..Default::default()
         };
     }
