@@ -129,7 +129,7 @@ pub(crate) fn cells<'a>(
     };
     [
         suit_rank_cell(card),
-        folder::icon_cell(loaded, arts(card).iter().find_map(|&art| noise_art_icon(loaded, art))),
+        folder::icon_cell(loaded, arts(card).iter().find_map(|&art| art_icon(loaded, art))),
         baseline_row([
             text(first).size(TEXT_BODY).into(),
             caption_on_baseline(text(second).size(TEXT_CAPTION).style(muted_text_style).width(Fill)),
@@ -372,8 +372,9 @@ fn older_art(game: older::Game, id: u16) -> OlderArt {
 }
 
 /// An SF3 card's picture from the clean cart the last ROM scan read
-/// (`picker_cards`), never a Mod's: the Noise Cards show the game's own
-/// art whatever Mod the editor reads. Made into handles once per scan.
+/// (`picker_cards`), never a Mod's: the stand-in art (Noise Cards,
+/// Purposes, Mega Weapons) shows the game's own pictures whatever Mod the
+/// editor reads. Made into handles once per scan.
 fn clean_art(id: u16) -> OlderArt {
     type Kept = (Option<Arc<rom::PickerCards>>, HashMap<u16, OlderArt>);
     static HANDLES: LazyLock<Mutex<Kept>> = LazyLock::new(Default::default);
@@ -394,37 +395,26 @@ fn clean_art(id: u16) -> OlderArt {
         .clone()
 }
 
-/// [`art_image`] for a Noise Card: an SF3 card's picture from the clean
-/// cart ([`clean_art`]), the loaded save's only when no scan read one.
-fn noise_art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
-    match art {
-        Sf3(id) => clean_art(id).map(|(picture, _)| picture).or_else(|| art_image(loaded, art)),
-        _ => art_image(loaded, art),
-    }
-}
-
-/// [`art_icon`] for a Noise Card, from the clean cart as [`noise_art_image`].
-fn noise_art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
-    match art {
-        Sf3(id) => clean_art(id).map(|(_, icons)| folder::art_icon_handle(&icons)).or_else(|| art_icon(loaded, art)),
-        _ => art_icon(loaded, art),
-    }
-}
-
-/// Art's picture for the popover: this cart's from the loaded save's
-/// images, an older game's from [`older_art`].
+/// Art's picture for the popover: an SF3 card's from the clean cart
+/// ([`clean_art`]; the loaded save's only when no scan read one), an
+/// older game's from [`older_art`].
 pub(crate) fn art_image(loaded: &OpenSave, art: Art) -> Option<(u32, u32, image::Handle)> {
     match art {
-        Sf3(id) => loaded.chip_images.get(id as usize).cloned().flatten(),
+        Sf3(id) => clean_art(id)
+            .map(|(picture, _)| picture)
+            .or_else(|| loaded.chip_images.get(id as usize).cloned().flatten()),
         Sf1(id) => older_art(older::Game::Sf1, id).map(|(picture, _)| picture),
         Sf2(id) => older_art(older::Game::Sf2, id).map(|(picture, _)| picture),
     }
 }
 
-/// Art's list icon, at the Folder rows' size for the display scale.
+/// Art's list icon, at the Folder rows' size for the display scale,
+/// from where [`art_image`] takes the picture.
 pub(crate) fn art_icon(loaded: &OpenSave, art: Art) -> Option<image::Handle> {
     match art {
-        Sf3(id) => folder::chip_icon_handle(loaded, id as usize),
+        Sf3(id) => clean_art(id)
+            .map(|(_, icons)| folder::art_icon_handle(&icons))
+            .or_else(|| folder::chip_icon_handle(loaded, id as usize)),
         Sf1(id) => older_art(older::Game::Sf1, id).map(|(_, icons)| folder::art_icon_handle(&icons)),
         Sf2(id) => older_art(older::Game::Sf2, id).map(|(_, icons)| folder::art_icon_handle(&icons)),
     }
@@ -448,7 +438,7 @@ pub(crate) fn with_description<'a>(
         description.push_str(&note);
     }
     let description = (!description.is_empty()).then_some(description);
-    let image = arts(card).iter().find_map(|&art| noise_art_image(loaded, art));
+    let image = arts(card).iter().find_map(|&art| art_image(loaded, art));
     folder::detail_popover_with_issue(inner, image, description, None, issue)
 }
 
