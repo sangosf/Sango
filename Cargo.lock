@@ -6135,6 +6135,7 @@ dependencies = [
  "iced_tiny_skia",
  "image",
  "indexmap",
+ "log",
  "lucide-icons",
  "sweeten",
  "tango-gamesupport",

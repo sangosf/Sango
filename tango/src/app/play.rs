@@ -379,10 +379,16 @@ impl App {
                 // it — all that's left app-side is the disk write.
                 // `Some(sram)` once written; the SRAM is reused below to
                 // refresh a live netplay commitment.
+                // What the file held, to log what the write changed: an
+                // edit that never reaches the bytes shows as "no change".
+                let before = self
+                    .loaded
+                    .as_ref()
+                    .and_then(|l| crate::library::storage().read(&l.save_path).ok());
                 let saved_sram = match self.loaded.as_ref().map(|l| l.save_path.as_path()) {
                     Some(path) if !path.as_os_str().is_empty() => match crate::library::storage().write(path, &sram) {
                         Ok(()) => {
-                            log::info!("saved edited save: {}", path.display());
+                            log_save_write(path, before.as_deref(), &sram);
                             Some(sram)
                         }
                         Err(e) => {
@@ -547,5 +553,29 @@ impl App {
     pub(super) fn persist_selection(&mut self) {
         self.loadout.persist(&mut self.config);
         self.persist_config();
+    }
+}
+
+/// Log a save-editor write and what it changed on disk: the byte count
+/// and the first changed range, or a warning when the bytes are the
+/// file's own (the edits never reached them).
+fn log_save_write(path: &std::path::Path, before: Option<&[u8]>, after: &[u8]) {
+    let Some(before) = before else {
+        log::info!("saved edited save: {} ({} bytes, no earlier file read)", path.display(), after.len());
+        return;
+    };
+    let changed: Vec<usize> = (0..before.len().max(after.len()))
+        .filter(|&i| before.get(i) != after.get(i))
+        .collect();
+    match (changed.first(), changed.last()) {
+        (Some(first), Some(last)) => log::info!(
+            "saved edited save: {} ({} bytes changed, 0x{first:x}-0x{last:x})",
+            path.display(),
+            changed.len()
+        ),
+        _ => log::warn!(
+            "saved edited save: {}: no bytes changed, the file is as it was",
+            path.display()
+        ),
     }
 }

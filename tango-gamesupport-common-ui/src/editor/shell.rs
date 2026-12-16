@@ -130,6 +130,12 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
             // Staged edits land in the loaded bundle right here — the
             // app never sees them, it just keeps rendering.
             Some(Outcome::Edit(edit)) => {
+                // One line per staged edit, so a save that comes back
+                // different from what was edited can be traced. Cut short:
+                // an emblem or pasted Brother carries its bytes.
+                let line = format!("{edit:?}");
+                let cut = line.char_indices().nth(200).map_or(line.len(), |(i, _)| i);
+                log::info!("save edit: {}{}", &line[..cut], if cut < line.len() { " ..." } else { "" });
                 let _ = crate::model::apply_edit(&mut open.model, edit);
                 None
             }
@@ -141,6 +147,7 @@ impl<G: GameSaveEditor + 'static> tango_gamesupport::SaveEditor for SaveEditorSh
                 // sync; commit recomputes the whole-SRAM checksum and
                 // hands the app the bytes to write.
                 open.save.rebuild_checksum();
+                log::info!("save edit: commit");
                 Some(Out::Commit {
                     sram: open.save.to_sram_dump(),
                 })
