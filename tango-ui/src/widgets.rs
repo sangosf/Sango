@@ -808,16 +808,19 @@ pub fn sized_checkbox<'a, M: Clone + 'a>(
             let mut frame = Frame::new(renderer, bounds.size());
             let s = bounds.width.min(bounds.height);
             let at = |x: f32, y: f32| iced::Point::new(x * s, y * s);
+            // Measured off the owner's draft of a small tick (2026-12-16):
+            // the big tick's check shrunk with its box, so up and to the
+            // left of centre and thick, as the icon font draws it big.
             let check = Path::new(|b| {
-                b.move_to(at(0.24, 0.52));
-                b.line_to(at(0.43, 0.70));
-                b.line_to(at(0.76, 0.32));
+                b.move_to(at(0.175, 0.44));
+                b.line_to(at(0.375, 0.66));
+                b.line_to(at(0.74, 0.26));
             });
             frame.stroke(
                 &check,
                 Stroke::default()
                     .with_color(iced::Color::WHITE)
-                    .with_width((s * 0.15).max(1.5))
+                    .with_width((s * 0.18).max(1.5))
                     .with_line_cap(LineCap::Round)
                     .with_line_join(LineJoin::Round),
             );
