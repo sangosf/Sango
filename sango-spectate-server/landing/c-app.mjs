@@ -423,6 +423,10 @@ body.landing .landing-tab-arrow {
   cursor: pointer;
 }
 
+body.landing .landing-tab-arrow[data-idle] {
+  visibility: hidden;
+}
+
 body.landing .landing-tab-arrow:hover {
   background: #e6b4222e;
   color: color-mix(in srgb, var(--text) 55%, var(--accent));
@@ -718,12 +722,17 @@ body.landing .landing-footer a:hover {
     // Edge chevrons, as Sango's editor tab strip.
     const tourBar = tourList.closest(".landing-tabbar");
     const [tourPrev, tourNext] = tourBar.querySelectorAll(".landing-tab-arrow");
+    // While the tabs overflow, both chevrons keep their room and the one
+    // that can't go further is only made invisible: taking it out would
+    // widen the strip at the end of a scroll and make the tabs jump.
     const tourEdges = () => {
+      const overflowing = tourList.scrollWidth > tourList.clientWidth + 0.5 + (tourPrev.hidden ? 0 : tourPrev.offsetWidth + tourNext.offsetWidth);
       const max = tourList.scrollWidth - tourList.clientWidth;
-      const left = max > 0.5 && tourList.scrollLeft > 0.5;
-      const right = max > 0.5 && tourList.scrollLeft < max - 0.5;
-      tourPrev.hidden = !left;
-      tourNext.hidden = !right;
+      const left = overflowing && tourList.scrollLeft > 0.5;
+      const right = overflowing && tourList.scrollLeft < max - 0.5;
+      tourPrev.hidden = tourNext.hidden = !overflowing;
+      tourPrev.toggleAttribute("data-idle", !left);
+      tourNext.toggleAttribute("data-idle", !right);
       tourBar.toggleAttribute("data-left", left);
       tourBar.toggleAttribute("data-right", right);
     };
