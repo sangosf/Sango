@@ -1086,6 +1086,9 @@ const pages = makePages({
   // The Noise portraits, made from the user's own ROM (tools/portraits.sh)
   // and copied by `deploy.sh --portraits`; none there: text-only embeds.
   portraitsDir: process.env.SPECTATE_PORTRAITS ?? here("./portraits"),
+  // Screenshots of the app for the main page (game art in them: never
+  // committed), copied by `deploy.sh --shots`; none there: placeholders.
+  shotsDir: process.env.SPECTATE_SHOTS ?? here("./shots"),
   // Deployed next to server.mjs; in the repo, Sango's own.
   iconPath: process.env.SPECTATE_ICON ?? (existsSync(here("./icon.png")) ? here("./icon.png") : here("../sango/src/icon.png")),
   lookup: publicMatch,

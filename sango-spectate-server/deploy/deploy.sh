@@ -34,6 +34,22 @@ if [ "${1:-}" = "--portraits" ]; then
       ls "$d" | wc -l'
   exit 0
 fi
+# sh deploy/deploy.sh --shots root@<relay-host> [ssh options]: the main
+# page's app screenshots (../shots/*.webp, gitignored: game art in them).
+if [ "${1:-}" = "--shots" ]; then
+  shift
+  target="$1"; shift
+  ls "$here"/shots/*.webp >/dev/null 2>&1 || { echo "no screenshots in shots/" >&2; exit 1; }
+  (cd "$here/shots" && tar -cf - *.webp) |
+    ssh "$@" "$target" 'set -e
+      d=/opt/sango-spectate/shots
+      install -d -m 0755 "$d"
+      tar -C "$d" --no-same-owner --no-same-permissions -xf -
+      chown -R root:root "$d"
+      chmod 0644 "$d"/*.webp
+      ls "$d" | wc -l'
+  exit 0
+fi
 target="$1"; shift
 # Use the desktop app's own icon and fonts in the web pages.
 stage="$(mktemp -d)"

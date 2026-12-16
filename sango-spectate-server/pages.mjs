@@ -188,7 +188,7 @@ const ACCENT = parseInt(THEME.slice(1), 16);
 /// (the relay decides what is public). `portraitsDir` holds the game art
 /// (never in the repo: made from the user's own ROM): the Noise portraits
 /// and the banner's parts; `iconPath` Sango's own icon.
-export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
+export function makePages({ baseUrl, portraitsDir, shotsDir = null, iconPath, lookup, lookupFinished = () => null, lookupList = () => [] }) {
   baseUrl = baseUrl.replace(/\/+$/, "");
   // The page previews' made-up matches (samples.mjs), found by their own
   // codes before the real ones.
@@ -777,7 +777,15 @@ document.getElementById("make").onclick = async () => {
   /// `?variant=` picks one, the first by default).
   /// What a landing draft gets to build with: escaping, the site's
   /// Lucide icons (and `icon(paths)` for another one), the logo, links.
-  const landingKit = { esc, icons: lucide, iconUrl, baseUrl, GAME_NAME, GET_SANGO_URL };
+  /// The main page's screenshots named PREFIX-1.webp, PREFIX-2.webp, ... in
+  /// number order, as addresses; none: an empty list.
+  const shots = (prefix) => {
+    if (!shotsDir || !existsSync(shotsDir)) return [];
+    const re = new RegExp(`^${prefix}-(\\d{1,2})\\.webp$`);
+    return readdirSync(shotsDir).map((f) => [f, re.exec(f)]).filter(([, m]) => m)
+      .sort((a, b) => Number(a[1][1]) - Number(b[1][1])).map(([f]) => `/shots/${f}`);
+  };
+  const landingKit = { esc, icons: lucide, iconUrl, baseUrl, GAME_NAME, GET_SANGO_URL, shots };
 
   async function sendLanding(res, head, variant) {
     const names = existsSync(LANDING_DIR) ? readdirSync(LANDING_DIR).filter((f) => /^[a-z0-9-]+\.mjs$/.test(f)).sort() : [];
@@ -965,6 +973,11 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
         "X-Content-Type-Options": "nosniff",
       });
       res.end(head ? undefined : png);
+      return;
+    }
+    const shot = /^\/shots\/([a-z]+-\d{1,2}\.webp)$/.exec(path);
+    if (shot) {
+      if (!shotsDir || !sendFile(res, head, join(shotsDir, shot[1]), "image/webp")) notFound(res, head);
       return;
     }
     const portrait = /^\/portraits\/([a-z]+\.png)$/.exec(path);

@@ -10,6 +10,7 @@
 
 export default (kit) => {
   const { esc, icons, iconUrl, baseUrl } = kit;
+  const shots = kit.shots ?? (() => []);
   const make = icons.icon ?? ((paths) => `<svg class="lucide" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`);
 
   // Lucide (ISC) path data. The app's own icons for its tabs: Gamepad,
@@ -47,6 +48,9 @@ export default (kit) => {
     },
     {
       id: "editor", tab: "Save editor", icon: PENCIL_LINE, title: "Edit your save",
+      // The owner's screenshots (2026-12-16), one per editor tab in order.
+      shots: shots("editor"),
+      shotNames: ["Overview", "Folder", "Abilities", "Noise Cards", "Brothers", "Purpose Card", "White Cards", "Brother Folders"],
       points: [
         "Directly edit Folders, Abilities, Noise Cards, Brother Bands, Purpose Card, White Cards, and more, all from a convenient and intuitive UI.",
         "Sample saves are provided to give an idea of what full builds look like.",
@@ -79,8 +83,27 @@ export default (kit) => {
 
   const tabList = sections.map((s, i) => `<button class="landing-tab" type="button" role="tab" id="tour-tab-${s.id}" aria-controls="tour-${s.id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${s.icon}<span>${esc(s.tab)}</span></button>`).join("");
 
+  // A panel's screenshots: one picture, or a slider that moves through
+  // them on its own (dots to pick one); none yet: the placeholder.
+  const shotBlock = (s) => {
+    const list = s.shots ?? [];
+    if (list.length === 0) {
+      return `<div class="landing-shot" role="img" aria-label="Screenshot of the ${esc(s.tab)} tab (placeholder)" data-todo="screenshot">${s.icon}<span>Screenshot</span></div>`;
+    }
+    const alt = (i) => `${s.tab}: ${s.shotNames?.[i] ?? `screenshot ${i + 1}`}`;
+    const img = (src, i, extra = "") => `<img src="${esc(src)}" alt="${esc(alt(i))}" width="1920" height="1080" decoding="async"${i > 0 ? ' loading="lazy"' : ""}${extra}>`;
+    if (list.length === 1) return `<div class="landing-slides"><div class="landing-slide-view">${img(list[0], 0)}</div></div>`;
+    const dots = list.map((_, i) => `<button type="button" class="landing-slide-dot" aria-label="${esc(alt(i))}"${i === 0 ? ' aria-current="true"' : ""}></button>`).join("");
+    // The first picture again at the end, so the last slides on into the
+    // first instead of rushing back across all of them.
+    return `<div class="landing-slides" role="group" aria-roledescription="carousel" aria-label="${esc(`${s.tab} screenshots`)}">
+<div class="landing-slide-view"><div class="landing-slide-track">${list.map((src, i) => img(src, i)).join("")}${img(list[0], 0, ' aria-hidden="true"')}</div></div>
+<div class="landing-slide-dots">${dots}</div>
+</div>`;
+  };
+
   const panels = sections.map((s) => `<section class="landing-panel" id="tour-${s.id}" aria-labelledby="tour-${s.id}-title">
-<div class="landing-shot" role="img" aria-label="Screenshot of the ${esc(s.tab)} tab (placeholder)" data-todo="screenshot">${s.icon}<span>Screenshot</span></div>
+${shotBlock(s)}
 <div class="landing-panel-text">
 <h3 id="tour-${s.id}-title">${s.icon}<span>${esc(s.title)}</span></h3>
 <ul class="landing-points">${s.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
@@ -553,6 +576,74 @@ body.landing .landing-shot {
   font-size: var(--caption-size);
 }
 
+/* Screenshot slider: the pictures side by side, the track sliding one
+   width at a time. */
+body.landing .landing-slides {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+body.landing .landing-slide-view {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+body.landing .landing-slide-view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1.25px var(--surface-strong);
+  pointer-events: none;
+}
+
+body.landing .landing-slides img {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+body.landing .landing-slide-track {
+  display: flex;
+  height: 100%;
+  transition: transform 600ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+body.landing .landing-slide-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+body.landing .landing-slide-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 30%, var(--surface));
+  cursor: pointer;
+  transition: width 300ms ease, background 300ms ease;
+}
+
+body.landing .landing-slide-dot[aria-current="true"] {
+  width: 20px;
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.landing .landing-slide-track,
+  body.landing .landing-slide-dot {
+    transition: none;
+  }
+}
+
 body.landing .landing-shot .lucide {
   width: 28px;
   height: 28px;
@@ -758,6 +849,37 @@ body.landing .landing-footer a:hover {
     tourBar.hidden = false;
     tourEdges();
     selectTourTab(0, false);
+  }
+
+  // Screenshot sliders: on to the next every few seconds while the panel
+  // shows and the pointer or focus isn't on it; a dot picks one.
+  for (const slides of document.querySelectorAll(".landing-slides[role=group]")) {
+    const track = slides.querySelector(".landing-slide-track");
+    const dots = [...slides.querySelectorAll(".landing-slide-dot")];
+    const count = dots.length;
+    let at = 0;
+    let held = false;
+    const place = (i, animate) => {
+      track.style.transition = animate ? "" : "none";
+      track.style.transform = "translateX(" + (-100 * i) + "%)";
+      if (!animate) void track.offsetWidth;
+      at = i;
+      dots.forEach((dot, k) => (k === i % count ? dot.setAttribute("aria-current", "true") : dot.removeAttribute("aria-current")));
+    };
+    // After sliding onto the copy of the first, jump back to the real one.
+    track.addEventListener("transitionend", (event) => {
+      if (event.target === track && at === count) place(0, false);
+    });
+    dots.forEach((dot, k) => dot.addEventListener("click", () => place(k, true)));
+    slides.addEventListener("pointerenter", () => { held = true; });
+    slides.addEventListener("pointerleave", () => { held = false; });
+    slides.addEventListener("focusin", () => { held = true; });
+    slides.addEventListener("focusout", () => { held = false; });
+    setInterval(() => {
+      if (held || document.hidden || slides.closest(".landing-panel")?.hidden) return;
+      if (at === count) place(0, false);
+      place(at + 1, true);
+    }, 4500);
   }
 }
 `;
