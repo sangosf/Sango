@@ -342,6 +342,14 @@ pub trait NaviView {
         let _ = folder_idx;
         self.folder_limits(assets)
     }
+
+    /// The cards a folder the game doesn't check may hold, where that's
+    /// more than the ROM's legal ones (another version's too); `None`, the
+    /// ROM's.
+    fn unchecked_legal_ids(&self, assets: &dyn crate::rom::Assets) -> Option<Vec<bool>> {
+        let _ = assets;
+        None
+    }
 }
 
 #[derive(thiserror::Error, Debug)]

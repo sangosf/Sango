@@ -190,6 +190,12 @@ fn archive_picker<'a>(
 /// rest; Brother folders go by their Brother (see `brother_folders`).
 pub fn unobtainable_reason(lang: &LanguageIdentifier, loaded: &OpenSave, folder_idx: usize, id: usize) -> Option<String> {
     use tango_gamesupport_sf3_dataview::save::FIRST_BROTHER_FOLDER;
+    // A folder marked as a Transformation Archive folder isn't checked:
+    // it may hold either version's cards and unobtainable ones (owner,
+    // 2026-12-16).
+    if loaded.save.view_chips().is_some_and(|v| !v.folder_checked(folder_idx)) {
+        return None;
+    }
     if crate::abilities::cart_of(loaded).is_some_and(|cart| cart.never_obtainable(id)) {
         return Some(t!(lang, "sf3-card-never-obtainable"));
     }

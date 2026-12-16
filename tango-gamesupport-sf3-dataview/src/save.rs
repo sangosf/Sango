@@ -3396,6 +3396,14 @@ impl save::NaviView for NaviView<'_> {
         }
         limits
     }
+
+    /// A folder marked as a Transformation Archive folder isn't checked:
+    /// either version's cards, and the ones the game never gives out
+    /// (owner, 2026-12-16).
+    fn unchecked_legal_ids(&self, assets: &dyn tango_gamesupport_common_dataview::rom::Assets) -> Option<Vec<bool>> {
+        let cart = assets.underlying_any().downcast_ref::<rom::Assets>()?;
+        Some((0..assets.num_chips()).map(|id| cart.card_exists(id)).collect())
+    }
 }
 
 /// The two best legit Mega and Giga limits, while a folder with `megas`

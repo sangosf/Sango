@@ -2191,6 +2191,12 @@ impl Assets {
         }
     }
 
+    /// Whether card `id` is a card at all: of either version, obtainable
+    /// or not.
+    pub fn card_exists(&self, id: usize) -> bool {
+        (1..=LAST_CARD).contains(&id) && self.raw(id).is_some() && self.names.get(id).is_some_and(|n| !n.is_empty())
+    }
+
     /// Whether card `id` is one the game never gives out
     /// ([`NEVER_OBTAINABLE_CARDS`]) and no package the ROM runs offers it
     /// (`[editor] unobtainable_cards`).

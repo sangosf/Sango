@@ -145,7 +145,10 @@ impl FolderUsage {
 /// ([`save::ChipsView::folder_checked`]).
 pub fn folder_limits(save: &dyn save::Save, assets: &dyn rom::Assets, folder_idx: usize) -> save::FolderLimits {
     if save.view_chips().is_some_and(|v| !v.folder_checked(folder_idx)) {
-        return save::FolderLimits::default();
+        return save::FolderLimits {
+            legal_ids: save.view_navi().and_then(|navi| navi.unchecked_legal_ids(assets)),
+            ..Default::default()
+        };
     }
     save.view_navi()
         .map(|navi| navi.limits_of_folder(assets, folder_idx))
