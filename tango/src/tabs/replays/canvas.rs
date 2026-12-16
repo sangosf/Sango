@@ -267,11 +267,11 @@ mod tests {
             assert_eq!((b, cc), (0.0, 0.0));
             assert_eq!((a, d), (a.floor(), a));
             assert!(a >= 1.0);
-            // Inside the video, in its top-right corner, at most half of it.
+            // Inside the video, at most half of it.
             let (w, h) = (c.width as f32, c.height as f32);
             assert!(256.0 * a <= w / 2.0 && 192.0 * a <= h / 2.0);
-            assert!(x + 256.0 * a <= w && x + 256.0 * a > w - 0.05 * h);
-            assert!(y >= 0.0 && y < 0.05 * h);
+            assert!(x >= 0.0 && x + 256.0 * a <= w);
+            assert!(y >= 0.0 && y + 192.0 * a <= h);
         }
     }
 

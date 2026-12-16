@@ -1208,8 +1208,8 @@ pub(crate) fn pip_overlay<'a>(
     let fb: Element<'a, Message> = match presentation.ds {
         Some(params) => {
             // Where the screen editor put it (physical pixels of the
-            // pane), else top right at the main bottom screen's whole
-            // size.
+            // pane), else beside the main top screen, at most at the main
+            // bottom screen's whole size (see `ds_layout::pip_rect`).
             let place = presentation.display.pip;
             let basis = presentation.pip_basis.unwrap_or(params);
             let smooth = presentation.display.filter;

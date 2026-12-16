@@ -2310,8 +2310,10 @@ mod tests {
             };
             s.pip_rect(1.0).unwrap().1
         };
+        // Beside the top screen, 1x fits either way (2x would run into
+        // the bottom screen, or off the right edge).
         let shown = at(shown_key);
-        assert!(shown > 1.0);
+        assert_eq!(shown, 1.0);
         assert_eq!(at(shown_key.with_hidden(true)), shown);
     }
 
@@ -2340,8 +2342,14 @@ mod tests {
             };
             s.pip_rect(1.0).unwrap().1
         };
-        assert_eq!(at(shown_key), 3.0);
-        assert_eq!(at(shown_key.with_hidden(true)), 3.0);
+        // 3x beside the 2x top screen would cover the bottom one.
+        assert_eq!(at(shown_key), 2.0);
+        // Hidden: up to the shown layout's 3x, as much as fits beside
+        // the top screen there.
+        let hidden = shown_key.with_hidden(true);
+        let params = key_params(display, hidden, OpponentView::PictureInPicture, false);
+        let margin = (crate::session::view::PIP_MARGIN.0, crate::session::view::PIP_MARGIN.1);
+        assert_eq!(at(hidden), ds_layout::pip_rect((1920.0, 1080.0), params, None, 3.0, margin).1);
     }
 
     /// Where whole scales leave one of both top screens no room, the

@@ -1254,9 +1254,13 @@ pub fn pip_native(params: Params) -> (f32, f32) {
 }
 
 /// Where the picture-in-picture box goes in a game area of `area`
-/// (physical pixels), and its scale: at `place`, else top right `margin`
-/// (right, top) in from the corner at `default_scale` (the main bottom
-/// screen's). Always a whole size, never bigger than the area.
+/// (physical pixels), and its scale: at `place`, else beside the main
+/// top screen (laid out by `params`): right of it the screen gap apart,
+/// their tops lined up, at the biggest whole size up to `default_scale`
+/// (the main bottom screen's) that fits there `margin.0` in from the
+/// right edge without covering a screen. With no room there, top right
+/// `margin` (right, top) in from the corner at `default_scale`. Always a
+/// whole size, never bigger than the area.
 pub fn pip_rect(
     area: (f32, f32),
     params: Params,
@@ -1271,6 +1275,11 @@ pub fn pip_rect(
     if scale > fit {
         scale = if fit >= 1.0 { fit.floor() } else { fit };
     }
+    if place.is_none() {
+        if let Some(beside) = pip_beside_top(area, params, (nw, nh), scale, margin.0) {
+            return beside;
+        }
+    }
     let (w, h) = (nw * scale, nh * scale);
     let (x0, y0) = match place {
         Some(p) => (p.x.clamp(0.0, 1.0) * (area.0 - w).max(0.0), p.y.clamp(0.0, 1.0) * (area.1 - h).max(0.0)),
@@ -1279,6 +1288,42 @@ pub fn pip_rect(
     // On whole pixels, so a whole size stays whole where it is drawn.
     let (x0, y0) = (x0.round().min((area.0 - w).max(0.0).floor()), y0.round().min((area.1 - h).max(0.0).floor()));
     ((x0, y0, x0 + w, y0 + h), scale)
+}
+
+/// The picture-in-picture's default place beside the main top screen
+/// (see [`pip_rect`]): the biggest whole size up to `largest` that fits
+/// right of it, the screen gap apart and tops lined up, `right` in from
+/// the area's right edge and over no drawn screen.
+fn pip_beside_top(
+    area: (f32, f32),
+    params: Params,
+    (nw, nh): (f32, f32),
+    largest: f32,
+    right: f32,
+) -> Option<((f32, f32, f32, f32), f32)> {
+    let laid = setup(area.0, area.1, params);
+    let boxes: Vec<(f32, f32, f32, f32)> = laid.screens.iter().map(|(_, m)| screen_bounds(m)).collect();
+    // The biggest top screen (Hybrid draws one twice).
+    let (top, top_scale) = laid
+        .screens
+        .iter()
+        .filter(|(s, _)| *s == Screen::Top)
+        .map(|(_, m)| (screen_bounds(m), m[0].hypot(m[1]).max(m[2].hypot(m[3]))))
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let mut scale = largest.floor().max(1.0);
+    while scale >= 1.0 {
+        let (w, h) = (nw * scale, nh * scale);
+        let x0 = (top.2 + gap_between(params.gap, top_scale, scale)).round();
+        let y0 = top.1.round();
+        let r = (x0, y0, x0 + w, y0 + h);
+        let inside = r.0 >= 0.0 && r.1 >= 0.0 && r.2 <= area.0 - right && r.3 <= area.1;
+        let clear = boxes.iter().all(|b| r.2 <= b.0 + 0.5 || r.0 >= b.2 - 0.5 || r.3 <= b.1 + 0.5 || r.1 >= b.3 - 0.5);
+        if inside && clear {
+            return Some((r, scale));
+        }
+        scale -= 1.0;
+    }
+    None
 }
 
 /// The main pane's bottom screen size in `area`: the picture-in-
@@ -2000,5 +2045,28 @@ mod tests {
         let l = setup(600.0, 600.0, Params { sizing: Sizing::BottomOnly, ..p });
         assert_eq!(l.screens[0].0, Screen::Bottom);
         assert_eq!(l.touch((344.0 + 10.0, 408.0 + 8.0), false), Some((10, 8)));
+    }
+
+    #[test]
+    fn the_picture_in_picture_sits_beside_the_top_screen_by_default() {
+        // The owner's 1080p setup: Horizontal, Emphasize top, gap 8, whole
+        // sizes. The top screen is 5x at (50, 60)-(1330, 1020), the bottom
+        // one 2x at (1358, 348)-(1870, 732).
+        let p = Params { layout: LayoutType::Horizontal, sizing: Sizing::EmphasizeTop, gap: 8, integer: true, ..params() };
+        let area = (1920.0, 1080.0);
+        // 2x would run into the bottom screen: 1x, 8 * (5 + 1) / 2 = 24
+        // right of the top screen, tops lined up.
+        let (r, scale) = pip_rect(area, p, None, pip_default_scale(area, p), (20.0, 75.0));
+        assert_eq!((r, scale), ((1354.0, 60.0, 1610.0, 252.0), 1.0));
+        // Bottom screens hidden: the top screen alone, centered.
+        let top = Params { sizing: Sizing::TopOnly, ..p };
+        let (r, scale) = pip_rect(area, top, None, 2.0, (20.0, 75.0));
+        assert_eq!((r, scale), ((1624.0, 60.0, 1880.0, 252.0), 1.0));
+        // No room beside it: the corner, as before.
+        let wide = Params { layout: LayoutType::Natural, sizing: Sizing::Even, ..params() };
+        let full = setup(1024.0, 768.0, Params { layout: LayoutType::Horizontal, ..wide });
+        assert!(full.screens.iter().any(|(_, m)| screen_bounds(m).2 > 1000.0));
+        let (r, _) = pip_rect((1024.0, 768.0), Params { layout: LayoutType::Horizontal, ..wide }, None, 1.0, (20.0, 75.0));
+        assert_eq!((r.0, r.1), (1024.0 - 256.0 - 20.0, 75.0));
     }
 }
