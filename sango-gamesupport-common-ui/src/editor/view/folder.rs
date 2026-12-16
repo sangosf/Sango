@@ -406,10 +406,12 @@ pub fn strip_card_picture<'a, M: 'a>(loaded: &OpenSave, id: usize) -> Element<'a
     }
 }
 
-/// The folder strip's gap between cards, in screen pixels: 3 up to 125%
-/// display scale, 4 at 150% and 175%, 5 from 200%.
+/// The folder strip's gap between cards, in screen pixels: 2 up to 100%
+/// display scale, 3 at 125%, 4 at 150% and 175%, 5 from 200%.
 fn strip_gap_pixels(scale: f32) -> f32 {
-    if scale < 1.375 {
+    if scale < 1.125 {
+        2.0
+    } else if scale < 1.375 {
         3.0
     } else if scale < 1.875 {
         4.0
