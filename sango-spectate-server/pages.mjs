@@ -169,11 +169,13 @@ const md = (s) => String(s).replace(/[\\*_~`|[\]()<>#]/g, "\\$&").replace(/^[-+]
 /// the bold, make a link, an emoji or a mention. Names never hold line
 /// breaks (`cleanName`).
 const mdName = (s) => md(s).replace(/[:@/.]/g, "\\$&");
-/// The public match list's link preview (Discord embed and Open Graph).
+/// The public match list's link preview (Discord embed and Open Graph),
+/// the owner's words (2026-12-16). `live`: the public matches on now.
 const LIST_EMBED = {
-  title: "Public live matches!",
-  lines: ["Matches being played right now", "Watch any public match live on Sango!"],
-  button: "See the matches",
+  title: "Live matches list!",
+  emoji: "🌐",
+  lines: (live) => [`Matches being played right now: ${live}`, "Explore the list of matches on Sango!"],
+  button: "Explore the list",
 };
 
 /// Discord's cap on a component embed's JSON.
@@ -479,7 +481,8 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const vs = () => `**${v.players.map((pl) => mdName(pl.name)).join(" vs ")}**`;
     if (v.kind === "spectate-list") {
       // The public list (2026-12-16): the matches' layout, its own words.
-      parts.push(header(`# 📡 ${LIST_EMBED.title}\n**${LIST_EMBED.lines[0]}**\n${LIST_EMBED.lines[1]}`));
+      const [count, line] = LIST_EMBED.lines(v.liveCount ?? 0);
+      parts.push(header(`# ${LIST_EMBED.emoji} ${LIST_EMBED.title}\n**${count}**\n${line}`));
     } else if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       // The owner's layout from the embed test page (2026-12-11).
       parts.push(header(`# 🌠 Match ongoing!\n${vs()}\nCurrently being played on Sango!`));
@@ -497,7 +500,8 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     }
     if (v.players && v.images[0]) parts.push({ type: 12, items: [{ media: { url: v.images[0] }, description: v.players.map((pl) => pl.name).join(" vs ") }] });
     const label = v.kind === "play" ? "Search on Sango" : v.kind === "spectate-list" ? LIST_EMBED.button : "Watch on Sango";
-    const open = { type: 2, style: 5, url: v.pageUrl, label, emoji: { name: v.kind === "play" ? "🔍" : "📡" } };
+    const emoji = v.kind === "play" ? "🔍" : v.kind === "spectate-list" ? LIST_EMBED.emoji : "📡";
+    const open = { type: 2, style: 5, url: v.pageUrl, label, emoji: { name: emoji } };
     // An ended match can't be watched: its button greyed out (owner,
     // 2026-12-11).
     // Nor can one that's unavailable (owner, 2026-12-12).
@@ -513,7 +517,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
   /// embed's, its header as the title and its two lines as the
   /// description. The list and the 404 keep their plain ones.
   function ogText(v) {
-    if (v.kind === "spectate-list") return { title: `📡 ${LIST_EMBED.title}`, lines: LIST_EMBED.lines };
+    if (v.kind === "spectate-list") return { title: `${LIST_EMBED.emoji} ${LIST_EMBED.title}`, lines: LIST_EMBED.lines(v.liveCount ?? 0) };
     const vs = () => v.players.map((pl) => pl.name).join(" vs ");
     if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
       return { title: "🌠 Match ongoing!", lines: [vs(), "Currently being played on Sango!"] };
@@ -967,7 +971,9 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       return;
     }
     if (path === "/spectate" || path === "/spectate/") {
-      return sendPage(res, head, { kind: "spectate-list", title: PUBLIC_LIST, pageUrl: `${baseUrl}/spectate/`, lines: [], images: [], cards: publicCards(false, listFor(url.searchParams)) }, "no-store");
+      const list = listFor(url.searchParams);
+      const liveCount = list.filter((m) => !m.endedAtMs).length;
+      return sendPage(res, head, { kind: "spectate-list", title: PUBLIC_LIST, pageUrl: `${baseUrl}/spectate/`, lines: [], images: [], liveCount, cards: publicCards(false, list) }, "no-store");
     }
     if (path === "/spectate/matches.json") return sendLiveJson(res, head, { cards: publicCards(true, listFor(url.searchParams)) });
     if (path === "/preview" || path === "/preview/") return sendPreviewIndex(res, head);
