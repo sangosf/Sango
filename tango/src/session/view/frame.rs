@@ -176,9 +176,9 @@ impl Presentation {
         if self.key.hidden {
             return 0b01;
         }
-        // Hybrid mode lays melonDS's layouts out as Hybrid, both
-        // screens whatever the sizing.
-        let hybrid = self.ds.is_some_and(|p| p.hybrid && p.layout != ds_layout::LayoutType::Custom);
+        // Laid out as melonDS's Hybrid (Hybrid mode, a Custom layout
+        // without places too): both screens whatever the sizing.
+        let hybrid = self.ds.is_some_and(|p| p.draws_as_hybrid());
         match self.ds.map(|p| p.sizing) {
             Some(ds_layout::Sizing::TopOnly) if !hybrid => 0b01,
             Some(ds_layout::Sizing::BottomOnly) if !hybrid => 0b10,

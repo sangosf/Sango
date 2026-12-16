@@ -396,6 +396,15 @@ impl Scene {
                     }
                     p.made_in = Some(self.area);
                 }
+                // Hybrid mode on and places without a large copy (Custom
+                // picked after Hybrid mode was ticked in another layout):
+                // each console's copy where melonDS's Hybrid draws it here,
+                // as the layout draws it until then.
+                if self.params.hybrid && places.iter().any(|p| p.hybrid.is_none()) {
+                    for (p, seed) in places.iter_mut().zip(hybrid_places(self)) {
+                        p.hybrid = p.hybrid.or(seed.hybrid);
+                    }
+                }
                 return places;
             }
         }
@@ -624,8 +633,26 @@ pub fn with_position(
     }
     let mut out = scene.display;
     out.layout = LayoutType::Custom;
+    out.sizing = kept_sizing(scene);
     out.set_placements(scene.key, Some(&places));
     out
+}
+
+/// Whether `scene`'s screens are laid out as melonDS's Hybrid (Hybrid
+/// mode with its own layouts, or Custom without places), which draws
+/// both screens and the large copy whatever the sizing.
+fn drawn_as_hybrid(scene: &Scene) -> bool {
+    scene.panes().first().is_some_and(|pane| pane.params.draws_as_hybrid())
+}
+
+/// The sizing a Custom layout made from what `scene` draws keeps every
+/// drawn screen with: a one-screen sizing is Even when Hybrid drew all
+/// three (as Hybrid itself sizes them).
+fn kept_sizing(scene: &Scene) -> Sizing {
+    match scene.display.sizing {
+        Sizing::TopOnly | Sizing::BottomOnly if drawn_as_hybrid(scene) => Sizing::Even,
+        s => s,
+    }
 }
 
 /// What a press grabbed.
@@ -1083,9 +1110,10 @@ impl<M> Editor<M> {
                     })
                     .collect();
                 // Hybrid mode stays on: its large copy keeps the place
-                // it was drawn at.
+                // it was drawn at, and every screen Hybrid drew stays.
                 let mut out = scene.display;
                 out.layout = LayoutType::Custom;
+                out.sizing = kept_sizing(&scene);
                 // A screen resized: the sizing is Custom's from here (its
                 // sizes the main console's), one screen alone staying so.
                 if matches!(drag.grab, Grab::Resize(..)) && !matches!(out.sizing, Sizing::TopOnly | Sizing::BottomOnly) {
@@ -1428,45 +1456,78 @@ pub fn hybrid_applies(key: DsLayoutKey) -> bool {
     !key.hidden
 }
 
-/// `scene`'s settings with Hybrid mode ticked (`on`) or cleared. In the
-/// Custom layout, ticking it places every console's three screens where
-/// melonDS's Hybrid draws them in this area, to start from; clearing it
-/// drops the large copy's place, the other screens staying where they
-/// are.
-pub fn with_hybrid(scene: &Scene, on: bool) -> DsDisplay {
-    let mut out = scene.display;
-    out.hybrid = on;
-    if scene.display.layout != LayoutType::Custom || !hybrid_applies(scene.key) {
-        return out;
-    }
-    if on {
-        let hybrid = DsDisplay {
+/// Where melonDS's Hybrid draws every console's three screens in
+/// `scene`'s area, as Custom places set there.
+fn hybrid_places(scene: &Scene) -> Vec<Placement> {
+    let hybrid = Scene {
+        display: DsDisplay {
             layout: LayoutType::Natural,
             hybrid: true,
             ..scene.display
-        };
-        let laid = Scene {
-            display: hybrid,
-            params: ds_layout::Params {
-                layout: LayoutType::Natural,
-                hybrid: true,
-                ..scene.params
-            },
-            ..*scene
-        };
-        let places: Vec<Placement> = laid
-            .places()
-            .into_iter()
-            .map(|p| Placement {
-                made_in: Some(scene.area),
-                ..p
-            })
-            .collect();
-        out.set_placements(scene.key, Some(&places));
-    } else if let Some(places) = scene.display.placements_of(scene.key) {
-        let places: Vec<Placement> = places.into_iter().map(|p| Placement { hybrid: None, ..p }).collect();
-        out.set_placements(scene.key, Some(&places));
+        },
+        params: ds_layout::Params {
+            layout: LayoutType::Natural,
+            hybrid: true,
+            ..scene.params
+        },
+        ..*scene
+    };
+    hybrid
+        .places()
+        .into_iter()
+        .map(|p| Placement {
+            made_in: Some(scene.area),
+            ..p
+        })
+        .collect()
+}
+
+/// `scene`'s settings with Hybrid mode ticked (`on`) or cleared. In the
+/// Custom layout, ticking it places every console's three screens where
+/// melonDS's Hybrid draws them in this area, to start from (a one-screen
+/// sizing Even, so all three show). Clearing it drops the large copy's
+/// place in any layout (a later Custom draws two screens), the other
+/// screens staying where they are.
+pub fn with_hybrid(scene: &Scene, on: bool) -> DsDisplay {
+    let mut out = scene.display;
+    out.hybrid = on;
+    if !hybrid_applies(scene.key) {
+        return out;
     }
+    if !on {
+        if let Some(places) = scene.display.placements_of(scene.key) {
+            let places: Vec<Placement> = places.into_iter().map(|p| Placement { hybrid: None, ..p }).collect();
+            out.set_placements(scene.key, Some(&places));
+        }
+        return out;
+    }
+    if scene.display.layout != LayoutType::Custom {
+        return out;
+    }
+    if matches!(out.sizing, Sizing::TopOnly | Sizing::BottomOnly) {
+        out.sizing = Sizing::Even;
+    }
+    out.set_placements(scene.key, Some(&hybrid_places(scene)));
+    out
+}
+
+/// `scene`'s settings with each console's large copy given a place, when
+/// Hybrid mode is on in the Custom layout and the places have none (Custom
+/// picked after Hybrid mode was ticked in another layout, or an older
+/// build's Hybrid layout): where melonDS's Hybrid draws it in this area,
+/// as the layout draws it until then. The other screens stay where they
+/// are; any other settings are returned as they are.
+pub fn with_large_places(scene: &Scene) -> DsDisplay {
+    let d = scene.display;
+    let lacking = d.layout == LayoutType::Custom
+        && scene.params.hybrid
+        && !scene.key.joint()
+        && d.placements_of(scene.key).is_some_and(|v| v.iter().any(|p| p.hybrid.is_none()));
+    if !lacking {
+        return d;
+    }
+    let mut out = d;
+    out.set_placements(scene.key, Some(&scene.places()));
     out
 }
 
@@ -2337,8 +2398,14 @@ mod tests {
 
     #[test]
     fn hybrid_mode_grabs_each_screen_and_a_drag_keeps_all_three() {
-        for swap in [false, true] {
-            let s = hybrid_scene((1280.0, 720.0), MATCHES, swap);
+        // Hybrid draws 4:3 whatever the aspects, and so does Custom with
+        // Hybrid mode.
+        let aspects = [ds_layout::Aspect::Native, ds_layout::Aspect::Wide16x9, ds_layout::Aspect::Window];
+        for (swap, aspect) in [false, true].into_iter().flat_map(|swap| aspects.map(|a| (swap, a))) {
+            let mut s = hybrid_scene((1280.0, 720.0), MATCHES, swap);
+            s.display.aspect_top = aspect;
+            s.display.aspect_bottom = aspect;
+            s.params = base_params(s.display, false);
             let screens = s.screens();
             assert_eq!(screens.len(), 3);
             let big = screens[2];
@@ -2579,6 +2646,120 @@ mod tests {
         let d = sized(&custom, Sizing::EmphasizeTop);
         let p = d.placement(JOINT, 0).unwrap();
         assert!(p.top.scale > 0.5 && p.bottom.scale > 0.5, "{p:?}");
+    }
+
+    /// Hybrid mode cleared in another layout drops the large copy's place
+    /// too: back in Custom, "Swap screens" trades the two screens again.
+    #[test]
+    fn hybrid_mode_cleared_in_another_layout_drops_the_large_copy() {
+        let area = (1280.0, 720.0);
+        let start = [Placement::new(place(0.0, 0.0, 1.0), place(1.0, 1.0, 1.0))];
+        let s = custom(&start, area, MATCHES);
+        let on = with_hybrid(&s, true);
+        assert!(on.placements.get(MATCHES, 0).unwrap().hybrid.is_some());
+        let at = |d: DsDisplay| Scene { display: d, params: base_params(d, false), ..s };
+        let natural = DsDisplay { layout: LayoutType::Natural, ..on };
+        let off = with_hybrid(&at(natural), false);
+        assert!(!off.hybrid);
+        assert_eq!(off.placements.get(MATCHES, 0).unwrap().hybrid, None);
+        let custom = DsDisplay { layout: LayoutType::Custom, ..off };
+        let plain = at(custom).screens();
+        assert_eq!(plain.len(), 2);
+        // Where they were drawn with the copy.
+        near_rects(&at(on).screens()[..2], &plain);
+        let swapped = at(DsDisplay { swap: true, ..custom }).screens();
+        assert_eq!(swapped.len(), 2);
+        for (a, b) in [(swapped[0].rect, plain[1].rect), (swapped[1].rect, plain[0].rect)] {
+            assert!((a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01, "{a:?} vs {b:?}");
+        }
+    }
+
+    /// Custom picked with Hybrid mode on, its places kept from before
+    /// without a large copy: the copy shows where melonDS's Hybrid draws
+    /// it, and that is the place it gets, the others staying put.
+    #[test]
+    fn custom_picked_with_hybrid_mode_on_places_the_large_copy() {
+        let area = (1600.0, 800.0);
+        for key in [MATCHES, REPLAYS_BOTH] {
+            let start = [
+                Placement::new(place(1.0, 0.0, 1.0), place(1.0, 1.0, 1.0)),
+                Placement::new(place(0.0, 0.0, 1.0), place(0.0, 1.0, 1.0)),
+            ];
+            let mut s = custom(&start[..key.consoles()], area, key);
+            s.scale = 0.0;
+            s.display.hybrid = true;
+            s.params = base_params(s.display, false);
+            let drawn = s.screens();
+            assert_eq!(drawn.iter().filter(|sc| sc.spot == Spot::Large).count(), key.consoles());
+            // Typed places include the copy.
+            assert!(effective_places(&s).iter().all(|p| p.hybrid.is_some()));
+            let seeded = with_large_places(&s);
+            let places = seeded.placements_of(key).unwrap();
+            assert!(places.iter().all(|p| p.hybrid.is_some()), "{places:?}");
+            let after = Scene { display: seeded, params: base_params(seeded, false), ..s };
+            assert_eq!(with_large_places(&after), seeded);
+            let now = after.screens();
+            // The two screens where they were.
+            let pair = |v: &[SceneScreen]| v.iter().filter(|sc| sc.spot != Spot::Large).copied().collect::<Vec<_>>();
+            near_rects(&pair(&drawn), &pair(&now));
+            if key == MATCHES {
+                // One console: the copy where it showed.
+                near_rects(&drawn, &now);
+                assert!(near_rect_of(&now, Spot::Large, &hybrid_scene(area, MATCHES, false).screens()));
+            }
+            // Hybrid mode off: nothing to place.
+            let mut off = s;
+            off.display.hybrid = false;
+            off.params = base_params(off.display, false);
+            assert_eq!(with_large_places(&off), off.display);
+        }
+    }
+
+    fn near_rect_of(a: &[SceneScreen], spot: Spot, b: &[SceneScreen]) -> bool {
+        let (Some(a), Some(b)) = (a.iter().find(|s| s.spot == spot), b.iter().find(|s| s.spot == spot)) else {
+            return false;
+        };
+        [(a.rect.0, b.rect.0), (a.rect.1, b.rect.1), (a.rect.2, b.rect.2), (a.rect.3, b.rect.3)]
+            .iter()
+            .all(|(x, y)| (x - y).abs() < 0.01)
+    }
+
+    /// Hybrid draws all three screens whatever the sizing: made Custom by
+    /// a drag, a typed place or the tick, a one-screen sizing is Even so
+    /// none of them goes.
+    #[test]
+    fn hybrid_mode_made_custom_keeps_every_screen_with_a_one_screen_sizing() {
+        let area = (1280.0, 720.0);
+        for sizing in [Sizing::TopOnly, Sizing::BottomOnly] {
+            let mut s = hybrid_scene(area, MATCHES, false);
+            s.display.sizing = sizing;
+            s.params = base_params(s.display, false);
+            let screens = s.screens();
+            assert_eq!(screens.len(), 3);
+            let at = |d: DsDisplay| Scene { display: d, params: base_params(d, false), ..s };
+            for spot in [Spot::Top, Spot::Bottom, Spot::Large] {
+                let d = drag(&s, Grab::Move(0, spot), (0.0, 0.0));
+                assert_eq!((d.layout, d.sizing), (LayoutType::Custom, Sizing::Even));
+                near_rects(&screens, &at(d).screens());
+            }
+            let big = screens[2].rect;
+            let typed = with_position(&s, 0, Spot::Large, PlaceField::X, big.0);
+            assert_eq!((typed.layout, typed.sizing), (LayoutType::Custom, Sizing::Even));
+            near_rects(&screens, &at(typed).screens());
+            // Ticked in Custom: Hybrid's three screens, all shown.
+            let start = [Placement::new(place(0.0, 0.0, 1.0), place(1.0, 1.0, 1.0))];
+            let mut c = custom(&start, area, MATCHES);
+            c.display.sizing = sizing;
+            c.params = base_params(c.display, false);
+            let on = with_hybrid(&c, true);
+            assert_eq!(on.sizing, Sizing::Even);
+            near_rects(&screens, &at(on).screens());
+            // Custom with places, not Hybrid's: the sizing as it was.
+            let moved = with_position(&at(on), 0, Spot::Top, PlaceField::X, 0.0);
+            assert_eq!(moved.sizing, Sizing::Even);
+            let one = DsDisplay { sizing, ..on };
+            assert_eq!(with_position(&at(one), 0, Spot::Top, PlaceField::X, 0.0).sizing, sizing);
+        }
     }
 
     #[test]

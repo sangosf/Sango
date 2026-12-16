@@ -382,6 +382,14 @@ impl App {
     fn set_ds_display(&mut self, key: crate::config::DsLayoutKey, d: crate::config::DsDisplay) {
         let old = self.config.display(key);
         self.config.set_display(key, d);
+        // Custom with Hybrid mode on: every large copy gets its place.
+        if d.layout == crate::platform::video::ds_layout::LayoutType::Custom && d.hybrid_for(key) {
+            let scene = crate::ui::layout_editor::scene_for(&self.config, key);
+            let seeded = crate::ui::layout_editor::with_large_places(&scene);
+            if seeded != scene.display {
+                self.config.set_display(key, seeded);
+            }
+        }
         if key == self.settings.ds_key() {
             let text = |v: f32| if v.fract() == 0.0 { format!("{v}") } else { format!("{v:.2}") };
             if d.custom_top != old.custom_top {

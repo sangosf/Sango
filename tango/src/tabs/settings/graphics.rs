@@ -389,8 +389,9 @@ fn custom_size_row<'a>(
             .into()
     };
     // An empty box keeps the last size, quietly.
-    // Hybrid mode sizes melonDS's own layouts itself.
-    let hybrid = d.hybrid_for(key) && d.layout != LayoutType::Custom;
+    // Hybrid mode sizes melonDS's own layouts itself (a Custom layout
+    // without places lays out as Natural).
+    let hybrid = d.hybrid_for(key) && (d.layout != LayoutType::Custom || d.placements_of(key).is_none());
     let note: Option<Element<'a, Message>> = if !custom || typed.trim().is_empty() || hybrid {
         None
     } else if config::parse_ds_multiplier(typed, config.fractional_scaling).is_none() {

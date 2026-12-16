@@ -681,6 +681,18 @@ impl DsDisplay {
         self.hybrid && !key.hidden
     }
 
+    /// `p` without Hybrid mode's large copy's place where Hybrid mode
+    /// doesn't apply in `key`'s configuration: no copy is drawn there, so
+    /// "Swap screens" trades the two screens' spots (see
+    /// [`ds_layout::Placement::swapped`]), whatever was kept before.
+    fn copy_as_drawn(&self, key: DsLayoutKey, p: ds_layout::Placement) -> ds_layout::Placement {
+        if self.hybrid_for(key) {
+            p
+        } else {
+            ds_layout::Placement { hybrid: None, ..p }
+        }
+    }
+
     /// A Custom layout's places as drawn: "Swap screens" trades the two
     /// screens' spots, "Swap screen emphasis" their sizes.
     pub fn placement(&self, key: DsLayoutKey, console: usize) -> Option<ds_layout::Placement> {
@@ -693,7 +705,9 @@ impl DsDisplay {
                 .map(|p| p.swapped(self.swap, self.swap_emphasis));
         }
         let (swap, emphasis) = self.swaps(key);
-        self.placements.get(key, console).map(|p| p.swapped(swap, emphasis))
+        self.placements
+            .get(key, console)
+            .map(|p| self.copy_as_drawn(key, p).swapped(swap, emphasis))
     }
 
     /// The swaps a configuration's places are drawn with: none with the
@@ -714,7 +728,7 @@ impl DsDisplay {
         let (swap, emphasis) = self.swaps(key);
         self.placements
             .get_all(key)
-            .map(|v| v.into_iter().map(|p| p.swapped(swap, emphasis)).collect())
+            .map(|v| v.into_iter().map(|p| self.copy_as_drawn(key, p).swapped(swap, emphasis)).collect())
     }
 
     /// Keeps places as drawn (see [`Self::placement`]).
@@ -725,7 +739,8 @@ impl DsDisplay {
             return;
         }
         let (swap, emphasis) = self.swaps(key);
-        let stored: Option<Vec<_>> = places.map(|v| v.iter().map(|p| p.swapped(swap, emphasis)).collect());
+        let stored: Option<Vec<_>> =
+            places.map(|v| v.iter().map(|p| self.copy_as_drawn(key, *p).swapped(swap, emphasis)).collect());
         self.placements.set_all(key, stored.as_deref());
     }
 
@@ -1881,6 +1896,38 @@ mod tests {
         assert_eq!(serde_json::to_value(d).unwrap()["hybrid"], serde_json::json!(true));
         let back: DsDisplay = serde_json::from_value(serde_json::to_value(d).unwrap()).unwrap();
         assert_eq!(back, d);
+    }
+
+    /// A large copy's place kept from before is no place while Hybrid
+    /// mode is off: "Swap screens" trades the two screens' spots again,
+    /// and the copy isn't kept.
+    #[test]
+    fn a_kept_large_copy_is_left_out_while_hybrid_mode_is_off() {
+        let key = DsLayoutKey::one(DsLayoutContext::Matches);
+        let at = |x, y| ds_layout::ScreenPlace { x, y, scale: 2.0 };
+        let three = ds_layout::Placement {
+            hybrid: Some(at(0.5, 0.5)),
+            ..ds_layout::Placement::new(at(0.0, 0.0), at(1.0, 1.0))
+        };
+        let mut d = DsDisplay {
+            layout: ds_layout::LayoutType::Custom,
+            hybrid: true,
+            ..DsDisplay::default()
+        };
+        d.set_placements(key, Some(&[three]));
+        d.swap = true;
+        // On: "Swap screens" picks the copy's screen, the spots kept.
+        assert_eq!(d.placement(key, 0), Some(three));
+        // Off: two screens, their spots traded.
+        d.hybrid = false;
+        let p = d.placement(key, 0).unwrap();
+        assert_eq!(p.hybrid, None);
+        assert_eq!(((p.top.x, p.top.y), (p.bottom.x, p.bottom.y)), ((1.0, 1.0), (0.0, 0.0)));
+        assert_eq!(d.placements_of(key), Some(vec![p]));
+        // Kept so, the copy left out.
+        d.set_placements(key, Some(&[p]));
+        assert_eq!(d.placements.get(key, 0).unwrap().hybrid, None);
+        assert_eq!(d.placement(key, 0), Some(p));
     }
 
     #[test]
