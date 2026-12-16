@@ -2878,6 +2878,7 @@ impl Save {
 
     pub fn set_folder_default(&mut self, folder: usize, slot: Option<usize>) {
         self.data[FOLDERS + folder * FOLDER_STRIDE + FOLDER_DEFAULT] = slot.map_or(NO_SLOT, |s| s as u8);
+        self.edited = true;
     }
 
     /// The folder's tag card pair, `None` unless both are slots.
@@ -2892,6 +2893,7 @@ impl Save {
         let [a, b] = slots.map_or([NO_SLOT; 2], |t| t.map(|s| s as u8));
         self.data[at] = a;
         self.data[at + 1] = b;
+        self.edited = true;
     }
 
     /// Whether the game uses the tag cards: only with Gemini Noise, Mega
@@ -3199,16 +3201,22 @@ impl Save {
 
 impl save::Save for Save {
     fn to_sram_dump(&self) -> Vec<u8> {
-        if !self.edited && !self.small_edited {
+        // The flags say what a setter touched; a setter that forgets its
+        // flag would have its edit dropped without a trace (Folder DEF and
+        // tag cards did), so what differs from the file as read counts too.
+        let read = read_file(&self.flash, self.file);
+        let edited = self.edited || read.as_ref().is_some_and(|(data, _)| *data != self.data);
+        let small_edited = self.small_edited || read.as_ref().is_some_and(|(_, small)| *small != self.small);
+        if !edited && !small_edited {
             return self.flash.clone();
         }
         let mut flash = self.flash.clone();
-        if self.edited {
+        if edited {
             if let Some(region) = Region::read(&flash, FILE_REGIONS[self.file]) {
                 write_bank(&mut flash, &region, &self.data, true);
             }
         }
-        if let (true, Some(small)) = (self.small_edited, self.small.as_ref()) {
+        if let (true, Some(small)) = (small_edited, self.small.as_ref()) {
             // Raw, as the game stores it.
             if let Some(region) = Region::read(&flash, SMALL_REGIONS[self.file]) {
                 write_bank(&mut flash, &region, small, false);
@@ -4241,6 +4249,28 @@ mod tests {
         ));
         let limits = tango_gamesupport_common_dataview::build::folder_limits(&save, &NoAssets, 2);
         assert_eq!(limits.mega_limit, Some(7));
+    }
+
+    #[test]
+    fn folder_default_and_tags_saved_test() {
+        let mut data = vec![0u8; DATA_SIZE];
+        data[FOLDERS + FOLDER_DEFAULT] = NO_SLOT;
+        data[FOLDERS + FOLDER_TAGS..FOLDERS + FOLDER_TAGS + 2].fill(NO_SLOT);
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        save.set_folder_default(0, Some(4));
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        assert_eq!(back.folder_default(0), Some(4), "a DEF change alone is written");
+
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        save.set_folder_tags(0, Some([1, 2]));
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        assert_eq!(back.folder_tags(0), Some([1, 2]), "a tag change alone is written");
+
+        // Bytes changed without a flag still go out.
+        let mut save = Save::new(&flash_with(&data)).unwrap();
+        save.data[FOLDERS + FOLDER_DEFAULT] = 7;
+        let back = Save::new(&save.to_sram_dump()).unwrap();
+        assert_eq!(back.folder_default(0), Some(7));
     }
 
     #[test]
