@@ -523,14 +523,16 @@ async function webPages() {
     "the embed attaches one 350x146 banner (forms 1 and 11, max HP 1500 and 2000, both names)",
   );
   const bpage = await pagesGet(`/spectate/${pubCode}`);
-  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}&amp;c=1">`) && bpage.body.includes('content="350"'), "og:image is the banner, with hard corners");
+  check(bpage.body.includes(`<meta property="og:image" content="${htmlB}&amp;c=1">`) && bpage.body.includes('content="350"'), "og:image is the banner, the solid one");
   {
     const local = (u) => u.replace("https://sango.f-00.xyz", "");
     const soft = await pagesGet(local(B));
-    const hard = await pagesGet(local(`${B}&c=1`));
+    const solid = await pagesGet(local(`${B}&c=1`));
     const alphas = (r) => new Set(decodePng(r.raw).px.filter((_, i) => i % 4 === 3));
-    check(soft.status === 200 && hard.status === 200 && [...alphas(soft)].some((a) => a > 0 && a < 255) &&
-      [...alphas(hard)].every((a) => a === 0 || a === 255), "the Open Graph banner has no part-clear pixels (WhatsApp), the embed's keeps them");
+    const corner = [...decodePng(solid.raw).px.subarray(0, 4)];
+    check(soft.status === 200 && solid.status === 200 && [...alphas(soft)].some((a) => a < 255) &&
+      [...alphas(solid)].every((a) => a === 255) && corner.join() === "27,29,28,255",
+      "the Open Graph banner is solid, its corners the card's colour (WhatsApp); the embed's stays rounded");
     check((await pagesGet(local(`${B}&c=2`))).status === 404, "a bad corner option is not found");
   }
   // (The embed's status id is the code in digits: it can hold 1111.)
@@ -707,7 +709,9 @@ async function webPages() {
   check(playBody.includes('href="sango://play/brave-blue-wolf" data-auto-open') && playBody.includes(">Open Sango</span>"), "the play page opens sango://play/CODE");
   check(playBody.includes('readonly aria-label="Match code" value="brave-blue-wolf" data-code="brave-blue-wolf"') && playBody.includes('class="copy-code" type="button" data-tip="Copy code"'), "the play page displays and copies the normalized code");
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");
-  check(play.body.includes('<meta property="og:title" content="Match search">'), "the play link uses generic invite metadata");
+  check(play.body.includes('<meta property="og:title" content="🔍 Match search!">') &&
+    play.body.includes('<meta property="og:description" content="Link code: brave-blue-wolf • Start searching for a match on Sango!">'),
+    "the play link's preview elsewhere has the Discord embed's words");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
   check(playDoc.account.display_name === "Match search" && playDoc.content.includes("<b>Link code:</b> <code>brave-blue-wolf</code>") && playDoc.content.includes("Start searching for a match on Sango!"), "a play link's embed invites with the code");
   check(play.body.includes("# 🔍 Match search!\\n**Link code:** `brave-blue-wolf`\\nStart searching for a match on Sango!") && play.body.includes('"label":"Search on Sango","emoji":{"name":"🔍"}'), "a play link's component embed: Match search, the code on its own line, a Search button");

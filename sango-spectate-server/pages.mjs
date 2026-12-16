@@ -498,6 +498,21 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     return Buffer.byteLength(json) <= COMPONENT_EMBED_MAX_BYTES ? json : null;
   }
 
+  /// The words other apps' previews show (Open Graph): the Discord
+  /// embed's, its header as the title and its two lines as the
+  /// description. The list and the 404 keep their plain ones.
+  function ogText(v) {
+    const vs = () => v.players.map((pl) => pl.name).join(" vs ");
+    if (v.kind === "spectate" && v.players && !v.match?.endedAtMs) {
+      return { title: "🌠 Match ongoing!", lines: [vs(), "Currently being played on Sango!"] };
+    }
+    if (v.kind === "spectate" && v.players) {
+      return { title: "🌠 Match ended!", lines: [vs(), "This match on Sango has concluded!"] };
+    }
+    if (v.kind === "play") return { title: "🔍 Match search!", lines: [`Link code: ${v.code}`, PLAY_LINE] };
+    return { title: `🕓 ${embedHeading(v)}`, lines: [UNAVAILABLE_LABEL, v.embedLine ?? ""].filter(Boolean) };
+  }
+
   function page(v) {
     const nonce = randomBytes(16).toString("base64");
     const isList = v.kind === "spectate-list";
@@ -506,15 +521,16 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const isMissing = v.kind === "missing";
     const ended = Boolean(v.match?.endedAtMs);
     const unavailable = !isPlay && !isList && !isMissing && !v.match;
-    const description = v.lines.join(" • ");
+    const words = isList || isMissing ? { title: isList ? v.title : embedHeading(v), lines: v.lines } : ogText(v);
+    const description = words.lines.join(" • ");
     const og = [
-      ["og:title", isList ? v.title : embedHeading(v)],
+      ["og:title", words.title],
       ["og:url", v.pageUrl],
       ["og:site_name", "Sango"],
       ["og:type", "website"],
     ];
     if (description) og.push(["og:description", description]);
-    // Open Graph's copy has hard corners (c=1, see banner.mjs); Discord
+    // Open Graph's copy is solid (c=1, see banner.mjs); Discord
     // reads the component embed and the Mastodon status, which keep the
     // smooth one.
     if (v.images[0]) og.push(["og:image", `${v.images[0]}&c=1`], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
@@ -916,10 +932,10 @@ ${embedRow(`/play/${SAMPLE_PLAY}`, "Play link")}</ul>
       // The rounds won under VS (sc=A-B, 0-99 each).
       const sc = /^(\d{1,2})-(\d{1,2})$/.exec(url.searchParams.get("sc") ?? "");
       if (url.searchParams.has("sc") && sc == null) return notFound(res, head);
-      // Hard corners (c=1), for Open Graph.
-      const hard = url.searchParams.get("c") === "1";
-      if (url.searchParams.has("c") && !hard) return notFound(res, head);
-      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end, sc && [Number(sc[1]), Number(sc[2])], hard);
+      // Solid, the corners filled in (c=1), for Open Graph.
+      const solid = url.searchParams.get("c") === "1";
+      if (url.searchParams.has("c") && !solid) return notFound(res, head);
+      const png = banners.png([Number(b[1]), Number(b[2])], [hp(b[3]), hp(b[4])], names, mods, end, sc && [Number(sc[1]), Number(sc[2])], solid);
       if (png == null) return notFound(res, head);
       res.writeHead(200, {
         "Content-Type": "image/png",
