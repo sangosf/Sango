@@ -710,7 +710,7 @@ async function webPages() {
   check(playBody.includes('readonly aria-label="Match code" value="brave-blue-wolf" data-code="brave-blue-wolf"') && playBody.includes('class="copy-code" type="button" data-tip="Copy code"'), "the play page displays and copies the normalized code");
   check(!playBody.includes("data-live="), "the play page needs no live match lookup");
   check(play.body.includes('<meta property="og:title" content="🔍 Match search!">') &&
-    play.body.includes('<meta property="og:description" content="Link code: brave-blue-wolf • Start searching for a match on Sango!">'),
+    play.body.includes('<meta property="og:description" content="Link code: brave-blue-wolf&#10;Start searching for a match on Sango!">'),
     "the play link's preview elsewhere has the Discord embed's words");
   const playDoc = JSON.parse((await pagesGet("/play/brave-blue-wolf.json")).body);
   check(playDoc.account.display_name === "Match search" && playDoc.content.includes("<b>Link code:</b> <code>brave-blue-wolf</code>") && playDoc.content.includes("Start searching for a match on Sango!"), "a play link's embed invites with the code");
