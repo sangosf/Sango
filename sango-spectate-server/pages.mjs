@@ -522,10 +522,9 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     const ended = Boolean(v.match?.endedAtMs);
     const unavailable = !isPlay && !isList && !isMissing && !v.match;
     const words = isList || isMissing ? { title: isList ? v.title : embedHeading(v), lines: v.lines } : ogText(v);
-    // One line each, as in the Discord embed (owner, 2026-12-16); the
-    // list and the 404 keep their " • " (an app that drops line breaks
-    // shows a space).
-    const description = words.lines.join(isList || isMissing ? " • " : "\n");
+    // The embed's two lines joined by " - " (owner, 2026-12-16: WhatsApp
+    // drops a line break with no space); the list and the 404 keep " • ".
+    const description = words.lines.join(isList || isMissing ? " • " : " - ");
     const og = [
       ["og:title", words.title],
       ["og:url", v.pageUrl],
@@ -537,7 +536,7 @@ export function makePages({ baseUrl, portraitsDir, iconPath, lookup, lookupFinis
     // reads the component embed and the Mastodon status, which keep the
     // smooth one.
     if (v.images[0]) og.push(["og:image", `${v.images[0]}&c=1`], ["og:image:width", BANNER_SIZE.width], ["og:image:height", BANNER_SIZE.height]);
-    let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val).replace(/\n/g, "&#10;")}">`).join("\n");
+    let meta = og.map(([k, val]) => `<meta property="${k}" content="${esc(val)}">`).join("\n");
     // The large picture under the text, as the Mastodon embed shows it.
     if (v.images[0]) meta += `\n<meta name="twitter:card" content="summary_large_image">`;
     const component = isList || isMissing ? null : componentEmbed(v, v.deco);
