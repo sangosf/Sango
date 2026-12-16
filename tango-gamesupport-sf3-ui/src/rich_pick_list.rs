@@ -16,7 +16,7 @@ use iced::{keyboard, mouse, Element, Event, Length, Point, Rectangle, Size, Vect
 use sweeten::widget::overlay::menu;
 use sweeten::widget::pick_list;
 use tango_gamesupport_common_ui::editor::view::Action;
-use tango_gamesupport_common_ui::editor::view::folder::game_picture_size;
+use tango_gamesupport_common_ui::editor::view::folder::game_picture_size_down;
 use tango_gamesupport_common_ui::widgets;
 
 /// A color that follows the theme (light or dark).
@@ -48,10 +48,10 @@ impl std::fmt::Display for Blank {
     }
 }
 
-fn spans<'a>(line: Vec<Span>, size: f32) -> Element<'a, Action> {
+fn spans<'a>(line: Vec<Span>, size: f32, down: u32) -> Element<'a, Action> {
     row(line.into_iter().map(|s| {
         if let Some(picture) = s.picture {
-            return tango_gamesupport_common_ui::editor::view::folder::game_picture(picture);
+            return tango_gamesupport_common_ui::editor::view::folder::game_picture_down(picture, down);
         }
         let t = text(s.text).size(size);
         match s.color {
@@ -67,11 +67,16 @@ fn spans<'a>(line: Vec<Span>, size: f32) -> Element<'a, Action> {
 /// field's padding and arrow: an estimate (wide CJK characters a full
 /// em, others about 0.6 of one), so a long name or "(Equipped)" isn't cut.
 pub fn fit_width(lines: &[Vec<Span>], text_size: f32, padding: [f32; 2]) -> f32 {
+    fit_width_down(lines, text_size, padding, 0)
+}
+
+/// [`fit_width`] for pictures `down` multiples smaller.
+pub fn fit_width_down(lines: &[Vec<Span>], text_size: f32, padding: [f32; 2], down: u32) -> f32 {
     let em = |c: char| if (c as u32) >= 0x2e80 { 1.0 } else { 0.6 };
     let longest = lines
         .iter()
         .map(|line| {
-            let pictures: f32 = line.iter().filter_map(|s| s.picture.as_ref()).map(|p| (game_picture_size(p.0, p.1).0 + 4.0) / text_size).sum();
+            let pictures: f32 = line.iter().filter_map(|s| s.picture.as_ref()).map(|p| (game_picture_size_down(p.0, p.1, down).0 + 4.0) / text_size).sum();
             line.iter().flat_map(|s| s.text.chars()).map(em).sum::<f32>() + pictures
         })
         .fold(0.0, f32::max);
@@ -88,6 +93,20 @@ pub fn rich_pick_list<'a>(
     padding: [f32; 2],
     text_size: f32,
 ) -> Element<'a, Action> {
+    rich_pick_list_down(lines, selected, on_select, width, padding, text_size, 0)
+}
+
+/// [`rich_pick_list`] with its pictures `down` whole multiples smaller
+/// than the element icons' (never under 1×), for a small field.
+pub fn rich_pick_list_down<'a>(
+    lines: Vec<Vec<Span>>,
+    selected: Vec<Span>,
+    on_select: impl Fn(usize) -> Action,
+    width: f32,
+    padding: [f32; 2],
+    text_size: f32,
+    down: u32,
+) -> Element<'a, Action> {
     // A picture taller than the text (the equipped folder's "E", scaled
     // as the element icons are) gets the field and menu lines tall
     // enough for it, with a pixel to spare each side.
@@ -96,7 +115,7 @@ pub fn rich_pick_list<'a>(
         .chain(std::iter::once(&selected))
         .flatten()
         .filter_map(|s| s.picture.as_ref())
-        .map(|p| game_picture_size(p.0, p.1).1)
+        .map(|p| game_picture_size_down(p.0, p.1, down).1)
         .fold(0.0, f32::max);
     let padding = [padding[0].max((tallest + 2.0 - text_size * 1.3) / 2.0), padding[1]];
     let field = pick_list(vec![Blank], Some(Blank), |_| Action::ShowFolder(0))
@@ -112,9 +131,9 @@ pub fn rich_pick_list<'a>(
         lines.iter().position(|l| joined(l) == shown)
     };
     let steps: Vec<Action> = (0..lines.len()).map(&on_select).collect();
-    let label = spans(selected, text_size);
+    let label = spans(selected, text_size, down);
     let menu_lines = column(lines.into_iter().enumerate().map(|(i, line)| {
-        button(spans(line, text_size))
+        button(spans(line, text_size, down))
             .on_press(on_select(i))
             .padding(padding)
             .width(Length::Fill)

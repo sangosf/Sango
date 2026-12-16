@@ -37,7 +37,7 @@ use unic_langid::LanguageIdentifier;
 use crate::abilities::{self, cart_of, save_of};
 use crate::brothers::{self, Art, REAL_BROTHER};
 use crate::noise_cards::Art as NoiseArt;
-use crate::rich_pick_list::rich_pick_list;
+use crate::rich_pick_list::rich_pick_list_down;
 use crate::{folders, noise_cards, purpose, white_cards};
 
 /// The Folder pane's folder picker (edit mode), as wide as the Folder
@@ -1526,14 +1526,17 @@ fn folder_panel<'a>(
         // taller line (both 1.3 line heights), so the head keeps its
         // height.
         let lines: Vec<_> = (0..NUM_FOLDERS).map(|f| folders::label(lang, save, Some(cart), f)).collect();
-        let width = crate::rich_pick_list::fit_width(&lines, TEXT_CAPTION, [0.0, 4.0]).max(FOLDER_PICKER_WIDTH);
-        let picker = rich_pick_list(
+        // Its "E" a size smaller than the Folder tab's, to fit the small
+        // field (owner, 2026-12-16).
+        let width = crate::rich_pick_list::fit_width_down(&lines, TEXT_CAPTION, [0.0, 4.0], 1).max(FOLDER_PICKER_WIDTH);
+        let picker = rich_pick_list_down(
             lines,
             folders::label(lang, save, Some(cart), folder),
             |f| Action::Game(Arc::new(EquipFolder(f))),
             width,
             [((TEXT_BODY - TEXT_CAPTION) * 1.3) / 2.0, 4.0],
             TEXT_CAPTION,
+            1,
         );
         let head = row![
             tab_title(t!(lang, "sf3-overview-folders"), Tab::Folder),

@@ -76,14 +76,26 @@ pub fn small_tick<'a>(on: bool, label: String, toggle: fn(bool) -> Action) -> El
 /// marks are (owner, 2026-12-15): twice its pixels from 100 %, three
 /// times from 175 %, whole screen pixels each.
 pub fn game_picture_size(w: u32, h: u32) -> (f32, f32) {
-    (sprite_side(w), sprite_side(h))
+    game_picture_size_down(w, h, 0)
+}
+
+/// [`game_picture_size`] `down` whole multiples smaller, never under 1×
+/// (a small field's picture: the Overview's folder picker, owner,
+/// 2026-12-16).
+pub fn game_picture_size_down(w: u32, h: u32, down: u32) -> (f32, f32) {
+    (sprite_side_down(w, down), sprite_side_down(h, down))
 }
 
 /// A game picture at [`game_picture_size`], nearest neighbour, on whole
 /// screen pixels.
 pub fn game_picture<'a, M: 'a>(picture: (u32, u32, iced_image::Handle)) -> Element<'a, M> {
+    game_picture_down(picture, 0)
+}
+
+/// [`game_picture`] at [`game_picture_size_down`].
+pub fn game_picture_down<'a, M: 'a>(picture: (u32, u32, iced_image::Handle), down: u32) -> Element<'a, M> {
     let (w, h, handle) = picture;
-    let (width, height) = game_picture_size(w, h);
+    let (width, height) = game_picture_size_down(w, h, down);
     crate::widgets::pixel_snap(
         iced_image::Image::new(handle)
             .width(Length::Fixed(width))
@@ -1782,15 +1794,25 @@ pub fn sprite_dimensions(h: &iced_image::Handle) -> Option<(u32, u32)> {
 /// 175% to 300%, so nearest filtering keeps every pixel the same size at
 /// any UI scale.
 fn sprite_side(source: u32) -> f32 {
+    sprite_side_down(source, 0)
+}
+
+/// [`sprite_side`] `down` whole multiples smaller, never under 1×.
+fn sprite_side_down(source: u32, down: u32) -> f32 {
     let scale = crate::widgets::pixel_scale();
     let native = crate::widgets::whole_pixel_size(source, source as f32);
-    let times = if scale >= 1.75 - 1e-3 {
-        3.0
+    let times: u32 = if scale >= 1.75 - 1e-3 {
+        3
     } else if scale >= 1.0 - 1e-3 {
-        2.0
+        2
     } else {
         return native;
     };
+    let times = times.saturating_sub(down);
+    if times <= 1 {
+        return native;
+    }
+    let times = times as f32;
     native.max(crate::widgets::whole_pixel_size(source, source as f32 * times / scale))
 }
 
