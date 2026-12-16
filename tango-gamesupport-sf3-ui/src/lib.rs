@@ -153,19 +153,10 @@ impl GameSaveEditor for Ui {
             // A folder showing its Transformation Archive's cards: they're
             // the ROM's, so read-only ("Show original cards" edits the
             // save's own).
-            Tab::Folder if folders::shows_archive(loaded, state.folder) => {
-                let all = folders::folder_extras(lang, loaded, false);
-                // The editor's ticks, on a line of their own where its
-                // Mega / Giga line would be (owner, 2026-12-16).
-                let ticks = sv::folder::extras_ticks(
-                    lang,
-                    state,
-                    all.iter().any(|e| matches!(e.item, sv::folder::StripItem::Card(..))),
-                    all.iter().any(|e| matches!(e.item, sv::folder::StripItem::Picture { .. })),
-                );
-                let list = sv::folder::render_folder_with(
+            Tab::Folder if folders::shows_archive(loaded, state.folder) => sv::folder::render_folder_read_only_edit(
                 lang,
                 loaded,
+                state,
                 RenderOpts {
                     folder_grouped: state.folder_grouped,
                     folder_show_white_cards: state.folder_show_white_cards,
@@ -178,21 +169,8 @@ impl GameSaveEditor for Ui {
                     folder: state.folder,
                     noise_card_inverted: state.noise_card_inverted,
                 },
-                {
-                    let mut extras = all;
-                    extras.retain(|e| match e.item {
-                        sv::folder::StripItem::Card(..) => state.folder_show_white_cards,
-                        sv::folder::StripItem::Picture { .. } => state.folder_show_brother_cards,
-                    });
-                    extras
-                },
-            );
-                // In the folder's box, as a folder being edited is.
-                let head = iced::widget::container(iced::widget::Row::with_children(ticks).spacing(12))
-                    .width(iced::Fill)
-                    .padding(tango_gamesupport_common_ui::style::HEADER_PADDING);
-                sv::editor_pane(head, list)
-            }
+                folders::folder_extras(lang, loaded, false),
+            ),
             // Cards the game never gives this folder are listed grayed out.
             // White Cards and Brother cards after the folder's own, each
             // with its switch.

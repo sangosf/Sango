@@ -48,16 +48,7 @@ pub fn extras_ticks<'a>(
     has_white_cards: bool,
     has_brother_cards: bool,
 ) -> Vec<Element<'a, Action>> {
-    let tick = |on: bool, label: String, toggle: fn(bool) -> Action| -> Element<'a, Action> {
-        iced::widget::checkbox(on)
-            .label(label)
-            .on_toggle(toggle)
-            .size(TEXT_CAPTION)
-            .spacing(6)
-            .text_size(TEXT_CAPTION)
-            .style(crate::widgets::chunky_checkbox_sized(TEXT_CAPTION))
-            .into()
-    };
+    let tick = small_tick;
     let mut ticks = vec![];
     if has_white_cards {
         ticks.push(tick(
@@ -74,6 +65,11 @@ pub fn extras_ticks<'a>(
         ));
     }
     ticks
+}
+
+/// A caption-size tick, for the line under a pane's title.
+pub fn small_tick<'a>(on: bool, label: String, toggle: fn(bool) -> Action) -> Element<'a, Action> {
+    crate::widgets::sized_checkbox(on, label, TEXT_CAPTION, TEXT_CAPTION, toggle)
 }
 
 /// A game picture's logical size, scaled as the element icons and card
@@ -140,9 +136,92 @@ pub fn render_folder_with<M: 'static>(
     extras: Vec<FolderExtra>,
 ) -> Element<'static, M> {
     let grouped = opts.folder_grouped;
-    let Some(chips_view) = loaded.save.view_chips() else {
+    let Some((mut body, mut visible_idx, folder_idx)) = view_card_rows(lang, loaded, opts) else {
         return placeholder(t!(lang, "save-empty"));
     };
+    // The game's own rows after the folder's cards, grayed out while
+    // switched off.
+    for (extra, count) in extra_rows(extras, grouped) {
+        body = body.push(extra_view_row(lang, loaded, extra, count, grouped, visible_idx, folder_idx));
+        visible_idx += 1;
+    }
+    // Rows are flush to the pane edges; the outer scrollable in
+    // `view` handles vertical overflow once total content exceeds
+    // the available height.
+    container(crate::widgets::hover_gaps(body)).width(Fill).style(crate::widgets::pane).into()
+}
+
+/// A folder shown read-only while editing (one showing its
+/// Transformation Archive's cards): the folder's box as the editor draws
+/// it, its title and under it Group by card and the Show ticks, then the
+/// cards, and the White Cards and Brother cards with their switches, as
+/// those stay the save's to turn on and off (owner, 2026-12-16).
+pub fn render_folder_read_only_edit<'a>(
+    lang: &'a LanguageIdentifier,
+    loaded: &'a OpenSave,
+    state: &'a State,
+    opts: RenderOpts,
+    extras: Vec<FolderExtra>,
+) -> Element<'a, Action> {
+    let Some((body, visible_idx, folder_idx)) = view_card_rows::<Action>(lang, loaded, opts) else {
+        return placeholder(t!(lang, "save-empty"));
+    };
+    let has_white_cards = extras.iter().any(|e| matches!(e.item, StripItem::Card(..)));
+    let has_brother_cards = extras.iter().any(|e| matches!(e.item, StripItem::Picture { .. }));
+    let mut rows: Vec<Element<'a, Action>> = vec![body.into()];
+    for (i, extra) in extras
+        .into_iter()
+        .filter(|e| match e.item {
+            StripItem::Card(..) => state.folder_show_white_cards,
+            StripItem::Picture { .. } => state.folder_show_brother_cards,
+        })
+        .enumerate()
+    {
+        rows.push(extra_edit_row(loaded, extra, visible_idx + i, folder_idx));
+    }
+    let list = crate::widgets::hover_gaps(
+        iced::widget::Column::with_children(rows)
+            .spacing(crate::widgets::row_gap())
+            .width(Fill),
+    );
+    let count = loaded
+        .save
+        .view_chips()
+        .map(|v| {
+            let size = v.folder_size();
+            let filled = (0..size).filter(|&i| v.chip(folder_idx, i).is_some()).count();
+            limit_caption(
+                t!(lang, "folder-edit-count", count = filled as i64, limit = size as i64),
+                false,
+            )
+        });
+    let title = super::wrap_bar().push(baseline_row(
+        std::iter::once(text(t!(lang, "folder-edit-folder")).size(TEXT_BODY).into())
+            .chain(count.map(caption_on_baseline)),
+    ));
+    let mut ticks = super::wrap_bar().spacing(12.0).line_spacing(2.0).push(small_tick(
+        state.folder_grouped,
+        t!(lang, "folder-group-cards"),
+        Action::ToggleFolderGrouped,
+    ));
+    for tick in extras_ticks(lang, state, has_white_cards, has_brother_cards) {
+        ticks = ticks.push(tick);
+    }
+    let header = container(column![title, ticks].spacing(4))
+        .width(Fill)
+        .padding(style::HEADER_PADDING);
+    editor_pane(header, list)
+}
+
+/// The folder's card rows as the read-only view lists them, with the
+/// next row's index and the folder shown.
+fn view_card_rows<M: 'static>(
+    lang: &LanguageIdentifier,
+    loaded: &OpenSave,
+    opts: RenderOpts,
+) -> Option<(sweeten::widget::Column<'static, M>, usize, usize)> {
+    let grouped = opts.folder_grouped;
+    let chips_view = loaded.save.view_chips()?;
     let assets = loaded.assets.as_ref();
     let folder_idx = crate::dataview::save::shown_folder(&*chips_view, opts.folder);
     // Read-only display treats "unsupported" and "unset" the same —
@@ -238,16 +317,7 @@ pub fn render_folder_with<M: 'static>(
         ));
         visible_idx += 1;
     }
-    // The game's own rows after the folder's cards, grayed out while
-    // switched off.
-    for (extra, count) in extra_rows(extras, grouped) {
-        body = body.push(extra_view_row(lang, loaded, extra, count, grouped, visible_idx, folder_idx));
-        visible_idx += 1;
-    }
-    // Rows are flush to the pane edges; the outer scrollable in
-    // `view` handles vertical overflow once total content exceeds
-    // the available height.
-    container(crate::widgets::hover_gaps(body)).width(Fill).style(crate::widgets::pane).into()
+    Some((body, visible_idx, folder_idx))
 }
 
 /// A mark over or under a card of an [`icon_strip`]: its words, its
